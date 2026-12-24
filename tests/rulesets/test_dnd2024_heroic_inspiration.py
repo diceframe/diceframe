@@ -9,10 +9,8 @@ import pytest
 from src.engine.modules import ruleset_runtime
 from src.engine.player_control import set_control
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
-from src.rulesets.dnd2024.combat.heroic_windows import (
-    HEROIC_REROLL_DECISION,
-    HEROIC_TRANSFER_DECISION,
-)
+from src.rulesets.dnd2024.combat.check_windows import CHECK_WINDOW_DECISION
+from src.rulesets.dnd2024.combat.heroic_windows import HEROIC_TRANSFER_DECISION
 from src.rulesets.dnd2024.play import EncounterAccess
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.events import EventBatchError
@@ -225,11 +223,12 @@ def test_attack_roll_spend_must_use_new_roll_and_clears_state() -> None:
     _start(engine, instance)
     _grant(instance)
 
-    batch = _apply(engine, instance, _attack_intent(instance), SequenceRng([15]))
+    batch = _apply(engine, instance, _attack_intent(instance), SequenceRng([5]))
     window = _pending(batch)
-    assert window is not None and window["kind"] == HEROIC_REROLL_DECISION
+    assert window is not None and window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "heroic_inspiration"
     assert window["surface"] == "attack_check"
-    assert window["rolls"] == [15]
+    assert window["rolls"] == [5]
     assert window["selectable_indexes"] == [0]
     # nothing landed yet
     assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 18
@@ -241,10 +240,10 @@ def test_attack_roll_spend_must_use_new_roll_and_clears_state() -> None:
     )
     check = next(e for e in decided["events"] if e.get("type") == "check.resolved")
     assert check["natural"] == 2
-    assert check["success"] is False  # the new roll (2) is used, old 15 is gone
+    assert check["success"] is False  # the new roll (2) is used, old 5 is gone
     assert check["rolls"] == [2]
     assert check["rerolled_from"] == window["roll_id"]
-    assert check["rerolled_rolls"] == [15]
+    assert check["rerolled_rolls"] == [5]
     spent = _of_type(decided, "dnd2024.heroic_inspiration.spent")
     assert spent == [{
         "type": "dnd2024.heroic_inspiration.spent", "actor_id": "player:gm",
@@ -270,7 +269,7 @@ def test_two_spends_in_one_encounter_have_distinct_windows() -> None:
     _start(engine, instance)
     _grant(instance)
 
-    first_batch = _apply(engine, instance, _attack_intent(instance), SequenceRng([15]))
+    first_batch = _apply(engine, instance, _attack_intent(instance), SequenceRng([5]))
     first = _pending(first_batch)
     assert first is not None
     _apply(
@@ -288,7 +287,7 @@ def test_two_spends_in_one_encounter_have_distinct_windows() -> None:
     _grant(instance)
     second_batch = _apply(
         engine, instance,
-        _attack_intent(instance, intent_id="attack-2"), SequenceRng([15]),
+        _attack_intent(instance, intent_id="attack-2"), SequenceRng([5]),
     )
     second = _pending(second_batch)
     assert second is not None
@@ -335,33 +334,21 @@ def test_attack_decline_keeps_state_and_matches_straight_path() -> None:
     engine, instance = _instance()
     _start(engine, instance)
     _grant(instance)
-    batch = _apply(engine, instance, _attack_intent(instance), SequenceRng([15]))
+    batch = _apply(engine, instance, _attack_intent(instance), SequenceRng([5]))
     window = _pending(batch)
     assert window is not None
     decided = _apply(
         engine, instance,
         _decision_intent(engine, instance, window, "decline"),
-        SequenceRng([3, 4]),
-    )
-    check = next(e for e in decided["events"] if e.get("type") == "check.resolved")
-    assert check["natural"] == 15 and check["success"] is True
-    assert not _of_type(decided, "dnd2024.heroic_inspiration.spent")
-    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
-    damage_window = _pending(decided)
-    assert damage_window is not None and damage_window["surface"] == "hit_damage"
-    assert damage_window["rolls"] == [3, 4]
-    declined_damage = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, damage_window, "decline"),
         SequenceRng([]),
     )
-    assert not _of_type(declined_damage, "dnd2024.heroic_inspiration.spent")
-    damage = next(
-        e for e in declined_damage["events"]
-        if e.get("type") == "resource.changed" and e.get("resource") == "hp"
-    )
-    assert damage["rolls"] == [3, 4]
-    assert damage["amount"] == 3 + 4 + 3
+    check = next(e for e in decided["events"] if e.get("type") == "check.resolved")
+    assert check["natural"] == 5 and check["success"] is False
+    assert not _of_type(decided, "dnd2024.heroic_inspiration.spent")
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
+    assert _pending(decided) is None
+    # Straight-path miss with Greatsword Graze: ability modifier (3) only.
+    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 15
 
 
 def test_enemy_roll_and_ai_controlled_player_open_no_window() -> None:
@@ -380,7 +367,7 @@ def test_enemy_roll_and_ai_controlled_player_open_no_window() -> None:
     _start(engine2, instance2)
     _grant(instance2)
     set_control(instance2, "gm", "ai")
-    batch = _apply(engine2, instance2, _attack_intent(instance2), SequenceRng([15, 3, 4]))
+    batch = _apply(engine2, instance2, _attack_intent(instance2), SequenceRng([2, 3, 4]))
     assert _pending(batch) is None
     assert _canonical(instance2)["heroic_inspiration"]["granted"] is True
 
@@ -544,10 +531,10 @@ def test_attack_advantage_reroll_replaces_one_die_and_recomputes_group() -> None
     _grant(instance)
     batch = _apply(engine, instance, _state_attack(
         instance, weapon_ref="item:greataxe", reckless_attack=True,
-    ), SequenceRng([15, 7]))
+    ), SequenceRng([5, 3]))
     window = _pending(batch)
     assert window is not None and window["surface"] == "attack_check"
-    assert window["rolls"] == [15, 7]
+    assert window["rolls"] == [5, 3]
     assert window["die_sides"] == [20, 20]
     decided = _apply(
         engine, instance,
@@ -557,11 +544,11 @@ def test_attack_advantage_reroll_replaces_one_die_and_recomputes_group() -> None
     check = next(e for e in decided["events"] if e.get("type") == "check.resolved")
     # both advantage dice stay in the group; only index 1 is replaced, and the
     # kept-higher natural / critical flag are recomputed from the whole group.
-    assert check["rolls"] == [15, 20]
+    assert check["rolls"] == [5, 20]
     assert check["natural"] == 20
     assert check["critical"] is True
     assert check["success"] is True
-    assert check["rerolled_rolls"] == [15, 7]
+    assert check["rerolled_rolls"] == [5, 3]
     assert check["rerolled_die_index"] == 1
 
 
@@ -570,120 +557,22 @@ def test_attack_advantage_reroll_replaces_one_die_and_recomputes_group() -> None
 # ---------------------------------------------------------------------------
 
 
-def test_multi_die_damage_reroll_selects_one_die_and_must_use_new_value() -> None:
+def test_damage_dice_never_open_heroic_windows() -> None:
     engine, instance = _instance()
     _start(engine, instance)
     _grant(instance)
-    attack = _apply(engine, instance, _attack_intent(instance), SequenceRng([15]))
-    attack_window = _pending(attack)
-    assert attack_window is not None
-    # Decline the attack reroll; the damage roll then opens its own window.
-    after_attack = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, attack_window, "decline"),
-        SequenceRng([3, 4]),
-    )
-    damage_window = _pending(after_attack)
-    assert damage_window is not None and damage_window["surface"] == "hit_damage"
-    assert damage_window["rolls"] == [3, 4]
-    assert damage_window["die_sides"] == [6, 6]
-    assert damage_window["selectable_indexes"] == [0, 1]
-    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 18
-
-    decided = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, damage_window, "spend", die_index=1),
-        SequenceRng([1]),
-    )
+    batch = _apply(engine, instance, _attack_intent(instance),
+                   SequenceRng([20, 1, 2, 3, 4]))
+    assert _pending(batch) is None
     damage = next(
-        e for e in decided["events"]
+        e for e in batch["events"]
         if e.get("type") == "resource.changed" and e.get("resource") == "hp"
     )
-    # old 4 is replaced by the new 1, never the better of the two
-    assert damage["rolls"] == [3, 1]
-    assert damage["amount"] == 3 + 1 + 3
-    assert damage["rerolled_rolls"] == [3, 4]
-    assert damage["rerolled_die_index"] == 1
-    assert _of_type(decided, "dnd2024.decision.cleared")[0]["decision_id"] == (
-        damage_window["decision_id"]
-    )
-    spent = _of_type(decided, "dnd2024.heroic_inspiration.spent")
-    assert [event["window_id"] for event in spent] == [damage_window["window_id"]]
-    assert _canonical(instance)["heroic_inspiration"]["granted"] is False
-    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 18 - 7
+    assert 1 in damage["rolls"]
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
 
 
-def test_hit_damage_reroll_resists_once_from_raw_damage() -> None:
-    engine, instance = _instance()
-    enemy = {**_goblin(), "resist_damage_types": ["slashing"]}
-    _start_with(engine, instance, enemy, [20, 1])
-    _grant(instance)
-    attack = _apply(engine, instance, _attack_intent(instance), SequenceRng([15]))
-    attack_window = _pending(attack)
-    assert attack_window is not None
-    after_attack = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, attack_window, "decline"),
-        SequenceRng([3, 4]),
-    )
-    window = _pending(after_attack)
-    assert window is not None and window["surface"] == "hit_damage"
-    # Raw 3 + 4 + 3 = 10, resisted on the preview: 5.
-    assert window["damage_event"]["amount"] == 5
-    decided = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, window, "spend", die_index=1),
-        SequenceRng([6]),
-    )
-    damage = next(
-        e for e in decided["events"]
-        if e.get("type") == "resource.changed" and e.get("resource") == "hp"
-    )
-    assert damage["rolls"] == [3, 6]
-    # Raw 3 + 6 + 3 = 12, resisted once -> 6 (not (5 + 2) // 2 = 3).
-    assert damage["amount"] == 6
-    assert damage["resisted"] is True
-    assert damage["resistance"] == "statblock:resist"
-    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 18 - 6
-
-
-def test_hit_damage_reroll_doubles_vulnerability_once_from_raw_damage() -> None:
-    engine, instance = _instance()
-    enemy = {
-        **_goblin(), "hp": 40,
-        "vulnerable_damage_types": ["slashing"],
-    }
-    _start_with(engine, instance, enemy, [20, 1])
-    _grant(instance)
-    attack = _apply(engine, instance, _attack_intent(instance), SequenceRng([15]))
-    attack_window = _pending(attack)
-    assert attack_window is not None
-    after_attack = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, attack_window, "decline"),
-        SequenceRng([3, 4]),
-    )
-    window = _pending(after_attack)
-    assert window is not None and window["surface"] == "hit_damage"
-    assert window["damage_event"]["amount"] == 20
-    decided = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, window, "spend", die_index=1),
-        SequenceRng([6]),
-    )
-    damage = next(
-        e for e in decided["events"]
-        if e.get("type") == "resource.changed" and e.get("resource") == "hp"
-    )
-    assert damage["rolls"] == [3, 6]
-    # Raw 12 doubled once -> 24 (not (20 + 2) * 2 = 44).
-    assert damage["amount"] == 24
-    assert damage["resisted"] is True
-    assert damage["resistance"] == "statblock:vulnerable"
-    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 40 - 24
-
-
-def test_healing_spell_reroll_uses_selected_die() -> None:
+def test_healing_dice_never_open_heroic_windows() -> None:
     engine, instance = _instance(wizard=True)
     _start(engine, instance)
     _grant(instance)
@@ -694,33 +583,23 @@ def test_healing_spell_reroll_uses_selected_die() -> None:
     casting.setdefault("prepared_spell_refs", []).append("spell:cure_wounds")
     casting.setdefault("slots_current", {})["1"] = 2
     instance.set_character_sheet("gm", sheet)
-    version = int(ruleset_runtime.state(instance)["version"])
     batch = _apply(engine, instance, {
-        "intent_id": "heal-1", "type": "cast_spell", "expected_version": version,
+        "intent_id": "heal-1", "type": "cast_spell",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
         "submitted_by": "gm", "actor_id": "player:gm",
         "spell_ref": "spell:cure_wounds", "slot_level": 1,
         "target_ids": ["player:gm"],
     }, SequenceRng([3, 4]))
-    window = _pending(batch)
-    assert window is not None and window["surface"] == "spell_heal"
-    assert window["rolls"] == [3, 4]
-    assert _canonical(instance)["resources"]["hp"] == 5
-    decided = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, window, "spend", die_index=0),
-        SequenceRng([8]),
-    )
+    assert _pending(batch) is None
     heal = next(
-        e for e in decided["events"]
+        e for e in batch["events"]
         if e.get("type") == "resource.changed" and e.get("resource") == "hp"
     )
-    assert heal["rolls"] == [8, 4]
-    assert heal["rerolled_rolls"] == [3, 4]
     assert heal["delta"] > 0
-    assert _canonical(instance)["heroic_inspiration"]["granted"] is False
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
 
 
-def test_item_charge_die_reroll_is_available_for_a_player_holder() -> None:
+def test_item_charge_die_never_opens_heroic_windows() -> None:
     runtime = Dnd2024Runtime()
     sheet = _thief_sheet(runtime)
     item_ref = _install_item(runtime, _charged_potion())
@@ -730,71 +609,16 @@ def test_item_charge_die_reroll_is_available_for_a_player_holder() -> None:
     engine = Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox())
     _start(engine, instance)
     _grant(instance)
-    version = int(ruleset_runtime.state(instance)["version"])
     batch = _apply(engine, instance, {
         "intent_id": "umd-combat-hi", "type": "activate_item",
-        "expected_version": version, "submitted_by": "gm",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm",
         "actor_id": "player:gm", "item_ref": item_ref,
     }, SequenceRng([1]))
-    window = _pending(batch)
-    assert window is not None and window["surface"] == "item_charge"
-    assert window["rolls"] == [1] and window["die_sides"] == [6]
-    assert ruleset_runtime.state(instance)["combat"]["round"] == 1
-    decided = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, window, "spend", die_index=0),
-        SequenceRng([6, 2, 2]),
-    )
-    rolled = [e for e in decided["events"] if e["type"] == "dnd2024.item.charge_roll"]
-    assert rolled and rolled[0]["roll"] == 6 and rolled[0]["waived"] is True
-    assert rolled[0]["rerolled_rolls"] == [1]
-    assert not [e for e in decided["events"] if e["type"] == "dnd2024.item.charge_spent"]
-    assert [e for e in decided["events"] if e["type"] == "dnd2024.item.activated"]
-    assert _canonical(instance)["heroic_inspiration"]["granted"] is False
-
-
-def test_item_charge_reroll_emits_destroy_check_when_charges_spend() -> None:
-    runtime = Dnd2024Runtime()
-    sheet = _thief_sheet(runtime)
-    definition = _charged_potion()
-    definition["id"] = "charged_potion_destroying"
-    definition["charges"] = {"max": 1}
-    definition["destroy_on_empty"] = {"die": "1d20", "threshold": 20}
-    item_ref = _install_item(runtime, definition)
-    _carry(sheet, {item_ref: 1})
-    _reconcile(runtime, sheet)
-    instance = _item_instance(sheet)
-    engine = Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox())
-    _start(engine, instance)
-    _grant(instance)
-    version = int(ruleset_runtime.state(instance)["version"])
-    batch = _apply(engine, instance, {
-        "intent_id": "umd-destroy-hi", "type": "activate_item",
-        "expected_version": version, "submitted_by": "gm",
-        "actor_id": "player:gm", "item_ref": item_ref,
-    }, SequenceRng([1]))
-    window = _pending(batch)
-    assert window is not None and window["surface"] == "item_charge"
-    decided = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, window, "spend", die_index=0),
-        # d6 reroll 2 (no waiver), 2d4 healing 3+4, d20 destroy check 10.
-        SequenceRng([2, 3, 4, 10]),
-    )
-    rolled = [e for e in decided["events"] if e["type"] == "dnd2024.item.charge_roll"]
-    assert rolled and rolled[0]["roll"] == 2 and rolled[0]["waived"] is False
-    checks = [
-        e for e in decided["events"] if e["type"] == "dnd2024.item.destroy_check"
-    ]
-    assert checks and checks[0]["roll"] == 10 and checks[0]["destroyed"] is True
-    assert [e for e in decided["events"] if e["type"] == "dnd2024.item.destroyed"]
-    activated = [
-        index for index, event in enumerate(decided["events"])
-        if event["type"] == "dnd2024.item.activated"
-    ]
-    destroy = [index for index, event in enumerate(decided["events"])
-               if event["type"] == "dnd2024.item.destroy_check"]
-    assert activated and destroy and destroy[0] > activated[0]
+    assert _pending(batch) is None
+    rolled = [e for e in batch["events"] if e["type"] == "dnd2024.item.charge_roll"]
+    assert rolled and rolled[0]["roll"] == 1 and rolled[0]["waived"] is False
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
 
 
 def test_decision_replay_is_idempotent_and_never_rerolls() -> None:
@@ -802,7 +626,7 @@ def test_decision_replay_is_idempotent_and_never_rerolls() -> None:
     _start(engine, instance)
     _grant(instance)
     version = int(ruleset_runtime.state(instance)["version"])
-    attack = _apply(engine, instance, _attack_intent(instance), SequenceRng([15]))
+    attack = _apply(engine, instance, _attack_intent(instance), SequenceRng([5]))
     window = _pending(attack)
     assert window is not None
     decision_intent = _decision_intent(
@@ -1020,7 +844,8 @@ def test_concentration_save_window_rerolls_failed_save_and_keeps_bless() -> None
     }, SequenceRng([20, 4, 4, 1]))
     window = _pending(attacked)
     assert window is not None and window["surface"] == "concentration"
-    assert window["kind"] == HEROIC_REROLL_DECISION
+    assert window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "heroic_inspiration"
     assert window["rolls"] == [1]
     decided = _apply(
         engine, instance,
@@ -1054,7 +879,8 @@ def test_repeat_save_window_rerolls_natural_one_and_ends_condition() -> None:
     }, SequenceRng([1]))
     window = _pending(ended)
     assert window is not None and window["surface"] == "repeat_save"
-    assert window["kind"] == HEROIC_REROLL_DECISION
+    assert window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "heroic_inspiration"
     decided = _apply(
         engine, instance,
         _decision_intent(engine, instance, window, "spend", die_index=0),
@@ -1069,64 +895,3 @@ def test_repeat_save_window_rerolls_natural_one_and_ends_condition() -> None:
     removed = _of_type(decided, "condition.removed")
     assert removed and removed[0]["condition"] == "frightened"
     assert "frightened" not in _canonical(instance)["conditions"]
-
-
-def test_multi_target_heal_window_pauses_and_resumes_remaining_targets() -> None:
-    from test_dnd2024_failed_d20_windows import _combat, _sheet, _to_actor
-
-    runtime = Dnd2024Runtime()
-    abilities = {
-        "str": 14, "dex": 10, "con": 13, "int": 8, "wis": 15, "cha": 12,
-    }
-    gm_sheet = _sheet(
-        runtime, "class:cleric", ["skill:medicine", "skill:persuasion"],
-        "equipment_package:cleric_a", abilities, 5,
-    )
-    ally_sheet = deepcopy(gm_sheet)
-    engine, instance = _combat(
-        runtime, {"gm": gm_sheet, "ally": ally_sheet}, rolls=[20, 15, 1],
-    )
-    _to_actor(engine, instance, "player:gm")
-    for uid in ("gm", "ally"):
-        sheet = instance.get_character_sheet(uid)
-        canonical = sheet["ruleset_character"]
-        canonical["resources"]["hp"] = 5
-        casting = canonical.setdefault("spellcasting", {}).setdefault("class", {})
-        prepared = casting.setdefault("prepared_spell_refs", [])
-        if "spell:mass_healing_word" not in prepared:
-            prepared.append("spell:mass_healing_word")
-        slots = casting.setdefault("slots_current", {})
-        slots["3"] = max(int(slots.get("3", 0) or 0), 1)
-        instance.set_character_sheet(uid, sheet)
-    _grant(instance, "gm")
-    cast = _apply(engine, instance, {
-        "intent_id": "mass-heal-1", "type": "cast_spell",
-        "expected_version": int(ruleset_runtime.state(instance)["version"]),
-        "submitted_by": "gm", "actor_id": "player:gm",
-        "spell_ref": "spell:mass_healing_word", "slot_level": 3,
-        "target_ids": ["player:gm", "player:ally"],
-    }, SequenceRng([1, 1]))
-    window = _pending(cast)
-    assert window is not None and window["surface"] == "spell_heal"
-    assert window["target_id"] == "player:gm"
-    assert window["rolls"] == [1, 1]
-    assert _canonical(instance, "gm")["resources"]["hp"] == 5
-    assert _canonical(instance, "ally")["resources"]["hp"] == 5
-
-    decided = _apply(
-        engine, instance,
-        _decision_intent(engine, instance, window, "spend", die_index=0),
-        SequenceRng([4, 2, 2]),
-    )
-    heals = [
-        event for event in decided["events"]
-        if event.get("type") == "resource.changed"
-        and event.get("resource") == "hp" and event.get("healing")
-        and "rider" not in event
-    ]
-    assert [(row["target_id"], row["rolls"]) for row in heals] == [
-        ("player:gm", [4, 1]), ("player:ally", [2, 2]),
-    ]
-    assert _canonical(instance, "gm")["resources"]["hp"] > 5
-    assert _canonical(instance, "ally")["resources"]["hp"] > 5
-    assert _canonical(instance, "gm")["heroic_inspiration"]["granted"] is False

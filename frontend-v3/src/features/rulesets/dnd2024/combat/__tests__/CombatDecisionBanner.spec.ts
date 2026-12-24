@@ -6,7 +6,8 @@ import { i18n } from '@/lib/i18n'
 function decision(extra: Record<string, unknown>) {
   return {
     decision_id: 'heroic-dec-1',
-    kind: 'heroic_inspiration_reroll',
+    kind: 'check_window',
+    window_code: 'heroic_inspiration',
     options: ['spend', 'decline'],
     ...extra,
   }
@@ -43,7 +44,8 @@ describe('CombatDecisionBanner Heroic Inspiration windows', () => {
       props: {
         decision: decision({
           decision_id: 'luck-dec-1',
-          kind: 'species_trait_reroll',
+          kind: 'check_window',
+          window_code: 'halfling_luck',
           source: 'species:halfling:luck',
           rolls: [15, 1], die_sides: [20, 20], selectable_indexes: [1],
         }),

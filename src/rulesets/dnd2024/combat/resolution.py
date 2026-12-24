@@ -96,11 +96,7 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 from src.rulesets.dnd2024.features.kinds import KIND_HANDLERS, KindContext
 from src.rulesets.dnd2024.features.models import FeatureCapability, SpellSlotCost
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION
-from .heroic_windows import (
-    HEROIC_REROLL_DECISION,
-    HEROIC_TRANSFER_DECISION,
-    SPECIES_TRAIT_REROLL_DECISION,
-)
+from .heroic_windows import HEROIC_TRANSFER_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effective_armor_class
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
@@ -196,28 +192,6 @@ class CombatResolutionMixin(
             )
             if waiver is not None:
                 roll, threshold = waiver
-                window = self._heroic_reroll_offer(
-                    instance,
-                    owner_actor_id=actor_id,
-                    rolls=[roll],
-                    die_sides=[6],
-                    roll_id=f"item-charge:{item_ref}:{instance_id}",
-                    surface="item_charge",
-                    settlement={
-                        "surface": "item_charge",
-                        "item_ref": item_ref,
-                        "instance_id": instance_id,
-                        "declared": declared,
-                        "threshold": threshold,
-                        "target_id": target_id,
-                        "consumable": bool(item.get("consumable")),
-                        "declaration": deepcopy(declaration),
-                        "selected": deepcopy(selected),
-                    },
-                )
-                if window is not None:
-                    events.append({"type": "dnd2024.decision.pending", **window})
-                    return events
                 waived = roll >= threshold
                 if waived:
                     spent = 0
@@ -1875,10 +1849,6 @@ class CombatResolutionMixin(
             return self._finish_savage_attacker(instance, combat, decision, intent, rng)
         if decision.get("kind") == POWER_WORD_HEAL_DECISION:
             return power_word_heal_decision_events(self, instance, combat, decision, str(intent.get("option") or ""))
-        if decision.get("kind") in {
-            HEROIC_REROLL_DECISION, SPECIES_TRAIT_REROLL_DECISION,
-        }:
-            return self._finish_heroic_reroll(instance, combat, decision, intent, rng)
         if decision.get("kind") == HEROIC_TRANSFER_DECISION:
             return self._finish_heroic_transfer(instance, combat, decision, intent)
 

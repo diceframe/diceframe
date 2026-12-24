@@ -6,7 +6,6 @@
   heroic_inspiration_unavailable: "heroic inspiration is not available"
   heroic_inspiration_die_index_invalid: "heroic inspiration die index is invalid"
   heroic_inspiration_transfer_owner_only: "only the assigned actor can resolve this Heroic Inspiration transfer"
-  heroic_inspiration_reroll_pending: "resolve the heroic inspiration reroll decision first"
   heroic_inspiration_window_unsupported: "this heroic inspiration window is not supported"
   heroic_inspiration_transfer_label: "Heroic Inspiration transfer"
   breath_weapon_unavailable: "this breath weapon is not available"
@@ -19,7 +18,4 @@
   breath_weapon_attack_unavailable: "the Attack action is no longer available"
   breath_weapon_pact_only: "the attacks left in this action are for your pact weapon only"
   species_trait_reroll_unavailable: "this species reroll is not available"
-  species_trait_reroll_pending: "resolve the Luck reroll decision first"
-  species_trait_reroll_die_index_invalid: "the selected die cannot be rerolled"
-  species_trait_reroll_window_unsupported: "this species reroll window is not supported"
 

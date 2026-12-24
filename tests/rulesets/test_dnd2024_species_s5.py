@@ -24,10 +24,7 @@ from src.rulesets.dnd2024.character.species_rules import (
     SpeciesTraitResolver,
     breath_weapon_dice,
 )
-from src.rulesets.dnd2024.combat.heroic_windows import (
-    HEROIC_REROLL_DECISION,
-    SPECIES_TRAIT_REROLL_DECISION,
-)
+from src.rulesets.dnd2024.combat.check_windows import CHECK_WINDOW_DECISION
 from src.rulesets.dnd2024.resting.engine import Dnd2024RestEngine
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
@@ -537,7 +534,8 @@ def test_halfling_luck_attack_natural_one_rerolls_and_uses_the_new_face() -> Non
     pending = _pending_events(batch)
     assert len(pending) == 1
     window = pending[0]
-    assert window["kind"] == SPECIES_TRAIT_REROLL_DECISION
+    assert window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "halfling_luck"
     assert window["surface"] == "attack_check"
     assert window["rolls"] == [1]
     assert window["die_sides"] == [20]
@@ -554,13 +552,14 @@ def test_halfling_luck_attack_natural_one_rerolls_and_uses_the_new_face() -> Non
         viewer_id="gm", viewer_is_gm=False,
     )
     assert len(projected) == 1
-    assert projected[0]["kind"] == SPECIES_TRAIT_REROLL_DECISION
+    assert projected[0]["kind"] == CHECK_WINDOW_DECISION
+    assert projected[0]["window_code"] == "halfling_luck"
     assert projected[0]["rolls"] == [1]
     assert projected[0]["selectable_indexes"] == [0]
     assert "settlement" not in projected[0]
     assert _reject(engine, instance, _attack_intent(
         instance, intent_id="attack-locked",
-    )) == t("rulesets.dnd2024.combat.engine.species_trait_reroll_pending")
+    )) == "resolve the pending check window first"
 
     decided = _submit(
         engine, instance,
@@ -668,7 +667,8 @@ def test_halfling_luck_on_ability_check_and_disadvantage_attack() -> None:
     }, SequenceRng([1]))
     window = _pending(batch)
     assert window is not None
-    assert window["kind"] == SPECIES_TRAIT_REROLL_DECISION
+    assert window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "halfling_luck"
     assert window["surface"] == "ability_check"
     decided = _submit(
         engine, instance,
@@ -726,7 +726,8 @@ def test_halfling_luck_on_saving_throw_and_death_save() -> None:
     }, SequenceRng([1]))
     window = _pending(batch)
     assert window is not None
-    assert window["kind"] == SPECIES_TRAIT_REROLL_DECISION
+    assert window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "halfling_luck"
     assert window["surface"] == "save_action"
     decided = _submit(
         engine, instance,
@@ -770,7 +771,8 @@ def test_halfling_luck_on_initiative_reroll_reorders_combat() -> None:
     }, SequenceRng([1, 2]))
     window = _pending(batch)
     assert window is not None
-    assert window["kind"] == SPECIES_TRAIT_REROLL_DECISION
+    assert window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "halfling_luck"
     assert window["surface"] == "initiative_check"
     assert window["rolls"] == [1]
     decided = _submit(
@@ -790,59 +792,23 @@ def test_halfling_luck_on_initiative_reroll_reorders_combat() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5. Heroic Inspiration and Luck are mutually exclusive on the same roll
+# 5. One window per roll: Luck dominates Heroic Inspiration on a natural 1
 # ---------------------------------------------------------------------------
 
 
-def test_luck_and_heroic_inspiration_windows_are_both_pending_and_exclusive() -> None:
-    engine, instance, _ = _started(_halfling_sheet("item:shortsword"))
-    _grant_hi(instance)
-    batch = _halfling_attack_natural_one(engine, instance)
-    pending = _pending_events(batch)
-    assert {event["kind"] for event in pending} == {
-        HEROIC_REROLL_DECISION, SPECIES_TRAIT_REROLL_DECISION,
-    }
-    assert len(pending) == 2
-    assert {event["surface"] for event in pending} == {"attack_check"}
-    assert {event["roll_id"] for event in pending} == {
-        next(event["roll_id"] for event in pending),
-    }
-    assert len({event["decision_id"] for event in pending}) == 2
-    assert len(_state(instance)["combat"]["pending_decisions"]) == 2
-    resolution = [a for a in engine.available_intents(instance, "gm")
-                  if a.get("type") == "decision.resolve"]
-    assert resolution and len(resolution[0]["decisions"]) == 2
-
-    heroic = next(e for e in pending if e["kind"] == HEROIC_REROLL_DECISION)
-    luck = next(e for e in pending if e["kind"] == SPECIES_TRAIT_REROLL_DECISION)
-    decided = _submit(
-        engine, instance,
-        _decision_intent(instance, heroic, "spend", die_index=0),
-        SequenceRng([15, 3]),
-    )
-    check = _of_type(decided, "check.resolved")[0]
-    assert check["natural"] == 15 and check["success"] is True
-    assert check["roll_id"].endswith("-hi")
-    assert check["rerolled_rolls"] == [1]
-    cleared = _of_type(decided, "dnd2024.decision.cleared")
-    assert {event["decision_id"] for event in cleared} == {
-        heroic["decision_id"], luck["decision_id"],
-    }
-    assert next(e for e in cleared if e["decision_id"] == luck["decision_id"])["option"] == "superseded"
-    spent = _of_type(decided, "dnd2024.heroic_inspiration.spent")
-    assert [event["window_id"] for event in spent] == [heroic["window_id"]]
-    assert _canon(instance)["heroic_inspiration"] == {
-        "granted": False, "source": "",
-    }
-    assert _state(instance)["combat"]["pending_decisions"] == []
-
-
-def test_luck_spend_clears_heroic_window_without_consuming_inspiration() -> None:
+def test_luck_window_replaces_heroic_window_on_the_same_natural_one() -> None:
     engine, instance, _ = _started(_halfling_sheet("item:shortsword"))
     _grant_hi(instance)
     pending = _pending_events(_halfling_attack_natural_one(engine, instance))
-    heroic = next(e for e in pending if e["kind"] == HEROIC_REROLL_DECISION)
-    luck = next(e for e in pending if e["kind"] == SPECIES_TRAIT_REROLL_DECISION)
+    # Both held and natural 1: one free Luck window; Heroic Inspiration is not
+    # offered for the same reroll.
+    assert len(pending) == 1
+    luck = pending[0]
+    assert luck["kind"] == CHECK_WINDOW_DECISION
+    assert luck["window_code"] == "halfling_luck"
+    assert luck["source"] == "species:halfling:luck"
+    assert luck["rolls"] == [1]
+    assert luck["selectable_indexes"] == [0]
     decided = _submit(
         engine, instance,
         _decision_intent(instance, luck, "spend", die_index=0),
@@ -853,41 +819,6 @@ def test_luck_spend_clears_heroic_window_without_consuming_inspiration() -> None
     assert check["roll_id"].endswith("-lk")
     assert check["rerolled_rolls"] == [1]
     assert check["rerolled_by"] == "species:halfling:luck"
-    cleared = _of_type(decided, "dnd2024.decision.cleared")
-    assert {event["decision_id"] for event in cleared} == {
-        heroic["decision_id"], luck["decision_id"],
-    }
-    assert _of_type(decided, "dnd2024.heroic_inspiration.spent") == []
-    assert _canon(instance)["heroic_inspiration"] == {
-        "granted": True, "source": "heroic_warrior",
-    }
-    # Heroic Inspiration is still held, so the hit opens its own damage window
-    # on the later damage roll; the original attack-roll window is gone.
-    remaining = _state(instance)["combat"]["pending_decisions"]
-    assert len(remaining) == 1
-    assert remaining[0]["kind"] == HEROIC_REROLL_DECISION
-    assert remaining[0]["surface"] == "hit_damage"
-    assert remaining[0]["decision_id"] not in {
-        heroic["decision_id"], luck["decision_id"],
-    }
-
-
-def test_declining_luck_still_clears_the_heroic_sibling_and_keeps_it_held() -> None:
-    engine, instance, _ = _started(_halfling_sheet("item:shortsword"))
-    _grant_hi(instance)
-    pending = _pending_events(_halfling_attack_natural_one(engine, instance))
-    heroic = next(e for e in pending if e["kind"] == HEROIC_REROLL_DECISION)
-    luck = next(e for e in pending if e["kind"] == SPECIES_TRAIT_REROLL_DECISION)
-    decided = _submit(
-        engine, instance,
-        _decision_intent(instance, luck, "decline"), SequenceRng([]),
-    )
-    check = _of_type(decided, "check.resolved")[0]
-    assert check["natural"] == 1 and check["success"] is False
-    cleared = _of_type(decided, "dnd2024.decision.cleared")
-    assert {event["decision_id"] for event in cleared} == {
-        heroic["decision_id"], luck["decision_id"],
-    }
     assert _of_type(decided, "dnd2024.heroic_inspiration.spent") == []
     assert _canon(instance)["heroic_inspiration"] == {
         "granted": True, "source": "heroic_warrior",
@@ -895,34 +826,49 @@ def test_declining_luck_still_clears_the_heroic_sibling_and_keeps_it_held() -> N
     assert _state(instance)["combat"]["pending_decisions"] == []
 
 
-def test_non_one_roll_offers_only_the_heroic_window_for_a_halfling_holder() -> None:
+def test_declining_luck_keeps_natural_one_and_heroic_inspiration_held() -> None:
     engine, instance, _ = _started(_halfling_sheet("item:shortsword"))
     _grant_hi(instance)
-    batch = _submit(
-        engine, instance, _attack_intent(instance, intent_id="attack-12"),
-        SequenceRng([12]),
-    )
-    pending = _pending_events(batch)
-    assert [event["kind"] for event in pending] == [HEROIC_REROLL_DECISION]
-
-
-def test_stale_luck_window_cannot_be_resolved_after_sibling_clears_it() -> None:
-    engine, instance, _ = _started(_halfling_sheet("item:shortsword"))
-    _grant_hi(instance)
-    pending = _pending_events(_halfling_attack_natural_one(engine, instance))
-    heroic = next(e for e in pending if e["kind"] == HEROIC_REROLL_DECISION)
-    luck = next(e for e in pending if e["kind"] == SPECIES_TRAIT_REROLL_DECISION)
-    _submit(
+    luck = _pending(_halfling_attack_natural_one(engine, instance))
+    assert luck is not None and luck["window_code"] == "halfling_luck"
+    decided = _submit(
         engine, instance,
-        _decision_intent(instance, heroic, "spend", die_index=0),
+        _decision_intent(instance, luck, "decline"), SequenceRng([]),
+    )
+    check = _of_type(decided, "check.resolved")[0]
+    assert check["natural"] == 1 and check["success"] is False
+    assert _of_type(decided, "dnd2024.heroic_inspiration.spent") == []
+    assert _canon(instance)["heroic_inspiration"] == {
+        "granted": True, "source": "heroic_warrior",
+    }
+    assert _state(instance)["combat"]["pending_decisions"] == []
+
+
+def test_heroic_inspiration_offers_only_on_failed_d20_tests() -> None:
+    # A successful attack does not open the Heroic Inspiration window even
+    # while the player holds it (a must-use-new reroll could only hurt).
+    engine, instance, _ = _started(_halfling_sheet("item:shortsword"))
+    _grant_hi(instance)
+    hit = _submit(
+        engine, instance, _attack_intent(instance, intent_id="attack-hit"),
         SequenceRng([15, 3]),
     )
-    error = _reject(
-        engine, instance,
-        _decision_intent(instance, luck, "spend", die_index=0,
-                         intent_id="stale-luck"),
+    assert _pending_events(hit) == []
+    assert _of_type(hit, "check.resolved")[0]["success"] is True
+    assert _canon(instance)["heroic_inspiration"]["granted"] is True
+
+    # A miss does open it, as the heroic reroll window in check_window form.
+    engine2, instance2, _ = _started(_halfling_sheet("item:shortsword"))
+    _grant_hi(instance2)
+    miss = _submit(
+        engine2, instance2, _attack_intent(instance2, intent_id="attack-miss"),
+        SequenceRng([2, 3]),
     )
-    assert "decision" in error.lower()
-    assert _canon(instance)["heroic_inspiration"] == {
-        "granted": False, "source": "",
-    }
+    pending = _pending_events(miss)
+    assert len(pending) == 1
+    window = pending[0]
+    assert window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "heroic_inspiration"
+    assert window["source"] == "heroic_warrior"
+    assert window["surface"] == "attack_check"
+    assert window["rolls"] == [2]

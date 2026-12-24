@@ -19,8 +19,11 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
-const isHeroicReroll = computed(() => props.decision.kind === 'heroic_inspiration_reroll')
-const isLuckReroll = computed(() => props.decision.kind === 'species_trait_reroll')
+const rerollWindowCode = computed(() => (
+  props.decision.kind === 'check_window' ? String(props.decision.window_code || '') : ''
+))
+const isHeroicReroll = computed(() => rerollWindowCode.value === 'heroic_inspiration')
+const isLuckReroll = computed(() => rerollWindowCode.value === 'halfling_luck')
 const isReroll = computed(() => isHeroicReroll.value || isLuckReroll.value)
 const isHeroicTransfer = computed(() => props.decision.kind === 'heroic_inspiration_transfer')
 const heroicRolls = computed<number[]>(() => (

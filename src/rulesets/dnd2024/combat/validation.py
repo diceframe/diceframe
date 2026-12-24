@@ -127,11 +127,7 @@ from .validation_move_grant import move_grant_distance, validate_grant_move
 from .validation_multiattack import validate_multiattack_action, validate_save_action
 from ..statblock_validation import validate_enemy_profiles
 from src.localization.messages import t
-from .heroic_windows import (
-    HEROIC_REROLL_DECISION,
-    HEROIC_TRANSFER_DECISION,
-    SPECIES_TRAIT_REROLL_DECISION,
-)
+from .heroic_windows import HEROIC_TRANSFER_DECISION
 
 
 _TURN_DECISION_ERRORS = {
@@ -321,8 +317,7 @@ class CombatValidationMixin(
             if not (
                 isinstance(pending_decision, dict)
                 and pending_decision.get("kind") in {
-                    HEROIC_REROLL_DECISION, SPECIES_TRAIT_REROLL_DECISION,
-                    HEROIC_TRANSFER_DECISION,
+                    CHECK_WINDOW_DECISION, HEROIC_TRANSFER_DECISION,
                 }
             ):
                 raise CombatIntentError("combat is not active")
@@ -494,11 +489,6 @@ class CombatValidationMixin(
                     raise CombatIntentError(
                         "only the assigned actor can resolve this spell decision"
                     )
-                return
-            if decision.get("kind") in {
-                HEROIC_REROLL_DECISION, SPECIES_TRAIT_REROLL_DECISION,
-            }:
-                self._validate_heroic_reroll(instance, combat, decision, intent)
                 return
             if decision.get("kind") == HEROIC_TRANSFER_DECISION:
                 self._validate_heroic_transfer(instance, combat, decision, intent)
@@ -798,10 +788,6 @@ class CombatValidationMixin(
         if intent_type in {"decision.resolve", "combat.message"}:
             return ""
         pending_kinds = {row.get("kind") for row in combat.get("pending_decisions", [])}
-        if HEROIC_REROLL_DECISION in pending_kinds:
-            return t("rulesets.dnd2024.combat.engine.heroic_inspiration_reroll_pending")
-        if SPECIES_TRAIT_REROLL_DECISION in pending_kinds:
-            return t("rulesets.dnd2024.combat.engine.species_trait_reroll_pending")
         return next(
             (message for kind, message in _TURN_DECISION_ERRORS.items() if kind in pending_kinds),
             "",

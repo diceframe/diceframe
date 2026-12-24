@@ -1,9 +1,10 @@
 """S2-HI Heroic Inspiration consumption, post-roll reroll windows and transfer.
 
-Heroic Inspiration is a character-scoped flag.  Spending it rerolls one die of
-an already-rolled group and *must use the new face*.  The window is a pending
-decision (``heroic_inspiration_reroll``) offered after the dice are known and
-before any consequence lands; declining is byte-identical to the original
+Heroic Inspiration is a character-scoped flag.  Spending it rerolls one d20 of
+an already-rolled group and *must use the new face*.  The window is an ordinary
+``check_window`` pending decision (window codes ``heroic_inspiration`` and
+``halfling_luck``) offered after a failed D20 Test (or a natural 1 for Luck)
+and before any consequence lands; declining is byte-identical to the original
 straight-through path (the pending/cleared pair aside).
 
 The overflow transfer is the optional ``heroic_inspiration_transfer`` pending
@@ -11,9 +12,10 @@ decision: it never blocks a rest or turn, and an AI-controlled holder declines
 it deterministically.
 
 This module is a leaf mixin: it holds the window lifecycle, the dice
-recomputation helpers and the per-surface finishers.  Roll sites only call
-``_heroic_reroll_offer``; they never hand-write spend events or bypass the
-shared grant helper.
+recomputation helpers and the per-surface finishers.  Roll sites only call the surface wrappers
+around ``_d20_reroll_offer``; they never hand-write spend events or bypass the
+shared grant helper.  Only D20 Tests qualify: damage, healing, charge and hit
+dice are deliberately out of scope.
 """
 
 from __future__ import annotations
@@ -25,7 +27,6 @@ from src.engine.dice_identity import dice_for
 from src.engine.player_control import is_ai_controlled
 from src.localization.messages import t
 from src.rulesets.dnd2024.character.builder import ability_modifier
-from src.rulesets.dnd2024.character.item_targets import item_definition_id
 from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.features.attack_declarations import unarmed_option
 
@@ -43,14 +44,13 @@ from .primitives import (
     save_action_target_ids,
     world_minutes,
 )
+from .check_windows import CHECK_WINDOW_DECISION
 from .initiative import initiative_choices
 from .reaction_spells import attack_is_ranged
 from .visibility import public_pending_decisions
 from ..surprise import surprise_event
 
-HEROIC_REROLL_DECISION = "heroic_inspiration_reroll"
 HEROIC_TRANSFER_DECISION = "heroic_inspiration_transfer"
-SPECIES_TRAIT_REROLL_DECISION = "species_trait_reroll"
 
 
 def _intent_field(intent: dict[str, Any], key: str, default: Any = None) -> Any:
@@ -86,7 +86,6 @@ class CombatHeroicInspirationMixin:
         _heroic_finish_skill_check: Any
         _heroic_finish_concentration: Any
         _heroic_finish_repeat_save: Any
-        _heroic_finish_spell_heal: Any
         _hit_reaction_offer: Any
         _hit_settlement_events: Any
         _hit_trigger_offer: Any
@@ -103,8 +102,6 @@ class CombatHeroicInspirationMixin:
         _turn_slots: Any
         _turn_start_events: Any
         _unarmed_option_events: Any
-        bundle: Any
-
         bundle: Any
 
         def read_state(self, instance: Any) -> dict[str, Any]: ...
@@ -152,50 +149,85 @@ class CombatHeroicInspirationMixin:
 
     # ------------------------------------------------------------ offer / finish
 
-    def _build_reroll_offer(
+    def _d20_reroll_offer(
         self,
         instance: Any,
-        *,
         owner_actor_id: str,
-        source: str,
-        kind: str,
-        prefix: str,
-        selectable_indexes: list[int],
+        *,
         rolls: list[int],
-        die_sides: list[int],
         roll_id: str,
         surface: str,
         settlement: dict[str, Any],
         check: dict[str, Any] | None = None,
-        damage_event: dict[str, Any] | None = None,
         target_id: str = "",
+        allow_inspiration: bool = True,
+        natural: int | None = None,
     ) -> dict[str, Any] | None:
-        """Shared decision payload for the Heroic and Luck reroll windows."""
+        """The single post-roll d20 reroll window for one rolled group.
 
-        if not rolls or not roll_id or len(die_sides) != len(rolls):
+        Only a human-controlled player character rolling their own d20 group
+        qualifies.  The window is a ``check_window`` decision in the same
+        family as the class-feature post-roll windows.  Halfling Luck wins over
+        Heroic Inspiration when both could apply to the same natural 1: it
+        rerolls the same die for free, so the inspiration is not offered for
+        that roll.  Heroic Inspiration itself only opens when
+        ``allow_inspiration`` says the outcome is a failure (rerolling a
+        success with a must-use-new face is strictly worse).
+        """
+
+        if not rolls or not roll_id:
             return None
-        actor_kind_value, raw_uid = _actor_kind(str(owner_actor_id))
-        if actor_kind_value != "player" or not raw_uid:
+        owner = str(owner_actor_id or "")
+        kind_value, raw_uid = _actor_kind(owner)
+        if kind_value != "player" or not raw_uid:
             return None
-        # ``roll_id`` numbers restarts inside each intent batch, so the same
-        # attack roll id comes back on a later turn.  The state version at
-        # offer time makes the window id unique per roll instance without a
-        # clock or mutable counter; the spent ledger keys on it.
+        # A Halfling's Luck looks at the natural die of the D20 Test: the kept
+        # face under advantage/disadvantage (and the raw d20 before a floor).
+        effective = natural
+        if effective is None and isinstance(check, dict):
+            value = check.get("natural")
+            if isinstance(value, int) and not isinstance(value, bool):
+                effective = value
+        if effective is None:
+            effective = self._heroic_natural(check or {}, rolls)
+        natural_ones = [
+            index for index, value in enumerate(rolls) if int(value) == 1
+        ]
+        code = ""
+        source = ""
+        selectable: list[int] = []
+        if effective == 1:
+            source = self._luck_reroll_source(instance, owner) or ""
+            if source:
+                code = "halfling_luck"
+                selectable = natural_ones or [0]
+        if not code and allow_inspiration:
+            source = self._heroic_holder_source(instance, owner) or ""
+            if source:
+                code = "heroic_inspiration"
+                selectable = list(range(len(rolls)))
+        if not code:
+            return None
+        # ``roll_id`` restarts inside each intent batch, so the state version
+        # makes the window id unique per roll instance; the spent ledger keys
+        # on it.
         state_version = int((self.read_state(instance) or {}).get("version", 0) or 0)
-        decision_id = f"{prefix}:{state_version}:{roll_id}:{raw_uid}"
+        decision_id = f"check-window:{code}:{state_version}:{roll_id}:{raw_uid}"
         decision: dict[str, Any] = {
             "decision_id": decision_id,
-            "kind": kind,
+            "kind": CHECK_WINDOW_DECISION,
             "surface": surface,
+            "window_code": code,
             "roll_id": roll_id,
             "window_id": decision_id,
-            "window_owner_id": str(owner_actor_id),
-            "actor_id": str(owner_actor_id),
+            "window_owner_id": owner,
+            "actor_id": owner,
+            "attacker_id": owner,
             "assigned_to": raw_uid,
             "options": ["spend", "decline"],
             "rolls": [int(value) for value in rolls],
-            "die_sides": [int(value) for value in die_sides],
-            "selectable_indexes": selectable_indexes,
+            "die_sides": [20] * len(rolls),
+            "selectable_indexes": selectable,
             "source": source,
             "settlement": deepcopy(settlement),
         }
@@ -203,95 +235,7 @@ class CombatHeroicInspirationMixin:
             decision["target_id"] = str(target_id)
         if check is not None:
             decision["check"] = deepcopy(check)
-        if damage_event is not None:
-            decision["damage_event"] = deepcopy(damage_event)
         return decision
-
-    def _heroic_reroll_offer(
-        self,
-        instance: Any,
-        *,
-        owner_actor_id: str,
-        rolls: list[int],
-        die_sides: list[int],
-        roll_id: str,
-        surface: str,
-        settlement: dict[str, Any],
-        check: dict[str, Any] | None = None,
-        damage_event: dict[str, Any] | None = None,
-        target_id: str = "",
-    ) -> dict[str, Any] | None:
-        source = self._heroic_holder_source(instance, owner_actor_id)
-        if source is None:
-            return None
-        return self._build_reroll_offer(
-            instance,
-            owner_actor_id=owner_actor_id,
-            source=source,
-            kind=HEROIC_REROLL_DECISION,
-            prefix="heroic-reroll",
-            selectable_indexes=list(range(len(rolls))),
-            rolls=rolls,
-            die_sides=die_sides,
-            roll_id=roll_id,
-            surface=surface,
-            settlement=settlement,
-            check=check,
-            damage_event=damage_event,
-            target_id=target_id,
-        )
-
-    def _luck_reroll_source(self, instance: Any, actor_id: Any) -> str | None:
-        """The species ``d20_test`` natural-1 reroll source for a human player."""
-
-        kind, raw_id = _actor_kind(str(actor_id or ""))
-        if kind != "player" or raw_id not in getattr(instance, "players", {}):
-            return None
-        if is_ai_controlled(instance, raw_id):
-            return None
-        sheet = instance.get_character_sheet(raw_id)
-        canonical = (sheet or {}).get("ruleset_character")
-        if not isinstance(canonical, dict):
-            return None
-        source = SpeciesTraitResolver(self.bundle).luck_reroll_source(canonical)
-        return source or None
-
-    def _luck_reroll_offer(
-        self,
-        instance: Any,
-        *,
-        owner_actor_id: str,
-        rolls: list[int],
-        die_sides: list[int],
-        roll_id: str,
-        surface: str,
-        settlement: dict[str, Any],
-        check: dict[str, Any] | None = None,
-        damage_event: dict[str, Any] | None = None,
-        target_id: str = "",
-    ) -> dict[str, Any] | None:
-        source = self._luck_reroll_source(instance, owner_actor_id)
-        if source is None:
-            return None
-        selectable = [
-            index for index, value in enumerate(rolls) if int(value) == 1
-        ] or list(range(len(rolls)))
-        return self._build_reroll_offer(
-            instance,
-            owner_actor_id=owner_actor_id,
-            source=source,
-            kind=SPECIES_TRAIT_REROLL_DECISION,
-            prefix="species-reroll",
-            selectable_indexes=selectable,
-            rolls=rolls,
-            die_sides=die_sides,
-            roll_id=roll_id,
-            surface=surface,
-            settlement=settlement,
-            check=check,
-            damage_event=damage_event,
-            target_id=target_id,
-        )
 
     def _reroll_offers(
         self,
@@ -308,120 +252,96 @@ class CombatHeroicInspirationMixin:
         target_id: str = "",
         natural: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Post-roll reroll windows for one rolled face group.
+        """Surface wrappers funnel here: at most one reroll window per roll."""
 
-        Heroic Inspiration can reroll any die while held; the species
-        ``d20_test`` trait (Halfling Luck) only opens on a natural 1 and never
-        spends Heroic Inspiration.  Both windows may be pending for the same
-        roll; resolving either one clears the sibling so the check is rerolled
-        at most once.
-        """
-
-        windows: list[dict[str, Any]] = []
-        heroic = self._heroic_reroll_offer(
+        del die_sides, damage_event
+        if surface == "initiative_check":
+            allow_inspiration = True
+        else:
+            allow_inspiration = not bool((check or {}).get("success", False))
+        window = self._d20_reroll_offer(
             instance,
-            owner_actor_id=owner_actor_id,
+            owner_actor_id,
             rolls=rolls,
-            die_sides=die_sides,
             roll_id=roll_id,
             surface=surface,
             settlement=settlement,
             check=check,
-            damage_event=damage_event,
             target_id=target_id,
+            allow_inspiration=allow_inspiration,
+            natural=natural,
         )
-        if heroic is not None:
-            windows.append(heroic)
-        if natural is None:
-            raw_natural = (check or {}).get("natural")
-            if isinstance(raw_natural, int) and not isinstance(raw_natural, bool):
-                natural = raw_natural
-            else:
-                natural = self._heroic_natural(check or {}, rolls)
-        if natural == 1:
-            luck = self._luck_reroll_offer(
-                instance,
-                owner_actor_id=owner_actor_id,
-                rolls=rolls,
-                die_sides=die_sides,
-                roll_id=roll_id,
-                surface=surface,
-                settlement=settlement,
-                check=check,
-                damage_event=damage_event,
-                target_id=target_id,
-            )
-            if luck is not None:
-                windows.append(luck)
-        return windows
+        return [window] if window is not None else []
 
-    def _clear_conflicting_reroll_windows(
-        self, combat: dict[str, Any], decision: dict[str, Any],
-    ) -> list[dict[str, Any]]:
-        """Clear a sibling Heroic Inspiration / Luck window for the same roll."""
+    def _luck_reroll_source(self, instance: Any, actor_id: Any) -> str | None:
+        """The species ``d20_test`` natural-1 reroll source for a human player."""
 
-        decision_id = str(decision.get("decision_id") or "")
-        roll_id = str(decision.get("roll_id") or "")
-        owner = str(
-            decision.get("window_owner_id") or decision.get("actor_id") or ""
-        )
-        if not roll_id:
-            return []
-        events: list[dict[str, Any]] = []
-        for item in combat.get("pending_decisions") or []:
-            if not isinstance(item, dict):
-                continue
-            if str(item.get("decision_id") or "") == decision_id:
-                continue
-            if item.get("kind") not in {
-                HEROIC_REROLL_DECISION, SPECIES_TRAIT_REROLL_DECISION,
-            }:
-                continue
-            if str(item.get("roll_id") or "") != roll_id:
-                continue
-            if str(item.get("window_owner_id") or item.get("actor_id") or "") != owner:
-                continue
-            events.append({
-                "type": "dnd2024.decision.cleared",
-                "decision_id": str(item.get("decision_id") or ""),
-                "option": "superseded",
-            })
-        return events
+        kind, raw_id = _actor_kind(str(actor_id or ""))
+        if kind != "player" or raw_id not in getattr(instance, "players", {}):
+            return None
+        if is_ai_controlled(instance, raw_id):
+            return None
+        sheet = instance.get_character_sheet(raw_id)
+        canonical = (sheet or {}).get("ruleset_character")
+        if not isinstance(canonical, dict):
+            return None
+        source = SpeciesTraitResolver(self.bundle).luck_reroll_source(canonical)
+        return source or None
 
-    def _validate_heroic_reroll(
-        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
-        intent: dict[str, Any],
+    @staticmethod
+    def _default_reroll_index(decision: dict[str, Any]) -> int:
+        """The die the window preselects.
+
+        A natural-1 face is the only legal Luck target; otherwise replacing
+        the lowest d20 is weakly dominant under advantage and disadvantage
+        alike (the higher kept die is never discarded, and the lower needs
+        more help).
+        """
+
+        rolls = [int(value) for value in decision.get("rolls") or []]
+        selectable = [int(item) for item in decision.get("selectable_indexes") or []]
+        if not rolls:
+            return 0
+        if str(decision.get("window_code") or "") == "halfling_luck":
+            return selectable[0] if selectable else 0
+        lowest = min(rolls)
+        return rolls.index(lowest)
+
+    def _validate_reroll_window(
+        self, instance: Any, decision: dict[str, Any], intent: dict[str, Any],
     ) -> None:
-        del combat
         option = str(_intent_field(intent, "option") or "")
         if option != "spend":
             return
         owner = str(decision.get("window_owner_id") or "")
-        if decision.get("kind") == SPECIES_TRAIT_REROLL_DECISION:
+        code = str(decision.get("window_code") or "")
+        if code == "halfling_luck":
             if self._luck_reroll_source(instance, owner) is None:
                 raise CombatIntentError(
                     t("rulesets.dnd2024.combat.engine.species_trait_reroll_unavailable")
                 )
+        elif self._heroic_holder_source(instance, owner) is None:
+            raise CombatIntentError(t("rulesets.dnd2024.combat.engine.heroic_inspiration_unavailable"))
+        rolls = [int(value) for value in decision.get("rolls") or []]
+        index = _intent_field(intent, "die_index", self._default_reroll_index(decision))
+        message = t("rulesets.dnd2024.combat.engine.heroic_inspiration_die_index_invalid")
+        if code == "halfling_luck":
             selectable = [
                 int(item) for item in (decision.get("selectable_indexes") or [])
-            ] or list(range(len(decision.get("rolls") or [])))
-            default_index = selectable[0] if selectable else 0
-            index = _intent_field(intent, "die_index", default_index)
+            ]
             if (
                 isinstance(index, bool)
                 or not isinstance(index, int)
                 or index not in selectable
             ):
-                raise CombatIntentError(
-                    t("rulesets.dnd2024.combat.engine.species_trait_reroll_die_index_invalid")
-                )
+                raise CombatIntentError(message)
             return
-        if self._heroic_holder_source(instance, owner) is None:
-            raise CombatIntentError(t("rulesets.dnd2024.combat.engine.heroic_inspiration_unavailable"))
-        index = _intent_field(intent, "die_index", 0)
-        count = len(decision.get("rolls") or [])
-        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < count:
-            raise CombatIntentError(t("rulesets.dnd2024.combat.engine.heroic_inspiration_die_index_invalid"))
+        if (
+            isinstance(index, bool)
+            or not isinstance(index, int)
+            or not 0 <= index < len(rolls)
+        ):
+            raise CombatIntentError(message)
 
     def _validate_heroic_transfer(
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
@@ -499,18 +419,17 @@ class CombatHeroicInspirationMixin:
             }
         return None
 
-    def _finish_heroic_reroll(
+    def _finish_reroll_window(
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
         intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
         option = str(_intent_field(intent, "option") or "")
-        is_luck = decision.get("kind") == SPECIES_TRAIT_REROLL_DECISION
+        is_luck = str(decision.get("window_code") or "") == "halfling_luck"
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.decision.cleared",
             "decision_id": decision["decision_id"],
             "option": option,
         }]
-        events.extend(self._clear_conflicting_reroll_windows(combat, decision))
         owner = str(decision.get("window_owner_id") or decision.get("actor_id") or "")
         source = (
             self._luck_reroll_source(instance, owner)
@@ -529,31 +448,30 @@ class CombatHeroicInspirationMixin:
         die_sides = [int(value) for value in decision.get("die_sides") or []]
         rolls = list(old_rolls)
         spent = option == "spend"
-        selectable = [
-            int(item) for item in (decision.get("selectable_indexes") or [])
-        ]
-        default_index = (selectable[0] if selectable else 0) if is_luck else 0
-        die_index = _intent_field(intent, "die_index", default_index) if spent else None
+        default_index = self._default_reroll_index(decision)
+        raw_index = (
+            _intent_field(intent, "die_index", default_index)
+            if spent else default_index
+        )
+        message = t(
+            "rulesets.dnd2024.combat.engine.heroic_inspiration_die_index_invalid"
+        )
+        if isinstance(raw_index, bool) or not isinstance(raw_index, int):
+            raise CombatIntentError(message)
+        die_index = raw_index
         if spent:
-            message = t(
-                "rulesets.dnd2024.combat.engine.species_trait_reroll_die_index_invalid"
-                if is_luck
-                else "rulesets.dnd2024.combat.engine.heroic_inspiration_die_index_invalid"
-            )
-            index = (
-                die_index
-                if isinstance(die_index, int) and not isinstance(die_index, bool)
-                else None
-            )
-            if index is None:
-                raise CombatIntentError(message)
             if is_luck:
-                if index not in selectable:
+                selectable = [
+                    int(item) for item in (decision.get("selectable_indexes") or [])
+                ]
+                if die_index not in selectable:
                     raise CombatIntentError(message)
-            elif not 0 <= index < len(rolls):
+            elif not 0 <= die_index < len(rolls):
+                raise CombatIntentError(message)
+            if die_index >= len(die_sides):
                 raise CombatIntentError(message)
             rng = dice_for(instance, rng, owner)
-            rolls[index] = int(rng.randint(1, die_sides[index]))
+            rolls[die_index] = int(rng.randint(1, die_sides[die_index]))
             if not is_luck:
                 events.append({
                     "type": "dnd2024.heroic_inspiration.spent",
@@ -605,23 +523,9 @@ class CombatHeroicInspirationMixin:
             return self._heroic_finish_repeat_save(
                 instance, combat, decision, events, reroll, rng,
             )
-        if surface == "hit_damage":
-            return self._heroic_finish_hit_damage(
-                instance, combat, decision, events, reroll, rng,
-            )
-        if surface == "spell_heal":
-            return self._heroic_finish_spell_heal(
-                instance, combat, decision, events, reroll, rng,
-            )
-        if surface == "item_charge":
-            return self._heroic_finish_item_charge(
-                instance, combat, decision, events, reroll, rng,
-            )
         raise CombatIntentError(
             t(
-                "rulesets.dnd2024.combat.engine.species_trait_reroll_window_unsupported"
-                if is_luck
-                else "rulesets.dnd2024.combat.engine.heroic_inspiration_window_unsupported"
+                "rulesets.dnd2024.combat.engine.heroic_inspiration_window_unsupported"
             )
         )
 
@@ -684,29 +588,6 @@ class CombatHeroicInspirationMixin:
         if reroll.get("luck"):
             event["rerolled_by"] = str(reroll.get("source") or "")
 
-    @staticmethod
-    def _heroic_node_dice_sides(node: Any) -> list[int]:
-        """Per-die sides of an AST node in roll order (mis-parsed dice fail closed)."""
-
-        sides: list[int] = []
-
-        def walk(item: Any) -> None:
-            if not isinstance(item, dict):
-                return
-            op = item.get("op")
-            if op == "dice":
-                formula = str(item.get("formula") or "")
-                if "d" not in formula:
-                    raise CombatIntentError("damage dice formula is invalid")
-                count_text, sides_text = formula.split("d", 1)
-                sides.extend([int(sides_text)] * int(count_text))
-            elif op in {"add", "subtract", "multiply", "min", "max"}:
-                for arg in item.get("args") or []:
-                    walk(arg)
-
-        walk(node)
-        return sides
-
     # ------------------------------------------------------------- attack d20
 
     def _attack_reroll_offers(
@@ -766,8 +647,6 @@ class CombatHeroicInspirationMixin:
             check["success"] = hit
             self._heroic_stamp_reroll(check, reroll, old_roll_id)
             settlement["crit_on_hit"] = upgraded
-            if not reroll.get("luck"):
-                settlement["heroic_spent"] = True
         actor = self._actor_view(instance, combat, str(settlement.get("actor_id") or ""))
         target = self._actor_view(instance, combat, str(settlement.get("target_id") or ""))
         weapon = deepcopy(settlement.get("weapon") or {})
@@ -814,7 +693,6 @@ class CombatHeroicInspirationMixin:
         horde_breaker = bool(settlement.get("horde_breaker"))
         die_floor = int(settlement.get("die_floor") or 0)
         from_attack_action = bool(settlement.get("from_attack_action"))
-        heroic_blocked = bool(settlement.get("heroic_spent"))
         if hit:
             option = unarmed_option(intent)
             if bool(weapon.get("unarmed")) and option in {"grapple", "shove"}:
@@ -828,7 +706,6 @@ class CombatHeroicInspirationMixin:
                         crit_on_hit=crit_on_hit, granted_by=granted_by,
                         horde_breaker=horde_breaker, die_floor=die_floor,
                         punch_and_grab=self._punch_and_grab_marker(intent),
-                        heroic_blocked=heroic_blocked,
                         rule_ctx=rule_ctx,
                     )
                     events.extend(damage_events)
@@ -851,7 +728,6 @@ class CombatHeroicInspirationMixin:
                     damage_formula=damage_formula, damage_type=damage_type,
                     crit_on_hit=crit_on_hit, granted_by=granted_by,
                     horde_breaker=horde_breaker, die_floor=die_floor,
-                    heroic_blocked=heroic_blocked,
                     rule_ctx=rule_ctx,
                 ))
         else:
@@ -1212,135 +1088,6 @@ class CombatHeroicInspirationMixin:
             *self._turn_start_events(instance, None, first, rng),
         ]
 
-    # --------------------------------------------------------------- hit damage
-
-    def _heroic_hit_damage_offer(
-        self, instance: Any, actor_id: str, check: dict[str, Any],
-        intent: dict[str, Any], damage_event: dict[str, Any],
-        tail_ctx: dict[str, Any], raw_damage: int,
-    ) -> dict[str, Any] | None:
-        rolls = [int(value) for value in damage_event.get("rolls") or []]
-        sides = list(tail_ctx.get("sides") or [])
-        if not rolls or len(sides) != len(rolls):
-            return None
-        check_roll_id = str(check.get("roll_id") or "")
-        roll_id = f"hit-damage:{check_roll_id}" if check_roll_id else ""
-        if not roll_id:
-            return None
-        settlement = {
-            "surface": "hit_damage",
-            "actor_id": str(actor_id),
-            "target_id": str(damage_event.get("target_id") or ""),
-            "raw_damage": int(raw_damage),
-            "damage_type": str(tail_ctx.get("damage_type") or ""),
-            "weapon": deepcopy(tail_ctx.get("weapon") or {}),
-            "check": deepcopy(check),
-            "intent": deepcopy(intent),
-            "tail": deepcopy({k: v for k, v in tail_ctx.items() if k != "weapon"}),
-        }
-        return self._heroic_reroll_offer(
-            instance,
-            owner_actor_id=str(actor_id),
-            rolls=rolls,
-            die_sides=sides,
-            roll_id=roll_id,
-            surface="hit_damage",
-            settlement=settlement,
-            damage_event=damage_event,
-            target_id=str(damage_event.get("target_id") or ""),
-        )
-
-    def _heroic_finish_hit_damage(
-        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
-        events: list[dict[str, Any]], reroll: dict[str, Any], rng: Any,
-    ) -> list[dict[str, Any]]:
-        settlement = deepcopy(decision.get("settlement") or {})
-        damage_event = deepcopy(decision.get("damage_event") or {})
-        actor_id = str(settlement.get("actor_id") or "")
-        target_id = str(settlement.get("target_id") or "")
-        actor = self._actor_view(instance, combat, actor_id)
-        target = self._actor_view(instance, combat, target_id)
-        weapon = deepcopy(settlement.get("weapon") or {})
-        check = deepcopy(settlement.get("check") or {})
-        intent = deepcopy(settlement.get("intent") or {})
-        tail_ctx = deepcopy(settlement.get("tail") or {})
-        damage = int(damage_event.get("amount", 0) or 0)
-        if reroll["spent"]:
-            old_roll_id = str(decision.get("roll_id") or "")
-            old_rolls = [int(value) for value in reroll["old_rolls"]]
-            rolls = [int(value) for value in reroll["rolls"]]
-            index = int(reroll["die_index"] or 0)
-            die_floor = int(tail_ctx.get("die_floor") or 0)
-            weapon_dice = int(tail_ctx.get("weapon_dice") or 0)
-            old_effective = int(old_rolls[index])
-            raw_new = int(rolls[index])
-            new_effective = (
-                max(raw_new, die_floor) if index < weapon_dice and die_floor > 0
-                else raw_new
-            )
-            rolls[index] = new_effective
-            delta = new_effective - old_effective
-            raw_damage = int(settlement.get("raw_damage") or 0) + delta
-            resisted_raw = max(0, raw_damage)
-            damage_type = str(settlement.get("damage_type") or "")
-            damage, resistance = self._resist_damage(target, resisted_raw, damage_type)
-            damage_event["rolls"] = rolls
-            damage_event["amount"] = damage
-            damage_event["delta"] = -damage
-            if resistance:
-                damage_event["resisted"] = True
-                damage_event["resistance"] = resistance
-            else:
-                damage_event.pop("resisted", None)
-                damage_event.pop("resistance", None)
-            if die_floor > 0 and weapon_dice > 0:
-                reconstructed: list[tuple[int, int]] = []
-                pool = list(tail_ctx.get("floored") or [])
-                raw_rolls: list[int] = []
-                for position in range(weapon_dice):
-                    value = int(rolls[position])
-                    raw_value = value
-                    if pool and int(pool[0][1]) == value and int(pool[0][0]) != value:
-                        raw_value = int(pool.pop(0)[0])
-                    raw_rolls.append(raw_value)
-                    if raw_value != value:
-                        reconstructed.append((raw_value, value))
-                if index < weapon_dice:
-                    raw_rolls[index] = raw_new
-                    effective_new = max(raw_new, die_floor)
-                    rolls[index] = effective_new
-                    damage_event["rolls"] = rolls
-                    # Amount recalculated with the effective floor face.
-                    rebuilt: list[tuple[int, int]] = []
-                    for position in range(weapon_dice):
-                        raw_value = raw_rolls[position]
-                        value = max(raw_value, die_floor)
-                        if raw_value != value:
-                            rebuilt.append((raw_value, value))
-                    floored_list = rebuilt
-                else:
-                    floored_list = reconstructed
-                if floored_list:
-                    damage_event["damage_die_floor"] = die_floor
-                    damage_event["floored_rolls"] = [
-                        [rolled, effective] for rolled, effective in floored_list
-                    ]
-                else:
-                    damage_event.pop("damage_die_floor", None)
-                    damage_event.pop("floored_rolls", None)
-            if index < weapon_dice:
-                weapon_rolls = list(tail_ctx.get("weapon_rolls") or [])
-                if index < len(weapon_rolls):
-                    weapon_rolls[index] = rolls[index]
-                tail_ctx["weapon_rolls"] = weapon_rolls
-            else:
-                tail_ctx["extra_total"] = int(tail_ctx.get("extra_total") or 0) + delta
-            self._heroic_stamp_reroll(damage_event, reroll, old_roll_id)
-        return [*events, *self._hit_settlement_tail(
-            instance, combat, actor, target, weapon, check, intent, rng,
-            damage_event, damage, tail_ctx,
-        )]
-
     def _hit_settlement_tail(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         target: dict[str, Any], weapon: dict[str, Any], check: dict[str, Any],
@@ -1391,83 +1138,3 @@ class CombatHeroicInspirationMixin:
             settle_attack_declarations=True,
             rule_ctx=rule_ctx, attack_melee=melee,
         )
-
-    # ------------------------------------------------------------- item charge
-
-    def _heroic_finish_item_charge(
-        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
-        events: list[dict[str, Any]], reroll: dict[str, Any], rng: Any,
-    ) -> list[dict[str, Any]]:
-        settlement = deepcopy(decision.get("settlement") or {})
-        actor_id = str(decision.get("actor_id") or decision.get("window_owner_id") or "")
-        actor = self._actor_view(instance, combat, actor_id)
-        roll = int(reroll["rolls"][0])
-        threshold = int(settlement.get("threshold") or 0)
-        declared = int(settlement.get("declared") or 0)
-        waived = roll >= threshold
-        spent_charges = 0 if waived else declared
-        charge_event: dict[str, Any] = {
-            "type": "dnd2024.item.charge_roll",
-            "actor_id": actor_id,
-            "item_ref": str(settlement.get("item_ref") or ""),
-            "instance_id": str(settlement.get("instance_id") or ""),
-            "declared": declared,
-            "roll": roll,
-            "threshold": threshold,
-            "waived": waived,
-        }
-        if reroll["spent"]:
-            self._heroic_stamp_reroll(
-                charge_event, reroll, str(decision.get("roll_id") or ""),
-            )
-        events.append(charge_event)
-        if spent_charges:
-            events.append({
-                "type": "dnd2024.item.charge_spent",
-                "actor_id": actor_id,
-                "item_ref": str(settlement.get("item_ref") or ""),
-                "instance_id": str(settlement.get("instance_id") or ""),
-                "amount": spent_charges,
-            })
-        item_ref = str(settlement.get("item_ref") or "")
-        instance_id = str(settlement.get("instance_id") or "")
-        target_id = str(settlement.get("target_id") or actor_id)
-        target = actor if target_id == actor_id else self._actor_view(
-            instance, combat, target_id,
-        )
-        declaration = settlement.get("declaration") or {}
-        if bool(settlement.get("consumable")):
-            events.append({
-                "type": "dnd2024.item.consumed",
-                "actor_id": actor_id,
-                "item_ref": item_ref, "instance_id": instance_id,
-                "amount": 1,
-            })
-        selected = settlement.get("selected")
-        if selected is not None:
-            events.extend(item_cast_events(
-                self, instance, combat, actor_id, selected, target_id, rng,
-                cast_fixed=declaration.get("cast_fixed"),
-            ))
-        else:
-            events.extend(activation_effect_events(
-                declaration, item_ref=item_ref, target_id=target_id,
-                source_actor_id=actor_id, target=target, rng=rng,
-                now_minute=world_minutes(instance),
-            ))
-        events.append({
-            "type": "dnd2024.item.activated",
-            "actor_id": actor_id,
-            "item_ref": item_ref, "instance_id": instance_id,
-            "target_id": target_id,
-            "cost": declaration.get("cost"),
-        })
-        item = self.bundle.get("item", item_definition_id(item_ref))
-        if isinstance(item, dict):
-            # 与直通路径同一条销毁判定，且排在全部效果之后：免收时
-            # ``spent_charges`` 为 0，辅助方法按既有契约不掷骰。
-            events.extend(self._destroy_check_events(
-                instance, actor_id, item_ref, item, instance_id,
-                charge_cost=spent_charges, rng=rng,
-            ))
-        return events
