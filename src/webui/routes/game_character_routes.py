@@ -467,6 +467,52 @@ async def api_game_rest_decide(request: web.Request) -> web.Response:
     return web.json_response(result, status=status)
 
 
+async def api_live_character_rest_pause(request: web.Request) -> web.Response:
+    """Pause one character's rest plan; the remaining minutes are kept."""
+
+    return await _api_live_character_rest_plan_action(request, "pause")
+
+
+async def api_live_character_rest_resume(request: web.Request) -> web.Response:
+    """Resume one character's paused rest plan from its remaining minutes."""
+
+    return await _api_live_character_rest_plan_action(request, "resume")
+
+
+async def _api_live_character_rest_plan_action(request: web.Request, action: str) -> web.Response:
+    gk = request.match_info["game_key"]
+    uid = request.match_info["user_id"]
+    api = _get_api(request)
+    inst = api.get_game_instance(gk)
+    if not inst:
+        return web.json_response(error_payload("webui.routes.game_character_routes.game_not_found", code="game_not_found"), status=404)
+    if not can_modify_character(
+        request.get("user_id", ""),
+        uid,
+        inst.gm_uid,
+        owner=bool(request.get("owner_authenticated", False)),
+    ):
+        return web.json_response(
+            error_payload("webui.routes.game_character_routes.forbidden_edit_character", code="forbidden_edit_character"), status=403
+        )
+    if action == "pause":
+        result = await api.ruleset_rest_pause_live(gk, uid)
+    else:
+        result = await api.ruleset_rest_resume_live(gk, uid)
+    await _broadcast_ruleset_change(request, gk, result)
+    code = declared_error_code(result)
+    status = (
+        200
+        if result.get("ok")
+        else 404
+        if code in {"GAME_NOT_FOUND", "CHARACTER_NOT_FOUND"}
+        else 409
+        if code == "REST_PLAN_NOT_ACTIVE"
+        else 422
+    )
+    return web.json_response(result, status=status)
+
+
 async def api_char_delete(request: web.Request) -> web.Response:
     denied = _require_confirmed_request(request)
     if denied is not None:

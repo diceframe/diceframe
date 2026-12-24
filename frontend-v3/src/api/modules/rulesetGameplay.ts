@@ -117,7 +117,11 @@ export interface PendingChoicesResponse {
   missing?: JsonRecord[]
 }
 
+export type RestVote = 'agree' | 'agree_abstain' | 'disagree'
+
 export interface RestSubmissionOptions {
+  /** Ballot cast by this request; omitted callers agree and join the rest. */
+  vote?: RestVote
   preparedSpells?: {
     prepared_spell_refs: string[]
     cantrip_refs?: string[]
@@ -265,6 +269,7 @@ export const rulesetGameplayApi = {
       expected_revision: expectedRevision,
       operation_id: operationId,
     }
+    if (options?.vote) body.vote = options.vote
     if (options?.preparedSpells) body.prepared_spells = options.preparedSpells
     if (options?.landTerrain) body.land_terrain = options.landTerrain
     if (options?.freeCast && Object.keys(options.freeCast).length) {
@@ -288,6 +293,18 @@ export const rulesetGameplayApi = {
       method: 'POST',
       body: JSON.stringify({ approve, operation_id: operationId }),
     }),
+
+  pauseRestPlan: (gameKey: string, userId: string) =>
+    api<JsonRecord>(
+      `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/rest/pause`,
+      { method: 'POST', body: '{}' },
+    ),
+
+  resumeRestPlan: (gameKey: string, userId: string) =>
+    api<JsonRecord>(
+      `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/rest/resume`,
+      { method: 'POST', body: '{}' },
+    ),
 
   ritualOptions: (gameKey: string, userId: string) =>
     api<JsonRecord>(

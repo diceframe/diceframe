@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 import secrets
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from src.engine import module_hooks
 from src.engine.modules import game_config
@@ -15,7 +16,13 @@ from src.engine.modules import ruleset_runtime
 from src.engine.world_events import advance_game_time
 from src.engine.world_state import clock_to_minutes, world_clock
 from src.webui.ruleset_draft_validation import validate_draft_shape
-from src.webui.ruleset_rest_projection import public_rest_session, saved_rest_session
+from src.webui.ruleset_rest_projection import (
+    REST_VOTES,
+    public_rest_session,
+    saved_rest_session,
+    session_votes,
+)
+import src.webui.rest_plans as rest_plans
 from src.localization.messages import t
 from src.webui.errors import error_payload
 
@@ -204,17 +211,35 @@ class _RestDurationError(ValueError):
     code = "REST_DURATION_INVALID"
 
 
-def _rest_duration(runtime: Any, rest: str) -> int:
-    """Minutes this rest consumes, as declared by the ruleset runtime.
+def _rest_duration(
+    runtime: Any, rest: str, character: dict[str, Any] | None = None,
+) -> int:
+    """Minutes this rest consumes for one character, as declared by the runtime.
 
-    A ruleset without the declaration models no elapsed time, so it advances
-    nothing: the rest still resolves exactly as it did before this slice.
+    A runtime that declares only a ruleset-wide ``rest_duration_minutes(rest)``
+    is still accepted; the character-aware form lets a species shorten only its
+    own rest without changing the party's value.  A ruleset without the
+    declaration models no elapsed time, so it advances nothing.
     """
 
     method = getattr(runtime, "rest_duration_minutes", None)
     if not callable(method):
         return 0
-    value = method(rest)
+    positional: list[Any]
+    try:
+        positional = [
+            parameter for parameter in inspect.signature(method).parameters.values()
+            if parameter.kind in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            )
+        ]
+    except (TypeError, ValueError):
+        positional = [None, None]
+    if len(positional) >= 2:
+        value = method(rest, character)
+    else:
+        value = method(rest)
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise _RestDurationError("rest duration must be a non-negative integer")
     return value
@@ -234,78 +259,28 @@ def _advance_rest_time(
         instance, minutes,
         advance_adventure_world=dependencies.advance_adventure_world,
     )
-    # Rest crosses hours: any field buff whose printed minute has passed must
-    # go now, not wait for the next action.  The ruleset exposes one opaque
-    # sweep, so this shared service never learns a concrete ruleset's events.
     rule = dependencies.load_rule_for_game(instance)
     runtime = (
         dependencies.ruleset_registry.resolve(rule.template)
         if rule is not None else None
     )
+    # 时钟跨过角色级休息计划的到期时刻：先结算到期的休息，再做失效清扫，
+    # 让休息清掉的状态不被紧接着的清扫当成仍存续。装配层的时间步钩子可能
+    # 已经结算过；结算按操作日志幂等。
+    if rule is not None and runtime is not None:
+        rest_plans.settle_due_rest_plans(instance, runtime=runtime, rule=rule)
+    # Rest crosses hours: any field buff whose printed minute has passed must
+    # go now, not wait for the next action.  The ruleset exposes one opaque
+    # sweep, so this shared service never learns a concrete ruleset's events.
     sweep = getattr(runtime, "expire_world_clock", None)
     if callable(sweep):
         sweep(instance)
 
 
-def _validate_hit_dice_counts(character: dict[str, Any], requested: Any) -> dict[str, int]:
-    if requested is None:
-        return {}
-    if not isinstance(requested, dict):
-        raise ValueError("hit_dice must be a JSON object")
-    canonical = character.get("ruleset_character")
-    canonical = canonical if isinstance(canonical, dict) else character
-    available = canonical.get("resources", {}).get("hit_dice", {})
-    if not isinstance(available, dict):
-        raise ValueError("character hit dice are missing")
-    result: dict[str, int] = {}
-    for die, raw_count in requested.items():
-        if isinstance(raw_count, bool):
-            raise ValueError(f"hit_dice.{die} must be a non-negative integer")
-        try:
-            count = int(raw_count)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"hit_dice.{die} must be a non-negative integer") from exc
-        if count < 0 or count > int(available.get(die, -1)):
-            raise ValueError(f"not enough {die} Hit Point Dice")
-        try:
-            sides = int(str(die).removeprefix("d"))
-        except ValueError as exc:
-            raise ValueError(f"invalid hit die {die}") from exc
-        if sides < 2:
-            raise ValueError(f"invalid hit die {die}")
-        if count:
-            result[str(die)] = count
-    return result
-
-
 def _server_hit_die_rolls(character: dict[str, Any], requested: Any) -> dict[str, list[int]]:
-    if requested is None:
-        return {}
-    if not isinstance(requested, dict):
-        raise ValueError("hit_dice must be a JSON object")
-    canonical = character.get("ruleset_character")
-    canonical = canonical if isinstance(canonical, dict) else character
-    available = canonical.get("resources", {}).get("hit_dice", {})
-    if not isinstance(available, dict):
-        raise ValueError("character hit dice are missing")
-    rolls: dict[str, list[int]] = {}
-    for die, raw_count in requested.items():
-        if isinstance(raw_count, bool):
-            raise ValueError(f"hit_dice.{die} must be a non-negative integer")
-        try:
-            count = int(raw_count)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"hit_dice.{die} must be a non-negative integer") from exc
-        if count < 0 or count > int(available.get(die, -1)):
-            raise ValueError(f"not enough {die} Hit Point Dice")
-        try:
-            sides = int(str(die).removeprefix("d"))
-        except ValueError as exc:
-            raise ValueError(f"invalid hit die {die}") from exc
-        if sides < 2:
-            raise ValueError(f"invalid hit die {die}")
-        rolls[str(die)] = [secrets.randbelow(sides) + 1 for _ in range(count)]
-    return rolls
+    """Server-side Hit Die rolls, shared with per-character plan settlement."""
+
+    return rest_plans.server_hit_die_rolls(character, requested)
 
 
 def read_options(
@@ -340,6 +315,7 @@ def read_options(
             "ok": True,
             "rest_options": {"land_terrain": None, "free_cast": []},
             "rest_session": public_rest_session(instance),
+            "rest_plans": rest_plans.public_rest_plans(instance),
         }
     character = instance.get_character_sheet(user_id)
     try:
@@ -350,6 +326,7 @@ def read_options(
         "ok": True,
         "rest_options": options,
         "rest_session": public_rest_session(instance),
+        "rest_plans": rest_plans.public_rest_plans(instance),
     }
 
 
@@ -473,7 +450,7 @@ async def _resolve_live_authority(
         return _failure("INVALID_REST", str(exc))
     try:
         # 时长在改任何状态之前就要问清楚：非法声明不该走成「人恢复了、时间没走」。
-        minutes = _rest_duration(runtime, rest)
+        minutes = _rest_duration(runtime, rest, character)
     except _RestDurationError as exc:
         return _failure(exc.code, str(exc))
     updated = deepcopy(character)
@@ -524,12 +501,77 @@ async def _resolve_live_authority(
     }
 
 
+async def _resolve_plan_action(
+    dependencies: LiveRulesetRestDependencies,
+    game_key: str,
+    user_id: str,
+    action: str,
+) -> dict[str, Any]:
+    instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
+    if instance is None:
+        return _failure("GAME_NOT_FOUND", "游戏不存在")
+    live = cast(Any, instance)
+    async with live.authoritative_write() as entered:
+        if not entered:
+            return _failure("REWRITE_IN_PROGRESS", t("webui.services.ruleset_rest.rewriting_wait_and_retry"))
+        current = dependencies.get_instance(live.game_key)
+        if current is not instance:
+            return _failure("STALE_RUN", t("webui.services.ruleset_rest.game_restarted_refresh_and_retry"))
+        async with live._lock:
+            if user_id not in live.players:
+                return _failure("CHARACTER_NOT_FOUND", "角色不存在")
+            ruleset_runtime.require_writable(live)
+            before_domain = fork_domain_state(live)
+            plan = (
+                rest_plans.pause_plan(live, user_id)
+                if action == "pause"
+                else rest_plans.resume_plan(live, user_id)
+            )
+            if plan is None:
+                return _failure(
+                    "REST_PLAN_NOT_ACTIVE",
+                    t("webui.services.ruleset_rest.no_open_rest_plan"),
+                )
+            try:
+                await dependencies.save_instance(live)
+            except Exception:
+                live.replace_persisted_state_from(before_domain)
+                raise
+            return {
+                "ok": True,
+                "rest_plan": plan,
+                "rest_plans": rest_plans.public_rest_plans(live),
+            }
+
+
+async def pause_live_rest(
+    dependencies: LiveRulesetRestDependencies,
+    game_key: str,
+    user_id: str,
+) -> dict[str, Any]:
+    """Interrupt one character's rest plan while keeping its remaining time."""
+
+    return await _resolve_plan_action(dependencies, game_key, user_id, "pause")
+
+
+async def resume_live_rest(
+    dependencies: LiveRulesetRestDependencies,
+    game_key: str,
+    user_id: str,
+) -> dict[str, Any]:
+    """Continue a paused rest plan from its preserved remaining time."""
+
+    return await _resolve_plan_action(dependencies, game_key, user_id, "resume")
+
+
 async def resolve_live_party(
     dependencies: LiveRulesetRestDependencies,
     game_key: str,
     user_id: str,
     body: Any,
 ) -> dict[str, Any]:
+    """Cast one character's ballot (or open a proposal) for a party rest."""
+
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if instance is None:
         return _failure("GAME_NOT_FOUND", "游戏不存在")
@@ -539,6 +581,17 @@ async def resolve_live_party(
         if dependencies.get_instance(instance.game_key) is not instance:
             return _failure("STALE_RUN", t("webui.services.ruleset_rest.game_restarted_refresh_and_retry"))
         return await _resolve_live_party_authority(dependencies, game_key, user_id, body, instance)
+
+
+def _rest_vote(parsed: dict[str, Any]) -> str | None:
+    """The ballot this request casts; callers that omit it agree and join."""
+
+    raw = parsed.get("vote")
+    if raw is None:
+        return "agree"
+    if not isinstance(raw, str) or raw not in REST_VOTES:
+        return None
+    return raw
 
 
 async def _resolve_live_party_authority(
@@ -552,6 +605,11 @@ async def _resolve_live_party_authority(
     rest = parsed.get("rest")
     if rest not in {"short", "long"}:
         return _failure("INVALID_REST", t("webui.services.ruleset_rest.rest_type_invalid"))
+    vote = _rest_vote(parsed)
+    if vote is None:
+        return _failure(
+            "INVALID_REST_VOTE", t("webui.services.ruleset_rest.rest_vote_invalid"),
+        )
     if "hit_die_rolls" in parsed:
         return _failure("CLIENT_ROLLS_FORBIDDEN", t("webui.services.ruleset_rest.dice_rolled_by_server"))
     if rest == "long" and parsed.get("hit_dice"):
@@ -572,14 +630,15 @@ async def _resolve_live_party_authority(
     method = getattr(runtime, "complete_rest", None)
     if not callable(method):
         return _failure("RULESET_REST_UNAVAILABLE", t("webui.services.ruleset_rest.no_professional_rest"))
-    # 只有 runtime 显式声明的 option 才会进入队伍进度和结算请求。
-    rest_options = deepcopy(_rest_options(runtime, parsed))
-    options_validator = getattr(runtime, "validate_rest_options", None)
-    if callable(options_validator):
-        try:
-            options_validator(instance, user_id, rest, rest_options)
-        except ValueError as exc:
-            return _failure("REST_NOT_AVAILABLE", str(exc))
+    # 只有「同意」票携带休息选项；其它票型没有可执行的选项载荷。
+    rest_options = deepcopy(_rest_options(runtime, parsed)) if vote == "agree" else {}
+    if vote == "agree":
+        options_validator = getattr(runtime, "validate_rest_options", None)
+        if callable(options_validator):
+            try:
+                options_validator(instance, user_id, rest, rest_options)
+            except ValueError as exc:
+                return _failure("REST_NOT_AVAILABLE", str(exc))
     if module_hooks.combat_view(instance)["combat_active"] or module_hooks.combat_view(instance)["combat_state"] == "active":
         return _failure("REST_NOT_AVAILABLE", t("webui.services.ruleset_rest.no_rest_in_combat"))
 
@@ -590,13 +649,16 @@ async def _resolve_live_party_authority(
         if _rest_hp(character) < 1:
             return _failure("REST_NOT_AVAILABLE", t("webui.services.ruleset_rest.hp_required"))
         try:
-            hit_dice = _validate_hit_dice_counts(
-                character, parsed.get("hit_dice") if rest == "short" else {},
+            hit_dice = (
+                rest_plans.validate_hit_die_counts(character, parsed.get("hit_dice"))
+                if vote == "agree" and rest == "short" else {}
             )
         except ValueError as exc:
             return _failure("INVALID_REST", str(exc))
 
-        session = saved_rest_session(instance)
+        # Work on a copy until the ballot is valid: a rejected vote must not
+        # leave a half-written session behind.
+        session = deepcopy(saved_rest_session(instance))
         status = str(session.get("status") or "idle")
         if status in {"idle", "completed", "error", "rejected"}:
             eligible_uids = _rest_eligible_uids(instance)
@@ -616,6 +678,7 @@ async def _resolve_live_party_authority(
                 "rest": rest,
                 "required_uids": eligible_uids,
                 "participants": {},
+                "votes": {},
                 "started_tick": _rest_tick(instance),
             }
         elif str(session.get("rest") or "") != rest:
@@ -639,6 +702,8 @@ async def _resolve_live_party_authority(
         if not isinstance(participants, dict):
             participants = {}
             session["participants"] = participants
+        votes = session_votes(session)
+        session["votes"] = votes
         previous = participants.get(user_id)
         if isinstance(previous, dict) and previous.get("operation_id") == operation_id:
             return {
@@ -651,42 +716,70 @@ async def _resolve_live_party_authority(
             expected_revision = int(raw_expected)
         except (TypeError, ValueError):
             return _failure("INVALID_CHARACTER_REVISION", t("webui.services.ruleset_rest.expected_revision_required"))
-        if expected_revision != revision:
-            return _failure("STALE_CHARACTER_REVISION", t("webui.services.ruleset_rest.character_updated_elsewhere"), revision=revision)
-        participants[user_id] = {
+        if vote == "agree":
+            if expected_revision != revision:
+                return _failure("STALE_CHARACTER_REVISION", t("webui.services.ruleset_rest.character_updated_elsewhere"), revision=revision)
+            if rest_plans.open_plan(instance, user_id) is not None:
+                return _failure(
+                    "REST_ALREADY_RESTING",
+                    t("webui.services.ruleset_rest.rest_already_resting"),
+                )
+        entry: dict[str, Any] = {
             "operation_id": operation_id,
             "expected_revision": expected_revision,
-            "hit_dice": hit_dice,
-            **rest_options,
+            "vote": vote,
             "submitted_tick": _rest_tick(instance),
         }
-        if not required.issubset(participants):
-            session["status"] = "collecting"
-            _set_rest_session(instance, session)
-            await dependencies.save_instance(instance)
-            return {
-                "ok": True, "pending": True, "resolved": False, "rest": rest,
-                "rest_session": public_rest_session(instance),
-            }
+        if vote == "agree":
+            entry["hit_dice"] = hit_dice
+            entry.update(rest_options)
+        participants[user_id] = entry
+        votes[user_id] = vote
 
-        # 全员申报齐了不等于立刻结算：长休/短休占用的游戏时间由 DM 裁决，
-        # 裁决期间 DM 可以描述时间推进、插入遭遇或直接拒绝这次休息。
-        try:
-            # 时长在这里就算好并写进会话：DM 的裁决界面与 AI GM 的预览都要
-            # 显示出「批准会推进多久」，不能让客户端自己猜。
-            minutes = _rest_duration(runtime, rest)
-        except _RestDurationError as exc:
-            return _failure(exc.code, str(exc))
-        session["status"] = "awaiting_approval"
-        session["awaiting_since_tick"] = _rest_tick(instance)
-        session["duration_minutes"] = minutes
-        session["decision"] = {}
+        waiting = sorted(uid for uid in required if uid not in votes)
+        disagree = sorted(uid for uid in required if votes.get(uid) == "disagree")
+        agree_uids = sorted(uid for uid in required if votes.get(uid) == "agree")
+        if waiting or disagree:
+            status = "collecting"
+            session.pop("awaiting_since_tick", None)
+            session.pop("planned_minutes", None)
+            session.pop("no_participants", None)
+            session["duration_minutes"] = None
+        elif not agree_uids:
+            status = "completed"
+            session["duration_minutes"] = 0
+            session["resolved_tick"] = _rest_tick(instance)
+            session["no_participants"] = True
+            session.pop("awaiting_since_tick", None)
+            session.pop("planned_minutes", None)
+        else:
+            planned: dict[str, int] = {}
+            for uid in agree_uids:
+                try:
+                    planned[uid] = _rest_duration(
+                        runtime, rest, instance.get_character_sheet(uid),
+                    )
+                except _RestDurationError as exc:
+                    return _failure(exc.code, str(exc))
+            was_awaiting = status == "awaiting_approval"
+            status = "awaiting_approval"
+            session["planned_minutes"] = planned
+            session["duration_minutes"] = min(planned.values())
+            session.pop("no_participants", None)
+            if not was_awaiting or not isinstance(session.get("awaiting_since_tick"), int):
+                session["awaiting_since_tick"] = _rest_tick(instance)
+        session["status"] = status
         _set_rest_session(instance, session)
         await dependencies.save_instance(instance)
+        if status == "completed":
+            return {
+                "ok": True, "pending": False, "resolved": True,
+                "rest": rest, "rest_session": public_rest_session(instance),
+            }
         return {
-            "ok": True, "pending": True, "resolved": False, "rest": rest,
-            "awaiting_approval": True,
-            "rest_session": public_rest_session(instance),
+            "ok": True, "pending": True, "resolved": False,
+            **({"awaiting_approval": True} if status == "awaiting_approval" else {}),
+            "rest": rest, "rest_session": public_rest_session(instance),
         }
 
 
@@ -843,18 +936,71 @@ async def _plan_decision(
         }
         participants = session.get("participants")
         participants = participants if isinstance(participants, dict) else {}
-        if not required or not required.issubset(participants):
-            return _failure("REST_NOT_AWAITING_APPROVAL", "队伍申报不完整，无法结算")
-        try:
-            minutes = _rest_duration(runtime, rest)
-        except _RestDurationError as exc:
-            return _failure(exc.code, str(exc))
+        votes = session_votes(session)
+        if (
+            not required
+            or not required.issubset(votes)
+            or any(votes.get(uid) == "disagree" for uid in required)
+        ):
+            return _failure(
+                "REST_NOT_AWAITING_APPROVAL",
+                t("webui.services.ruleset_rest.rest_not_ready"),
+            )
+        agree_uids = sorted(uid for uid in required if votes.get(uid) == "agree")
+        if not agree_uids or any(not isinstance(participants.get(uid), dict) for uid in agree_uids):
+            return _failure(
+                "REST_NOT_AWAITING_APPROVAL",
+                t("webui.services.ruleset_rest.rest_not_ready"),
+            )
+        planned: dict[str, int] = {}
+        for uid in agree_uids:
+            try:
+                planned[uid] = _rest_duration(runtime, rest, instance.get_character_sheet(uid))
+            except _RestDurationError as exc:
+                return _failure(exc.code, str(exc))
+        session["planned_minutes"] = planned
+        session["duration_minutes"] = min(planned.values())
         session["status"] = "resolving"
         _set_rest_session(instance, session)
         return await _settle_party(
             dependencies, instance, game_key, user_id, session, rest,
-            required, participants, runtime, minutes,
+            set(agree_uids), participants, runtime, rule, planned,
         )
+
+
+class _PartyRestProblem(ValueError):
+    """A participant cannot start the voted rest right now."""
+
+
+async def _party_rest_failed(
+    dependencies: LiveRulesetRestDependencies,
+    instance: Any,
+    session: dict[str, Any],
+    message: str,
+    before_domain: dict[str, Any],
+) -> dict[str, Any]:
+    instance.replace_persisted_state_from(before_domain)
+    session["status"] = "error"
+    session["error"] = message
+    _set_rest_session(instance, session)
+    await dependencies.save_instance(instance)
+    return _failure(
+        "PARTY_REST_FAILED", message, rest_session=public_rest_session(instance),
+    )
+
+
+def _logged_rest(character: Any, operation_id: str) -> dict[str, Any] | None:
+    raw = character.get("ruleset_operation_log") if isinstance(character, dict) else None
+    if not operation_id or not isinstance(raw, list):
+        return None
+    for entry in reversed(raw):
+        if (
+            isinstance(entry, dict)
+            and entry.get("operation_id") == operation_id
+            and entry.get("kind") == "rest"
+        ):
+            return entry
+    return None
 
 
 async def _settle_party(
@@ -864,63 +1010,117 @@ async def _settle_party(
     user_id: str,
     session: dict[str, Any],
     rest: str,
-    required: set[str],
+    agree_uids: set[str],
     participants: dict[str, Any],
     runtime: Any,
-    minutes: int,
+    rule: Any,
+    planned: dict[str, int],
 ) -> dict[str, Any]:
-    """Resolve every participant, then move the clock, or roll both back."""
+    """Start one rest plan per agreeing character, then move the clock to the
+    first due plan and settle whoever is due; failures roll the whole batch
+    back so no partial recovery or clock advance escapes."""
 
+    del game_key
     before_domain = fork_domain_state(instance)
-    results: dict[str, dict[str, Any]] = {}
-    for uid in sorted(required):
-        item = participants[uid]
-        result = await resolve_live(dependencies, game_key, uid, {
-            "rest": rest,
-            "hit_dice": item.get("hit_dice", {}),
-            **_rest_options(runtime, item),
-            "confirm_elapsed_time": True,
-            "expected_revision": item.get("expected_revision"),
-            "operation_id": item.get("operation_id"),
-        }, advance_time=False)
-        if not result.get("ok"):
-            instance.replace_persisted_state_from(before_domain)
-            session["status"] = "error"
-            session["error"] = str(result.get("error") or "队伍休息结算失败")
-            _set_rest_session(instance, session)
-            await dependencies.save_instance(instance)
-            return _failure("PARTY_REST_FAILED", session["error"], rest_session=public_rest_session(instance))
-        results[uid] = result
+    now = _rest_tick(instance)
+    agree = sorted(agree_uids)
+    advance_minutes = min((int(planned[uid]) for uid in agree), default=0)
     try:
-        _advance_rest_time(dependencies, instance, minutes)
+        plans = rest_plans.saved_plans(instance)
+        for uid in agree:
+            item = participants.get(uid)
+            if not isinstance(item, dict):
+                raise _PartyRestProblem(t("webui.services.ruleset_rest.rest_not_ready"))
+            character = instance.get_character_sheet(uid)
+            if not isinstance(character, dict) or _rest_hp(character) < 1:
+                raise _PartyRestProblem(t("webui.services.ruleset_rest.hp_required"))
+            revision = int(character.get("ruleset_revision", 0) or 0)
+            expected = item.get("expected_revision")
+            if isinstance(expected, bool) or not isinstance(expected, int) or expected != revision:
+                raise _PartyRestProblem(
+                    t("webui.services.ruleset_rest.character_updated_elsewhere")
+                )
+            minutes = int(planned.get(uid, 0))
+            plans[uid] = {
+                "user_id": uid,
+                "session_id": str(session.get("session_id") or ""),
+                "rest": rest,
+                "status": "active",
+                "started_tick": now,
+                "ends_tick": now + minutes,
+                "total_minutes": minutes,
+                "remaining_minutes": minutes,
+                "operation_id": str(item.get("operation_id") or ""),
+                "hit_dice": deepcopy(item.get("hit_dice") or {}) if rest == "short" else {},
+                "options": _rest_options(runtime, item),
+            }
+        rest_plans.install_plans(instance, plans)
+    except _PartyRestProblem as exc:
+        return await _party_rest_failed(
+            dependencies, instance, session, str(exc), before_domain,
+        )
+    try:
+        # 时钟推进本身完成到点结算（装配层时间步钩子或 `_advance_rest_time`）。
+        _advance_rest_time(dependencies, instance, advance_minutes)
+        rest_plans.settle_due_rest_plans(instance, runtime=runtime, rule=rule)
     except Exception as exc:
         # 角色恢复与时间推进是同一次权威写：时钟走不动就整队回滚，
-        # 不允许出现「人恢复了但时间没走」的半结算。快照覆盖整个持久化域，
-        # 包括推钟后的到期扫描写进 ruleset_runtime 的 state 与事件账本。
-        instance.replace_persisted_state_from(before_domain)
-        session["status"] = "error"
-        session["error"] = f"游戏时间推进失败：{exc}"[:200]
-        _set_rest_session(instance, session)
-        await dependencies.save_instance(instance)
-        return _failure("PARTY_REST_FAILED", session["error"], rest_session=public_rest_session(instance))
+        # 不允许出现「人恢复了但时间没走」的半结算。
+        message = t("webui.services.ruleset_rest.time_advance_failed", cause=str(exc))[:200]
+        return await _party_rest_failed(
+            dependencies, instance, session, message, before_domain,
+        )
+    current = _rest_tick(instance)
+    after = rest_plans.saved_plans(instance)
+    for uid in agree:
+        plan = after.get(uid) or {}
+        if plan.get("status") == "completed":
+            continue
+        ends = plan.get("ends_tick")
+        if isinstance(ends, int) and not isinstance(ends, bool) and ends > current:
+            continue  # 还没到点：留给下一个停靠点（例如更长的休息）
+        reason = str(plan.get("error") or "") or t(
+            "webui.services.ruleset_rest.rest_not_ready"
+        )
+        return await _party_rest_failed(
+            dependencies, instance, session, reason, before_domain,
+        )
     session["status"] = "completed"
     session["resolved_tick"] = _rest_tick(instance)
-    session["duration_minutes"] = minutes
+    session["duration_minutes"] = advance_minutes
     session.pop("awaiting_since_tick", None)
     session["error"] = ""
     _set_rest_session(instance, session)
     await dependencies.save_instance(instance)
-    own = results.get(user_id) or {}
+    party_results: list[dict[str, Any]] = []
+    own: dict[str, Any] = {}
+    for uid in agree:
+        operation_id = str((participants.get(uid) or {}).get("operation_id") or "")
+        sheet = instance.get_character_sheet(uid) or {}
+        logged = _logged_rest(sheet, operation_id)
+        events = deepcopy((logged or {}).get("events") or [])
+        party_results.append({
+            "user_id": uid,
+            "character_name": instance.players[uid].get("character_name", uid),
+            "events": events,
+            "completed": bool(logged),
+            "rest": rest,
+        })
+        if uid == user_id and logged is not None:
+            own = {
+                "user_id": uid,
+                "revision": int(sheet.get("ruleset_revision", 0) or 0),
+                "character": deepcopy(sheet),
+                "events": deepcopy(events),
+                "rest": rest,
+                "rule_id": str(getattr(rule, "rule_id", "") or ""),
+            }
     return {
         **own,
         "ok": True,
         "pending": False,
         "resolved": True,
-        "duration_minutes": minutes,
-        "party_results": [
-            {"user_id": uid, "character_name": instance.players[uid].get("character_name", uid),
-             "events": deepcopy(results[uid].get("events") or [])}
-            for uid in sorted(results)
-        ],
+        "duration_minutes": advance_minutes,
+        "party_results": party_results,
         "rest_session": public_rest_session(instance),
     }
