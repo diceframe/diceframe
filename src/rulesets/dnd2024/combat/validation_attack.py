@@ -647,6 +647,7 @@ class CombatValidationAttackMixin:
                     self.catalog.conditions, actor.get("conditions") or {},
                     max(0, int(actor.get("speed", 0) or 0)),
                     zone_halved=zone_speed_halved(combat, str(actor["actor_id"])),
+                    worn=actor.get("worn"),
                 ),
             )
             if error:

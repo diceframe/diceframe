@@ -28,7 +28,7 @@ export interface CastPayloadSpell {
   range_base?: number
   /** Summon declarations: selectable forms when the spell projects any. */
   summon_kind?: string
-  summon_forms?: Array<{ id: string; name: string; creature_type?: string }>
+  summon_forms?: Array<{ id: string; name: string; creature_type?: string; remains_kind?: string }>
   /** Statblock summons: creature types the ordinary form pool is chosen from. */
   summon_creature_types?: string[]
   /** Remains summons: the bonus-action command declaration. */
@@ -62,7 +62,7 @@ export interface CastPayloadInput {
   constructDistance?: number | string
   /** Grid construct placement cell. */
   constructCell?: GridCell | null
-  /** Remains summons: defeated enemies whose remains are animated. */
+  /** Remains summons: scene-object ids (gameplay combat.scene_objects) whose remains are animated. */
   summonRemains?: string[]
   /** Remains summons: the caster's undead whose control is reasserted. */
   summonReassert?: string[]
@@ -114,14 +114,21 @@ function addTeleportFields(payload: JsonRecord, input: CastPayloadInput): boolea
   return true
 }
 
-/** Whether one actor is a remains-summon candidate: `animate`, `reassert` or `''`. */
+/** Whether one actor is a remains-summon candidate: `reassert` or `''`. */
 export function remainsTargetKind(
   actor: { kind?: string; side?: string; hp?: number } | null | undefined,
-): 'animate' | 'reassert' | '' {
+): 'reassert' | '' {
   if (!actor) return ''
-  if (actor.kind === 'enemy') return Number(actor.hp ?? 0) <= 0 ? 'animate' : ''
   if (actor.kind === 'summon' && (actor.side ?? 'party') === 'party') return 'reassert'
   return ''
+}
+
+/** Whether one scene object is an animate candidate (`animate`) or not (`''`). */
+export function remainsObjectKind(
+  object: { kind?: string } | null | undefined,
+): 'animate' | '' {
+  if (!object || typeof object.kind !== 'string') return ''
+  return object.kind.startsWith('remains.') ? 'animate' : ''
 }
 
 /** Head count one remains slot animates or reasserts, from the server's counts. */
@@ -158,14 +165,8 @@ function addRemainsFields(
     payload.summon_reassert = ids
     return true
   }
-  const forms = Array.isArray(spell.summon_forms) ? spell.summon_forms : []
-  if (forms.length) {
-    const wanted = String(input.summonForm || '').trim()
-    const chosen = forms.find(item => item.id === wanted)
-    if (forms.length > 1 && !chosen) return false
-    if (wanted && !chosen) return false
-    if (chosen) payload.summon_form = chosen.id
-  }
+  // The server derives each undead form from the remains' own kind; a
+  // remains summon never carries `summon_form` (it is rejected there).
   payload.summon_remains = ids
   return true
 }
@@ -183,7 +184,10 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
     spell_ref: spell.spell_ref,
     slot_level: input.slotLevel,
   }
-  if (spell.area_aim === 'angle') {
+  if (spell.mode === 'preserve') {
+    if (ids.length !== 1) return null
+    payload.preserve_remains = ids[0]
+  } else if (spell.area_aim === 'angle') {
     if (spell.chosen_subject) return null
     if (input.degrees === null) return null
     payload.direction_deg = input.degrees

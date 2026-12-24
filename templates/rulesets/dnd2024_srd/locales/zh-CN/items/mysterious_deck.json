@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "mysterious_deck"
+  },
+  "fields": {
+    "name": "神秘牌组",
+    "description": "神秘牌组：由象牙或犊皮纸制成的 13 张或 22 张牌组；抽牌前先声明要抽几张，并在 1 小时内逐张随机抽取，然后依每张牌的效果结算（如平衡、彗星、地牢、愚者、月亮、骷髅、星辰、太阳、王座、虚空等）。"
+  }
+}

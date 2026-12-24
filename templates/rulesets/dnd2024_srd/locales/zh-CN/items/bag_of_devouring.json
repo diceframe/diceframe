@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "bag_of_devouring"
+  },
+  "fields": {
+    "name": "吞噬袋",
+    "description": "吞噬袋：伪装成次元袋的异次元生物进食口；放入其中的动植物会被吞噬，若把活体生物的一部分放入，有 50% 概率将其整个人拉入袋中。"
+  }
+}

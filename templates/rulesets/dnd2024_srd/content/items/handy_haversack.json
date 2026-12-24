@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "handy_haversack",
+  "source_ref": "dmg-2024:treasure:handy-haversack",
+  "srd_scope": "srd-5.2.1:p224:magic-item:93",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": false
+}

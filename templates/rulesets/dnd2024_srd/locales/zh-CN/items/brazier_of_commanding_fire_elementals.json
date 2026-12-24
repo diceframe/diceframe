@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "brazier_of_commanding_fire_elementals"
+  },
+  "fields": {
+    "name": "命令火元素火盆",
+    "description": "命令火元素火盆：距你 5 尺内时，可用魔法动作召唤一头火元素，至多持续 1 小时并服从你的命令；此效果需等到次日黎明才能再次使用。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "bead_of_nourishment"
+  },
+  "fields": {
+    "name": "Bead of Nourishment",
+    "description": "Bead of Nourishment: a flavorless gelatinous bead that dissolves on your tongue and provides as much nourishment as 1 day of Rations."
+  }
+}

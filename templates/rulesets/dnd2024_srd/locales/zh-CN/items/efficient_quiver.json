@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "efficient_quiver"
+  },
+  "fields": {
+    "name": "高效箭袋",
+    "description": "高效箭袋：包含三个异次元隔层，分别可容纳至多 60 支箭矢或弩矢、18 支标枪，以及 6 件弓、长棍或矛等长物件，而箭袋重量始终不超过 2 磅。"
+  }
+}

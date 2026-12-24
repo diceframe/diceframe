@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "lantern_of_revealing"
+  },
+  "fields": {
+    "name": "Lantern of Revealing",
+    "description": "Lantern of Revealing: a hooded lantern that burns for 6 hours on 1 pint of oil, shedding Bright Light in a 30-foot radius and Dim Light for another 30 feet; Invisible creatures and objects are visible in its Bright Light, and lowering the hood dims it to Dim Light in a 5-foot radius."
+  }
+}

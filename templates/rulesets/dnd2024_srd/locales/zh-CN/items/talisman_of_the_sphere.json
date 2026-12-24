@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "talisman_of_the_sphere"
+  },
+  "fields": {
+    "name": "法球护符",
+    "description": "法球护符：需同调；持握或佩戴时，控制湮灭法球所做的智力（奥秘）检定具有优势；若你回合开始时正控制着湮灭法球，可用魔法动作令其移动 10 尺，外加每点智力调整值 10 尺。"
+  }
+}

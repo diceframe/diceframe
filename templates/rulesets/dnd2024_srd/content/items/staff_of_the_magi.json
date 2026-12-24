@@ -6,6 +6,12 @@
   "srd_scope": "srd-5.2.1:p246:magic-item:218",
   "automation_level": "guided",
   "item_type": "staff",
+  "weapon_form": "quarterstaff",
+  "worn": [
+    { "mode": "attack_bonus", "value": 2, "applies_to": "this_weapon" },
+    { "mode": "damage_bonus", "value": 2, "applies_to": "this_weapon" },
+    { "mode": "spell_bonus", "attack": 2, "dc": 0 }
+  ],
   "rarity": "legendary",
   "guided_choice": "player: at cast time, resolve the spells without an effect by hand",
   "requires_attunement": true,

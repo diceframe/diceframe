@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "folding_boat"
+  },
+  "fields": {
+    "name": "Folding Boat",
+    "description": "Folding Boat: a 12-by-6-by-6-inch wooden box that unfolds into a Rowboat or Keelboat with a Magic action and command words; it folds back into a box only when no creatures are aboard."
+  }
+}

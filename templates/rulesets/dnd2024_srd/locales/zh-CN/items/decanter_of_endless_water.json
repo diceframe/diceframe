@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "decanter_of_endless_water"
+  },
+  "fields": {
+    "name": "无尽水瓶",
+    "description": "无尽水瓶：以魔法动作说出三种命令词之一，可倒出 1 加仑（水花）、5 加仑（喷泉）或 30 加仑（间歇泉）淡水或咸水；间歇泉会形成 30 尺长线状水流，令一名生物做 DC 13 力量豁免否则受 1d4 钝击伤害并倒地，或冲倒一件物件。"
+  }
+}

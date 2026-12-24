@@ -94,6 +94,9 @@ _PROJECTED_ITEM_TYPES = frozenset({
     # 需要被投影：``worn_effects`` 的唯一输入就是 ``equipment_refs``，漏掉
     # 这两个类型会让写满 ``worn`` 的物品永远不生效。
     "ring", "wondrous",
+    # 法杖同理（IT-15）：Staff of Power 的持握 AC / 豁免 / 法术攻击加值、
+    # Staff of the Magi 的持握加值都写在 ``worn`` 上，不投影就全是死数据。
+    "staff",
 })
 
 # 圣洁武器的绑定状态直接挂在 canonical 上（战斗只读这一个键）。装备协调是
@@ -207,6 +210,9 @@ _GENERIC_SLOTS = {
     # （``commands/state_items.EQUIPMENT_SLOTS``），不新增槽位概念。
     "ring": "accessory",
     "wondrous": "accessory",
+    # 法杖与法器一样"持握"而非"穿戴"；通用槽模型表达不了两只手，落到
+    # ``accessory`` 才不会挤掉主手武器，而 worn / 攻击档案只看是否装备。
+    "staff": "accessory",
 }
 
 
@@ -713,6 +719,7 @@ class Dnd2024CharacterStateReconciler:
             "attunement_pending": pending_attunement_refs(
                 equipped_items or list(item_refs), self.bundle, bound_targets,
             ),
+            "worn_speed_grants": worn.speed_grants,
         }
 
     def reconcile(
@@ -835,6 +842,16 @@ class Dnd2024CharacterStateReconciler:
             if speed is not None
             else None
         )
+        if movement is not None:
+            # 函数内 import：避免 ``items.worn`` 经 ``character.attunement`` 把本
+            # 模块拉进架构审计的 import cycle（与 ``_armor_rules`` 同一手法）。
+            from src.rulesets.dnd2024.items.worn import (
+                apply_worn_speed_grants_to_profile,
+            )
+
+            movement = apply_worn_speed_grants_to_profile(
+                movement, rules["worn_speed_grants"], speed=speed,
+            )
         # 旧档没有同调段：按空集处理，并在一次投影内补写规范化结构。
         migrated = migrated_state or "attunement" not in canonical
         if migrated:
@@ -1127,6 +1144,16 @@ class Dnd2024CharacterStateReconciler:
             if speed is not None
             else None
         )
+        if movement is not None:
+            # 函数内 import：避免 ``items.worn`` 经 ``character.attunement`` 把本
+            # 模块拉进架构审计的 import cycle（与 ``_armor_rules`` 同一手法）。
+            from src.rulesets.dnd2024.items.worn import (
+                apply_worn_speed_grants_to_profile,
+            )
+
+            movement = apply_worn_speed_grants_to_profile(
+                movement, rules["worn_speed_grants"], speed=speed,
+            )
         migrated = migrated_state or "attunement" not in canonical
         if migrated:
             warnings.append(

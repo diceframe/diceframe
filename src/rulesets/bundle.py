@@ -397,7 +397,9 @@ class RulesetBundleLoader:
                             continue
                         refs: list[Any] = []
                         if key.endswith("_ref"):
-                            refs = [raw]
+                            # 显式 null 表示"没有这个引用"（如派生武器档案用
+                            # null 删除继承字段）；只校验实际写出的引用值。
+                            refs = [] if raw is None else [raw]
                         elif key.endswith("_refs"):
                             if not isinstance(raw, list):
                                 raise RulesetBundleError(

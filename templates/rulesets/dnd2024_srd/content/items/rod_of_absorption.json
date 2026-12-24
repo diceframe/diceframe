@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "rod_of_absorption",
+  "source_ref": "dmg-2024:treasure:rod-of-absorption",
+  "srd_scope": "srd-5.2.1:p241:magic-item:191",
+  "automation_level": "reference",
+  "item_type": "rod",
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

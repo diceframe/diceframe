@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_djinni_summoning"
+  },
+  "fields": {
+    "name": "召唤气巨灵戒指",
+    "description": "召唤气巨灵戒指：需同调；着装时，以魔法动作可在 120 尺内召唤特定的气巨灵；你专注期间它持续存在至多 1 小时，对你友善并服从你的命令；它离开后 24 小时内无法再次召唤。"
+  }
+}

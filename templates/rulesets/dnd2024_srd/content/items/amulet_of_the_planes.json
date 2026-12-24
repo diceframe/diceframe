@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "amulet_of_the_planes",
+  "source_ref": "dmg-2024:treasure:amulet-of-the-planes",
+  "srd_scope": "srd-5.2.1:p209:magic-item:6",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

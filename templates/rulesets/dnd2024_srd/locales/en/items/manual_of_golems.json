@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "manual_of_golems"
+  },
+  "fields": {
+    "name": "Manual of Golems",
+    "description": "Manual of Golems: a tome detailing how to construct a particular golem (clay, flesh, iron, or stone); a spellcaster with at least two level 5 spell slots can spend the listed days and gold to create the golem, after which the book is consumed."
+  }
+}

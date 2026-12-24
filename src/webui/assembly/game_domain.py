@@ -14,6 +14,7 @@ from typing import Any
 
 from src.adventures.scene_context import AdventureSceneContext
 from src.commands.hosted_combat import HostedCombatScheduler
+from src.engine.module_state import ModuleStateError
 from src.engine.modules import ruleset_runtime
 from src.game_preferences import validate_preferences
 from src.game_profiles.service import ProfileDependencies, ProfileService
@@ -22,6 +23,7 @@ from src.rulesets.builtin import build_default_ruleset_registry
 from src.rulesets.contracts import CurrentSceneRuntime
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui import rule_loading
+import src.webui.rest_plans as rest_plans
 from src.webui.assembly.ai_exploration import (
     ai_exploration_options,
     submit_ai_exploration_intent,
@@ -309,6 +311,24 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         target = clock_to_minutes(world_clock(getattr(instance, "world_state", None)))
         return settle_character_time(instance, target)
 
+    def _settle_due_rest_plans(instance: Any) -> Any:
+        """到点的角色级休息计划：时钟跨过各自的 ends_tick 就在此刻结算。"""
+
+        # 没有计划时不为每次时间推进去解析规则；没有模块状态容器的实例
+        # （旧存档/测试替身）也按「没有计划」处理，不让时间钩子因此失败。
+        try:
+            open_plans = rest_plans.has_open_plans(instance)
+        except ModuleStateError:
+            return []
+        if not open_plans:
+            return []
+        runtime = load_runtime_for_game(instance)
+        if runtime is None:
+            return []
+        return rest_plans.settle_due_rest_plans(
+            instance, runtime=runtime, rule=load_rule_for_game(instance),
+        )
+
     def _after_time_step(instance: Any) -> Any:
         """时间推进之后的域侧总反应。
 
@@ -317,6 +337,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         """
 
         _settle_due_character_time(instance)
+        _settle_due_rest_plans(instance)
         return _advance_adventure_world(instance)
 
     def _plan_camp_rests(

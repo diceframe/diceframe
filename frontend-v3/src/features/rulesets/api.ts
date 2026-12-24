@@ -89,6 +89,8 @@ export const rulesetsApi = {
     }),
   decideRest: (gameKey: string, approve: boolean, operationId: string) =>
     rulesetGameplayApi.decideRest(gameKey, approve, operationId),
+  pauseRestPlan: (gameKey: string, userId: string) => rulesetGameplayApi.pauseRestPlan(gameKey, userId),
+  resumeRestPlan: (gameKey: string, userId: string) => rulesetGameplayApi.resumeRestPlan(gameKey, userId),
   ritualOptions: (gameKey: string, userId: string) => rulesetGameplayApi.ritualOptions(gameKey, userId),
   performRitual: (gameKey: string, userId: string, body: JsonRecord) =>
     api<JsonRecord>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/ritual`, {

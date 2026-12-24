@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "eversmoking_bottle"
+  },
+  "fields": {
+    "name": "Eversmoking Bottle",
+    "description": "Eversmoking Bottle: opening the bottle with a Magic action releases thick smoke in a 60-foot Emanation that grows by 10 feet each minute to a 120-foot maximum and makes the area Heavily Obscured; closing it fixes the cloud in place until it disperses."
+  }
+}

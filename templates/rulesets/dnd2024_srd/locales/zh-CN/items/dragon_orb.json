@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dragon_orb"
+  },
+  "fields": {
+    "name": "龙珠",
+    "description": "龙珠：需同调；成功通过 DC 15 魅力豁免即可控制它；控制期间可用它施放法术，并以魔法动作发出传向 40 里内彩色龙的传心召唤；只有 +3 武器或解离术能伤害它。"
+  }
+}

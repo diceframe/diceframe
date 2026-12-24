@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "elemental_gem"
+  },
+  "fields": {
+    "name": "元素宝石",
+    "description": "元素宝石：以操作动作击碎宝石会召唤对应类型的友善元素生物（蓝色蓝宝石→气、祖母绿→水、红色刚玉→火、黄色钻石→土），至多持续 1 小时并服从你的命令；随后宝石失去魔力。"
+  }
+}

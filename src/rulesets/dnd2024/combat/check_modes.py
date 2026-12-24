@@ -9,6 +9,7 @@ from src.engine.modules.check_modes import scoped
 
 from ..character.species_rules import SpeciesTraitResolver
 from ..features.feat_parameters import grapple_attack_advantage
+from ..items.worn import worn_flag, worn_speed_grants
 from .flanking import _positions_known, flanking_source
 from .obscurement import SENSE_KINDS
 from .primitives import CombatIntentError, weapon_attack_is_ranged
@@ -295,6 +296,7 @@ def condition_flags(
 def effective_speed(
     registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
     base_speed: int, *, zone_halved: bool = False,
+    worn: Mapping[str, Any] | None = None,
 ) -> int:
     """回合开始的速度上限。
 
@@ -308,12 +310,14 @@ def effective_speed(
     负的 ``speed_modifier`` 与 ``speed_halved``（含区域内）都不生效，正加值与
     ``speed_doubled`` 照算；``speed_zero`` 仍在最前面——擒抱/麻痹的"速度为 0"
     不是削减，Freedom of Movement 也不解除擒抱，只允许花移动自动挣脱。
+    穿戴物（如自由行动戒指）携带同一个标志：它和条件走同一条判定，不另开
+    "物品减免"的旁路。
     """
 
     flags = condition_flags(registry, conditions)
     if flags["speed_zero"]:
         return 0
-    immune = flags["speed_reduction_immune"]
+    immune = flags["speed_reduction_immune"] or worn_flag(worn, "speed_reduction_immune")
     total = 0
     for condition_id, entry in registry.items():
         if condition_id in conditions:
@@ -390,7 +394,8 @@ def economy_base_speed(
     speeds: Mapping[str, Any] = raw_speeds if isinstance(raw_speeds, Mapping) else {}
     fly = max(_positive_feet(actor.get("fly_speed")), _positive_feet(speeds.get("fly")))
     grants = condition_speed_grants(registry, conditions, speed=walk)
-    return max(walk, fly, grants.get("fly", 0))
+    worn_grants = worn_speed_grants(actor.get("worn"), speed=walk)
+    return max(walk, fly, grants.get("fly", 0), worn_grants.get("fly", 0))
 
 
 def economy_speed_fields(
@@ -419,11 +424,16 @@ def economy_speed_fields(
     base_swim = max(_positive_feet(actor.get("swim_speed")), _positive_feet(speeds.get("swim")))
     base_fly = max(_positive_feet(actor.get("fly_speed")), _positive_feet(speeds.get("fly")))
     grants = condition_speed_grants(registry, conditions, speed=speed)
+    worn = actor.get("worn")
+    worn_grants = worn_speed_grants(worn, speed=speed)
     flags = condition_flags(registry, conditions)
     return {
-        "swim_speed": max(base_swim, grants.get("swim", 0)),
-        "fly_speed": max(base_fly, grants.get("fly", 0)),
-        "difficult_terrain_immune": bool(flags["difficult_terrain_immune"]),
+        "swim_speed": max(base_swim, grants.get("swim", 0), worn_grants.get("swim", 0)),
+        "fly_speed": max(base_fly, grants.get("fly", 0), worn_grants.get("fly", 0)),
+        "difficult_terrain_immune": bool(
+            flags["difficult_terrain_immune"]
+            or worn_flag(worn, "difficult_terrain_immune")
+        ),
     }
 
 

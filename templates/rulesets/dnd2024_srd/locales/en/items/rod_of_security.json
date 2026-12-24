@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "rod_of_security"
+  },
+  "fields": {
+    "name": "Rod of Security",
+    "description": "Rod of Security: a Magic action transports you and up to 199 other willing creatures you can see to a demiplane of your design with food, water, and harmless surroundings; visitors regain Hit Points as if spending Hit Point Dice each hour and don't age; they return when the time runs out or you end the effect; reusable every 10 days."
+  }
+}

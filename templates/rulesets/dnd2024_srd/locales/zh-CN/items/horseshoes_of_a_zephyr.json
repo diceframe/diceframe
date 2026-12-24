@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "horseshoes_of_a_zephyr"
+  },
+  "fields": {
+    "name": "西风马蹄铁",
+    "description": "西风马蹄铁：四只马蹄铁钉在马上后，可让坐骑悬浮在表面上方 4 寸，能跨越或站立于水面、熔岩等非固体或不稳定表面，忽略困难地形且不留足迹，每天可行进至多 12 小时而不因长途跋涉获得力竭等级。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dragon_orb"
+  },
+  "fields": {
+    "name": "Dragon Orb",
+    "description": "Dragon Orb: requires attunement; an orb of dragonkind controlled by succeeding on a DC 15 Charisma save; while in control you can cast spells from it and issue a Call Dragons telepathic call to chromatic dragons within 40 miles; it can be harmed only by a +3 Weapon or Disintegrate."
+  }
+}

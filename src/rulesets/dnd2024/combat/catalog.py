@@ -49,8 +49,11 @@ from .spell_condition_refs import (
 )
 from .spell_scaling import spell_scaling_error
 from .healing_declarations import validate_healing_declaration
+from .preserve_remains import validate_preserve_declaration
+from .revive_window import validate_revive_declaration
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
+from .weapon_profiles import resolve_weapon_profiles, validate_weapon_item_damage
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -138,6 +141,8 @@ SPELL_MODES = frozenset({
     "summon",
     # 造物（S0-SUMMON S3）：在场上留一个非演员的造物定位与攻击。
     "construct",
+    # 遗体防腐（S0-SP revive）：对 remains 场景对象落一段暂停/防亡灵化保护。
+    "preserve",
 })
 #: 生物类型的全集（规则词汇，不是某条法术的适用对象），单源在
 #: ``statblock_schema``；这里保留同名 re-export 供既有导入方使用。
@@ -251,10 +256,11 @@ class Dnd2024CombatCatalog:
         if raw is None:
             raise CombatCatalogError("D&D 2024 combat catalog is missing")
         summon_templates = validate_template_catalog(bundle)
-        weapons = raw.get("weapons")
+        raw_weapons = raw.get("weapons")
         effects = raw.get("spell_effects")
-        if not isinstance(weapons, dict) or not isinstance(effects, dict):
+        if not isinstance(raw_weapons, dict) or not isinstance(effects, dict):
             raise CombatCatalogError("combat weapons and spell effects must be objects")
+        weapons = resolve_weapon_profiles(raw_weapons)
         items = {
             str(item["id"]): item for item in bundle.list("item") if isinstance(item, dict)
         }
@@ -305,6 +311,7 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat weapon ammunition is not a bundled ammunition item: {weapon_id}"
                     )
+        validate_weapon_item_damage(items, weapons)
         spell_catalog = bundle.get("spell_catalog", "srd_spells") or {}
         spell_entries = [item for item in spell_catalog.get("spells", []) if isinstance(item, dict)]
         spell_ids = {str(item.get("id") or "") for item in spell_entries}
@@ -340,6 +347,8 @@ class Dnd2024CombatCatalog:
             validate_summon_declaration(effect, spell_id, summon_templates)
             validate_healing_declaration(effect, spell_id, conditions)
             validate_construct_declaration(effect, spell_id)
+            validate_revive_declaration(effect, spell_id)
+            validate_preserve_declaration(effect, spell_id)
             # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
             # 不再参与机制判定，缺键不能靠猜默认值补上。
             range_kind = effect.get("range_kind")

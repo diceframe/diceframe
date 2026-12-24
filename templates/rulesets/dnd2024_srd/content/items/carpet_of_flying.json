@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "carpet_of_flying",
+  "source_ref": "dmg-2024:treasure:carpet-of-flying",
+  "srd_scope": "srd-5.2.1:p215:magic-item:36",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": false
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "dragon_orb",
+  "source_ref": "dmg-2024:treasure:dragon-orb",
+  "srd_scope": "srd-5.2.1:p218:magic-item:60",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "artifact",
+  "requires_attunement": true
+}

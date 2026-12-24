@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_free_action"
+  },
+  "fields": {
+    "name": "Ring of Free Action",
+    "guided_choice": "player: apply immunity to magical Paralyzed and Restrained by hand",
+    "description": "Ring of Free Action: while wearing this ring, Difficult Terrain doesn't cost you extra movement, and magic can't reduce your Speed; immunity to magical Paralyzed and Restrained is resolved by hand; requires attunement."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dust_of_dryness"
+  },
+  "fields": {
+    "name": "Dust of Dryness",
+    "description": "Dust of Dryness: a packet of 1d6 + 4 pinches; a pinch absorbs up to a 15-foot Cube of water into a marble-sized pellet that can be smashed to release the water, or is used against a water-based Elemental (DC 13 Constitution save, 10d6 Necrotic damage on a failure)."
+  }
+}

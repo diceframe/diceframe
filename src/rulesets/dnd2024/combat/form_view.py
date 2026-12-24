@@ -15,7 +15,7 @@ from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
     merged_refs_for, panel_from_view, restrictions,
 )
-from ..items.worn import refresh_worn_after_shape
+from ..items.worn import merge_worn_speed_base, refresh_worn_after_shape
 from .primitives import CombatIntentError
 
 
@@ -77,8 +77,6 @@ class CombatFormViewMixin:
             "abilities": dict(merged.abilities),
             "armor_class": merged.armor_class,
             "speed": int(merged.speeds.get("walk", view.get("speed", 0)) or 0),
-            "fly_speed": max(int(view.get("fly_speed", 0) or 0), int(merged.speeds.get("fly", 0) or 0)),
-            "swim_speed": max(int(view.get("swim_speed", 0) or 0), int(merged.speeds.get("swim", 0) or 0)),
             "saving_throws": dict(merged.saving_throws),
             "skill_values": dict(merged.skills),
             "attacks": list(merged.attacks),
@@ -134,6 +132,11 @@ class CombatFormViewMixin:
             view["spell_grants"] = []
             view["free_cast_slots"] = []
             view["slots"] = {}
+        view = merge_worn_speed_base(
+            view,
+            swim=merged.speeds.get("swim", 0),
+            fly=merged.speeds.get("fly", 0),
+        )
         return refresh_worn_after_shape(view, character, self.bundle)
 
     def _armor_class_without(

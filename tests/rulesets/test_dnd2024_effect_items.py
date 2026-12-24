@@ -487,6 +487,9 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # `spell_constructs`).
         "construct_cost": "construct", "construct_move_ft": "construct",
         "construct_reach_ft": "construct",
+        # S0-SP revive: Gentle Repose freeze minutes and revive window rides
+        # the preserve / revive payload positions.
+        "preserve_minutes": "preserve", "max_dead_minutes": "revive",
         # 自愈由伤害派生：它随一次伤害发生，所以归宿是 damage 项的位置。
         "heal_self_fraction": "damage",
         "duration_rounds": "lifetime",
@@ -737,7 +740,7 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
         "damage", "heal", "temp_hp", "extra_damage", "condition",
         "remove_condition", "push", "teleport", "modifier", "mark",
         "grant", "zone", "dispel", "revive", "area", "end_concentration",
-        "form", "summon", "construct",
+        "form", "summon", "construct", "preserve",
         "scope", "gate", "lifetime", "upkeep", "face",
     }
 

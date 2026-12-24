@@ -271,8 +271,8 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
         item["id"] for item in en.list("item")
         if item.get("automation_level") == "guided"
     ]
-    # 4 golden items + the 97 landed here
-    assert len(guided) == 101
+    # 4 golden items + the 97 landed here + ring_of_free_action (IT-17)
+    assert len(guided) == 102
     assert set(I0B_IDS) <= set(guided)
     for item_id in I0B_IDS:
         item = en.get("item", item_id)

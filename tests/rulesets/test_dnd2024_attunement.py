@@ -583,7 +583,9 @@ def test_damage_at_zero_hp_death_clears_attunement_and_emits_events() -> None:
 
     sheet = instance.get_character_sheet("gm")
     updated = sheet["ruleset_character"]
-    assert updated["conditions"]["dead"] == {"source": "damage_at_zero_hp"}
+    assert updated["conditions"]["dead"] == {
+        "source": "damage_at_zero_hp", "died_at": 0,
+    }
     assert attuned_refs(updated) == frozenset()
     assert sheet["armor_class"] == 15  # 死亡后立刻回落到未同调 AC
     assert applied["event_batch"]["events"][-1] == {
@@ -646,6 +648,8 @@ def test_death_save_triple_failure_clears_attunement() -> None:
 
     updated = instance.get_character_sheet("gm")["ruleset_character"]
     assert attuned_refs(updated) == frozenset()
+    # A humanoid death also drops remains as a scene object; attunement still breaks.
     assert [event["type"] for event in applied["event_batch"]["events"]] == [
-        "dnd2024.death_save.resolved", "unattune_item",
+        "dnd2024.death_save.resolved", "dnd2024.scene_object.created",
+        "unattune_item",
     ]

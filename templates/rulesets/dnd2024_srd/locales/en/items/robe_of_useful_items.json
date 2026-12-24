@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "robe_of_useful_items"
+  },
+  "fields": {
+    "name": "Robe of Useful Items",
+    "description": "Robe of Useful Items: a robe covered with patches that become real objects or creatures when detached with a Magic action; it has two each of a bullseye lantern, dagger, mirror, pole, rope, and sack, plus 4d4 other patches (such as a Bag of 100 GP, iron door, rowboat, potions, or mastiffs); once all patches are removed, it becomes an ordinary garment."
+  }
+}

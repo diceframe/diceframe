@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "marvelous_pigments"
+  },
+  "fields": {
+    "name": "Marvelous Pigments",
+    "description": "Marvelous Pigments: 1d4 pots of pigment; spending 1 pot over 10 minutes of Concentration creates real three-dimensional objects or terrain within a 20-foot Cube, such as doors, trees, or pits, with no single object worth more than 25 GP and a total value of at most 500 GP."
+  }
+}

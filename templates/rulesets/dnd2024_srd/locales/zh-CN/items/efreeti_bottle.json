@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "efreeti_bottle"
+  },
+  "fields": {
+    "name": "火巨灵囚瓶",
+    "description": "火巨灵囚瓶：开启瓶塞会召唤一名火巨灵；首次开启时投骰决定其行为：攻击你、服从你的命令 1 小时（随后两次开启重复此效果），或为你施放一次祈愿术然后离去并令瓶子失去魔力。"
+  }
+}

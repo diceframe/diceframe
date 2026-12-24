@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "apparatus_of_the_crab",
+  "source_ref": "dmg-2024:treasure:apparatus-of-the-crab",
+  "srd_scope": "srd-5.2.1:p210:magic-item:8",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "legendary",
+  "requires_attunement": false
+}

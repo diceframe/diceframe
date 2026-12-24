@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "rope_of_climbing"
+  },
+  "fields": {
+    "name": "攀爬绳",
+    "description": "攀爬绳：一根长 60 尺、可承受至多 3,000 磅的绳子；以魔法动作可令远端朝你指定的目的地移动、自行固定或解开、打结或解结或盘绕；打结后绳长缩至 50 尺，并使用它进行攀爬的属性检定具有优势。"
+  }
+}

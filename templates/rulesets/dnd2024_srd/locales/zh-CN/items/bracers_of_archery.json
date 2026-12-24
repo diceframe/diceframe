@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "bracers_of_archery"
+  },
+  "fields": {
+    "name": "射手护腕",
+    "description": "射手护腕：着装这对护腕期间，你获得长弓和短弓的熟练项，且你使用这两种武器造成的伤害掷骰获得 +2 加值。"
+  }
+}

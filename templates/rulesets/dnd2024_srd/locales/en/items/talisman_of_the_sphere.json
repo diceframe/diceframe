@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "talisman_of_the_sphere"
+  },
+  "fields": {
+    "name": "Talisman of the Sphere",
+    "description": "Talisman of the Sphere: requires attunement; while held or worn, you have Advantage on Intelligence (Arcana) checks to control a Sphere of Annihilation, and at the start of your turn while controlling one, a Magic action can move it 10 feet plus 10 feet per point of your Intelligence modifier."
+  }
+}

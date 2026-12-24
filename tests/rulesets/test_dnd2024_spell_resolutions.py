@@ -45,7 +45,7 @@ LEGACY_SPLIT = {
     Resolution.AUTOMATIC: {
         "automatic_damage", "healing", "temp_hp", "buff", "debuff",
         "triggered_damage", "reaction_defense", "dispel", "revive",
-        "stabilize", "teleport", "summon", "construct",
+        "stabilize", "teleport", "summon", "construct", "preserve",
     },
     Resolution.ZONE: {"area", "obscuring_zone"},
 }
@@ -53,7 +53,7 @@ LEGACY_SPLIT = {
 #: `validation_spells` 里那段内联集合，与 `view.BENEFICIAL_MODES` 是同一份。
 LEGACY_BENEFICIAL = {
     "healing", "buff", "stabilize", "temp_hp", "teleport", "revive", "summon",
-    "construct",
+    "construct", "preserve",
 }
 
 

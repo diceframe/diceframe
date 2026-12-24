@@ -36,7 +36,7 @@ PLAIN_SWORD = "item:longsword"
 
 
 def _worn_payload(attack=None, damage=None) -> dict:
-    """九键恒定（IT-2 §3.1，IT-3a/3b/IT-12 各加一键）：空值也必须出现，消费点才能只写 ``.get()``。"""
+    """十二键恒定（IT-2 §3.1，IT-3a/3b/IT-12/IT-16 各加键）：空值也必须出现，消费点才能只写 ``.get()``。"""
 
     return {
         "attack_bonus": dict(attack or {}),
@@ -46,6 +46,10 @@ def _worn_payload(attack=None, damage=None) -> dict:
         "set_ability": {},
         "spell_bonus": {"attack": 0, "dc": 0},
         "advantage": {},
+        "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
+        "weapon_proficiency": {},
+        "speed_grants": [], "difficult_terrain_immune": False,
+        "speed_reduction_immune": False,
     }
 
 # 盾牌 +1 是"单字段 ac_bonus 含魔法加值"的声明（3 = 普通盾牌 2 + 1）；RAW 里

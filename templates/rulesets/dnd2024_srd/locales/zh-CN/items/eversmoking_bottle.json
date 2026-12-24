@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "eversmoking_bottle"
+  },
+  "fields": {
+    "name": "无尽烟壶",
+    "description": "无尽烟壶：以魔法动作打开瓶塞会释放浓烟，形成以瓶子为源点的 60 尺光环，每分钟扩大 10 尺直至最大 120 尺，烟内区域处于重度遮蔽；关闭瓶塞则烟云固定原地直至消散。"
+  }
+}

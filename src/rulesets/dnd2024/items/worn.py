@@ -42,6 +42,8 @@ logger = logging.getLogger(__name__)
 WORN_MODES = frozenset({
     "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
     "condition_immunity", "set_ability", "spell_bonus", "advantage",
+    "weapon_proficiency", "speed_grant", "difficult_terrain_immune",
+    "speed_reduction_immune",
 })
 # 每个 mode 的键集合必须**恰好**匹配：多一个键是写错的内容，不是可选扩展。
 WORN_MODE_KEYS: dict[str, frozenset[str]] = {
@@ -56,6 +58,13 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     # 允许"只写 attack"会让同一张表里出现两种省略约定。
     "spell_bonus": frozenset({"mode", "attack", "dc"}),
     "advantage": frozenset({"mode", "scope"}),
+    "weapon_proficiency": frozenset({"mode", "weapons"}),
+    # ``speed_grant`` 的键是四种写法里选三：必选 speed，再在 feet 与
+    # equal_to 里二选一（与条件目录的 speed_grants 同一语法）。
+    "speed_grant": frozenset({"mode", "speed", "feet", "equal_to"}),
+    # 两个移动免疫是纯标志模式：出现即成立，不携带值。
+    "difficult_terrain_immune": frozenset({"mode"}),
+    "speed_reduction_immune": frozenset({"mode"}),
 }
 #: ``advantage`` 的两条固定轴：先攻，以及对法术的豁免。技能轴写成
 #: ``skill:<skill_id>``，id 属于内容包的技能目录（加载期查，运行期只判形状）。
@@ -71,8 +80,13 @@ ADVANTAGE_SKILL_PREFIX = "skill:"
 ADVANTAGE_SKILL_QUALIFIERS = frozenset({"sight"})
 _SKILL_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 WORN_APPLIES_TO = frozenset({"this_weapon"})
-# 只有"用这件武器发动攻击"一种作用域；``all_attacks`` 归后续切片，
-# 因此没有把词汇表留成空的兼容位。
+# 武器加值的另一个作用域：``weapon:<weapon_id>`` 指向战斗目录 weapons 里的
+# 武器身份（如 ``weapon:longbow``）。``this_weapon`` 只属于物品本身；scoped
+# 加值属于"用那把武器发动的攻击"，与持有哪件物品无关（IT-16 射手护腕）。
+WEAPON_SCOPE_PREFIX = "weapon:"
+_WEAPON_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+# 只有 ``this_weapon`` 与 ``weapon:<id>`` 两种作用域；``all_attacks`` 归后续
+# 切片，因此没有把词汇表留成空的兼容位。
 WEAPON_ONLY_MODES = frozenset({"attack_bonus", "damage_bonus"})
 # 需要 ``value`` 的 mode：加值域是 1..3，拒绝 0 与负数（写错而不是"取消"）。
 VALUE_MODES = frozenset({"attack_bonus", "damage_bonus", "save_bonus"})
@@ -87,6 +101,14 @@ MAX_SET_ABILITY = 30
 #: 属性词表直接复用 ``character.primitives``——它是叶子模块（不 import 任何
 #: ruleset 子包），所以这里不需要像伤害类型那样再拷一份加一致性测试。
 WORN_ABILITIES = frozenset(ABILITY_IDS)
+#: 穿戴物品能授予的速度类型。与战斗层 ``condition_rules.SPEED_GRANT_MODES``
+#: 必须逐元素相等（测试钉住）：只有飞行（``terrain.movement_mode_of``）与
+#: 游泳（``terrain.swim_speed_of``）有价钱消费者；攀爬等没有之前不进表，免得
+#: 声明合法却永远不生效。同 ``WORN_DAMAGE_TYPES`` 一样，这里不能反向 import
+#: combat。
+WORN_SPEED_GRANT_MODES = frozenset({"fly", "swim"})
+MIN_SPEED_GRANT_FEET = 1
+MAX_SPEED_GRANT_FEET = 600
 
 
 def normalise_set_ability(ability: Any, score: Any, *, where: str) -> tuple[str, int]:
@@ -108,6 +130,107 @@ def normalise_set_ability(ability: Any, score: Any, *, where: str) -> tuple[str,
     ):
         raise ValueError(f"{where}.score must be an integer between 1 and 30")
     return ability, score
+
+
+def normalise_worn_speed_grant(
+    speed: Any, row: Mapping[str, Any], *, where: str = "worn",
+) -> dict[str, Any]:
+    """Validate one ``worn[].mode = "speed_grant"`` row and return its payload.
+
+    A speed-type grant is either a fixed number of feet (``feet``) or "equal to
+    your Speed" (``equal_to: "speed"``), never both and never neither -- the
+    same grammar the condition catalog's ``speed_grants`` uses.  ``where`` only
+    names the declaring scope in the message; the load boundary and the runtime
+    reader share this function so the two cannot disagree about which rows are
+    legal.
+    """
+
+    if not isinstance(speed, str) or speed not in WORN_SPEED_GRANT_MODES:
+        raise ValueError(f"unknown speed: {speed!r}")
+    has_feet = "feet" in row
+    has_equal_to = "equal_to" in row
+    if has_feet == has_equal_to:
+        raise ValueError(
+            f"{where}.speed_grant needs exactly one of feet or equal_to"
+        )
+    if has_feet:
+        feet = row.get("feet")
+        if (
+            isinstance(feet, bool)
+            or not isinstance(feet, int)
+            or not MIN_SPEED_GRANT_FEET <= feet <= MAX_SPEED_GRANT_FEET
+        ):
+            raise ValueError(f"{where}.feet must be an integer from 1 to 600")
+        return {"speed": speed, "feet": feet}
+    if str(row.get("equal_to") or "") != "speed":
+        raise ValueError(f"{where}.equal_to must be speed")
+    return {"speed": speed, "equal_to": "speed"}
+
+
+def worn_speed_grants(
+    worn: Mapping[str, Any] | None, *, speed: int,
+) -> dict[str, int]:
+    """Speed types the worn payload grants, keyed by type, in feet.
+
+    ``speed`` is the holder's effective walking Speed at the moment of asking;
+    an ``equal_to: "speed"`` row resolves to it, exactly like
+    ``check_modes.condition_speed_grants`` resolves a condition's grant.  One
+    grant per type wins by being highest -- speed types do not stack, so a ring
+    of swimming (40) next to a cloak of the manta ray (60) answers 60.  A
+    malformed payload row is skipped rather than guessed.
+    """
+
+    raw = worn.get("speed_grants") if isinstance(worn, Mapping) else None
+    if not isinstance(raw, list):
+        return {}
+    granted: dict[str, int] = {}
+    for row in raw:
+        if not isinstance(row, Mapping):
+            continue
+        mode = row.get("speed")
+        if not isinstance(mode, str) or mode not in WORN_SPEED_GRANT_MODES:
+            continue
+        if "feet" in row:
+            feet = row.get("feet")
+            if (
+                isinstance(feet, bool)
+                or not isinstance(feet, int)
+                or not MIN_SPEED_GRANT_FEET <= feet <= MAX_SPEED_GRANT_FEET
+            ):
+                continue
+        elif str(row.get("equal_to") or "") == "speed":
+            feet = max(0, int(speed))
+        else:
+            continue
+        granted[mode] = max(granted.get(mode, 0), feet)
+    return granted
+
+
+def worn_flag(worn: Mapping[str, Any] | None, name: str) -> bool:
+    """Whether the worn payload carries the boolean movement flag ``name``.
+
+    Fail closed: a missing payload (enemy stat blocks, old saves) or a
+    non-``True`` value is simply "no flag".
+    """
+
+    return isinstance(worn, Mapping) and worn.get(name) is True
+
+
+def weapon_scope_target(scope: Any) -> str:
+    """The weapon id named by a ``weapon:<id>`` scope; ``""`` when it is not one."""
+
+    if not isinstance(scope, str) or not scope.startswith(WEAPON_SCOPE_PREFIX):
+        return ""
+    weapon_id = scope[len(WEAPON_SCOPE_PREFIX):]
+    if _WEAPON_ID_RE.fullmatch(weapon_id) is None:
+        return ""
+    return weapon_id
+
+
+def is_weapon_bonus_scope(scope: Any) -> bool:
+    """Whether ``applies_to`` names this weapon or one catalog weapon identity."""
+
+    return scope in WORN_APPLIES_TO or bool(weapon_scope_target(scope))
 
 #: ``spell_bonus`` 的两根轴，顺序即 ``as_payload`` 里的键序。
 SPELL_BONUS_AXES = ("attack", "dc")
@@ -132,10 +255,16 @@ ITEM_RARITIES = frozenset({
     "artifact",
 })
 
-#: ``ac_bonus`` 合法的物品类型。护甲与盾牌各自有自己的派生分支；戒指与奇物
-#: 没有基础 AC，整个 ``ac_bonus`` 就是它们的贡献。其余类型（武器、工具…）
+#: ``ac_bonus`` 合法的物品类型。护甲与盾牌各自有自己的派生分支；戒指、奇物
+#: 与法杖没有基础 AC，整个 ``ac_bonus`` 就是它们的贡献（``staff`` 是 IT-15
+#: 的持握加值载体：Staff of Power「持握时 AC +2」）。其余类型（武器、工具…）
 #: 写这个字段会被 ``derive_armor_class`` 静默忽略，所以加载期就拒绝。
-ARMOR_BONUS_ITEM_TYPES = frozenset({"armor", "shield", "ring", "wondrous"})
+ARMOR_BONUS_ITEM_TYPES = frozenset({"armor", "shield", "ring", "wondrous", "staff"})
+
+#: 允许声明 ``item.weapon_form`` 的物品类型：不是战斗目录里那把武器的物品，
+#: 但可以被当作某把武器使用（法杖「可作为魔法长棍使用」）。``weapon`` 同列是
+#: 因为不在 ``weapons`` 目录里的魔法武器也要靠这个字段借到武器档案。
+WEAPON_FORM_ITEM_TYPES = frozenset({"staff", "weapon"})
 
 
 @dataclass(frozen=True)
@@ -166,9 +295,25 @@ class WornEffects:
     #: ``scope -> source ref``。优势不叠加：同一作用域两件物品只记先到的那件，
     #: 与 ``resistance`` 同一取向；事件里的来源因此只有一个，仍可溯源。
     advantage: dict[str, str] = field(default_factory=dict)
+    #: ``weapon_id -> bonus``（按目录武器身份求和）。``this_weapon`` 仍走上面
+    #: 按物品 ref 的 map；这里是 ``applies_to: "weapon:<id>"`` 的独立桶，两者
+    #: 在读取时相加：一件 +1 长弓（this_weapon）与护腕 +2（weapon:longbow）
+    #: 同时生效。
+    weapon_attack_bonus: dict[str, int] = field(default_factory=dict)
+    weapon_damage_bonus: dict[str, int] = field(default_factory=dict)
+    #: ``weapon_id -> source ref``。武器熟练同样先到先得（重复授予不叠加）。
+    weapon_proficiency: dict[str, str] = field(default_factory=dict)
+    #: 速度类型授予（IT-17）：``[{"speed": "swim", "feet": 40}]`` 或
+    #: ``[{"speed": "fly", "equal_to": "speed"}]``。保留声明列表而不是先算成
+    #: 单一数字：``equal_to`` 要等读取时拿到当前 Speed 才能与其他来源比高低。
+    speed_grants: list[dict[str, Any]] = field(default_factory=list)
+    #: 移动免疫标志（与条件注册表的同名字段语义一致，读取时两边取或）：
+    #: 困难地形不额外耗移动（#169 自由行动戒指）与速度不会被削减。
+    difficult_terrain_immune: bool = False
+    speed_reduction_immune: bool = False
 
     def as_payload(self) -> dict[str, Any]:
-        """All nine keys, always -- consumers read ``.get()`` without probing."""
+        """Every key, always -- consumers read ``.get()`` without probing."""
 
         return {
             "attack_bonus": dict(self.attack_bonus),
@@ -182,6 +327,12 @@ class WornEffects:
                 axis: int(self.spell_bonus.get(axis, 0)) for axis in SPELL_BONUS_AXES
             },
             "advantage": dict(self.advantage),
+            "weapon_attack_bonus": dict(self.weapon_attack_bonus),
+            "weapon_damage_bonus": dict(self.weapon_damage_bonus),
+            "weapon_proficiency": dict(self.weapon_proficiency),
+            "speed_grants": [dict(row) for row in self.speed_grants],
+            "difficult_terrain_immune": bool(self.difficult_terrain_immune),
+            "speed_reduction_immune": bool(self.speed_reduction_immune),
         }
 
 
@@ -273,6 +424,12 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     set_ability: dict[str, int] = {}
     spell_bonus = {axis: 0 for axis in SPELL_BONUS_AXES}
     advantage: dict[str, str] = {}
+    weapon_attack_bonus: dict[str, int] = {}
+    weapon_damage_bonus: dict[str, int] = {}
+    weapon_proficiency: dict[str, str] = {}
+    speed_grants: list[dict[str, Any]] = []
+    difficult_terrain_immune = False
+    speed_reduction_immune = False
     save_bonus = 0
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
@@ -295,11 +452,26 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
             mode = row.get("mode")
             value = row.get("value")
             if mode in VALUE_MODES:
-                # 本片只实现 "this_weapon"；更宽的作用域宁可现在不给加值，
-                # 也不能被当成"这件武器"悄悄生效。
-                if mode in WEAPON_ONLY_MODES and row.get("applies_to") not in WORN_APPLIES_TO:
-                    continue
                 if isinstance(value, bool) or not isinstance(value, int):
+                    continue
+                if mode in WEAPON_ONLY_MODES:
+                    scope = row.get("applies_to")
+                    target = weapon_scope_target(scope)
+                    if scope == "this_weapon":
+                        if mode == "attack_bonus":
+                            attack[ref] = value
+                        else:
+                            damage[ref] = value
+                    elif target:
+                        # 按武器身份累计：两件物品同时给同一把武器加值应相加
+                        # （与 save_bonus/spell_bonus 同类），不是覆盖。
+                        bucket = (
+                            weapon_attack_bonus
+                            if mode == "attack_bonus"
+                            else weapon_damage_bonus
+                        )
+                        bucket[target] = bucket.get(target, 0) + value
+                    # 未知作用域 fail closed：加载期已拒，旧数据不猜。
                     continue
                 if mode == "attack_bonus":
                     attack[ref] = value
@@ -351,6 +523,28 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                     continue
                 # 同一作用域只认先到的那件；优势不会叠成第二颗骰。
                 advantage.setdefault(str(scope), ref)
+            elif mode == "weapon_proficiency":
+                declared = row.get("weapons")
+                if not isinstance(declared, list):
+                    continue
+                for weapon_id in declared:
+                    if (
+                        not isinstance(weapon_id, str)
+                        or _WEAPON_ID_RE.fullmatch(weapon_id) is None
+                    ):
+                        continue
+                    weapon_proficiency.setdefault(weapon_id, ref)
+            elif mode == "speed_grant":
+                # 运行期同样 fail closed：坏行整条跳过，不猜一个速度类型。
+                try:
+                    grant = normalise_worn_speed_grant(row.get("speed"), row)
+                except ValueError:
+                    continue
+                speed_grants.append(grant)
+            elif mode == "difficult_terrain_immune":
+                difficult_terrain_immune = True
+            elif mode == "speed_reduction_immune":
+                speed_reduction_immune = True
     return WornEffects(
         attack_bonus=attack,
         damage_bonus=damage,
@@ -361,6 +555,12 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         set_ability=set_ability,
         spell_bonus=spell_bonus,
         advantage=advantage,
+        weapon_attack_bonus=weapon_attack_bonus,
+        weapon_damage_bonus=weapon_damage_bonus,
+        weapon_proficiency=weapon_proficiency,
+        speed_grants=speed_grants,
+        difficult_terrain_immune=difficult_terrain_immune,
+        speed_reduction_immune=speed_reduction_immune,
     )
 
 
@@ -461,6 +661,85 @@ def effective_abilities(
     return merged
 
 
+#: View key holding the swim / fly baseline before worn speed grants.
+WORN_SPEED_BASE_KEY = "worn_speed_base"
+SWIM_SPEED_BASE_KEY = "swim_speed_base"
+
+
+def _worn_speed_feet(raw: Any) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return 0
+    return max(0, raw)
+
+
+def apply_worn_speed_grants(view: dict[str, Any]) -> dict[str, Any]:
+    """Overlay worn speed-type grants on the view's ``swim_speed`` / ``fly_speed``.
+
+    The pre-worn baseline is remembered under ``WORN_SPEED_BASE_KEY`` so a shape
+    refresh can replace the overlay instead of stacking on top of it: a shape
+    that drops the ring must return the view to its own legs, and a shape that
+    grants a faster fly speed must still beat the ring.  Grants do not stack
+    with each other either -- one per type, highest wins.
+    """
+
+    base = view.get(WORN_SPEED_BASE_KEY)
+    if not isinstance(base, Mapping):
+        base = {
+            "swim": _worn_speed_feet(view.get("swim_speed")),
+            "fly": _worn_speed_feet(view.get("fly_speed")),
+        }
+    base_swim = _worn_speed_feet(base.get("swim"))
+    base_fly = _worn_speed_feet(base.get("fly"))
+    view[WORN_SPEED_BASE_KEY] = {"swim": base_swim, "fly": base_fly}
+    grants = worn_speed_grants(
+        view.get("worn"), speed=_worn_speed_feet(view.get("speed")),
+    )
+    view["swim_speed"] = max(base_swim, grants.get("swim", 0))
+    view["fly_speed"] = max(base_fly, grants.get("fly", 0))
+    return view
+
+
+def apply_worn_speed_grants_to_profile(
+    profile: dict[str, Any], grants: Any, *, speed: int,
+) -> dict[str, Any]:
+    """Fold worn speed-type grants into a ``derive_movement_profile`` result.
+
+    Canonical derived carries the speed types it always had (climb and swim);
+    a fly grant stays a projection fact like long-effect flight and is not
+    written here.  ``grants`` is the normalized ``speed_grants`` list from the
+    worn aggregation; the caller recomputes the profile from scratch, so a
+    removed ring simply stops raising it.
+    """
+
+    resolved = worn_speed_grants({"speed_grants": grants}, speed=speed)
+    base = _worn_speed_feet(profile.get("swim_speed"))
+    # The combat projection needs the natural speed when a form drops worn gear.
+    profile[SWIM_SPEED_BASE_KEY] = base
+    profile["swim_speed"] = max(base, resolved.get("swim", 0))
+    return profile
+
+
+def merge_worn_speed_base(
+    view: dict[str, Any], *, swim: Any = 0, fly: Any = 0,
+) -> dict[str, Any]:
+    """Fold a shape's speeds into the pre-worn baseline before re-applying worn.
+
+    Called by the shape merge in place of "max against the current field": the
+    current field may already contain the worn grant, and a shape that drops
+    the item must not inherit it.
+    """
+
+    base = view.get(WORN_SPEED_BASE_KEY)
+    if not isinstance(base, Mapping):
+        base = {"swim": view.get("swim_speed"), "fly": view.get("fly_speed")}
+    base_swim = max(_worn_speed_feet(base.get("swim")), _worn_speed_feet(swim))
+    base_fly = max(_worn_speed_feet(base.get("fly")), _worn_speed_feet(fly))
+    view[WORN_SPEED_BASE_KEY] = {"swim": base_swim, "fly": base_fly}
+    view["swim_speed"] = base_swim
+    view["fly_speed"] = base_fly
+    return view
+
+
 def apply_worn_projection(
     view: dict[str, Any], character: Mapping[str, Any], bundle: Any,
 ) -> dict[str, Any]:
@@ -487,7 +766,7 @@ def apply_worn_projection(
         condition_set_ability(view.get("conditions")),
     )
     view.update(spell_numbers(character, view["worn"]))
-    return view
+    return apply_worn_speed_grants(view)
 
 
 def worn_projection_fields(
@@ -518,7 +797,7 @@ def refresh_worn_after_shape(
     """
     view["worn"] = worn_effects(view, bundle).as_payload()
     view.update(spell_numbers(character, view["worn"]))
-    return view
+    return apply_worn_speed_grants(view)
 
 
 def spell_numbers_of(character: Mapping[str, Any], bundle: Any) -> dict[str, int]:

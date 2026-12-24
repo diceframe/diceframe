@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from .errors import ItemActivationError
@@ -147,6 +147,7 @@ def activation_condition_is_active(
 def validate_worn_declaration(
     item: Mapping[str, Any], *, condition_ids: Iterable[str] | None = None,
     skill_ids: Iterable[str] | None = None,
+    weapon_ids: Collection[str] | None = None,
 ) -> None:
     """Validate ``item.worn``; fail closed on anything the line cannot run.
 
@@ -163,9 +164,10 @@ def validate_worn_declaration(
 
     from .worn import (
         DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, SPELL_BONUS_AXES,
-        VALUE_MODES, WEAPON_ONLY_MODES, WORN_APPLIES_TO, WORN_DAMAGE_TYPES,
+        VALUE_MODES, WEAPON_ONLY_MODES, WORN_DAMAGE_TYPES,
         WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
-        normalise_set_ability,
+        is_weapon_bonus_scope, normalise_set_ability,
+        normalise_worn_speed_grant, weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -178,6 +180,7 @@ def validate_worn_declaration(
     item_type = str(item.get("item_type") or "")
     known_conditions = frozenset(condition_ids) if condition_ids is not None else None
     known_skills = frozenset(skill_ids) if skill_ids is not None else None
+    known_weapons = frozenset(weapon_ids) if weapon_ids is not None else None
     # 重复判定按 ``(mode, 判别键)``：一件"免疫火与冰"的物品合法，一件写了两遍
     # 火焰抗性的物品是数据错误。
     seen: set[tuple[str, str]] = set()
@@ -201,10 +204,42 @@ def validate_worn_declaration(
             ):
                 raise ItemActivationError("worn.value must be an integer between 1 and 3")
         if mode in WEAPON_ONLY_MODES:
-            if row.get("applies_to") not in WORN_APPLIES_TO:
-                raise ItemActivationError("worn.applies_to must be this_weapon")
-            if item_type != "weapon":
-                raise ItemActivationError(f"worn mode {mode} is only allowed on a weapon")
+            scope = row.get("applies_to")
+            if not is_weapon_bonus_scope(scope):
+                raise ItemActivationError(
+                    "worn.applies_to must be this_weapon or weapon:<id>"
+                )
+            if scope == "this_weapon":
+                # 法杖也能声明这件武器自己的加值：它原文是"可作为魔法长棍使用"，
+                # 由 ``weapon_form`` 给出武器档案（见 ``validate_weapon_form_declaration``）。
+                if item_type != "weapon" and not _has_weapon_form(item):
+                    raise ItemActivationError(f"worn mode {mode} is only allowed on a weapon")
+            else:
+                target_weapon = weapon_scope_target(scope)
+                if known_weapons is not None and target_weapon not in known_weapons:
+                    raise ItemActivationError(f"unknown weapon: {target_weapon!r}")
+        if mode == "weapon_proficiency":
+            declared = row.get("weapons")
+            if not isinstance(declared, list) or not declared:
+                raise ItemActivationError("worn.weapons must be a non-empty array")
+            seen_weapons: set[str] = set()
+            for weapon_id in declared:
+                if not isinstance(weapon_id, str) or not weapon_id:
+                    raise ItemActivationError("worn.weapons must contain strings")
+                if weapon_id in seen_weapons:
+                    raise ItemActivationError(f"duplicate weapon: {weapon_id!r}")
+                if not weapon_scope_target(f"weapon:{weapon_id}"):
+                    raise ItemActivationError(f"unknown weapon: {weapon_id!r}")
+                if known_weapons is not None and weapon_id not in known_weapons:
+                    raise ItemActivationError(f"unknown weapon: {weapon_id!r}")
+                seen_weapons.add(weapon_id)
+        if mode == "speed_grant":
+            # 速度类型授予与条件目录的 ``speed_grants`` 同一语法：speed 闭集，
+            # feet / equal_to 二选一。边界与运行期共用 normalise，避免两处漂移。
+            try:
+                normalise_worn_speed_grant(row.get("speed"), row)
+            except ValueError as exc:
+                raise ItemActivationError(str(exc)) from None
         if mode in DAMAGE_TYPE_MODES:
             kind = row.get("damage_type")
             if not isinstance(kind, str) or kind not in WORN_DAMAGE_TYPES:
@@ -272,8 +307,17 @@ def validate_worn_declaration(
                 raise ItemActivationError(f"unknown skill: {skill_id!r}")
             # 同一作用域只写一次；不同作用域（技能 + 先攻）可同时声明。
             key = (str(mode), scope)
-        else:
+        elif mode == "weapon_proficiency":
+            # 一件物品一条即可带全部武器；重复声明是数据错误。
             key = (str(mode), "")
+        elif mode == "speed_grant":
+            # 同一速度类型只能授予一次；飞行与游泳可同时写。
+            key = (str(mode), str(row.get("speed")))
+        else:
+            # 武器加值按 applies_to 判重：``this_weapon`` 与不同
+            # ``weapon:<id>`` 可共存，同一作用域写两遍拒绝。
+            scope = row.get("applies_to") if mode in WEAPON_ONLY_MODES else ""
+            key = (str(mode), str(scope or ""))
         if key in seen:
             raise ItemActivationError(f"duplicate worn mode: {mode} {key[1]}".strip())
         seen.add(key)
@@ -308,6 +352,50 @@ def validate_enchantment_layer_declaration(item: Mapping[str, Any]) -> None:
         )
 
 
+def _has_weapon_form(item: Mapping[str, Any]) -> bool:
+    """Whether the item declares the weapon profile it is wielded as."""
+
+    form = item.get("weapon_form")
+    return isinstance(form, str) and bool(form)
+
+
+def validate_weapon_form_declaration(
+    item: Mapping[str, Any], *, weapon_ids: Collection[str] | None = None,
+) -> None:
+    """Validate optional ``item.weapon_form``: the catalog weapon it is wielded as.
+
+    A magic staff says "can be wielded as a magic Quarterstaff"; the combat
+    catalog has no profile under the staff's own id, so the item names the
+    weapon whose profile it borrows.  The field is a shape error wherever it
+    is written wrong; ``weapon_ids`` is the bundle's own combat weapon table
+    (``None`` when the bundle exposes none, in which case only the shape is
+    checked).  An item that already has its own profile must not declare a
+    second one, and an enchantment layer inherits its base weapon's profile.
+    """
+
+    from .worn import WEAPON_FORM_ITEM_TYPES
+
+    if "weapon_form" not in item:
+        return
+    form = item["weapon_form"]
+    if not isinstance(form, str) or not form:
+        raise ItemActivationError("weapon_form must be a non-empty string")
+    item_type = str(item.get("item_type") or "")
+    if item_type not in WEAPON_FORM_ITEM_TYPES:
+        raise ItemActivationError(
+            f"weapon_form is not allowed on item_type {item_type!r}"
+        )
+    if "base_kind" in item:
+        raise ItemActivationError("weapon_form is not allowed on an enchantment layer")
+    if weapon_ids is not None:
+        if str(item.get("id") or "") in weapon_ids:
+            raise ItemActivationError(
+                "weapon_form is not allowed on an item with its own weapon profile"
+            )
+        if form not in weapon_ids:
+            raise ItemActivationError(f"unknown weapon_form: {form!r}")
+
+
 def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
     """``item.ac_bonus`` 只对"本身有 AC 概念"的物品类型合法。
 
@@ -316,7 +404,8 @@ def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
     静默忽略——数据合法、加载通过、永远不生效。加载期拒绝才是能查的那种失败。
 
     ``ring`` / ``wondrous`` 在本片之前也是"写了不生效"的一类（派生里没有
-    分支），IT-2 补上了累加，因此它们进了允许集合。
+    分支），IT-2 补上了累加，因此它们进了允许集合；``staff`` 同理由 IT-15
+    补上（Staff of Power 的持握 +2 AC）。
     """
 
     from .worn import ARMOR_BONUS_ITEM_TYPES
@@ -481,6 +570,9 @@ def validate_item_declarations(bundle: Any) -> None:
     # 校验与动作坞都带完整表，拒绝时给的是可读消息，不是下标 KeyError）。
     spell_ids: set[str] | None = None
     spell_levels: dict[str, int] | None = None
+    # ``weapon_form`` 引用的武器 id 同样来自内容包自己的战斗目录；读不到表
+    # （替身 bundle 没写 ``weapons`` 段）就是 ``None``，只查形状。
+    weapon_ids: set[str] | None = None
     try:
         catalog = bundle.get("combat_catalog", "srd_combat_core")
         spell_catalog = bundle.get("spell_catalog", "srd_spells")
@@ -490,6 +582,9 @@ def validate_item_declarations(bundle: Any) -> None:
         declared = catalog.get("conditions")
         if isinstance(declared, Mapping):
             condition_ids = [str(code) for code in declared]
+        declared_weapons = catalog.get("weapons")
+        if isinstance(declared_weapons, Mapping):
+            weapon_ids = {str(key) for key in declared_weapons}
     rows = spell_catalog.get("spells") if isinstance(spell_catalog, Mapping) else None
     if isinstance(rows, list):
         spell_ids = {
@@ -531,9 +626,13 @@ def validate_item_declarations(bundle: Any) -> None:
             item, class_ids=class_ids, species_ids=species_ids, item_ids=item_ids,
         )
         validate_consumable_declaration(item)
+        # 武器形态先校验：``worn`` 的 this_weapon 加值允许挂在声明了
+        # ``weapon_form`` 的法杖上，形状错误要先给出字段名而不是"只许武器"。
+        validate_weapon_form_declaration(item, weapon_ids=weapon_ids)
         # 穿戴效果是纯投影：形状写错必须在这里失败，不能等到第一次攻击。
         validate_worn_declaration(
             item, condition_ids=condition_ids, skill_ids=skill_ids,
+            weapon_ids=weapon_ids,
         )
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)

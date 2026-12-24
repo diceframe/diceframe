@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "amulet_of_proof_against_detection_and_location"
+  },
+  "fields": {
+    "name": "反侦护符",
+    "description": "反侦护符：需同调；着装期间，除非你允许，否则你不会被预言系法术选为目标，也不会被魔法探知传感器感知。"
+  }
+}

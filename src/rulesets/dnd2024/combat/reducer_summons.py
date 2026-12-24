@@ -119,14 +119,6 @@ def _reduce_summon_created(
     if summon_id in summons and not event.get("replaces"):
         raise EventBatchError("a summon with this id already exists and is not replaced")
     summons[summon_id] = deepcopy(dict(record))
-    source = str(record.get("remains_actor_id") or "")
-    if source:
-        combat_state = snapshot["ruleset_state"].get("combat")
-        enemies = combat_state.get("enemies") if isinstance(combat_state, dict) else None
-        enemy = enemies.get(source.removeprefix("enemy:")) if isinstance(enemies, dict) else None
-        if not isinstance(enemy, dict):
-            raise EventBatchError("summon remains source enemy does not exist")
-        enemy["remains_used"] = True
     combat = snapshot["ruleset_state"].get("combat")
     if not isinstance(combat, dict) or str(combat.get("status") or "") != "active":
         return

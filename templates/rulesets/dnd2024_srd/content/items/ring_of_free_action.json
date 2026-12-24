@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "ring_of_free_action",
+  "source_ref": "dmg-2024:treasure:ring-of-free-action",
+  "srd_scope": "srd-5.2.1:p238:magic-item:169",
+  "automation_level": "guided",
+  "guided_choice": "player: apply immunity to magical Paralyzed and Restrained by hand",
+  "item_type": "ring",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "worn": [
+    { "mode": "difficult_terrain_immune" },
+    { "mode": "speed_reduction_immune" }
+  ]
+}

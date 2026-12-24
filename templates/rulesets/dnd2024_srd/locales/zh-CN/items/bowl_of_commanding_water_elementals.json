@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "bowl_of_commanding_water_elementals"
+  },
+  "fields": {
+    "name": "命令水元素水钵",
+    "description": "命令水元素水钵：水钵盛水且距你 5 尺内时，可用魔法动作召唤一头水元素，至多持续 1 小时并服从你的命令；此效果需等到次日黎明才能再次使用。"
+  }
+}

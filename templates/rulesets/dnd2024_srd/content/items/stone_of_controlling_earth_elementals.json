@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "stone_of_controlling_earth_elementals",
+  "source_ref": "dmg-2024:treasure:stone-of-controlling-earth-elementals",
+  "srd_scope": "srd-5.2.1:p248:magic-item:223",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": false
+}

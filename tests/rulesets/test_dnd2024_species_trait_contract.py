@@ -107,6 +107,7 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("elf", "elven_lineage"),
     ("elf", "fey_ancestry"),
     ("elf", "keen_senses"),
+    ("elf", "trance"),
     ("gnome", "darkvision_60"),
     ("gnome", "gnomish_cunning"),
     ("goliath", "giant_ancestry"),
@@ -144,6 +145,7 @@ TRAIT_RULE_MECHANISMS: dict[str, str | tuple[str, ...]] = {
     "otherworldly_presence": "spell_grant",
     "breath_weapon": "breath_weapon",
     "luck": "reroll_natural_one",
+    "trance": ("rest_duration", "rest_awareness", "magic_sleep_immunity"),
 }
 
 

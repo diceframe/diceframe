@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "instant_fortress",
+  "source_ref": "dmg-2024:treasure:instant-fortress",
+  "srd_scope": "srd-5.2.1:p227:magic-item:107",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": true
+}

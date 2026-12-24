@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "rod_of_absorption"
+  },
+  "fields": {
+    "name": "吸收权杖",
+    "description": "吸收权杖：需同调；可用反应吸收一道仅以你为目标的法术（不产生区域效应），并将其能量储存在权杖中（权杖一生至多储存 50 环阶）；持握权杖的施法者可将储存的环阶转化为最高五环的法术位来施法。"
+  }
+}

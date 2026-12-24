@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "pipes_of_the_sewers",
+  "source_ref": "dmg-2024:treasure:pipes-of-the-sewers",
+  "srd_scope": "srd-5.2.1:p234:magic-item:141",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

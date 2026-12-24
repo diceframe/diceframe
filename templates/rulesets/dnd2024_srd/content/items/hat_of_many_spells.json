@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "hat_of_many_spells",
+  "source_ref": "dmg-2024:treasure:hat-of-many-spells",
+  "srd_scope": "srd-5.2.1:p224:magic-item:95",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "class",
+        "id": "wizard"
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_longevity"
+  },
+  "fields": {
+    "name": "延寿药水",
+    "description": "延寿药水：饮下这琥珀色液体后，你的生理年龄减少 1d6 + 6 岁，最低至 13 岁；此后每多饮一瓶，便有累计增加 10% 的概率反而使你衰老 1d6 + 6 岁。"
+  }
+}

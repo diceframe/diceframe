@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "feather_token",
+  "source_ref": "dmg-2024:treasure:feather-token",
+  "srd_scope": "srd-5.2.1:p221:magic-item:78",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "varies",
+  "requires_attunement": false
+}

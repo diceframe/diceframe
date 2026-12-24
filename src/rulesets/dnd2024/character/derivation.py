@@ -204,9 +204,10 @@ def derive_armor_class(
     unarmored = 10 + dex_modifier
     best_armor: int | None = None
     shield_bonus = 0
-    # 戒指与奇物的 AC 加值：这类物品没有基础 AC，``ac_bonus`` 就是它的全部
-    # 贡献。多件相加是通用口径（不同物品的加值叠加），与"多件护甲只取一件"
-    # 不同。它仍然经过上面的同调门控，所以未同调时这里是 0。
+    # 戒指、奇物与法杖的 AC 加值：这类物品没有基础 AC，``ac_bonus`` 就是它的
+    # 全部贡献。多件相加是通用口径（不同物品的加值叠加），与"多件护甲只取一件"
+    # 不同。它仍然经过上面的同调门控，所以未同调时这里是 0。（``staff`` 是
+    # IT-15 的持握加值载体，例如 Staff of Power 的 +2 AC。）
     extra_bonus = 0
     bound = _bound_refs(attuned_refs)
     for raw_ref in equipped_item_refs:
@@ -258,7 +259,7 @@ def derive_armor_class(
                     warnings.append(f"extra shield ignored by armor class: {ref}")
                 continue
             shield_bonus = bonus
-        elif item_type in {"ring", "wondrous"}:
+        elif item_type in {"ring", "wondrous", "staff"}:
             # 没有基础 AC 的物品：``ac_bonus`` 就是它的全部贡献。没有这个分支
             # 时 ``magic_bonus`` 会被算出来又丢掉，而加载期是合法的——数据写对
             # 了却永远不生效，是比报错更难查的失效。

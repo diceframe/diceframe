@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "horn_of_valhalla",
+  "source_ref": "dmg-2024:treasure:horn-of-valhalla",
+  "srd_scope": "srd-5.2.1:p226:magic-item:103",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": false
+}

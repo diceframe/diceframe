@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "bowl_of_commanding_water_elementals"
+  },
+  "fields": {
+    "name": "Bowl of Commanding Water Elementals",
+    "description": "Bowl of Commanding Water Elementals: while it is filled with water and you are within 5 feet of it, you can take a Magic action to summon a Water Elemental for up to 1 hour; it obeys your commands, and the bowl can't be used again until the next dawn."
+  }
+}

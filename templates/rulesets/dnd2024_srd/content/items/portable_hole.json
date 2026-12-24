@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "portable_hole",
+  "source_ref": "dmg-2024:treasure:portable-hole",
+  "srd_scope": "srd-5.2.1:p234:magic-item:143",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": false
+}

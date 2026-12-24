@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "mirror_of_life_trapping"
+  },
+  "fields": {
+    "name": "摄心镜",
+    "description": "摄心镜：一面 4 尺高的镜子，内有十二个异次元牢房；以魔法动作启动后，除你以外任何在 30 尺内看到自己倒影的生物须成功通过 DC 15 魅力豁免，否则连同携带物品被囚入一间牢房；被囚者可用跨位面旅行魔法逃脱。"
+  }
+}

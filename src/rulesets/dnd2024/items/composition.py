@@ -130,15 +130,23 @@ def resolve_weapon_profile(
 ) -> Mapping[str, Any] | None:
     """The combat weapon profile an equipped weapon ref names.
 
-    A plain weapon keeps its own catalog profile.  A generic layer resolves
-    to its base weapon first and borrows that base's profile; a layer whose
-    base is missing or is not a weapon has none (never guessed).
+    A plain weapon keeps its own catalog profile.  An item with no catalog
+    entry of its own may declare ``weapon_form`` naming the weapon it can be
+    wielded as (a magic staff used as a Quarterstaff): the declared form must
+    be a profile this bundle actually has, anything else resolves to ``None``
+    rather than a guessed weapon.  A generic layer resolves to its base weapon
+    first and borrows that base's profile; a layer whose base is missing or is
+    not a weapon has none (never guessed).
     """
 
     item_id = item_definition_id(item_ref)
     definition = bundle.get("item", item_id) if bundle is not None else None
     if not is_enchantment_layer(definition):
         profile = weapons.get(item_id)
+        if profile is None and isinstance(definition, Mapping):
+            form = definition.get("weapon_form")
+            if isinstance(form, str):
+                profile = weapons.get(form)
         return profile if isinstance(profile, Mapping) else None
     if definition.get("base_kind") != "weapon":
         return None

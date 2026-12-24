@@ -55,6 +55,7 @@ from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
 from . import spatial
 from .chain_familiar import familiar_attack_events
+from .scene_objects import public_scene_objects
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
 from .d20_defer import DeferContext, RecordingRng
@@ -79,6 +80,7 @@ from .primitives import (
     current_turn_slot as _current_turn_slot,
     enemy_actor as _enemy_actor,
     player_actor as _player_actor, summon_actor as _summon_actor,
+    world_minutes,
 )
 from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
@@ -131,6 +133,40 @@ def _death_attunement_events(
                 "reason": "death",
             })
     return events, dead_uids
+
+
+def _retry_with_recorded_derived_events(
+    batch: dict[str, Any], ledger: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Restore reducer-derived events on a retry of the resolved batch.
+
+    apply_batch appends derived events (scene objects, death cleanups) after
+    the resolved batch and records the boundary in ``derived_events_from``.
+    Only a retry that reproduces the whole submitted prefix may be padded back
+    to the ledger entry; a truncated ordinary batch must still hit the normal
+    event-content conflict check.
+    """
+
+    incoming = batch.get("events")
+    batch_id = str(batch.get("batch_id") or "")
+    if not isinstance(incoming, list) or not batch_id:
+        return batch
+    for entry in ledger:
+        if not isinstance(entry, dict) or str(entry.get("batch_id") or "") != batch_id:
+            continue
+        recorded = entry.get("events")
+        boundary = entry.get("derived_events_from")
+        if (
+            isinstance(recorded, list)
+            and isinstance(boundary, int)
+            and not isinstance(boundary, bool)
+            and 0 < boundary <= len(recorded)
+            and len(recorded) > boundary
+            and incoming == recorded[:boundary]
+        ):
+            return {**batch, "events": recorded}
+        return batch
+    return batch
 
 
 @dataclass(slots=True)
@@ -758,6 +794,8 @@ class Dnd2024CombatEngine(
                 uid: deepcopy(_canonical(instance.get_character_sheet(uid)))
                 for uid in instance.players
             },
+            # 死亡时刻与复活窗口的唯一时间来源；与 world_minutes 同口径。
+            "now_minute": int(world_minutes(instance)),
         }
         # 死亡清理是 reducer 的副作用，不是客户端提交的事件；记录死亡前后的
         # 绑定差异，把一次死亡对应的解绑事件补进权威 ledger 与返回批次。
@@ -769,8 +807,11 @@ class Dnd2024CombatEngine(
             filtered = self._feature_immunity_events(instance, combat_state, batch["events"])
             if filtered is not batch["events"]:
                 batch = {**batch, "events": filtered}
+        recorded_ledger = ruleset_runtime.event_ledger(instance)
         updated, ledger, duplicate = apply_event_batch(
-            snapshot, ruleset_runtime.event_ledger(instance), batch, self._reduce_event,
+            snapshot, recorded_ledger,
+            _retry_with_recorded_derived_events(batch, recorded_ledger),
+            self._reduce_event,
         )
         result_batch = deepcopy(batch)
         if duplicate:
@@ -780,6 +821,8 @@ class Dnd2024CombatEngine(
             )
             if isinstance(stored, dict):
                 result_batch = deepcopy(stored)
+                # Internal replay boundary; never expose it on the API result.
+                result_batch.pop("derived_events_from", None)
         else:
             derived, dead_uids = _death_attunement_events(
                 before_characters, updated["characters"],
@@ -787,10 +830,12 @@ class Dnd2024CombatEngine(
             emitted = updated.pop("emitted_events", None)
             derived = [*(emitted if isinstance(emitted, list) else ()), *derived]
             if derived:
+                submitted_count = len(result_batch["events"])
                 result_batch["events"] = [*result_batch["events"], *derived]
                 for entry in reversed(ledger):
                     if str(entry.get("batch_id") or "") == str(batch["batch_id"]):
                         entry["events"] = deepcopy(result_batch["events"])
+                        entry["derived_events_from"] = submitted_count
                         break
             ruleset_state = updated["ruleset_state"]
             ruleset_state["version"] = updated["version"]
@@ -936,6 +981,7 @@ class Dnd2024CombatEngine(
             self._reachable_projection(instance, combat, current_actor_id)
             if grid else {}
         )
+        scene_objects = public_scene_objects(combat)
         return {
             "state_schema_version": int(state.get("state_schema_version", 1) or 1),
             "state_version": int(state.get("version", 0) or 0),
@@ -978,6 +1024,7 @@ class Dnd2024CombatEngine(
                 **({"stat_blocks": self._enemy_stat_blocks(instance, combat)}
                    if viewer_is_gm else {}),
                 "actors": actors,
+                **({"scene_objects": scene_objects} if scene_objects else {}),
                 # grid 才出现；theater 视图保持原有键集合不变。
                 **(tactical_view(combat, party_views) if grid else {}),
                 # 同一条"grid 才出现"：没有可达格时整条键都不出现，不留空壳
@@ -1127,8 +1174,9 @@ class Dnd2024CombatEngine(
         # 速度修正来自条件注册表：speed_zero 压倒修正，其余按 speed_modifier 求和。
         conditions = actor.get("conditions") or {}
         base = economy_base_speed(self.catalog.conditions, conditions, actor)
-        walk = effective_speed(self.catalog.conditions, conditions, max(0, int(actor.get("speed", 0) or 0)), zone_halved=zone_speed_halved)
-        speed = effective_speed(self.catalog.conditions, conditions, base, zone_halved=zone_speed_halved)
+        worn = actor.get("worn")
+        walk = effective_speed(self.catalog.conditions, conditions, max(0, int(actor.get("speed", 0) or 0)), zone_halved=zone_speed_halved, worn=worn)
+        speed = effective_speed(self.catalog.conditions, conditions, base, zone_halved=zone_speed_halved, worn=worn)
         economy = {
             "actor_id": actor["actor_id"], "action": 1, "bonus_action": 1,
             "reaction": 1, "movement": speed, "speed": speed,

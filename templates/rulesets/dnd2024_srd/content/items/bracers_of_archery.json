@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "bracers_of_archery",
+  "source_ref": "dmg-2024:treasure:bracers-of-archery",
+  "srd_scope": "srd-5.2.1:p214:magic-item:29",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": true,
+  "worn": [
+    { "mode": "damage_bonus", "value": 2, "applies_to": "weapon:longbow" },
+    { "mode": "damage_bonus", "value": 2, "applies_to": "weapon:shortbow" },
+    { "mode": "weapon_proficiency", "weapons": ["longbow", "shortbow"] }
+  ]
+}

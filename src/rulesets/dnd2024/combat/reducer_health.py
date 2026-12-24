@@ -34,6 +34,11 @@ from .reducer_common import (
     canonical_actor_character,
     clear_enemy_concentration,
 )
+from .reducer_scene_objects import (
+    record_remains_on_death,
+    remove_remains_on_revive,
+)
+from .revive_window import death_condition
 from .reducer_summons import dismiss_owned, dismiss_summon
 
 
@@ -498,7 +503,9 @@ def apply_hp_change(
                     3, int(death.get("failures", 0)) + (2 if event.get("critical") else 1)
                 )
                 if death["failures"] >= 3:
-                    conditions["dead"] = {"source": "damage_at_zero_hp"}
+                    conditions["dead"] = death_condition(
+                        snapshot, "damage_at_zero_hp",
+                    )
                     conditions.pop("unconscious", None)
                     clear_attunement_on_death(character)
                     clear_pact_weapon(character)
@@ -511,6 +518,10 @@ def apply_hp_change(
             conditions.pop("unconscious", None)
             conditions.pop("stable", None)
             conditions["death_saves"] = {"successes": 0, "failures": 0}
+        if "dead" in (character.get("conditions") or {}):
+            record_remains_on_death(
+                snapshot, snapshot["ruleset_state"]["combat"], bundle, target_id,
+            )
     elif kind == "enemy":
         combat = snapshot["ruleset_state"]["combat"]
         enemy = combat["enemies"][raw_id]
@@ -544,6 +555,8 @@ def apply_hp_change(
             # 死亡终止专注：与 concentration.ended 同一份状态清理（区域、
             # 条件、专注实例），否则倒下怪物的区域与定身会留在场上。
             clear_enemy_concentration(snapshot, combat, target_id, raw_id)
+        if "defeated" in (enemy.get("conditions") or {}):
+            record_remains_on_death(snapshot, combat, bundle, target_id)
     elif kind == "summon":
         party = snapshot["ruleset_state"].setdefault("party", {})
         record = (party.setdefault("summons", {}) or {}).get(raw_id)
@@ -610,6 +623,7 @@ def _reduce_character_revived(
             raise EventBatchError("revived actor must be an existing player")
         enemy["hp"] = hp
         (enemy.get("conditions") or {}).pop("defeated", None)
+        remove_remains_on_revive(snapshot, str(event["actor_id"]))
         return
     if kind == "summon":
         party = snapshot["ruleset_state"].get("party") or {}
@@ -630,6 +644,7 @@ def _reduce_character_revived(
     conditions = character.setdefault("conditions", {})
     for condition in ("dead", "unconscious", "stable", "death_saves"):
         conditions.pop(condition, None)
+    remove_remains_on_revive(snapshot, str(event["actor_id"]))
 
 
 def _reduce_death_save_resolved(
@@ -653,7 +668,7 @@ def _reduce_death_save_resolved(
             stable["wake_roll"] = int(event["wake_roll"])
         character["conditions"]["stable"] = stable
     if event.get("dead"):
-        character["conditions"]["dead"] = {"source": "death_saves"}
+        character["conditions"]["dead"] = death_condition(snapshot, "death_saves")
         character["conditions"].pop("unconscious", None)
         # 死亡终止全部同调与契约刃绑定；复活不会把它们还回来。
         clear_attunement_on_death(character)
@@ -662,6 +677,10 @@ def _reduce_death_save_resolved(
         dismiss_owned(
             snapshot, snapshot["ruleset_state"].get("combat"),
             str(event["actor_id"]), "caster_death",
+        )
+        record_remains_on_death(
+            snapshot, snapshot["ruleset_state"]["combat"], _ctx.bundle,
+            str(event["actor_id"]),
         )
 
 

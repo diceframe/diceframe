@@ -21,7 +21,6 @@ canonical equipment every time it is asked.
 
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
@@ -91,10 +90,12 @@ class Dnd2024EquipmentCatalog:
         combat = bundle.get("combat_catalog", "srd_combat_core") or {}
         raw_weapons = combat.get("weapons")
         weapons = raw_weapons if isinstance(raw_weapons, Mapping) else {}
+        from ..combat.weapon_profiles import resolve_weapon_profiles
+
         return cls(
             item_types=item_types,
             armor_categories=armor_categories,
-            weapons=deepcopy(dict(weapons)),
+            weapons=resolve_weapon_profiles(weapons),
         )
 
     def equipped_entries(

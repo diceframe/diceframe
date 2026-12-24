@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "folding_boat"
+  },
+  "fields": {
+    "name": "折叠船",
+    "description": "折叠船：一只 12×6×6 寸的木盒，可用魔法动作与命令词变形成划艇或龙骨船；只有船上没有生物时才能重新折回盒状。"
+  }
+}

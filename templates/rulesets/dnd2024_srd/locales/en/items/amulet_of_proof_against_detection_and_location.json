@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "amulet_of_proof_against_detection_and_location"
+  },
+  "fields": {
+    "name": "Amulet of Proof against Detection and Location",
+    "description": "Amulet of Proof against Detection and Location: requires attunement; while wearing it, you can't be targeted by Divination spells or perceived through magical scrying sensors unless you allow it."
+  }
+}

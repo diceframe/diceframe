@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "portable_hole"
+  },
+  "fields": {
+    "name": "次元洞",
+    "description": "次元洞：一块上好的黑布，展开为直径 6 尺的圆形，放在坚固表面上可形成深 10 尺的异次元洞口；将布折起即可合上洞口，内部生物与物件留在异次元空间中；合上的次元洞内有可供呼吸 1 小时的空气。"
+  }
+}

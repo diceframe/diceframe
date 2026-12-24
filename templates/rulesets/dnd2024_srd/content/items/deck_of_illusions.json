@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "deck_of_illusions",
+  "source_ref": "dmg-2024:treasure:deck-of-illusions",
+  "srd_scope": "srd-5.2.1:p217:magic-item:56",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

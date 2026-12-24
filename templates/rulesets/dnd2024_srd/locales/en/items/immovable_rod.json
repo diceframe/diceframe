@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "immovable_rod"
+  },
+  "fields": {
+    "name": "Immovable Rod",
+    "description": "Immovable Rod: pressing the button on this iron rod with a Utilize action fixes it magically in place, even defying gravity, until the button is pressed again; it can hold up to 8,000 pounds, and a creature can move it up to 10 feet with a successful DC 30 Strength (Athletics) check."
+  }
+}

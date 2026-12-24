@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { ArrowUpCircle, Check, Flame, Heart, Minus, Plus, Shield, Sparkles, Wand2, X } from 'lucide-vue-next'
+import { ArrowUpCircle, Flame, Heart, Minus, Plus, Shield, Sparkles, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { errorMessage } from '@/api/client'
@@ -10,6 +10,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import AdvancementWorkbenchHost from './workbench/components/AdvancementWorkbenchHost.vue'
 import BookOfShadowsField, { type BookOfShadowsSpec } from './BookOfShadowsField.vue'
+import RestVoteBar from './RestVoteBar.vue'
 
 const props = defineProps<{
   gameKey: string
@@ -110,10 +111,15 @@ const restBlockers = computed<string[]>(() => {
   const raw = restOptionsRes.value?.blockers || restOptionsRes.value?.reasons
   return Array.isArray(raw) ? raw.map(String) : []
 })
-const restPendingApproval = computed(() => Boolean(
-  restOptionsRes.value?.awaiting_approval
-  || (restOptionsRes.value?.session as JsonRecord | undefined)?.awaiting_approval,
-))
+const restSession = computed<JsonRecord | null>(() => {
+  const raw = restOptionsRes.value?.rest_session
+  if (!raw || typeof raw !== 'object') return null
+  return String((raw as JsonRecord).status || 'idle') === 'idle' ? null : raw as JsonRecord
+})
+const restPlans = computed<JsonRecord[]>(() => {
+  const raw = restOptionsRes.value?.rest_plans
+  return Array.isArray(raw) ? raw as JsonRecord[] : []
+})
 
 // Long-rest spell prep validation
 const preparedCapacity = computed(() => Number(spellInfo.value?.prepared_capacity || 0))
@@ -202,6 +208,11 @@ async function loadData(): Promise<void> {
       rulesetGameplayApi.spellOptions(props.gameKey, targetUid.value).catch(() => null),
     ])
     restOptionsRes.value = ro
+    const openSession = (ro as JsonRecord | null)?.rest_session as JsonRecord | undefined
+    if (openSession && ['collecting', 'awaiting_approval'].includes(String(openSession.status || ''))
+      && (openSession.rest === 'short' || openSession.rest === 'long')) {
+      restType.value = openSession.rest
+    }
     ritualOptionsRes.value = rit
     spellOptionsRes.value = sp
     preparedDraft.value = Array.isArray(spellInfo.value?.prepared_spell_refs)
@@ -286,21 +297,6 @@ async function submitRest(): Promise<void> {
   }
 }
 
-async function decideRest(approve: boolean): Promise<void> {
-  if (!props.gameKey || busy.value) return
-  busy.value = true
-  try {
-    await rulesetGameplayApi.decideRest(props.gameKey, approve, `rest-dec-${Date.now()}`)
-    toast.success(t('saved'))
-    await loadData()
-    emit('refresh')
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
-}
-
 async function performRitual(rit: JsonRecord): Promise<void> {
   if (!props.gameKey || !targetUid.value || busy.value) return
   busy.value = true
@@ -351,14 +347,18 @@ watch(targetUid, () => { void loadData() })
       </div>
     </div>
 
-    <!-- Pending Party Rest Approval Banner -->
-    <div v-if="restPendingApproval" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-      <span class="font-semibold text-[var(--accent-strong)]">{{ t('rulesetTabRestAdv') }}</span>
-      <div class="flex gap-1.5">
-        <DfButton size="xs" variant="primary" :loading="busy" @click="decideRest(true)"><Check class="h-3.5 w-3.5" /><span>{{ t('rulesetRestApprove') }}</span></DfButton>
-        <DfButton size="xs" variant="danger" :loading="busy" @click="decideRest(false)"><X class="h-3.5 w-3.5" /><span>{{ t('rulesetRestReject') }}</span></DfButton>
-      </div>
-    </div>
+    <!-- Party rest ballot, GM verdict and ongoing per-character rest plans -->
+    <RestVoteBar
+      :game-key="gameKey"
+      :target-uid="targetUid"
+      :rest-type="restType"
+      :revision="sheetRevision"
+      :session="restSession"
+      :plans="restPlans"
+      :busy="busy"
+      @agree="submitRest"
+      @refresh="loadData(); emit('refresh')"
+    />
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <!-- Short / Long Rest Card -->

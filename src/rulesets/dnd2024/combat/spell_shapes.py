@@ -142,9 +142,13 @@ class ModeShape:
     #: ``construct`` 为真。造物施放是自动的（放下去），但它带一次可选的
     #: 攻击——那次攻击走 `Resolution.ATTACK` 那一支，由本格决定何时进入。
     construct_target: bool = False
+    #: 这个 mode 对战场上的 ``remains`` 场景对象施放（S0-SP revive：Gentle
+    #: Repose）。不是 effect 键：不进 `keys`/`required`；消费者读它分派，
+    #: 不比较 mode 字符串。只有 ``preserve`` 为真。
+    preserve_target: bool = False
 
 
-#: 17 个 mode 各能携带的键。
+#: 18 个 mode 各能携带的键。
 #:
 #: 为什么是一张表而不是散在装载期的一段段 ``if effect["mode"] == ...``：
 #: 原来只有**被踩过的**那几种串味被挡住了（``half_on_miss`` 只在攻击法术、
@@ -358,7 +362,21 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
     "revive": ModeShape(
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
-        keys=frozenset({"mode", "range", "range_kind", "target_count", "target_scope"}),
+        keys=frozenset({
+            "mode", "range", "range_kind", "target_count", "target_scope",
+            # S0-SP revive：有效死亡时长超过这个分钟数就拒绝；缺键=不限。
+            "max_dead_minutes",
+        }),
+    ),
+    "preserve": ModeShape(
+        resolution=Resolution.AUTOMATIC,
+        side=Side.ALLY,
+        keys=frozenset({
+            "mode", "range", "range_kind", "target_count", "target_scope",
+            "preserve_minutes",
+        }),
+        required=frozenset({"preserve_minutes"}),
+        preserve_target=True,
     ),
     "stabilize": ModeShape(
         resolution=Resolution.AUTOMATIC,

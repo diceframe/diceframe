@@ -446,6 +446,7 @@ class CombatAttackRidersMixin:
             self.catalog.conditions, actor.get("conditions") or {},
             max(0, int(actor.get("speed", 0) or 0)),
             zone_halved=zone_speed_halved(combat, attacker_id),
+            worn=actor.get("worn"),
         )
         budget = speed // divisor
         if budget <= 0:
@@ -491,6 +492,7 @@ class CombatAttackRidersMixin:
         speed = effective_speed(
             self.catalog.conditions, actor.get("conditions") or {}, speed,
             zone_halved=zone_speed_halved(combat, actor_id),
+            worn=actor.get("worn"),
         )
         budget = speed // int(grant["divisor"])
         if budget <= 0:

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "bracers_of_archery"
+  },
+  "fields": {
+    "name": "Bracers of Archery",
+    "description": "Bracers of Archery: while wearing these bracers, you have proficiency with Longbow and Shortbow, and you gain a +2 bonus to damage rolls on attacks made with those weapons."
+  }
+}

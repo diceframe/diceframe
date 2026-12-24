@@ -412,7 +412,9 @@ def test_flipped_traits_are_declared_deterministic() -> None:
     # Forest Gnome spells are live even though Gnomish Lineage stays guided.
     assert gnome["automation_level"] == "guided"
     assert gnome_traits["gnomish_lineage"] == "guided"
-    assert elf["automation_level"] == "guided"
+    # Trance's remaining clauses landed: 4h rest, conscious rest, sleep immunity.
+    assert elf_traits["trance"] == "deterministic"
+    assert elf["automation_level"] == "deterministic"
 
 
 def test_lineages_do_not_leak_each_others_grants() -> None:

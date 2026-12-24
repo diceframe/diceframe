@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "iron_flask",
+  "source_ref": "dmg-2024:treasure:iron-flask",
+  "srd_scope": "srd-5.2.1:p228:magic-item:110",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "legendary",
+  "requires_attunement": false
+}

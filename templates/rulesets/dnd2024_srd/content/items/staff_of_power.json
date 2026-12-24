@@ -5,8 +5,10 @@
   "source_ref": "dmg-2024:treasure:staff-of-power",
   "srd_scope": "srd-5.2.1:p245:magic-item:215",
   "automation_level": "guided",
-  "guided_choice": "player: track the +2 AC and +2 quarterstaff attack/damage, resolve the spell list, and handle Retributive Strike by hand",
+  "guided_choice": "player: resolve the spell list and handle Retributive Strike by hand",
   "item_type": "staff",
+  "weapon_form": "quarterstaff",
+  "ac_bonus": 2,
   "worn": [
     {
       "mode": "save_bonus",
@@ -16,6 +18,16 @@
       "mode": "spell_bonus",
       "attack": 2,
       "dc": 0
+    },
+    {
+      "mode": "attack_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
     }
   ],
   "rarity": "very_rare",
