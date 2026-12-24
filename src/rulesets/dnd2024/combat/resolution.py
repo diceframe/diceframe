@@ -56,9 +56,11 @@ from .action_adapter import (
 from ..features.resources import long_effect_active, resource_state
 from ..character.derivation import proficiency_bonus
 from ..character.heroic_inspiration import grant_heroic_inspiration
+from ..character.species_rules import SpeciesTraitResolver
 from .effect_items import ORDER_PLAIN, EffectSource, render_effect
 from .primitives import (
     world_minutes,
+    OPPORTUNITY_ATTACK_DECISION,
     RELENTLESS_RAGE_DECISION,
     SAVAGE_ATTACKER_DECISION,
     SPECIES_DAMAGE_REACTION_DECISION,
@@ -95,7 +97,10 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 from src.rulesets.dnd2024.features.kinds import KIND_HANDLERS, KindContext
 from src.rulesets.dnd2024.features.models import FeatureCapability, SpellSlotCost
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION
-from .heroic_windows import HEROIC_REROLL_DECISION, HEROIC_TRANSFER_DECISION
+from .heroic_windows import (
+    HEROIC_TRANSFER_DECISION,
+    LEGACY_HEROIC_REROLL_DECISION,
+)
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effective_armor_class
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
@@ -191,28 +196,6 @@ class CombatResolutionMixin(
             )
             if waiver is not None:
                 roll, threshold = waiver
-                window = self._heroic_reroll_offer(
-                    instance,
-                    owner_actor_id=actor_id,
-                    rolls=[roll],
-                    die_sides=[6],
-                    roll_id=f"item-charge:{item_ref}:{instance_id}",
-                    surface="item_charge",
-                    settlement={
-                        "surface": "item_charge",
-                        "item_ref": item_ref,
-                        "instance_id": instance_id,
-                        "declared": declared,
-                        "threshold": threshold,
-                        "target_id": target_id,
-                        "consumable": bool(item.get("consumable")),
-                        "declaration": deepcopy(declaration),
-                        "selected": deepcopy(selected),
-                    },
-                )
-                if window is not None:
-                    events.append({"type": "dnd2024.decision.pending", **window})
-                    return events
                 waived = roll >= threshold
                 if waived:
                     spent = 0
@@ -429,9 +412,12 @@ class CombatResolutionMixin(
             "companions": companions, "offered": [],
             "started_fields": started_fields,
         }
-        window = self._heroic_initiative_offer(instance, context)
-        if window is not None:
-            return [{"type": "dnd2024.decision.pending", **window}]
+        windows = self._initiative_reroll_offers(instance, context)
+        if windows:
+            return [
+                {"type": "dnd2024.decision.pending", **window}
+                for window in windows
+            ]
         return self._heroic_start_combat_continue(instance, context, rng)
 
     def _initiative_opening_events(
@@ -720,10 +706,15 @@ class CombatResolutionMixin(
             "type": "dnd2024.action.spent", "actor_id": actor_id,
             "resource": str(declared.get("cost") or "action"), "amount": 1,
         }]
+        species_sources = SpeciesTraitResolver(self.bundle).check_advantage_event_sources(
+            self._feature_character(actor) if actor.get("kind") in {"player", "companion"} else None,
+            chosen, purpose="end_grapple" if condition_id == "grappled" else "",
+        )
         if skill:
             events, check = self._skill_check_events(
                 instance, combat, actor, rng, skill=skill, dc=dc, kind="escape",
                 events=events, intent_id=str(intent.get("intent_id") or ""),
+                sources=species_sources,
                 context={
                     "condition": condition_id, "source_actor_id": source_actor_id,
                 },
@@ -733,6 +724,7 @@ class CombatResolutionMixin(
         else:
             check = self._ability_only_escape_check(
                 actor, actor_id, chosen, dc, events, rng,
+                sources=species_sources,
             )
         check["condition"] = condition_id
         check["source_actor_id"] = source_actor_id
@@ -1861,8 +1853,6 @@ class CombatResolutionMixin(
             return self._finish_savage_attacker(instance, combat, decision, intent, rng)
         if decision.get("kind") == POWER_WORD_HEAL_DECISION:
             return power_word_heal_decision_events(self, instance, combat, decision, str(intent.get("option") or ""))
-        if decision.get("kind") == HEROIC_REROLL_DECISION:
-            return self._finish_heroic_reroll(instance, combat, decision, intent, rng)
         if decision.get("kind") == HEROIC_TRANSFER_DECISION:
             return self._finish_heroic_transfer(instance, combat, decision, intent)
 
@@ -1870,6 +1860,11 @@ class CombatResolutionMixin(
             return self._finish_relentless_rage(instance, combat, decision, intent, rng)
         if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
             return self._finish_species_damage_reaction(instance, combat, decision, intent, rng)
+        kind_value = str(decision.get("kind") or "")
+        if kind_value == LEGACY_HEROIC_REROLL_DECISION:
+            return self._finish_legacy_reroll(instance, combat, decision, intent, rng)
+        if kind_value != OPPORTUNITY_ATTACK_DECISION:
+            raise CombatIntentError("unsupported pending decision kind")
         movement = decision["movement"]
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.decision.cleared", "decision_id": decision["decision_id"],

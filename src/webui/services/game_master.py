@@ -29,6 +29,7 @@ from src.engine.currency.models import CurrencySpec, CurrencyUnit
 from src.engine.game_instance import GameState
 from src.engine.health import record_health_event
 from src.engine.modules import progression_state
+from src.engine.round_snapshots import entry_restores_narrative_state
 from src.rules.rule_system import RuleSystem
 from src.rulesets.contracts import CharacterDeathStateRuntime, CharacterRevivalRuntime
 from src.localization.messages import t
@@ -417,6 +418,9 @@ class GameMasterService:
             return await self._rollback_round_authority(instance)
 
     async def _rollback_round_authority(self, instance: Any) -> dict[str, Any]:
+        # Read under the same authority gate as the rollback itself: the newest
+        # entry decides whether the narrative memory can be put back.
+        narrative_restored = not instance.log or entry_restores_narrative_state(instance.log[-1])
         round_number = await instance.rollback_last_round()
         if round_number is None:
             return {"ok": False, "error": t("webui.services.game_master.no_previous_round"), "error_code": "game_master_no_previous_round"}
@@ -431,6 +435,20 @@ class GameMasterService:
             fallback="rollback_snapshot",
             repair_hint="如果仍不满意，可继续用 GM 指令修正下一次判定。",
         )
+        if not narrative_restored:
+            # 旧条目没有叙事侧 before-image：已确认事项 / 场景 / 摘要 / 剧情追踪 /
+            # 谜题保持原样，不能假装已经还原。
+            record_health_event(
+                instance,
+                component="gm_control",
+                code="GM_ROLLBACK_NARRATIVE_KEPT",
+                severity="warning",
+                title=t("webui.services.game_master.rollback_narrative_kept_title"),
+                message=t("webui.services.game_master.rollback_narrative_kept_message"),
+                impact=t("webui.services.game_master.rollback_narrative_kept_impact"),
+                fallback="legacy_entry_without_narrative_state",
+                repair_hint=t("webui.services.game_master.rollback_narrative_kept_repair_hint"),
+            )
         await self._dependencies.save_instance(instance)
         external_effects_committed = True
         if self._dependencies.drain_economy_outbox is not None:

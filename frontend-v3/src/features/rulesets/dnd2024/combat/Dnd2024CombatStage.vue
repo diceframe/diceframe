@@ -57,6 +57,7 @@ const { t } = useAppLocale()
 const toast = useToastStore()
 const dockTab = ref<'attack' | 'spell' | 'move' | 'item' | 'feature' | 'enemy_spellcasting'>('attack')
 const enemyPlaceable = ref<PlaceableArea | null>(null)
+const capabilityPlaceable = ref<PlaceableArea | null>(null)
 const selectedTargetId = ref('')
 const selectedSpellRef = ref('')
 const castOriginId = ref('')
@@ -137,6 +138,7 @@ const teleport = useTeleportCast({
 
 const placeableArea = computed<PlaceableArea | null>(() => {
   if (dockTab.value === 'enemy_spellcasting') return enemyPlaceable.value
+  if (dockTab.value === 'feature') return capabilityPlaceable.value
   return dockTab.value === 'spell' ? castPlaceableArea(selectedSpell.value, castOriginId.value) : null
 })
 
@@ -157,7 +159,7 @@ const grid = useGridCombat({
 })
 watch(selectedSpellRef, () => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() })
 // Tab changes drop stale placement/origin/aim so values cannot carry over.
-watch(dockTab, mode => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset(); if (mode !== 'enemy_spellcasting') enemyPlaceable.value = null })
+watch(dockTab, mode => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset(); if (mode !== 'enemy_spellcasting') enemyPlaceable.value = null; if (mode !== 'feature') capabilityPlaceable.value = null })
 watch([() => Boolean(selectedSpell.value), () => grid.isGrid], () => teleport.reset())
 watch(castOriginId, () => { grid.clearPlacement(); teleport.clearCell() })
 
@@ -367,6 +369,7 @@ function rollTreasure(): void {
           @update:target-id="selectedTargetId = $event"
           @preview-affected="previewAffected = $event"
           @enemy-placeable="enemyPlaceable = $event"
+          @capability-placeable="capabilityPlaceable = $event"
         />
       </div>
     </div>
@@ -472,6 +475,7 @@ function rollTreasure(): void {
       @update:target-id="selectedTargetId = $event"
       @preview-affected="previewAffected = $event"
       @enemy-placeable="enemyPlaceable = $event"
+      @capability-placeable="capabilityPlaceable = $event"
     />
 
     <!-- Compact Recent Combat Events -->

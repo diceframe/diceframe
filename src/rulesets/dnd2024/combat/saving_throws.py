@@ -43,6 +43,7 @@ from .check_modes import (
     d20_check_roll,
     mode_from_sources,
 )
+from .d20_defer import defer_context_of, mark_rng
 
 INDOMITABLE_MIGHT = "indomitable_might"
 
@@ -79,10 +80,14 @@ class CombatSavingThrowsMixin:
         ) -> str:
             ...
         _ability_check_window_offer: Any
-        _heroic_ability_check_offer: Any
+        _ability_check_reroll_offers: Any
+        _concentration_reroll_offers: Any
+        _repeat_save_reroll_offers: Any
+        _heroic_finish_repeat_save: Any
+        _skill_check_reroll_offers: Any
         _heroic_apply_save_action_branch: Any
-        _heroic_death_save_offer: Any
-        _heroic_save_offer: Any
+        _death_save_reroll_offers: Any
+        _save_action_reroll_offers: Any
         _relentless_hunter_holds: Any
         _cover_save_bonus: Any
         _saving_throw_aura_bonus: Any
@@ -92,6 +97,7 @@ class CombatSavingThrowsMixin:
         _passive_save_sources: Any
         _save_window_offer: Any
         _death_save_check_window: Any
+        _deferred_after_check: Any
         def _end_turn_events(
             self, instance: Any, combat: dict[str, Any], rng: Any,
             intent: dict[str, Any] | None = None, *, settled_condition: str = "",
@@ -329,10 +335,11 @@ class CombatSavingThrowsMixin:
             str(action.get("ability") or ""), int(action.get("dc") or 0),
             actor_id, events, rng,
             purpose=declared_condition_codes(fail_items),
+            defer_window=False,
         )
         check["source_action"] = action_id
         if not heroic_blocked:
-            window = self._heroic_save_offer(
+            windows = self._save_action_reroll_offers(
                 instance, target, check,
                 {
                     "surface": "save_action",
@@ -343,8 +350,9 @@ class CombatSavingThrowsMixin:
                     "remaining_target_ids": list(remaining_target_ids or ()),
                 },
             )
-            if window is not None:
-                events.append({"type": "dnd2024.decision.pending", **window})
+            if windows:
+                for window in windows:
+                    events.append({"type": "dnd2024.decision.pending", **window})
                 return True
         events.append(check)
         self._heroic_apply_save_action_branch(
@@ -387,6 +395,7 @@ class CombatSavingThrowsMixin:
     def _concentration_events(
         self, instance: Any, combat: dict[str, Any],
         target: dict[str, Any], damage: int, rng: Any,
+        *, post_window: bool = False,
     ) -> list[dict[str, Any]]:
         if not target.get("concentration") or damage <= 0:
             return []
@@ -427,7 +436,7 @@ class CombatSavingThrowsMixin:
         item_bonus = self._concentration_item_bonus(target)
         total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
         success = total >= dc
-        events: list[dict[str, Any]] = [{
+        check_event: dict[str, Any] = {
             "type": "check.resolved", "kind": "concentration", "actor_id": target["actor_id"],
             "rolls": [value for value in (first, second) if value is not None],
             "natural": roll, "modifier": modifier,
@@ -437,7 +446,23 @@ class CombatSavingThrowsMixin:
             **({"item_bonus": item_bonus} if item_bonus else {}),
             "total": total, "target": dc, "success": success,
             "roll_id": f"concentration:{target['actor_id']}:1",
-        }]
+        }
+        windows = self._concentration_reroll_offers(
+            instance, target, check_event,
+            {
+                "surface": "concentration",
+                "actor_id": str(target["actor_id"]),
+                "target_id": str(target["actor_id"]),
+                "damage": int(damage),
+                "post_window": bool(post_window),
+            },
+        )
+        if windows:
+            return [
+                {"type": "dnd2024.decision.pending", **window}
+                for window in windows
+            ]
+        events: list[dict[str, Any]] = [check_event]
         if not success:
             events.append({
                 "type": "dnd2024.concentration.ended", "actor_id": target["actor_id"],
@@ -497,9 +522,10 @@ class CombatSavingThrowsMixin:
             event["advantage_mode"] = mode
             event["advantage_sources"] = declared
         if instance is not None:
-            window = self._heroic_ability_check_offer(instance, actor, event)
-            if window is not None:
-                events.append({"type": "dnd2024.decision.pending", **window})
+            windows = self._ability_check_reroll_offers(instance, actor, event)
+            if windows:
+                for window in windows:
+                    events.append({"type": "dnd2024.decision.pending", **window})
                 return events
         events.append(event)
         return events
@@ -625,9 +651,17 @@ class CombatSavingThrowsMixin:
         if mode:
             event["advantage_mode"] = mode
             event["advantage_sources"] = declared
+        settlement = {"kind": kind, "intent_id": intent_id, **(context or {})}
+        if instance is not None:
+            windows = self._skill_check_reroll_offers(
+                instance, actor, event, settlement,
+            )
+            if windows:
+                for window in windows:
+                    events.append({"type": "dnd2024.decision.pending", **window})
+                return events, None
         window = self._ability_check_window_offer(
-            instance, combat, actor, event,
-            {"kind": kind, "intent_id": intent_id, **(context or {})},
+            instance, combat, actor, event, settlement,
         )
         if window is not None:
             events.append({"type": "dnd2024.decision.pending", **window})
@@ -680,6 +714,7 @@ class CombatSavingThrowsMixin:
             against_spell=against_spell,
             # 重复豁免是"结束该状态"的那次检定：目的取自条件本身。
             purpose=condition_id,
+            defer_window=False,
         )
         check["repeat_save"] = True
         return check
@@ -714,7 +749,7 @@ class CombatSavingThrowsMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         actor_id: str, ability: str, dc: int, source_actor_id: str,
         events: list[dict[str, Any]], rng: Any, *, against_spell: bool = False,
-        forced_outcome: str = "", purpose: Any = "",
+        forced_outcome: str = "", purpose: Any = "", defer_window: bool = True,
     ) -> dict[str, Any]:
         """Shared save authority for spells, repeated saves and hit riders.
 
@@ -799,8 +834,19 @@ class CombatSavingThrowsMixin:
             ):
                 save_sources.append({"code": condition_id, "mode": mode})
         save_mode = mode_from_sources(save_sources)
+        defer_ctx = defer_context_of(rng) if defer_window else None
+        seq = None
+        positions: list[int | None] = []
+        if defer_ctx is not None and defer_ctx.pending_decision is None:
+            seq = defer_ctx.next_seq()
+            positions.append(mark_rng(rng))
         first = int(rng.randint(1, 20))
-        second = int(rng.randint(1, 20)) if save_mode else None
+        if save_mode:
+            if seq is not None:
+                positions.append(mark_rng(rng))
+            second = int(rng.randint(1, 20))
+        else:
+            second = None
         if save_mode == "advantage":
             roll = max(first, second if second is not None else first)
         elif save_mode == "disadvantage":
@@ -862,6 +908,11 @@ class CombatSavingThrowsMixin:
         if save_sources:
             check_event["advantage_mode"] = save_mode
             check_event["advantage_sources"] = save_sources
+        if seq is not None:
+            self._deferred_after_check(
+                instance, rng, actor_id, check_event, "saving_throw",
+                positions, seq,
+            )
         return check_event
 
     def _save_repeat_events(
@@ -891,12 +942,23 @@ class CombatSavingThrowsMixin:
                 instance, combat, actor, actor_id, meta, events, rng,
                 condition_id=condition_id,
             )
+            settlement = {
+                "surface": "repeat_save", "condition": condition_id,
+                "remaining": [list(row) for row in rows],
+                "repeat_meta": deepcopy(meta),
+                "target_id": actor_id,
+                "source": str(meta.get("source_actor_id") or actor_id),
+            }
+            windows = self._repeat_save_reroll_offers(
+                instance, actor, check, settlement,
+            )
+            if windows:
+                for window in windows:
+                    events.append({"type": "dnd2024.decision.pending", **window})
+                return events
             window = self._save_window_offer(
                 instance, combat, actor, check,
-                {
-                    "surface": "repeat_save", "condition": condition_id,
-                    "remaining": [list(row) for row in rows],
-                },
+                settlement,
                 "save", source=str(meta.get("source_actor_id") or actor_id),
                 target_id=actor_id,
             )
@@ -1023,9 +1085,10 @@ class CombatSavingThrowsMixin:
                 "type": "dnd2024.class_resource.spent", "actor_id": actor_id,
                 "resource_id": "lucky_points",
             })
-        heroic = self._heroic_death_save_offer(instance, actor, check_event)
-        if heroic is not None:
-            events.append({"type": "dnd2024.decision.pending", **heroic})
+        windows = self._death_save_reroll_offers(instance, actor, check_event)
+        if windows:
+            for window in windows:
+                events.append({"type": "dnd2024.decision.pending", **window})
             return events
         window = self._death_save_check_window(instance, combat, actor, check_event)
         if window is not None:

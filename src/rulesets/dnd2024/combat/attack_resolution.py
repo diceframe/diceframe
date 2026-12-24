@@ -102,7 +102,7 @@ class CombatAttackResolutionMixin:
         _effective_conditions: Any
         _failed_attack_window_offer: Any
         _hit_settlement_events: Any
-        _heroic_attack_offer: Any
+        _attack_reroll_offers: Any
         _attack_post_roll_events: Any
         _punch_and_grab_marker: Any
         _unarmed_option_events: Any
@@ -1212,9 +1212,10 @@ class CombatAttackResolutionMixin:
             "granted_by": granted_by,
             "horde_breaker": horde_breaker,
         }
-        hi_window = self._heroic_attack_offer(instance, actor, check_event, settlement)
-        if hi_window is not None:
-            events.append({"type": "dnd2024.decision.pending", **hi_window})
+        windows = self._attack_reroll_offers(instance, actor, check_event, settlement)
+        if windows:
+            for window in windows:
+                events.append({"type": "dnd2024.decision.pending", **window})
             return events
         return self._attack_post_roll_events(
             instance, combat, actor, target, weapon, check_event, settlement,

@@ -57,7 +57,10 @@ from . import spatial
 from .chain_familiar import familiar_attack_events
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
+from .d20_defer import DeferContext, RecordingRng
+from .heroic_deferred import CombatHeroicDeferredMixin
 from .heroic_windows import CombatHeroicInspirationMixin
+from .heroic_checks import CombatHeroicCheckMixin
 from .divine_actions import CombatDivineActionsMixin
 from .gaze_of_two_minds import CombatGazeOfTwoMindsMixin
 from .terrain import reachable_cells
@@ -134,7 +137,9 @@ def _death_attunement_events(
 class Dnd2024CombatEngine(
     # The three mixins below carry the engine's own availability, condition, and
     # environment rules alongside the sibling stage mixins.
-    CombatHeroicInspirationMixin, CombatAvailabilityMinorMixin, CombatAvailabilityHelpersMixin, CombatAvailabilityMixin,
+    CombatHeroicInspirationMixin, CombatHeroicCheckMixin,
+    CombatHeroicDeferredMixin,
+    CombatAvailabilityMinorMixin, CombatAvailabilityHelpersMixin, CombatAvailabilityMixin,
     CombatConditionsMixin, CombatEnvironmentMixin,
     CombatValidationMixin, CombatResolutionMixin,
     CombatSpellResolutionHelpersMixin, CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatTurnStartMixin,
@@ -244,10 +249,11 @@ class Dnd2024CombatEngine(
 
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
+        *, _events_only: bool = False,
     ) -> dict[str, Any]:
         state = self.initialize_state(instance)
         intent_id = str(intent.get("intent_id") or "")
-        prior = next(
+        prior = None if _events_only else next(
             (item for item in ruleset_runtime.event_ledger(instance) if item.get("intent_id") == intent_id),
             None,
         )
@@ -263,11 +269,20 @@ class Dnd2024CombatEngine(
                     "error": t("rulesets.dnd2024.combat.engine.intent_id_conflict"),
                 }
             return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
-        validation = self.validate_intent(instance, intent)
+        if _events_only:
+            validation: dict[str, Any] = {"ok": True}
+        else:
+            validation = self.validate_intent(instance, intent)
         if not validation["ok"]:
             return validation
         combat = state["combat"]
         intent_type = str(intent["type"])
+        record_ctx: DeferContext | None = None
+        if not _events_only and intent_type != "decision.resolve":
+            record_ctx = DeferContext("record", deepcopy(intent))
+            recorder = RecordingRng(rng, context=record_ctx)
+            record_ctx.recorder = recorder
+            rng = recorder
         actor_id = str(intent.get("actor_id") or "")
         events = [{
             "type": "intent.submitted", "intent_type": intent_type,
@@ -497,10 +512,27 @@ class Dnd2024CombatEngine(
             events.extend(self._decision_events(instance, combat, intent, rng))
         else:  # pragma: no cover - validation guards this
             raise CombatIntentError("unsupported intent")
-        expected = int(intent["expected_version"])
         if pending is None:
             pending = next(({key: value for key, value in event.items() if key != "type"} for event in events
                             if event.get("type") == "dnd2024.decision.pending"), None)
+        if _events_only:
+            return {"ok": True, "events": events, "pending_decision": pending}
+        if record_ctx is not None and record_ctx.pending_decision is not None:
+            pending = record_ctx.pending_decision
+            events = [{"type": "dnd2024.decision.pending", **pending}]
+            expected = int(intent["expected_version"])
+            return {
+                "ok": True,
+                "event_batch": {
+                    "batch_id": stable_batch_id(intent, expected),
+                    "intent_id": intent_id, "intent_type": intent_type,
+                    "expected_version": expected, "result_version": expected + 1,
+                    "events": events,
+                    "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
+                },
+                "pending_decision": pending,
+            }
+        expected = int(intent["expected_version"])
         # 回合开始窗口在读事件之前关闭：一旦这个回合干了别的事，"at the start
         # of your turn" 就已经过去了，不能回头补。窗口属于经济预算，所以它是
         # 一条事件而不是某个分支里顺手改的状态。
@@ -531,6 +563,15 @@ class Dnd2024CombatEngine(
             "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
         }
         return {"ok": True, "event_batch": batch, "pending_decision": pending}
+
+    def _intent_events(
+        self, instance: Any, intent: dict[str, Any], rng: Any,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        result = self.resolve_intent(
+            instance, deepcopy(intent), rng, _events_only=True,
+        )
+        return list(result["events"]), result.get("pending_decision")
+
     def _turn_window_closure_events(
         self, combat: dict[str, Any], intent: dict[str, Any],
     ) -> list[dict[str, Any]]:

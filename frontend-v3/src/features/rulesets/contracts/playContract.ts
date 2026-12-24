@@ -359,6 +359,14 @@ export interface RulesetCombatAction {
     field: string
     kind: string
     options: unknown[]
+    /** S5 shape payloads carry their geometry so the panel does not hardcode it. */
+    shapes?: Record<string, {
+      shape: string
+      size_ft?: number
+      length_ft?: number
+      width_ft?: number
+      origin_mode?: string
+    }>
   }
   encounter_instance_id?: string
   lucky_available?: boolean

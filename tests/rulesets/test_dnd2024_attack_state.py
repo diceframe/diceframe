@@ -308,7 +308,8 @@ def _decline_heroic_windows(engine, instance, events: list[dict]) -> list[dict]:
     pending = [
         event for event in events
         if event["type"] == "dnd2024.decision.pending"
-        and event.get("kind") == "heroic_inspiration_reroll"
+        and event.get("kind") == "check_window"
+        and event.get("window_code") == "heroic_inspiration"
     ]
     while pending:
         decision = pending.pop(0)
@@ -323,7 +324,8 @@ def _decline_heroic_windows(engine, instance, events: list[dict]) -> list[dict]:
         pending.extend(
             event for event in produced
             if event["type"] == "dnd2024.decision.pending"
-            and event.get("kind") == "heroic_inspiration_reroll"
+            and event.get("kind") == "check_window"
+        and event.get("window_code") == "heroic_inspiration"
         )
     return events
 

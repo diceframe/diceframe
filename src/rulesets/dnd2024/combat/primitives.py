@@ -546,6 +546,7 @@ SPECIES_RETALIATION_KEY = "deferred_species_retaliation"
 # Savage Attacker: offered on a weapon hit, before the damage is revealed, so
 # "use either roll" cannot become "look at the roll, then decide".
 SAVAGE_ATTACKER_DECISION = "savage_attacker"
+OPPORTUNITY_ATTACK_DECISION = "opportunity_attack"
 # 该决策只能写回这一处角色特性状态；未知键必须 fail closed，不能变成通用
 # character 写入口。同一个闭集也是 combat actor view 的投影范围：战斗读不到
 # 的状态，reducer 就不该写，休息引擎也不该写第二种形状。

@@ -138,6 +138,76 @@ describe('CombatActionDock', () => {
     expect(wrapper.emitted('stage')).toBeUndefined()
   })
 
+
+  it('aims a breath shape on the board and stages its direction without a target', async () => {
+    const grid = reactive({
+      ...stubGrid(),
+      isGrid: true,
+      canPlace: true,
+      placingOrigin: false,
+      originPoint: { x: 6, y: 8 },
+      aimFrom: { x: 6, y: 10 },
+      beginPlacement: () => {},
+      clearPlacement: () => {},
+    }) as unknown as GridCombat
+    const wrapper = mount(CombatActionDock, {
+      props: {
+        gameKey: 'g1',
+        stateVersion: 5,
+        actions: [
+          {
+            type: 'class_capability',
+            actor_id: 'player:u1',
+            capability_id: 'breath_weapon_red',
+            label: 'Breath Weapon',
+            requires_target: false,
+            target_kind: 'none',
+            costs: [{ kind: 'resource', name: 'Breath Weapon', amount: 1, current: 2, maximum: 2 }],
+            payload: {
+              kind: 'shape',
+              field: 'shape',
+              options: ['cone_15', 'line_30'],
+              shapes: {
+                cone_15: { shape: 'cone', size_ft: 15 },
+                line_30: { shape: 'line', length_ft: 30, width_ft: 5 },
+              },
+            },
+          },
+        ],
+        currentActor: { actor_id: 'player:u1', name: 'Hero', kind: 'player', hp: 18, max_hp: 20 },
+        economy: { action: true, bonus_action: true, movement: 30 },
+        tokens: [],
+        grid,
+        targetId: '',
+        distanceToTarget: 0,
+        tab: 'feature',
+        spellRef: '',
+        castOriginId: '',
+      },
+    })
+
+    expect(wrapper.find('[data-testid="combat-spell-place"]').exists()).toBe(true)
+    expect(wrapper.emitted('capability-placeable')?.at(-1)?.[0]).toMatchObject({
+      shape: 'cone', size_ft: 15, area_aim: 'angle',
+    })
+
+    const shapeSelect = wrapper.find('#combat-dock-capability-payload')
+    await shapeSelect.setValue('line_30')
+    expect(wrapper.emitted('capability-placeable')?.at(-1)?.[0]).toMatchObject({
+      shape: 'line', length_ft: 30, width_ft: 5, area_aim: 'angle',
+    })
+
+    const execute = wrapper.findAll('button').at(-1)!
+    await execute.trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toEqual({
+      type: 'class_capability',
+      actor_id: 'player:u1',
+      capability_id: 'breath_weapon_red',
+      shape: 'line_30',
+      direction_deg: -90,
+    })
+  })
+
   it('renders attack tab and emits end_turn when turn actions are present', async () => {
     const wrapper = mount(CombatActionDock, {
       props: {

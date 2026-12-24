@@ -175,12 +175,6 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
             target: dict[str, Any], weapon: dict[str, Any], check_mode: dict[str, Any],
         ) -> str | None: ...
-        def _heroic_hit_damage_offer(
-            self, instance: Any, actor_id: str, check: dict[str, Any],
-            intent: dict[str, Any], damage_event: dict[str, Any],
-            tail_ctx: dict[str, Any], raw_damage: int,
-        ) -> dict[str, Any] | None: ...
-        def _heroic_node_dice_sides(self, node: Any) -> list[int]: ...
         def _hit_settlement_tail(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
             target: dict[str, Any], weapon: dict[str, Any], check: dict[str, Any],
@@ -287,7 +281,6 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
         horde_breaker: bool = False,
         die_floor: int = 0,
         punch_and_grab: dict[str, Any] | None = None,
-        heroic_blocked: bool = False,
         rule_ctx: Any = None,
         attack_melee: bool | None = None,
     ) -> list[dict[str, Any]]:
@@ -377,7 +370,6 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
         if critical:
             weapon_node = double_dice_counts(weapon_node)
         weapon_dice = damage_dice_count(damage_formula) * (2 if critical else 1)
-        damage_dice_sides = self._heroic_node_dice_sides(weapon_node)
         weapon_total, weapon_rolls, floored = roll_damage_node_with_trace(
             weapon_node, rng, die_floor=die_floor, floored_dice=weapon_dice,
         )
@@ -387,7 +379,6 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
             extra_node = formula_node_from_dice_formula(extra)
             if critical:
                 extra_node = double_dice_counts(extra_node)
-            damage_dice_sides.extend(self._heroic_node_dice_sides(extra_node))
             part_total, part_rolls, _ = roll_damage_node_with_trace(extra_node, rng)
             extra_total += part_total
             extra_rolls.extend(part_rolls)
@@ -516,17 +507,9 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
             "extra_total": int(extra_total), "modifier": int(modifier),
             "rage_damage": int(rage_damage), "damage_type": str(damage_type),
             "die_floor": int(die_floor), "floored": list(floored),
-            "sides": list(damage_dice_sides),
             "exclude_bards": list(exclude_bards),
             "spent_reactions": list(spent_reactions),
         }
-        if not heroic_blocked:
-            hi = self._heroic_hit_damage_offer(
-                instance, actor_id, check, intent, damage_event, tail_ctx,
-                raw_damage,
-            )
-            if hi is not None:
-                return [{"type": "dnd2024.decision.pending", **hi}]
         return self._hit_settlement_tail(
             instance, combat, actor, target, weapon, check, intent, rng,
             damage_event, damage, tail_ctx,

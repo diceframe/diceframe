@@ -45,6 +45,17 @@ def test_gm_prompt_appends_english_language_instruction(tmp_path: Path, monkeypa
     assert "QUICK_ACTIONS" in prompt
 
 
+def test_gm_prompt_cache_is_scoped_to_the_prompt_directory(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(prompt_module, "_GM_PROMPT_CACHE", {})
+    first, second = tmp_path / "first", tmp_path / "second"
+    for directory, text in ((first, "FIRST TABLE PROMPT"), (second, "SECOND TABLE PROMPT")):
+        directory.mkdir()
+        (directory / "gm_system_zh.md").write_text(text, encoding="utf-8")
+
+    assert PromptComposer(first, tmp_path).load_gm_prompt() == "FIRST TABLE PROMPT"
+    assert PromptComposer(second, tmp_path).load_gm_prompt() == "SECOND TABLE PROMPT"
+
+
 def test_auto_storyboard_prompt_does_not_allow_none_instead_of_panel(tmp_path: Path, monkeypatch):
     prompts = tmp_path / "prompts"
     rules = tmp_path / "rules"

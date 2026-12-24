@@ -33,11 +33,12 @@ async def api_generate_rule(request: web.Request) -> web.Response:
 
 async def api_generate_character(request: web.Request) -> web.Response:
     body = await request.json()
+    game_key = body.get("game_key", "")
     result = await _get_api(request).generate_character(
         prompt=body.get("prompt", ""),
-        game_key=body.get("game_key", ""),
+        game_key=game_key,
         rule_id=body.get("rule_id", ""),
-        language=generation_language(request, body.get("language"), game_key=body.get("game_key", "")),
+        language=generation_language(request, body.get("language"), game_key=game_key),
     )
     return web.json_response(result)
 

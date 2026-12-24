@@ -523,7 +523,7 @@ def test_frost_rider_slows_ten_feet_until_the_attacker_next_turn_starts() -> Non
     assert row["damage_dice"] == "1d6"
     assert row["damage_types"] == ["cold"]
     assert row["speed_penalty"] == {
-        "condition": "goliath_frost_chill",
+        "feet": 10,
         "until": "start_of_your_next_turn",
     }
 

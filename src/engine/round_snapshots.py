@@ -3,7 +3,8 @@
 本模块只回答一件事：**如何复制 / 恢复单局的回合相关快照**。
 
 - 玩家可回滚状态快照（``snapshot_players`` / ``restore_players``）；
-- 判定入口的实体快照（npcs / 战斗视图记录 / world_state / adventure 进度 / 规则运行时权威）；
+- 判定入口的实体快照（npcs / 战斗视图记录 / world_state / adventure 进度 / 规则运行时权威
+  / 叙事侧状态）；
 - 快照恢复后的过期战斗结算缓存清理（``drop_stale_combat_caches``）。
 
 边界：
@@ -21,8 +22,9 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from src.engine import progression
+from src.engine import module_hooks, progression
 from src.engine.game_state_contracts import PlayerRollbackSnapshot
+from src.engine.module_state import ModuleStateError
 from src.engine.world_state import ensure_world_state
 
 if TYPE_CHECKING:
@@ -77,9 +79,9 @@ def capture_round_entity_snapshot(instance: GameInstance) -> None:
     combat_active / initiative_* 只是派生战斗视图的只读记录，还原时不写回
     （权威在 ruleset_state）。旧快照里的 ``combat_enemies`` 键已退役，还原时忽略；
     与 ``round_start_snapshot``（玩家）和 ``combat_extension_round_snapshots``
-    （D&D2024 权威战斗扩展）互补，三者合起来才是"本轮改过的东西"。
+    （D&D2024 权威战斗扩展）互补。回合结算还会改写叙事侧状态（叙事笔记 /
+    剧情追踪 / 谜题），它们的 before-image 由 ``narrative_state`` 携带。
     """
-    from src.engine import module_hooks
     from src.engine.modules import adventure_runtime_state, round_safety, ruleset_runtime
 
     round_safety.require_writable(instance)
@@ -99,11 +101,16 @@ def capture_round_entity_snapshot(instance: GameInstance) -> None:
         # 规则运行时权威（D&D 遭遇、canonical 角色、event_ledger）在提交点前就会被
         # 战斗信号 / Director 自动化写入，必须与世界真相一起回到判定入口（#511）。
         "ruleset_runtime": ruleset_runtime.round_entry_snapshot(instance),
+        # 叙事记忆同样是"这一轮结算出来的东西"，与权威状态同一条 before-image 线。
+        "narrative_state": capture_narrative_state(instance),
     })
 
 
 def restore_round_entity_snapshot(instance: GameInstance) -> bool:
-    """还原判定入口的旧版实体快照；没有快照时返回 False（不动状态）。"""
+    """还原判定入口的旧版实体快照；没有快照时返回 False（不动状态）。
+
+    旧快照缺少的键（``ruleset_runtime`` / ``narrative_state``）保持现状。
+    """
     from src.engine.modules import adventure_runtime_state, round_safety, ruleset_runtime
 
     snapshot = round_safety.round_entity_snapshot(instance)
@@ -125,6 +132,149 @@ def restore_round_entity_snapshot(instance: GameInstance) -> bool:
     if "ruleset_runtime" in snapshot:
         if not ruleset_runtime.restore_round_entry(instance, snapshot.get("ruleset_runtime")):
             logger.warning("判定入口 event_ledger 已被替换，未回卷账本: game=%s", instance.game_key)
+    restore_narrative_state(instance, snapshot.get("narrative_state"))
+    return True
+
+
+# ---------- 叙事侧 before-image --------------------------------------------
+
+
+#: 日志条目上承载叙事侧 before-image 的字段（与 ``pre_world_state`` 同一语义）。
+NARRATIVE_LOG_FIELD = "pre_narrative_state"
+#: ``narrative_state`` 的结构版本。字段含义变化时递增：不认识该版本的运行时拒绝
+#: 回滚（``rewind_narrative_preflight``），而不是按猜测还原。
+NARRATIVE_SNAPSHOT_SCHEMA = 1
+
+# 叙事笔记槽里随回合结算改写的字段，以及还原它们所用的 module_hooks 记录种类。
+# 还原只走 hook：核心流程不点名叙事模块，模块缺席时这部分快照自然作废。
+# 新增叙事笔记字段时要同步登记，否则它会被拍进快照却不会被还原。
+_NARRATIVE_NOTE_KINDS = (
+    ("summary", module_hooks.NARRATIVE_SUMMARY),
+    ("key_facts", module_hooks.NARRATIVE_KEY_FACTS),
+    ("confirmed_items", module_hooks.NARRATIVE_CONFIRMED_ITEMS),
+    ("game_time", module_hooks.NARRATIVE_TIME),
+    ("scene", module_hooks.NARRATIVE_SCENE),
+)
+
+
+def capture_narrative_state(instance: GameInstance) -> dict[str, Any]:
+    """叙事侧状态的 before-image：回合结算会改写、却不在其他快照里的那部分。
+
+    叙事笔记（摘要 / 关键事实 / 已确认事项 / 时间 / 场景）、剧情追踪与谜题状态都在
+    ``finish_judgment`` 之前被结算写入。不留 before-image，回滚就只能删掉日志条目，
+    删不掉模型下一轮读到的"已确认事项""最近决策"——被丢弃的分支会被当成既定事实。
+    某个 owner 在判定入口尚未建立时对应部分为 ``None``：它同样是 before-image，
+    还原时把"本轮之前没有它"放回去。
+    """
+    notes = module_hooks.read_value(instance, module_hooks.NARRATIVE_VIEW)
+    return {
+        "schema_version": NARRATIVE_SNAPSHOT_SCHEMA,
+        "narrative_notes": copy.deepcopy(notes) if isinstance(notes, dict) else None,
+        "plot_tracker": _owned_dict(getattr(instance, "plot_tracker", None)),
+        "puzzles": _owned_dict(getattr(instance, "puzzle_manager", None)),
+    }
+
+
+def _owned_dict(owner: Any) -> dict[str, Any] | None:
+    return copy.deepcopy(owner.to_dict()) if hasattr(owner, "to_dict") else None
+
+
+def narrative_snapshot_supported(snapshot: Any) -> bool:
+    """Whether this runtime can put ``snapshot`` back; ``False`` when there is none."""
+    if not isinstance(snapshot, dict):
+        return False
+    version = snapshot.get("schema_version")
+    return not isinstance(version, bool) and version == NARRATIVE_SNAPSHOT_SCHEMA
+
+
+def entry_restores_narrative_state(entry: Mapping[str, Any]) -> bool:
+    """Whether rewinding ``entry`` puts the narrative memory back.
+
+    Entries committed before narrative state was snapshotted carry no
+    before-image; rewinding them leaves that memory exactly as it is.
+    """
+    return narrative_snapshot_supported(entry.get(NARRATIVE_LOG_FIELD))
+
+
+def _build_narrative_owners(snapshot: Mapping[str, Any]) -> tuple[Any, Any]:
+    """Rebuild the plot tracker and puzzle manager a snapshot describes.
+
+    ``None`` means the snapshot records "there was none at judgment entry" (the
+    owner is only created lazily during round processing). Built from a deep
+    copy, so the result never aliases the entry.
+    """
+    tracker = snapshot.get("plot_tracker")
+    if isinstance(tracker, dict):
+        from src.engine.plot_tracker import PlotTracker
+
+        tracker = PlotTracker.from_dict(copy.deepcopy(tracker))
+    else:
+        tracker = None
+    puzzles = snapshot.get("puzzles")
+    if isinstance(puzzles, dict):
+        from src.engine.puzzle import PuzzleManager
+
+        puzzles = PuzzleManager.from_dict(copy.deepcopy(puzzles))
+    else:
+        puzzles = None
+    return tracker, puzzles
+
+
+def rewind_narrative_preflight(instance: GameInstance, entry: Mapping[str, Any]) -> None:
+    """Refuse a rewind that could not restore ``entry``'s narrative state.
+
+    Runs before anything changes, so an unknown snapshot version, a narrative-notes
+    slot of another schema, a malformed part, or a snapshot the current loaders
+    reject stops the rewind up front instead of failing halfway through a
+    rollback. An entry without a snapshot is not refused: there is nothing to
+    restore and the GM is told so (see ``GM_ROLLBACK_NARRATIVE_KEPT``).
+    """
+    snapshot = entry.get(NARRATIVE_LOG_FIELD)
+    if snapshot is None:
+        return
+    if not narrative_snapshot_supported(snapshot):
+        raw = snapshot.get("schema_version") if isinstance(snapshot, dict) else snapshot
+        raise ModuleStateError(f"unsupported narrative state snapshot schema: {raw!r}")
+    for field in ("narrative_notes", "plot_tracker", "puzzles"):
+        part = snapshot.get(field)
+        if part is not None and not isinstance(part, dict):
+            raise ModuleStateError(f"narrative state snapshot field {field!r} is not an object")
+    notes = snapshot.get("narrative_notes")
+    if isinstance(notes, dict):
+        # A slot of another schema was written by other code; its before-image
+        # cannot be projected onto this one without guessing.
+        live = module_hooks.read_value(instance, module_hooks.NARRATIVE_VIEW)
+        if isinstance(live, dict) and notes.get("schema_version") != live.get("schema_version"):
+            raise ModuleStateError(
+                f"narrative state snapshot schema mismatch: "
+                f"{notes.get('schema_version')!r} != {live.get('schema_version')!r}",
+            )
+    try:
+        _build_narrative_owners(snapshot)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ModuleStateError(f"narrative state snapshot cannot be loaded: {exc}") from exc
+
+
+def restore_narrative_state(instance: GameInstance, snapshot: Any) -> bool:
+    """Put back the narrative state a rewound entry carried.
+
+    Returns ``False`` when the entry carried none (it predates the snapshot) or this
+    runtime does not know its shape; nothing is touched then. Every part the
+    snapshot holds is restored, including "there was no plot tracker / puzzle
+    manager before this round" (``None``).
+    """
+    if not narrative_snapshot_supported(snapshot):
+        return False
+    notes = snapshot.get("narrative_notes")
+    if isinstance(notes, dict):
+        for field, kind in _NARRATIVE_NOTE_KINDS:
+            if field in notes:
+                module_hooks.record(instance, kind, copy.deepcopy(notes[field]))
+    tracker, puzzles = _build_narrative_owners(snapshot)
+    if "plot_tracker" in snapshot:
+        instance.plot_tracker = tracker
+    if "puzzles" in snapshot:
+        instance.puzzle_manager = puzzles
     return True
 
 

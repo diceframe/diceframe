@@ -31,6 +31,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import hashlib
 import json
+import re
 from typing import Any, Literal
 
 from src.engine.world.contracts import canonical_id, validate_source_ref
@@ -51,6 +52,42 @@ CONTENT_KINDS = (
     "feature", "hazard", "trap", "encounter_profile", "reward", "event_table",
     "portrait_asset", "scene_image_asset", "standing_portrait",
 )
+
+# Author-defined content kinds (L2): a pack-scoped kind name is lowercase
+# snake-ish, never colliding with the built-in vocabulary or the reserved
+# variant author keys.  The closed ``CONTENT_KINDS`` vocabulary stays unchanged.
+CUSTOM_KIND_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,47}$")
+RESERVED_CUSTOM_KIND_NAMES = frozenset({"base", "overrides"})
+PACK_KIND_OWNER_PREFIX = "pack:"
+
+
+def is_custom_kind_name(value: Any) -> bool:
+    """True when ``value`` matches the author-defined content kind syntax."""
+
+    return isinstance(value, str) and CUSTOM_KIND_NAME_PATTERN.fullmatch(value) is not None
+
+
+def validate_content_record_id(value: Any) -> str:
+    """Validate one custom-kind record id with the shared canonical id syntax."""
+
+    try:
+        return canonical_id(value, field="content record id")
+    except ValueError as exc:
+        raise ContentRefError(str(exc)) from exc
+
+
+def _extra_kind_set(extra_kinds: Iterable[str]) -> frozenset[str]:
+    items = tuple(extra_kinds)
+    if len(set(items)) != len(items):
+        raise ContentRefError("content ref extra kinds contain duplicates")
+    for item in items:
+        if not is_custom_kind_name(item):
+            raise ContentRefError(f"content ref extra kind is invalid: {item!r}")
+        if CONTENT_KIND_REGISTRY.supports(item) or item in RESERVED_CUSTOM_KIND_NAMES:
+            raise ContentRefError(
+                f"content ref extra kind collides with a builtin kind: {item!r}"
+            )
+    return frozenset(items)
 
 
 class ContentRefError(ValueError):
@@ -232,14 +269,22 @@ class ContentRef:
     to_dict = to_portable_dict
 
 
-def parse_content_ref(raw: Any, *, default_source: str) -> ContentRef:
+def parse_content_ref(
+    raw: Any,
+    *,
+    default_source: str,
+    extra_kinds: Iterable[str] = (),
+) -> ContentRef:
     """Parse a v2 dict ref or a legacy v1 ``kind:id`` string.
 
     - v2 dict：``{"source", "kind", "id"}``；``source`` 缺省时必须提供
       ``default_source``（否则无从归属——不猜）。
     - v1 string：``kind:id``（首个冒号分隔）→ 归属 ``default_source``。
+    - ``extra_kinds``：只扩充本次调用允许的 kind 集（包自定义 kind）；它不能
+      与内置 ``CONTENT_KINDS`` 冲突，也不改动全局闭集词表。
     """
 
+    extras = _extra_kind_set(extra_kinds)
     source = str(default_source or "").strip()
     explicit = False
     if isinstance(raw, dict):
@@ -274,7 +319,9 @@ def parse_content_ref(raw: Any, *, default_source: str) -> ContentRef:
         raise ContentRefError(f"content ref has no source: {raw!r}")
     try:
         validated_source = validate_source_ref(source)
-        validated_kind = CONTENT_KIND_REGISTRY.validate(kind)
+        validated_kind = canonical_id(kind, field="content kind")
+        if not CONTENT_KIND_REGISTRY.supports(validated_kind) and validated_kind not in extras:
+            raise ContentRefError(f"content kind is not supported: {validated_kind!r}")
         validated_id = canonical_id(ref_id, field="content id")
     except ValueError as exc:
         raise ContentRefError(str(exc)) from exc
@@ -501,9 +548,14 @@ class ContentRefChain:
 __all__ = [
     "CONTENT_KINDS",
     "CONTENT_KIND_REGISTRY",
+    "CUSTOM_KIND_NAME_PATTERN",
+    "PACK_KIND_OWNER_PREFIX",
     "PORTABLE_SCENE_SCHEMA",
+    "RESERVED_CUSTOM_KIND_NAMES",
     "ContentKindRegistry",
     "ContentKindSpec",
+    "is_custom_kind_name",
+    "validate_content_record_id",
     "ContentDraft",
     "CommitOperation",
     "CommitPlan",

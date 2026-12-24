@@ -327,7 +327,20 @@ def test_a_thrown_non_finesse_weapon_never_qualifies_even_with_advantage() -> No
 def test_a_miss_records_nothing_and_a_later_hit_in_the_same_turn_qualifies() -> None:
     runtime, engine, instance = _instance()
 
-    events = _attack(engine, instance, rolls=[1], intent_id="attack-miss")
+    miss = _attack(engine, instance, rolls=[1], intent_id="attack-miss")
+    # The rogue preset is a Halfling: a natural 1 opens the free Luck window
+    # (and nothing else); decline it to observe the missed attack itself.
+    pending = next(
+        event for event in miss
+        if event.get("type") == "dnd2024.decision.pending"
+    )
+    assert pending["window_code"] == "halfling_luck"
+    events = _apply(engine, instance, {
+        "intent_id": "decline-luck-miss", "type": "decision.resolve",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "decision_id": pending["decision_id"],
+        "option": "decline",
+    })
     assert _check(events)["success"] is False
     assert _feature_usage(instance) == {}
 

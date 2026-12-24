@@ -33,7 +33,7 @@ from src.rulesets.contracts import NarrativeAdvancementRuntime
 from src.rulesets.registry import RulesetRuntimeRegistry
 
 logger = logging.getLogger("trpg")
-_GM_PROMPT_CACHE: dict[str, str] | None = {}
+_GM_PROMPT_CACHE: dict[tuple[Path, str], str] | None = {}
 
 
 @dataclass
@@ -103,20 +103,21 @@ class PromptComposer:
         global _GM_PROMPT_CACHE
         if _GM_PROMPT_CACHE is None:
             _GM_PROMPT_CACHE = {}
-        cache_key = localized_text(
+        prompt_locale = localized_text(
             language, {"en": "en", "zh-CN": "zh-CN", "ja": "ja", "de": "de", "ru": "ru"}
         )
+        cache_key = (self.prompts_dir.resolve(), prompt_locale)
         if cache_key not in _GM_PROMPT_CACHE:
             filename = {
                 "en": "gm_system_en.md",
                 "ja": "gm_system_ja.md",
                 "de": "gm_system_de.md",
                 "ru": "gm_system_ru.md",
-            }.get(cache_key, "gm_system_zh.md")
+            }.get(prompt_locale, "gm_system_zh.md")
             path = self.prompts_dir / filename
             if path.exists():
                 _GM_PROMPT_CACHE[cache_key] = path.read_text(encoding="utf-8")
-            elif cache_key == "en":
+            elif prompt_locale == "en":
                 zh = self.prompts_dir / "gm_system_zh.md"
                 _GM_PROMPT_CACHE[cache_key] = (
                     zh.read_text(encoding="utf-8")
@@ -137,7 +138,7 @@ class PromptComposer:
         prompt = _GM_PROMPT_CACHE[cache_key]
         if rule_appendix:
             heading = localized_text(
-                cache_key,
+                prompt_locale,
                 {
                     "en": "## Current Rules",
                     "zh-CN": "## 当前规则",

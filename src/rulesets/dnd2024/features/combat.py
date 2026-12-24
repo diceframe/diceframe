@@ -23,6 +23,7 @@ from .capability_range import capability_range_ft
 from .kinds import KIND_HANDLERS
 from .models import (
     ACTIVE_LONG_EFFECT_REQUIREMENT,
+    ATTACK_ACTION_REQUIREMENT,
     ClassFeatureDefinition,
     CombatCapabilityView,
     Dnd2024ClassFeatureCatalog,
@@ -39,6 +40,8 @@ from .resources import ResourceDefinition
 _SPECIES_ACTIVE_EFFECT_KINDS = frozenset({
     "dash", "temp_hp", "grant_flight", "large_form", "teleport",
 })
+#: 替换一次 Attack action 攻击的物种效果（吐息武器）。
+_SPECIES_ATTACK_REPLACE_EFFECT_KINDS = frozenset({"breath_weapon"})
 #: Active kinds that create a timed long effect and can therefore be ended
 #: early through an ``end_long_effect`` capability.
 _SPECIES_TIMED_EFFECT_KINDS = frozenset({"grant_flight", "large_form"})
@@ -81,10 +84,12 @@ def species_capability_projection(
     """Resolve active species trait rules into the shared capability vocabulary.
 
     A rule with trigger ``bonus_action`` becomes one capability (bonus action,
-    plus its ``uses.resource_id`` cost); timed effects add an ``*_end``
-    capability gated on the live long effect, the same shape class features use.
-    Species resources become ``ResourceDefinition`` rows reading the canonical
-    ``resources.species`` state.
+    plus its ``uses.resource_id`` cost); ``attack_replace`` rules project a
+    shape-payload capability that replaces one Attack action attack; timed
+    effects add an ``*_end`` capability gated on the live long effect, the
+    same shape class features use.  Species resources become
+    ``ResourceDefinition`` rows reading the canonical ``resources.species``
+    state.
     """
 
     resolver = SpeciesTraitResolver(bundle)
@@ -98,15 +103,21 @@ def species_capability_projection(
         if not rule_id or not source_ref:
             continue
         minimum_levels[rule_id] = int(rule.get("minimum_level", 1) or 1)
-        if str(rule.get("trigger") or "") != "bonus_action":
+        trigger = str(rule.get("trigger") or "")
+        if trigger not in {"bonus_action", "attack_replace"}:
             continue
+        active_kinds = (
+            _SPECIES_ATTACK_REPLACE_EFFECT_KINDS
+            if trigger == "attack_replace"
+            else _SPECIES_ACTIVE_EFFECT_KINDS
+        )
         kinds: list[str] = []
         effects = rule.get("effects")
         for effect in effects if isinstance(effects, list) else ():
             if not isinstance(effect, Mapping):
                 continue
             kind = str(effect.get("kind") or "")
-            if kind in _SPECIES_ACTIVE_EFFECT_KINDS and kind not in kinds:
+            if kind in active_kinds and kind not in kinds:
                 kinds.append(kind)
         if not kinds:
             continue
@@ -115,29 +126,43 @@ def species_capability_projection(
             str(uses.get("resource_id") or "") if isinstance(uses, Mapping) else ""
         )
         resource_costs = (ResourceCost(resource_id, 1),) if resource_id else ()
-        capabilities: list[FeatureCapability] = [FeatureCapability(
-            id=rule_id,
-            feature_id=source_ref,
-            cost=CapabilityCost(slot="bonus_action", resources=resource_costs),
-            requires_hostile_target=False,
-            actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
-            effect_source="species",
-            target_kind="teleport" if "teleport" in kinds else "none",
-            origin_limit_ft=(
-                SPECIES_TELEPORT_RANGE_FT if "teleport" in kinds else 0
-            ),
-        )]
-        if any(kind in _SPECIES_TIMED_EFFECT_KINDS for kind in kinds):
-            capabilities.append(FeatureCapability(
-                id=f"{rule_id}_end",
+        if trigger == "attack_replace":
+            capabilities: list[FeatureCapability] = [FeatureCapability(
+                id=rule_id,
                 feature_id=source_ref,
-                cost=CapabilityCost(),
+                cost=CapabilityCost(resources=resource_costs),
                 requires_hostile_target=False,
-                actions=(CapabilityAction(
-                    kind="end_long_effect", effect_id=source_ref,
-                ),),
-                requires=(ACTIVE_LONG_EFFECT_REQUIREMENT + source_ref,),
-            ))
+                actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+                effect_source="species",
+                target_kind="none",
+                payload_kind="shape",
+                payload_field="shape",
+                requires=(ATTACK_ACTION_REQUIREMENT,),
+            )]
+        else:
+            capabilities = [FeatureCapability(
+                id=rule_id,
+                feature_id=source_ref,
+                cost=CapabilityCost(slot="bonus_action", resources=resource_costs),
+                requires_hostile_target=False,
+                actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+                effect_source="species",
+                target_kind="teleport" if "teleport" in kinds else "none",
+                origin_limit_ft=(
+                    SPECIES_TELEPORT_RANGE_FT if "teleport" in kinds else 0
+                ),
+            )]
+            if any(kind in _SPECIES_TIMED_EFFECT_KINDS for kind in kinds):
+                capabilities.append(FeatureCapability(
+                    id=f"{rule_id}_end",
+                    feature_id=source_ref,
+                    cost=CapabilityCost(),
+                    requires_hostile_target=False,
+                    actions=(CapabilityAction(
+                        kind="end_long_effect", effect_id=source_ref,
+                    ),),
+                    requires=(ACTIVE_LONG_EFFECT_REQUIREMENT + source_ref,),
+                ))
         trait_id = str(rule.get("trait_id") or "")
         label = _species_rule_label(trait_labels, rule_id, trait_id)
         labels[rule_id] = label
@@ -253,6 +278,8 @@ class CombatContext:
     turn_start: bool = False
     # Fleet Step：一个非 Step 的附赠动作结算后，本回合还剩一次免费的 Step。
     fleet_step: bool = False
+    # S5：当前是否还有 Attack action 的一次攻击可以支付（新动作或剩余攻击数）。
+    attack_action_available: bool = False
     spell_slots: Mapping[str, Any] = field(default_factory=dict)
     spell_slot_maxima: Mapping[str, Any] = field(default_factory=dict)
     active_effects: frozenset[str] = frozenset()
@@ -275,12 +302,28 @@ class CombatContext:
         window = window if isinstance(window, Mapping) else {}
         slots = (class_magic or {}).get("slots_current")
         maxima = (class_magic or {}).get("slots_max")
+        attack_verbs = {
+            str(item) for item in source.get("extra_action_verbs") or ()
+        }
+        if budget("extra_action") >= 1 and "attack" in attack_verbs:
+            attack_action_available = True
+        elif budget("surge_action") >= 1:
+            attack_action_available = True
+        else:
+            # 与 attack_budget / reducer 同一口径：剩有攻击额度时只能花掉
+            # 其中的非契约份额；没有额度才看普通 action 能否开新额度。
+            remaining = budget("attacks_remaining")
+            pact_only = min(budget("pact_attacks_remaining"), remaining)
+            attack_action_available = (
+                remaining > pact_only if remaining > 0 else budget("action") >= 1
+            )
         return cls(
             action=budget("action"),
             bonus_action=budget("bonus_action"),
             reaction=budget("reaction"),
             turn_start=bool(actor_id) and str(window.get("actor_id") or "") == actor_id,
             fleet_step=bool(source.get("fleet_step_available")),
+            attack_action_available=attack_action_available,
             spell_slots=slots if isinstance(slots, Mapping) else {},
             spell_slot_maxima=maxima if isinstance(maxima, Mapping) else {},
             active_effects=active_effects,
@@ -439,6 +482,10 @@ def _blocked_reason(
         # your turn"的可执行含义。
         return "the start of your turn has already passed"
     for prerequisite in capability.requires:
+        if prerequisite == ATTACK_ACTION_REQUIREMENT:
+            if not context.attack_action_available:
+                return "the Attack action is no longer available"
+            continue
         if prerequisite.startswith(ACTIVE_LONG_EFFECT_REQUIREMENT):
             effect_id = prerequisite.removeprefix(ACTIVE_LONG_EFFECT_REQUIREMENT)
             if effect_id not in context.active_effects:

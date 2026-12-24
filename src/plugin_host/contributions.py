@@ -18,6 +18,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from src.content_modules.custom_kinds import (
+    normalize_relative_content_directory,
+    validate_content_contribution,
+)
 from .mechanics_manifest import validate_mechanics_contribution
 from .support import plugin_type_descriptor
 
@@ -40,7 +44,7 @@ NEAR_MISS_MANIFEST_KEYS = frozenset({
     "views",
 })
 
-EXPLICIT_CONTENT_PACK_KINDS = frozenset({"mechanics", "views"})
+EXPLICIT_CONTENT_PACK_KINDS = frozenset({"mechanics", "views", "content"})
 LEGACY_PLUGIN_TYPE_KINDS: Mapping[str, tuple[str, ...]] = {
     "content-pack": ("content",),
     "theme": ("theme",),
@@ -87,6 +91,7 @@ CONTRIBUTION_TYPES: dict[str, ContributionTypeDescriptor] = {
         trust_tier="static",
         owner="content_module",
         inferred_permissions=_legacy_permissions("content-pack"),
+        validator="content_kinds",
     ),
     "adventures": ContributionTypeDescriptor(
         kind="adventures",
@@ -299,6 +304,8 @@ def _validate_explicit(
         return contributions, blockers
 
     seen_ids: set[str] = set()
+    seen_content_kinds: set[str] = set()
+    seen_content_directories: set[str] = set()
     for entry in raw:
         raw_kind = entry.get("kind")
         kind = raw_kind.strip() if isinstance(raw_kind, str) else ""
@@ -327,6 +334,21 @@ def _validate_explicit(
         entry_blockers: tuple[str, ...] = ()
         if descriptor.validator == "mechanics_manifest":
             entry_blockers = validate_mechanics_contribution(entry, directory=directory)
+        elif descriptor.validator == "content_kinds":
+            _declaration, content_blockers = validate_content_contribution(
+                entry,
+                plugin_id=str(manifest.get("id") or ""),
+                directory=directory,
+                seen_content_kinds=frozenset(seen_content_kinds),
+                seen_directories=frozenset(seen_content_directories),
+            )
+            entry_blockers = tuple(content_blockers)
+            raw_content_kind = entry.get("content_kind")
+            if isinstance(raw_content_kind, str):
+                seen_content_kinds.add(raw_content_kind.strip())
+            normalized_directory = normalize_relative_content_directory(entry.get("directory"))
+            if normalized_directory is not None:
+                seen_content_directories.add(normalized_directory)
         if entry_blockers:
             blockers.extend(entry_blockers)
             continue

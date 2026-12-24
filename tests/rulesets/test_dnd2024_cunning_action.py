@@ -295,11 +295,11 @@ def test_combat_end_clears_only_combat_and_turn_scoped_conditions() -> None:
 
 def test_failed_hide_resolves_the_check_without_a_condition() -> None:
     _runtime, engine, instance = _instance(enemies=[_goblin(wis=10)])
-    result = _hide(instance, engine, [1])
+    result = _hide(instance, engine, [2])
 
     check = _check(result)
     assert check["target"] == 20
-    assert check["total"] == 8
+    assert check["total"] == 9
     assert check["success"] is False
     assert _applied(result) == []
     assert "invisible" not in (_canonical(instance).get("conditions") or {})

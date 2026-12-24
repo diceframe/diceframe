@@ -10,6 +10,7 @@ export interface ActionRecoveryIdentity {
 export type ActionRecoveryKind = 'editable' | 'refresh'
 
 export type ActionRecoveryCode =
+  | 'ROUND_PROCESSING'
   | 'ROUND_PROCESSING_FAILED'
   | 'ROUND_POST_COMMIT_FAILED'
   | 'ROUND_NOT_PROCESSED'
@@ -41,7 +42,8 @@ const MAX_RECORD_MESSAGE_LENGTH = 2_000
 
 export function classifyRecoveryCode(code?: string): ActionRecoveryCode {
   if (
-    code === 'ROUND_PROCESSING_FAILED'
+    code === 'ROUND_PROCESSING'
+    || code === 'ROUND_PROCESSING_FAILED'
     || code === 'ROUND_POST_COMMIT_FAILED'
     || code === 'ROUND_NOT_PROCESSED'
     || code === 'CHECK_MODEL_NOT_CONFIGURED'

@@ -321,8 +321,14 @@ def apply_event_batch(
             f"current {current_version}"
         )
     updated = deepcopy(snapshot)
+    kept_events: list[dict[str, Any]] = []
+    held = False
     for event in batch["events"]:
         reducer(updated, deepcopy(event))
+        if updated.pop("_held_event", False):
+            held = True
+            continue
+        kept_events.append(event)
     updated["version"] = batch["result_version"]
     if isinstance(ledger, _IndexedLedger):
         next_ledger = ledger._shallow_clone()
@@ -330,6 +336,11 @@ def apply_event_batch(
         next_ledger = _IndexedLedger(
             ledger, _index=built_batch_index, _intent_index=built_intent_index,
         )
+    if held:
+        # 被决策挂起的事件尚未落地（例如等待反击/减伤/0 HP 存活窗口的伤害），
+        # 不进落地事件流与账本；决策收尾时会按最终值重新提交。调用方的 batch
+        # 同步收窄，重复提交/重放仍与账本逐字一致。
+        batch["events"] = kept_events
     # The committed entry is a private deepcopy: neither the caller's batch nor
     # any earlier ledger snapshot shares it, so a later in-place mutation of the
     # newest entry (combat/engine.py attaching derived events) stays isolated.

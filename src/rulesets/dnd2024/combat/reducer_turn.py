@@ -164,6 +164,10 @@ def _reduce_combat_ended(
         "granted_attacks",
     ):
         combat[key] = {}
+    # 英雄激励窗口的核销账本同样只属于"这一场"：窗口 id 含全局
+    # state_version，跨场不会撞号；战斗结束后没有待决窗口，留着只会随
+    # 场次单调增长。
+    state.pop("heroic_inspiration_spent_windows", None)
     # 狂暴靠每回合攻击或附赠动作续期；按回合计时的效果也只在回合
     # 边界到期。战斗结束后没有回合，它们随之结束；``duration=combat``
     # （如 Hide 的 Invisible）同样以本场战斗为界，不能带进下一场战斗。

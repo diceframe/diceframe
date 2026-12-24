@@ -37,6 +37,24 @@ describe('PlayComposer combat submission', () => {
     document.body.innerHTML = ''
   })
 
+  it('offers to refresh when the server is already processing the round', async () => {
+    const wrapper = mountComposer(vi.fn())
+    await wrapper.setProps({
+      combatActive: false,
+      submitHandler: async () => ({ ok: false, code: 'ROUND_PROCESSING', message: 'Round is processing' }),
+    })
+
+    await wrapper.get('textarea').setValue('Ask about the road')
+    const send = wrapper.findAll('button').find(button => button.text().includes(i18n.global.t('actAction')))
+    await send!.trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="action-recovery-refresh"]').trigger('click')
+    expect(wrapper.emitted('refresh')).toBeTruthy()
+    expect(wrapper.get('textarea').element.value).toBe('Ask about the road')
+    wrapper.unmount()
+  })
+
   it('keeps the draft while busy or after failure and clears it only after success', async () => {
     let resolveFirst!: (value: { ok: boolean; message?: string; code?: string }) => void
     const handler = vi.fn()

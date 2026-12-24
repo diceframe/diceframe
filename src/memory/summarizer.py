@@ -5,12 +5,13 @@
 
 from __future__ import annotations
 
-from src.engine import module_hooks
-
 import logging
+from collections.abc import Sequence
 
+from src.engine import module_hooks
+from src.engine.contracts import RoundLogEntry
 from src.engine.game_instance import GameInstance
-from src.engine.language import localized_text
+from src.engine.language import language_name, localized_text
 from src.engine.modules import progression_state
 from src.llm.parser import sanitize_narration
 
@@ -62,9 +63,9 @@ _SUMMARY_PROMPT_NEW_EN = """You are a TRPG session log summarizer. Read the foll
 Output format (strict JSON):
 ```json
 {{
-  "narrative": "A smooth English narrative summary of what recently happened, under 160 words.",
+  "narrative": "A smooth narrative summary in {output_language} of what recently happened, under 160 words.",
   "key_facts": [
-    {{"type": "type such as location_discovered/npc_status/item_acquired/decision_made", "content": "fact description in English"}}
+    {{"type": "type such as location_discovered/npc_status/item_acquired/decision_made", "content": "fact description in {output_language}"}}
   ]
 }}
 ```
@@ -78,15 +79,15 @@ _SUMMARY_PROMPT_ROLLING_EN = """You are a TRPG session log summarizer. Read the 
 Requirements:
 - Preserve important plot threads from the previous summary.
 - Connect new events naturally to the previous summary.
-- Keep the narrative summary under 180 English words.
+- Keep the narrative summary in {output_language}, under 180 words.
 - Keep still-valid old key facts and add new facts.
 
 Output format (strict JSON):
 ```json
 {{
-  "narrative": "merged narrative summary in English",
+  "narrative": "merged narrative summary in {output_language}",
   "key_facts": [
-    {{"type": "type such as location_discovered/npc_status/item_acquired/decision_made", "content": "fact description in English"}}
+    {{"type": "type such as location_discovered/npc_status/item_acquired/decision_made", "content": "fact description in {output_language}"}}
   ]
 }}
 ```
@@ -183,7 +184,10 @@ Neues Spielprotokoll:
 
 def build_summary_input(instance: GameInstance, last_n_rounds: int = 10) -> str:
     """从最近的日志中构建摘要输入。"""
-    recent = instance.log[-last_n_rounds:]
+    return _format_summary_entries(instance.log[-last_n_rounds:])
+
+
+def _format_summary_entries(recent: Sequence[RoundLogEntry]) -> str:
     lines = []
     for entry in recent:
         actions = "; ".join(
@@ -202,6 +206,16 @@ _SUMMARY_SYSTEM_PROMPT = (
 )
 
 
+def _entries_survive(log: Sequence[RoundLogEntry], entries: Sequence[RoundLogEntry]) -> bool:
+    end = next((index + 1 for index, entry in enumerate(log) if entry is entries[-1]), 0)
+    if end < len(entries):
+        return False
+    return all(
+        live is captured
+        for live, captured in zip(log[end - len(entries):end], entries, strict=True)
+    )
+
+
 def needs_summary(instance: GameInstance, interval: int = 10) -> bool:
     """判断是否需要触发摘要压缩。"""
     return progression_state.round_value(instance) > 0 and progression_state.round_value(instance) % interval == 0
@@ -213,8 +227,13 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
 
     由每轮 LLM 调用后检查触发，不需要独立调度。
     滚动累积：有旧摘要时融合生成，无旧摘要时全新生成。
+
+    摘要在后台生成；期间时间线若被回退（GM 回滚上一轮 / 重摇 / 重开），生成结果
+    属于被丢弃的分支，不写回。
     """
-    log_text = build_summary_input(instance)
+    summarized_entries = instance.log[-10:]
+    log_text = _format_summary_entries(summarized_entries)
+    output_language = language_name(instance.language)
     previous_summary = module_hooks.narrative_view(instance)["summary"]
     prev_narrative = (
         sanitize_narration(previous_summary.get("narrative", ""))
@@ -228,7 +247,7 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
             "de": _SUMMARY_PROMPT_ROLLING_DE,
         })
         prompt = template.format(
-            previous_summary=prev_narrative, log_text=log_text,
+            previous_summary=prev_narrative, log_text=log_text, output_language=output_language,
         )
     else:
         template = localized_text(instance.language, {
@@ -237,7 +256,7 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
             "ja": _SUMMARY_PROMPT_NEW_JA,
             "de": _SUMMARY_PROMPT_NEW_DE,
         })
-        prompt = template.format(log_text=log_text)
+        prompt = template.format(log_text=log_text, output_language=output_language)
 
     effective_system = system_prompt.strip() if isinstance(system_prompt, str) and system_prompt.strip() else _SUMMARY_SYSTEM_PROMPT
     try:
@@ -253,6 +272,18 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
                 instance.record_llm_usage(billed_tokens, calls=0)
             except Exception:
                 logger.debug("Skipping background summary token accounting", exc_info=True)
+        if summarized_entries and (
+            not _entries_survive(instance.log, summarized_entries)
+            or _format_summary_entries(summarized_entries) != log_text
+        ):
+            # 生成期间时间线被回退（回滚 / swipe / 重开）：这份摘要描述的是一条已被
+            # 丢弃的分支。滚动摘要会把旧摘要的内容带下去，写回去就等于让被回滚的剧情
+            # 一直留在【近期经历】里。
+            logger.info(
+                "Skipped stale summary: the log was rewound while it was generated (round=%d)",
+                progression_state.round_value(instance),
+            )
+            return
         # 解析 JSON（复用 generation/creator 的 parse_json）
         from src.generation.creator import parse_json
         data = parse_json(response.content)

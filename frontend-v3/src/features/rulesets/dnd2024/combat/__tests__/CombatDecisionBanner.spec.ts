@@ -6,7 +6,8 @@ import { i18n } from '@/lib/i18n'
 function decision(extra: Record<string, unknown>) {
   return {
     decision_id: 'heroic-dec-1',
-    kind: 'heroic_inspiration_reroll',
+    kind: 'check_window',
+    window_code: 'heroic_inspiration',
     options: ['spend', 'decline'],
     ...extra,
   }
@@ -34,6 +35,29 @@ describe('CombatDecisionBanner Heroic Inspiration windows', () => {
     await wrapper.find('[data-testid="heroic-reroll-spend"]').trigger('click')
     expect(wrapper.emitted('decide')?.[0]).toEqual(['spend', { die_index: 1 }])
 
+    await wrapper.find('[data-testid="heroic-reroll-keep"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[1]).toEqual(['decline', undefined])
+  })
+
+  it('renders Halfling Luck for a natural 1 with only the one die selectable', async () => {
+    const wrapper = mount(CombatDecisionBanner, {
+      props: {
+        decision: decision({
+          decision_id: 'luck-dec-1',
+          kind: 'check_window',
+          window_code: 'halfling_luck',
+          source: 'species:halfling:luck',
+          rolls: [15, 1], die_sides: [20, 20], selectable_indexes: [1],
+        }),
+      },
+    })
+    expect(wrapper.text()).toContain('幸运：重掷自然 1')
+    expect(wrapper.text()).toContain('保留原结果')
+    expect(wrapper.find('[data-testid="heroic-reroll-die-0"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="heroic-reroll-die-1"]').text()).toContain('1')
+
+    await wrapper.find('[data-testid="luck-reroll-spend"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[0]).toEqual(['spend', { die_index: 1 }])
     await wrapper.find('[data-testid="heroic-reroll-keep"]').trigger('click')
     expect(wrapper.emitted('decide')?.[1]).toEqual(['decline', undefined])
   })

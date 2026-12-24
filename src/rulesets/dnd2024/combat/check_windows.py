@@ -175,6 +175,17 @@ WINDOW_REGISTRY: dict[str, WindowEntry] = {
         resource_id="focus_points", feature_id="disciplined_survivor",
         uses_reaction=False, rerolls=True,
     ),
+    # S2-HI: the two carried-state reroll sources.  Heroic Inspiration spends
+    # a character flag (not a class pool); Halfling Luck is free and only
+    # exists on a natural 1.  Both replace one d20 of the rolled group.
+    "heroic_inspiration": WindowEntry(
+        code="heroic_inspiration", surface="d20_reroll",
+        resource_id="", feature_id="", uses_reaction=False,
+    ),
+    "halfling_luck": WindowEntry(
+        code="halfling_luck", surface="d20_reroll",
+        resource_id="", feature_id="", uses_reaction=False,
+    ),
 }
 
 
@@ -894,8 +905,14 @@ class CombatCheckWindowsMixin:
         no eligible owner) is returned byte-for-byte.
         """
 
-        events = self._concentration_events(instance, combat, target, damage, rng)
-        if not events or events[0].get("success"):
+        events = self._concentration_events(
+            instance, combat, target, damage, rng, post_window=True,
+        )
+        if (
+            not events
+            or events[0].get("success")
+            or events[0].get("type") == "dnd2024.decision.pending"
+        ):
             return events
         payload = dict(settlement or {})
         payload["surface"] = "concentration"
@@ -1147,6 +1164,10 @@ class CombatCheckWindowsMixin:
 
         if intent.get("option") != "spend":
             return
+        code = str(decision.get("window_code") or "")
+        if code in {"heroic_inspiration", "halfling_luck"}:
+            self._validate_reroll_window(instance, decision, intent)
+            return
         entry = WINDOW_REGISTRY.get(str(decision.get("window_code") or ""))
         if entry is None:
             raise CombatIntentError("this check window is not available")
@@ -1173,6 +1194,10 @@ class CombatCheckWindowsMixin:
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
         intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
+        if str(decision.get("window_code") or "") in {
+            "heroic_inspiration", "halfling_luck",
+        }:
+            return self._finish_reroll_window(instance, combat, decision, intent, rng)
         # 窗口骰属于窗口主人，不属于提交这次决策的人（Lucky / Cutting Words）。
         rng = dice_for(instance, rng, str(decision.get("window_owner_id") or ""))
         entry = WINDOW_REGISTRY[str(decision["window_code"])]
@@ -1651,8 +1676,6 @@ class CombatCheckWindowsMixin:
                 "attack_melee": not weapon_attack_is_ranged(
                     settlement_weapon, self._distance(combat, actor_id, target_id),
                 ),
-                # S2-HI：英雄激励已在攻击检定上花掉时，命中伤害不再重复开窗。
-                "heroic_blocked": bool(settlement.get("heroic_spent")),
             }
             if bool(settlement_weapon.get("unarmed")) and option in {"grapple", "shove"}:
                 # 窗口把未命中改判成命中时，徒手打击的选项必须跟着走。
@@ -1767,6 +1790,10 @@ class CombatCheckWindowsMixin:
                 "type": "condition.removed", "target_id": actor_id,
                 "condition": condition_id, "reason": "save_repeat",
             })
+        else:
+            meta = settlement.get("repeat_meta")
+            if isinstance(meta, dict) and condition_id:
+                events.extend(self._repeat_fail_events(actor_id, condition_id, meta))
         remaining = [tuple(row) for row in settlement.get("remaining") or []]
         if remaining:
             # `_save_repeat_events`，不是不存在的 `_repeat_save_events`。

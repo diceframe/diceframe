@@ -58,10 +58,10 @@ export const generationApi = {
       method: 'POST',
       body: JSON.stringify({ prompt, language, ...(sourceRuleId ? { source_rule_id: sourceRuleId } : {}) }),
     }),
-  generateCharacter: (prompt: string, ruleId = '', language?: string) =>
+  generateCharacter: (prompt: string, ruleId = '', language = '') =>
     api<{ ok?: boolean; character?: Record<string, unknown>; character_name?: string }>('/generate-character', {
       method: 'POST',
-      body: JSON.stringify({ prompt, rule_id: ruleId, language }),
+      body: JSON.stringify({ prompt, rule_id: ruleId, ...(language ? { language } : {}) }),
     }),
   generateText: (prompt: string, systemHint = '', language?: string) =>
     api<{ ok?: boolean; text?: string; content?: string }>('/generate-text', {

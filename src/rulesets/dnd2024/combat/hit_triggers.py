@@ -703,14 +703,19 @@ class CombatHitTriggersMixin:
                     "speed_penalty": dict(speed),
                 })
 
-    def _species_speed_penalty_condition(self, code: str) -> str:
-        """The declared species condition id, or fail closed when absent."""
+    def _species_speed_penalty_condition(self, feature_id: str, feet: int) -> str:
+        """The declared condition effect for this penalty, or fail closed."""
 
-        if not code or code not in self.catalog.conditions:
-            raise CombatIntentError(
-                "this speed penalty names a condition that is not declared",
-            )
-        return code
+        for code, entry in (self.catalog.conditions or {}).items():
+            if not isinstance(entry, Mapping):
+                continue
+            if str(entry.get("source_ref") or "") != feature_id:
+                continue
+            if int(entry.get("speed_modifier", 0) or 0) == -feet:
+                return str(code)
+        raise CombatIntentError(
+            "this speed penalty has no declared condition effect",
+        )
 
     def _hit_trigger_species_speed_penalty(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
@@ -722,8 +727,11 @@ class CombatHitTriggersMixin:
         }.get(str(penalty.get("until") or ""))
         if not duration:
             raise CombatIntentError("this speed penalty duration is not supported")
+        feet = penalty.get("feet")
+        if isinstance(feet, bool) or not isinstance(feet, int) or feet <= 0:
+            raise CombatIntentError("this speed penalty needs positive feet")
         code = self._species_speed_penalty_condition(
-            str(penalty.get("condition") or ""),
+            str(item.get("feature_id") or ""), feet,
         )
         if int(target.get("hp", 0) or 0) - int(total_damage) <= 0:
             return []

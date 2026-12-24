@@ -30,7 +30,10 @@ from src.engine import module_hooks, progression
 from src.engine.contracts import RoundLogEntry
 from src.engine.game_state import GameState
 from src.engine.modules import progression_state, resource_recovery, skill_growth
-from src.engine.round_snapshots import restore_players, snapshot_players
+from src.engine.round_snapshots import (
+    narrative_snapshot_supported, restore_narrative_state, restore_players,
+    rewind_narrative_preflight, snapshot_players,
+)
 from src.engine.world_state import ensure_world_state
 
 if TYPE_CHECKING:
@@ -46,8 +49,8 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     """``rollback_last_round`` 的持锁实现（调用方必须已持有 ``_lock``）。
 
     迁移自基线 ``main`` 的 ``rollback_last_round`` 函数体；撤销/恢复的执行顺序
-    （经济逆结算 → 玩家恢复 → 战斗扩展恢复 → 实体/世界恢复 → 清理回合状态）
-    与基线逐句一致，不得调整。
+    （经济逆结算 → 玩家恢复 → 战斗扩展恢复 → 实体/世界/叙事恢复 → 清理回合状态）
+    是回滚契约的一部分，不得随意调整。
     """
     if not instance.log:
         return None
@@ -58,6 +61,9 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     round_safety.require_writable(instance)
     adventure_runtime_state.require_writable(instance)
     last = instance.log[-1]
+    # Refuse before history or snapshots can be changed: an entry whose narrative
+    # before-image this runtime cannot restore must not be half-rewound.
+    rewind_narrative_preflight(instance, last)
     target = int(last.get('round', progression_state.round_value(instance)) or progression_state.round_value(instance))
     skill_growth.rewind_preflight(instance, target)
     resource_recovery.rewind_preflight(instance, target)
@@ -85,6 +91,10 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     # 留在被丢弃的分支上"的半回滚。
     if isinstance(last.get("pre_adventure_progress"), dict):
         adventure_runtime_state.replace_progress(instance, copy.deepcopy(last["pre_adventure_progress"]))
+    # 叙事记忆（已确认事项 / 场景 / 摘要 / 剧情追踪 / 谜题）同样是"这一轮结算出来的
+    # 东西"：留在被丢弃的分支上，模型下一轮就会把旧分支当成既定事实。早于叙事快照的
+    # 条目没有 before-image，保持现状（GM 侧会收到提示）。
+    restore_narrative_state(instance, last.get("pre_narrative_state"))
     progression.rewind_after_rollback(instance, rolled_back_round)
     instance.action_queue.clear()
     instance.pending_actions.clear()
@@ -191,6 +201,10 @@ def finish_judgment_locked(
         ),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    # 叙事侧 before-image 与世界真相同一条线：判定入口拍、随条目走、回滚 / swipe 还原。
+    narrative_state = round_safety.round_entity_snapshot(instance).get("narrative_state")
+    if narrative_snapshot_supported(narrative_state):
+        entry["pre_narrative_state"] = copy.deepcopy(narrative_state)
     if story is not None:
         entry["story"] = copy.deepcopy(story)
     # Module fields (e.g. combat-extension snapshots, pending combat summaries

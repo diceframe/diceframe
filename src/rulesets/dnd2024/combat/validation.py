@@ -127,7 +127,12 @@ from .validation_move_grant import move_grant_distance, validate_grant_move
 from .validation_multiattack import validate_multiattack_action, validate_save_action
 from ..statblock_validation import validate_enemy_profiles
 from src.localization.messages import t
-from .heroic_windows import HEROIC_REROLL_DECISION, HEROIC_TRANSFER_DECISION
+from .heroic_windows import (
+    HEROIC_TRANSFER_DECISION,
+    LEGACY_HEROIC_REROLL_DECISION,
+    legacy_check_window_decision,
+    legacy_reroll_surface,
+)
 
 
 _TURN_DECISION_ERRORS = {
@@ -316,9 +321,12 @@ class CombatValidationMixin(
                 )
             if not (
                 isinstance(pending_decision, dict)
-                and pending_decision.get("kind") in {
-                    HEROIC_REROLL_DECISION, HEROIC_TRANSFER_DECISION,
-                }
+                and (
+                    pending_decision.get("kind") in {
+                        CHECK_WINDOW_DECISION, HEROIC_TRANSFER_DECISION,
+                    }
+                    or bool(legacy_reroll_surface(pending_decision))
+                )
             ):
                 raise CombatIntentError("combat is not active")
         if error := self._turn_decision_error(combat, intent_type):
@@ -429,6 +437,7 @@ class CombatValidationMixin(
             )
             if decision is None or intent.get("option") not in decision.get("options", []):
                 raise CombatIntentError("pending decision or option is invalid")
+            legacy_class = legacy_reroll_surface(decision)
             if decision.get("kind") in {CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION}:
                 # A post-roll window may belong to someone who is not the
                 # current actor, so ownership is exactly ``assigned_to``.
@@ -436,6 +445,30 @@ class CombatValidationMixin(
                     raise CombatIntentError("only the window owner can resolve this check window")
                 self._validate_check_window(instance, combat, decision, intent)
                 return
+            if legacy_class == "d20":
+                # Old saves: the D20 reroll window maps one-to-one onto the
+                # current check window; ownership and cost rules are shared.
+                if submitted_by != str(decision.get("assigned_to") or gm_uid):
+                    raise CombatIntentError("only the window owner can resolve this check window")
+                self._validate_check_window(
+                    instance, combat, legacy_check_window_decision(decision), intent,
+                )
+                return
+            if legacy_class == "retired":
+                # Old damage/healing/charge windows can only be finished with
+                # the original roll; asking to reroll is refused and the
+                # pending decision stays in state untouched.
+                if submitted_by != str(decision.get("assigned_to") or gm_uid):
+                    raise CombatIntentError("only the window owner can resolve this check window")
+                if str(intent.get("option") or "") == "spend":
+                    raise CombatIntentError(
+                        t("rulesets.dnd2024.combat.engine.heroic_inspiration_window_retired")
+                    )
+                return
+            if str(decision.get("kind") or "") == LEGACY_HEROIC_REROLL_DECISION:
+                raise CombatIntentError(
+                    t("rulesets.dnd2024.combat.engine.heroic_inspiration_window_unsupported")
+                )
             if decision.get("kind") == RELENTLESS_RAGE_DECISION:
                 # 归零存活是本人（或托管该席位的 GM）的决定；GM 始终可以
                 # 代为处理，与其它托管决策同一条边界。
@@ -489,9 +522,6 @@ class CombatValidationMixin(
                     raise CombatIntentError(
                         "only the assigned actor can resolve this spell decision"
                     )
-                return
-            if decision.get("kind") == HEROIC_REROLL_DECISION:
-                self._validate_heroic_reroll(instance, combat, decision, intent)
                 return
             if decision.get("kind") == HEROIC_TRANSFER_DECISION:
                 self._validate_heroic_transfer(instance, combat, decision, intent)
@@ -791,8 +821,8 @@ class CombatValidationMixin(
         if intent_type in {"decision.resolve", "combat.message"}:
             return ""
         pending_kinds = {row.get("kind") for row in combat.get("pending_decisions", [])}
-        if HEROIC_REROLL_DECISION in pending_kinds:
-            return t("rulesets.dnd2024.combat.engine.heroic_inspiration_reroll_pending")
+        if LEGACY_HEROIC_REROLL_DECISION in pending_kinds:
+            return _TURN_DECISION_ERRORS[CHECK_WINDOW_DECISION]
         return next(
             (message for kind, message in _TURN_DECISION_ERRORS.items() if kind in pending_kinds),
             "",
@@ -850,6 +880,10 @@ class CombatValidationMixin(
                 raise CombatIntentError(
                     f"uses must be between 1 and {max(1, ceiling)}"
                 )
+            return
+        if kind == "shape":
+            if not isinstance(value, str) or not value.strip():
+                raise CombatIntentError("this capability needs a shape")
             return
         assert kind in {"item", "weapon"}, f"unknown capability payload: {kind}"
     def _validate_drag(
@@ -1087,11 +1121,16 @@ class CombatValidationMixin(
             if validate is not None:
                 validate(capability, action, context)
         if capability.requires_hostile_target:
-            target = self._actor_view(
-                instance, combat, str(intent.get("target_id") or ""),
-            )
-            if str(target.get("side") or "") == str(actor.get("side") or "") or target["hp"] <= 0:
+            hostile_ids = save_action_target_ids(intent)
+            if not hostile_ids:
                 raise CombatIntentError("this capability requires a living hostile target")
+            for hostile_id in hostile_ids:
+                target = self._actor_view(instance, combat, hostile_id)
+                if (
+                    str(target.get("side") or "") == str(actor.get("side") or "")
+                    or target["hp"] <= 0
+                ):
+                    raise CombatIntentError("this capability requires a living hostile target")
 
     def _validate_creature_targets(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],

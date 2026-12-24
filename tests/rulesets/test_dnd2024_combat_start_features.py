@@ -622,14 +622,15 @@ def test_heroic_inspiration_spends_through_the_reroll_window(sheets) -> None:
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm",
         "target_id": "enemy:goblin-1", "weapon_ref": weapon_ref,
-    }, SequenceRng([15]))
+    }, SequenceRng([2]))
     assert resolved["ok"] is True, resolved
     pending = [
         event for event in resolved["event_batch"]["events"]
         if event.get("type") == "dnd2024.decision.pending"
     ]
-    assert pending and pending[0]["kind"] == "heroic_inspiration_reroll"
-    assert pending[0]["rolls"] == [15]
+    assert pending and pending[0]["kind"] == "check_window"
+    assert pending[0]["window_code"] == "heroic_inspiration"
+    assert pending[0]["rolls"] == [2]
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
     spent = engine.resolve_intent(instance, {
         "intent_id": "heroic-attack-1-spend", "type": "decision.resolve",

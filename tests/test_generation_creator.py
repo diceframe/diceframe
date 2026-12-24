@@ -235,3 +235,59 @@ def test_generated_non_german_rules_do_not_get_de_fields():
     _materialize_generated_fields(data, "en")
     assert "rule_name_de" not in data
     assert "description_de" not in data
+
+
+@pytest.mark.asyncio
+async def test_api_generate_character_falls_back_to_accept_language():
+    from aiohttp.test_utils import make_mocked_request
+    from src.webui.routes.generation import api_generate_character
+
+    seen: list[tuple[str, str]] = []
+
+    class FakeApi:
+        async def generate_character(
+            self, prompt: str, game_key: str = "", rule_id: str = "", language: str = "",
+        ):
+            seen.append((game_key, language))
+            return {"ok": True, "character": {}}
+
+    class _JsonReq:
+        def __init__(self, body: dict, headers: dict | None = None):
+            self._base = make_mocked_request(
+                "POST", "/api/generate-character", headers=headers or {}, app={"api": FakeApi()},
+            )
+            self._body = body
+
+        @property
+        def headers(self):
+            return self._base.headers
+
+        def __getitem__(self, key):
+            return self._base[key]
+
+        @property
+        def app(self):
+            return self._base.app
+
+        async def json(self):
+            return self._body
+
+    await api_generate_character(_JsonReq({"prompt": "elven ranger"}, {"Accept-Language": "en"}))
+    await api_generate_character(
+        _JsonReq({"prompt": "elven ranger", "language": "zh-CN"}, {"Accept-Language": "en"})
+    )
+    await api_generate_character(
+        _JsonReq({"prompt": "elven ranger", "language": "  "}, {"Accept-Language": "en-US,en;q=0.9"})
+    )
+    await api_generate_character(
+        _JsonReq({"prompt": "elven ranger", "game_key": "web|g|1"}, {"Accept-Language": "en"})
+    )
+    await api_generate_character(_JsonReq({"prompt": "elven ranger"}))
+
+    assert seen == [
+        ("", "en"),
+        ("", "zh-CN"),
+        ("", "en"),
+        ("web|g|1", ""),
+        ("", ""),
+    ]
