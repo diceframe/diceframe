@@ -3,6 +3,7 @@
   "private": true,
   "version": "3.3.0",
   "ui_api_contract_version": 2,
+  "ui_min_app_version": "5.0.5",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5179 --host 127.0.0.1",

@@ -13,7 +13,6 @@ import { useAppLocale } from '@/lib/i18n'
 import { useOverlayLayer } from '@/composables/useOverlayLayer'
 
 const { t } = useAppLocale()
-const overlayStyle = useOverlayLayer(() => props.open)
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -33,6 +32,8 @@ const props = withDefaults(defineProps<{
   overlayClass: '',
   dismissible: true,
 })
+
+const overlayStyle = useOverlayLayer(() => props.open)
 
 const emit = defineEmits<{
   close: []
