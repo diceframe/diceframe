@@ -1024,6 +1024,7 @@ class CombatValidationMixin(
                 self.catalog.conditions, actor.get("conditions") or {},
                 int(actor.get("speed", 30) or 30),
                 zone_halved=zone_speed_halved(combat, str(actor["actor_id"])),
+                worn=actor.get("worn"),
             ) // 2
             if rider_move > allowance:
                 raise CombatIntentError("granted movement exceeds half your speed")

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_swimming"
+  },
+  "fields": {
+    "name": "善泳戒指",
+    "description": "善泳戒指：着装此戒指期间，你获得 40 尺游泳速度；无需同调。"
+  }
+}

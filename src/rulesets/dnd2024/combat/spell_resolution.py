@@ -1364,6 +1364,7 @@ class CombatSpellResolutionMixin:
                             self.catalog.conditions, target.get("conditions") or {},
                             int(target.get("speed", 0) or 0),
                             zone_halved=zone_speed_halved(combat, target_id),
+                            worn=target.get("worn"),
                         ),
                     })
             # S0-SP2：`condition` 可以是字符串，也可以是 {choices, picked} 对象

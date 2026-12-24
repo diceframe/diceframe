@@ -269,7 +269,7 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # + IT-13 的 4 件限时状态物品（隐形斗篷、隐形药水、无敌药水、隐形戒指）
         # + IT-14 的 6 件限时属性设定物品（力量药水六型）
         # + IT-16 的 1 件武器作用域加值/熟练物品（射手护腕）
-        "item": 298,
+        "item": 300,
         "tool": 32,
         "quick_character_preset": 6,
     }

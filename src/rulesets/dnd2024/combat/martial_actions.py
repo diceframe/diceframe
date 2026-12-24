@@ -264,6 +264,7 @@ class CombatMartialActionsMixin:
             self.catalog.conditions, actor.get("conditions") or {},
             int(actor.get("speed", 30) or 30),
             zone_halved=zone_speed_halved(combat, str(actor["actor_id"])),
+            worn=actor.get("worn"),
         ) // 2
         if distance <= 0 or abs(distance) > allowance:
             raise CombatIntentError("granted movement exceeds half your speed")
@@ -747,6 +748,7 @@ class CombatMartialActionsMixin:
         speed = effective_speed(
             self.catalog.conditions, attacker.get("conditions") or {}, speed,
             zone_halved=zone_speed_halved(combat, actor_id),
+            worn=attacker.get("worn"),
         )
         divisor = int(effect.get("speed_divisor") or 0)
         if divisor <= 0:

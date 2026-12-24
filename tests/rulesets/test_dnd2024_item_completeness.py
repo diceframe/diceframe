@@ -218,7 +218,7 @@ def test_every_packaged_guided_item_localizes_its_guided_choice() -> None:
         if item.get("automation_level") == "guided"
     ]
     # 4 件黄金集 + I0-B 的 97 件 guided 物品
-    assert len(guided_ids) == 101
+    assert len(guided_ids) == 102
     for item_id in guided_ids:
         en_item = en.get("item", item_id)
         zh_item = zh.get("item", item_id)
@@ -251,7 +251,7 @@ def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
     # + IT-13 的 4 件限时状态物品
     # + IT-14 的 6 件限时属性设定物品
     # + IT-16 的 1 件武器作用域加值/熟练物品（射手护腕）
-    assert len(scoped) == 183
+    assert len(scoped) == 185
     for item in scoped:
         scope = item.get("srd_scope")
         assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]

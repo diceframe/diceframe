@@ -124,6 +124,8 @@ def _empty() -> dict[str, Any]:
         "advantage": {},
         "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
         "weapon_proficiency": {},
+        "speed_grants": [], "difficult_terrain_immune": False,
+        "speed_reduction_immune": False,
     }
 
 
@@ -611,4 +613,5 @@ def test_the_worn_payload_carries_all_keys(bundle) -> None:
         "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
         "condition_immunity", "set_ability", "spell_bonus", "advantage",
         "weapon_attack_bonus", "weapon_damage_bonus", "weapon_proficiency",
+        "speed_grants", "difficult_terrain_immune", "speed_reduction_immune",
     ]

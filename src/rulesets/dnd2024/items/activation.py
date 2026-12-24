@@ -166,7 +166,8 @@ def validate_worn_declaration(
         DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, SPELL_BONUS_AXES,
         VALUE_MODES, WEAPON_ONLY_MODES, WORN_DAMAGE_TYPES,
         WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
-        is_weapon_bonus_scope, normalise_set_ability, weapon_scope_target,
+        is_weapon_bonus_scope, normalise_set_ability,
+        normalise_worn_speed_grant, weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -232,6 +233,13 @@ def validate_worn_declaration(
                 if known_weapons is not None and weapon_id not in known_weapons:
                     raise ItemActivationError(f"unknown weapon: {weapon_id!r}")
                 seen_weapons.add(weapon_id)
+        if mode == "speed_grant":
+            # 速度类型授予与条件目录的 ``speed_grants`` 同一语法：speed 闭集，
+            # feet / equal_to 二选一。边界与运行期共用 normalise，避免两处漂移。
+            try:
+                normalise_worn_speed_grant(row.get("speed"), row)
+            except ValueError as exc:
+                raise ItemActivationError(str(exc)) from None
         if mode in DAMAGE_TYPE_MODES:
             kind = row.get("damage_type")
             if not isinstance(kind, str) or kind not in WORN_DAMAGE_TYPES:
@@ -302,6 +310,9 @@ def validate_worn_declaration(
         elif mode == "weapon_proficiency":
             # 一件物品一条即可带全部武器；重复声明是数据错误。
             key = (str(mode), "")
+        elif mode == "speed_grant":
+            # 同一速度类型只能授予一次；飞行与游泳可同时写。
+            key = (str(mode), str(row.get("speed")))
         else:
             # 武器加值按 applies_to 判重：``this_weapon`` 与不同
             # ``weapon:<id>`` 可共存，同一作用域写两遍拒绝。
