@@ -960,7 +960,7 @@ class CombatSavingThrowsMixin:
             # 改为昏迷）。升级项写在 `condition.applied.repeat_fail` 里，用的是
             # 同一套效果项与同一个渲染器——升级后的状态要带自己的来源与期限。
             events.extend(self._repeat_fail_events(
-                actor_id, condition_id, meta, now_minute=self._logical_minutes(instance),
+                actor_id, condition_id, meta, now_minute=world_minutes(instance),
             ))
         return events
 
