@@ -14,6 +14,7 @@ import pytest
 
 from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
+from src.engine.world.contracts import clock_from_total_minutes
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.play import EncounterAccess
@@ -227,6 +228,38 @@ def test_repulsion_breath_on_a_successful_save_does_not_move_or_prone() -> None:
 # ---------------------------------------------------------------------------
 # Sleep Breath: two-stage failure (incapacitated -> repeat -> unconscious)
 # ---------------------------------------------------------------------------
+
+
+def test_sleep_breath_remains_in_effect_when_combat_ends_early() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _breath("Sleep Breath", SLEEP.format(minutes="10 minutes")))
+    _breathe(engine, instance, [1])
+    _end_turn(engine, instance, "enemy:wyrmling-1")
+    _end_turn(engine, instance, "player:gm", rolls=[1])
+    state = _player_conditions(engine, instance)["unconscious"]
+    started_deadline = state["expires_at_minute"]
+    for _ in range(10):
+        _end_turn(engine, instance, "enemy:wyrmling-1")
+        _end_turn(engine, instance, "player:gm")
+    assert _player_conditions(engine, instance)["unconscious"]["expires_at_minute"] == (
+        started_deadline - 1
+    )
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "end-combat", "type": "combat.end", "submitted_by": "gm",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+    }, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"]
+
+    conditions = instance.get_character_sheet("gm")["ruleset_character"]["conditions"]
+    deadline = conditions["unconscious"]["expires_at_minute"]
+    instance.world_state["clock"] = clock_from_total_minutes(deadline - 1)
+    runtime = Dnd2024Runtime()
+    assert runtime.expire_world_clock(instance)["applied"] is False
+    instance.world_state["clock"] = clock_from_total_minutes(deadline)
+    assert runtime.expire_world_clock(instance)["applied"] is True
+    assert "unconscious" not in instance.get_character_sheet("gm")["ruleset_character"]["conditions"]
 
 
 @pytest.mark.parametrize(("minutes", "duration", "turns"), [

@@ -959,11 +959,13 @@ class CombatSavingThrowsMixin:
             # 失败可以是"维持"（Hold Person）也可以是"升级"（Sleep：第二次失败
             # 改为昏迷）。升级项写在 `condition.applied.repeat_fail` 里，用的是
             # 同一套效果项与同一个渲染器——升级后的状态要带自己的来源与期限。
-            events.extend(self._repeat_fail_events(actor_id, condition_id, meta))
+            events.extend(self._repeat_fail_events(
+                actor_id, condition_id, meta, now_minute=self._logical_minutes(instance),
+            ))
         return events
 
     def _repeat_fail_events(
-        self, actor_id: str, condition_id: str, meta: dict[str, Any],
+        self, actor_id: str, condition_id: str, meta: dict[str, Any], *, now_minute: int,
     ) -> list[dict[str, Any]]:
         """Apply what a *failed* repeat save turns the condition into.
 
@@ -999,7 +1001,10 @@ class CombatSavingThrowsMixin:
                 source_actor_id=str(meta.get("source_actor_id") or actor_id),
                 source=source,
             )
-            stamp_turn_duration_events(upgraded)
+            if meta.get("source_rider") == "save_action":
+                for event in upgraded:
+                    event["source_rider"] = meta["source_rider"]
+            stamp_turn_duration_events(upgraded, now_minute=now_minute)
             for event in upgraded:
                 # S0-MM14：升级发生在持有者自己的回合末（重复豁免之后）。
                 # 新状态的计数器从下一个回合末开始走，不能在同一批的

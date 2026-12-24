@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..character.primitives import ABILITY_IDS, DAMAGE_TYPES
+from ..timeunits import rounds_to_minutes_ceil
 from .effect_legacy import (
     CAST_OR_ALLIES,
     LEGACY_ONLY_FIELDS,
@@ -679,7 +680,7 @@ def duration_of(item: dict[str, Any], default: str = "combat") -> str:
     return default
 
 
-def stamp_turn_duration_events(events: list[dict[str, Any]]) -> None:
+def stamp_turn_duration_events(events: list[dict[str, Any]], *, now_minute: int) -> None:
     """Stamp ``turns_remaining`` on applied conditions whose duration is in turns.
 
     Non-cast application points (save-action rows, ``repeat_fail`` upgrades) do
@@ -696,6 +697,9 @@ def stamp_turn_duration_events(events: list[dict[str, Any]]) -> None:
         duration = str(event.get("duration") or "")
         if duration:
             stamp_expiry_tier(event, duration)
+        turns = event.get("turns_remaining")
+        if event.get("source_rider") == "save_action" and isinstance(turns, int):
+            event["expires_at_minute"] = now_minute + rounds_to_minutes_ceil(turns)
 
 
 def area_settles_at_cast(effect: dict[str, Any]) -> bool:

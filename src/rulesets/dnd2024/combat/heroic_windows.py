@@ -1126,7 +1126,7 @@ class CombatHeroicInspirationMixin:
                     events=events, order=ORDER_APPLICATION,
                     save_dc=int(action.get("dc") or 0),
                 )
-                stamp_turn_duration_events(applied)
+                stamp_turn_duration_events(applied, now_minute=self._logical_minutes(instance))
                 events.extend(applied)
 
     # -------------------------------------------------------------- death save

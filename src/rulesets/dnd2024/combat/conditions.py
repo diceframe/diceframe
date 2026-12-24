@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 from ..abilities.resolver import passive_facts
+from ..timeunits import rounds_to_minutes_ceil
 from .check_modes import condition_flags
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
@@ -797,7 +798,15 @@ class CombatConditionsMixin:
                     if settle_after > 1:
                         value["expires_after"] = settle_after - 1
                         continue
-                    remaining = int(value.get("turns_remaining", 0) or 0) - 1
+                    previous = int(value.get("turns_remaining", 0) or 0)
+                    remaining = previous - 1
+                    deadline = value.get("expires_at_minute")
+                    if value.get("source_rider") == "save_action" and isinstance(deadline, int):
+                        # Combat turns do not advance the world clock.
+                        value["expires_at_minute"] = (
+                            deadline - rounds_to_minutes_ceil(previous)
+                            + rounds_to_minutes_ceil(remaining)
+                        )
                     if remaining <= 0:
                         target_conditions.pop(condition_id, None)
                     else:
