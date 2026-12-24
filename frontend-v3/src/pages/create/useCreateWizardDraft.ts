@@ -55,7 +55,7 @@ export interface CreateWizardDraftHooks {
 
 export function useCreateWizardDraft(state: CreateWizardState, hooks: CreateWizardDraftHooks) {
   const settingsStore = useSettingsStore()
-  const wizardDraftGuard = useCreateWizardDraftGuard(() => buildCreateWizardSnapshot(state), state.catalogueReady)
+  const wizardDraftGuard = useCreateWizardDraftGuard(() => buildCreateWizardSnapshot(state), state.catalogueSettled)
 
   function applyGameDefaultsFromSettings() {
     applyGameDefaultsConfig(settingsStore.config.game_defaults as Record<string, unknown> | undefined, {

@@ -204,12 +204,19 @@ async function send() {
   if (props.combatActive) {
     if (!props.combatSubmitHandler) return
     localBusy.value = true
-    clearRecovery()
     try {
       const result = await props.combatSubmitHandler(val)
       if (result.ok) {
         dismissFirstTurnTip()
         clearDraftAndRecovery()
+      } else {
+        const code = classifyRecoveryCode(result.code)
+        saveRecovery(val, {
+          code,
+          message: result.message || t('requestFailed'),
+          kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
+          createdAt: Date.now(),
+        })
       }
     } finally {
       localBusy.value = false
@@ -220,7 +227,6 @@ async function send() {
   // P0-12: NEVER clear draft synchronously; clear ONLY after confirmed success!
   if (props.submitHandler) {
     localBusy.value = true
-    clearRecovery()
     try {
       const result = await props.submitHandler(val, selectedSkill.value || undefined)
       if (result.ok) {

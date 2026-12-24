@@ -465,7 +465,8 @@ def _validate_uses(
             )
         for previous in record["rules"]:
             exclusive = _mutually_exclusive_rules(previous, rule)
-            same_trait = previous.get("trait_id") == rule.get("trait_id")
+            previous_trait = str(previous.get("trait_id") or "")
+            same_trait = bool(previous_trait) and previous_trait == str(rule.get("trait_id") or "")
             if not (exclusive or same_trait):
                 raise _error(
                     species_id,

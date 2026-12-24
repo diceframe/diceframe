@@ -12,7 +12,9 @@ from typing import Any
 from src.localization.messages import t
 
 from . import manifest_validation, package_io
+from .contributions import validate_manifest_contributions
 from .models import PluginRuntime
+from .policy import contribution_permission_blockers
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .registry import validate_contributes
 from .requirements import (
@@ -274,6 +276,16 @@ class PluginStorage:
             parse_ruleset_runtime_declaration(manifest)
         manifest_validation.validate_manifest_permissions(manifest)
         manifest_validation.validate_runtime_permissions(manifest, schema)
+        contribution_validation = validate_manifest_contributions(manifest, directory=plugin_dir)
+        if contribution_validation.blockers:
+            raise ValueError(
+                t("plugin_host.host.contributions_invalid", detail=", ".join(contribution_validation.blockers[:3]))
+            )
+        permission_blockers = contribution_permission_blockers(manifest)
+        if permission_blockers:
+            raise ValueError(
+                t("plugin_host.host.contributions_invalid", detail=", ".join(permission_blockers))
+            )
         manifest_validation.validate_entrypoint(manifest, plugin_type)
         validate_contributes(manifest, plugin_dir)
         adventure_packages = manifest_validation.validate_adventure_packages(manifest, plugin_dir)

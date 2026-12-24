@@ -181,6 +181,7 @@ export function useCreateCatalog(state: CreateWizardState, hooks: CreateCatalogH
       }
       await Promise.allSettled([loadWorldLorebooks(state.activeWorldId.value), loadAllLorebooks()])
       state.catalogueReady.value = true
+      state.catalogueSettled.value = true
     } finally { state.loading.value = false }
   }
 

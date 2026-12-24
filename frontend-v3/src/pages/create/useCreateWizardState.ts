@@ -39,6 +39,7 @@ export function useCreateWizardState() {
   const loading = ref(!(rules.value.length && worlds.value.length))
   const loadError = ref('')
   const catalogueReady = ref(Boolean(rules.value.length && worlds.value.length))
+  const catalogueSettled = ref(false)
   const hasSavedDraft = ref(false)
   const starterOpen = ref(false)
   const isNewcomer = computed(() => gamesStore.loaded && gamesStore.games.length === 0)
@@ -202,6 +203,7 @@ export function useCreateWizardState() {
     loading,
     loadError,
     catalogueReady,
+    catalogueSettled,
     hasSavedDraft,
     starterOpen,
     isNewcomer,

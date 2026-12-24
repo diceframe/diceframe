@@ -224,6 +224,14 @@ class CombatHeroicInspirationMixin:
             raise CombatIntentError(
                 t("rulesets.dnd2024.combat.engine.heroic_inspiration_transfer_owner_only")
             )
+        option = str(_intent_field(intent, "option") or "")
+        if option == "decline":
+            return
+        eligible = {str(item) for item in decision.get("eligible_target_ids") or []}
+        if not option or option not in eligible:
+            raise CombatIntentError(
+                t("rulesets.dnd2024.combat.engine.heroic_inspiration_transfer_target_invalid")
+            )
 
     def _heroic_transfer_action(
         self, instance: Any, actor_id: str, actions: list[dict[str, Any]],
@@ -382,7 +390,8 @@ class CombatHeroicInspirationMixin:
             return events
         target = option
         owner = str(decision.get("owner_id") or "")
-        if target == owner or target not in getattr(instance, "players", {}):
+        eligible = {str(item) for item in decision.get("eligible_target_ids") or []}
+        if target not in eligible or target == owner or target not in getattr(instance, "players", {}):
             return events
         sheet = instance.get_character_sheet(target)
         canonical = (sheet or {}).get("ruleset_character")
@@ -1154,6 +1163,17 @@ class CombatHeroicInspirationMixin:
         target = self._actor_view(instance, combat, target_id)
         conditions = target.get("conditions") or {}
         effect = settlement.get("effect") or {}
+        if not blocked and delta > 0:
+            spell = settlement.get("spell") or {}
+            slot_level = int(settlement.get("slot_level") or 0)
+            actor = self._actor_view(instance, combat, actor_id)
+            events.extend(self._healing_rider_events(
+                actor, target_id, target, slot_level, spell, actor_id,
+            ))
+            if slot_level > 0 and target_id != actor_id:
+                events.extend(self._blessed_healer_events(
+                    actor, actor_id, slot_level, spell,
+                ))
         for item in settlement.get("effect_items") or []:
             if "remove_condition" not in item:
                 continue

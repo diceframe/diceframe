@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, Play, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -43,7 +43,7 @@ const effectiveWorlds = computed(() => (props.worlds.length ? props.worlds : loa
 const effectiveRules = computed(() => (props.rules.length ? props.rules : loadedRules.value))
 const starters = computed(() => resolveQuickStarters(effectiveWorlds.value, effectiveRules.value, locale.value))
 
-onMounted(() => {
+function loadStarterCatalog() {
   if (!props.autoLoad || (props.worlds.length && props.rules.length)) return
   void Promise.all([
     catalogApi.worlds().catch(() => ({ templates: [], worlds: [] })),
@@ -52,7 +52,10 @@ onMounted(() => {
     loadedWorlds.value = wRes.templates || wRes.worlds || []
     loadedRules.value = rRes.rules || []
   })
-})
+}
+
+onMounted(loadStarterCatalog)
+watch(locale, loadStarterCatalog)
 const activeId = ref('')
 const heroName = ref('')
 const launching = ref(false)

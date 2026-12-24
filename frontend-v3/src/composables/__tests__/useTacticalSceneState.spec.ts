@@ -107,6 +107,21 @@ describe('useTacticalSceneState', () => {
     expect(state.activeScene.value).toBeNull()
   })
 
+  it('keeps a load started right after switching gameKey (reset runs synchronously)', async () => {
+    const newScene = makeScene('new-scene', 'New')
+    mockTacticalScenes.mockResolvedValueOnce({ scenes: [newScene], active_scene_ref: 'new-scene', revision: 9 })
+    mockTacticalSceneDetail.mockResolvedValueOnce({ scene: newScene, revision: 9 })
+    const gameKey = ref('g1')
+    const state = useTacticalSceneState(gameKey)
+
+    gameKey.value = 'g2'
+    await state.loadTacticalScene(undefined, true)
+
+    expect(mockTacticalScenes).toHaveBeenCalledWith('g2')
+    expect(state.activeScene.value?.canonical_id).toBe('new-scene')
+    expect(state.activeSceneRevision.value).toBe(9)
+  })
+
   it('keeps the newest scene when an older in-flight load resolves late', async () => {
     const oldScene = makeScene('old-scene', 'Old')
     const newScene = makeScene('new-scene', 'New')

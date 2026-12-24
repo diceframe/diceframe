@@ -94,6 +94,12 @@ def _reduce_combat_started(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     state = snapshot["ruleset_state"]
+    previous_combat = state.get("combat")
+    carried_pending = [
+        deepcopy(item)
+        for item in (previous_combat.get("pending_decisions", []) if isinstance(previous_combat, dict) else [])
+        if isinstance(item, dict) and item.get("kind") == "heroic_inspiration_transfer"
+    ]
     state["combat"] = {
         "status": "active", "round": event["round"], "turn_index": int(event.get("turn_index", 0)),
         "initiative": deepcopy(event["initiative"]),
@@ -105,7 +111,7 @@ def _reduce_combat_started(
         "enemies": deepcopy(event["enemies"]),
         "positions": deepcopy(event["positions"]),
         "economy": deepcopy(event["economy"]),
-        "pending_decisions": [], "position_mode": event["position_mode"],
+        "pending_decisions": carried_pending, "position_mode": event["position_mode"],
         "reactions": deepcopy(event["reactions"]),
         "feature_usage": {},
         # Reckless 的"本回合第一次攻击"计数与 Studied Attacks 的目标

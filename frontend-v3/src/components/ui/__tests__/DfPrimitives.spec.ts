@@ -1,4 +1,4 @@
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { i18n } from '@/lib/i18n'
@@ -110,6 +110,20 @@ describe('UI Primitives', () => {
       slots: { default: '<option value="a">A</option>' },
     })
     expect(plain.classes()).toContain('w-full')
+  })
+
+  it('DfInput honors the v-model.number modifier on component usage', async () => {
+    const Host = defineComponent({
+      components: { DfInput },
+      template: '<DfInput v-model.number="value" />',
+      setup() {
+        const value = ref<string | number>('')
+        return { value }
+      },
+    })
+    const wrapper = mount(Host)
+    await wrapper.find('input').setValue('42')
+    expect((wrapper.vm as unknown as { value: string | number }).value).toBe(42)
   })
 
   it('DfSelect integrates with DfField slot ids so the label and hint target the inner select', () => {
