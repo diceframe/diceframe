@@ -29,7 +29,7 @@ from src.rulesets.dnd2024.resting.engine import Dnd2024RestEngine
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from dnd2024_monk_common import SequenceRng, advance, goblin, with_equipment
-from test_dnd2024_combat import _instance_with_sheet
+from test_dnd2024_combat import _companion, _instance_with_sheet, _seed_companion
 from test_dnd2024_save_actions import _action, _enemy as _save_enemy
 from test_dnd2024_species_trait_consumers import _sheet
 
@@ -108,6 +108,7 @@ def _started(sheet: dict, *, enemies: list[dict] | None = None,
 
 def _capability_intent(
     instance, capability_id: str, *, shape: str | None = "cone_15",
+    direction_deg: float | None = 0.0, area_origin: dict | None = None,
     target_ids: list[str] | None = None, target_id: str | None = None,
     actor_id: str = _PLAYER, submitted_by: str = "gm",
     intent_id: str = "cap-intent-1",
@@ -120,11 +121,59 @@ def _capability_intent(
     }
     if shape is not None:
         intent["shape"] = shape
+    if direction_deg is not None:
+        intent["direction_deg"] = direction_deg
+    if area_origin is not None:
+        intent["area_origin"] = dict(area_origin)
     if target_ids is not None:
         intent["target_ids"] = list(target_ids)
     if target_id is not None:
         intent["target_id"] = target_id
     return intent
+
+
+def _grid_started(
+    sheet: dict, enemy_cells: list[tuple[int, int]], *,
+    caster_cell: tuple[int, int] = (6, 10),
+    ally_cells: list[tuple[int, int]] | None = None,
+    rolls: tuple[int, ...] = (20, 1),
+):
+    """The same sheet in a grid fight with player and enemies on cells."""
+
+    engine, instance = _instance_with_sheet(deepcopy(sheet))
+    ally_cells = list(ally_cells or [])
+    if ally_cells:
+        _seed_companion(instance, _companion("mira", "Mira", hp=20))
+    _submit(engine, instance, {
+        "intent_id": "start-grid", "type": "combat.start",
+        "expected_version": 0, "submitted_by": "gm",
+        "enemies": [
+            {**goblin(hp=40), "id": f"goblin-{index + 1}", "name": f"Goblin {index + 1}"}
+            for index in range(len(enemy_cells))
+        ],
+    }, SequenceRng(list(rolls)))
+    combat = _state(instance)["combat"]
+    combat["position_mode"] = "grid"
+    combat["board"] = {
+        "id": "scene:breath", "width": 30, "height": 24, "cell_size": 5,
+        "distance_metric": "dnd2024", "walls": [],
+    }
+    positions = {
+        _PLAYER: caster_cell,
+        **{
+            f"enemy:goblin-{index + 1}": cell
+            for index, cell in enumerate(enemy_cells)
+        },
+        **{
+            f"companion:mira-{index + 1}" if len(ally_cells) > 1 else "companion:mira": cell
+            for index, cell in enumerate(ally_cells)
+        },
+    }
+    combat["spatial_position"] = {
+        actor_id: {"x": x, "y": y, "footprint": {"w": 1, "h": 1}}
+        for actor_id, (x, y) in positions.items()
+    }
+    return engine, instance
 
 
 def _offered(engine, instance, capability_id: str) -> dict | None:
@@ -210,11 +259,16 @@ def test_breath_weapon_capability_projects_shape_payload_and_pool() -> None:
     entry = _offered(engine, instance, "breath_weapon_red")
     assert entry is not None
     assert entry["label"] == "Breath Weapon"
-    assert entry["target_kind"] == "creature"
-    assert entry["requires_target"] is True
-    assert [target["actor_id"] for target in entry["targets"]] == [_ENEMY]
+    assert entry["target_kind"] == "none"
+    assert entry["requires_target"] is False
+    assert "targets" not in entry
     assert entry["payload"] == {
-        "kind": "shape", "field": "shape", "options": ["cone_15", "line_30"],
+        "kind": "shape", "field": "shape",
+        "options": ["cone_15", "line_30"],
+        "shapes": {
+            "cone_15": {"shape": "cone", "size_ft": 15},
+            "line_30": {"shape": "line", "length_ft": 30, "width_ft": 5},
+        },
     }
     assert _cost(entry, "resource") == {
         "kind": "resource", "name": "Breath Weapon",
@@ -281,7 +335,7 @@ def test_breath_weapon_replaces_one_attack_not_the_whole_action() -> None:
     expected_dc = 8 + ability_modifier(int(canonical["abilities"]["con"])) + 3
 
     batch = _submit(engine, instance, _capability_intent(
-        instance, "breath_weapon_red", shape="cone_15", target_ids=[_ENEMY],
+        instance, "breath_weapon_red", shape="cone_15",
     ), SequenceRng([1, 7, 8]))
     checks = _of_type(batch, "check.resolved")
     assert len(checks) == 1
@@ -293,7 +347,12 @@ def test_breath_weapon_replaces_one_attack_not_the_whole_action() -> None:
     assert check["target"] == expected_dc
     assert check["success"] is False
     assert check["breath_weapon_shape"] == "cone_15"
-    assert check["breath_weapon_area"] == {"shape": "cone", "size_ft": 15}
+    area = check["breath_weapon_area"]
+    assert area["shape"] == "cone"
+    assert area["size_ft"] == 15
+    assert area["origin_mode"] == "center"
+    assert area["projection"] == "theater_1d"
+    assert area["direction_deg"] == 0.0
     assert check["breath_weapon_damage_type"] == "fire"
     assert check["breath_weapon_dice"] == "2d10"
     assert check["breath_weapon_dc"] == expected_dc
@@ -325,15 +384,17 @@ def test_breath_weapon_replaces_one_attack_not_the_whole_action() -> None:
     # The second attack can be another breath with the other shape; a save
     # halves the rolled dice (2d10 -> 10 -> 5).
     second = _submit(engine, instance, _capability_intent(
-        instance, "breath_weapon_red", shape="line_30", target_ids=[_ENEMY],
+        instance, "breath_weapon_red", shape="line_30",
         intent_id="cap-intent-2",
     ), SequenceRng([20, 5, 5]))
     second_check = _of_type(second, "check.resolved")[0]
     assert second_check["success"] is True
     assert second_check["breath_weapon_shape"] == "line_30"
-    assert second_check["breath_weapon_area"] == {
-        "shape": "line", "size_ft": 30, "width_ft": 5,
-    }
+    line_area = second_check["breath_weapon_area"]
+    assert line_area["shape"] == "line"
+    assert line_area["length_ft"] == 30
+    assert line_area["width_ft"] == 5
+    assert line_area["projection"] == "theater_1d"
     second_damage = _of_type(second, "resource.changed")[-1]
     assert second_damage["rolls"] == [5, 5]
     assert second_damage["amount"] == 5
@@ -345,7 +406,7 @@ def test_breath_weapon_replaces_one_attack_not_the_whole_action() -> None:
     # No attacks left in the Attack action: a third breath is refused and
     # spends nothing.
     error = _reject(engine, instance, _capability_intent(
-        instance, "breath_weapon_red", shape="cone_15", target_ids=[_ENEMY],
+        instance, "breath_weapon_red", shape="cone_15",
         intent_id="cap-intent-3",
     ))
     assert error == t("rulesets.dnd2024.combat.engine.breath_weapon_attack_unavailable")
@@ -357,7 +418,6 @@ def test_breath_weapon_multi_target_saves_and_half_damage_round_down() -> None:
                                    rolls=(20, 1, 2))
     batch = _submit(engine, instance, _capability_intent(
         instance, "breath_weapon_red", shape="line_30",
-        target_ids=["enemy:goblin-1", "enemy:goblin-2"],
     ), SequenceRng([1, 6, 20, 5]))
     checks = _of_type(batch, "check.resolved")
     assert len(checks) == 2
@@ -378,16 +438,19 @@ def test_breath_weapon_multi_target_saves_and_half_damage_round_down() -> None:
     assert _canon(instance)["resources"]["species"]["breath_weapon"]["current"] == 1
 
 
-def test_breath_weapon_rejects_duplicate_targets() -> None:
+def test_breath_weapon_rejects_client_named_targets() -> None:
     engine, instance, _ = _started(_dragon("red"), enemies=_goblin_pair())
-    error = _reject(engine, instance, _capability_intent(
-        instance, "breath_weapon_red", shape="line_30",
-        target_ids=["enemy:goblin-1", "enemy:goblin-1"],
-        intent_id="duplicate-target",
-    ))
-    assert error == t(
-        "rulesets.dnd2024.combat.engine.breath_weapon_targets_duplicate"
-    )
+    for intent_id, extra in (
+        ("named-list", {"target_ids": ["enemy:goblin-1"]}),
+        ("named-one", {"target_id": "enemy:goblin-1"}),
+    ):
+        error = _reject(engine, instance, _capability_intent(
+            instance, "breath_weapon_red", shape="line_30",
+            intent_id=intent_id, **extra,
+        ))
+        assert error == t(
+            "rulesets.dnd2024.combat.engine.breath_weapon_targets_not_taken"
+        )
     assert _state(instance)["combat"]["economy"]["action"] == 1
     assert _canon(instance)["resources"]["species"]["breath_weapon"]["current"] == 2
 
@@ -395,7 +458,7 @@ def test_breath_weapon_rejects_duplicate_targets() -> None:
 def test_breath_weapon_killing_the_last_enemy_ends_combat_in_victory() -> None:
     engine, instance, _ = _started(_dragon("red"), enemies=[goblin(hp=6)])
     batch = _submit(engine, instance, _capability_intent(
-        instance, "breath_weapon_red", shape="cone_15", target_ids=[_ENEMY],
+        instance, "breath_weapon_red", shape="cone_15",
     ), SequenceRng([1, 6]))
     assert _state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 0
     ended = _of_type(batch, "dnd2024.combat.ended")
@@ -416,7 +479,7 @@ def test_breath_weapon_pact_only_remainder_is_refused_before_settlement() -> Non
     economy["attacks_remaining"] = 1
     economy["pact_attacks_remaining"] = 1
     error = _reject(engine, instance, _capability_intent(
-        instance, "breath_weapon_red", shape="cone_15", target_ids=[_ENEMY],
+        instance, "breath_weapon_red", shape="cone_15",
         intent_id="pact-only",
     ))
     assert error == t("rulesets.dnd2024.combat.engine.breath_weapon_pact_only")
@@ -424,47 +487,20 @@ def test_breath_weapon_pact_only_remainder_is_refused_before_settlement() -> Non
     assert _canon(instance)["resources"]["species"]["breath_weapon"]["current"] == 2
 
 
-def test_breath_weapon_requires_shape_targets_range_and_attack_action() -> None:
-    engine, instance, _ = _started(_dragon("black"), enemies=[goblin(hp=40, position=20)])
+def test_breath_weapon_requires_shape_and_attack_action() -> None:
+    engine, instance, _ = _started(_dragon("black"))
 
     missing_shape = _capability_intent(
-        instance, "breath_weapon_black", shape=None, target_ids=[_ENEMY],
-        intent_id="no-shape",
+        instance, "breath_weapon_black", shape=None, intent_id="no-shape",
     )
     assert "shape" in _reject(engine, instance, missing_shape).lower()
 
     invalid_shape = _capability_intent(
-        instance, "breath_weapon_black", shape="cube", target_ids=[_ENEMY],
-        intent_id="bad-shape",
+        instance, "breath_weapon_black", shape="cube", intent_id="bad-shape",
     )
     assert _reject(engine, instance, invalid_shape) == t(
         "rulesets.dnd2024.combat.engine.breath_weapon_shape_invalid"
     )
-
-    no_target = _capability_intent(
-        instance, "breath_weapon_black", shape="line_30", target_ids=[],
-        intent_id="no-target",
-    )
-    assert _reject(engine, instance, no_target) == t(
-        "rulesets.dnd2024.combat.engine.breath_weapon_targets_required"
-    )
-
-    # 20 feet away: beyond a 15-foot Cone but inside a 30-foot Line.
-    out_of_range = _capability_intent(
-        instance, "breath_weapon_black", shape="cone_15", target_ids=[_ENEMY],
-        intent_id="too-far",
-    )
-    assert _reject(engine, instance, out_of_range) == t(
-        "rulesets.dnd2024.combat.engine.breath_weapon_out_of_range"
-    )
-
-    accepted = _submit(engine, instance, _capability_intent(
-        instance, "breath_weapon_black", shape="line_30", target_ids=[_ENEMY],
-        intent_id="line-ok",
-    ), SequenceRng([1, 9]))
-    check = _of_type(accepted, "check.resolved")[0]
-    assert check["breath_weapon_damage_type"] == "acid"
-    assert check["breath_weapon_area"]["shape"] == "line"
 
     # A fresh character: spending the action on Dash leaves no attack to
     # replace, so the breath is refused before it can spend a pool charge.
@@ -475,11 +511,143 @@ def test_breath_weapon_requires_shape_targets_range_and_attack_action() -> None:
         "submitted_by": "gm", "actor_id": _PLAYER,
     }, SequenceRng([]))
     error = _reject(engine2, instance2, _capability_intent(
-        instance2, "breath_weapon_red", shape="cone_15", target_ids=[_ENEMY],
+        instance2, "breath_weapon_red", shape="cone_15",
         intent_id="after-dash",
     ))
     assert error == t("rulesets.dnd2024.combat.engine.breath_weapon_attack_unavailable")
     assert _canon(instance2)["resources"]["species"]["breath_weapon"]["current"] == 2
+
+
+def test_breath_weapon_theater_fallback_uses_printed_shape_reach() -> None:
+    # 20 feet away: outside a 15-foot Cone's reach, inside a 30-foot Line.
+    engine, instance, _ = _started(
+        _dragon("black"), enemies=[goblin(hp=40, position=20)],
+    )
+    empty = _submit(engine, instance, _capability_intent(
+        instance, "breath_weapon_black", shape="cone_15",
+        intent_id="cone-short",
+    ), SequenceRng([1, 1, 1]))
+    assert _of_type(empty, "check.resolved") == []
+    assert _of_type(empty, "resource.changed") == _of_type(empty, "resource.changed")[:0]
+    assert _canon(instance)["resources"]["species"]["breath_weapon"]["current"] == 1
+
+    engine2, instance2, _ = _started(
+        _dragon("black"), enemies=[goblin(hp=40, position=20)],
+    )
+    accepted = _submit(engine2, instance2, _capability_intent(
+        instance2, "breath_weapon_black", shape="line_30",
+        intent_id="line-ok",
+    ), SequenceRng([1, 9]))
+    check = _of_type(accepted, "check.resolved")[0]
+    assert check["actor_id"] == _ENEMY
+    assert check["breath_weapon_damage_type"] == "acid"
+    assert check["breath_weapon_area"]["shape"] == "line"
+    assert check["breath_weapon_area"]["projection"] == "theater_1d"
+
+
+def _hp_hits(batch: dict) -> list[tuple[str, int]]:
+    return [
+        (event["target_id"], int(event["amount"]))
+        for event in _of_type(batch, "resource.changed")
+        if event.get("resource") == "hp" and int(event.get("delta", 0)) < 0
+    ]
+
+
+def test_breath_weapon_grid_cone_and_line_follow_aoe_geometry() -> None:
+    # Direction 0 opens east from the caster's east footprint midpoint.
+    engine, instance = _grid_started(
+        _dragon("red"), [(8, 10), (12, 10), (8, 12)],
+    )
+    cone = _submit(engine, instance, _capability_intent(
+        instance, "breath_weapon_red", shape="cone_15", direction_deg=0.0,
+        intent_id="grid-cone",
+    ), SequenceRng([1, 1, 1, 1, 1]))
+    checks = _of_type(cone, "check.resolved")
+    assert [check["actor_id"] for check in checks] == ["enemy:goblin-1"]
+    area = checks[0]["breath_weapon_area"]
+    assert area["shape"] == "cone"
+    assert area["size_ft"] == 15
+    assert area["direction_deg"] == 0.0
+    assert area["origin_point"] == {"x": 7.0, "y": 10.5}
+    assert area["projection"] == "grid_2d"
+    assert [hit[0] for hit in _hp_hits(cone)] == ["enemy:goblin-1"]
+
+    # A 30-foot line reaches the creature 30 feet east (cell 12) but not the
+    # off-row one or the one beyond the far end (cell 14).
+    engine2, instance2 = _grid_started(
+        _dragon("red"), [(12, 10), (8, 12), (14, 10)],
+    )
+    line = _submit(engine2, instance2, _capability_intent(
+        instance2, "breath_weapon_red", shape="line_30", direction_deg=0.0,
+        intent_id="grid-line",
+    ), SequenceRng([1, 6, 1, 6]))
+    line_checks = _of_type(line, "check.resolved")
+    assert [check["actor_id"] for check in line_checks] == ["enemy:goblin-1"]
+    line_area = line_checks[0]["breath_weapon_area"]
+    assert line_area["shape"] == "line"
+    assert line_area["length_ft"] == 30
+    assert line_area["width_ft"] == 5
+    assert line_area["origin_point"] == {"x": 7.0, "y": 10.5}
+    assert [hit[0] for hit in _hp_hits(line)] == ["enemy:goblin-1"]
+
+
+def test_breath_weapon_grid_area_includes_allies_and_excludes_caster() -> None:
+    engine, instance = _grid_started(
+        _dragon("red"), [(8, 10)], ally_cells=[(9, 10)],
+    )
+    batch = _submit(engine, instance, _capability_intent(
+        instance, "breath_weapon_red", shape="cone_15", direction_deg=0.0,
+        intent_id="cone-ally",
+    ), SequenceRng([1, 2, 1, 2, 1]))
+    checks = _of_type(batch, "check.resolved")
+    assert [check["actor_id"] for check in checks] == [
+        "companion:mira", "enemy:goblin-1",
+    ]
+    assert _PLAYER not in [check["actor_id"] for check in checks]
+    assert [hit[0] for hit in _hp_hits(batch)] == [
+        "companion:mira", "enemy:goblin-1",
+    ]
+
+
+def test_breath_weapon_grid_aim_turns_and_apex_placement_is_gated() -> None:
+    engine, instance = _grid_started(_dragon("red"), [(8, 10), (5, 10)])
+    missing_aim = _reject(engine, instance, _capability_intent(
+        instance, "breath_weapon_red", shape="cone_15", direction_deg=None,
+        intent_id="no-aim",
+    ))
+    assert missing_aim == "an area that turns needs direction_deg on a board"
+
+    bad_apex = _reject(engine, instance, _capability_intent(
+        instance, "breath_weapon_red", shape="cone_15",
+        area_origin={"x": 0, "y": 0}, intent_id="bad-apex",
+    ))
+    assert (
+        "a cone or line opens from an edge midpoint or corner of the "
+        "caster's footprint"
+    ) in bad_apex
+
+    # Facing west hits the west goblin (cell 5), not the east one (cell 8).
+    west = _submit(engine, instance, _capability_intent(
+        instance, "breath_weapon_red", shape="cone_15", direction_deg=180.0,
+        intent_id="face-west",
+    ), SequenceRng([1, 4, 1, 4]))
+    assert [check["actor_id"] for check in _of_type(west, "check.resolved")] == [
+        "enemy:goblin-2",
+    ]
+    assert _of_type(west, "check.resolved")[0]["breath_weapon_area"][
+        "origin_point"
+    ] == {"x": 6.0, "y": 10.5}
+
+    # An explicit legal apex point is accepted just like a spell cone.
+    engine2, instance2 = _grid_started(_dragon("red"), [(8, 10)])
+    explicit = _submit(engine2, instance2, _capability_intent(
+        instance2, "breath_weapon_red", shape="cone_15",
+        area_origin={"x": 7.0, "y": 10.5}, direction_deg=0.0,
+        intent_id="explicit-apex",
+    ), SequenceRng([1, 3]))
+    assert [check["actor_id"] for check in _of_type(explicit, "check.resolved")] == [
+        "enemy:goblin-1",
+    ]
 
 
 def test_breath_weapon_pool_is_pb_charged_and_refilled_by_long_rest() -> None:
@@ -489,7 +657,7 @@ def test_breath_weapon_pool_is_pb_charged_and_refilled_by_long_rest() -> None:
         "source_ref": "species:dragonborn:breath_weapon_red",
     }
     _submit(engine, instance, _capability_intent(
-        instance, "breath_weapon_red", shape="cone_15", target_ids=[_ENEMY],
+        instance, "breath_weapon_red", shape="cone_15",
     ), SequenceRng([1, 3, 4]))
     assert _canon(instance)["resources"]["species"]["breath_weapon"]["current"] == 2
 
@@ -509,7 +677,7 @@ def test_breath_weapon_pool_is_pb_charged_and_refilled_by_long_rest() -> None:
     instance2.set_character_sheet("gm", sheet)
     assert _offered(engine2, instance2, "breath_weapon_red") is None
     error = _reject(engine2, instance2, _capability_intent(
-        instance2, "breath_weapon_red", shape="cone_15", target_ids=[_ENEMY],
+        instance2, "breath_weapon_red", shape="cone_15",
         intent_id="empty-pool",
     ))
     assert error

@@ -19,7 +19,6 @@ from src.engine.player_control import is_ai_controlled
 from src.localization.messages import t
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.species_rules import (
-    BREATH_WEAPON_SHAPE_AREAS,
     SPECIES_RETALIATE_RANGE_FT,
     SPECIES_TELEPORT_RANGE_FT,
     SpeciesTraitResolver,
@@ -37,7 +36,6 @@ from .primitives import (
     SPECIES_RETALIATION_KEY,
     actor_kind,
     canonical as _canonical,
-    save_action_target_ids,
     world_minutes,
 )
 from .spatial import (
@@ -47,6 +45,13 @@ from .spatial import (
     intent_swarm_ids,
     is_grid,
     normalize_positions,
+)
+from .species_breath import (
+    breath_area,
+    breath_area_effect,
+    breath_area_snapshot,
+    breath_targets,
+    validate_breath_area,
 )
 from .teleport import teleport_plan
 
@@ -220,8 +225,13 @@ class CombatSpeciesEffectsMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         capability: Any, intent: dict[str, Any],
     ) -> str:
-        """Reject a breath use missing a shape, a target, reach or an attack."""
+        """Reject a breath use missing a shape, placement or an attack.
 
+        Targets are not a client list: like an area spell, the player chooses
+        the shape and aim and the area geometry decides who is inside.
+        """
+
+        del instance
         profile = self._species_breath_weapon_profile(actor, capability)
         if not profile:
             return t("rulesets.dnd2024.combat.engine.breath_weapon_unavailable")
@@ -229,26 +239,17 @@ class CombatSpeciesEffectsMixin:
         declared = [str(item) for item in (profile.get("shapes") or [])]
         if not shape:
             return t("rulesets.dnd2024.combat.engine.breath_weapon_shape_required")
-        shape_area = BREATH_WEAPON_SHAPE_AREAS.get(shape)
-        if shape not in declared or shape_area is None:
+        effect = breath_area_effect(shape)
+        if shape not in declared or effect is None:
             return t("rulesets.dnd2024.combat.engine.breath_weapon_shape_invalid")
-        targets = save_action_target_ids(intent)
-        if not targets:
-            return t("rulesets.dnd2024.combat.engine.breath_weapon_targets_required")
-        if len(set(targets)) != len(targets):
-            return t("rulesets.dnd2024.combat.engine.breath_weapon_targets_duplicate")
+        if intent.get("target_id") is not None or intent.get("target_ids") is not None:
+            return t(
+                "rulesets.dnd2024.combat.engine.breath_weapon_targets_not_taken"
+            )
         actor_id = str(actor["actor_id"])
-        side = str(actor.get("side") or "")
-        limit = int(shape_area["size_ft"])
-        for target_id in targets:
-            target = self._actor_view(instance, combat, target_id)
-            if (
-                str(target.get("side") or "") == side
-                or int(target.get("hp", 0) or 0) <= 0
-            ):
-                return t("rulesets.dnd2024.combat.engine.breath_weapon_target_invalid")
-            if self._distance(combat, actor_id, target_id) > limit:
-                return t("rulesets.dnd2024.combat.engine.breath_weapon_out_of_range")
+        placement_error = validate_breath_area(combat, actor_id, effect, intent)
+        if placement_error:
+            return placement_error
         economy = combat.get("economy") or {}
         chosen = self._spend_action_resource(combat, verb="attack")
         if starts_new_attack_budget(economy, chosen):
@@ -272,20 +273,24 @@ class CombatSpeciesEffectsMixin:
 
         profile = self._species_breath_weapon_profile(actor, capability)
         shape = str(_breath_intent_field(intent, "shape", "") or "")
-        shape_area = BREATH_WEAPON_SHAPE_AREAS.get(shape)
-        if not profile or shape_area is None:
+        effect = breath_area_effect(shape)
+        if not profile or effect is None:
             raise CombatIntentError(
                 t("rulesets.dnd2024.combat.engine.breath_weapon_unavailable")
             )
         actor_id = str(actor["actor_id"])
-        targets = save_action_target_ids(intent)
+        try:
+            area = breath_area(self, combat, effect, intent, actor_id)
+            targets = breath_targets(self, instance, combat, area, actor_id)
+        except SpatialError as exc:
+            raise CombatIntentError(str(exc)) from None
+        area_snapshot = breath_area_snapshot(area)
         con_modifier = ability_modifier(
             int((actor.get("abilities") or {}).get("con", 10) or 10)
         )
         dc = 8 + con_modifier + int(actor.get("proficiency_bonus", 0) or 0)
         dice = str(profile.get("dice") or "1d10")
         damage_type = str(profile.get("damage_type") or "")
-        area = deepcopy(shape_area)
         events: list[dict[str, Any]] = [
             self._attack_cost_event(combat, actor, attack_action=True),
         ]
@@ -301,7 +306,7 @@ class CombatSpeciesEffectsMixin:
                 "feature_id": capability.feature_id,
                 "rule_id": capability.id,
                 "breath_weapon_shape": shape,
-                "breath_weapon_area": deepcopy(area),
+                "breath_weapon_area": deepcopy(area_snapshot),
                 "breath_weapon_damage_type": damage_type,
                 "breath_weapon_dice": dice,
                 "breath_weapon_dc": dc,

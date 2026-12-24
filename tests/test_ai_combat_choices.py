@@ -369,6 +369,22 @@ async def test_preview_is_refused_for_anything_but_a_cast():
 
 
 @pytest.mark.asyncio
+async def test_preview_accepts_class_capability_intents():
+    """S5: a breath capability previews its affected creatures like a cast."""
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    result = await submit_intent(deps, "game", "gm", True, {
+        "type": "class_capability", "intent_id": "preview-cap",
+        "actor_id": "player:ai1", "capability_id": "not_a_real_capability",
+        "expected_version": ruleset_runtime.state(inst)["version"],
+        "preview": True,
+    })
+    assert result.get("code") != "PREVIEW_UNSUPPORTED"
+    assert ruleset_runtime.state(inst) == before
+
+
+@pytest.mark.asyncio
 async def test_a_preview_goes_through_the_seat_gate_like_a_write():
     """预览不是"反正只读所以更宽松"的入口（§7.4 的 S2）。
 

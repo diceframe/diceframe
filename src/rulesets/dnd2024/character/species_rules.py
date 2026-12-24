@@ -113,7 +113,7 @@ TARGET_SIZES = frozenset({
 #: 吐息武器形状 -> 结算区域几何；新增形状必须同时登记，消费方 fail closed。
 BREATH_WEAPON_SHAPE_AREAS: dict[str, dict[str, Any]] = {
     "cone_15": {"shape": "cone", "size_ft": 15},
-    "line_30": {"shape": "line", "size_ft": 30, "width_ft": 5},
+    "line_30": {"shape": "line", "length_ft": 30, "width_ft": 5},
 }
 BREATH_WEAPON_SHAPES = frozenset(BREATH_WEAPON_SHAPE_AREAS)
 #: 吐息武器的伤害骰按角色总等级分档（SRD：1/5/11/17 级）。

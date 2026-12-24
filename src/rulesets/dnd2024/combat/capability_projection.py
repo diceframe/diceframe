@@ -13,9 +13,13 @@ skip those rows instead of offering a button the validator would refuse.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
-from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
+from src.rulesets.dnd2024.character.species_rules import (
+    BREATH_WEAPON_SHAPE_AREAS,
+    SpeciesTraitResolver,
+)
 
 
 def _shape_payload(engine: Any, actor: dict[str, Any], capability: Any) -> dict[str, Any] | None:
@@ -27,7 +31,16 @@ def _shape_payload(engine: Any, actor: dict[str, Any], capability: Any) -> dict[
     options = list((profile or {}).get("shapes") or [])
     if not options:
         return None
-    return {"kind": "shape", "field": "shape", "options": options}
+    return {
+        "kind": "shape",
+        "field": "shape",
+        "options": options,
+        "shapes": {
+            option: deepcopy(dict(BREATH_WEAPON_SHAPE_AREAS[option]))
+            for option in options
+            if option in BREATH_WEAPON_SHAPE_AREAS
+        },
+    }
 
 
 def project_capability_action(

@@ -214,6 +214,8 @@ files = [
     "src/rulesets/dnd2024/combat/ongoing_effects.py",
     "src/rulesets/dnd2024/combat/defensive_tactics.py",
     "src/rulesets/dnd2024/combat/species_effects.py",
+    "src/rulesets/dnd2024/combat/species_breath.py",
+    "src/rulesets/dnd2024/combat/area_placement.py",
     "src/rulesets/dnd2024/combat/heroic_windows.py",
     "src/rulesets/dnd2024/combat/heroic_checks.py",
     "src/rulesets/dnd2024/combat/heroic_deferred.py",

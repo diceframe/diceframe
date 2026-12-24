@@ -1208,9 +1208,12 @@ async def submit_intent(
         # 预览是只读的：问同一条链（否则就是第二套几何），但绝不落盘。
         # 只对施法有意义——其它意图没有"覆盖谁"可看，接受它只会让客户端以为
         # 自己预览到了东西。
-        if str(raw_intent.get("type") or "") != "cast_spell":
+        if str(raw_intent.get("type") or "") not in {
+            "cast_spell", "class_capability",
+        }:
             return _error(
-                "PREVIEW_UNSUPPORTED", "only cast_spell can be previewed",
+                "PREVIEW_UNSUPPORTED",
+                "only cast_spell and class_capability can be previewed",
             )
         # 不写盘，但仍然是"替这个座位出手"的询问：座位与"正在判定中"两道门要和
         # 写入一致，否则预览会承诺一次必然被拒的施放（`require_writable` 那几道
