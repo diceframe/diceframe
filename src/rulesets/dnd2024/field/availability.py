@@ -12,6 +12,7 @@ combat is active; the field engine delegates to ``super()`` otherwise.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from ..combat.capability_projection import project_capability_action
@@ -107,6 +108,25 @@ def _ritual_refs(
     )
 
 
+def _spell_text_fields(spell: Mapping[str, Any]) -> dict[str, Any]:
+    """Presentation metadata every field spell row carries.
+
+    The engine already owns the prose (``spell_descriptions``); echoing it on
+    the row keeps the field panel from having to invent or drop text per
+    spell kind.
+    """
+
+    return {
+        "description": str(spell.get("description") or ""),
+        "school": str(spell.get("school") or ""),
+        "duration": str(spell.get("duration") or ""),
+        "range_text": str(spell.get("range") or ""),
+        "components": [str(item) for item in (spell.get("components") or [])],
+        "material_text": spell.get("material_text"),
+        "concentration": bool(spell.get("concentration")),
+    }
+
+
 def _field_spell_rows(
     engine: Any, instance: Any, actor: dict[str, Any], canonical: dict[str, Any],
 ) -> list[dict[str, Any]]:
@@ -141,6 +161,8 @@ def _field_spell_rows(
         if spell_ref in ritual:
             row["ritual"] = True
             row["ritual_only"] = not row.get("available_slot_levels")
+        if isinstance(spell, Mapping):
+            row.update(_spell_text_fields(spell))
         rows.append(row)
 
     seen = set(declared)
@@ -203,6 +225,7 @@ def _field_spell_rows(
             "required_targets": bool(targets.get("required")),
             "target_side": "ally",
             "target_count": 1,
+            **_spell_text_fields(spell),
             **({"ritual": True, "ritual_only": levels == [0]} if is_ritual else {}),
         })
     return rows

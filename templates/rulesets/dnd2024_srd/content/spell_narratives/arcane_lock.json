@@ -5,7 +5,7 @@
   "source_ref": "srd-5.2.1:p110:arcane_lock",
   "automation_level": "guided",
   "spell": "arcane_lock",
-  "summary": "A touch seals a door or container until dispelled; the field flow reserves it for GM confirmation (gold dust consumed) before recording the fact.",
+  "hint": "GM hint: confirm the door or container and the gold dust (25+ GP, consumed); the GM records the seal and how it can be opened or dispelled.",
   "targets": {
     "kind": "object",
     "required": true,

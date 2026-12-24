@@ -20,7 +20,7 @@ from typing import Any
 
 NARRATIVE_KIND = "spell_narrative"
 NARRATIVE_AUTOMATION_LEVEL = "guided"
-MAX_SUMMARY = 2000
+MAX_HINT = 400
 MAX_AUTO_FACTS = 8
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
@@ -28,7 +28,7 @@ _SNAKE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
 
 _ENTRY_FIELDS = frozenset({
     "schema_version", "kind", "id", "source_ref", "automation_level", "spell",
-    "summary", "summaries", "labels", "targets", "auto_facts", "content_pack",
+    "hint", "targets", "auto_facts", "content_pack",
 })
 _TARGET_KINDS = frozenset({"self", "object", "place", "creature", "other"})
 _FACT_SLOTS = frozenset({
@@ -116,10 +116,12 @@ def validate_fact_value(slot: str, spell_id: str, value: Any) -> dict[str, Any]:
         extra = sorted(str(key) for key in value if key not in allowed)
         if extra:
             raise ValueError(f"light_sources value has unknown field: {extra[0]}")
-        if not isinstance(value.get("label"), str) or not str(value["label"]).strip():
-            raise ValueError("light_sources value.label must be a non-empty string")
-        if len(str(value["label"])) > 80:
-            raise ValueError("light_sources value.label must be at most 80 characters")
+        label = value.get("label")
+        if label is not None:
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError("light_sources value.label must be a non-empty string")
+            if len(label) > 80:
+                raise ValueError("light_sources value.label must be at most 80 characters")
         radius = value.get("radius_ft")
         if not isinstance(radius, int) or isinstance(radius, bool) or not 5 <= radius <= 120:
             raise ValueError("light_sources value.radius_ft must be an integer from 5 to 120")
@@ -207,22 +209,11 @@ def _validate_entry_shape(entry: Mapping[str, Any], spell_ids: frozenset[str]) -
         raise _fail(entity_id, "spell must equal id and be the bare spell id")
     if entity_id not in spell_ids:
         raise _fail(entity_id, "spell is not in the spell catalog")
-    summary = entry.get("summary")
-    if not isinstance(summary, str) or not summary.strip():
-        raise _fail(entity_id, "summary must be a non-empty string")
-    if len(summary) > MAX_SUMMARY:
-        raise _fail(entity_id, f"summary must be at most {MAX_SUMMARY} characters")
-    for key in ("summaries", "labels"):
-        raw = entry.get(key)
-        if raw is None:
-            continue
-        if not isinstance(raw, Mapping) or not raw:
-            raise _fail(entity_id, f"{key} must be a non-empty object")
-        for locale, text in raw.items():
-            if not isinstance(locale, str) or not locale.strip():
-                raise _fail(entity_id, f"{key} has an empty locale key")
-            if not isinstance(text, str) or not text.strip():
-                raise _fail(entity_id, f"{key}.{locale} must be a non-empty string")
+    hint = entry.get("hint")
+    if not isinstance(hint, str) or not hint.strip():
+        raise _fail(entity_id, "hint must be a non-empty string")
+    if len(hint) > MAX_HINT:
+        raise _fail(entity_id, f"hint must be at most {MAX_HINT} characters")
     try:
         _validate_targets(entry.get("targets"))
     except ValueError as exc:
@@ -310,6 +301,7 @@ def narrative_spell_ids(bundle: Any) -> frozenset[str]:
 
 
 __all__ = [
+    "MAX_HINT",
     "NARRATIVE_AUTOMATION_LEVEL",
     "NARRATIVE_KIND",
     "NarrativeConfigError",

@@ -6,6 +6,6 @@
     "id": "disguise_self"
   },
   "fields": {
-    "summary": "A one-hour illusion changes the caster's appearance and belongings; the field flow reserves it for GM confirmation and records a long effect on the caster."
+    "hint": "GM hint: describe the illusory appearance the caster assumes; on confirmation the engine records a 1-hour long effect on the caster."
   }
 }

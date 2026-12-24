@@ -5,7 +5,7 @@
   "source_ref": "srd-5.2.1:p169:tiny_hut",
   "automation_level": "guided",
   "spell": "tiny_hut",
-  "summary": "A one-minute ritual raises a small shelter for 8 hours; the field flow reserves the cast for GM confirmation before spending a slot or ritual time.",
+  "hint": "GM hint: confirm where the shelter appears; the GM describes the 8-hour shelter and enforces the barrier against intruders.",
   "targets": {
     "kind": "place",
     "required": true,

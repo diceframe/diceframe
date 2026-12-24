@@ -5,7 +5,7 @@
   "source_ref": "srd-5.2.1:p123:detect_magic",
   "automation_level": "guided",
   "spell": "detect_magic",
-  "summary": "For up to 10 minutes of concentration the caster senses magic nearby; the field flow reserves the cast for GM confirmation and tracks concentration.",
+  "hint": "GM hint: while concentration lasts, describe the magical auras the caster senses within 30 feet (school and location); the engine only tracks concentration for up to 10 minutes.",
   "targets": {
     "kind": "self",
     "required": false,

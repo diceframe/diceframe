@@ -6,6 +6,6 @@
     "id": "pass_without_trace"
   },
   "fields": {
-    "summary": "For up to 1 hour of concentration the caster leaves no tracks or scent; the field flow reserves it for GM confirmation and tracks concentration."
+    "hint": "GM hint: while concentration lasts, the caster leaves no tracks or scent; the GM applies that when creatures try to follow or track the party."
   }
 }

@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
-from ..spells.narratives import validate_fact_value
+from ..spells.narratives import narrative_entry, validate_fact_value
 from .expiry import minutes_for_narrative, narrative_is_permanent
 from .facts_schema import SceneFactError, normalize_scene_action
 from .refs import DeclarationRefError, validate_declaration_refs
@@ -213,14 +213,17 @@ def auto_facts_snapshot(
     equipment, inventory = character_item_rows(bundle, actor, canonical, instance)
     spell_ref = f"spell:{entry['id']}"
     prepared_refs = [str(item) for item in (actor.get("spell_refs") or [])]
-    defaults = [
-        {
+    spell_name = str(spell.get("name") or entry.get("id") or "")
+    defaults = []
+    for fact in entry.get("auto_facts") or []:
+        value = deepcopy(dict(fact.get("value") or {}))
+        if str(fact.get("slot") or "") == "scene.light_sources" and not value.get("label"):
+            value["label"] = spell_name
+        defaults.append({
             "slot": str(fact["slot"]), "target": str(fact["target"]),
-            "id": str(fact["id"]), "value": deepcopy(fact["value"]),
+            "id": str(fact["id"]), "value": value,
             "source": "declaration",
-        }
-        for fact in (entry.get("auto_facts") or [])
-    ]
+        })
     identity = canonical.get("identity") if isinstance(canonical, Mapping) else None
     name = ""
     if isinstance(identity, Mapping):
@@ -232,6 +235,7 @@ def auto_facts_snapshot(
         "catalog": {
             "spell_ref": spell_ref,
             "spell_id": str(entry["id"]),
+            "name": spell_name,
             "level": int(spell.get("level") or 0),
             "school": str(spell.get("school") or ""),
             "casting_time": str(spell.get("casting_time") or ""),
@@ -419,6 +423,8 @@ def narrative_fact_events(
             fact_payload: dict[str, Any] = {"kind": kind, **value}
             if kind == "light_sources":
                 fact_payload["id"] = str(fact.get("id") or "")
+                if not fact_payload.get("label"):
+                    fact_payload["label"] = str(spell.get("name") or "")
                 if stamped is not None:
                     fact_payload["expires_at_minute"] = stamped
             try:
@@ -471,6 +477,118 @@ def narrative_fact_events(
             continue
         raise NarrativeRefusal("confirmed_fact_invalid", f"unknown auto facts slot: {slot}")
     return events
+
+
+# -- read-only projection ---------------------------------------------------
+
+
+def _reservation_common(
+    record: Mapping[str, Any], spell: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    spell_ref = str(record.get("spell_ref") or "")
+    raw_auto = record.get("auto_facts")
+    auto: Mapping[str, Any] = raw_auto if isinstance(raw_auto, Mapping) else {}
+    raw_defaults = auto.get("defaults")
+    defaults: list[Any] = list(raw_defaults) if isinstance(raw_defaults, list) else []
+    raw_catalog = auto.get("catalog")
+    catalog: Mapping[str, Any] = raw_catalog if isinstance(raw_catalog, Mapping) else {}
+    raw_character = auto.get("character")
+    character: Mapping[str, Any] = raw_character if isinstance(raw_character, Mapping) else {}
+    raw_declarations = record.get("declarations")
+    declarations = deepcopy(list(raw_declarations)) if isinstance(raw_declarations, list) else []
+    raw_deviations = record.get("deviations")
+    deviations = deepcopy(list(raw_deviations)) if isinstance(raw_deviations, list) else []
+    found_spell: Mapping[str, Any] = spell if isinstance(spell, Mapping) else {}
+    return {
+        "reservation_id": str(record.get("reservation_id") or ""),
+        "actor_id": str(record.get("actor_id") or ""),
+        "actor_name": str(character.get("name") or record.get("actor_id") or ""),
+        "spell_ref": spell_ref,
+        "spell_name": str(found_spell.get("name") or catalog.get("name") or spell_ref),
+        "level": int(found_spell.get("level", catalog.get("level", 0)) or 0),
+        "slot_level": int(record.get("slot_level") or 0),
+        "ritual": bool(record.get("ritual")),
+        "status": str(record.get("status") or "pending"),
+        "declarations": declarations,
+        "auto_facts": {"defaults": deepcopy(defaults)},
+        "material_check": str(record.get("material_check") or "ok"),
+        "created_at_minute": int(record.get("created_at_minute") or 0),
+        "confirmed_at_minute": record.get("confirmed_at_minute"),
+        "rejected_at_minute": record.get("rejected_at_minute"),
+        "reason": str(record.get("reason") or ""),
+        "deviations": deviations,
+    }
+
+
+def _reservation_actions(record: Mapping[str, Any]) -> dict[str, Any]:
+    rid = str(record.get("reservation_id") or "")
+    actor_id = str(record.get("actor_id") or "")
+    spell_ref = str(record.get("spell_ref") or "")
+    confirm: dict[str, Any] = {
+        "type": "cast_spell", "actor_id": actor_id, "spell_ref": spell_ref,
+        "slot_level": int(record.get("slot_level") or 0),
+        "ritual": bool(record.get("ritual")),
+        "narrative_stage": "confirm", "reservation_id": rid,
+    }
+    if str(record.get("material_check") or "ok") == "needs_gm":
+        confirm["material_confirmed"] = True
+    return {
+        "confirm": confirm,
+        "reject": {
+            "type": "cast_spell", "actor_id": actor_id, "spell_ref": spell_ref,
+            "narrative_stage": "reject", "reservation_id": rid,
+        },
+    }
+
+
+def narrative_reservations_view(
+    state: Mapping[str, Any] | None,
+    bundle: Any,
+    spell_lookup: Any,
+    *,
+    viewer_id: str = "",
+    viewer_is_gm: bool = False,
+) -> list[dict[str, Any]]:
+    """Project narrative reservations for one viewer.
+
+    A player sees only their own reservations (pending and recent closed);
+    the GM additionally gets the full briefing -- spell prose from the
+    description catalog, the GM-facing hint, metadata, declarations and the
+    exact confirm/reject intent bodies.  The prose is read from the bundle at
+    projection time; it is never copied into the reservation record.
+    """
+
+    reservations = state.get("reservations") if isinstance(state, Mapping) else None
+    if not isinstance(reservations, Mapping):
+        return []
+    own_actor = f"player:{viewer_id}" if viewer_id else ""
+    lookup = spell_lookup if callable(spell_lookup) else None
+    rows: list[dict[str, Any]] = []
+    for raw in reservations.values():
+        if not isinstance(raw, Mapping):
+            continue
+        if not viewer_is_gm and str(raw.get("actor_id") or "") != own_actor:
+            continue
+        spell_ref = str(raw.get("spell_ref") or "")
+        spell = lookup(spell_ref) if lookup is not None else None
+        if not isinstance(spell, Mapping):
+            spell = None
+        row = _reservation_common(raw, spell)
+        if viewer_is_gm:
+            entry = narrative_entry(bundle, spell_ref) or {}
+            row["description"] = str((spell or {}).get("description") or "")
+            row["hint"] = str(entry.get("hint") or "")
+            row["school"] = str((spell or {}).get("school") or "")
+            row["casting_time"] = str((spell or {}).get("casting_time") or "")
+            row["range"] = str((spell or {}).get("range") or "")
+            row["duration"] = str((spell or {}).get("duration") or "")
+            row["concentration"] = bool((spell or {}).get("concentration"))
+            row["components"] = list((spell or {}).get("components") or [])
+            row["material_text"] = (spell or {}).get("material_text")
+            if row["status"] == "pending":
+                row["actions"] = _reservation_actions(raw)
+        rows.append(row)
+    return rows
 
 
 # -- reducer ----------------------------------------------------------------
@@ -549,6 +667,7 @@ __all__ = [
     "confirmed_event",
     "material_check",
     "narrative_fact_events",
+    "narrative_reservations_view",
     "pending_count",
     "reduce_narrative_event",
     "rejected_event",

@@ -208,7 +208,7 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
                         "reason": str(result.get("error") or "free-text turn flow")}
             return result
         tools.append(_tool("get_ruleset_available_actions",
-            "Read the current ruleset's canonical available actions for this player",
+            "Read the current ruleset's canonical available actions and gameplay view for this player, including pending narrative spell reservations for the GM",
             obj(game_prop, ("game_key",)), read_ruleset_actions, domain="games", effect="read"))
 
     if deps.submit_ruleset_intent is not None:

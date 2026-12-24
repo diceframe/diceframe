@@ -5,7 +5,7 @@
   "source_ref": "srd-5.2.1:p124:disguise_self",
   "automation_level": "guided",
   "spell": "disguise_self",
-  "summary": "A one-hour illusion changes the caster's appearance and belongings; the field flow reserves it for GM confirmation and records a long effect on the caster.",
+  "hint": "GM hint: describe the illusory appearance the caster assumes; on confirmation the engine records a 1-hour long effect on the caster.",
   "targets": {
     "kind": "self",
     "required": false,

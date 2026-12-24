@@ -6,6 +6,6 @@
     "id": "alarm"
   },
   "fields": {
-    "summary": "A ward over a chosen area warns when intruders enter; the field flow reserves the cast for GM confirmation before spending a slot or ritual time."
+    "hint": "GM hint: confirm the warded area and whether the alarm is mental or audible; the engine settles no alarm trigger, so the GM records the ward and narrates intrusions."
   }
 }

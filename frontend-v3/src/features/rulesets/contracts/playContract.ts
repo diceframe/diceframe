@@ -181,6 +181,46 @@ export interface RulesetCombatSpell {
   summon_control?: { cost?: string; range_ft?: number; hours?: number }
   /** Remains summons: per-slot animation / reassert head counts. */
   summon_counts?: Record<string, { base?: number; per_slot?: number }>
+  /** Field spell prose and mechanics, projected from the spell catalog. */
+  description?: string
+  school?: string
+  duration?: string
+  range_text?: string
+  components?: string[]
+  material_text?: string | null
+  concentration?: boolean
+}
+
+/** One field narrative spell reservation projected in ``gameplay``. */
+export interface RulesetNarrativeReservation {
+  reservation_id: string
+  actor_id: string
+  actor_name?: string
+  spell_ref: string
+  spell_name: string
+  level?: number
+  slot_level?: number
+  ritual?: boolean
+  status: 'pending' | 'confirmed' | 'rejected' | string
+  declarations?: Array<{ kind?: string; label?: string; scene?: string }>
+  auto_facts?: { defaults?: Array<Record<string, unknown>> }
+  material_check?: string
+  created_at_minute?: number
+  confirmed_at_minute?: number | null
+  rejected_at_minute?: number | null
+  reason?: string
+  deviations?: Array<Record<string, unknown>>
+  /** GM-only briefing fields (absent from a player's projection). */
+  description?: string
+  hint?: string
+  school?: string
+  casting_time?: string
+  range?: string
+  duration?: string
+  concentration?: boolean
+  components?: string[]
+  material_text?: string | null
+  actions?: { confirm?: Record<string, unknown>; reject?: Record<string, unknown> }
 }
 
 /** One familiar attack offered by the Pact of the Chain forgo-attack row. */

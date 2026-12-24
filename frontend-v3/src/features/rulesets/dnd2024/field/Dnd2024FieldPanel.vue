@@ -10,6 +10,8 @@ import { ApiError, errorMessage } from '@/api/client'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from '../combat/ItemSpellSelect.vue'
+import FieldNarrativeReservations from './FieldNarrativeReservations.vue'
+import FieldSpellText from './FieldSpellText.vue'
 import {
   intentId,
   itemActivationPayload,
@@ -21,7 +23,11 @@ import {
   itemTakesTarget,
   itemTargetsFor,
 } from '../combat/combatSupport'
-import type { RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
+import type {
+  RulesetCombatAction,
+  RulesetCombatSpell,
+  RulesetNarrativeReservation,
+} from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string
@@ -47,6 +53,7 @@ const actorRef = computed(() => (
 ))
 
 const actions = ref<RulesetCombatAction[]>([])
+const gameplay = ref<JsonRecord>({})
 const version = ref(0)
 const mode = ref<FieldMode>('spell')
 const busy = ref(false)
@@ -57,7 +64,6 @@ const spellRef = ref('')
 const slotLevel = ref(0)
 const ritual = ref(false)
 const declarationLabel = ref('')
-const pendingReservation = ref<JsonRecord | null>(null)
 const targetId = ref('')
 const itemKey = ref('')
 const itemTargetId = ref('')
@@ -88,17 +94,9 @@ const declarationNeeded = computed(() => Boolean(
   && selectedSpell.value?.target_kind
   && selectedSpell.value.target_kind !== 'self',
 ))
-const pendingNeedsGmMaterial = computed(() => (
-  pendingReservation.value?.material_check === 'needs_gm'
-))
-const pendingAutoFacts = computed<string>(() => {
-  const facts = (pendingReservation.value?.auto_facts as JsonRecord | undefined)?.defaults
-  if (!Array.isArray(facts)) return ''
-  return facts.map(row => {
-    const fact = (row && typeof row === 'object' ? row : {}) as JsonRecord
-    const value = (fact.value && typeof fact.value === 'object' ? fact.value : {}) as JsonRecord
-    return String(value.label || fact.id || fact.slot || '')
-  }).filter(Boolean).join(', ')
+const narrativeReservations = computed<RulesetNarrativeReservation[]>(() => {
+  const raw = gameplay.value.narrative_reservations
+  return Array.isArray(raw) ? (raw as RulesetNarrativeReservation[]) : []
 })
 const selectedCapability = computed(() => (
   capabilityRows.value.find(r => r.capability_id === capabilityId.value) || null
@@ -122,6 +120,7 @@ async function load(): Promise<void> {
   try {
     const res = await rulesetGameplayApi.availableActions(props.gameKey)
     const gp = (res.gameplay && typeof res.gameplay === 'object' ? res.gameplay : res) as JsonRecord
+    gameplay.value = gp
     version.value = Number(gp.state_version || 0)
     const raw = (res.available_actions || gp.available_actions || []) as RulesetCombatAction[]
     actions.value = raw.filter(isFieldAction)
@@ -149,11 +148,9 @@ watch(selectedSpell, spell => {
 })
 watch(spellRef, () => {
   declarationLabel.value = ''
-  pendingReservation.value = null
 })
 watch(() => [props.gameKey, props.actorId] as const, () => {
   declarationLabel.value = ''
-  pendingReservation.value = null
 })
 watch(selectedItem, item => {
   const spells = itemSpells(item)
@@ -230,14 +227,8 @@ async function submitSpell(): Promise<void> {
         declarations: [{ kind: String(spell.target_kind || 'object'), label: declarationLabel.value.trim() }],
       } : {}),
     }
-    pendingReservation.value = null
-    const res = await submit(payload)
-    const result = (res?.result && typeof res.result === 'object' ? res.result : null) as JsonRecord | null
-    const reservation = result?.reservation
-    if (reservation && typeof reservation === 'object') {
-      pendingReservation.value = reservation as JsonRecord
-      declarationLabel.value = ''
-    }
+    declarationLabel.value = ''
+    await submit(payload)
     return
   }
   void submit({ ...base, target_ids: targetId.value ? [targetId.value] : [] })
@@ -290,6 +281,13 @@ function submitCapability(): void {
       </DfButton>
     </div>
 
+    <FieldNarrativeReservations
+      :reservations="narrativeReservations"
+      :is-gm="isGm"
+      :busy="busy"
+      @submit="submit"
+    />
+
     <p v-if="!actions.length" class="text-xs text-[var(--text-muted)] py-4 text-center">
       {{ t('fieldActionsEmpty') }}
     </p>
@@ -334,7 +332,9 @@ function submitCapability(): void {
           <DfField :label="t('combatSpellLabel')" class="space-y-1">
             <template #default="{ id }">
               <DfSelect :id="id" v-model="spellRef" size="xs" class="rounded-lg">
-                <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">{{ row.name }}</option>
+                <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">
+                  {{ row.name }} (Lv.{{ row.level ?? 0 }})
+                </option>
               </DfSelect>
             </template>
           </DfField>
@@ -354,6 +354,7 @@ function submitCapability(): void {
             </template>
           </DfField>
         </div>
+        <FieldSpellText v-if="selectedSpell" :spell="selectedSpell" />
         <DfField
           v-if="declarationNeeded"
           :label="t('fieldNarrativeTarget')"
@@ -383,15 +384,6 @@ function submitCapability(): void {
         <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitSpell">
           {{ t('rulesetExecuteAction') }}
         </DfButton>
-        <div
-          v-if="pendingReservation"
-          data-testid="field-narrative-pending"
-          class="rounded-lg bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--text-secondary)] space-y-1"
-        >
-          <p class="font-medium text-[var(--text-primary)]">{{ t('fieldNarrativeWaiting') }}</p>
-          <p v-if="pendingAutoFacts">{{ t('fieldNarrativeSummary') }}: {{ pendingAutoFacts }}</p>
-          <p v-if="pendingNeedsGmMaterial">{{ t('fieldNarrativeMaterialNeeded') }}</p>
-        </div>
       </div>
 
       <!-- Field Magic Item -->

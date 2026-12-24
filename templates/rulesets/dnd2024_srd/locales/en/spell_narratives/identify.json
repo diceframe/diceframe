@@ -6,6 +6,6 @@
     "id": "identify"
   },
   "fields": {
-    "summary": "A short ritual touches an object to learn its properties; the field flow reserves the reading for GM confirmation (a 100+ GP pearl, not consumed)."
+    "hint": "GM hint: confirm the pearl (100+ GP, not consumed); after the ritual the GM tells the player what the touched item does, including any hidden properties."
   }
 }

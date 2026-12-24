@@ -6,6 +6,6 @@
     "id": "light"
   },
   "fields": {
-    "summary": "Touching an object or a spot makes it shed bright light; the field flow reserves the cast for GM confirmation and records a light source for 1 hour."
+    "hint": "GM hint: confirm the target object is not worn or carried; on confirmation the engine records a 20-foot bright light source for 1 hour."
   }
 }
