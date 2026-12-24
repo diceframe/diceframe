@@ -271,9 +271,18 @@ class CombatViewMixin(CombatFormViewMixin):
             enemy = combat.get("enemies", {}).get(raw_id)
             if not isinstance(enemy, dict):
                 raise CombatIntentError("enemy actor does not exist")
-            return statblock_actor_view(
+            view = statblock_actor_view(
                 actor_id, kind="enemy", side="enemy", entry=enemy,
-            ), None
+            )
+            if view.get("legendary_actions"):
+                state = (combat.get("legendary_actions") or {}).get(actor_id) or {}
+                view["legendary_action_state"] = {
+                    "uses_left": int(state.get(
+                        "uses_left", view.get("legendary_action_uses", 0),
+                    ) or 0),
+                    "options_used": list(state.get("options_used") or []),
+                }
+            return view, None
             return view, None
         raise CombatIntentError("actor_id is invalid")
 

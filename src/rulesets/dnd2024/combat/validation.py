@@ -116,6 +116,7 @@ from .validation_attack import CombatValidationAttackMixin
 from .validation_encounter import CombatValidationEncounterMixin
 from .validation_spells import CombatValidationSpellsMixin
 from .validation_enemy_spellcasting import CombatEnemySpellcastingValidationMixin
+from .validation_legendary_actions import CombatLegendaryActionValidationMixin
 from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
@@ -162,6 +163,7 @@ class CombatValidationMixin(
     CombatValidationAttackMixin,
     CombatValidationSpellsMixin,
     CombatEnemySpellcastingValidationMixin,
+    CombatLegendaryActionValidationMixin,
     CombatValidationFormsMixin,
     CombatValidationChoicesMixin,
     CombatValidationMovementMixin,
@@ -532,6 +534,11 @@ class CombatValidationMixin(
             # 开窗后威胁者失能 / 禁反应 / 反应耗尽时清除决策并继续移动。
             # 这里若提前按反应预算拒绝，最终复查将永远不可达。
             return
+        if intent_type in {"legendary_action", "legendary_action.skip"}:
+            self._validate_legendary_action(
+                instance, combat, intent, submitted_by, gm_uid,
+            )
+            return
         actor_id = str(intent.get("actor_id") or "")
         if actor_id != self._current_actor(combat):
             raise CombatIntentError("it is not this actor's turn")
@@ -823,10 +830,22 @@ class CombatValidationMixin(
         pending_kinds = {row.get("kind") for row in combat.get("pending_decisions", [])}
         if LEGACY_HEROIC_REROLL_DECISION in pending_kinds:
             return _TURN_DECISION_ERRORS[CHECK_WINDOW_DECISION]
-        return next(
+        pending_error = next(
             (message for kind, message in _TURN_DECISION_ERRORS.items() if kind in pending_kinds),
             "",
         )
+        if pending_error:
+            return pending_error
+        window = combat.get("legendary_window")
+        if (
+            isinstance(window, dict)
+            and intent_type not in {
+                "legendary_action", "legendary_action.skip",
+                "combat.message", "combat.end", "decision.resolve",
+            }
+        ):
+            return "resolve the legendary action window first"
+        return ""
 
     ABILITY_CHECK_COSTS = frozenset({"action", "bonus_action", "none"})
 

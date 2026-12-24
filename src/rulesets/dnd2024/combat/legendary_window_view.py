@@ -1,0 +1,81 @@
+"""GM projection rows for the legendary action window (LA-S1).
+
+Kept out of ``availability.py`` so that module only adds a single dispatch and
+stays inside its size budget.  The row shape is the one frozen in the task spec
+section 5.1; S2 attaches the same geometry/target metadata the save-action and
+enemy-spellcasting rows already carry.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from copy import deepcopy
+from typing import Any
+
+from .legendary_actions import (
+    legendary_candidates,
+    legendary_option_blocker,
+    legendary_options,
+    legendary_runtime_state,
+)
+from .primitives import actor_kind
+
+
+def legendary_window_rows(
+    engine: Any, instance: Any, combat: Mapping[str, Any],
+    window: Mapping[str, Any], *, version: int,
+) -> list[dict[str, Any]]:
+    """Every candidate's options (including blocked ones) plus the skip row."""
+
+    if str(window.get("phase") or "") != "choosing":
+        return []
+    window_id = str(window.get("window_id") or "")
+    candidates = legendary_candidates(
+        engine, instance, combat, str(window.get("after_actor_id") or ""),
+        exclude=window.get("acted_actor_ids") or [],
+    )
+    enemies = combat.get("enemies") or {}
+    rows: list[dict[str, Any]] = []
+    for actor_id in candidates:
+        kind, raw_id = actor_kind(actor_id)
+        enemy = enemies.get(raw_id) if kind == "enemy" else None
+        if not isinstance(enemy, Mapping):
+            continue
+        state = legendary_runtime_state(combat, actor_id, enemy)
+        targets = [
+            dict(target)
+            for target in engine._hostile_targets(instance, combat, actor_id)
+        ]
+        for option in legendary_options(enemy):
+            effect = option.get("effect")
+            effect = effect if isinstance(effect, Mapping) else {}
+            blocker = legendary_option_blocker(engine, option, state)
+            row: dict[str, Any] = {
+                "type": "legendary_action",
+                "expected_version": int(version),
+                "window_id": window_id,
+                "actor_id": actor_id,
+                "actor_name": str(enemy.get("name") or raw_id),
+                "option_id": str(option.get("id") or ""),
+                "label": str(option.get("name") or option.get("id") or ""),
+                "cost": int(option.get("cost") or 0),
+                "available": blocker == "",
+                "blocked_reason": blocker,
+                "uses_left": int(state["uses_left"]),
+                "effect_kind": str(effect.get("kind") or "not_automated"),
+                "targets": targets if str(effect.get("kind") or "") == "attack" else [],
+            }
+            if str(effect.get("kind") or "") == "attack":
+                row["attack_ids"] = list(effect.get("attack_ids") or [])
+                if isinstance(effect.get("displacement"), Mapping):
+                    row["displacement"] = deepcopy(effect["displacement"])
+            elif str(effect.get("kind") or "") == "spellcasting":
+                row["spell"] = str(effect.get("spell") or "")
+            rows.append(row)
+    rows.append({
+        "type": "legendary_action.skip",
+        "expected_version": int(version),
+        "window_id": window_id,
+        "label": "Skip legendary actions",
+    })
+    return rows

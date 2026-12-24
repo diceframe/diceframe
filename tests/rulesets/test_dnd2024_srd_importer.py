@@ -1402,3 +1402,222 @@ def test_spellcasting_is_mapped_for_gaps_and_other_named_casts_stay_gaps() -> No
     ]
     assert IMP.DEFAULT_CR_MAX == 5.0
     assert IMP.CR_MAX == 5.0
+
+
+# ---------------------------------------------------------------------------
+# 传奇动作（LA-S0）：30 只/82 条/41 锁元数据与闭集 effect
+# ---------------------------------------------------------------------------
+
+def _la_action(name: str, desc: str, *, cost: int | None = 1, **extra) -> dict:
+    row: dict = {"name": name, "desc": desc, "action_type": "LEGENDARY_ACTION"}
+    if cost is not None:
+        row["legendary_action_cost"] = cost
+    row.update(extra)
+    return row
+
+
+def test_legendary_uses_table_is_explicit_30_entries_of_three() -> None:
+    assert len(IMP.LEGENDARY_ACTION_USES) == 30
+    assert set(IMP.LEGENDARY_ACTION_USES.values()) == {3}
+    assert IMP.LEGENDARY_ACTION_USES["srd-2024_unicorn"] == 3
+    assert IMP.LEGENDARY_ACTION_USES["srd-2024_adult-red-dragon"] == 3
+
+
+def test_legendary_actions_map_attack_shapes_locks_and_uses() -> None:
+    record = _record(
+        key="srd-2024_unicorn",
+        actions=[
+            {"name": "Horn", "action_type": "ACTION",
+             "desc": "Melee Attack Roll: +5, reach 5 ft. Hit: 7 (1d8 + 3) Piercing damage."},
+            _la_action(
+                "Charging Horn",
+                "The unicorn moves up to half its Speed without provoking Opportunity "
+                "Attacks, and it makes one Horn attack.",
+            ),
+            _la_action(
+                "Long Lash",
+                "The unicorn makes one Horn attack. The unicorn can't take this action "
+                "again until the start of its next turn.",
+            ),
+        ],
+    )
+    assert IMP.unmapped(record) == []
+    entry = IMP.map_record(record)
+    assert entry["legendary_action_uses"] == 3
+    rows = entry["legendary_actions"]
+    assert [row["id"] for row in rows] == ["charging-horn", "long-lash"]
+    assert rows[0]["effect"] == {
+        "kind": "attack", "attack_ids": ["horn-0"],
+        "displacement": {"kind": "move", "fraction": "half", "provokes": False},
+    }
+    assert "option_limit" not in rows[0]
+    assert rows[1]["effect"] == {"kind": "attack", "attack_ids": ["horn-0"]}
+    assert rows[1]["option_limit"] == "until_owner_turn_start"
+    # Description keeps the printed lock sentence.
+    assert rows[1]["description"].endswith("start of its next turn.")
+
+
+def test_legendary_lock_with_failure_or_success_prefix_is_stripped() -> None:
+    work = "The tentacle makes one Tentacle attack."
+    lock = "Failure or Success: The kraken can't take this action again until the start of its next turn."
+    rows = IMP.parse_legendary_actions(
+        _record(actions=[_la_action("Tentacle Lash", f"{work} {lock}")]),
+        [{"id": "tentacle-0", "name": "Tentacle"}],
+    )
+    assert len(rows) == 1
+    assert rows[0]["option_limit"] == "until_owner_turn_start"
+    assert rows[0]["description"] == f"{work} {lock}"
+    assert rows[0]["effect"] == {"kind": "attack", "attack_ids": ["tentacle-0"]}
+
+
+def test_legendary_attack_displacement_and_choice_shapes() -> None:
+    attacks = [
+        {"id": "rend-0", "name": "Rend"},
+        {"id": "claw-0", "name": "Claw"},
+        {"id": "tail-0", "name": "Tail"},
+        {"id": "fist-0", "name": "Rotting Fist"},
+        {"id": "energy-0", "name": "Channel Negative Energy"},
+        {"id": "claw-2", "name": "Claw"},
+    ]
+    record = _record()
+    pounce = IMP.parse_legendary_effect(
+        "The dragon moves up to half its Speed, and it makes one Rend attack.",
+        record, attacks,
+    )
+    assert pounce == {
+        "kind": "attack", "attack_ids": ["rend-0"],
+        "displacement": {"kind": "move", "fraction": "half", "provokes": True},
+    }
+    prowl = IMP.parse_legendary_effect(
+        "The sphinx can teleport up to 30 feet to an unoccupied space it can see, "
+        "and it makes one Claw attack.",
+        record, attacks,
+    )
+    assert prowl == {
+        "kind": "attack", "attack_ids": ["claw-0"],
+        "displacement": {"kind": "teleport", "up_to_ft": 30},
+    }
+    lash = IMP.parse_legendary_effect(
+        "The aboleth makes one Rend attack.", record, attacks,
+    )
+    assert lash == {"kind": "attack", "attack_ids": ["rend-0"]}
+    choice = IMP.parse_legendary_effect(
+        "The mummy makes one Rotting Fist or Channel Negative Energy attack.",
+        record, attacks,
+    )
+    assert choice == {
+        "kind": "attack", "attack_ids": ["fist-0", "energy-0"],
+    }
+    missing_choice = IMP.parse_legendary_effect(
+        "The mummy makes one Rotting Fist or Ghost attack.", record, attacks,
+    )
+    assert missing_choice == {"kind": "not_automated"}
+    assert IMP.parse_legendary_effect(
+        "The dragon moves up to half its Speed, and it makes one Ghost attack.",
+        record, attacks,
+    ) == {"kind": "not_automated"}
+
+
+def test_legendary_spellcasting_copies_printed_numbers_and_rejects_composites() -> None:
+    record = _record(actions=[{
+        "name": "Spellcasting", "action_type": "ACTION",
+        "desc": _spellcasting_desc(
+            "The dragon casts one of the following spells, requiring no Material "
+            "components and using Charisma as the spellcasting ability "
+            "(spell save DC 17, +9 to hit with spell attacks):",
+            "- **At Will:** Fear, Command, Scorching Ray",
+        ),
+    }])
+    copied = IMP.parse_legendary_effect(
+        "The dragon uses Spellcasting to cast Command (level 2 version).",
+        record, [],
+    )
+    assert copied == {
+        "kind": "spellcasting", "spell": "command", "ability": "cha",
+        "save_dc": 17, "attack_bonus": 9, "requires_components": True,
+        "slot_level": 2,
+    }
+    inline_white = IMP.parse_legendary_effect(
+        "The dragon casts Fear, requiring no Material components and using Charisma "
+        "as the spellcasting ability (spell save DC 14).",
+        _record(), [],
+    )
+    assert inline_white == {
+        "kind": "spellcasting", "spell": "fear", "ability": "cha",
+        "save_dc": 14, "requires_components": True,
+    }
+    inline_vampire = IMP.parse_legendary_effect(
+        "The vampire casts Command, requiring no spell components and using "
+        "Charisma as the spellcasting ability (spell save DC 17).",
+        _record(), [],
+    )
+    assert inline_vampire == {
+        "kind": "spellcasting", "spell": "command", "ability": "cha",
+        "save_dc": 17, "requires_components": False,
+    }
+    same = IMP.parse_legendary_effect(
+        "The lich casts Fear, using the same spellcasting ability as Spellcasting.",
+        _record(actions=[{
+            "name": "Spellcasting", "action_type": "ACTION",
+            "desc": _spellcasting_desc(
+                "The lich casts one of the following spells, using Intelligence "
+                "as the spellcasting ability (spell save DC 20):",
+                "- **At Will:** Fear",
+            ),
+        }]),
+        [],
+    )
+    assert same == {
+        "kind": "spellcasting", "spell": "fear", "ability": "int", "save_dc": 20,
+        "requires_components": True,
+    }
+    composite = IMP.parse_legendary_effect(
+        "The dragon uses Spellcasting to cast Invisibility on itself, and it can "
+        "fly up to half its Fly Speed.",
+        record, [],
+    )
+    assert composite == {"kind": "not_automated"}
+    unknown = IMP.parse_legendary_effect(
+        "The dragon uses Spellcasting to cast Wishful Thinking.", record, [],
+    )
+    assert unknown == {"kind": "not_automated"}
+
+
+def test_legendary_save_effect_requires_full_consumption() -> None:
+    work = (
+        "Constitution Saving Throw: DC 17, each creature in a 20-foot-radius "
+        "Sphere [Area of Effect]|XPHB|Sphere centered on a point the dragon can "
+        "see within 90 feet. Failure: 10 (3d6) Thunder damage, and the target "
+        "has the Deafened condition until the end of its next turn."
+    )
+    effect = IMP.parse_legendary_effect(work, _record(), [])
+    assert effect == {
+        "kind": "save_action", "ability": "con", "dc": 17,
+        "on_fail": [
+            {"damage": [{"dice": "3d6", "type": "thunder"}]},
+            {"condition": "deafened", "duration": "target_turn_end"},
+        ],
+        "area": {"shape": "sphere", "size_ft": 20},
+        "range_ft": 90, "requires_sight": True,
+    }
+    # A rider the existing save_action contract cannot express is not half-imported.
+    complex_work = (
+        "Dexterity Saving Throw: DC 19, each creature in a 60-foot-long, "
+        "10-foot-wide Line. Failure: 14 (4d6) Cold damage, and the target is "
+        "pushed up to 30 feet straight away from the dragon. Success: Half "
+        "damage only."
+    )
+    assert IMP.parse_legendary_effect(complex_work, _record(), []) == {
+        "kind": "not_automated",
+    }
+
+
+def test_legendary_metadata_gap_keeps_malformed_row_as_gap() -> None:
+    record = _record(actions=[_la_action("Bad Row", "The probe makes one attack.", cost=None)])
+    assert IMP.unmapped(record) == ["Bad Row (Legendary Action)"]
+    # Unknown creature key with legendary actions fails loud rather than
+    # defaulting uses to 3.
+    without_uses = _record(actions=[_la_action("Lash", "The probe makes one attack.")])
+    with pytest.raises(ValueError) as caught:
+        IMP.map_record(without_uses)
+    assert "legendary action uses" in str(caught.value)
