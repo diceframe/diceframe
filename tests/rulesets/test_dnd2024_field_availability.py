@@ -79,13 +79,17 @@ def test_projected_narrative_spell_is_submittable(bundle, sheets) -> None:
 
     actions = engine.available_intents(instance, "gm")
     spells = next(action["spells"] for action in actions if action["type"] == "cast_spell")
-    guidance = next(row for row in spells if row["spell_ref"] == "spell:guidance")
+    light = next(row for row in spells if row["spell_ref"] == "spell:light")
 
-    assert guidance["mode"] == "narrative"
-    assert guidance["available_slot_levels"] == [0]
+    assert light["mode"] == "narrative"
+    assert light["narrative"] is True
+    assert light["target_kind"] == "object"
+    assert light["required_targets"] is True
+    assert light["available_slot_levels"] == [0]
     intent = field._intent(
-        instance, "cast_spell", spell_ref="spell:guidance", slot_level=0,
-        target_id="player:gm",
+        instance, "cast_spell", spell_ref="spell:light", slot_level=0,
+        narrative_stage="reserve",
+        declarations=[{"kind": "object", "label": "a lantern"}],
     )
     assert engine.validate_intent(instance, intent)["ok"] is True
 

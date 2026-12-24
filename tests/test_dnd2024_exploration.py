@@ -160,16 +160,36 @@ def test_exploration_concentration_replaces_previous() -> None:
 
 
 def test_exploration_narrative_cast_consumes_slot_without_effect() -> None:
-    """§32：已知法术无确定性效果 → 合法施放、扣位、resolution=narrative。"""
+    """§32：已知叙事法术走预留-确认两段，确认才扣位并记 resolution=narrative。"""
     runtime, instance, engine = _wizard_instance()
 
-    resolved = engine.resolve_intent(instance, {
+    reserve = engine.resolve_intent(instance, {
         "intent_id": "exp-detect-1", "type": "exploration.cast_spell",
         "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
         "spell_ref": "spell:detect_magic", "slot_level": 1,
-        "target_ids": [],
+        "target_ids": [], "narrative_stage": "reserve",
     }, SequenceRng([1]))
-    assert resolved["ok"] is True
+    assert reserve["ok"] is True, reserve
+    record = next(
+        event for event in reserve["events"]
+        if event["type"] == "dnd2024.spell.narrative_reserved"
+    )
+    engine.apply_batch(instance, reserve["event_batch"])
+    # Reserve is free: the slot is untouched and the clock has not moved.
+    slots = (
+        instance.players["gm"]["character_sheet"]["ruleset_character"]
+        ["spellcasting"]["class"]["slots_current"]["1"]
+    )
+    assert slots == 2
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "exp-detect-2", "type": "exploration.cast_spell",
+        "expected_version": 1, "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": "spell:detect_magic", "slot_level": 1,
+        "target_ids": [], "narrative_stage": "confirm",
+        "reservation_id": record["reservation_id"],
+    }, SequenceRng([1]))
+    assert resolved["ok"] is True, resolved
     assert any(
         event["type"] == "dnd2024.spell.narrative"
         and event.get("resolution") == "narrative"

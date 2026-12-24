@@ -31,6 +31,15 @@ def bundle(runtime: Dnd2024Runtime):
     loaded.entities["item"].setdefault(
         "potion_of_healing", deepcopy(field.POTION_DEFINITION),
     )
+    # Test-local narrative entry: batch 1 has no one-minute concentration
+    # spell, and the field expiry tests use Guidance as that sample.
+    loaded.entities.setdefault("spell_narrative", {}).setdefault("guidance", {
+        "schema_version": 1, "kind": "spell_narrative", "id": "guidance",
+        "source_ref": "srd-5.2.1:p1:guidance", "automation_level": "guided",
+        "spell": "guidance", "summary": "test narrative entry",
+        "targets": {"kind": "self", "required": False, "max": 1},
+        "auto_facts": [],
+    })
     return loaded
 
 
@@ -109,12 +118,9 @@ def test_guidance_concentration_expires_after_one_minute(bundle, sheets) -> None
     engine, instance = field._setup(bundle, _prepared(sheets["cleric5"], "spell:guidance"))
     now = field._clock(instance)
 
-    resolved = field._resolve(
-        engine, instance,
-        field._intent(instance, "cast_spell", spell_ref="spell:guidance",
-                      slot_level=0, target_id="self"),
+    _resolved, events = field._narrative_cast(
+        engine, instance, spell_ref="spell:guidance", slot_level=0,
     )
-    events = field._apply(engine, instance, resolved)
 
     started = field._of_type(events, "dnd2024.concentration.started")
     assert len(started) == 1
@@ -200,18 +206,12 @@ def test_a_second_concentration_replaces_the_first(bundle, sheets) -> None:
         bundle, _prepared(_prepared(sheets["cleric5"], "spell:guidance"),
                           "spell:detect_magic"),
     )
-    first = field._resolve(
-        engine, instance,
-        field._intent(instance, "cast_spell", spell_ref="spell:guidance",
-                      slot_level=0, target_id="self"),
-    )
-    field._apply(engine, instance, first)
+    field._narrative_cast(engine, instance, spell_ref="spell:guidance", slot_level=0)
 
-    second = field._resolve(
-        engine, instance,
-        field._intent(instance, "cast_spell", spell_ref="spell:detect_magic",
-                      slot_level=1, target_id="self"),
+    _resolved, _reserve_events, record = field._reserve(
+        engine, instance, spell_ref="spell:detect_magic", slot_level=1,
     )
+    second = field._confirm(engine, instance, record)
     events = field._apply(engine, instance, second)
 
     ended = field._of_type(events, "dnd2024.concentration.ended")
@@ -254,10 +254,13 @@ async def test_transaction_sweeps_deadlines_after_it_moves_the_clock(
         "source_actor_id": "player:gm", "expires_at_minute": now + 1,
     }])
 
-    outcome = await field._submit(
-        instance, runtime,
-        field._intent(instance, "cast_spell", spell_ref="spell:identify",
-                      slot_level=1, target_ids=["player:gm"]),
+    reserve = await field._submit_reserve(
+        instance, runtime, spell_ref="spell:identify", slot_level=1,
+        declarations=[{"kind": "object", "label": "a sealed letter"}],
+    )
+    assert reserve.ok is True, reserve.error
+    outcome = await field._submit_confirm(
+        instance, runtime, reserve.result["reservation"],
     )
 
     assert outcome.ok is True, outcome.error
@@ -281,7 +284,12 @@ async def test_failing_sweep_rolls_back_the_whole_transaction(
     sheet = _prepared(sheets["wizard5"], "spell:identify")
     instance = field._instance(sheet)
     now = field._clock(instance)
-    before_state = deepcopy(field._canonical(instance))
+    reserve = await field._submit_reserve(
+        instance, runtime, spell_ref="spell:identify", slot_level=1,
+        declarations=[{"kind": "object", "label": "a sealed letter"}],
+    )
+    assert reserve.ok is True, reserve.error
+    record = reserve.result["reservation"]
     _inject(instance, [{
         "type": "condition.applied", "target_id": "player:gm",
         "condition": "test:one-minute", "duration": "1_minute",
@@ -293,15 +301,10 @@ async def test_failing_sweep_rolls_back_the_whole_transaction(
         raise ValueError("sweep is unavailable")
 
     monkeypatch.setattr(runtime, "expire_world_clock", _fail)
-    outcome = await field._submit(
-        instance, runtime,
-        field._intent(instance, "cast_spell", spell_ref="spell:identify",
-                      slot_level=1, target_ids=["player:gm"]),
-    )
+    outcome = await field._submit_confirm(instance, runtime, record)
 
     assert outcome.ok is False
     assert outcome.committed is False
     assert outcome.error["code"] == "INTENT_REJECTED"
     assert field._clock(instance) == now
     assert field._canonical(instance) == staged_state
-    assert staged_state != before_state

@@ -37,6 +37,7 @@ from src.rulesets.dnd2024.field.scope import (
     HOSTILE_CAPABILITY_TARGET_KINDS,
     HOSTILE_INTENT_TYPES,
     HOSTILE_SPELL_MODES,
+    SPELL_NOT_DECLARED_FOR_FIELD,
     UNSUPPORTED,
     ScopeDecision,
     classify,
@@ -165,12 +166,14 @@ def _decide(
     spell_effects: dict[str, Any] | None = None,
     spells: dict[str, Any] | None = None,
     capabilities: dict[str, Any] | None = None,
+    narrative_spells: frozenset[str] | None = None,
 ) -> ScopeDecision:
     return classify(
         intent,
         spell_effects=spell_effects if spell_effects is not None else {},
         spells=spells if spells is not None else {},
         capabilities=capabilities if capabilities is not None else {},
+        narrative_spells=narrative_spells,
     )
 
 
@@ -384,11 +387,17 @@ def test_spell_without_effect_declaration_uses_narrative_channel(
     spell_effects: dict[str, Any], spells: dict[str, Any],
 ) -> None:
     assert "message" not in spell_effects
-    decision = _decide(
+    declared = _decide(
+        _cast("spell:message", "player:u1"), spell_effects=spell_effects, spells=spells,
+        narrative_spells=frozenset({"message"}),
+    )
+    assert declared.kind == FIELD
+    assert declared.reason == "spell_narrative"
+    refused = _decide(
         _cast("spell:message", "player:u1"), spell_effects=spell_effects, spells=spells,
     )
-    assert decision.kind == FIELD
-    assert decision.reason == "spell_narrative"
+    assert refused.kind == UNSUPPORTED
+    assert refused.code == SPELL_NOT_DECLARED_FOR_FIELD
 
 
 def test_unknown_and_missing_spell_refs_are_unsupported(

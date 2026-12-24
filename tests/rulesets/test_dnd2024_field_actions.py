@@ -41,6 +41,20 @@ from src.webui.services.ruleset_transactions import execute_intent_transaction
 
 POTION = "item:potion_of_healing"
 
+#: Test-local narrative entry for a long-cast sample outside batch 1.
+_SCRYING_ENTRY = {
+    "schema_version": 1, "kind": "spell_narrative", "id": "scrying",
+    "source_ref": "srd-5.2.1:p1:scrying", "automation_level": "guided",
+    "spell": "scrying", "summary": "test narrative entry",
+    "targets": {"kind": "self", "required": False, "max": 1},
+    "auto_facts": [],
+}
+
+
+def _ensure_scrying(runtime: Dnd2024Runtime) -> None:
+    loaded = runtime.load_bundle("en")
+    loaded.entities.setdefault("spell_narrative", {}).setdefault("scrying", _SCRYING_ENTRY)
+
 POTION_DEFINITION = {
     "schema_version": 1, "kind": "item", "id": "potion_of_healing",
     "source_ref": "test:item:potion_of_healing", "automation_level": "deterministic",
@@ -61,6 +75,9 @@ def runtime() -> Dnd2024Runtime:
 def bundle(runtime: Dnd2024Runtime):
     loaded = runtime.load_bundle("en")
     loaded.entities["item"].setdefault("potion_of_healing", deepcopy(POTION_DEFINITION))
+    # Test-local narrative entry: the field timing tests use Scrying as a
+    # long-cast sample; the shipped narrative directory only carries batch 1.
+    loaded.entities.setdefault("spell_narrative", {}).setdefault("scrying", _SCRYING_ENTRY)
     return loaded
 
 
@@ -144,6 +161,38 @@ def _apply(engine, instance: GameInstance, resolved: dict[str, Any]) -> list[dic
     applied = engine.apply_batch(instance, resolved["event_batch"])
     assert applied["applied"] is True, applied
     return resolved["event_batch"]["events"]
+
+
+def _reserve(engine, instance: GameInstance, **fields: Any):
+    """Submit a narrative reserve intent, apply it and return its record."""
+
+    resolved = _resolve(
+        engine, instance,
+        _intent(instance, "cast_spell", narrative_stage="reserve", **fields),
+    )
+    events = _apply(engine, instance, resolved)
+    record = next(
+        event for event in events if event["type"] == "dnd2024.spell.narrative_reserved"
+    )
+    return resolved, events, record
+
+
+def _confirm(engine, instance: GameInstance, record: dict[str, Any], **fields: Any):
+    params: dict[str, Any] = {
+        "spell_ref": record["spell_ref"], "slot_level": record["slot_level"],
+        "ritual": record["ritual"], "narrative_stage": "confirm",
+        "reservation_id": record["reservation_id"], "material_confirmed": True,
+    }
+    params.update(fields)
+    return _resolve(engine, instance, _intent(instance, "cast_spell", **params))
+
+
+def _narrative_cast(engine, instance: GameInstance, **fields: Any):
+    _, _, record = _reserve(engine, instance, **fields)
+    resolved = _confirm(engine, instance, record)
+    assert resolved["ok"] is True, resolved
+    events = _apply(engine, instance, resolved)
+    return resolved, events
 
 
 def _of_type(events: list[dict[str, Any]], event_type: str) -> list[dict[str, Any]]:
@@ -255,6 +304,32 @@ async def _submit(
         rng_factory=lambda: SequenceRng([4, 4, 4, 4, 4]),
         is_combat_active=_active,
         advance_adventure_world=advance_adventure_world,
+    )
+
+
+async def _submit_reserve(instance: GameInstance, runtime: Dnd2024Runtime, **fields: Any):
+    return await _submit(
+        instance, runtime,
+        _intent(instance, "cast_spell", narrative_stage="reserve", **fields),
+    )
+
+
+async def _submit_confirm(
+    instance: GameInstance, runtime: Dnd2024Runtime, record: dict[str, Any],
+    *, advance_adventure_world: Any = None, **fields: Any,
+):
+    params: dict[str, Any] = {
+        "spell_ref": record["spell_ref"], "slot_level": record["slot_level"],
+        "ritual": record["ritual"], "narrative_stage": "confirm",
+        "reservation_id": record["reservation_id"], "material_confirmed": True,
+    }
+    params.update(fields)
+    extra = (
+        {} if advance_adventure_world is None
+        else {"advance_adventure_world": advance_adventure_world}
+    )
+    return await _submit(
+        instance, runtime, _intent(instance, "cast_spell", **params), **extra,
     )
 
 
@@ -591,11 +666,14 @@ def test_narrative_cantrip_emits_narrative_events_and_cost(bundle, sheets) -> No
     engine, instance = _setup(bundle, sheets["wizard5"])
     before = deepcopy(_canonical(instance)["spellcasting"]["class"]["slots_current"])
 
-    intent = _intent(
-        instance, "cast_spell", spell_ref="spell:light", slot_level=0,
-        target_ids=["player:gm"],
+    reserve, _, record = _reserve(
+        engine, instance, spell_ref="spell:light", slot_level=0,
+        declarations=[{"kind": "object", "label": "cave wall"}],
     )
-    resolved = _resolve(engine, instance, intent)
+    assert reserve["time_cost_seconds"] is None
+    assert _canonical(instance)["spellcasting"]["class"]["slots_current"] == before
+
+    resolved = _confirm(engine, instance, record)
     events = _apply(engine, instance, resolved)
 
     _field_clean(instance)
@@ -614,12 +692,9 @@ def test_narrative_levelled_spell_spends_its_slot_and_starts_concentration(
     before = int(_canonical(instance)["spellcasting"]["class"]["slots_current"]["1"])
     now = _clock(instance)
 
-    intent = _intent(
-        instance, "cast_spell", spell_ref="spell:detect_magic", slot_level=1,
-        target_ids=["player:gm"],
+    resolved, events = _narrative_cast(
+        engine, instance, spell_ref="spell:detect_magic", slot_level=1,
     )
-    resolved = _resolve(engine, instance, intent)
-    events = _apply(engine, instance, resolved)
 
     _field_clean(instance)
     assert _seconds(resolved) == 6
@@ -645,10 +720,9 @@ def test_casting_time_bills_one_minute_for_a_minute_long_spell(bundle, sheets) -
     block["spellbook_refs"].append("spell:identify")
     engine, instance = _setup(bundle, sheet)
 
-    resolved = _resolve(
-        engine, instance,
-        _intent(instance, "cast_spell", spell_ref="spell:identify", slot_level=1,
-                target_ids=["player:gm"]),
+    resolved, _ = _narrative_cast(
+        engine, instance, spell_ref="spell:identify", slot_level=1,
+        declarations=[{"kind": "object", "label": "a strange idol"}],
     )
 
     assert resolved["ok"] is True, resolved
@@ -663,28 +737,22 @@ def test_casting_time_bills_ten_minutes_for_a_ten_minute_spell(bundle, sheets) -
     block["spellbook_refs"].append("spell:scrying")
     engine, instance = _setup(bundle, sheet)
 
-    resolved = _resolve(
-        engine, instance,
-        _intent(instance, "cast_spell", spell_ref="spell:scrying", slot_level=5,
-                target_ids=["player:gm"]),
+    resolved, _ = _narrative_cast(
+        engine, instance, spell_ref="spell:scrying", slot_level=5,
     )
-
-    assert resolved["ok"] is True, resolved
     assert _seconds(resolved) == 600
 
 
 def test_ritual_casting_adds_the_surcharge(bundle, sheets) -> None:
     engine, instance = _setup(bundle, sheets["wizard1"])
 
-    resolved = _resolve(
-        engine, instance,
-        _intent(instance, "cast_spell", spell_ref="spell:detect_magic",
-                slot_level=0, ritual=True, target_ids=["player:gm"]),
+    resolved, _ = _narrative_cast(
+        engine, instance, spell_ref="spell:detect_magic",
+        slot_level=0, ritual=True,
     )
 
     assert resolved["ok"] is True, resolved
     assert _seconds(resolved) == 6 + RITUAL_SURCHARGE_SECONDS
-    _apply(engine, instance, resolved)
     _field_clean(instance)
 
 
@@ -701,6 +769,7 @@ async def test_ten_minute_cast_keeps_concentration_until_ten_minutes_after_it_la
     bundle,
 ) -> None:
     runtime = Dnd2024Runtime()
+    _ensure_scrying(runtime)
     sheet = spellbook._wizard_sheet(runtime, level=9, prepared=True)
     block = sheet["ruleset_character"]["spellcasting"]["class"]
     block["prepared_spell_refs"].append("spell:scrying")
@@ -708,10 +777,12 @@ async def test_ten_minute_cast_keeps_concentration_until_ten_minutes_after_it_la
     instance = _instance(sheet)
     before_clock = _clock(instance)
 
-    outcome = await _submit(
-        instance, runtime,
-        _intent(instance, "cast_spell", spell_ref="spell:scrying", slot_level=5,
-                target_ids=["player:gm"]),
+    reserve = await _submit_reserve(
+        instance, runtime, spell_ref="spell:scrying", slot_level=5,
+    )
+    assert reserve.ok is True, reserve.error
+    outcome = await _submit_confirm(
+        instance, runtime, reserve.result["reservation"],
     )
 
     assert outcome.ok is True, outcome.error
@@ -744,10 +815,14 @@ async def test_ritual_concentration_survives_its_own_casting_time(bundle, sheets
     instance = _instance(sheets["wizard1"])
     before_clock = _clock(instance)
 
-    outcome = await _submit(
-        instance, runtime,
-        _intent(instance, "cast_spell", spell_ref="spell:detect_magic",
-                slot_level=0, ritual=True, target_ids=["player:gm"]),
+    reserve = await _submit_reserve(
+        instance, runtime, spell_ref="spell:detect_magic",
+        slot_level=0, ritual=True,
+    )
+    assert reserve.ok is True, reserve.error
+    assert _clock(instance) == before_clock
+    outcome = await _submit_confirm(
+        instance, runtime, reserve.result["reservation"],
     )
 
     assert outcome.ok is True, outcome.error
@@ -769,10 +844,14 @@ async def test_transaction_moves_the_world_clock_for_a_long_cast(bundle, sheets)
     instance = _instance(sheet)
     before_clock = _clock(instance)
 
-    outcome = await _submit(
-        instance, runtime,
-        _intent(instance, "cast_spell", spell_ref="spell:identify", slot_level=1,
-                target_ids=["player:gm"]),
+    reserve = await _submit_reserve(
+        instance, runtime, spell_ref="spell:identify", slot_level=1,
+        declarations=[{"kind": "object", "label": "a sealed letter"}],
+    )
+    assert reserve.ok is True, reserve.error
+    assert _clock(instance) == before_clock
+    outcome = await _submit_confirm(
+        instance, runtime, reserve.result["reservation"],
     )
 
     assert outcome.ok is True, outcome.error
@@ -801,10 +880,24 @@ async def test_exploration_cast_that_crosses_a_deadline_sweeps_after_the_advance
         "armor_class_minimum": 13,
     }
 
+    reserve = await _submit(
+        instance, runtime,
+        _intent(instance, "exploration.cast_spell", spell_ref="spell:identify",
+                slot_level=1, narrative_stage="reserve",
+                declarations=[{"kind": "object", "label": "a rune"}],
+                target_ids=["player:gm"]),
+    )
+    assert reserve.ok is True, reserve.error
+    record = next(
+        event for event in reserve.result["resolved_event_batches"][0]["events"]
+        if event.get("type") == "dnd2024.spell.narrative_reserved"
+    )
     outcome = await _submit(
         instance, runtime,
         _intent(instance, "exploration.cast_spell", spell_ref="spell:identify",
-                slot_level=1, target_ids=["player:gm"]),
+                slot_level=1, narrative_stage="confirm",
+                reservation_id=record["reservation_id"],
+                material_confirmed=True, target_ids=["player:gm"]),
     )
 
     assert outcome.ok is True, outcome.error
@@ -846,11 +939,18 @@ async def test_replayed_field_intent_does_not_bill_its_minute_twice(bundle, shee
     block["prepared_spell_refs"].append("spell:identify")
     block["spellbook_refs"].append("spell:identify")
     instance = _instance(sheet)
+    before_clock = _clock(instance)
+    reserve = await _submit_reserve(
+        instance, runtime, spell_ref="spell:identify", slot_level=1,
+        declarations=[{"kind": "object", "label": "a sealed letter"}],
+    )
+    assert reserve.ok is True, reserve.error
+    record = reserve.result["reservation"]
     intent = _intent(
         instance, "cast_spell", spell_ref="spell:identify", slot_level=1,
-        target_ids=["player:gm"],
+        narrative_stage="confirm", reservation_id=record["reservation_id"],
+        material_confirmed=True, target_ids=["player:gm"],
     )
-    before_clock = _clock(instance)
 
     first = await _submit(instance, runtime, deepcopy(intent))
     assert first.ok is True, first.error
@@ -894,6 +994,12 @@ async def test_transaction_rolls_back_when_the_clock_refuses(
     block["prepared_spell_refs"].append("spell:identify")
     block["spellbook_refs"].append("spell:identify")
     instance = _instance(sheet)
+    reserve = await _submit_reserve(
+        instance, runtime, spell_ref="spell:identify", slot_level=1,
+        declarations=[{"kind": "object", "label": "a sealed letter"}],
+    )
+    assert reserve.ok is True, reserve.error
+    record = reserve.result["reservation"]
     before_clock = _clock(instance)
     before_state = deepcopy(instance.players["gm"]["character_sheet"]["ruleset_character"])
 
@@ -901,11 +1007,7 @@ async def test_transaction_rolls_back_when_the_clock_refuses(
         raise world_state.WorldStateError("clock is frozen")
 
     monkeypatch.setattr(ruleset_transactions, "advance_game_time", _refuse)
-    outcome = await _submit(
-        instance, runtime,
-        _intent(instance, "cast_spell", spell_ref="spell:identify", slot_level=1,
-                target_ids=["player:gm"]),
-    )
+    outcome = await _submit_confirm(instance, runtime, record)
 
     assert outcome.ok is False
     assert outcome.committed is False
@@ -926,10 +1028,14 @@ async def test_transaction_hands_the_adventure_world_hook_to_the_advance(
     instance = _instance(sheet)
     seen: list[Any] = []
 
-    outcome = await _submit(
-        instance, runtime,
-        _intent(instance, "cast_spell", spell_ref="spell:identify", slot_level=1,
-                target_ids=["player:gm"]),
+    reserve = await _submit_reserve(
+        instance, runtime, spell_ref="spell:identify", slot_level=1,
+        declarations=[{"kind": "object", "label": "a sealed letter"}],
+    )
+    assert reserve.ok is True, reserve.error
+    assert seen == []
+    outcome = await _submit_confirm(
+        instance, runtime, reserve.result["reservation"],
         advance_adventure_world=seen.append,
     )
 

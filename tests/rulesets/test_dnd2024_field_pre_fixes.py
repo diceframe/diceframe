@@ -78,13 +78,21 @@ def test_prepared_ritual_works_without_ritual_adept(bundle) -> None:
     canonical = field._canonical(instance)
     assert engine.features.has_feature(canonical, "ritual_adept") is False
 
-    resolved = field._resolve(
+    reserve = field._resolve(
         engine, instance,
         field._intent(
             instance, "cast_spell", spell_ref="spell:alarm",
-            slot_level=0, ritual=True, target_ids=["player:gm"],
+            slot_level=0, ritual=True, narrative_stage="reserve",
+            declarations=[{"kind": "place", "label": "camp entrance"}],
         ),
     )
+    assert reserve["ok"] is True, reserve
+    assert reserve["time_cost_seconds"] is None
+    record = next(
+        event for event in field._apply(engine, instance, reserve)
+        if event["type"] == "dnd2024.spell.narrative_reserved"
+    )
+    resolved = field._confirm(engine, instance, record)
 
     assert resolved["ok"] is True, resolved
     assert field._seconds(resolved) == 60 + RITUAL_SURCHARGE_SECONDS
@@ -102,7 +110,8 @@ def test_unprepared_spell_without_spellbook_access_is_refused(bundle) -> None:
         engine, instance,
         field._intent(
             instance, "cast_spell", spell_ref="spell:alarm",
-            slot_level=0, ritual=True, target_ids=["player:gm"],
+            slot_level=0, ritual=True, narrative_stage="reserve",
+            declarations=[{"kind": "place", "label": "camp entrance"}],
         ),
     )
 
@@ -178,16 +187,12 @@ def test_until_dispelled_spell_casts_without_a_deadline(
     )
     engine, instance = field._setup(bundle, wizard)
 
-    resolved = field._resolve(
-        engine, instance,
-        field._intent(
-            instance, "cast_spell", spell_ref="spell:continual_flame",
-            slot_level=2, target_ids=["player:gm"],
-        ),
+    resolved, events = field._narrative_cast(
+        engine, instance, spell_ref="spell:continual_flame", slot_level=2,
+        declarations=[{"kind": "object", "label": "a bronze brazier"}],
     )
 
     assert resolved["ok"] is True, resolved
-    events = field._apply(engine, instance, resolved)
     assert not [event for event in events if "expires_at_minute" in event]
     assert field._of_type(events, "dnd2024.spell.narrative")
 
