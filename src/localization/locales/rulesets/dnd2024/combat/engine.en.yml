@@ -6,6 +6,7 @@
   heroic_inspiration_unavailable: "heroic inspiration is not available"
   heroic_inspiration_die_index_invalid: "heroic inspiration die index is invalid"
   heroic_inspiration_transfer_owner_only: "only the assigned actor can resolve this Heroic Inspiration transfer"
+  heroic_inspiration_window_retired: "this older Heroic Inspiration reroll window can no longer spend inspiration; decline it to keep the original roll"
   heroic_inspiration_window_unsupported: "this heroic inspiration window is not supported"
   heroic_inspiration_transfer_label: "Heroic Inspiration transfer"
   breath_weapon_unavailable: "this breath weapon is not available"

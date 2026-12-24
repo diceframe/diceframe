@@ -60,6 +60,7 @@ from ..character.species_rules import SpeciesTraitResolver
 from .effect_items import ORDER_PLAIN, EffectSource, render_effect
 from .primitives import (
     world_minutes,
+    OPPORTUNITY_ATTACK_DECISION,
     RELENTLESS_RAGE_DECISION,
     SAVAGE_ATTACKER_DECISION,
     SPECIES_DAMAGE_REACTION_DECISION,
@@ -96,7 +97,10 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 from src.rulesets.dnd2024.features.kinds import KIND_HANDLERS, KindContext
 from src.rulesets.dnd2024.features.models import FeatureCapability, SpellSlotCost
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION
-from .heroic_windows import HEROIC_TRANSFER_DECISION
+from .heroic_windows import (
+    HEROIC_TRANSFER_DECISION,
+    LEGACY_HEROIC_REROLL_DECISION,
+)
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effective_armor_class
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
@@ -1856,6 +1860,11 @@ class CombatResolutionMixin(
             return self._finish_relentless_rage(instance, combat, decision, intent, rng)
         if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
             return self._finish_species_damage_reaction(instance, combat, decision, intent, rng)
+        kind_value = str(decision.get("kind") or "")
+        if kind_value == LEGACY_HEROIC_REROLL_DECISION:
+            return self._finish_legacy_reroll(instance, combat, decision, intent, rng)
+        if kind_value != OPPORTUNITY_ATTACK_DECISION:
+            raise CombatIntentError("unsupported pending decision kind")
         movement = decision["movement"]
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.decision.cleared", "decision_id": decision["decision_id"],

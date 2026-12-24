@@ -27,6 +27,7 @@ from src.engine.dice_identity import dice_for
 from src.engine.player_control import is_ai_controlled
 from src.localization.messages import t
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from src.rulesets.dnd2024.character.item_targets import item_definition_id
 from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.features.attack_declarations import unarmed_option
 
@@ -51,6 +52,44 @@ from .visibility import public_pending_decisions
 from ..surprise import surprise_event
 
 HEROIC_TRANSFER_DECISION = "heroic_inspiration_transfer"
+#: Pending-decision kind written by releases before Heroic Inspiration was
+#: narrowed to D20 Tests.  Old saves can still carry one.
+LEGACY_HEROIC_REROLL_DECISION = "heroic_inspiration_reroll"
+
+_LEGACY_D20_SURFACES = frozenset({
+    "attack_check", "ability_check", "save_action", "death_save",
+    "initiative_check",
+})
+_LEGACY_RETIRED_SURFACES = frozenset({"hit_damage", "spell_heal", "item_charge"})
+
+
+def legacy_reroll_surface(decision: Any) -> str:
+    """Classify a legacy reroll decision as ``d20``, ``retired``, ``unsupported`` or ``""``.
+
+    ``d20``: the old window was a plain D20 Test and survives unchanged as a
+    current check window.  ``retired``: the old window rerolled damage,
+    healing or item-charge dice; those windows are gone and can only be
+    finished with the original roll.
+    """
+
+    if not isinstance(decision, dict):
+        return ""
+    if str(decision.get("kind") or "") != LEGACY_HEROIC_REROLL_DECISION:
+        return ""
+    surface = str(decision.get("surface") or "")
+    if surface in _LEGACY_D20_SURFACES:
+        return "d20"
+    if surface in _LEGACY_RETIRED_SURFACES:
+        return "retired"
+    return "unsupported"
+
+
+def legacy_check_window_decision(decision: dict[str, Any]) -> dict[str, Any]:
+    """View an old D20 reroll decision as its current check-window shape."""
+
+    adapted = deepcopy(decision)
+    adapted["window_code"] = "heroic_inspiration"
+    return adapted
 
 
 def _intent_field(intent: dict[str, Any], key: str, default: Any = None) -> Any:
@@ -104,6 +143,16 @@ class CombatHeroicInspirationMixin:
         _turn_start_events: Any
         _unarmed_option_events: Any
         bundle: Any
+
+        def _blessed_healer_events(
+            self, actor: dict[str, Any], actor_id: str, slot_level: int,
+            spell: dict[str, Any],
+        ) -> list[dict[str, Any]]: ...
+
+        def _healing_rider_events(
+            self, actor: dict[str, Any], target_id: str, target: dict[str, Any],
+            slot_level: int, spell: dict[str, Any], actor_id: str,
+        ) -> list[dict[str, Any]]: ...
 
         def read_state(self, instance: Any) -> dict[str, Any]: ...
 
@@ -534,6 +583,180 @@ class CombatHeroicInspirationMixin:
                 "rulesets.dnd2024.combat.engine.heroic_inspiration_window_unsupported"
             )
         )
+
+    def _finish_legacy_reroll(
+        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
+        intent: dict[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]:
+        """Finish a pending decision carried over from an older save."""
+
+        classification = legacy_reroll_surface(decision)
+        if classification == "d20":
+            # The old D20 window and the current one differ only in kind and
+            # the derived window_code; keep every pending fact (rolls,
+            # settlement, check, window id) untouched.
+            return self._finish_reroll_window(
+                instance, combat, legacy_check_window_decision(decision), intent, rng,
+            )
+        if classification != "retired":
+            raise CombatIntentError(
+                t("rulesets.dnd2024.combat.engine.heroic_inspiration_window_unsupported")
+            )
+        option = str(_intent_field(intent, "option") or "")
+        if option == "spend":
+            # Removed windows are never reinterpreted as D20 windows and the
+            # pending decision stays intact when someone asks to reroll it.
+            raise CombatIntentError(
+                t("rulesets.dnd2024.combat.engine.heroic_inspiration_window_retired")
+            )
+        events: list[dict[str, Any]] = [{
+            "type": "dnd2024.decision.cleared",
+            "decision_id": decision["decision_id"],
+            "option": option,
+        }]
+        surface = str(decision.get("surface") or "")
+        if surface == "hit_damage":
+            events.extend(self._legacy_finish_hit_damage(instance, combat, decision, rng))
+        elif surface == "spell_heal":
+            events.extend(self._legacy_finish_spell_heal(instance, combat, decision))
+        elif surface == "item_charge":
+            events.extend(self._legacy_finish_item_charge(instance, combat, decision, rng))
+        return events
+
+    def _legacy_finish_hit_damage(
+        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]:
+        settlement = deepcopy(decision.get("settlement") or {})
+        damage_event = deepcopy(decision.get("damage_event") or {})
+        actor = self._actor_view(instance, combat, str(settlement.get("actor_id") or ""))
+        target = self._actor_view(instance, combat, str(settlement.get("target_id") or ""))
+        return self._hit_settlement_tail(
+            instance, combat, actor, target,
+            deepcopy(settlement.get("weapon") or {}),
+            deepcopy(settlement.get("check") or {}),
+            deepcopy(settlement.get("intent") or {}),
+            rng, damage_event, int(damage_event.get("amount", 0) or 0),
+            deepcopy(settlement.get("tail") or {}),
+        )
+
+    def _legacy_finish_spell_heal(
+        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        settlement = deepcopy(decision.get("settlement") or {})
+        rolls = [int(value) for value in decision.get("rolls") or []]
+        amount = max(1, int(settlement.get("raw_amount") or 0))
+        blocked = bool(settlement.get("blocked"))
+        delta = 0 if blocked else amount
+        target_id = str(settlement.get("target_id") or "")
+        actor_id = str(settlement.get("actor_id") or "")
+        event: dict[str, Any] = {
+            "type": "resource.changed", "resource": "hp", "target_id": target_id,
+            "delta": delta, "amount": delta, "healing": True, "rolls": rolls,
+        }
+        if settlement.get("maximized"):
+            event["maximized"] = True
+        if blocked:
+            event["blocked_by"] = "cannot_regain_hp"
+        events: list[dict[str, Any]] = [event]
+        target = self._actor_view(instance, combat, target_id)
+        conditions = target.get("conditions") or {}
+        effect = settlement.get("effect") or {}
+        if not blocked and delta > 0:
+            spell = settlement.get("spell") or {}
+            slot_level = int(settlement.get("slot_level") or 0)
+            actor = self._actor_view(instance, combat, actor_id)
+            events.extend(self._healing_rider_events(
+                actor, target_id, target, slot_level, spell, actor_id,
+            ))
+            if slot_level > 0 and target_id != actor_id:
+                events.extend(self._blessed_healer_events(
+                    actor, actor_id, slot_level, spell,
+                ))
+        for item in settlement.get("effect_items") or []:
+            if "remove_condition" not in item:
+                continue
+            events.extend(render_effect(
+                item, target_id=target_id, source_actor_id=actor_id,
+                present_conditions=conditions,
+            ))
+        if effect.get("prone_reaction_stand") and "prone" in conditions:
+            from .spell_healing import _prone_reaction_stand_events
+            events.extend(_prone_reaction_stand_events(
+                self, instance=instance, combat=combat, target_id=target_id,
+                target=target, effect=effect, blocked=blocked, delta=delta,
+                intent_id=str(settlement.get("intent_id") or ""),
+            ))
+        return events
+
+    def _legacy_finish_item_charge(
+        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]:
+        settlement = deepcopy(decision.get("settlement") or {})
+        actor_id = str(decision.get("actor_id") or decision.get("window_owner_id") or "")
+        actor = self._actor_view(instance, combat, actor_id)
+        rolls = [int(value) for value in decision.get("rolls") or [0]]
+        roll = rolls[0]
+        threshold = int(settlement.get("threshold") or 0)
+        declared = int(settlement.get("declared") or 0)
+        waived = roll >= threshold
+        spent_charges = 0 if waived else declared
+        item_ref = str(settlement.get("item_ref") or "")
+        instance_id = str(settlement.get("instance_id") or "")
+        events: list[dict[str, Any]] = [{
+            "type": "dnd2024.item.charge_roll",
+            "actor_id": actor_id,
+            "item_ref": item_ref,
+            "instance_id": instance_id,
+            "declared": declared,
+            "roll": roll,
+            "threshold": threshold,
+            "waived": waived,
+        }]
+        if spent_charges:
+            events.append({
+                "type": "dnd2024.item.charge_spent",
+                "actor_id": actor_id,
+                "item_ref": item_ref, "instance_id": instance_id,
+                "amount": spent_charges,
+            })
+        target_id = str(settlement.get("target_id") or actor_id)
+        target = actor if target_id == actor_id else self._actor_view(
+            instance, combat, target_id,
+        )
+        declaration = settlement.get("declaration") or {}
+        if bool(settlement.get("consumable")):
+            events.append({
+                "type": "dnd2024.item.consumed",
+                "actor_id": actor_id,
+                "item_ref": item_ref, "instance_id": instance_id,
+                "amount": 1,
+            })
+        selected = settlement.get("selected")
+        if selected is not None:
+            events.extend(item_cast_events(
+                self, instance, combat, actor_id, selected, target_id, rng,
+                cast_fixed=declaration.get("cast_fixed"),
+            ))
+        else:
+            events.extend(activation_effect_events(
+                declaration, item_ref=item_ref, target_id=target_id,
+                source_actor_id=actor_id, target=target, rng=rng,
+                now_minute=world_minutes(instance),
+            ))
+        events.append({
+            "type": "dnd2024.item.activated",
+            "actor_id": actor_id,
+            "item_ref": item_ref, "instance_id": instance_id,
+            "target_id": target_id,
+            "cost": declaration.get("cost"),
+        })
+        item = self.bundle.get("item", item_definition_id(item_ref))
+        if isinstance(item, dict):
+            events.extend(self._destroy_check_events(
+                instance, actor_id, item_ref, item, instance_id,
+                charge_cost=spent_charges, rng=rng,
+            ))
+        return events
 
     def _finish_heroic_transfer(
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
