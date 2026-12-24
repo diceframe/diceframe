@@ -268,6 +268,15 @@ def test_invalid_inheritance_fails_closed_at_load(bundle, mutate, match) -> None
         Dnd2024CombatCatalog.from_bundle(proxy)
 
 
+@pytest.mark.parametrize("field", ["finesse", "light", "heavy", "ranged"])
+def test_inherited_weapon_rejects_non_boolean_flags(bundle, field: str) -> None:
+    def mutate(weapons: dict[str, Any]) -> None:
+        weapons["energy_bow"] = {"base_weapon": "longbow", field: "false"}
+
+    with pytest.raises(CombatCatalogError, match=f"{field} must be a boolean"):
+        Dnd2024CombatCatalog.from_bundle(_patched_weapons(bundle, mutate))
+
+
 def test_override_and_null_removal_are_applied_on_the_fly(bundle) -> None:
     def mutate(weapons: dict[str, Any]) -> None:
         weapons["energy_bow"] = {

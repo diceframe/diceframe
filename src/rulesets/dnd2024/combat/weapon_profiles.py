@@ -40,6 +40,11 @@ WEAPON_PROFILE_FIELDS = frozenset({
 })
 
 
+_BOOLEAN_PROFILE_FIELDS = frozenset({
+    "finesse", "heavy", "light", "loading", "ranged", "two_handed",
+})
+
+
 def resolve_weapon_profiles(raw: Mapping[str, Any]) -> dict[str, Any]:
     """The combat catalog's weapon table with ``base_weapon`` entries expanded."""
 
@@ -94,6 +99,10 @@ def _resolve_base_weapon(
                 )
             del profile[field]
             continue
+        if field in _BOOLEAN_PROFILE_FIELDS and not isinstance(value, bool):
+            raise CombatCatalogError(
+                f"combat weapon override {field} must be a boolean: {weapon_id}"
+            )
         profile[field] = deepcopy(value)
     profile[BASE_WEAPON_KEY] = base_id
     return profile
