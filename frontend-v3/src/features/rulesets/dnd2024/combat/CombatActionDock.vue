@@ -2,22 +2,17 @@
 import { computed, ref, watch } from 'vue'
 import { Backpack, Diamond, Footprints, Play, Shield, Sparkles, Square, Swords, Triangle, Wand2, Zap } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfField from '@/components/ui/DfField.vue'
-import DfInput from '@/components/ui/DfInput.vue'
-import DfSelect from '@/components/ui/DfSelect.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import CombatAttackPane from './CombatAttackPane.vue'
+import CombatCapabilityPane from './CombatCapabilityPane.vue'
 import CombatMoveDock from './CombatMoveDock.vue'
 import CombatSpellPane from './CombatSpellPane.vue'
 import CombatItemPanel from './CombatItemPanel.vue'
 import EnemySpellcastingPane from './EnemySpellcastingPane.vue'
 import type { BattleToken } from './battleView'
-import {
-  lightRowsForTab,
-} from './combatSupport'
-import { useCapabilityDock } from './useCapabilityDock'
+import { lightRowsForTab } from './combatSupport'
 import type { TeleportCast } from './useTeleportCast'
 import type { GridCombat, PlaceableArea } from './useGridCombat'
 import type { RulesetCombatAction, RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
@@ -48,18 +43,11 @@ const emit = defineEmits<{
   'update:targetId': [id: string]
   'preview-affected': [ids: string[]]
   'enemy-placeable': [value: PlaceableArea | null]
+  'capability-placeable': [value: PlaceableArea | null]
 }>()
 
 const { t } = useAppLocale()
 const moveDistance = ref(15)
-
-function numberInput(raw: string | number): number {
-  if (typeof raw === 'number') return raw
-  // Keep non-numeric drafts ('' / '1.') instead of coercing to 0 so controlled
-  // DfInput fields do not rewrite themselves while the user is typing.
-  const parsed = parseFloat(raw)
-  return (Number.isNaN(parsed) ? raw : parsed) as unknown as number
-}
 
 const findAction = (type: string) => props.actions.find(r => r.type === type) || null
 const attackAction = computed(() => findAction('attack'))
@@ -94,32 +82,18 @@ const simpleActions = computed(() => (
     .filter((entry): entry is { type: 'dash' | 'dodge' | 'disengage' | 'hide' | 'death_save'; row: RulesetCombatAction } => Boolean(entry.row))
 ))
 
-// Entering/leaving enemy spellcasting drops stale player-spell preview ids.
-watch(activeTab, (tab, prev) => { if (tab === 'enemy_spellcasting' || prev === 'enemy_spellcasting') emit('preview-affected', []) })
+// Entering/leaving enemy spellcasting or the feature tab drops stale preview ids.
+watch(activeTab, (tab, prev) => {
+  if (tab === 'enemy_spellcasting' || prev === 'enemy_spellcasting') emit('preview-affected', [])
+  if (tab !== 'feature') emit('preview-affected', [])
+})
 
 const capabilityActions = computed(() => props.actions.filter(r => (
   r.type === 'class_capability' || r.type === 'capability'
 )))
-
-const capDock = useCapabilityDock({
-  actions: capabilityActions,
-  currentActor: computed(() => props.currentActor || undefined),
-  stage: payload => emit('stage', payload),
-})
-
-watch(capabilityActions, rows => {
-  if (!rows.some(r => r.capability_id === capDock.selectedCapabilityId.value)) {
-    capDock.selectedCapabilityId.value = String(rows[0]?.capability_id || '')
-  }
-  capDock.syncCapabilityPayload()
-  capDock.syncFormChoice()
-}, { immediate: true })
-
-watch(() => props.targetId, id => {
-  if (id && capDock.capabilityTargets.value.some(tg => tg.actor_id === id)) {
-    capDock.capabilityTargetId.value = id
-  }
-}, { immediate: true })
+const hasCapabilityForm = computed(() => capabilityActions.value.some(r => (
+  r.payload?.kind === 'form' || r.requires_active_form === true
+)))
 
 function stageMove(): void {
   if (!moveAction.value) return
@@ -151,7 +125,7 @@ const tabs = computed(() => [
   { id: 'enemy_spellcasting' as const, label: t('combatEnemySpellcastingLabel'), icon: Wand2, show: Boolean(enemyCastingAction.value) },
   { id: 'move' as const, label: t('combatMoveBtn'), icon: Footprints, show: Boolean(moveAction.value) },
   { id: 'item' as const, label: t('combatItemTab'), icon: Backpack, show: Boolean(itemAction.value?.items?.length) },
-  { id: 'feature' as const, label: t('combatCapabilityLabel'), icon: Sparkles, show: Boolean(capabilityActions.value.length || capDock.formAction.value) },
+  { id: 'feature' as const, label: t('combatCapabilityLabel'), icon: Sparkles, show: Boolean(capabilityActions.value.length || hasCapabilityForm.value) },
 ].filter(tab => tab.show))
 
 watch(tabs, visible => {
@@ -350,79 +324,21 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       @stage="emit('stage', $event)"
     />
 
-    <!-- Class Features & Capabilities (Wild Shape, Pact Weapon, etc.) -->
-    <div
+    <!-- Class Features & Capabilities (Wild Shape, Pact Weapon, breath, etc.) -->
+    <CombatCapabilityPane
       v-else-if="activeTab === 'feature' && capabilityActions.length"
-      class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-2.5"
-    >
-      <DfField for-id="combat-dock-capability" :label="t('combatCapabilityLabel')" class="space-y-1">
-        <DfSelect id="combat-dock-capability" v-model="capDock.selectedCapabilityId.value" size="xs" class="rounded-lg">
-          <option v-for="cap in capabilityActions" :key="String(cap.capability_id)" :value="String(cap.capability_id)">
-            {{ cap.label || cap.name || cap.capability_id }}
-            <template v-if="cap.costs?.length"> · {{ capDock.capabilityCostLabel(cap) }}</template>
-          </option>
-        </DfSelect>
-      </DfField>
-
-      <DfField
-        v-if="capDock.selectedCapability.value?.requires_target"
-        for-id="combat-dock-capability-target"
-        :label="t('rulesetSelectTarget')"
-        class="space-y-1"
-      >
-        <DfSelect id="combat-dock-capability-target" v-model="capDock.capabilityTargetId.value" size="xs" class="rounded-lg">
-          <option value="">{{ t('combatNone') }}</option>
-          <option v-for="tg in capDock.capabilityTargets.value" :key="tg.actor_id" :value="tg.actor_id">
-            {{ tg.name }}
-          </option>
-        </DfSelect>
-      </DfField>
-
-      <DfField
-        v-if="capDock.selectedCapability.value?.payload && capDock.capabilityPayloadOptions().length"
-        for-id="combat-dock-capability-payload"
-        :label="t('combatCapabilityOptionLabel')"
-        class="space-y-1"
-      >
-        <DfSelect
-          id="combat-dock-capability-payload"
-          v-model="capDock.capabilityPayloadChoice.value"
-          size="xs"
-          class="rounded-lg"
-        >
-          <option v-for="opt in capDock.capabilityPayloadOptions()" :key="String(opt)" :value="opt">
-            {{ capDock.capabilityPayloadLabel(opt) }}
-          </option>
-        </DfSelect>
-      </DfField>
-
-      <DfField
-        v-if="capDock.selectedCapability.value?.target_kind === 'position'"
-        for-id="combat-dock-capability-origin"
-        :label="t('combatCapabilityOriginFt')"
-        class="space-y-1"
-      >
-        <DfInput
-          id="combat-dock-capability-origin"
-          type="number"
-          step="5"
-          class="w-28 h-8 rounded-lg font-mono text-xs"
-          :model-value="capDock.capabilityOrigin.value"
-          @update:model-value="capDock.capabilityOrigin.value = numberInput($event)"
-        />
-      </DfField>
-
-      <DfButton
-        size="xs"
-        variant="primary"
-        :disabled="!capDock.selectedCapability.value || busy"
-        :loading="busy"
-        @click="capDock.selectedCapability.value && capDock.stageCapability(capDock.selectedCapability.value)"
-      >
-        <Sparkles class="h-3.5 w-3.5" />
-        <span>{{ t('rulesetExecuteAction') }}</span>
-      </DfButton>
-    </div>
+      :game-key="gameKey"
+      :state-version="stateVersion"
+      :actions="capabilityActions"
+      :current-actor="currentActor"
+      :tokens="tokens"
+      :grid="grid"
+      :target-id="targetId"
+      :busy="busy"
+      @stage="emit('stage', $event)"
+      @preview-affected="emit('preview-affected', $event)"
+      @capability-placeable="emit('capability-placeable', $event)"
+    />
   </div>
 </template>
 

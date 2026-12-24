@@ -217,6 +217,23 @@ def test_stone_endurance_reaction_is_offered_for_saving_throw_damage() -> None:
         if row["type"] == "check.resolved" and row["kind"] == "saving_throw"
     )
     assert check["success"] is False
+    # 被反应挂起的伤害事件不打进落地事件流/账本：HP 未变时，战报与事件
+    # 消费方不能先看到一条已经发生了的伤害；决策收尾时才按最终值提交。
+    assert not [
+        row for row in events
+        if row["type"] == "resource.changed" and row.get("resource") == "hp"
+    ]
+    ledger_events = ruleset_runtime.event_ledger(instance)[-1]["events"]
+    assert not [
+        row for row in ledger_events
+        if row["type"] == "resource.changed" and row.get("resource") == "hp"
+    ]
+    pending_events = [
+        row for row in ledger_events
+        if row["type"] == "dnd2024.decision.pending"
+    ]
+    assert len(pending_events) == 1
+    assert pending_events[0]["kind"] == "species_damage_reaction"
     decisions = _species_reaction_decisions(instance)
     assert len(decisions) == 1
     decision = decisions[0]

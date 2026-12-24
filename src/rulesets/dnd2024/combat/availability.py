@@ -33,10 +33,12 @@ from .check_modes import (
     sense_declarations,
 )
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_RESOURCE
+from .heroic_windows import legacy_check_window_decision, legacy_reroll_surface
 from .chain_familiar import familiar_attack_row
 from .obscurement import LAND_AID_RANGE_FT
 from .granted_actions import granted_action_rows
 from .primitives import (
+    OPPORTUNITY_ATTACK_DECISION,
     SAVE_ACTION_MAX_TARGETS,
     SPECIES_DAMAGE_REACTION_DECISION,
     slot_available,
@@ -1087,6 +1089,25 @@ class CombatAvailabilityMixin:
                 return automatic_power_word_heal_intent(
                     self, instance, combat, decision, version,
                 )
+            legacy_class = legacy_reroll_surface(decision)
+            if legacy_class == "d20":
+                return self._automatic_check_window(
+                    instance, combat, legacy_check_window_decision(decision), version,
+                )
+            if legacy_class == "retired":
+                owner_kind, owner_uid = _actor_kind(str(decision.get("window_owner_id") or ""))
+                if owner_kind == "player" and not is_ai_controlled(instance, owner_uid):
+                    return None
+                return {
+                    "intent_id": f"auto:decision:{version}:{decision.get('decision_id', '')}",
+                    "type": "decision.resolve",
+                    "expected_version": version,
+                    "submitted_by": gm_uid,
+                    "decision_id": str(decision.get("decision_id") or ""),
+                    "option": "decline",
+                }
+            if decision.get("kind") != OPPORTUNITY_ATTACK_DECISION:
+                return None
             threats = [str(item) for item in decision.get("threat_actor_ids") or []]
             option = (
                 "resolve"

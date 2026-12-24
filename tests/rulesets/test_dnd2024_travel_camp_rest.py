@@ -34,9 +34,10 @@ from src.rulesets.dnd2024.resting.journey_camps import (
     until_walked_minutes,
 )
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from src.engine.modules import ruleset_runtime
 from src.webui.services import ruleset_travel
 
-from tests.rulesets.test_dnd2024_combat import _instance
+from tests.rulesets.test_dnd2024_combat import _character, _instance
 
 RUNTIME = Dnd2024Runtime()
 UID = "gm"
@@ -164,6 +165,31 @@ def test_six_days_of_road_settle_every_camp_separately() -> None:
     assert [row["camp"] for row in camps["settled"]] == [0, 1, 2, 3, 4]
     # 3 → 2 → 1 → 0 → 0 → 0：5 次各减一级，合并成一次只会剩 2。
     assert _sheet(instance).get("conditions", {}).get("exhaustion") == 0
+
+
+def test_camp_long_rest_registers_overflow_transfer_for_held_inspiration() -> None:
+    """营地承载的长休与休息服务共用溢出转赠后续，不能只挂在 WebUI 入口。"""
+
+    engine, instance = _rig(hp=5)
+    ally = _character(Dnd2024Runtime(), "curious_arcanist", "Bryn")
+    instance.players["ally"] = {"character_name": "Bryn", "character_sheet": ally}
+    _sheet(instance)["heroic_inspiration"] = {
+        "granted": True, "source": "species:human:resourceful",
+    }
+
+    result = _walk(instance, 40)
+
+    assert result["ok"], result
+    pending = [
+        decision
+        for decision in (
+            (ruleset_runtime.state(instance) or {}).get("combat") or {}
+        ).get("pending_decisions", [])
+        if decision.get("kind") == "heroic_inspiration_transfer"
+    ]
+    assert len(pending) == 1
+    assert pending[0]["owner_id"] == UID
+    assert pending[0]["eligible_target_ids"] == ["ally"]
 
 
 def test_stopping_inside_a_camp_does_not_settle_it() -> None:

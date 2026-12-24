@@ -1,11 +1,17 @@
 import { computed, ref, watch, type ComputedRef } from 'vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import type { RulesetCombatAction, RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
+import { useAppLocale } from '@/lib/i18n'
+import { tokenAnchor, type BattleToken } from './battleView'
+import { aimDegrees } from './spellAim'
+import type { GridCombat, PlaceableArea } from './useGridCombat'
 
 export interface CapabilityDockOptions {
   actions: ComputedRef<RulesetCombatAction[]>
   currentActor: ComputedRef<{ position?: number } | undefined>
   stage: (payload: JsonRecord) => void
+  grid?: GridCombat
+  aimedToken?: ComputedRef<BattleToken | null>
 }
 
 export interface CapabilityItemOption {
@@ -14,6 +20,7 @@ export interface CapabilityItemOption {
 }
 
 export function useCapabilityDock(options: CapabilityDockOptions) {
+  const { t } = useAppLocale()
   const capabilityActions = options.actions
   const selectedCapabilityId = ref('')
   const selectedCapability = computed(() => capabilityActions.value.find(
@@ -27,6 +34,45 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
   const capabilityTargetId = ref('')
   const capabilityPayloadChoice = ref<number | string>('')
   const capabilityOrigin = ref(0)
+
+  const isShapeArea = computed(() => selectedCapability.value?.payload?.kind === 'shape')
+
+  function shapeAreaFor(capability: RulesetCombatAction | null | undefined, value: string): JsonRecord | null {
+    const shapes = capability?.payload?.shapes
+    if (!shapes || typeof shapes !== 'object') return null
+    const row = (shapes as Record<string, unknown>)[value]
+    return row && typeof row === 'object' ? row as JsonRecord : null
+  }
+
+  /** The placeable area the selected shape capability aims on the board. */
+  const capabilityPlaceable = computed<PlaceableArea | null>(() => {
+    if (!isShapeArea.value) return null
+    const area = shapeAreaFor(
+      selectedCapability.value, String(capabilityPayloadChoice.value || ''),
+    )
+    if (!area) return null
+    return {
+      shape: String(area.shape || ''),
+      size_ft: Number(area.size_ft || 0),
+      length_ft: Number(area.length_ft || 0),
+      width_ft: Number(area.width_ft || 0),
+      origin_mode: String(area.origin_mode || 'center'),
+      area_aim: 'angle',
+      range_scope: null,
+    }
+  })
+
+  /** Aim from the caster toward the clicked board point or the selected target. */
+  const shapeAimDegrees = computed<number | null>(() => {
+    if (!isShapeArea.value) return null
+    const grid = options.grid
+    if (!grid) return null
+    if (!grid.isGrid) return 0
+    const point = grid.originPoint ?? tokenAnchor(options.aimedToken?.value || null)
+    const degrees = aimDegrees(grid.aimFrom, point)
+    if (degrees !== null) return degrees
+    return grid.aimFrom === null ? 0 : null
+  })
 
   function capabilityCostLabel(capability: RulesetCombatAction): string {
     return (capability.costs || []).map(cost => (
@@ -83,6 +129,9 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     if (payload.kind === 'item' || payload.kind === 'weapon') {
       return capabilityItemOptions().map(option => option.target)
     }
+    if (payload.kind === 'shape') {
+      return (payload.options as unknown[]).map(row => String(row))
+    }
     return (payload.options as number[]).map(row => Number(row))
   }
 
@@ -96,6 +145,10 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
       const rows = payload.options as Array<{ ref?: string; name?: string }>
       const match = rows.find(row => String(row.ref || '') === String(value))
       if (match?.name) return match.name
+    }
+    if (payload?.kind === 'shape') {
+      if (String(value) === 'cone_15') return t('combatShapeCone15')
+      if (String(value) === 'line_30') return t('combatShapeLine30')
     }
     return String(value)
   }
@@ -128,29 +181,48 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
 
   watch(selectedCapabilityId, () => syncCapabilityPayload())
 
-  function stageCapability(capability: RulesetCombatAction): void {
-    if (!capability.capability_id) return
+  function capabilityPayload(capability: RulesetCombatAction | null | undefined = selectedCapability.value): JsonRecord | null {
+    if (!capability?.capability_id) return null
     const payload: JsonRecord = {
       type: 'class_capability',
       actor_id: capability.actor_id,
       capability_id: capability.capability_id,
     }
+    if (capability.payload?.kind === 'shape') {
+      const field = String(capability.payload.field || '')
+      const value = String(capabilityPayloadChoice.value || '')
+      if (!field || !shapeAreaFor(capability, value)) return null
+      payload[field] = value
+      const grid = options.grid
+      if (grid?.isGrid) {
+        const degrees = shapeAimDegrees.value
+        if (degrees === null) return null
+        payload.direction_deg = degrees
+      }
+      return payload
+    }
     if (capability.requires_target) {
       const targetId = capabilityTargetId.value
       // A construct maneuver may strike, but moving without a target is legal.
-      if (!targetId && !capability.optional_target) return
+      if (!targetId && !capability.optional_target) return null
       if (targetId) payload.target_id = targetId
     }
     const declared = capability.payload
     if (declared) {
       const field = String(declared.field || '')
-      if (!field) return
-      payload[field] = declared.kind === 'form' || declared.kind === 'item' || declared.kind === 'weapon'
+      if (!field) return null
+      payload[field] = declared.kind === 'form' || declared.kind === 'item'
+        || declared.kind === 'weapon'
         ? String(capabilityPayloadChoice.value || '')
         : Number(capabilityPayloadChoice.value)
     }
     if (capability.target_kind === 'position') payload.origin = Number(capabilityOrigin.value || 0)
-    options.stage(payload)
+    return payload
+  }
+
+  function stageCapability(capability: RulesetCombatAction): void {
+    const payload = capabilityPayload(capability)
+    if (payload) options.stage(payload)
   }
 
   function stageForm(): void {
@@ -173,6 +245,10 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     capabilityTargetId,
     capabilityPayloadChoice,
     capabilityOrigin,
+    isShapeArea,
+    capabilityPlaceable,
+    shapeAimDegrees,
+    capabilityPayload,
     capabilityCostLabel,
     capabilityPayloadOptions,
     capabilityPayloadLabel,

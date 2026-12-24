@@ -356,10 +356,12 @@ def long_effect_active(character, effect_id, now_minutes):
     return effect
 
 
-def fly_speed_from(character, now_minutes=0):
+def fly_speed_from(character, now_minutes=0, *, walk_speed=0):
     """The highest Fly Speed any live long-effect grants.
 
-    多个来源取最高而不是相加：飞行速度不是可以叠加的加值。
+    多个来源取最高而不是相加：飞行速度不是可以叠加的加值。声明为
+    ``speed_from: "walk"`` 的授予（如龙裔展翼）跟随角色当前 Speed；调用方
+    未提供当前 Speed 时退回施放当刻记录的快照，保持旧读取方兼容。
     """
 
     best = 0
@@ -369,7 +371,10 @@ def fly_speed_from(character, now_minutes=0):
         detail = effect.get("detail") or {}
         if not isinstance(detail, Mapping):
             continue
-        best = max(best, int(detail.get("fly_speed", 0) or 0))
+        granted = int(detail.get("fly_speed", 0) or 0)
+        if detail.get("speed_from") == "walk" and walk_speed > 0:
+            granted = int(walk_speed)
+        best = max(best, granted)
     return best
 
 

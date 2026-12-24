@@ -167,6 +167,26 @@ def _fly_speed(instance) -> int:
     return fly_speed_from(character, world_minutes(instance))
 
 
+def test_walk_speed_flight_follows_the_current_walk_speed() -> None:
+    from src.rulesets.dnd2024.features.resources import fly_speed_from
+
+    character = {"long_effects": {
+        "species:dragonborn:draconic_flight": {
+            "feature_id": "species:dragonborn:draconic_flight",
+            "expires_at": 100,
+            "detail": {
+                "fly_speed": 30, "speed_from": "walk",
+                "ends_on": ["retire", "incapacitated"],
+                "source_ref": "species:dragonborn:draconic_flight",
+                "rule_id": "draconic_flight",
+            },
+        },
+    }}
+    assert fly_speed_from(character, 50, walk_speed=25) == 25
+    assert fly_speed_from(character, 50) == 30
+    assert fly_speed_from(character, 100, walk_speed=25) == 0
+
+
 def test_dragon_wings_arrives_at_level_fourteen(bundle) -> None:
     assert "dragon_wings" not in _capability_ids(bundle, _sorcerer(bundle, 13))
     assert "dragon_wings" in _capability_ids(bundle, _sorcerer(bundle, 14))

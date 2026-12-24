@@ -82,6 +82,7 @@ FIELD_CAPABILITY_KINDS = frozenset({
 #: Capability action kinds that are hostile effects or hostile attacks.
 HOSTILE_CAPABILITY_KINDS = frozenset({
     "abjure_foes",
+    "breath_weapon",
     "divine_spark",
     "intimidating_presence",
     "quivering_palm_end",

@@ -216,12 +216,17 @@ const optionStrings = computed(() => decisionOptions.value.map(o => (
   typeof o === 'string' ? o : String((o as JsonRecord).id || (o as JsonRecord).value || '')
 )))
 
+const rerollWindowCode = computed(() => (
+  props.decision.kind === 'check_window' ? String(props.decision.window_code || '') : ''
+))
 const isHeroicDecision = computed(() => (
-  props.decision.kind === 'heroic_inspiration_reroll'
-  || props.decision.kind === 'heroic_inspiration_transfer'
+  props.decision.kind === 'heroic_inspiration_transfer'
+  || rerollWindowCode.value === 'heroic_inspiration'
+  || rerollWindowCode.value === 'halfling_luck'
 ))
 const heading = computed(() => {
-  if (props.decision.kind === 'heroic_inspiration_reroll') return t('combatDecisionHeroicRerollTitle')
+  if (rerollWindowCode.value === 'heroic_inspiration') return t('combatDecisionHeroicRerollTitle')
+  if (rerollWindowCode.value === 'halfling_luck') return t('combatDecisionLuckRerollTitle')
   if (props.decision.kind === 'heroic_inspiration_transfer') return t('combatDecisionHeroicTransferTitle')
   if (isWindow.value) {
     const kindLabel = props.decision.kind === 'damage_window'

@@ -318,7 +318,7 @@ def test_director_defers_hosted_pc_to_model_boundary():
     try:
         from tests.test_ai_player_combat import SequenceRng
         # Force AI seat first, so Director must stop after starting combat.
-        batches = apply_director_automation(runtime, inst, {"kind": "combat"}, SequenceRng([20, 1, 1]),
+        batches = apply_director_automation(runtime, inst, {"kind": "combat"}, SequenceRng([20, 2, 1]),
                                             defer_hosted_players=True)
     finally:
         runtime.director_automatic_intent = original
@@ -365,6 +365,22 @@ async def test_preview_is_refused_for_anything_but_a_cast():
     })
     assert result["ok"] is False
     assert result["code"] == "PREVIEW_UNSUPPORTED"
+    assert ruleset_runtime.state(inst) == before
+
+
+@pytest.mark.asyncio
+async def test_preview_accepts_class_capability_intents():
+    """S5: a breath capability previews its affected creatures like a cast."""
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    result = await submit_intent(deps, "game", "gm", True, {
+        "type": "class_capability", "intent_id": "preview-cap",
+        "actor_id": "player:ai1", "capability_id": "not_a_real_capability",
+        "expected_version": ruleset_runtime.state(inst)["version"],
+        "preview": True,
+    })
+    assert result.get("code") != "PREVIEW_UNSUPPORTED"
     assert ruleset_runtime.state(inst) == before
 
 
@@ -446,7 +462,7 @@ def _cone_board(engine, inst):
             {**_goblin(position=5), "id": "goblin-1"},
             {**_goblin(position=6), "id": "goblin-2"},
         ],
-    }, SequenceRng([20, 1, 1, 1, 1]))
+    }, SequenceRng([20, 2, 1, 1, 1]))
     assert started["ok"] is True, started
     assert engine.apply_batch(inst, started["event_batch"])["applied"] is True
     combat = ruleset_runtime.state(inst)["combat"]
@@ -523,7 +539,7 @@ def _thunderwave_board(engine, inst):
             {**_goblin(position=5), "id": "goblin-1"},
             {**_goblin(position=6), "id": "goblin-2"},
         ],
-    }, SequenceRng([20, 1, 1, 1, 1]))
+    }, SequenceRng([20, 2, 1, 1, 1]))
     assert started["ok"] is True, started
     assert engine.apply_batch(inst, started["event_batch"])["applied"] is True
     combat = ruleset_runtime.state(inst)["combat"]

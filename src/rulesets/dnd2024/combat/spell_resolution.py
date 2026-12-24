@@ -22,6 +22,7 @@ from .effect_items import (
     normalize_spell_effect,
     render_effect,
 )
+from .d20_defer import defer_context_of, mark_rng
 from .cast_frame import cast_frame_events
 from .item_cast import item_caster_view
 from .spell_damage import damage_node_for
@@ -115,6 +116,9 @@ class CombatSpellResolutionMixin:
         _ability_rule_context: Any
         _ability_rule_damage_events: Any
         _ability_victory_events: Any
+        _deferred_after_check: Any
+        _deferred_stamp_check: Any
+        _roll_id: Any
         def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]: ...
         def _blessed_healer_events(
             self, actor: dict[str, Any], actor_id: str, slot_level: int,
@@ -826,8 +830,16 @@ class CombatSpellResolutionMixin:
                     ranged=spell_attack_is_ranged(effect),
                     space=strike_space, observer=origin.observer,
                 )
+                defer_ctx = defer_context_of(rng)
+                defer_seq = None
+                defer_positions: list[int | None] = []
+                if defer_ctx is not None and defer_ctx.pending_decision is None:
+                    defer_seq = defer_ctx.next_seq()
+                    defer_positions.append(mark_rng(rng))
                 rolls = [int(rng.randint(1, 20))]
                 if check_mode["mode"]:
+                    if defer_seq is not None:
+                        defer_positions.append(mark_rng(rng))
                     rolls.append(int(rng.randint(1, 20)))
                 roll = max(rolls) if check_mode["mode"] == "advantage" else min(rolls)
                 bonus = int(actor["spell_attack_bonus"])
@@ -852,6 +864,24 @@ class CombatSpellResolutionMixin:
                     target, self.catalog.conditions,
                 ) + int(cover["armor_class_bonus"])
                 succeeded = roll != 1 and (roll == 20 or total >= target_ac)
+                if defer_seq is not None and len(defer_positions) == len(rolls):
+                    self._deferred_after_check(
+                        instance, rng, actor_id,
+                        {
+                            "type": "check.resolved", "kind": "spell_attack",
+                            "actor_id": actor_id, "target_id": target_id,
+                            "rolls": list(rolls), "natural": roll,
+                            "advantage_mode": check_mode["mode"],
+                            "advantage_sources": check_mode["sources"],
+                            "modifier": bonus, "check_bonus": check_bonus,
+                            "check_bonus_rolls": check_bonus_rolls,
+                            "total": total, "target": target_ac,
+                            "success": succeeded, "critical": roll == 20,
+                        },
+                        "spell_attack", defer_positions, defer_seq,
+                        roll_id=self._roll_id(events, "spell_attack", actor_id),
+                        target_id=target_id, stamp_event=False,
+                    )
                 seeking: dict[str, Any] | None = None
                 if (
                     not succeeded
@@ -883,7 +913,7 @@ class CombatSpellResolutionMixin:
                         "reason": "sundering_consumed",
                     })
                     consumed_conditions.add((target_id, sundering_condition))
-                events.append({
+                spell_check_event = {
                     "type": "check.resolved", "kind": "spell_attack", "actor_id": actor_id,
                     **({"seeking": seeking} if seeking else {}),
                     "target_id": target_id, "rolls": rolls, "natural": roll,
@@ -900,7 +930,10 @@ class CombatSpellResolutionMixin:
                         }
                         if int(cover["armor_class_bonus"]) else {}
                     ),
-                })
+                }
+                if defer_seq is not None:
+                    self._deferred_stamp_check(rng, defer_seq, spell_check_event)
+                events.append(spell_check_event)
                 if succeeded:
                     # S0-EFFECT1 P4b：与命中触发法术共用同一个"效果项 → 伤害节点"。
                     damage_node = damage_node_for(
@@ -1256,7 +1289,6 @@ class CombatSpellResolutionMixin:
                     effect=effect, effect_items=effect_items, spell=spell,
                     slot_level=slot_level, rng=rng,
                     intent_id=str(intent.get("intent_id") or ""),
-                    heroic_allowed=len(target_ids) == 1,
                 )
                 events.extend(healing_events)
                 if restored:

@@ -19,7 +19,7 @@
 | 技能 | 18 | p9 | canonical 技能与对应属性 |
 | 标准语言 | 19 个语言实体 | p20 | 包含通用语与怪物/异界语言条目 |
 | 职业 | 12 | p28、31、36、41、47、49、53、57、61、64、70、77 | 一级核心特质、熟练、生命骰、装备和建议属性 |
-| 物种 | 9 | p84–86 | Dragonborn、Dwarf、Elf、Gnome、Goliath、Halfling、Human、Orc、Tiefling；合计 33 条特性行（29 个唯一 id），`locales/{zh-CN,en}/species/<id>.json` 的 `labels`/`descriptions` 覆盖全部特性名称与原创简介 |
+| 物种 | 9 | p84–86 | Dragonborn、Dwarf、Elf、Gnome、Goliath、Halfling、Human、Orc、Tiefling；合计 33 条特性行（29 个唯一 id），`locales/{zh-CN,en}/species/<id>.json` 的 `labels`/`descriptions` 覆盖全部特性名称与原创简介；`species[].trait_rules[]` 声明 27 条 deterministic / 6 条 guided（见下文“物种特性自动化边界”） |
 | 背景 | 4 | p83 | Acolyte、Criminal、Sage、Soldier |
 | 专长 | 21 | p87–88 | 起源 7、战斗风格 4、通用 3、史诗恩惠 7；每项在 `locales/{zh-CN,en}/feats/<id>.json` 有一句原创摘要（21/21） |
 | Magic Initiate 牧师选项 | 7 戏法、15 个 1 环法术 | p38 | 作为专长的受约束选择表保存 |
@@ -42,6 +42,25 @@
 | 法术描述正文 | 339（其中 103 条带升环段） | p99–319 | `content/spell_catalogs/srd_spell_descriptions.json` 从 dnd5eapi 的 2024 法术端点转录 SRD 5.2.1 法术描述全文（CC-BY-4.0，见 ATTRIBUTION）；`locales/zh-CN` 的 `descriptions` 是 DiceFrame 自译改编（339 键全覆盖），`locales/en` 是英文镜像 |
 | 短休与长休 | 2 | p185、p188 | HP、生命骰、法术位、专注、力竭和职业资源恢复 |
 | 装备文本目录 | 2 套（`srd_adventuring_gear` 86 条、`srd_tools` 36 条） | p93 起、p95 起 | 只读参考目录；`locales` overlay 目前未含该目录的正文翻译 |
+
+## 物种特性自动化边界
+
+- 规则来源：SRD 5.2.1 p84–86 的 33 条特性行（29 个唯一 id）。`species[].trait_rules[]` 是本快照新增的 canonical 可选声明字段（可为空数组或缺省）；每个规则行以 `source_ref = species:<species_id>:<rule_id>` 稳定寻址，等级门槛按角色总等级比较，选项条件读取既有 `species_choice_answers`，不新增玩家选择字段。
+- 终态计数：27 条 deterministic / 6 条 guided；物种实体等级取自身所有特性的最低档，因此龙裔、人类、兽人、提夫林为 deterministic，矮人、精灵、侏儒、歌利亚、半身人为 guided。该计数与 `docs/rulesets/dnd2024/AUTOMATION_COVERAGE.md` 和 `content/species/*.json` 一致。
+- deterministic 分布（按物种）：Dragonborn 5/5、Dwarf 3/4、Elf 4/5、Gnome 2/3、Goliath 2/3、Halfling 2/4、Human 3/3、Orc 3/3、Tiefling 3/3。
+- 6 条 guided 的剩余子句与后续依赖：
+
+| 特性（物种） | 已生效部分 | 剩余子句与真实阻塞点 | 所属后续线 |
+| --- | --- | --- | --- |
+| `stonecunning`（矮人） | 无 | 附赠动作获得 60 尺震颤感知 10 分钟，且必须位于或触碰岩石表面；`obscurement.SENSE_KINDS`/物种 `SENSE_CODES` 无震颤感知及其观察消费者，战术地形也无石质材质事实 | 震颤感知视觉 + 战术地形材质面 |
+| `trance`（精灵） | 无 | 无需睡眠、魔法不能令其入睡、4 小时出神长休保持意识；长休是原子操作，无休息时钟/睡眠状态与睡眠来源标签 | 角色级休息时长与睡眠状态子系统 |
+| `gnomish_lineage`（侏儒） | 森林侏儒 `minor_illusion` / `speak_with_animals` 的戏法与常备法术授予、施法属性选择 | 岩侏儒修复术/魔法伎俩造物：10 分钟施法造出 AC 5、1 HP 发条装置，最多 3 个、8 小时解体、附赠动作触碰激活并复现选定效果；无造物/临时物件实体、生命周期与他者激活 | 造物/临时物件子系统 |
+| `powerful_build`（歌利亚） | 结束受擒状态的属性检定优势 | 计算载重时视为大一级体型；引擎无载重/负重规则与消费者 | 载重/负重子系统 |
+| `halfling_nimbleness`（半身人） | 无 | 可穿越任何更大生物的空间但不能停在其内；通用移动门与寻路把占格一律视为不可通行，未建模“穿越生物空间” | 通用生物空间穿越/移动规则 |
+| `naturally_stealthy`（半身人） | 无 | 仅被至少大一级的生物遮蔽时也可躲藏；可见性/掩护/hide 前置只认光照、区域遮蔽与墙体/掩体，无“生物遮蔽/生物挡视线”事实 | 生物遮蔽/观察者视线子系统 |
+
+- 持久化与兼容：新增 canonical 可选字段仅两处（均可缺省、不升 `schema_version`）——`resources.species.<resource_id>`（`{current, maximum, source_ref}`，首次同步建满，成长/短休/长休按 `uses.recovery` 维护）与 `spellcasting.species_cantrips`（`rule_id -> "spell:<id>"`，仅高等精灵长休替换法师戏法）；非法引用 fail closed，旧档缺字段按空/默认读取。
+- 英雄激励不是物种特性条目（不改变 33/27/6 计数）：状态沿用既有 `heroic_inspiration`，新增 `dnd2024.heroic_inspiration.spent` 核销事件与可选 `heroic_inspiration_transfer` 溢出转赠决策，只服务玩家角色的 D20 检定窗口。
 
 ## 战斗来源与原创预设
 

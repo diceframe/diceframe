@@ -23,7 +23,7 @@
     {
       "id": "luck",
       "source_ref": "srd-5.2.1:p86:halfling",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "naturally_stealthy",
@@ -40,6 +40,16 @@
         {
           "kind": "save_advantage",
           "against_condition": "frightened"
+        }
+      ]
+    },
+    {
+      "id": "luck",
+      "trait_id": "luck",
+      "trigger": "d20_test",
+      "effects": [
+        {
+          "kind": "reroll_natural_one"
         }
       ]
     }

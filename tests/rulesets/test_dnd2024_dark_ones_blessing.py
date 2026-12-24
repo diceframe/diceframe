@@ -117,6 +117,25 @@ def start(engine, instance, enemies: list[dict], *, rolls=None, positions=None):
     }, SequenceRng(rolls))
     assert resolved["ok"], resolved
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"]
+    for _ in range(4):
+        combat = ruleset_runtime.state(instance)["combat"]
+        pending = [
+            decision for decision in combat.get("pending_decisions") or []
+            if decision.get("kind") == "check_window"
+            and decision.get("window_code") == "halfling_luck"
+        ]
+        if not pending:
+            break
+        version = int(ruleset_runtime.state(instance)["version"])
+        decision = pending[0]
+        declined = engine.resolve_intent(instance, {
+            "intent_id": f"decline-luck-{version}",
+            "type": "decision.resolve", "expected_version": version,
+            "submitted_by": str(decision.get("assigned_to") or ""),
+            "decision_id": decision["decision_id"], "option": "decline",
+        }, SequenceRng([]))
+        assert declined["ok"] is True, declined
+        assert engine.apply_batch(instance, declined["event_batch"])["applied"]
     combat = ruleset_runtime.state(instance)["combat"]
     assert combat["initiative"][0] == "player:gm"
     return combat

@@ -7,7 +7,8 @@ rows allowed to claim ``deterministic``.
 
 Each ``deterministic`` row must have a live mechanism today.  Human
 ``resourceful`` is deterministic since S2-HI, which landed Heroic Inspiration's
-complete consume/reroll/transfer path.  Later slices extend
+complete consume/reroll/transfer path; S5 adds Dragonborn Draconic Ancestry /
+Breath Weapon and Halfling Luck.  Later slices extend
 ``IMPLEMENTED_DETERMINISTIC_TRAITS`` as they land; the inventory and text
 coverage change only with the SRD bundle.
 """
@@ -94,6 +95,8 @@ EXPECTED_UNIQUE_TRAIT_COUNT = 29
 #: marked ``deterministic`` must be in this set, and every set member must
 #: still be backed by the declaration field checked below.
 IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
+    ("dragonborn", "draconic_ancestry"),
+    ("dragonborn", "breath_weapon"),
     ("dragonborn", "damage_resistance"),
     ("dragonborn", "darkvision_60"),
     ("dragonborn", "draconic_flight"),
@@ -109,6 +112,7 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("goliath", "giant_ancestry"),
     ("goliath", "large_form"),
     ("halfling", "brave"),
+    ("halfling", "luck"),
     ("human", "resourceful"),
     ("human", "skillful"),
     ("human", "versatile"),
@@ -138,6 +142,8 @@ TRAIT_RULE_MECHANISMS: dict[str, str | tuple[str, ...]] = {
     "giant_ancestry": "teleport",
     "resourceful": "grant_heroic_inspiration",
     "otherworldly_presence": "spell_grant",
+    "breath_weapon": "breath_weapon",
+    "luck": "reroll_natural_one",
 }
 
 
@@ -177,6 +183,38 @@ def _has_existing_mechanism(species: dict[str, Any], trait_id: str) -> bool:
             isinstance(choice, dict)
             and choice.get("count") == 1
             and choice.get("category") == "origin"
+        )
+    if trait_id == "draconic_ancestry":
+        rules = species.get("trait_rules")
+        if not isinstance(rules, list):
+            return False
+        covered: dict[str, set[str]] = {}
+        for rule in rules:
+            if not isinstance(rule, dict):
+                continue
+            when = rule.get("when_choice")
+            if (
+                not isinstance(when, dict)
+                or when.get("choice_id") != "draconic_ancestry"
+                or not when.get("option_id")
+            ):
+                continue
+            covered.setdefault(str(when["option_id"]), set()).update(
+                str(effect.get("kind") or "")
+                for effect in rule.get("effects") or []
+                if isinstance(effect, dict)
+            )
+        options = next(
+            (
+                [str(option) for option in spec.get("option_ids") or []]
+                for spec in species.get("choice_specs") or []
+                if isinstance(spec, dict) and spec.get("id") == "draconic_ancestry"
+            ),
+            [],
+        )
+        return bool(options) and all(
+            {"damage_resistance", "breath_weapon"} <= covered.get(option, set())
+            for option in options
         )
     rule_kinds = TRAIT_RULE_MECHANISMS.get(trait_id)
     if rule_kinds is not None:

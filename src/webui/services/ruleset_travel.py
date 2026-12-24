@@ -497,6 +497,16 @@ def _settle_camps(
     plan = planner(runtime, sheets, leg, f"travel-camp:{intent_id}")
     for member, sheet in plan["sheets"].items():
         instance.set_character_sheet(member, sheet)
+    # 营地长休与休息服务共用同一套溢出转赠后续：必须在角色卡写回之后登记，
+    # 才能看到其他队员最新的持有状态；每个营地各登记一次（同一 operation_id
+    # 的决策由 helper 幂等去重）。
+    registrar = getattr(runtime, "register_long_rest_heroic_inspiration_transfer", None)
+    if callable(registrar):
+        for rest in plan.get("rests") or []:
+            registrar(
+                instance, str(rest.get("uid") or ""), rest.get("before") or {},
+                "long", str(rest.get("operation_id") or ""),
+            )
     return {
         "windows": plan["camps"],
         "settled": plan["settled"],

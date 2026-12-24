@@ -397,7 +397,8 @@ def _decline_heroic_windows(engine, instance, events: list[dict]) -> list[dict]:
     while (
         events
         and events[-1]["type"] == "dnd2024.decision.pending"
-        and events[-1].get("kind") == "heroic_inspiration_reroll"
+        and events[-1].get("kind") == "check_window"
+        and events[-1].get("window_code") == "heroic_inspiration"
     ):
         window = events[-1]
         resolved = engine.resolve_intent(instance, {

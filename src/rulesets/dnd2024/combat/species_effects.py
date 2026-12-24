@@ -1,10 +1,12 @@
-"""Species trait active / triggered mechanics resolved by the combat engine (S3a).
+"""Species trait active and triggered mechanics resolved by the combat engine.
 
 The capability chain already knows how to price and declare a capability; this
 mixin turns the declared species rule's effect payload into the shared event
 vocabulary (a Temporary HP grant, a timed long effect, a footprint change) and
-answers the board-space question for ``large_form``.  It never names a species
-or trait id: every fact comes from the active rule's ``effects`` entry.
+answers the board-space question for ``large_form``.  Breath weapon validation
+and settlement reuse the spell area geometry in ``species_breath``.  It never
+names a species or trait id: every fact comes from the active rule's
+``effects`` entry.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Iterable
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.character.primitives import proficiency_bonus
 from src.engine.player_control import is_ai_controlled
+from src.localization.messages import t
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.species_rules import (
     SPECIES_RETALIATE_RANGE_FT,
@@ -24,6 +27,7 @@ from src.rulesets.dnd2024.character.species_rules import (
 )
 from src.rulesets.dnd2024.features.resources import effective_character_size
 
+from .attack_budget import spend_attack_budget, starts_new_attack_budget
 from .footprints import space_available, with_size_footprints
 from .primitives import (
     CombatIntentError,
@@ -44,7 +48,20 @@ from .spatial import (
     is_grid,
     normalize_positions,
 )
+from .species_breath import (
+    breath_area,
+    breath_area_effect,
+    breath_area_snapshot,
+    breath_targets,
+    validate_breath_area,
+)
 from .teleport import teleport_plan
+
+
+def _breath_intent_field(intent: dict[str, Any], key: str, default: Any = None) -> Any:
+    """Read one submitted capability field without duplicating key literals."""
+
+    return intent.get(key, default)
 
 
 def party_size_overrides(
@@ -162,6 +179,12 @@ class CombatSpeciesEffectsMixin:
         def _last_hostile_defeated(
             combat: dict[str, Any], target: dict[str, Any], damage: int,
         ) -> bool: ...
+        def _spend_action_resource(
+            self, combat: dict[str, Any], cost: str = "action", verb: str = "",
+        ) -> str: ...
+        def _relentless_rage_marker(
+            self, instance: Any, target: dict[str, Any],
+        ) -> dict[str, Any] | None: ...
         def _commit_hit_damage(
             self, instance: Any, combat: dict[str, Any],
             damage_event: dict[str, Any], rng: Any, *, attacker_id: str = "",
@@ -174,6 +197,9 @@ class CombatSpeciesEffectsMixin:
             target: dict[str, Any], damage_event: dict[str, Any], rng: Any,
             *, multiplier: float = 1.0,
         ) -> tuple[list[dict[str, Any]], int]: ...
+        _attack_cost_event: Any
+        _saving_throw_check: Any
+        _damage_instance_event: Any
 
     def _normalize_projected_state(
         self, instance: Any, state: dict[str, Any],
@@ -189,6 +215,143 @@ class CombatSpeciesEffectsMixin:
             self._feature_character(actor), capability.id, kind,
         )
         return effect
+
+    def _species_breath_weapon_profile(
+        self, actor: dict[str, Any], capability: Any,
+    ) -> dict[str, Any]:
+        return SpeciesTraitResolver(self.bundle).breath_weapon_profile(
+            self._feature_character(actor), capability.id,
+        ) or {}
+
+    def _validate_species_breath_weapon(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: Any, intent: dict[str, Any],
+    ) -> str:
+        """Reject a breath use missing a shape, placement or an attack.
+
+        Targets are not a client list: like an area spell, the player chooses
+        the shape and aim and the area geometry decides who is inside.
+        """
+
+        del instance
+        profile = self._species_breath_weapon_profile(actor, capability)
+        if not profile:
+            return t("rulesets.dnd2024.combat.engine.breath_weapon_unavailable")
+        shape = str(_breath_intent_field(intent, "shape", "") or "")
+        declared = [str(item) for item in (profile.get("shapes") or [])]
+        if not shape:
+            return t("rulesets.dnd2024.combat.engine.breath_weapon_shape_required")
+        effect = breath_area_effect(shape)
+        if shape not in declared or effect is None:
+            return t("rulesets.dnd2024.combat.engine.breath_weapon_shape_invalid")
+        if (
+            _breath_intent_field(intent, "target_id") is not None
+            or _breath_intent_field(intent, "target_ids") is not None
+        ):
+            return t(
+                "rulesets.dnd2024.combat.engine.breath_weapon_targets_not_taken"
+            )
+        actor_id = str(actor["actor_id"])
+        placement_error = validate_breath_area(combat, actor_id, effect, intent)
+        if placement_error:
+            return placement_error
+        economy = combat.get("economy") or {}
+        chosen = self._spend_action_resource(combat, verb="attack")
+        if starts_new_attack_budget(economy, chosen):
+            if int(economy.get(chosen, 0) or 0) < 1:
+                return t("rulesets.dnd2024.combat.engine.breath_weapon_attack_unavailable")
+        elif spend_attack_budget(economy, pact_weapon=False) is None:
+            return t("rulesets.dnd2024.combat.engine.breath_weapon_pact_only")
+        return ""
+
+    def _species_breath_weapon_events(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: Any, intent: dict[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]:
+        """One Attack-action replacement: DEX save vs 8+CON+PB, half on success.
+
+        The attack budget is paid through the same ``attack.spent`` event the
+        normal Attack action emits, so the action opens once and breath spends
+        exactly one of its attacks.  Each target rolls its own save and damage
+        instance; the shape and ancestry-bound type ride the events.
+        """
+
+        profile = self._species_breath_weapon_profile(actor, capability)
+        shape = str(_breath_intent_field(intent, "shape", "") or "")
+        effect = breath_area_effect(shape)
+        if not profile or effect is None:
+            raise CombatIntentError(
+                t("rulesets.dnd2024.combat.engine.breath_weapon_unavailable")
+            )
+        actor_id = str(actor["actor_id"])
+        try:
+            area = breath_area(self, combat, effect, intent, actor_id)
+            targets = breath_targets(self, instance, combat, area, actor_id)
+        except SpatialError as exc:
+            raise CombatIntentError(str(exc)) from None
+        area_snapshot = breath_area_snapshot(area)
+        con_modifier = ability_modifier(
+            int((actor.get("abilities") or {}).get("con", 10) or 10)
+        )
+        dc = 8 + con_modifier + int(actor.get("proficiency_bonus", 0) or 0)
+        dice = str(profile.get("dice") or "1d10")
+        damage_type = str(profile.get("damage_type") or "")
+        events: list[dict[str, Any]] = [
+            self._attack_cost_event(combat, actor, attack_action=True),
+        ]
+        defeated: set[str] = set()
+        for target_id in targets:
+            target = self._actor_view(instance, combat, target_id)
+            check = self._saving_throw_check(
+                instance, combat, target, target_id, "dex", dc, actor_id,
+                events, rng,
+            )
+            check.update({
+                "source_action": "breath_weapon",
+                "feature_id": capability.feature_id,
+                "rule_id": capability.id,
+                "breath_weapon_shape": shape,
+                "breath_weapon_area": deepcopy(area_snapshot),
+                "breath_weapon_damage_type": damage_type,
+                "breath_weapon_dice": dice,
+                "breath_weapon_dc": dc,
+            })
+            events.append(check)
+            damage_event, _amount = self._damage_instance_event(
+                dice, damage_type, target, False, rng,
+                half=bool(check.get("success")),
+            )
+            if damage_event is not None:
+                amount = int(damage_event.get("amount", 0) or 0)
+                relentless = self._relentless_rage_marker(instance, target)
+                if relentless:
+                    damage_event["relentless"] = relentless
+                damage_event.update({
+                    "source_actor_id": actor_id,
+                    "feature_id": capability.feature_id,
+                    "rule_id": capability.id,
+                    "source_action": "breath_weapon",
+                })
+                events.append(damage_event)
+                events.extend(self._concentration_events(
+                    instance, combat, target, amount, rng,
+                ))
+                hp_before = int(target.get("hp", 0) or 0)
+                if (
+                    target.get("kind") == "enemy"
+                    and hp_before > 0 and hp_before - amount <= 0
+                ):
+                    defeated.add(target_id.removeprefix("enemy:"))
+                    events.extend(self._enemy_zero_hp_feature_events(
+                        instance, combat, actor_id, target, amount,
+                    ))
+        living = {
+            enemy_id for enemy_id, enemy in (combat.get("enemies") or {}).items()
+            if int(enemy.get("hp", 0) or 0) > 0
+        }
+        if living and living.issubset(defeated):
+            events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
+        return events
 
     def _species_temp_hp_events(
         self, actor: dict[str, Any], capability: Any, rng: Any,
@@ -244,6 +407,7 @@ class CombatSpeciesEffectsMixin:
                 "expires_at": world_minutes(instance) + minutes,
                 "detail": {
                     "fly_speed": fly_speed,
+                    "speed_from": str(effect.get("speed_from") or "walk"),
                     "ends_on": ends_on,
                     "source_ref": capability.feature_id,
                     "rule_id": capability.id,
