@@ -129,8 +129,8 @@ def resume_plan(
     return deepcopy(plan)
 
 
-def server_hit_die_rolls(character: dict[str, Any], requested: Any) -> dict[str, list[int]]:
-    """Server-side Hit Die rolls for the counts a player submitted."""
+def validate_hit_die_counts(character: dict[str, Any], requested: Any) -> dict[str, int]:
+    """Check requested counts against the character's current Hit Point Dice."""
 
     if requested is None:
         return {}
@@ -141,9 +141,9 @@ def server_hit_die_rolls(character: dict[str, Any], requested: Any) -> dict[str,
     available = canonical.get("resources", {}).get("hit_dice", {})
     if not isinstance(available, dict):
         raise ValueError("character hit dice are missing")
-    rolls: dict[str, list[int]] = {}
+    counts: dict[str, int] = {}
     for die, raw_count in requested.items():
-        if isinstance(raw_count, bool):
+        if isinstance(raw_count, bool) or not isinstance(raw_count, (int, str)):
             raise ValueError(f"hit_dice.{die} must be a non-negative integer")
         try:
             count = int(raw_count)
@@ -157,8 +157,18 @@ def server_hit_die_rolls(character: dict[str, Any], requested: Any) -> dict[str,
             raise ValueError(f"invalid hit die {die}") from exc
         if sides < 2:
             raise ValueError(f"invalid hit die {die}")
-        rolls[str(die)] = [secrets.randbelow(sides) + 1 for _ in range(count)]
-    return rolls
+        counts[str(die)] = count
+    return counts
+
+
+def server_hit_die_rolls(character: dict[str, Any], requested: Any) -> dict[str, list[int]]:
+    """Server-side Hit Die rolls for the counts a player submitted."""
+
+    counts = validate_hit_die_counts(character, requested)
+    return {
+        die: [secrets.randbelow(int(die.removeprefix("d"))) + 1 for _ in range(count)]
+        for die, count in counts.items()
+    }
 
 
 def _logged_rest(character: dict[str, Any], operation_id: str) -> dict[str, Any] | None:

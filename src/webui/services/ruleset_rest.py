@@ -277,37 +277,6 @@ def _advance_rest_time(
         sweep(instance)
 
 
-def _validate_hit_dice_counts(character: dict[str, Any], requested: Any) -> dict[str, int]:
-    if requested is None:
-        return {}
-    if not isinstance(requested, dict):
-        raise ValueError("hit_dice must be a JSON object")
-    canonical = character.get("ruleset_character")
-    canonical = canonical if isinstance(canonical, dict) else character
-    available = canonical.get("resources", {}).get("hit_dice", {})
-    if not isinstance(available, dict):
-        raise ValueError("character hit dice are missing")
-    result: dict[str, int] = {}
-    for die, raw_count in requested.items():
-        if isinstance(raw_count, bool):
-            raise ValueError(f"hit_dice.{die} must be a non-negative integer")
-        try:
-            count = int(raw_count)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"hit_dice.{die} must be a non-negative integer") from exc
-        if count < 0 or count > int(available.get(die, -1)):
-            raise ValueError(f"not enough {die} Hit Point Dice")
-        try:
-            sides = int(str(die).removeprefix("d"))
-        except ValueError as exc:
-            raise ValueError(f"invalid hit die {die}") from exc
-        if sides < 2:
-            raise ValueError(f"invalid hit die {die}")
-        if count:
-            result[str(die)] = count
-    return result
-
-
 def _server_hit_die_rolls(character: dict[str, Any], requested: Any) -> dict[str, list[int]]:
     """Server-side Hit Die rolls, shared with per-character plan settlement."""
 
@@ -681,7 +650,7 @@ async def _resolve_live_party_authority(
             return _failure("REST_NOT_AVAILABLE", t("webui.services.ruleset_rest.hp_required"))
         try:
             hit_dice = (
-                _validate_hit_dice_counts(character, parsed.get("hit_dice"))
+                rest_plans.validate_hit_die_counts(character, parsed.get("hit_dice"))
                 if vote == "agree" and rest == "short" else {}
             )
         except ValueError as exc:

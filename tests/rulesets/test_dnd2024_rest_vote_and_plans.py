@@ -231,6 +231,22 @@ async def test_mixed_durations_stop_at_the_first_due_rest_and_settle_the_rest_la
 
 
 @pytest.mark.asyncio
+async def test_party_ballot_rejects_fractional_hit_die_counts(
+    professional_context,  # noqa: F811
+) -> None:
+    api, instance = _party(professional_context)
+    sheet = instance.get_character_sheet("gm")
+    die = next(iter(sheet["ruleset_character"]["resources"]["hit_dice"]))
+
+    response = await _vote(
+        api, "gm", "short", "agree", "fractional-dice", hit_dice={die: 0.5},
+    )
+
+    assert response["ok"] is False
+    assert _revision(instance, "gm") == 0
+
+
+@pytest.mark.asyncio
 async def test_interrupted_plan_keeps_remaining_time_and_can_resume(
     professional_context,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
