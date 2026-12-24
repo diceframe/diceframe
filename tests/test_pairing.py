@@ -237,6 +237,29 @@ async def test_claim_attempts_land_in_the_login_audit(tmp_path, monkeypatch):
     assert [entry["success"] for entry in entries] == [True, False]
 
 
+def test_pairing_codes_can_be_redeemed_at_capacity():
+    store = PairingCodeStore(max_pending=2)
+    first = store.issue()
+    second = store.issue()
+
+    assert not store.consume("")
+    assert store.consume(first.code)
+    assert not store.consume(first.code)
+    assert store.consume(second.code)
+
+
+def test_issuing_at_capacity_evicts_oldest_pairing_code():
+    store = PairingCodeStore(max_pending=2)
+    oldest = store.issue()
+    second = store.issue()
+    newest = store.issue()
+
+    assert store.pending_count == 2
+    assert not store.consume(oldest.code)
+    assert store.consume(second.code)
+    assert store.consume(newest.code)
+
+
 def test_pairing_codes_are_stored_only_as_digests():
     store = PairingCodeStore()
     code = store.issue().code

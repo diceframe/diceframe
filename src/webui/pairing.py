@@ -57,16 +57,16 @@ class PairingCodeStore:
     def _digest(code: str) -> str:
         return hashlib.sha256(code.strip().upper().encode("utf-8")).hexdigest()
 
-    def _purge(self, now: float) -> None:
+    def _purge_expired(self, now: float) -> None:
         for digest in [d for d, expires in self._codes.items() if expires <= now]:
             self._codes.pop(digest, None)
-        while len(self._codes) >= self.max_pending:
-            oldest = min(self._codes, key=lambda key: self._codes[key])
-            self._codes.pop(oldest, None)
 
     def issue(self) -> PairingCode:
         now = time.monotonic()
-        self._purge(now)
+        self._purge_expired(now)
+        while len(self._codes) >= self.max_pending:
+            oldest = min(self._codes, key=lambda key: self._codes[key])
+            self._codes.pop(oldest, None)
         code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(_CODE_LENGTH))
         self._codes[self._digest(code)] = now + self.ttl_seconds
         return PairingCode(
@@ -82,7 +82,7 @@ class PairingCodeStore:
         if not text:
             return False
         now = time.monotonic()
-        self._purge(now)
+        self._purge_expired(now)
         expires_at = self._codes.pop(self._digest(text), None)
         return expires_at is not None and expires_at > now
 
