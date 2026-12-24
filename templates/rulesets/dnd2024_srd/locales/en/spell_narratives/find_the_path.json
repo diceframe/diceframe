@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "find_the_path"
+  },
+  "fields": {
+    "summary": "Concentrating for up to 1 day, the caster learns the most direct route to a chosen destination; the field flow reserves it for GM confirmation."
+  }
+}

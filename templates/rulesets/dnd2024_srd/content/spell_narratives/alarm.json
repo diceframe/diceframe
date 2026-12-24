@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "spell_narrative",
+  "id": "alarm",
+  "source_ref": "srd-5.2.1:p107:alarm",
+  "automation_level": "guided",
+  "spell": "alarm",
+  "summary": "A ward over a chosen area warns when intruders enter; the field flow reserves the cast for GM confirmation before spending a slot or ritual time.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "auto_facts": []
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "continual_flame"
+  },
+  "fields": {
+    "summary": "A touch creates a steady flame that sheds bright light until dispelled; the field flow reserves it for GM confirmation (ruby dust consumed) and records a permanent light source."
+  }
+}

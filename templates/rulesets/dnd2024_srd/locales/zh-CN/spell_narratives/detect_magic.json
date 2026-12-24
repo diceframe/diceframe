@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "detect_magic"
+  },
+  "fields": {
+    "summary": "专注最多 10 分钟，感知附近的魔法；野外流程先预留待 GM 确认，并追踪专注时限。"
+  }
+}

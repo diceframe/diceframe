@@ -23,6 +23,8 @@ from typing import Any
 
 from src.rulesets.bundle import LOCALE_FIELDS, LoadedRulesetBundle
 
+from .narratives import validate_narrative_entities
+
 CATALOG_KIND = "spell_description_catalog"
 CATALOG_ID = "srd_spell_descriptions"
 
@@ -186,3 +188,7 @@ def validate_spell_descriptions(bundle: LoadedRulesetBundle) -> None:
             raise SpellDescriptionError(
                 f"spell description overlay must cover every spell; missing {missing[0]!r}"
             )
+    # Narrative spell declarations are spell content too; their contract is
+    # closed and references the same 339-spell catalog, so they are checked at
+    # the same load boundary.
+    validate_narrative_entities(bundle)

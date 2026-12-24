@@ -315,6 +315,9 @@ async def execute_intent_transaction(
                         "applied": False,
                         "replayed": False,
                         "pending_decision": deepcopy(resolved.get("pending_decision")),
+                        **({
+                            "reservation": deepcopy(resolved["reservation"]),
+                        } if resolved.get("reservation") is not None else {}),
                         "automatic_event_batches": [],
                         "automatic_results": [],
                         "resolved_event_batches": [],
@@ -329,6 +332,9 @@ async def execute_intent_transaction(
                         "applied": False,
                         "replayed": True,
                         "pending_decision": deepcopy(resolved.get("pending_decision")),
+                        **({
+                            "reservation": deepcopy(resolved["reservation"]),
+                        } if resolved.get("reservation") is not None else {}),
                         "automatic_event_batches": [],
                         "automatic_results": [],
                         "resolved_event_batches": [batch],
@@ -401,6 +407,9 @@ async def execute_intent_transaction(
                         resolved.get("replayed", False) or applied.get("replayed", False)
                     ),
                     "pending_decision": deepcopy(resolved.get("pending_decision")),
+                    **({
+                        "reservation": deepcopy(resolved["reservation"]),
+                    } if resolved.get("reservation") is not None else {}),
                     "automatic_event_batches": automatic_batches,
                     "automatic_results": automatic_results,
                     "resolved_event_batches": [batch, *expiry_batches, *automatic_batches],

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "light"
+  },
+  "fields": {
+    "summary": "Touching an object or a spot makes it shed bright light; the field flow reserves the cast for GM confirmation and records a light source for 1 hour."
+  }
+}

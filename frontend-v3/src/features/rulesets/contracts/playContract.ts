@@ -138,6 +138,10 @@ export interface RulesetCombatSpell {
   level?: number
   casting_time?: string
   mode?: string
+  /** Field narrative spell: submit a free reserve and wait for GM confirmation. */
+  narrative?: boolean
+  target_kind?: string
+  required_targets?: boolean
   shape?: string
   size_ft?: number
   length_ft?: number

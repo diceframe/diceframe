@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kind": "spell_narrative",
+  "id": "light",
+  "source_ref": "srd-5.2.1:p144:light",
+  "automation_level": "guided",
+  "spell": "light",
+  "summary": "Touching an object or a spot makes it shed bright light; the field flow reserves the cast for GM confirmation and records a light source for 1 hour.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "auto_facts": [
+    {
+      "slot": "scene.light_sources",
+      "target": "declared",
+      "id": "light",
+      "value": {
+        "label": "Light",
+        "radius_ft": 20,
+        "level": "bright",
+        "ref": "spell:light",
+        "duration_from": "catalog"
+      }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "identify"
+  },
+  "fields": {
+    "summary": "A short ritual touches an object to learn its properties; the field flow reserves the reading for GM confirmation (a 100+ GP pearl, not consumed)."
+  }
+}

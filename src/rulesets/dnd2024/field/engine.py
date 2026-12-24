@@ -48,6 +48,7 @@ from ..features.attack_declarations import validate_uses
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
+from ..spells.narratives import narrative_entry, narrative_spell_ids
 from ..spells.ritual import can_cast_as_ritual, spellbook_refs
 from ..timeunits import (
     SECONDS_PER_ROUND,
@@ -66,6 +67,23 @@ from .expiry import (
 )
 from .facts import reduce_scene_event, scene_intent_events, validate_scene_intent
 from .facts_schema import SCENE_INTENT_TYPES, SceneFactError
+from .narratives import (
+    MAX_PENDING,
+    MAX_REASON,
+    NarrativeRefusal,
+    auto_facts_snapshot,
+    confirmed_event,
+    material_check,
+    narrative_fact_events,
+    pending_count,
+    reduce_narrative_event,
+    rejected_event,
+    reservation_id_for,
+    reservation_record,
+    reserved_event,
+    resolve_confirmed_facts,
+    validate_declarations,
+)
 from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
@@ -258,6 +276,7 @@ class Dnd2024FieldMixin:
             spell_effects=self.catalog.spell_effects,
             spells=self.spells,
             capabilities=self._field_capability_table(),
+            narrative_spells=narrative_spell_ids(self.bundle),
         )
         if decision.kind == UNSUPPORTED and decision.reason == "intent_type_unsupported":
             # Not a field intent and not hostile: combat.start, encounter.*,
@@ -331,6 +350,14 @@ class Dnd2024FieldMixin:
             raise CombatIntentError(
                 f"state version conflict: expected {expected}, current {current}"
             )
+        if str(intent.get("type") or "") == "cast_spell":
+            early_entry = narrative_entry(self.bundle, str(intent.get("spell_ref") or ""))
+            if early_entry is not None and intent.get("narrative_stage") in {"confirm", "reject"}:
+                # GM confirmation / rejection is submitted by the GM on behalf
+                # of the reserving player's actor, so it bypasses the actor
+                # ownership gate and enforces its own GM-only check.
+                self._validate_field_narrative_resolution(instance, state, intent, early_entry)
+                return
         combat = state["combat"]
         actor_id = str(intent.get("actor_id") or "")
         kind, raw_id = actor_kind(actor_id)
@@ -363,9 +390,16 @@ class Dnd2024FieldMixin:
         normalized = _field_normalized_intent(intent, actor_id)
         intent_type = str(intent.get("type") or "")
         if intent_type == "cast_spell":
-            self._validate_field_cast(
-                instance, combat, normalized, actor, canonical, decision,
-            )
+            entry = narrative_entry(self.bundle, str(normalized.get("spell_ref") or ""))
+            if entry is not None:
+                self._validate_field_narrative_reserve(
+                    instance, state, combat, normalized, actor, canonical, entry,
+                    decision,
+                )
+            else:
+                self._validate_field_cast(
+                    instance, combat, normalized, actor, canonical, decision,
+                )
         elif intent_type == "class_capability":
             self._validate_field_capability(instance, combat, normalized, actor)
         else:
@@ -444,7 +478,8 @@ class Dnd2024FieldMixin:
 
     def _validate_field_cast(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-        actor: dict[str, Any], canonical: dict[str, Any], decision: ScopeDecision,
+        actor: dict[str, Any], canonical: dict[str, Any],
+        decision: ScopeDecision | None = None,
     ) -> None:
         spell_ref = str(intent.get("spell_ref") or "")
         spell = self.spells.get(spell_ref)
@@ -464,6 +499,14 @@ class Dnd2024FieldMixin:
         if error:
             raise CombatIntentError(error)
         effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        if effect is not None and any(
+            intent.get(key) is not None
+            for key in ("narrative_stage", "declarations", "confirmed_facts", "reservation_id")
+        ):
+            raise _FieldRefusal(
+                "narrative_stage_invalid",
+                "narrative fields are only valid for narrative spells",
+            )
         ritual = _field_ritual_flag(intent)
         if ritual:
             self._validate_field_ritual(
@@ -543,6 +586,7 @@ class Dnd2024FieldMixin:
         if (
             bool(spell.get("concentration")) and effect is None
             and minutes_for_narrative(spell) is None
+            and not narrative_is_permanent(spell)
         ):
             raise _FieldRefusal(
                 FIELD_ACTION_UNSUPPORTED,
@@ -581,6 +625,109 @@ class Dnd2024FieldMixin:
             allowed_types = effect.get("target_creature_types")
             if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
                 raise CombatIntentError("the spell target's creature type is not eligible")
+
+    # -- narrative spell reservations -------------------------------------
+
+    def _validate_field_narrative_reserve(
+        self, instance: Any, state: dict[str, Any], combat: dict[str, Any],
+        intent: dict[str, Any], actor: dict[str, Any], canonical: dict[str, Any],
+        entry: dict[str, Any], decision: ScopeDecision,
+    ) -> None:
+        stage = intent.get("narrative_stage")
+        if stage is None:
+            raise _FieldRefusal(
+                "narrative_stage_required",
+                "narrative spells require narrative_stage (reserve, confirm or reject)",
+            )
+        if stage != "reserve":
+            raise _FieldRefusal(
+                "narrative_stage_invalid",
+                "this submission path only reserves narrative spells",
+            )
+        self._validate_field_cast(instance, combat, intent, actor, canonical, decision)
+        try:
+            validate_declarations(entry, intent)
+        except NarrativeRefusal as exc:
+            raise _FieldRefusal(exc.code, exc.message) from None
+        if pending_count(state) >= MAX_PENDING:
+            raise _FieldRefusal(
+                "narrative_reservations_full",
+                "there are too many pending narrative reservations in this game",
+            )
+
+    def _validate_field_narrative_resolution(
+        self, instance: Any, state: dict[str, Any], intent: dict[str, Any],
+        entry: dict[str, Any],
+    ) -> None:
+        gm_uid = str(getattr(instance, "gm_uid", "") or "")
+        if str(intent.get("submitted_by") or "") != gm_uid:
+            raise _FieldRefusal(
+                "narrative_gm_only",
+                "only the GM can confirm or reject a narrative reservation",
+            )
+        reservation_id = str(intent.get("reservation_id") or "")
+        if not reservation_id:
+            raise _FieldRefusal("reservation_missing", "reservation_id is required")
+        record = reservation_record(state, reservation_id)
+        if record is None:
+            raise _FieldRefusal("reservation_missing", "the narrative reservation does not exist")
+        if str(record.get("status") or "") != "pending":
+            raise _FieldRefusal(
+                "reservation_not_pending", "this narrative reservation is no longer pending",
+            )
+        if str(intent.get("actor_id") or "") != str(record.get("actor_id") or ""):
+            raise _FieldRefusal("reservation_mismatch", "actor_id does not match the reservation")
+        if str(intent.get("spell_ref") or "") != str(record.get("spell_ref") or ""):
+            raise _FieldRefusal("reservation_mismatch", "spell_ref does not match the reservation")
+        stage = str(intent.get("narrative_stage") or "")
+        if stage == "reject":
+            reason = intent.get("reason")
+            if reason is not None and (
+                not isinstance(reason, str) or len(reason.strip()) > MAX_REASON
+            ):
+                raise _FieldRefusal(
+                    "narrative_reason_invalid",
+                    f"reason must be a string of at most {MAX_REASON} characters",
+                )
+            return
+        requested_slot = intent.get("slot_level")
+        if (
+            isinstance(requested_slot, bool) or not isinstance(requested_slot, int)
+            or requested_slot != int(record.get("slot_level") or 0)
+        ):
+            raise _FieldRefusal("reservation_mismatch", "slot_level does not match the reservation")
+        if bool(intent.get("ritual")) != bool(record.get("ritual")):
+            raise _FieldRefusal("reservation_mismatch", "ritual does not match the reservation")
+        if record.get("material_check") == "needs_gm" and intent.get("material_confirmed") is not True:
+            raise _FieldRefusal(
+                "material_not_confirmed",
+                "the GM must confirm that the spell's material is available",
+            )
+        spell = self.spells.get(str(record.get("spell_ref") or ""))
+        if not isinstance(spell, dict):
+            raise _FieldRefusal("reservation_mismatch", "the reserved spell is unknown")
+        try:
+            resolve_confirmed_facts(
+                record, spell, str(entry.get("id") or ""), intent.get("confirmed_facts"),
+            )
+        except NarrativeRefusal as exc:
+            raise _FieldRefusal(exc.code, exc.message) from None
+        actor_id = str(record.get("actor_id") or "")
+        combat = state["combat"]
+        actor = self._actor_view(instance, combat, actor_id)
+        canonical = self._canonical_for_actor(instance, actor_id)
+        if not field_action_eligible(self.catalog.conditions, canonical):
+            raise CombatIntentError(
+                "the actor cannot take field actions while dead, at 0 HP, or incapacitated"
+            )
+        synthetic = {
+            "type": "cast_spell", "actor_id": actor_id,
+            "spell_ref": str(record.get("spell_ref") or ""),
+            "slot_level": int(record.get("slot_level") or 0),
+            "ritual": bool(record.get("ritual")),
+            "target_ids": [str(item) for item in (intent.get("target_ids") or [])],
+        }
+        self._validate_field_cast(instance, combat, synthetic, actor, canonical)
 
     # -- resolution -------------------------------------------------------
 
@@ -636,6 +783,7 @@ class Dnd2024FieldMixin:
         normalized = _field_normalized_intent(intent, actor_id)
         time_cost_seconds: int | None = SECONDS_PER_ROUND
         clock_offset_minutes = 0
+        reservation_result: dict[str, Any] | None = None
         if intent_type in SCENE_INTENT_TYPES:
             events.extend(scene_intent_events(
                 instance, normalized, clock_minutes=self._logical_minutes(instance),
@@ -644,33 +792,54 @@ class Dnd2024FieldMixin:
         elif intent_type == "cast_spell":
             spell_ref = str(normalized.get("spell_ref") or "")
             spell = self.spells.get(spell_ref) or {}
-            ritual = bool(normalized.get("ritual"))
-            base = casting_time_to_seconds(str(spell.get("casting_time") or ""))
-            if base is None:  # pragma: no cover - validation guards this
-                raise CombatIntentError("casting time cannot be scheduled out of combat")
-            time_cost_seconds = base + (RITUAL_SURCHARGE_SECONDS if ritual else 0)
-            # The service advances the world clock by this many minutes in the
-            # same transaction; a deadline runs from when the cast *finishes*.
-            clock_offset_minutes = action_clock_advance_minutes(time_cost_seconds)
-            effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
-            if effect is None:
-                events.extend(self._field_narrative_events(
-                    instance, combat, normalized,
-                    clock_offset_minutes=clock_offset_minutes,
-                ))
-            elif revive_definition(spell_ref) is not None:
-                events.extend(self._field_revive_events(instance, combat, normalized))
+            entry = narrative_entry(self.bundle, spell_ref)
+            if entry is not None:
+                stage = str(normalized.get("narrative_stage") or "")
+                if stage == "reserve":
+                    reserve_events, reservation_result = self._field_narrative_reserve(
+                        instance, combat, normalized, entry,
+                    )
+                    events.extend(reserve_events)
+                    time_cost_seconds = None
+                elif stage == "reject":
+                    events.extend(self._field_narrative_reject(instance, normalized))
+                    time_cost_seconds = None
+                else:
+                    base = casting_time_to_seconds(str(spell.get("casting_time") or ""))
+                    if base is None:  # pragma: no cover - validation guards this
+                        raise CombatIntentError("casting time cannot be scheduled out of combat")
+                    ritual = bool(normalized.get("ritual"))
+                    time_cost_seconds = base + (RITUAL_SURCHARGE_SECONDS if ritual else 0)
+                    # The service advances the world clock by this many minutes
+                    # in the same transaction; a deadline runs from cast finish.
+                    clock_offset_minutes = action_clock_advance_minutes(time_cost_seconds)
+                    events.extend(self._field_narrative_confirm(
+                        instance, combat, normalized, entry,
+                        clock_offset_minutes=clock_offset_minutes,
+                    ))
             else:
-                events.extend(self._spell_events(instance, combat, normalized, rng))
-            slot_level = (
-                0 if ritual else int(normalized.get("slot_level", spell["level"]) or 0)
-            )
-            stamp_field_expiry(
-                events,
-                now_minute=self._logical_minutes(instance) + clock_offset_minutes,
-                spell_ref=spell_ref, spell=spell, effect=effect,
-                slot_level=slot_level,
-            )
+                ritual = bool(normalized.get("ritual"))
+                base = casting_time_to_seconds(str(spell.get("casting_time") or ""))
+                if base is None:  # pragma: no cover - validation guards this
+                    raise CombatIntentError("casting time cannot be scheduled out of combat")
+                time_cost_seconds = base + (RITUAL_SURCHARGE_SECONDS if ritual else 0)
+                # The service advances the world clock by this many minutes in the
+                # same transaction; a deadline runs from when the cast *finishes*.
+                clock_offset_minutes = action_clock_advance_minutes(time_cost_seconds)
+                effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+                if revive_definition(spell_ref) is not None:
+                    events.extend(self._field_revive_events(instance, combat, normalized))
+                else:
+                    events.extend(self._spell_events(instance, combat, normalized, rng))
+                slot_level = (
+                    0 if ritual else int(normalized.get("slot_level", spell["level"]) or 0)
+                )
+                stamp_field_expiry(
+                    events,
+                    now_minute=self._logical_minutes(instance) + clock_offset_minutes,
+                    spell_ref=spell_ref, spell=spell, effect=effect,
+                    slot_level=slot_level,
+                )
         elif intent_type == "class_capability":
             events.extend(self._class_capability_events(instance, combat, normalized, rng))
         else:
@@ -690,7 +859,7 @@ class Dnd2024FieldMixin:
             "events": events,
             "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
         }
-        return {
+        result: dict[str, Any] = {
             "ok": True,
             "event_batch": batch,
             "pending_decision": None,
@@ -698,29 +867,100 @@ class Dnd2024FieldMixin:
                 None if time_cost_seconds is None else int(time_cost_seconds)
             ),
         }
+        if reservation_result is not None:
+            result["reservation"] = deepcopy(reservation_result)
+        return result
 
-    def _field_narrative_events(
+    def _field_narrative_reserve(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-        *, clock_offset_minutes: int = 0,
-    ) -> list[dict[str, Any]]:
-        """Undeclared utility spells: pay the resource, narrate, keep the clock."""
+        entry: dict[str, Any],
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Record a free reservation and snapshot the facts the GM will see."""
 
+        actor_id = str(intent["actor_id"])
+        spell_ref = str(intent["spell_ref"])
+        spell = self.spells.get(spell_ref)
+        if not isinstance(spell, dict):
+            raise CombatIntentError("spell does not exist in the ruleset")
+        ritual = bool(intent.get("ritual"))
+        slot_level = 0 if ritual else int(intent.get("slot_level", spell["level"]) or 0)
+        actor = self._actor_view(instance, combat, actor_id)
+        canonical = self._canonical_for_actor(instance, actor_id)
+        try:
+            declarations = validate_declarations(entry, intent)
+        except NarrativeRefusal as exc:
+            raise CombatIntentError(exc.message) from None
+        now = self._logical_minutes(instance)
+        auto_facts = auto_facts_snapshot(
+            self.bundle, entry, spell, actor=actor, canonical=canonical,
+            instance=instance, now_minute=now, slot_level=slot_level,
+            ritual=ritual, declarations=declarations,
+        )
+        record: dict[str, Any] = {
+            "reservation_id": reservation_id_for(str(intent.get("intent_id") or "")),
+            "actor_id": actor_id,
+            "spell_ref": spell_ref,
+            "slot_level": slot_level,
+            "ritual": ritual,
+            "declarations": declarations,
+            "auto_facts": auto_facts,
+            "material_check": material_check(
+                self.bundle, spell, actor, canonical, instance,
+            ),
+            "created_at_minute": now,
+            "status": "pending",
+        }
+        return [reserved_event(record)], record
+
+    def _field_narrative_reject(
+        self, instance: Any, intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        record = reservation_record(
+            self.read_state(instance), str(intent.get("reservation_id") or ""),
+        )
+        if record is None:  # pragma: no cover - validation guards this
+            raise CombatIntentError("the narrative reservation does not exist")
+        return [rejected_event(
+            record, reason=str(intent.get("reason") or ""),
+            rejected_at_minute=self._logical_minutes(instance),
+        )]
+
+    def _field_narrative_confirm(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        entry: dict[str, Any], *, clock_offset_minutes: int = 0,
+    ) -> list[dict[str, Any]]:
         actor_id = str(intent["actor_id"])
         spell_ref = str(intent["spell_ref"])
         spell = self.spells.get(spell_ref)
         if not isinstance(spell, dict):  # pragma: no cover - validation guards this
             raise CombatIntentError("spell does not exist in the ruleset")
-        ritual = bool(intent.get("ritual"))
-        slot_level = 0 if ritual else int(intent.get("slot_level", spell["level"]) or 0)
-        target_ids = _field_target_ids(intent, actor_id)
-        events: list[dict[str, Any]] = []
-        actor_view = self._actor_view(instance, combat, actor_id)
+        reservation_id = str(intent.get("reservation_id") or "")
+        record = reservation_record(self.read_state(instance), reservation_id)
+        if record is None:  # pragma: no cover - validation guards this
+            raise CombatIntentError("the narrative reservation does not exist")
+        try:
+            facts, deviations = resolve_confirmed_facts(
+                record, spell, str(entry.get("id") or ""), intent.get("confirmed_facts"),
+            )
+        except NarrativeRefusal as exc:
+            raise CombatIntentError(exc.message) from None
+        now = self._logical_minutes(instance)
+        ritual = bool(record.get("ritual"))
+        slot_level = int(record.get("slot_level") or 0)
+        actor = self._actor_view(instance, combat, actor_id)
+        canonical = self._canonical_for_actor(instance, actor_id)
+        events: list[dict[str, Any]] = [confirmed_event(
+            record, deviations=deviations,
+            material_confirmed=bool(intent.get("material_confirmed")),
+            confirmed_at_minute=now,
+            confirmed_facts=(facts if intent.get("confirmed_facts") is not None else None),
+        )]
         if not ritual:
-            caster = spell_caster(actor_view, spell_ref)
+            caster = spell_caster(actor, spell_ref)
             events.extend(spell_cost_events(caster, spell, slot_level))
+        target_ids = _field_target_ids(intent, actor_id)
         if bool(spell.get("concentration")):
-            canonical = deepcopy(self._canonical_for_actor(instance, actor_id))
-            if concentration_holder(canonical).get("concentration"):
+            if concentration_holder(deepcopy(canonical)).get("concentration"):
                 events.append({
                     "type": "dnd2024.concentration.ended", "actor_id": actor_id,
                     "reason": "new_concentration_spell",
@@ -731,20 +971,18 @@ class Dnd2024FieldMixin:
             }
             minutes = minutes_for_narrative(spell)
             if minutes is None:
-                # A permanent duration (Until dispelled) has no deadline to
-                # stamp; a concentration with no parsable length is still a
-                # refusal -- guessing "forever" would make it never end.
-                if not narrative_is_permanent(spell):
+                if not narrative_is_permanent(spell):  # pragma: no cover - validated
                     raise CombatIntentError("concentration has no world-clock duration")
             else:
                 started["expires_at_minute"] = (
-                    self._logical_minutes(instance) + int(clock_offset_minutes) + minutes
+                    now + int(clock_offset_minutes) + minutes
                 )
             events.append(started)
         cast_event: dict[str, Any] = {
             "type": "dnd2024.spell.cast", "actor_id": actor_id,
             "spell_ref": spell_ref, "slot_level": slot_level,
             "target_ids": target_ids, "context": "field",
+            "reservation_id": reservation_id,
         }
         if ritual:
             cast_event["ritual"] = True
@@ -752,8 +990,21 @@ class Dnd2024FieldMixin:
         events.append({
             "type": "dnd2024.spell.narrative", "actor_id": actor_id,
             "spell_ref": spell_ref, "slot_level": slot_level,
-            "resolution": "narrative",
+            "reservation_id": reservation_id, "resolution": "narrative",
         })
+        declarations = record.get("declarations")
+        scene_id = "current"
+        if isinstance(declarations, list) and declarations and isinstance(declarations[0], dict):
+            scene_id = str(declarations[0].get("scene") or "current")
+        try:
+            events.extend(narrative_fact_events(
+                facts, spell_ref=spell_ref, spell=spell,
+                reservation_id=reservation_id, caster_id=actor_id,
+                target_ids=target_ids, now_minute=now,
+                clock_offset_minutes=clock_offset_minutes, scene_id=scene_id,
+            ))
+        except NarrativeRefusal as exc:
+            raise CombatIntentError(exc.message) from None
         return events
 
     def _field_revive_events(
@@ -793,6 +1044,13 @@ class Dnd2024FieldMixin:
         event_type = str(event.get("type") or "")
         if event_type.startswith("dnd2024.scene.") and reduce_scene_event(snapshot, event):
             return
+        if event_type in {
+            "dnd2024.spell.narrative_reserved",
+            "dnd2024.spell.narrative_confirmed",
+            "dnd2024.spell.narrative_rejected",
+        }:
+            if reduce_narrative_event(snapshot, event):
+                return
         if event_type == "dnd2024.spell.narrative":
             return
         if (

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "spell_narrative",
+  "id": "identify",
+  "source_ref": "srd-5.2.1:p142:identify",
+  "automation_level": "guided",
+  "spell": "identify",
+  "summary": "A short ritual touches an object to learn its properties; the field flow reserves the reading for GM confirmation (a 100+ GP pearl, not consumed).",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "auto_facts": []
+}

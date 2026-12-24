@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "find_the_path"
+  },
+  "fields": {
+    "summary": "专注最多 1 天，获知通往指定目的地最直接的路线；野外流程先预留待 GM 确认。"
+  }
+}

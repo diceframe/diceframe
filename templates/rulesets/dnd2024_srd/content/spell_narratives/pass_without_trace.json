@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "spell_narrative",
+  "id": "pass_without_trace",
+  "source_ref": "srd-5.2.1:p151:pass_without_trace",
+  "automation_level": "guided",
+  "spell": "pass_without_trace",
+  "summary": "For up to 1 hour of concentration the caster leaves no tracks or scent; the field flow reserves it for GM confirmation and tracks concentration.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "auto_facts": []
+}

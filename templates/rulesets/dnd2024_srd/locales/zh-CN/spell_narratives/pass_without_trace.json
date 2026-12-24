@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "pass_without_trace"
+  },
+  "fields": {
+    "summary": "专注最多 1 小时，不留下足迹或气味；野外流程先预留待 GM 确认，并追踪专注时限。"
+  }
+}

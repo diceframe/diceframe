@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kind": "spell_narrative",
+  "id": "continual_flame",
+  "source_ref": "srd-5.2.1:p119:continual_flame",
+  "automation_level": "guided",
+  "spell": "continual_flame",
+  "summary": "A touch creates a steady flame that sheds bright light until dispelled; the field flow reserves it for GM confirmation (ruby dust consumed) and records a permanent light source.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "auto_facts": [
+    {
+      "slot": "scene.light_sources",
+      "target": "declared",
+      "id": "continual_flame",
+      "value": {
+        "label": "Continual Flame",
+        "radius_ft": 20,
+        "level": "bright",
+        "ref": "spell:continual_flame",
+        "duration_from": "catalog"
+      }
+    }
+  ]
+}

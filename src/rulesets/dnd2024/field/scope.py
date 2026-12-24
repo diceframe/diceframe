@@ -39,6 +39,9 @@ UNSUPPORTED = "unsupported"
 #: Stable snake_case error codes promised to clients (never legacy UPPER_SNAKE).
 HOSTILE_ACTION_REQUIRES_COMBAT = "hostile_action_requires_combat"
 FIELD_ACTION_UNSUPPORTED = "field_action_unsupported"
+#: A spell with no declared effect is only castable out of combat when it has
+#: an explicit ``spell_narrative`` entry; the old catch-all channel is gone.
+SPELL_NOT_DECLARED_FOR_FIELD = "spell_not_declared_for_field"
 
 #: The only intent types the field engine accepts.  Empty here means refused.
 FIELD_INTENT_TYPES = frozenset({"cast_spell", "class_capability", "activate_item"})
@@ -211,6 +214,7 @@ def _classify_targets(intent: Mapping[str, Any]) -> ScopeDecision | None:
 
 def _classify_cast_spell(
     intent: Mapping[str, Any], *, spell_effects: Any, spells: Any,
+    narrative_spells: frozenset[str] | None = None,
 ) -> ScopeDecision:
     spell_ref = intent.get("spell_ref")
     if not isinstance(spell_ref, str) or not spell_ref.strip():
@@ -224,7 +228,11 @@ def _classify_cast_spell(
         return _unsupported("reaction_not_available_out_of_combat")
     effect = _lookup(spell_effects, bare, spell_ref, f"spell:{bare}")
     if effect is None:
-        return _field("spell_narrative")
+        if narrative_spells and bare in narrative_spells:
+            return _field("spell_narrative")
+        return ScopeDecision(
+            UNSUPPORTED, SPELL_NOT_DECLARED_FOR_FIELD, "spell_not_declared_for_field",
+        )
     if not isinstance(effect, Mapping):
         return _unsupported("spell_effect_malformed")
     mode = effect.get("mode")
@@ -286,6 +294,7 @@ def classify(
     spell_effects: Any,
     spells: Any,
     capabilities: Any,
+    narrative_spells: frozenset[str] | None = None,
 ) -> ScopeDecision:
     """Classify one out-of-combat intent.
 
@@ -293,6 +302,8 @@ def classify(
     ``spells`` is either a mapping or a catalog exposing ``get(spell_ref)``;
     ``capabilities`` maps capability ids to declarations (objects or dicts)
     exposing ``actions``, ``target_kind`` and ``requires_hostile_target``.
+    ``narrative_spells`` is the set of bare spell ids with an explicit
+    ``spell_narrative`` entry; ``None`` means the empty set (fail closed).
 
     The return value is always a :class:`ScopeDecision`; callers must branch on
     ``decision.kind`` (or ``decision.allowed``) rather than parsing ``reason``.
@@ -319,7 +330,10 @@ def classify(
         return target_decision
 
     if intent_type == "cast_spell":
-        return _classify_cast_spell(intent, spell_effects=spell_effects, spells=spells)
+        return _classify_cast_spell(
+            intent, spell_effects=spell_effects, spells=spells,
+            narrative_spells=narrative_spells,
+        )
     if intent_type == "class_capability":
         return _classify_capability(intent, capabilities=capabilities)
     return _classify_item(intent)

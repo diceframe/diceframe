@@ -17,6 +17,7 @@ from typing import Any
 from ..combat.capability_projection import project_capability_action
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.casting import free_cast_resource
+from ..spells.narratives import narrative_entry, narrative_spell_ids
 from ..spells.ritual import ritual_capable_refs, spellbook_refs
 from .eligibility import field_action_eligible
 from .expiry import (
@@ -110,6 +111,7 @@ def _field_spell_rows(
     engine: Any, instance: Any, actor: dict[str, Any], canonical: dict[str, Any],
 ) -> list[dict[str, Any]]:
     capabilities = engine._field_capability_table()
+    narrative_spells = narrative_spell_ids(engine.bundle)
     ritual = _ritual_refs(engine, actor, canonical)
     rows: list[dict[str, Any]] = []
     economy = {"action": 1, "bonus_action": 1, "reaction": 1}
@@ -122,6 +124,7 @@ def _field_spell_rows(
             spell_effects=engine.catalog.spell_effects,
             spells=engine.spells,
             capabilities=capabilities,
+            narrative_spells=narrative_spells,
         )
         if not decision.allowed:
             continue
@@ -160,9 +163,15 @@ def _field_spell_rows(
             spell_effects=engine.catalog.spell_effects,
             spells=engine.spells,
             capabilities=capabilities,
+            narrative_spells=narrative_spells,
         )
         if not decision.allowed:
             continue
+        entry = narrative_entry(engine.bundle, spell_ref)
+        if entry is None:
+            continue
+        raw_targets = entry.get("targets")
+        targets: dict[str, Any] = raw_targets if isinstance(raw_targets, dict) else {}
         is_ritual = spell_ref in ritual
         prepared = set(actor.get("spell_refs") or ())
         # A prepared ritual spell keeps both routes: its normal slot cast and
@@ -189,6 +198,9 @@ def _field_spell_rows(
             "casting_time": spell["casting_time"],
             "available_slot_levels": levels,
             "mode": "narrative",
+            "narrative": True,
+            "target_kind": str(targets.get("kind") or "object"),
+            "required_targets": bool(targets.get("required")),
             "target_side": "ally",
             "target_count": 1,
             **({"ritual": True, "ritual_only": levels == [0]} if is_ritual else {}),
@@ -216,6 +228,7 @@ def field_available_intents(
     economy = {"action": 1, "bonus_action": 1, "reaction": 1}
     actions: list[dict[str, Any]] = []
     capabilities = engine._field_capability_table()
+    narrative_spells = narrative_spell_ids(engine.bundle)
 
     spells = _field_spell_rows(engine, instance, actor, canonical)
     if spells:
@@ -235,6 +248,7 @@ def field_available_intents(
                 spell_effects=engine.catalog.spell_effects,
                 spells=engine.spells,
                 capabilities=capabilities,
+                narrative_spells=narrative_spells,
             ).allowed
         ]
         if allowed_items:
@@ -251,6 +265,7 @@ def field_available_intents(
             spell_effects=engine.catalog.spell_effects,
             spells=engine.spells,
             capabilities=capabilities,
+            narrative_spells=narrative_spells,
         )
         if not decision.allowed:
             continue

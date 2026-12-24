@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "disguise_self"
+  },
+  "fields": {
+    "summary": "A one-hour illusion changes the caster's appearance and belongings; the field flow reserves it for GM confirmation and records a long effect on the caster."
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "light"
+  },
+  "fields": {
+    "summary": "触碰一处物件或位置使其发出亮光；野外流程先预留待 GM 确认，确认后写入持续 1 小时的光源事实。"
+  }
+}

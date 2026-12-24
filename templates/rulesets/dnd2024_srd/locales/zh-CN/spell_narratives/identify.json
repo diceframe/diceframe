@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "identify"
+  },
+  "fields": {
+    "summary": "短暂仪式中触碰一件物品以了解其性质；野外流程先预留待 GM 确认（一颗价值 100+ GP 的珍珠，不消耗）。"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "spell_narrative",
+  "id": "find_the_path",
+  "source_ref": "srd-5.2.1:p131:find_the_path",
+  "automation_level": "guided",
+  "spell": "find_the_path",
+  "summary": "Concentrating for up to 1 day, the caster learns the most direct route to a chosen destination; the field flow reserves it for GM confirmation.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "auto_facts": []
+}

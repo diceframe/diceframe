@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "alarm"
+  },
+  "fields": {
+    "summary": "A ward over a chosen area warns when intruders enter; the field flow reserves the cast for GM confirmation before spending a slot or ritual time."
+  }
+}

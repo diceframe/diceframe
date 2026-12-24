@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "detect_magic"
+  },
+  "fields": {
+    "summary": "For up to 10 minutes of concentration the caster senses magic nearby; the field flow reserves the cast for GM confirmation and tracks concentration."
+  }
+}

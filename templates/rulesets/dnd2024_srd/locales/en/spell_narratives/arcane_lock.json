@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "arcane_lock"
+  },
+  "fields": {
+    "summary": "A touch seals a door or container until dispelled; the field flow reserves it for GM confirmation (gold dust consumed) before recording the fact."
+  }
+}

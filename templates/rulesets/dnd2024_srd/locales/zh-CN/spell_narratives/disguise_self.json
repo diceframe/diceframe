@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "disguise_self"
+  },
+  "fields": {
+    "summary": "持续 1 小时的幻术改变施法者的外貌与随身物品；野外流程先预留待 GM 确认，确认后在施法者身上记录长时效果。"
+  }
+}

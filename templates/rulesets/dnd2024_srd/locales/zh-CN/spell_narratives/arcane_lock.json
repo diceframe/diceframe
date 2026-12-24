@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "arcane_lock"
+  },
+  "fields": {
+    "summary": "触碰封住一扇门或容器，直至被解除；野外流程先预留待 GM 确认（消耗金粉），确认后再记录该事实。"
+  }
+}

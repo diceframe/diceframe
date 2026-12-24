@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Backpack, Sparkles, Swords, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { ApiError, errorMessage } from '@/api/client'
@@ -55,6 +56,8 @@ const needsEncounter = ref(false)
 const spellRef = ref('')
 const slotLevel = ref(0)
 const ritual = ref(false)
+const declarationLabel = ref('')
+const pendingReservation = ref<JsonRecord | null>(null)
 const targetId = ref('')
 const itemKey = ref('')
 const itemTargetId = ref('')
@@ -80,6 +83,23 @@ const selectedSpell = computed(() => spellRows.value.find(r => r.spell_ref === s
 const selectedItem = computed(() => itemRows.value.find(r => itemDockRef(r) === itemKey.value) || null)
 const legalItemTargets = computed(() => itemTargetsFor(itemAction.value?.targets, selectedItem.value))
 const selectedItemSpells = computed(() => itemSpells(selectedItem.value))
+const declarationNeeded = computed(() => Boolean(
+  selectedSpell.value?.narrative
+  && selectedSpell.value?.target_kind
+  && selectedSpell.value.target_kind !== 'self',
+))
+const pendingNeedsGmMaterial = computed(() => (
+  pendingReservation.value?.material_check === 'needs_gm'
+))
+const pendingAutoFacts = computed<string>(() => {
+  const facts = (pendingReservation.value?.auto_facts as JsonRecord | undefined)?.defaults
+  if (!Array.isArray(facts)) return ''
+  return facts.map(row => {
+    const fact = (row && typeof row === 'object' ? row : {}) as JsonRecord
+    const value = (fact.value && typeof fact.value === 'object' ? fact.value : {}) as JsonRecord
+    return String(value.label || fact.id || fact.slot || '')
+  }).filter(Boolean).join(', ')
+})
 const selectedCapability = computed(() => (
   capabilityRows.value.find(r => r.capability_id === capabilityId.value) || null
 ))
@@ -127,6 +147,14 @@ watch(selectedSpell, spell => {
   slotLevel.value = spell?.available_slot_levels?.[0] ?? 0
   ritual.value = Boolean(spell?.ritual_only)
 })
+watch(spellRef, () => {
+  declarationLabel.value = ''
+  pendingReservation.value = null
+})
+watch(() => [props.gameKey, props.actorId] as const, () => {
+  declarationLabel.value = ''
+  pendingReservation.value = null
+})
 watch(selectedItem, item => {
   const spells = itemSpells(item)
   itemSpellRef.value = spells.length ? itemSpellKey(spells[0]!) : ''
@@ -141,6 +169,9 @@ const canSubmit = computed(() => {
   if (mode.value === 'spell') {
     if (!selectedSpell.value) return false
     if (!selectedSpell.value.available_slot_levels.includes(slotLevel.value)) return false
+    if (selectedSpell.value.narrative) {
+      return !selectedSpell.value.required_targets || Boolean(declarationLabel.value.trim())
+    }
     if (selectedSpell.value.target_count && !targetId.value) return false
     return true
   }
@@ -154,18 +185,19 @@ const canSubmit = computed(() => {
   ))
 })
 
-async function submit(payload: JsonRecord): Promise<void> {
+async function submit(payload: JsonRecord): Promise<JsonRecord | null> {
   busy.value = true
   error.value = ''
   needsEncounter.value = false
   try {
-    await rulesetGameplayApi.submitIntent(props.gameKey, {
+    const res = await rulesetGameplayApi.submitIntent(props.gameKey, {
       ...payload,
       intent_id: intentId(),
       expected_version: version.value,
     })
     emit('refresh')
     await load()
+    return res as unknown as JsonRecord
   } catch (cause) {
     if (cause instanceof ApiError && cause.code === 'hostile_action_requires_combat') {
       needsEncounter.value = true
@@ -173,22 +205,42 @@ async function submit(payload: JsonRecord): Promise<void> {
     } else {
       error.value = errorMessage(cause)
     }
+    return null
   } finally {
     busy.value = false
   }
 }
 
-function submitSpell(): void {
+async function submitSpell(): Promise<void> {
   if (!spellAction.value || !selectedSpell.value) return
-  const asRitual = ritual.value && Boolean(selectedSpell.value.ritual)
-  void submit({
+  const spell = selectedSpell.value
+  const asRitual = ritual.value && Boolean(spell.ritual)
+  const base: JsonRecord = {
     type: 'cast_spell',
     actor_id: spellAction.value.actor_id,
-    spell_ref: selectedSpell.value.spell_ref,
+    spell_ref: spell.spell_ref,
     slot_level: asRitual ? 0 : Number(slotLevel.value),
-    target_ids: targetId.value ? [targetId.value] : [],
     ...(asRitual ? { ritual: true } : {}),
-  })
+  }
+  if (spell.narrative) {
+    const payload: JsonRecord = {
+      ...base,
+      narrative_stage: 'reserve',
+      ...(declarationNeeded.value ? {
+        declarations: [{ kind: String(spell.target_kind || 'object'), label: declarationLabel.value.trim() }],
+      } : {}),
+    }
+    pendingReservation.value = null
+    const res = await submit(payload)
+    const result = (res?.result && typeof res.result === 'object' ? res.result : null) as JsonRecord | null
+    const reservation = result?.reservation
+    if (reservation && typeof reservation === 'object') {
+      pendingReservation.value = reservation as JsonRecord
+      declarationLabel.value = ''
+    }
+    return
+  }
+  void submit({ ...base, target_ids: targetId.value ? [targetId.value] : [] })
 }
 
 function submitItem(): void {
@@ -302,11 +354,25 @@ function submitCapability(): void {
             </template>
           </DfField>
         </div>
+        <DfField
+          v-if="declarationNeeded"
+          :label="t('fieldNarrativeTarget')"
+          class="space-y-1"
+        >
+          <template #default="{ id }">
+            <DfInput
+              :id="id"
+              v-model="declarationLabel"
+              :placeholder="t('fieldNarrativeTargetPlaceholder')"
+              class="!h-8 !text-xs"
+            />
+          </template>
+        </DfField>
         <label v-if="selectedSpell?.ritual" class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
           <DfSwitch v-model="ritual" :disabled="Boolean(selectedSpell.ritual_only)" :label="t('fieldRitualCast')" />
           <span>{{ t('fieldRitualCast') }}</span>
         </label>
-        <DfField v-if="selectedSpell?.target_count" :label="t('rulesetSelectTarget')" class="space-y-1">
+        <DfField v-if="selectedSpell?.target_count && !selectedSpell?.narrative" :label="t('rulesetSelectTarget')" class="space-y-1">
           <template #default="{ id }">
             <DfSelect :id="id" v-model="targetId" size="xs" class="rounded-lg">
               <option value="">{{ t('combatNone') }}</option>
@@ -317,6 +383,15 @@ function submitCapability(): void {
         <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitSpell">
           {{ t('rulesetExecuteAction') }}
         </DfButton>
+        <div
+          v-if="pendingReservation"
+          data-testid="field-narrative-pending"
+          class="rounded-lg bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--text-secondary)] space-y-1"
+        >
+          <p class="font-medium text-[var(--text-primary)]">{{ t('fieldNarrativeWaiting') }}</p>
+          <p v-if="pendingAutoFacts">{{ t('fieldNarrativeSummary') }}: {{ pendingAutoFacts }}</p>
+          <p v-if="pendingNeedsGmMaterial">{{ t('fieldNarrativeMaterialNeeded') }}</p>
+        </div>
       </div>
 
       <!-- Field Magic Item -->

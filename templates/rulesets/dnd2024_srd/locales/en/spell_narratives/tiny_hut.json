@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "tiny_hut"
+  },
+  "fields": {
+    "summary": "A one-minute ritual raises a small shelter for 8 hours; the field flow reserves the cast for GM confirmation before spending a slot or ritual time."
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "continual_flame"
+  },
+  "fields": {
+    "summary": "触碰造出一团持续发光的火焰，直至被解除；野外流程先预留待 GM 确认（消耗红宝石粉），确认后写入永久光源事实。"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "spell_narrative",
+  "id": "arcane_lock",
+  "source_ref": "srd-5.2.1:p110:arcane_lock",
+  "automation_level": "guided",
+  "spell": "arcane_lock",
+  "summary": "A touch seals a door or container until dispelled; the field flow reserves it for GM confirmation (gold dust consumed) before recording the fact.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "auto_facts": []
+}

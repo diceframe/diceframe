@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_narrative",
+    "id": "tiny_hut"
+  },
+  "fields": {
+    "summary": "一分钟仪式造出一座小型庇护所，持续 8 小时；野外流程先预留待 GM 确认，再决定是否消耗法术位或仪式时间。"
+  }
+}

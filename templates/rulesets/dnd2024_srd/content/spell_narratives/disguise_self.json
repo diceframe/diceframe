@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "spell_narrative",
+  "id": "disguise_self",
+  "source_ref": "srd-5.2.1:p124:disguise_self",
+  "automation_level": "guided",
+  "spell": "disguise_self",
+  "summary": "A one-hour illusion changes the caster's appearance and belongings; the field flow reserves it for GM confirmation and records a long effect on the caster.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "auto_facts": [
+    {
+      "slot": "caster.long_effect",
+      "target": "caster",
+      "id": "disguise_self",
+      "value": {
+        "detail": {},
+        "duration_from": "catalog"
+      }
+    }
+  ]
+}
