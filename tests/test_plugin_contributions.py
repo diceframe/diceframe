@@ -481,3 +481,31 @@ def test_archive_report_carries_contributions_and_trust_tier(tmp_path: Path) -> 
     assert report["ok"] is True, report["errors"]
     assert report["trust_tier"] == "sandbox"
     assert {item["kind"] for item in report["contributions"]} == {"content", "mechanics"}
+
+
+def test_cli_reports_each_contribution_blocker_independent_of_locale(tmp_path: Path) -> None:
+    from scripts.validate_content_module import validate_module, validate_package_archive
+    from src.localization.messages import reset_request_language, set_request_language
+
+    manifest = content_pack_manifest(declared_contributions=[
+        {"kind": "bad-alpha", "contribution_id": "alpha"},
+        {"kind": "bad-beta", "contribution_id": "beta"},
+    ])
+    pack = write_content_pack(tmp_path, manifest)
+    expected = ["contribution_kind_unknown:bad-alpha", "contribution_kind_unknown:bad-beta"]
+    for language in ("zh-CN", "en"):
+        token = set_request_language(language)
+        try:
+            report = validate_module(pack)
+        finally:
+            reset_request_language(token)
+        assert report["ok"] is False
+        assert report["errors"] == expected
+
+    archive = tmp_path / "example-pack.dfplugin"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for path in sorted(pack.iterdir()):
+            bundle.write(path, f"{pack.name}/{path.name}")
+    report = validate_package_archive(archive)
+    assert report["ok"] is False
+    assert report["errors"] == expected

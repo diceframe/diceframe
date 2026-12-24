@@ -190,33 +190,49 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
 
     # 1) PluginHost manifest 校验（profile 组合 / 权限 / contributes /
     #    adventure_packages / ruleset_catalogs 声明）。
+    from src.plugin_host.contributions import ContributionDeclarationError
+
+    runtime: Any = None
+    structured_blockers: list[str] = []
     try:
         # Host construction initializes marketplace state. Validation must not
         # create runtime data beside an author's sources, even on rejection.
         with tempfile.TemporaryDirectory(prefix="diceframe-content-validation-") as scratch:
             host = PluginHost(plugins_dir=plugin_dir.parent, data_dir=Path(scratch))
             _, runtime = host._load_runtime(plugin_dir)
+        manifest_data = dict(runtime.manifest)
+    except ContributionDeclarationError as exc:
+        # The install gate rejects the package before any mutation; carry its
+        # structured blockers on and let the shared validator below collect
+        # the remaining diagnostics instead of one truncated message.
+        report["ok"] = False
+        structured_blockers = list(exc.blockers)
+        manifest_data = dict(manifest) if isinstance(manifest, dict) else {}
     except Exception as exc:  # noqa: BLE001 - 校验器必须收集而非抛出
         report["ok"] = False
         errors.append(f"manifest validation failed: {exc}")
         return report
 
-    _check_cover(plugin_dir, dict(runtime.manifest), report)
-    _check_supported_locales(dict(runtime.manifest), report)
+    _check_cover(plugin_dir, manifest_data, report)
+    _check_supported_locales(manifest_data, report)
 
     # 2/3) 深度校验走与安装/预览**完全同一套** rules（FIX-01 §3.3），
     #      不再在这里维护第二份 Adventure / catalog 校验逻辑。
     from src.webui.services.module_validation import validate_module_package
 
     validation = validate_module_package(
-        dict(runtime.manifest),
+        manifest_data,
         deps=_validation_dependencies(),
         directory=plugin_dir,
         require_content_pack=True,
     )
-    if validation.blockers:
+    combined_blockers: list[str] = []
+    for blocker in (*structured_blockers, *validation.blockers):
+        if blocker not in combined_blockers:
+            combined_blockers.append(blocker)
+    if combined_blockers:
         report["ok"] = False
-        errors.extend(_report_blockers(validation.blockers))
+        errors.extend(_report_blockers(tuple(combined_blockers)))
     report["diagnostics"] = [dict(item) for item in validation.diagnostics]
     report["contributions"] = [dict(item) for item in validation.contributions]
     report["trust_tier"] = validation.trust_tier
@@ -231,16 +247,17 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
     from src.plugin_host.support import parse_compatible_rulesets
 
     report["ruleset_requires"] = [dict(item) for item in validation.requires]
-    report["ruleset_labels"] = parse_compatible_rulesets(dict(runtime.manifest))
+    report["ruleset_labels"] = parse_compatible_rulesets(manifest_data)
 
-    if runtime.adventure_packages_root is None:
-        report["warnings"].append("no adventure_packages declared")
-    if runtime.ruleset_catalogs_root is None:
-        report["warnings"].append("no ruleset_catalogs declared")
+    if runtime is not None:
+        if runtime.adventure_packages_root is None:
+            report["warnings"].append("no adventure_packages declared")
+        if runtime.ruleset_catalogs_root is None:
+            report["warnings"].append("no ruleset_catalogs declared")
 
     # 4) 旅程声明：地图指的那张表存在吗、覆盖它说的环境吗。
     #    这是跨内容检查，单文件校验看不见（表在 packs/ 里，地图在 maps/ 里）。
-    issues = journey_issues_for_module(plugin_dir, dict(runtime.manifest))
+    issues = journey_issues_for_module(plugin_dir, manifest_data)
     report["issues"].extend(issues)
     if issues:
         report["ok"] = False
@@ -401,7 +418,7 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
     try:
         with tempfile.TemporaryDirectory(prefix="diceframe-package-host-") as scratch:
             host = PluginHost(plugins_dir=Path(scratch) / "plugins", data_dir=Path(scratch) / "data")
-            host.validate_package(payload, check)
+            host.validate_package(payload, check, tolerate_contribution_errors=True)
     except Exception as exc:  # noqa: BLE001 - 校验器必须收集而非抛出
         report["ok"] = False
         report["errors"].append(f"package validation failed: {exc}")

@@ -53,6 +53,19 @@ LEGACY_PLUGIN_TYPE_KINDS: Mapping[str, tuple[str, ...]] = {
 }
 
 
+class ContributionDeclarationError(ValueError):
+    """Manifest contribution validation rejected the package at load time.
+
+    ``blockers`` keeps every machine-readable diagnostic code intact (never
+    truncated, never parsed back out of the localised message) so validation
+    tools can report each one verbatim regardless of locale.
+    """
+
+    def __init__(self, message: str, blockers: Any) -> None:
+        self.blockers: tuple[str, ...] = tuple(str(item) for item in blockers)
+        super().__init__(message)
+
+
 def _legacy_permissions(plugin_type: str) -> tuple[str, ...]:
     descriptor = plugin_type_descriptor(plugin_type)
     return tuple(descriptor.get("inferred_permissions") or ())
