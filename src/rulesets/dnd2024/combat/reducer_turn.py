@@ -6,6 +6,9 @@ from copy import deepcopy
 from typing import Any
 
 import src.rulesets.dnd2024.encounters.rhythm as rhythm
+from src.rulesets.dnd2024.character.heroic_inspiration import (
+    carry_over_pending_decisions,
+)
 
 from src.rulesets.events import EventBatchError
 
@@ -95,11 +98,7 @@ def _reduce_combat_started(
 ) -> None:
     state = snapshot["ruleset_state"]
     previous_combat = state.get("combat")
-    carried_pending = [
-        deepcopy(item)
-        for item in (previous_combat.get("pending_decisions", []) if isinstance(previous_combat, dict) else [])
-        if isinstance(item, dict) and item.get("kind") == "heroic_inspiration_transfer"
-    ]
+    carried_pending = carry_over_pending_decisions(previous_combat)
     state["combat"] = {
         "status": "active", "round": event["round"], "turn_index": int(event.get("turn_index", 0)),
         "initiative": deepcopy(event["initiative"]),
