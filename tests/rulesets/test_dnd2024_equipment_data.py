@@ -70,8 +70,10 @@ MAGIC_WEAPONS = (
     "staff_of_the_woodlands",
     "staff_of_thunder_and_lightning",
     "sun_blade",
+    "sword_of_life_stealing",
     "thunderous_greatclub",
     "trident_of_fish_command",
+    "vicious_weapon",
     "vorpal_sword",
 )
 

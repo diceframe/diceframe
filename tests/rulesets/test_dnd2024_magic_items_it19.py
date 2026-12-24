@@ -166,14 +166,14 @@ def test_reference_drop_leaves_guided_and_mechanics_counts_unchanged(bundle) -> 
     tiers: dict[str, int] = {}
     for item in items:
         tiers[item["automation_level"]] = tiers.get(item["automation_level"], 0) + 1
-    assert len(items) == 354
-    assert len(magic) == 239
-    assert tiers == {"deterministic": 148, "guided": 102, "reference": 104}
+    assert len(items) == 356
+    assert len(magic) == 241
+    assert tiers == {"deterministic": 152, "guided": 100, "reference": 104}
     scoped = [
         item for item in items
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(scoped) == 239
+    assert len(scoped) == 241
     reference_magic = [
         item for item in magic if item["automation_level"] == "reference"
     ]
@@ -188,4 +188,5 @@ def test_all_d_bucket_rows_are_now_covered(bundle) -> None:
         if ":magic-item:" in str(item.get("srd_scope") or "")
     }
     assert {row[0] for row in D_ITEMS} <= covered
-    assert len(covered) == 124 + 54
+    # + IT-20 的 2 件附伤魔法武器（vicious_weapon #238、sword_of_life_stealing #226）
+    assert len(covered) == 124 + 54 + 2

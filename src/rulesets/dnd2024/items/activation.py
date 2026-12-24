@@ -520,12 +520,13 @@ def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None
             or item.get("activation") is not None
             or "ac_bonus" in item
             or item.get("permanent_effect") is not None
+            or item.get("weapon_riders") is not None
             or automation == "reference"
         )
         if not has_channel:
             problems.append(
                 "magic item declares no worn, activation, ac_bonus, "
-                "permanent_effect, or reference"
+                "permanent_effect, weapon_riders, or reference"
             )
     if automation == "guided":
         if "guided_choice" not in item:
@@ -557,6 +558,7 @@ def validate_item_declarations(bundle: Any) -> None:
     from .charges import ChargesError, recharge_upper_bound, validate_charges_declaration
     from .charges import validate_destroy_declaration, validate_recharge_declaration
     from .permanent import validate_permanent_effect_declaration
+    from .weapon_riders import validate_weapon_riders_declaration
     from ..character.attunement import validate_item_declaration as _validate_attunement_declaration
 
     # 条件白名单来自内容包自己的战斗目录：包声明了哪些状态，就以哪些为准。
@@ -634,6 +636,7 @@ def validate_item_declarations(bundle: Any) -> None:
             item, condition_ids=condition_ids, skill_ids=skill_ids,
             weapon_ids=weapon_ids,
         )
+        validate_weapon_riders_declaration(item, condition_ids=condition_ids)
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
         validate_enchantment_layer_declaration(item)
