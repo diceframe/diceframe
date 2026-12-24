@@ -17,6 +17,10 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+
+function worldLabel(w: WorldSummary): string {
+  return String(w.name || w.world_name || w.id || w.world_id || '')
+}
 </script>
 
 <template>
@@ -29,9 +33,9 @@ const { t } = useAppLocale()
       </div>
       <div class="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
         <div class="flex items-center gap-1">
-          <DfButton size="xs" variant="ghost" @click="emit('edit', w)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
-          <DfButton size="xs" variant="ghost" @click="emit('clone', String(w.id || w.world_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
-          <DfButton size="xs" variant="ghost" @click="emit('remove', String(w.id || w.world_id), String(w.name || w.id))"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
+          <DfButton size="xs" variant="ghost" :title="`${t('edit')} ${worldLabel(w)}`" :aria-label="`${t('edit')} ${worldLabel(w)}`" @click="emit('edit', w)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
+          <DfButton size="xs" variant="ghost" :title="`${t('copy')} ${worldLabel(w)}`" :aria-label="`${t('copy')} ${worldLabel(w)}`" @click="emit('clone', String(w.id || w.world_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
+          <DfButton size="xs" variant="ghost" :title="`${t('delete')} ${worldLabel(w)}`" :aria-label="`${t('delete')} ${worldLabel(w)}`" @click="emit('remove', String(w.id || w.world_id), String(w.name || w.id))"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
         </div>
         <div class="flex items-center gap-2">
           <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-xs font-semibold text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>

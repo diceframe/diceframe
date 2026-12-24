@@ -314,8 +314,8 @@ function setBookNumber(key: 'scan_depth' | 'token_budget', raw: string | number)
                 <p class="text-xs text-[var(--text-secondary)] line-clamp-2 mt-1 leading-relaxed">{{ e.content }}</p>
               </div>
               <div class="flex gap-1 shrink-0" @click.stop>
-                <DfButton size="xs" variant="ghost" @click="startEdit(e)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
-                <DfButton size="xs" variant="ghost" @click="removeEntry(e)"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
+                <DfButton size="xs" variant="ghost" :title="`${t('edit')} ${e.name}`" :aria-label="`${t('edit')} ${e.name}`" @click="startEdit(e)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
+                <DfButton size="xs" variant="ghost" :title="`${t('delete')} ${e.name}`" :aria-label="`${t('delete')} ${e.name}`" @click="removeEntry(e)"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
               </div>
             </div>
           </article>
