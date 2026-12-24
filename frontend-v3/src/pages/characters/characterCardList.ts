@@ -37,6 +37,34 @@ export interface CardFilterOptions {
   sortBy: CardSortBy
 }
 
+function parseCardTime(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value < 10_000_000_000 ? value * 1000 : value
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const numeric = Number(value)
+    if (Number.isFinite(numeric) && numeric > 0) {
+      return numeric < 10_000_000_000 ? numeric * 1000 : numeric
+    }
+    const parsed = Date.parse(value)
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+  return 0
+}
+
+/** Last activity time in ms; falls back to the timestamp embedded in new card ids. */
+export function cardActivityTime(card: CharacterCard): number {
+  const rec = card as unknown as Record<string, unknown>
+  const stamped = parseCardTime(rec.updated_at)
+    || parseCardTime(rec.created_at)
+    || parseCardTime(rec.updatedAt)
+    || parseCardTime(rec.createdAt)
+  if (stamped) return stamped
+  const match = /^card_(\d{16,})_/.exec(cardId(card))
+  if (match) return Number(BigInt(match[1]) / 1_000_000n)
+  return 0
+}
+
 export function filterAndSortCards(cards: CharacterCard[], options: CardFilterOptions): CharacterCard[] {
   const q = options.search.trim().toLowerCase()
   let list = cards.filter(c => {
@@ -44,7 +72,12 @@ export function filterAndSortCards(cards: CharacterCard[], options: CardFilterOp
     if (!q) return true
     return `${c.character_name} ${c.race || ''} ${c.class || ''} ${c.rule_id || ''} ${c.background || ''}`.toLowerCase().includes(q)
   })
-  if (options.sortBy === 'name') {
+  if (options.sortBy === 'recent') {
+    list = list
+      .map((card, index) => ({ card, index, time: cardActivityTime(card) }))
+      .sort((a, b) => (b.time - a.time) || (a.index - b.index))
+      .map(entry => entry.card)
+  } else if (options.sortBy === 'name') {
     list = [...list].sort((a, b) => (a.character_name || '').localeCompare(b.character_name || ''))
   } else if (options.sortBy === 'level') {
     list = [...list].sort((a, b) => Number(b.card_preview?.level || b.level || 1) - Number(a.card_preview?.level || a.level || 1))

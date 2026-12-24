@@ -67,6 +67,8 @@ export interface CharacterCard {
   level?: number
   background?: string
   source?: string
+  created_at?: number | string
+  updated_at?: number | string
   portrait?: CharacterPortrait | null
   card_preview?: {
     level?: number

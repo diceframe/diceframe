@@ -66,6 +66,20 @@ describe('characterCardList helpers', () => {
     expect(filterAndSortCards(cards, { search: '', ruleFilter: '', sortBy: 'recent' }).map(cardId)).toEqual(['1', '2', '3'])
   })
 
+  it('orders recent cards by updated time, with legacy card id timestamps as fallback', () => {
+    const cards = [
+      card({ card_id: 'old', character_name: 'Old', updated_at: 1_700_000_000_000 }),
+      card({ card_id: 'card_1700000001000000000_deadbeef', character_name: 'Legacy' }),
+      card({ card_id: 'new', character_name: 'New', updated_at: 1_700_000_005_000 }),
+    ]
+
+    expect(filterAndSortCards(cards, { search: '', ruleFilter: '', sortBy: 'recent' }).map(cardId)).toEqual([
+      'new',
+      'card_1700000001000000000_deadbeef',
+      'old',
+    ])
+  })
+
   it('partitions batch share targets, skipping plugin/passport cards and unknown ids', () => {
     const cards = [
       card({ card_id: 'normal' }),
