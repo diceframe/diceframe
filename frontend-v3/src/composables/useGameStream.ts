@@ -147,9 +147,21 @@ export function useGameStream(options: UseGameStreamOptions) {
       return
     }
 
+    // A round may advance (or an action/dice result land) after the initial
+    // HTTP snapshot and before this stream is subscribed.  Reconcile the
+    // player-visible projections whenever the stream opens/reconnects; the
+    // server baseline suppresses replaying those missed changes as events.
+    const reconcileScopes: GameRefreshScope[] = ['detail', 'players', 'log', 'private', 'gameplay']
+    const reconcileSnapshot = () => {
+      if (epoch !== streamEpoch) return
+      invalidateApiCache(`/games/${encodeURIComponent(key)}`)
+      scheduleRefresh([...reconcileScopes])
+    }
+
     try {
       const opener = options.openSource || defaultOpenSource
-      const es = await opener(key, eventCursor.value)
+      const resumeCursor = eventCursor.value
+      const es = await opener(key, resumeCursor)
       if (epoch !== streamEpoch) {
         es.close()
         return
@@ -162,6 +174,7 @@ export function useGameStream(options: UseGameStreamOptions) {
         if (epoch !== streamEpoch) return
         disconnected.value = false
         retryCount = 0
+        if (resumeCursor) reconcileSnapshot()
       }
 
       es.onerror = () => {
@@ -169,6 +182,7 @@ export function useGameStream(options: UseGameStreamOptions) {
         disconnected.value = true
         es.close()
         eventSource = null
+        reconcileSnapshot()
         const delay = Math.min(15000, 1500 * Math.pow(2, retryCount++))
         reconnectTimer = window.setTimeout(() => {
           if (epoch === streamEpoch) void connectStream()
@@ -188,7 +202,10 @@ export function useGameStream(options: UseGameStreamOptions) {
           payload = null
         }
         const effect = gameSseEffect(payload)
-        if (effect === 'baseline') return
+        if (effect === 'baseline') {
+          reconcileSnapshot()
+          return
+        }
         if (effect === 'narration-delta') {
           if (typeof payload?.text === 'string' && payload.text) {
             streamResetReason.value = ''
@@ -276,6 +293,7 @@ export function useGameStream(options: UseGameStreamOptions) {
     } catch {
       if (epoch !== streamEpoch) return
       disconnected.value = true
+      reconcileSnapshot()
       const delay = Math.min(15000, 1500 * Math.pow(2, retryCount++))
       reconnectTimer = window.setTimeout(() => {
         if (epoch === streamEpoch) void connectStream()

@@ -12,8 +12,7 @@ export interface GameSsePayload {
 export type GameSseEffect = 'baseline' | 'narration-delta' | 'narration-reset' | 'story-update' | 'refresh'
 
 /**
- * SSE baseline only confirms where the stream resumes after the initial HTTP snapshot;
- * it must not trigger a redundant full refresh.
+ * An SSE baseline establishes the cursor for reconciling the first HTTP snapshot.
  */
 export function gameSseEffect(payload: GameSsePayload | null): GameSseEffect {
   const type = payload?.type || payload?.event_type || ''
