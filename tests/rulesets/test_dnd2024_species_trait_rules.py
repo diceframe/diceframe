@@ -271,6 +271,26 @@ def test_a_valid_declaration_passes_and_keeps_existing_fields(
         ),
         (_rule(effects=[{"kind": "breath_weapon", "shapes": ["cone_15", "cone_15"]}]), "repeats"),
         (
+            _rule(effects=[{"kind": "rest_duration", "rest": "long_rest", "minutes": 240}]),
+            "rest must be short or long",
+        ),
+        (
+            _rule(effects=[{"kind": "rest_duration", "rest": [], "minutes": 240}]),
+            "rest must be short or long",
+        ),
+        (
+            _rule(effects=[{"kind": "rest_awareness", "x": 1}]),
+            "unknown field",
+        ),
+        (
+            _rule(effects=[{"kind": "magic_sleep_immunity", "x": 1}]),
+            "unknown field",
+        ),
+        (
+            _rule(effects=[{"kind": "rest_duration", "rest": "long", "minutes": 0}]),
+            "positive integer",
+        ),
+        (
             _rule(uses={"resource_id": "uses", "maximum": 0, "recovery": "long_rest"}),
             "maximum",
         ),
@@ -447,6 +467,11 @@ def test_every_registered_effect_kind_accepts_its_closed_shape() -> None:
             "kind": "breath_weapon", "shapes": ["cone_15", "line_30"],
         }]),
         _rule(id="luck", trigger="d20_test", effects=[{"kind": "reroll_natural_one"}]),
+        _rule(id="rest", trigger="passive", effects=[{
+            "kind": "rest_duration", "rest": "long", "minutes": 240,
+        }]),
+        _rule(id="rest_aware", trigger="passive", effects=[{"kind": "rest_awareness"}]),
+        _rule(id="sleep_immune", trigger="passive", effects=[{"kind": "magic_sleep_immunity"}]),
     ]
     assert {kind for rule in rules for kind in (e["kind"] for e in rule["effects"])} == EFFECT_KINDS
     validate_trait_rules(_species_with_rules(rules))
