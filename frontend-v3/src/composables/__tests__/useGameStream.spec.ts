@@ -86,7 +86,7 @@ describe('useGameStream', () => {
     vi.useRealTimers()
   })
 
-  it('streams backend narration_delta.text and story_update, ignores delta/baseline/heartbeat, and tracks cursor', async () => {
+  it('streams narration and reconciles the initial snapshot once the server sends its baseline', async () => {
     const fakeEs = new FakeEventSource()
     mockOpenGameEventSource.mockResolvedValue(fakeEs)
     const onRefresh = vi.fn()
@@ -96,7 +96,7 @@ describe('useGameStream', () => {
     fakeEs.onmessage?.({ data: JSON.stringify({ type: 'baseline' }), lastEventId: 'r1.p0.a0' })
     fakeEs.onmessage?.({ data: JSON.stringify({ type: 'heartbeat' }) })
     vi.advanceTimersByTime(200)
-    expect(onRefresh).not.toHaveBeenCalled()
+    expect(onRefresh).toHaveBeenCalledExactlyOnceWith(['detail', 'players', 'log', 'private', 'gameplay'])
     expect(streamApi.eventCursor.value).toBe('r1.p0.a0')
 
     // Exact backend payload uses `text`, NOT `delta`
@@ -140,6 +140,19 @@ describe('useGameStream', () => {
 
     wrapper.unmount()
     expect(fakeEs.closed).toBe(true)
+  })
+
+  it('refreshes the current round while the ordinary seat stream reconnects', async () => {
+    const source = new FakeEventSource()
+    const onRefresh = vi.fn()
+    const { wrapper, streamApi } = mountStream({
+      onRefresh, openSource: async () => source as unknown as EventSource, debounceMs: 100,
+    })
+    await streamApi.connectStream()
+    source.onerror?.()
+    vi.advanceTimersByTime(100)
+    expect(onRefresh).toHaveBeenCalledExactlyOnceWith(['detail', 'players', 'log', 'private', 'gameplay'])
+    wrapper.unmount()
   })
 
   it('merges narrow domain refresh scopes and upgrades to full refresh on unknown events', async () => {
