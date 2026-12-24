@@ -193,6 +193,19 @@ def _new_card_id(prefix: str) -> str:
     return f"{prefix}_{time.time_ns()}_{uuid.uuid4().hex[:8]}"
 
 
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _valid_timestamp(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    stamp = int(value)
+    if stamp <= 0:
+        return None
+    return stamp * 1000 if stamp < 10_000_000_000 else stamp
+
+
 def _to_character_card(character: dict, source: str = "") -> dict[str, Any]:
     cs = character.get("character_sheet", {}) if isinstance(character.get("character_sheet"), dict) else character
     name = character.get("character_name") or cs.get("character_name") or "冒险者"
@@ -256,8 +269,12 @@ def _to_character_card(character: dict, source: str = "") -> dict[str, Any]:
         value = character.get(key, cs.get(key))
         if value not in (None, ""):
             card[key] = copy.deepcopy(value)
+    for key in ("created_at", "updated_at"):
+        stamp = _valid_timestamp(character.get(key, cs.get(key)))
+        if stamp is not None:
+            card[key] = stamp
     # Import provenance is server bookkeeping: it survives every re-shaping of
-    # a card, but only in its validated form. Whether a caller may *supply* it
+    # a card, but only in its valid form. Whether a caller may *supply* it
     # is decided at the write boundary (see save_character_card), not here.
     provenance = card_provenance(character) or card_provenance(cs)
     if provenance is not None:
@@ -372,6 +389,9 @@ def create_character_card(dependencies: CharacterCardDependencies, character: di
     if checked["conflicts"]:
         raise ValueError("character target already exists")
     card = checked["card"]
+    now = _now_ms()
+    card["created_at"] = _valid_timestamp(card.get("created_at")) or now
+    card["updated_at"] = now
     _write_cards(dependencies, [*_read_cards(dependencies, strict=True), card])
     return {"ok": True, "card": card}
 
@@ -468,9 +488,11 @@ def save_character_card(
         return mergeable(existing) and card_signature(existing) == sig
 
     replacing_existing = False
+    replaced_existing: dict[str, Any] | None = None
     for existing in cards:
         if same_card(existing):
             replacing_existing = True
+            replaced_existing = existing
             card["id"] = existing.get("id") or card["id"]
             for key in _PRESERVED_ON_REPLACE:
                 if key == CARD_PROVENANCE_KEY:
@@ -491,6 +513,15 @@ def save_character_card(
         scoped_count = sum(1 for c in cards if str(c.get("owner_scope") or "") == owner_scope)
         if scoped_count >= 64:
             return error_payload("webui.services.sheet_proposals.passport_card_limit", code="passport_card_limit")
+    now = _now_ms()
+    previous_created = (
+        _valid_timestamp(replaced_existing.get("created_at"))
+        or _valid_timestamp(replaced_existing.get("updated_at"))
+        if replaced_existing is not None
+        else _valid_timestamp(card.get("created_at"))
+    )
+    card["created_at"] = previous_created or now
+    card["updated_at"] = now
     cards = [c for c in cards if not same_card(c)]
     cards.append(card)
     cards = dedupe_cards(cards)
@@ -589,6 +620,13 @@ def update_character_card(
                 return error_payload("webui.services.sheet_proposals.card_payload_too_large", code="card_payload_too_large")
         updated["schema_version"] = 2
         updated["id"] = card_id
+        now = _now_ms()
+        updated["created_at"] = (
+            _valid_timestamp(old.get("created_at"))
+            or _valid_timestamp(old.get("updated_at"))
+            or now
+        )
+        updated["updated_at"] = now
         cards[idx] = updated
         _write_cards(dependencies, cards)
         return {"ok": True, "card": updated}
@@ -995,6 +1033,9 @@ async def import_character_card(
     if target == "npc":
         return _import_tavern_as_npc(dependencies, tavern, world_id, document=document)
     card = _tavern_to_character_card(tavern, safe_name)
+    now = _now_ms()
+    card["created_at"] = now
+    card["updated_at"] = now
     with library_lock(dependencies):
         cards = _read_cards(dependencies)
         cards.append(card)

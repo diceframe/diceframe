@@ -415,3 +415,31 @@ def test_host_shared_cards_visible_in_shareable_library_and_ruleset_toggle(tmp_p
     assert res_unshare["card"]["owner_scope"] == ""
     listed_final = list_shareable_character_cards(dependencies)
     assert [c["id"] for c in listed_final["cards"]] == ["plugin_1"]
+
+
+def test_card_writes_record_created_and_updated_timestamps(tmp_path, monkeypatch):
+    import json
+    from src.webui.services import character_cards as cc
+
+    stamps = iter([1_700_000_000_000, 1_700_000_001_000, 1_700_000_002_000, 1_700_000_003_000])
+    monkeypatch.setattr(cc, "_now_ms", lambda: next(stamps))
+    cards_path = tmp_path / "cards.json"
+    dependencies = cc.CharacterCardDependencies(cards_path=cards_path)
+
+    created = cc.save_character_card(dependencies, {"id": "c1", "character_name": "Aster"})
+    assert created["ok"] is True
+    assert created["card"]["created_at"] == 1_700_000_000_000
+    assert created["card"]["updated_at"] == 1_700_000_000_000
+
+    updated = cc.update_character_card(dependencies, "c1", {"character_name": "Aster II"})
+    assert updated["card"]["created_at"] == 1_700_000_000_000
+    assert updated["card"]["updated_at"] == 1_700_000_001_000
+
+    saved = cc.save_character_card(dependencies, {"id": "c1", "character_name": "Aster III"})
+    assert saved["card"]["created_at"] == 1_700_000_000_000
+    assert saved["card"]["updated_at"] == 1_700_000_002_000
+
+    rows = json.loads(cards_path.read_text(encoding="utf-8"))
+    assert len(rows) == 1
+    assert rows[0]["created_at"] == 1_700_000_000_000
+    assert rows[0]["updated_at"] == 1_700_000_002_000
