@@ -22,6 +22,7 @@ from .primitives import (
 )
 from .ability_rules import AbilityRuleContext
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
+from .equipment_view import worn_attack_bonus, worn_grants_weapon_proficiency
 from .flanking import flanking_bonus_rolls, flanking_source
 from src.rulesets.dnd2024.options import option_values
 from src.rulesets.dnd2024.features.feat_parameters import (
@@ -940,12 +941,15 @@ class CombatAttackResolutionMixin:
                     weapon.get("unarmed")
                     or weapon.get("pact_weapon")
                     or f"weapon_category:{weapon.get('category')}" in actor["weapon_category_refs"]
+                    or worn_grants_weapon_proficiency(actor, weapon)
                 ):
                     # 徒手打击是每个 player-like actor 都会使用的天然攻击：熟练
                     # 加值始终生效，不依赖 weapon_category 熟练列表。契约刃同理
                     # 但理由不同：SRD 写的是"*until the bond ends*, you have
                     # proficiency with the weapon"——那是绑定给的一份熟练，不是
-                    # 角色的职业熟练，所以解绑后必须立刻消失。
+                    # 角色的职业熟练，所以解绑后必须立刻消失。穿戴物品授予的
+                    # 单武器熟练（如射手护腕的长弓/短弓）同样只作为装备态事实
+                    # 在此处生效，不写回 canonical 角色卡。
                     proficiency = actor["proficiency_bonus"]
                 else:
                     proficiency = 0
@@ -954,15 +958,11 @@ class CombatAttackResolutionMixin:
                     # 战斗风格专长的远程武器加值是特性投影字段：只在真远程武器
                     # 生效，投掷近战武器不适用（与上方 Thrown 语义划分一致）。
                     attack_bonus += int(actor.get("ranged_attack_bonus") or 0)
-                # 穿戴物品的加值只属于"用这件物品发动的那一次攻击"（IT-1）：
-                # 按本次引用的 ref 取，绝不串到同名的另一把武器上。投影里的
-                # 武器引用带实例后缀（``item:x@inst-N``），而 worn 表按物品
-                # 定义逐条记录，所以查表前先剥掉实例段。
-                attack_bonus += int(
-                    (actor.get("worn") or {}).get("attack_bonus", {}).get(
-                        str(weapon.get("weapon_ref") or "").split("@", 1)[0], 0,
-                    )
-                )
+                # 穿戴物品的加值（IT-1/IT-16）：this_weapon 只属于用这件物品
+                # 发动的攻击，weapon:<id> 按武器身份给同一类武器的每次攻击。
+                # 投影里的武器引用带实例后缀（``item:x@inst-N``），而 worn 表
+                # 按物品定义逐条记录，所以查表前先剥掉实例段。
+                attack_bonus += worn_attack_bonus(actor, weapon)
                 # 一次攻击的伤害是一到两段。玩家武器只有一段，形态（野兽的
                 # ``attacks[]``）可以带第二段；同一个读取函数让两条路都不用
                 # 关心数据形状。
