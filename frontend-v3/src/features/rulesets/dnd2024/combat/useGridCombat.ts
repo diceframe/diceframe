@@ -26,6 +26,8 @@ export interface PlaceableArea {
   area_aim?: 'point' | 'angle'
   range_scope?: RulesetRangeScope | null
   range_kind?: string
+  /** LA-S3: a legendary displacement landing picks one cell, not an area. */
+  cell_only?: boolean
 }
 
 export interface GridCombatOptions {
@@ -127,6 +129,7 @@ export function useGridCombat(options: GridCombatOptions) {
   const placeable = computed(() => {
     const area = placeableSpell.value
     if (!area || !isGrid.value || !isOwnTurn.value) return null
+    if (area.cell_only) return area
     if (area.area_aim === 'angle') return aimFrom.value ? area : null
     return UNTURNED_AREA_SHAPES.has(area.shape) ? area : null
   })
@@ -159,7 +162,7 @@ export function useGridCombat(options: GridCombatOptions) {
     const area = placeable.value
     const point = originPoint.value
     const from = aimFrom.value
-    if (!area || !point) return null
+    if (!area || !point || area.cell_only) return null
     if (area.area_aim === 'angle') {
       if (!from) return null
       const aim = {

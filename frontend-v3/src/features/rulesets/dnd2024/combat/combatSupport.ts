@@ -217,6 +217,25 @@ export function formatSpellBlockedReason(
   return key ? t(key) : raw
 }
 
+/** Closed server blocked reasons for legendary option rows. */
+const LEGENDARY_BLOCKED_REASON_KEYS: Record<string, string> = {
+  not_automated: 'combatLegendaryBlockedNotAutomated',
+  option_spent: 'combatLegendaryBlockedOptionSpent',
+  insufficient_uses: 'combatLegendaryBlockedInsufficientUses',
+  no_legal_target: 'combatLegendaryBlockedNoLegalTarget',
+  missing_save_dc: 'combatLegendaryBlockedMissingSaveDc',
+  missing_attack_bonus: 'combatLegendaryBlockedMissingAttackBonus',
+}
+
+export function formatLegendaryBlockedReason(
+  reason: unknown,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): string {
+  const raw = String(reason || '')
+  const key = LEGENDARY_BLOCKED_REASON_KEYS[raw]
+  return key ? t(key) : raw
+}
+
 export function actorConditionKeys(raw: unknown): string[] {
   if (!raw) return []
   if (Array.isArray(raw)) {
