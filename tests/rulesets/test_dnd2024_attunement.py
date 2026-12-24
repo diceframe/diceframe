@@ -646,6 +646,8 @@ def test_death_save_triple_failure_clears_attunement() -> None:
 
     updated = instance.get_character_sheet("gm")["ruleset_character"]
     assert attuned_refs(updated) == frozenset()
+    # A humanoid death also drops remains as a scene object; attunement still breaks.
     assert [event["type"] for event in applied["event_batch"]["events"]] == [
-        "dnd2024.death_save.resolved", "unattune_item",
+        "dnd2024.death_save.resolved", "dnd2024.scene_object.created",
+        "unattune_item",
     ]
