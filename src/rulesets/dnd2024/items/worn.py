@@ -132,10 +132,16 @@ ITEM_RARITIES = frozenset({
     "artifact",
 })
 
-#: ``ac_bonus`` 合法的物品类型。护甲与盾牌各自有自己的派生分支；戒指与奇物
-#: 没有基础 AC，整个 ``ac_bonus`` 就是它们的贡献。其余类型（武器、工具…）
+#: ``ac_bonus`` 合法的物品类型。护甲与盾牌各自有自己的派生分支；戒指、奇物
+#: 与法杖没有基础 AC，整个 ``ac_bonus`` 就是它们的贡献（``staff`` 是 IT-15
+#: 的持握加值载体：Staff of Power「持握时 AC +2」）。其余类型（武器、工具…）
 #: 写这个字段会被 ``derive_armor_class`` 静默忽略，所以加载期就拒绝。
-ARMOR_BONUS_ITEM_TYPES = frozenset({"armor", "shield", "ring", "wondrous"})
+ARMOR_BONUS_ITEM_TYPES = frozenset({"armor", "shield", "ring", "wondrous", "staff"})
+
+#: 允许声明 ``item.weapon_form`` 的物品类型：不是战斗目录里那把武器的物品，
+#: 但可以被当作某把武器使用（法杖「可作为魔法长棍使用」）。``weapon`` 同列是
+#: 因为不在 ``weapons`` 目录里的魔法武器也要靠这个字段借到武器档案。
+WEAPON_FORM_ITEM_TYPES = frozenset({"staff", "weapon"})
 
 
 @dataclass(frozen=True)
