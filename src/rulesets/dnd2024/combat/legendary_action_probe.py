@@ -1,4 +1,4 @@
-"""Eligibility probe for legendary action options (LA-S1).
+"""Eligibility probe for legendary action options (LA-S1, extended in S2).
 
 Window opening, GM projection and automatic play all need the same answer:
 would the authoritative validator accept at least one submission of this
@@ -7,17 +7,27 @@ printed option against the live board?  Asking the real
 window) keeps ``available`` and candidate selection in lockstep with what a
 submission accepts: an out-of-range option is neither marked available nor
 enough to open a window.  This module is a leaf and imports no engine,
-resolution or validation module.
+resolution or validation module; the area-placement geometry is borrowed from
+the availability mixin by method call because ``targeting`` sits in the shared
+combat cycle.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
+from .enemy_spellcasting_ai import (
+    spell_conditions,
+    spell_deals_damage,
+    spell_has_hostile_output,
+)
 from .legendary_displacement import legendary_half_speed
-from .primitives import CombatIntentError
+from .legendary_spellcasting import legendary_spellcasting_profile
+from .primitives import CombatIntentError, actor_kind, actor_side
 from .spatial import distance_ft, is_grid, position_of
+from .spell_area_facts import takes_chosen_targets
+from .spell_shapes import ZoneKind
 
 
 def attack_range(
@@ -140,36 +150,126 @@ def probe_targets(
     return targets
 
 
+def save_action_payloads(
+    targets: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    return [{"target_ids": [str(target["actor_id"])]} for target in targets]
+
+
+def _resolve_geometry(
+    engine: Any, geometry: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    if geometry is not None:
+        return geometry
+    factory = getattr(engine, "_legendary_area_geometry", None)
+    return factory() if callable(factory) else None
+
+
+def spellcasting_payloads(
+    engine: Any, instance: Any, combat: Mapping[str, Any], actor_id: str,
+    effect: Mapping[str, Any], profile: Any,
+    targets: Sequence[Mapping[str, Any]], geometry: Mapping[str, Any] | None,
+    *, safe_only: bool = False,
+) -> list[dict[str, Any]]:
+    spell_effect = profile.spell_effect
+    if not isinstance(spell_effect, Mapping) or not spell_has_hostile_output(spell_effect):
+        return []
+    shape = profile.shape
+    if shape is None:
+        return []
+    if shape.zone is ZoneKind.SETTLED:
+        geometry = _resolve_geometry(engine, geometry)
+        if takes_chosen_targets(spell_effect) or geometry is None or not is_grid(combat):
+            return []
+        hostiles_side, allies_side = geometry["area_sides"](
+            engine._all_targets(instance, combat),
+            actor_side(actor_kind(actor_id)[0]),
+            actor_id,
+        )
+        if safe_only:
+            safe = geometry["safe_area_candidates"](
+                combat, actor_id, spell_effect, hostiles_side, allies_side,
+            )
+            chosen_iter = geometry["ranked_area_candidates"](
+                safe, min_hostiles=1,
+            )
+        else:
+            chosen_iter = iter(geometry["area_candidates"](
+                combat, actor_id, spell_effect, hostiles_side, allies_side,
+            ))
+        return [
+            geometry["placement_fields"](chosen, spell_effect)
+            for chosen in chosen_iter
+        ]
+    if shape.zone is not None:
+        return []
+    conditions = (
+        set() if spell_deals_damage(spell_effect)
+        else spell_conditions(spell_effect)
+    )
+    payloads: list[dict[str, Any]] = []
+    for target in targets:
+        target_id = str(target["actor_id"])
+        if conditions:
+            target_conditions = engine._actor_view(
+                instance, combat, target_id,
+            ).get("conditions") or {}
+            if conditions & set(target_conditions):
+                continue
+        payloads.append({"target_ids": [target_id]})
+    return payloads
+
+
 def option_probe_intents(
     engine: Any, instance: Any, combat: Mapping[str, Any], *,
     window_id: str, actor_id: str, option: Mapping[str, Any],
     targets: list[dict[str, Any]] | None = None,
+    geometry: Mapping[str, Any] | None = None,
+    safe_only: bool = False,
 ) -> Iterator[dict[str, Any]]:
     """Every payload shape an option accepts, without gameplay identifiers."""
 
     effect = option.get("effect")
     effect = effect if isinstance(effect, Mapping) else {}
-    if str(effect.get("kind") or "") != "attack":
-        return
+    effect_kind = str(effect.get("kind") or "")
     option_id = str(option.get("id") or "")
+    base: dict[str, Any] = {
+        "type": "legendary_action",
+        "window_id": window_id,
+        "actor_id": actor_id,
+        "option_id": option_id,
+    }
     if targets is None:
         targets = probe_targets(engine, instance, combat, actor_id)
-    for target in targets:
-        target_id = str(target["actor_id"])
-        for attack_id in effect.get("attack_ids") or []:
-            attack_id = str(attack_id)
-            for payload in attack_displacement_payloads(
-                engine, instance, combat, actor_id, effect, attack_id, target_id,
-            ):
-                yield {
-                    "type": "legendary_action",
-                    "window_id": window_id,
-                    "actor_id": actor_id,
-                    "option_id": option_id,
-                    "attack_id": attack_id,
-                    "target_id": target_id,
-                    **payload,
-                }
+    if effect_kind == "attack":
+        for target in targets:
+            target_id = str(target["actor_id"])
+            for attack_id in effect.get("attack_ids") or []:
+                attack_id = str(attack_id)
+                for payload in attack_displacement_payloads(
+                    engine, instance, combat, actor_id, effect, attack_id,
+                    target_id,
+                ):
+                    yield {
+                        **base,
+                        "attack_id": attack_id,
+                        "target_id": target_id,
+                        **payload,
+                    }
+        return
+    if effect_kind == "save_action":
+        for payload in save_action_payloads(targets):
+            yield {**base, **payload}
+        return
+    if effect_kind == "spellcasting":
+        profile = legendary_spellcasting_profile(engine, effect)
+        if not profile.automated:
+            return
+        for payload in spellcasting_payloads(
+            engine, instance, combat, actor_id, effect, profile, targets,
+            geometry, safe_only=safe_only,
+        ):
+            yield {**base, **payload}
 
 
 def legendary_option_legal(

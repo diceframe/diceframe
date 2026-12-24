@@ -6,6 +6,7 @@ One of the validation mixins: the engine assembles them into
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping
 from .primitives import (
     SAVE_ACTION_MAX_TARGETS,
     CombatIntentError,
@@ -128,31 +129,44 @@ class CombatValidationMovementMixin:
         usage = self._action_usage(actor, str(action["id"]))
         if not usage["available"]:
             raise CombatIntentError("this action is not available yet")
-        if set(intent) - {
-            "intent_id", "type", "expected_version", "submitted_by", "actor_id",
-            "target_id", "target_ids", "action_id",
-        }:
-            raise CombatIntentError("save action intent has unknown field(s)")
+        self._validate_save_action_payload(
+            instance, combat, action, actor, intent,
+            allowed_keys={
+                "intent_id", "type", "expected_version", "submitted_by",
+                "actor_id", "target_id", "target_ids", "action_id",
+            },
+            label="save action",
+        )
+
+    def _validate_save_action_payload(
+        self, instance: Any, combat: dict[str, Any], action: Mapping[str, Any],
+        actor: dict[str, Any], intent: dict[str, Any], *,
+        allowed_keys: set[str], label: str,
+    ) -> None:
+        """Target/area checks shared by ``save_action`` and legendary options."""
+
+        if set(intent) - allowed_keys:
+            raise CombatIntentError(f"{label} intent has unknown field(s)")
         # 两种写法同时出现时，"打谁"有两个答案；helper 自己就拒绝，校验层不再
         # 各写一遍。
         target_ids = save_action_target_ids(intent)
         if not target_ids:
-            raise CombatIntentError("save action needs a target")
+            raise CombatIntentError(f"{label} needs a target")
         if len(target_ids) != len(set(target_ids)):
-            raise CombatIntentError("save action target is duplicated")
+            raise CombatIntentError(f"{label} target is duplicated")
         if not 1 <= len(target_ids) <= SAVE_ACTION_MAX_TARGETS:
-            raise CombatIntentError("save action has too many targets")
+            raise CombatIntentError(f"{label} has too many targets")
         if len(target_ids) > 1 and action.get("area") is None:
             # 单体动作打多个目标是不可能的：区域声明才是"能同时影响几人"的
             # 唯一依据，没有它就只能是一个。
             raise CombatIntentError(
-                "this save action affects a single target; it declares no area"
+                f"this {label} affects a single target; it declares no area"
             )
         for target_id in target_ids:
             target = self._actor_view(instance, combat, target_id)
             if str(target.get("side") or "") == str(actor.get("side") or "") or target["hp"] <= 0:
                 raise CombatIntentError(
-                    f"save action target {target_id} must be a living hostile actor"
+                    f"{label} target {target_id} must be a living hostile actor"
                 )
             size_error = save_action_target_size_error(action, target, target_id)
             if size_error:
@@ -165,7 +179,7 @@ class CombatValidationMovementMixin:
                 raise CombatIntentError(space_error)
 
     def _save_action_space_error(
-        self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
+        self, instance: Any, combat: dict[str, Any], action: Mapping[str, Any],
         actor: dict[str, Any], target: dict[str, Any], target_id: str,
     ) -> str | None:
         """Optional range/visibility gate declared by a save action.

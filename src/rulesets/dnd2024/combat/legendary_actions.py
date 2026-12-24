@@ -18,6 +18,10 @@ from typing import Any
 
 from .check_modes import condition_flags
 from .legendary_action_probe import legendary_option_legal, probe_targets
+from .legendary_spellcasting import (
+    legendary_spellcasting_blocker,
+    legendary_spellcasting_profile,
+)
 from .obscurement import zone_speed_halved
 from .primitives import (
     PROJECTED_ACTORS_KEY,
@@ -32,9 +36,10 @@ LEGENDARY_WINDOW_CLOSED = "dnd2024.legendary_window.closed"
 LEGENDARY_ACTION_USED = "dnd2024.legendary_action.used"
 OPTION_LIMIT_OWNER_TURN_START = "until_owner_turn_start"
 
-#: Effect kinds that v1 can actually settle.  S1 ships attacks; S2 extends this
-#: set with save_action and spellcasting.
-LEGENDARY_SUPPORTED_EFFECT_KINDS = frozenset({"attack"})
+#: Effect kinds the runtime can settle (LA-S2 adds save_action / spellcasting).
+LEGENDARY_SUPPORTED_EFFECT_KINDS = frozenset({
+    "attack", "save_action", "spellcasting",
+})
 
 BLOCKED_NOT_AUTOMATED = "not_automated"
 BLOCKED_OPTION_SPENT = "option_spent"
@@ -124,9 +129,17 @@ def legendary_option_blocker(
     """
 
     effect = option.get("effect")
-    kind = str(effect.get("kind") or "") if isinstance(effect, Mapping) else ""
+    effect = effect if isinstance(effect, Mapping) else {}
+    kind = str(effect.get("kind") or "")
     if kind == "not_automated" or kind not in LEGENDARY_SUPPORTED_EFFECT_KINDS:
         return BLOCKED_NOT_AUTOMATED
+    profile_blocker = ""
+    if kind == "spellcasting":
+        profile_blocker = legendary_spellcasting_blocker(
+            legendary_spellcasting_profile(engine, effect), effect,
+        )
+        if profile_blocker == BLOCKED_NOT_AUTOMATED:
+            return BLOCKED_NOT_AUTOMATED
     if (
         option.get("option_limit") == OPTION_LIMIT_OWNER_TURN_START
         and str(option.get("id") or "") in set(state.get("options_used") or [])
@@ -135,7 +148,7 @@ def legendary_option_blocker(
     cost = int(option.get("cost") or 0)
     if cost > int(state.get("uses_left") or 0):
         return BLOCKED_INSUFFICIENT_USES
-    return ""
+    return profile_blocker
 
 
 def legendary_candidates(

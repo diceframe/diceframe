@@ -32,8 +32,10 @@ from .legendary_displacement import (
     combat_after_displacement,
     legendary_displacement_plan,
 )
+from .legendary_spellcasting import legendary_spellcasting_entry
 from .primitives import CombatIntentError, actor_kind
 from .spatial import is_grid
+from .spellcasting_intent import SPELLCASTING_CAST_PAYLOAD_KEYS
 
 _BASE_KEYS = frozenset({
     "intent_id", "type", "expected_version", "submitted_by", "window_id",
@@ -61,6 +63,8 @@ class CombatLegendaryActionValidationMixin:
         catalog: Any
         _actor_view: Any
         _validate_attack: Any
+        _validate_enemy_spell_profile: Any
+        _validate_save_action_payload: Any
 
     def _validate_legendary_action(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
@@ -134,7 +138,36 @@ class CombatLegendaryActionValidationMixin:
                 instance, combat, intent, actor_id, effect,
             )
             return
+        if effect_kind == "save_action":
+            self._validate_save_action_payload(
+                instance, combat, effect, actor, intent,
+                allowed_keys=set(_BASE_KEYS) | {"target_id", "target_ids"},
+                label="legendary action",
+            )
+            return
+        if effect_kind == "spellcasting":
+            self._validate_legendary_spellcasting(
+                instance, combat, actor, intent, effect,
+            )
+            return
         raise CombatIntentError("that legendary action is not automated")
+
+    def _validate_legendary_spellcasting(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        intent: dict[str, Any], effect: Mapping[str, Any],
+    ) -> None:
+        allowed = set(_BASE_KEYS) | set(SPELLCASTING_CAST_PAYLOAD_KEYS)
+        unknown = sorted(set(intent) - allowed)
+        if unknown:
+            raise CombatIntentError(
+                f"legendary action intent has unknown field(s): {', '.join(unknown)}"
+            )
+        spell_id = str(effect.get("spell") or "")
+        self._validate_enemy_spell_profile(
+            instance, combat, actor, intent,
+            spell_ref=f"spell:{spell_id}", spell_id=spell_id,
+            action=effect, entry=legendary_spellcasting_entry(effect),
+        )
 
     def _validate_legendary_attack(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],

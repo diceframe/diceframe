@@ -1168,3 +1168,370 @@ def test_entry_pending_decision_pauses_the_attack_until_resolved(monkeypatch) ->
     updated = _of(events, "dnd2024.legendary_window.updated")
     assert updated and updated[-1]["phase"] == "settling"
     assert updated[-1]["resume"]["kind"] == "attack_after_move"
+
+
+# ---------------------------------------------------------------- LA-S2: save_action / spellcasting
+
+
+def _save_option(
+    *, option_id: str = "thunder", name: str = "Thunderclap",
+    area: bool = True, dc: int = 14,
+) -> dict:
+    effect: dict[str, Any] = {
+        "kind": "save_action", "ability": "con", "dc": dc,
+        "on_fail": [{"damage": [{"dice": "2d6", "type": "thunder"}]}],
+        "on_success": [{"damage": [{"dice": "1d6", "type": "thunder"}]}],
+    }
+    if area:
+        effect["area"] = {"shape": "sphere", "size_ft": 10}
+    return {
+        "id": option_id, "name": name, "cost": 1,
+        "description": "Each creature in the area makes a Constitution saving throw.",
+        "effect": effect,
+    }
+
+
+def _spell_option(
+    *, option_id: str = "cast", name: str = "Spellcasting",
+    spell: str = "hold_monster", ability: str = "int",
+    save_dc: int | None = 15, attack_bonus: int | None = None,
+    slot_level: int | None = None,
+) -> dict:
+    effect: dict[str, Any] = {
+        "kind": "spellcasting", "spell": spell, "ability": ability,
+        "requires_components": False,
+    }
+    if save_dc is not None:
+        effect["save_dc"] = save_dc
+    if attack_bonus is not None:
+        effect["attack_bonus"] = attack_bonus
+    if slot_level is not None:
+        effect["slot_level"] = slot_level
+    return {
+        "id": option_id, "name": name, "cost": 1,
+        "description": "The dragon casts a spell.",
+        "effect": effect,
+    }
+
+
+def test_legendary_save_action_reuses_save_pipeline_without_spending_action() -> None:
+    engine, instance, _ = _instance(extra_players=(("ally", "stalwart_guardian", "Mira"),))
+    _start(engine, instance, [_enemy(options=[_save_option()])])
+    _open_window(engine, instance)
+    intent = _la_intent(
+        instance, option_id="thunder", target_id=None,
+        extra={"target_ids": ["player:gm", "player:ally"]},
+    )
+    assert engine.validate_intent(instance, intent)["ok"] is True
+    events = _events(engine, instance, intent, Rng([2, 3, 4, 20, 5]))
+
+    assert len(_of(events, "dnd2024.legendary_action.used")) == 1
+    assert not _of(events, "dnd2024.action.spent")
+    assert not _of(events, "dnd2024.action.used")
+    checks = [
+        event for event in _of(events, "check.resolved")
+        if event.get("kind") == "saving_throw"
+    ]
+    assert len(checks) == 2
+    assert [check["target"] for check in checks] == [14, 14]
+    assert all(check["source_action"] == "thunder" for check in checks)
+    assert [check["success"] for check in checks] == [False, True]
+    damage = [
+        event for event in _of(events, "resource.changed")
+        if event.get("resource") == "hp"
+    ]
+    by_target = {event["target_id"]: event["delta"] for event in damage}
+    assert by_target["player:gm"] == -7
+    assert by_target["player:ally"] == -5
+    combat = _state(instance)
+    assert combat["legendary_actions"]["enemy:dragon-1"]["uses_left"] == 2
+    assert combat["legendary_window"] is None
+    assert len(_of(events, "dnd2024.turn.advanced")) == 1
+
+
+def test_legendary_save_action_validates_targets_and_fields() -> None:
+    engine, instance, _ = _instance(extra_players=(("ally", "stalwart_guardian", "Mira"),))
+    _start(engine, instance, [_enemy(options=[_save_option()])])
+    _open_window(engine, instance)
+    cases = [
+        ({"target_ids": ["player:gm"], "spell_ref": "spell:fear"}, "unknown field"),
+        ({"target_ids": ["enemy:dragon-1"]}, "living hostile"),
+        ({"target_ids": ["player:gm", "player:gm"]}, "duplicated"),
+    ]
+    for extra, needle in cases:
+        rejected = engine.validate_intent(instance, _la_intent(
+            instance, option_id="thunder", target_id=None, extra=extra,
+        ))
+        assert rejected["ok"] is False and needle in rejected["error"], rejected
+    both = engine.validate_intent(instance, _la_intent(
+        instance, option_id="thunder", target_id="player:gm",
+        extra={"target_ids": ["player:ally"]},
+    ))
+    assert both["ok"] is False and "not both" in both["error"]
+    # A single-target save option cannot name two targets.
+    engine2, instance2, _ = _instance(extra_players=(("ally", "stalwart_guardian", "Mira"),))
+    _start(engine2, instance2, [_enemy(options=[_save_option(area=False)])])
+    _open_window(engine2, instance2)
+    rejected = engine2.validate_intent(instance2, _la_intent(
+        instance2, option_id="thunder", target_id=None,
+        extra={"target_ids": ["player:gm", "player:ally"]},
+    ))
+    assert rejected["ok"] is False and "declares no area" in rejected["error"]
+
+
+def test_legendary_spellcasting_uses_printed_dc_concentration_and_no_counterspell() -> None:
+    engine, instance, _ = _instance(extra_players=(("ally", "stalwart_guardian", "Mira"),))
+    dragon = _enemy(options=[_spell_option(spell="hold_monster", save_dc=17)])
+    mage = _enemy(enemy_id="mage-1", name="Mage", options=None,
+                  initiative_modifier=-20)
+    mage["counterspell_dc"] = 15
+    _start(engine, instance, [dragon, mage])
+    _open_window(engine, instance)
+    intent = _la_intent(
+        instance, option_id="cast", target_id=None,
+        extra={"target_ids": ["player:gm"]},
+    )
+    assert engine.validate_intent(instance, intent)["ok"] is True
+    events = _events(engine, instance, intent, Rng([1]))
+
+    check = next(
+        row for row in _of(events, "check.resolved")
+        if row.get("kind") == "saving_throw"
+    )
+    assert check["target"] == 17
+    assert check["dc_source"] == "statblock"
+    assert check["source_actor_id"] == "enemy:dragon-1"
+    assert check["success"] is False
+    assert not _of(events, "dnd2024.action.spent")
+    assert not _of(events, "dnd2024.action.used")
+    assert not _of(events, "dnd2024.decision.pending")
+    applied = [
+        row for row in _of(events, "condition.applied")
+        if row.get("condition") == "paralyzed"
+        and row.get("target_id") == "player:gm"
+    ]
+    assert applied
+    combat = _state(instance)
+    assert combat["enemies"]["dragon-1"]["concentration"]["spell_ref"] == (
+        "spell:hold_monster"
+    )
+    assert combat["legendary_actions"]["enemy:dragon-1"]["uses_left"] == 2
+    assert combat["legendary_window"] is None
+    assert len(_of(events, "dnd2024.turn.advanced")) == 1
+
+
+def test_legendary_spellcasting_attack_uses_printed_attack_bonus() -> None:
+    engine, instance, _ = _instance()
+    _start(engine, instance, [_enemy(options=[_spell_option(
+        spell="guiding_bolt", ability="wis", save_dc=None, attack_bonus=7,
+    )])])
+    _open_window(engine, instance)
+    intent = _la_intent(
+        instance, option_id="cast", target_id=None,
+        extra={"target_ids": ["player:gm"]},
+    )
+    assert engine.validate_intent(instance, intent)["ok"] is True
+    events = _events(engine, instance, intent, Rng([15, 1, 1, 1]))
+
+    attacks = [
+        row for row in _of(events, "check.resolved")
+        if row.get("kind") == "spell_attack"
+    ]
+    assert attacks and attacks[0]["modifier_source"] == "statblock"
+    assert not _of(events, "dnd2024.action.spent")
+    assert not _of(events, "dnd2024.action.used")
+    assert _state(instance)["legendary_window"] is None
+    assert len(_of(events, "dnd2024.turn.advanced")) == 1
+
+
+def test_legendary_window_projects_save_and_spell_metadata_and_blockers() -> None:
+    from src.rulesets.dnd2024.combat.primitives import SAVE_ACTION_MAX_TARGETS
+
+    engine, instance, _ = _instance()
+    enemy = _enemy(options=[
+        _save_option(),
+        _spell_option(option_id="hold", spell="hold_monster", save_dc=15),
+        _spell_option(option_id="no-dc", spell="hold_monster", save_dc=None),
+        _spell_option(option_id="no-hit", spell="guiding_bolt", save_dc=None,
+                      attack_bonus=None),
+        _spell_option(option_id="fear", spell="fear", save_dc=15),
+    ])
+    _start(engine, instance, [enemy])
+    _open_window(engine, instance)
+    rows = [
+        row for row in engine.available_intents(instance, "gm")
+        if row.get("type") == "legendary_action"
+    ]
+    by_option = {row["option_id"]: row for row in rows}
+    save_row = by_option["thunder"]
+    assert save_row["effect_kind"] == "save_action"
+    assert save_row["available"] is True and save_row["blocked_reason"] == ""
+    assert save_row["targets"]
+    assert save_row["area"] == {"shape": "sphere", "size_ft": 10}
+    assert save_row["max_targets"] == SAVE_ACTION_MAX_TARGETS
+
+    spell_row = by_option["hold"]
+    assert spell_row["effect_kind"] == "spellcasting"
+    assert spell_row["available"] is True and spell_row["blocked_reason"] == ""
+    assert spell_row["spell"] == "hold_monster"
+    assert spell_row["spell_ref"] == "spell:hold_monster"
+    assert spell_row["targets"]
+    assert spell_row["mode"] == "saving_throw"
+    assert "target_side" in spell_row and "target_count" in spell_row
+    assert by_option["no-dc"]["blocked_reason"] == "missing_save_dc"
+    assert by_option["no-hit"]["blocked_reason"] == "missing_attack_bonus"
+    assert by_option["fear"]["blocked_reason"] == "not_automated"
+
+    for option_id, needle in (
+        ("no-dc", "no spell save DC"),
+        ("no-hit", "no spell attack bonus"),
+        ("fear", "not automated"),
+    ):
+        rejected = engine.validate_intent(instance, _la_intent(
+            instance, option_id=option_id, target_id=None,
+            extra={"target_ids": ["player:gm"]},
+        ))
+        assert rejected["ok"] is False and needle in rejected["error"], rejected
+
+
+def test_a_legendary_caster_without_usable_spell_option_never_opens_a_window() -> None:
+    engine, instance, _ = _instance()
+    _start(engine, instance, [_enemy(options=[
+        _spell_option(option_id="no-dc", spell="hold_monster", save_dc=None),
+        _spell_option(option_id="fear", spell="fear", save_dc=15),
+    ])])
+    events = _end_current(engine, instance)
+    assert not _of(events, "dnd2024.legendary_window.opened")
+    assert len(_of(events, "dnd2024.turn.advanced")) == 1
+    assert _state(instance).get("legendary_window") is None
+
+
+def test_automatic_intent_chooses_save_action_and_spellcasting() -> None:
+    for option, expected_key in (
+        (_save_option(), "target_ids"),
+        (_spell_option(spell="hold_monster"), "target_ids"),
+    ):
+        engine, instance, _ = _instance()
+        _start(engine, instance, [_enemy(options=[option])])
+        _open_window(engine, instance)
+        automatic = engine.next_automatic_intent(instance)
+        assert automatic is not None
+        assert automatic["type"] == "legendary_action"
+        assert automatic["option_id"] == option["id"]
+        assert automatic[expected_key] == ["player:gm"]
+        assert engine.validate_intent(instance, automatic)["ok"] is True
+        events = _events(engine, instance, automatic, Rng([1]))
+        assert not _of(events, "dnd2024.decision.pending")
+        assert len(_of(events, "dnd2024.turn.advanced")) == 1
+        assert _state(instance)["legendary_window"] is None
+
+
+def test_automatic_legendary_area_spell_uses_a_safe_grid_placement() -> None:
+    engine, instance, _ = _instance()
+    board = {
+        "id": "scene:test-hall", "width": 12, "height": 9, "cell_size": 5,
+        "distance_metric": "dnd2024", "walls": [],
+    }
+    _events(engine, instance, {
+        "intent_id": "start-grid", "type": "combat.start",
+        "expected_version": 0, "submitted_by": "gm",
+        "enemies": [_enemy(options=[_spell_option(
+            option_id="blast", spell="fireball", save_dc=15,
+        )])],
+        "player_positions": {"gm": 0},
+        "board": board,
+        "spatial_positions": {
+            "player:gm": {"x": 6, "y": 1},
+            "enemy:dragon-1": {"x": 1, "y": 1},
+        },
+    }, Rng([20, 1]))
+    _open_window(engine, instance)
+    automatic = engine.next_automatic_intent(instance)
+    assert automatic is not None
+    assert automatic["type"] == "legendary_action"
+    assert automatic["option_id"] == "blast"
+    assert "area_origin" in automatic
+    assert engine.validate_intent(instance, automatic)["ok"] is True
+    events = _events(engine, instance, automatic, Rng([2] + [2] * 8))
+    damaged = {
+        event["target_id"] for event in _of(events, "resource.changed")
+        if event.get("resource") == "hp" and int(event.get("delta", 0)) < 0
+    }
+    assert "player:gm" in damaged
+
+
+def test_automatic_legendary_area_spell_skips_instead_of_hitting_an_ally() -> None:
+    engine, instance, _ = _instance()
+    board = {
+        "id": "scene:test-hall", "width": 12, "height": 9, "cell_size": 5,
+        "distance_metric": "dnd2024", "walls": [],
+    }
+    _events(engine, instance, {
+        "intent_id": "start-grid", "type": "combat.start",
+        "expected_version": 0, "submitted_by": "gm",
+        "enemies": [
+            _enemy(options=[_spell_option(
+                option_id="blast", spell="fireball", save_dc=15,
+            )]),
+            _enemy(enemy_id="ogre-1", name="Ogre", options=None),
+        ],
+        "player_positions": {"gm": 0},
+        "board": board,
+        "spatial_positions": {
+            "player:gm": {"x": 6, "y": 1},
+            "enemy:dragon-1": {"x": 1, "y": 1},
+            "enemy:ogre-1": {"x": 5, "y": 1},
+        },
+    }, Rng([20, 1, 1]))
+    _open_window(engine, instance)
+    automatic = engine.next_automatic_intent(instance)
+    assert automatic is not None and automatic["type"] == "legendary_action.skip"
+    assert engine.validate_intent(instance, automatic)["ok"] is True
+    events = _events(engine, instance, automatic)
+    damaged = {
+        event["target_id"] for event in _of(events, "resource.changed")
+        if event.get("resource") == "hp" and int(event.get("delta", 0)) < 0
+    }
+    assert "enemy:ogre-1" not in damaged
+    assert _state(instance)["legendary_window"] is None
+    assert len(_of(events, "dnd2024.turn.advanced")) == 1
+
+
+def test_legendary_save_action_heroic_window_holds_advance_until_resolved() -> None:
+    engine, instance, _ = _instance()
+    _start(engine, instance, [_enemy(options=[_save_option()])])
+    _open_window(engine, instance)
+    sheet = instance.get_character_sheet("gm")
+    sheet["ruleset_character"]["heroic_inspiration"] = {
+        "granted": True, "source": "test",
+    }
+    instance.set_character_sheet("gm", sheet)
+    intent = _la_intent(
+        instance, option_id="thunder", target_id=None,
+        extra={"target_ids": ["player:gm"]},
+    )
+    resolved = engine.resolve_intent(instance, intent, Rng([5]))
+    assert resolved["ok"] is True, resolved
+    events = resolved["event_batch"]["events"]
+    pending = _of(events, "dnd2024.decision.pending")
+    assert pending and pending[0]["surface"] == "save_action"
+    assert not _of(events, "dnd2024.turn.advanced")
+    updated = _of(events, "dnd2024.legendary_window.updated")
+    assert updated and updated[-1]["phase"] == "settling"
+    applied = engine.apply_batch(instance, resolved["event_batch"])
+    assert applied["applied"] is True, applied
+    assert _state(instance)["legendary_window"]["phase"] == "settling"
+    version = int(ruleset_runtime.state(instance)["version"])
+    decided = engine.resolve_intent(instance, {
+        "intent_id": "decline-1", "type": "decision.resolve",
+        "expected_version": version, "submitted_by": "gm",
+        "decision_id": pending[0]["decision_id"], "option": "decline",
+    }, Rng([6]))
+    assert decided["ok"] is True, decided
+    applied = engine.apply_batch(instance, decided["event_batch"])
+    assert applied["applied"] is True, applied
+    decision_events = decided["event_batch"]["events"]
+    assert len(_of(decision_events, "dnd2024.turn.advanced")) == 1
+    assert _of(decision_events, "dnd2024.legendary_window.closed")
+    assert _state(instance)["legendary_window"] is None
+    assert not _state(instance).get("pending_decisions")

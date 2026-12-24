@@ -32,13 +32,19 @@ from .legendary_actions import (
     project_combat_after_events,
     window_settling_event,
 )
+from .item_cast import _tag_cast_provenance
 from .legendary_displacement import (
     combat_after_displacement,
     displacement_event,
     legendary_displacement_plan,
 )
-from .primitives import CombatIntentError
+from .legendary_spellcasting import legendary_spellcasting_profile
+from .primitives import CombatIntentError, save_action_target_ids
 from .spatial import distance_ft, is_grid, position_of
+from .spellcasting_intent import (
+    spellcasting_cast_payload,
+    spellcasting_target_ids,
+)
 
 
 class CombatLegendaryActionResolutionMixin:
@@ -54,6 +60,8 @@ class CombatLegendaryActionResolutionMixin:
         _effective_conditions: Any
         _legendary_move_entry_events: Any
         _grapple_release_events: Any
+        _settle_save_action_for_target: Any
+        _spell_events: Any
         _distance: Any
         _distance_after_move: Any
         _opportunity_attacks_waived: Any
@@ -278,7 +286,23 @@ class CombatLegendaryActionResolutionMixin:
             raise CombatIntentError("that legendary action option does not exist")
         effect = option.get("effect")
         effect = effect if isinstance(effect, Mapping) else {}
-        if str(effect.get("kind") or "") != "attack":
+        effect_kind = str(effect.get("kind") or "")
+        if effect_kind == "attack":
+            effect_events = self._legendary_attack_events(
+                instance, combat, intent, rng, actor_id=actor_id,
+                window_id=window_id, option=option, effect=effect,
+            )
+        elif effect_kind == "save_action":
+            effect_events = self._legendary_save_action_events(
+                instance, combat, intent, rng, actor_id=actor_id,
+                option=option, effect=effect,
+            )
+        elif effect_kind == "spellcasting":
+            effect_events = self._legendary_spellcasting_events(
+                instance, combat, intent, rng, actor_id=actor_id,
+                option=option, effect=effect,
+            )
+        else:
             raise CombatIntentError("that legendary action is not automated")
         events: list[dict[str, Any]] = [{
             "type": LEGENDARY_ACTION_USED,
@@ -288,10 +312,6 @@ class CombatLegendaryActionResolutionMixin:
             "cost": int(option.get("cost") or 0),
             "option_limit": option.get("option_limit"),
         }]
-        effect_events = self._legendary_attack_events(
-            instance, combat, intent, rng, actor_id=actor_id,
-            window_id=window_id, option=option, effect=effect,
-        )
         events.extend(effect_events)
         if pending_decisions_after(combat, events):
             # A decision already governs the rest (displacement opportunity is
@@ -306,6 +326,54 @@ class CombatLegendaryActionResolutionMixin:
             self, instance, combat, window, actor_id=actor_id,
             all_events=events, rng=rng,
         ))
+        return events
+
+    def _legendary_save_action_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        rng: Any, *, actor_id: str, option: Mapping[str, Any],
+        effect: Mapping[str, Any],
+    ) -> list[dict[str, Any]]:
+        option_id = str(option.get("id") or "")
+        action = {**dict(effect), "id": option_id,
+                  "name": str(option.get("name") or option_id)}
+        target_ids = save_action_target_ids(intent)
+        events: list[dict[str, Any]] = []
+        for index, target_id in enumerate(target_ids):
+            if self._settle_save_action_for_target(
+                instance, combat, action, option_id, actor_id, target_id,
+                events, rng, remaining_target_ids=target_ids[index + 1:],
+            ):
+                break
+        return events
+
+    def _legendary_spellcasting_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        rng: Any, *, actor_id: str, option: Mapping[str, Any],
+        effect: Mapping[str, Any],
+    ) -> list[dict[str, Any]]:
+        del option
+        profile = legendary_spellcasting_profile(self, effect)
+        if not profile.automated or profile.slot_level is None:
+            raise CombatIntentError("that legendary action is not automated")
+        ability = str(effect.get("ability") or "")
+        if not ability:
+            raise CombatIntentError("this spellcasting profile has no casting ability")
+        cast_fixed: dict[str, Any] = {"ability": ability, "source": "statblock"}
+        if effect.get("save_dc") is not None:
+            cast_fixed["save_dc"] = int(effect["save_dc"])
+        if effect.get("attack_bonus") is not None:
+            cast_fixed["attack_bonus"] = int(effect["attack_bonus"])
+        child: dict[str, Any] = {
+            "type": "cast_spell", "actor_id": actor_id,
+            "spell_ref": profile.spell_ref,
+            "slot_level": int(profile.slot_level),
+        }
+        child.update(spellcasting_cast_payload(intent))
+        child["target_ids"] = spellcasting_target_ids(intent)
+        events = self._spell_events(
+            instance, combat, child, rng, pay_cost=False, cast_fixed=cast_fixed,
+        )
+        _tag_cast_provenance(events, actor_id, cast_fixed)
         return events
 
     def _legendary_action_skip_events(

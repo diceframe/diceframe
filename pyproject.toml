@@ -245,6 +245,7 @@ files = [
     "src/rulesets/dnd2024/combat/spell_area_facts.py",
     "src/rulesets/dnd2024/combat/legendary_action_probe.py",
     "src/rulesets/dnd2024/combat/legendary_actions.py",
+    "src/rulesets/dnd2024/combat/legendary_spellcasting.py",
     "src/rulesets/dnd2024/combat/legendary_displacement.py",
     "src/rulesets/dnd2024/combat/legendary_window_view.py",
     "src/rulesets/dnd2024/combat/legendary_action_ai.py",
