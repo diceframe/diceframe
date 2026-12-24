@@ -73,14 +73,14 @@ const REMAINS: RulesetSceneObject = {
   attrs: { creature_type: 'humanoid' },
 }
 
-function mountSpellDock(sceneObjects: RulesetSceneObject[]) {
+function mountSpellDock(sceneObjects: RulesetSceneObject[], spell = ANIMATE_DEAD) {
   i18n.global.locale.value = 'zh-CN'
   return mount(CombatActionDock, {
     global: { plugins: [i18n] },
     props: {
       gameKey: 'g1',
       stateVersion: 3,
-      actions: [CAST_ACTION],
+      actions: [{ ...CAST_ACTION, spells: [spell] }],
       currentActor: { actor_id: 'player:u1', name: 'Hero', kind: 'player', hp: 20, max_hp: 20 },
       economy: { action: true, bonus_action: true, movement: 30 },
       tokens: [],
@@ -142,4 +142,33 @@ describe('CombatSpellPane remains summon contract (S0-SUMMON S5)', () => {
     })
     wrapper.unmount()
   })
+})
+
+
+it('casts a preserve spell using the remaining scene object instead of a creature', async () => {
+  const wrapper = mountSpellDock([REMAINS], {
+    spell_ref: 'spell:gentle_repose',
+    name: 'Gentle Repose',
+    level: 2,
+    mode: 'preserve',
+    target_side: 'ally',
+    available_slot_levels: [2],
+  })
+  try {
+    const select = wrapper.get('[data-testid="spell-target-0"]')
+    expect(select.findAll('option').map(option => option.attributes('value'))).toEqual([
+      '', REMAINS.id,
+    ])
+    const cast = wrapper.findAll('button').find(button => button.text().includes('施放法术'))
+    await cast!.trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toEqual({
+      type: 'cast_spell',
+      actor_id: 'player:u1',
+      spell_ref: 'spell:gentle_repose',
+      slot_level: 2,
+      preserve_remains: REMAINS.id,
+    })
+  } finally {
+    wrapper.unmount()
+  }
 })

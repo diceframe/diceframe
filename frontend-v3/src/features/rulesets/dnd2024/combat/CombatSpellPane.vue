@@ -132,7 +132,9 @@ const spellTargetLimit = computed(() => {
 const legalTargets = computed<RulesetCombatActor[]>(() => {
   const all = props.spellAction?.targets || []
   const spell = selectedSpell.value
-  if (!spell || !props.currentActor) return all
+  if (!spell) return all
+  if (spell.mode === 'preserve') return remainsObjectTargets.value
+  if (!props.currentActor) return all
   if (spell.mode === 'construct') {
     // S0-SUMMON S3: the strike is optional and reaches from the construct's
     // own space, so any living creature other than the caster can be named.
@@ -169,6 +171,7 @@ const spellNeedsTargets = computed(() => {
   if (spell.area_aim === 'angle') return false
   if (spell.mode === 'area' && props.grid.originPoint && !spell.chosen_subject) return false
   if (spell.mode === 'construct') return legalTargets.value.length > 0
+  if (spell.mode === 'preserve') return true
   if (isRemainsSpell.value) return legalTargets.value.length > 0
   if (spell.mode === 'teleport' || spell.target_scope === 'self') return false
   return legalTargets.value.length > 0
@@ -213,6 +216,9 @@ const spellTargetsValid = computed(() => {
   if (!spell) return false
   const ids = selectedTargets.value.filter(Boolean)
   if (ids.length > spellTargetLimit.value) return false
+  if (spell.mode === 'preserve' && (
+    ids.length !== 1 || !remainsObjectTargets.value.some(target => target.actor_id === ids[0])
+  )) return false
   if (!spell.repeat_targets && new Set(ids).size !== ids.length) return false
   if (spellNeedsTargets.value && !ids.length && spell.mode !== 'construct') return false
   if (spell.area_aim === 'angle' && spell.chosen_subject) return false
