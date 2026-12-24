@@ -193,6 +193,8 @@ async function load(preserveSelected = false, respectDirty = false) {
 async function patchFilesAndOpen(files: Record<string, string>, openPath?: string): Promise<boolean> {
   if (!projectId.value || runningAction.value) return false
   runningAction.value = 'save'
+  const currentPath = selectedFileKey.value
+  const sentCurrentContent = files[currentPath]
   try {
     const rev = typeof project.value?.revision === 'number' ? project.value.revision : undefined
     await catalogApi.saveCreatorProject(projectId.value, {
@@ -201,8 +203,16 @@ async function patchFilesAndOpen(files: Record<string, string>, openPath?: strin
     })
     validatedOk.value = false
     toast.success(t('saved'))
-    await load(true)
-    if (openPath) await selectFile(openPath, true)
+    if (typeof sentCurrentContent === 'string') {
+      // The clean baseline is what was actually saved; anything typed while
+      // the request was in flight stays dirty instead of being discarded.
+      originalContent.value = sentCurrentContent
+      if (editorContent.value === sentCurrentContent) externalUpdateConflict.value = false
+    }
+    await load(true, true)
+    if (openPath && (openPath !== currentPath || !isDirty.value)) {
+      await selectFile(openPath, true)
+    }
     return true
   } catch (err) {
     toast.error(errorMessage(err))
@@ -210,6 +220,10 @@ async function patchFilesAndOpen(files: Record<string, string>, openPath?: strin
   } finally {
     runningAction.value = ''
   }
+}
+
+async function refreshProject() {
+  await load(true, true)
 }
 
 async function handleAddModule(kind: AddableModuleKind, title: string) {
@@ -347,7 +361,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
       :ai-open="aiOpen"
       @back="router.push('/creator')"
       @action="runAction($event)"
-      @refresh="load(true)"
+      @refresh="refreshProject"
       @open-ai="aiOpen = true"
     />
 

@@ -89,17 +89,25 @@ const filteredCards = computed(() => filterAndSortCards(cards.value, {
   sortBy: sortBy.value,
 }))
 
+let loadSeq = 0
 async function loadAll() {
+  const requestSeq = ++loadSeq
+  const requestGame = gameKey.value
+  const isCurrent = () => requestSeq === loadSeq && gameKey.value === requestGame
   loading.value = true
   try {
     const [cRes, rRes] = await Promise.all([charactersApi.listCards(), catalogApi.rules()])
+    if (!isCurrent()) return
     cards.value = cRes.cards || []
     rules.value = rRes.rules || []
-    if (gameKey.value) {
+    if (requestGame) {
       const [chRes, propRes] = await Promise.allSettled([
-        gamesApi.characters(gameKey.value),
-        gamesApi.sheetProposals(gameKey.value),
+        gamesApi.characters(requestGame),
+        gamesApi.sheetProposals(requestGame),
       ])
+      // A roster response for a game the route already left must never be
+      // combined with the newly selected game's key.
+      if (!isCurrent()) return
       if (chRes.status === 'fulfilled') {
         currentPlayers.value = chRes.value.players || []
         currentNpcs.value = chRes.value.npcs || []
@@ -107,15 +115,32 @@ async function loadAll() {
       if (propRes.status === 'fulfilled') {
         proposals.value = propRes.value.proposals || []
       }
+    } else {
+      currentPlayers.value = []
+      currentNpcs.value = []
+      proposals.value = []
     }
     loaded.value = true
   } catch (err) {
+    if (!isCurrent()) return
     loadError.value = errorMessage(err)
     toast.error(loadError.value)
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
+
+watch(gameKey, (next, prev) => {
+  if (next === prev) return
+  // Clear the old game's roster and proposals before the new load resolves.
+  currentPlayers.value = []
+  currentNpcs.value = []
+  proposals.value = []
+  editing.value = null
+  quickPortraitCard.value = null
+  portraitPickerOpen.value = false
+  void loadAll()
+})
 
 async function openImportModal() {
   importModalOpen.value = true

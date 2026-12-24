@@ -35,6 +35,8 @@ const memSearch = ref('')
 const memPage = ref(1)
 const MEM_LIMIT = 30
 const editingMem = ref<{ id: string; entity: string; relation: string; value: string; confidence: number } | null>(null)
+const editingGameKey = ref('')
+let loadSeq = 0
 
 // Real Game Logs state (/logs)
 const logTab = ref<'dialogue' | 'processing' | 'health'>('dialogue')
@@ -70,27 +72,36 @@ const memTotalPages = computed(() => Math.max(1, Math.ceil(memTotal.value / MEM_
 const logTotalPages = computed(() => Math.max(1, Math.ceil(logTotal.value / logPageSize.value)))
 
 async function load() {
+  const requestSeq = ++loadSeq
+  const requestGame = gameKey.value
+  const requestMode = props.mode
+  const requestDocument = props.document
+  const isCurrent = () => requestSeq === loadSeq
+    && gameKey.value === requestGame
+    && props.mode === requestMode
+    && props.document === requestDocument
   loading.value = true
   loadError.value = ''
   try {
     if (props.mode === 'memory') {
-      if (!gameKey.value) {
+      if (!requestGame) {
         memories.value = []
         memTotal.value = 0
         loaded.value = true
         return
       }
-      const res = await gamesApi.memories(gameKey.value, {
+      const res = await gamesApi.memories(requestGame, {
         keyword: memSearch.value.trim() || undefined,
         limit: MEM_LIMIT,
         offset: (memPage.value - 1) * MEM_LIMIT,
       })
+      if (!isCurrent()) return
       const list = res.memories || res.entries || []
       memories.value = list
       memTotal.value = Number(res.total ?? list.length)
       loaded.value = true
     } else if (props.mode === 'logs') {
-      if (!gameKey.value) {
+      if (!requestGame) {
         logEntries.value = []
         healthEvents.value = []
         healthStatus.value = {}
@@ -99,10 +110,11 @@ async function load() {
         return
       }
       const [lg, hl, pl] = await Promise.allSettled([
-        gamesApi.log(gameKey.value, logPage.value, logPageSize.value),
-        gamesApi.health(gameKey.value, true),
-        gamesApi.privateLog(gameKey.value),
+        gamesApi.log(requestGame, logPage.value, logPageSize.value),
+        gamesApi.health(requestGame, true),
+        gamesApi.privateLog(requestGame),
       ])
+      if (!isCurrent()) return
       const rejected404 = [lg, hl, pl].some(r => r.status === 'rejected' && isNotFound(r.reason))
       if (rejected404) {
         setCurrentGameKey('')
@@ -131,12 +143,14 @@ async function load() {
     } else if (props.mode === 'legal') {
       const doc = props.document || 'terms'
       const res = await systemApi.legal(doc, locale.value)
+      if (!isCurrent()) return
       legalTitle.value = res.title || (doc === 'privacy' ? t('legalPrivacyTitle') : t('legalTermsTitle'))
       legalContent.value = res.markdown || res.content || ''
       loaded.value = true
     }
   } catch (err) {
-    if (isNotFound(err) && gameKey.value) {
+    if (!isCurrent()) return
+    if (isNotFound(err) && requestGame) {
       setCurrentGameKey('')
       staleCleared.value = true
       memories.value = []
@@ -147,12 +161,13 @@ async function load() {
     loadError.value = errorMessage(err)
     toast.error(loadError.value)
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
 
 function openEditMemory(m: MemoryEntry) {
   if (!m.id) return
+  editingGameKey.value = gameKey.value
   editingMem.value = {
     id: m.id,
     entity: String(m.entity || m.title || ''),
@@ -163,24 +178,33 @@ function openEditMemory(m: MemoryEntry) {
 }
 
 async function saveMemoryEdit() {
-  if (!editingMem.value || !gameKey.value) return
+  const edit = editingMem.value
+  const editGame = editingGameKey.value
+  // The edit session belongs to the game it was opened in; switching saves
+  // must never target the newly selected save.
+  if (!edit || !editGame || editGame !== gameKey.value) return
   saving.value = true
   try {
-    await gamesApi.updateMemory(gameKey.value, editingMem.value.id, {
-      entity: editingMem.value.entity.trim(),
-      relation: editingMem.value.relation.trim(),
-      value: editingMem.value.value.trim(),
-      confidence: Math.max(0, Math.min(1, Number(editingMem.value.confidence) || 0)),
+    await gamesApi.updateMemory(editGame, edit.id, {
+      entity: edit.entity.trim(),
+      relation: edit.relation.trim(),
+      value: edit.value.trim(),
+      confidence: Math.max(0, Math.min(1, Number(edit.confidence) || 0)),
     })
+    if (gameKey.value !== editGame) return
     editingMem.value = null
+    editingGameKey.value = ''
     toast.success(t('saved'))
     await load()
   } catch (err) {
-    if (isNotFound(err) && gameKey.value) {
+    if (gameKey.value !== editGame) return
+    if (isNotFound(err)) {
       setCurrentGameKey('')
       staleCleared.value = true
       memories.value = []
       logEntries.value = []
+      editingMem.value = null
+      editingGameKey.value = ''
       return
     }
     toast.error(errorMessage(err))
@@ -190,19 +214,22 @@ async function saveMemoryEdit() {
 }
 
 async function deleteMemory(m: MemoryEntry) {
-  if (!gameKey.value || !m.id) return
+  const targetGame = gameKey.value
+  if (!targetGame || !m.id) return
   const ok = await toast.confirm({
     title: t('delete'),
     content: String(m.entity || m.value || m.content || m.id).slice(0, 120),
     danger: true,
   })
-  if (!ok) return
+  if (!ok || gameKey.value !== targetGame) return
   try {
-    await gamesApi.deleteMemory(gameKey.value, m.id)
+    await gamesApi.deleteMemory(targetGame, m.id)
+    if (gameKey.value !== targetGame) return
     toast.success(t('deleted'))
     await load()
   } catch (err) {
-    if (isNotFound(err) && gameKey.value) {
+    if (gameKey.value !== targetGame) return
+    if (isNotFound(err)) {
       setCurrentGameKey('')
       staleCleared.value = true
       memories.value = []
@@ -226,6 +253,12 @@ function exportGameLogsJson() {
 }
 
 watch(logPageSize, () => { logPage.value = 1 })
+watch(gameKey, () => {
+  editingMem.value = null
+  editingGameKey.value = ''
+  memPage.value = 1
+  logPage.value = 1
+})
 watch(() => [props.mode, props.document, gameKey.value, memPage.value, logPage.value, logPageSize.value], load)
 onMounted(load)
 </script>
