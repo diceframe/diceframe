@@ -216,6 +216,8 @@ files = [
     "src/rulesets/dnd2024/combat/species_effects.py",
     "src/rulesets/dnd2024/combat/heroic_windows.py",
     "src/rulesets/dnd2024/combat/heroic_checks.py",
+    "src/rulesets/dnd2024/combat/heroic_deferred.py",
+    "src/rulesets/dnd2024/combat/d20_defer.py",
     "src/rulesets/dnd2024/combat/footprints.py",
     "src/rulesets/dnd2024/combat/attack_resolution.py",
     "src/rulesets/dnd2024/combat/attack_riders.py",

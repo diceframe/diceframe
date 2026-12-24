@@ -86,6 +86,7 @@ class CombatHeroicInspirationMixin:
         _heroic_finish_skill_check: Any
         _heroic_finish_concentration: Any
         _heroic_finish_repeat_save: Any
+        _finish_deferred_reroll_window: Any
         _hit_reaction_offer: Any
         _hit_settlement_events: Any
         _hit_trigger_offer: Any
@@ -423,6 +424,7 @@ class CombatHeroicInspirationMixin:
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
         intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
+        root_rng = rng
         option = str(_intent_field(intent, "option") or "")
         is_luck = str(decision.get("window_code") or "") == "halfling_luck"
         events: list[dict[str, Any]] = [{
@@ -522,6 +524,10 @@ class CombatHeroicInspirationMixin:
         if surface == "repeat_save":
             return self._heroic_finish_repeat_save(
                 instance, combat, decision, events, reroll, rng,
+            )
+        if surface in {"saving_throw", "spell_attack"}:
+            return self._finish_deferred_reroll_window(
+                instance, combat, decision, intent, events, reroll, root_rng,
             )
         raise CombatIntentError(
             t(

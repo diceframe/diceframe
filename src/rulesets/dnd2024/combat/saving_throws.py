@@ -43,6 +43,7 @@ from .check_modes import (
     d20_check_roll,
     mode_from_sources,
 )
+from .d20_defer import defer_context_of, mark_rng
 
 INDOMITABLE_MIGHT = "indomitable_might"
 
@@ -96,6 +97,7 @@ class CombatSavingThrowsMixin:
         _passive_save_sources: Any
         _save_window_offer: Any
         _death_save_check_window: Any
+        _deferred_after_check: Any
         def _end_turn_events(
             self, instance: Any, combat: dict[str, Any], rng: Any,
             intent: dict[str, Any] | None = None, *, settled_condition: str = "",
@@ -333,6 +335,7 @@ class CombatSavingThrowsMixin:
             str(action.get("ability") or ""), int(action.get("dc") or 0),
             actor_id, events, rng,
             purpose=declared_condition_codes(fail_items),
+            defer_window=False,
         )
         check["source_action"] = action_id
         if not heroic_blocked:
@@ -711,6 +714,7 @@ class CombatSavingThrowsMixin:
             against_spell=against_spell,
             # 重复豁免是"结束该状态"的那次检定：目的取自条件本身。
             purpose=condition_id,
+            defer_window=False,
         )
         check["repeat_save"] = True
         return check
@@ -745,7 +749,7 @@ class CombatSavingThrowsMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         actor_id: str, ability: str, dc: int, source_actor_id: str,
         events: list[dict[str, Any]], rng: Any, *, against_spell: bool = False,
-        forced_outcome: str = "", purpose: Any = "",
+        forced_outcome: str = "", purpose: Any = "", defer_window: bool = True,
     ) -> dict[str, Any]:
         """Shared save authority for spells, repeated saves and hit riders.
 
@@ -830,8 +834,19 @@ class CombatSavingThrowsMixin:
             ):
                 save_sources.append({"code": condition_id, "mode": mode})
         save_mode = mode_from_sources(save_sources)
+        defer_ctx = defer_context_of(rng) if defer_window else None
+        seq = None
+        positions: list[int | None] = []
+        if defer_ctx is not None and defer_ctx.pending_decision is None:
+            seq = defer_ctx.next_seq()
+            positions.append(mark_rng(rng))
         first = int(rng.randint(1, 20))
-        second = int(rng.randint(1, 20)) if save_mode else None
+        if save_mode:
+            if seq is not None:
+                positions.append(mark_rng(rng))
+            second = int(rng.randint(1, 20))
+        else:
+            second = None
         if save_mode == "advantage":
             roll = max(first, second if second is not None else first)
         elif save_mode == "disadvantage":
@@ -893,6 +908,11 @@ class CombatSavingThrowsMixin:
         if save_sources:
             check_event["advantage_mode"] = save_mode
             check_event["advantage_sources"] = save_sources
+        if seq is not None:
+            self._deferred_after_check(
+                instance, rng, actor_id, check_event, "saving_throw",
+                positions, seq,
+            )
         return check_event
 
     def _save_repeat_events(

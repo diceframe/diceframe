@@ -895,3 +895,336 @@ def test_repeat_save_window_rerolls_natural_one_and_ends_condition() -> None:
     removed = _of_type(decided, "condition.removed")
     assert removed and removed[0]["condition"] == "frightened"
     assert "frightened" not in _canonical(instance)["conditions"]
+
+
+# ---------------------------------------------------------------------------
+# 7. generic saving throws and spell attack rolls (deferred intent replay)
+# ---------------------------------------------------------------------------
+
+
+def _monster_cast_batch(engine, instance, spell_ref: str, target_ids: list[str],
+                        rolls: list[int]) -> dict:
+    from test_dnd2024_monster_spellcasting import _cast_intent as monster_cast_intent
+
+    intent = monster_cast_intent(
+        instance, spell_ref=spell_ref, target_ids=target_ids,
+    )
+    return _apply(engine, instance, intent, SequenceRng(list(rolls)))
+
+
+def test_generic_save_window_defers_spell_until_decision_and_stamps_reroll() -> None:
+    from test_dnd2024_monster_spellcasting import (
+        _action as monster_action,
+        _enemy as monster_enemy,
+        _instance as monster_instance,
+        _start as monster_start,
+    )
+
+    engine, instance = monster_instance()
+    _monster_start_values = monster_start(
+        engine, instance,
+        monster_enemy(monster_action([{"spell": "hold_monster"}])),
+    )
+    assert _monster_start_values
+    _grant(instance)
+    batch = _monster_cast_batch(
+        engine, instance, "spell:hold_monster", ["player:gm"], [5],
+    )
+    window = _pending(batch)
+    assert window is not None
+    assert window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "heroic_inspiration"
+    assert window["surface"] == "saving_throw"
+    assert window["rolls"] == [5]
+    # Nothing from the cast has landed yet: no spell.cast, no action spent,
+    # state still holds the inspiration.
+    assert not _of_type(batch, "dnd2024.spell.cast")
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
+    assert "paralyzed" not in _canonical(instance).get("conditions", {})
+
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=0),
+        SequenceRng([20]),
+    )
+    assert _of_type(decided, "dnd2024.spell.cast")
+    check = next(
+        event for event in decided["events"]
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "saving_throw"
+    )
+    assert check["natural"] == 20 and check["success"] is True
+    assert check["rerolled_rolls"] == [5]
+    assert check["rerolled_from"].endswith(":0")
+    assert check["roll_id"].endswith("-hi")
+    assert "paralyzed" not in _canonical(instance).get("conditions", {})
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is False
+
+
+def test_generic_save_decline_keeps_failure_without_spending() -> None:
+    from test_dnd2024_monster_spellcasting import (
+        _action as monster_action,
+        _enemy as monster_enemy,
+        _instance as monster_instance,
+        _start as monster_start,
+    )
+
+    engine, instance = monster_instance()
+    monster_start(
+        engine, instance,
+        monster_enemy(monster_action([{"spell": "hold_monster"}])),
+    )
+    _grant(instance)
+    batch = _monster_cast_batch(
+        engine, instance, "spell:hold_monster", ["player:gm"], [5],
+    )
+    window = _pending(batch)
+    assert window is not None and window["surface"] == "saving_throw"
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "decline"),
+        SequenceRng([]),
+    )
+    check = next(
+        event for event in decided["events"]
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "saving_throw"
+    )
+    assert check["natural"] == 5 and check["success"] is False
+    assert "rerolled_from" not in check
+    assert "paralyzed" in _canonical(instance).get("conditions", {})
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
+
+
+def test_spell_attack_window_defers_cost_and_replays_a_hit() -> None:
+    engine, instance = _instance(wizard=True)
+    canonical = _canonical(instance)
+    casting = canonical.setdefault("spellcasting", {}).setdefault("class", {})
+    casting.setdefault("prepared_spell_refs", []).append("spell:guiding_bolt")
+    casting.setdefault("slots_current", {})["1"] = 2
+    instance.set_character_sheet("gm", instance.get_character_sheet("gm"))
+    _start(engine, instance, position=30)
+    _grant(instance)
+    batch = _apply(engine, instance, {
+        "intent_id": "spell-attack-hi", "type": "cast_spell",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": "spell:guiding_bolt", "slot_level": 1,
+        "target_id": "enemy:goblin-1",
+    }, SequenceRng([2]))
+    window = _pending(batch)
+    assert window is not None
+    assert window["kind"] == CHECK_WINDOW_DECISION
+    assert window["window_code"] == "heroic_inspiration"
+    assert window["surface"] == "spell_attack"
+    assert window["rolls"] == [2]
+    assert not _of_type(batch, "dnd2024.spell.cast")
+    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 18
+    assert (
+        _canonical(instance)["spellcasting"]["class"]["slots_current"]["1"] == 2
+    )
+
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=0),
+        SequenceRng([20, 1, 1, 1, 1]),
+    )
+    assert _of_type(decided, "dnd2024.spell.cast")
+    check = next(
+        event for event in decided["events"]
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "spell_attack"
+    )
+    assert check["rolls"] == [20]
+    assert check["natural"] == 20
+    assert check["success"] is True
+    assert check["rerolled_rolls"] == [2]
+    assert check["roll_id"].endswith("-hi")
+    assert _canonical(instance)["spellcasting"]["class"]["slots_current"]["1"] == 1
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is False
+    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] < 18
+
+
+def test_spell_attack_decline_spends_slot_and_keeps_the_miss() -> None:
+    engine, instance = _instance(wizard=True)
+    canonical = _canonical(instance)
+    casting = canonical.setdefault("spellcasting", {}).setdefault("class", {})
+    casting.setdefault("prepared_spell_refs", []).append("spell:guiding_bolt")
+    casting.setdefault("slots_current", {})["1"] = 2
+    instance.set_character_sheet("gm", instance.get_character_sheet("gm"))
+    _start(engine, instance, position=30)
+    _grant(instance)
+    batch = _apply(engine, instance, {
+        "intent_id": "spell-attack-decline", "type": "cast_spell",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": "spell:guiding_bolt", "slot_level": 1,
+        "target_id": "enemy:goblin-1",
+    }, SequenceRng([2]))
+    window = _pending(batch)
+    assert window is not None and window["surface"] == "spell_attack"
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "decline"),
+        SequenceRng([]),
+    )
+    check = next(
+        event for event in decided["events"]
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "spell_attack"
+    )
+    assert check["natural"] == 2 and check["success"] is False
+    assert "rerolled_from" not in check
+    assert _canonical(instance)["spellcasting"]["class"]["slots_current"]["1"] == 1
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
+    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 18
+
+
+def test_multi_ray_spell_attack_chains_windows_before_spending_slot() -> None:
+    engine, instance = _instance(wizard=True)
+    canonical = _canonical(instance)
+    canonical["build"]["level"] = 5
+    casting = canonical.setdefault("spellcasting", {}).setdefault("class", {})
+    casting.setdefault("prepared_spell_refs", []).append("spell:scorching_ray")
+    slots = casting.setdefault("slots_current", {})
+    slots["2"] = 2
+    instance.set_character_sheet("gm", instance.get_character_sheet("gm"))
+    _start(engine, instance, position=30)
+    _grant(instance)
+    batch = _apply(engine, instance, {
+        "intent_id": "scorch-1", "type": "cast_spell",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": "spell:scorching_ray", "slot_level": 2,
+        "target_ids": ["enemy:goblin-1"] * 3,
+    }, SequenceRng([2, 2, 2]))
+    first = _pending(batch)
+    assert first is not None and first["surface"] == "spell_attack"
+    assert first["rolls"] == [2]
+    assert not _of_type(batch, "dnd2024.spell.cast")
+    assert _canonical(instance)["spellcasting"]["class"]["slots_current"]["2"] == 2
+
+    second_batch = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, first, "decline"),
+        SequenceRng([2]),
+    )
+    second = _pending(second_batch)
+    assert second is not None and second["surface"] == "spell_attack"
+    assert second["decision_id"] != first["decision_id"]
+    assert second["rolls"] == [2]
+    # Only the cleared first decision is applied: the slot is still untouched
+    # while the second ray's window is pending.
+    assert _canonical(instance)["spellcasting"]["class"]["slots_current"]["2"] == 2
+    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 18
+    cleared = _of_type(second_batch, "dnd2024.decision.cleared")
+    assert cleared and cleared[-1]["decision_id"] == first["decision_id"]
+
+    third_batch = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, second, "decline"),
+        SequenceRng([2]),
+    )
+    third = _pending(third_batch)
+    assert third is not None and third["surface"] == "spell_attack"
+    assert _canonical(instance)["spellcasting"]["class"]["slots_current"]["2"] == 2
+
+    final = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, third, "spend", die_index=0),
+        SequenceRng([20, 1, 1, 1, 1, 1, 1, 1]),
+    )
+    assert _pending(final) is None
+    assert _of_type(final, "dnd2024.spell.cast")
+    assert _canonical(instance)["spellcasting"]["class"]["slots_current"]["2"] == 1
+    rays = [
+        event for event in final["events"]
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "spell_attack"
+    ]
+    assert len(rays) == 3
+    assert [ray["natural"] for ray in rays] == [2, 2, 20]
+    assert "rerolled_from" not in rays[0] and "rerolled_from" not in rays[1]
+    assert rays[2]["rerolled_rolls"] == [2]
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is False
+
+
+def test_generic_save_natural_one_opens_halfling_luck_not_inspiration() -> None:
+    from test_dnd2024_monster_spellcasting import (
+        _action as monster_action,
+        _enemy as monster_enemy,
+    )
+    from test_dnd2024_species_s5 import _halfling_sheet, _started
+
+    engine, instance, _ = _started(
+        _halfling_sheet(),
+        enemies=[monster_enemy(monster_action([{"spell": "hold_monster"}]))],
+        rolls=(2, 2),
+    )
+    batch = _monster_cast_batch(
+        engine, instance, "spell:hold_monster", ["player:gm"], [1],
+    )
+    window = _pending(batch)
+    assert window is not None
+    assert window["window_code"] == "halfling_luck"
+    assert window["surface"] == "saving_throw"
+    assert window["selectable_indexes"] == [0]
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=0),
+        SequenceRng([20]),
+    )
+    check = next(
+        event for event in decided["events"]
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "saving_throw"
+    )
+    assert check["natural"] == 20 and check["success"] is True
+    assert check["rerolled_rolls"] == [1]
+    assert check["rerolled_by"] == "species:halfling:luck"
+    assert check["roll_id"].endswith("-lk")
+    assert "paralyzed" not in _canonical(instance).get("conditions", {})
+
+
+def test_generic_save_success_face_never_opens_inspiration_window() -> None:
+    from test_dnd2024_monster_spellcasting import (
+        _action as monster_action,
+        _enemy as monster_enemy,
+        _instance as monster_instance,
+        _start as monster_start,
+    )
+
+    engine, instance = monster_instance()
+    monster_start(
+        engine, instance,
+        monster_enemy(monster_action([{"spell": "hold_monster"}])),
+    )
+    _grant(instance)
+    batch = _monster_cast_batch(
+        engine, instance, "spell:hold_monster", ["player:gm"], [20],
+    )
+    assert _pending(batch) is None
+    assert _of_type(batch, "dnd2024.spell.cast")
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
+
+
+def test_spell_attack_hit_never_opens_inspiration_window() -> None:
+    engine, instance = _instance(wizard=True)
+    canonical = _canonical(instance)
+    casting = canonical.setdefault("spellcasting", {}).setdefault("class", {})
+    casting.setdefault("prepared_spell_refs", []).append("spell:guiding_bolt")
+    casting.setdefault("slots_current", {})["1"] = 2
+    instance.set_character_sheet("gm", instance.get_character_sheet("gm"))
+    _start(engine, instance, position=30)
+    _grant(instance)
+    batch = _apply(engine, instance, {
+        "intent_id": "spell-attack-hit", "type": "cast_spell",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": "spell:guiding_bolt", "slot_level": 1,
+        "target_id": "enemy:goblin-1",
+    }, SequenceRng([20, 1, 1, 1, 1]))
+    assert _pending(batch) is None
+    assert _of_type(batch, "dnd2024.spell.cast")
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is True
+    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] < 18
