@@ -225,7 +225,9 @@ def test_declared_only_views_kind_is_rejected() -> None:
     assert result.blockers == ("contribution_kind_unsupported:views",)
 
 
-@pytest.mark.parametrize("kind", ["content", "adventures", "theme", "tool", "ruleset-runtime"])
+# L2 opened ``content`` as an explicit content-pack contribution kind; the
+# other legacy contribution kinds stay implicit-only.
+@pytest.mark.parametrize("kind", ["adventures", "theme", "tool", "ruleset-runtime"])
 def test_legacy_kinds_are_not_allowed_as_explicit_contributions(kind: str) -> None:
     result = validate_manifest_contributions(content_pack_manifest(
         declared_contributions=[{"kind": kind, "contribution_id": "legacy-like"}],

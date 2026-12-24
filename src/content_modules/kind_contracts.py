@@ -21,9 +21,31 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.content_modules.refs import CONTENT_KIND_REGISTRY
+from src.content_modules.refs import (
+    CONTENT_KIND_REGISTRY,
+    PACK_KIND_OWNER_PREFIX,
+    RESERVED_CUSTOM_KIND_NAMES,
+    is_custom_kind_name,
+)
 
 SUPPORT_LEVELS = ("supported", "declared_only")
+
+
+def _kind_allowed_for(owner_runtime: str, kind: str) -> bool:
+    """Built-in owners stay inside ``CONTENT_KINDS``; ``pack:<id>`` owns custom kinds.
+
+    A pack-scoped owner may only use author-defined kind names (never the
+    built-in vocabulary or the reserved variant keys), so the built-in closed
+    vocabulary is never relaxed.
+    """
+
+    if CONTENT_KIND_REGISTRY.supports(kind):
+        return True
+    if not isinstance(owner_runtime, str) or not owner_runtime.startswith(PACK_KIND_OWNER_PREFIX):
+        return False
+    if len(owner_runtime) <= len(PACK_KIND_OWNER_PREFIX):
+        return False
+    return is_custom_kind_name(kind) and kind not in RESERVED_CUSTOM_KIND_NAMES
 
 
 def _no_duplicates(values: Iterable[str], label: str) -> tuple[str, ...]:
@@ -92,12 +114,13 @@ def _validator_accepts_owner_source(validator: Callable[..., Any]) -> bool:
 def _validate_contract(contract: KindContract) -> None:
     if not isinstance(contract.kind, str) or not contract.kind:
         raise ValueError("kind contract kind must be a non-empty string")
-    if not CONTENT_KIND_REGISTRY.supports(contract.kind):
-        raise ValueError(
-            f"kind contract kind is not in CONTENT_KINDS: {contract.kind!r}"
-        )
     if not isinstance(contract.owner_runtime, str) or not contract.owner_runtime:
         raise ValueError("kind contract owner_runtime must be a non-empty string")
+    if not _kind_allowed_for(contract.owner_runtime, contract.kind):
+        raise ValueError(
+            "kind contract kind is not allowed for "
+            f"{contract.owner_runtime!r}: {contract.kind!r}"
+        )
     if (
         isinstance(contract.schema_version, bool)
         or not isinstance(contract.schema_version, int)
@@ -231,9 +254,10 @@ class KindContractRegistry:
     def register(self, contract: KindContract) -> KindContract:
         if not isinstance(contract, KindContract):
             raise ValueError("kind contract must be a KindContract")
-        if not CONTENT_KIND_REGISTRY.supports(contract.kind):
+        if not _kind_allowed_for(contract.owner_runtime, contract.kind):
             raise ValueError(
-                f"kind contract kind is not in CONTENT_KINDS: {contract.kind!r}"
+                "kind contract kind is not allowed for "
+                f"{contract.owner_runtime!r}: {contract.kind!r}"
             )
         key = (contract.owner_runtime, contract.kind)
         if key in self._contracts:
