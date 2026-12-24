@@ -15,7 +15,7 @@ import type { BattleToken } from './battleView'
 import { lightRowsForTab } from './combatSupport'
 import type { TeleportCast } from './useTeleportCast'
 import type { GridCombat, PlaceableArea } from './useGridCombat'
-import type { RulesetCombatAction, RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetSceneObject } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   gameKey: string
@@ -27,6 +27,7 @@ const props = defineProps<{
   tokens: BattleToken[]
   grid: GridCombat
   teleport?: TeleportCast
+  sceneObjects?: RulesetSceneObject[]
   targetId: string
   distanceToTarget: number
   isGm?: boolean
@@ -291,6 +292,7 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       :tokens="tokens"
       :grid="grid"
       :teleport="teleport"
+      :scene-objects="sceneObjects || []"
       :busy="busy"
       @stage="emit('stage', $event)"
       @preview-affected="emit('preview-affected', $event)"

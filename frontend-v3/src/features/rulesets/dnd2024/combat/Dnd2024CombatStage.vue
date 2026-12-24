@@ -23,6 +23,7 @@ import type {
   RulesetCombatActor,
   RulesetCombatState,
   RulesetPendingDecision,
+  RulesetSceneObject,
 } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
@@ -98,6 +99,9 @@ const treasureTables = computed(() => treasureAction.value?.tables || [])
 
 const actors = computed<RulesetCombatActor[]>(() => (
   Array.isArray(combat.value?.actors) ? combat.value.actors : []
+))
+const sceneObjects = computed<RulesetSceneObject[]>(() => (
+  Array.isArray(combat.value?.scene_objects) ? combat.value.scene_objects : []
 ))
 const currentActorId = computed(() => String(combat.value?.current_actor_id || ''))
 const currentActor = computed(() => actors.value.find(a => a.actor_id === currentActorId.value) || null)
@@ -360,6 +364,7 @@ function rollTreasure(): void {
           :tokens="tokens"
           :grid="grid"
           :teleport="teleport"
+          :scene-objects="sceneObjects"
           :target-id="selectedTargetId"
           :distance-to-target="distanceToTarget"
           :is-gm="isGm"
@@ -467,6 +472,7 @@ function rollTreasure(): void {
       :tokens="tokens"
       :grid="grid"
       :teleport="teleport"
+      :scene-objects="sceneObjects"
       :target-id="selectedTargetId"
       :distance-to-target="distanceToTarget"
       :is-gm="isGm"

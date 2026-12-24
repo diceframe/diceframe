@@ -18,6 +18,8 @@ from .reducer_common import (
     canonical_actor_character,
     release_grapples_of,
 )
+from .reducer_scene_objects import record_remains_on_death
+from .revive_window import death_condition
 from .reducer_summons import dismiss_owned
 
 
@@ -208,6 +210,18 @@ def _reduce_condition_applied(
     }
     # 条件表按状态码键控：多个来源（药剂/斗篷/戒指/躲藏）给同一条状态时，
     # 取更耐久的那份 meta，避免较弱来源覆盖掉仍在维持的结束条件。
+    if code == "dead":
+        # S0-SP revive：死亡时刻记在 dead 条件本身上，随复活一起清掉。再次
+        # 施加同一条件不能把已有时间冲掉（prefer_condition_meta 会选较短的
+        # 那份），也不能给旧存档里没有时间的死亡倒填一个当前时刻。
+        previous = conditions.get("dead")
+        previous_at = previous.get("died_at") if isinstance(previous, dict) else None
+        if isinstance(previous_at, int) and not isinstance(previous_at, bool):
+            incoming["died_at"] = previous_at
+        elif "dead" not in conditions:
+            stamp = death_condition(snapshot, str(incoming.get("source") or ""))
+            if "died_at" in stamp:
+                incoming["died_at"] = stamp["died_at"]
     conditions[code] = prefer_condition_meta(conditions.get(code), incoming)
     if str(event["condition"]) in {"incapacitated", "dead"}:
         # 抓人者失去行动能力就等于松手：Movable 是"抓人者带着它走"，
@@ -222,6 +236,10 @@ def _reduce_condition_applied(
             snapshot["characters"][raw].setdefault("conditions", {})[
                 "death_saves"
             ] = {"successes": 3, "failures": 0}
+    if code in {"dead", "defeated"}:
+        record_remains_on_death(
+            snapshot, combat, ctx.bundle, str(event["target_id"]),
+        )
 
 
 def _reduce_condition_removed(

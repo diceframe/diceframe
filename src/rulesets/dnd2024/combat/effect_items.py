@@ -97,7 +97,8 @@ AREA_ORDER = (
 )
 AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
-REVIVE_FIELDS = frozenset({"hp", "stabilized_only"})
+REVIVE_FIELDS = frozenset({"hp", "stabilized_only", "max_dead_minutes"})
+PRESERVE_FIELDS = frozenset({"minutes"})
 #: 失去专注：不是一种状态，而是一次后果——结束目标正在维持的那段专注。
 #: 没有参数：谁的专注、由谁结束都已在来源与目标里，载荷自己不再说一遍。
 END_CONCENTRATION_FIELDS: frozenset[str] = frozenset()
@@ -122,6 +123,7 @@ PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
     "area": AREA_FIELDS,
     "dispel": DISPEL_FIELDS,
     "revive": REVIVE_FIELDS,
+    "preserve": PRESERVE_FIELDS,
     "end_concentration": END_CONCENTRATION_FIELDS,
 }
 
@@ -485,6 +487,10 @@ def _check_payload(key: str, value: Any, label: str) -> None:
                 raise CombatIntentError(
                     f"{label} effect item heal {flag} must be a boolean"
                 )
+    if key == "preserve":
+        minutes = value.get("minutes")
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1:
+            raise CombatIntentError(f"{label} effect item preserve minutes must be a positive integer")
     if key == "temp_hp" and ("dice" in value) == ("flat" in value):
         # 二选一：同时给两种来源，读的一方只能挑一个，另一个静默失效。
         raise CombatIntentError(f"{label} effect item temp_hp takes dice or flat, not both")
@@ -1119,7 +1125,13 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         # 不编一个默认值。
         items.append(_stamp({"dispel": {}}))
     if mode == "revive":
-        items.append(_stamp({"revive": {}}))
+        revive_payload: dict[str, Any] = {}
+        if "max_dead_minutes" in effect:
+            revive_payload["max_dead_minutes"] = int(effect["max_dead_minutes"])
+        items.append(_stamp({"revive": revive_payload}))
+    if "preserve_minutes" in effect:
+        # 键存在即本族，不比较 mode 名（ACC-5 棘轮）。
+        items.append(_stamp({"preserve": {"minutes": int(effect["preserve_minutes"])}}))
     if mode == "teleport" and effect.get("range"):
         # `misty_step` 只有 `{mode, range, target_count, target_scope}`：位移距离
         # 就是射程。不为它造 item 的话，这条法术在 v2 里根本没有效应。

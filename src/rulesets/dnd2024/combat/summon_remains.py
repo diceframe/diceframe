@@ -1,17 +1,18 @@
-"""The ``remains`` summon kind: animate corpses, reassert control, 24h leash.
+"""The ``remains`` summon kind: animate remains, reassert control, 24h leash.
 
 *Animate Dead* and *Create Undead* do not conjure a creature out of nothing:
-they turn a defeated Small or Medium Humanoid on the battlefield into an
-undead servant, one per corpse, and one Bonus Action command keeps every such
-servant acting on its own turn.  This module owns that third ``summon_kind``
-(``remains``), leaving the two pre-existing kinds untouched:
+they consume a ``remains`` scene object on the battlefield -- one object per
+raised undead -- and one Bonus Action command keeps every such servant acting
+on its own turn.  This module owns that third ``summon_kind`` (``remains``),
+leaving the two pre-existing kinds untouched:
 
 * ``remains_cast_plan`` -- one plan shared by validation and settlement:
-  corpse eligibility, slot-scaled head count, form choice, placement on the
-  corpse's own cell/position, the next free instance ordinal and the 24 hour
-  control deadline;
-* ``cast_remains_events`` -- one ``summon.created`` per corpse (``replaces``
-  false) or one ``summon.reasserted`` for a reassert cast;
+  scene-object eligibility, slot-scaled head count, the form derived from
+  each object's remains kind, placement on the remains' own location, the
+  next free instance ordinal and the 24 hour control deadline;
+* ``cast_remains_events`` -- per object a ``scene_object.consumed`` followed
+  by a ``summon.created`` (``replaces`` false), or one ``summon.reasserted``
+  for a reassert cast;
 * the command gates (``validate_summon_control``) live in
   ``summon_command.py`` because they read the records this module writes.
 
@@ -31,11 +32,18 @@ from src.rulesets.dnd2024.encounters.events import is_night
 from ..character.builder import ability_modifier
 from .initiative import roll_initiative
 from .primitives import CombatIntentError, actor_kind, summon_actor
+from .scene_objects import (
+    consumed_event,
+    object_remains_kind,
+    preserve_active,
+    provenance_source,
+    remains_object_distance,
+)
 from .spatial import is_grid, occupied_cells
 from .summon_presence import owner_initiative_total
 
 #: The fields one declared remains form entry carries.
-REMAINS_FORM_FIELDS = frozenset({"id", "name", "statblock"})
+REMAINS_FORM_FIELDS = frozenset({"id", "name", "statblock", "remains_kind"})
 
 
 def _remains_store(instance: Any) -> Mapping[str, Any]:
@@ -72,43 +80,56 @@ def _count_limit(
     return base + per_slot * max(0, int(slot_level) - int(spell_level))
 
 
-def _target_list(payload: Mapping[str, Any], key: str, empty: str, label: str) -> list[str]:
+def _target_list(
+    payload: Mapping[str, Any], key: str, empty: str, label: str, *,
+    noun: str = "actor ids",
+) -> list[str]:
     raw = payload.get(key)
     if not isinstance(raw, list) or not raw:
         raise CombatIntentError(empty)
     if any(not isinstance(item, str) or not item for item in raw):
-        raise CombatIntentError(f"{label} must be actor ids")
+        raise CombatIntentError(f"{label} must be {noun}")
     if len(set(raw)) != len(raw):
         raise CombatIntentError(f"{label} must be distinct")
     return [str(item) for item in raw]
 
 
-def _select_form(
-    effect: Mapping[str, Any], payload: Mapping[str, Any],
-) -> Mapping[str, Any]:
+def _remains_object(
+    combat: Mapping[str, Any], target: str,
+) -> tuple[Mapping[str, Any], str]:
+    store = combat.get("scene_objects")
+    record = store.get(target) if isinstance(store, Mapping) else None
+    if not isinstance(record, Mapping):
+        raise CombatIntentError(f"unknown scene object: {target!r}")
+    if str(record.get("state") or "") == "consumed":
+        raise CombatIntentError(f"remains target was already used: {target!r}")
+    remains_kind = object_remains_kind(str(record.get("kind") or ""))
+    if remains_kind not in {"corpse", "bones"}:
+        raise CombatIntentError("this spell cannot animate that remains")
+    attrs = record.get("attrs") if isinstance(record.get("attrs"), Mapping) else {}
+    if str(attrs.get("creature_type") or "").lower() != "humanoid":
+        raise CombatIntentError(f"remains target is not a humanoid: {target!r}")
+    if str(record.get("size") or "").lower() not in {"small", "medium"}:
+        raise CombatIntentError(f"remains target must be Small or Medium: {target!r}")
+    return record, remains_kind
+
+
+def _form_for_kind(effect: Mapping[str, Any], remains_kind: str) -> Mapping[str, Any]:
     raw_forms = effect.get("summon_remains_forms")
     forms = [
         item for item in (raw_forms if isinstance(raw_forms, list) else [])
         if isinstance(item, Mapping)
     ]
-    if not forms:
-        raise CombatIntentError("this remains summon has no forms")
-    raw_form = payload.get("summon_form")
-    declared = {str(item.get("id")) for item in forms}
-    if raw_form is None or raw_form == "":
-        if len(forms) == 1:
-            return forms[0]
-        raise CombatIntentError("a form summon needs a summon_form")
-    if not isinstance(raw_form, str) or raw_form not in declared:
-        raise CombatIntentError(f"unknown summon form: {raw_form!r}")
-    return next(item for item in forms if str(item.get("id")) == raw_form)
+    for form in forms:
+        if str(form.get("remains_kind") or "") == remains_kind:
+            return form
+    raise CombatIntentError("this spell cannot animate that remains")
 
 
 def _derived_form(
-    engine: Any, effect: Mapping[str, Any], payload: Mapping[str, Any],
-    creature_type: str, derive: Callable[..., dict[str, Any]],
-) -> tuple[Mapping[str, Any], str, dict[str, Any]]:
-    form = _select_form(effect, payload)
+    engine: Any, form: Mapping[str, Any], creature_type: str,
+    derive: Callable[..., dict[str, Any]],
+) -> tuple[str, dict[str, Any]]:
     statblock_id = str(form.get("statblock") or "")
     entry = engine._statblock_by_ref(statblock_id)
     if not isinstance(entry, Mapping):
@@ -116,38 +137,57 @@ def _derived_form(
     if str(entry.get("creature_type") or "") != str(creature_type):
         raise CombatIntentError("the chosen form is not a valid summon for this spell")
     derived = derive(entry, creature_type=creature_type, caster={})
-    return form, statblock_id, derived
+    return statblock_id, derived
 
 
-def _enemy_remains(combat: Mapping[str, Any], target: str) -> None:
-    kind, raw_id = actor_kind(target)
-    enemies = combat.get("enemies")
-    enemy = enemies.get(raw_id) if kind == "enemy" and isinstance(enemies, Mapping) else None
-    if not isinstance(enemy, Mapping):
-        raise CombatIntentError(f"remains target is not a defeated enemy: {target!r}")
-    conditions = enemy.get("conditions") or {}
-    if int(enemy.get("hp", 0) or 0) > 0 or "defeated" not in conditions:
-        raise CombatIntentError(f"remains target is not defeated: {target!r}")
-    if enemy.get("remains_used"):
-        raise CombatIntentError(f"remains target was already used: {target!r}")
-    if str(enemy.get("creature_type") or "") != "humanoid":
-        raise CombatIntentError(f"remains target is not a humanoid: {target!r}")
-    if str(enemy.get("size") or "").lower() not in {"small", "medium"}:
-        raise CombatIntentError(f"remains target must be Small or Medium: {target!r}")
+def _dead_token(instance: Any, combat: Mapping[str, Any], actor_id: str) -> bool:
+    """A defeated/dead token lies on its cell without occupying it for placement."""
+
+    kind, raw_id = actor_kind(actor_id)
+    if kind == "enemy":
+        enemy = (combat.get("enemies") or {}).get(raw_id)
+        if not isinstance(enemy, Mapping):
+            return True
+        conditions = enemy.get("conditions") or {}
+        return (
+            int(enemy.get("hp", 0) or 0) <= 0
+            or (isinstance(conditions, Mapping) and "defeated" in conditions)
+        )
+    if kind == "player":
+        if raw_id not in instance.players:
+            return True
+        sheet = instance.get_character_sheet(raw_id)
+        character = sheet.get("ruleset_character") if isinstance(sheet, Mapping) else None
+    elif kind == "companion":
+        state = ruleset_runtime.read_state(instance)
+        party = state.get("party") if isinstance(state, Mapping) else None
+        companions = party.get("companions") if isinstance(party, Mapping) else None
+        entry = companions.get(raw_id) if isinstance(companions, Mapping) else None
+        character = entry.get("ruleset_character") if isinstance(entry, Mapping) else None
+    else:
+        return False
+    conditions = character.get("conditions") if isinstance(character, Mapping) else None
+    return isinstance(conditions, Mapping) and "dead" in conditions
 
 
 def _placement_for(
-    combat: Mapping[str, Any], target: str, seen: set[Any],
+    instance: Any, combat: Mapping[str, Any], record: Mapping[str, Any],
+    seen: set[Any],
 ) -> dict[str, Any]:
+    location = record.get("location") if isinstance(record.get("location"), Mapping) else {}
+    object_id = str(record.get("id") or "")
+    source = provenance_source(record)
     if is_grid(combat):
+        cell_raw = location.get("cell")
+        if not isinstance(cell_raw, Mapping):
+            raise CombatIntentError(f"remains target has no grid position: {object_id!r}")
+        cell = (int(cell_raw.get("x", 0) or 0), int(cell_raw.get("y", 0) or 0))
         spatial = combat.get("spatial_position")
-        position = spatial.get(target) if isinstance(spatial, Mapping) else None
-        if not isinstance(position, Mapping):
-            raise CombatIntentError(f"remains target has no grid position: {target!r}")
-        cell = (int(position.get("x", 0) or 0), int(position.get("y", 0) or 0))
         if isinstance(spatial, Mapping):
             for other_id, other in spatial.items():
-                if str(other_id) == target or not isinstance(other, Mapping):
+                if str(other_id) == source or not isinstance(other, Mapping):
+                    continue
+                if _dead_token(instance, combat, str(other_id)):
                     continue
                 if cell in occupied_cells(other):
                     raise CombatIntentError("another creature occupies that cell")
@@ -155,14 +195,13 @@ def _placement_for(
             raise CombatIntentError("two remains cannot share a cell")
         seen.add(cell)
         return {"cell": {"x": cell[0], "y": cell[1]}}
-    positions = combat.get("positions")
-    if not isinstance(positions, Mapping) or target not in positions:
-        raise CombatIntentError(f"remains target has no position: {target!r}")
-    position_value = int(positions[target] or 0)
-    if position_value in seen:
+    position = location.get("position")
+    if not isinstance(position, int) or isinstance(position, bool):
+        raise CombatIntentError(f"remains target has no position: {object_id!r}")
+    if position in seen:
         raise CombatIntentError("two remains cannot share a position")
-    seen.add(position_value)
-    return {"position": position_value}
+    seen.add(position)
+    return {"position": position}
 
 
 def _on_battlefield(combat: Mapping[str, Any], actor_id: str) -> bool:
@@ -180,18 +219,16 @@ def _animate_plan(
     creature_type: str, derive: Callable[..., dict[str, Any]],
     control: Mapping[str, Any], expires: int,
 ) -> dict[str, Any]:
+    if payload.get("summon_form") not in (None, ""):
+        raise CombatIntentError("a remains summon does not take a summon_form")
     targets = _target_list(
         payload, "summon_remains",
         "a remains summon needs at least one remains", "remains targets",
+        noun="scene object ids",
     )
     limit = _count_limit(effect, "animate", slot_level, _spell_level(engine, spell_ref))
     if len(targets) > limit:
         raise CombatIntentError(f"this slot animates at most {limit} undead")
-    form, statblock_id, derived = _derived_form(
-        engine, effect, payload, creature_type, derive,
-    )
-    explicit_form = payload.get("summon_form") not in (None, "")
-    form_id = str(form.get("id") or "")
     effect_id = str(spell_ref).removeprefix("spell:")
     owner_actor_id = str(actor["actor_id"])
     _owner_kind, owner_raw_id = actor_kind(owner_actor_id)
@@ -204,10 +241,15 @@ def _animate_plan(
     seen: set[Any] = set()
     planned: list[dict[str, Any]] = []
     for target in targets:
-        _enemy_remains(combat, target)
-        if int(engine._distance(combat, owner_actor_id, target)) > int(range_ft):
+        object_record, remains_kind = _remains_object(combat, target)
+        if preserve_active(object_record, int(now_minutes)):
+            raise CombatIntentError("protected remains cannot become undead")
+        if remains_object_distance(combat, owner_actor_id, object_record) > int(range_ft):
             raise CombatIntentError("that remains is out of this spell's range")
-        placement = _placement_for(combat, target, seen)
+        placement = _placement_for(instance, combat, object_record, seen)
+        form = _form_for_kind(effect, remains_kind)
+        form_id = str(form.get("id") or "")
+        statblock_id, derived = _derived_form(engine, form, creature_type, derive)
         ordinal = 1
         while f"{effect_id}:{owner_raw_id}:{ordinal}" in used_ids:
             ordinal += 1
@@ -222,6 +264,7 @@ def _animate_plan(
             "effect_id": effect_id,
             "summon_kind": "remains",
             "form_ref": statblock_id,
+            "form_id": form_id,
             "template": "",
             "creature_type": creature_type,
             "slot_level": int(slot_level),
@@ -233,14 +276,12 @@ def _animate_plan(
             "max_hp": int(derived["max_hp"]),
             "conditions": {},
             "usage": {},
-            "remains_actor_id": target,
+            "remains_object_id": target,
             "command_cost": cost,
             "command_range_ft": command_range,
             "control_expires_at_minute": int(expires),
             "commanded": False,
         }
-        if explicit_form:
-            record["form_id"] = form_id
         planned.append({
             "summon_id": summon_id,
             "actor_id": actor_id_value,
@@ -249,6 +290,7 @@ def _animate_plan(
             "source_spell_ref": f"spell:{effect_id}",
             "record": record,
             "placement": placement,
+            "remains_object_id": target,
         })
     return {"mode": "animate", "summons": planned}
 
@@ -354,7 +396,7 @@ def cast_remains_events(
     spell_ref: str, slot_level: int, range_ft: int, rng: Any, now_minutes: int,
     creature_type: str, derive: Callable[..., dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """The events of one remains cast: one created per corpse, or reasserted."""
+    """The events of one remains cast: consumed + created per remains, or reasserted."""
 
     plan = remains_cast_plan(
         engine, instance, combat, actor, effect, payload,
@@ -389,6 +431,9 @@ def cast_remains_events(
                 "total": owner_initiative_total(combat, entry["owner_actor_id"]),
                 "joined_late": joined_late,
             }
+        events.append(consumed_event(
+            str(entry["remains_object_id"]), str(entry["actor_id"]),
+        ))
         events.append({
             "type": "dnd2024.summon.created",
             "summon_id": entry["summon_id"],

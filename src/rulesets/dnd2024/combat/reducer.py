@@ -36,6 +36,7 @@ from .reducer_health import (
     open_relentless_rage,
 )
 from .reducer_resources import MAX_TEMPORARY_SLOT_LEVEL, RESOURCE_HANDLERS
+from .reducer_scene_objects import SCENE_OBJECT_HANDLERS
 from .reducer_spatial import SPATIAL_HANDLERS
 from .reducer_spatial import position_delta as _position_delta
 from .reducer_summons import SUMMON_HANDLERS
@@ -117,6 +118,7 @@ EVENT_HANDLERS: dict[str, EventHandler] = _build_dispatch_table(
     CONDITION_HANDLERS,
     SPATIAL_HANDLERS,
     HEALTH_HANDLERS,
+    SCENE_OBJECT_HANDLERS,
     SUMMON_HANDLERS,
     CONSTRUCT_HANDLERS,
 )

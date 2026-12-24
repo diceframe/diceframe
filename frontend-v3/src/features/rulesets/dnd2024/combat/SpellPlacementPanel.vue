@@ -182,7 +182,7 @@ function setCount(next: number): void {
               :value="actor.actor_id"
               :disabled="!repeatTargets && targets.some((id, i) => i !== index && id === actor.actor_id)"
             >
-              {{ actor.name }} (HP {{ actor.hp ?? '?' }}/{{ actor.max_hp ?? '?' }})
+              {{ actor.name }}<template v-if="actor.hp !== undefined || actor.max_hp !== undefined"> (HP {{ actor.hp ?? '?' }}/{{ actor.max_hp ?? '?' }})</template>
             </option>
           </select>
         </label>

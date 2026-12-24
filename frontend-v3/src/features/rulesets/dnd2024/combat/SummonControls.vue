@@ -59,7 +59,7 @@ function setDistanceInput(raw: string | number) {
     class="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-2.5 text-xs"
     data-testid="combat-summon-controls"
   >
-    <DfField v-if="forms.length" for-id="summon-form-select" :label="t('combatSummonForm')" class="space-y-1">
+    <DfField v-if="forms.length && !isRemains" for-id="summon-form-select" :label="t('combatSummonForm')" class="space-y-1">
       <template #default="{ id }">
         <DfSelect
           :id="id"

@@ -277,6 +277,7 @@ def test_catalog_accepts_revive_and_rejects_unknown_modes() -> None:
     catalog = Dnd2024CombatCatalog.from_bundle(bundle)
     assert catalog.spell_effects["revivify"] == {
         "mode": "revive", "range": 5, "range_kind": "touch",
+        "max_dead_minutes": 1,
     }
 
     for bad in (

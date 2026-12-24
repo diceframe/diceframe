@@ -14,11 +14,11 @@ import TeleportControls from './TeleportControls.vue'
 import { tokenAnchor, type BattleToken } from './battleView'
 import { formatCombatError, formatSpellBlockedReason, localizeCombatTerm } from './combatSupport'
 import { aimDegrees } from './spellAim'
-import { buildCastPayload, fallbackAnchorName, remainsCountLimit, remainsTargetKind } from './spellPayload'
+import { buildCastPayload, fallbackAnchorName, remainsCountLimit, remainsObjectKind, remainsTargetKind } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
 import { useSpellPreview } from './useSpellPreview'
 import { useTeleportCast, type TeleportCast } from './useTeleportCast'
-import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell, RulesetSceneObject } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   gameKey: string
@@ -28,6 +28,7 @@ const props = defineProps<{
   tokens: BattleToken[]
   grid: GridCombat
   teleport?: TeleportCast
+  sceneObjects?: RulesetSceneObject[]
   busy?: boolean
 }>()
 
@@ -68,14 +69,48 @@ const isRemainsSpell = computed(() => (
   selectedSpell.value?.mode === 'summon' && selectedSpell.value?.summon_kind === 'remains'
 ))
 
-// S0-SUMMON S4: a remains cast names either defeated enemies (animate) or the
-// caster's own undead (reassert), never a mix of the two.
+// S0-SUMMON S5: a remains cast names either available remains scene objects
+// (animate, backend derives the form) or the caster's own undead (reassert),
+// never a mix of the two.
+const sceneObjectById = computed(() => {
+  const map = new Map<string, RulesetSceneObject>()
+  for (const item of props.sceneObjects || []) {
+    if (item && typeof item.id === 'string' && item.id) map.set(item.id, item)
+  }
+  return map
+})
+
+function remainsObjectLabel(object: RulesetSceneObject): string {
+  const kind = String(object.kind || '')
+  const key = kind === 'remains.corpse'
+    ? 'combatRemainsCorpse'
+    : kind === 'remains.bones' ? 'combatRemainsBones' : 'combatRemainsOther'
+  const source = object.id.replace(/^remains:/, '')
+  return `${t(key)} · ${source}`
+}
+
+const remainsObjectTargets = computed<RulesetCombatActor[]>(() => (
+  (props.sceneObjects || [])
+    .filter(item => remainsObjectKind(item) === 'animate')
+    .map(item => ({
+      actor_id: item.id,
+      name: remainsObjectLabel(item),
+      kind: 'scene_object',
+    }))
+))
+
+function remainsKindOf(id: string): '' | 'animate' | 'reassert' {
+  const object = sceneObjectById.value.get(id)
+  if (object) return remainsObjectKind(object)
+  const actor = (props.spellAction?.targets || []).find(item => item.actor_id === id)
+  return remainsTargetKind(actor)
+}
+
 const remainsKind = computed<'' | 'animate' | 'reassert'>(() => {
   if (!isRemainsSpell.value) return ''
   const ids = selectedTargets.value.filter(Boolean)
   if (!ids.length) return ''
-  const all = props.spellAction?.targets || []
-  const kinds = new Set(ids.map(id => remainsTargetKind(all.find(item => item.actor_id === id))))
+  const kinds = new Set(ids.map(remainsKindOf))
   if (kinds.size !== 1) return ''
   const [only] = [...kinds]
   return only
@@ -97,7 +132,9 @@ const spellTargetLimit = computed(() => {
 const legalTargets = computed<RulesetCombatActor[]>(() => {
   const all = props.spellAction?.targets || []
   const spell = selectedSpell.value
-  if (!spell || !props.currentActor) return all
+  if (!spell) return all
+  if (spell.mode === 'preserve') return remainsObjectTargets.value
+  if (!props.currentActor) return all
   if (spell.mode === 'construct') {
     // S0-SUMMON S3: the strike is optional and reaches from the construct's
     // own space, so any living creature other than the caster can be named.
@@ -109,7 +146,10 @@ const legalTargets = computed<RulesetCombatActor[]>(() => {
     ))
   }
   if (isRemainsSpell.value) {
-    return all.filter(actor => remainsTargetKind(actor) !== '')
+    return [
+      ...remainsObjectTargets.value,
+      ...all.filter(actor => remainsTargetKind(actor) === 'reassert'),
+    ]
   }
   if (spell.target_scope === 'self') {
     return all.filter(actor => actor.actor_id === props.currentActor?.actor_id)
@@ -131,6 +171,7 @@ const spellNeedsTargets = computed(() => {
   if (spell.area_aim === 'angle') return false
   if (spell.mode === 'area' && props.grid.originPoint && !spell.chosen_subject) return false
   if (spell.mode === 'construct') return legalTargets.value.length > 0
+  if (spell.mode === 'preserve') return true
   if (isRemainsSpell.value) return legalTargets.value.length > 0
   if (spell.mode === 'teleport' || spell.target_scope === 'self') return false
   return legalTargets.value.length > 0
@@ -175,18 +216,20 @@ const spellTargetsValid = computed(() => {
   if (!spell) return false
   const ids = selectedTargets.value.filter(Boolean)
   if (ids.length > spellTargetLimit.value) return false
+  if (spell.mode === 'preserve' && (
+    ids.length !== 1 || !remainsObjectTargets.value.some(target => target.actor_id === ids[0])
+  )) return false
   if (!spell.repeat_targets && new Set(ids).size !== ids.length) return false
   if (spellNeedsTargets.value && !ids.length && spell.mode !== 'construct') return false
   if (spell.area_aim === 'angle' && spell.chosen_subject) return false
   if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
   if (spell.mode === 'teleport' && !tp.value.valid) return false
-  if (spell.mode === 'summon') {
+  if (spell.mode === 'summon' && !isRemainsSpell.value) {
     const form = spell.summon_forms?.find(item => item.id === selectedSummonForm.value)
-    const reasserting = isRemainsSpell.value && remainsKind.value === 'reassert'
-    if (spell.summon_forms?.length && !form && !reasserting) return false
+    if (spell.summon_forms?.length && !form) return false
     const types = spell.summon_creature_types || []
-    if (!reasserting && !form?.creature_type && types.length > 1 && !types.includes(selectedSummonCreatureType.value)) return false
+    if (!form?.creature_type && types.length > 1 && !types.includes(selectedSummonCreatureType.value)) return false
   }
   if (isRemainsSpell.value && !remainsKind.value) return false
   return true

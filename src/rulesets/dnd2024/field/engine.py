@@ -42,7 +42,8 @@ from ..combat.action_adapter import spell_target_limit
 from ..combat.engine import Dnd2024CombatEngine
 from ..combat.invocation_effects import cast_route_refusal
 from ..combat.ongoing_effects import drop_world_clock_conditions
-from ..combat.primitives import CombatIntentError, actor_kind
+from ..combat.primitives import CombatIntentError, actor_kind, world_minutes
+from ..combat.revive_window import revive_window_error
 from ..combat.reducer_common import canonical_actor_character
 from ..features.attack_declarations import validate_uses
 from ..items.activation import ItemActivationError, validate_activation_declaration
@@ -79,7 +80,9 @@ from .scope import (
 RITUAL_SURCHARGE_SECONDS = 10 * 60
 
 #: Combat-only spell modifiers that are meaningless without turns.
-_COMBAT_ONLY_SPELL_KEYS = ("metamagic", "overchannel", "spend_luck", "retarget_mark")
+_COMBAT_ONLY_SPELL_KEYS = (
+    "metamagic", "overchannel", "spend_luck", "retarget_mark", "preserve_remains",
+)
 
 #: Economy / battle-map events that must never enter a field batch.  Resource,
 #: condition, concentration, form and item events are kept.
@@ -523,6 +526,15 @@ class Dnd2024FieldMixin:
             conditions = self._canonical_for_actor(instance, target_id).get("conditions") or {}
             if "dead" not in conditions:
                 raise CombatIntentError(f"{spell_name} requires a dead ally")
+            max_dead = effect.get("max_dead_minutes") if isinstance(effect, dict) else None
+            if isinstance(max_dead, int) and not isinstance(max_dead, bool):
+                error = revive_window_error(
+                    conditions.get("dead") or {},
+                    combat=combat, actor_id=target_id,
+                    now_minute=world_minutes(instance), max_dead_minutes=max_dead,
+                )
+                if error:
+                    raise CombatIntentError(error)
             return
         if isinstance(effect, dict):
             resist_choices = effect.get("resist_choice")

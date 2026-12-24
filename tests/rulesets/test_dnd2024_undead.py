@@ -42,6 +42,8 @@ BUNDLE = RUNTIME.load_bundle("en")
 PLAYER = "player:gm"
 ENEMY = "enemy:goblin-1"
 ENEMY2 = "enemy:goblin-2"
+REMAINS = "remains:enemy:goblin-1"
+REMAINS2 = "remains:enemy:goblin-2"
 LIVE = "enemy:goblin-9"
 BOARD = {
     "id": "scene:yard",
@@ -288,7 +290,7 @@ def _cast_error(engine, instance, *, rolls=(), **kwargs) -> str:
     return str(resolved["error"])
 
 
-def _inject(engine, instance, events: list[dict]) -> None:
+def _inject(engine, instance, events: list[dict]) -> list[dict]:
     version = _version(instance)
     intent = {
         "intent_id": f"inject-{version}", "type": "combat.message",
@@ -300,7 +302,39 @@ def _inject(engine, instance, events: list[dict]) -> None:
         "expected_version": version, "result_version": version + 1,
         "events": list(events), "source_ref": "test:undead",
     }
-    assert engine.apply_batch(instance, batch)["applied"] is True
+    result = engine.apply_batch(instance, batch)
+    assert result["applied"] is True
+    return result["event_batch"]["events"]
+
+
+def _add_bones(
+    engine, instance, ident: str = ENEMY, *, object_id: str | None = None,
+    cell: tuple[int, int] | None = None, position: int | None = None,
+    size: str = "small", creature_type: str = "humanoid",
+    kind: str = "remains.bones",
+) -> str:
+    combat = _combat(instance)
+    object_id = object_id or f"remains:{ident}"
+    spatial = combat.get("spatial_position")
+    if isinstance(spatial, dict) and ident in spatial:
+        base = spatial[ident]
+        x, y = cell if cell is not None else (
+            int(base.get("x", 0) or 0), int(base.get("y", 0) or 0),
+        )
+        location = {"cell": {"x": x, "y": y}}
+    else:
+        at = int(position) if position is not None else int(combat["positions"][ident])
+        location = {"position": at}
+    _inject(engine, instance, [{
+        "type": "dnd2024.scene_object.created",
+        "object": {
+            "id": object_id, "kind": kind, "location": location,
+            "size": size, "provenance": "authored",
+            "attrs": {"creature_type": creature_type},
+            "state": "available",
+        },
+    }])
+    return object_id
 
 
 def _kill(engine, instance, actor_id: str, amount: int = 50) -> None:
@@ -361,6 +395,10 @@ def test_a_shipped_remains_effects_are_valid_and_normalize() -> None:
         {"summon": {"kind": "remains"}, "scope": "self"},
     ]
     assert "summon_remains_forms" in SPELL_MODE_SHAPES["summon"].keys
+    assert [
+        form["remains_kind"]
+        for form in effects["animate_dead"]["summon_remains_forms"]
+    ] == ["bones", "corpse"]
     assert "summon_control" in SPELL_MODE_SHAPES["summon"].keys
     _check_mode_shape(effects["animate_dead"], "animate_dead")
     _check_mode_shape(effects["create_undead"], "create_undead")
@@ -404,7 +442,8 @@ def test_a_remains_declaration_accepts_shipped_rows() -> None:
         pytest.param(
             "animate_dead",
             _set("summon_remains_forms", [
-                {"id": "skeleton", "name": "Skeleton", "statblock": "skeleton"},
+                {"id": "skeleton", "name": "Skeleton", "statblock": "skeleton",
+                 "remains_kind": "bones"},
             ] * 5),
             "combat spell summon animate_dead remains forms must list 1 to 4 choices",
             id="forms-too-many",
@@ -412,11 +451,41 @@ def test_a_remains_declaration_accepts_shipped_rows() -> None:
         pytest.param(
             "animate_dead",
             _set("summon_remains_forms", [
-                {"id": "skeleton", "name": "Skeleton", "statblock": "skeleton"},
-                {"id": "skeleton", "name": "Zombie", "statblock": "zombie"},
+                {"id": "skeleton", "name": "Skeleton", "statblock": "skeleton",
+                 "remains_kind": "bones"},
+                {"id": "skeleton", "name": "Zombie", "statblock": "zombie",
+                 "remains_kind": "corpse"},
             ]),
             "combat spell summon animate_dead remains form id is duplicated: skeleton",
             id="forms-duplicate",
+        ),
+        pytest.param(
+            "animate_dead",
+            _set("summon_remains_forms", [
+                {"id": "skeleton", "name": "Skeleton", "statblock": "skeleton"},
+            ]),
+            "combat spell summon animate_dead remains form fields are invalid",
+            id="form-missing-kind",
+        ),
+        pytest.param(
+            "animate_dead",
+            _set("summon_remains_forms", [
+                {"id": "skeleton", "name": "Skeleton", "statblock": "skeleton",
+                 "remains_kind": "dust"},
+            ]),
+            "combat spell summon animate_dead remains form remains_kind must be corpse or bones",
+            id="form-bad-kind",
+        ),
+        pytest.param(
+            "animate_dead",
+            _set("summon_remains_forms", [
+                {"id": "skeleton", "name": "Skeleton", "statblock": "skeleton",
+                 "remains_kind": "corpse"},
+                {"id": "zombie", "name": "Zombie", "statblock": "zombie",
+                 "remains_kind": "corpse"},
+            ]),
+            "combat spell summon animate_dead remains form remains_kind is duplicated: corpse",
+            id="form-duplicate-kind",
         ),
         pytest.param(
             "animate_dead",
@@ -474,14 +543,52 @@ def test_a_invalid_remains_declarations_are_rejected(
 # --- B. cast ----------------------------------------------------------------
 
 
-def test_b_animate_dead_raises_one_skeleton_from_a_defeated_goblin() -> None:
+def test_b_v3_projection_contract_selects_scene_object_ids_without_form() -> None:
+    engine, instance = _combat_ready()
+    _kill(engine, instance, ENEMY)
+    view = engine.gameplay_view(instance)
+    objects = view["combat"]["scene_objects"]
+    assert objects == [{
+        "id": REMAINS,
+        "kind": "remains.corpse",
+        "location": {"position": 10},
+        "size": "small",
+        "attrs": {"creature_type": "humanoid"},
+    }]
+    cast_action = next(
+        action for action in engine.available_intents(instance, "gm")
+        if action["type"] == "cast_spell"
+    )
+    spell_row = next(
+        row for row in cast_action["spells"] if row["spell_ref"] == "spell:animate_dead"
+    )
+    assert spell_row["summon_kind"] == "remains"
+    assert {form["remains_kind"] for form in spell_row["summon_forms"]} == {"corpse", "bones"}
+    # A payload shaped like V3 buildCastPayload: caster target_id plus the
+    # projected scene-object id, never summon_form.
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"cast-{_version(instance)}",
+        "type": "cast_spell", "expected_version": _version(instance),
+        "submitted_by": "gm", "actor_id": PLAYER,
+        "spell_ref": "spell:animate_dead", "slot_level": 3,
+        "target_id": PLAYER,
+        "summon_remains": [objects[0]["id"]],
+    }, SequenceRng([11]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    created = _of_type(_events(resolved), "dnd2024.summon.created")
+    assert created[0]["record"]["form_id"] == "zombie"
+
+
+def test_b_animate_dead_raises_one_zombie_from_a_defeated_goblin() -> None:
     engine, instance = _combat_ready()
     _kill(engine, instance, ENEMY)
     resolved = _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
-    created = _of_type(_events(resolved), "dnd2024.summon.created")
+    events = _events(resolved)
+    created = _of_type(events, "dnd2024.summon.created")
     assert len(created) == 1
     event = created[0]
     assert event["summon_id"] == "animate_dead:gm:1"
@@ -489,16 +596,27 @@ def test_b_animate_dead_raises_one_skeleton_from_a_defeated_goblin() -> None:
     assert event["replaces"] is False
     record = event["record"]
     assert record["summon_kind"] == "remains"
-    assert record["remains_actor_id"] == ENEMY
-    assert record["form_id"] == "skeleton"
+    assert record["remains_object_id"] == REMAINS
+    assert "remains_actor_id" not in record
+    assert record["form_id"] == "zombie"
     assert record["command_cost"] == "bonus_action"
     assert record["command_range_ft"] == 60
     assert record["control_expires_at_minute"] == 1440
     assert record["commanded"] is False
-    assert record["hp"] == 13
-    assert record["derived"]["name"] == "Skeleton"
+    assert record["hp"] == 15
+    assert record["derived"]["name"] == "Zombie"
     assert _summons(instance)["animate_dead:gm:1"] == record
-    assert _combat(instance)["enemies"]["goblin-1"]["remains_used"] is True
+    consumed = _of_type(events, "dnd2024.scene_object.consumed")
+    assert consumed == [{
+        "type": "dnd2024.scene_object.consumed",
+        "object_id": REMAINS,
+        "consumed_by": "summon:animate_dead:gm:1",
+    }]
+    assert events.index(consumed[0]) < events.index(created[0])
+    stored = _combat(instance)["scene_objects"][REMAINS]
+    assert stored["state"] == "consumed"
+    assert stored["consumed_by"] == "summon:animate_dead:gm:1"
+    assert "remains_used" not in _combat(instance)["enemies"]["goblin-1"]
 
 
 def test_b_upcast_animates_one_dead_per_slot_and_numbers_them() -> None:
@@ -514,7 +632,7 @@ def test_b_upcast_animates_one_dead_per_slot_and_numbers_them() -> None:
         _kill(engine, instance, ident)
     resolved = _cast_ok(
         engine, instance, rolls=[11, 12, 13], spell="spell:animate_dead", slot=4,
-        summon_remains=[ENEMY, ENEMY2, "enemy:goblin-3"], summon_form="zombie",
+        summon_remains=[REMAINS, REMAINS2, "remains:enemy:goblin-3"],
     )
     created = _of_type(_events(resolved), "dnd2024.summon.created")
     assert [event["summon_id"] for event in created] == [
@@ -529,13 +647,13 @@ def test_b_create_undead_requires_night_and_defaults_to_ghoul() -> None:
     instance.world_state = {"clock": {"day": 1, "minute": 720}}
     error = _cast_error(
         engine, instance, spell="spell:create_undead", slot=6,
-        summon_remains=[ENEMY],
+        summon_remains=[REMAINS],
     )
     assert error == "this spell can only be cast at night"
     instance.world_state = {"clock": {"day": 1, "minute": 1300}}
     resolved = _cast_ok(
         engine, instance, rolls=[9], spell="spell:create_undead", slot=6,
-        summon_remains=[ENEMY],
+        summon_remains=[REMAINS],
     )
     created = _of_type(_events(resolved), "dnd2024.summon.created")
     assert len(created) == 1
@@ -548,7 +666,7 @@ def test_b_reassert_refreshes_the_deadline_without_creating() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=4,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_actor = "summon:animate_dead:gm:1"
     _fresh_turn(engine, instance, PLAYER)
@@ -575,9 +693,9 @@ def test_b_cast_refusals_happen_before_a_slot_is_spent() -> None:
     before = deepcopy(_canonical(instance)["spellcasting"]["class"]["slots_current"])
     error = _cast_error(
         engine, instance, spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
-    assert "not defeated" in error
+    assert "unknown scene object" in error
     after = _canonical(instance)["spellcasting"]["class"]["slots_current"]
     assert after == before
 
@@ -590,7 +708,7 @@ def test_d_owner_sees_command_row_and_command_marks_the_servant() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     owner_view = _view(engine, instance, PLAYER)
     assert "commandable_summons" in owner_view
@@ -630,7 +748,7 @@ def test_d_uncommanded_servant_can_only_dodge_move_or_end_turn() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_actor = "summon:animate_dead:gm:1"
     _fresh_turn(engine, instance, summon_actor)
@@ -656,7 +774,7 @@ def test_b_animate_dead_rejects_more_remains_than_the_slot_allows() -> None:
     _kill(engine, instance, ENEMY2)
     error = _cast_error(
         engine, instance, spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY, ENEMY2], summon_form="skeleton",
+        summon_remains=[REMAINS, REMAINS2],
     )
     assert error == "this slot animates at most 1 undead"
     assert _summons(instance) == {}
@@ -673,12 +791,12 @@ def test_b_create_undead_upcast_raises_three_or_four_ghouls() -> None:
     instance.world_state = {"clock": {"day": 1, "minute": 0}}
     error = _cast_error(
         engine, instance, spell="spell:create_undead", slot=6,
-        summon_remains=[ENEMY, ENEMY2, "enemy:goblin-3", "enemy:goblin-4"],
+        summon_remains=[REMAINS, REMAINS2, "remains:enemy:goblin-3", "remains:enemy:goblin-4"],
     )
     assert error == "this slot animates at most 3 undead"
     resolved = _cast_ok(
         engine, instance, rolls=[1, 2, 3, 4], spell="spell:create_undead", slot=7,
-        summon_remains=[ENEMY, ENEMY2, "enemy:goblin-3", "enemy:goblin-4"],
+        summon_remains=[REMAINS, REMAINS2, "remains:enemy:goblin-3", "remains:enemy:goblin-4"],
     )
     created = _of_type(_events(resolved), "dnd2024.summon.created")
     assert [event["summon_id"] for event in created] == [
@@ -704,32 +822,32 @@ def test_b_remains_target_guards_refuse_before_spending_a_slot() -> None:
         _canonical(instance)["spellcasting"]["class"]["slots_current"],
     )
     cases = [
-        ([LIVE], "remains target is not defeated: 'enemy:goblin-9'"),
-        (["enemy:wolf-1"], "remains target is not a humanoid: 'enemy:wolf-1'"),
-        (["enemy:ogre-1"], "remains target must be Small or Medium: 'enemy:ogre-1'"),
-        ([PLAYER], "remains target is not a defeated enemy: 'player:gm'"),
-        (["enemy:far-1"], "that remains is out of this spell's range"),
+        (["remains:enemy:goblin-9"], "unknown scene object: 'remains:enemy:goblin-9'"),
+        (["remains:enemy:wolf-1"], "unknown scene object: 'remains:enemy:wolf-1'"),
+        (["remains:enemy:ogre-1"], "remains target must be Small or Medium: 'remains:enemy:ogre-1'"),
+        ([PLAYER], "unknown scene object: 'player:gm'"),
+        (["remains:enemy:far-1"], "that remains is out of this spell's range"),
         ([], "a remains summon needs at least one remains"),
-        ([ENEMY, ENEMY], "remains targets must be distinct"),
-        ([123], "remains targets must be actor ids"),
+        ([REMAINS, REMAINS], "remains targets must be distinct"),
+        ([123], "remains targets must be scene object ids"),
     ]
     for targets, expected in cases:
         error = _cast_error(
             engine, instance, spell="spell:animate_dead", slot=3,
-            summon_remains=targets, summon_form="skeleton",
+            summon_remains=targets,
         )
         assert error == expected
     assert _canonical(instance)["spellcasting"]["class"]["slots_current"] == slots_before
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     _fresh_turn(engine, instance, PLAYER)
     error = _cast_error(
         engine, instance, spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
-    assert error == "remains target was already used: 'enemy:goblin-1'"
+    assert error == "remains target was already used: 'remains:enemy:goblin-1'"
 
 
 def test_b_remains_payload_guards() -> None:
@@ -737,31 +855,28 @@ def test_b_remains_payload_guards() -> None:
     _kill(engine, instance, ENEMY)
     actor = engine._actor_view(instance, _combat(instance), PLAYER)
     casts = [
-        ({"summon_remains": [ENEMY]}, "a form summon needs a summon_form"),
         (
-            {"summon_remains": [ENEMY], "summon_form": "ghost"},
-            "unknown summon form: 'ghost'",
+            {"summon_remains": [REMAINS], "summon_form": "skeleton"},
+            "a remains summon does not take a summon_form",
         ),
         (
-            {"summon_remains": [ENEMY], "summon_form": "skeleton", "form_ref": "bat"},
+            {"summon_remains": [REMAINS], "form_ref": "bat"},
             "a remains summon does not take a form_ref",
         ),
         (
-            {"summon_remains": [ENEMY], "summon_form": "skeleton", "summon_distance": 5},
+            {"summon_remains": [REMAINS], "summon_distance": 5},
             "a remains summon does not take a summon_distance",
         ),
         (
-            {"summon_remains": [ENEMY], "summon_form": "skeleton",
-             "target_cell": {"x": 1, "y": 1}},
+            {"summon_remains": [REMAINS], "target_cell": {"x": 1, "y": 1}},
             "a remains summon does not take a target_cell",
         ),
         (
-            {"summon_remains": [ENEMY], "summon_form": "skeleton", "area_origin": 1},
+            {"summon_remains": [REMAINS], "area_origin": 1},
             "only area spells take a placement (summon does not)",
         ),
         (
-            {"summon_remains": [ENEMY], "summon_reassert": ["summon:animate_dead:gm:1"],
-             "summon_form": "skeleton"},
+            {"summon_remains": [REMAINS], "summon_reassert": ["summon:animate_dead:gm:1"]},
             "a remains cast cannot both animate and reassert",
         ),
         ({}, "a remains summon needs summon_remains or summon_reassert"),
@@ -777,7 +892,7 @@ def test_b_remains_payload_guards() -> None:
         assert error == expected
     error = _cast_error(
         engine, instance, spell="spell:cure_wounds", slot=1, targets=[PLAYER],
-        summon_remains=[ENEMY],
+        summon_remains=[REMAINS],
     )
     assert error == "this spell does not summon"
     familiar = _shipped_effects()["find_familiar"]
@@ -787,11 +902,67 @@ def test_b_remains_payload_guards() -> None:
             {
                 "spell_ref": "spell:find_familiar",
                 "summon_creature_type": familiar["summon_creature_types"][0],
-                "summon_remains": [ENEMY],
+                "summon_remains": [REMAINS],
             },
             range_ft=30,
         )
     assert str(excinfo.value) == "this summon does not raise remains"
+
+
+def test_b_bones_raise_a_skeleton_and_mix_with_zombies_in_one_cast() -> None:
+    engine, instance = _combat_ready(enemies=[
+        _enemy("goblin-1", position=9), _enemy("goblin-2", position=10),
+        _enemy("goblin-3", position=11), _live(),
+    ])
+    _kill(engine, instance, ENEMY)
+    _kill(engine, instance, ENEMY2)
+    _kill(engine, instance, "enemy:goblin-3")
+    bones = _add_bones(engine, instance, "enemy:goblin-3", object_id="remains:test:bones")
+    resolved = _cast_ok(
+        engine, instance, rolls=[1, 2, 3], spell="spell:animate_dead", slot=5,
+        summon_remains=[REMAINS, bones, REMAINS2],
+    )
+    events = _events(resolved)
+    created = _of_type(events, "dnd2024.summon.created")
+    assert [event["record"]["form_id"] for event in created] == [
+        "zombie", "skeleton", "zombie",
+    ]
+    assert [event["record"]["derived"]["name"] for event in created] == [
+        "Zombie", "Skeleton", "Zombie",
+    ]
+    assert [event["record"]["hp"] for event in created] == [15, 13, 15]
+    assert [event["record"]["remains_object_id"] for event in created] == [
+        REMAINS, bones, REMAINS2,
+    ]
+    consumed = _of_type(events, "dnd2024.scene_object.consumed")
+    assert [event["object_id"] for event in consumed] == [REMAINS, bones, REMAINS2]
+    # create_undead only animates corpses; a pile of bones is refused.
+    _fresh_turn(engine, instance, PLAYER)
+    instance.world_state = {"clock": {"day": 1, "minute": 0}}
+    bones2 = _add_bones(engine, instance, "enemy:goblin-3", object_id="remains:test:bones2")
+    error = _cast_error(
+        engine, instance, spell="spell:create_undead", slot=6,
+        summon_remains=[bones2],
+    )
+    assert error == "this spell cannot animate that remains"
+    beast = _add_bones(
+        engine, instance, "enemy:goblin-3",
+        object_id="remains:test:beast", creature_type="beast",
+    )
+    error = _cast_error(
+        engine, instance, spell="spell:animate_dead", slot=3,
+        summon_remains=[beast],
+    )
+    assert error == "remains target is not a humanoid: 'remains:test:beast'"
+    other = _add_bones(
+        engine, instance, "enemy:goblin-3",
+        object_id="remains:test:other", kind="remains.other",
+    )
+    error = _cast_error(
+        engine, instance, spell="spell:animate_dead", slot=3,
+        summon_remains=[other],
+    )
+    assert error == "this spell cannot animate that remains"
 
 
 def test_b_reassert_limit_hp_and_refreshed_deadline() -> None:
@@ -799,10 +970,10 @@ def test_b_reassert_limit_hp_and_refreshed_deadline() -> None:
     engine, instance = _combat_ready(enemies=[*enemies, _live()])
     for index in range(1, 6):
         _kill(engine, instance, f"enemy:goblin-{index}")
-    targets = [f"enemy:goblin-{index}" for index in range(1, 6)]
+    targets = [f"remains:enemy:goblin-{index}" for index in range(1, 6)]
     _cast_ok(
         engine, instance, rolls=[1, 2, 3, 4, 5], spell="spell:animate_dead",
-        slot=5, summon_remains=targets, summon_form="skeleton",
+        slot=5, summon_remains=targets,
     )
     assert len(_summons(instance)) == 5
     summon_actor = "summon:animate_dead:gm:1"
@@ -811,7 +982,7 @@ def test_b_reassert_limit_hp_and_refreshed_deadline() -> None:
         "delta": -5, "amount": 5, "damage_type": "slashing",
         "critical": False, "rolls": [], "source_actor_id": PLAYER,
     }])
-    assert _summons(instance)["animate_dead:gm:1"]["hp"] == 8
+    assert _summons(instance)["animate_dead:gm:1"]["hp"] == 10
     _fresh_turn(engine, instance, PLAYER)
     instance.world_state = {"clock": {"day": 1, "minute": 600}}
     error = _cast_error(
@@ -832,7 +1003,7 @@ def test_b_reassert_limit_hp_and_refreshed_deadline() -> None:
     ]
     assert reasserted[0]["control_expires_at_minute"] == 600 + 1440
     assert _summons(instance)["animate_dead:gm:1"]["control_expires_at_minute"] == 2040
-    assert _summons(instance)["animate_dead:gm:1"]["hp"] == 8
+    assert _summons(instance)["animate_dead:gm:1"]["hp"] == 10
 
 
 def test_b_reassert_refuses_unknown_foreign_other_owner_out_of_range_and_expired() -> None:
@@ -840,7 +1011,7 @@ def test_b_reassert_refuses_unknown_foreign_other_owner_out_of_range_and_expired
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_actor = "summon:animate_dead:gm:1"
     summon_id = "animate_dead:gm:1"
@@ -882,6 +1053,17 @@ def test_b_reassert_refuses_unknown_foreign_other_owner_out_of_range_and_expired
     assert error == "that summon's control has expired"
 
 
+def test_b_two_remains_on_one_position_are_refused() -> None:
+    engine, instance = _combat_ready()
+    _kill(engine, instance, ENEMY)
+    twin = _add_bones(engine, instance, ENEMY, object_id="remains:test:twin")
+    error = _cast_error(
+        engine, instance, spell="spell:animate_dead", slot=4,
+        summon_remains=[REMAINS, twin],
+    )
+    assert error == "two remains cannot share a position"
+
+
 # --- C. grid ----------------------------------------------------------------
 
 
@@ -894,7 +1076,7 @@ def test_c_grid_remains_land_on_the_corpse_cell() -> None:
     _kill(engine, instance, ENEMY)
     resolved = _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     created = _of_type(_events(resolved), "dnd2024.summon.created")
     assert created[0]["placement"] == {"cell": {"x": 3, "y": 2}}
@@ -913,7 +1095,7 @@ def test_c_grid_out_of_range_remains_are_refused() -> None:
     _kill(engine, instance, ENEMY)
     error = _cast_error(
         engine, instance, spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     assert error == "that remains is out of this spell's range"
 
@@ -930,9 +1112,23 @@ def test_c_grid_occupied_cell_blocks_the_remains() -> None:
     }
     error = _cast_error(
         engine, instance, spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     assert error == "another creature occupies that cell"
+
+
+def test_c_grid_two_remains_on_one_cell_are_refused() -> None:
+    engine, instance = _grid_ready(
+        spatial={PLAYER: {"x": 1, "y": 1}, ENEMY: {"x": 3, "y": 2},
+                 LIVE: {"x": 11, "y": 8}},
+    )
+    _kill(engine, instance, ENEMY)
+    twin = _add_bones(engine, instance, ENEMY, object_id="remains:test:twin")
+    error = _cast_error(
+        engine, instance, spell="spell:animate_dead", slot=4,
+        summon_remains=[REMAINS, twin],
+    )
+    assert error == "two remains cannot share a cell"
 
 
 def test_c_grid_multiple_remains_use_distinct_cells() -> None:
@@ -945,7 +1141,7 @@ def test_c_grid_multiple_remains_use_distinct_cells() -> None:
     _kill(engine, instance, ENEMY2)
     resolved = _cast_ok(
         engine, instance, rolls=[11, 12], spell="spell:animate_dead", slot=4,
-        summon_remains=[ENEMY, ENEMY2], summon_form="skeleton",
+        summon_remains=[REMAINS, REMAINS2],
     )
     created = _of_type(_events(resolved), "dnd2024.summon.created")
     assert [event["placement"] for event in created] == [
@@ -962,7 +1158,7 @@ def test_d_command_row_is_bonus_action_only_and_cannot_repeat_in_a_turn() -> Non
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_actor = "summon:animate_dead:gm:1"
     summon_view = _view(engine, instance, summon_actor)
@@ -1007,7 +1203,7 @@ def test_d_command_only_reaches_summons_within_range() -> None:
     _kill(engine, instance, ENEMY2)
     _cast_ok(
         engine, instance, rolls=[11, 12], spell="spell:animate_dead", slot=4,
-        summon_remains=[ENEMY, ENEMY2], summon_form="skeleton",
+        summon_remains=[REMAINS, REMAINS2],
     )
     _fresh_turn(engine, instance, PLAYER)
     _combat(instance)["positions"]["summon:animate_dead:gm:2"] = 100
@@ -1034,7 +1230,7 @@ def test_d_create_undead_command_range_is_120_feet() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[9], spell="spell:create_undead", slot=6,
-        summon_remains=[ENEMY],
+        summon_remains=[REMAINS],
     )
     ghoul = "summon:create_undead:gm:1"
     _combat(instance)["positions"][ghoul] = 100
@@ -1050,11 +1246,13 @@ def test_d_create_undead_command_range_is_120_feet() -> None:
 
 
 def test_d_commanded_servant_attacks_and_turn_end_consumes_the_command() -> None:
-    engine, instance = _combat_ready()
+    engine, instance = _combat_ready(enemies=[
+        _enemy(), _enemy("goblin-9", position=14, hp=50, name="Ogre"),
+    ])
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_id = "animate_dead:gm:1"
     summon_actor = f"summon:{summon_id}"
@@ -1099,7 +1297,7 @@ def test_d_uncommanded_servant_rows_move_and_automatic_dodge() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_actor = "summon:animate_dead:gm:1"
     _fresh_turn(engine, instance, summon_actor)
@@ -1133,7 +1331,7 @@ def test_d_new_combat_clears_commanded() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     _fresh_turn(engine, instance, PLAYER)
     _resolve_ok(
@@ -1159,7 +1357,7 @@ def test_e_control_deadline_blocks_command_and_reassert_then_sweeps() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_id = "animate_dead:gm:1"
     summon_actor = f"summon:{summon_id}"
@@ -1218,7 +1416,7 @@ def test_e_reassert_refresh_keeps_the_servant_past_the_old_deadline() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_id = "animate_dead:gm:1"
     summon_actor = f"summon:{summon_id}"
@@ -1272,7 +1470,7 @@ def test_d_multiple_summons_keep_their_own_slots_across_a_new_combat() -> None:
     _kill(engine, instance, ENEMY2)
     _cast_ok(
         engine, instance, rolls=[11, 12], spell="spell:animate_dead", slot=4,
-        summon_remains=[ENEMY, ENEMY2], summon_form="skeleton",
+        summon_remains=[REMAINS, REMAINS2],
     )
     summon_actors = {"summon:animate_dead:gm:1", "summon:animate_dead:gm:2"}
     slots = [
@@ -1316,8 +1514,8 @@ def test_e_remains_cast_row_projects_forms_and_control() -> None:
     assert row["mode"] == "summon"
     assert row["summon_kind"] == "remains"
     assert row["summon_forms"] == [
-        {"id": "skeleton", "name": "Skeleton"},
-        {"id": "zombie", "name": "Zombie"},
+        {"id": "skeleton", "name": "Skeleton", "remains_kind": "bones"},
+        {"id": "zombie", "name": "Zombie", "remains_kind": "corpse"},
     ]
     assert row["summon_control"] == {
         "cost": "bonus_action", "range_ft": 60, "hours": 24,
@@ -1336,12 +1534,12 @@ def test_b_a_second_cast_takes_the_next_instance_ordinal() -> None:
     _kill(engine, instance, ENEMY2)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     _fresh_turn(engine, instance, PLAYER, refill_slot=3)
     resolved = _cast_ok(
         engine, instance, rolls=[12], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY2], summon_form="skeleton",
+        summon_remains=[REMAINS2],
     )
     created = _of_type(_events(resolved), "dnd2024.summon.created")
     assert [event["summon_id"] for event in created] == ["animate_dead:gm:2"]
@@ -1355,7 +1553,7 @@ def test_b_a_reassert_cast_ignores_an_empty_summon_form() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_actor = "summon:animate_dead:gm:1"
     _fresh_turn(engine, instance, PLAYER)
@@ -1378,7 +1576,7 @@ def test_e_a_duplicate_dismissal_in_one_batch_is_a_noop() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     summon_id = "animate_dead:gm:1"
     summon_actor = f"summon:{summon_id}"
@@ -1417,7 +1615,7 @@ def test_d_command_row_label_follows_the_game_language() -> None:
     _kill(engine, instance, ENEMY)
     _cast_ok(
         engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
-        summon_remains=[ENEMY], summon_form="skeleton",
+        summon_remains=[REMAINS],
     )
     _fresh_turn(engine, instance, PLAYER)
     instance.language = "zh-CN"

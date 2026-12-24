@@ -6,6 +6,7 @@ import {
   castRangeScope,
   fallbackAnchorName,
   remainsCountLimit,
+  remainsObjectKind,
   remainsTargetKind,
 } from '../spellPayload'
 import { useSpellPreview, type SpellPreviewResponse } from '../useSpellPreview'
@@ -184,8 +185,8 @@ describe('spellAim & spellPayload', () => {
       range: 10,
       target_scope: 'self',
       summon_forms: [
-        { id: 'skeleton', name: 'Skeleton' },
-        { id: 'zombie', name: 'Zombie' },
+        { id: 'skeleton', name: 'Skeleton', remains_kind: 'bones' },
+        { id: 'zombie', name: 'Zombie', remains_kind: 'corpse' },
       ],
       summon_creature_types: ['undead'],
       summon_control: { cost: 'bonus_action', range_ft: 60, hours: 24 },
@@ -206,11 +207,11 @@ describe('spellAim & spellPayload', () => {
       spendLuck: false,
       overchannel: false,
     }
-    // Animate: corpse list + form, never a summon_distance / target_cell.
+    // Animate: projected scene-object ids, never a summon_form or placement.
     const animate = buildCastPayload({
       ...base,
       summonForm: 'skeleton',
-      summonRemains: ['enemy:goblin-1'],
+      summonRemains: ['remains:enemy:goblin-1'],
       summonDistance: 10,
     })
     expect(animate).toEqual({
@@ -219,9 +220,9 @@ describe('spellAim & spellPayload', () => {
       spell_ref: 'spell:animate_dead',
       slot_level: 3,
       target_id: 'player:cleric',
-      summon_form: 'skeleton',
-      summon_remains: ['enemy:goblin-1'],
+      summon_remains: ['remains:enemy:goblin-1'],
     })
+    expect(animate?.summon_form).toBeUndefined()
     expect(animate?.summon_distance).toBeUndefined()
     expect(animate?.target_cell).toBeUndefined()
     // Grid combat changes nothing: remains still rise on the corpse's space.
@@ -230,24 +231,19 @@ describe('spellAim & spellPayload', () => {
       grid: true,
       summonCell: { x: 2, y: 2 },
       summonForm: 'skeleton',
-      summonRemains: ['enemy:goblin-1'],
+      summonRemains: ['remains:enemy:goblin-1'],
     })?.target_cell).toBeUndefined()
 
-    expect(buildCastPayload({ ...base, summonRemains: ['enemy:goblin-1'] })).toBeNull()
-    expect(buildCastPayload({
-      ...base, summonForm: 'ghost', summonRemains: ['enemy:goblin-1'],
-    })).toBeNull()
+    expect(buildCastPayload({ ...base, summonRemains: [] })).toBeNull()
     expect(buildCastPayload({ ...base, summonForm: 'skeleton' })).toBeNull()
     expect(buildCastPayload({
       ...base,
-      summonForm: 'skeleton',
-      summonRemains: ['enemy:goblin-1'],
+      summonRemains: ['remains:enemy:goblin-1'],
       summonReassert: ['summon:animate_dead:gm:1'],
     })).toBeNull()
     expect(buildCastPayload({
       ...base,
-      summonForm: 'skeleton',
-      summonRemains: ['enemy:goblin-1', 'enemy:goblin-1'],
+      summonRemains: ['remains:enemy:goblin-1', 'remains:enemy:goblin-1'],
     })).toBeNull()
 
     // Reassert: the servant list, and a reassert cast never names a form.
@@ -273,43 +269,41 @@ describe('spellAim & spellPayload', () => {
     expect(reassertWithForm?.summon_form).toBeUndefined()
     expect(reassertWithForm?.summon_reassert).toEqual(['summon:animate_dead:gm:1'])
 
-    // A single declared form is optional (Create Undead defaults to Ghoul).
+    // The backend derives the undead form from the remains kind, so animate
+    // ignores any leftover form choice (even Create Undead's single form).
     const createUndead = {
       ...animDead,
       spell_ref: 'spell:create_undead',
       level: 6,
-      summon_forms: [{ id: 'ghoul', name: 'Ghoul' }],
+      summon_forms: [{ id: 'ghoul', name: 'Ghoul', remains_kind: 'corpse' }],
     }
     const defaultForm = buildCastPayload({
       ...base,
       spell: createUndead,
       slotLevel: 6,
-      summonRemains: ['enemy:goblin-1'],
+      summonRemains: ['remains:enemy:goblin-1'],
     })
     expect(defaultForm?.summon_form).toBeUndefined()
-    expect(defaultForm?.summon_remains).toEqual(['enemy:goblin-1'])
+    expect(defaultForm?.summon_remains).toEqual(['remains:enemy:goblin-1'])
     expect(buildCastPayload({
       ...base,
       spell: createUndead,
       slotLevel: 6,
       summonForm: 'ghoul',
-      summonRemains: ['enemy:goblin-1'],
-    })?.summon_form).toBe('ghoul')
-    expect(buildCastPayload({
-      ...base,
-      spell: createUndead,
-      slotLevel: 6,
-      summonForm: 'skeleton',
-      summonRemains: ['enemy:goblin-1'],
-    })).toBeNull()
+      summonRemains: ['remains:enemy:goblin-1'],
+    })?.summon_form).toBeUndefined()
   })
 
   it('classifies remains candidates and slot head counts from the projected row', () => {
-    expect(remainsTargetKind({ kind: 'enemy', hp: 0 })).toBe('animate')
+    expect(remainsTargetKind({ kind: 'enemy', hp: 0 })).toBe('')
     expect(remainsTargetKind({ kind: 'enemy', hp: 12 })).toBe('')
     expect(remainsTargetKind({ kind: 'summon', side: 'party', hp: 13 })).toBe('reassert')
     expect(remainsTargetKind({ kind: 'player', side: 'party', hp: 20 })).toBe('')
     expect(remainsTargetKind(null)).toBe('')
+    expect(remainsObjectKind({ kind: 'remains.corpse' })).toBe('animate')
+    expect(remainsObjectKind({ kind: 'remains.bones' })).toBe('animate')
+    expect(remainsObjectKind({ kind: 'container.chest' })).toBe('')
+    expect(remainsObjectKind(null)).toBe('')
 
     const spell = {
       spell_ref: 'spell:animate_dead',
