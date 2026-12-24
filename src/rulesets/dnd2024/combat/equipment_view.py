@@ -253,12 +253,45 @@ def declared_attack_profile(
     return None
 
 
-def worn_damage_bonus(actor: Mapping[str, Any], weapon: Mapping[str, Any]) -> int:
-    """Worn-item damage bonus for the weapon in hand, keyed by item definition."""
+def _worn_weapon_bonus(
+    actor: Mapping[str, Any], weapon: Mapping[str, Any],
+    item_field: str, scope_field: str,
+) -> int:
+    """Worn bonus for one attack: ``this_weapon`` by item ref + scoped by identity."""
 
     worn = actor.get("worn")
-    bonuses = worn.get("damage_bonus") if isinstance(worn, Mapping) else None
-    if not isinstance(bonuses, Mapping):
+    if not isinstance(worn, Mapping):
         return 0
-    weapon_ref = str(weapon.get("weapon_ref") or "").split("@", 1)[0]
-    return int(bonuses.get(weapon_ref, 0) or 0)
+    total = 0
+    bonuses = worn.get(item_field)
+    if isinstance(bonuses, Mapping):
+        weapon_ref = str(weapon.get("weapon_ref") or "").split("@", 1)[0]
+        total += int(bonuses.get(weapon_ref, 0) or 0)
+    scoped = worn.get(scope_field)
+    weapon_id = str(weapon.get("id") or "")
+    if isinstance(scoped, Mapping) and weapon_id:
+        total += int(scoped.get(weapon_id, 0) or 0)
+    return total
+
+
+def worn_attack_bonus(actor: Mapping[str, Any], weapon: Mapping[str, Any]) -> int:
+    """Worn-item attack bonus for the weapon in hand (this_weapon or scoped)."""
+
+    return _worn_weapon_bonus(actor, weapon, "attack_bonus", "weapon_attack_bonus")
+
+
+def worn_damage_bonus(actor: Mapping[str, Any], weapon: Mapping[str, Any]) -> int:
+    """Worn-item damage bonus for the weapon in hand (this_weapon or scoped)."""
+
+    return _worn_weapon_bonus(actor, weapon, "damage_bonus", "weapon_damage_bonus")
+
+
+def worn_grants_weapon_proficiency(
+    actor: Mapping[str, Any], weapon: Mapping[str, Any],
+) -> bool:
+    """Whether worn items grant proficiency with this weapon's identity."""
+
+    worn = actor.get("worn")
+    granted = worn.get("weapon_proficiency") if isinstance(worn, Mapping) else None
+    weapon_id = str(weapon.get("id") or "")
+    return bool(weapon_id) and isinstance(granted, Mapping) and weapon_id in granted

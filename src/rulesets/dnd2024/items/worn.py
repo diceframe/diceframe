@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 WORN_MODES = frozenset({
     "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
     "condition_immunity", "set_ability", "spell_bonus", "advantage",
+    "weapon_proficiency",
 })
 # 每个 mode 的键集合必须**恰好**匹配：多一个键是写错的内容，不是可选扩展。
 WORN_MODE_KEYS: dict[str, frozenset[str]] = {
@@ -56,6 +57,7 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     # 允许"只写 attack"会让同一张表里出现两种省略约定。
     "spell_bonus": frozenset({"mode", "attack", "dc"}),
     "advantage": frozenset({"mode", "scope"}),
+    "weapon_proficiency": frozenset({"mode", "weapons"}),
 }
 #: ``advantage`` 的两条固定轴：先攻，以及对法术的豁免。技能轴写成
 #: ``skill:<skill_id>``，id 属于内容包的技能目录（加载期查，运行期只判形状）。
@@ -71,8 +73,13 @@ ADVANTAGE_SKILL_PREFIX = "skill:"
 ADVANTAGE_SKILL_QUALIFIERS = frozenset({"sight"})
 _SKILL_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 WORN_APPLIES_TO = frozenset({"this_weapon"})
-# 只有"用这件武器发动攻击"一种作用域；``all_attacks`` 归后续切片，
-# 因此没有把词汇表留成空的兼容位。
+# 武器加值的另一个作用域：``weapon:<weapon_id>`` 指向战斗目录 weapons 里的
+# 武器身份（如 ``weapon:longbow``）。``this_weapon`` 只属于物品本身；scoped
+# 加值属于"用那把武器发动的攻击"，与持有哪件物品无关（IT-16 射手护腕）。
+WEAPON_SCOPE_PREFIX = "weapon:"
+_WEAPON_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+# 只有 ``this_weapon`` 与 ``weapon:<id>`` 两种作用域；``all_attacks`` 归后续
+# 切片，因此没有把词汇表留成空的兼容位。
 WEAPON_ONLY_MODES = frozenset({"attack_bonus", "damage_bonus"})
 # 需要 ``value`` 的 mode：加值域是 1..3，拒绝 0 与负数（写错而不是"取消"）。
 VALUE_MODES = frozenset({"attack_bonus", "damage_bonus", "save_bonus"})
@@ -108,6 +115,23 @@ def normalise_set_ability(ability: Any, score: Any, *, where: str) -> tuple[str,
     ):
         raise ValueError(f"{where}.score must be an integer between 1 and 30")
     return ability, score
+
+
+def weapon_scope_target(scope: Any) -> str:
+    """The weapon id named by a ``weapon:<id>`` scope; ``""`` when it is not one."""
+
+    if not isinstance(scope, str) or not scope.startswith(WEAPON_SCOPE_PREFIX):
+        return ""
+    weapon_id = scope[len(WEAPON_SCOPE_PREFIX):]
+    if _WEAPON_ID_RE.fullmatch(weapon_id) is None:
+        return ""
+    return weapon_id
+
+
+def is_weapon_bonus_scope(scope: Any) -> bool:
+    """Whether ``applies_to`` names this weapon or one catalog weapon identity."""
+
+    return scope in WORN_APPLIES_TO or bool(weapon_scope_target(scope))
 
 #: ``spell_bonus`` 的两根轴，顺序即 ``as_payload`` 里的键序。
 SPELL_BONUS_AXES = ("attack", "dc")
@@ -172,9 +196,17 @@ class WornEffects:
     #: ``scope -> source ref``。优势不叠加：同一作用域两件物品只记先到的那件，
     #: 与 ``resistance`` 同一取向；事件里的来源因此只有一个，仍可溯源。
     advantage: dict[str, str] = field(default_factory=dict)
+    #: ``weapon_id -> bonus``（按目录武器身份求和）。``this_weapon`` 仍走上面
+    #: 按物品 ref 的 map；这里是 ``applies_to: "weapon:<id>"`` 的独立桶，两者
+    #: 在读取时相加：一件 +1 长弓（this_weapon）与护腕 +2（weapon:longbow）
+    #: 同时生效。
+    weapon_attack_bonus: dict[str, int] = field(default_factory=dict)
+    weapon_damage_bonus: dict[str, int] = field(default_factory=dict)
+    #: ``weapon_id -> source ref``。武器熟练同样先到先得（重复授予不叠加）。
+    weapon_proficiency: dict[str, str] = field(default_factory=dict)
 
     def as_payload(self) -> dict[str, Any]:
-        """All nine keys, always -- consumers read ``.get()`` without probing."""
+        """Every key, always -- consumers read ``.get()`` without probing."""
 
         return {
             "attack_bonus": dict(self.attack_bonus),
@@ -188,6 +220,9 @@ class WornEffects:
                 axis: int(self.spell_bonus.get(axis, 0)) for axis in SPELL_BONUS_AXES
             },
             "advantage": dict(self.advantage),
+            "weapon_attack_bonus": dict(self.weapon_attack_bonus),
+            "weapon_damage_bonus": dict(self.weapon_damage_bonus),
+            "weapon_proficiency": dict(self.weapon_proficiency),
         }
 
 
@@ -279,6 +314,9 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     set_ability: dict[str, int] = {}
     spell_bonus = {axis: 0 for axis in SPELL_BONUS_AXES}
     advantage: dict[str, str] = {}
+    weapon_attack_bonus: dict[str, int] = {}
+    weapon_damage_bonus: dict[str, int] = {}
+    weapon_proficiency: dict[str, str] = {}
     save_bonus = 0
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
@@ -301,11 +339,26 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
             mode = row.get("mode")
             value = row.get("value")
             if mode in VALUE_MODES:
-                # 本片只实现 "this_weapon"；更宽的作用域宁可现在不给加值，
-                # 也不能被当成"这件武器"悄悄生效。
-                if mode in WEAPON_ONLY_MODES and row.get("applies_to") not in WORN_APPLIES_TO:
-                    continue
                 if isinstance(value, bool) or not isinstance(value, int):
+                    continue
+                if mode in WEAPON_ONLY_MODES:
+                    scope = row.get("applies_to")
+                    target = weapon_scope_target(scope)
+                    if scope == "this_weapon":
+                        if mode == "attack_bonus":
+                            attack[ref] = value
+                        else:
+                            damage[ref] = value
+                    elif target:
+                        # 按武器身份累计：两件物品同时给同一把武器加值应相加
+                        # （与 save_bonus/spell_bonus 同类），不是覆盖。
+                        bucket = (
+                            weapon_attack_bonus
+                            if mode == "attack_bonus"
+                            else weapon_damage_bonus
+                        )
+                        bucket[target] = bucket.get(target, 0) + value
+                    # 未知作用域 fail closed：加载期已拒，旧数据不猜。
                     continue
                 if mode == "attack_bonus":
                     attack[ref] = value
@@ -357,6 +410,17 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                     continue
                 # 同一作用域只认先到的那件；优势不会叠成第二颗骰。
                 advantage.setdefault(str(scope), ref)
+            elif mode == "weapon_proficiency":
+                declared = row.get("weapons")
+                if not isinstance(declared, list):
+                    continue
+                for weapon_id in declared:
+                    if (
+                        not isinstance(weapon_id, str)
+                        or _WEAPON_ID_RE.fullmatch(weapon_id) is None
+                    ):
+                        continue
+                    weapon_proficiency.setdefault(weapon_id, ref)
     return WornEffects(
         attack_bonus=attack,
         damage_bonus=damage,
@@ -367,6 +431,9 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         set_ability=set_ability,
         spell_bonus=spell_bonus,
         advantage=advantage,
+        weapon_attack_bonus=weapon_attack_bonus,
+        weapon_damage_bonus=weapon_damage_bonus,
+        weapon_proficiency=weapon_proficiency,
     )
 
 
