@@ -17,6 +17,7 @@ from copy import deepcopy
 from typing import Any
 
 from .check_modes import condition_flags
+from .legendary_action_probe import legendary_option_legal, probe_targets
 from .obscurement import zone_speed_halved
 from .primitives import actor_kind, combat_turn_slots
 
@@ -35,6 +36,7 @@ BLOCKED_OPTION_SPENT = "option_spent"
 BLOCKED_INSUFFICIENT_USES = "insufficient_uses"
 BLOCKED_MISSING_SAVE_DC = "missing_save_dc"
 BLOCKED_MISSING_ATTACK_BONUS = "missing_attack_bonus"
+BLOCKED_NO_LEGAL_TARGET = "no_legal_target"
 
 
 def legendary_action_actor(payload: Mapping[str, Any]) -> str:
@@ -131,41 +133,31 @@ def legendary_option_blocker(
     return ""
 
 
-def _status_after_events(
-    enemy: Mapping[str, Any], actor_id: str, events: Iterable[Mapping[str, Any]],
-) -> tuple[int, set[str]]:
-    hp = int(enemy.get("hp", 0) or 0)
-    conditions = set((enemy.get("conditions") or {}).keys())
-    for event in events:
-        if str(event.get("target_id") or "") != actor_id:
-            continue
-        etype = event.get("type")
-        if etype == "resource.changed" and event.get("resource") == "hp":
-            hp += int(event.get("delta") or 0)
-        elif etype == "condition.applied":
-            conditions.add(str(event.get("condition") or ""))
-        elif etype == "condition.removed":
-            conditions.discard(str(event.get("condition") or ""))
-    return hp, conditions
-
-
 def legendary_candidates(
     engine: Any, instance: Any, combat: Mapping[str, Any],
-    after_actor_id: str, *, exclude: Iterable[str] = (),
+    after_actor_id: str, *, window_id: str,
+    exclude: Iterable[str] = (),
     events: Iterable[Mapping[str, Any]] = (),
 ) -> list[str]:
     """Enemy actors that may take a legendary action in this window, in order.
 
     A candidate must be another living, non-incapacitated enemy with a printed
-    option that is usable *right now* (not ``not_automated``, not option-locked,
-    and affordable from its remaining uses).  Creatures whose only options are
-    ``not_automated`` never open a window and never block the turn.
+    option that is usable *and executable* right now: the static blockers pass
+    (not ``not_automated``, not option-locked, affordable from its remaining
+    uses) and ``legendary_option_legal`` proves at least one legal submission
+    against the live board (target in reach, legal displacement, ...).
+    Creatures whose only options cannot be submitted never open a window and
+    never block the turn.
     """
 
     excluded = {str(item) for item in exclude}
     event_list = list(events)
-    order = [str(item) for item in (combat.get("initiative") or [])]
-    enemies = combat.get("enemies") or {}
+    projected = (
+        project_combat_after_events(combat, event_list)
+        if event_list else combat
+    )
+    order = [str(item) for item in (projected.get("initiative") or [])]
+    enemies = projected.get("enemies") or {}
     result: list[str] = []
     for actor_id in order:
         if actor_id == str(after_actor_id) or actor_id in excluded:
@@ -179,18 +171,33 @@ def legendary_candidates(
         options = legendary_options(enemy)
         if not options:
             continue
-        hp, conditions = _status_after_events(enemy, actor_id, event_list)
-        if hp <= 0 or "dead" in conditions:
+        if int(enemy.get("hp", 0) or 0) <= 0:
+            continue
+        conditions = set((enemy.get("conditions") or {}).keys())
+        if "dead" in conditions:
             continue
         flags = condition_flags(
             engine.catalog.conditions, {code: {} for code in conditions},
         )
         if flags["incapacitated"]:
             continue
-        state = legendary_runtime_state(combat, actor_id, enemy)
+        state = legendary_runtime_state(projected, actor_id, enemy)
+        usable = [
+            option for option in options
+            if legendary_option_blocker(engine, option, state) == ""
+        ]
+        if not usable:
+            continue
+        targets = probe_targets(engine, instance, projected, actor_id)
         if any(
-            legendary_option_blocker(engine, option, state) == ""
-            for option in options
+            legendary_option_legal(
+                engine, instance, projected,
+                window_id=window_id,
+                after_actor_id=str(after_actor_id),
+                acted_actor_ids=excluded,
+                actor_id=actor_id, option=option, targets=targets,
+            )
+            for option in usable
         ):
             result.append(actor_id)
     return result
@@ -202,15 +209,16 @@ def legendary_window_open_events(
 ) -> list[dict[str, Any]] | None:
     """Open the window after a turn ends, or ``None`` to advance as before."""
 
-    if legendary_candidates(
-        engine, instance, combat, previous_actor, events=events,
-    ) == []:
-        return None
     window_id = (
         f"legendary-window:{previous_actor}:"
         f"{int(combat.get('turn_index', 0) or 0)}:"
         f"{int(combat.get('round', 0) or 0)}"
     )
+    if legendary_candidates(
+        engine, instance, combat, previous_actor, window_id=window_id,
+        events=events,
+    ) == []:
+        return None
     return [{
         "type": LEGENDARY_WINDOW_OPENED,
         "window_id": window_id,
@@ -475,6 +483,7 @@ def legendary_finish_events(
     excluded.add(str(actor_id))
     remaining = legendary_candidates(
         engine, instance, combat, str(window.get("after_actor_id") or ""),
+        window_id=str(window.get("window_id") or ""),
         exclude=excluded, events=event_list,
     )
     if remaining:

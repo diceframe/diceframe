@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from .check_modes import condition_flags
 from .legendary_actions import (
     LEGENDARY_ACTION_USED,
     LEGENDARY_WINDOW_CLOSED,
@@ -46,15 +47,18 @@ class CombatLegendaryActionResolutionMixin:
     __slots__ = ()
 
     if TYPE_CHECKING:
+        catalog: Any
         _actor_view: Any
         _attack_events: Any
         _available_attacks: Any
+        _effective_conditions: Any
         _legendary_move_entry_events: Any
         _distance: Any
         _distance_after_move: Any
         _opportunity_attacks_waived: Any
         _reaction_eligible: Any
         _hostile_targets: Any
+        _validate_attack: Any
 
     def _legendary_move_threats(
         self, instance: Any, combat: dict[str, Any], actor_id: str,
@@ -88,6 +92,50 @@ class CombatLegendaryActionResolutionMixin:
                 continue
             threats.append(target_id)
         return threats
+
+    def _legendary_attack_actor(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+    ) -> dict[str, Any] | None:
+        """The actor view when it is still able to make the attack.
+
+        Entry damage, conditions or death can change the board between the
+        validated submission and the attack itself; both the after-move attack
+        and the resumed attack re-ask this question on the projected state.
+        """
+
+        try:
+            actor = self._actor_view(instance, combat, actor_id)
+        except CombatIntentError:
+            return None
+        if int(actor.get("hp", 0) or 0) <= 0:
+            return None
+        if "dead" in (actor.get("conditions") or {}):
+            return None
+        conditions = self._effective_conditions(instance, combat, actor)
+        if condition_flags(self.catalog.conditions, conditions)["incapacitated"]:
+            return None
+        return actor
+
+    def _legendary_attack_allowed(
+        self, instance: Any, combat: dict[str, Any],
+        actor_id: str, target_id: str, attack_id: str,
+    ) -> bool:
+        """Re-check the named attack against the projected combat state."""
+
+        actor = self._legendary_attack_actor(instance, combat, actor_id)
+        if actor is None:
+            return False
+        child = {
+            "type": "attack", "actor_id": actor_id,
+            "target_id": target_id, "attack_id": attack_id,
+        }
+        try:
+            self._validate_attack(
+                instance, combat, child, actor, spends_attack_action=False,
+            )
+        except CombatIntentError:
+            return False
+        return True
 
     def _legendary_attack_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
@@ -143,23 +191,31 @@ class CombatLegendaryActionResolutionMixin:
                 ]
         events: list[dict[str, Any]] = []
         combat_for_attack = combat
+        entry_events: list[dict[str, Any]] = []
         if plan is not None:
             moved = displacement_event(actor_id, plan)
             events.append(moved)
             if str(plan.get("kind") or "") == "move":
-                events.extend(self._legendary_move_entry_events(
+                entry_events = self._legendary_move_entry_events(
                     instance, combat, moved, rng,
-                ))
+                )
+                events.extend(entry_events)
             combat_for_attack = combat_after_displacement(combat, actor_id, plan)
-        child = {
-            "type": "attack", "actor_id": actor_id,
-            "target_id": target_id, "attack_id": attack_id,
-        }
-        attack_events = self._attack_events(
-            instance, combat_for_attack, child, rng,
-            spend_attack_action=False, from_attack_action=False,
-        )
-        events.extend(attack_events)
+        if entry_events:
+            combat_for_attack = project_combat_after_events(
+                combat_for_attack, entry_events,
+            )
+        if self._legendary_attack_allowed(
+            instance, combat_for_attack, actor_id, target_id, attack_id,
+        ):
+            child = {
+                "type": "attack", "actor_id": actor_id,
+                "target_id": target_id, "attack_id": attack_id,
+            }
+            events.extend(self._attack_events(
+                instance, combat_for_attack, child, rng,
+                spend_attack_action=False, from_attack_action=False,
+            ))
         return events
 
     def _legendary_action_events(
@@ -256,18 +312,9 @@ class CombatLegendaryActionResolutionMixin:
         target_id = str(resume.get("target_id") or "")
         attack_id = str(resume.get("attack_id") or "")
         projected = project_combat_after_events(combat, events)
-        try:
-            actor = self._actor_view(instance, projected, actor_id)
-            target = self._actor_view(instance, projected, target_id)
-        except CombatIntentError:
-            actor = target = None
         extra: list[dict[str, Any]] = []
-        if (
-            isinstance(actor, Mapping) and isinstance(target, Mapping)
-            and int(actor.get("hp", 0) or 0) > 0
-            and int(target.get("hp", 0) or 0) > 0
-            and "dead" not in (actor.get("conditions") or {})
-            and "dead" not in (target.get("conditions") or {})
+        if self._legendary_attack_allowed(
+            instance, projected, actor_id, target_id, attack_id,
         ):
             child = {
                 "type": "attack", "actor_id": actor_id,
