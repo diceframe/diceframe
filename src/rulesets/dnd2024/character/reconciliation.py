@@ -94,6 +94,9 @@ _PROJECTED_ITEM_TYPES = frozenset({
     # 需要被投影：``worn_effects`` 的唯一输入就是 ``equipment_refs``，漏掉
     # 这两个类型会让写满 ``worn`` 的物品永远不生效。
     "ring", "wondrous",
+    # 法杖同理（IT-15）：Staff of Power 的持握 AC / 豁免 / 法术攻击加值、
+    # Staff of the Magi 的持握加值都写在 ``worn`` 上，不投影就全是死数据。
+    "staff",
 })
 
 # 圣洁武器的绑定状态直接挂在 canonical 上（战斗只读这一个键）。装备协调是
@@ -207,6 +210,9 @@ _GENERIC_SLOTS = {
     # （``commands/state_items.EQUIPMENT_SLOTS``），不新增槽位概念。
     "ring": "accessory",
     "wondrous": "accessory",
+    # 法杖与法器一样"持握"而非"穿戴"；通用槽模型表达不了两只手，落到
+    # ``accessory`` 才不会挤掉主手武器，而 worn / 攻击档案只看是否装备。
+    "staff": "accessory",
 }
 
 
