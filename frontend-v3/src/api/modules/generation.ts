@@ -48,22 +48,22 @@ export interface ImageGenerationStatus {
 
 export const generationApi = {
   imageGenerationStatus: () => api<ImageGenerationStatus>('/image-generation'),
-  generateWorld: (prompt: string, language = 'zh-CN', ruleId = '') =>
+  generateWorld: (prompt: string, language?: string, ruleId = '') =>
     api<GeneratedWorldResponse>(
       '/generate-world',
       { method: 'POST', body: JSON.stringify({ prompt, language, ...(ruleId ? { rule_id: ruleId } : {}) }) },
     ),
-  generateRule: (prompt: string, language = 'zh-CN', sourceRuleId = '') =>
+  generateRule: (prompt: string, language?: string, sourceRuleId = '') =>
     api<{ ok?: boolean; rule?: Record<string, unknown>; rule_id?: string; rule_name?: string; error?: string }>('/generate-rule', {
       method: 'POST',
       body: JSON.stringify({ prompt, language, ...(sourceRuleId ? { source_rule_id: sourceRuleId } : {}) }),
     }),
-  generateCharacter: (prompt: string, ruleId = '') =>
+  generateCharacter: (prompt: string, ruleId = '', language?: string) =>
     api<{ ok?: boolean; character?: Record<string, unknown>; character_name?: string }>('/generate-character', {
       method: 'POST',
-      body: JSON.stringify({ prompt, rule_id: ruleId }),
+      body: JSON.stringify({ prompt, rule_id: ruleId, language }),
     }),
-  generateText: (prompt: string, systemHint = '', language = 'zh-CN') =>
+  generateText: (prompt: string, systemHint = '', language?: string) =>
     api<{ ok?: boolean; text?: string; content?: string }>('/generate-text', {
       method: 'POST',
       body: JSON.stringify({ prompt, system_hint: systemHint, language }),

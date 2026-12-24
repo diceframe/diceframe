@@ -89,6 +89,18 @@ const filteredCards = computed(() => filterAndSortCards(cards.value, {
   sortBy: sortBy.value,
 }))
 
+let rulesSeq = 0
+async function loadRules() {
+  const seq = ++rulesSeq
+  const language = locale.value
+  try {
+    const res = await catalogApi.rules(language)
+    if (seq === rulesSeq && locale.value === language) rules.value = res.rules || []
+  } catch (error) {
+    if (seq === rulesSeq && locale.value === language) throw error
+  }
+}
+
 let loadSeq = 0
 async function loadAll() {
   const requestSeq = ++loadSeq
@@ -96,10 +108,9 @@ async function loadAll() {
   const isCurrent = () => requestSeq === loadSeq && gameKey.value === requestGame
   loading.value = true
   try {
-    const [cRes, rRes] = await Promise.all([charactersApi.listCards(), catalogApi.rules()])
+    const [cRes] = await Promise.all([charactersApi.listCards(), loadRules()])
     if (!isCurrent()) return
     cards.value = cRes.cards || []
-    rules.value = rRes.rules || []
     if (requestGame) {
       const [chRes, propRes] = await Promise.allSettled([
         gamesApi.characters(requestGame),
@@ -311,13 +322,14 @@ async function doAiGenerateCharacter() {
   if (!aiPrompt.value.trim()) return
   aiBusy.value = true
   try {
-    const res = await generationApi.generateCharacter(aiPrompt.value.trim(), rules.value[0]?.rule_id || '')
+    const ruleId = rules.value[0]?.rule_id || ''
+    const res = await generationApi.generateCharacter(aiPrompt.value.trim(), ruleId, locale.value)
     const ch = (res.character || {}) as Record<string, unknown>
     aiModalOpen.value = false
     aiPrompt.value = ''
     editing.value = {
       character_name: String(res.character_name || ch.character_name || ch.name || ''),
-      rule_id: String(ch.rule_id || rules.value[0]?.rule_id || ''),
+      rule_id: String(ch.rule_id || ruleId),
       race: String(ch.race || ''),
       class: String(ch.class || ''),
       background: String(ch.background || ch.description || ''),
@@ -335,11 +347,8 @@ watch(() => route.query.pane, (p) => {
   if (p === 'current' || p === 'library' || p === 'vault') activeTab.value = p
 }, { immediate: true })
 
-watch(locale, async (reqLocale) => {
-  try {
-    const res = await catalogApi.rules()
-    if (locale.value === reqLocale) rules.value = res.rules || []
-  } catch { /* keep current rules on transient failure */ }
+watch(locale, () => {
+  void loadRules().catch(error => toast.error(errorMessage(error)))
 })
 
 onMounted(() => {
@@ -350,6 +359,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  rulesSeq++
   if (typeof window !== 'undefined') {
     window.removeEventListener(AGENT_DOMAIN_REFRESH_EVENT, onAgentRefresh)
   }

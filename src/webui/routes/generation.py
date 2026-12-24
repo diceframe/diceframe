@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from aiohttp import web
 
+from src.webui.request_language import generation_language
 from src.webui.routes._common import _get_api, _require_confirmed_request
 
 
@@ -12,7 +13,7 @@ async def api_generate_world(request: web.Request) -> web.Response:
     result = await _get_api(request).generate_world(
         prompt=body.get("prompt", ""),
         rule_id=body.get("rule_id", ""),
-        language=body.get("language", ""),
+        language=generation_language(request, body.get("language")),
     )
     return web.json_response(result)
 
@@ -25,7 +26,7 @@ async def api_generate_rule(request: web.Request) -> web.Response:
     result = await _get_api(request).generate_rule(
         prompt=body.get("prompt", ""),
         source_rule_id=body.get("source_rule_id", ""),
-        language=body.get("language", ""),
+        language=generation_language(request, body.get("language")),
     )
     return web.json_response(result)
 
@@ -36,7 +37,7 @@ async def api_generate_character(request: web.Request) -> web.Response:
         prompt=body.get("prompt", ""),
         game_key=body.get("game_key", ""),
         rule_id=body.get("rule_id", ""),
-        language=body.get("language", ""),
+        language=generation_language(request, body.get("language"), game_key=body.get("game_key", "")),
     )
     return web.json_response(result)
 
@@ -46,7 +47,7 @@ async def api_generate_text(request: web.Request) -> web.Response:
     result = await _get_api(request).generate_text(
         prompt=body.get("prompt", ""),
         system_hint=body.get("system_hint", ""),
-        language=body.get("language", ""),
+        language=generation_language(request, body.get("language")),
     )
     return web.json_response(result)
 

@@ -7,3 +7,4 @@
   rule_json_parse_failed: "AI 返回规则 JSON 解析失败，请重试"
   rule_theme_required: "请输入规则题材描述"
   source_rule_missing: "母版规则不存在: %{source_rule_id}"
+  text_prompt: "你是一个TRPG角色设定助手。根据用户描述，生成简短实用的回答，语言为%{target}。不要输出JSON，直接输出文字。"

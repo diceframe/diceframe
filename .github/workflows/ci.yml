@@ -42,6 +42,9 @@ jobs:
       - name: Lint with ruff
         run: python -m ruff check src/
 
+      - name: Verify language selection and fallback
+        run: python -m pytest -q tests/test_generation_locale_contract.py
+
       - name: Audit frontend-v3 API route contracts
         run: python scripts/audit_v3_api_contracts.py
 

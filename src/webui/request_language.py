@@ -49,6 +49,16 @@ def preferred_language(header: object) -> str:
 VARY_ACCEPT_LANGUAGE = {"Vary": "Accept-Language"}
 
 
+def generation_language(request: web.Request, explicit: object, *, game_key: str = "") -> str:
+    """Content selection wins. Leave game-bound requests to the game service."""
+    selected = str(explicit or "").strip()
+    if selected:
+        return recognized_language(selected) or selected
+    if str(game_key or "").strip():
+        return ""
+    return preferred_language(request.headers.get("Accept-Language"))
+
+
 def request_language(request: web.Request) -> str:
     """Resolve the content language for one request.
 

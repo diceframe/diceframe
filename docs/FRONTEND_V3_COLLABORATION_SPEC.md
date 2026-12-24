@@ -44,10 +44,10 @@
 > **由谁拦**：**评审约定** + 后端 pytest 契约测试。
 
 ### 5. 反硬编码与国际化红线
-- **禁止**在 `.vue` / `.ts` 中新增 `zh ? '...' : '...'` 内联双语三元或硬编码中文/英文面向用户文案，一律走 `t('key')`；`frontend-v3` 拥有完全独立的 5 语词条目录 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`，**禁止**重新引入 `@v2-i18n` 跨目录耦合。新增词条后必须通过 `npm run locales:check`。
+- **禁止**在 `.vue` / `.ts` 中新增 `zh ? '...' : '...'` 内联双语三元或硬编码中文/英文面向用户文案，一律走 `t('key')`；`frontend-v3` 拥有完全独立的 5 语词条目录 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`，**禁止**重新引入 `@v2-i18n` 跨目录耦合。新增词条提供中英底稿，日德俄可以单独提交翻译。缺失词条由 vue-i18n 回退到英文。新增词条后必须通过 `npm run locales:check`。
 - **禁止**在通用引擎/通用前端组件中硬编码具体规则名（如 `D&D`、`CoC`、`DM`、`KP`），一律读取规则元数据（`gm_title`、`resolveRuleTitle`）与服务端投影。
 
-> **由谁拦**：`npm run locales:check`（[scripts/audit_v3_locales.py](../scripts/audit_v3_locales.py)）校验五语 JSON 完整性、`zh-CN`/`en` 100% 键对齐、零 `@v2-i18n` 引用与全部静态 `t('...')` 键存在性；`audit:ui` `inline-i18n-ternary` 拦 `zh/isZh/isChinese ? '中文' : ...` 写法（反向三元暂不覆盖 v3，见 §四 T-3）。「禁止硬编码规则名/主持人称呼」在 v3 侧为 **评审约定**。
+> **由谁拦**：`npm run locales:check`（[scripts/audit_v3_locales.py](../scripts/audit_v3_locales.py)）校验五个 JSON 文件可读取、`zh-CN`/`en` 100% 键对齐、零 `@v2-i18n` 引用与全部静态 `t('...')` 键存在性；`audit:ui` `inline-i18n-ternary` 拦 `zh/isZh/isChinese ? '中文' : ...` 写法（反向三元暂不覆盖 v3，见 §四 T-3）。「禁止硬编码规则名/主持人称呼」在 v3 侧为 **评审约定**。
 
 ### 6. 前端独立热更新与用户自改保护契约
 - 前端独立热更新遵循 [ADR-0018](adr/0018-frontend-bundle-hot-update.md)：UI 语义版本单一来源为 `frontend-v3/package.json`；主程序发布构建把同版本号写入内置 `static-v3/ui-manifest.json`；`python scripts/build_ui_bundle.py` 默认取该版本（显式 `--version` / `ui-v*` 标签必须与之一致）打包 `ui-manifest.json` + `sha256sums.json`。UI 版本与 `api_contract_version` 分开维护，远端检查只安装严格更新版本、不会降级。
@@ -88,7 +88,7 @@
 ## 三、提 PR 前必跑清单
 
 ```bash
-# 1. frontend-v3 一键全量质量门禁（typecheck + ESLint + Vitest + 5语词条校验 + 设计系统与500行棘轮）+ 生产构建
+# 1. frontend-v3 一键全量质量门禁（typecheck + ESLint + Vitest + 中英键对齐与词条引用校验 + 设计系统与500行棘轮）+ 生产构建
 cd frontend-v3
 npm run check
 npm run build
@@ -127,7 +127,7 @@ python -m pytest tests/test_audit_v3_design_system.py tests/test_static_cache_po
 | §一.2 禁原始 JSON | — | — | **评审约定** |
 | §一.3 500 行红线 | `audit:ui` `file-too-large` | 新文件 ≤ 500 行（含新 town 文件）；非 town 仍由 `FILE_LINE_RATCHET` 兜底（当前 0 条）+ 13 个 town 存量文件由 `scripts/v3_design_system_baseline.json` 锁定（排除 `i18n/` 行数与 town/i18n Emoji）；基线文件非法时 fail-closed | 部分生效（CI） |
 | §一.4 后端契约核实 | 人工核对 + pytest | route/service 由人读 | **评审约定** |
-| §一.5 五语独立词条与键校验 | `npm run locales:check` | 5 语 JSON 对齐 + 零 `@v2-i18n` + 4,963 处静态 `t()` 校验 | **CI 生效**（`frontend-v3` job） |
+| §一.5 五语独立词条与键校验 | `npm run locales:check` | 中英键对齐 + 零 `@v2-i18n` + 静态 `t()` 引用校验 | **CI 生效**（`frontend-v3` job） |
 | §一.5 反内联双语三元 | `audit:ui` `inline-i18n-ternary` | 匹配 `zh/isZh/isChinese ? '中文' : ...`（反向写法见 T-3） | 部分生效（CI） |
 | §一.6 契约版本 / 自改保护 | `tests/test_ui_bundles.py` | 契约号双写、只验上界、内置包无 `sha256sums.json` 基线（见 T-4 / T-5） | 部分生效（CI） |
 | 单元与组件测试 | `npm run test`（Vitest） | 184 个测试文件 / 904 个用例 | **CI 生效**（`frontend-v3` job） |

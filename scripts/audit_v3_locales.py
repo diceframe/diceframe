@@ -4,7 +4,7 @@
 Verifies:
 1. All 5 standalone locale catalogs (`zh-CN`, `en`, `ja`, `de`, `ru`) exist and parse as JSON objects.
 2. `zh-CN` and `en` have 100% key parity (no missing keys on either side).
-3. `ja`, `de`, `ru` contain all keys from `en` (ensuring zero raw-key leakage).
+3. `ja`, `de`, `ru` may omit entries, which vue-i18n resolves through English.
 4. Zero `@v2-i18n` references remain in `frontend-v3/src`.
 5. Every static `t('key')` call in `frontend-v3/src` (outside `features/town/` & tests) resolves in `zh-CN` and `en`.
 """
@@ -68,13 +68,6 @@ def audit() -> tuple[list[str], int]:
         if missing_in_zh:
             sample = ", ".join(missing_in_zh[:10])
             errors.append(f"[locale-parity] {len(missing_in_zh)} key(s) in en missing from zh-CN: {sample}")
-
-        for loc in ("ja", "de", "ru"):
-            if loc in catalogs:
-                missing = sorted(en_keys - catalogs[loc])
-                if missing:
-                    sample = ", ".join(missing[:10])
-                    errors.append(f"[locale-coverage] {len(missing)} key(s) missing from {loc}: {sample}")
 
     checked_refs = 0
     for path in sorted(V3_SRC.rglob("*")):
