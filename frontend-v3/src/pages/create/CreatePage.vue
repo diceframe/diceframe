@@ -41,6 +41,7 @@ const catalog = useCreateCatalog(state, {
   loadWorldLorebooksCached: persistence.loadWorldLorebooksCached,
   invalidateWorldLorebooks: persistence.invalidateWorldLorebooks,
   applyGameDefaultsFromSettings: draft.applyGameDefaultsFromSettings,
+  autoFill: draft.wizardDraftGuard.autoFill,
 })
 const launch = useCreateLaunch(state, {
   buildPlayersPayload: seats.buildPlayersPayload,
