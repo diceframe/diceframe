@@ -13,7 +13,8 @@ that are not already carried by the older fields (``senses``,
 
 It must not import ``combat``: character content may not depend on battle
 rules (the one-way ``character -> combat`` boundary).  Effect kinds are a
-closed registry here; later slices attach their handlers.
+closed registry here; consumers in combat, resting and spells interpret the
+resolved rows.
 """
 
 from __future__ import annotations
@@ -1284,17 +1285,10 @@ class SpeciesTraitResolver:
                 return str(rule.get("source_ref") or "")
         return ""
 
-    def capabilities(
-        self, character: Mapping[str, Any] | None,
-    ) -> list[dict[str, Any]]:
-        """Capability projection placeholder; active/trigger slices own it."""
-
-        return []
-
     def spell_grants(
         self, character: Mapping[str, Any] | None,
     ) -> list[dict[str, Any]]:
-        """Declared species spell grants from active rules (S4 owns mechanics)."""
+        """Declared species spell grants from active rules."""
 
         rows: list[dict[str, Any]] = []
         for rule in self.active_rules(character):

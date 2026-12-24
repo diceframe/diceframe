@@ -1,10 +1,12 @@
-"""Species trait active / triggered mechanics resolved by the combat engine (S3a).
+"""Species trait active and triggered mechanics resolved by the combat engine.
 
 The capability chain already knows how to price and declare a capability; this
 mixin turns the declared species rule's effect payload into the shared event
 vocabulary (a Temporary HP grant, a timed long effect, a footprint change) and
-answers the board-space question for ``large_form``.  It never names a species
-or trait id: every fact comes from the active rule's ``effects`` entry.
+answers the board-space question for ``large_form``.  Breath weapon validation
+and settlement reuse the spell area geometry in ``species_breath``.  It never
+names a species or trait id: every fact comes from the active rule's
+``effects`` entry.
 """
 
 from __future__ import annotations
