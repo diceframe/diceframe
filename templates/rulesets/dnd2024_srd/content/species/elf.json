@@ -299,6 +299,18 @@
         "maximum": 1,
         "recovery": "long_rest"
       }
+    },
+    {
+      "id": "trance",
+      "trait_id": "trance",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "rest_duration",
+          "rest": "long",
+          "minutes": 240
+        }
+      ]
     }
   ]
 }

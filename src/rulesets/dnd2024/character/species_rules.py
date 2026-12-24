@@ -100,6 +100,7 @@ WHEN_CHOICE_FIELDS = frozenset({"choice_id", "option_id"})
 SAVE_ADVANTAGE_CONDITIONS = frozenset({
     "charmed", "frightened", "poisoned",
 })
+REST_DURATION_KINDS = frozenset({"short", "long"})
 CHECK_ADVANTAGE_PURPOSES = frozenset({"end_grapple"})
 USES_RECOVERIES = frozenset({"long_rest", "short_or_long_rest"})
 SPELL_GRANT_MODES = frozenset({"cantrip", "always_prepared"})
@@ -162,6 +163,7 @@ EFFECT_FIELDS: dict[str, frozenset[str]] = {
     }),
     "breath_weapon": frozenset({"shapes"}),
     "reroll_natural_one": frozenset(),
+    "rest_duration": frozenset({"rest", "minutes"}),
 }
 EFFECT_KINDS = frozenset(EFFECT_FIELDS)
 
@@ -428,6 +430,11 @@ def _validate_effect(
             if shape in seen_shapes:
                 raise _error(species_id, f"{label}.shapes repeats {shape!r}")
             seen_shapes.add(shape)
+    elif kind == "rest_duration":
+        if effect.get("rest") not in REST_DURATION_KINDS:
+            raise _error(species_id, f"{label}.rest must be short or long")
+        if not _is_positive_int(effect.get("minutes")):
+            raise _error(species_id, f"{label}.minutes must be a positive integer")
 
 
 def _when_choice_key(rule: Mapping[str, Any]) -> tuple[str, str]:
@@ -794,6 +801,30 @@ def _purpose_conditions(purpose: Any) -> set[str]:
     return set()
 
 
+def species_rest_duration_minutes(
+    load_bundle: Any,
+    character: Mapping[str, Any] | None,
+    rest: str,
+    default: int,
+) -> int:
+    """The runtime default rest length, overridden by an active ``rest_duration``.
+
+    Accepts either a canonical character or a sheet carrying ``ruleset_character``;
+    the locale comes from the canonical sheet so the bundle matches derivation.
+    """
+
+    canonical: Any = character
+    if isinstance(canonical, Mapping):
+        nested = canonical.get("ruleset_character")
+        if isinstance(nested, Mapping):
+            canonical = nested
+    if not isinstance(canonical, Mapping):
+        return default
+    bundle = load_bundle(str(canonical.get("locale") or ""))
+    declared = SpeciesTraitResolver(bundle).rest_duration_minutes(canonical, rest)
+    return default if declared is None else declared
+
+
 class SpeciesTraitResolver:
     """Read-only resolution of ``species.trait_rules`` for one bundle.
 
@@ -1103,6 +1134,30 @@ class SpeciesTraitResolver:
             if _is_positive_int(feet) and feet > best:
                 best = feet
         return best
+
+    def rest_duration_minutes(
+        self, character: Mapping[str, Any] | None, rest: str,
+    ) -> int | None:
+        """Shortest declared ``rest_duration`` for ``rest``, or ``None``.
+
+        Elven Trance finishes a long rest in 4 hours instead of 8.  Active
+        declarations cannot add or stack: the shortest length wins, so the
+        answer never depends on rule order.
+        """
+
+        if rest not in REST_DURATION_KINDS:
+            return None
+        shortest: int | None = None
+        for rule in self.active_rules(character):
+            for effect in self._effects(rule, "rest_duration"):
+                if effect.get("rest") != rest:
+                    continue
+                minutes = effect.get("minutes")
+                if not _is_positive_int(minutes):
+                    continue
+                if shortest is None or minutes < shortest:
+                    shortest = minutes
+        return shortest
 
     def triggered_effect_rows(
         self, character: Mapping[str, Any] | None, trigger: str, kind: str,

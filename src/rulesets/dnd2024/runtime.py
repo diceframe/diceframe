@@ -40,6 +40,7 @@ from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
 from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterWorkbenchRuntimeMixin
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
+from src.rulesets.dnd2024.character.species_rules import species_rest_duration_minutes
 from src.rulesets.dnd2024.checks import settle_ability_check
 from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
@@ -1157,11 +1158,10 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     def rest_duration_minutes(self, rest: str, character: dict[str, Any] | None = None) -> int:
         """Logical minutes one character's rest consumes; the only clock-advance source."""
 
-        del character
         minutes = self.REST_DURATION_MINUTES.get(rest)
         if minutes is None:
             raise ValueError("rest must be short or long")
-        return minutes
+        return species_rest_duration_minutes(self.load_bundle, character, rest, minutes)
 
     def complete_ritual(
         self, rule: Any, character: dict[str, Any], resource_id: str | None = None,

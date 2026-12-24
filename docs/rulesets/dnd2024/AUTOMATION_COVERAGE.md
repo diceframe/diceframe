@@ -69,7 +69,7 @@
 仍为 guided/reference：
 
 - 职业特性与专长在战斗/探索中的完整执行（当前已支持下文列出的 Monk、Paladin 与决策窗口/主动声明；其余未实现的职业、子职特性与专长仍为 guided）。
-- 物种特性中 6 条仍为 guided（按任务书 §7 保留）：`stonecunning`（震颤感知与石面材质）、`trance`（休息时长与睡眠状态）、`gnomish_lineage`（岩侏儒造物子系统；森林侏儒法术已生效）、`powerful_build`（载重；结束受擒检定优势已生效）、`halfling_nimbleness`（通用穿越生物空间规则）、`naturally_stealthy`（生物遮蔽/视线）；其余 27 条 deterministic。
+- 物种特性中 6 条仍为 guided（按任务书 §7 保留）：`stonecunning`（震颤感知与石面材质）、`trance`（4 小时长休已生效；睡眠状态与魔法入睡免疫仍缺）、`gnomish_lineage`（岩侏儒造物子系统；森林侏儒法术已生效）、`powerful_build`（载重；结束受擒检定优势已生效）、`halfling_nimbleness`（通用穿越生物空间规则）、`naturally_stealthy`（生物遮蔽/视线）；其余 27 条 deterministic。
 - 未列入 31 种确定性效果目录的法术（如真知灼见、橡棍术、抗性术等需要额外机制的戏法），以及职业、专长的完整游戏内效果。
 - 完整怪物图鉴、网格 VTT、擒抱/推撞等尚未建模的战斗动作。
 - 复活效果；普通治疗明确不能令死亡角色复活。
