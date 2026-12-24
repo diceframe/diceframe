@@ -13,7 +13,6 @@ import { useAppLocale } from '@/lib/i18n'
 import { useOverlayLayer } from '@/composables/useOverlayLayer'
 
 const { t } = useAppLocale()
-const overlayStyle = useOverlayLayer(() => props.open)
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -38,6 +37,8 @@ const emit = defineEmits<{
   close: []
   'update:open': [value: boolean]
 }>()
+
+const overlayStyle = useOverlayLayer(() => props.open)
 
 function onOpenChange(next: boolean) {
   if (!next && !props.dismissible) return
