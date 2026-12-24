@@ -76,6 +76,7 @@ from .spell_healing import (
     POWER_WORD_HEAL_DECISION,
     automatic_power_word_heal_intent,
 )
+from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
 from .visibility import gm_pending_decisions, public_pending_decisions
 
 logger = logging.getLogger(__name__)
@@ -1089,6 +1090,22 @@ class CombatAvailabilityMixin:
                 return automatic_power_word_heal_intent(
                     self, instance, combat, decision, version,
                 )
+            if decision.get("kind") == LEGENDARY_RESISTANCE_DECISION:
+                # 人类 GM 亲自决定是否花掉一次传奇抗性；无人类 GM（gm_uid 为空）
+                # 的桌面与托管/无人桌面一样，由服务器确定性地选择使用（不自动放弃）。
+                if gm_uid and not is_ai_controlled(instance, gm_uid):
+                    return None
+                return {
+                    "intent_id": (
+                        f"auto:legendary-resistance:{version}:"
+                        f"{decision.get('decision_id', '')}"
+                    ),
+                    "type": "decision.resolve",
+                    "expected_version": version,
+                    "submitted_by": gm_uid,
+                    "decision_id": str(decision.get("decision_id") or ""),
+                    "option": "use",
+                }
             legacy_class = legacy_reroll_surface(decision)
             if legacy_class == "d20":
                 return self._automatic_check_window(

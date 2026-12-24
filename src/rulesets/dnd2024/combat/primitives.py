@@ -854,7 +854,7 @@ def passive_traits() -> frozenset[str]:
 TRAIT_PARAMS: dict[str, frozenset[str]] = {
     "magic_resistance": frozenset(),
     "amphibious": frozenset(),
-    "legendary_resistance": frozenset({"per_day"}),
+    "legendary_resistance": frozenset({"per_day", "lair_per_day"}),
     "pack_tactics": frozenset(),
     "spider_climb": frozenset(),
     "water_breathing": frozenset(),
@@ -866,8 +866,8 @@ TRAIT_PARAMS: dict[str, frozenset[str]] = {
     "sunlight_sensitivity": frozenset(),
     "web_walker": frozenset(),
 }
-# 传奇抗性的默认次数：SRD 的"3/日（巢穴 4/日）"取前一条，巢穴变体属于
-# 巢穴行动，本片不做。
+# 传奇抗性的默认次数：SRD 的"3/日（巢穴 4/日）"取前一条；巢穴次数作为
+# 印刷事实保留在 params.lair_per_day，但引擎尚无巢穴模式，结算只用 per_day。
 LEGENDARY_RESISTANCE_DEFAULT_PER_DAY = 3
 
 

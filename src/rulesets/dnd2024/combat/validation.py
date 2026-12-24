@@ -112,6 +112,7 @@ from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION, validate_hit_trigger
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
 from .spell_healing import POWER_WORD_HEAL_DECISION
+from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
 from .validation_attack import CombatValidationAttackMixin
 from .validation_encounter import CombatValidationEncounterMixin
 from .validation_spells import CombatValidationSpellsMixin
@@ -144,6 +145,7 @@ _TURN_DECISION_ERRORS = {
     RELENTLESS_RAGE_DECISION: "resolve the relentless rage decision first",
     SAVAGE_ATTACKER_DECISION: "resolve the savage attacker decision first",
     POWER_WORD_HEAL_DECISION: "resolve the target's reaction decision first",
+    LEGENDARY_RESISTANCE_DECISION: "resolve the legendary resistance decision first",
     SPECIES_DAMAGE_REACTION_DECISION: "resolve the species damage reaction first",
 }
 

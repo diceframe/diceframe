@@ -33,6 +33,7 @@ from .primitives import (
 )
 from .stable_wake import stable_wake
 from .ability_rules import AbilityRuleContext
+from .legendary_resistance import legendary_resistance_outcome
 from .check_modifiers import active_modifiers, check_total
 from .check_modes import (
     check_disadvantage_sources,
@@ -123,41 +124,19 @@ class CombatSavingThrowsMixin:
 
     def _legendary_resistance_events(
         self, actor: dict[str, Any], actor_id: str, succeeded: bool,
-        events: list[dict[str, Any]],
+        events: list[dict[str, Any]], check_event: dict[str, Any],
     ) -> dict[str, Any]:
-        """S0-MM3d: turn a failed save into a success, at the cost of one use.
+        """GAP-31: a failed save offers the GM a decision instead of rewriting it.
 
-        The creature's own declaration decides whether the trait exists and how
-        many uses a day it has; the uses are counted in the same ``usage`` ledger
-        as recharge actions, so a save/load round trip keeps them.  A creature
-        with no uses left simply fails: exhaustion must not be papered over.
-
-        Known limitation (registered, not hidden): the trait is applied
-        automatically.  "You can choose to succeed" is a decision, and there is
-        no GM-facing decline channel for it yet — a window would have to be
-        threaded through every place a save is rolled.
+        Outside an authoritative resolution the shared helper keeps the old
+        automatic behaviour; inside ``resolve_intent`` a failed save with uses
+        left raises ``LegendaryResistancePending`` and the intent becomes a
+        pending GM window.
         """
 
-        if succeeded:
-            return {"used": False, "remaining": 0}
-        traits = actor.get("traits")
-        if "legendary_resistance" not in trait_ids(traits):
-            return {"used": False, "remaining": 0}
-        per_day = int(
-            trait_params(traits, "legendary_resistance").get(
-                "per_day", LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
-            ) or LEGENDARY_RESISTANCE_DEFAULT_PER_DAY
+        return legendary_resistance_outcome(
+            actor, actor_id, not succeeded, check_event, events,
         )
-        used = int(((actor.get("usage") or {}).get("trait:legendary_resistance") or {})
-                   .get("used", 0) or 0)
-        if used >= per_day:
-            return {"used": False, "remaining": 0}
-        events.append({
-            "type": "dnd2024.legendary_resistance.spent",
-            "actor_id": actor_id,
-            "per_day": per_day,
-        })
-        return {"used": True, "remaining": per_day - used - 1}
 
     def _saving_throw_sources(
         self, actor: dict[str, Any], ability: str, *, against_spell: bool = False,
@@ -876,9 +855,6 @@ class CombatSavingThrowsMixin:
             + int(aura["bonus"]) + int(cover["bonus"]) + item_bonus
         )
         total, replacement = self._strength_total_replacement(actor, ability, total)
-        legendary = self._legendary_resistance_events(
-            actor, actor_id, total >= dc, events,
-        )
         check_event = {
             "type": "check.resolved", "kind": "saving_throw",
             "actor_id": actor_id,
@@ -889,13 +865,10 @@ class CombatSavingThrowsMixin:
             "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
             "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"],
             "total": total, "target": dc,
-            "success": total >= dc or legendary["used"],
+            "success": total >= dc,
             "roll_id": self._roll_id(events, "saving_throw", actor_id),
             **replacement,
         }
-        if legendary["used"]:
-            # 掷骰结果原样留着：日志要能看出"这一掷本来是失败的"。
-            check_event["legendary_resistance"] = legendary["remaining"]
         if int(cover["bonus"]):
             check_event["cover_bonus"] = int(cover["bonus"])
             check_event["cover_sources"] = cover["sources"]
@@ -908,6 +881,15 @@ class CombatSavingThrowsMixin:
         if save_sources:
             check_event["advantage_mode"] = save_mode
             check_event["advantage_sources"] = save_sources
+        legendary = self._legendary_resistance_events(
+            actor, actor_id, total >= dc, events, check_event,
+        )
+        if legendary["used"]:
+            # 掷骰结果原样留着：日志要能看出"这一掷本来是失败的"。
+            check_event["success"] = True
+            check_event["legendary_resistance"] = legendary["remaining"]
+        elif legendary.get("declined"):
+            check_event["legendary_resistance_declined"] = True
         if seq is not None:
             self._deferred_after_check(
                 instance, rng, actor_id, check_event, "saving_throw",

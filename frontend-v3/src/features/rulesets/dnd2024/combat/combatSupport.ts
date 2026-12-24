@@ -173,6 +173,7 @@ const TERM_KEYS: Record<string, string> = {
   dead: 'rulesetTermDead',
   shield: 'rulesetTermShield',
   hit_reaction_spell: 'rulesetTermHitReactionSpell',
+  legendary_resistance: 'combatDecisionLegendaryResistanceTitle',
   celestial: 'combatCreatureTypeCelestial',
   fey: 'combatCreatureTypeFey',
   fiend: 'combatCreatureTypeFiend',

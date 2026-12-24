@@ -1156,6 +1156,10 @@ class CombatSpellResolutionMixin:
                     check_event.update(replacement)
                     check_event["total"] = total
                     check_event["success"] = total >= spell_dc
+                    if check_event.get("legendary_resistance") is not None:
+                        # 传奇抗性已把这次失败改写成成功：后面的总数复算只
+                        # 处理掩蔽/力量替换，不能把 LR 的结论覆盖回失败。
+                        check_event["success"] = True
                 succeeded = check_event["success"]
                 save_check_index = len(events)
                 events.append(check_event)

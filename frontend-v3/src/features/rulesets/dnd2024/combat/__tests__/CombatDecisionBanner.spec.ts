@@ -86,3 +86,36 @@ describe('CombatDecisionBanner Heroic Inspiration windows', () => {
     expect(wrapper.emitted('decide')?.[1]).toEqual(['decline', undefined])
   })
 })
+
+describe('CombatDecisionBanner Legendary Resistance windows', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'zh-CN'
+  })
+
+  it('shows the failed save preview and emits use/decline', async () => {
+    const wrapper = mount(CombatDecisionBanner, {
+      props: {
+        decision: {
+          decision_id: 'lr-1',
+          kind: 'legendary_resistance',
+          actor_id: 'enemy:goblin-1',
+          options: ['use', 'decline'],
+          check: { total: 11, target: 15 },
+          remaining: 2,
+          per_day: 3,
+        },
+        actors: [{ actor_id: 'enemy:goblin-1', name: '古尔', kind: 'enemy' }],
+      },
+    })
+    expect(wrapper.text()).toContain('传奇抗性')
+    expect(wrapper.text()).toContain('古尔')
+    expect(wrapper.text()).toContain('11')
+    expect(wrapper.text()).toContain('15')
+    expect(wrapper.text()).toContain('2/3')
+
+    await wrapper.find('[data-testid="legendary-resistance-use"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[0]).toEqual(['use'])
+    await wrapper.find('[data-testid="legendary-resistance-decline"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[1]).toEqual(['decline'])
+  })
+})

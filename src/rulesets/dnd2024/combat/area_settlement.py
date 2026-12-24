@@ -512,7 +512,7 @@ def _settle_rule(
         else:
             protected = actor_id in careful
             check = engine._saving_throw_check(
-                instance, combat, target, actor_id, save, dc, caster, [], rng,
+                instance, combat, target, actor_id, save, dc, caster, events, rng,
                 against_spell=True,
                 # Careful Spell 的选中者直接成功，且不掷骰：让它看起来像"运气好
                 # 的豁免"会让日志与"自动成功"混成一件事。
