@@ -108,6 +108,8 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "summon_replaces", "summon_shares_resist",
     "construct_cost", "construct_move_ft", "construct_reach_ft",
     "summon_remains_forms", "summon_counts", "summon_control", "summon_night_only",
+    # S0-SP revive：gentle_repose 冻结分钟数；revive 族的最长死亡分钟数。
+    "preserve_minutes", "max_dead_minutes",
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，

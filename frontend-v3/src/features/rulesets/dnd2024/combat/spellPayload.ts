@@ -184,7 +184,10 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
     spell_ref: spell.spell_ref,
     slot_level: input.slotLevel,
   }
-  if (spell.area_aim === 'angle') {
+  if (spell.mode === 'preserve') {
+    if (ids.length !== 1) return null
+    payload.preserve_remains = ids[0]
+  } else if (spell.area_aim === 'angle') {
     if (spell.chosen_subject) return null
     if (input.degrees === null) return null
     payload.direction_deg = input.degrees

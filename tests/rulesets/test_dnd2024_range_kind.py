@@ -32,6 +32,7 @@ SHIPPED_TOUCH = frozenset({
     "greater_invisibility", "heroism", "inflict_wounds", "invisibility",
     "longstrider", "mage_armor", "protection_from_energy",
     "protection_from_poison", "revivify", "shocking_grasp", "stoneskin",
+    "gentle_repose",
 })
 
 
@@ -83,7 +84,7 @@ def test_every_shipped_effect_declares_one_closed_range_kind() -> None:
     # 98 with S0-SUMMON S2 giant_insect, 100 with S0-SP heal /
     # power_word_heal, 103 with S0-SUMMON S3 constructs, 105 with
     # S0-SUMMON S4 animate_dead / create_undead.
-    assert len(effects) == 105
+    assert len(effects) == 106
     assert {effect["range_kind"] for effect in effects.values()} <= SPELL_RANGE_KINDS
     touches = frozenset(
         name for name, effect in effects.items()

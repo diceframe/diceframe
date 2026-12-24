@@ -22,6 +22,10 @@ from .reducer_common import (
     canonical_actor_character,
 )
 from .scene_objects import (
+    PAUSED_MINUTES,
+    PRESERVED_SINCE,
+    PRESERVED_UNTIL,
+    REMAINS_OBJECT_KINDS,
     actor_location,
     actor_object_id,
     consumed_event,
@@ -35,6 +39,7 @@ from .scene_objects import (
 SCENE_OBJECT_CREATED = "dnd2024.scene_object.created"
 SCENE_OBJECT_CONSUMED = "dnd2024.scene_object.consumed"
 SCENE_OBJECT_REMOVED = "dnd2024.scene_object.removed"
+SCENE_OBJECT_PRESERVED = "dnd2024.scene_object.preserved"
 
 
 def _object_store(combat: dict[str, Any]) -> dict[str, Any]:
@@ -90,10 +95,39 @@ def _reduce_scene_object_removed(
         store.pop(object_id, None)
 
 
+def _reduce_scene_object_preserved(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    object_id = str(event.get("object_id") or "")
+    store = combat.get("scene_objects")
+    record = store.get(object_id) if isinstance(store, dict) else None
+    if not isinstance(record, dict):
+        raise EventBatchError("scene object does not exist")
+    if record.get("kind") not in REMAINS_OBJECT_KINDS:
+        raise EventBatchError("scene object is not a remains")
+    if str(record.get("state") or "") != "available":
+        raise EventBatchError("scene object is not available")
+    values: dict[str, int] = {}
+    for key in (PRESERVED_SINCE, PRESERVED_UNTIL, PAUSED_MINUTES):
+        value = event.get(key)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise EventBatchError("scene object preserve state is invalid")
+        values[key] = value
+    if values[PRESERVED_UNTIL] <= values[PRESERVED_SINCE] or values[PAUSED_MINUTES] < 0:
+        raise EventBatchError("scene object preserve state is invalid")
+    attrs = record.get("attrs")
+    if not isinstance(attrs, dict):
+        attrs = {}
+        record["attrs"] = attrs
+    attrs.update(values)
+
+
 SCENE_OBJECT_HANDLERS: dict[str, EventHandler] = {
     SCENE_OBJECT_CREATED: _reduce_scene_object_created,
     SCENE_OBJECT_CONSUMED: _reduce_scene_object_consumed,
     SCENE_OBJECT_REMOVED: _reduce_scene_object_removed,
+    SCENE_OBJECT_PRESERVED: _reduce_scene_object_preserved,
 }
 
 
@@ -194,6 +228,7 @@ __all__ = [
     "SCENE_OBJECT_CONSUMED",
     "SCENE_OBJECT_CREATED",
     "SCENE_OBJECT_HANDLERS",
+    "SCENE_OBJECT_PRESERVED",
     "SCENE_OBJECT_REMOVED",
     "record_remains_on_death",
     "remove_remains_on_revive",
