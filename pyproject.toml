@@ -202,6 +202,7 @@ files = [
     "src/rulesets/dnd2024/field/availability.py",
     "src/rulesets/dnd2024/field/expiry.py",
     "src/rulesets/dnd2024/field/narratives.py",
+    "src/rulesets/dnd2024/field/gameplay_views.py",
     "src/rulesets/dnd2024/combat/range_scope.py",
     "src/rulesets/dnd2024/combat/targeting.py",
     "src/rulesets/dnd2024/combat/apex.py",

@@ -50,8 +50,7 @@ from src.rulesets.dnd2024.narrative_profile import narrative_profile_excerpt
 from src.rulesets.dnd2024.campaign import CAMPAIGN_INTENT_TYPES, Dnd2024CampaignEngine
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
 from src.rulesets.dnd2024.field import Dnd2024FieldEngine, expire_world_clock
-from src.rulesets.dnd2024.field.facts import scene_facts_view
-from src.rulesets.dnd2024.field.narratives import narrative_reservations_view
+from src.rulesets.dnd2024.field.gameplay_views import attach_gameplay_views
 import src.rulesets.dnd2024.combat.visibility as combat_visibility
 from src.rulesets.dnd2024.combat import spatial as combat_spatial
 from src.rulesets.dnd2024.combat import view as combat_view
@@ -1569,11 +1568,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         state = ruleset_runtime.read_state(instance)
         request = state.get("encounter_request")
         view["scene"] = scene_card(state, instance=instance, bundle=bundle, is_gm=viewer_is_gm)
-        view["scene_facts"] = scene_facts_view(state, viewer_is_gm=viewer_is_gm)
-        view["narrative_reservations"] = narrative_reservations_view(
-            state, bundle, combat_engine.spells.get,
-            viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
-        )
+        attach_gameplay_views(view, state, bundle, combat_engine.spells.get, viewer_id, viewer_is_gm)
         if isinstance(request, dict):
             projected_request = deepcopy(request)
             required_ids = required_encounter_player_ids(instance)
