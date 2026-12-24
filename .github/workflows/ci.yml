@@ -167,7 +167,8 @@ jobs:
           name: dnd-test-durations-${{ matrix.shard }}
           path: .test_durations
           retention-days: 7
-          if-no-files-found: ignore
+          include-hidden-files: true
+          if-no-files-found: warn
 
   backend-coverage:
     # 只随 main 推送跑全量 + 覆盖率（core 与 dnd2024 两套都在内，不带 -m）：
