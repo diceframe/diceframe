@@ -382,7 +382,7 @@ const errorMessageText = computed(() =>
 
     <!-- Main 2-Column Workspace: Builder Steps + Sticky Live Preview -->
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_270px] gap-4 min-h-0">
-      <div class="space-y-4 max-h-[min(52vh,calc(88vh-22rem))] overflow-y-auto pr-1">
+      <div class="space-y-4 max-h-[max(16rem,min(52vh,calc(88vh-22rem)))] overflow-y-auto pr-1">
         <BuilderIdentityStep
           v-if="mode === 'expert' || step === 1"
           :rule-id="ruleId"
@@ -454,7 +454,7 @@ const errorMessageText = computed(() =>
         </p>
       </div>
 
-      <div class="max-h-[min(52vh,calc(88vh-22rem))]">
+      <div class="max-h-[max(16rem,min(52vh,calc(88vh-22rem)))]">
         <BuilderPreviewSidebar
           :sheet="wb.evaluation.value?.sheet || null"
           :is-ready="isReady"
