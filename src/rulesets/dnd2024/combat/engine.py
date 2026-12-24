@@ -55,6 +55,7 @@ from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
 from . import spatial
 from .chain_familiar import familiar_attack_events
+from .scene_objects import public_scene_objects
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
 from .heroic_windows import CombatHeroicInspirationMixin
@@ -128,6 +129,33 @@ def _death_attunement_events(
                 "reason": "death",
             })
     return events, dead_uids
+
+
+def _retry_with_recorded_derived_events(
+    batch: dict[str, Any], ledger: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Restore reducer-derived events on a retry of the resolved batch.
+
+    apply_batch records derived events (scene objects, death cleanups) after
+    the resolved batch; re-sending that resolved batch is still the same intent.
+    """
+
+    incoming = batch.get("events")
+    batch_id = str(batch.get("batch_id") or "")
+    if not isinstance(incoming, list) or not batch_id:
+        return batch
+    for entry in ledger:
+        if not isinstance(entry, dict) or str(entry.get("batch_id") or "") != batch_id:
+            continue
+        recorded = entry.get("events")
+        if (
+            isinstance(recorded, list)
+            and len(recorded) > len(incoming)
+            and recorded[:len(incoming)] == incoming
+        ):
+            return {**batch, "events": recorded}
+        return batch
+    return batch
 
 
 @dataclass(slots=True)
@@ -728,8 +756,11 @@ class Dnd2024CombatEngine(
             filtered = self._feature_immunity_events(instance, combat_state, batch["events"])
             if filtered is not batch["events"]:
                 batch = {**batch, "events": filtered}
+        recorded_ledger = ruleset_runtime.event_ledger(instance)
         updated, ledger, duplicate = apply_event_batch(
-            snapshot, ruleset_runtime.event_ledger(instance), batch, self._reduce_event,
+            snapshot, recorded_ledger,
+            _retry_with_recorded_derived_events(batch, recorded_ledger),
+            self._reduce_event,
         )
         result_batch = deepcopy(batch)
         if duplicate:
@@ -895,6 +926,7 @@ class Dnd2024CombatEngine(
             self._reachable_projection(instance, combat, current_actor_id)
             if grid else {}
         )
+        scene_objects = public_scene_objects(combat)
         return {
             "state_schema_version": int(state.get("state_schema_version", 1) or 1),
             "state_version": int(state.get("version", 0) or 0),
@@ -937,6 +969,7 @@ class Dnd2024CombatEngine(
                 **({"stat_blocks": self._enemy_stat_blocks(instance, combat)}
                    if viewer_is_gm else {}),
                 "actors": actors,
+                **({"scene_objects": scene_objects} if scene_objects else {}),
                 # grid 才出现；theater 视图保持原有键集合不变。
                 **(tactical_view(combat, party_views) if grid else {}),
                 # 同一条"grid 才出现"：没有可达格时整条键都不出现，不留空壳

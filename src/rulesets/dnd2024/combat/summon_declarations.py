@@ -45,7 +45,8 @@ SUMMON_DECLARATION_KEYS = (
 #: The only action cost a summon command may charge in v1.
 SUMMON_COMMAND_COSTS = frozenset({"bonus_action"})
 #: The declared remains kinds a `summon_remains_forms` entry may name.
-REMAINS_FORM_KEYS = frozenset({"id", "name", "statblock"})
+REMAINS_FORM_KEYS = frozenset({"id", "name", "statblock", "remains_kind"})
+REMAINS_FORM_KINDS = frozenset({"corpse", "bones"})
 SUMMON_COUNT_KEYS = frozenset({"animate", "reassert"})
 SUMMON_COUNT_BUCKET_KEYS = frozenset({"base", "per_slot"})
 SUMMON_CONTROL_KEYS = frozenset({"cost", "range_ft", "hours"})
@@ -361,11 +362,12 @@ def _validate_form_visibility(
 
 
 def _validate_remains_forms(raw: Any, label: str) -> None:
-    """The forms a remains summon may raise: 1-4 `{id, name, statblock}` rows."""
+    """The forms a remains summon may raise: 1-4 rows with a remains_kind."""
 
     if not isinstance(raw, list) or not 1 <= len(raw) <= 4:
         raise CombatCatalogError(f"{label} remains forms must list 1 to 4 choices")
     seen: set[str] = set()
+    seen_kinds: set[str] = set()
     for item in raw:
         if not isinstance(item, Mapping) or set(item) != REMAINS_FORM_KEYS:
             raise CombatCatalogError(f"{label} remains form fields are invalid")
@@ -379,6 +381,16 @@ def _validate_remains_forms(raw: Any, label: str) -> None:
         if form_id in seen:
             raise CombatCatalogError(f"{label} remains form id is duplicated: {form_id}")
         seen.add(form_id)
+        remains_kind = item.get("remains_kind")
+        if remains_kind not in REMAINS_FORM_KINDS:
+            raise CombatCatalogError(
+                f"{label} remains form remains_kind must be corpse or bones"
+            )
+        if remains_kind in seen_kinds:
+            raise CombatCatalogError(
+                f"{label} remains form remains_kind is duplicated: {remains_kind}"
+            )
+        seen_kinds.add(remains_kind)
         _require_text(item.get("name"), f"{label} remains form {form_id} name")
         _require_text(item.get("statblock"), f"{label} remains form {form_id} statblock")
 

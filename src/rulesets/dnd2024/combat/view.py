@@ -1327,7 +1327,14 @@ class CombatViewMixin(CombatFormViewMixin):
                         forms = effect.get("summon_remains_forms")
                     if isinstance(forms, list) and forms:
                         row["summon_forms"] = [
-                            {"id": str(item.get("id") or ""), "name": str(item.get("name") or "")}
+                            {
+                                "id": str(item.get("id") or ""),
+                                "name": str(item.get("name") or ""),
+                                **(
+                                    {"remains_kind": str(item["remains_kind"])}
+                                    if "remains_kind" in item else {}
+                                ),
+                            }
                             for item in forms if isinstance(item, Mapping)
                         ]
                     if isinstance(effect.get("summon_control"), Mapping):

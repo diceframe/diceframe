@@ -18,6 +18,7 @@ from .reducer_common import (
     canonical_actor_character,
     release_grapples_of,
 )
+from .reducer_scene_objects import record_remains_on_death
 from .reducer_summons import dismiss_owned
 
 
@@ -222,6 +223,10 @@ def _reduce_condition_applied(
             snapshot["characters"][raw].setdefault("conditions", {})[
                 "death_saves"
             ] = {"successes": 3, "failures": 0}
+    if code in {"dead", "defeated"}:
+        record_remains_on_death(
+            snapshot, combat, ctx.bundle, str(event["target_id"]),
+        )
 
 
 def _reduce_condition_removed(
