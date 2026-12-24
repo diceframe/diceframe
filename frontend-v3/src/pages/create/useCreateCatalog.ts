@@ -28,17 +28,37 @@ export function useCreateCatalog(state: CreateWizardState, hooks: CreateCatalogH
   const toast = useToastStore()
   const settingsStore = useSettingsStore()
   const autoFill = <T>(apply: () => T): T => (hooks.autoFill ? hooks.autoFill(apply) : apply())
+  let ruleBuilderSeq = 0
+  let lastSyncedRuleId = ''
+  let languageLoadSeq = 0
+  let optionsLoadSeq = 0
 
   async function syncRuleBuilder() {
-    if (!state.selectedRuleId.value) { state.ruleBuilder.value = { supported: false, quickPresets: [], genericChoices: null }; return }
-    state.ruleBuilder.value = await hooks.discoverRuleBuilderCached(state.selectedRuleId.value, state.gameLanguage.value)
-    const validPresetIds = new Set(state.ruleBuilder.value.quickPresets.map(p => p.id))
-    const defaultPreset = !state.ruleBuilder.value.genericChoices ? state.ruleBuilder.value.quickPresets[0]?.id : undefined
+    const ruleId = state.selectedRuleId.value
+    const language = state.gameLanguage.value
+    const requestSeq = ++ruleBuilderSeq
+    if (!ruleId) {
+      state.ruleBuilder.value = { supported: false, quickPresets: [], genericChoices: null }
+      return
+    }
+    const discovery = await hooks.discoverRuleBuilderCached(ruleId, language)
+    // A slower response for a rule/language the user already left must not
+    // replace the current rule's presets or reset the party.
+    if (
+      requestSeq !== ruleBuilderSeq
+      || state.selectedRuleId.value !== ruleId
+      || state.gameLanguage.value !== language
+    ) return
+    const ruleChanged = ruleId !== lastSyncedRuleId
+    lastSyncedRuleId = ruleId
+    state.ruleBuilder.value = discovery
+    const validPresetIds = new Set(discovery.quickPresets.map(p => p.id))
+    const defaultPreset = !discovery.genericChoices ? discovery.quickPresets[0]?.id : undefined
     autoFill(() => {
       for (const seat of state.party.value) {
         if (seat.preset_id && !validPresetIds.has(seat.preset_id)) seat.preset_id = undefined
-        if (seat.card_id) seat.conversionDecision = undefined
-        if (defaultPreset && !seat.card_id && !seat.preset_id && !canonicalHasCompatibleRule(seat.ruleset_character, state.selectedRuleId.value)) {
+        if (ruleChanged && seat.card_id) seat.conversionDecision = undefined
+        if (defaultPreset && !seat.card_id && !seat.preset_id && !canonicalHasCompatibleRule(seat.ruleset_character, ruleId)) {
           seat.preset_id = defaultPreset
         }
       }
@@ -150,10 +170,19 @@ export function useCreateCatalog(state: CreateWizardState, hooks: CreateCatalogH
   }
 
   async function loadOptions() {
+    const requestSeq = ++optionsLoadSeq
+    const requestLanguage = state.gameLanguage.value
     state.loading.value = true
     state.loadError.value = ''
     try {
-      const [r, w, c] = await Promise.allSettled([catalogApi.rules(state.gameLanguage.value), catalogApi.worlds(state.gameLanguage.value), charactersApi.listCards(), settingsStore.load().catch(() => null)])
+      const [r, w, c] = await Promise.allSettled([catalogApi.rules(requestLanguage), catalogApi.worlds(requestLanguage), charactersApi.listCards(), settingsStore.load().catch(() => null)])
+      if (requestSeq !== optionsLoadSeq) return
+      if (state.gameLanguage.value !== requestLanguage) {
+        // The language changed while the first load was in flight: reload for
+        // the new language instead of applying the stale catalog.
+        void loadOptions()
+        return
+      }
       if (r.status === 'fulfilled') {
         state.rules.value = r.value.rules || []
         if (!state.selectedRuleId.value && state.rules.value.length) {
@@ -201,9 +230,10 @@ export function useCreateCatalog(state: CreateWizardState, hooks: CreateCatalogH
         autoFill(() => { selectWorldTemplate(state.worlds.value[0]!) })
       }
       await Promise.allSettled([loadWorldLorebooks(state.activeWorldId.value), loadAllLorebooks()])
+      if (requestSeq !== optionsLoadSeq) return
       state.catalogueReady.value = true
       state.catalogueSettled.value = true
-    } finally { state.loading.value = false }
+    } finally { if (requestSeq === optionsLoadSeq) state.loading.value = false }
   }
 
   watch(state.activeWorldId, (id) => { state.excludedDefaultLorebookIds.value = []; void loadWorldLorebooks(id) })
@@ -218,8 +248,10 @@ export function useCreateCatalog(state: CreateWizardState, hooks: CreateCatalogH
   watch([state.selectedRuleId, state.gameLanguage], () => { void syncRuleBuilder() }, { immediate: true })
   watch(state.gameLanguage, async (lang, prev) => {
     if (!state.catalogueReady.value || lang === prev) return
+    const requestSeq = ++languageLoadSeq
     try {
       const [wRes, rRes] = await Promise.all([catalogApi.worlds(lang), catalogApi.rules(lang)])
+      if (requestSeq !== languageLoadSeq || state.gameLanguage.value !== lang) return
       state.worlds.value = wRes.templates || wRes.worlds || []
       state.rules.value = rRes.rules || []
     } catch { /* keep last usable catalog */ }
