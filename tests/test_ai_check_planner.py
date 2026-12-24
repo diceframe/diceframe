@@ -194,7 +194,7 @@ def test_normalize_check_specs_accepts_valid_entries_and_rejects_bad_player() ->
     assert request["attribute"] == "str"
     assert request["target"] == 13
     assert request["planner_source"] == "llm_tool"
-    assert errors == ["checks[1] player 不存在或本轮未行动"]
+    assert errors == ["checks[1] player 不存在"]
 
 
 def test_normalize_check_specs_reports_player_who_did_not_submit() -> None:
@@ -204,7 +204,7 @@ def test_normalize_check_specs_reports_player_who_did_not_submit() -> None:
         {"player": "白露", "attribute": "dex", "target": 12},
     ])
     assert planned == []
-    assert errors == ["checks[0] 第 1 项检定的玩家本轮未提交行动（player）"]
+    assert errors == ["checks[0] 该玩家本轮未提交行动"]
 
 
 def test_normalize_check_specs_does_not_echo_model_field_values() -> None:
@@ -427,7 +427,7 @@ async def test_invalid_check_plan_keeps_diagnostics_in_metadata() -> None:
     assert planned == []
     assert metadata["available"] is False
     assert metadata["error_code"] == "unresolvable_check"
-    expected = "checks[0] 第 1 项检定的玩家本轮未提交行动（player）"
+    expected = "checks[0] 该玩家本轮未提交行动"
     assert metadata["errors"] == [expected]
     assert metadata["error_details"] == [expected]
 

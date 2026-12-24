@@ -213,7 +213,7 @@ onMounted(() => { void loadMirrors() })
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <DfSwitch v-if="m.id" :model-value="m.enabled !== false" @update:model-value="toggleMirrorEnabled(m)" />
-            <DfButton v-if="m.id" size="xs" variant="danger" @click="removeMirror(m)">
+            <DfButton v-if="m.id" size="xs" variant="danger" :title="`${t('delete')} ${m.name || m.id}`" :aria-label="`${t('delete')} ${m.name || m.id}`" @click="removeMirror(m)">
               <Trash2 class="h-3.5 w-3.5" />
             </DfButton>
           </div>
@@ -223,7 +223,7 @@ onMounted(() => { void loadMirrors() })
           <DfInput v-model="newMirrorRaw" :placeholder="t('mirrorRawPlaceholder')" />
           <div class="flex gap-2">
             <DfInput v-model="newMirrorClone" :placeholder="t('mirrorClonePlaceholder')" />
-            <DfButton size="sm" variant="primary" :loading="busy" :disabled="!newMirrorName.trim() || !newMirrorRaw.trim()" @click="addMirror">
+            <DfButton size="sm" variant="primary" :loading="busy" :disabled="!newMirrorName.trim() || !newMirrorRaw.trim()" :title="t('add')" :aria-label="t('add')" @click="addMirror">
               <Plus class="h-3.5 w-3.5" />
             </DfButton>
           </div>

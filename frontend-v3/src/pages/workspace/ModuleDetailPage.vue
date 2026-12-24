@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle,
@@ -42,6 +42,9 @@ const readmeMarkdown = ref('')
 const coverUrl = ref('')
 const loading = ref(false)
 const busy = ref(false)
+let loadSeq = 0
+let resourceSeq = 0
+const actionsDisabled = computed(() => loading.value || busy.value || !detail.value)
 
 // Readable Lorebook preview
 const lorebookPreview = ref<{ name: string; entries: Array<Record<string, unknown>>; hiddenCount: number } | null>(null)
@@ -60,25 +63,38 @@ function actionBlockedReason(action: 'disable' | 'uninstall' | 'update'): string
 }
 
 async function load() {
-  if (!moduleId.value) return
+  const targetId = moduleId.value
+  const requestSeq = ++loadSeq
+  if (!targetId) return
+  const isCurrent = () => requestSeq === loadSeq && moduleId.value === targetId
   loading.value = true
   try {
     const [d, c, u, r, docRes] = await Promise.allSettled([
-      modulesFeatureApi.detail(moduleId.value),
-      modulesFeatureApi.compatibility(moduleId.value),
-      modulesFeatureApi.usages(moduleId.value),
-      modulesFeatureApi.listResources(moduleId.value),
-      pluginsApi.docs(moduleId.value).catch(() => pluginsApi.hubReadme(moduleId.value)),
+      modulesFeatureApi.detail(targetId),
+      modulesFeatureApi.compatibility(targetId),
+      modulesFeatureApi.usages(targetId),
+      modulesFeatureApi.listResources(targetId),
+      pluginsApi.docs(targetId).catch(() => pluginsApi.hubReadme(targetId)),
     ])
+    if (!isCurrent()) return
     if (d.status === 'fulfilled') {
-      detail.value = d.value.module || null
+      const nextDetail = d.value.module || null
+      // A response whose detail id disagrees with the current route is stale.
+      if (nextDetail && String(nextDetail.id || '') && String(nextDetail.id) !== targetId) return
+      detail.value = nextDetail
       if (detail.value?.cover) {
         const path = `/modules/${encodeURIComponent(detail.value.id)}/cover?v=${encodeURIComponent(detail.value.version || '1')}`
-        void resolveAuthBlobUrl(path).then((url) => { coverUrl.value = url }).catch(() => { coverUrl.value = '' })
+        void resolveAuthBlobUrl(path).then((url) => {
+          if (isCurrent()) coverUrl.value = url
+        }).catch(() => {
+          if (isCurrent()) coverUrl.value = ''
+        })
       } else {
         coverUrl.value = ''
       }
-    } else toast.error(errorMessage(d.reason))
+    } else {
+      toast.error(errorMessage(d.reason))
+    }
     if (c.status === 'fulfilled') {
       compatibility.value = { blockers: c.value.blockers || [], warnings: c.value.warnings || [] }
     }
@@ -92,50 +108,61 @@ async function load() {
       readmeMarkdown.value = ''
     }
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (isCurrent()) toast.error(errorMessage(err))
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
 
 async function toggleEnabled() {
-  if (!detail.value) return
+  const targetId = moduleId.value
+  if (!detail.value || detail.value.id !== targetId || actionsDisabled.value) return
   busy.value = true
   try {
-    if (isDisabled.value) await modulesFeatureApi.enable(moduleId.value)
-    else await modulesFeatureApi.disable(moduleId.value)
+    if (isDisabled.value) await modulesFeatureApi.enable(targetId)
+    else await modulesFeatureApi.disable(targetId)
+    if (moduleId.value !== targetId) return
     toast.success(t('saved'))
     await load()
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (moduleId.value === targetId) toast.error(errorMessage(err))
   } finally {
     busy.value = false
   }
 }
 
 async function updateMod() {
+  const targetId = moduleId.value
+  if (!detail.value || actionsDisabled.value) return
   busy.value = true
   try {
-    await modulesFeatureApi.update(moduleId.value)
+    await modulesFeatureApi.update(targetId)
+    if (moduleId.value !== targetId) return
     toast.success(t('saved'))
     await load()
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (moduleId.value === targetId) toast.error(errorMessage(err))
   } finally {
     busy.value = false
   }
 }
 
 async function uninstallMod() {
-  const ok = await toast.confirm({ title: t('delete'), content: String(detail.value?.name || moduleId.value), danger: true })
-  if (!ok) return
+  const targetId = moduleId.value
+  const targetName = String(detail.value?.name || targetId)
+  if (!targetId || actionsDisabled.value) return
+  const ok = await toast.confirm({ title: t('delete'), content: targetName, danger: true })
+  // The route may have switched while the confirm dialog was open: fix the
+  // confirmed target and cancel instead of deleting the newly shown module.
+  if (!ok || moduleId.value !== targetId) return
   busy.value = true
   try {
-    await modulesFeatureApi.uninstall(moduleId.value, false)
+    await modulesFeatureApi.uninstall(targetId, false)
+    if (moduleId.value !== targetId) return
     toast.success(t('deleted'))
     void router.push('/modules')
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (moduleId.value === targetId) toast.error(errorMessage(err))
   } finally {
     busy.value = false
   }
@@ -143,9 +170,12 @@ async function uninstallMod() {
 
 async function openLorebook(lb: NonNullable<ModuleDetail['lorebooks']>[number]) {
   const key = lb.key || lb.id
-  if (!key) return
+  const targetId = moduleId.value
+  const requestSeq = ++resourceSeq
+  if (!key || !targetId) return
   try {
-    const res = await modulesFeatureApi.lorebookContent(moduleId.value, key)
+    const res = await modulesFeatureApi.lorebookContent(targetId, key)
+    if (requestSeq !== resourceSeq || moduleId.value !== targetId) return
     const body = res.content || res
     lorebookPreview.value = {
       name: body.name || lb.name || key,
@@ -153,20 +183,23 @@ async function openLorebook(lb: NonNullable<ModuleDetail['lorebooks']>[number]) 
       hiddenCount: Number(body.hidden_entries ?? body.hidden_count ?? 0),
     }
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (requestSeq === resourceSeq && moduleId.value === targetId) toast.error(errorMessage(err))
   }
 }
 
 async function openResource(resItem: Record<string, unknown>) {
   const path = String(resItem.path || resItem.key || resItem.name || '')
   const selector = resItem.selector ?? { kind: resItem.kind, key: resItem.key || resItem.path || resItem.name }
-  if (!path && !resItem.selector) return
+  const targetId = moduleId.value
+  const requestSeq = ++resourceSeq
+  if ((!path && !resItem.selector) || !targetId) return
   try {
-    const res = await modulesFeatureApi.readResource(moduleId.value, selector)
+    const res = await modulesFeatureApi.readResource(targetId, selector)
+    if (requestSeq !== resourceSeq || moduleId.value !== targetId) return
     const content = typeof res.content === 'string' ? res.content : JSON.stringify(res.content ?? res.resource ?? res, null, 2)
     activeResource.value = { path: path || String(resItem.kind || ''), selector, kind: String(resItem.kind || ''), content }
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (requestSeq === resourceSeq && moduleId.value === targetId) toast.error(errorMessage(err))
   }
 }
 
@@ -176,7 +209,25 @@ function openForkReview() {
   activeResource.value = null
 }
 
-onMounted(load)
+function resetForRoute() {
+  loadSeq += 1
+  resourceSeq += 1
+  detail.value = null
+  compatibility.value = null
+  usages.value = []
+  resources.value = []
+  readmeMarkdown.value = ''
+  lorebookPreview.value = null
+  activeResource.value = null
+  forkReviewSelector.value = null
+  loading.value = false
+  busy.value = false
+}
+
+watch(moduleId, () => {
+  resetForRoute()
+  void load()
+}, { immediate: true })
 </script>
 
 <template>
@@ -186,7 +237,7 @@ onMounted(load)
     :subtitle="detail?.version ? `v${detail.version}${detail.author ? ` · ${detail.author}` : ''}` : ''"
   >
     <template #leading>
-      <DfButton size="icon" variant="outline" @click="router.push('/modules')">
+      <DfButton size="icon" variant="outline" :title="t('back')" :aria-label="t('back')" @click="router.push('/modules')">
         <ArrowLeft class="h-4 w-4" />
       </DfButton>
     </template>
@@ -199,7 +250,7 @@ onMounted(load)
         size="sm"
         variant="outline"
         :loading="busy"
-        :disabled="Boolean(actionBlockedReason('update'))"
+        :disabled="actionsDisabled || Boolean(actionBlockedReason('update'))"
         :title="actionBlockedReason('update')"
         @click="updateMod"
       >
@@ -210,7 +261,7 @@ onMounted(load)
         size="sm"
         variant="outline"
         :loading="busy"
-        :disabled="!isDisabled && Boolean(actionBlockedReason('disable'))"
+        :disabled="actionsDisabled || (!isDisabled && Boolean(actionBlockedReason('disable')))"
         :title="actionBlockedReason('disable')"
         @click="toggleEnabled"
       >
@@ -221,14 +272,14 @@ onMounted(load)
         size="sm"
         variant="danger"
         :loading="busy"
-        :disabled="Boolean(actionBlockedReason('uninstall'))"
+        :disabled="actionsDisabled || Boolean(actionBlockedReason('uninstall'))"
         :title="actionBlockedReason('uninstall')"
         @click="uninstallMod"
       >
         <Trash2 class="h-4 w-4" />
         <span>{{ t('delete') }}</span>
       </DfButton>
-      <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /></DfButton>
+      <DfButton size="sm" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="load"><RefreshCw class="h-4 w-4" /></DfButton>
     </template>
 
     <!-- Module Cover Hero Banner (when pack ships assets/ cover) -->

@@ -22,7 +22,7 @@ import zipfile
 import aiohttp
 
 from src.net.downloads import small_fetch_timeout, ui_bundle_direct_timeout
-from src.version import DEFAULT_UPDATE_REPOSITORY, version_below
+from src.version import DEFAULT_UPDATE_REPOSITORY, semver_below, version_below
 
 logger = logging.getLogger("trpg")
 
@@ -132,7 +132,31 @@ class UiBundleManager:
             return True
         if not self._app_version:
             return False
-        return not version_below(min_app_version, self._app_version)
+        return not semver_below(min_app_version, self._app_version)
+
+    def bundle_supports_host(self, bundle_id: str) -> bool:
+        """Whether a local bundle is compatible with the running host app.
+
+        Every switch entry point (activate / rollback / app-version reconcile /
+        serving) shares this one check so a bundle installed on a newer host is
+        never kept or re-activated after a downgrade.
+        """
+
+        target_id = str(bundle_id or "").strip()
+        if not target_id or target_id == "builtin":
+            return True
+        try:
+            directory = self._bundle_dir(target_id)
+        except UiBundleError:
+            return False
+        if not (directory / "index.html").is_file():
+            return False
+        manifest = self._read_manifest(directory, target_id)
+        try:
+            min_app_version = _manifest_min_app_version(manifest)
+        except ValueError:
+            return False
+        return self.supports_min_app_version(min_app_version)
 
     def _active_pointer_path(self) -> Path:
         return self._bundles_root / _ACTIVE_FILE
@@ -215,7 +239,12 @@ class UiBundleManager:
                 if old_dir.is_dir():
                     manifest = self._read_manifest(old_dir, active_id)
                     active_version = str(manifest.get("version") or "").strip()
-                    if active_version and not version_below(builtin_version, active_version):
+                    host_compatible = self.bundle_supports_host(active_id)
+                    if (
+                        host_compatible
+                        and active_version
+                        and not version_below(builtin_version, active_version)
+                    ):
                         self._write_pointer(active_id, pointer["previous_id"])
                         self._prune_old_bundles()
                         logger.info(
@@ -228,7 +257,7 @@ class UiBundleManager:
                         active_id.startswith("custom-backup-")
                         or str(manifest.get("source") or "") == "backup"
                     )
-                    if report.tracked and not report.dirty and not is_backup:
+                    if host_compatible and report.tracked and not report.dirty and not is_backup:
                         shutil.rmtree(old_dir)
                     else:
                         keep_old = True
@@ -262,7 +291,7 @@ class UiBundleManager:
         if active_id != "builtin":
             try:
                 candidate = self._bundle_dir(active_id)
-                if (candidate / "index.html").is_file():
+                if (candidate / "index.html").is_file() and self.bundle_supports_host(active_id):
                     return candidate
             except UiBundleError:
                 pass
@@ -536,6 +565,13 @@ class UiBundleManager:
         target_dir = self._bundle_dir(target_id)
         if not (target_dir / "index.html").is_file():
             raise UiBundleError("BUNDLE_NOT_FOUND", f"UI bundle not found: {target_id}", status=404)
+        if not self.bundle_supports_host(target_id):
+            raise UiBundleError(
+                "HOST_VERSION_TOO_OLD",
+                f"UI bundle {target_id} requires a newer DiceFrame version",
+                status=409,
+                details={"bundle_id": target_id, "host_app_version": self._app_version},
+            )
         pointer = self._read_pointer()
         current_active_id = pointer["active_id"]
         backup_id = None
@@ -552,7 +588,10 @@ class UiBundleManager:
         target = previous_id if previous_id != current_active_id else "builtin"
         if target != "builtin":
             try:
-                if not (self._bundle_dir(target) / "index.html").is_file():
+                if (
+                    not (self._bundle_dir(target) / "index.html").is_file()
+                    or not self.bundle_supports_host(target)
+                ):
                     target = "builtin"
             except UiBundleError:
                 target = "builtin"
@@ -764,6 +803,8 @@ class UiBundleRemoteUpdater:
                 str(bundle.get("id") or "")
                 for bundle in status.get("bundles", [])
                 if str(bundle.get("id") or "") != "builtin"
+                and not str(bundle.get("id") or "").startswith("custom-backup-")
+                and str(bundle.get("source") or "") != "backup"
                 and str(bundle.get("version") or "") == latest_version
             ),
             "",

@@ -273,7 +273,7 @@ onBeforeUnmount(() => {
             {{ t('aiSeat_combat') }}
           </p>
           <div class="flex items-center gap-1.5 shrink-0">
-            <DfButton size="xs" variant="ghost" :loading="loading" :disabled="!state || busy" @click="refresh">
+            <DfButton size="xs" variant="ghost" :loading="loading" :disabled="!state || busy" :title="t('refresh')" :aria-label="t('refresh')" @click="refresh">
               <RefreshCw class="h-3.5 w-3.5" />
             </DfButton>
             <DfButton size="sm" variant="outline" :disabled="!state || busy" @click="openEditor()">
@@ -351,7 +351,7 @@ onBeforeUnmount(() => {
 
       <template v-else>
         <div class="flex items-center gap-2 pb-2 border-b border-[var(--border-subtle)]">
-          <DfButton size="xs" variant="ghost" :disabled="busy" @click="editorOpen = false">
+          <DfButton size="xs" variant="ghost" :disabled="busy" :title="t('back')" :aria-label="t('back')" @click="editorOpen = false">
             <ArrowLeft class="h-3.5 w-3.5" />
           </DfButton>
           <strong class="text-[var(--text-primary)]">{{ t('aiSeat_title') }} · {{ editorName }}</strong>

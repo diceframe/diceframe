@@ -95,12 +95,16 @@ const budgetStatus = computed(() =>
     skillPointsBudget: Number(ruleMeta.value.skill_points || ruleMeta.value.skill_point_budget || 0) || null,
   }),
 )
+let ruleLoadSeq = 0
 async function loadRuleSchemaAndBuilder(ruleId: string, isNew: boolean) {
   if (!ruleId) return
+  const loadSeq = ++ruleLoadSeq
+  const loadLocale = locale.value
+  const isCurrent = () => loadSeq === ruleLoadSeq && String(draft.value?.rule_id || ruleId) === ruleId && locale.value === loadLocale
   try {
-    const schema = await charactersApi.characterSchema(ruleId, locale.value)
-    ruleAttrs.value = Array.isArray(schema.rule_attrs) ? schema.rule_attrs : []
-    ruleAttrsTotal.value = schema.rule_attrs_total != null ? Number(schema.rule_attrs_total) : null
+    const schema = await charactersApi.characterSchema(ruleId, loadLocale)
+    if (!isCurrent()) return
+    ruleAttrs.value = Array.isArray(schema.rule_attrs) ? schema.rule_attrs : []; ruleAttrsTotal.value = schema.rule_attrs_total != null ? Number(schema.rule_attrs_total) : null
     ruleMeta.value = (schema.rule_meta && typeof schema.rule_meta === 'object' ? schema.rule_meta : {}) as Record<string, unknown>
     const beforeSchemaDefaults = editorSnapshot()
     if (isNew && ruleAttrs.value.length && !customAttrs.value.length) {
@@ -108,23 +112,22 @@ async function loadRuleSchemaAndBuilder(ruleId: string, isNew: boolean) {
     }
     draftGuard.syncBaselineIfPristine(beforeSchemaDefaults)
   } catch {
-    ruleAttrs.value = []
-    ruleAttrsTotal.value = null
-    ruleMeta.value = {}
+    if (!isCurrent()) return
+    ruleAttrs.value = []; ruleAttrsTotal.value = null; ruleMeta.value = {}
   }
+  if (!isCurrent()) return
   if (isNew) {
-    const beforeBuilderDefaults = editorSnapshot()
-    builderDiscovery.value = await discoverRuleBuilder(ruleId, locale.value)
-    // Edits made while discovery was in flight must not be absorbed into the baseline.
+    const beforeBuilderDefaults = editorSnapshot(); const presetBeforeDiscovery = selectedPresetId.value
+    const discovery = await discoverRuleBuilder(ruleId, loadLocale)
+    if (!isCurrent()) return
+    builderDiscovery.value = discovery
     const editedDuringDiscovery = editorSnapshot() !== beforeBuilderDefaults
-    selectedPresetId.value = builderDiscovery.value.quickPresets[0]?.id || ''
+    if (selectedPresetId.value === presetBeforeDiscovery) selectedPresetId.value = builderDiscovery.value.quickPresets[0]?.id || ''
     useGenericBuilder.value = Boolean(builderDiscovery.value.genericChoices && !builderDiscovery.value.quickPresets.length)
     useAuthoritativeBuilder.value = Boolean(builderDiscovery.value.supported && !builderDiscovery.value.genericChoices)
     if (!editedDuringDiscovery) draftGuard.syncBaselineIfPristine(beforeBuilderDefaults)
   } else {
-    builderDiscovery.value = { supported: false, quickPresets: [], genericChoices: null }
-    useGenericBuilder.value = false
-    useAuthoritativeBuilder.value = false
+    builderDiscovery.value = { supported: false, quickPresets: [], genericChoices: null }; useGenericBuilder.value = false; useAuthoritativeBuilder.value = false
   }
 }
 watch(
@@ -276,7 +279,6 @@ async function saveCard() {
     saving.value = false
   }
 }
-
 function attrSpecFor(key: string): RuleAttrSpec | undefined {
   return ruleAttrs.value.find(a => a.key === key)
 }
@@ -409,7 +411,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
               </span>
             </div>
             <div class="flex gap-1.5">
-              <DfButton size="xs" variant="outline" @click="customAttrs.push({ key: `STAT_${customAttrs.length + 1}`, value: 10 })"><Plus class="h-3 w-3" /></DfButton>
+              <DfButton size="xs" variant="outline" :title="t('add')" :aria-label="t('add')" @click="customAttrs.push({ key: `STAT_${customAttrs.length + 1}`, value: 10 })"><Plus class="h-3 w-3" /></DfButton>
               <DfButton size="xs" variant="accent-soft" :loading="rollingAbilities" @click="rollAbilitiesForRule"><Dices class="h-3.5 w-3.5" /><span>{{ t('rollAction') }}</span></DfButton>
             </div>
           </div>
@@ -445,7 +447,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
                 {{ budgetStatus.skillPointsSpent }}/{{ budgetStatus.skillPointsBudget }}
               </span>
             </div>
-            <DfButton size="xs" variant="outline" @click="customSkills.push({ name: '', value: 0 })"><Plus class="h-3 w-3" /></DfButton>
+            <DfButton size="xs" variant="outline" :title="t('addSkill')" :aria-label="t('addSkill')" @click="customSkills.push({ name: '', value: 0 })"><Plus class="h-3 w-3" /></DfButton>
           </div>
           <div class="space-y-2 max-h-48 overflow-y-auto">
             <div v-for="(sk, i) in customSkills" :key="stableRowKey(sk, 'skill')" class="flex items-center gap-2">

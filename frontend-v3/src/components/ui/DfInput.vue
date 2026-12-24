@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { cn } from '@/lib/cn'
 
-const model = defineModel<string | number>({ default: '' })
+const [model, modifiers] = defineModel<string | number>({
+  default: '',
+  set(value) {
+    if (modifiers?.number && typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value)
+      return Number.isFinite(parsed) ? parsed : value
+    }
+    return value
+  },
+})
 
 defineProps<{
   type?: string

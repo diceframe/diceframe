@@ -41,6 +41,7 @@ const catalog = useCreateCatalog(state, {
   loadWorldLorebooksCached: persistence.loadWorldLorebooksCached,
   invalidateWorldLorebooks: persistence.invalidateWorldLorebooks,
   applyGameDefaultsFromSettings: draft.applyGameDefaultsFromSettings,
+  autoFill: draft.wizardDraftGuard.autoFill,
 })
 const launch = useCreateLaunch(state, {
   buildPlayersPayload: seats.buildPlayersPayload,
@@ -82,7 +83,7 @@ onMounted(() => { restoreDraft(); void loadOptions() })
 <template>
   <DfPageShell eyebrow="NEW CAMPAIGN" :title="t('createNewGame')" :subtitle="t('createGameSubtitle')">
     <template #leading>
-      <DfButton size="icon" variant="outline" @click="navigateBack"><ArrowLeft class="h-4 w-4" /></DfButton>
+      <DfButton size="icon" variant="outline" :title="t('back')" :aria-label="t('back')" @click="navigateBack"><ArrowLeft class="h-4 w-4" /></DfButton>
     </template>
 
     <div v-if="settingsStore.loaded && !aiConfigured" class="rounded-2xl border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">

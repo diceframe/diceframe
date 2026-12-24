@@ -920,3 +920,115 @@ async def test_remote_update_skips_bundle_requiring_newer_app(tmp_path: Path) ->
     assert result["min_app_version"] == "5.0.6"
     assert result["host_supports_bundle"] is False
     assert result["update_available"] is False
+
+
+@pytest.mark.parametrize(
+    ("minimum", "current", "expected"),
+    [
+        ("5.0.5", "5.0.5-beta.1", False),
+        ("5.0.5-beta.1", "5.0.5", True),
+        ("5.0.5-beta.2", "5.0.5-beta.1", False),
+        ("5.0.5-beta.1", "5.0.5-beta.2", True),
+        ("5.0.5-rc.1", "5.0.5-beta.2", False),
+        ("5.0.5-beta.2", "5.0.5-rc.1", True),
+        ("5.0.5-rc.1", "5.0.5-rc.2", True),
+        ("5.0.5-rc.2", "5.0.5-rc.1", False),
+        ("5.0.5", "5.0.6", True),
+        ("5.0.6", "5.0.5", False),
+        ("5.0.5", "", False),
+        ("", "", True),
+    ],
+)
+def test_supports_min_app_version_prerelease_matrix(
+    tmp_path: Path, minimum: str, current: str, expected: bool,
+) -> None:
+    manager = UiBundleManager(tmp_path / "data", tmp_path / "builtin", app_version=current)
+    assert manager.supports_min_app_version(minimum) is expected
+
+
+@pytest.mark.asyncio
+async def test_backup_only_does_not_hide_official_release_update(tmp_path: Path) -> None:
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin V3</title>", encoding="utf-8")
+    manager = UiBundleManager(tmp_path / "data", builtin_v3)
+    backup = tmp_path / "data" / "ui_bundles" / "custom-backup-3.1.0"
+    backup.mkdir(parents=True)
+    (backup / "index.html").write_text("<title>My Modified UI</title>", encoding="utf-8")
+    (backup / "ui-manifest.json").write_text(json.dumps({
+        "id": "custom-backup-3.1.0", "version": "3.1.0", "source": "backup",
+        "api_contract_version": UI_API_CONTRACT_VERSION,
+    }), encoding="utf-8")
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.1.0",
+                "name": "UI v3.1.0",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v3.1.0",
+                "published_at": "2026-12-20T00:00:00Z",
+                "prerelease": False,
+                "assets": [{
+                    "name": "DiceFrame-ui-v3.1.0.zip",
+                    "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.1.0.zip",
+                    "size": 1,
+                }],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+    )
+    result = await remote.check_update(include_prerelease=False)
+    assert result["latest_version"] == "3.1.0"
+    assert result["update_available"] is True
+
+
+def test_host_downgrade_resets_and_rejects_incompatible_bundle(tmp_path: Path) -> None:
+    from scripts import build_ui_bundle
+    from src.webui.services.ui_bundles import UiBundleError
+
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin V3</title>", encoding="utf-8")
+    build_ui_bundle.write_builtin_manifest(builtin_v3)
+    data_dir = tmp_path / "data"
+
+    newer_host = UiBundleManager(data_dir, builtin_v3, app_version="5.1.0")
+    newer_host.install_zip(_make_bundle_zip(
+        "ui-3.4.0", "3.4.0", index_html="<title>UI 3.4.0</title>", min_app_version="5.1.0",
+    ))
+    assert newer_host.status()["active_id"] == "ui-3.4.0"
+    # A local modification on the incompatible bundle must be preserved.
+    (data_dir / "ui_bundles" / "ui-3.4.0" / "index.html").write_text(
+        "<title>My UI 3.4.0</title>", encoding="utf-8",
+    )
+
+    downgraded = UiBundleManager(data_dir, builtin_v3, app_version="5.0.5")
+    # Before reconcile, serving already fails safe to the built-in bundle.
+    assert downgraded.resolve_active_dir() == builtin_v3
+    assert downgraded.reconcile_app_version() == "reset_to_builtin"
+    status = downgraded.status()
+    assert status["active_id"] == "builtin"
+    assert status["previous_id"] == "ui-3.4.0"
+    assert downgraded.resolve_active_dir() == builtin_v3
+    assert (data_dir / "ui_bundles" / "ui-3.4.0" / "index.html").read_text(encoding="utf-8") == (
+        "<title>My UI 3.4.0</title>"
+    )
+    with pytest.raises(UiBundleError) as excinfo:
+        downgraded.activate("ui-3.4.0")
+    assert excinfo.value.code == "HOST_VERSION_TOO_OLD"
+    assert downgraded.status()["active_id"] == "builtin"
+    # Rolling back to an incompatible previous bundle falls back to builtin.
+    downgraded.rollback()
+    assert downgraded.status()["active_id"] == "builtin"
+    assert downgraded.resolve_active_dir() == builtin_v3

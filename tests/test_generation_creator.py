@@ -187,7 +187,7 @@ def test_generated_german_rule_keeps_german_localized_fields():
     再次用于德语建卡/prompt 时会掉回英语。
     """
     from src.engine.language import localized_field
-    from src.generation.creator import _materialize_generated_de_fields
+    from src.generation.creator import _materialize_generated_fields
 
     data = {
         "rule_name": "Mein Regelwerk",
@@ -206,7 +206,7 @@ def test_generated_german_rule_keeps_german_localized_fields():
         ],
     }
 
-    _materialize_generated_de_fields(data, "de")
+    _materialize_generated_fields(data, "de")
 
     assert data["rule_name_de"] == "Mein Regelwerk"
     assert data["description_de"] == "Deutsche Beschreibung"
@@ -223,16 +223,16 @@ def test_generated_german_rule_keeps_german_localized_fields():
 
     # 幂等：已有 *_de 字段不被覆盖
     data["description_de"] = "Unverändert"
-    _materialize_generated_de_fields(data, "de")
+    _materialize_generated_fields(data, "de")
     assert data["description_de"] == "Unverändert"
 
 
 def test_generated_non_german_rules_do_not_get_de_fields():
     """只有 language="de" 的生成结果才物化 *_de，en/zh/ja 不受影响。"""
-    from src.generation.creator import _materialize_generated_de_fields
+    from src.generation.creator import _materialize_generated_fields
 
     data = {"rule_name": "My Rules", "description": "English description"}
-    _materialize_generated_de_fields(data, "en")
+    _materialize_generated_fields(data, "en")
     assert "rule_name_de" not in data
     assert "description_de" not in data
 

@@ -12,15 +12,34 @@ pending decision described by S2-HI.  Spending and post-roll rerolls live in
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from .species_rules import SpeciesTraitResolver
 
 __all__ = [
+    "carry_over_pending_decisions",
     "grant_heroic_inspiration",
     "grant_species_long_rest_inspiration",
     "heroic_inspiration_transfer_decision",
 ]
+
+
+def carry_over_pending_decisions(previous_combat: Any) -> list[dict[str, Any]]:
+    """Pending decisions that survive when a new combat starts.
+
+    Only the long-rest overflow transfer is cross-combat: its holder may
+    answer it after another encounter has begun.  Every other pending
+    decision belongs to the encounter that opened it and is dropped.
+    """
+
+    if not isinstance(previous_combat, dict):
+        return []
+    return [
+        deepcopy(item)
+        for item in previous_combat.get("pending_decisions") or []
+        if isinstance(item, dict) and item.get("kind") == "heroic_inspiration_transfer"
+    ]
 
 
 def heroic_inspiration_transfer_decision(

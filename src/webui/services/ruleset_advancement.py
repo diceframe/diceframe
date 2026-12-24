@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.engine.modules import ruleset_runtime
-from src.webui.character_card_projection import dedupe_cards
+from src.webui.character_card_projection import dedupe_cards, stamp_card_activity
 from src.webui.ruleset_draft_validation import validate_draft_shape
 from src.rulesets.contracts import LiveAdvancementTransactionRuntime
 from src.localization.messages import t
@@ -303,6 +303,7 @@ def _apply_card_locked(
         "revision": revision + 1,
     })
     updated["ruleset_operation_log"] = operation_log[-32:]
+    stamp_card_activity(updated, previous=card)
     cards[index] = updated
     dependencies.write_cards(cards)
     return {
@@ -424,6 +425,7 @@ def _complete_card_choices_locked(
         "revision": revision + 1,
     })
     updated["ruleset_operation_log"] = operation_log[-32:]
+    stamp_card_activity(updated, previous=card)
     cards[index] = updated
     dependencies.write_cards(cards)
     return {

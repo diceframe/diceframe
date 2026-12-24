@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   entries: vi.fn(async () => ({ entries: [] })),
   characters: vi.fn(async () => ({ players: [] })),
   gamesLoad: vi.fn(async () => {}),
+  createEntry: vi.fn(async () => ({ ok: true })),
 }))
 
 vi.mock('@/api/modules/lorebook', () => ({
@@ -22,7 +23,7 @@ vi.mock('@/api/modules/lorebook', () => ({
     books: mocks.books,
     entries: mocks.entries,
     updateEntry: vi.fn(),
-    createEntry: vi.fn(),
+    createEntry: mocks.createEntry,
     deleteEntry: vi.fn(),
     moveEntry: vi.fn(),
   },
@@ -142,5 +143,25 @@ describe('useLorebookWorkspace unsaved guard', () => {
     await flushPromises()
     expect(router.currentRoute.value.query.world).toBe('w2')
     wrapper.unmount()
+  })
+  it('guards a content-language switch with an unsaved draft and never writes it to another book', async () => {
+    const { workspace, toast } = await mountWorkspace()
+    await makeDirty(workspace)
+    const originalBook = workspace.selectedBookId.value
+    workspace.contentLang.value = 'zh'
+    await flushPromises()
+    expect(toast.confirmReq?.title).toBe(i18n.global.t('loreUnsavedTitle'))
+    toast.settleConfirm(false)
+    await flushPromises()
+    expect(workspace.contentLang.value).toBe('en')
+    expect(workspace.editing.value).not.toBeNull()
+    expect(workspace.selectedBookId.value).toBe(originalBook)
+
+    // Even if the selection changes behind the editor's back, saving must not
+    // create the draft in a different book.
+    workspace.selectedBookId.value = 'book-zh'
+    await workspace.saveEntry()
+    expect(mocks.createEntry).not.toHaveBeenCalled()
+    expect(workspace.editing.value).not.toBeNull()
   })
 })

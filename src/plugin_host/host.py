@@ -778,9 +778,18 @@ class PluginHost(
         """Validate a package archive and return its declared plugin identity."""
         return self._storage.inspect_zip_manifest(payload)
 
-    def validate_package(self, payload: bytes, validate: Callable[[Path, dict[str, Any]], Any]) -> Any:
+    def validate_package(
+        self,
+        payload: bytes,
+        validate: Callable[[Path, dict[str, Any]], Any],
+        *,
+        tolerate_contribution_errors: bool = False,
+    ) -> Any:
         """Extract a package and run ``validate(directory, manifest)`` inside it."""
-        return self._storage.validate_package(payload, validate)
+        return self._storage.validate_package(
+            payload, validate,
+            tolerate_contribution_errors=tolerate_contribution_errors,
+        )
 
     def _inspect_zip_manifest(self, payload: bytes) -> tuple[str, dict[str, Any]]:
         return self._storage.inspect_zip_manifest(payload)

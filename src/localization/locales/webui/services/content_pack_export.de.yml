@@ -1,0 +1,12 @@
+"de":
+  readme_content: "## Inhalt"
+  readme_world: "- Weltvorlage mit Weltbucheinträgen"
+  readme_rule: "- Regeln"
+  readme_cards: "- Charaktervorlagen zum Importieren über die Plugin-Seite"
+  readme_map: "- Szenenkarte mit Orten, Symbolen und Hintergründen"
+  readme_adventures: "- Abenteuerpakete für die Abenteuerwerkstatt"
+  readme_lorebooks: "- Weltbücher zur Auswahl beim Spielstart"
+  readme_usage: "## Verwendung"
+  readme_step1: "1. Installiere die .dfplugin-Datei über den lokalen Import auf der Seite für Inhaltspakete."
+  readme_step2: "2. Aktiviere das Paket in der Detailansicht."
+  readme_step3: "3. Wähle die Welt und die Regeln beim Erstellen des Spiels aus."

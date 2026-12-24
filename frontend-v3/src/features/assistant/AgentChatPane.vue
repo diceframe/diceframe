@@ -124,7 +124,7 @@ defineExpose({ scrollToBottom })
         <DfButton v-if="props.sending" size="icon" variant="danger" :title="t('agentStopAction')" @click="emit('stop')">
           <Square class="h-3.5 w-3.5" />
         </DfButton>
-        <DfButton v-else size="icon" variant="primary" :disabled="!draft.trim()" @click="emit('send')">
+        <DfButton v-else size="icon" variant="primary" :disabled="!draft.trim()" :title="t('send')" :aria-label="t('send')" @click="emit('send')">
           <Send class="h-4 w-4" />
         </DfButton>
       </div>

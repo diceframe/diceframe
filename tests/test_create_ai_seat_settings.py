@@ -83,3 +83,14 @@ async def test_create_game_rejects_invalid_ai_seat_settings_and_rolls_back(web_a
         entry["world_name"] == "Bad AI seats"
         for entry in api.list_games().get("games", [])
     )
+
+
+def test_carry_seat_creation_fields_preserves_control_and_ai_seat() -> None:
+    from src.webui.services.ruleset_characters import carry_seat_creation_fields
+
+    normalized = carry_seat_creation_fields(
+        {"character_name": "Ally", "control": "ai", "ai_seat": {"provider_ref": "p1", "model": "m"}},
+        {"character_name": "Ally", "ruleset_character": {}},
+    )
+    assert normalized["control"] == "ai"
+    assert normalized["ai_seat"] == {"provider_ref": "p1", "model": "m"}

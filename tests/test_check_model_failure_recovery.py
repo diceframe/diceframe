@@ -131,7 +131,7 @@ async def test_invalid_check_plan_returns_safe_details_and_preserves_actions(web
     assert payload["error_code"] == "ROUND_PROCESSING_FAILED"
     assert payload["rolled_back"] is True
     assert payload["advanced"] is False
-    expected = "checks[0] player 不存在或本轮未行动"
+    expected = "checks[0] player 不存在"
     assert payload["error_details"] == [expected]
     assert expected in payload["error"]
     assert "已保留已提交的行动" in payload["error"]
@@ -231,7 +231,7 @@ async def test_check_plan_diagnostic_surfaces_player_not_submitted(web_api, capl
         with pytest.raises(InvalidCheckPlan) as rejected:
             await processor.prepare_round_checks_ai(instance)
 
-    expected = "checks[0] 第 1 项检定的玩家本轮未提交行动（player）"
+    expected = "checks[0] 该玩家本轮未提交行动"
     assert rejected.value.details == (expected,)
     assert expected in caplog.text
     assert "Sidekick" not in caplog.text

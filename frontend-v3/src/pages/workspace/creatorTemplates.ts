@@ -1,3 +1,5 @@
+import { i18n, normalizeLocale } from '@/lib/i18n'
+
 export type CreatorScaffoldKind = 'manuscript' | 'adventure' | 'rule' | 'gameplay' | 'toolkit'
 
 export const CREATOR_SCAFFOLD_KINDS: readonly CreatorScaffoldKind[] = [
@@ -49,10 +51,11 @@ export function buildCreatorScaffold(
   kind: CreatorScaffoldKind,
   name: string,
   description = '',
-  locale = 'zh-CN',
+  locale?: string,
 ): Record<string, string> {
   const slug = creatorSlug(name)
-  const lang = locale.startsWith('zh') ? 'zh-CN' : 'en'
+  const lang = normalizeLocale(locale) || i18n.global.locale.value
+  const t = (key: string) => i18n.global.t(key, {}, { locale: lang })
   if (kind === 'manuscript') {
     return {
       'plugin.json': JSON.stringify({
@@ -73,11 +76,11 @@ export function buildCreatorScaffold(
       'manuscript/01-opening.md': [
         `# ${name}`,
         '',
-        '## Act 1',
+        t('creatorExampleAct'),
         '',
-        '### Scene 1',
+        t('creatorExampleScene'),
         '',
-        description || 'Opening scene draft.',
+        description || t('creatorExampleDraft'),
         '',
       ].join('\n'),
       'README.md': `# ${name}\n\n${description || ''}\n`,
@@ -130,8 +133,8 @@ export function buildCreatorScaffold(
         nodes: [{
           id: 'start',
           type: 'scene',
-          name: 'Opening',
-          description: description || 'Opening scene.',
+          name: t('creatorExampleOpening'),
+          description: description || t('creatorExampleOpeningText'),
           transitions: [],
         }],
       }, null, 2),
@@ -141,14 +144,14 @@ export function buildCreatorScaffold(
         id: 'guide',
         source_ref: `creator:${slug}`,
         automation_level: 'guided',
-        name: 'Guide',
-        summary: 'Sample NPC.',
+        name: t('creatorExampleGuide'),
+        summary: t('creatorExampleNpc'),
       }, null, 2),
       [`${adventureRoot}/locales/${lang}/guide.json`]: JSON.stringify({
         locale_schema_version: 1,
         locale: lang,
         target: { kind: 'npc', id: 'guide' },
-        fields: { name: 'Guide', summary: 'Sample NPC override.' },
+        fields: { name: t('creatorExampleGuide'), summary: t('creatorExampleNpcOverride') },
       }, null, 2),
       'README.md': `# ${name}\n\n${description || ''}\n`,
     }

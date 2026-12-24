@@ -2,9 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ArrowRight, Check, Compass, Footprints, Navigation, Route, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import { errorMessage } from '@/api/client'
+import { ApiError, errorMessage } from '@/api/client'
 import { mapApi } from '@/api/modules/map'
 import type { MapLocation, TravelDestination, TravelOptions } from './types'
+import { travelRefreshSeq } from './travelRefresh'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = withDefaults(defineProps<{
@@ -48,7 +49,20 @@ const transports = computed(() => options.value?.transports?.length ? options.va
 const paces = computed(() => options.value?.paces?.length ? options.value.paces : ['normal'])
 
 const halted = computed(() => options.value?.code === 'journey_halted')
-const visible = computed(() => !halted.value && (!props.hideWhenUnavailable || Boolean(options.value?.ok)))
+const visible = computed(() => !halted.value && (!props.hideWhenUnavailable || Boolean(options.value?.ok) || Boolean(failure.value)))
+const canSubmit = computed(() => Boolean(
+  props.gameKey && selected.value && destination.value && !loading.value && !busy.value,
+))
+const canDecide = computed(() => Boolean(
+  props.gameKey && pending.value && !loading.value && !busy.value,
+))
+const TRAVEL_STATE_CONFLICT_CODES = new Set([
+  'TRAVEL_REQUEST_PENDING', 'NO_TRAVEL_REQUEST', 'STALE_TRAVEL_REQUEST',
+])
+function isStateConflict(cause: unknown): boolean {
+  return cause instanceof ApiError && typeof cause.code === 'string'
+    && TRAVEL_STATE_CONFLICT_CODES.has(cause.code)
+}
 
 function placeName(reference: string): string {
   return names.value.get(reference) || reference
@@ -93,12 +107,28 @@ function pickDestination(refId: string) {
   emit('select-destination', refId)
 }
 
-async function refresh() {
+let refreshSeq = 0
+
+async function refresh(refreshOptions: { preserveFailure?: boolean } = {}) {
   if (!props.gameKey) return
+  const requestSeq = ++refreshSeq
+  const requestGame = props.gameKey
+  const requestOrigin = props.currentLocationId
+  const requestTransport = transport.value
+  const requestPace = pace.value
+  const isCurrent = () => requestSeq === refreshSeq
+    && props.gameKey === requestGame
+    && props.currentLocationId === requestOrigin
+    && transport.value === requestTransport
+    && pace.value === requestPace
   loading.value = true
-  failure.value = ''
+  if (!refreshOptions.preserveFailure) failure.value = ''
   try {
-    const next = await mapApi.travelOptions(props.gameKey, { transport: transport.value, pace: pace.value })
+    const next = await mapApi.travelOptions(requestGame, {
+      transport: requestTransport,
+      pace: requestPace,
+    })
+    if (!isCurrent()) return
     options.value = next
     if (next.ok) {
       if (props.selectedRef && next.destinations.some(r => r.ref === props.selectedRef)) {
@@ -108,28 +138,51 @@ async function refresh() {
       }
     }
   } catch (cause) {
+    if (!isCurrent()) return
     failure.value = errorMessage(cause)
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
 
+async function resyncAfterConflict(gameKey: string, message: string) {
+  if (props.gameKey !== gameKey) return
+  await refresh({ preserveFailure: true })
+  if (props.gameKey === gameKey) failure.value = message
+}
+
 async function submitRequest() {
-  if (!props.gameKey || !destination.value || busy.value) return
+  const gameKey = props.gameKey
+  if (!gameKey || !destination.value || busy.value || loading.value) return
   busy.value = true
   failure.value = ''
   try {
-    const res = await mapApi.requestTravel(props.gameKey, {
+    const res = await mapApi.requestTravel(gameKey, {
       destination: destination.value,
       transport: transport.value,
       pace: pace.value,
-      operation_id: `${props.gameKey}:${destination.value}:${transport.value}:${pace.value}`,
+      operation_id: `${gameKey}:${destination.value}:${transport.value}:${pace.value}`,
     })
-    if (!res.ok) failure.value = res.error || t('travelFailed')
-    else emit('traveled')
+    if (props.gameKey !== gameKey) return
+    if (!res.ok) {
+      const message = res.error || t('travelFailed')
+      if (res.code && TRAVEL_STATE_CONFLICT_CODES.has(res.code)) {
+        await resyncAfterConflict(gameKey, message)
+      } else {
+        failure.value = message
+      }
+      return
+    }
+    emit('traveled')
     await refresh()
   } catch (cause) {
-    failure.value = errorMessage(cause)
+    if (props.gameKey !== gameKey) return
+    const message = errorMessage(cause)
+    if (isStateConflict(cause)) {
+      await resyncAfterConflict(gameKey, message)
+    } else {
+      failure.value = message
+    }
   } finally {
     busy.value = false
   }
@@ -137,20 +190,36 @@ async function submitRequest() {
 
 async function decidePending(approve: boolean) {
   const req = pending.value
-  if (!props.gameKey || !req || busy.value) return
+  const gameKey = props.gameKey
+  if (!gameKey || !req || busy.value || loading.value) return
   busy.value = true
   failure.value = ''
   try {
-    const res = await mapApi.decideTravel(props.gameKey, {
+    const res = await mapApi.decideTravel(gameKey, {
       request_id: req.request_id,
       approve,
       reason: approve ? '' : t('travelReject'),
     })
-    if (!res.ok) failure.value = res.error || t('travelFailed')
-    else emit('traveled')
+    if (props.gameKey !== gameKey) return
+    if (!res.ok) {
+      const message = res.error || t('travelFailed')
+      if (res.code && TRAVEL_STATE_CONFLICT_CODES.has(res.code)) {
+        await resyncAfterConflict(gameKey, message)
+      } else {
+        failure.value = message
+      }
+      return
+    }
+    emit('traveled')
     await refresh()
   } catch (cause) {
-    failure.value = errorMessage(cause)
+    if (props.gameKey !== gameKey) return
+    const message = errorMessage(cause)
+    if (isStateConflict(cause)) {
+      await resyncAfterConflict(gameKey, message)
+    } else {
+      failure.value = message
+    }
   } finally {
     busy.value = false
   }
@@ -160,7 +229,19 @@ watch(() => props.selectedRef, (refId) => {
   if (refId && rows.value.some(r => r.ref === refId)) destination.value = refId
 })
 watch(() => [transport.value, pace.value], () => { void refresh() })
-watch(() => [props.gameKey, props.currentLocationId], () => { void refresh() })
+watch(() => props.gameKey, (next, prev) => {
+  if (next === prev) return
+  // Switching games drops the previous game's options and pending approval
+  // banner immediately; an older in-flight response can no longer land.
+  refreshSeq += 1
+  options.value = null
+  destination.value = ''
+  failure.value = ''
+  loading.value = false
+  void refresh()
+})
+watch(() => props.currentLocationId, () => { void refresh() })
+watch(travelRefreshSeq, () => { void refresh() })
 onMounted(() => { void refresh() })
 </script>
 
@@ -176,8 +257,8 @@ onMounted(() => { void refresh() })
       </span>
     </header>
 
-    <p v-if="loading && !options" class="text-[var(--text-muted)]">{{ t('loading') }}</p>
-    <p v-else-if="options && !options.ok" class="text-[var(--text-muted)]">{{ t('travelNoMap') }}</p>
+    <p v-if="loading && !options && !failure" class="text-[var(--text-muted)]">{{ t('loading') }}</p>
+    <p v-else-if="options && !options.ok && !failure" class="text-[var(--text-muted)]">{{ t('travelNoMap') }}</p>
 
     <template v-else-if="options?.ok">
       <!-- Transport Mode & Pace -->
@@ -250,10 +331,10 @@ onMounted(() => { void refresh() })
           <template v-if="pending.preview"> · {{ costLabel(pending.preview) }}</template>
         </p>
         <div v-if="isGm" class="flex items-center gap-2">
-          <DfButton size="xs" variant="primary" :loading="busy" @click="decidePending(true)">
+          <DfButton size="xs" variant="primary" :loading="busy" :disabled="!canDecide" @click="decidePending(true)">
             <Check class="h-3.5 w-3.5" /><span>{{ t('travelApprove') }}</span>
           </DfButton>
-          <DfButton size="xs" variant="outline" :disabled="busy" @click="decidePending(false)">
+          <DfButton size="xs" variant="outline" :disabled="!canDecide" @click="decidePending(false)">
             <X class="h-3.5 w-3.5" /><span>{{ t('travelReject') }}</span>
           </DfButton>
         </div>
@@ -269,13 +350,23 @@ onMounted(() => { void refresh() })
         variant="primary"
         class="w-full"
         :loading="busy"
+        :disabled="!canSubmit"
         @click="submitRequest"
       >
         <Navigation class="h-3.5 w-3.5" />
         <span>{{ isGm ? t('travelGo') : t('travelAsk') }}</span>
       </DfButton>
-
-      <p v-if="failure" class="rounded-lg bg-[var(--danger-soft)] px-2.5 py-1.5 text-[var(--danger)]">{{ failure }}</p>
     </template>
+
+    <div
+      v-if="failure"
+      data-testid="travel-error"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--danger-soft)] px-2.5 py-1.5 text-[var(--danger)]"
+    >
+      <span>{{ failure }}</span>
+      <DfButton size="xs" variant="outline" :loading="loading" @click="refresh()">
+        <span>{{ t('retry') }}</span>
+      </DfButton>
+    </div>
   </section>
 </template>

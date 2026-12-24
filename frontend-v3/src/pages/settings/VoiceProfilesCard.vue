@@ -141,7 +141,7 @@ onMounted(() => { void loadProfiles() })
               <Play class="h-3 w-3" />
               <span>{{ t('previewVoice') }}</span>
             </DfButton>
-            <DfButton v-if="prof.id" size="xs" variant="danger" :loading="profileBusy" @click="removeProfile(String(prof.id))">
+            <DfButton v-if="prof.id" size="xs" variant="danger" :loading="profileBusy" :title="`${t('delete')} ${prof.name || prof.id}`" :aria-label="`${t('delete')} ${prof.name || prof.id}`" @click="removeProfile(String(prof.id))">
               <Trash2 class="h-3 w-3" />
             </DfButton>
           </div>

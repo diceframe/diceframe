@@ -6,6 +6,8 @@
   heroic_inspiration_unavailable: "当前没有英雄激励可用"
   heroic_inspiration_die_index_invalid: "英雄激励要重掷的骰子索引无效"
   heroic_inspiration_transfer_owner_only: "只有被指派的角色可以处理这次英雄激励转赠"
+  heroic_inspiration_transfer_target_invalid: "该席位不是本次英雄激励转赠的合法目标"
+  heroic_inspiration_reroll_pending: "请先处理待决的英雄激励重掷窗口"
   heroic_inspiration_window_retired: "该旧版英雄激励重掷窗口已不能再消耗激励，选择放弃即可沿用原骰值"
   heroic_inspiration_window_unsupported: "不支持该英雄激励窗口类型"
   heroic_inspiration_transfer_label: "英雄激励转赠"
@@ -16,4 +18,3 @@
   breath_weapon_attack_unavailable: "攻击动作已不可用"
   breath_weapon_pact_only: "本次动作剩余的攻击次数仅限契约武器使用"
   species_trait_reroll_unavailable: "当前没有可用的幸运重掷"
-

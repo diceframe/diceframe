@@ -140,12 +140,15 @@ async def create_from_seed(
             target_adventure_binding = dict(target_inst.adventure_binding)
         if runtime and runtime.capabilities.character_builder == "professional":
             players = [
-                ruleset_characters.carry_narrative_fields(
+                ruleset_characters.carry_seat_creation_fields(
                     character,
-                    runtime.normalize_character_submission(
-                        selected_rule,
+                    ruleset_characters.carry_narrative_fields(
                         character,
-                        resolved_language,
+                        runtime.normalize_character_submission(
+                            selected_rule,
+                            character,
+                            resolved_language,
+                        ),
                     ),
                 )
                 for character in players

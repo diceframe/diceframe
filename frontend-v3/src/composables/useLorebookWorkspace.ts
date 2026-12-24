@@ -59,6 +59,7 @@ export function useLorebookWorkspace() {
   const loadError = ref('')
   const saving = ref(false)
   const editing = ref<Record<string, unknown> | null>(null)
+  const editingBookId = ref('')
   const initialDraftSnapshot = ref('')
   const showAdvanced = ref(false)
   const recoveryOpen = ref(false)
@@ -126,6 +127,7 @@ export function useLorebookWorkspace() {
     isDirty: entryDirty,
     discard: () => {
       editing.value = null
+      editingBookId.value = ''
       initialDraftSnapshot.value = ''
     },
     title: () => t('loreUnsavedTitle'),
@@ -232,6 +234,7 @@ export function useLorebookWorkspace() {
   async function selectEntry(entryId: string) {
     if (editing.value && !(await confirmDiscardUnsaved())) return
     editing.value = null
+    editingBookId.value = ''
     initialDraftSnapshot.value = ''
     selectedEntryId.value = entryId
   }
@@ -240,6 +243,7 @@ export function useLorebookWorkspace() {
     if (nextWorldId === selectedWorldId.value) return
     if (!(await confirmDiscardUnsaved())) return
     editing.value = null
+    editingBookId.value = ''
     initialDraftSnapshot.value = ''
     selectedWorldId.value = nextWorldId
     try {
@@ -253,6 +257,7 @@ export function useLorebookWorkspace() {
     if (nextBookId === selectedBookId.value) return
     if (!(await confirmDiscardUnsaved())) return
     editing.value = null
+    editingBookId.value = ''
     initialDraftSnapshot.value = ''
     selectedBookId.value = nextBookId
     await loadEntries()
@@ -269,6 +274,7 @@ export function useLorebookWorkspace() {
       connected_to: '', unreliable: false, prompt_slot: 'default',
     }
     editing.value = draft
+    editingBookId.value = selectedBookId.value
     initialDraftSnapshot.value = serializeDraft(draft)
   }
 
@@ -299,17 +305,26 @@ export function useLorebookWorkspace() {
       prompt_slot: String(rec.prompt_slot || 'default'),
     }
     editing.value = draft
+    editingBookId.value = selectedBookId.value
     initialDraftSnapshot.value = serializeDraft(draft)
   }
 
   async function cancelEdit() {
     if (!(await confirmDiscardUnsaved())) return
     editing.value = null
+    editingBookId.value = ''
     initialDraftSnapshot.value = ''
   }
 
   async function saveEntry() {
     if (!editing.value || !selectedBookId.value || !String(editing.value.name || '').trim()) return
+    const targetBookId = editingBookId.value || selectedBookId.value
+    // The draft is bound to the book it was opened in; never let a later
+    // selection (e.g. a language switch) redirect the write to another book.
+    if (targetBookId !== selectedBookId.value) {
+      toast.error(t('requestFailed'))
+      return
+    }
     saving.value = true
     try {
       const vis = String(editing.value.visibility || 'public')
@@ -328,11 +343,12 @@ export function useLorebookWorkspace() {
         visible_to: resolvedVisibleTo,
       }
       if (editing.value.id) {
-        await lorebookApi.updateEntry(selectedBookId.value, String(editing.value.id), payload as Partial<LoreEntry>)
+        await lorebookApi.updateEntry(targetBookId, String(editing.value.id), payload as Partial<LoreEntry>)
       } else {
-        await lorebookApi.createEntry(selectedBookId.value, payload as Partial<LoreEntry>)
+        await lorebookApi.createEntry(targetBookId, payload as Partial<LoreEntry>)
       }
       editing.value = null
+      editingBookId.value = ''
       initialDraftSnapshot.value = ''
       toast.success(t('saved'))
       await loadEntries()
@@ -433,7 +449,30 @@ export function useLorebookWorkspace() {
     } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
   }
 
-  watch(contentLang, () => { selectedWorldId.value = ''; void loadWorldsAndBooks() })
+  let langSwitchSeq = 0
+  let revertingLanguage = false
+  watch(contentLang, async (next, prev) => {
+    if (next === prev) return
+    if (revertingLanguage) {
+      revertingLanguage = false
+      return
+    }
+    const seq = ++langSwitchSeq
+    if (editing.value) {
+      const ok = await confirmDiscardUnsaved()
+      if (seq !== langSwitchSeq) return
+      if (!ok) {
+        revertingLanguage = true
+        contentLang.value = prev
+        return
+      }
+    }
+    editing.value = null
+    editingBookId.value = ''
+    initialDraftSnapshot.value = ''
+    selectedWorldId.value = ''
+    void loadWorldsAndBooks()
+  })
   onMounted(() => {
     void loadWorldsAndBooks()
   })

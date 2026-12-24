@@ -344,7 +344,7 @@ function typeBadgeClass(type: string): string {
               <Star class="h-3 w-3" />
               <span>{{ t('creatorSceneStartNode') }}</span>
             </DfButton>
-            <DfButton size="xs" variant="ghost" @click="removeSelectedNode">
+            <DfButton size="xs" variant="ghost" :title="t('delete')" :aria-label="t('delete')" @click="removeSelectedNode">
               <Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" />
             </DfButton>
           </div>

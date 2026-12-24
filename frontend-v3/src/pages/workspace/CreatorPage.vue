@@ -216,7 +216,7 @@ onMounted(load)
                 <span>{{ t('creatorValidate') }}</span>
               </DfButton>
             </div>
-            <DfButton size="icon" variant="danger" @click="removeProject(String(p.id || p.project_id), String(p.name || p.title || p.id))">
+            <DfButton size="icon" variant="danger" :title="`${t('delete')} ${p.name || p.title || p.id}`" :aria-label="`${t('delete')} ${p.name || p.title || p.id}`" @click="removeProject(String(p.id || p.project_id), String(p.name || p.title || p.id))">
               <Trash2 class="h-3.5 w-3.5" />
             </DfButton>
           </div>

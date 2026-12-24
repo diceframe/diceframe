@@ -64,6 +64,7 @@ from src.webui.character_card_projection import (
     card_provenance,
     is_plugin_card,
     is_tracked_card,
+    stamp_card_activity,
 )
 
 CARD_KIND = "character_template"
@@ -85,6 +86,7 @@ LOCKED_RULESET_CARD = "RULESET_CARD"
 _SERVER_ONLY_FIELDS = (
     "id", "card_id", CARD_PROVENANCE_KEY, "source_plugin", "plugin_content_id",
     "raw_sillytavern", "ruleset_revision", "ruleset_operation_log", "ruleset_runtime",
+    "created_at", "updated_at",
 )
 #: Kept from the server copy when a push updates it. ``raw_sillytavern`` is
 #: the lossless Tavern original of a Tavern-imported card: a push never
@@ -455,6 +457,7 @@ def _execute_card(
         provenance["pushed_by_device"] = pushed_by_device
     if book_id:
         provenance["book_id"] = book_id
+    stamp_card_activity(card, previous=matched if replaced else None)
     provenance["imported_state_digest"] = content_digest(_without_provenance(card))
     card[CARD_PROVENANCE_KEY] = provenance
 

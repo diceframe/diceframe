@@ -15,6 +15,7 @@ import { activePeerGameClient } from '@/peer/game/bridge'
 import type { GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
 import { useGameAudio, useGameStream, useSidebarResize, useTacticalSceneState } from '@/composables'
 import type { GameRefreshScope } from '@/composables/gameSse'
+import { requestTravelRefresh } from '@/features/map/travelRefresh'
 import { useAppLocale } from '@/lib/i18n'
 import { getSavedPlayUserId, resolveRuleTitleById, setSavedPlayUserId } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
@@ -279,6 +280,7 @@ async function loadGame(scope?: GameRefreshScope[]) {
       else toast.error(errorMessage(sectionErrors[0]))
     }
     if (want('gameplay')) void loadGameplay(targetKey)
+    if (want('travel')) requestTravelRefresh()
     if (full) {
       void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => { if (grouped) roundImages.value = grouped })
       if (!route.query.user && !route.query.share && !activePeerGameClient()) void playDeepApi.claimGm(targetKey).catch(() => {})

@@ -99,7 +99,7 @@ function openGalleryImage(img: { asset_id: string; prompt?: string }) {
     </div>
 
     <template v-if="sceneSubTab === 'locations'">
-      <MapGraphPanel :game-key="gameKey" :current-scene="game.scene" compact @traveled="emit('traveled')" />
+      <MapGraphPanel :game-key="gameKey" :current-scene="game.scene" :is-gm="isGm" compact @traveled="emit('traveled')" />
       <button type="button" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs text-[var(--text-secondary)] hover:text-[var(--accent-strong)] hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-map-page')">
         {{ t('open') }} ↗
       </button>

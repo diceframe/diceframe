@@ -19,12 +19,14 @@ def format_action_result(result: dict[str, Any], language: str = "zh-CN") -> str
     if str(result.get("error_code") or "") == "ECONOMY_DECISION_PENDING":
         if result.get("economy_proposals"):
             return localized_text(language, {
+                "ru": "Ожидается ваше решение по оплате. Отправьте «pay», чтобы посмотреть предложение.",
                 "en": "An economy proposal is waiting for your decision. Send “pay” to review it.",
                 "zh-CN": "当前有经济提案待确认，请发送“支付”查看。",
                 "ja": "経済提案の確認待ちです。「支払い」で確認してください。",
                 "de": "Ein Wirtschaftsvorschlag wartet auf deine Entscheidung. Sende „pay“, um ihn zu prüfen.",
             })
         return localized_text(language, {
+            "ru": "Ожидается решение ведущего или другого участника по оплате.",
             "en": "The game is waiting for the GM or another contributor to resolve an economy proposal.",
             "zh-CN": "当前正在等待 GM 或其他参与者处理经济提案。",
             "ja": "GM またはほかの参加者による経済提案の処理を待っています。",
@@ -43,7 +45,7 @@ def format_action_result(result: dict[str, Any], language: str = "zh-CN") -> str
     if pending_luck:
         lines.extend(luck_prompt_lines(pending_luck, language))
     return "\n".join(lines) or localized_text(
-        language, {"en": "Action recorded.", "zh-CN": "行动已记录。", "ja": "行動が記録されました。", "de": "Aktion erfasst."}
+        language, {"en": "Action recorded.", "zh-CN": "行动已记录。", "ja": "行動が記録されました。", "de": "Aktion erfasst.", "ru": "Действие записано."}
     )
 
 

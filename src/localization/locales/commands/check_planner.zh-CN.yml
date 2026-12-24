@@ -1,8 +1,8 @@
 # src/commands/check_planner.py 的独立检定方案校验诊断（日志与房主错误详情）。
 "zh-CN":
   not_object: "checks[%{index}] 不是合法的检定对象"
-  player_unknown: "checks[%{index}] player 不存在或本轮未行动"
-  player_not_submitted: "checks[%{index}] 第 %{number} 项检定的玩家本轮未提交行动（player）"
+  player_unknown: "checks[%{index}] player 不存在"
+  player_not_submitted: "checks[%{index}] 该玩家本轮未提交行动"
   duplicate_player: "checks[%{index}] 同一玩家每轮只允许一个主检定"
   actor_unknown: "checks[%{index}] actor 不存在或存在歧义"
   actor_mismatch: "checks[%{index}] actor 与行动玩家不一致"

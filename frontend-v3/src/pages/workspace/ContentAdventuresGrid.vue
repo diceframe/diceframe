@@ -17,6 +17,10 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+
+function adventureLabel(adv: Record<string, unknown>): string {
+  return String(adv.title || adv.name || adv.id || adv.adventure_id || '')
+}
 </script>
 
 <template>
@@ -36,10 +40,10 @@ const { t } = useAppLocale()
       <div class="flex items-center justify-between gap-1.5 pt-3 border-t border-[var(--border-subtle)]">
         <DfButton size="xs" variant="primary" @click="emit('launch', adv)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
         <div class="flex items-center gap-1">
-          <DfButton size="xs" variant="outline" @click="emit('edit', adv)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
-          <DfButton size="xs" variant="outline" :title="t('copyAdventure')" @click="emit('copy', String(adv.id || adv.adventure_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
-          <DfButton size="xs" variant="outline" @click="emit('download', String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Download class="h-3.5 w-3.5" /></DfButton>
-          <DfButton size="xs" variant="danger" @click="emit('remove', String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+          <DfButton size="xs" variant="outline" :title="`${t('edit')} ${adventureLabel(adv)}`" :aria-label="`${t('edit')} ${adventureLabel(adv)}`" @click="emit('edit', adv)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
+          <DfButton size="xs" variant="outline" :title="`${t('copyAdventure')} ${adventureLabel(adv)}`" :aria-label="`${t('copyAdventure')} ${adventureLabel(adv)}`" @click="emit('copy', String(adv.id || adv.adventure_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
+          <DfButton size="xs" variant="outline" :title="`${t('download')} ${adventureLabel(adv)}`" :aria-label="`${t('download')} ${adventureLabel(adv)}`" @click="emit('download', String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Download class="h-3.5 w-3.5" /></DfButton>
+          <DfButton size="xs" variant="danger" :title="`${t('delete')} ${adventureLabel(adv)}`" :aria-label="`${t('delete')} ${adventureLabel(adv)}`" @click="emit('remove', String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Trash2 class="h-3.5 w-3.5" /></DfButton>
         </div>
       </div>
     </article>

@@ -250,12 +250,12 @@ onMounted(load)
                 <span>{{ t('honorsRedeemLink') }}</span>
                 <ExternalLink class="h-3.5 w-3.5" />
               </a>
-              <DfButton size="xs" variant="outline" @click="tokenEditorOpen = !tokenEditorOpen">
+              <DfButton size="xs" variant="outline" :title="t('edit')" :aria-label="t('edit')" @click="tokenEditorOpen = !tokenEditorOpen">
                 <KeyRound class="h-3.5 w-3.5" />
                 <ChevronDown class="h-3 w-3 transition-transform" :class="tokenEditorOpen ? 'rotate-180' : ''" />
               </DfButton>
-              <DfButton size="xs" variant="outline" :loading="loading" @click="load"><RefreshCw class="h-3.5 w-3.5" /></DfButton>
-              <DfButton v-if="active" size="xs" variant="danger" :loading="busy" @click="clearCredential">
+              <DfButton size="xs" variant="outline" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="load"><RefreshCw class="h-3.5 w-3.5" /></DfButton>
+              <DfButton v-if="active" size="xs" variant="danger" :loading="busy" :title="t('clear')" :aria-label="t('clear')" @click="clearCredential">
                 <Trash2 class="h-3.5 w-3.5" />
               </DfButton>
             </div>
@@ -438,7 +438,7 @@ onMounted(load)
       <p v-else class="text-xs text-[var(--text-muted)] text-center py-6">{{ t('honorsEmptyWall') }}</p>
 
       <div v-if="wallTotalPages > 1" class="flex items-center justify-end gap-2 pt-1 text-xs">
-        <DfButton size="xs" variant="outline" :disabled="wallPage <= 1" @click="loadWall(wallPage - 1)"><ChevronLeft class="h-3.5 w-3.5" /></DfButton>
+        <DfButton size="xs" variant="outline" :disabled="wallPage <= 1" :title="t('previous')" :aria-label="t('previous')" @click="loadWall(wallPage - 1)"><ChevronLeft class="h-3.5 w-3.5" /></DfButton>
         <span class="font-mono text-[var(--text-muted)]">{{ wallPage }} / {{ wallTotalPages }}</span>
         <DfButton size="xs" variant="outline" :disabled="wallPage >= wallTotalPages" @click="loadWall(wallPage + 1)"><ChevronRight class="h-3.5 w-3.5" /></DfButton>
       </div>

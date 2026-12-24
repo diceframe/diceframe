@@ -29,7 +29,7 @@ npm run dev      # 默认 http://127.0.0.1:5179，API 代理至 http://127.0.0.1
 | `npm run build` | 类型检查并构建生产产物至 `../static-v3/` |
 | `npm run lint` / `npm run lint:fix` | ESLint 10（`eslint-plugin-vue` + `typescript-eslint`）静态检查与自动修复 |
 | `npm run test` / `npm run test:watch` | 运行 Vitest（`happy-dom` + `@vue/test-utils`）单元与组件测试 |
-| `npm run locales:check` | 校验 5 语独立词条（`zh-CN`/`en`/`ja`/`de`/`ru`）完整性与 `t('...')` 引用存在性 |
+| `npm run locales:check` | 校验五个 JSON 文件、中英词条键对齐与 `t('...')` 引用 |
 | `npm run audit:ui` | 设计系统守卫（禁 Naive UI / 禁无 scoped 样式 / 禁内联双语 / 禁 Emoji / 500 行棘轮，含 town 存量基线；非 town 存量原生控件、手写 Teleport 浮层、任意数值 z-index、硬编码颜色、图标按钮缺可访问名称按计数债务基线只降不增；`python ../scripts/audit_v3_design_system.py --update-baseline` 只降不增更新两份基线，基线文件损坏时 fail-closed 不改写） |
 
 ---
@@ -73,4 +73,4 @@ frontend-v3/
 2. **双向绑定用 `defineModel()`**：禁止在子组件中直接修改 `props.*`（`vue/no-mutating-props` 为 error）。
 3. **复杂逻辑沉入 `src/composables/`**：页面文件只负责视图编排与事件转发；有副作用（timer / EventSource / listener / Audio）的逻辑必须注册 `onBeforeUnmount` 清理。
 4. **API 按域归位**：通用接口放在 `src/api/modules/<domain>.ts`，领域专属接口放在 `src/features/<domain>/api.ts`。
-5. **词条写入 `src/i18n/locales/*.json`**：新增面向用户文案必须同步补齐 `zh-CN.json`、`en.json`（及社区语言占位）并通过 `npm run locales:check`。
+5. **词条写入 `src/i18n/locales/*.json`**：新增文案提供 `zh-CN.json`、`en.json` 并通过 `npm run locales:check`。日德俄翻译可按[翻译维护指南](../docs/zh/translations.md)单独提交，省略的词条由英文回退。

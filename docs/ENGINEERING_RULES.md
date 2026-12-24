@@ -413,7 +413,7 @@ Locale **MUST NOT**：
 任何新增或修改的代码 **MUST** 遵守以下四条反硬编码红线，禁止以“先写死以后再抽”作为合入理由：
 
 1. **前端面向用户文案（禁止内联双语硬编码）**：
-   - 前端新增或修改用户可见文案 **MUST** 写入 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（五语键对齐）并通过 `t(...)` 消费，**MUST NOT** 在组件模板或逻辑中新增内联 `zh ? '...' : '...'`、`isZh ? ...` 或裸中文/英文字面量；`frontend-v2` 已废弃冻结（仅随包保留 `/legacy/` 静态快照，测试与 V2 专属审计已退役），不再新增功能或文案。
+   - 前端新增或修改用户可见文案 **MUST** 写入 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（新增词条须提供中英文）并通过 `t(...)` 消费，**MUST NOT** 在组件模板或逻辑中新增内联 `zh ? '...' : '...'`、`isZh ? ...` 或裸中文/英文字面量；`frontend-v2` 已废弃冻结（仅随包保留 `/legacy/` 静态快照，测试与 V2 专属审计已退役），不再新增功能或文案。
    - 修改文案后 **MUST** 通过 `cd frontend-v3 && npm run check`（含 `locales:check` 与 `audit:ui` 的 `inline-i18n-ternary` 规则）。
 
 2. **后端面向用户文案（统一本地化目录）**：
@@ -428,10 +428,21 @@ Locale **MUST NOT**：
    - 前端 **MUST NOT** 靠猜测发明后端未生产的字段名（例如误猜 `expertise_refs`、`derived.skills` 而忽略后端真实权威的 `skill_values` / `skill_parts` 或 live `character.equipment`）；新增消费字段前必须核对后端权威投影源码与测试。
    - 涉及媒体尺寸、路径、配置项等外部事实时，**MUST** 从真实文件/元数据读取并校验安全相对路径，**MUST NOT** 用魔术常量（如写死 `1600×1200`）掩盖缺失或越界数据。
 
+界面语言、存档语言和用户明确选择的导出语言分别管理。生成接口通过 `generation_language` 统一解析，已有存档优先于浏览器语言。中英文为核心语言，日德俄由社区按需提供。缺失词条按条回退英文，界面、存档、导出和生成目标继续使用各自选定的语言。
+
+具体贡献流程和译文核对方法以[翻译维护指南](zh/translations.md)为准。
+
+**功能开发与翻译协作**
+
+- 功能 PR 负责接入 i18n、提供中英文底稿。涉及语言选择、异步切换或内容生成时，测试应覆盖所选语言、缺译回退和保存后重新读取等受影响路径。
+- 社区译者修改目标语言词条并登记本次核对的 V3 键，保留词条键、插值参数名和格式标记。暂时缺译的词条直接省略，由应用回退英文。省略词条也方便后续译者识别待翻译的内容。
+- 纯翻译不修改规则 ID、存档语言或生成逻辑。发现已翻译的词条没有被使用、切换后显示旧语言、回退影响生成或导出时，按功能回归处理。
+
 **提交前必跑反硬编码检查清单**：
 
 ```bash
 python scripts/audit_localization.py
+python -m pytest -q tests/test_generation_locale_contract.py
 cd frontend-v3 && npm run locales:check
 ```
 

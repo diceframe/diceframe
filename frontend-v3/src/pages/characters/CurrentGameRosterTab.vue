@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import {
   ArrowUpCircle,
   BookmarkPlus,
@@ -46,6 +46,7 @@ const busyKey = ref('')
 
 // Player Edit Modal + FIELD_REQUIRES_GM proposal fallback
 interface PlayerEditDraft {
+  gameKey: string
   userId: string
   isAuthoritative: boolean
   character_name: string
@@ -62,6 +63,11 @@ interface PlayerEditDraft {
   personaProfile: PersonaProfileFields
 }
 const editingPlayer = ref<PlayerEditDraft | null>(null)
+function resetGameScopedUi() {
+  editingPlayer.value = null; pendingProposalUpdates.value = null; proposalReason.value = ''; editSaveError.value = ''
+  levelUpTarget.value = null; npcPortraitTarget.value = null; npcVoiceTarget.value = null; playerPortraitPicking.value = false; busyKey.value = ''
+}
+watch(() => props.gameKey, (next, prev) => { if (next !== prev) resetGameScopedUi() })
 const pendingProposalUpdates = ref<Record<string, unknown> | null>(null)
 const proposalReason = ref('')
 const editSaveError = ref('')
@@ -86,6 +92,7 @@ function openEditPlayer(p: PlayerSeat) {
   const sheet = (p.character_sheet || {}) as Record<string, unknown>
   const currency = (sheet.currency && typeof sheet.currency === 'object' ? sheet.currency : {}) as Record<string, unknown>
   editingPlayer.value = {
+    gameKey: props.gameKey,
     userId: p.user_id,
     isAuthoritative: Boolean(sheet.ruleset_character),
     character_name: p.character_name || '',
@@ -108,7 +115,9 @@ function openEditPlayer(p: PlayerSeat) {
 
 async function savePlayerEdit() {
   const draft = editingPlayer.value
+  const draftGame = draft?.gameKey || ''
   if (!draft || !props.gameKey || !draft.character_name.trim()) return
+  if (draftGame !== props.gameKey) { resetGameScopedUi(); return }
   busyKey.value = `edit:${draft.userId}`
   editSaveError.value = ''
   pendingProposalUpdates.value = null
@@ -128,7 +137,7 @@ async function savePlayerEdit() {
   }
   try {
     if (draft.isAuthoritative) {
-      await gamesApi.updateCharacterProfile(props.gameKey, draft.userId, {
+      await gamesApi.updateCharacterProfile(draftGame, draft.userId, {
         character_name: draft.character_name.trim(),
         portrait: draft.portrait,
         roleplay_profile: draft.roleplay_profile,
@@ -138,7 +147,7 @@ async function savePlayerEdit() {
         },
       })
     } else {
-      await gamesApi.updateCharacter(props.gameKey, draft.userId, updates)
+      await gamesApi.updateCharacter(draftGame, draft.userId, updates)
     }
     editingPlayer.value = null
     toast.success(t('characterSaved'))
@@ -157,10 +166,12 @@ async function savePlayerEdit() {
 
 async function submitGmProposal() {
   const draft = editingPlayer.value
+  const draftGame = draft?.gameKey || ''
   if (!draft || !pendingProposalUpdates.value || !props.gameKey) return
+  if (draftGame !== props.gameKey) { resetGameScopedUi(); return }
   busyKey.value = `proposal:${draft.userId}`
   try {
-    await gamesApi.proposeSheetChange(props.gameKey, draft.userId, pendingProposalUpdates.value, proposalReason.value.trim())
+    await gamesApi.proposeSheetChange(draftGame, draft.userId, pendingProposalUpdates.value, proposalReason.value.trim())
     editingPlayer.value = null
     pendingProposalUpdates.value = null
     toast.success(t('sheetProposalSubmitted'))
@@ -339,7 +350,7 @@ async function saveNpcVoice() {
           <DfButton size="xs" variant="outline" :loading="busyKey === `lib:${p.user_id}`" @click="savePlayerToLibrary(p)">
             <BookmarkPlus class="h-3 w-3" /><span>{{ t('saveToLibrary') }}</span>
           </DfButton>
-          <DfButton size="xs" variant="danger" :loading="busyKey === `del:${p.user_id}`" @click="removePlayer(p)">
+          <DfButton size="xs" variant="danger" :loading="busyKey === `del:${p.user_id}`" :title="`${t('delete')} ${p.character_name}`" :aria-label="`${t('delete')} ${p.character_name}`" @click="removePlayer(p)">
             <Trash2 class="h-3 w-3" />
           </DfButton>
         </div>

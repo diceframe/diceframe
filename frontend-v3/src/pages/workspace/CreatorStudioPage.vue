@@ -95,7 +95,6 @@ const projectFiles = computed<Array<{ path: string; content: string }>>(() => {
   }
   return out.sort((a, b) => (a.path === 'plugin.json' ? -1 : b.path === 'plugin.json' ? 1 : a.path.localeCompare(b.path)))
 })
-
 const blueprint = computed(() =>
   buildProjectBlueprint(projectFiles.value, { validated: validatedOk.value, playtested: playtestedOk.value }),
 )
@@ -119,7 +118,6 @@ async function confirmDiscardIfDirty(nextPath?: string): Promise<boolean> {
   if (!isDirty.value || (nextPath && nextPath === selectedFileKey.value)) return true
   return unsavedGuard.confirmLeave({ reason: 'custom', title: selectedFileKey.value, content: t('unsavedChangesConfirm') })
 }
-
 async function selectFile(path: string, force = false, explicitView?: StudioViewKind) {
   if (!force && !(await confirmDiscardIfDirty(path))) return
   selectedFileKey.value = path
@@ -134,7 +132,6 @@ async function selectFile(path: string, force = false, explicitView?: StudioView
     recentlyAiUpdated.value = next
   }
 }
-
 async function handleSelectNav(item: BlueprintNavItem) {
   if (item.view === 'overview' || item.view === 'assets' || item.view === 'toolkit') {
     if (!(await confirmDiscardIfDirty())) return
@@ -144,7 +141,6 @@ async function handleSelectNav(item: BlueprintNavItem) {
   }
   if (item.path) await selectFile(item.path, false, item.view)
 }
-
 async function navigateToView(view: StudioViewKind, path?: string) {
   if (view === 'overview' || view === 'assets' || view === 'toolkit') {
     if (!(await confirmDiscardIfDirty())) return
@@ -161,7 +157,6 @@ async function navigateToView(view: StudioViewKind, path?: string) {
   }
   await selectFile('plugin.json', false, 'manifest')
 }
-
 async function load(preserveSelected = false, respectDirty = false) {
   if (!projectId.value) return
   loading.value = true
@@ -189,10 +184,11 @@ async function load(preserveSelected = false, respectDirty = false) {
     loading.value = false
   }
 }
-
 async function patchFilesAndOpen(files: Record<string, string>, openPath?: string): Promise<boolean> {
   if (!projectId.value || runningAction.value) return false
   runningAction.value = 'save'
+  const currentPath = selectedFileKey.value
+  const sentCurrentContent = files[currentPath]
   try {
     const rev = typeof project.value?.revision === 'number' ? project.value.revision : undefined
     await catalogApi.saveCreatorProject(projectId.value, {
@@ -201,8 +197,12 @@ async function patchFilesAndOpen(files: Record<string, string>, openPath?: strin
     })
     validatedOk.value = false
     toast.success(t('saved'))
-    await load(true)
-    if (openPath) await selectFile(openPath, true)
+    if (typeof sentCurrentContent === 'string') {
+      originalContent.value = sentCurrentContent
+      if (editorContent.value === sentCurrentContent) externalUpdateConflict.value = false
+    }
+    await load(true, true)
+    if (openPath && (openPath !== currentPath || !isDirty.value)) await selectFile(openPath, true)
     return true
   } catch (err) {
     toast.error(errorMessage(err))
@@ -347,7 +347,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
       :ai-open="aiOpen"
       @back="router.push('/creator')"
       @action="runAction($event)"
-      @refresh="load(true)"
+      @refresh="load(true, true)"
       @open-ai="aiOpen = true"
     />
 

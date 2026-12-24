@@ -199,9 +199,12 @@ ZH_TERNARY_RE = re.compile(r"\b(?:zh|isZh|isChinese)\s*\?\s*['\"`][^'\"`]*[\u4e0
 UNSCOPED_STYLE_RE = re.compile(r"<style(?![^>]*\bscoped\b)[^>]*>", re.IGNORECASE)
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF]")
 # Any quoted module specifier; relative ones are resolved against the file's directory.
-MODULE_SPECIFIER_RE = re.compile(r"""['"]([^'"\s]+)['"]""")
+MODULE_SPECIFIER_RE = re.compile(r"""['"`]([^'"`\s]+)['"`]""")
 RULESET_BOUNDARY_PREFIXES = (
     "pages/play/",
+    "pages/create/",
+    "pages/player/",
+    "pages/characters/",
     "features/tactical-scene/",
     "components/",
     "features/rulesets/",

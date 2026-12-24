@@ -7,3 +7,4 @@
   rule_json_parse_failed: "The rule JSON returned by the AI could not be parsed; please try again"
   rule_theme_required: "Enter a description of the rule's theme"
   source_rule_missing: "The base rule does not exist: %{source_rule_id}"
+  text_prompt: "You are a TRPG character and setting assistant. Answer briefly and practically in %{target}. Do not output JSON."

@@ -244,7 +244,7 @@ function resetNegotiation() {
             />
           </template>
         </DfField>
-        <div class="flex items-start justify-between gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3">
+        <label class="flex items-start justify-between gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3" :class="busy ? '' : 'cursor-pointer'">
           <span class="space-y-0.5">
             <strong class="block text-[var(--text-primary)]">{{ t('kpQuestionShare') }}</strong>
             <small class="block text-[11px] text-[var(--text-muted)] leading-relaxed">
@@ -258,7 +258,7 @@ function resetNegotiation() {
             class="mt-0.5"
             @update:model-value="shareWithParty = $event"
           />
-        </div>
+        </label>
         <div v-if="answer" class="rounded-xl border-l-2 border-[var(--accent)] bg-[var(--accent-soft)]/30 p-3.5 space-y-1.5" aria-live="polite">
           <strong class="block text-[var(--text-primary)]">{{ t('kpQuestionAnswer', { gm: hostTitle }) }}</strong>
           <div class="df-prose text-[13px] leading-relaxed" v-html="renderMarkdown(answer)" />
