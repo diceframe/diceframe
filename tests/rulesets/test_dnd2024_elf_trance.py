@@ -2,8 +2,7 @@
 
 The species declares three effects on its ``trance`` trait:
 ``rest_duration`` (long rest 240 minutes), ``rest_awareness`` (the elf remains
-conscious during an active long rest, so cannot be named surprised because of
-sleep), and ``magic_sleep_immunity`` (blocks any ``condition.applied`` tagged
+conscious during an active long rest), and ``magic_sleep_immunity`` (blocks any ``condition.applied`` tagged
 ``meta.magic_sleep: true``, which the 2024 Sleep spell puts on its conditions).
 A mixed party stops the shared clock at the elf's 4-hour mark, settles the elf,
 and leaves the other plans to settle later.
@@ -322,19 +321,24 @@ def _install_plan(instance: GameInstance, *, rest: str = "long", status: str = "
     }})
 
 
-def test_a_trancing_long_rester_cannot_be_declared_surprised() -> None:
+def test_a_hidden_ambusher_can_surprise_a_conscious_trancing_elf() -> None:
     runtime = Dnd2024Runtime()
     engine, instance = starts._setup(_sheet(runtime, 1, "woodland_guide"))
     _install_plan(instance, rest="long", status="active")
 
     resolved = starts._try_start(
-        engine, instance, [10],
-        surprise={"actor_ids": ["player:gm"], "reason": "ambush while resting"},
+        engine, instance, [18, 5, 10],
+        surprise={"actor_ids": ["player:gm"], "reason": "ambusher hidden from the elf"},
     )
 
-    assert resolved["ok"] is False, resolved
-    assert "surprise" in str(resolved.get("error") or "").lower()
-    assert ruleset_runtime.state(instance).get("combat", {}).get("status") != "active"
+    assert resolved["ok"] is True, resolved
+    start = next(
+        event for event in resolved["event_batch"]["events"]
+        if event["type"] == "dnd2024.combat.started"
+    )
+    elf = next(row for row in start["initiative_rolls"] if row["actor_id"] == "player:gm")
+    assert elf["advantage_mode"] == "disadvantage"
+    assert elf["roll"] == 5
 
 
 def test_a_resting_human_short_rester_or_finished_elf_can_still_be_surprised() -> None:

@@ -58,7 +58,7 @@
 | `halfling_nimbleness`（半身人） | 无 | 可穿越任何更大生物的空间但不能停在其内；通用移动门与寻路把占格一律视为不可通行，未建模“穿越生物空间” | 通用生物空间穿越/移动规则 |
 | `naturally_stealthy`（半身人） | 无 | 仅被至少大一级的生物遮蔽时也可躲藏；可见性/掩护/hide 前置只认光照、区域遮蔽与墙体/掩体，无“生物遮蔽/生物挡视线”事实 | 生物遮蔽/观察者视线子系统 |
 
-- 精灵出神（`trance`，deterministic）：`rest_duration` 声明 4 小时长休；`rest_awareness` 使活跃长休中的出神角色不得被 `combat.start.surprise.actor_ids` 点名（保持意识、不会因睡眠失能被突袭；已完成计划后为清醒状态，按通常突袭裁定）；`magic_sleep_immunity` 阻断任何条件项带 `meta.magic_sleep: true` 的 `condition.applied`（落 `condition.blocked`，`reason: immune`、`blocked_by: species:elf:trance`）。2024 `Sleep` 法术的失能与二次昏迷条件均带该标记；后续睡眠类法术/特性在自身条件项写同一标记即可被同一规则覆盖，普通昏迷不受影响。
+- 精灵出神（`trance`，deterministic）：`rest_duration` 声明 4 小时长休；`rest_awareness` 声明出神角色在长休中保持意识；主持人依据角色是否察觉开战决定突袭；`magic_sleep_immunity` 阻断任何条件项带 `meta.magic_sleep: true` 的 `condition.applied`（落 `condition.blocked`，`reason: immune`、`blocked_by: species:elf:trance`）。2024 `Sleep` 法术的失能与二次昏迷条件均带该标记；后续睡眠类法术/特性在自身条件项写同一标记即可被同一规则覆盖，普通昏迷不受影响。
 - 持久化与兼容：新增 canonical 可选字段仅两处（均可缺省、不升 `schema_version`）——`resources.species.<resource_id>`（`{current, maximum, source_ref}`，首次同步建满，成长/短休/长休按 `uses.recovery` 维护）与 `spellcasting.species_cantrips`（`rule_id -> "spell:<id>"`，仅高等精灵长休替换法师戏法）；非法引用 fail closed，旧档缺字段按空/默认读取。
 - 英雄激励不是物种特性条目（不改变 33/28/5 计数）：状态沿用既有 `heroic_inspiration`，新增 `dnd2024.heroic_inspiration.spent` 核销事件与可选 `heroic_inspiration_transfer` 溢出转赠决策，只服务玩家角色的 D20 检定窗口。
 

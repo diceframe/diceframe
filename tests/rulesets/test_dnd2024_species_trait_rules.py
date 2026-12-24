@@ -275,6 +275,10 @@ def test_a_valid_declaration_passes_and_keeps_existing_fields(
             "rest must be short or long",
         ),
         (
+            _rule(effects=[{"kind": "rest_duration", "rest": [], "minutes": 240}]),
+            "rest must be short or long",
+        ),
+        (
             _rule(effects=[{"kind": "rest_awareness", "x": 1}]),
             "unknown field",
         ),

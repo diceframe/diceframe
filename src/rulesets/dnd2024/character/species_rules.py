@@ -436,7 +436,8 @@ def _validate_effect(
                 raise _error(species_id, f"{label}.shapes repeats {shape!r}")
             seen_shapes.add(shape)
     elif kind == "rest_duration":
-        if effect.get("rest") not in REST_DURATION_KINDS:
+        rest = effect.get("rest")
+        if not isinstance(rest, str) or rest not in REST_DURATION_KINDS:
             raise _error(species_id, f"{label}.rest must be short or long")
         if not _is_positive_int(effect.get("minutes")):
             raise _error(species_id, f"{label}.minutes must be a positive integer")
