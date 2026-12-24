@@ -314,8 +314,8 @@ onMounted(load)
                 <p class="text-[13.5px] text-[var(--text-secondary)] leading-relaxed">{{ m.value || m.content || m.text || m.summary }}</p>
               </div>
               <div v-if="m.id" class="flex items-center gap-1 shrink-0">
-                <DfButton size="icon" variant="outline" @click="openEditMemory(m)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
-                <DfButton size="icon" variant="danger" @click="deleteMemory(m)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+                <DfButton size="icon" variant="outline" :title="`${t('edit')} ${String(m.entity || m.title || m.id || '')}`" :aria-label="`${t('edit')} ${String(m.entity || m.title || m.id || '')}`" @click="openEditMemory(m)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
+                <DfButton size="icon" variant="danger" :title="`${t('delete')} ${String(m.entity || m.title || m.id || '')}`" :aria-label="`${t('delete')} ${String(m.entity || m.title || m.id || '')}`" @click="deleteMemory(m)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
               </div>
             </article>
 

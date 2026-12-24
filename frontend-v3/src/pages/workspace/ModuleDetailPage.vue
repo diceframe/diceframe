@@ -237,7 +237,7 @@ watch(moduleId, () => {
     :subtitle="detail?.version ? `v${detail.version}${detail.author ? ` · ${detail.author}` : ''}` : ''"
   >
     <template #leading>
-      <DfButton size="icon" variant="outline" @click="router.push('/modules')">
+      <DfButton size="icon" variant="outline" :title="t('back')" :aria-label="t('back')" @click="router.push('/modules')">
         <ArrowLeft class="h-4 w-4" />
       </DfButton>
     </template>
