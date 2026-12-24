@@ -45,7 +45,7 @@ import i18n as _i18n
 from i18n import resource_loader as _resource_loader
 from i18n import translations as _translations
 
-from src.engine.language import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, normalize_language
+from src.engine.language import DEFAULT_LANGUAGE, normalize_language, recognized_tag
 from src.localization.policy import display_language
 
 logger = logging.getLogger("trpg")
@@ -139,14 +139,7 @@ def recognized_language(value: object) -> str:
     silently become Chinese (or anything else) on a request boundary.
     """
 
-    text = str(value or "").strip().lower().replace("_", "-")
-    if not text:
-        return ""
-    primary = text.split("-", 1)[0]
-    for language in SUPPORTED_LANGUAGES:
-        if text == language.lower() or primary == language.lower().split("-", 1)[0]:
-            return language
-    return ""
+    return recognized_tag(value)
 
 
 def set_request_language(value: object) -> Token[str]:

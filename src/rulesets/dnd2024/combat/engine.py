@@ -21,11 +21,9 @@ from src.engine.dice_rng import server_rng
 from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
-from src.rulesets.dnd2024.character.attunement import attuned_targets
 from src.rulesets.dnd2024.character.item_targets import (
     apply_live_item_events, sync_item_instance_counter,
 )
-from src.rulesets.dnd2024.character.pact_weapon import pact_weapon_ref
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
@@ -44,6 +42,7 @@ from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 import src.rulesets.dnd2024.projections as projections
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
+from .batch_audit import death_attunement_events, retry_with_recorded_derived_events
 from .effect_items import ORDER_GM, EffectSource, render_effect
 from .grid_view import tactical_view
 from .statblock import attack_label
@@ -98,75 +97,6 @@ from .hit_triggers import CombatHitTriggersMixin
 from .reaction_spells import CombatReactionSpellsMixin
 from .visibility import public_pending_decisions
 from .area_settlement import zone_expiry_ends_concentration
-
-
-def _death_attunement_events(
-    before_characters: dict[str, dict[str, Any]],
-    after_characters: dict[str, dict[str, Any]],
-) -> tuple[list[dict[str, Any]], set[str]]:
-    """Unbinding audit events and the characters that just died."""
-
-    events: list[dict[str, Any]] = []
-    dead_uids: set[str] = set()
-    for uid, canonical in after_characters.items():
-        previous = before_characters.get(uid) or {}
-        newly_dead = (
-            "dead" in (canonical.get("conditions") or {})
-            and "dead" not in (previous.get("conditions") or {})
-        )
-        if not newly_dead:
-            continue
-        dead_uids.add(uid)
-        lost = sorted(attuned_targets(previous) - attuned_targets(canonical))
-        events.extend(
-            {"type": "unattune_item", "item_ref": ref.split("@", 1)[0],
-             "instance_id": ref.split("@", 1)[1] if "@" in ref else "",
-             "reason": "death"}
-            for ref in lost
-        )
-        # 契约刃同样在死亡时结束。reducer 已经把状态清掉了，这条只是补进
-        # ledger：没有它，日志里查不到"为什么这一击不再用魅力"。
-        if pact_weapon_ref(previous) and not pact_weapon_ref(canonical):
-            events.append({
-                "type": "dnd2024.pact_weapon.ended",
-                "actor_id": _player_actor(uid),
-                "reason": "death",
-            })
-    return events, dead_uids
-
-
-def _retry_with_recorded_derived_events(
-    batch: dict[str, Any], ledger: list[dict[str, Any]],
-) -> dict[str, Any]:
-    """Restore reducer-derived events on a retry of the resolved batch.
-
-    apply_batch appends derived events (scene objects, death cleanups) after
-    the resolved batch and records the boundary in ``derived_events_from``.
-    Only a retry that reproduces the whole submitted prefix may be padded back
-    to the ledger entry; a truncated ordinary batch must still hit the normal
-    event-content conflict check.
-    """
-
-    incoming = batch.get("events")
-    batch_id = str(batch.get("batch_id") or "")
-    if not isinstance(incoming, list) or not batch_id:
-        return batch
-    for entry in ledger:
-        if not isinstance(entry, dict) or str(entry.get("batch_id") or "") != batch_id:
-            continue
-        recorded = entry.get("events")
-        boundary = entry.get("derived_events_from")
-        if (
-            isinstance(recorded, list)
-            and isinstance(boundary, int)
-            and not isinstance(boundary, bool)
-            and 0 < boundary <= len(recorded)
-            and len(recorded) > boundary
-            and incoming == recorded[:boundary]
-        ):
-            return {**batch, "events": recorded}
-        return batch
-    return batch
 
 
 @dataclass(slots=True)
@@ -810,7 +740,7 @@ class Dnd2024CombatEngine(
         recorded_ledger = ruleset_runtime.event_ledger(instance)
         updated, ledger, duplicate = apply_event_batch(
             snapshot, recorded_ledger,
-            _retry_with_recorded_derived_events(batch, recorded_ledger),
+            retry_with_recorded_derived_events(batch, recorded_ledger),
             self._reduce_event,
         )
         result_batch = deepcopy(batch)
@@ -824,7 +754,7 @@ class Dnd2024CombatEngine(
                 # Internal replay boundary; never expose it on the API result.
                 result_batch.pop("derived_events_from", None)
         else:
-            derived, dead_uids = _death_attunement_events(
+            derived, dead_uids = death_attunement_events(
                 before_characters, updated["characters"],
             )
             emitted = updated.pop("emitted_events", None)

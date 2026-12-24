@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.engine.modules import ruleset_runtime
 from src.engine.persona_profile import PROFILE_FIELDS
-from src.webui.character_card_projection import dedupe_cards
+from src.webui.character_card_projection import dedupe_cards, stamp_card_activity
 from src.engine import module_hooks
 from src.webui.character_contracts import MAX_BIO_CHARS
 from src.webui.character_sheet_authority import adopt_requires_gm_failure
@@ -90,6 +90,18 @@ def carry_narrative_fields(
     portrait = source.get("portrait")
     if isinstance(portrait, dict) and portrait:
         normalized["portrait"] = deepcopy(portrait)
+    return normalized
+
+
+def carry_seat_creation_fields(
+    source: dict[str, Any],
+    normalized: dict[str, Any],
+) -> dict[str, Any]:
+    """Keep create-time controller fields that ruleset normalization drops."""
+    if isinstance(source, dict) and isinstance(normalized, dict):
+        for key in ("control", "ai_seat"):
+            if key in source:
+                normalized[key] = deepcopy(source[key])
     return normalized
 
 
@@ -576,6 +588,7 @@ def update_character_card_profile(
             return _failure(exc.code, str(exc))
         updated["id"] = card_id
         updated["schema_version"] = max(2, int(card.get("schema_version", 2) or 2))
+        stamp_card_activity(updated, previous=card)
         cards[index] = updated
         dependencies.write_cards(cards)
         return {"ok": True, "card": deepcopy(updated)}

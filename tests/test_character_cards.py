@@ -419,10 +419,11 @@ def test_host_shared_cards_visible_in_shareable_library_and_ruleset_toggle(tmp_p
 
 def test_card_writes_record_created_and_updated_timestamps(tmp_path, monkeypatch):
     import json
+    from src.webui import character_card_projection as projection
     from src.webui.services import character_cards as cc
 
     stamps = iter([1_700_000_000_000, 1_700_000_001_000, 1_700_000_002_000, 1_700_000_003_000])
-    monkeypatch.setattr(cc, "_now_ms", lambda: next(stamps))
+    monkeypatch.setattr(projection, "card_now_ms", lambda: next(stamps))
     cards_path = tmp_path / "cards.json"
     dependencies = cc.CharacterCardDependencies(cards_path=cards_path)
 
@@ -443,3 +444,19 @@ def test_card_writes_record_created_and_updated_timestamps(tmp_path, monkeypatch
     assert len(rows) == 1
     assert rows[0]["created_at"] == 1_700_000_000_000
     assert rows[0]["updated_at"] == 1_700_000_002_000
+
+
+def test_card_save_ignores_client_supplied_timestamps(tmp_path, monkeypatch):
+    from src.webui import character_card_projection as projection
+    from src.webui.services import character_cards as cc
+
+    monkeypatch.setattr(projection, "card_now_ms", lambda: 1_800_000_000_000)
+    cards_path = tmp_path / "cards.json"
+    dependencies = cc.CharacterCardDependencies(cards_path=cards_path)
+    saved = cc.save_character_card(
+        dependencies,
+        {"id": "c2", "character_name": "Forger", "created_at": 1, "updated_at": 999_999_999_999_999},
+    )
+    assert saved["ok"] is True
+    assert saved["card"]["created_at"] == 1_800_000_000_000
+    assert saved["card"]["updated_at"] == 1_800_000_000_000

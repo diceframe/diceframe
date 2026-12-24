@@ -55,6 +55,21 @@ function draftBoolean(key: string): boolean {
 function setDraftField(key: string, value: unknown) {
   if (editing.value) editing.value[key] = value
 }
+
+function setDraftNumber(key: string, value: unknown) {
+  if (!editing.value) return
+  if (typeof value === 'number') {
+    editing.value[key] = value
+    return
+  }
+  const text = String(value ?? '').trim()
+  if (!text) {
+    editing.value[key] = ''
+    return
+  }
+  const parsed = Number(text)
+  editing.value[key] = Number.isFinite(parsed) ? parsed : text
+}
 </script>
 
 <template>
@@ -191,7 +206,7 @@ function setDraftField(key: string, value: unknown) {
                     type="number"
                     class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
                     :model-value="draftNumber('order')"
-                    @update:model-value="setDraftField('order', $event)"
+                    @update:model-value="setDraftNumber('order', $event)"
                   />
                 </template>
               </DfField>
@@ -203,7 +218,7 @@ function setDraftField(key: string, value: unknown) {
                     type="number"
                     class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
                     :model-value="draftNumber('priority')"
-                    @update:model-value="setDraftField('priority', $event)"
+                    @update:model-value="setDraftNumber('priority', $event)"
                   />
                 </template>
               </DfField>
@@ -215,7 +230,7 @@ function setDraftField(key: string, value: unknown) {
                     type="number"
                     class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
                     :model-value="draftNumber('probability')"
-                    @update:model-value="setDraftField('probability', $event)"
+                    @update:model-value="setDraftNumber('probability', $event)"
                   />
                 </template>
               </DfField>
@@ -227,7 +242,7 @@ function setDraftField(key: string, value: unknown) {
                     type="number"
                     class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
                     :model-value="draftNumber('scan_depth')"
-                    @update:model-value="setDraftField('scan_depth', $event)"
+                    @update:model-value="setDraftNumber('scan_depth', $event)"
                   />
                 </template>
               </DfField>
@@ -239,7 +254,7 @@ function setDraftField(key: string, value: unknown) {
                     type="number"
                     class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
                     :model-value="draftNumber('sticky')"
-                    @update:model-value="setDraftField('sticky', $event)"
+                    @update:model-value="setDraftNumber('sticky', $event)"
                   />
                 </template>
               </DfField>
@@ -251,7 +266,7 @@ function setDraftField(key: string, value: unknown) {
                     type="number"
                     class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
                     :model-value="draftNumber('cooldown')"
-                    @update:model-value="setDraftField('cooldown', $event)"
+                    @update:model-value="setDraftNumber('cooldown', $event)"
                   />
                 </template>
               </DfField>

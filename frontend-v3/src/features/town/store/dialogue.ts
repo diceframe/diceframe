@@ -1,3 +1,4 @@
+import { speechLocale } from '@/i18n/speechLocale'
 import { ref } from 'vue'
 import type { AppLocale } from '@/lib/i18n'
 import {
@@ -302,7 +303,7 @@ export function createDialogue(deps: DialogueDeps) {
     try {
       window.speechSynthesis.cancel()
       const utter = new SpeechSynthesisUtterance(text.replace(/["“”]/g, ''))
-      utter.lang = deps.locale.value === 'zh-CN' ? 'zh-CN' : 'en-US'
+      utter.lang = speechLocale(deps.locale.value)
       utter.rate = 1.02
       window.speechSynthesis.speak(utter)
     } catch {

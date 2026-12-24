@@ -194,7 +194,7 @@ watch(() => installTasks.completionTick, () => { if (!installTasks.hasRunning(['
         </p>
         <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('ttsLocalKokoroHint') }}</p>
       </div>
-      <DfButton size="xs" variant="ghost" :loading="busy === 'load'" @click="refresh">
+      <DfButton size="xs" variant="ghost" :loading="busy === 'load'" :title="t('refresh')" :aria-label="t('refresh')" @click="refresh">
         <RefreshCw class="h-3.5 w-3.5" />
       </DfButton>
     </div>

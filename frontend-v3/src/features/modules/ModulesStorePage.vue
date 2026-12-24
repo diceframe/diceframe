@@ -16,6 +16,7 @@ import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
+import { useModuleLocalImport } from './useModuleLocalImport'
 import { sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
@@ -49,10 +50,7 @@ const spotlightIndex = ref(0)
 const coverUrls = ref<Record<string, string>>({})
 
 // Local 2-step .dfplugin import modal
-const importOpen = ref(false)
-const importFile = ref<File | null>(null)
-const importPreview = ref<{ blockers: string[]; warnings: string[] } | null>(null)
-const importBusy = ref(false)
+const { importOpen, importFile, importPreview, importBusy, canCommitImport, onPickPackage, commitLocalPackage } = useModuleLocalImport({ onImported: () => loadAll() })
 const compendiumOpen = ref(false)
 
 const recoveryGame = computed(() => String(route.query.game || ''))
@@ -233,45 +231,6 @@ async function updateAll() {
   else toast.success(t('saved'))
 }
 
-async function onPickPackage(file: File | null) {
-  importFile.value = file
-  importPreview.value = null
-  if (!file) return
-  importBusy.value = true
-  try {
-    const form = new FormData()
-    form.append('file', file)
-    const res = await modulesFeatureApi.previewImport(form)
-    importPreview.value = { blockers: res.blockers || [], warnings: res.warnings || [] }
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    importBusy.value = false
-  }
-}
-
-async function commitLocalPackage() {
-  if (!importFile.value) return
-  importBusy.value = true
-  try {
-    const form = new FormData()
-    form.append('file', importFile.value)
-    const res = await modulesFeatureApi.importPackage(form)
-    importOpen.value = false
-    importFile.value = null
-    importPreview.value = null
-    if (res.id && res.enabled === false) {
-      const enableNow = await toast.confirm({ title: res.name || res.id, content: t('modInstallEnablePrompt', { name: res.name || res.id }) })
-      if (enableNow) await modulesFeatureApi.enable(res.id)
-    }
-    toast.success(t('importSuccess'))
-    await loadAll()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    importBusy.value = false
-  }
-}
 onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
 watch(() => installTasks.completionTick, () => { void loadAll() })
 </script>
@@ -481,7 +440,7 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
       </div>
       <template #footer>
         <DfButton variant="ghost" @click="importOpen = false">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="importBusy" :disabled="!importFile || Boolean(importPreview?.blockers.length)" @click="commitLocalPackage">
+        <DfButton variant="primary" :loading="importBusy" :disabled="!canCommitImport" @click="commitLocalPackage">
           {{ t('import') }}
         </DfButton>
       </template>

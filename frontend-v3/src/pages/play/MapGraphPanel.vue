@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Image as ImageIcon, LocateFixed, RefreshCw, Search } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import { hasAccessToken } from '@/api/client'
+import { errorMessage, hasAccessToken } from '@/api/client'
 import {
   mapApi,
   resolveMapBackgroundAsset,
@@ -13,6 +13,7 @@ import MapBackgroundSettingsModal from '@/features/map/MapBackgroundSettingsModa
 import MapGraph from '@/features/map/MapGraph.vue'
 import TravelPanel from '@/features/map/TravelPanel.vue'
 import type { MapData, MapLocation } from '@/features/map/types'
+import { requestTravelRefresh, travelRefreshSeq } from '@/features/map/travelRefresh'
 import { useAppLocale } from '@/lib/i18n'
 import { useGamesStore } from '@/stores/useGamesStore'
 
@@ -38,8 +39,10 @@ const { t } = useAppLocale()
 const graphRef = ref<InstanceType<typeof MapGraph> | null>(null)
 const loading = ref(false)
 const mapData = ref<MapData | null>(null)
+const mapError = ref('')
 const search = ref('')
 const selectedId = ref('')
+const followCurrent = ref(true)
 const bgModalOpen = ref(false)
 let requestSeq = 0
 
@@ -104,7 +107,9 @@ const connectedLocations = computed<MapLocation[]>(() => {
 })
 
 function selectLocation(loc: MapLocation) {
-  selectedId.value = locationId(loc)
+  const id = locationId(loc)
+  selectedId.value = id
+  followCurrent.value = id === String(mapData.value?.current_location_id || '')
 }
 
 function selectLocationByRef(refId: string) {
@@ -118,10 +123,12 @@ async function loadMap() {
   if (!key) {
     revokeMapBackgroundAsset(mapData.value)
     mapData.value = null
+    mapError.value = ''
     loading.value = false
     return
   }
   loading.value = true
+  mapError.value = ''
   try {
     const raw = await mapApi.fetchMap(key)
     const resolved = await resolveMapBackgroundAsset(raw)
@@ -131,19 +138,23 @@ async function loadMap() {
     }
     revokeMapBackgroundAsset(mapData.value)
     mapData.value = resolved
+    mapError.value = ''
     const preferred = String(resolved.current_location_id || '')
-    if (!resolved.locations?.some(l => locationId(l) === selectedId.value)) {
+    const exists = resolved.locations?.some(l => locationId(l) === selectedId.value)
+    if (!exists || followCurrent.value) {
       const cur = resolved.locations?.find(l => locationId(l) === preferred) || resolved.locations?.[0]
       selectedId.value = cur ? locationId(cur) : ''
     }
-  } catch {
-    if (seq === requestSeq) {
-      revokeMapBackgroundAsset(mapData.value)
-      mapData.value = null
-    }
+  } catch (cause) {
+    // Keep the last readable map and offer an in-place retry.
+    if (seq === requestSeq) mapError.value = errorMessage(cause)
   } finally {
     if (seq === requestSeq) loading.value = false
   }
+}
+
+function refreshMap() {
+  requestTravelRefresh()
 }
 
 async function onTraveled() {
@@ -151,8 +162,13 @@ async function onTraveled() {
   await loadMap()
 }
 
-watch(() => props.gameKey, () => { void loadMap() })
+watch(() => props.gameKey, () => {
+  followCurrent.value = true
+  selectedId.value = ''
+  void loadMap()
+})
 watch(() => props.currentScene, () => { if (props.gameKey) void loadMap() })
+watch(travelRefreshSeq, () => { if (props.gameKey) void loadMap() })
 onMounted(() => { void loadMap() })
 onBeforeUnmount(() => {
   requestSeq += 1
@@ -164,8 +180,8 @@ onBeforeUnmount(() => {
   <div :class="compact ? 'space-y-3' : 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start'">
     <!-- Main Graph Area -->
     <div class="space-y-2.5 min-w-0">
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="relative flex-1 min-w-[160px]">
+      <div class="flex items-center gap-2" :class="compact ? 'flex-nowrap' : 'flex-wrap'">
+        <div class="relative flex-1" :class="compact ? 'min-w-0' : 'min-w-[160px]'">
           <Search class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-muted)]" />
           <input
             v-model="search"
@@ -174,7 +190,7 @@ onBeforeUnmount(() => {
             class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-8 pr-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
           />
         </div>
-        <DfButton size="xs" variant="outline" :title="t('mapRecenterTitle')" @click="graphRef?.resetView(true)">
+        <DfButton size="xs" variant="outline" class="shrink-0" :title="t('mapRecenterTitle')" @click="graphRef?.resetView(true)">
           <LocateFixed class="h-3.5 w-3.5" />
           <span v-if="!compact">{{ t('mapRecenter') }}</span>
         </DfButton>
@@ -182,14 +198,26 @@ onBeforeUnmount(() => {
           v-if="effectiveIsGm && gameKey"
           size="xs"
           variant="outline"
+          class="shrink-0"
           :title="t('mapBackgroundManage')"
           @click="bgModalOpen = true"
         >
           <ImageIcon class="h-3.5 w-3.5" />
           <span v-if="!compact">{{ t('mapBackgroundManage') }}</span>
         </DfButton>
-        <DfButton size="xs" variant="ghost" :loading="loading" :title="t('refresh')" @click="loadMap">
+        <DfButton v-if="!compact" size="xs" variant="ghost" class="shrink-0" :loading="loading" :title="t('refresh')" @click="refreshMap">
           <RefreshCw class="h-3.5 w-3.5" />
+        </DfButton>
+      </div>
+
+      <div
+        v-if="mapError"
+        data-testid="map-error"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--danger-soft)] px-2.5 py-1.5 text-[11px] text-[var(--danger)]"
+      >
+        <span>{{ mapError }}</span>
+        <DfButton size="xs" variant="outline" :loading="loading" @click="refreshMap">
+          <span>{{ t('retry') }}</span>
         </DfButton>
       </div>
 

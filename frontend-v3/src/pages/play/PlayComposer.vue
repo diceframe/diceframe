@@ -21,11 +21,14 @@ import type { TableSurfaceProjection } from '@/api/types'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import {
   classifyRecoveryCode,
+  clearActionRecovery,
   useActionRecovery,
+  writeActionRecovery,
   type ActionRecoveryIdentity,
   type ActionRecoveryRecord,
 } from '@/features/play/recovery/useActionRecovery'
 import PlayPreviewBanner from './PlayPreviewBanner.vue'
+import { composerDraftKey, composerIdentityKey } from './composerDraft'
 import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { useVoiceInput } from '@/lib/voice'
@@ -113,12 +116,8 @@ const voice = useVoiceInput((transcript) => {
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${transcript}` : transcript
 })
 
-function draftStorageKey(key: string): string {
-  return `df_v3_action_draft_${key}`
-}
-
 watch(
-  () => [props.gameKey, props.actorId, props.roundNumber] as const,
+  () => [props.gameKey, props.runId, props.actorId, props.roundNumber] as const,
   ([key]) => {
     if (!key) {
       draft.value = ''
@@ -130,7 +129,7 @@ watch(
       return
     }
     try {
-      draft.value = localStorage.getItem(draftStorageKey(key)) || ''
+      draft.value = localStorage.getItem(composerDraftKey(recoveryIdentity.value)) || ''
     } catch {
       draft.value = ''
     }
@@ -140,9 +139,10 @@ watch(
 
 watch(draft, (val) => {
   if (!props.gameKey) return
+  const key = composerDraftKey(recoveryIdentity.value)
   try {
-    if (val) localStorage.setItem(draftStorageKey(props.gameKey), val)
-    else localStorage.removeItem(draftStorageKey(props.gameKey))
+    if (val) localStorage.setItem(key, val)
+    else localStorage.removeItem(key)
   } catch { /* ignore */ }
   if (recovery.value) {
     saveRecovery(val, recovery.value)
@@ -187,29 +187,50 @@ const handCards = computed<HandCardItem[]>(() => {
   ]
 })
 
+function removeDraftStorage(identity: ActionRecoveryIdentity) {
+  const key = composerDraftKey(identity)
+  if (!key) return
+  try { localStorage.removeItem(key) } catch { /* ignore */ }
+}
 function clearDraftAndRecovery() {
-  draft.value = ''
-  selectedSkill.value = ''
-  clearRecovery()
-  if (props.gameKey) {
-    try { localStorage.removeItem(draftStorageKey(props.gameKey)) } catch { /* ignore */ }
-  }
+  draft.value = ''; selectedSkill.value = ''; clearRecovery(); removeDraftStorage(recoveryIdentity.value)
+}
+function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
+  const same = composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)
+  clearActionRecovery(submittedIdentity); removeDraftStorage(submittedIdentity)
+  if (!same) return
+  dismissFirstTurnTip()
+  if (draft.value === submittedText) clearDraftAndRecovery()
+  else saveRecovery(draft.value, recovery.value)
+}
+function settleSubmittedFailure(submittedIdentity: ActionRecoveryIdentity, submittedText: string, record: ActionRecoveryRecord) {
+  if (composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)) saveRecovery(submittedText, record)
+  else writeActionRecovery(submittedIdentity, submittedText, record)
 }
 
 async function send() {
   const val = draft.value.trim()
   if (!val || inputDisabled.value) return
+  const submittedIdentity: ActionRecoveryIdentity = { ...recoveryIdentity.value }
+  const submittedText = val
+  const selectedSkillAtSend = selectedSkill.value || undefined
 
   // P1-08: Combat mode submits authoritative `combat.message` through the shared gameplay pipeline
   if (props.combatActive) {
     if (!props.combatSubmitHandler) return
     localBusy.value = true
-    clearRecovery()
     try {
       const result = await props.combatSubmitHandler(val)
       if (result.ok) {
-        dismissFirstTurnTip()
-        clearDraftAndRecovery()
+        settleSubmittedSuccess(submittedIdentity, submittedText)
+      } else {
+        const code = classifyRecoveryCode(result.code)
+        settleSubmittedFailure(submittedIdentity, submittedText, {
+          code,
+          message: result.message || t('requestFailed'),
+          kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
+          createdAt: Date.now(),
+        })
       }
     } finally {
       localBusy.value = false
@@ -220,12 +241,10 @@ async function send() {
   // P0-12: NEVER clear draft synchronously; clear ONLY after confirmed success!
   if (props.submitHandler) {
     localBusy.value = true
-    clearRecovery()
     try {
-      const result = await props.submitHandler(val, selectedSkill.value || undefined)
+      const result = await props.submitHandler(val, selectedSkillAtSend)
       if (result.ok) {
-        dismissFirstTurnTip()
-        clearDraftAndRecovery()
+        settleSubmittedSuccess(submittedIdentity, submittedText)
       } else {
         const code = classifyRecoveryCode(result.code)
         const rec: ActionRecoveryRecord = {
@@ -234,7 +253,7 @@ async function send() {
           kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
           createdAt: Date.now(),
         }
-        saveRecovery(val, rec)
+        settleSubmittedFailure(submittedIdentity, submittedText, rec)
       }
     } finally {
       localBusy.value = false
@@ -243,7 +262,7 @@ async function send() {
   }
 
   dismissFirstTurnTip()
-  emit('submit', val, selectedSkill.value || undefined)
+  emit('submit', val, selectedSkillAtSend)
 }
 
 function handleRecoveryRefresh() {

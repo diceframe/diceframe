@@ -821,6 +821,44 @@ def test_transfer_can_be_answered_outside_active_combat() -> None:
     assert _canonical(instance, "ally")["heroic_inspiration"]["granted"] is True
 
 
+def test_new_combat_start_carries_only_the_long_rest_transfer() -> None:
+    runtime = Dnd2024Runtime()
+    # A real combat.started batch (the fresh encounter has no inspiration, so
+    # no initiative reroll window pauses it).
+    fresh_engine, fresh_instance = _instance()
+    batch = _start(fresh_engine, fresh_instance)
+
+    engine, instance = _instance()
+    engine.initialize_state(instance)
+    _with_ally(engine, instance)
+    _grant(instance, "gm")
+    decision = _register_transfer(runtime, instance, operation_id="op-carry")
+    assert decision is not None
+    state = ruleset_runtime.state(instance)
+    state["combat"]["pending_decisions"].append({
+        "decision_id": "attack-window:old-encounter",
+        "kind": "heroic_inspiration_reroll",
+        "surface": "attack_check",
+        "roll_id": "attack-1",
+    })
+    applied = engine.apply_batch(instance, batch)
+    assert applied["applied"] is True
+    pending = ruleset_runtime.state(instance)["combat"]["pending_decisions"]
+    assert pending == [decision]
+    replayed = engine.apply_batch(instance, batch)
+    assert replayed["duplicate"] is True
+    assert ruleset_runtime.state(instance)["combat"]["pending_decisions"] == [decision]
+
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, decision, "ally"),
+        SequenceRng([]),
+    )
+    assert _of_type(decided, "dnd2024.heroic_inspiration.changed")
+    assert _canonical(instance, "ally")["heroic_inspiration"]["granted"] is True
+    assert not _transfer_pending(instance)
+
+
 def test_concentration_save_window_rerolls_failed_save_and_keeps_bless() -> None:
     engine, instance = _preset_instance("kindly_bulwark")
     _start(engine, instance)

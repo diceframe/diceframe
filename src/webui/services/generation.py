@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from src.engine.language import DEFAULT_LANGUAGE, normalize_language
+from src.engine.language import DEFAULT_LANGUAGE, language_name, normalize_language
 from src.generation import creator
 from src.llm.openai_responses import OpenAIResponsesTransport, responses_url
 from src.llm.openai_transport import OpenAIChatTransport
@@ -387,21 +387,19 @@ async def generate_character(
     prompt: str,
     game_key: str = "",
     rule_id: str = "",
-    language: str = DEFAULT_LANGUAGE,
+    language: str = "",
 ) -> dict[str, Any]:
     """使用 AI 根据用户描述生成角色卡。"""
-    if config_error := dependencies.llm_configuration_error(language):
-        return config_error
     try:
-        resolved_language = normalize_language(language)
+        inst = dependencies.get_instance(dependencies.parse_game_key(game_key)) if game_key else None
+        resolved_language = normalize_language(
+            str(language or "").strip() or getattr(inst, "language", DEFAULT_LANGUAGE)
+        )
+        if config_error := dependencies.llm_configuration_error(resolved_language):
+            return config_error
         rule = dependencies.load_rule_by_id(rule_id, resolved_language)
-        if game_key:
-            inst = dependencies.get_instance(
-                dependencies.parse_game_key(game_key)
-            )
-            if inst:
-                resolved_language = normalize_language(language or getattr(inst, "language", DEFAULT_LANGUAGE))
-                rule = rule or dependencies.load_rule_for_game(inst)
+        if rule is None and inst:
+            rule = dependencies.load_rule_for_game(inst)
         data = await creator.generate_character(
             dependencies.llm_client,
             prompt,
@@ -432,11 +430,7 @@ async def generate_text(
     if llm_client is None:
         return {"ok": False, "error": t("webui.services.generation.llm_client_uninitialized"), "error_code": "generation_llm_client_uninitialized"}
     language = normalize_language(language)
-    system = system_hint or (
-        "You are a TRPG character and setting assistant. Answer briefly and practically in natural English. Do not output JSON."
-        if language == "en"
-        else "你是一个TRPG角色设定助手。根据用户描述，生成简短实用的回答。不要输出JSON，直接输出文字。"
-    )
+    system = system_hint or t("webui.services.generation.text_prompt", language, target=language_name(language))
     try:
         response = await llm_client.call(
             system_prompt=system,

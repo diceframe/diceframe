@@ -6,6 +6,9 @@ from copy import deepcopy
 from typing import Any
 
 import src.rulesets.dnd2024.encounters.rhythm as rhythm
+from src.rulesets.dnd2024.character.heroic_inspiration import (
+    carry_over_pending_decisions,
+)
 
 from src.rulesets.events import EventBatchError
 
@@ -94,6 +97,8 @@ def _reduce_combat_started(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     state = snapshot["ruleset_state"]
+    previous_combat = state.get("combat")
+    carried_pending = carry_over_pending_decisions(previous_combat)
     state["combat"] = {
         "status": "active", "round": event["round"], "turn_index": int(event.get("turn_index", 0)),
         "initiative": deepcopy(event["initiative"]),
@@ -105,7 +110,7 @@ def _reduce_combat_started(
         "enemies": deepcopy(event["enemies"]),
         "positions": deepcopy(event["positions"]),
         "economy": deepcopy(event["economy"]),
-        "pending_decisions": [], "position_mode": event["position_mode"],
+        "pending_decisions": carried_pending, "position_mode": event["position_mode"],
         "reactions": deepcopy(event["reactions"]),
         "feature_usage": {},
         # Reckless 的"本回合第一次攻击"计数与 Studied Attacks 的目标

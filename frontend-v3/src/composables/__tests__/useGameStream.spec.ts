@@ -226,4 +226,24 @@ describe('useGameStream', () => {
 
     wrapper.unmount()
   })
+  it('never opens a late connection after the page unmounted', async () => {
+    const openSource = vi.fn().mockResolvedValue(new FakeEventSource())
+    const { wrapper, streamApi } = mountStream({ onRefresh: vi.fn(), openSource })
+    wrapper.unmount()
+    await streamApi.connectStream()
+    expect(openSource).not.toHaveBeenCalled()
+  })
+
+  it('closes a source that resolves after unmount', async () => {
+    let resolveSource!: (value: FakeEventSource) => void
+    const openSource = vi.fn().mockImplementation(() => new Promise<FakeEventSource>((resolve) => { resolveSource = resolve }))
+    const { wrapper, streamApi } = mountStream({ onRefresh: vi.fn(), openSource })
+    const connecting = streamApi.connectStream()
+    wrapper.unmount()
+    const fakeEs = new FakeEventSource()
+    resolveSource(fakeEs)
+    await connecting
+    expect(openSource).toHaveBeenCalledTimes(1)
+    expect(fakeEs.closed).toBe(true)
+  })
 })

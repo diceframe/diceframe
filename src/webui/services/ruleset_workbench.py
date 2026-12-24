@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.contracts import LiveAdvancementTransactionRuntime
+from src.webui.character_card_projection import stamp_card_activity
 from src.webui.ruleset_draft_validation import validate_draft_shape
 
 if TYPE_CHECKING:
@@ -349,6 +350,7 @@ def _commit_card(
         updated["ruleset_workbench_operations"] = operations[
             -_MAX_WORKBENCH_OPERATIONS:
         ]
+        stamp_card_activity(updated, previous=card)
         cards[index] = updated
         dependencies.write_cards(cards)
         return envelope

@@ -5,47 +5,63 @@ import type { CreateDraftData } from '@/features/create/createDraftStorage'
 import { useCreateWizardDraftGuard } from './useCreateWizardGuard'
 import type { CreateWizardState } from './useCreateWizardState'
 
+export interface CreateWizardDraftField {
+  read: () => unknown
+  write: (value: unknown) => void
+}
+
+function refField<T>(ref: { value: T }): CreateWizardDraftField {
+  return {
+    read: () => ref.value,
+    write: (value: unknown) => { ref.value = value as T },
+  }
+}
+
+export function createWizardFields(state: CreateWizardState): CreateWizardDraftField[] {
+  return [
+    refField(state.step),
+    refField(state.launchMode),
+    refField(state.selectedWorldId),
+    refField(state.adventureWorldId),
+    refField(state.templateWorldName),
+    refField(state.templateWorldDesc),
+    refField(state.customWorldName),
+    refField(state.customWorldDesc),
+    refField(state.generatedWorldId),
+    refField(state.adventureSelectedKey),
+    refField(state.adventureWorldName),
+    refField(state.adventureWorldDesc),
+    refField(state.selectedRuleId),
+    refField(state.lorebookPolicy),
+    refField(state.selectedLorebookIds),
+    refField(state.excludedDefaultLorebookIds),
+    refField(state.gameLanguage),
+    refField(state.difficulty),
+    refField(state.narrativePerspective),
+    refField(state.storyMode),
+    refField(state.gmStyleFollowWorld),
+    refField(state.gmTone),
+    refField(state.gmVerbosity),
+    refField(state.gmPace),
+    refField(state.gmCustomInstructions),
+    refField(state.advancementMode),
+    refField(state.advancementAuthority),
+    refField(state.soloMode),
+    refField(state.openRoom),
+    refField(state.roomPassword),
+    refField(state.mapBackgroundChoice),
+    refField(state.mapBackgroundFileName),
+    refField(state.coverFileName),
+    refField(state.importEmbeddedLore),
+    refField(state.party),
+    refField(state.aiSeed),
+    refField(state.seedCode),
+    refField(state.bindQqGroup),
+  ]
+}
+
 export function buildCreateWizardSnapshot(state: CreateWizardState): string {
-  return JSON.stringify([
-    state.step.value,
-    state.launchMode.value,
-    state.selectedWorldId.value,
-    state.adventureWorldId.value,
-    state.templateWorldName.value,
-    state.templateWorldDesc.value,
-    state.customWorldName.value,
-    state.customWorldDesc.value,
-    state.generatedWorldId.value,
-    state.adventureSelectedKey.value,
-    state.adventureWorldName.value,
-    state.adventureWorldDesc.value,
-    state.selectedRuleId.value,
-    state.lorebookPolicy.value,
-    state.selectedLorebookIds.value,
-    state.excludedDefaultLorebookIds.value,
-    state.gameLanguage.value,
-    state.difficulty.value,
-    state.narrativePerspective.value,
-    state.storyMode.value,
-    state.gmStyleFollowWorld.value,
-    state.gmTone.value,
-    state.gmVerbosity.value,
-    state.gmPace.value,
-    state.gmCustomInstructions.value,
-    state.advancementMode.value,
-    state.advancementAuthority.value,
-    state.soloMode.value,
-    state.openRoom.value,
-    state.roomPassword.value,
-    state.mapBackgroundChoice.value,
-    state.mapBackgroundFileName.value,
-    state.coverFileName.value,
-    state.importEmbeddedLore.value,
-    state.party.value,
-    state.aiSeed.value,
-    state.seedCode.value,
-    state.bindQqGroup.value,
-  ])
+  return JSON.stringify(createWizardFields(state).map(field => field.read()))
 }
 
 export interface CreateWizardDraftHooks {
@@ -55,19 +71,25 @@ export interface CreateWizardDraftHooks {
 
 export function useCreateWizardDraft(state: CreateWizardState, hooks: CreateWizardDraftHooks) {
   const settingsStore = useSettingsStore()
-  const wizardDraftGuard = useCreateWizardDraftGuard(() => buildCreateWizardSnapshot(state), state.catalogueReady)
+  const wizardDraftGuard = useCreateWizardDraftGuard(
+    () => buildCreateWizardSnapshot(state),
+    state.catalogueSettled,
+    createWizardFields(state),
+  )
 
   function applyGameDefaultsFromSettings() {
-    applyGameDefaultsConfig(settingsStore.config.game_defaults as Record<string, unknown> | undefined, {
-      narrativePerspective: state.narrativePerspective,
-      storyMode: state.storyMode,
-      gmStyleFollowWorld: state.gmStyleFollowWorld,
-      gmTone: state.gmTone,
-      gmVerbosity: state.gmVerbosity,
-      gmPace: state.gmPace,
-      gmCustomInstructions: state.gmCustomInstructions,
-      advancementMode: state.advancementMode,
-      advancementAuthority: state.advancementAuthority,
+    wizardDraftGuard.autoFill(() => {
+      applyGameDefaultsConfig(settingsStore.config.game_defaults as Record<string, unknown> | undefined, {
+        narrativePerspective: state.narrativePerspective,
+        storyMode: state.storyMode,
+        gmStyleFollowWorld: state.gmStyleFollowWorld,
+        gmTone: state.gmTone,
+        gmVerbosity: state.gmVerbosity,
+        gmPace: state.gmPace,
+        gmCustomInstructions: state.gmCustomInstructions,
+        advancementMode: state.advancementMode,
+        advancementAuthority: state.advancementAuthority,
+      })
     })
   }
 
@@ -104,6 +126,7 @@ export function useCreateWizardDraft(state: CreateWizardState, hooks: CreateWiza
       restoreAdventureKey: key => state.adventureSelection.restoreSelection(key),
       syncPartyControls: hooks.syncPartyControls,
     })
+    wizardDraftGuard.captureBaseline()
   }
 
   watch(

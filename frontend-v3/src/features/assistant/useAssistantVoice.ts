@@ -1,3 +1,4 @@
+import { speechLocale } from '@/i18n/speechLocale'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { transcribeAssistantAudio } from './api'
 import { useSettingsStore } from '@/stores/useSettingsStore'
@@ -33,15 +34,6 @@ function recognitionCtor(): RecognitionCtor | null {
     webkitSpeechRecognition?: RecognitionCtor
   }
   return scope.SpeechRecognition || scope.webkitSpeechRecognition || null
-}
-
-function asrLanguageFor(locale: string): string {
-  const raw = String(locale || '').trim().toLowerCase()
-  if (raw.startsWith('zh')) return 'zh-CN'
-  if (raw.startsWith('ja')) return 'ja-JP'
-  if (raw.startsWith('de')) return 'de-DE'
-  if (raw.startsWith('ru')) return 'ru-RU'
-  return 'en-US'
 }
 
 export function useAssistantVoice(onTranscript: (text: string) => void) {
@@ -97,7 +89,7 @@ export function useAssistantVoice(onTranscript: (text: string) => void) {
     }
     const generation = ++voiceGeneration
     const session = new Ctor()
-    session.lang = asrLanguageFor(locale)
+    session.lang = speechLocale(locale)
     session.continuous = false
     session.interimResults = true
     session.onresult = (event) => {
@@ -162,7 +154,7 @@ export function useAssistantVoice(onTranscript: (text: string) => void) {
         transcribing.value = true
         try {
           const blob = new Blob(audioChunks, { type: rec.mimeType || 'audio/webm' })
-          const text = await transcribeAssistantAudio(blob, asrLanguageFor(locale))
+          const text = await transcribeAssistantAudio(blob, speechLocale(locale))
           if (generation === voiceGeneration && text) onTranscript(text)
         } catch (err) {
           if (generation === voiceGeneration) {

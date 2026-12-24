@@ -243,7 +243,7 @@ onMounted(() => void loadGamesAndScenes())
         <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-3">
           <div class="flex items-center justify-between">
             <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--accent-strong)]">{{ t('tacticalGridType') }}</h2>
-            <DfButton size="xs" variant="ghost" :loading="loading" @click="loadTacticalScene(activeScene?.canonical_id)">
+            <DfButton size="xs" variant="ghost" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="loadTacticalScene(activeScene?.canonical_id)">
               <RefreshCw class="h-3.5 w-3.5" />
             </DfButton>
           </div>
@@ -272,7 +272,7 @@ onMounted(() => void loadGamesAndScenes())
                 @update:model-value="(v) => { newDoorKind = Number(v) }"
               />
             </div>
-            <DfButton size="xs" variant="outline" :disabled="!activeScene" :loading="busy" @click="addDoorPlaceable">
+            <DfButton size="xs" variant="outline" :disabled="!activeScene" :loading="busy" :title="t('tacticalAddDoor')" :aria-label="t('tacticalAddDoor')" @click="addDoorPlaceable">
               <Plus class="h-3.5 w-3.5" />
             </DfButton>
           </div>
@@ -283,7 +283,7 @@ onMounted(() => void loadGamesAndScenes())
               :placeholder="t('tacticalAddNote')"
               class="flex-1 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs"
             >
-            <DfButton size="xs" variant="outline" :disabled="!activeScene" :loading="busy" @click="addNotePlaceable">
+            <DfButton size="xs" variant="outline" :disabled="!activeScene" :loading="busy" :title="t('tacticalAddNote')" :aria-label="t('tacticalAddNote')" @click="addNotePlaceable">
               <MapPin class="h-3.5 w-3.5" />
             </DfButton>
           </div>

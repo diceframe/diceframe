@@ -55,7 +55,7 @@ The legacy `frontend-v2/` catalog and `source-review.json` described below remai
 
 `src/localization/registry.json` declares each language's `core`/`community` tier, `active`/`paused` status and consenting maintainers. Empty community maintainer lists mean volunteers are welcome; existing catalogs remain active as an accepted baseline. A maintainer is listed only with their consent. New community languages need a volunteer, fallback verification and an integration PR.
 
-Missing central UI keys fall back to English. Community translations are checked against the English source fingerprints in `frontend-v2/src/i18n/source-review.json`. If English changes, the old translation stops overriding it until a volunteer reviews and updates that key. A release does not wait for complete community coverage.
+Missing central UI keys fall back to English. Community translations are checked against the English source fingerprints in `frontend-v3/src/i18n/source-review.json`. If English changes, the old translation stops overriding it until a volunteer reviews and updates that key. A release does not wait for complete community coverage.
 
 Set a community language to `paused` when its continued maintenance or correctness cannot be established. It disappears from UI-language pickers; an existing saved UI preference displays English. Its locale ID remains known for games, content, filters and save loading. Reactivating the catalog restores reviewed translations. Pausing does not rename content, convert mechanics or change the language requested for AI GM narration.
 
@@ -77,7 +77,7 @@ To accept a batch: review (and rewrite if needed) each line, copy the accepted v
 `src/i18n/messages/<locale>.ts`, then record the review for exactly those keys with `npm run locales:review`.
 ## Contributor workflow
 
-1. **Default V3 frontend**: update `frontend-v3/src/i18n/locales/<locale>.json` (preserving interpolation parameters, protocol tags, and canonical identities), then run `cd frontend-v3 && npm run check`.
+1. **Default V3 frontend**: update `frontend-v3/src/i18n/locales/<locale>.json` (preserving interpolation parameters, protocol tags, and canonical identities), then record only the reviewed keys with `npm run locales:review -- --locale de --keys <key>` from `frontend-v3` and run `npm run check`. Untranslated entries can be omitted.
 2. **Frozen legacy V2 snapshot** (compatibility maintenance only): update `frontend-v2/src/i18n/messages/<locale>.ts`, review any changed English sources, and record only reviewed keys:
 
    ```bash

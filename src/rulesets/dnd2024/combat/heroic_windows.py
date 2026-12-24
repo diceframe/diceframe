@@ -404,6 +404,14 @@ class CombatHeroicInspirationMixin:
             raise CombatIntentError(
                 t("rulesets.dnd2024.combat.engine.heroic_inspiration_transfer_owner_only")
             )
+        option = str(_intent_field(intent, "option") or "")
+        if option == "decline":
+            return
+        eligible = {str(item) for item in decision.get("eligible_target_ids") or []}
+        if not option or option not in eligible:
+            raise CombatIntentError(
+                t("rulesets.dnd2024.combat.engine.heroic_inspiration_transfer_target_invalid")
+            )
 
     def _heroic_transfer_action(
         self, instance: Any, actor_id: str, actions: list[dict[str, Any]],

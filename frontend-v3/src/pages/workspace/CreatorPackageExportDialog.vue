@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { CheckCircle2, Package } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
@@ -12,7 +12,7 @@ import SubmissionWizard from './SubmissionWizard.vue'
 import { catalogApi, charactersApi, lorebookApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { downloadBlob } from '@/lib/browser'
-import { useAppLocale } from '@/lib/i18n'
+import { LOCALE_OPTIONS, useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { CONTENT_PACK_ID_PATTERN } from './creatorTemplates'
 
@@ -21,14 +21,6 @@ const emit = defineEmits<{ close: [] }>()
 
 const { locale, t } = useAppLocale()
 const toast = useToastStore()
-
-const LOCALE_OPTIONS = [
-  { tag: 'zh-CN', label: '中文' },
-  { tag: 'en', label: 'English' },
-  { tag: 'ja', label: '日本語' },
-  { tag: 'de', label: 'Deutsch' },
-  { tag: 'ru', label: 'Русский' },
-] as const
 
 const loading = ref(false)
 const busy = ref(false)
@@ -56,7 +48,8 @@ const books = ref<Array<Record<string, unknown>>>([])
 const cards = ref<Array<Record<string, unknown>>>([])
 const exported = ref<{ id: string; version: string; fileName: string; source: boolean } | null>(null)
 
-const exportLanguage = computed(() => (locale.value.startsWith('zh') ? 'zh-CN' : 'en'))
+const exportLanguage = ref<string>(locale.value)
+const exportOptions = computed(() => LOCALE_OPTIONS.filter(option => supportedLocales.value.includes(option.value)))
 
 function adventureKey(item: Record<string, unknown>): string {
   const sourceKind = String(item.source_kind || (item.custom ? 'user' : 'builtin'))
@@ -91,6 +84,7 @@ function toggleLocale(tag: string) {
   if (supportedLocales.value.includes(tag)) {
     if (supportedLocales.value.length > 1) {
       supportedLocales.value = supportedLocales.value.filter(item => item !== tag)
+      if (exportLanguage.value === tag) exportLanguage.value = supportedLocales.value[0]!
     }
   } else {
     supportedLocales.value = [...supportedLocales.value, tag]
@@ -179,12 +173,11 @@ watch(() => props.open, (isOpen) => {
   if (isOpen) {
     exported.value = null
     errorText.value = ''
-    const defaultLoc = LOCALE_OPTIONS.some(o => o.tag === locale.value) ? locale.value : 'zh-CN'
-    supportedLocales.value = [defaultLoc]
+    exportLanguage.value = locale.value
+    supportedLocales.value = [locale.value]
     void loadResources()
   }
-})
-onMounted(() => { if (props.open) void loadResources() })
+}, { immediate: true })
 </script>
 
 <template>
@@ -298,15 +291,21 @@ onMounted(() => { if (props.open) void loadResources() })
 
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-2.5">
           <div class="flex flex-wrap gap-2">
-            <label v-for="opt in LOCALE_OPTIONS" :key="opt.tag" class="inline-flex items-center gap-1 cursor-pointer">
+            <label v-for="opt in LOCALE_OPTIONS" :key="opt.value" class="inline-flex items-center gap-1 cursor-pointer">
               <DfSwitch
-                :model-value="supportedLocales.includes(opt.tag)"
+                :model-value="supportedLocales.includes(opt.value)"
                 :label="opt.label"
-                @update:model-value="toggleLocale(opt.tag)"
+                @update:model-value="toggleLocale(opt.value)"
               />
               <span>{{ opt.label }}</span>
             </label>
           </div>
+          <label class="flex items-center gap-2">
+            <span>{{ t('creatorDefaultLocale') }}</span>
+            <DfSelect v-model="exportLanguage" size="xs" class="w-32" :aria-label="t('creatorDefaultLocale')">
+              <option v-for="opt in exportOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+            </DfSelect>
+          </label>
           <DfSelect v-model="format" size="xs" class="w-40" :aria-label="t('creatorExportFormat')">
             <option value="package">{{ t('creatorExportFormatPackage') }}</option>
             <option value="source">{{ t('creatorExportFormatSource') }}</option>

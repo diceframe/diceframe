@@ -47,6 +47,7 @@ export function useGameStream(options: UseGameStreamOptions) {
   const eventCursor = ref('')
 
   let streamEpoch = 0
+  let disposed = false
   let activeGameKey = ''
   let eventSource: EventSource | null = null
   let unsubPeer: (() => void) | null = null
@@ -102,6 +103,7 @@ export function useGameStream(options: UseGameStreamOptions) {
   }
 
   async function connectStream() {
+    if (disposed) return
     closeStream()
     const epoch = streamEpoch
     const key = options.gameKey.value
@@ -162,7 +164,8 @@ export function useGameStream(options: UseGameStreamOptions) {
       const opener = options.openSource || defaultOpenSource
       const resumeCursor = eventCursor.value
       const es = await opener(key, resumeCursor)
-      if (epoch !== streamEpoch) {
+      // A reconnect or unmount can finish while the source is opening.
+      if (disposed || epoch !== streamEpoch) {
         es.close()
         return
       }
@@ -308,7 +311,10 @@ export function useGameStream(options: UseGameStreamOptions) {
     void connectStream()
   }
 
-  onBeforeUnmount(closeStream)
+  onBeforeUnmount(() => {
+    disposed = true
+    closeStream()
+  })
 
   return {
     liveNarration,

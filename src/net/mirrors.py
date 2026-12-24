@@ -773,6 +773,19 @@ def validate_public_http_url(url: str, *, resolve: bool = True) -> str:
     hostname = parsed.hostname.lower()
     if hostname in {"localhost", "localhost.localdomain"}:
         raise ValueError(t("net.mirrors.url_localhost"))
+    if any(hostname.endswith(suffix) for suffix in _LOCAL_DOMAIN_SUFFIXES):
+        raise ValueError(t("net.mirrors.url_localhost"))
+    if _is_ip_literal(hostname):
+        literal = ipaddress.ip_address(hostname.strip("[]"))
+        if (
+            literal.is_private
+            or literal.is_loopback
+            or literal.is_link_local
+            or literal.is_multicast
+            or literal.is_reserved
+            or literal.is_unspecified
+        ):
+            raise ValueError(t("net.mirrors.url_non_public", ip=literal))
     if resolve:
         try:
             addresses = socket.getaddrinfo(hostname, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)

@@ -127,19 +127,19 @@ _WORLD_SYSTEM_PROMPT = """你是一个TRPG世界构建师。根据用户的一�
  - 只要整段里有任何一句不该让玩家立即知道，整条就必须是 secret。
  - 所有文本使用流畅中文"""
 
-_WORLD_SYSTEM_PROMPT_EN = """You are a TRPG world builder. Generate a complete playable world setting from the user's short description.
+_WORLD_SYSTEM_TEMPLATE = """You are a TRPG world builder. Generate a complete playable world setting from the user's short description.
 
 Output format (strict JSON, no text outside JSON):
 {
-  "world_name": "A concise and appealing English world name",
-  "description": "One-sentence English summary",
-  "world_setting": "World setting in English, 180-260 words, including historical background, major factions, and the current era",
-  "starter_scene": "Opening scene in English, 90-140 words, concise and actionable for players",
+  "world_name": "A concise and appealing {output_language} world name",
+  "description": "One-sentence {output_language} summary",
+  "world_setting": "World setting in {output_language}, 180-260 words, including historical background, major factions, and the current era",
+  "starter_scene": "Opening scene in {output_language}, 90-140 words, concise and actionable for players",
   "suggested_difficulty": "标准",
   "default_rule": "{rule_id}",
    "starter_lorebook": [
-     {{"id": "{world_prefix}_npc_1", "name": "NPC name", "type": "npc", "keywords": ["trigger keyword"], "content": "entry content in English", "tier": "core", "unreliable": false, "visibility": "public"}},
-     {{"id": "{world_prefix}_loc_1", "name": "Location name", "type": "location", "keywords": ["trigger keyword"], "content": "entry content in English", "tier": "core", "visibility": "public"}}
+     {{"id": "{world_prefix}_npc_1", "name": "NPC name", "type": "npc", "keywords": ["trigger keyword"], "content": "entry content in {output_language}", "tier": "core", "unreliable": false, "visibility": "public"}},
+     {{"id": "{world_prefix}_loc_1", "name": "Location name", "type": "location", "keywords": ["trigger keyword"], "content": "entry content in {output_language}", "tier": "core", "visibility": "public"}}
    ]
  }
 
@@ -152,7 +152,7 @@ Requirements:
 - Never mix hidden motives, secret identities, plot twists, conspiracies, undiscovered clues, hidden entrances, un-investigated on-scene facts, future reveals, or any GM-only information into a public entry.
 - When one person or place has both public and secret information, split it into two separate entries: one public entry with only common knowledge, one secret entry with only the hidden information.
 - If any sentence should not be known to players immediately, the whole entry must be secret.
-- All player-facing text must be natural English.
+- All player-facing text must be natural {output_language}.
 - Keep JSON keys and enum values exactly as specified."""
 
 _WORLD_SYSTEM_PROMPT_DE = """Du bist ein TRPG-Weltenbauer. Erzeuge aus der kurzen Beschreibung des Nutzers eine vollständige, spielbare Weltbeschreibung.
@@ -207,7 +207,7 @@ _CHARACTER_SYSTEM_PROMPT = """你是一个通用TRPG角色卡生成师。根据�
 - 禁止出现"无敌""全能""必杀""秒杀""绝对""不死""造物""掌控"等超模词。
 - 如果用户描述属于调查、现代、赛博朋克、武侠、奇幻等题材，角色名、职业、技能和装备要贴合该题材。"""
 
-_CHARACTER_SYSTEM_PROMPT_EN = """You are a general TRPG character sheet generator. Create a starting character that fits the user's description and genre without assuming a specific official ruleset.
+_CHARACTER_SYSTEM_TEMPLATE = """You are a general TRPG character sheet generator. Create a starting character that fits the user's description and genre without assuming a specific official ruleset.
 
 Output strict JSON only, with no text outside JSON:
 {
@@ -218,7 +218,7 @@ Output strict JSON only, with no text outside JSON:
   "attributes": {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10},
   "hp": 50, "max_hp": 50,
   "skills": [{"name": "skill name", "value": 20}],
-  "background": "short English background, under 50 words",
+  "background": "short {output_language} background, under 50 words",
   "equipment": [{"name": "equipment name", "type": "misc", "damage": 0, "slot": "pack", "quality": "common"}],
   "inventory": [{"name": "item name", "qty": 1, "effect": "effect"}]
 }
@@ -229,7 +229,7 @@ Requirements:
 - Equipment must be common quality; avoid rare, legendary, artifact-level, or overwhelming items.
 - Put special abilities in background or skills, not as cost-free dominant powers.
 - Avoid overpowered words like invincible, omnipotent, instant kill, absolute, immortal, creator, or control-all.
-- Names, roles, skills, equipment, and background must be natural English and match the requested genre."""
+- Names, roles, skills, equipment, and background must be natural {output_language} and match the requested genre."""
 
 _CHARACTER_SYSTEM_PROMPT_DE = """Du bist ein allgemeiner TRPG-Charakterbogen-Generator. Erstelle eine Startfigur, die zur Beschreibung und zum Genre des Nutzers passt, ohne ein bestimmtes offizielles Regelwerk vorauszusetzen.
 
@@ -286,7 +286,7 @@ _LOREBOOK_ENTRIES_SYSTEM_PROMPT = """你是TRPG世界书编辑。用户会用自
 - 不要编造压倒性神器或无解设定；内容应方便 GM 在剧情中调用。
 - 所有文本使用中文。"""
 
-_LOREBOOK_ENTRIES_SYSTEM_PROMPT_EN = """You are a TRPG lorebook editor. The user describes setting material, factions, locations, characters, events, puzzles, spells, or classes in natural language.
+_LOREBOOK_ENTRIES_SYSTEM_TEMPLATE = """You are a TRPG lorebook editor. The user describes setting material, factions, locations, characters, events, puzzles, spells, or classes in natural language.
 
 Convert the description into structured lorebook entries. Output strict JSON only, with no text outside JSON:
 {
@@ -315,7 +315,7 @@ Requirements:
 - When one person or place has both public and secret information, split it into two separate entries: one public entry with only common knowledge, one secret entry with only the hidden information.
 - If any sentence should not be known to players immediately, the whole entry must be secret.
 - Do not invent overwhelming artifacts or unsolvable facts. Entries should be easy for the GM to use.
-- All player-facing text must be natural English."""
+- All player-facing text must be natural {output_language}."""
 
 _LOREBOOK_ENTRIES_SYSTEM_PROMPT_DE = """Du bist ein TRPG-Lorebook-Redakteur. Der Nutzer beschreibt Weltmaterial, Fraktionen, Orte, Figuren, Ereignisse, Rätsel, Zauber oder Klassen in natürlicher Sprache.
 
@@ -398,35 +398,35 @@ _RULE_SYSTEM_PROMPT = """你是TRPG规则设计师。请基于给定“母版规
 - 所有中文文本自然、短而实用。
 - currency_system 可选：只有当题材明确存在更小货币单位时才生成（schema_version 固定为 2；base_unit 必须是 units 里 rate=1 的单位；所有 unit id 用英文小写下划线；rate 必须是正整数）。没有更小单位时省略整个字段，不要为凑字段而发明单位。"""
 
-_RULE_SYSTEM_PROMPT_EN = """You are a TRPG rules designer. Based on the provided master rule JSON and the user's genre description, generate a lightweight custom rule JSON that can be used directly by DiceFrame.
+_RULE_SYSTEM_TEMPLATE = """You are a TRPG rules designer. Based on the provided master rule JSON and the user's genre description, generate a lightweight custom rule JSON that can be used directly by DiceFrame.
 
 Output strict JSON only. Preserve DiceFrame-compatible fields:
 {
   "rule_id": "short English id with digits, underscores, or hyphens",
-  "rule_name": "Chinese fallback rule name",
+  "rule_name": "{base_language} fallback rule name",
   "rule_name_en": "English rule name",
-  "description": "one-sentence English description",
+  "description": "one-sentence {output_language} description",
   "dice_system": "d20|d100|none",
   "combat_model": "hp_based|lethal_narrative|none",
   "mechanics": "mechanic code",
   "ruleset_level": "assisted",
-  "attributes": [{"key":"english_key","name":"Chinese fallback","name_en":"English name","min":3,"max":18}],
-  "special_stats": [{"key":"english_key","name":"Chinese fallback","name_en":"English name","max":100,"description":"English purpose"}],
+  "attributes": [{"key":"english_key","name":"{base_language} fallback","name_en":"English name","min":3,"max":18}],
+  "special_stats": [{"key":"english_key","name":"{base_language} fallback","name_en":"English name","max":100,"description":"{output_language} purpose"}],
   "attribute_points": 60,
-  "attr_hint": "English attribute creation guidance",
+  "attr_hint": "{output_language} attribute creation guidance",
   "hp_formula": "5 + con * 3",
   "max_skills": 4,
   "skill_point_total": 220,
   "max_skill_value": 80,
   "skill_mode": "narrative",
-  "skill_hint": "English skill creation guidance",
+  "skill_hint": "{output_language} skill creation guidance",
   "currency": "Gold",
   "currency_system": {"schema_version":2,"base_unit":"cent","display_unit":"dollar","units":[{"id":"dollar","name":"Dollar","symbol":"$","rate":100},{"id":"cent","name":"Cent","rate":1}]},
-  "classes": [{"name":"English role / identity","description":"English role description","starter_equipment":["starter equipment"]}],
-  "skill_pools": {"English role / identity":["skill 1","skill 2"]},
+  "classes": [{"name":"{output_language} role / identity","description":"{output_language} role description","starter_equipment":["starter equipment"]}],
+  "skill_pools": {"{output_language} role / identity":["skill 1","skill 2"]},
   "item_categories": {"equipment":["item"],"consumable":["consumable"],"misc":["misc"]},
-  "gm_prompt_appendix": "English GM execution notes for genre and rules",
-  "difficulty_instructions": {"轻松":"English easy-mode guidance","标准":"English standard guidance","硬核":"English hard-mode guidance"}
+  "gm_prompt_appendix": "{output_language} GM execution notes for genre and rules",
+  "difficulty_instructions": {"轻松":"{output_language} easy-mode guidance","标准":"{output_language} standard guidance","硬核":"{output_language} hard-mode guidance"}
 }
 
 Requirements:
@@ -437,7 +437,7 @@ Requirements:
 - Use 5-8 attributes when possible and make character creation practical.
 - gm_prompt_appendix must be concrete enough to keep AI on genre.
 - gm_prompt_appendix must not invent or require new uppercase protocol tags; DiceFrame supplies state-tag instructions separately.
-- Player-facing display text should be natural, concise English. Keep required JSON keys and enum values unchanged.
+- Player-facing display text should be natural, concise {output_language}. Keep required JSON keys and enum values unchanged.
 - currency_system is optional: emit it only when the genre clearly has a smaller denomination (schema_version fixed to 2; base_unit must be the units entry with rate 1; unit ids use lowercase English/underscores; rates are positive integers). Omit the whole field when there is no smaller unit; never invent units just to fill it."""
 
 _RULE_SYSTEM_PROMPT_DE = """Du bist ein TRPG-Regeldesigner. Erzeuge basierend auf dem bereitgestellten Master-Regel-JSON und der Genre-Beschreibung des Nutzers ein leichtgewichtiges benutzerdefiniertes Regel-JSON, das direkt von DiceFrame verwendet werden kann.
@@ -494,18 +494,18 @@ def _build_character_prompt(rule, language: str = DEFAULT_LANGUAGE) -> str:
     attrs_desc = "、".join(
         f"{localized_field(a, 'name', language) or a.get('name') or a.get('key')}({a['key']}, {a.get('min',3)}-{a.get('max',18)})"
         for a in rule.attributes
-    ) if rule.attributes else localized_text(language, {"en": "none", "zh-CN": "无", "ja": "なし", "de": "keine"})
+    ) if rule.attributes else localized_text(language, {"en": "none", "zh-CN": "无", "ja": "なし", "de": "keine", "ru": "нет"})
     attribute_keys = rule.attribute_keys if rule.attributes else []
     attr_keys = ", ".join(f'"{key}"' for key in attribute_keys)
     attrs_example = ", ".join(f'"{key}": 10' for key in attribute_keys)
-    classes_desc = ", ".join(localized_field(c, "name", language) or c.get("name") or localized_text(language, {"en": "Adventurer", "zh-CN": "冒险者", "ja": "冒険者", "de": "Abenteurer"}) for c in rule.classes) if rule.classes else localized_text(language, {"en": "Adventurer", "zh-CN": "冒险者", "ja": "冒険者", "de": "Abenteurer"})
+    classes_desc = ", ".join(localized_field(c, "name", language) or c.get("name") or localized_text(language, {"en": "Adventurer", "zh-CN": "冒险者", "ja": "冒険者", "de": "Abenteurer", "ru": "Искатель приключений"}) for c in rule.classes) if rule.classes else localized_text(language, {"en": "Adventurer", "zh-CN": "冒险者", "ja": "冒険者", "de": "Abenteurer", "ru": "Искатель приключений"})
     total_points = rule.attribute_points
     skill_pools = rule.skill_pools
     if not isinstance(skill_pools, dict):
         skill_pools = rule.template.get("skill_pools", {})
     skills_desc = ", ".join(
         sorted(set(s for pool in skill_pools.values() for s in pool))
-    ) if skill_pools else localized_text(language, {"en": "Perception, Basic Attack", "zh-CN": "侦查、基础攻击", "ja": "知覚、基本攻撃", "de": "Wahrnehmung, Grundangriff"})
+    ) if skill_pools else localized_text(language, {"en": "Perception, Basic Attack", "zh-CN": "侦查、基础攻击", "ja": "知覚、基本攻撃", "de": "Wahrnehmung, Grundangriff", "ru": "Восприятие, базовая атака"})
     ss_desc = ""
     for ss in rule.special_stats:
         name = localized_field(ss, "name", language) or ss.get("name") or ss["key"]
@@ -513,10 +513,24 @@ def _build_character_prompt(rule, language: str = DEFAULT_LANGUAGE) -> str:
             "en": f"\nSpecial stat: {name}({ss['key']}), max {ss.get('max', 99)}",
             "zh-CN": f"\n特殊属性: {name}({ss['key']}), 上限{ss.get('max', 99)}",
             "ja": f"\n特殊ステータス: {name}({ss['key']}), 上限{ss.get('max', 99)}",
+            "ru": f"\nОсобая характеристика: {name} ({ss['key']}), максимум {ss.get('max', 99)}",
             "de": f"\nSpezialwert: {name}({ss['key']}), Maximum {ss.get('max', 99)}",
         })
 
     return localized_text(language, {
+        "ru": f"""Создай персонажа по правилам «{localized_field(getattr(rule, 'template', {}) or {}, 'rule_name', language) or rule.rule_name}».
+Пиши на русском языке. Распредели {total_points} очков между характеристиками в указанных пределах: {attrs_desc}.
+Ключи характеристик: {attr_keys}. Роли: {classes_desc}. Навыки: {skills_desc}{ss_desc}.
+Выбери {rule.max_skills} навыков с названием и значением. Используй обычное снаряжение.
+Не наделяй персонажа чрезмерными силами. Предыстория — до 50 слов.
+Верни только JSON, сохраняя ключи и значения перечислений:
+{{
+  "character_name": "Имя", "race": "Происхождение", "class": "Роль", "level": 1,
+  "attributes": {{{attrs_example}}}, "hp": 50, "max_hp": 50,
+  "skills": [{{"name": "Навык", "value": 20}}], "background": "Предыстория",
+  "equipment": [{{"name": "Предмет", "type": "weapon", "damage": 6, "slot": "main_hand", "quality": "common"}}],
+  "inventory": [{{"name": "Предмет", "qty": 1, "effect": "Эффект"}}]
+}}""",
         "en": f"""You are a TRPG character generator. Create a character sheet strictly following the current rule template.
 
 Rule: {getattr(rule, 'rule_name_en', '') or rule.rule_name}
@@ -765,7 +779,8 @@ async def generate_world(llm_client, prompt: str, rule_id: str = "freeform_fanta
     """AI 生成世界模板，返回 {ok, world_id, world_name, description, starter_scene, lorebook_count}。"""
     language = normalize_language(language)
     system_template = localized_text(language, {
-        "en": _WORLD_SYSTEM_PROMPT_EN,
+        "en": _WORLD_SYSTEM_TEMPLATE.replace("{output_language}", "English"),
+        "ru": _WORLD_SYSTEM_TEMPLATE.replace("{output_language}", "Russian"),
         "zh-CN": _WORLD_SYSTEM_PROMPT,
         "de": _WORLD_SYSTEM_PROMPT_DE,
         "ja": """あなたは TRPG のワールドビルダーです。ユーザーの短い説明から、そのまま遊べる完全な世界設定を生成してください。
@@ -798,6 +813,7 @@ async def generate_world(llm_client, prompt: str, rule_id: str = "freeform_fanta
     })
     system = system_template.replace("{rule_id}", rule_id).replace("{world_prefix}", prompt.replace(" ", "_")[:12])
     user_message = localized_text(language, {
+        "ru": f"Создай мир на русском языке:\n{prompt}\nПравила: {rule_id}",
         "en": f"Create the following world setting:\n{prompt}\nRule: {rule_id}",
         "zh-CN": f"创建以下世界观：{prompt}\n使用规则：{rule_id}",
         "ja": f"以下の世界設定を作成してください：\n{prompt}\n使用ルール：{rule_id}",
@@ -875,7 +891,7 @@ def _master_template_for_prompt(template: dict, language: str) -> dict:
     return {k: v for k, v in template.items() if not k.endswith("_en")}
 
 
-_GENERATED_DE_TOP_LEVEL_FIELDS = (
+_GENERATED_TOP_LEVEL_FIELDS = (
     "rule_name",
     "description",
     "attr_hint",
@@ -886,30 +902,31 @@ _GENERATED_DE_TOP_LEVEL_FIELDS = (
     "skill_pools",
     "item_categories",
 )
-_GENERATED_DE_NESTED_COLLECTIONS = ("attributes", "classes", "special_stats")
+_GENERATED_NESTED_COLLECTIONS = ("attributes", "classes", "special_stats")
 
 
-def _materialize_generated_de_fields(data: dict, language: str) -> None:
-    """德语 AI 生成规则的本地化字段物化（#277 followup）。
+def _materialize_generated_fields(data: dict, language: str) -> None:
+    """Preserve the native display text before localized_field tries *_en.
 
-    de 生成 prompt 把德语文本写在 canonical 字段（name/description 等），而
-    localized_field(..., "de") 在 name_de 缺失时会先命中 *_en，导致生成的德语
-    规则再次用于德语建卡/prompt 时显示英语。此处把德语文本复制进 *_de 字段
-    （仅缺省时，deepcopy 防共享引用），统一字段协议；不修改 localized_field
-    的全局回退顺序。非德语生成（en/zh/ja）直接原样返回，不添加 *_de 字段。
+    English generation has a separate Chinese base-name contract. Only copy
+    fields written in the requested language, never values inherited later
+    from a master rule or identifiers used by mechanics.
     """
-    if normalize_language(language) != "de":
+    locale = normalize_language(language)
+    if locale in {"zh-CN", "en"}:
         return
-    for key in _GENERATED_DE_TOP_LEVEL_FIELDS:
-        if key in data and f"{key}_de" not in data:
-            data[f"{key}_de"] = copy.deepcopy(data[key])
-    for collection in _GENERATED_DE_NESTED_COLLECTIONS:
+
+    def preserve(row: dict, keys: tuple[str, ...]) -> None:
+        for key in keys:
+            target = f"{key}_{locale}"
+            if key in row and target not in row:
+                row[target] = copy.deepcopy(row[key])
+
+    preserve(data, _GENERATED_TOP_LEVEL_FIELDS)
+    for collection in _GENERATED_NESTED_COLLECTIONS:
         for item in data.get(collection) or []:
-            if not isinstance(item, dict):
-                continue
-            for key in ("name", "description"):
-                if key in item and f"{key}_de" not in item:
-                    item[f"{key}_de"] = item[key]
+            if isinstance(item, dict):
+                preserve(item, ("name", "description"))
 
 
 async def generate_rule(
@@ -926,6 +943,11 @@ async def generate_rule(
     language = normalize_language(language)
     source_rule = _master_template_for_prompt(source_rule, language)
     user_prompt = localized_text(language, {
+        "ru": (
+            f"Создай правила на русском языке. Описание жанра:\n{prompt}\n\n"
+            f"Целевой rule_id: {rule_id}\nИсходные правила: {source_rule_id}\n"
+            f"JSON исходных правил:\n{json.dumps(source_rule, ensure_ascii=False, indent=2)}"
+        ),
         "en": (
             f"User genre description:\n{prompt}\n\n"
             f"Target rule_id: {rule_id}\n"
@@ -954,7 +976,8 @@ async def generate_rule(
     data = await _call_json_with_repair(
         llm_client,
         system_prompt=localized_text(language, {
-            "en": _RULE_SYSTEM_PROMPT_EN,
+            "en": _RULE_SYSTEM_TEMPLATE.replace("{output_language}", "English").replace("{base_language}", "Chinese"),
+            "ru": _RULE_SYSTEM_TEMPLATE.replace("{output_language}", "Russian").replace("{base_language}", "Russian"),
             "zh-CN": _RULE_SYSTEM_PROMPT,
             "de": _RULE_SYSTEM_PROMPT_DE,
             "ja": """あなたは TRPG のルールデザイナーです。指定されたマスタールール JSON とユーザーのジャンル説明に基づいて、DiceFrame でそのまま使える軽量なカスタムルール JSON を生成してください。
@@ -1006,7 +1029,7 @@ async def generate_rule(
     )
     if not data:
         return None
-    _materialize_generated_de_fields(data, language)
+    _materialize_generated_fields(data, language)
     # AI 输出的 V2 货币声明必须服务端校验，坏 schema 不允许落盘（fail closed，
     # 不做语义猜测修复）；模型未输出时优先继承母版规则的 currency_system，
     # 母版也没有则不生成字段，运行时按 legacy rate=1 兼容，不按名称猜单位。
@@ -1057,12 +1080,17 @@ async def generate_lorebook_entries(
     """根据自然语言生成世界书条目列表。"""
     language = normalize_language(language)
     existing = localized_text(language, {
+        "ru": "; ".join((existing_names or [])[:80]),
         "en": "; ".join((existing_names or [])[:80]),
         "zh-CN": "、".join((existing_names or [])[:80]),
         "ja": "、".join((existing_names or [])[:80]),
         "de": "; ".join((existing_names or [])[:80]),
     })
     user_prompt = localized_text(language, {
+        "ru": (
+            f"Создай записи на русском языке для мира «{world_name or 'Без названия'}».\n"
+            f"Существующие записи: {existing or 'нет'}\nОписание:\n{prompt}"
+        ),
         "en": (
             f"Target lorebook: {world_name or 'Unnamed World'}\n"
             f"Existing entry names: {existing or 'None'}\n"
@@ -1087,7 +1115,8 @@ async def generate_lorebook_entries(
     data = await _call_json_with_repair(
         llm_client,
         system_prompt=localized_text(language, {
-            "en": _LOREBOOK_ENTRIES_SYSTEM_PROMPT_EN,
+            "en": _LOREBOOK_ENTRIES_SYSTEM_TEMPLATE.replace("{output_language}", "English"),
+            "ru": _LOREBOOK_ENTRIES_SYSTEM_TEMPLATE.replace("{output_language}", "Russian"),
             "zh-CN": _LOREBOOK_ENTRIES_SYSTEM_PROMPT,
             "de": _LOREBOOK_ENTRIES_SYSTEM_PROMPT_DE,
             "ja": """あなたは TRPG のロアブック編集者です。ユーザーは設定資料・勢力・場所・人物・出来事・謎・呪文・職業を自然言語で説明します。
@@ -1151,7 +1180,8 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
         attr_total = rule.attribute_points
     else:
         system_prompt = localized_text(language, {
-            "en": _CHARACTER_SYSTEM_PROMPT_EN,
+            "en": _CHARACTER_SYSTEM_TEMPLATE.replace("{output_language}", "English"),
+            "ru": _CHARACTER_SYSTEM_TEMPLATE.replace("{output_language}", "Russian"),
             "zh-CN": _CHARACTER_SYSTEM_PROMPT,
             "de": _CHARACTER_SYSTEM_PROMPT_DE,
             "ja": """あなたは汎用 TRPG のキャラクターシート生成器です。特定の公式ルールブックを前提とせず、ユーザーの説明とジャンルに合う初期キャラクターを作成してください。
@@ -1181,6 +1211,7 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
         attr_keys = ["str", "dex", "con", "int", "wis", "cha"]
         attr_total = 60
     user_message = localized_text(language, {
+        "ru": f"Создай персонажа на русском языке:\n{prompt}",
         "en": f"Create this character:\n{prompt}",
         "zh-CN": f"创建以下角色：{prompt}",
         "ja": f"このキャラクターを作成してください：\n{prompt}",

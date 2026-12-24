@@ -48,8 +48,13 @@ def register_long_rest_transfer(
     players = getattr(instance, "players", None)
     if not isinstance(players, dict):
         return None
+    active_humans = getattr(instance, "active_human_players", None)
     for uid in sorted(players):
         if uid == user_id:
+            continue
+        if active_humans is not None and uid not in active_humans:
+            continue
+        if is_ai_controlled(instance, uid):
             continue
         sheet = instance.get_character_sheet(uid)
         other = (sheet or {}).get("ruleset_character") if isinstance(sheet, dict) else None

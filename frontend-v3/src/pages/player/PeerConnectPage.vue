@@ -338,7 +338,7 @@ onMounted(load)
                 <span class="block text-[11px] font-semibold text-[var(--accent-strong)]">{{ inv.actorName || t('peerNewPlayerNumber', { number: idx + 1 }) }} · {{ t(`peerState_${peerSession.peerStates[inv.peerId] || 'waiting'}`) }}</span>
                 <code class="block text-[11px] font-mono text-[var(--text-secondary)] truncate">{{ inv.inviteCode }}</code>
               </div>
-              <DfButton size="xs" variant="outline" @click="copyText(inv.inviteCode)"><Copy class="h-3 w-3" /></DfButton>
+              <DfButton size="xs" variant="outline" :title="t('copy')" :aria-label="t('copy')" @click="copyText(inv.inviteCode)"><Copy class="h-3 w-3" /></DfButton>
             </div>
           </div>
         </section>

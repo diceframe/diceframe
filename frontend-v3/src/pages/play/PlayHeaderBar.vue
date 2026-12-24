@@ -62,7 +62,7 @@ const playbookOpen = ref(false)
   <!-- Play Header -->
   <header data-guide-target="play-header" class="relative z-10 h-[54px] shrink-0 px-3.5 md:px-5 border-b border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex items-center justify-between gap-3">
     <div class="flex items-center gap-3 min-w-0">
-      <DfButton size="icon" variant="outline" @click="emit('back')">
+      <DfButton size="icon" variant="outline" :title="t('back')" :aria-label="t('back')" @click="emit('back')">
         <ArrowLeft class="h-4 w-4" />
       </DfButton>
       <div class="min-w-0">
@@ -104,6 +104,7 @@ const playbookOpen = ref(false)
         size="icon"
         variant="ghost"
         :title="t('ttsAutoSpeak')"
+        :aria-label="t('ttsAutoSpeak')"
         :aria-pressed="Boolean(autoSpeak)"
         @click="emit('toggle-auto-speak')"
       >
@@ -130,18 +131,37 @@ const playbookOpen = ref(false)
         <Compass class="h-3.5 w-3.5" />
         <span class="hidden sm:inline">{{ t('tacticalBoard') }}</span>
       </DfButton>
-      <DfButton size="icon" variant="ghost" :title="t('cinemaMode')" @click="emit('toggle-cinema')">
+      <DfButton
+        size="icon"
+        variant="ghost"
+        :title="t('cinemaMode')"
+        :aria-label="t('cinemaMode')"
+        @click="emit('toggle-cinema')"
+      >
         <Minimize2 v-if="cinemaMode" class="h-4 w-4 text-[var(--accent-strong)]" />
         <Maximize2 v-else class="h-4 w-4" />
       </DfButton>
-      <DfButton v-if="!cinemaMode" size="icon" variant="ghost" :title="t('mirrorDock')" @click="emit('toggle-dock')">
+      <DfButton
+        v-if="!cinemaMode"
+        size="icon"
+        variant="ghost"
+        :title="t('mirrorDock')"
+        :aria-label="t('mirrorDock')"
+        @click="emit('toggle-dock')"
+      >
         <PanelRight v-if="dockSide === 'left'" class="h-4 w-4" />
         <PanelLeft v-else class="h-4 w-4" />
       </DfButton>
       <DfButton size="icon" variant="ghost" data-guide-target="help-button" :title="t('playbookTitle')" :aria-label="t('playbookTitle')" @click="playbookOpen = true">
         <HelpCircle class="h-4 w-4" />
       </DfButton>
-      <DfButton size="icon" variant="ghost" @click="emit('toggle-theme')">
+      <DfButton
+        size="icon"
+        variant="ghost"
+        :title="mode === 'dark' ? t('lightMode') : t('darkMode')"
+        :aria-label="mode === 'dark' ? t('lightMode') : t('darkMode')"
+        @click="emit('toggle-theme')"
+      >
         <Sun v-if="mode === 'dark'" class="h-4 w-4" />
         <Moon v-else class="h-4 w-4" />
       </DfButton>

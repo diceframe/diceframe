@@ -9,6 +9,7 @@
   adventure_packages_path_unsafe: "adventure_packages 路径不能是绝对路径或包含 .."
   adventure_packages_same_parent: "adventure_packages 必须共享同一父目录"
   bridge_extension_not_running: "Bot Bridge 扩展未运行"
+  contributions_invalid: "插件贡献声明无效：%{detail}"
   bridge_image_missing_or_unsupported: "Bot Bridge 图片不存在或格式不受支持"
   bridge_image_too_large: "Bot Bridge 图片不能超过 10 MB"
   bridge_payload_not_object: "Bot Bridge 扩展 payload 必须是对象"

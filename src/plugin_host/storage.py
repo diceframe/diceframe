@@ -12,7 +12,9 @@ from typing import Any
 from src.localization.messages import t
 
 from . import manifest_validation, package_io
+from .contributions import ContributionDeclarationError, validate_manifest_contributions
 from .models import PluginRuntime
+from .policy import contribution_permission_blockers
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .registry import validate_contributes
 from .requirements import (
@@ -274,6 +276,16 @@ class PluginStorage:
             parse_ruleset_runtime_declaration(manifest)
         manifest_validation.validate_manifest_permissions(manifest)
         manifest_validation.validate_runtime_permissions(manifest, schema)
+        contribution_validation = validate_manifest_contributions(manifest, directory=plugin_dir)
+        permission_blockers = contribution_permission_blockers(manifest)
+        manifest_blockers = (
+            *contribution_validation.blockers, *permission_blockers,
+        )
+        if manifest_blockers:
+            raise ContributionDeclarationError(
+                t("plugin_host.host.contributions_invalid", detail=", ".join(manifest_blockers)),
+                manifest_blockers,
+            )
         manifest_validation.validate_entrypoint(manifest, plugin_type)
         validate_contributes(manifest, plugin_dir)
         adventure_packages = manifest_validation.validate_adventure_packages(manifest, plugin_dir)
@@ -302,8 +314,15 @@ class PluginStorage:
         self,
         payload: bytes,
         validate: Callable[[Path, dict[str, Any]], Any],
+        *,
+        tolerate_contribution_errors: bool = False,
     ) -> Any:
-        """Extract a package and run ``validate(directory, manifest)`` inside it."""
+        """Extract a package and run ``validate(directory, manifest)`` inside it.
+
+        ``tolerate_contribution_errors`` lets diagnostic tools still inspect a
+        package whose contribution declarations fail the install gate: the
+        raw manifest is handed to ``validate`` instead of aborting.
+        """
 
         if not payload:
             raise ValueError(t("plugin_host.host.package_empty"))
@@ -314,7 +333,13 @@ class PluginStorage:
             temp_dir = Path(temp_name)
             self._extract_zip(payload, temp_dir)
             source_dir = self._find_install_root(temp_dir)
-            _plugin_id, runtime = self.load_runtime(source_dir, require_directory_match=False)
+            try:
+                _plugin_id, runtime = self.load_runtime(source_dir, require_directory_match=False)
+            except ContributionDeclarationError:
+                if not tolerate_contribution_errors:
+                    raise
+                manifest = json.loads((source_dir / "plugin.json").read_text(encoding="utf-8"))
+                return validate(source_dir, dict(manifest))
             return validate(source_dir, dict(runtime.manifest))
 
     def inspect_zip_manifest(self, payload: bytes) -> tuple[str, dict[str, Any]]:

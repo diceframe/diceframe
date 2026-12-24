@@ -97,11 +97,17 @@ export function useContentPages(mode: () => ContentPageMode) {
     return modules.value.filter(m => `${m.name || ''} ${m.title || ''} ${m.description || ''}`.toLowerCase().includes(q))
   })
 
+  let loadSeq = 0
+
   async function load() {
+    const requestSeq = ++loadSeq
+    const requestMode = mode()
+    const requestLocale = locale.value
+    const isCurrent = () => requestSeq === loadSeq && mode() === requestMode && locale.value === requestLocale
     loading.value = true
     loadError.value = ''
     try {
-      const m = mode()
+      const m = requestMode
       const needWorlds = m === 'library' || m === 'worlds'
       const needRules = m === 'rules'
       const needAdv = m === 'library' || m === 'adventures'
@@ -116,6 +122,9 @@ export function useContentPages(mode: () => ContentPageMode) {
         needMod ? catalogApi.modules() : Promise.resolve(null),
         needLb ? lorebookApi.books(undefined, true) : Promise.resolve(null),
       ])
+      // A newer mode/locale request owns the page now: never write stale
+      // data, errors or loading flags over it.
+      if (!isCurrent()) return
       const relevant = [needWorlds ? wTpl : null, needRules ? r : null, needAdv ? a : null].filter(Boolean)
       if (relevant.length && relevant.every(x => x?.status === 'rejected') && !loaded.value) {
         loadError.value = errorMessage((relevant[0] as PromiseRejectedResult).reason)
@@ -144,7 +153,7 @@ export function useContentPages(mode: () => ContentPageMode) {
       if (lb.status === 'fulfilled' && lb.value) lorebooks.value = lb.value.books || lb.value.lorebooks || []
       loaded.value = true
     } finally {
-      loading.value = false
+      if (isCurrent()) loading.value = false
     }
   }
 

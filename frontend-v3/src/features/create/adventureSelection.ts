@@ -321,7 +321,10 @@ export function useAdventureSelection(options: {
     return initializeLaunch(identity, rules)
   }
 
-  async function initializeLaunch(target: AdventureLaunchTarget | null | undefined, rules: RuleSummary[]) {
+  async function initializeLaunch(
+    target: AdventureLaunchTarget | null | undefined, rules: RuleSummary[],
+    autoFill: (apply: () => void) => void = apply => apply(),
+  ) {
     if (!target || !target.adventure_id) return
     const launch = ++launchSequence
     const language = options.language.value
@@ -349,14 +352,14 @@ export function useAdventureSelection(options: {
       }
       const matches = resolveLaunchTarget(items, target)
       if (matches.length !== 1) {
-        selectedKey.value = ''
+        autoFill(() => { selectedKey.value = '' })
         loadIssue.value = matches.length ? 'adventureSourceAmbiguous' : 'adventureLaunchUnavailable'
         return
       }
       const item = matches[0]!
       const source = adventureSourceIdentity(item)
       moduleId.value = source.source_kind === 'plugin' ? source.source_id : ''
-      selectedKey.value = adventureKey(item)
+      autoFill(() => { selectedKey.value = adventureKey(item) })
       const compatibleRules = rules.filter(rule => adventureMatchesRule(item, rule))
       if (!compatibleRules.length) {
         loadIssue.value = 'adventureLaunchIncompatible'
@@ -367,11 +370,13 @@ export function useAdventureSelection(options: {
         ? options.worlds?.value.find(world => String(world.world_id || world.id || '') === worldId)
         : undefined
       const chosenRule = compatibleRules.find(rule => rule.rule_id === options.rule.value) || compatibleRules[0]!
-      if (targetWorld) options.world.value = String(targetWorld.world_id || targetWorld.id)
+      if (targetWorld) autoFill(() => { options.world.value = String(targetWorld.world_id || targetWorld.id) })
       await nextTick()
       if (!isCurrent()) return
-      if (options.setRule) options.setRule(chosenRule.rule_id)
-      else options.rule.value = chosenRule.rule_id
+      autoFill(() => {
+        if (options.setRule) options.setRule(chosenRule.rule_id)
+        else options.rule.value = chosenRule.rule_id
+      })
       await nextTick()
       if (!isCurrent()) return
       initializing = false

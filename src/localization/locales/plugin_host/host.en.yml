@@ -9,6 +9,7 @@
   adventure_packages_path_unsafe: "adventure_packages paths cannot be absolute or contain .."
   adventure_packages_same_parent: "adventure_packages entries must share the same parent directory"
   bridge_extension_not_running: "The Bot Bridge extension is not running"
+  contributions_invalid: "Plugin contribution declaration is invalid: %{detail}"
   bridge_image_missing_or_unsupported: "The Bot Bridge image does not exist or its format is not supported"
   bridge_image_too_large: "A Bot Bridge image cannot exceed 10 MB"
   bridge_payload_not_object: "The Bot Bridge extension payload must be an object"

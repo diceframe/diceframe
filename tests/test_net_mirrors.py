@@ -248,3 +248,20 @@ def test_src_net_does_not_import_feature_packages():
                 names = [node.module]
             for name in names:
                 assert not name.startswith(forbidden), f"{path.name} imports {name}"
+
+
+def test_validate_public_http_url_rejects_private_literals_without_dns() -> None:
+    import pytest
+    from src.net.mirrors import validate_public_http_url
+
+    for url in (
+        "http://127.0.0.1:9876",
+        "http://10.0.0.5/mirror",
+        "http://169.254.169.254/latest",
+        "http://[::1]:8080",
+        "http://gateway.local/raw",
+        "http://file.server.internal/x",
+    ):
+        with pytest.raises(ValueError):
+            validate_public_http_url(url, resolve=False)
+    assert validate_public_http_url("https://mirror.example.com/raw", resolve=False) == "https://mirror.example.com/raw"

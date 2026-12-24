@@ -1,8 +1,8 @@
 # Check-plan validation diagnostics for src/commands/check_planner.py (logs and GM error details).
 "en":
   not_object: "checks[%{index}] is not a valid check object"
-  player_unknown: "checks[%{index}] player does not exist or did not act this round"
-  player_not_submitted: "checks[%{index}] check %{number}: the player has not submitted an action this round (player)"
+  player_unknown: "checks[%{index}] player does not exist"
+  player_not_submitted: "checks[%{index}] the player has not submitted an action this round"
   duplicate_player: "checks[%{index}] only one main check per player per round"
   actor_unknown: "checks[%{index}] actor does not exist or is ambiguous"
   actor_mismatch: "checks[%{index}] actor does not match the acting player"

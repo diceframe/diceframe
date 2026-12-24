@@ -1,0 +1,12 @@
+"ja":
+  readme_content: "## 内容"
+  readme_world: "- ワールドテンプレート（ロアブックエントリを含み、有効化時に自動で取り込みます）"
+  readme_rule: "- ルール"
+  readme_cards: "- キャラクターテンプレート（プラグイン画面からインポート可能）"
+  readme_map: "- シーンマップ（地点・マップ定義・選択したアイコン/背景）"
+  readme_adventures: "- 冒険パッケージ（インストール後に冒険ワークベンチで選択）"
+  readme_lorebooks: "- ロアブック（ゲーム作成時に冊ごとに選択）"
+  readme_usage: "## 使い方"
+  readme_step1: "1. 「コンテンツパック」ページの「ローカルインポート」で本 .dfplugin をインストール"
+  readme_step2: "2. 詳細画面で本コンテンツパックを有効化"
+  readme_step3: "3. ゲーム作成時に本ワールドとルールを選択"

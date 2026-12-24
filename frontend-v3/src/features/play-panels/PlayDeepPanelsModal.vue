@@ -283,7 +283,7 @@ watch(activeTab, () => {
             <span>{{ tab.label }}</span>
           </button>
         </div>
-        <DfButton size="xs" variant="outline" :loading="loading" @click="loadTab">
+        <DfButton size="xs" variant="outline" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="loadTab">
           <RefreshCw class="h-3.5 w-3.5" />
         </DfButton>
       </div>

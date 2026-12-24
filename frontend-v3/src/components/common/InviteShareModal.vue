@@ -345,7 +345,7 @@ watch(
             <DfSelect v-model="selectedBase" size="sm" class="flex-1" :disabled="addressesLoading">
               <option v-for="opt in baseOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </DfSelect>
-            <DfButton size="sm" variant="outline" :loading="addressesLoading" @click="refreshAddresses">
+            <DfButton size="sm" variant="outline" :loading="addressesLoading" :title="t('refresh')" :aria-label="t('refresh')" @click="refreshAddresses">
               <RefreshCw class="h-3.5 w-3.5" />
             </DfButton>
           </div>

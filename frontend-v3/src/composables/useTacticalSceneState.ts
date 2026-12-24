@@ -73,7 +73,7 @@ export function useTacticalSceneState(gameKey: Ref<string>, onGameMutated?: () =
     activeSceneRevision.value = undefined
     creatingBoard.value = false
     clearHistory()
-  })
+  }, { flush: 'sync' })
 
   function loadTacticalScene(
     targetId?: string,

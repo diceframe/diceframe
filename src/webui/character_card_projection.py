@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 from typing import Any
 
@@ -20,6 +21,35 @@ _PROVENANCE_TEXT_FIELDS = (
     "source_version", "source_digest", "imported_state_digest", "imported_at",
     "pushed_by_device", "book_id",
 )
+
+
+def card_now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def valid_card_timestamp(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    stamp = int(value)
+    if stamp <= 0:
+        return None
+    return stamp * 1000 if stamp < 10_000_000_000 else stamp
+
+
+def stamp_card_activity(
+    card: dict[str, Any],
+    *,
+    previous: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Stamp server-owned created/updated timestamps on a card write."""
+    now = card_now_ms()
+    prev = previous if isinstance(previous, dict) else {}
+    created = valid_card_timestamp(prev.get("created_at")) or valid_card_timestamp(prev.get("updated_at"))
+    if created is None and previous is None:
+        created = valid_card_timestamp(card.get("created_at")) or now
+    card["created_at"] = created or now
+    card["updated_at"] = now
+    return card
 
 
 def normalize_card_provenance(value: Any) -> dict[str, str] | None:

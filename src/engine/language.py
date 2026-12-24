@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 from src.localization.policy import display_language
 
 
@@ -17,19 +16,29 @@ SUPPORTED_LANGUAGES = {"zh-CN", "en", "ja", "de", "ru"}
 _LANG_FIELD_SUFFIXES = {"en": "en", "ja": "ja", "de": "de", "ru": "ru"}
 
 
+_PRIMARY_TAGS = {tag.split("-", 1)[0].lower(): tag for tag in SUPPORTED_LANGUAGES}
+_LANGUAGE_ALIASES = {
+    "english": "en", "jp": "ja", "japanese": "ja", "日本語": "ja",
+    "german": "de", "deutsch": "de", "russian": "ru", "русский": "ru",
+    "cn": "zh-CN", "chinese": "zh-CN", "简体中文": "zh-CN", "中文": "zh-CN",
+}
+
+
+def recognized_tag(value: object) -> str:
+    """Resolve a supported primary language without inventing a default."""
+    primary = str(value or "").strip().lower().replace("_", "-").split("-", 1)[0]
+    return _PRIMARY_TAGS.get(primary, "")
+
+
 def normalize_language(value: object) -> str:
     text = str(value or "").strip().lower().replace("_", "-")
-    if text in {"en", "en-us", "en-gb", "english"}:
-        return "en"
-    if text in {"ja", "jp", "japanese", "日本語"}:
-        return "ja"
-    if text in {"de", "de-de", "de-at", "de-ch", "german", "deutsch"}:
-        return "de"
-    if text in {"ru", "ru-ru", "ru-by", "ru-kz", "russian", "русский"}:
-        return "ru"
-    if text in {"zh", "zh-cn", "cn", "chinese", "简体中文", "中文"}:
-        return "zh-CN"
-    return DEFAULT_LANGUAGE
+    # Region variants arriving through JSON and HTTP must agree.
+    primary, sep, region = text.partition("-")
+    if not sep or (region.isalpha() and len(region) == 2):
+        tag = _PRIMARY_TAGS.get(primary)
+        if tag:
+            return tag
+    return _LANGUAGE_ALIASES.get(text, DEFAULT_LANGUAGE)
 
 
 def is_english(value: object) -> bool:

@@ -42,6 +42,9 @@ jobs:
       - name: Lint with ruff
         run: python -m ruff check src/
 
+      - name: Verify language selection and fallback
+        run: python -m pytest -q tests/test_generation_locale_contract.py
+
       - name: Audit frontend-v3 API route contracts
         run: python scripts/audit_v3_api_contracts.py
 
@@ -167,7 +170,8 @@ jobs:
           name: dnd-test-durations-${{ matrix.shard }}
           path: .test_durations
           retention-days: 7
-          if-no-files-found: ignore
+          include-hidden-files: true
+          if-no-files-found: warn
 
   backend-coverage:
     # 只随 main 推送跑全量 + 覆盖率（core 与 dnd2024 两套都在内，不带 -m）：
