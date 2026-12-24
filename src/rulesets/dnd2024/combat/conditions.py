@@ -19,6 +19,7 @@ from .primitives import (
 )
 from ..character.attunement import item_requires_attunement
 from ..character.item_targets import worn_item_refs
+from ..character.species_rules import SpeciesTraitResolver
 
 if TYPE_CHECKING:
     from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
@@ -184,9 +185,14 @@ class CombatConditionsMixin:
                     except CombatIntentError:  # pragma: no cover - left the fight
                         target = None
                     if target is not None:
-                        blocker = self._condition_immunity_blocker(
-                            instance, combat, target, str(event.get("condition") or ""),
-                        )
+                        blocker = None
+                        if event.get("magic_sleep") is True:
+                            blocker = self._magic_sleep_immunity_blocker(target)
+                        if blocker is None:
+                            blocker = self._condition_immunity_blocker(
+                                instance, combat, target,
+                                str(event.get("condition") or ""),
+                            )
                         if blocker is not None:
                             filtered.append({
                                 "type": "condition.blocked",
@@ -199,6 +205,31 @@ class CombatConditionsMixin:
                             continue
             filtered.append(event)
         return filtered
+
+    def _magic_sleep_immunity_blocker(
+        self, target: dict[str, Any],
+    ) -> dict[str, str] | None:
+        """Species that make magic sleep impossible (Elf Trance).
+
+        The marker lives on the effect item's condition meta
+        (``magic_sleep: true``), never on the condition code or a spell id, so
+        any sleep-inducing spell or ability that tags its conditions is blocked
+        the same way while ordinary unconsciousness still lands.
+        """
+
+        character = self._feature_character(target)
+        if not character:
+            return None
+        source = SpeciesTraitResolver(self.bundle).magic_sleep_immunity_source(
+            character,
+        )
+        if not source:
+            return None
+        return {
+            "feature_id": source,
+            "owner": "species",
+            "source_actor_id": str(target.get("actor_id") or ""),
+        }
 
     def _incapacitation_cleanup_events(
         self, instance: Any, combat: dict[str, Any], events: list[dict[str, Any]],

@@ -164,6 +164,8 @@ EFFECT_FIELDS: dict[str, frozenset[str]] = {
     "breath_weapon": frozenset({"shapes"}),
     "reroll_natural_one": frozenset(),
     "rest_duration": frozenset({"rest", "minutes"}),
+    "rest_awareness": frozenset(),
+    "magic_sleep_immunity": frozenset(),
 }
 EFFECT_KINDS = frozenset(EFFECT_FIELDS)
 
@@ -351,7 +353,10 @@ def _validate_effect(
             raise _error(species_id, f"{label}.sense is not a known sense")
         if not _is_positive_int(effect.get("range_ft")):
             raise _error(species_id, f"{label}.range_ft must be a positive integer")
-    elif kind in {"grant_heroic_inspiration", "dash", "drop_to_one_hp", "teleport", "reroll_natural_one"}:
+    elif kind in {
+        "grant_heroic_inspiration", "dash", "drop_to_one_hp", "teleport",
+        "reroll_natural_one", "rest_awareness", "magic_sleep_immunity",
+    }:
         pass
     elif kind == "temp_hp":
         amount = effect.get("amount")
@@ -1158,6 +1163,37 @@ class SpeciesTraitResolver:
                 if shortest is None or minutes < shortest:
                     shortest = minutes
         return shortest
+
+    def _first_effect_source(
+        self, character: Mapping[str, Any] | None, kind: str,
+    ) -> str:
+        """Source ref of the first active rule with an effect of ``kind``."""
+
+        for rule in self.active_rules(character):
+            if self._effects(rule, kind):
+                return str(rule.get("source_ref") or "")
+        return ""
+
+    def rest_awareness_source(self, character: Mapping[str, Any] | None) -> str:
+        """Source ref of an active ``rest_awareness`` rule, or ``""``.
+
+        Such a character remains conscious while resting, so a long rest does
+        not expose them to surprise for being asleep.
+        """
+
+        return self._first_effect_source(character, "rest_awareness")
+
+    def magic_sleep_immunity_source(
+        self, character: Mapping[str, Any] | None,
+    ) -> str:
+        """Source ref of an active ``magic_sleep_immunity`` rule, or ``""``.
+
+        Blocks conditions applied by sleep magic (any effect item whose
+        condition carries ``meta.magic_sleep: true``), not ordinary
+        unconsciousness or non-magical sleep.
+        """
+
+        return self._first_effect_source(character, "magic_sleep_immunity")
 
     def triggered_effect_rows(
         self, character: Mapping[str, Any] | None, trigger: str, kind: str,

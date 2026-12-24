@@ -1,15 +1,19 @@
 """Combat-start declaration checks split out of ``combat/validation.py``.
 
 These three validators run before a combat starts (positions, mounted players,
-Initiative-time choices) and share one trait: they only read the intent and
-the instance's players, never combat state.  Keeping them in their own mixin
-lets the main validator stay under the size ratchet.
+Initiative-time choices) and share one trait: they only read the intent, the
+instance's players and (for rest awareness) open rest plans, never combat
+state.  Keeping them in their own mixin lets the main validator stay under the
+size ratchet.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.engine.module_state import ModuleStateError
+from src.engine.modules import ruleset_runtime
+from ..character.species_rules import SpeciesTraitResolver
 from ..features.resources import resource_state
 from ..surprise import surprise_record
 from .primitives import (
@@ -24,6 +28,7 @@ class CombatValidationSetupMixin:
     __slots__ = ()
 
     if TYPE_CHECKING:
+        bundle: Any
         features: Any
 
     def _validate_initiative_choices(self, instance: Any, intent: dict[str, Any]) -> None:
@@ -69,7 +74,9 @@ class CombatValidationSetupMixin:
         basis, kept for the event record (2024 Surprise = Initiative with
         Disadvantage, not a lost turn).  Player ids must exist; enemy ids are
         checked for shape here and against the staged roster in resolution
-        (a preset expands its enemies only there).
+        (a preset expands its enemies only there).  A player in an active long
+        rest who keeps consciousness during it (Elven Trance) cannot be named
+        surprised: they are not asleep and so not exposed by incapacitation.
         """
 
         raw = surprise_record(intent)
@@ -86,11 +93,46 @@ class CombatValidationSetupMixin:
             kind, rest = item.split(":", 1)
             if kind not in {"player", "enemy"} or not rest:
                 raise CombatIntentError("surprise.actor_ids must name a player or enemy")
-            if kind == "player" and rest not in instance.players:
-                raise CombatIntentError("surprise names an unknown player")
+            if kind == "player":
+                if rest not in instance.players:
+                    raise CombatIntentError("surprise names an unknown player")
+                if self._resting_awareness_source(instance, rest):
+                    raise CombatIntentError(
+                        "surprise cannot name a player who remains conscious during a long rest"
+                    )
         reason = str(raw.get("reason") or "").strip()
         if not reason or len(reason) > 200:
             raise CombatIntentError("surprise.reason must be 1 to 200 characters")
+
+    def _resting_awareness_source(self, instance: Any, uid: str) -> str:
+        """Source of rest awareness when ``uid`` is in an active long rest.
+
+        Only an active long-rest plan counts: a completed plan means the
+        character is awake, and a paused plan is not resting.  Instances with
+        no module-state container (older saves or test doubles) simply have no
+        open plans.
+        """
+
+        try:
+            state = ruleset_runtime.read_state(instance)
+        except ModuleStateError:
+            return ""
+        plans = state.get("rest_plans")
+        plan = plans.get(uid) if isinstance(plans, dict) else None
+        if (
+            not isinstance(plan, dict)
+            or plan.get("rest") != "long"
+            or plan.get("status") != "active"
+        ):
+            return ""
+        sheet = instance.get_character_sheet(uid)
+        character = _canonical(sheet) if isinstance(sheet, dict) else {}
+        if not isinstance(character, dict):
+            return ""
+        conditions = character.get("conditions")
+        if isinstance(conditions, dict) and conditions.get("unconscious"):
+            return ""
+        return SpeciesTraitResolver(self.bundle).rest_awareness_source(character)
 
     @staticmethod
     def _validate_player_positions(instance: Any, positions: Any) -> None:
