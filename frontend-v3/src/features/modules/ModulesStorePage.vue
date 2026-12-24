@@ -16,6 +16,7 @@ import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
+import { useModuleLocalImport } from './useModuleLocalImport'
 import { sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
@@ -49,21 +50,7 @@ const spotlightIndex = ref(0)
 const coverUrls = ref<Record<string, string>>({})
 
 // Local 2-step .dfplugin import modal
-const importOpen = ref(false)
-const importFile = ref<File | null>(null)
-const importPreview = ref<{ blockers: string[]; warnings: string[] } | null>(null)
-const importBusy = ref(false)
-let previewSeq = 0
-let previewForFile: File | null = null
-let previewForSeq = 0
-const canCommitImport = computed(() => Boolean(
-  importFile.value
-  && importPreview.value
-  && previewForFile === importFile.value
-  && previewForSeq === previewSeq
-  && !importPreview.value.blockers.length
-  && !importBusy.value,
-))
+const { importOpen, importFile, importPreview, importBusy, canCommitImport, onPickPackage, commitLocalPackage } = useModuleLocalImport({ onImported: () => loadAll() })
 const compendiumOpen = ref(false)
 
 const recoveryGame = computed(() => String(route.query.game || ''))
@@ -244,69 +231,6 @@ async function updateAll() {
   else toast.success(t('saved'))
 }
 
-async function onPickPackage(file: File | null) {
-  const seq = ++previewSeq
-  importFile.value = file
-  importPreview.value = null
-  previewForFile = null
-  previewForSeq = 0
-  if (!file) {
-    importBusy.value = false
-    return
-  }
-  importBusy.value = true
-  try {
-    const form = new FormData()
-    form.append('file', file)
-    const res = await modulesFeatureApi.previewImport(form)
-    // Only the preview for the currently selected file and latest request may
-    // enable the import button; a late result for an older file is ignored.
-    if (seq !== previewSeq || importFile.value !== file) return
-    importPreview.value = { blockers: res.blockers || [], warnings: res.warnings || [] }
-    previewForFile = file
-    previewForSeq = seq
-  } catch (err) {
-    if (seq === previewSeq && importFile.value === file) toast.error(errorMessage(err))
-  } finally {
-    if (seq === previewSeq && importFile.value === file) importBusy.value = false
-  }
-}
-
-async function commitLocalPackage() {
-  if (!canCommitImport.value || !importFile.value) return
-  const file = importFile.value
-  importBusy.value = true
-  try {
-    const form = new FormData()
-    form.append('file', file)
-    const res = await modulesFeatureApi.importPackage(form)
-    importOpen.value = false
-    importFile.value = null
-    importPreview.value = null
-    previewForFile = null
-    previewForSeq = 0
-    if (res.id && res.enabled === false) {
-      const enableNow = await toast.confirm({ title: res.name || res.id, content: t('modInstallEnablePrompt', { name: res.name || res.id }) })
-      if (enableNow) await modulesFeatureApi.enable(res.id)
-    }
-    toast.success(t('importSuccess'))
-    await loadAll()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    importBusy.value = false
-  }
-}
-
-watch(importOpen, (open) => {
-  if (open) return
-  previewSeq += 1
-  importFile.value = null
-  importPreview.value = null
-  previewForFile = null
-  previewForSeq = 0
-  importBusy.value = false
-})
 onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
 watch(() => installTasks.completionTick, () => { void loadAll() })
 </script>

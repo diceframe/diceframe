@@ -63,24 +63,11 @@ interface PlayerEditDraft {
   personaProfile: PersonaProfileFields
 }
 const editingPlayer = ref<PlayerEditDraft | null>(null)
-const editingGameKey = ref('')
-
 function resetGameScopedUi() {
-  editingPlayer.value = null
-  editingGameKey.value = ''
-  pendingProposalUpdates.value = null
-  proposalReason.value = ''
-  editSaveError.value = ''
-  levelUpTarget.value = null
-  npcPortraitTarget.value = null
-  npcVoiceTarget.value = null
-  playerPortraitPicking.value = false
-  busyKey.value = ''
+  editingPlayer.value = null; pendingProposalUpdates.value = null; proposalReason.value = ''; editSaveError.value = ''
+  levelUpTarget.value = null; npcPortraitTarget.value = null; npcVoiceTarget.value = null; playerPortraitPicking.value = false; busyKey.value = ''
 }
-
-watch(() => props.gameKey, (next, prev) => {
-  if (next !== prev) resetGameScopedUi()
-})
+watch(() => props.gameKey, (next, prev) => { if (next !== prev) resetGameScopedUi() })
 const pendingProposalUpdates = ref<Record<string, unknown> | null>(null)
 const proposalReason = ref('')
 const editSaveError = ref('')
@@ -104,7 +91,6 @@ function npcNameOf(npc: Record<string, unknown>): string {
 function openEditPlayer(p: PlayerSeat) {
   const sheet = (p.character_sheet || {}) as Record<string, unknown>
   const currency = (sheet.currency && typeof sheet.currency === 'object' ? sheet.currency : {}) as Record<string, unknown>
-  editingGameKey.value = props.gameKey
   editingPlayer.value = {
     gameKey: props.gameKey,
     userId: p.user_id,
@@ -129,14 +115,9 @@ function openEditPlayer(p: PlayerSeat) {
 
 async function savePlayerEdit() {
   const draft = editingPlayer.value
-  const draftGame = editingGameKey.value || draft?.gameKey || ''
+  const draftGame = draft?.gameKey || ''
   if (!draft || !props.gameKey || !draft.character_name.trim()) return
-  // A draft belongs to the game it was opened from; never submit it against
-  // another game after the route switched.
-  if (draftGame !== props.gameKey) {
-    resetGameScopedUi()
-    return
-  }
+  if (draftGame !== props.gameKey) { resetGameScopedUi(); return }
   busyKey.value = `edit:${draft.userId}`
   editSaveError.value = ''
   pendingProposalUpdates.value = null
@@ -185,12 +166,9 @@ async function savePlayerEdit() {
 
 async function submitGmProposal() {
   const draft = editingPlayer.value
-  const draftGame = editingGameKey.value || draft?.gameKey || ''
+  const draftGame = draft?.gameKey || ''
   if (!draft || !pendingProposalUpdates.value || !props.gameKey) return
-  if (draftGame !== props.gameKey) {
-    resetGameScopedUi()
-    return
-  }
+  if (draftGame !== props.gameKey) { resetGameScopedUi(); return }
   busyKey.value = `proposal:${draft.userId}`
   try {
     await gamesApi.proposeSheetChange(draftGame, draft.userId, pendingProposalUpdates.value, proposalReason.value.trim())

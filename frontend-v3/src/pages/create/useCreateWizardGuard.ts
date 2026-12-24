@@ -96,7 +96,7 @@ export function useCreateWizardDraftGuard(
     const baselineBefore = fields ? [...fieldBaseline.value] : []
     const result = apply()
     if (result && typeof (result as { then?: unknown }).then === 'function') {
-      return (result as Promise<unknown>).then((value) => {
+      return (result as unknown as Promise<unknown>).then((value) => {
         finishAutoFill(beforeValues, beforeJson, baselineBefore)
         return value
       }, (error) => {

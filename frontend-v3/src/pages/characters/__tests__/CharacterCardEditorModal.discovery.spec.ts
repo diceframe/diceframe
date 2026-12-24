@@ -62,7 +62,6 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-const emptyDiscovery = { supported: false, quickPresets: [], genericChoices: null }
 const discoveryWithPreset = (name: string) => ({
   supported: false,
   genericChoices: null,

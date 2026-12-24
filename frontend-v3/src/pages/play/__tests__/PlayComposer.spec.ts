@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/lib/i18n'
 import PlayComposer from '../PlayComposer.vue'
 
-function mountComposer(handler: (text: string) => Promise<{ ok: boolean; message?: string }>) {
+function mountComposer(handler: (text: string) => Promise<{ ok: boolean; message?: string; code?: string }>) {
   const pinia = createPinia()
   setActivePinia(pinia)
   return mount(PlayComposer, {
@@ -38,9 +38,9 @@ describe('PlayComposer combat submission', () => {
   })
 
   it('keeps the draft while busy or after failure and clears it only after success', async () => {
-    let resolveFirst!: (value: { ok: boolean; message?: string }) => void
+    let resolveFirst!: (value: { ok: boolean; message?: string; code?: string }) => void
     const handler = vi.fn()
-      .mockImplementationOnce(() => new Promise<{ ok: boolean; message?: string }>((resolve) => { resolveFirst = resolve }))
+      .mockImplementationOnce(() => new Promise<{ ok: boolean; message?: string; code?: string }>((resolve) => { resolveFirst = resolve }))
       .mockResolvedValueOnce({ ok: true })
     const wrapper = mountComposer(handler)
 
@@ -86,9 +86,9 @@ describe('PlayComposer combat submission', () => {
   })
 
   it('does not let a late success from an old identity clear the new draft', async () => {
-    let resolveFirst!: (value: { ok: boolean; message?: string }) => void
+    let resolveFirst!: (value: { ok: boolean; message?: string; code?: string }) => void
     const handler = vi.fn()
-      .mockImplementationOnce(() => new Promise<{ ok: boolean; message?: string }>((resolve) => { resolveFirst = resolve }))
+      .mockImplementationOnce(() => new Promise<{ ok: boolean; message?: string; code?: string }>((resolve) => { resolveFirst = resolve }))
     const wrapper = mountComposer(handler)
     const textarea = wrapper.find('textarea')
     await textarea.setValue('old-action')
@@ -108,9 +108,9 @@ describe('PlayComposer combat submission', () => {
   })
 
   it('does not show an old identity failure in the current recovery banner', async () => {
-    let resolveFirst!: (value: { ok: boolean; message?: string }) => void
+    let resolveFirst!: (value: { ok: boolean; message?: string; code?: string }) => void
     const handler = vi.fn()
-      .mockImplementationOnce(() => new Promise<{ ok: boolean; message?: string }>((resolve) => { resolveFirst = resolve }))
+      .mockImplementationOnce(() => new Promise<{ ok: boolean; message?: string; code?: string }>((resolve) => { resolveFirst = resolve }))
     const wrapper = mountComposer(handler)
     const textarea = wrapper.find('textarea')
     await textarea.setValue('old-action')

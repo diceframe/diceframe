@@ -28,6 +28,7 @@ import {
   type ActionRecoveryRecord,
 } from '@/features/play/recovery/useActionRecovery'
 import PlayPreviewBanner from './PlayPreviewBanner.vue'
+import { composerDraftKey, composerIdentityKey } from './composerDraft'
 import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { useVoiceInput } from '@/lib/voice'
@@ -115,18 +116,6 @@ const voice = useVoiceInput((transcript) => {
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${transcript}` : transcript
 })
 
-function identityKey(identity: ActionRecoveryIdentity): string {
-  return `${identity.gameKey}\u0000${identity.runId}\u0000${identity.actorId}\u0000${identity.round}`
-}
-
-// Unsubmitted drafts are isolated per game + run + actor.  Round is left out
-// so typed text survives turn changes, but switching seats never inherits
-// another actor's draft.
-function draftStorageKeyFor(identity: ActionRecoveryIdentity): string {
-  if (!identity.gameKey) return ''
-  return `df_v3_action_draft_${encodeURIComponent(identity.gameKey)}:${encodeURIComponent(identity.runId)}:${encodeURIComponent(identity.actorId)}`
-}
-
 watch(
   () => [props.gameKey, props.runId, props.actorId, props.roundNumber] as const,
   ([key]) => {
@@ -140,7 +129,7 @@ watch(
       return
     }
     try {
-      draft.value = localStorage.getItem(draftStorageKeyForKey(key)) || ''
+      draft.value = localStorage.getItem(composerDraftKey(recoveryIdentity.value)) || ''
     } catch {
       draft.value = ''
     }
@@ -148,18 +137,9 @@ watch(
   { immediate: true },
 )
 
-function draftStorageKeyForKey(key: string): string {
-  return draftStorageKeyFor({
-    gameKey: key,
-    runId: String(props.runId || 'default'),
-    actorId: String(props.actorId || 'viewer'),
-    round: Math.max(0, Number(props.roundNumber || 0)),
-  })
-}
-
 watch(draft, (val) => {
   if (!props.gameKey) return
-  const key = draftStorageKeyFor(recoveryIdentity.value)
+  const key = composerDraftKey(recoveryIdentity.value)
   try {
     if (val) localStorage.setItem(key, val)
     else localStorage.removeItem(key)
@@ -208,43 +188,24 @@ const handCards = computed<HandCardItem[]>(() => {
 })
 
 function removeDraftStorage(identity: ActionRecoveryIdentity) {
-  const key = draftStorageKeyFor(identity)
+  const key = composerDraftKey(identity)
   if (!key) return
   try { localStorage.removeItem(key) } catch { /* ignore */ }
 }
-
 function clearDraftAndRecovery() {
-  draft.value = ''
-  selectedSkill.value = ''
-  clearRecovery()
-  removeDraftStorage(recoveryIdentity.value)
+  draft.value = ''; selectedSkill.value = ''; clearRecovery(); removeDraftStorage(recoveryIdentity.value)
 }
-
 function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
-  const stillSameIdentity = identityKey(recoveryIdentity.value) === identityKey(submittedIdentity)
-  clearActionRecovery(submittedIdentity)
-  removeDraftStorage(submittedIdentity)
-  if (stillSameIdentity) {
-    dismissFirstTurnTip()
-    // Only clear when the box still holds the submitted text; a different
-    // restored draft must survive a late success from another identity.
-    if (draft.value === submittedText) clearDraftAndRecovery()
-    else saveRecovery(draft.value, recovery.value)
-  }
+  const same = composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)
+  clearActionRecovery(submittedIdentity); removeDraftStorage(submittedIdentity)
+  if (!same) return
+  dismissFirstTurnTip()
+  if (draft.value === submittedText) clearDraftAndRecovery()
+  else saveRecovery(draft.value, recovery.value)
 }
-
-function settleSubmittedFailure(
-  submittedIdentity: ActionRecoveryIdentity,
-  submittedText: string,
-  record: ActionRecoveryRecord,
-) {
-  if (identityKey(recoveryIdentity.value) === identityKey(submittedIdentity)) {
-    saveRecovery(submittedText, record)
-  } else {
-    // A failure for an identity the user already left must never replace the
-    // current recovery banner; keep it under the original identity only.
-    writeActionRecovery(submittedIdentity, submittedText, record)
-  }
+function settleSubmittedFailure(submittedIdentity: ActionRecoveryIdentity, submittedText: string, record: ActionRecoveryRecord) {
+  if (composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)) saveRecovery(submittedText, record)
+  else writeActionRecovery(submittedIdentity, submittedText, record)
 }
 
 async function send() {

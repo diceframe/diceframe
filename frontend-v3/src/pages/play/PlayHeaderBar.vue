@@ -131,13 +131,24 @@ const playbookOpen = ref(false)
         <Compass class="h-3.5 w-3.5" />
         <span class="hidden sm:inline">{{ t('tacticalBoard') }}</span>
       </DfButton>
-      <DfButton size="icon" variant="ghost" :title="t('cinemaMode')"
-        :aria-label="t('cinemaMode')" @click="emit('toggle-cinema')">
+      <DfButton
+        size="icon"
+        variant="ghost"
+        :title="t('cinemaMode')"
+        :aria-label="t('cinemaMode')"
+        @click="emit('toggle-cinema')"
+      >
         <Minimize2 v-if="cinemaMode" class="h-4 w-4 text-[var(--accent-strong)]" />
         <Maximize2 v-else class="h-4 w-4" />
       </DfButton>
-      <DfButton v-if="!cinemaMode" size="icon" variant="ghost" :title="t('mirrorDock')"
-        :aria-label="t('mirrorDock')" @click="emit('toggle-dock')">
+      <DfButton
+        v-if="!cinemaMode"
+        size="icon"
+        variant="ghost"
+        :title="t('mirrorDock')"
+        :aria-label="t('mirrorDock')"
+        @click="emit('toggle-dock')"
+      >
         <PanelRight v-if="dockSide === 'left'" class="h-4 w-4" />
         <PanelLeft v-else class="h-4 w-4" />
       </DfButton>

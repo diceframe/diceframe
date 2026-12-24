@@ -34,9 +34,9 @@ const memTotal = ref(0)
 const memSearch = ref('')
 const memPage = ref(1)
 const MEM_LIMIT = 30
-const editingMem = ref<{ id: string; entity: string; relation: string; value: string; confidence: number } | null>(null)
 const editingGameKey = ref('')
 let loadSeq = 0
+const editingMem = ref<{ id: string; entity: string; relation: string; value: string; confidence: number } | null>(null)
 
 // Real Game Logs state (/logs)
 const logTab = ref<'dialogue' | 'processing' | 'health'>('dialogue')
@@ -76,10 +76,7 @@ async function load() {
   const requestGame = gameKey.value
   const requestMode = props.mode
   const requestDocument = props.document
-  const isCurrent = () => requestSeq === loadSeq
-    && gameKey.value === requestGame
-    && props.mode === requestMode
-    && props.document === requestDocument
+  const isCurrent = () => requestSeq === loadSeq && gameKey.value === requestGame && props.mode === requestMode && props.document === requestDocument
   loading.value = true
   loadError.value = ''
   try {
@@ -199,12 +196,7 @@ async function saveMemoryEdit() {
   } catch (err) {
     if (gameKey.value !== editGame) return
     if (isNotFound(err)) {
-      setCurrentGameKey('')
-      staleCleared.value = true
-      memories.value = []
-      logEntries.value = []
-      editingMem.value = null
-      editingGameKey.value = ''
+      setCurrentGameKey(''); staleCleared.value = true; memories.value = []; logEntries.value = []; editingMem.value = null; editingGameKey.value = ''
       return
     }
     toast.error(errorMessage(err))
@@ -230,10 +222,7 @@ async function deleteMemory(m: MemoryEntry) {
   } catch (err) {
     if (gameKey.value !== targetGame) return
     if (isNotFound(err)) {
-      setCurrentGameKey('')
-      staleCleared.value = true
-      memories.value = []
-      logEntries.value = []
+      setCurrentGameKey(''); staleCleared.value = true; memories.value = []; logEntries.value = []
       return
     }
     toast.error(errorMessage(err))
