@@ -40,8 +40,6 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
 }>()
 
-const overlayStyle = useOverlayLayer(() => props.open)
-
 function onOpenChange(next: boolean) {
   if (!next && !props.dismissible) return
   emit('update:open', next)
