@@ -719,6 +719,7 @@ class Dnd2024CharacterStateReconciler:
             "attunement_pending": pending_attunement_refs(
                 equipped_items or list(item_refs), self.bundle, bound_targets,
             ),
+            "worn_speed_grants": worn.speed_grants,
         }
 
     def reconcile(
@@ -841,6 +842,16 @@ class Dnd2024CharacterStateReconciler:
             if speed is not None
             else None
         )
+        if movement is not None:
+            # 函数内 import：避免 ``items.worn`` 经 ``character.attunement`` 把本
+            # 模块拉进架构审计的 import cycle（与 ``_armor_rules`` 同一手法）。
+            from src.rulesets.dnd2024.items.worn import (
+                apply_worn_speed_grants_to_profile,
+            )
+
+            movement = apply_worn_speed_grants_to_profile(
+                movement, rules["worn_speed_grants"], speed=speed,
+            )
         # 旧档没有同调段：按空集处理，并在一次投影内补写规范化结构。
         migrated = migrated_state or "attunement" not in canonical
         if migrated:
@@ -1133,6 +1144,16 @@ class Dnd2024CharacterStateReconciler:
             if speed is not None
             else None
         )
+        if movement is not None:
+            # 函数内 import：避免 ``items.worn`` 经 ``character.attunement`` 把本
+            # 模块拉进架构审计的 import cycle（与 ``_armor_rules`` 同一手法）。
+            from src.rulesets.dnd2024.items.worn import (
+                apply_worn_speed_grants_to_profile,
+            )
+
+            movement = apply_worn_speed_grants_to_profile(
+                movement, rules["worn_speed_grants"], speed=speed,
+            )
         migrated = migrated_state or "attunement" not in canonical
         if migrated:
             warnings.append(

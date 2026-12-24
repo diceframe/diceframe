@@ -1127,8 +1127,9 @@ class Dnd2024CombatEngine(
         # 速度修正来自条件注册表：speed_zero 压倒修正，其余按 speed_modifier 求和。
         conditions = actor.get("conditions") or {}
         base = economy_base_speed(self.catalog.conditions, conditions, actor)
-        walk = effective_speed(self.catalog.conditions, conditions, max(0, int(actor.get("speed", 0) or 0)), zone_halved=zone_speed_halved)
-        speed = effective_speed(self.catalog.conditions, conditions, base, zone_halved=zone_speed_halved)
+        worn = actor.get("worn")
+        walk = effective_speed(self.catalog.conditions, conditions, max(0, int(actor.get("speed", 0) or 0)), zone_halved=zone_speed_halved, worn=worn)
+        speed = effective_speed(self.catalog.conditions, conditions, base, zone_halved=zone_speed_halved, worn=worn)
         economy = {
             "actor_id": actor["actor_id"], "action": 1, "bonus_action": 1,
             "reaction": 1, "movement": speed, "speed": speed,

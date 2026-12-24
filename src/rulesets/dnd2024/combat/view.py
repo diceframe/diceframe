@@ -15,7 +15,7 @@ from ..character.pact_weapon import (
     carried_pact_weapon_instance,
     carried_pact_weapon_ref,
 )
-from ..items.worn import apply_worn_projection
+from ..items.worn import SWIM_SPEED_BASE_KEY, apply_worn_projection
 from .form_view import CombatFormViewMixin
 from src.rulesets.dnd2024.features.attack_declarations import (
     PACT_OF_THE_BLADE,
@@ -616,8 +616,13 @@ class CombatViewMixin(CombatFormViewMixin):
             # 两个不同的速度（力量 8 穿链甲：卡 20 尺、战斗 10 尺），而两边
             # 都不报错。派生值只有一份，投影只搬不重算。
             "speed": effective_speed,
-            # 游泳速度是深水计价唯一要看的东西；派生只此一份，条件授予（speed_grants）取高。
-            "swim_speed": max(0, int(derived.get("swim_speed", 0) or 0), condition_granted_speed(self.catalog.conditions, conditions, effective_speed, "swim")),
+            # Gear is overlaid below and recomputed after a shape changes equipment.
+            # Old derived records carry only the natural swim speed.
+            "swim_speed": max(
+                0,
+                int(derived.get(SWIM_SPEED_BASE_KEY, derived.get("swim_speed", 0)) or 0),
+                condition_granted_speed(self.catalog.conditions, conditions, effective_speed, "swim"),
+            ),
             # 飞行不住静态派生里：long_effects 取最高（按世界时钟到期），条件授予并入。
             "fly_speed": max(fly_speed_from(character, now_minutes, walk_speed=effective_speed), condition_granted_speed(self.catalog.conditions, conditions, effective_speed, "fly")),
             # 过期项不投出去：同一份视图里 fly_speed 已按到期判定归零，

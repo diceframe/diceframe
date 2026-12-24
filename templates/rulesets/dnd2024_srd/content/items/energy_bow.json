@@ -5,7 +5,7 @@
   "source_ref": "dmg-2024:treasure:energy-bow",
   "srd_scope": "srd-5.2.1:p220:magic-item:73",
   "automation_level": "guided",
-  "guided_choice": "player: apply Force damage, Arrow of Restraint, and Arrow of Transport by hand",
+  "guided_choice": "player: resolve the Arrow of Restraint and Arrow of Transport properties by hand",
   "item_type": "weapon",
   "damage": "1d8",
   "worn": [

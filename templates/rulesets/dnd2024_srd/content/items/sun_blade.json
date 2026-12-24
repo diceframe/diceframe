@@ -5,7 +5,7 @@
   "source_ref": "dmg-2024:treasure:sun-blade",
   "srd_scope": "srd-5.2.1:p248:magic-item:225",
   "automation_level": "guided",
-  "guided_choice": "player: track the blade form, Radiant damage, extra 1d8 vs Undead, and sunlight by hand",
+  "guided_choice": "player: track the blade form, the extra 1d8 Radiant damage against Undead, and the sunlight property by hand",
   "item_type": "weapon",
   "damage": "1d8",
   "worn": [

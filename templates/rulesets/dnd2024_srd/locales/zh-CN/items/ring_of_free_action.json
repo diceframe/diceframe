@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_free_action"
+  },
+  "fields": {
+    "name": "自由行动戒指",
+    "guided_choice": "玩家：手工处理免疫魔法造成的麻痹与束缚",
+    "description": "自由行动戒指：着装此戒指期间，困难地形不会令你消耗额外的移动力，且魔法不能降低你的任何速度；免疫魔法造成的麻痹与束缚需手工结算；需同调。"
+  }
+}

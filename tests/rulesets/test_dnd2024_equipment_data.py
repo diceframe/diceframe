@@ -49,7 +49,31 @@ NEW_WEAPONS = (
 
 # 魔法武器与 SRD 凡俗表分开计：它们来自 DMG，不能顶替表中的任何一件，
 # 也不该让"38 件凡俗武器齐了"这条断言失去意义。
-MAGIC_WEAPONS = ("longsword_plus_1",)
+MAGIC_WEAPONS = (
+    "longsword_plus_1",
+    "berserker_axe",
+    "dagger_of_venom",
+    "defender",
+    "dragon_slayer",
+    "energy_bow",
+    "frost_brand",
+    "giant_slayer",
+    "hammer_of_thunderbolts",
+    "holy_avenger",
+    "luck_blade",
+    "mace_of_smiting",
+    "nine_lives_stealer",
+    "quarterstaff_of_the_acrobat",
+    "rod_of_lordly_might",
+    "scimitar_of_speed",
+    "staff_of_striking",
+    "staff_of_the_woodlands",
+    "staff_of_thunder_and_lightning",
+    "sun_blade",
+    "thunderous_greatclub",
+    "trident_of_fish_command",
+    "vorpal_sword",
+)
 
 VERSATILE = {
     "battleaxe": ("1d8", "1d10"),
@@ -567,6 +591,8 @@ TWO_HANDED_WEAPONS = frozenset({
     "crossbow_heavy", "crossbow_light", "glaive", "greataxe", "greatclub",
     "greatsword", "halberd", "lance", "longbow", "maul", "musket", "pike",
     "shortbow",
+    # IT-18：继承基础武器档案的魔法武器，双手词条随基础武器继承。
+    "energy_bow", "hammer_of_thunderbolts", "thunderous_greatclub",
 })
 LOADING_WEAPONS = frozenset({
     "blowgun", "crossbow_hand", "crossbow_heavy", "crossbow_light", "musket",

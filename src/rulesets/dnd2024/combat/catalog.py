@@ -51,6 +51,7 @@ from .spell_scaling import spell_scaling_error
 from .healing_declarations import validate_healing_declaration
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
+from .weapon_profiles import resolve_weapon_profiles, validate_weapon_item_damage
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -251,10 +252,11 @@ class Dnd2024CombatCatalog:
         if raw is None:
             raise CombatCatalogError("D&D 2024 combat catalog is missing")
         summon_templates = validate_template_catalog(bundle)
-        weapons = raw.get("weapons")
+        raw_weapons = raw.get("weapons")
         effects = raw.get("spell_effects")
-        if not isinstance(weapons, dict) or not isinstance(effects, dict):
+        if not isinstance(raw_weapons, dict) or not isinstance(effects, dict):
             raise CombatCatalogError("combat weapons and spell effects must be objects")
+        weapons = resolve_weapon_profiles(raw_weapons)
         items = {
             str(item["id"]): item for item in bundle.list("item") if isinstance(item, dict)
         }
@@ -305,6 +307,7 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat weapon ammunition is not a bundled ammunition item: {weapon_id}"
                     )
+        validate_weapon_item_damage(items, weapons)
         spell_catalog = bundle.get("spell_catalog", "srd_spells") or {}
         spell_entries = [item for item in spell_catalog.get("spells", []) if isinstance(item, dict)]
         spell_ids = {str(item.get("id") or "") for item in spell_entries}
