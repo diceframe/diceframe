@@ -1154,9 +1154,10 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     # 「这一夜过了十小时」这类裁量交给 DM 在裁决时另行推进，不写进规则数据。
     REST_DURATION_MINUTES = {"short": 60, "long": 480}
 
-    def rest_duration_minutes(self, rest: str) -> int:
-        """Logical minutes this rest consumes; the only source for clock advance."""
+    def rest_duration_minutes(self, rest: str, character: dict[str, Any] | None = None) -> int:
+        """Logical minutes one character's rest consumes; the only clock-advance source."""
 
+        del character
         minutes = self.REST_DURATION_MINUTES.get(rest)
         if minutes is None:
             raise ValueError("rest must be short or long")

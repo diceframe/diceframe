@@ -7,6 +7,31 @@ from typing import Any
 from src.engine.modules import ruleset_runtime
 from src.engine.world.contracts import clock_from_total_minutes
 
+#: Ballot types for a party rest proposal.  ``agree`` joins the rest,
+#: ``agree_abstain`` agrees to the proposal without resting, and ``disagree``
+#: blocks it until withdrawn.
+REST_VOTES = ("agree", "agree_abstain", "disagree")
+
+
+def session_votes(session: dict[str, Any]) -> dict[str, str]:
+    """Every cast ballot; sessions saved before voting treat submissions as agree."""
+
+    votes = session.get("votes")
+    if isinstance(votes, dict):
+        return {
+            str(uid): str(value)
+            for uid, value in votes.items()
+            if str(value) in REST_VOTES
+        }
+    participants = session.get("participants")
+    if isinstance(participants, dict):
+        return {
+            str(uid): "agree"
+            for uid, entry in participants.items()
+            if isinstance(entry, dict)
+        }
+    return {}
+
 
 def saved_rest_session(instance: Any) -> dict[str, Any]:
     state = ruleset_runtime.read_state(instance)
@@ -56,18 +81,26 @@ def public_rest_session(instance: Any) -> dict[str, Any]:
     ]
     submitted = session.get("participants")
     submitted = submitted if isinstance(submitted, dict) else {}
+    votes = session_votes(session)
     rows: list[dict[str, Any]] = []
     for uid in required:
         player = instance.players.get(uid) or {}
         entry = submitted.get(uid)
+        vote = votes.get(uid)
+        if vote not in REST_VOTES:
+            vote = None
         rows.append(
             {
                 "user_id": uid,
                 "character_name": str(player.get("character_name") or uid),
-                "status": "submitted" if isinstance(entry, dict) else "waiting",
+                "status": "submitted" if isinstance(entry, dict) or vote else "waiting",
+                "vote": vote,
             }
         )
     ready_count = sum(row["status"] == "submitted" for row in rows)
+    agree_count = sum(row["vote"] == "agree" for row in rows)
+    abstain_count = sum(row["vote"] == "agree_abstain" for row in rows)
+    disagree_count = sum(row["vote"] == "disagree" for row in rows)
     decision = session.get("decision")
     decision = decision if isinstance(decision, dict) else {}
     return {
@@ -77,6 +110,12 @@ def public_rest_session(instance: Any) -> dict[str, Any]:
         "ready_count": ready_count,
         "active_count": len(rows),
         "participants": rows,
+        "agree_count": agree_count,
+        "abstain_count": abstain_count,
+        "disagree_count": disagree_count,
+        "blocked": disagree_count > 0,
+        "awaiting_approval": status == "awaiting_approval",
+        "no_participants": bool(session.get("no_participants")),
         "started_clock": _clock_of(_tick_of(session.get("started_tick"))),
         "awaiting_since_clock": (
             _clock_of(_tick_of(session.get("awaiting_since_tick")))

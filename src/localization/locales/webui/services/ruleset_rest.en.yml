@@ -2,6 +2,9 @@
 "en":
   character_not_in_party_rest: "The current character is not part of this party rest"
   character_updated_elsewhere: "The character was updated elsewhere; refresh and try again"
+  rest_already_resting: "This character is already resting; resume the current rest first"
+  rest_not_ready: "The party vote is incomplete or includes a disagreement, so the rest cannot be confirmed"
+  rest_vote_invalid: "A vote must be agree, agree_abstain or disagree"
   confirm_time_advance: "Confirm first that game time will advance with this rest"
   dice_rolled_by_server: "Rest dice are rolled by the server; the client only submits the number of Hit Dice to spend"
   expected_revision_required: "A rest operation must provide a valid expected_revision"
@@ -10,6 +13,7 @@
   hp_required: "At least 1 HP is required to start or join a rest"
   long_rest_no_hit_dice: "A Long Rest does not require spending Hit Dice"
   no_living_characters: "There are no living characters who can take part in the rest"
+  no_open_rest_plan: "This character has no ongoing rest plan to pause or resume"
   no_professional_rest: "This rule does not provide professional rest resolution yet"
   no_rest_in_combat: "You cannot rest while combat is in progress; end the combat first"
   operation_id_required: "A rest operation must provide a valid operation_id"
@@ -18,4 +22,5 @@
   rest_type_invalid: "The rest type must be short or long"
   rest_decision_forbidden: "Only the %{gm_title} can decide a party rest"
   rewriting_wait_and_retry: "The GM is rewriting an earlier round; wait for it to finish and try again"
+  time_advance_failed: "Failed to advance game time: %{cause}"
   rule_missing: "The rule does not exist: %{rule_id}"

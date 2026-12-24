@@ -91,6 +91,8 @@ from src.webui.routes.game_character_routes import (
     api_live_character_advancement_apply,
     api_live_advancement_control,
     api_live_character_rest,
+    api_live_character_rest_pause,
+    api_live_character_rest_resume,
     api_live_character_spells,
     api_live_character_rest_options,
     api_live_character_ritual,
@@ -331,6 +333,14 @@ def register_games(app: web.Application) -> None:
     app.router.add_post(
         "/api/games/{game_key}/character/{user_id}/rest",
         api_live_character_rest,
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/character/{user_id}/rest/pause",
+        api_live_character_rest_pause,
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/character/{user_id}/rest/resume",
+        api_live_character_rest_resume,
     )
     app.router.add_get(
         "/api/games/{game_key}/character/{user_id}/spells",

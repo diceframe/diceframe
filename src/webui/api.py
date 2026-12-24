@@ -36,6 +36,7 @@ from src.rulesets.builtin import (
 from src.rulesets.plugin_runtime_source import PluginRulesetRuntimeSource
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui import content_sources, rule_loading
+from src.webui.rest_api import RestApiMixin
 from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
 from src.webui.services import lorebook_usage
 from src.webui.services import foundry_import as foundry_import_service
@@ -100,7 +101,7 @@ def _ruleset_tool_builders() -> dict[str, Any]:
     return {"core:dnd2024": dnd2024_tools}
 
 
-class WebAPI:
+class WebAPI(RestApiMixin):
     """WebUI 数据接口，供前端页面调用。
 
     方法签名保持简单，便于通过 HTTP/WebSocket 暴露。
@@ -3168,36 +3169,6 @@ class WebAPI:
             self._ruleset_advancement_dependencies, rule_id, body, language,
         )
 
-    def ruleset_rest_resolve(
-        self, rule_id: str, body: dict[str, Any], language: str = "",
-    ) -> dict[str, Any]:
-        return ruleset_rest.resolve(
-            self._ruleset_rest_dependencies, rule_id, body, language,
-        )
-
-    async def ruleset_rest_resolve_live(
-        self, game_key: str, user_id: str, body: dict[str, Any],
-    ) -> dict[str, Any]:
-        return await ruleset_rest.resolve_live(
-            self._live_ruleset_rest_dependencies, game_key, user_id, body,
-        )
-
-    async def ruleset_rest_submit_live(
-        self, game_key: str, user_id: str, body: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Shared live-rest application entry point for HTTP and Agent callers."""
-        return await ruleset_rest.submit_live(
-            self._live_ruleset_rest_dependencies, game_key, user_id, body,
-        )
-
-    def ruleset_rest_options(
-        self, game_key: str, user_id: str,
-    ) -> dict[str, Any]:
-        """Read-only long-rest options for one character (terrain and study)."""
-        return ruleset_rest.read_options(
-            self._live_ruleset_rest_dependencies, game_key, user_id,
-        )
-
     async def ruleset_ritual_resolve_live(
         self, game_key: str, user_id: str, body: dict[str, Any],
     ) -> dict[str, Any]:
@@ -3212,21 +3183,6 @@ class WebAPI:
         """Read-only list of rituals this character could perform right now."""
         return ruleset_ritual.read_options(
             self._live_ruleset_ritual_dependencies, game_key, user_id,
-        )
-
-    async def ruleset_rest_decide(
-        self, game_key: str, user_id: str, is_gm: bool, body: dict[str, Any],
-    ) -> dict[str, Any]:
-        """DM verdict on a party rest that is waiting for approval."""
-        return await ruleset_rest.decide_live(
-            self._live_ruleset_rest_dependencies, game_key, user_id, is_gm, body,
-        )
-
-    async def ruleset_rest_resolve_live_party(
-        self, game_key: str, user_id: str, body: dict[str, Any],
-    ) -> dict[str, Any]:
-        return await ruleset_rest.resolve_live_party(
-            self._live_ruleset_rest_dependencies, game_key, user_id, body,
         )
 
     @property
