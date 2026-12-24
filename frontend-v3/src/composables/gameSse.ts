@@ -28,7 +28,7 @@ export function updatedGameSseCursor(current: string, eventId: string): string {
   return eventId || current
 }
 
-export type GameRefreshScope = 'detail' | 'players' | 'log' | 'private' | 'tableTalk' | 'map' | 'lore' | 'gameplay'
+export type GameRefreshScope = 'detail' | 'players' | 'log' | 'private' | 'tableTalk' | 'map' | 'lore' | 'gameplay' | 'travel'
 
 // Narrow events only refetch the projections they mutate. Unknown event types
 // fall back to full refresh (undefined), and `null` marks events that do not
@@ -40,7 +40,7 @@ const NARROW_SCOPES: Record<string, GameRefreshScope[] | null> = {
   manual_roll_requests_changed: ['detail', 'log'],
   table_settings_changed: ['detail', 'players', 'log'],
   combat_state_changed: ['detail', 'players', 'log', 'gameplay'],
-  ruleset_state_changed: ['detail', 'players', 'log', 'gameplay'],
+  ruleset_state_changed: ['detail', 'players', 'log', 'gameplay', 'travel'],
   run_story_changed: ['detail'],
   story_settings_changed: ['detail'],
   public_actions: ['detail'],
