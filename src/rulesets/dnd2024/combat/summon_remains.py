@@ -32,8 +32,14 @@ from src.rulesets.dnd2024.encounters.events import is_night
 from ..character.builder import ability_modifier
 from .initiative import roll_initiative
 from .primitives import CombatIntentError, actor_kind, summon_actor
-from .scene_objects import consumed_event, object_remains_kind, provenance_source
-from .spatial import SpatialError, distance_to_cell, is_grid, occupied_cells
+from .scene_objects import (
+    consumed_event,
+    object_remains_kind,
+    preserve_active,
+    provenance_source,
+    remains_object_distance,
+)
+from .spatial import is_grid, occupied_cells
 from .summon_presence import owner_initiative_total
 
 #: The fields one declared remains form entry carries.
@@ -132,29 +138,6 @@ def _derived_form(
         raise CombatIntentError("the chosen form is not a valid summon for this spell")
     derived = derive(entry, creature_type=creature_type, caster={})
     return statblock_id, derived
-
-
-def _object_distance(
-    instance: Any, combat: Mapping[str, Any], owner_actor_id: str,
-    record: Mapping[str, Any],
-) -> int:
-    location = record.get("location") if isinstance(record.get("location"), Mapping) else {}
-    if is_grid(combat):
-        cell = location.get("cell")
-        if not isinstance(cell, Mapping):
-            raise CombatIntentError(
-                f"remains target has no grid position: {record.get('id')!r}"
-            )
-        try:
-            return int(distance_to_cell(combat, owner_actor_id, cell))
-        except SpatialError as exc:
-            raise CombatIntentError(str(exc)) from exc
-    positions = combat.get("positions")
-    own = positions.get(owner_actor_id) if isinstance(positions, Mapping) else None
-    point = location.get("position")
-    if own is None or not isinstance(point, int) or isinstance(point, bool):
-        raise CombatIntentError(f"remains target has no position: {record.get('id')!r}")
-    return abs(int(own) - point)
 
 
 def _dead_token(instance: Any, combat: Mapping[str, Any], actor_id: str) -> bool:
@@ -259,7 +242,9 @@ def _animate_plan(
     planned: list[dict[str, Any]] = []
     for target in targets:
         object_record, remains_kind = _remains_object(combat, target)
-        if _object_distance(instance, combat, owner_actor_id, object_record) > int(range_ft):
+        if preserve_active(object_record, int(now_minutes)):
+            raise CombatIntentError("protected remains cannot become undead")
+        if remains_object_distance(combat, owner_actor_id, object_record) > int(range_ft):
             raise CombatIntentError("that remains is out of this spell's range")
         placement = _placement_for(instance, combat, object_record, seen)
         form = _form_for_kind(effect, remains_kind)

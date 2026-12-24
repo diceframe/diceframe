@@ -38,6 +38,7 @@ from .reducer_scene_objects import (
     record_remains_on_death,
     remove_remains_on_revive,
 )
+from .revive_window import death_condition
 from .reducer_summons import dismiss_owned, dismiss_summon
 
 
@@ -492,7 +493,9 @@ def apply_hp_change(
                     3, int(death.get("failures", 0)) + (2 if event.get("critical") else 1)
                 )
                 if death["failures"] >= 3:
-                    conditions["dead"] = {"source": "damage_at_zero_hp"}
+                    conditions["dead"] = death_condition(
+                        snapshot, "damage_at_zero_hp",
+                    )
                     conditions.pop("unconscious", None)
                     clear_attunement_on_death(character)
                     clear_pact_weapon(character)
@@ -655,7 +658,7 @@ def _reduce_death_save_resolved(
             stable["wake_roll"] = int(event["wake_roll"])
         character["conditions"]["stable"] = stable
     if event.get("dead"):
-        character["conditions"]["dead"] = {"source": "death_saves"}
+        character["conditions"]["dead"] = death_condition(snapshot, "death_saves")
         character["conditions"].pop("unconscious", None)
         # 死亡终止全部同调与契约刃绑定；复活不会把它们还回来。
         clear_attunement_on_death(character)

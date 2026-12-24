@@ -77,6 +77,7 @@ from .primitives import (
     current_turn_slot as _current_turn_slot,
     enemy_actor as _enemy_actor,
     player_actor as _player_actor, summon_actor as _summon_actor,
+    world_minutes,
 )
 from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
@@ -752,6 +753,8 @@ class Dnd2024CombatEngine(
                 uid: deepcopy(_canonical(instance.get_character_sheet(uid)))
                 for uid in instance.players
             },
+            # 死亡时刻与复活窗口的唯一时间来源；与 world_minutes 同口径。
+            "now_minute": int(world_minutes(instance)),
         }
         # 死亡清理是 reducer 的副作用，不是客户端提交的事件；记录死亡前后的
         # 绑定差异，把一次死亡对应的解绑事件补进权威 ledger 与返回批次。

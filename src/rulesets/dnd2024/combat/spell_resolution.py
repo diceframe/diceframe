@@ -59,6 +59,7 @@ from . import spell_overchannel
 from .teleport import cast_teleport_events
 from .polymorph import form_cast_events
 from .summoning import cast_summon_events
+from .preserve_remains import cast_preserve_events
 from .spell_constructs import (
     construct_cast_events,
     construct_plan,
@@ -726,6 +727,15 @@ class CombatSpellResolutionMixin:
                 origin_actor_id=origin.origin_actor_id,
             ),
         ]
+        if shape.preserve_target:
+            # Gentle Repose touches a remains scene object: the cast frame has
+            # already paid action/slot, and the plan settles the freeze state.
+            events.extend(cast_preserve_events(
+                combat=combat, actor_id=actor_id, effect=effect, payload=intent,
+                range_ft=int(effect.get("range") or 0),
+                now_minutes=int(world_minutes(instance)),
+            ))
+            return events
         construct_record: dict[str, Any] | None = None
         if shape.construct_target and not repeat:
             # A construct cast places the object; the optional first strike is

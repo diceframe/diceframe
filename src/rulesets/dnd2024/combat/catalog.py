@@ -49,6 +49,8 @@ from .spell_condition_refs import (
 )
 from .spell_scaling import spell_scaling_error
 from .healing_declarations import validate_healing_declaration
+from .preserve_remains import validate_preserve_declaration
+from .revive_window import validate_revive_declaration
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
@@ -138,6 +140,8 @@ SPELL_MODES = frozenset({
     "summon",
     # 造物（S0-SUMMON S3）：在场上留一个非演员的造物定位与攻击。
     "construct",
+    # 遗体防腐（S0-SP revive）：对 remains 场景对象落一段暂停/防亡灵化保护。
+    "preserve",
 })
 #: 生物类型的全集（规则词汇，不是某条法术的适用对象），单源在
 #: ``statblock_schema``；这里保留同名 re-export 供既有导入方使用。
@@ -340,6 +344,8 @@ class Dnd2024CombatCatalog:
             validate_summon_declaration(effect, spell_id, summon_templates)
             validate_healing_declaration(effect, spell_id, conditions)
             validate_construct_declaration(effect, spell_id)
+            validate_revive_declaration(effect, spell_id)
+            validate_preserve_declaration(effect, spell_id)
             # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
             # 不再参与机制判定，缺键不能靠猜默认值补上。
             range_kind = effect.get("range_kind")

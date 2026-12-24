@@ -13,7 +13,7 @@ from ..spells.metamagic import MetamagicError
 from ..character.primitives import ability_modifier
 from ..items.activation_spells import spell_reach
 from ..items.charges import charges_of
-from .primitives import designated_unaffected, slot_available, CombatIntentError
+from .primitives import designated_unaffected, slot_available, CombatIntentError, world_minutes
 from .check_modes import owned_mark, vision_codes
 from .environment import wall_cover_row
 from .spell_origin import resolve_spell_origin
@@ -29,6 +29,8 @@ from .teleport import has_teleport_passengers, validate_teleport_cast
 from .polymorph import carries_form_ref, validate_form_target
 from .summoning import has_summon_cast_input, validate_summon_cast
 from .spell_constructs import validate_construct_cast
+from .preserve_remains import has_preserve_cast_input, validate_preserve_cast
+from .revive_window import revive_window_error
 
 
 class CombatValidationSpellsMixin:
@@ -158,6 +160,17 @@ class CombatValidationSpellsMixin:
                     raise CombatIntentError("revive spells target players only")
                 if "dead" not in target.get("conditions", {}):
                     raise CombatIntentError("revive spells require a dead target")
+                max_dead = effect.get("max_dead_minutes")
+                if isinstance(max_dead, int) and not isinstance(max_dead, bool):
+                    # S0-SP revive：有效死亡时长要扣掉遗体防腐暂停的分钟数。
+                    error = revive_window_error(
+                        (target.get("conditions") or {}).get("dead") or {},
+                        combat=combat, actor_id=target_id,
+                        now_minute=world_minutes(instance),
+                        max_dead_minutes=max_dead,
+                    )
+                    if error:
+                        raise CombatIntentError(error)
             elif "dead" in target.get("conditions", {}):
                 raise CombatIntentError("dead targets require a resurrection effect")
         elif target_side == actor_side and not (
@@ -424,6 +437,15 @@ class CombatValidationSpellsMixin:
             twinned=bool(plan is not None and plan.has("twinned_spell")),
         )
         has_duplicates = len(set(target_ids)) != len(target_ids)
+        if shape.preserve_target:
+            # Gentle Repose targets a remains scene object, not a creature:
+            # its own plan answers existence, state and touch range.
+            validate_preserve_cast(
+                combat=combat, actor_id=str(actor["actor_id"]), effect=effect,
+                payload=intent or {},
+                range_ft=int(effect.get("range") or 0),
+                now_minutes=world_minutes(instance),
+            )
         if shape.construct_target:
             # A construct cast has no creature target count: it places the
             # construct and may optionally strike with it once.  Its placement,
@@ -521,7 +543,7 @@ class CombatValidationSpellsMixin:
                 raise CombatIntentError(
                     "an area that turns needs direction_deg on a board"
                 )
-        elif not shape.construct_target and (
+        elif not shape.construct_target and not shape.preserve_target and (
             not target_ids or len(target_ids) > required_count
             or (has_duplicates and not effect.get("repeat_targets"))
         ):
@@ -535,7 +557,7 @@ class CombatValidationSpellsMixin:
         for target_id in target_ids:
             # The construct's optional strike is judged against the construct's
             # space, not the caster's, so it is not a regular spell target row.
-            if not shape.construct_target:
+            if not shape.construct_target and not shape.preserve_target:
                 self._validate_spell_target_row(
                     instance, combat, actor, target_id, effect, shape,
                     maximum=maximum, space_id=origin.space_id,
@@ -722,6 +744,8 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("teleport passengers is not valid for this spell")
         if has_summon_cast_input(intent) and not shape.summon_target:
             raise CombatIntentError("this spell does not summon")
+        if has_preserve_cast_input(intent) and not shape.preserve_target:
+            raise CombatIntentError("this spell does not preserve remains")
 
     def _spell_target_visible(
         self, instance: Any, combat: dict[str, Any],

@@ -18,7 +18,8 @@ from typing import Any
 
 from src.rulesets.events import EventBatchError
 
-from .spatial import is_grid
+from .primitives import CombatIntentError
+from .spatial import SpatialError, distance_to_cell, is_grid
 
 #: Object kinds this slice knows how to store.  A future kind extends this
 #: closed set together with its own payload rules.
@@ -88,6 +89,112 @@ def remains_record(
         "attrs": {"creature_type": "humanoid"},
         "state": "available",
     }
+
+
+#: Gentle Repose freeze fields stored on a remains object's attrs.  They are
+#: absolute world minutes / a count of paused minutes, never a second clock.
+PRESERVED_SINCE = "preserved_since"
+PRESERVED_UNTIL = "preserved_until"
+PAUSED_MINUTES = "paused_minutes"
+
+
+def _minute_value(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def preserve_active(record: Mapping[str, Any], now: int) -> bool:
+    """Whether record is under Gentle Repose at world minute now."""
+
+    attrs = record.get("attrs")
+    table = attrs if isinstance(attrs, Mapping) else {}
+    since = _minute_value(table.get(PRESERVED_SINCE))
+    until = _minute_value(table.get(PRESERVED_UNTIL))
+    if since is None or until is None:
+        return False
+    return since <= int(now) < until
+
+
+def preserve_paused_minutes(record: Mapping[str, Any], now: int) -> int:
+    """Minutes Gentle Repose paused the revival clock for this remains.
+
+    The stored paused_minutes counts completed intervals; the current (or
+    last) interval contributes its overlap with (-inf, now] even before the
+    next cast settles it, so expiry needs no sweep.
+    """
+
+    attrs = record.get("attrs")
+    table = attrs if isinstance(attrs, Mapping) else {}
+    paused = _minute_value(table.get(PAUSED_MINUTES)) or 0
+    total = paused if paused > 0 else 0
+    since = _minute_value(table.get(PRESERVED_SINCE))
+    until = _minute_value(table.get(PRESERVED_UNTIL))
+    if since is not None and until is not None and until > since:
+        overlap = min(int(now), until) - since
+        if overlap > 0:
+            total += overlap
+    return total
+
+
+def next_preserve_attrs(
+    attrs: Mapping[str, Any], now: int, minutes: int,
+) -> dict[str, int]:
+    """The freeze attrs after one Gentle Repose cast at now.
+
+    An active protection only extends preserved_until (the original start
+    stays, so the pause is one continuous interval).  A cast after expiry folds
+    the old interval into paused_minutes and starts a fresh one.
+    """
+
+    base = attrs if isinstance(attrs, Mapping) else {}
+    current = int(now)
+    length = int(minutes)
+    paused = _minute_value(base.get(PAUSED_MINUTES)) or 0
+    if paused < 0:
+        paused = 0
+    since = _minute_value(base.get(PRESERVED_SINCE))
+    until = _minute_value(base.get(PRESERVED_UNTIL))
+    if since is not None and until is not None and since <= current < until:
+        return {
+            PRESERVED_SINCE: since,
+            PRESERVED_UNTIL: max(until, current + length),
+            PAUSED_MINUTES: paused,
+        }
+    if since is not None and until is not None and until > since:
+        overlap = min(current, until) - since
+        if overlap > 0:
+            paused += overlap
+    return {
+        PRESERVED_SINCE: current,
+        PRESERVED_UNTIL: current + length,
+        PAUSED_MINUTES: paused,
+    }
+
+
+def remains_object_distance(
+    combat: Mapping[str, Any], actor_id: str, record: Mapping[str, Any],
+) -> int:
+    """Distance in feet from actor_id to a scene object's location."""
+
+    raw_location = record.get("location")
+    location = raw_location if isinstance(raw_location, Mapping) else {}
+    if is_grid(combat):
+        cell = location.get("cell")
+        if not isinstance(cell, Mapping):
+            raise CombatIntentError(
+                f"remains target has no grid position: {record.get('id')!r}"
+            )
+        try:
+            return int(distance_to_cell(combat, actor_id, cell))
+        except SpatialError as exc:
+            raise CombatIntentError(str(exc)) from exc
+    positions = combat.get("positions")
+    own = positions.get(actor_id) if isinstance(positions, Mapping) else None
+    point = location.get("position")
+    if own is None or not isinstance(point, int) or isinstance(point, bool):
+        raise CombatIntentError(f"remains target has no position: {record.get('id')!r}")
+    return abs(int(own) - point)
 
 
 def _is_int(value: Any) -> bool:
@@ -201,6 +308,9 @@ def removed_event(object_id: str, reason: str) -> dict[str, Any]:
 
 __all__ = [
     "OBJECT_STATES",
+    "PAUSED_MINUTES",
+    "PRESERVED_SINCE",
+    "PRESERVED_UNTIL",
     "REMAINS_OBJECT_KINDS",
     "SCENE_OBJECT_FIELDS",
     "SCENE_OBJECT_REQUIRED",
@@ -209,10 +319,14 @@ __all__ = [
     "available_scene_objects",
     "consumed_event",
     "created_event",
+    "next_preserve_attrs",
     "normalize_scene_object_record",
     "object_remains_kind",
+    "preserve_active",
+    "preserve_paused_minutes",
     "provenance_source",
     "public_scene_objects",
+    "remains_object_distance",
     "remains_record",
     "removed_event",
 ]
