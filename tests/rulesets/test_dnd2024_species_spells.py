@@ -26,6 +26,7 @@ from src.rulesets.dnd2024.resting.engine import Dnd2024RestEngine, RestError
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 from src.rulesets.dnd2024.spells.feat_spells import feat_spell_grants
+from src.rulesets.dnd2024.spells.narratives import narrative_entry
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 from src.rulesets.dnd2024.spells.species_spells import (
     SpeciesSpellError,
@@ -46,6 +47,14 @@ from test_dnd2024_species_trait_consumers import _sheet, _started, _view
 
 _RUNTIME = Dnd2024Runtime()
 _BUNDLE = _RUNTIME.load_bundle("en")
+# Gnome lineage grants Speak with Animals; it has no spell_effects, so this
+# suite declares it as a narrative spell locally (the shipped batch keeps 10).
+_BUNDLE.entities.setdefault("spell_narrative", {}).setdefault("speak_with_animals", {
+    "schema_version": 1, "kind": "spell_narrative", "id": "speak_with_animals",
+    "source_ref": "srd-5.2.1:p1:speak_with_animals", "automation_level": "guided",
+    "spell": "speak_with_animals", "hint": "test narrative hint",
+    "targets": {"kind": "self", "required": False, "max": 1}, "auto_facts": [],
+})
 _FEATURES = Dnd2024ClassFeatureResolver(_BUNDLE)
 _REST = Dnd2024RestEngine(_BUNDLE)
 
@@ -180,6 +189,7 @@ def _assert_grants(
 
 def _explore(engine, instance, spell_ref: str, slot_level: int = 0) -> dict:
     state = ruleset_runtime.state(instance)
+    narrative = narrative_entry(_BUNDLE, spell_ref) is not None
     intent = {
         "intent_id": f"species-cast-{state.get('version', 0)}",
         "type": "exploration.cast_spell",
@@ -189,12 +199,38 @@ def _explore(engine, instance, spell_ref: str, slot_level: int = 0) -> dict:
         "spell_ref": spell_ref,
         "slot_level": slot_level,
         "target_ids": [],
+        **({"narrative_stage": "reserve"} if narrative else {}),
     }
     result = engine.resolve_intent(instance, intent, SequenceRng([4] * 16))
-    if result["ok"]:
-        applied = engine.apply_batch(instance, result["event_batch"])
+    if not result["ok"]:
+        return result
+    applied = engine.apply_batch(instance, result["event_batch"])
+    assert applied["applied"] is True
+    if narrative_entry(_BUNDLE, spell_ref) is None:
+        return result
+    record = next(
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "dnd2024.spell.narrative_reserved"
+    )
+    version = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+    confirm = engine.resolve_intent(instance, {
+        "intent_id": f"species-cast-{version}",
+        "type": "exploration.cast_spell",
+        "submitted_by": "gm",
+        "actor_id": "player:gm",
+        "expected_version": version,
+        "spell_ref": spell_ref,
+        "slot_level": int(record["slot_level"]),
+        "ritual": bool(record["ritual"]),
+        "target_ids": [],
+        "narrative_stage": "confirm",
+        "reservation_id": str(record["reservation_id"]),
+        "material_confirmed": True,
+    }, SequenceRng([4] * 16))
+    if confirm["ok"]:
+        applied = engine.apply_batch(instance, confirm["event_batch"])
         assert applied["applied"] is True
-    return result
+    return confirm
 
 
 def _offered(engine, instance, spell_ref: str) -> dict | None:

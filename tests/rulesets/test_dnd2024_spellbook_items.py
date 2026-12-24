@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.character.attunement import (
     BASE_ATTUNEMENT_SLOTS,
     attunement_capacity,
@@ -17,6 +18,7 @@ from src.rulesets.dnd2024.play import EncounterAccess
 from src.rulesets.dnd2024.progression.advancement import Dnd2024AdvancementEngine
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
+from src.rulesets.dnd2024.spells.narratives import narrative_entry
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 from tests.rulesets.dnd2024_monk_common import advancement_choices
 from tests.rulesets.test_dnd2024_item_activation import (
@@ -361,11 +363,34 @@ def _cast_ritual(
     runtime: Dnd2024Runtime, sheet: dict, spell_ref: str, **extra,
 ):
     instance = _instance(sheet)
-    engine = Dnd2024ExplorationEngine(runtime.load_bundle("en"), "en")
-    return engine.resolve_intent(instance, {
+    bundle = runtime.load_bundle("en")
+    engine = Dnd2024ExplorationEngine(bundle, "en")
+    narrative = narrative_entry(bundle, spell_ref) is not None
+    resolved = engine.resolve_intent(instance, {
         "intent_id": "ritual-1", "type": "exploration.cast_spell",
         "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
-        "spell_ref": spell_ref, "ritual": True, **extra,
+        "spell_ref": spell_ref, "ritual": True,
+        **({"narrative_stage": "reserve"} if narrative else {}), **extra,
+    }, SequenceRng([4]))
+    if not resolved["ok"]:
+        return resolved
+    reserved = [
+        event for event in resolved["event_batch"]["events"]
+        if event["type"] == "dnd2024.spell.narrative_reserved"
+    ]
+    if not reserved:
+        return resolved
+    record = reserved[0]
+    applied = engine.apply_batch(instance, resolved["event_batch"])
+    assert applied["applied"] is True
+    version = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+    return engine.resolve_intent(instance, {
+        "intent_id": "ritual-2", "type": "exploration.cast_spell",
+        "expected_version": version, "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": spell_ref, "slot_level": int(record["slot_level"]),
+        "ritual": bool(record["ritual"]), "narrative_stage": "confirm",
+        "reservation_id": str(record["reservation_id"]),
+        "material_confirmed": True,
     }, SequenceRng([4]))
 
 
