@@ -4310,6 +4310,7 @@
   "reasoningDefault": "Default (omit)",
   "reasoningEffortChooseProvider": "Choose a provider to set the effort",
   "reasoningEffortCustom": "Custom…",
+  "reasoningEffortCustomInvalid": "1–64 Buchstaben, Ziffern, Punkte, Bindestriche oder Unterstriche; muss mit Buchstabe oder Ziffer beginnen. Zum Ausschalten „Keine“ oder „Standard“ wählen.",
   "reasoningEffortCustomPlaceholder": "The identifier your provider documents",
   "reasoningEffortDefault": "Default (not sent)",
   "reasoningEffortHigh": "High",

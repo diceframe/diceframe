@@ -4310,6 +4310,7 @@
   "reasoningDefault": "Default (omit)",
   "reasoningEffortChooseProvider": "Choose a provider to set the effort",
   "reasoningEffortCustom": "Custom…",
+  "reasoningEffortCustomInvalid": "英数字・ピリオド・ハイフン・アンダースコアで 1～64 文字、先頭は英数字。オフにする場合は「なし」または「既定」を選択してください",
   "reasoningEffortCustomPlaceholder": "The identifier your provider documents",
   "reasoningEffortDefault": "Default (not sent)",
   "reasoningEffortHigh": "High",

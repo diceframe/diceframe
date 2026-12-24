@@ -5,6 +5,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import GenerationBudgetsSection from './GenerationBudgetsSection.vue'
+import ReasoningEffortSelect from './ReasoningEffortSelect.vue'
 import LocalEmbeddingCard from './LocalEmbeddingCard.vue'
 import ImagePromptsSection from './ImagePromptsSection.vue'
 import LocalKokoroCard from './LocalKokoroCard.vue'
@@ -19,16 +20,6 @@ const { t } = useAppLocale()
 const store = useSettingsStore()
 const toast = useToastStore()
 const saving = ref(false)
-
-const REASONING_OPTS = ['', 'none', 'low', 'medium', 'high'] as const
-
-function reasoningLabel(val: string): string {
-  if (val === 'none') return t('reasoningNone')
-  if (val === 'low') return t('reasoningLow')
-  if (val === 'medium') return t('reasoningMedium')
-  if (val === 'high') return t('reasoningHigh')
-  return t('reasoningDefault')
-}
 
 const modelSummaryCards = computed(() => {
   const c = store.config
@@ -252,54 +243,49 @@ defineExpose({ isDirty, saving, save, discard })
         </div>
         <div class="space-y-1">
           <label class="text-xs text-[var(--text-secondary)]">{{ t('reasoningEffortLabel') }}</label>
-          <DfSelect v-model="store.config.model_reasoning_effort" size="sm">
-            <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ reasoningLabel(r) }}</option>
-          </DfSelect>
+          <ReasoningEffortSelect v-model="store.config.model_reasoning_effort" size="sm" />
         </div>
       </div>
+      <p class="px-4 pb-3 -mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">{{ t('reasoningEffortHint') }}</p>
 
       <!-- Fallback 1 & 2 Side-by-Side -->
-      <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)]">
-        <div class="p-4 space-y-3">
-          <div class="flex items-center justify-between gap-3">
-            <strong class="text-[13px] font-medium text-[var(--text-primary)]">{{ t('fallbackSlot1') }}</strong>
-            <DfSwitch :model-value="Boolean(store.config.fallback1_enabled)" @update:model-value="store.config.fallback1_enabled = $event" />
+        <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)]">
+          <div class="p-4 space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <strong class="text-[13px] font-medium text-[var(--text-primary)]">{{ t('fallbackSlot1') }}</strong>
+              <DfSwitch :model-value="Boolean(store.config.fallback1_enabled)" @update:model-value="store.config.fallback1_enabled = $event" />
+            </div>
+            <div v-if="store.config.fallback1_enabled" class="space-y-2.5">
+              <DfSelect v-model="store.config.fallback1_provider_ref" size="sm">
+                <option value="">{{ t('modelRoutingChooseProvider') }}</option>
+                <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
+              </DfSelect>
+              <DfSelect v-model="store.config.fallback1_model" size="sm">
+                <option value="">{{ t('modelRoutingChooseModel') }}</option>
+                <option v-for="m in modelsFor(store.config.fallback1_provider_ref, 'chat', store.config.fallback1_model)" :key="m" :value="m">{{ m }}</option>
+              </DfSelect>
+              <ReasoningEffortSelect v-model="store.config.fallback1_reasoning_effort" size="sm" prefix-label />
+            </div>
           </div>
-          <div v-if="store.config.fallback1_enabled" class="space-y-2.5">
-            <DfSelect v-model="store.config.fallback1_provider_ref" size="sm">
-              <option value="">{{ t('modelRoutingChooseProvider') }}</option>
-              <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
-            </DfSelect>
-            <DfSelect v-model="store.config.fallback1_model" size="sm">
-              <option value="">{{ t('modelRoutingChooseModel') }}</option>
-              <option v-for="m in modelsFor(store.config.fallback1_provider_ref, 'chat', store.config.fallback1_model)" :key="m" :value="m">{{ m }}</option>
-            </DfSelect>
-            <DfSelect v-model="store.config.fallback1_reasoning_effort" size="sm">
-              <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ t('reasoningEffortLabel') }}: {{ reasoningLabel(r) }}</option>
-            </DfSelect>
-          </div>
-        </div>
-
-        <div class="p-4 space-y-3">
-          <div class="flex items-center justify-between gap-3">
-            <strong class="text-[13px] font-medium text-[var(--text-primary)]">{{ t('fallbackSlot2') }}</strong>
-            <DfSwitch :model-value="Boolean(store.config.fallback2_enabled)" @update:model-value="store.config.fallback2_enabled = $event" />
-          </div>
-          <div v-if="store.config.fallback2_enabled" class="space-y-2.5">
-            <DfSelect v-model="store.config.fallback2_provider_ref" size="sm">
-              <option value="">{{ t('modelRoutingChooseProvider') }}</option>
-              <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
-            </DfSelect>
-            <DfSelect v-model="store.config.fallback2_model" size="sm">
-              <option value="">{{ t('modelRoutingChooseModel') }}</option>
-              <option v-for="m in modelsFor(store.config.fallback2_provider_ref, 'chat', store.config.fallback2_model)" :key="m" :value="m">{{ m }}</option>
-            </DfSelect>
-            <DfSelect v-model="store.config.fallback2_reasoning_effort" size="sm">
-              <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ t('reasoningEffortLabel') }}: {{ reasoningLabel(r) }}</option>
-            </DfSelect>
+  
+          <div class="p-4 space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <strong class="text-[13px] font-medium text-[var(--text-primary)]">{{ t('fallbackSlot2') }}</strong>
+              <DfSwitch :model-value="Boolean(store.config.fallback2_enabled)" @update:model-value="store.config.fallback2_enabled = $event" />
+            </div>
+            <div v-if="store.config.fallback2_enabled" class="space-y-2.5">
+              <DfSelect v-model="store.config.fallback2_provider_ref" size="sm">
+                <option value="">{{ t('modelRoutingChooseProvider') }}</option>
+                <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
+              </DfSelect>
+              <DfSelect v-model="store.config.fallback2_model" size="sm">
+                <option value="">{{ t('modelRoutingChooseModel') }}</option>
+                <option v-for="m in modelsFor(store.config.fallback2_provider_ref, 'chat', store.config.fallback2_model)" :key="m" :value="m">{{ m }}</option>
+              </DfSelect>
+              <ReasoningEffortSelect v-model="store.config.fallback2_reasoning_effort" size="sm" prefix-label />
+            </div>
           </div>
         </div>
-      </div>
     </section>
 
     <!-- Check Model & ImageGen -->
@@ -318,9 +304,7 @@ defineExpose({ isDirty, saving, save, discard })
             <option value="">{{ t('modelRoutingChooseModel') }}</option>
             <option v-for="m in modelsFor(store.config.check_provider_ref, 'chat', store.config.check_model)" :key="m" :value="m">{{ m }}</option>
           </DfSelect>
-          <DfSelect v-model="store.config.check_model_reasoning_effort" size="sm" :disabled="!store.config.check_model_enabled">
-            <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ t('reasoningEffortLabel') }}: {{ reasoningLabel(r) }}</option>
-          </DfSelect>
+          <ReasoningEffortSelect v-model="store.config.check_model_reasoning_effort" size="sm" prefix-label :disabled="!store.config.check_model_enabled" />
         </div>
       </section>
 
