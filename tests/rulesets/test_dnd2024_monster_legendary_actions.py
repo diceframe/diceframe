@@ -662,14 +662,147 @@ def test_opportunity_attack_from_pounce_pauses_and_resumes_attack_then_advances(
 
 
 def test_incapacitated_attacker_after_decline_still_advances() -> None:
-    engine, instance, _ = _instance()
-    _start(engine, instance, [_enemy(options=[_lash()])])
+    engine, instance, _ = _instance(
+        extra_players=(("ally", "stalwart_guardian", "Mira"),),
+    )
+    _start(engine, instance, [_enemy(options=[_pounce()], position=5, hp=80)],
+           positions={"gm": 0, "ally": 10})
     _open_window(engine, instance)
-    # Directly create an opportunity wait through pounce not available here;
-    # use a plain attack and mark the actor dead before resolving is covered by
-    # candidate re-evaluation: submit an attack that kills nobody, skip works.
-    events = _events(engine, instance, _la_intent(instance))
+    paused = _events(engine, instance, _la_intent(
+        instance, option_id="pounce", target_id="player:ally",
+        extra={"distance": 5},
+    ))
+    pending = _of(paused, "dnd2024.decision.pending")
+    assert len(pending) == 1 and pending[0]["kind"] == "opportunity_attack"
+    assert _of(paused, "dnd2024.legendary_action.used")
+    # The attacker becomes incapacitated while the opportunity decision is open.
+    combat = _state(instance)
+    combat["enemies"]["dragon-1"]["conditions"]["incapacitated"] = {
+        "source": "test",
+    }
+    ally_before = engine._actor_view(instance, combat, "player:ally")["hp"]
+    decision = pending[0]
+    resolved = _events(engine, instance, {
+        "intent_id": "decline-oa", "type": "decision.resolve",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "decision_id": decision["decision_id"],
+        "option": "decline",
+    })
+    attack_checks = [
+        event for event in _of(resolved, "check.resolved")
+        if event.get("kind") == "attack"
+    ]
+    assert not [
+        event for event in attack_checks
+        if event.get("actor_id") == "enemy:dragon-1"
+    ]
+    combat = _state(instance)
+    assert combat["legendary_window"] is None
+    assert len(_of(resolved, "dnd2024.turn.advanced")) == 1
+    assert engine._actor_view(
+        instance, combat, "player:ally",
+    )["hp"] == ally_before
+
+
+def test_move_entry_damage_that_kills_the_attacker_skips_the_attack() -> None:
+    engine, instance, _ = _instance()
+    _start_grid(
+        engine, instance, [_enemy(hp=1, options=[_pounce()])],
+        {"player:gm": {"x": 5, "y": 4}, "enemy:dragon-1": {"x": 9, "y": 4}},
+    )
+    combat = _state(instance)
+    combat["zones"] = {"zone:plague": {
+        "kind": "sphere", "shape": "sphere", "size_ft": 20,
+        "level": "lightly", "origin": 0, "radius_ft": 0,
+        "magical": False, "darkness": False,
+        "spell_ref": "spell:insect_plague", "caster_id": "player:gm",
+        "concentration": True, "ward_type": "", "owner_id": "player:gm",
+        "beneficiaries": "all", "half_cover": False, "difficult_terrain": True,
+        "anchor": "fixed", "self_driven_ft": 0, "once_per_turn": True,
+        "speed_halved": False, "unaffected": [], "resistance_from_owner": False,
+        "expires_at_minute": 10, "expires_at_round": 101,
+        "ends_on_owner_incapacitated": False, "feature_id": "",
+        "projection": "grid_2d",
+        "settlements": [{
+            "at": "enter", "subject": "all", "save": "con",
+            "effect_items": [{"damage": {
+                "dice": "4d10", "type": "piercing",
+                "half_on_success": True, "shared_roll": True,
+            }}],
+        }],
+        "save_dc": 17, "slot_level": 5, "spell_level": 5,
+        "origin_point": {"x": 4.5, "y": 4.5},
+        "length_ft": 0, "width_ft": 0, "origin_mode": "center",
+        "settled": {}, "settled_boundaries": {},
+    }}
+    _open_window(engine, instance)
+    intent = _la_intent(
+        instance, option_id="pounce", target_id="player:gm",
+        extra={"target_cell": {"x": 6, "y": 4}},
+    )
+    assert engine.validate_intent(instance, intent)["ok"] is True
+    events = _events(engine, instance, intent)
+    entry_damage = [
+        event for event in _of(events, "resource.changed")
+        if event.get("resource") == "hp"
+        and event.get("target_id") == "enemy:dragon-1"
+    ]
+    assert entry_damage and int(entry_damage[0]["delta"]) < 0
+    assert not [
+        event for event in _of(events, "check.resolved")
+        if event.get("kind") == "attack"
+    ]
+    player_damage = [
+        event for event in _of(events, "resource.changed")
+        if event.get("resource") == "hp"
+        and event.get("target_id") == "player:gm"
+    ]
+    assert player_damage == []
+    combat = _state(instance)
+    assert int(combat["enemies"]["dragon-1"]["hp"]) <= 0
+    assert combat["status"] == "ended"
+    assert not _of(events, "dnd2024.turn.advanced")
+
+
+def test_out_of_range_option_never_opens_a_window() -> None:
+    engine, instance, _ = _instance()
+    _start(engine, instance, [_enemy(options=[_lash()])],
+           positions={"gm": 60})
+    events = _end_current(engine, instance)
+    assert not _of(events, "dnd2024.legendary_window.opened")
     assert len(_of(events, "dnd2024.turn.advanced")) == 1
+    assert _state(instance).get("legendary_window") is None
+
+
+def test_projection_marks_out_of_range_option_unavailable() -> None:
+    engine, instance, _ = _instance()
+    enemy = _enemy(
+        attacks=[
+            {"id": "rend-0", "name": "Rend", "attack_bonus": 4,
+             "damage": [{"dice": "1d4", "type": "slashing"}], "range": 5},
+            {"id": "spit-0", "name": "Spit", "attack_bonus": 4,
+             "damage": [{"dice": "1d4", "type": "piercing"}], "range": 60},
+        ],
+        options=[
+            _lash(option_id="lash", name="Lash"),
+            _lash(option_id="spit", name="Spit", attack_ids=["spit-0"]),
+        ],
+    )
+    _start(engine, instance, [enemy], positions={"gm": 30})
+    _open_window(engine, instance)
+    rows = [
+        row for row in engine.available_intents(instance, "gm")
+        if row.get("type") == "legendary_action"
+    ]
+    by_option = {row["option_id"]: row for row in rows}
+    assert by_option["lash"]["available"] is False
+    assert by_option["lash"]["blocked_reason"] == "no_legal_target"
+    assert by_option["spit"]["available"] is True
+    assert by_option["spit"]["blocked_reason"] == ""
+    rejected = engine.validate_intent(
+        instance, _la_intent(instance, option_id="lash"),
+    )
+    assert rejected["ok"] is False and "out of range" in rejected["error"]
 
 
 def test_missed_legendary_attack_still_spends_costs_and_lock() -> None:
@@ -709,8 +842,11 @@ def test_automatic_intent_returns_legal_legendary_action_and_does_not_wedge() ->
 
 def test_automatic_intent_skips_when_no_attack_can_be_validated() -> None:
     engine, instance, _ = _instance()
-    _start(engine, instance, [_enemy(options=[_lash()], position=25)])
+    _start(engine, instance, [_enemy(options=[_lash()])])
     _open_window(engine, instance)
+    # The open window is left behind by a board change that makes every
+    # remaining attack illegal; automatic play must skip rather than wedge.
+    _state(instance)["positions"]["player:gm"] = 25
     automatic = engine.next_automatic_intent(instance)
     assert automatic is not None and automatic["type"] == "legendary_action.skip"
     assert engine.validate_intent(instance, automatic)["ok"] is True

@@ -12,7 +12,9 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
+from .legendary_action_probe import legendary_option_legal, probe_targets
 from .legendary_actions import (
+    BLOCKED_NO_LEGAL_TARGET,
     legendary_candidates,
     legendary_option_blocker,
     legendary_options,
@@ -30,9 +32,11 @@ def legendary_window_rows(
     if str(window.get("phase") or "") != "choosing":
         return []
     window_id = str(window.get("window_id") or "")
+    after_actor_id = str(window.get("after_actor_id") or "")
+    acted = window.get("acted_actor_ids") or []
     candidates = legendary_candidates(
-        engine, instance, combat, str(window.get("after_actor_id") or ""),
-        exclude=window.get("acted_actor_ids") or [],
+        engine, instance, combat, after_actor_id, window_id=window_id,
+        exclude=acted,
     )
     enemies = combat.get("enemies") or {}
     rows: list[dict[str, Any]] = []
@@ -46,10 +50,18 @@ def legendary_window_rows(
             dict(target)
             for target in engine._hostile_targets(instance, combat, actor_id)
         ]
+        probe_pool = probe_targets(engine, instance, combat, actor_id)
         for option in legendary_options(enemy):
             effect = option.get("effect")
             effect = effect if isinstance(effect, Mapping) else {}
             blocker = legendary_option_blocker(engine, option, state)
+            if blocker == "" and not legendary_option_legal(
+                engine, instance, combat,
+                window_id=window_id, after_actor_id=after_actor_id,
+                acted_actor_ids=acted, actor_id=actor_id,
+                option=option, targets=probe_pool,
+            ):
+                blocker = BLOCKED_NO_LEGAL_TARGET
             row: dict[str, Any] = {
                 "type": "legendary_action",
                 "expected_version": int(version),
