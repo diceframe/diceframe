@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useOverlayLayer } from '@/composables/useOverlayLayer'
 import { useRouter } from 'vue-router'
 import {
   BookOpen,
@@ -43,6 +44,7 @@ const query = ref('')
 const activeIdx = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
 const isOpen = computed(() => props.open)
+const overlayStyle = useOverlayLayer(() => isOpen.value)
 
 function onOpenChange(next: boolean) {
   if (!next) emit('close')
@@ -144,9 +146,10 @@ onBeforeUnmount(() => {
 <template>
   <DialogRoot :open="isOpen" @update:open="onOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/32 dark:bg-black/52" />
+      <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/32 dark:bg-black/52" :style="overlayStyle" />
       <DialogContent
         class="fixed left-1/2 top-[12vh] z-[var(--z-modal)] -translate-x-1/2 w-[calc(100vw-2rem)] max-w-[560px] df-liquid-glass rounded-2xl overflow-hidden outline-none"
+        :style="overlayStyle"
         aria-modal="true"
         :aria-label="t('appCmdPaletteTitle')"
       >

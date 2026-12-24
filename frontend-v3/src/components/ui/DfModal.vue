@@ -12,6 +12,7 @@ import {
   VisuallyHidden,
 } from 'reka-ui'
 import { useAppLocale } from '@/lib/i18n'
+import { useOverlayLayer } from '@/composables/useOverlayLayer'
 
 const { t } = useAppLocale()
 
@@ -30,13 +31,17 @@ const props = withDefaults(defineProps<{
   width?: string
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
   dismissible?: boolean
+  tier?: 'modal' | 'top'
 }>(), {
   title: '',
   subtitle: '',
   width: '',
   size: 'md',
   dismissible: true,
+  tier: 'modal',
 })
+
+const overlayStyle = useOverlayLayer(() => props.open, props.tier === 'top' ? '--z-modal-top' : '--z-modal')
 
 const emit = defineEmits<{
   close: []
@@ -64,11 +69,11 @@ const widthStyle = computed(() => (isCssLength.value ? { maxWidth: props.width }
 <template>
   <DialogRoot :open="open" @update:open="onOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/32 dark:bg-black/54 backdrop-blur-[2px]" />
+      <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/32 dark:bg-black/54 backdrop-blur-[2px]" :style="overlayStyle" />
       <DialogContent
         class="fixed left-1/2 top-1/2 z-[var(--z-modal)] -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] df-liquid-glass rounded-2xl overflow-hidden flex flex-col max-h-[88vh] outline-none"
         :class="widthClass"
-        :style="widthStyle"
+        :style="[widthStyle, overlayStyle]"
         @escape-key-down="preventIfLocked"
         @pointer-down-outside="preventIfLocked"
         @interact-outside="preventIfLocked"

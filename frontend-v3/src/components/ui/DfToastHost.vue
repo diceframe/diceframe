@@ -41,6 +41,7 @@ const { t } = useAppLocale()
     :open="Boolean(toast.confirmReq)"
     :title="toast.confirmReq?.title"
     width="max-w-md"
+    tier="top"
     @close="toast.settleConfirm(false)"
   >
     <p class="text-[13px] text-[var(--text-secondary)] leading-relaxed whitespace-pre-line">
@@ -63,6 +64,7 @@ const { t } = useAppLocale()
     :open="Boolean(toast.choiceReq)"
     :title="toast.choiceReq?.title"
     width="max-w-md"
+    tier="top"
     @close="toast.settleChoice('cancel')"
   >
     <p class="text-[13px] text-[var(--text-secondary)] leading-relaxed whitespace-pre-line">

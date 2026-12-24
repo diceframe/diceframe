@@ -11,11 +11,13 @@ import {
   VisuallyHidden,
 } from 'reka-ui'
 import { useAppLocale } from '@/lib/i18n'
+import { useOverlayLayer } from '@/composables/useOverlayLayer'
 
 const props = defineProps<{ src: string; alt?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useAppLocale()
 const isOpen = computed(() => Boolean(props.src))
+const overlayStyle = useOverlayLayer(() => isOpen.value)
 const label = computed(() => props.alt || t('imagePreview'))
 
 function onOpenChange(next: boolean) {
@@ -32,9 +34,10 @@ function onOpenAutoFocus(event: Event) {
 <template>
   <DialogRoot :open="isOpen" @update:open="onOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/85" />
+      <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/85" :style="overlayStyle" />
       <DialogContent
         class="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-6 outline-none"
+        :style="overlayStyle"
         tabindex="-1"
         aria-modal="true"
         :aria-label="label"
