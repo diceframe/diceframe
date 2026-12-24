@@ -285,6 +285,8 @@ class Dnd2024CombatEngine(
                 instance = fork_domain_state(instance)
                 drop_world_clock_conditions(instance, expired)
                 combat = ruleset_runtime.state(instance)["combat"]
+        expected = int(intent["expected_version"])
+        batch_id = stable_batch_id(intent, expected)
         is_lr_resolution = False
         if intent_type == "decision.resolve":
             decision_id = str(intent.get("decision_id") or "")
@@ -309,13 +311,13 @@ class Dnd2024CombatEngine(
             )
         except LegendaryResistancePending as signal:
             return pending_result(
-                intent, events[0], signal, recorder.log,
+                intent, intent_id, intent_type, expected, batch_id,
+                events[0], signal, recorder.log,
                 str(getattr(instance, "gm_uid", "") or ""),
                 "srd-5.2.1:p24-p27:playing-the-game",
             )
         finally:
             end_offer(token)
-        expected = int(intent["expected_version"])
         if pending is None:
             pending = next(({key: value for key, value in event.items() if key != "type"} for event in events
                             if event.get("type") == "dnd2024.decision.pending"), None)
@@ -365,7 +367,7 @@ class Dnd2024CombatEngine(
             events = self._statblock_immunity_events(combat, events)
 
         batch = {
-            "batch_id": stable_batch_id(intent, expected),
+            "batch_id": batch_id,
             "intent_id": intent_id,
             "intent_type": intent_type,
             "expected_version": expected,

@@ -1859,7 +1859,8 @@ class CombatResolutionMixin(
             return power_word_heal_decision_events(self, instance, combat, decision, str(intent.get("option") or ""))
         if decision.get("kind") == LEGENDARY_RESISTANCE_DECISION:
             return finish_legendary_resistance(
-                self, instance, combat, decision, intent, rng,
+                self, instance, combat, decision,
+                str(intent.get("option") or ""), rng,
             )
         if decision.get("kind") == HEROIC_TRANSFER_DECISION:
             return self._finish_heroic_transfer(instance, combat, decision, intent)

@@ -206,12 +206,12 @@ def legendary_resistance_outcome(
 
 
 def make_pending_decision(
-    intent: dict[str, Any], signal: LegendaryResistancePending,
-    rng_log: list[int], gm_uid: str,
+    source_intent: dict[str, Any], request_id: str,
+    signal: LegendaryResistancePending, rng_log: list[int], gm_uid: str,
 ) -> dict[str, Any]:
     return {
         "decision_id": (
-            f"legendary-resistance:{intent.get('intent_id', '')}:{signal.offer_index}"
+            f"legendary-resistance:{request_id}:{signal.offer_index}"
         ),
         "kind": LEGENDARY_RESISTANCE_DECISION,
         "surface": "saving_throw",
@@ -224,30 +224,31 @@ def make_pending_decision(
         "per_day": signal.per_day,
         "offer_index": signal.offer_index,
         "rulings": current_rulings(),
-        "source_intent": deepcopy(intent),
+        "source_intent": deepcopy(source_intent),
         "rng_log": [int(value) for value in rng_log],
     }
 
 
 def pending_result(
-    intent: dict[str, Any], submitted_event: dict[str, Any],
+    source_intent: dict[str, Any], request_id: str, request_type: str,
+    expected_version: int, batch_id: str, submitted_event: dict[str, Any],
     signal: LegendaryResistancePending, rng_log: list[int],
     gm_uid: str, source_ref: str,
 ) -> dict[str, Any]:
     """The response of the original intent: no effects yet, only the window."""
 
-    from src.rulesets.events import stable_batch_id
-
-    decision = make_pending_decision(intent, signal, rng_log, gm_uid)
-    expected = int(intent["expected_version"])
+    decision = make_pending_decision(
+        source_intent, request_id, signal, rng_log, gm_uid,
+    )
+    expected = int(expected_version)
     events = [
         deepcopy(submitted_event),
         {"type": "dnd2024.decision.pending", **deepcopy(decision)},
     ]
     batch = {
-        "batch_id": stable_batch_id(intent, expected),
-        "intent_id": str(intent.get("intent_id") or ""),
-        "intent_type": str(intent.get("type") or ""),
+        "batch_id": batch_id,
+        "intent_id": request_id,
+        "intent_type": request_type,
         "expected_version": expected,
         "result_version": expected + 1,
         "events": events,
@@ -258,11 +259,11 @@ def pending_result(
 
 def finish_legendary_resistance(
     engine: Any, instance: Any, combat: dict[str, Any],
-    decision: dict[str, Any], intent: dict[str, Any], rng: Any,
+    decision: dict[str, Any], option: str, rng: Any,
 ) -> list[dict[str, Any]]:
     """Resolve one LR window by replaying the original intent on a fork."""
 
-    option = str(intent.get("option") or "")
+    option = str(option or "")
     events: list[dict[str, Any]] = [{
         "type": "dnd2024.decision.cleared",
         "decision_id": decision["decision_id"],
