@@ -50,6 +50,7 @@
 | `--z-drawer-mobile` | `30` | `PlayPage` 移动抽屉遮罩（非 Teleport，待迁移到规划的 `DfDrawer` 后归并；`PlayPage` 暂时保留字面量 `z-30`） |
 | `--z-overlay` | `40` | `AppShell` 网络忙碌条、`PlayPage` 移动抽屉面板（暂时保留字面量 `z-40`）、`Dnd2024CombatStage`、`DfAgentShell` 悬浮球 |
 | `--z-modal` | `50` | `DfModal`、`AppShell` 移动抽屉、`ThemePanelDrawer`、`CommandPalette`、`DfImageLightbox`、`DfAgentShell` 窗口 |
+| `--z-modal-top` | `1300` | `DfToastHost` 全局确认/选择弹窗（高于无外壳独立场景如 Town 最高 `1200`） |
 | `--z-banner` | `60` | `UpdateReadinessBanner`、`UpdateApplyConfirmModal` 倒计时条 |
 | `--z-inspect` | `70` | `BadgeInspectModal` 放大层 |
 | `--z-guide` | `80` | `ContextualGuide` 遮罩与高亮框 |
@@ -57,7 +58,7 @@
 | `--z-toast` | `85` | `DfToastHost`（优先级高于导览遮罩 `80` 与导览卡片 `81`，Toast 不再被导览卡片盖住） |
 | `--z-popover` | `90` | `DfPopover`（含 `DfMoreMenu` 菜单） |
 
-层级优先级约定：`--z-toast (85)` 高于 `--z-guide (80)` / `--z-guide-card (81)`，确保导览进行中触发的 Toast 始终可见；Popover `90` 位于最顶层。
+层级优先级约定：`--z-toast (85)` 高于 `--z-guide (80)` / `--z-guide-card (81)`，确保导览进行中触发的 Toast 始终可见；Popover `90` 位于普通弹层之上；同层弹窗（`DfModal` / `DfDrawer` / `DfImageLightbox` / `CommandPalette`）按打开顺序在 `--z-modal` 基础上递增，全局确认/选择弹窗使用 `--z-modal-top (1300)` 以高于独立 noShell 场景。
 
 ---
 
