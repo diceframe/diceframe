@@ -135,6 +135,35 @@ def _setup(
     return runtime, engine, instance
 
 
+def decline_pending_luck(
+    engine: Dnd2024CombatEngine, instance: GameInstance,
+) -> None:
+    """Decline Halfling Luck windows opened by a natural 1 in the setup dice."""
+
+    for _ in range(8):
+        state = ruleset_runtime.state(instance)
+        pending = [
+            decision for decision in (
+                (state.get("combat") or {}).get("pending_decisions") or []
+            )
+            if decision.get("kind") == "check_window"
+            and decision.get("window_code") == "halfling_luck"
+        ]
+        if not pending:
+            return
+        decision = pending[0]
+        version = int(state["version"])
+        resolved = engine.resolve_intent(instance, {
+            "intent_id": f"decline-luck-{version}-{decision['decision_id']}",
+            "type": "decision.resolve", "expected_version": version,
+            "submitted_by": str(decision.get("assigned_to") or ""),
+            "decision_id": decision["decision_id"], "option": "decline",
+        }, SequenceRng([]))
+        assert resolved["ok"] is True, resolved
+        applied = engine.apply_batch(instance, resolved["event_batch"])
+        assert applied["applied"] is True, applied
+
+
 def _start(
     engine: Dnd2024CombatEngine,
     instance: GameInstance,
@@ -151,6 +180,7 @@ def _start(
     assert resolved["ok"] is True
     applied = engine.apply_batch(instance, resolved["event_batch"])
     assert applied["applied"] is True
+    decline_pending_luck(engine, instance)
     return resolved["event_batch"]
 
 
@@ -437,8 +467,8 @@ def test_a_companion_at_zero_hp_still_never_makes_a_death_save() -> None:
 
     # Companion 行为未变：0 HP 的它仍然走原有阶梯，不会生成 death_save。
     assert intent == {
-        "intent_id": "auto:companion:1:companion:mira:attack",
-        "expected_version": 1,
+        "intent_id": f"auto:companion:{int(version)}:companion:mira:attack",
+        "expected_version": int(version),
         "submitted_by": "gm",
         "actor_id": "companion:mira",
         "type": "attack",
@@ -527,10 +557,11 @@ def test_enemy_automatic_intent_is_unchanged() -> None:
     _set_turn(engine, instance, "enemy:goblin-1")
 
     intent = engine.next_automatic_intent(instance)
+    version = ruleset_runtime.state(instance)["version"]
 
     assert intent == {
-        "intent_id": "auto:enemy:1:enemy:goblin-1:attack",
-        "expected_version": 1,
+        "intent_id": f"auto:enemy:{int(version)}:enemy:goblin-1:attack",
+        "expected_version": int(version),
         "submitted_by": "gm",
         "actor_id": "enemy:goblin-1",
         "type": "attack",
@@ -553,10 +584,11 @@ def test_companion_automatic_intent_is_unchanged() -> None:
     _set_turn(engine, instance, "companion:mira")
 
     intent = engine.next_automatic_intent(instance)
+    version = ruleset_runtime.state(instance)["version"]
 
     assert intent == {
-        "intent_id": "auto:companion:1:companion:mira:attack",
-        "expected_version": 1,
+        "intent_id": f"auto:companion:{int(version)}:companion:mira:attack",
+        "expected_version": int(version),
         "submitted_by": "gm",
         "actor_id": "companion:mira",
         "type": "attack",
