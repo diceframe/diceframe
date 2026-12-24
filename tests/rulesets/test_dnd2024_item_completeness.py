@@ -251,7 +251,8 @@ def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
     # + IT-13 的 4 件限时状态物品
     # + IT-14 的 6 件限时属性设定物品
     # + IT-16 的 1 件武器作用域加值/熟练物品（射手护腕）
-    assert len(scoped) == 185
+    # + IT-19 的 54 件 D 类 reference 魔法物品（纯叙事物品，无机制通道）
+    assert len(scoped) == 239
     for item in scoped:
         scope = item.get("srd_scope")
         assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]

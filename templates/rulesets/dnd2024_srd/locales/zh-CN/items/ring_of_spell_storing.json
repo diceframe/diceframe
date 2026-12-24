@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_spell_storing"
+  },
+  "fields": {
+    "name": "储法戒指",
+    "description": "储法戒指：需同调；任何生物施法时触碰戒指即可将法术存入其中，戒指至多储存 5 环阶的法术；着装者可用原施法者的法术环阶、豁免 DC、法术攻击加值与施法属性施放其中储存的法术，施放后该法术不再储存。"
+  }
+}

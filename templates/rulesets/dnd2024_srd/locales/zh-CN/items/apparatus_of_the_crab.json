@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "apparatus_of_the_crab"
+  },
+  "fields": {
+    "name": "巨蟹装置",
+    "description": "巨蟹装置：一只带隐藏舱门与十根拉杆的密封铁桶；操作拉杆可将其变形成巨蟹般的巨型载具（AC 20、HP 200、速度 30 尺与游泳 30 尺），可容纳两名中型或更小生物并下潜至 900 尺深。"
+  }
+}

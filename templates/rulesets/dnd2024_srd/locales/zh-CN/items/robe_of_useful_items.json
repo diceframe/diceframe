@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "robe_of_useful_items"
+  },
+  "fields": {
+    "name": "杂货法袍",
+    "description": "杂货法袍：法袍上缝有各种花样补丁，以魔法动作撕下一块即可变成对应的物件或生物；它固定各有两块灯笼、匕首、镜子、杆子、绳索与麻袋补丁，另有 4d4 块随机补丁（如 100 GP 的袋子、铁门、划艇、药水或獒犬）；所有补丁用完后长袍变为普通衣物。"
+  }
+}

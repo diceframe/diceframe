@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "bead_of_nourishment",
+  "source_ref": "dmg-2024:treasure:bead-of-nourishment",
+  "srd_scope": "srd-5.2.1:p213:magic-item:19",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "common",
+  "requires_attunement": false
+}

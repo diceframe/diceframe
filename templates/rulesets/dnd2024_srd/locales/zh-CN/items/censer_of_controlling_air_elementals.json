@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "censer_of_controlling_air_elementals"
+  },
+  "fields": {
+    "name": "命令气元素香炉",
+    "description": "命令气元素香炉：轻轻挥动香炉时，可用魔法动作召唤一头气元素，至多持续 1 小时并服从你的命令；此效果需等到次日黎明才能再次使用。"
+  }
+}

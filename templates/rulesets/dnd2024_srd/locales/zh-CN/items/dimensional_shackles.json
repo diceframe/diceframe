@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dimensional_shackles"
+  },
+  "fields": {
+    "name": "次元镣铐",
+    "description": "次元镣铐：可铐住一名陷入失能状态的小型至大型生物；被铐者无法使用任何异次元移动（包括传送与跨位面旅行），但能穿过跨维传送门；被铐者每 30 天可做一次 DC 30 力量（运动）检定尝试挣脱并摧毁镣铐。"
+  }
+}

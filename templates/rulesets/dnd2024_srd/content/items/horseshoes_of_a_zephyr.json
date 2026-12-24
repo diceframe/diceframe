@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "horseshoes_of_a_zephyr",
+  "source_ref": "dmg-2024:treasure:horseshoes-of-a-zephyr",
+  "srd_scope": "srd-5.2.1:p226:magic-item:104",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": false
+}

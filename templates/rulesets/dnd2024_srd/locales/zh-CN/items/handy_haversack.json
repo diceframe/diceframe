@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "handy_haversack"
+  },
+  "fields": {
+    "name": "便利背包",
+    "description": "便利背包：背包带有三个异次元隔层，两个侧袋各可装至多 200 磅、中央袋至多 500 磅，而背包始终重 5 磅；伸手取物时所需物品总会出现在最上方。"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "elemental_gem",
+  "source_ref": "dmg-2024:treasure:elemental-gem",
+  "srd_scope": "srd-5.2.1:p220:magic-item:70",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

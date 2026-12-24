@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "folding_boat",
+  "source_ref": "dmg-2024:treasure:folding-boat",
+  "srd_scope": "srd-5.2.1:p223:magic-item:81",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": false
+}

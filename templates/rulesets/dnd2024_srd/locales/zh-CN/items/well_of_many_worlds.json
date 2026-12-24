@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "well_of_many_worlds"
+  },
+  "fields": {
+    "name": "诸界之井",
+    "description": "诸界之井：一块上好的黑布，展开为直径 6 尺的圆形，放置在坚固表面上会形成通往另一个世界或位面的双向传送门；目的地由 DM 决定，传送门保持开启直至有人以魔法动作将其关闭；每次开启后 1d8 小时内不能再次开启。"
+  }
+}

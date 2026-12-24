@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "hat_of_many_spells"
+  },
+  "fields": {
+    "name": "万法无常帽",
+    "description": "万法无常帽：需法师同调；持握时可作为法师法术的施法法器，还可尝试施放一道你不会的 1 环或更高法师法术：消耗法术位并做智力（奥秘）检定（DC 10 + 法术环阶），成功则施放该法术，失败则产生随机效应。"
+  }
+}

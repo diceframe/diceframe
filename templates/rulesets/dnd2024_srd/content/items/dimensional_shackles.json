@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "dimensional_shackles",
+  "source_ref": "dmg-2024:treasure:dimensional-shackles",
+  "srd_scope": "srd-5.2.1:p218:magic-item:59",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": false
+}

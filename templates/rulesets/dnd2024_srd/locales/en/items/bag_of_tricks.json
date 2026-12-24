@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "bag_of_tricks"
+  },
+  "fields": {
+    "name": "Bag of Tricks",
+    "description": "Bag of Tricks: a gray, rust, or tan cloth bag holding three fuzzy objects; pulling one out with a Magic action and throwing it up to 20 feet transforms it into a random friendly beast determined by the bag's color until the next dawn."
+  }
+}

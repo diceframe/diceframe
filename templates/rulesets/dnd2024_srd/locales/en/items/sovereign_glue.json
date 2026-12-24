@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "sovereign_glue"
+  },
+  "fields": {
+    "name": "Sovereign Glue",
+    "description": "Sovereign Glue: a milky-white adhesive containing 1d6 + 1 ounces; applying 1 ounce to a surface and letting it set for 1 minute creates a permanent bond between two objects that can be broken only by Universal Solvent, Oil of Etherealness, or a Wish spell."
+  }
+}

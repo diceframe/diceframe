@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "stone_of_controlling_earth_elementals"
+  },
+  "fields": {
+    "name": "命令土元素石核",
+    "description": "命令土元素石核：将这块 5 磅重的石头触碰地面并花费魔法动作，可在 30 尺内召唤一头土元素，至多持续 1 小时并服从你的命令；此效果需等到次日黎明才能再次使用。"
+  }
+}

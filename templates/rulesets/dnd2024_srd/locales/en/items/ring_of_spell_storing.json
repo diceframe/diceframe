@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_spell_storing"
+  },
+  "fields": {
+    "name": "Ring of Spell Storing",
+    "description": "Ring of Spell Storing: requires attunement; the ring holds up to 5 levels of spells cast into it by any creature that touches the ring while casting; while wearing it, you can cast any spell stored in the ring using the original caster's slot level, save DC, spell attack bonus, and spellcasting ability; the spell is then no longer stored."
+  }
+}

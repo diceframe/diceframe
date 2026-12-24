@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "bag_of_holding"
+  },
+  "fields": {
+    "name": "次元袋",
+    "description": "次元袋：内部异次元空间可容纳至多 500 磅或 64 立方尺物品，袋重始终 5 磅；取物需操作动作，超载、刺穿或撕裂会摧毁袋子并将其内容物散落到星界。"
+  }
+}

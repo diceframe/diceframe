@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "apparatus_of_the_crab"
+  },
+  "fields": {
+    "name": "Apparatus of the Crab",
+    "description": "Apparatus of the Crab: a sealed iron barrel with a hidden hatch and ten levers; working the levers transforms it into a Large lobster-like vehicle (AC 20, HP 200, Speed 30 ft. and Swim 30 ft.) that carries two Medium or smaller creatures and can dive to 900 feet."
+  }
+}

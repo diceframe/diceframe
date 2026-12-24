@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "feather_token"
+  },
+  "fields": {
+    "name": "Feather Token",
+    "description": "Feather Token: a feather-shaped single-use magic item whose effect and rarity depend on its type—Anchor, Bird, Fan, Swan Boat, Tree, or Whip; the GM chooses the kind or determines it randomly."
+  }
+}

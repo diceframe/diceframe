@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dimensional_shackles"
+  },
+  "fields": {
+    "name": "Dimensional Shackles",
+    "description": "Dimensional Shackles: shackles fitted to an Incapacitated creature of Small to Large size; they prevent extradimensional movement, including teleportation and plane travel, but not interdimensional portals; the bound creature can attempt a DC 30 Strength (Athletics) check once every 30 days to break free."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "portable_hole"
+  },
+  "fields": {
+    "name": "Portable Hole",
+    "description": "Portable Hole: a fine black cloth that unfolds into a 6-foot-diameter circular sheet and creates a 10-foot-deep extradimensional hole when placed on a solid surface; folding the cloth closes the hole with its contents inside, and a closed hole holds enough air for 1 hour of breathing."
+  }
+}

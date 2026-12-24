@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "marvelous_pigments",
+  "source_ref": "dmg-2024:treasure:marvelous-pigments",
+  "srd_scope": "srd-5.2.1:p230:magic-item:122",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": false
+}

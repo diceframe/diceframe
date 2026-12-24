@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_the_python"
+  },
+  "fields": {
+    "name": "Staff of the Python",
+    "description": "Staff of the Python: requires attunement; a Magic action throws the staff up to 10 feet to become a Giant Constrictor Snake under your mental command; it reverts to staff form as a Bonus Action (usable again after 1 hour) or when it drops to 0 Hit Points, in which case the staff shatters and is destroyed."
+  }
+}

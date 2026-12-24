@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "staff_of_the_python",
+  "source_ref": "dmg-2024:treasure:staff-of-the-python",
+  "srd_scope": "srd-5.2.1:p247:magic-item:219",
+  "automation_level": "reference",
+  "item_type": "staff",
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

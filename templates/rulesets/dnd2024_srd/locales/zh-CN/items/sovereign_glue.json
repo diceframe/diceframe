@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "sovereign_glue"
+  },
+  "fields": {
+    "name": "至尊胶",
+    "description": "至尊胶：一种乳白色粘合剂，一罐含 1d6 + 1 盎司；将 1 盎司涂在 1 尺见方表面上并等待 1 分钟固化，就能在两件物体间形成永久粘合，只有万溶剂、以太化之油或祈愿术能解除。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "bead_of_nourishment"
+  },
+  "fields": {
+    "name": "营养珠",
+    "description": "营养珠：一颗无味胶状珠，含在舌上即溶，可提供相当于 1 日口粮的营养。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "bag_of_holding"
+  },
+  "fields": {
+    "name": "Bag of Holding",
+    "description": "Bag of Holding: an extradimensional bag that holds up to 500 pounds or 64 cubic feet while weighing 5 pounds; retrieving an item takes a Utilize action, and overloading, piercing, or tearing it destroys the bag and scatters its contents in the Astral Plane."
+  }
+}

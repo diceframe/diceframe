@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "bag_of_beans",
+  "source_ref": "dmg-2024:treasure:bag-of-beans",
+  "srd_scope": "srd-5.2.1:p211:magic-item:14",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": false
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "sphere_of_annihilation"
+  },
+  "fields": {
+    "name": "Sphere of Annihilation",
+    "description": "Sphere of Annihilation: a 2-foot-diameter black sphere that obliterates all matter it touches; a creature within 60 feet can use a Magic action and succeed on a DC 25 Intelligence (Arcana) check to control it, then use a Bonus Action to move it; any creature whose space it enters must make a DC 19 Dexterity save or take 8d10 Force damage."
+  }
+}

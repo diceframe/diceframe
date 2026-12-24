@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "brazier_of_commanding_fire_elementals"
+  },
+  "fields": {
+    "name": "Brazier of Commanding Fire Elementals",
+    "description": "Brazier of Commanding Fire Elementals: while you are within 5 feet of it, you can take a Magic action to summon a Fire Elemental for up to 1 hour; it obeys your commands, and the brazier can't be used again until the next dawn."
+  }
+}

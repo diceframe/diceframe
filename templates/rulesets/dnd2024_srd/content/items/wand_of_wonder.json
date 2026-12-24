@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wand_of_wonder",
+  "source_ref": "dmg-2024:treasure:wand-of-wonder",
+  "srd_scope": "srd-5.2.1:p251:magic-item:252",
+  "automation_level": "reference",
+  "item_type": "wand",
+  "rarity": "rare",
+  "requires_attunement": true
+}

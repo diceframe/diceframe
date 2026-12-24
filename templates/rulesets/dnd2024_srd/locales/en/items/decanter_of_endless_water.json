@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "decanter_of_endless_water"
+  },
+  "fields": {
+    "name": "Decanter of Endless Water",
+    "description": "Decanter of Endless Water: a Magic action and one of three command words pours 1 gallon (Splash), 5 gallons (Fountain), or 30 gallons (Geyser) of fresh or salt water; a Geyser forces a DC 13 Strength save in a 30-foot Line or knocks over an object."
+  }
+}

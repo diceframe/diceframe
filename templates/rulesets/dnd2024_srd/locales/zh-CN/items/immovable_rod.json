@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "immovable_rod"
+  },
+  "fields": {
+    "name": "不动权杖",
+    "description": "不动权杖：以操作动作按下这根铁杖一端的按钮，它便魔法般地固定在原地，甚至能抵抗重力，直到再次按下按钮；它至多可承受 8,000 磅重量，生物也可通过 DC 30 力量（运动）检定使其移动至多 10 尺。"
+  }
+}

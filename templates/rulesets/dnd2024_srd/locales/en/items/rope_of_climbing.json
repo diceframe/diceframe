@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "rope_of_climbing"
+  },
+  "fields": {
+    "name": "Rope of Climbing",
+    "description": "Rope of Climbing: a 60-foot rope holding up to 3,000 pounds; a Magic action animates its far end to move toward a chosen destination, fasten or unfasten itself, knot or unknot, or coil itself; when knotted it shortens to 50 feet and grants Advantage on ability checks made to climb using it."
+  }
+}

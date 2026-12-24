@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "bag_of_tricks"
+  },
+  "fields": {
+    "name": "魔术袋",
+    "description": "魔术袋：灰、锈或黄褐色布袋中有三团毛绒物；以魔法动作取出并掷至多 20 尺，可使其变为对应袋色的随机友善野兽，持续至次日黎明。"
+  }
+}

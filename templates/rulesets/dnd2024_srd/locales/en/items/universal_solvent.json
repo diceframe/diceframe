@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "universal_solvent"
+  },
+  "fields": {
+    "name": "Universal Solvent",
+    "description": "Universal Solvent: a tube containing 1d6 + 1 ounces of milky liquid; pouring 1 or more ounces on a surface dissolves up to 1 square foot of adhesive per ounce instantly, including Sovereign Glue."
+  }
+}

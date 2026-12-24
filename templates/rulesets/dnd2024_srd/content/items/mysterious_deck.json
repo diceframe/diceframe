@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "mysterious_deck",
+  "source_ref": "dmg-2024:treasure:mysterious-deck",
+  "srd_scope": "srd-5.2.1:p231:magic-item:126",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "legendary",
+  "requires_attunement": false
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "eversmoking_bottle",
+  "source_ref": "dmg-2024:treasure:eversmoking-bottle",
+  "srd_scope": "srd-5.2.1:p220:magic-item:74",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

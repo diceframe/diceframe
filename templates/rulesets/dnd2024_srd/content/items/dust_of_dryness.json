@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "dust_of_dryness",
+  "source_ref": "dmg-2024:treasure:dust-of-dryness",
+  "srd_scope": "srd-5.2.1:p219:magic-item:64",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

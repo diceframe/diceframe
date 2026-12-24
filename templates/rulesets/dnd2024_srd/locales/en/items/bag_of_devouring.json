@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "bag_of_devouring"
+  },
+  "fields": {
+    "name": "Bag of Devouring",
+    "description": "Bag of Devouring: an extradimensional creature's feeding orifice disguised as a Bag of Holding; animal or vegetable matter placed inside is devoured, and part of a living creature placed in it has a 50 percent chance of being pulled inside."
+  }
+}

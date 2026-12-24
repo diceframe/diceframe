@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "sphere_of_annihilation"
+  },
+  "fields": {
+    "name": "湮灭法球",
+    "description": "湮灭法球：直径 2 尺的黑色球体，会湮灭所接触到的一切物质；60 尺内的生物可用魔法动作并成功通过 DC 25 智力（奥秘）检定来控制它，再以附赠动作令其移动；法球进入某生物所在空间时，该生物须 DC 19 敏捷豁免，否则受 8d10 力场伤害。"
+  }
+}

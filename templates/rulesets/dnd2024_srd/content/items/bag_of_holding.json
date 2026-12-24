@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "bag_of_holding",
+  "source_ref": "dmg-2024:treasure:bag-of-holding",
+  "srd_scope": "srd-5.2.1:p212:magic-item:16",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

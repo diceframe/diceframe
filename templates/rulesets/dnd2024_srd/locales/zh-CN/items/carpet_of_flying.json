@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "carpet_of_flying"
+  },
+  "fields": {
+    "name": "飞毯",
+    "description": "飞毯：说出命令词可使其悬空并在你 30 尺内按你的指示飞行；共有四种规格，正常载重 200 至 800 磅，飞行速度 80 至 30 尺。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "instant_fortress"
+  },
+  "fields": {
+    "name": "即时堡垒",
+    "description": "即时堡垒：需同调；一尊 1 寸大的精金小雕像，放在地上并说出命令词即可变成 20 尺见方、30 尺高的精金塔楼，带有箭孔与城垛；可用附赠动作打开塔门，再次说出命令词可在塔内无人时将其变回小雕像。"
+  }
+}

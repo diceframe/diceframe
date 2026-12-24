@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "pipes_of_the_sewers"
+  },
+  "fields": {
+    "name": "唤鼠乐笙",
+    "description": "唤鼠乐笙：需同调；随身携带时，普通鼠类对你漠不关心；以魔法动作吹奏并消耗 3 点充能中的 1 至 3 点（黎明恢复），可在附近有足够鼠类时唤来鼠群；若未受控制的鼠群在 30 尺内，须 DC 15 感知豁免，否则在你持续吹奏期间变得友善并听从你的命令。"
+  }
+}

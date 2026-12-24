@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "lantern_of_revealing"
+  },
+  "fields": {
+    "name": "显像提灯",
+    "description": "显像提灯：带罩提灯，燃烧 1 品脱油可照明 6 小时，发出 30 尺半径明亮光照与额外 30 尺微光光照；隐形生物与物件在其明亮光照范围内可见，拉下灯罩则光照减弱为 5 尺半径微光。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dust_of_dryness"
+  },
+  "fields": {
+    "name": "干燥粉",
+    "description": "干燥粉：一包含 1d6 + 4 撮粉末；一撮可把至多 15 尺立方水体吸收成弹珠大小的小丸（击碎后释放水），也可撒在 5 尺内主要由水构成的元素生物身上（DC 13 体质豁免，失败受 10d6 暗蚀伤害）。"
+  }
+}

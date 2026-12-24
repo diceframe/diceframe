@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "deck_of_illusions"
+  },
+  "fields": {
+    "name": "Deck of Illusions",
+    "description": "Deck of Illusions: a box of 34 cards (32 depicting creatures and two mirrored); drawing a card at random with a Magic action creates an illusory creature determined by the deck at a point within 30 feet, lasting until its card is moved or the illusion is dispelled."
+  }
+}

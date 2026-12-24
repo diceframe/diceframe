@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "instant_fortress"
+  },
+  "fields": {
+    "name": "Instant Fortress",
+    "description": "Instant Fortress: requires attunement; a 1-inch adamantine statuette that grows into a 20-foot-square, 30-foot-high adamantine tower with arrow slits and a battlement when placed on the ground and commanded; a Bonus Action opens its door, and repeating the command word returns it to statuette form if the tower is empty."
+  }
+}

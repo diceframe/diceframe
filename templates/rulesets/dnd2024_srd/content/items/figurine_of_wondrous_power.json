@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "figurine_of_wondrous_power",
+  "source_ref": "dmg-2024:treasure:figurine-of-wondrous-power",
+  "srd_scope": "srd-5.2.1:p221:magic-item:79",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "varies",
+  "requires_attunement": false
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "rod_of_security",
+  "source_ref": "dmg-2024:treasure:rod-of-security",
+  "srd_scope": "srd-5.2.1:p242:magic-item:196",
+  "automation_level": "reference",
+  "item_type": "rod",
+  "rarity": "very_rare",
+  "requires_attunement": false
+}

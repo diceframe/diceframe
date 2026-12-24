@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "censer_of_controlling_air_elementals"
+  },
+  "fields": {
+    "name": "Censer of Controlling Air Elementals",
+    "description": "Censer of Controlling Air Elementals: while gently swinging this censer, you can take a Magic action to summon an Air Elemental for up to 1 hour; it obeys your commands, and the censer can't be used again until the next dawn."
+  }
+}

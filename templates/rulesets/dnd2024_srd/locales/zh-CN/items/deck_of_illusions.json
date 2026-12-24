@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "deck_of_illusions"
+  },
+  "fields": {
+    "name": "幻象牌组",
+    "description": "幻象牌组：盒中有一套 34 张牌（32 张绘有生物，2 张为镜面牌）；以魔法动作随机抽牌掷到 30 尺内一点，可按牌面生成一只幻象生物，持续至其牌被移动或幻象被解除。"
+  }
+}
