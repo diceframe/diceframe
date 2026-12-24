@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "amulet_of_the_planes"
+  },
+  "fields": {
+    "name": "位面护符",
+    "description": "位面护符：需同调；着装期间，可用魔法动作指定你在另一存在位面熟悉的地点并做 DC 15 智力（奥秘）检定。成功时施放位面转移；失败时你与 15 尺内各生物和物件被送往随机目的地。"
+  }
+}

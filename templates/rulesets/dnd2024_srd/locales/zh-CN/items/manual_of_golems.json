@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "manual_of_golems"
+  },
+  "fields": {
+    "name": "魔像手册",
+    "description": "魔像手册：记载制造特定类型魔像（黏土、血肉、铁或石）的方法与咒语的典籍；须为至少拥有两个五环法术位的施法者，花费表中列出的天数与金币即可制造魔像，完成后书本会在神秘火焰中烧尽。"
+  }
+}

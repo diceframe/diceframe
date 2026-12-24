@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "handy_haversack"
+  },
+  "fields": {
+    "name": "Handy Haversack",
+    "description": "Handy Haversack: a backpack with three extradimensional pouches, each side pouch holding up to 200 pounds and the central pouch up to 500 pounds while the haversack always weighs 5 pounds; any item you reach for is magically on top."
+  }
+}

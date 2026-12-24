@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_djinni_summoning"
+  },
+  "fields": {
+    "name": "Ring of Djinni Summoning",
+    "description": "Ring of Djinni Summoning: requires attunement; while worn, a Magic action summons a particular Djinni within 120 feet; it remains as long as you maintain Concentration for up to 1 hour, is Friendly and obeys your commands; once it departs it can't be summoned again for 24 hours."
+  }
+}

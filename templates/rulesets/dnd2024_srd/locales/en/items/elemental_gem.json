@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "elemental_gem"
+  },
+  "fields": {
+    "name": "Elemental Gem",
+    "description": "Elemental Gem: breaking the gem with a Utilize action summons a friendly elemental determined by the gem's type—Air (blue sapphire), Water (emerald), Fire (red corundum), or Earth (yellow diamond)—for up to 1 hour; the gem then becomes nonmagical."
+  }
+}

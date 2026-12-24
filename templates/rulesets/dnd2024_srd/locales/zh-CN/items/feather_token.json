@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "feather_token"
+  },
+  "fields": {
+    "name": "羽符",
+    "description": "羽符：羽毛形状的一次性魔法物品，其效果与稀有度取决于种类（船锚、飞鸟、扇子、天鹅船、树或鞭子）；由 DM 选择或随机决定。"
+  }
+}

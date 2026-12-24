@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "robe_of_useful_items",
+  "source_ref": "dmg-2024:treasure:robe-of-useful-items",
+  "srd_scope": "srd-5.2.1:p240:magic-item:190",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

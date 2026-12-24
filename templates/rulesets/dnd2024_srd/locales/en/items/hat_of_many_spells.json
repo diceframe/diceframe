@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "hat_of_many_spells"
+  },
+  "fields": {
+    "name": "Hat of Many Spells",
+    "description": "Hat of Many Spells: requires attunement by a Wizard; while holding it you can use it as a Spellcasting Focus for your Wizard spells, and you can try to cast a level 1+ Wizard spell you don't know by expending a slot and succeeding on an Intelligence (Arcana) check (DC 10 + spell level), with a random effect on a failure."
+  }
+}

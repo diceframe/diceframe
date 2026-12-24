@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "mysterious_deck"
+  },
+  "fields": {
+    "name": "Mysterious Deck",
+    "description": "Mysterious Deck: an ivory or vellum deck of 13 or 22 cards; declare how many cards you intend to draw and draw them at random, one at a time within 1 hour, then apply each card's effect—such as Balance, Comet, Donjon, Fool, Moon, Skull, Star, Sun, Throne, or Void."
+  }
+}

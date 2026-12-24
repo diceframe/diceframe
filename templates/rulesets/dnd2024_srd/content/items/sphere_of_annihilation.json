@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "sphere_of_annihilation",
+  "source_ref": "dmg-2024:treasure:sphere-of-annihilation",
+  "srd_scope": "srd-5.2.1:p244:magic-item:210",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "legendary",
+  "requires_attunement": false
+}

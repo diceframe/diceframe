@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "brazier_of_commanding_fire_elementals",
+  "source_ref": "dmg-2024:treasure:brazier-of-commanding-fire-elementals",
+  "srd_scope": "srd-5.2.1:p214:magic-item:31",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": false
+}

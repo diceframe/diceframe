@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "immovable_rod",
+  "source_ref": "dmg-2024:treasure:immovable-rod",
+  "srd_scope": "srd-5.2.1:p227:magic-item:106",
+  "automation_level": "reference",
+  "item_type": "rod",
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

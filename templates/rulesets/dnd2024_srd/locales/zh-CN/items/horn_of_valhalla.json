@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "horn_of_valhalla"
+  },
+  "fields": {
+    "name": "瓦尔哈拉号角",
+    "description": "瓦尔哈拉号角：以魔法动作吹响号角，可从伊斯加德召唤战神英灵（狂战士数据块）出现在 60 尺内，至多持续 1 小时；号角类型（银、黄铜、青铜或铁）决定英灵数量与令其服从所需的熟练条件；每 7 日只能使用一次。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "horseshoes_of_a_zephyr"
+  },
+  "fields": {
+    "name": "Horseshoes of a Zephyr",
+    "description": "Horseshoes of a Zephyr: four horseshoes that let a horse or similar creature float 4 inches above a surface, cross or stand over nonsolid or unstable surfaces, ignore Difficult Terrain, leave no tracks, and travel up to 12 hours a day without Exhaustion from extended travel."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_mind_shielding"
+  },
+  "fields": {
+    "name": "Ring of Mind Shielding",
+    "description": "Ring of Mind Shielding: requires attunement; while worn, you are immune to magic that reads your thoughts, detects lies or alignment, or reveals your creature type, and others can communicate with you telepathically only if you allow it; a Magic action can make the ring imperceptible or perceptible."
+  }
+}

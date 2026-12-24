@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_the_python"
+  },
+  "fields": {
+    "name": "蟒蛇法杖",
+    "description": "蟒蛇法杖：需同调；以魔法动作可将法杖掷到 10 尺内，使其变成一条受你精神指挥的巨型蟒蛇；可用附赠动作令其变回法杖（每 1 小时只能再使用一次）；若蟒蛇生命值降至 0，它会变回法杖并碎裂摧毁。"
+  }
+}

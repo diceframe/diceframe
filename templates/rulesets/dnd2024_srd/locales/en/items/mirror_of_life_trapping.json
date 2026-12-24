@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "mirror_of_life_trapping"
+  },
+  "fields": {
+    "name": "Mirror of Life Trapping",
+    "description": "Mirror of Life Trapping: a 4-foot-tall mirror with twelve extradimensional cells; a Magic action activates it, and any creature other than you that sees its reflection within 30 feet must succeed on a DC 15 Charisma save or be trapped in a cell; a trapped creature can escape with planar travel magic."
+  }
+}

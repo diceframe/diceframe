@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "horn_of_valhalla"
+  },
+  "fields": {
+    "name": "Horn of Valhalla",
+    "description": "Horn of Valhalla: blow the horn with a Magic action to summon warrior spirits (Berserker stat block) from Ysgard within 60 feet for up to 1 hour; the horn's type (silver, brass, bronze, or iron) determines how many answer and the proficiency needed to command them; usable once every 7 days."
+  }
+}

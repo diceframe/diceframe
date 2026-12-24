@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_wonder"
+  },
+  "fields": {
+    "name": "Wand of Wonder",
+    "description": "Wand of Wonder: requires attunement; while holding it, a Magic action expends 1 of its 7 charges (regained 1d6 + 1 at dawn) to create a random magical effect at a point within 120 feet, determined on the Wand of Wonder Effects table; spells from the wand use save DC 15."
+  }
+}

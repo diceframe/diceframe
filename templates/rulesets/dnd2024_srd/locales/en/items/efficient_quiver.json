@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "efficient_quiver"
+  },
+  "fields": {
+    "name": "Efficient Quiver",
+    "description": "Efficient Quiver: three extradimensional compartments that hold up to 60 arrows or bolts, 18 javelins, and 6 long objects such as bows or spears, while the quiver never weighs more than 2 pounds."
+  }
+}

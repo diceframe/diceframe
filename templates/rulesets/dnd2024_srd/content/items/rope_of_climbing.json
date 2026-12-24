@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "rope_of_climbing",
+  "source_ref": "dmg-2024:treasure:rope-of-climbing",
+  "srd_scope": "srd-5.2.1:p242:magic-item:197",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

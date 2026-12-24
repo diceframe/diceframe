@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "bowl_of_commanding_water_elementals",
+  "source_ref": "dmg-2024:treasure:bowl-of-commanding-water-elementals",
+  "srd_scope": "srd-5.2.1:p214:magic-item:28",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": false
+}

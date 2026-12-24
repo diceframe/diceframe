@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "stone_of_controlling_earth_elementals"
+  },
+  "fields": {
+    "name": "Stone of Controlling Earth Elementals",
+    "description": "Stone of Controlling Earth Elementals: while touching the 5-pound stone to the ground, you can take a Magic action to summon an Earth Elemental within 30 feet for up to 1 hour; it obeys your commands, and the stone can't be used again until the next dawn."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "universal_solvent"
+  },
+  "fields": {
+    "name": "万溶剂",
+    "description": "万溶剂：一只装有 1d6 + 1 盎司乳白色液体的试管；将 1 盎司或更多溶剂倒在触及的表面上，每盎司可瞬间溶解至多 1 平方尺的粘合剂，包括至尊胶。"
+  }
+}

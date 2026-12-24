@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "well_of_many_worlds",
+  "source_ref": "dmg-2024:treasure:well-of-many-worlds",
+  "srd_scope": "srd-5.2.1:p253:magic-item:255",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "legendary",
+  "requires_attunement": false
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "carpet_of_flying"
+  },
+  "fields": {
+    "name": "Carpet of Flying",
+    "description": "Carpet of Flying: a command word makes this carpet hover and fly under your direction while you are within 30 feet of it; four sizes exist with normal capacities from 200 to 800 pounds and Fly Speeds from 80 to 30 feet."
+  }
+}

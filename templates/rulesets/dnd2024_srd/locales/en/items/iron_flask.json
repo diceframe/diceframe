@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "iron_flask"
+  },
+  "fields": {
+    "name": "Iron Flask",
+    "description": "Iron Flask: a Magic action targets a creature you can see within 60 feet that is native to another plane; it must make a DC 17 Wisdom save or be trapped in the flask until released; while trapped it doesn't age or need to breathe, eat, or drink, and a released creature obeys your commands for 1 hour."
+  }
+}

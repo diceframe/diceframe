@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "well_of_many_worlds"
+  },
+  "fields": {
+    "name": "Well of Many Worlds",
+    "description": "Well of Many Worlds: a fine black cloth that unfolds into a 6-foot-diameter circular sheet and creates a two-way portal to another world or plane on a solid surface; the destination is chosen by the GM, the portal stays open until closed with a Magic action, and the item can't open another portal for 1d8 hours."
+  }
+}

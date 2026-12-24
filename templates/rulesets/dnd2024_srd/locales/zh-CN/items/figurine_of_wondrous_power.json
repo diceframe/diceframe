@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "figurine_of_wondrous_power"
+  },
+  "fields": {
+    "name": "异能塑像",
+    "description": "异能塑像：一尊小雕像，以魔法动作掷向 60 尺内并落地后会变为友善生物供你差遣；生物种类、持续时间和再次使用间隔取决于雕像类型，由 DM 选择或随机决定。"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "amulet_of_proof_against_detection_and_location",
+  "source_ref": "dmg-2024:treasure:amulet-of-proof-against-detection-and-location",
+  "srd_scope": "srd-5.2.1:p209:magic-item:5",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

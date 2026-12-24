@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "pipes_of_the_sewers"
+  },
+  "fields": {
+    "name": "Pipes of the Sewers",
+    "description": "Pipes of the Sewers: requires attunement; while carried, ordinary rats are Indifferent toward you; playing the pipes as a Magic action and spending 1 to 3 charges from its 3 charges (regained at dawn) calls swarms of rats if enough rats are nearby, and a nearby uncontrolled swarm must make a DC 15 Wisdom save or become Friendly while you keep playing."
+  }
+}

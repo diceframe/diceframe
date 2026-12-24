@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "bag_of_beans"
+  },
+  "fields": {
+    "name": "魔豆之袋",
+    "description": "魔豆之袋：内有 3d4 颗干豆；扔出豆子会在 10 尺半径球状区域爆炸（DC 15 敏捷豁免，5d4 力场伤害），种下并浇水则会在 1 分钟后产生随机的魔法效应。"
+  }
+}

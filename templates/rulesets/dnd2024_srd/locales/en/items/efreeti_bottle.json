@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "efreeti_bottle"
+  },
+  "fields": {
+    "name": "Efreeti Bottle",
+    "description": "Efreeti Bottle: opening the bottle summons an Efreeti; the first opening rolls to determine whether it attacks, obeys your commands for 1 hour (repeating for the next two openings), or casts Wish for you once before leaving and making the bottle nonmagical."
+  }
+}

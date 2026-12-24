@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_wonder"
+  },
+  "fields": {
+    "name": "惊异魔杖",
+    "description": "惊异魔杖：需同调；持握时以魔法动作消耗 7 点充能中的 1 点（黎明恢复 1d6 + 1 点），可在 120 尺内一点产生由惊异魔杖效果表决定的随机魔法效应；由此法杖施放的法术豁免 DC 为 15。"
+  }
+}

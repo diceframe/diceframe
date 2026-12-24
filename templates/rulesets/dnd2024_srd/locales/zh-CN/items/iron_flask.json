@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "iron_flask"
+  },
+  "fields": {
+    "name": "收妖瓶",
+    "description": "收妖瓶：以魔法动作指定 60 尺内你可见的一名原生于其他位面的生物，其须通过 DC 17 感知豁免，否则被囚入瓶中直至释放；被囚期间不衰老且无需呼吸、饮食；释放后它会服从你的命令 1 小时。"
+  }
+}

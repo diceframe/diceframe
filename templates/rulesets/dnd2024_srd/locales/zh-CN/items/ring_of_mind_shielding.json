@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_mind_shielding"
+  },
+  "fields": {
+    "name": "心灵护盾戒指",
+    "description": "心灵护盾戒指：需同调；着装时，你免疫读心、测谎、侦测阵营或生物类型的魔法，他人只有经你允许才能与你心灵感应；可用魔法动作使戒指无法被察觉或重新显现。"
+  }
+}

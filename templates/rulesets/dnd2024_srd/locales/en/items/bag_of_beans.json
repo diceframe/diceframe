@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "bag_of_beans"
+  },
+  "fields": {
+    "name": "Bag of Beans",
+    "description": "Bag of Beans: contains 3d4 dry beans; tossing beans makes them explode in a 10-foot-radius Sphere (DC 15 Dexterity save, 5d4 Force damage), while planting and watering a bean produces a random magical effect 1 minute later."
+  }
+}

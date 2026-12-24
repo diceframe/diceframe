@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "efreeti_bottle",
+  "source_ref": "dmg-2024:treasure:efreeti-bottle",
+  "srd_scope": "srd-5.2.1:p220:magic-item:69",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": false
+}

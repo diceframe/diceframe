@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_longevity"
+  },
+  "fields": {
+    "name": "Potion of Longevity",
+    "description": "Potion of Longevity: drinking this amber liquid reduces your physical age by 1d6 + 6 years, to a minimum of 13 years; each subsequent Potion of Longevity has a cumulative 10 percent chance to age you by 1d6 + 6 years instead."
+  }
+}

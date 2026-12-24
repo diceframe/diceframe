@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "marvelous_pigments"
+  },
+  "fields": {
+    "name": "神奇颜料",
+    "description": "神奇颜料：一盒有 1d4 罐颜料；消耗 1 罐并专注 10 分钟，可在 20 尺立方范围内画出真实的三维物件或地形（如门、树木或坑洞），单件物体价值不超过 25 GP，总价值不超过 500 GP。"
+  }
+}

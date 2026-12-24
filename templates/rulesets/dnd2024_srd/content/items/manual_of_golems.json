@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "manual_of_golems",
+  "source_ref": "dmg-2024:treasure:manual-of-golems",
+  "srd_scope": "srd-5.2.1:p229:magic-item:120",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": false
+}

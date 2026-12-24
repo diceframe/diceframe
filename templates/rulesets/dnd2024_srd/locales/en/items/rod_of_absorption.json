@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "rod_of_absorption"
+  },
+  "fields": {
+    "name": "Rod of Absorption",
+    "description": "Rod of Absorption: requires attunement; a Reaction absorbs a spell that targets only you and doesn't create an area of effect, storing the spell's energy (up to 50 levels over the rod's lifetime); a spellcaster holding the rod can convert stored levels into spell slots up to level 5."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "amulet_of_the_planes"
+  },
+  "fields": {
+    "name": "Amulet of the Planes",
+    "description": "Amulet of the Planes: requires attunement; while wearing it, you can take a Magic action to name a familiar location on another plane and make a DC 15 Intelligence (Arcana) check. On a success, you cast Plane Shift; on a failure, you and each creature and object within 15 feet travel to a random destination."
+  }
+}

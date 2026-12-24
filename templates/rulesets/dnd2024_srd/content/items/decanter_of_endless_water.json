@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "decanter_of_endless_water",
+  "source_ref": "dmg-2024:treasure:decanter-of-endless-water",
+  "srd_scope": "srd-5.2.1:p217:magic-item:55",
+  "automation_level": "reference",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false
+}
