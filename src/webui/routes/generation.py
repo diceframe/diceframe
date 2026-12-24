@@ -5,6 +5,7 @@ from __future__ import annotations
 from aiohttp import web
 
 from src.webui.routes._common import _get_api, _require_confirmed_request
+from src.webui.request_language import preferred_language
 
 
 async def api_generate_world(request: web.Request) -> web.Response:
@@ -32,11 +33,15 @@ async def api_generate_rule(request: web.Request) -> web.Response:
 
 async def api_generate_character(request: web.Request) -> web.Response:
     body = await request.json()
+    game_key = body.get("game_key", "")
+    language = str(body.get("language") or "").strip()
+    if not language and not game_key:
+        language = preferred_language(request.headers.get("Accept-Language"))
     result = await _get_api(request).generate_character(
         prompt=body.get("prompt", ""),
-        game_key=body.get("game_key", ""),
+        game_key=game_key,
         rule_id=body.get("rule_id", ""),
-        language=body.get("language", ""),
+        language=language,
     )
     return web.json_response(result)
 

@@ -286,7 +286,7 @@ async function doAiGenerateCharacter() {
   if (!aiPrompt.value.trim()) return
   aiBusy.value = true
   try {
-    const res = await generationApi.generateCharacter(aiPrompt.value.trim(), rules.value[0]?.rule_id || '')
+    const res = await generationApi.generateCharacter(aiPrompt.value.trim(), rules.value[0]?.rule_id || '', locale.value)
     const ch = (res.character || {}) as Record<string, unknown>
     aiModalOpen.value = false
     aiPrompt.value = ''
