@@ -43,14 +43,23 @@ const effectiveWorlds = computed(() => (props.worlds.length ? props.worlds : loa
 const effectiveRules = computed(() => (props.rules.length ? props.rules : loadedRules.value))
 const starters = computed(() => resolveQuickStarters(effectiveWorlds.value, effectiveRules.value, locale.value))
 
+let catalogRequestSeq = 0
+
 function loadStarterCatalog() {
   if (!props.autoLoad || (props.worlds.length && props.rules.length)) return
-  void Promise.all([
-    catalogApi.worlds().catch(() => ({ templates: [], worlds: [] })),
-    catalogApi.rules().catch(() => ({ rules: [] })),
-  ]).then(([wRes, rRes]) => {
-    loadedWorlds.value = wRes.templates || wRes.worlds || []
-    loadedRules.value = rRes.rules || []
+  const requestSeq = ++catalogRequestSeq
+  const requestLocale = locale.value
+  void Promise.allSettled([
+    catalogApi.worlds(),
+    catalogApi.rules(),
+  ]).then(([worldsResult, rulesResult]) => {
+    if (requestSeq !== catalogRequestSeq || requestLocale !== locale.value) return
+    if (worldsResult.status === 'fulfilled') {
+      loadedWorlds.value = worldsResult.value.templates || worldsResult.value.worlds || []
+    }
+    if (rulesResult.status === 'fulfilled') {
+      loadedRules.value = rulesResult.value.rules || []
+    }
   })
 }
 
