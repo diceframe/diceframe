@@ -1,10 +1,11 @@
-# DiceFrame v5.0.5
+# DiceFrame v5.0.6
 
-5.0.5 是 5.0 的正式版，累计包含自上一个正式版 4.1.0 以来的全部改动：全新的 DiceFrame 界面、跑团与车卡体验、创作工坊、模组导入器，以及 D&D 2024 的规则与内容。旧存档、角色卡、插件和内容包继续兼容，旧版界面也保留为临时回退入口。
+5.0.6 是 5.0 的正式版，累计包含自上一个正式版 4.1.0 以来的全部改动：全新的 DiceFrame 界面、跑团与车卡体验、创作工坊、模组导入器，以及 D&D 2024 的规则与内容。旧存档、角色卡、插件和内容包继续兼容，旧版界面也保留为临时回退入口。
 
 ## 中文
 
 ### 全新界面与交互
+- 改进新版界面的重叠弹窗、角色卡最近使用排序和更新提示。
 - 整个界面重做：总览、游玩、角色、世界与资料、内容库、创作工坊、扩展中心、插件和设置都换了新样子，新增日间/夜间双主题、命令面板和更统一的页面布局（#1123 / #1192 / #1205 / #1215 / #1226）。
 - 从旧版本升级后第一次打开，会看到一次新界面介绍；新安装不会弹出。想回旧版时，可在「系统 → 设置 → 关于与维护」临时切回旧版界面（`/legacy/`）（#1199 / #1215）。
 - 只改界面的更新可以单独下载并直接生效，不用重装或重启；也可以导入本地界面包。若界面被自己或 AI 改过，会先自动备份，随时能一键还原（#1122 / #1123）。
@@ -36,6 +37,9 @@
 - 开着 Clash / Mihomo / Sing-box 这类代理的 TUN Fake-IP 模式时，也能正常检查和下载更新（#1214）。
 
 ### 游玩与联机
+- 修复普通席位偶尔收不到新行动和骰子结果的问题：连接遗漏实时更新时，页面会从房间状态自动补齐。
+- 修复待兑换配对码达到上限时，兑换会误删仍有效的旧配对码的问题。
+- 回滚回合时同步恢复剧情摘要、记忆和相关状态，使其与回滚后的进度一致。
 - 游玩页新增「完整人物志」：GM 和受邀玩家点开就能看角色属性、豁免、技能、资源、状态、装备、法术、休整与进阶、背景故事，属性名可以一键切换中英文（#1205）。
 - 重新整理邀请、入桌、暂离重返和换设备接管；房主可以把角色卡设为共享，受邀玩家入桌时直接选（#1205）。
 - 新增「桌边闲聊」：玩家之间可以随时聊天，不占行动，全桌实时可见（#1090 / #1093 / #1226）。
@@ -54,6 +58,7 @@
 - 独立检定模型连接测试只使用聊天模型（#1288）。
 
 ### 创建角色、车卡与创作工坊
+- 修复在角色页使用 AI 建卡时，人物描述和背景故事偶尔生成成其他语言的问题。生成会跟随当前界面语言，未指定语言的独立建卡请求会参考浏览器语言。
 - 「创建你的冒险者」D&D 2024 车卡器重做：构建、升级、休整和法术选择在同一流程完成，背景故事会正确保存到角色卡（#1205 / #1166 / #1212）。
 - 创作工坊翻新：按用途分组的导航、总览仪表盘和发布前检查清单；可以随时给项目添加章节、世界、NPC、物品、法术、规则、工具等模块，也能导入本地资料册和角色卡；另有可视化场景流程画布、规则模拟器、资产画廊、工具运行器和 AI 共创面板（支持先看计划再修改、一键撤销 AI 改动）（#1200）。
 - 新建冒险的流程与世界模板不再互相串选，草稿会自动保存（#1199 / #1212）。
@@ -65,6 +70,7 @@
 - 新增 `df-import` 模组导入器：支持 PDF → `plan.json` → 校验/构建/装配/战斗烟测 → 打包，并提供 WebUI 导入向导与导入助手包；后台任务会限制并发、清理过期产物并输出零剧透报告（#1229）。
 
 ### D&D 2024 战斗、棋盘与遭遇
+- 新增龙裔吐息和半身人幸运的战斗结算。
 - 战斗棋盘完整支持战争迷雾、视线、光照和墙体遮挡，能走到的格子和法术区域都会标出来；墙会挡住移动、视线和后方区域，灯光会真实照亮格子，黑暗视觉等感官也会生效（#1098 / #1099 / #1101 / #1102 / #1107 / #1142 / #1143 / #1144 / #1224）。
 - 施法范围和区域会在棋盘上预览；远程攻击紧挨敌人时会有劣势，投掷武器和近战攻击按各自距离判定；斜向移动、夹击等桌面规则可作为选项开启（#1087 / #1094 / #1145 / #1146 / #1147 / #1152）。
 - 荒野遭遇会生成战术地图；旅途中加入旅程时钟、扎营与长休、道路事件表和随机场景，道路事件会给出选择和线索，GM 可以撤销或替换随机场景（#1089 / #1100 / #1106 / #1117 / #1127 / #1128 / #1130 / #1132 / #1133 / #1138 / #1140）。
@@ -75,6 +81,8 @@
 ### D&D 2024 规则、法术与魔法物品
 
 #### 法术、职业与规则
+- 队伍可以投票决定休息。每个角色按自己的用时结算，精灵可以通过 4 小时出神完成长休，并免疫魔法睡眠。
+- 活化死尸、创造不死生物和遗体防腐可以选择战场上的遗骸。
 - 新增法术与特性：召唤法术与「寻获魔宠」「寻获坐骑」「召唤巨龙」（#1223）；变身术（#1195）；任意门与同伴传送（#1178 / #1179 / #1201）；行动自如（#1177）；加速术、减速术（#1176）；飞行与速度规则（#1172）；魔能爆随等级增加光束（#1158）；魔法飞弹逐镖结算（#1159）；光耀斩击、神恩、大步奔行、脚底抹油等（#1091 / #1096）；邪术师契约武器、魔契恩泽、魔能斩、夺命客、心眼等（#1118 / #1120 / #1126 / #1131 / #1141 / #1161 / #1165）；魔契之书与暗影之书（#1162）；化兽为友（#1163）；疫病虫群、雪雨暴、死云术、纠缠术、蛛网术、黑触手、灵体卫士等区域法术（#1164）；怪物定身术（#1134）；英雄气概（#1154）。
 - 规则细节更完整：仪式施法规则、按日/永久的效果持续时间、法术材料文本（#1197）；先攻突袭、优势来源与被动察觉（#1198）；持续伤害法术在对应角色回合开始时结算（#1085）；躲藏后造成伤害会结束隐形（#1153）；魅惑会在施法方造成伤害时结束（#1155）；魅惑类人支持升环（#1160）；同名物品按独立个体记录，多瓶药水不会混在一起（#1135）；1 级邪术师契约恩泽的选择在刷新后保留（#1111）。
 - 非战斗时的行动按时间、资源和目标范围结算；药水等物品可以对队友使用，临时生命值与限时抗性也会正确生效（#1136 / #1137 / #1151）。
@@ -98,6 +106,7 @@
 - 内容包 kind 契约导出为顶层结构（#1352）；规则运行时契约台账与独立一致性套件（#1320）；`df-import` 可编写能力规则、目录变体与遭遇覆写（#1329）。
 
 #### 魔法物品与文案
+- 更新魔法法杖、护腕、靴子和特殊武器的装备效果，增加 54 件可用于查阅的魔法物品。
 - 佩戴类魔法物品不用手动触发，穿上/戴上就会生效（#1121）；魔杖等物品可以消耗自身充能施放法术（#1149）；物品法术列表、充能边界、充能恢复与耗尽销毁按规则处理（#1157 / #1161）；通用附魔（护甲/武器 +1/+2/+3、抗性护甲等）可直接生效（#1175）；手册与宝典的永久属性提升会记录在角色卡上（#1185）；需要同调的物品会检查职业、施法者等要求，并在短休绑定或解绑时校验（#1207）。
 - 新增 32 件可自动结算的 SRD 魔法物品（#1168）和 97 件引导型 SRD 魔法物品（#1227，原贡献 #1219）；同时补齐了法术、职业特性、专长、子职、物种特性和物品的中英文说明（#1182 / #1193 / #1227）。
 - 战斗记录、战斗中的角色对话和 GM 旁白补齐（#1213）；战斗结束会生成收尾旁白并提示完成遭遇（#1180）；AI 托管的角色昏迷时不会再声明行动，战斗选择和探索施法更可靠（#1181 / #1183 / #1184）；战斗记录界面统一到新版（#1221）。
@@ -107,6 +116,8 @@
 - 新增 14 件可自动结算魔法物品：鹰之眼等感知优势装备、限时抗性与无敌药水、可主动结束的隐身戒指、六种巨人力量药水等（#1293 / #1298 / #1299）。
 
 ### 其他改进与修复
+- 内容包创作者可以为自定义实体声明结构，并在导入和校验时检查字段与引用。
+- AI 生成、助手回复和内容包导出按各自选择的语言处理。日语、德语和俄语缺少单条界面翻译时，该条文案回退到英文。
 - 更精致的人物卡片与角色卷宗、默认头像和统一的页面布局；设置页交互重做（#1192 / #1205 / #1226）。
 - 公告与更新内容显示、插件说明页 `[object Object]`、移动端交互、弹窗遮挡、设置页重复刷新和新版界面细节等修复（#1199 / #1200 / #1202 / #1212 / #1218 / #1226）。
 - 回复生成中断时会更稳地重试与兜底，减少「本轮处理失败」（#1216）。
@@ -121,7 +132,7 @@
 - 插件与内容包契约：新增 ADR-0019 内容机制沙箱与作者扩展 ABI 设计，并落地统一贡献声明（`declared_contributions`，`mechanics` 结构校验、`mechanics.execute` 权限与 sandbox 信任档，暂不执行作者代码）（#1379 / #1383）。
 
 ### 升级说明
-- 本版本是 5.0 正式版：Docker 镜像同步发布 `5.0.5` 与 `latest` 标签；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。更新日志按累计方式发布，包含自 4.1.0 正式版以来的全部改动。
+- 本版本是 5.0 正式版：Docker 镜像同步发布 `5.0.6` 与 `latest` 标签；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。更新日志按累计方式发布，包含自 4.1.0 正式版以来的全部改动。
 - 升级前建议先停服并备份完整的 `data/` 文件夹；升级不会删除存档与配置。
 - 老用户升级后默认进入新版界面；如需临时回退，入口在「系统 → 设置 → 关于与维护」的界面版本区域（`/legacy/`）。
 - 旧版直接填写 AI 地址或密钥的配置不会自动转换，请在设置中添加服务商并分配用途。
@@ -129,9 +140,10 @@
 
 ## English
 
-5.0.5 is the stable 5.0 release and cumulatively includes every change since the last stable release, 4.1.0: the brand-new DiceFrame interface, play and character-building upgrades, Creator Studio, the module importer, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
+5.0.6 is the stable 5.0 release and cumulatively includes every change since the last stable release, 4.1.0: the brand-new DiceFrame interface, play and character-building upgrades, Creator Studio, the module importer, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
 
 ### Brand-new interface and interaction
+- Improved overlapping dialogs, recently used character sorting, and update prompts in the new interface.
 - The whole interface has been rebuilt: Overview, Play, Characters, Worlds & Lore, Content Library, Creator Studio, Extension Center, Plugins and Settings all have a new look, with light and dark themes, a command palette and a more consistent page layout (#1123 / #1192 / #1205 / #1215 / #1226).
 - When upgrading from an older version, the first launch shows a one-time introduction to the new interface; fresh installs don't see it. If you need the old one, you can temporarily switch back to the previous interface under System → Settings → About & Maintenance (`/legacy/`) (#1199 / #1215).
 - Interface-only updates can now be applied on their own without reinstalling or restarting the app, or imported from a local package. If you or an AI assistant have modified the interface, it is backed up first and can be restored with one click (#1122 / #1123).
@@ -163,6 +175,9 @@
 - Update checks and downloads work behind Clash / Mihomo / Sing-box TUN Fake-IP proxies (#1214).
 
 ### Play and multiplayer
+- Fixed a live sync issue that could leave a regular player seat missing actions and dice rolls. The play page catches up from room state when it misses a live update.
+- Fixed a pairing-code issue where redeeming a code at the pending limit could remove an older code that was still valid.
+- Rolling back a round now restores the story recap, memory, and related state to match the restored progress.
 - New "Full Character Dossier" in the game: both the GM and invited players can open it to see abilities, saves, skills, resources, conditions, gear, spells, rest and advancement, and backstory, with a one-click English/local label toggle (#1205).
 - Invite, joining, rejoining and switching devices have been cleaned up; the host can share character cards for invited players to pick when joining (#1205).
 - New Table Talk lets players chat at any time without spending actions, visible to the whole table in real time (#1090 / #1093 / #1226).
@@ -181,6 +196,7 @@
 - Dedicated check-model provider tests use chat models only (#1288).
 
 ### Character building, creation and Creator Studio
+- Fixed AI character creation on the Characters page sometimes producing descriptions and backstories in a different language. It follows the current interface language; standalone requests without an explicit language use the browser language preference.
 - Rebuilt the D&D 2024 "Create Your Adventurer" builder: building, leveling up, resting and spell selection all happen in one flow, and backstory is saved to the character sheet correctly (#1205 / #1166 / #1212).
 - Creator Studio has a new grouped navigation, overview dashboard and pre-publish checklist; you can add chapters, worlds, NPCs, items, spells, rules and tools to any project, and import local lorebooks and character cards; it also includes a visual scene flow canvas, rule simulator, asset gallery, toolkit runner and AI co-creator with plan-first edits and one-click undo (#1200).
 - The Create Adventure flow no longer mixes up world templates with adventure picks, and drafts are saved automatically (#1199 / #1212).
@@ -192,6 +208,7 @@
 - Added the `df-import` module importer: PDF → `plan.json` → validation/build/assembly/combat smoke → packaging, with a WebUI wizard and author skill package; background jobs are bounded, prune old artifacts and emit a zero-spoiler report (#1229).
 
 ### D&D 2024 combat, battle board and encounters
+- Added combat resolution for Dragonborn Breath Weapon and Halfling Luck.
 - The battle board now supports Fog of War, line of sight, lighting and wall blocking, marks reachable cells and spell areas, and has walls that block movement, sight and the area behind them; lamps light cells, and senses such as Darkvision work (#1098 / #1099 / #1101 / #1102 / #1107 / #1142 / #1143 / #1144 / #1224).
 - Spell ranges and areas preview on the board; ranged attacks made next to enemies have Disadvantage, thrown and melee weapons use their proper ranges, and table rules such as diagonal movement and flanking can be enabled as options (#1087 / #1094 / #1145 / #1146 / #1147 / #1152).
 - Wilderness encounters generate a tactical map; journeys now include a journey clock, camping and long rests, road event tables and random scenes, with choices and clues to react to; the GM can revoke or replace random scenes (#1089 / #1100 / #1106 / #1117 / #1127 / #1128 / #1130 / #1132 / #1133 / #1138 / #1140).
@@ -202,6 +219,8 @@
 ### D&D 2024 rules, spells and magic items
 
 #### Spells, classes and rules
+- Parties can vote on rests. Each character finishes on their own schedule. Elves can finish a Long Rest after four hours of Trance and are immune to magical sleep.
+- Animate Dead, Create Undead, and Gentle Repose can target remains on the battlefield.
 - New spells and features: summon spells with Find Familiar, Find Steed and Summon Dragon (#1223); Polymorph (#1195); Dimension Door with companions (#1178 / #1179 / #1201); Freedom of Movement (#1177); Haste and Slow (#1176); flying and speed rules (#1172); Eldritch Blast beams scaling with level (#1158); per-dart Magic Missile (#1159); Shining Smite, Divine Favor, Longstrider and Expeditious Retreat (#1091 / #1096); Warlock Pact Weapon, Eldritch Smite, Lifedrinker and Gaze of Two Minds (#1118 / #1120 / #1126 / #1131 / #1141 / #1161 / #1165); Pact of the Tome with Book of Shadows (#1162); Animal Friendship (#1163); zone spells such as Insect Plague, Sleet Storm, Cloudkill, Entangle, Web, Black Tentacles and Spirit Guardians (#1164); Hold Monster (#1134); Heroism (#1154).
 - More complete rules: ritual casting, day/permanent durations and spell material text (#1197); Surprise, Advantage sources and passive Perception (#1198); persistent spell damage triggers at the start of the right creature's turn (#1085); dealing damage ends Hide's Invisibility (#1153); charms end when the caster's side deals damage (#1155); upcasting Charm Person (#1160); identical items are tracked individually, so multiple potions don't merge (#1135); a level-1 Warlock invocation choice survives reload (#1111).
 - Out-of-combat actions now resolve by time, resources and target range; potions and items can target allies, and temporary Hit Points and timed resistances work correctly (#1136 / #1137 / #1151).
@@ -225,6 +244,7 @@
 - Content-pack kind contracts export top-level shapes (#1352); added the runtime contract ledger and standalone conformance suite (#1320); `df-import` can author ability rules, catalog variants and encounter overrides (#1329).
 
 #### Magic items and text
+- Updated the equipment effects of magic staves, bracers, boots, and special weapons, and added 54 reference magic items.
 - Worn magic items work automatically without being activated (#1121); wands and similar items spend their own charges to cast spells (#1149); item spell lists, charge limits, recharging and destruction on the last charge follow the rules (#1157 / #1161); generic enchantments (+1/+2/+3 armor and weapons, resistance armor and more) work directly (#1175); permanent ability increases from manuals and tomes are recorded on the sheet (#1185); attunement checks class and spellcaster requirements and is validated when binding or unbinding on a short rest (#1207).
 - Added 32 automatically resolved SRD magic items (#1168) and 97 guided SRD magic items (#1227, originally #1219), plus Chinese/English text for spells, class features, feats, subclasses, species traits and items (#1182 / #1193 / #1227).
 - Combat log, in-combat character dialogue and GM narration are in place (#1213); combat ends with a closing narration and an encounter-completion prompt (#1180); AI-run characters no longer declare actions while unconscious, and combat choices and exploration casting are more reliable (#1181 / #1183 / #1184); the combat log now lives only in the new interface (#1221).
@@ -234,6 +254,8 @@
 - Added 14 automatically resolved magic items: worn Perception advantage items, timed resistance and invulnerability potions, a deactivatable Ring of Invisibility, six giant strength potions and more (#1293 / #1298 / #1299).
 
 ### Other improvements and fixes
+- Content pack authors can declare schemas for custom entities; imports and validation check their fields and references.
+- AI generation, assistant replies, and content pack exports use the language selected for each task. Individual missing Japanese, German, and Russian interface strings fall back to English.
 - Nicer character cards and dossiers, default avatars and a consistent layout; rebuilt Settings interactions (#1192 / #1205 / #1226).
 - Fixes for announcement and changelog display, `[object Object]` on plugin READMEs, mobile interactions, overlapping dialogs, duplicate Settings refreshes and many new-interface details (#1199 / #1200 / #1202 / #1212 / #1218 / #1226).
 - Interrupted replies retry and fall back more reliably, reducing "round failed" messages (#1216).
@@ -248,7 +270,7 @@
 - Plugin and content-pack contract: added ADR-0019 (content mechanics sandbox and author ABI) and the L1 unified contribution declaration (`declared_contributions`, structural `mechanics` validation, `mechanics.execute` permission and sandbox trust tier; no author code is executed yet) (#1379 / #1383).
 
 ### Upgrade notes
-- This is the stable 5.0 release: Docker images publish both the `5.0.5` and `latest` tags; the Windows installer, portable package, source package and Docker update package are still published. Release notes are cumulative and include every change since the stable 4.1.0 release.
+- This is the stable 5.0 release: Docker images publish both the `5.0.6` and `latest` tags; the Windows installer, portable package, source package and Docker update package are still published. Release notes are cumulative and include every change since the stable 4.1.0 release.
 - Before upgrading, stop the server and back up the full `data/` folder. Upgrading does not delete saves or settings.
 - After upgrading, existing users enter the new interface by default; to switch back temporarily, use the interface version area under System → Settings → About & Maintenance (`/legacy/`).
 - Legacy inline AI endpoint/key settings are not migrated automatically; add a provider and assign capabilities in Settings.
@@ -256,8 +278,8 @@
 
 ## Downloads
 
-- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.0.5-windows-setup.exe`
-- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.0.5-windows-portable.zip`
-- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.0.5-docker-update-linux-amd64.zip`
-- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.0.5-windows.zip`
+- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.0.6-windows-setup.exe`
+- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.0.6-windows-portable.zip`
+- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.0.6-docker-update-linux-amd64.zip`
+- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.0.6-windows.zip`
 - **校验和 / checksums** · `SHA256SUMS`
