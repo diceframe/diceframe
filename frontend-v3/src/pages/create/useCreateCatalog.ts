@@ -212,7 +212,7 @@ export function useCreateCatalog(state: CreateWizardState, hooks: CreateCatalogH
           state.launchMode.value = 'adventure'
           state.adventureWorldId.value = ''
         })
-        await autoFill(() => state.adventureSelection.initializeLaunch(launchTarget, state.rules.value))
+        await state.adventureSelection.initializeLaunch(launchTarget, state.rules.value, autoFill)
         autoFill(() => {
           if (state.selectedAdventure.value) {
             state.adventureWorldName.value = String(state.selectedAdventure.value.title || state.selectedAdventure.value.name || state.selectedAdventure.value.adventure_id)

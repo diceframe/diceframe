@@ -95,15 +95,8 @@ export function useCreateWizardDraftGuard(
     const beforeJson = fields ? beforeValues.map(fieldJson) : []
     const baselineBefore = fields ? [...fieldBaseline.value] : []
     const result = apply()
-    if (result && typeof (result as { then?: unknown }).then === 'function') {
-      return (result as unknown as Promise<unknown>).then((value) => {
-        finishAutoFill(beforeValues, beforeJson, baselineBefore)
-        return value
-      }, (error) => {
-        finishAutoFill(beforeValues, beforeJson, baselineBefore)
-        throw error
-      }) as T
-    }
+    // Only synchronous writes belong to this fill. After an await, the caller
+    // must open another fill so intervening user edits retain their ownership.
     finishAutoFill(beforeValues, beforeJson, baselineBefore)
     return result
   }

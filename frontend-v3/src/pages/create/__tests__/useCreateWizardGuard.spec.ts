@@ -65,6 +65,20 @@ describe('useCreateWizardDraftGuard auto-fill isolation', () => {
     return { refs, ready, api: () => api, wrapper: mount(Harness) }
   }
 
+  it('never absorbs edits typed while an adventure request is pending', async () => {
+    const { refs, api, wrapper } = setup(['', ''])
+    const pending = api().autoFill(async () => {
+      refs[0]!.value = 'default'
+      await nextTick()
+    })
+    refs[1]!.value = 'typed during request'
+    await pending
+    expect(api().isDirty.value).toBe(true)
+    refs[1]!.value = ''
+    expect(api().isDirty.value).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps untouched auto-filled defaults clean', async () => {
     const { refs, ready, api, wrapper } = setup(['', 'default'])
     await nextTick()

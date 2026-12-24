@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { modulesFeatureApi } from './api'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -8,7 +8,7 @@ export function useModuleLocalImport(options: { onImported: () => Promise<void> 
   const { t } = useAppLocale()
   const toast = useToastStore()
   const importOpen = ref(false)
-  const importFile = ref<File | null>(null)
+  const importFile = shallowRef<File | null>(null)
   const importPreview = ref<{ blockers: string[]; warnings: string[] } | null>(null)
   const importBusy = ref(false)
   let previewSeq = 0
