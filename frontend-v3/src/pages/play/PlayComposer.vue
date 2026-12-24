@@ -21,7 +21,9 @@ import type { TableSurfaceProjection } from '@/api/types'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import {
   classifyRecoveryCode,
+  clearActionRecovery,
   useActionRecovery,
+  writeActionRecovery,
   type ActionRecoveryIdentity,
   type ActionRecoveryRecord,
 } from '@/features/play/recovery/useActionRecovery'
@@ -113,12 +115,20 @@ const voice = useVoiceInput((transcript) => {
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${transcript}` : transcript
 })
 
-function draftStorageKey(key: string): string {
-  return `df_v3_action_draft_${key}`
+function identityKey(identity: ActionRecoveryIdentity): string {
+  return `${identity.gameKey}\u0000${identity.runId}\u0000${identity.actorId}\u0000${identity.round}`
+}
+
+// Unsubmitted drafts are isolated per game + run + actor.  Round is left out
+// so typed text survives turn changes, but switching seats never inherits
+// another actor's draft.
+function draftStorageKeyFor(identity: ActionRecoveryIdentity): string {
+  if (!identity.gameKey) return ''
+  return `df_v3_action_draft_${encodeURIComponent(identity.gameKey)}:${encodeURIComponent(identity.runId)}:${encodeURIComponent(identity.actorId)}`
 }
 
 watch(
-  () => [props.gameKey, props.actorId, props.roundNumber] as const,
+  () => [props.gameKey, props.runId, props.actorId, props.roundNumber] as const,
   ([key]) => {
     if (!key) {
       draft.value = ''
@@ -130,7 +140,7 @@ watch(
       return
     }
     try {
-      draft.value = localStorage.getItem(draftStorageKey(key)) || ''
+      draft.value = localStorage.getItem(draftStorageKeyForKey(key)) || ''
     } catch {
       draft.value = ''
     }
@@ -138,11 +148,21 @@ watch(
   { immediate: true },
 )
 
+function draftStorageKeyForKey(key: string): string {
+  return draftStorageKeyFor({
+    gameKey: key,
+    runId: String(props.runId || 'default'),
+    actorId: String(props.actorId || 'viewer'),
+    round: Math.max(0, Number(props.roundNumber || 0)),
+  })
+}
+
 watch(draft, (val) => {
   if (!props.gameKey) return
+  const key = draftStorageKeyFor(recoveryIdentity.value)
   try {
-    if (val) localStorage.setItem(draftStorageKey(props.gameKey), val)
-    else localStorage.removeItem(draftStorageKey(props.gameKey))
+    if (val) localStorage.setItem(key, val)
+    else localStorage.removeItem(key)
   } catch { /* ignore */ }
   if (recovery.value) {
     saveRecovery(val, recovery.value)
@@ -187,18 +207,52 @@ const handCards = computed<HandCardItem[]>(() => {
   ]
 })
 
+function removeDraftStorage(identity: ActionRecoveryIdentity) {
+  const key = draftStorageKeyFor(identity)
+  if (!key) return
+  try { localStorage.removeItem(key) } catch { /* ignore */ }
+}
+
 function clearDraftAndRecovery() {
   draft.value = ''
   selectedSkill.value = ''
   clearRecovery()
-  if (props.gameKey) {
-    try { localStorage.removeItem(draftStorageKey(props.gameKey)) } catch { /* ignore */ }
+  removeDraftStorage(recoveryIdentity.value)
+}
+
+function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
+  const stillSameIdentity = identityKey(recoveryIdentity.value) === identityKey(submittedIdentity)
+  clearActionRecovery(submittedIdentity)
+  removeDraftStorage(submittedIdentity)
+  if (stillSameIdentity) {
+    dismissFirstTurnTip()
+    // Only clear when the box still holds the submitted text; a different
+    // restored draft must survive a late success from another identity.
+    if (draft.value === submittedText) clearDraftAndRecovery()
+    else saveRecovery(draft.value, recovery.value)
+  }
+}
+
+function settleSubmittedFailure(
+  submittedIdentity: ActionRecoveryIdentity,
+  submittedText: string,
+  record: ActionRecoveryRecord,
+) {
+  if (identityKey(recoveryIdentity.value) === identityKey(submittedIdentity)) {
+    saveRecovery(submittedText, record)
+  } else {
+    // A failure for an identity the user already left must never replace the
+    // current recovery banner; keep it under the original identity only.
+    writeActionRecovery(submittedIdentity, submittedText, record)
   }
 }
 
 async function send() {
   const val = draft.value.trim()
   if (!val || inputDisabled.value) return
+  const submittedIdentity: ActionRecoveryIdentity = { ...recoveryIdentity.value }
+  const submittedText = val
+  const selectedSkillAtSend = selectedSkill.value || undefined
 
   // P1-08: Combat mode submits authoritative `combat.message` through the shared gameplay pipeline
   if (props.combatActive) {
@@ -207,11 +261,10 @@ async function send() {
     try {
       const result = await props.combatSubmitHandler(val)
       if (result.ok) {
-        dismissFirstTurnTip()
-        clearDraftAndRecovery()
+        settleSubmittedSuccess(submittedIdentity, submittedText)
       } else {
         const code = classifyRecoveryCode(result.code)
-        saveRecovery(val, {
+        settleSubmittedFailure(submittedIdentity, submittedText, {
           code,
           message: result.message || t('requestFailed'),
           kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
@@ -228,10 +281,9 @@ async function send() {
   if (props.submitHandler) {
     localBusy.value = true
     try {
-      const result = await props.submitHandler(val, selectedSkill.value || undefined)
+      const result = await props.submitHandler(val, selectedSkillAtSend)
       if (result.ok) {
-        dismissFirstTurnTip()
-        clearDraftAndRecovery()
+        settleSubmittedSuccess(submittedIdentity, submittedText)
       } else {
         const code = classifyRecoveryCode(result.code)
         const rec: ActionRecoveryRecord = {
@@ -240,7 +292,7 @@ async function send() {
           kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
           createdAt: Date.now(),
         }
-        saveRecovery(val, rec)
+        settleSubmittedFailure(submittedIdentity, submittedText, rec)
       }
     } finally {
       localBusy.value = false
@@ -249,7 +301,7 @@ async function send() {
   }
 
   dismissFirstTurnTip()
-  emit('submit', val, selectedSkill.value || undefined)
+  emit('submit', val, selectedSkillAtSend)
 }
 
 function handleRecoveryRefresh() {

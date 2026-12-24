@@ -53,6 +53,17 @@ const importOpen = ref(false)
 const importFile = ref<File | null>(null)
 const importPreview = ref<{ blockers: string[]; warnings: string[] } | null>(null)
 const importBusy = ref(false)
+let previewSeq = 0
+let previewForFile: File | null = null
+let previewForSeq = 0
+const canCommitImport = computed(() => Boolean(
+  importFile.value
+  && importPreview.value
+  && previewForFile === importFile.value
+  && previewForSeq === previewSeq
+  && !importPreview.value.blockers.length
+  && !importBusy.value,
+))
 const compendiumOpen = ref(false)
 
 const recoveryGame = computed(() => String(route.query.game || ''))
@@ -234,32 +245,46 @@ async function updateAll() {
 }
 
 async function onPickPackage(file: File | null) {
+  const seq = ++previewSeq
   importFile.value = file
   importPreview.value = null
-  if (!file) return
+  previewForFile = null
+  previewForSeq = 0
+  if (!file) {
+    importBusy.value = false
+    return
+  }
   importBusy.value = true
   try {
     const form = new FormData()
     form.append('file', file)
     const res = await modulesFeatureApi.previewImport(form)
+    // Only the preview for the currently selected file and latest request may
+    // enable the import button; a late result for an older file is ignored.
+    if (seq !== previewSeq || importFile.value !== file) return
     importPreview.value = { blockers: res.blockers || [], warnings: res.warnings || [] }
+    previewForFile = file
+    previewForSeq = seq
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (seq === previewSeq && importFile.value === file) toast.error(errorMessage(err))
   } finally {
-    importBusy.value = false
+    if (seq === previewSeq && importFile.value === file) importBusy.value = false
   }
 }
 
 async function commitLocalPackage() {
-  if (!importFile.value) return
+  if (!canCommitImport.value || !importFile.value) return
+  const file = importFile.value
   importBusy.value = true
   try {
     const form = new FormData()
-    form.append('file', importFile.value)
+    form.append('file', file)
     const res = await modulesFeatureApi.importPackage(form)
     importOpen.value = false
     importFile.value = null
     importPreview.value = null
+    previewForFile = null
+    previewForSeq = 0
     if (res.id && res.enabled === false) {
       const enableNow = await toast.confirm({ title: res.name || res.id, content: t('modInstallEnablePrompt', { name: res.name || res.id }) })
       if (enableNow) await modulesFeatureApi.enable(res.id)
@@ -272,6 +297,16 @@ async function commitLocalPackage() {
     importBusy.value = false
   }
 }
+
+watch(importOpen, (open) => {
+  if (open) return
+  previewSeq += 1
+  importFile.value = null
+  importPreview.value = null
+  previewForFile = null
+  previewForSeq = 0
+  importBusy.value = false
+})
 onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
 watch(() => installTasks.completionTick, () => { void loadAll() })
 </script>
@@ -481,7 +516,7 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
       </div>
       <template #footer>
         <DfButton variant="ghost" @click="importOpen = false">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="importBusy" :disabled="!importFile || Boolean(importPreview?.blockers.length)" @click="commitLocalPackage">
+        <DfButton variant="primary" :loading="importBusy" :disabled="!canCommitImport" @click="commitLocalPackage">
           {{ t('import') }}
         </DfButton>
       </template>
