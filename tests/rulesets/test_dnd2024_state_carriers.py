@@ -706,7 +706,7 @@ def test_the_shipped_catalog_carries_the_three_spells(bundle) -> None:
     # S0-SP 的 heal / power_word_heal +2 → 100；S0-SUMMON S3 三条造物 +3 → 103；
     # S0-SUMMON S4 的 animate_dead / create_undead +2 → 105。
     # 每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
-    assert len(catalog.spell_effects) == 105
+    assert len(catalog.spell_effects) == 106
     assert catalog.effects[FAVORED]["hit_extra_damage"] == {
         "dice": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"],
     }

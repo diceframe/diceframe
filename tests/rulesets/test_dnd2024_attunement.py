@@ -583,7 +583,9 @@ def test_damage_at_zero_hp_death_clears_attunement_and_emits_events() -> None:
 
     sheet = instance.get_character_sheet("gm")
     updated = sheet["ruleset_character"]
-    assert updated["conditions"]["dead"] == {"source": "damage_at_zero_hp"}
+    assert updated["conditions"]["dead"] == {
+        "source": "damage_at_zero_hp", "died_at": 0,
+    }
     assert attuned_refs(updated) == frozenset()
     assert sheet["armor_class"] == 15  # 死亡后立刻回落到未同调 AC
     assert applied["event_batch"]["events"][-1] == {
