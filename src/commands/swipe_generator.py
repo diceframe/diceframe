@@ -21,11 +21,13 @@ from src.engine.economy import filter_unconfirmed_purchase_grants
 from src.engine import combat_narrative, module_hooks, progression
 from src.commands.protocol_repair import repair_malformed_protocol_response
 from src.commands.round_actions import format_check_results_constraint
+from src.commands.round_effects import apply_confirmed_items, apply_puzzle_updates
 from src.commands.state_update_applier import StateUpdateApplier, discard_unresolved_player_damage
 from src.commands.tag_parser import parse_tag_state
 from src.commands.story_output import ensure_story_response, bound_story_response, story_limit
 from src.engine.game_instance import GameInstance, restore_players
 from src.engine.modules import adventure_runtime_state, progression_state, session_stats
+from src.engine.round_snapshots import restore_narrative_state, rewind_narrative_preflight
 from src.engine.world_state import ensure_world_state
 from src.engine.economy import queue_effect_group, reconcile_rollback_snapshot, reverse_round_economy
 from src.imagegen.storyboards import normalize_scene_panels, storyboard_panel_metadata, storyboard_source_revision
@@ -147,6 +149,7 @@ class SwipeGenerator:
         from src.engine.modules import resource_recovery, skill_growth
         skill_growth.rewind_preflight(instance, round_num)
         resource_recovery.rewind_preflight(instance, round_num)
+        rewind_narrative_preflight(instance, target_entry)
 
         swipes = target_entry.get("swipes", [])
         if len(swipes) >= 5:
@@ -188,6 +191,9 @@ class SwipeGenerator:
             world_snapshot = target_entry.get("pre_world_state")
             if isinstance(world_snapshot, dict) and world_snapshot:
                 instance.world_state = ensure_world_state(world_snapshot)
+            # 叙事记忆同属被改写的分支：先回到本轮之前，再叠加新版本的效果。否则旧版本
+            # 的已确认事项和剧情决策会留在原地，和新版本一起进入之后的上下文。
+            restore_narrative_state(instance, target_entry.get("pre_narrative_state"))
             logger.info("Swipe: 已恢复 pre-state snapshot (round=%d)", round_num)
 
         actions_text = "; ".join(
@@ -306,6 +312,10 @@ class SwipeGenerator:
         if deferred_effects:
             deferred_effects["allowed_player_uids"] = None
             queue_effect_group(instance, queued_proposals, deferred_effects)
+        # 旧版本的叙事效果已随上面的回退撤销；新版本的 CONFIRMED / PUZZLE 与正常回合
+        # 一样在这里落地（此前 swipe 从不应用它们，只是一直继承旧版本的）。
+        apply_confirmed_items(instance, data)
+        apply_puzzle_updates(instance, data)
         plot_update = data.get("plot_update")
         if isinstance(plot_update, dict) and "adventure_completion" in plot_update:
             plot_update = dict(plot_update)

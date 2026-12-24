@@ -6,7 +6,9 @@ from typing import Any
 
 from src.engine.contracts import TableTalkExchange, TableUtterance
 from src.engine import module_hooks
-from src.engine.module_state import ModuleStateSpec, get_module_state, register_module_state
+from src.engine.module_state import (
+    ModuleStateError, ModuleStateSpec, get_module_state, register_module_state,
+)
 
 MODULE_NAME = "private_channels"
 SCHEMA_VERSION = 1
@@ -254,6 +256,56 @@ def restore_speech(instance: Any, captured: dict[str, Any] | None) -> None:
     slot[SPEECH_SEQUENCE_KEY] = best
 
 
+def require_writable(instance: Any) -> None:
+    """Read-only transaction preflight; never repair or materialize a slot."""
+    modules = getattr(instance, "modules", None)
+    if not isinstance(modules, dict):
+        raise ModuleStateError("instance has no module state container")
+    slot = modules.get(MODULE_NAME)
+    if not isinstance(slot, dict):
+        return  # Missing/corrupt slots have the documented fresh default.
+    if slot.get("schema_version") != SCHEMA_VERSION:
+        raise ModuleStateError(f"unsupported private_channels module schema: {slot.get('schema_version')!r}")
+
+
+def _from_discarded_branch(message: Any, first_round: int, inclusive: bool) -> bool:
+    """Whether ``message`` was delivered by a round the table has thrown away."""
+    if not isinstance(message, dict) or type(message.get("round")) is not int:
+        return False
+    if message.get("source") == "gm":
+        return False  # A whisper is the GM's own words, not a product of the round.
+    return message["round"] >= first_round if inclusive else message["round"] > first_round
+
+
+def discard_round_messages(instance: Any, first_round: int, *, inclusive: bool = True) -> int:
+    """Drop the private messages a discarded branch delivered; return how many.
+
+    叙事感知与经济结算通知都按轮次记录。被回滚 / 被重摇切掉的轮次已经不在时间线上，
+    它们留下的消息必须一起移走：``format_gm_private_perceptions`` 只按轮次号过滤，
+    该轮次号被重打复用后，旧分支的消息会被当成本轮感知重新注入 GM 上下文。
+    GM 悄悄话（``source == "gm"``）不是回合结算的产物，保留。
+    """
+    floor = int(first_round)
+    removed = 0
+    log = private_log(instance)
+    for uid in list(log):
+        messages = log[uid]
+        if not isinstance(messages, list):
+            continue
+        kept = [
+            message for message in messages
+            if not _from_discarded_branch(message, floor, inclusive)
+        ]
+        if len(kept) == len(messages):
+            continue
+        removed += len(messages) - len(kept)
+        if kept:
+            messages[:] = kept
+        else:
+            del log[uid]
+    return removed
+
+
 def appeal_counts(instance: Any) -> dict[str, int]:
     slot = get_module_state(instance, MODULE_NAME)
     if not isinstance(slot.get("appeal_counts"), dict):
@@ -297,7 +349,17 @@ def read_state(instance: Any, kind: str) -> Any:
     return None
 
 
+def _rewind_restore(instance: Any, _entry: Any, target_round: int, source: str) -> None:
+    # 回滚丢掉目标轮本身。重摇只是改写目标轮：它交付过的感知留在玩家的私密记录里
+    # （GM 上下文对带 swipe 的轮次本就不收录），只清掉被切掉的后续轮次。
+    discard_round_messages(
+        instance, int(target_round), inclusive=source != module_hooks.REWIND_SOURCE_SWIPE,
+    )
+
+
 SPEC = ModuleStateSpec(name=MODULE_NAME, schema_version=SCHEMA_VERSION, fresh=fresh, ensure=ensure)
 register_module_state(SPEC)
 module_hooks.register(module_hooks.INSTANCE_RESET, MODULE_NAME, reset)
 module_hooks.register(module_hooks.STATE_READ, MODULE_NAME, read_state)
+module_hooks.register(module_hooks.ROUND_RECOVERY_PREFLIGHT, MODULE_NAME, require_writable)
+module_hooks.register(module_hooks.ROUND_REWIND_RESTORE, MODULE_NAME, _rewind_restore)
