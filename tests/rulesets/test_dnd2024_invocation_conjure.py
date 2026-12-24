@@ -260,6 +260,8 @@ def test_the_conjured_weapon_gets_charisma_proficiency_and_the_damage_choice(
     ("item:laser_sword", "a conjured pact weapon must be a simple or martial melee weapon"),
     (BOW, "a conjured pact weapon must be a melee weapon"),
     (f"{DAGGER}@inst-1", "a conjured pact weapon names a weapon type, not an item instance"),
+    ("item:longsword_plus_1", "a conjured pact weapon cannot be a magic weapon"),
+    ("item:vorpal_sword", "a conjured pact weapon cannot be a magic weapon"),
 ])
 def test_only_simple_or_martial_melee_weapon_types_can_be_conjured(
     runtime: Dnd2024Runtime, payload: str, message: str,
@@ -290,6 +292,7 @@ def test_the_projection_offers_exactly_the_simple_and_martial_melee_weapons(
         f"item:{weapon_id}"
         for weapon_id, weapon in engine.catalog.weapons.items()
         if not weapon.get("ranged")
+        and not weapon.get("base_weapon")
         and str(weapon.get("category") or "") in {"simple", "martial"}
     }
     assert {row["item_ref"] for row in options} == expected
@@ -636,6 +639,11 @@ def test_the_reducer_refuses_forged_conjure_events_without_changing_state(
             {"type": "dnd2024.pact_weapon.conjured",
              "actor_id": "player:gm", "item_ref": ARMOR},
             "a conjured pact weapon must be a simple or martial melee weapon",
+        ),
+        (
+            {"type": "dnd2024.pact_weapon.conjured",
+             "actor_id": "player:gm", "item_ref": "item:longsword_plus_1"},
+            "a conjured pact weapon cannot be a magic weapon",
         ),
     ):
         with pytest.raises(EventBatchError) as excinfo:
