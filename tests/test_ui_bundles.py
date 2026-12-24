@@ -23,18 +23,22 @@ def _make_bundle_zip(
     *,
     index_html: str = "<!doctype html><title>Bundle</title>",
     api_contract_version: int = UI_API_CONTRACT_VERSION,
+    min_app_version: str = "",
     extra_files: dict[str, bytes] | None = None,
     tamper_checksum: bool = False,
 ) -> bytes:
+    manifest = {
+        "id": bundle_id,
+        "version": version,
+        "api_contract_version": api_contract_version,
+        "source": "official",
+    }
+    if min_app_version:
+        manifest["min_app_version"] = min_app_version
     files: dict[str, bytes] = {
         "index.html": index_html.encode("utf-8"),
         "assets/app-123.js": b"console.log('ok');",
-        "ui-manifest.json": json.dumps({
-            "id": bundle_id,
-            "version": version,
-            "api_contract_version": api_contract_version,
-            "source": "official",
-        }).encode("utf-8"),
+        "ui-manifest.json": json.dumps(manifest).encode("utf-8"),
     }
     if extra_files:
         files.update(extra_files)
@@ -702,6 +706,7 @@ def test_builtin_manifest_uses_single_package_version(tmp_path: Path) -> None:
     assert build_ui_bundle.API_CONTRACT_VERSION == UI_API_CONTRACT_VERSION
     package_json = json.loads((Path(__file__).resolve().parent.parent / "frontend-v3" / "package.json").read_text(encoding="utf-8"))
     assert int(package_json["ui_api_contract_version"]) == UI_API_CONTRACT_VERSION
+    assert build_ui_bundle.package_min_app_version() == str(package_json["ui_min_app_version"])
     assert build_ui_bundle.resolve_ui_version(package_version) == package_version
     with pytest.raises(SystemExit):
         build_ui_bundle.resolve_ui_version("9.9.9")
@@ -817,3 +822,98 @@ def test_app_upgrade_keeps_external_bundle_newer_than_builtin(tmp_path: Path) ->
     restart = UiBundleManager(data_dir, builtin_v3, app_version="5.0.3")
     assert restart.reconcile_app_version() == "unchanged"
     assert restart.status()["active_id"] == "ui-3.3.0"
+
+
+def test_bundle_manifest_carries_min_app_version(tmp_path: Path) -> None:
+    from scripts import build_ui_bundle
+
+    static_dir = tmp_path / "static-v3"
+    static_dir.mkdir(parents=True)
+    (static_dir / "index.html").write_text("<title>Builtin V3</title>", encoding="utf-8")
+    out = tmp_path / "ui.zip"
+    original_static = build_ui_bundle.STATIC_V3
+    build_ui_bundle.STATIC_V3 = static_dir
+    try:
+        build_ui_bundle.build_bundle("3.4.0", out, min_app_version="5.0.6")
+    finally:
+        build_ui_bundle.STATIC_V3 = original_static
+    with zipfile.ZipFile(out) as zf:
+        manifest = json.loads(zf.read("ui-manifest.json").decode("utf-8"))
+    assert manifest["min_app_version"] == "5.0.6"
+    assert manifest["api_contract_version"] == UI_API_CONTRACT_VERSION
+
+
+def test_install_rejects_bundle_requiring_newer_app(tmp_path: Path) -> None:
+    from src.webui.services.ui_bundles import UiBundleError
+
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin V3</title>", encoding="utf-8")
+    manager = UiBundleManager(tmp_path / "data", builtin_v3, app_version="5.0.5")
+    payload = _make_bundle_zip("ui-3.4.0", "3.4.0", min_app_version="5.0.6")
+    with pytest.raises(UiBundleError) as excinfo:
+        manager.install_zip(payload)
+    assert excinfo.value.code == "HOST_VERSION_TOO_OLD"
+    assert excinfo.value.details["min_app_version"] == "5.0.6"
+
+    ok_manager = UiBundleManager(tmp_path / "data-ok", builtin_v3, app_version="5.0.6")
+    assert ok_manager.install_zip(payload)["installed_version"] == "3.4.0"
+
+
+@pytest.mark.asyncio
+async def test_remote_update_skips_bundle_requiring_newer_app(tmp_path: Path) -> None:
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin V3</title>", encoding="utf-8")
+    manager = UiBundleManager(tmp_path / "data", builtin_v3, app_version="5.0.5")
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.4.0",
+                "name": "UI v3.4.0",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v3.4.0",
+                "published_at": "2026-12-24T00:00:00Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "name": "DiceFrame-ui-v3.4.0.zip",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.0.zip",
+                        "size": 1,
+                    },
+                    {
+                        "name": "DiceFrame-ui-v3.4.0.manifest.json",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.0.manifest.json",
+                        "size": 1,
+                    },
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    async def fake_fetch_text(url: str) -> str:
+        return json.dumps({
+            "id": "ui-3.4.0",
+            "version": "3.4.0",
+            "api_contract_version": UI_API_CONTRACT_VERSION,
+            "source": "official",
+            "min_app_version": "5.0.6",
+        })
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+    )
+    remote._fetch_text_with_fallback = fake_fetch_text  # type: ignore[method-assign]
+    result = await remote.check_update(include_prerelease=False)
+    assert result["latest_version"] == "3.4.0"
+    assert result["min_app_version"] == "5.0.6"
+    assert result["host_supports_bundle"] is False
+    assert result["update_available"] is False

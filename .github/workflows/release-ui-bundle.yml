@@ -65,7 +65,8 @@ jobs:
           mkdir -p dist-ui
           python scripts/build_ui_bundle.py \
             --version "${{ steps.meta.outputs.version }}" \
-            --output "dist-ui/DiceFrame-ui-v${{ steps.meta.outputs.version }}.zip"
+            --output "dist-ui/DiceFrame-ui-v${{ steps.meta.outputs.version }}.zip" \
+            --manifest-output "dist-ui/DiceFrame-ui-v${{ steps.meta.outputs.version }}.manifest.json"
           cd dist-ui
           sha256sum "DiceFrame-ui-v${{ steps.meta.outputs.version }}.zip" > "DiceFrame-ui-v${{ steps.meta.outputs.version }}.zip.sha256"
 
@@ -79,6 +80,7 @@ jobs:
           gh release create "$TAG" \
             "dist-ui/DiceFrame-ui-v${VER}.zip" \
             "dist-ui/DiceFrame-ui-v${VER}.zip.sha256" \
+            "dist-ui/DiceFrame-ui-v${VER}.manifest.json" \
             --title "Frontend UI Bundle v${VER}" \
             --notes "Standalone hot-update UI bundle for DiceFrame (no backend restart required)." \
             --latest=false

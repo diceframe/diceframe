@@ -38,6 +38,7 @@ AUTO_SYNC_INTERVAL_SEC = 6 * 3600.0
 AUTO_SYNC_RETRY_BACKOFFS: tuple[float, ...] = (120.0, 600.0, 1800.0)
 _SHA256_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
 _BUNDLE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$")
+_MIN_APP_VERSION_RE = re.compile(r"^\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.]+)?$")
 _CHECKSUM_FILE = "sha256sums.json"
 _MANIFEST_FILE = "ui-manifest.json"
 _ACTIVE_FILE = "active.json"
@@ -121,6 +122,17 @@ class UiBundleManager:
     @property
     def api_contract_version(self) -> int:
         return self._api_contract_version
+
+    @property
+    def app_version(self) -> str:
+        return self._app_version
+
+    def supports_min_app_version(self, min_app_version: str) -> bool:
+        if not min_app_version:
+            return True
+        if not self._app_version:
+            return False
+        return not version_below(min_app_version, self._app_version)
 
     def _active_pointer_path(self) -> Path:
         return self._bundles_root / _ACTIVE_FILE
@@ -420,6 +432,20 @@ class UiBundleManager:
             raise UiBundleError("INVALID_MANIFEST", "ui-manifest.json must be valid JSON", status=400) from exc
         if not isinstance(manifest, dict):
             raise UiBundleError("INVALID_MANIFEST", "ui-manifest.json must be an object", status=400)
+        try:
+            min_app_version = _manifest_min_app_version(manifest)
+        except ValueError as exc:
+            raise UiBundleError("INVALID_MANIFEST", "ui-manifest.json min_app_version is invalid", status=400) from exc
+        if not self.supports_min_app_version(min_app_version):
+            raise UiBundleError(
+                "HOST_VERSION_TOO_OLD",
+                f"Bundle requires DiceFrame {min_app_version}, host is {self._app_version or 'unknown'}",
+                status=409,
+                details={
+                    "min_app_version": min_app_version,
+                    "host_app_version": self._app_version,
+                },
+            )
 
         bundle_id = str(manifest.get("id") or manifest.get("version") or "").strip()
         version = str(manifest.get("version") or bundle_id).strip()
@@ -542,13 +568,15 @@ def _strip_ui_tag_prefix(tag: str) -> str:
     return raw.lstrip("vV")
 
 
-def _select_ui_zip_asset(release: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+def _select_ui_zip_asset(
+    release: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
     assets = release.get("assets")
     if not isinstance(assets, list):
-        return None, None
+        return None, None, None
     zips = [a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower().endswith(".zip")]
     if not zips:
-        return None, None
+        return None, None, None
     preferred = next((a for a in zips if "ui" in str(a.get("name") or "").lower()), zips[0])
     zip_name = str(preferred.get("name") or "")
     sha_asset = next(
@@ -559,7 +587,27 @@ def _select_ui_zip_asset(release: dict[str, Any]) -> tuple[dict[str, Any] | None
         ),
         None,
     )
-    return preferred, sha_asset
+    manifest_name = f"{zip_name.rsplit('.', 1)[0].lower()}.manifest.json"
+    manifest_asset = next(
+        (
+            a for a in assets
+            if isinstance(a, dict) and str(a.get("name") or "").lower() == manifest_name
+        ),
+        None,
+    )
+    return preferred, sha_asset, manifest_asset
+
+
+def _manifest_min_app_version(manifest: dict[str, Any]) -> str:
+    raw = manifest.get("min_app_version")
+    if raw is None or raw == "":
+        return ""
+    if not isinstance(raw, str):
+        raise ValueError("min_app_version must be a string")
+    normalized = raw.strip().lstrip("vV")
+    if _MIN_APP_VERSION_RE.fullmatch(normalized) is None:
+        raise ValueError(f"invalid min_app_version: {raw!r}")
+    return normalized
 
 
 def _parse_sha256_text(text: str, filename: str) -> str:
@@ -697,7 +745,18 @@ class UiBundleRemoteUpdater:
 
         tag_name = str(release.get("tag_name") or "")
         latest_version = _strip_ui_tag_prefix(tag_name)
-        zip_asset, sha_asset = _select_ui_zip_asset(release)
+        zip_asset, sha_asset, manifest_asset = _select_ui_zip_asset(release)
+        min_app_version = ""
+        if manifest_asset is not None:
+            manifest_url = str(manifest_asset.get("browser_download_url") or "")
+            if manifest_url:
+                try:
+                    manifest_payload = json.loads(await self._fetch_text_with_fallback(manifest_url))
+                    if isinstance(manifest_payload, dict):
+                        min_app_version = _manifest_min_app_version(manifest_payload)
+                except Exception as exc:
+                    logger.warning("Remote UI bundle manifest check failed; relying on install-time gate: %s", exc)
+        host_supports_bundle = self._manager.supports_min_app_version(min_app_version)
         # A build already installed locally (e.g. after switching back to builtin) must not be
         # reported as a new update, otherwise auto-sync would download and re-activate it.
         installed_bundle_id = next(
@@ -709,7 +768,12 @@ class UiBundleRemoteUpdater:
             ),
             "",
         )
-        update_available = bool(zip_asset) and not installed_bundle_id and self._is_newer(latest_version, current_version)
+        update_available = (
+            bool(zip_asset)
+            and host_supports_bundle
+            and not installed_bundle_id
+            and self._is_newer(latest_version, current_version)
+        )
         res = {
             "ok": True,
             "current_version": current_version,
@@ -730,6 +794,8 @@ class UiBundleRemoteUpdater:
             "asset_url": str(zip_asset.get("browser_download_url") or "") if zip_asset else "",
             "asset_size": int(zip_asset.get("size") or 0) if zip_asset else 0,
             "sha256_url": str(sha_asset.get("browser_download_url") or "") if sha_asset else "",
+            "min_app_version": min_app_version,
+            "host_supports_bundle": host_supports_bundle,
             "has_local_modifications": bool(status.get("modification_check", {}).get("dirty")),
             "check_source": check_source,
             "download": self.download_status(),
@@ -884,7 +950,7 @@ class UiBundleRemoteUpdater:
                         updated_at=int(time.time()),
                     )
                     return
-                if exc.code == "INCOMPATIBLE_API_CONTRACT" and tag_name:
+                if exc.code in {"INCOMPATIBLE_API_CONTRACT", "HOST_VERSION_TOO_OLD"} and tag_name:
                     self._incompatible_tags.add(tag_name)
                 staged.unlink(missing_ok=True)
                 raise
@@ -970,7 +1036,7 @@ class UiBundleRemoteUpdater:
             return "applied"
         if state == "conflict":
             return "conflict"
-        if self._state.get("error_code") == "INCOMPATIBLE_API_CONTRACT":
+        if self._state.get("error_code") in {"INCOMPATIBLE_API_CONTRACT", "HOST_VERSION_TOO_OLD"}:
             return "incompatible"
         return "retryable_error"
 
