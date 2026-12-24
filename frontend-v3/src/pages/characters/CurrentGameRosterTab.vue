@@ -350,7 +350,7 @@ async function saveNpcVoice() {
           <DfButton size="xs" variant="outline" :loading="busyKey === `lib:${p.user_id}`" @click="savePlayerToLibrary(p)">
             <BookmarkPlus class="h-3 w-3" /><span>{{ t('saveToLibrary') }}</span>
           </DfButton>
-          <DfButton size="xs" variant="danger" :loading="busyKey === `del:${p.user_id}`" @click="removePlayer(p)">
+          <DfButton size="xs" variant="danger" :loading="busyKey === `del:${p.user_id}`" :title="`${t('delete')} ${p.character_name}`" :aria-label="`${t('delete')} ${p.character_name}`" @click="removePlayer(p)">
             <Trash2 class="h-3 w-3" />
           </DfButton>
         </div>

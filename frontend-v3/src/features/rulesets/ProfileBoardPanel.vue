@@ -109,7 +109,7 @@ async function toggleControl() {
             <Play class="h-3.5 w-3.5" />
             <span>{{ t('profileAdvance') }}</span>
           </DfButton>
-          <DfButton size="sm" variant="outline" :loading="busy" @click="reload()">
+          <DfButton size="sm" variant="outline" :loading="busy" :title="t('refresh')" :aria-label="t('refresh')" @click="reload()">
             <RefreshCw class="h-3.5 w-3.5" />
           </DfButton>
         </div>

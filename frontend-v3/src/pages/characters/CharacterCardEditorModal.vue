@@ -411,7 +411,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
               </span>
             </div>
             <div class="flex gap-1.5">
-              <DfButton size="xs" variant="outline" @click="customAttrs.push({ key: `STAT_${customAttrs.length + 1}`, value: 10 })"><Plus class="h-3 w-3" /></DfButton>
+              <DfButton size="xs" variant="outline" :title="t('add')" :aria-label="t('add')" @click="customAttrs.push({ key: `STAT_${customAttrs.length + 1}`, value: 10 })"><Plus class="h-3 w-3" /></DfButton>
               <DfButton size="xs" variant="accent-soft" :loading="rollingAbilities" @click="rollAbilitiesForRule"><Dices class="h-3.5 w-3.5" /><span>{{ t('rollAction') }}</span></DfButton>
             </div>
           </div>
@@ -447,7 +447,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
                 {{ budgetStatus.skillPointsSpent }}/{{ budgetStatus.skillPointsBudget }}
               </span>
             </div>
-            <DfButton size="xs" variant="outline" @click="customSkills.push({ name: '', value: 0 })"><Plus class="h-3 w-3" /></DfButton>
+            <DfButton size="xs" variant="outline" :title="t('addSkill')" :aria-label="t('addSkill')" @click="customSkills.push({ name: '', value: 0 })"><Plus class="h-3 w-3" /></DfButton>
           </div>
           <div class="space-y-2 max-h-48 overflow-y-auto">
             <div v-for="(sk, i) in customSkills" :key="stableRowKey(sk, 'skill')" class="flex items-center gap-2">

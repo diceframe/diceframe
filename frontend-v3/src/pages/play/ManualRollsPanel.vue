@@ -250,7 +250,7 @@ watch(() => props.open, (isOpen) => {
             <Plus class="h-3.5 w-3.5" />
             <span>{{ t('manualRollRequestAction') }}</span>
           </strong>
-          <DfButton size="xs" variant="ghost" :loading="loading" @click="loadRequests">
+          <DfButton size="xs" variant="ghost" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="loadRequests">
             <RefreshCw class="h-3.5 w-3.5" />
           </DfButton>
         </div>

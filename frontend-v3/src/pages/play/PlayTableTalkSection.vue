@@ -217,7 +217,7 @@ watch(() => props.players, (list) => {
         </div>
         <div class="flex gap-1.5">
           <DfInput v-model="talkDraft" :placeholder="t('sendTalkPlaceholder')" @keydown.enter.prevent="sendTalk" />
-          <DfButton size="sm" variant="primary" :loading="busy" :disabled="!talkDraft.trim()" @click="sendTalk">
+          <DfButton size="sm" variant="primary" :loading="busy" :disabled="!talkDraft.trim()" :title="t('send')" :aria-label="t('send')" @click="sendTalk">
             <Send class="h-3.5 w-3.5" />
           </DfButton>
         </div>
@@ -243,7 +243,7 @@ watch(() => props.players, (list) => {
       </div>
       <div v-if="isGm && !readonly" class="flex gap-1.5">
         <DfInput v-model="privateDraft" :placeholder="t('privateNotesTitle')" @keydown.enter.prevent="sendPrivate" />
-        <DfButton size="sm" variant="outline" :loading="busy" :disabled="!privateDraft.trim()" @click="sendPrivate">
+        <DfButton size="sm" variant="outline" :loading="busy" :disabled="!privateDraft.trim()" :title="t('send')" :aria-label="t('send')" @click="sendPrivate">
           <Send class="h-3.5 w-3.5" />
         </DfButton>
       </div>

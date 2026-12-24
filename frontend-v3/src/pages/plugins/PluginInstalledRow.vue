@@ -49,9 +49,9 @@ const { t } = useAppLocale()
       <DfButton size="xs" variant="outline" @click="emit('docs')"><BookOpen class="h-3.5 w-3.5" /><span>{{ t('pluginDocs') }}</span></DfButton>
       <DfButton size="xs" variant="outline" @click="emit('config')"><Settings2 class="h-3.5 w-3.5" /><span>{{ t('pluginConfig') }}</span></DfButton>
       <DfButton v-if="plugin.has_entrypoint && plugin.running" size="xs" variant="outline" :loading="busy" @click="emit('restart')"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t('pluginRestart') }}</span></DfButton>
-      <DfButton size="xs" variant="outline" :loading="busy || taskRunning" @click="emit('update')"><CloudDownload class="h-3.5 w-3.5" /></DfButton>
+      <DfButton size="xs" variant="outline" :loading="busy || taskRunning" :title="`${t('edit')} ${plugin.name || plugin.id}`" :aria-label="`${t('edit')} ${plugin.name || plugin.id}`" @click="emit('update')"><CloudDownload class="h-3.5 w-3.5" /></DfButton>
       <DfSwitch v-if="plugin.has_entrypoint" :model-value="Boolean(plugin.running)" :disabled="busy" @update:model-value="emit('toggle', $event)" />
-      <DfButton size="xs" variant="danger" :loading="busy" @click="emit('uninstall')"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+      <DfButton size="xs" variant="danger" :loading="busy" :title="`${t('delete')} ${plugin.name || plugin.id}`" :aria-label="`${t('delete')} ${plugin.name || plugin.id}`" @click="emit('uninstall')"><Trash2 class="h-3.5 w-3.5" /></DfButton>
     </div>
     <div v-if="taskRunning" class="w-full space-y-1">
       <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t('updateInProgress') }}</span>

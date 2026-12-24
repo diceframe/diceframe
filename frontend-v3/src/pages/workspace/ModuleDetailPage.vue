@@ -279,7 +279,7 @@ watch(moduleId, () => {
         <Trash2 class="h-4 w-4" />
         <span>{{ t('delete') }}</span>
       </DfButton>
-      <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /></DfButton>
+      <DfButton size="sm" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="load"><RefreshCw class="h-4 w-4" /></DfButton>
     </template>
 
     <!-- Module Cover Hero Banner (when pack ships assets/ cover) -->

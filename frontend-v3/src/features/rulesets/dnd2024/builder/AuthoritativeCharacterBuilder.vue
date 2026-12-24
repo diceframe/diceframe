@@ -358,7 +358,7 @@ const errorMessageText = computed(() =>
         <DfButton size="xs" variant="ghost" :disabled="!wb.canRedoDraft.value" :title="t('redo')" @click="wb.redoDraft()">
           <Redo2 class="h-3.5 w-3.5" />
         </DfButton>
-        <DfButton size="xs" variant="ghost" :loading="wb.planStatus.value === 'loading' || catalogLoading" @click="wb.refresh(); refreshCatalog()">
+        <DfButton size="xs" variant="ghost" :loading="wb.planStatus.value === 'loading' || catalogLoading" :title="t('refresh')" :aria-label="t('refresh')" @click="wb.refresh(); refreshCatalog()">
           <RefreshCw class="h-3.5 w-3.5" />
         </DfButton>
       </div>

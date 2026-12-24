@@ -233,7 +233,7 @@ onBeforeUnmount(() => { pollCancelled = true })
           {{ status?.scheme ? status.scheme.toUpperCase() : (isHttpsActive ? 'HTTPS' : 'HTTP') }}
           · {{ status?.tls_mode === 'lets_encrypt' ? t('securityModeLetsEncrypt') : status?.tls_mode === 'self_signed' ? t('securityModeSelfSigned') : t('securityModeHttp') }}
         </span>
-        <DfButton size="xs" variant="ghost" :loading="busy === 'load'" @click="loadStatus">
+        <DfButton size="xs" variant="ghost" :loading="busy === 'load'" :title="t('refresh')" :aria-label="t('refresh')" @click="loadStatus">
           <RefreshCw class="h-3.5 w-3.5" />
         </DfButton>
       </div>

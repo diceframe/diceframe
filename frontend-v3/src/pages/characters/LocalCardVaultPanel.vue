@@ -256,8 +256,8 @@ onMounted(loadVault)
             </small>
           </div>
           <div class="flex items-center gap-1 shrink-0">
-            <DfButton size="xs" variant="outline" @click="exportSingleCard(c)"><Download class="h-3.5 w-3.5" /></DfButton>
-            <DfButton size="xs" variant="danger" @click="removeCard(c.id)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+            <DfButton size="xs" variant="outline" :title="`${t('export')} ${c.character_name || c.name || ''}`" :aria-label="`${t('export')} ${c.character_name || c.name || ''}`" @click="exportSingleCard(c)"><Download class="h-3.5 w-3.5" /></DfButton>
+            <DfButton size="xs" variant="danger" :title="`${t('delete')} ${c.character_name || c.name || c.id}`" :aria-label="`${t('delete')} ${c.character_name || c.name || c.id}`" @click="removeCard(c.id)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
           </div>
         </article>
       </div>
@@ -289,7 +289,7 @@ onMounted(loadVault)
             {{ maskedToken }}
           </code>
           <div class="flex flex-wrap items-center gap-1.5 pt-1">
-            <DfButton size="xs" variant="outline" :aria-pressed="revealPassport" @click="revealPassport = !revealPassport">
+            <DfButton size="xs" variant="outline" :aria-pressed="revealPassport" :title="revealPassport ? t('hideSecret') : t('showSecret')" :aria-label="revealPassport ? t('hideSecret') : t('showSecret')" @click="revealPassport = !revealPassport">
               <EyeOff v-if="revealPassport" class="h-3 w-3" />
               <Eye v-else class="h-3 w-3" />
             </DfButton>

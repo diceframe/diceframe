@@ -263,7 +263,7 @@ function saveLight() {
       </div>
       <div class="flex gap-1.5 pt-1">
         <DfButton size="xs" variant="primary" class="flex-1" @click="saveToken">{{ t('saveAction') }}</DfButton>
-        <DfButton size="xs" variant="danger" @click="emit('delete-token', itemId)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+        <DfButton size="xs" variant="danger" :title="`${t('delete')} ${itemId}`" :aria-label="`${t('delete')} ${itemId}`" @click="emit('delete-token', itemId)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
       </div>
     </template>
 
@@ -320,7 +320,7 @@ function saveLight() {
 
       <div class="flex gap-1.5 pt-1">
         <DfButton size="xs" variant="primary" class="flex-1" @click="saveWall">{{ t('saveAction') }}</DfButton>
-        <DfButton size="xs" variant="danger" @click="emit('delete-wall', itemId)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+        <DfButton size="xs" variant="danger" :title="`${t('delete')} ${itemId}`" :aria-label="`${t('delete')} ${itemId}`" @click="emit('delete-wall', itemId)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
       </div>
     </template>
 
@@ -375,7 +375,7 @@ function saveLight() {
 
       <div class="flex gap-1.5 pt-1">
         <DfButton size="xs" variant="primary" class="flex-1" @click="saveLight">{{ t('saveAction') }}</DfButton>
-        <DfButton size="xs" variant="danger" @click="emit('delete-light', itemId)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+        <DfButton size="xs" variant="danger" :title="`${t('delete')} ${itemId}`" :aria-label="`${t('delete')} ${itemId}`" @click="emit('delete-light', itemId)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
       </div>
     </template>
   </div>
