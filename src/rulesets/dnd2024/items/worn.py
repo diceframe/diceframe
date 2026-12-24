@@ -663,6 +663,7 @@ def effective_abilities(
 
 #: View key holding the swim / fly baseline before worn speed grants.
 WORN_SPEED_BASE_KEY = "worn_speed_base"
+SWIM_SPEED_BASE_KEY = "swim_speed_base"
 
 
 def _worn_speed_feet(raw: Any) -> int:
@@ -711,10 +712,10 @@ def apply_worn_speed_grants_to_profile(
     """
 
     resolved = worn_speed_grants({"speed_grants": grants}, speed=speed)
-    if "swim" in resolved:
-        base = profile.get("swim_speed")
-        base = base if isinstance(base, int) and not isinstance(base, bool) else 0
-        profile["swim_speed"] = max(base, resolved["swim"])
+    base = _worn_speed_feet(profile.get("swim_speed"))
+    # The combat projection needs the natural speed when a form drops worn gear.
+    profile[SWIM_SPEED_BASE_KEY] = base
+    profile["swim_speed"] = max(base, resolved.get("swim", 0))
     return profile
 
 
