@@ -28,6 +28,39 @@ def version_below(minimum: str, current: str) -> bool:
     return parts(minimum) > parts(current)
 
 
+def _semver_key(value: str) -> tuple[tuple[int, int, int, int], int, tuple[tuple[int, int, str], ...]]:
+    text = str(value or "").strip().lstrip("vV")
+    core, _, prerelease = text.partition("-")
+    numbers = []
+    for chunk in core.split("."):
+        try:
+            numbers.append(int(chunk or 0))
+        except ValueError:
+            numbers.append(0)
+    while len(numbers) < 4:
+        numbers.append(0)
+    identifiers = []
+    if prerelease:
+        for part in prerelease.split("."):
+            if part.isdigit():
+                identifiers.append((0, int(part), ""))
+            else:
+                identifiers.append((1, 0, part))
+    # A release ranks above any prerelease with the same core version.
+    return (tuple(numbers[:4]), 0 if identifiers else 1, tuple(identifiers))
+
+
+def semver_below(minimum: str, current: str) -> bool:
+    """Prerelease-aware precedence for host version gates (SemVer ordering).
+
+    Unlike :func:`version_below` (display-only), prerelease identifiers are
+    compared with their real precedence: ``5.0.5-beta.1`` is below ``5.0.5``,
+    and ``5.0.5`` satisfies a minimum of ``5.0.5-beta.1``.
+    """
+
+    return _semver_key(minimum) > _semver_key(current)
+
+
 def needs_core_update(min_app_version: str) -> bool:
     """展示级判断：插件声明的 min_app_version 是否高于当前核心版本。
 
