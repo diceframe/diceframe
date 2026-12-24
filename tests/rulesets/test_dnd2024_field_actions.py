@@ -45,7 +45,7 @@ POTION = "item:potion_of_healing"
 _SCRYING_ENTRY = {
     "schema_version": 1, "kind": "spell_narrative", "id": "scrying",
     "source_ref": "srd-5.2.1:p1:scrying", "automation_level": "guided",
-    "spell": "scrying", "summary": "test narrative entry",
+    "spell": "scrying", "hint": "test narrative hint",
     "targets": {"kind": "self", "required": False, "max": 1},
     "auto_facts": [],
 }

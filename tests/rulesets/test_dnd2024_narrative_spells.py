@@ -121,9 +121,10 @@ def test_bundle_ships_ten_narrative_entries_that_pass_validation(
             entry = narrative_entry(loaded, spell_id)
             assert entry is not None
             validate_narrative_entry(entry, spell_ids)
-            assert entry["summary"]
+            assert entry["hint"]
     zh = narrative_entry(runtime.load_bundle("zh-CN"), "light")
-    assert zh is not None and "亮光" in zh["summary"]
+    assert zh is not None and "光源" in zh["hint"]
+    assert "GM hint" in narrative_entry(runtime.load_bundle("en"), "light")["hint"]
     assert len(loaded.list("spell_catalog")) == 1
 
 
@@ -142,11 +143,10 @@ def test_invalid_narrative_entry_is_refused(bundle, catalog) -> None:
     assert "unknown field" in refused(lambda e: e.update(extra=1))
     assert "spell must equal id" in refused(lambda e: e.update(spell="continual_flame"))
     assert "not in the spell catalog" in refused(lambda e: e.update(id="nope", spell="nope"))
-    assert "summary" in refused(lambda e: e.update(summary=""))
+    assert "hint" in refused(lambda e: e.update(hint=""))
     assert "targets" in refused(lambda e: e.update(targets={"kind": "self", "required": True, "max": 1}))
     assert "label" in refused(
-        lambda e: e.update(auto_facts=[{"slot": "scene.light_sources", "target": "declared",
-                                        "id": "light", "value": {"radius_ft": 20}}])
+        lambda e: e["auto_facts"][0]["value"].update(label="")
     )
     assert "unknown auto_facts slot" in refused(
         lambda e: e.update(auto_facts=[{"slot": "scene.weather", "target": "scene",
@@ -259,6 +259,7 @@ def test_reserve_light_is_free_and_returns_auto_facts_snapshot(bundle) -> None:
     assert fact["slot"] == "scene.light_sources"
     assert fact["value"]["radius_ft"] == 20 and fact["value"]["duration_from"] == "catalog"
     assert fact["value"]["ref"] == "spell:light"
+    assert fact["value"]["label"] == "Light"
     assert fact["source"] == "declaration"
     assert snapshot["sources"]["catalog"] == "srd_spells"
     assert _reservation(instance, record["reservation_id"])["status"] == "pending"
@@ -687,9 +688,10 @@ def test_batch_e2e_reserve_then_confirm(bundle, spell_id, sheet, fields) -> None
     stored = _reservation(instance, record["reservation_id"])
     assert stored["status"] == "confirmed"
     assert stored["confirmed_at_minute"] == field._clock(instance)
-    # No narrative prose leaks into state.
+    # Neither the spell prose nor the GM hint leaks into state.
     state_text = json.dumps(ruleset_runtime.state(instance), ensure_ascii=False)
-    assert narrative_entry(bundle, spell_id)["summary"] not in state_text
+    assert narrative_entry(bundle, spell_id)["hint"] not in state_text
+    assert str(engine.spells.get(spell_ref)["description"]) not in state_text
 
 
 def test_narrative_spell_does_not_accept_narrative_fields_when_declared(bundle) -> None:
@@ -701,3 +703,147 @@ def test_narrative_spell_does_not_accept_narrative_fields_when_declared(bundle) 
     ))
     assert resolved["ok"] is False
     assert resolved["code"] == "narrative_stage_invalid"
+
+
+# ---------------------------------------------------------------------------
+# Gameplay projection: player status vs GM briefing
+# ---------------------------------------------------------------------------
+
+
+def _reserve_for_player(engine, instance, *, uid: str, **fields) -> dict:
+    version = field._version(instance)
+    intent = {
+        "intent_id": f"narr-{uid}-{version}",
+        "type": "cast_spell",
+        "expected_version": version,
+        "submitted_by": uid,
+        "actor_id": f"player:{uid}",
+        "narrative_stage": "reserve",
+        **fields,
+    }
+    resolved = engine.resolve_intent(instance, intent, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    applied = engine.apply_batch(instance, resolved["event_batch"])
+    assert applied["applied"] is True, applied
+    return next(
+        event for event in resolved["event_batch"]["events"]
+        if event["type"] == "dnd2024.spell.narrative_reserved"
+    )
+
+
+def test_reservation_projection_hides_gm_briefing_from_players(bundle) -> None:
+    sheet = field.spellbook._wizard_sheet(Dnd2024Runtime(), level=5, prepared=True)
+    engine, instance = field._setup(bundle, sheet, uid="ann")
+    record = _reserve_for_player(
+        engine, instance, uid="ann", spell_ref="spell:light", slot_level=0,
+        declarations=[{"kind": "object", "label": "a lantern"}],
+    )
+    state = ruleset_runtime.state(instance)
+    lookup = engine.spells.get
+
+    own = narrative_rules.narrative_reservations_view(
+        state, bundle, lookup, viewer_id="ann", viewer_is_gm=False,
+    )
+    assert len(own) == 1
+    row = own[0]
+    assert row["reservation_id"] == record["reservation_id"]
+    assert row["spell_name"] == "Light"
+    assert row["status"] == "pending"
+    assert row["declarations"][0]["label"] == "a lantern"
+    assert row["auto_facts"]["defaults"][0]["value"]["label"] == "Light"
+    assert "hint" not in row and "description" not in row and "actions" not in row
+
+    other = narrative_rules.narrative_reservations_view(
+        state, bundle, lookup, viewer_id="bob", viewer_is_gm=False,
+    )
+    assert other == []
+
+    gm = narrative_rules.narrative_reservations_view(
+        state, bundle, lookup, viewer_id="gm", viewer_is_gm=True,
+    )
+    assert len(gm) == 1
+    brief = gm[0]
+    assert brief["reservation_id"] == record["reservation_id"]
+    assert brief["description"].startswith("You touch one Large or smaller object")
+    assert "GM hint" in brief["hint"]
+    assert brief["casting_time"] == "Action"
+    assert brief["range"] == "Touch"
+    assert brief["duration"] == "1 hour"
+    assert brief["components"] == ["V", "M"]
+    assert brief["material_check"] == "ok"
+    assert brief["actions"]["confirm"] == {
+        "type": "cast_spell", "actor_id": "player:ann", "spell_ref": "spell:light",
+        "slot_level": 0, "ritual": False, "narrative_stage": "confirm",
+        "reservation_id": record["reservation_id"],
+    }
+    assert brief["actions"]["reject"]["narrative_stage"] == "reject"
+
+
+def test_reservation_projection_reflects_confirm_and_reject(bundle) -> None:
+    sheet = field.spellbook._wizard_sheet(Dnd2024Runtime(), level=5, prepared=True)
+    engine, instance = field._setup(bundle, sheet, uid="ann")
+    record = _reserve_for_player(
+        engine, instance, uid="ann", spell_ref="spell:light", slot_level=0,
+        declarations=[{"kind": "object", "label": "a lantern"}],
+    )
+    version = field._version(instance)
+    confirm = engine.resolve_intent(instance, {
+        "intent_id": f"confirm-{version}", "type": "cast_spell",
+        "expected_version": version, "submitted_by": "gm", "actor_id": "player:ann",
+        "spell_ref": "spell:light", "slot_level": 0, "ritual": False,
+        "narrative_stage": "confirm", "reservation_id": record["reservation_id"],
+    }, SequenceRng([]))
+    assert confirm["ok"] is True, confirm
+    assert engine.apply_batch(instance, confirm["event_batch"])["applied"] is True
+    state = ruleset_runtime.state(instance)
+    brief = narrative_rules.narrative_reservations_view(
+        state, bundle, engine.spells.get, viewer_id="gm", viewer_is_gm=True,
+    )[0]
+    assert brief["status"] == "confirmed"
+    assert "actions" not in brief
+    own = narrative_rules.narrative_reservations_view(
+        state, bundle, engine.spells.get, viewer_id="ann", viewer_is_gm=False,
+    )[0]
+    assert own["status"] == "confirmed"
+
+    # Reject another reservation: the reason and status surface to the player.
+    second = _reserve_for_player(
+        engine, instance, uid="ann", spell_ref="spell:light", slot_level=0,
+        declarations=[{"kind": "object", "label": "a cup"}],
+    )
+    # Same intent_id would replay the first reserve; use a fresh version.
+    version = field._version(instance)
+    reject = engine.resolve_intent(instance, {
+        "intent_id": f"reject-{version}", "type": "cast_spell",
+        "expected_version": version, "submitted_by": "gm", "actor_id": "player:ann",
+        "spell_ref": "spell:light", "narrative_stage": "reject",
+        "reservation_id": second["reservation_id"], "reason": "the lantern is not lit",
+    }, SequenceRng([]))
+    assert reject["ok"] is True, reject
+    assert engine.apply_batch(instance, reject["event_batch"])["applied"] is True
+    state = ruleset_runtime.state(instance)
+    own_rows = {
+        row["reservation_id"]: row for row in narrative_rules.narrative_reservations_view(
+            state, bundle, engine.spells.get, viewer_id="ann", viewer_is_gm=False,
+        )
+    }
+    assert own_rows[second["reservation_id"]]["status"] == "rejected"
+    assert own_rows[second["reservation_id"]]["reason"] == "the lantern is not lit"
+
+
+def test_gameplay_view_carries_reservations_for_gm_and_owner(runtime, bundle) -> None:
+    sheet = field.spellbook._wizard_sheet(Dnd2024Runtime(), level=5, prepared=True)
+    engine, instance = field._setup(bundle, sheet, uid="ann")
+    _reserve_for_player(
+        engine, instance, uid="ann", spell_ref="spell:light", slot_level=0,
+        declarations=[{"kind": "object", "label": "a lantern"}],
+    )
+    gm_view = runtime.gameplay_view(instance, "gm", True)
+    assert len(gm_view["narrative_reservations"]) == 1
+    gm_row = gm_view["narrative_reservations"][0]
+    assert gm_row["description"] and gm_row["hint"]
+    own_view = runtime.gameplay_view(instance, "ann", False)
+    assert len(own_view["narrative_reservations"]) == 1
+    assert "hint" not in own_view["narrative_reservations"][0]
+    other_view = runtime.gameplay_view(instance, "bob", False)
+    assert other_view["narrative_reservations"] == []

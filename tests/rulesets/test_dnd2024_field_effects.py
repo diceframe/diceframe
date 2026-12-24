@@ -36,7 +36,7 @@ def bundle(runtime: Dnd2024Runtime):
     loaded.entities.setdefault("spell_narrative", {}).setdefault("guidance", {
         "schema_version": 1, "kind": "spell_narrative", "id": "guidance",
         "source_ref": "srd-5.2.1:p1:guidance", "automation_level": "guided",
-        "spell": "guidance", "summary": "test narrative entry",
+        "spell": "guidance", "hint": "test narrative hint",
         "targets": {"kind": "self", "required": False, "max": 1},
         "auto_facts": [],
     })
