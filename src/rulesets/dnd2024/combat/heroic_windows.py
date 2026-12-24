@@ -35,7 +35,12 @@ from .spatial import POSITION_MODE_GRID, start_input
 from .summon_presence import insert_linked_slots, place_grid_summons, start_initiative
 from .action_adapter import double_dice_counts, formula_node_from_dice_formula
 from .activation_effects import activation_effect_events
-from .effect_items import ORDER_APPLICATION, normalize_outcome_row, render_effect
+from .effect_items import (
+    ORDER_APPLICATION,
+    normalize_outcome_row,
+    render_effect,
+    stamp_turn_duration_events,
+)
 from .item_cast import item_cast_events
 from .primitives import (
     HEROIC_TRANSFER_DECISION,
@@ -1116,10 +1121,13 @@ class CombatHeroicInspirationMixin:
                             melee=False, victim=target,
                         ))
                     continue
-                events.extend(self._apply_effect_items(
+                applied = self._apply_effect_items(
                     instance, combat, actor_id, target, [("save_action", item)], rng,
                     events=events, order=ORDER_APPLICATION,
-                ))
+                    save_dc=int(action.get("dc") or 0),
+                )
+                stamp_turn_duration_events(applied)
+                events.extend(applied)
 
     # -------------------------------------------------------------- death save
 

@@ -164,6 +164,9 @@ INTIMIDATING_PRESENCE_DURATION = "intimidating_presence"
 #: 不复用 ``INTIMIDATING_PRESENCE_DURATION``：那个名字是特性的名字，不是
 #: 时长的名字，借用会让"哪条特性给的"与"持续多久"混成一个键。
 ONE_MINUTE_DURATION = "one_minute"
+#: S0-MM14：Sleep Breath 的二级失败是"昏迷 10 分钟"（100 个持有者回合）。
+#: 战斗内按持有者的回合计数器到期，和一分钟同一套机制。
+TEN_MINUTE_DURATION = "10_minute"
 #: 一分钟在回合制里是十个自己的回合（比值见 ``timeunits.ROUNDS_PER_MINUTE``），
 #: 不是十轮——被震慑之类错过的回合不该白送时长。
 #: 比值只在 ``timeunits`` 定义一次，这里保留旧名字。
@@ -180,7 +183,7 @@ ONE_MINUTE_ROUNDS = ROUNDS_PER_MINUTE
 #: ``_TURN_SCOPED_DURATIONS`` 处理，不进这张表。
 TURNS_SCOPED_DURATIONS = frozenset({
     TURN_UNDEAD_DURATION, ABJURE_FOES_DURATION, INTIMIDATING_PRESENCE_DURATION,
-    ONE_MINUTE_DURATION,
+    ONE_MINUTE_DURATION, TEN_MINUTE_DURATION,
 })
 #: 目录里 "N unit" 写法 → **同一段长度**在 `TURNS_SCOPED_DURATIONS` 里的标记。
 #:
@@ -194,6 +197,7 @@ TURNS_SCOPED_DURATIONS = frozenset({
 #: 战斗内是否该按回合数走"定下来再开——见 GAP-55 的后续条目。
 TURNS_SCOPED_DURATION_MARKS: dict[int, str] = {
     ONE_MINUTE_ROUNDS: ONE_MINUTE_DURATION,
+    ONE_MINUTE_ROUNDS * 10: TEN_MINUTE_DURATION,
 }
 
 

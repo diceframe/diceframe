@@ -791,6 +791,12 @@ class CombatConditionsMixin:
                     # ``source_actor_id`` 过滤之前。
                     if target_id != previous_actor_id:
                         continue
+                    # S0-MM14：在本人回合末才升级出来的状态（睡眠/麻痹的第二次
+                    # 失败）带 `expires_after: 2`，这一回合末先不算时长。
+                    settle_after = int(value.get("expires_after", 1) or 1)
+                    if settle_after > 1:
+                        value["expires_after"] = settle_after - 1
+                        continue
                     remaining = int(value.get("turns_remaining", 0) or 0) - 1
                     if remaining <= 0:
                         target_conditions.pop(condition_id, None)

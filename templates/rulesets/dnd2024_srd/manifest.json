@@ -23,6 +23,7 @@
   "delegated_subtrees": [
     "effect_items",
     "trait_rules",
-    "ability_rules"
+    "ability_rules",
+    "actions"
   ]
 }

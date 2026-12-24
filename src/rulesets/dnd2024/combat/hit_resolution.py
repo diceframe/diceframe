@@ -1173,6 +1173,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], pairs: list[tuple[str, dict[str, Any]]],
         rng: Any, *, events: list[dict[str, Any]], order: tuple[str, ...],
+        save_dc: int | None = None,
     ) -> list[dict[str, Any]]:
         """把效果项施加到一个目标上，按 item 列表的顺序。
 
@@ -1219,7 +1220,12 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             expires_after = self._expires_after(combat, item, target_id, attacker_id)
             applied.extend(render_effect(
                 item,
-                source=EffectSource(source_rider=source, order=order),
+                source=EffectSource(
+                    source_rider=source, order=order,
+                    # S0-MM14：save_action 结果行上的重复豁免/升级链要记住
+                    # 落那一刻的 DC（与施放侧同一个快照字段）。
+                    save_dc=save_dc,
+                ),
                 target_id=target_id,
                 source_actor_id=attacker_id,
                 direction=self._push_direction(combat, target_id, attacker_id),

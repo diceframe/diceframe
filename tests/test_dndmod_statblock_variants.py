@@ -635,7 +635,7 @@ def test_core_srd_source_maps_192_entries_with_fixed_label() -> None:
     sources = core_content_sources()
     assert [label for label, _ in sources] == [CORE_SRD_LABEL]
     monsters = sources[0][1]["monster"]
-    assert len(monsters) == 192
+    assert len(monsters) == 195
     payload = json.loads(SRD_MONSTER_CATALOG_PATH.read_text(encoding="utf-8"))
     assert set(monsters) == {entry["id"] for entry in payload["entries"]}
     sample = monsters["goblin-warrior"]
@@ -791,4 +791,4 @@ def test_core_catalog_source_reuses_validated_cache_without_aliasing() -> None:
     first[0].records[("monster", "goblin-warrior")]["hp"] = 9999
     second = core_catalog_sources()
     assert second[0].records[("monster", "goblin-warrior")]["hp"] != 9999
-    assert len(second[0].records) == 192
+    assert len(second[0].records) == 195

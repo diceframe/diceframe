@@ -21,6 +21,7 @@ from .effect_items import (
     duration_of,
     normalize_outcome_row,
     render_effect,
+    stamp_turn_duration_events,
 )
 from .invocation_effects import concentration_advantage
 from .primitives import (
@@ -993,11 +994,23 @@ class CombatSavingThrowsMixin:
                 concentration_owner=str(meta.get("concentration_owner") or ""),
                 duration_text=duration_of(item, str(meta.get("duration") or "combat")),
             )
-            events.extend(render_effect(
+            upgraded = render_effect(
                 item, target_id=actor_id,
                 source_actor_id=str(meta.get("source_actor_id") or actor_id),
                 source=source,
-            ))
+            )
+            stamp_turn_duration_events(upgraded)
+            for event in upgraded:
+                # S0-MM14：升级发生在持有者自己的回合末（重复豁免之后）。
+                # 新状态的计数器从下一个回合末开始走，不能在同一批的
+                # turn.advanced 里先扣掉一格——"昏迷 10 分钟"不该当场变 9:59。
+                if (
+                    event.get("type") == "condition.applied"
+                    and event.get("turns_remaining") is not None
+                    and not event.get("concentration_owner")
+                ):
+                    event["expires_after"] = 2
+            events.extend(upgraded)
         return events
 
     def _death_save_events(

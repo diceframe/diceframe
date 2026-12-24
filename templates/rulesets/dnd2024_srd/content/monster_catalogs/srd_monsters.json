@@ -1990,6 +1990,43 @@
             }
           },
           "description": "Dexterity Saving Throw: DC 11, each creature in a 20-foot-long, 5-foot-wide Line. Failure: 14 (4d6) Fire damage. Success: Half damage."
+        },
+        {
+          "id": "save-1",
+          "name": "Sleep Breath",
+          "kind": "save_action",
+          "ability": "con",
+          "dc": 11,
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
+          "on_fail": [
+            {
+              "condition": {
+                "code": "incapacitated"
+              },
+              "lifetime": {
+                "duration": "target_turn_end",
+                "ends_on_damage": true
+              },
+              "upkeep": {
+                "repeat_save": "con",
+                "repeat_fail": [
+                  {
+                    "condition": {
+                      "code": "unconscious"
+                    },
+                    "lifetime": {
+                      "duration": "1_minute",
+                      "ends_on_damage": true
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "description": "Constitution Saving Throw: DC 11, each creature in a 15-foot Cone. Failure: The target has the Incapacitated condition until the end of its next turn, at which point it repeats the save. Second Failure The target has the Unconscious condition for 1 minute. This effect ends for the target if it takes damage or a creature within 5 feet of it takes an action to wake it."
         }
       ],
       "traits": []
@@ -2275,6 +2312,28 @@
             }
           },
           "description": "Dexterity Saving Throw: DC 11, each creature in a 20-foot-long, 5-foot-wide Line. Failure: 18 (4d8) Acid damage. Success: Half damage."
+        },
+        {
+          "id": "save-1",
+          "name": "Slowing Breath",
+          "kind": "save_action",
+          "ability": "con",
+          "dc": 11,
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
+          "on_fail": [
+            {
+              "condition": {
+                "code": "slowing_breath"
+              },
+              "lifetime": {
+                "duration": "target_turn_end"
+              }
+            }
+          ],
+          "description": "Constitution Saving Throw: DC 11, each creature in a 15-foot Cone. Failure: The target can't take Reactions; its Speed is halved; and it can take either an action or a Bonus Action on its turn, not both. This effect lasts until the end of its next turn."
         }
       ],
       "traits": []
@@ -9998,6 +10057,149 @@
       ]
     },
     {
+      "id": "bronze-dragon-wyrmling",
+      "name": "Bronze Dragon Wyrmling",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_bronze-dragon-wyrmling",
+      "creature_type": "dragon",
+      "subtype": "",
+      "size": "medium",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 15,
+      "hp": 39,
+      "hit_dice": "6d8+12",
+      "speeds": {
+        "walk": 30,
+        "fly": 60,
+        "swim": 30
+      },
+      "abilities": {
+        "str": 17,
+        "dex": 10,
+        "con": 15,
+        "int": 12,
+        "wis": 11,
+        "cha": 15
+      },
+      "saving_throws": {
+        "dex": 2,
+        "wis": 2
+      },
+      "skills": {
+        "perception": 4,
+        "stealth": 2
+      },
+      "passive_perception": 14,
+      "languages": [
+        "language:draconic"
+      ],
+      "senses": {
+        "darkvision": 60,
+        "blindsight": 10
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "rend-0",
+          "name": "Rend",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d10+3",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 8 (1d10 + 3) Slashing damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Lightning Breath",
+          "kind": "save_action",
+          "ability": "dex",
+          "dc": 12,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "3d10",
+                  "type": "lightning"
+                }
+              ]
+            }
+          ],
+          "area": {
+            "shape": "line",
+            "size_ft": 40,
+            "width_ft": 5
+          },
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "3d10",
+                  "type": "lightning",
+                  "half": true
+                }
+              ]
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 5,
+              "to": 6
+            }
+          },
+          "description": "Dexterity Saving Throw: DC 12, each creature in a 40-foot-long, 5-foot-wide Line. Failure: 16 (3d10) Lightning damage. Success: Half damage."
+        },
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "repeat": {
+            "attack_id": "rend-0",
+            "count": 2
+          },
+          "description": "The dragon makes two Rend attacks."
+        },
+        {
+          "id": "save-1",
+          "name": "Repulsion Breath",
+          "kind": "save_action",
+          "ability": "str",
+          "dc": 12,
+          "area": {
+            "shape": "cone",
+            "size_ft": 30
+          },
+          "on_fail": [
+            {
+              "push": 30
+            },
+            {
+              "condition": "prone",
+              "duration": "until_stand"
+            }
+          ],
+          "description": "Strength Saving Throw: DC 12, each creature in a 30-foot Cone. Failure: The target is pushed up to 30 feet straight away from the dragon and has the Prone condition."
+        }
+      ],
+      "traits": [
+        {
+          "id": "amphibious",
+          "name": "Amphibious",
+          "text": "The dragon can breathe air and water."
+        }
+      ]
+    },
+    {
       "id": "cultist-fanatic",
       "name": "Cultist Fanatic",
       "source_ref": "srd-5.2.1:creatures:srd-2024_cultist-fanatic",
@@ -11804,6 +12006,157 @@
           "settles": false
         }
       ]
+    },
+    {
+      "id": "silver-dragon-wyrmling",
+      "name": "Silver Dragon Wyrmling",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_silver-dragon-wyrmling",
+      "creature_type": "dragon",
+      "subtype": "",
+      "size": "medium",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 17,
+      "hp": 45,
+      "hit_dice": "6d8+18",
+      "speeds": {
+        "walk": 30,
+        "fly": 60
+      },
+      "abilities": {
+        "str": 19,
+        "dex": 10,
+        "con": 17,
+        "int": 12,
+        "wis": 11,
+        "cha": 15
+      },
+      "saving_throws": {
+        "dex": 2,
+        "wis": 2
+      },
+      "skills": {
+        "perception": 4,
+        "stealth": 2
+      },
+      "passive_perception": 14,
+      "languages": [
+        "language:draconic"
+      ],
+      "senses": {
+        "darkvision": 60,
+        "blindsight": 10
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "rend-0",
+          "name": "Rend",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "1d10+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (1d10 + 4) Piercing damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Cold Breath",
+          "kind": "save_action",
+          "ability": "con",
+          "dc": 13,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "4d8",
+                  "type": "cold"
+                }
+              ]
+            }
+          ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "2d8",
+                  "type": "cold"
+                }
+              ]
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 5,
+              "to": 6
+            }
+          },
+          "description": "Constitution Saving Throw: DC 13, each creature in a 15-foot Cone. Failure: 18 (4d8) Cold damage. Success: Half damage."
+        },
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "repeat": {
+            "attack_id": "rend-0",
+            "count": 2
+          },
+          "description": "The dragon makes two Rend attacks."
+        },
+        {
+          "id": "save-1",
+          "name": "Paralyzing Breath",
+          "kind": "save_action",
+          "ability": "con",
+          "dc": 13,
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
+          "on_fail": [
+            {
+              "condition": {
+                "code": "incapacitated"
+              },
+              "lifetime": {
+                "duration": "target_turn_end"
+              },
+              "upkeep": {
+                "repeat_save": "con",
+                "repeat_fail": [
+                  {
+                    "condition": {
+                      "code": "paralyzed"
+                    },
+                    "lifetime": {
+                      "duration": "1_minute"
+                    },
+                    "upkeep": {
+                      "repeat_save": "con"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "description": "Constitution Saving Throw: DC 13, each creature in a 15-foot Cone. First Failure The target has the Incapacitated condition until the end of its next turn, when it repeats the save. Second Failure The target has the Paralyzed condition, and it repeats the save at the end of each of its turns, ending the effect on itself on a success. After 1 minute, it succeeds automatically."
+        }
+      ],
+      "traits": []
     },
     {
       "id": "swarm-of-venomous-snakes",
@@ -15089,18 +15442,12 @@
     "blink-dog": [
       "Teleport (Recharge 4-6) (Bonus Action: movement)"
     ],
-    "brass-dragon-wyrmling": [
-      "Sleep Breath"
-    ],
     "bugbear-warrior": [
       "Abduct",
       "Light Hammer (rider)"
     ],
     "cockatrice": [
       "Petrifying Bite (condition without a stated duration)"
-    ],
-    "copper-dragon-wyrmling": [
-      "Slowing Breath"
     ],
     "darkmantle": [
       "Darkness Aura"
@@ -15243,9 +15590,6 @@
       "Corrosive Form",
       "Parry (Reaction)"
     ],
-    "bronze-dragon-wyrmling": [
-      "Repulsion Breath"
-    ],
     "bugbear-stalker": [
       "Abduct",
       "Morningstar (rider)",
@@ -15372,9 +15716,6 @@
     ],
     "shambling-mound": [
       "Lightning Absorption"
-    ],
-    "silver-dragon-wyrmling": [
-      "Paralyzing Breath"
     ],
     "succubus": [
       "Incubus Form",
