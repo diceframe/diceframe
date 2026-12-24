@@ -5543,7 +5543,7 @@
   "updateDataValidating": "The update is being validated. Game changes are paused temporarily; please wait.",
   "updateDialogBody": "DiceFrame {version} がリリースされました。続行前にアップグレードをおすすめします。",
   "updateDialogSubtitle": "新しいバージョンがあります。「更新へ」をクリックしてダウンロードしてください。",
-  "updateDialogTitle": "新しいバージョン {version} が見つかりました",
+  "updateDialogTitle": "新しいバージョンが見つかりました",
   "updateDockerHint": "Compose 配置では、まず docker-compose.yml がある配置ディレクトリに移動し、docker compose pull && docker compose up -d を実行します。docker run で起動した場合は、配置ガイドに従ってイメージを取得し、コンテナを再作成してください。NAS ではコンテナ管理画面から更新できます。",
   "updateDockerRuntimeRequired": "このリリースには新しい Docker 基本ランタイムが必要です。新しいイメージを取得してコンテナを再作成してください。DiceFrame は Docker ソケット権限を要求しません。",
   "updateDownloadFailed": "ダウンロードに失敗",

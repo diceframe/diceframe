@@ -5543,7 +5543,7 @@
   "updateDataValidating": "The update is being validated. Game changes are paused temporarily; please wait.",
   "updateDialogBody": "Вышла версия DiceFrame {version}. Рекомендуем обновиться, прежде чем продолжать.",
   "updateDialogSubtitle": "Доступна новая версия. Нажмите «Перейти к обновлению», чтобы скачать её.",
-  "updateDialogTitle": "Найдена новая версия {version}",
+  "updateDialogTitle": "Найдена новая версия",
   "updateDockerHint": "Развёртывание через Compose: откройте каталог с docker-compose.yml и выполните docker compose pull && docker compose up -d. Если вы разворачивали через docker run, следуйте руководству по развёртыванию: скачайте образ и пересоздайте контейнер. На NAS обновить можно в менеджере контейнеров.",
   "updateDockerRuntimeRequired": "Этому выпуску нужна более новая базовая среда Docker. Скачайте новый образ и пересоздайте контейнер; DiceFrame никогда не запрашивает доступ к сокету Docker.",
   "updateDownloadFailed": "Не удалось загрузить",
