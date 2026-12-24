@@ -19,12 +19,14 @@ from ..character.item_targets import (
     item_definition_id,
     split_target,
 )
+from .weapon_profiles import BASE_WEAPON_KEY
 
 _MELEE_CATEGORIES = frozenset({"simple", "martial"})
 _INVALID_WEAPON = "a conjured pact weapon must be a simple or martial melee weapon"
 _INSTANCE_TARGET = "a conjured pact weapon names a weapon type, not an item instance"
 _RANGED_WEAPON = "a conjured pact weapon must be a melee weapon"
 _WRONG_CATEGORY = "a conjured pact weapon must be a simple or martial weapon"
+_MAGIC_WEAPON = "a conjured pact weapon cannot be a magic weapon"
 
 
 def conjure_weapon_options(
@@ -36,6 +38,8 @@ def conjure_weapon_options(
     weapons = getattr(catalog, "weapons", None) or {}
     for weapon_id, weapon in weapons.items():
         if not isinstance(weapon, Mapping):
+            continue
+        if weapon.get(BASE_WEAPON_KEY):
             continue
         if weapon.get("ranged"):
             continue
@@ -70,6 +74,8 @@ def resolve_conjure_weapon_ref(
     weapon = weapons.get(item_definition_id(base))
     if not isinstance(weapon, Mapping):
         return "", _INVALID_WEAPON
+    if weapon.get(BASE_WEAPON_KEY):
+        return "", _MAGIC_WEAPON
     if weapon.get("ranged"):
         return "", _RANGED_WEAPON
     if str(weapon.get("category") or "") not in _MELEE_CATEGORIES:

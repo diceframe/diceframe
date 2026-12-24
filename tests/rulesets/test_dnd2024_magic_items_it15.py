@@ -311,13 +311,15 @@ def test_a_staff_without_weapon_form_has_no_weapon_profile(bundle) -> None:
     assert resolve_weapon_profile(bundle, weapons, FIRE_STAFF) is None
 
 
-def test_magic_weapons_outside_the_catalog_stay_unresolved(bundle) -> None:
+def test_magic_weapons_with_a_catalog_profile_resolve_to_it(bundle) -> None:
     """是否有档案只能由数据声明：不在目录、也没写 ``weapon_form`` 就不猜。"""
 
     weapons = Dnd2024CombatCatalog.from_bundle(bundle).weapons
 
-    assert resolve_weapon_profile(bundle, weapons, "item:staff_of_striking") is None
-    assert "staff_of_striking" not in weapons
+    assert resolve_weapon_profile(
+        bundle, weapons, "item:staff_of_striking",
+    ) == weapons["staff_of_striking"]
+    assert weapons["staff_of_striking"]["base_weapon"] == "quarterstaff"
 
 
 def test_a_broken_weapon_form_resolves_to_none(bundle) -> None:

@@ -400,6 +400,20 @@ def test_a_shape_drops_the_worn_grant_instead_of_inheriting_it(bundle) -> None:
     assert view["worn"]["speed_grants"] == []
 
 
+def test_shape_drops_swim_speed_derived_from_the_ring(bundle, runtime) -> None:
+    sheet = _reconciled(runtime, bundle, FIGHTER, equipment=[_equip(SWIMMING)])
+    character = sheet["ruleset_character"]
+    engine = Dnd2024CombatEngine(bundle, EncounterAccess.sandbox())
+    view = engine._player_view(PLAYER, character)
+    assert view["swim_speed"] == 40
+
+    view["equipment_refs"] = []
+    view["equipment_items"] = []
+    merge_worn_speed_base(view)
+    refresh_worn_after_shape(view, character, bundle)
+    assert view["swim_speed"] == 0
+
+
 def test_a_shape_with_its_own_speeds_keeps_the_ring_but_takes_the_higher(bundle) -> None:
     view = apply_worn_projection(
         _bare_view(equipment_refs=[SWIMMING], attuned_refs=[]), {}, bundle,
