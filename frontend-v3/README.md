@@ -73,4 +73,4 @@ frontend-v3/
 2. **双向绑定用 `defineModel()`**：禁止在子组件中直接修改 `props.*`（`vue/no-mutating-props` 为 error）。
 3. **复杂逻辑沉入 `src/composables/`**：页面文件只负责视图编排与事件转发；有副作用（timer / EventSource / listener / Audio）的逻辑必须注册 `onBeforeUnmount` 清理。
 4. **API 按域归位**：通用接口放在 `src/api/modules/<domain>.ts`，领域专属接口放在 `src/features/<domain>/api.ts`。
-5. **词条写入 `src/i18n/locales/*.json`**：新增文案提供 `zh-CN.json`、`en.json` 并通过 `npm run locales:check`。日德俄翻译可单独提交，省略的词条由英文回退。
+5. **词条写入 `src/i18n/locales/*.json`**：新增文案提供 `zh-CN.json`、`en.json` 并通过 `npm run locales:check`。日德俄翻译可按[翻译维护指南](../docs/zh/translations.md)单独提交，省略的词条由英文回退。

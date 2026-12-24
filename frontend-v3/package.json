@@ -16,6 +16,7 @@
     "test:e2e": "python ../scripts/run_v3_e2e.py",
     "test:e2e:update": "python ../scripts/run_v3_e2e.py --update-snapshots",
     "locales:check": "python ../scripts/audit_v3_locales.py",
+    "locales:review": "node scripts/review-locales.mjs",
     "audit:ui": "python ../scripts/audit_v3_design_system.py",
     "check": "npm run typecheck && npm run lint && npm run test && npm run locales:check && npm run audit:ui",
     "preview": "vite preview --port 5179"

@@ -55,7 +55,7 @@ npm run check   # 包含 typecheck、lint、test、locales:check 与 audit:ui
 
 `src/localization/registry.json` 登记语言层级 `core` / `community`、状态 `active` / `paused` 及本人同意登记的维护者。社区维护者列表为空表示欢迎志愿者接手，现有目录暂作为已接受基线继续启用。新增社区语言需要志愿维护者、回退验证和接入 PR。
 
-集中式界面缺失的键回退英文。社区译文对应的英文来源指纹保存在 `frontend-v2/src/i18n/source-review.json`；英文改动后，旧译文不再覆盖新版英文，直到志愿者核对并更新该键。发布不等待所有社区语言翻译完整。
+集中式界面缺失的键回退英文。V3 社区译文对应的英文来源指纹保存在 `frontend-v3/src/i18n/source-review.json`；英文改动后，旧译文不再覆盖新版英文，直到志愿者核对并更新该键。发布不等待所有社区语言翻译完整。
 
 无法确认持续维护或文案正确性时，将社区语言设为 `paused`：界面语言选择器不再提供它，已有界面偏好显示英文。游戏、内容、筛选和存档仍识别原语言 ID；重新启用后恢复已核对的译文。暂停不重命名内容、不转换机制，也不修改用户要求的 AI GM 叙事语言。
 
@@ -81,7 +81,7 @@ npm run locales:queue          # 列出各语言缺哪些 API 错误键、哪些
 不得为了消除过时提示而批量重签。
 ## 贡献流程
 
-1. **默认 V3 前端**：修改 `frontend-v3/src/i18n/locales/<locale>.json`（保留插值参数、协议标签与持久化身份），并运行 `cd frontend-v3 && npm run check` 验证五语键集与静态审计通过。
+1. **默认 V3 前端**：修改 `frontend-v3/src/i18n/locales/<locale>.json`（保留插值参数、协议标签与持久化身份），核对社区译文后运行 `npm run locales:review -- --locale de --keys <键名>` 登记本次核对的键，再运行 `npm run check`。缺译的键可以省略。
 2. **旧版 V2 兼容快照**（仅维护必要修复时）：修改 `frontend-v2/src/i18n/messages/<locale>.ts`，若英文来源有变化先核对译文再登记已核对键：
 
    ```bash

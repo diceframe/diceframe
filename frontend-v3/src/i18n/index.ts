@@ -5,6 +5,8 @@ import en from './locales/en.json'
 import ja from './locales/ja.json'
 import de from './locales/de.json'
 import ru from './locales/ru.json'
+import sourceReview from './source-review.json'
+import { effectiveUiLocale, reviewedCatalog } from './policy'
 
 export type AppLocale = 'zh-CN' | 'en' | 'ja' | 'de' | 'ru'
 
@@ -15,6 +17,8 @@ export const LOCALE_OPTIONS: Array<{ value: AppLocale; label: string; short: str
   { value: 'de', label: 'Deutsch', short: 'DE' },
   { value: 'ru', label: 'Русский', short: 'RU' },
 ]
+
+const uiLocaleOptions = LOCALE_OPTIONS.filter(option => effectiveUiLocale(option.value) === option.value)
 
 export const LOCALE_STORAGE_KEY = 'diceframe_locale'
 export const LOCALE_CHOSEN_KEY = 'diceframe_locale_chosen_v1'
@@ -56,13 +60,13 @@ function resolveInitialLocale(): AppLocale {
   try {
     const saved = localStorage.getItem(LOCALE_STORAGE_KEY) || localStorage.getItem('trpg_locale')
     const matched = normalizeLocale(saved)
-    if (matched) return matched
+    if (matched) return effectiveUiLocale(matched)
   } catch { /* ignore */ }
   if (typeof navigator !== 'undefined') {
     const candidates = [...(navigator.languages || []), navigator.language].filter(Boolean)
     for (const candidate of candidates) {
       const matched = normalizeLocale(candidate)
-      if (matched) return matched
+      if (matched) return effectiveUiLocale(matched)
     }
   }
   return 'zh-CN'
@@ -80,9 +84,9 @@ export const i18n = createI18n({
   messages: {
     'zh-CN': zhCN,
     en,
-    ja,
-    de,
-    ru,
+    ja: reviewedCatalog(en, ja, { ...sourceReview.baseline, ...sourceReview.reviews.ja }),
+    de: reviewedCatalog(en, de, { ...sourceReview.baseline, ...sourceReview.reviews.de }),
+    ru: reviewedCatalog(en, ru, { ...sourceReview.baseline, ...sourceReview.reviews.ru }),
   },
 })
 
@@ -90,12 +94,13 @@ export function useAppLocale() {
   const locale = computed<AppLocale>({
     get: () => i18n.global.locale.value as AppLocale,
     set: (next) => {
-      i18n.global.locale.value = next
+      const display = effectiveUiLocale(next)
+      i18n.global.locale.value = display
       try {
         localStorage.setItem(LOCALE_STORAGE_KEY, next)
         localStorage.setItem('trpg_locale', next)
       } catch { /* ignore */ }
-      if (typeof document !== 'undefined') document.documentElement.lang = next
+      if (typeof document !== 'undefined') document.documentElement.lang = display
     },
   })
 
@@ -103,5 +108,5 @@ export function useAppLocale() {
     return params ? String(i18n.global.t(key, params)) : String(i18n.global.t(key))
   }
 
-  return { locale, t, options: LOCALE_OPTIONS }
+  return { locale, t, options: uiLocaleOptions }
 }

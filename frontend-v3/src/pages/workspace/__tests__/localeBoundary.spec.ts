@@ -99,12 +99,12 @@ it('falls back per missing example without changing the author or UI locale', ()
   const previous = locale.value
   try {
     locale.value = 'de'
-    const partial = { ...original }
+    const partial = { ...original, creatorExampleScene: 'テストシーン' }
     Reflect.deleteProperty(partial, 'creatorExampleAct')
     i18n.global.setLocaleMessage('ja', partial)
     const files = buildCreatorScaffold('manuscript', 'Test', '', 'ja')
     expect(files['manuscript/01-opening.md']).toContain(i18n.global.getLocaleMessage('en').creatorExampleAct)
-    expect(files['manuscript/01-opening.md']).toContain(original.creatorExampleScene)
+    expect(files['manuscript/01-opening.md']).toContain('テストシーン')
     expect(JSON.parse(files['plugin.json']!).default_locale).toBe('ja')
     expect(locale.value).toBe('de')
   } finally {
