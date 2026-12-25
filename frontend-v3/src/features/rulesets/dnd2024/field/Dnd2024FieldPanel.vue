@@ -14,6 +14,7 @@ import CombatTreasurePanel from '../combat/CombatTreasurePanel.vue'
 import { extractTreasureRollResult } from '../combat/treasureResultFormat'
 import { capRowKey, extractCapabilityOptions, extractFieldActorOptions, FIELD_ACTION_TYPES } from './fieldPanelHelpers'
 import FieldAdjudications from './FieldAdjudications.vue'
+import FieldGmPanels from './FieldGmPanels.vue'
 import FieldSpellText from './FieldSpellText.vue'
 import {
   intentId,
@@ -27,6 +28,7 @@ import {
   itemTargetsFor,
 } from '../combat/combatSupport'
 import type { RulesetAdjudication, RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
+import type { RulesetGmOverrideAction, RulesetSceneFacts } from './gmFieldContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string
@@ -55,6 +57,8 @@ const treasureAction = ref<RulesetCombatAction | null>(null)
 const treasureTableRef = ref('')
 const treasureResult = ref('')
 const adjudications = ref<RulesetAdjudication[]>([])
+const sceneFacts = ref<RulesetSceneFacts | null>(null)
+const gmOverride = ref<RulesetGmOverrideAction | null>(null)
 const version = ref(0)
 const mode = ref<FieldMode>('spell')
 const selectedActorId = ref('')
@@ -140,6 +144,8 @@ async function load(): Promise<void> {
     adjudications.value = Array.isArray(gp.adjudications)
       ? (gp.adjudications as unknown as RulesetAdjudication[])
       : []
+    sceneFacts.value = (gp.scene_facts as unknown as RulesetSceneFacts | undefined) || null
+    gmOverride.value = (raw.find(row => row.type === 'gm_spell_override') as unknown as RulesetGmOverrideAction | undefined) || null
     syncSelectionDefaults()
   } catch (err) {
     error.value = errorMessage(err)
@@ -463,6 +469,10 @@ function rollTreasure(): void {
         </DfButton>
       </div>
     </template>
+
+    <FieldGmPanels
+      v-if="isGm" :scene-facts="sceneFacts" :action="gmOverride" :busy="busy" @submit="submit"
+    />
 
     <CombatTreasurePanel
       v-if="isGm && treasureTables.length"

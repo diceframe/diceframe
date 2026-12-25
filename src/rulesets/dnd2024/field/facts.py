@@ -19,6 +19,7 @@ from .facts_schema import (
     DICT_FACT_KINDS,
     SCENE_INTENT_TYPES,
     SceneFactError,
+    active_scene_id,
     normalize_scene_action,
 )
 from .facts_read import check_suggestions, merged_light_sources
@@ -30,7 +31,7 @@ def validate_scene_intent(
 
     if not isinstance(intent, Mapping):
         raise CombatIntentError("intent must be an object")
-    if str(submitted_by or "") != str(gm_uid or ""):
+    if not str(gm_uid or "") or str(submitted_by or "") != str(gm_uid or ""):
         raise CombatIntentError("only the GM can write scene facts")
     state = ruleset_runtime.read_state(instance)
     combat = state.get("combat") if isinstance(state, dict) else None
@@ -50,7 +51,9 @@ def validate_scene_intent(
         raise CombatIntentError(
             f"state version conflict: expected {expected}, current {current}"
         )
-    return normalize_scene_action(instance, intent)
+    return normalize_scene_action(
+        instance, intent, default_scene_id=active_scene_id(state),
+    )
 
 
 def scene_intent_events(
@@ -59,7 +62,10 @@ def scene_intent_events(
     """The single fact event for a validated scene intent."""
 
     del clock_minutes
-    action = normalize_scene_action(instance, intent)
+    state = ruleset_runtime.read_state(instance)
+    action = normalize_scene_action(
+        instance, intent, default_scene_id=active_scene_id(state),
+    )
     if action["type"] == "scene.fact.clear":
         return [{
             "type": "dnd2024.scene.fact_cleared",
@@ -188,15 +194,7 @@ def scene_facts_view(
     scenes = state.get("scenes") if isinstance(state, Mapping) else None
     if not isinstance(scenes, Mapping) or not scenes:
         return {"scene_id": DEFAULT_SCENE_ID, "label": "", "facts": {}}
-    scene_id = next(
-        (
-            str(key) for key, value in scenes.items()
-            if isinstance(value, Mapping) and value.get("active") is True
-        ),
-        "",
-    )
-    if not scene_id:
-        scene_id = DEFAULT_SCENE_ID if DEFAULT_SCENE_ID in scenes else str(next(iter(scenes)))
+    scene_id = active_scene_id(state)
     scene = scenes.get(scene_id) if isinstance(scenes.get(scene_id), Mapping) else {}
     facts = deepcopy(dict(scene.get("facts") or {}))
     if not viewer_is_gm:
