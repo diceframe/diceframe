@@ -96,14 +96,7 @@ from .validation import CombatValidationMixin
 from .view import CombatViewMixin
 from .triggered_spells import CombatTriggeredSpellsMixin, reject_legacy_hit_windows
 from .hit_triggers import CombatHitTriggersMixin
-from .legendary_resistance import (
-    LegendaryResistancePending,
-    RecordingRng as LegendaryResistanceRecordingRng,
-    begin_offer,
-    end_offer,
-    lr_pending_response,
-    resolves_lr_pending,
-)
+from .legendary_resistance import dispatch_with_lr_offer, resolves_lr_pending
 from .reaction_spells import CombatReactionSpellsMixin
 from .visibility import public_pending_decisions
 from .area_settlement import zone_expiry_ends_concentration
@@ -286,29 +279,20 @@ class Dnd2024CombatEngine(
         expected = int(intent["expected_version"])
         batch_id = stable_batch_id(intent, expected)
         is_lr_resolution = (
-            intent_type == "decision.resolve"
-            and resolves_lr_pending(combat, intent)
+            intent_type == "decision.resolve" and resolves_lr_pending(combat, intent)
         )
-        pending: dict[str, Any] | None = None
-        recorder = LegendaryResistanceRecordingRng(rng)
-        token = begin_offer()
-        try:
-            pending = self._dispatch_intent_events(
-                instance, combat, intent, intent_type, recorder, events,
-            )
-        except LegendaryResistancePending as signal:
-            lr_res = lr_pending_response(
-                intent, intent_id, intent_type, expected, batch_id,
-                events[0], signal, recorder.log,
-                str(getattr(instance, "gm_uid", "") or ""),
-                "srd-5.2.1:p24-p27:playing-the-game",
-                events_only=_events_only,
-                defer_ctx=record_ctx or defer_context_of(rng),
-            )
-            if lr_res is not None:
-                return lr_res
-        finally:
-            end_offer(token)
+        pending, lr_res = dispatch_with_lr_offer(
+            lambda rec: self._dispatch_intent_events(
+                instance, combat, intent, intent_type, rec, events,
+            ),
+            rng=rng, intent=intent, intent_id=intent_id, intent_type=intent_type,
+            expected=expected, batch_id=batch_id, submitted_event=events[0],
+            gm_uid=str(getattr(instance, "gm_uid", "") or ""),
+            source_ref="srd-5.2.1:p24-p27:playing-the-game",
+            events_only=_events_only, defer_ctx=record_ctx or defer_context_of(rng),
+        )
+        if lr_res is not None:
+            return lr_res
         if pending is None:
             pending = next(({key: value for key, value in event.items() if key != "type"} for event in events
                             if event.get("type") == "dnd2024.decision.pending"), None)
@@ -325,19 +309,14 @@ class Dnd2024CombatEngine(
             # fork; only the outer world-clock removals belong to this batch.
             events[1:1] = expiry_events
         else:
-            # 回合开始窗口在读事件之前关闭：一旦这个回合干了别的事，"at the start
-            # of your turn" 就已经过去了，不能回头补。窗口属于经济预算，所以它是
-            # 一条事件而不是某个分支里顺手改的状态。
+            # 回合开始窗口在读事件之前关闭，属于经济预算事件。
             events.extend(self._turn_window_closure_events(combat, intent))
             events.extend(self._incapacitation_cleanup_events(instance, combat, events))
             events.extend(self._source_incapacitation_events(instance, combat, events))
             events.extend(self._timed_condition_expiry_events(instance, combat))
             events.extend(self._shape_exit_events(instance, combat, events))
             events.extend(self._zone_expiry_events(instance, combat))
-            # 世界时钟驱动的到期：事件排在这一批效果之前，移除的是旧实例，
-            # 同一批里新施加的同名状态不受影响。结算已经在过期后的工作副本上
-            # 完成，所以快照与事件流对得上。end_turn 由回合推进处统一查，这里
-            # 不能重复发同一条移除事件。
+            # 世界时钟到期排在本批效果之前；end_turn 由回合推进处统一查，不重复发。
             events[1:1] = expiry_events
             # 卓越防御有两个上限、其中一轮数只在先攻表存在时才有意义。
             if intent_type != "end_turn" and combat.get("initiative"):
