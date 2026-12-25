@@ -24,6 +24,9 @@ from typing import Any, Iterable, Mapping
 from .diagonal import FLAT, step_extra_cells
 from .board_terrain import normalize_terrain
 from .light import normalize_ambient, normalize_lights
+from .movement_space import (
+    claimed_cells, grid_path_cells, occupied_cells, space_passage_blocker,
+)
 from .spatial_walls import (
     DOOR_STATES,
     WALL_CHANNELS,
@@ -250,17 +253,6 @@ def footprint_for_size(size: str) -> dict[str, int]:
     return {"w": side, "h": side}
 
 
-def occupied_cells(position: Mapping[str, Any]) -> set[tuple[int, int]]:
-    footprint = position.get("footprint") or {}
-    width = int(footprint.get("w", 1) or 1)
-    height = int(footprint.get("h", 1) or 1)
-    x = int(position.get("x", 0) or 0)
-    y = int(position.get("y", 0) or 0)
-    return {
-        (x + dx, y + dy) for dx in range(width) for dy in range(height)
-    }
-
-
 def _reject_overlaps(
     positions: Mapping[str, Mapping[str, Any]], code: str,
     share: frozenset[str] = frozenset(),
@@ -398,6 +390,7 @@ def check_move(
     *, budget_ft: int, approach_sources: Iterable[str] = (),
     toward_targets: Iterable[str] | None = None,
     charge_ft: int | None = None, extra_ft: int = 0,
+    space: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> int:
     """Validate one grid move and return its cost in feet.
 
@@ -409,6 +402,9 @@ def check_move(
     leaf and knows nothing about zones; the caller that owns the board's facts
     computes it.  A declared ``charge_ft`` (a jump, an action that buys
     distance) does not pay it: the price belongs to feet the mover walked.
+
+    ``space`` is the resolved creature-space facts; without it occupied
+    intermediate cells fail closed.
     """
 
     target = require_target_cell(payload)
@@ -425,14 +421,9 @@ def check_move(
     # versa"，所以两条都要放行，只放一条等于只读了一半。
     sharing = swarm_actor_ids(combat)
     mover_shares_space = str(actor_id) in sharing
-    claimed: dict[tuple[int, int], str] = {}
-    for other_id, other in positions.items():
-        if str(other_id) == str(actor_id) or not isinstance(other, Mapping):
-            continue
-        if str(other_id) in sharing:
-            continue
-        for cell in occupied_cells(other):
-            claimed[cell] = str(other_id)
+    claimed = claimed_cells(
+        positions, mover_id=str(actor_id), sharing=sharing,
+    )
     for cell in occupied_cells(target):
         if cell in claimed and not mover_shares_space:
             raise SpatialError(
@@ -444,6 +435,15 @@ def check_move(
         extra_walls=combat_zone_walls(combat),
     ):
         raise SpatialError("GRID_MOVE_BLOCKED_BY_WALL", "a wall blocks this move")
+    blocker = space_passage_blocker(
+        str(actor_id), grid_path_cells(start, target)[:-1], claimed, space,
+        mover_shares_space=mover_shares_space,
+    )
+    if blocker is not None:
+        raise SpatialError(
+            "GRID_MOVE_BLOCKED_BY_CREATURE",
+            f"the space of {blocker} blocks this move",
+        )
     cost = move_cost_ft(combat, actor_id, target)
     # S0-MM9C：一段位移可以"走 30 尺只扣 10 尺"。`charge_ft` 是实际扣费，
     # 几何照旧按真实距离算（借机攻击、穿墙都用真实距离）。
