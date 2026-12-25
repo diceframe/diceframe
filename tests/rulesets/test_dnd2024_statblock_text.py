@@ -83,6 +83,7 @@ def test_the_importer_and_the_engine_agree_on_the_passive_list() -> None:
     spec.loader.exec_module(module)
 
     assert set(module.PASSIVE_TRAITS) == set(primitives.PASSIVE_TRAITS)
+    assert set(module.UNSETTLED_PASSIVE_TRAITS) == set(primitives.UNSETTLED_PASSIVE_TRAITS)
 
 
 def test_hold_breath_keeps_its_stated_duration() -> None:

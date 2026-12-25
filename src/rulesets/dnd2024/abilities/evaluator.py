@@ -95,9 +95,9 @@ def _match_passive(when: dict[str, Any], context: dict[str, Any]) -> bool:
         if "attack_kind" in when:
             declared = when.get("attack_kind")
             actual = context.get("attack_kind")
-            if declared not in ATTACK_KINDS or actual not in ATTACK_KINDS:
+            if actual not in ATTACK_KINDS:
                 return False
-            if declared != actual:
+            if declared != "any" and declared != actual:
                 return False
         return _requires_hold(when, context)
     if roll == "save":

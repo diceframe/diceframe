@@ -117,9 +117,10 @@ def test_migrated_trait_id_rules() -> None:
 
 @pytest.mark.parametrize(("when", "needle"), [
     ({}, "when must be a non-empty object"),
-    ({"roll": "attack"}, "attack roll requires exactly roll and requires"),
+    ({"roll": "attack"}, "attack roll requires roll, requires and optional attack_kind"),
     ({"roll": "attack", "requires": []}, "requires must be a non-empty list"),
     ({"roll": "attack", "requires": ["flanked"]}, "requires has unknown condition"),
+    ({"roll": "attack", "requires": ["bloodied"], "attack_kind": "spell"}, "attack_kind is invalid"),
     ({"roll": "save"}, "save roll requires against or requires"),
     ({"roll": "save", "against": "weapon"}, "against is invalid"),
     ({"roll": "save", "against": []}, "against is invalid"),
@@ -129,7 +130,7 @@ def test_migrated_trait_id_rules() -> None:
     ({"roll": "save", "requires": ["flanked"]}, "requires has unknown condition"),
     ({"roll": "save", "against": "spell", "extra": 1}, "unknown field(s)"),
     ({"roll": "skill"}, "roll is invalid"),
-    ({"roll": "attack", "requires": ["ally_within_5ft"], "against": "spell"}, "attack roll requires exactly roll and requires"),
+    ({"roll": "attack", "requires": ["ally_within_5ft"], "against": "spell"}, "attack roll requires roll, requires and optional attack_kind"),
 ])
 def test_passive_when_shapes(when: dict, needle: str) -> None:
     _reject({"ability_rules": [_passive(
@@ -867,6 +868,20 @@ def test_passive_attack_kind_filters_melee_and_ranged_rolls() -> None:
     assert evaluator.match(rule, context) is True
     assert evaluator.match(rule, {**context, "attack_kind": "ranged"}) is False
     assert evaluator.match(rule, {**context, "requires": {"bloodied": False}}) is False
+
+    any_rule = _passive(
+        [{"modifier": {"roll": {"mode": "advantage"}}}],
+        when={
+            "roll": "attack", "attack_kind": "any", "requires": ["bloodied"],
+        },
+    )
+    _check({"ability_rules": [any_rule]})
+    assert evaluator.match(any_rule, context) is True
+    assert evaluator.match(any_rule, {**context, "attack_kind": "ranged"}) is True
+    assert evaluator.match(any_rule, {**context, "requires": {"bloodied": False}}) is False
+    assert evaluator.match(any_rule, {"roll": "save", "requires": {"bloodied": True}}) is False
+    assert evaluator.match(any_rule, {**context, "attack_kind": None}) is False
+    assert evaluator.match(any_rule, {**context, "attack_kind": "spell"}) is False
 
 
 def test_unsettled_combat_passives_are_an_explicit_subset() -> None:

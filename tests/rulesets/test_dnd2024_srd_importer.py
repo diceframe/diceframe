@@ -492,6 +492,15 @@ def test_rider_durations_match_the_engine() -> None:
     assert IMP.RIDER_DURATIONS == RIDER_DURATIONS
 
 
+def test_unsettled_passive_traits_match_the_engine() -> None:
+    """导入器与引擎两处 UNSETTLED_PASSIVE_TRAITS 闭集必须保持一致。"""
+
+    from src.rulesets.dnd2024.combat.primitives import UNSETTLED_PASSIVE_TRAITS
+
+    assert IMP.UNSETTLED_PASSIVE_TRAITS == UNSETTLED_PASSIVE_TRAITS
+    assert IMP.UNSETTLED_PASSIVE_TRAITS <= IMP.PASSIVE_TRAITS
+
+
 def test_s0mm8b_condition_immunities_keep_only_canonical_codes() -> None:
     """防御栏原样进目录，但只收 15 个条件码。"""
 
