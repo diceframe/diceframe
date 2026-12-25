@@ -35,7 +35,7 @@ RESOLVE_INTENT_TYPE = "spell.adjudication.resolve"
 MAX_PENDING = 50
 MAX_RESOLVED = 20
 MAX_TEXT = 2000
-MAX_REASON = 200
+ADJUDICATION_EVENT_TYPES = frozenset({REQUESTED_EVENT, RESOLVED_EVENT})
 
 _MATERIAL_STOPWORDS = frozenset({
     "the", "and", "for", "with", "worth", "which", "spell", "consumes",
@@ -80,12 +80,93 @@ def adjudication_id_for(intent_id: str, spell_ref: str) -> str:
     return f"sa_{digest[:16]}"
 
 
+def active_scene_id(state: Mapping[str, Any] | None) -> str:
+    """The scene a new fact belongs to: the active one, else the default."""
+
+    scenes = state.get("scenes") if isinstance(state, Mapping) else None
+    if isinstance(scenes, Mapping):
+        for scene_id, scene in scenes.items():
+            if isinstance(scene, Mapping) and scene.get("active") is True:
+                return str(scene_id)
+    return DEFAULT_SCENE_ID
+
+
+def viewer_actor_id(viewer_id: str) -> str:
+    """Normalise a bare user id or full actor id to the actor-id form."""
+
+    value = str(viewer_id or "")
+    if value.startswith(("player:", "companion:")):
+        return value
+    return f"player:{value.removeprefix('player:')}"
+
+
+def public_adjudication_event(
+    event: Mapping[str, Any], *, viewer_id: str = "", viewer_is_gm: bool = False,
+) -> dict[str, Any] | None:
+    """Project one event for a viewer, redacting adjudication privacy.
+
+    Non-adjudication events pass through untouched.  A non-GM viewer keeps
+    only their own requests/replies, and never sees the GM-only material
+    advisory.  An empty ``viewer_id`` is not the caster of anything.
+    """
+
+    event_type = str(event.get("type") or "")
+    if event_type not in ADJUDICATION_EVENT_TYPES:
+        return dict(event)
+    if viewer_is_gm:
+        return dict(event)
+    viewer = viewer_actor_id(viewer_id) if str(viewer_id or "") else ""
+    if not viewer or str(event.get("actor_id") or "") != viewer:
+        return None
+    if event_type == REQUESTED_EVENT:
+        redacted = dict(event)
+        redacted.pop("material_check", None)
+        return redacted
+    return dict(event)
+
+
 def adjudication_target_ids(intent: Mapping[str, Any]) -> list[str]:
     """Normalise ``target_id`` / ``target_ids`` for an adjudication cast."""
 
     raw_targets = intent.get("target_ids")
     values = raw_targets if isinstance(raw_targets, list) else [intent.get("target_id")]
     return [str(item) for item in values if str(item or "")]
+
+
+def validate_adjudication_holders(
+    instance: Any, entry: Mapping[str, Any], *, actor_id: str,
+    target_ids: list[str],
+) -> None:
+    """Refuse long-effect parts that would land on a non-player actor.
+
+    Long-lived effects live on canonical player characters only; the reducer
+    rejects any other holder, so validation must refuse the cast up front
+    instead of letting a validated batch fail during ``apply_batch``.
+    """
+
+    players = getattr(instance, "players", None) or {}
+    for part in entry.get("parts") or ():
+        if not isinstance(part, Mapping) or part.get("kind") != "auto_fact":
+            continue
+        slot = str(part.get("slot") or "")
+        if slot not in {"caster.long_effect", "target.long_effect"}:
+            continue
+        if slot == "caster.long_effect":
+            holder = str(actor_id or "")
+        else:
+            holder = next(
+                (
+                    str(item) for item in target_ids
+                    if str(item).startswith(("player:", "companion:"))
+                ),
+                "",
+            )
+        uid = holder.removeprefix("player:")
+        if not holder.startswith("player:") or uid not in players:
+            raise AdjudicationRefusal(
+                "adjudication_long_effect_holder_unsupported",
+                "long-lived spell effects can only be held by a player character",
+            )
 
 
 def _declarations(entry: Mapping[str, Any], intent: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -228,11 +309,18 @@ def _long_effect_actor_id(
     part: Mapping[str, Any], actor_id: str, target_ids: list[str],
 ) -> str:
     if str(part.get("slot") or "") == "caster.long_effect":
-        return actor_id
-    for target_id in target_ids:
-        if target_id.startswith(("player:", "companion:")):
-            return target_id
-    raise CombatIntentError("target.long_effect requires an explicit target actor")
+        holder = actor_id
+    else:
+        holder = next(
+            (target_id for target_id in target_ids if target_id.startswith("player:")),
+            "",
+        )
+        if not holder:
+            raise CombatIntentError("target.long_effect requires an explicit player target")
+        return holder
+    if not holder.startswith("player:"):
+        raise CombatIntentError("long-lived spell effects require a player caster")
+    return holder
 
 
 def adjudication_effect_events(
@@ -240,11 +328,14 @@ def adjudication_effect_events(
     *, actor_id: str, spell_ref: str, spell: Mapping[str, Any],
     entry: Mapping[str, Any], slot_level: int, target_ids: list[str],
     adjudication_id: str, now_minute: int, clock_offset_minutes: int,
+    scene_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """The auto-fact events followed by the optional GM free-text request."""
 
     spell_id = spell_ref.removeprefix("spell:")
     declarations = cast_declarations(entry, intent)
+    if scene_id is None:
+        scene_id = active_scene_id(engine.read_state(instance))
     events: list[dict[str, Any]] = []
     auto_summary: list[dict[str, Any]] = []
     for index, part in enumerate(entry.get("parts") or ()):
@@ -261,9 +352,12 @@ def adjudication_effect_events(
             if minutes is not None else None
         )
         if slot == "scene.light_sources":
+            # One stored fact per cast: the static template id would make a
+            # second Light / Continual Flame overwrite the first one.
+            stored_id = f"{fact_id or spell_id}.{adjudication_id}"
             label = value.get("label") or str(spell.get("name") or spell_id)
             row: dict[str, Any] = {
-                "id": fact_id,
+                "id": stored_id,
                 "label": str(label),
                 "radius_ft": int(value.get("radius_ft") or 0),
                 "level": str(value.get("level") or ""),
@@ -274,21 +368,21 @@ def adjudication_effect_events(
                 row["expires_at_minute"] = deadline
             events.append({
                 "type": "dnd2024.scene.fact_set",
-                "scene_id": DEFAULT_SCENE_ID,
+                "scene_id": scene_id,
                 "fact_kind": "light_sources",
-                "fact_id": fact_id,
+                "fact_id": stored_id,
                 "value": row,
                 "label": "",
                 "visibility": "public",
             })
             auto_summary.append({
-                "slot": slot, "target": target, "id": fact_id, "fact_id": fact_id,
+                "slot": slot, "target": target, "id": fact_id, "fact_id": stored_id,
             })
         elif slot == "scene.ambient_light":
             visibility = str(value.get("visibility") or "public")
             events.append({
                 "type": "dnd2024.scene.fact_set",
-                "scene_id": DEFAULT_SCENE_ID,
+                "scene_id": scene_id,
                 "fact_kind": "ambient_light",
                 "fact_id": "",
                 "value": {"level": str(value.get("level") or ""), "visibility": visibility},
@@ -357,12 +451,23 @@ def adjudication_cast_events(
     now_minute = int(engine._logical_minutes(instance))
     ritual = bool(intent.get("ritual"))
     events: list[dict[str, Any]] = []
+    # Casting ends old "ends on a spell cast" spells exactly like the combat
+    # frame does; an adjudication cast is still a spell cast.
+    events.extend(engine._spell_end_trigger_events(actor_view, "spell_cast"))
+    ended_owners = {
+        str(event.get("actor_id") or "")
+        for event in events
+        if event.get("type") == "dnd2024.concentration.ended"
+    }
     if not ritual:
         caster = spell_caster(actor_view, spell_ref)
         events.extend(spell_cost_events(caster, spell, int(slot_level)))
     if bool(spell.get("concentration")):
         canonical = deepcopy(engine._canonical_for_actor(instance, actor_id))
-        if concentration_holder(canonical).get("concentration"):
+        if (
+            concentration_holder(canonical).get("concentration")
+            and actor_id not in ended_owners
+        ):
             events.append({
                 "type": "dnd2024.concentration.ended", "actor_id": actor_id,
                 "reason": "new_concentration_spell",
@@ -370,6 +475,7 @@ def adjudication_cast_events(
         started: dict[str, Any] = {
             "type": "dnd2024.concentration.started", "actor_id": actor_id,
             "spell_ref": spell_ref, "target_ids": list(target_ids),
+            "adjudication_id": adjudication_id,
         }
         minutes = minutes_for_narrative(dict(spell))
         if minutes is None:
@@ -423,7 +529,7 @@ def _resolve_request(
             "INVALID_INTENT", f"state version conflict: expected {expected}, current {current}"
         )
     gm_uid = str(getattr(instance, "gm_uid", "") or "")
-    if str(intent.get("submitted_by") or "") != gm_uid:
+    if not gm_uid or str(intent.get("submitted_by") or "") != gm_uid:
         raise AdjudicationRefusal(
             "adjudication_gm_only", "only the GM can answer a spell adjudication"
         )
@@ -552,6 +658,7 @@ def reduce_adjudication_event(
 
 
 __all__ = [
+    "ADJUDICATION_EVENT_TYPES",
     "AdjudicationRefusal",
     "MAX_PENDING",
     "MAX_RESOLVED",
@@ -559,6 +666,7 @@ __all__ = [
     "REQUESTED_EVENT",
     "RESOLVED_EVENT",
     "RESOLVE_INTENT_TYPE",
+    "active_scene_id",
     "adjudication_cast_events",
     "adjudication_effect_events",
     "adjudication_id_for",
@@ -568,7 +676,10 @@ __all__ = [
     "has_gm_text",
     "material_check",
     "pending_count",
+    "public_adjudication_event",
     "reduce_adjudication_event",
     "validate_adjudication_cast",
+    "validate_adjudication_holders",
     "validate_adjudication_resolve",
+    "viewer_actor_id",
 ]

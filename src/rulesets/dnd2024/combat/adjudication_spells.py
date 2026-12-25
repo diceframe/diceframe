@@ -64,9 +64,10 @@ def combat_adjudication_spell_events(
         if (
             event.get("type") == "dnd2024.concentration.started"
             and event.get("actor_id") == str(actor["actor_id"])
-            and minutes is not None
         ):
-            event["expires_at_minute"] = now_minute + int(minutes)
+            event["adjudication_id"] = adjudication_id
+            if minutes is not None:
+                event["expires_at_minute"] = now_minute + int(minutes)
     effects = adjudication_effect_events(
         engine, instance, intent,
         actor_id=str(actor["actor_id"]), spell_ref=spell_ref, spell=spell,
@@ -90,7 +91,11 @@ def validate_combat_adjudication_cast(
     baseline for those ``intent`` switches.
     """
 
-    from ..field.adjudications import AdjudicationRefusal, validate_adjudication_cast
+    from ..field.adjudications import (
+        AdjudicationRefusal,
+        validate_adjudication_cast,
+        validate_adjudication_holders,
+    )
     from ..field.expiry import minutes_for_narrative, narrative_is_permanent
 
     target_kind = str((entry.get("targets") or {}).get("kind") or "")
@@ -150,6 +155,10 @@ def validate_combat_adjudication_cast(
         raise CombatIntentError(refusal)
     try:
         validate_adjudication_cast(engine.read_state(instance), entry, intent)
+        validate_adjudication_holders(
+            instance, entry, actor_id=str(actor.get("actor_id") or ""),
+            target_ids=list(target_ids),
+        )
     except AdjudicationRefusal as exc:
         raise AdjudicationCombatRefusal(exc.code, exc.message) from None
     if (
@@ -200,6 +209,8 @@ def adjudication_spell_row(
     if not available_slots:
         return None
     targets = entry.get("targets") or {}
+    from ..field.adjudications import has_gm_text
+
     return {
         "spell_ref": spell_ref,
         "name": spell["name"],
@@ -208,6 +219,7 @@ def adjudication_spell_row(
         "available_slot_levels": available_slots,
         "mode": "adjudication",
         "adjudication": True,
+        "needs_gm_reply": has_gm_text(entry),
         "target_kind": str(targets.get("kind") or "self"),
         "required_targets": bool(targets.get("required")),
         "target_side": "ally",

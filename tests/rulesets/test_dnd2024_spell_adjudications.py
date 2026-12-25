@@ -277,8 +277,11 @@ def test_field_availability_carries_text_and_adjudication_rows(bundle, wizard) -
         assert row["concentration"] is bool(engine.spells.get(ref)["concentration"])
     assert rows["spell:light"]["target_kind"] == "object"
     assert rows["spell:light"]["required_targets"] is True
+    assert rows["spell:light"]["needs_gm_reply"] is False
     assert rows["spell:detect_magic"]["target_kind"] == "self"
     assert rows["spell:detect_magic"]["required_targets"] is False
+    assert rows["spell:detect_magic"]["needs_gm_reply"] is True
+    assert rows["spell:identify"]["needs_gm_reply"] is True
     assert "spell:message" not in rows
     assert "spell:guidance" not in rows
 
@@ -305,16 +308,16 @@ def test_light_is_one_step_auto_fact(bundle, wizard) -> None:
     assert field._state(instance).get("adjudications") is None
     fact = field._of_type(events, "dnd2024.scene.fact_set")[0]
     assert fact["fact_kind"] == "light_sources"
-    assert fact["fact_id"] == "light"
+    assert fact["fact_id"] == f"light.{cast['adjudication_id']}"
     value = fact["value"]
-    assert value["id"] == "light"
+    assert value["id"] == fact["fact_id"]
     assert value["label"] == "Light"
     assert value["radius_ft"] == 20 and value["level"] == "bright"
     assert value["ref"] == "spell:light"
     assert value["visibility"] == "public"
     assert isinstance(value["expires_at_minute"], int)
     scene = field._state(instance)["scenes"]["current"]["facts"]
-    assert scene["light_sources"]["light"]["radius_ft"] == 20
+    assert scene["light_sources"][fact["fact_id"]]["radius_ft"] == 20
 
 
 def test_identify_requires_declaration_and_opens_pending_request(bundle, wizard) -> None:
@@ -628,3 +631,165 @@ def test_alarm_is_gm_text_only_ritual_cast(bundle, wizard) -> None:
     assert requested["ritual"] is True
     assert requested["declarations"][0]["label"] == "north door"
     assert requested["material_check"] == "ok"
+
+
+# ---------------------------------------------------------------------------
+# review fixes: scene targeting, holders, privacy, concentration cleanup
+# ---------------------------------------------------------------------------
+
+
+def test_light_lands_in_the_active_scene_and_repeated_casts_stay_distinct(
+    bundle, wizard,
+) -> None:
+    engine, instance = field._setup(bundle, wizard)
+    scene_intent = {
+        "intent_id": "scene-crypt",
+        "type": "scene.fact.set",
+        "expected_version": field._version(instance),
+        "submitted_by": "gm",
+        "scene_id": "crypt_hall", "label": "Crypt Hall",
+        "fact": {"kind": "ambient_light", "level": "dim"},
+    }
+    scene_resolved = field._resolve(engine, instance, scene_intent)
+    field._apply(engine, instance, scene_resolved)
+
+    first, first_events = _cast_ok(
+        engine, instance, "spell:light",
+        declarations=_declaration("object", "first torch"),
+    )
+    second, second_events = _cast_ok(
+        engine, instance, "spell:light",
+        declarations=_declaration("object", "second torch"),
+    )
+    state = field._state(instance)
+    assert state["scenes"]["crypt_hall"]["active"] is True
+    assert "current" not in state["scenes"]
+    lights = state["scenes"]["crypt_hall"]["facts"]["light_sources"]
+    first_fact = field._of_type(first_events, "dnd2024.scene.fact_set")[0]
+    second_fact = field._of_type(second_events, "dnd2024.scene.fact_set")[0]
+    assert first_fact["scene_id"] == "crypt_hall"
+    assert second_fact["scene_id"] == "crypt_hall"
+    assert first_fact["fact_id"] != second_fact["fact_id"]
+    assert set(lights) == {first_fact["fact_id"], second_fact["fact_id"]}
+    assert first_fact["fact_id"].startswith("light.sa_")
+    assert state["scenes"]["crypt_hall"]["facts"]["ambient_light"]["level"] == "dim"
+    assert first is not None and second is not None
+
+
+def test_long_effect_holders_must_be_player_characters() -> None:
+    from types import SimpleNamespace
+
+    from src.rulesets.dnd2024.field.adjudications import (
+        AdjudicationRefusal,
+        validate_adjudication_holders,
+    )
+
+    instance = SimpleNamespace(players={"gm": {}})
+    entry = {
+        "parts": [{"kind": "auto_fact", "slot": "caster.long_effect", "target": "caster"}],
+    }
+    validate_adjudication_holders(
+        instance, entry, actor_id="player:gm", target_ids=[],
+    )
+    with pytest.raises(AdjudicationRefusal) as refused:
+        validate_adjudication_holders(
+            instance, entry, actor_id="companion:wolf1", target_ids=[],
+        )
+    assert refused.value.code == "adjudication_long_effect_holder_unsupported"
+
+    target_entry = {
+        "parts": [{"kind": "auto_fact", "slot": "target.long_effect", "target": "declared"}],
+    }
+    with pytest.raises(AdjudicationRefusal) as refused_target:
+        validate_adjudication_holders(
+            instance, target_entry, actor_id="player:gm",
+            target_ids=["companion:wolf1"],
+        )
+    assert refused_target.value.code == "adjudication_long_effect_holder_unsupported"
+    with pytest.raises(AdjudicationRefusal):
+        validate_adjudication_holders(
+            instance, target_entry, actor_id="player:gm",
+            target_ids=["player:nobody"],
+        )
+    validate_adjudication_holders(
+        instance, target_entry, actor_id="player:gm", target_ids=["player:gm"],
+    )
+
+
+def test_breaking_concentration_removes_adjudication_long_effect(bundle, wizard) -> None:
+    engine, instance = field._setup(bundle, wizard)
+    _resolved, events = _cast_ok(engine, instance, "spell:pass_without_trace")
+    assert field._of_type(events, "dnd2024.long_effect.applied")
+    assert _canonical_effects(instance), "the long effect should be stored on the caster"
+
+    _next_resolved, next_events = _cast_ok(engine, instance, "spell:detect_magic")
+    assert field._of_type(next_events, "dnd2024.concentration.ended")
+    assert _canonical_effects(instance) == {}
+    concentration = field._canonical(instance)["spellcasting"]["class"]["concentration"]
+    assert concentration["spell_ref"] == "spell:detect_magic"
+
+
+def _canonical_effects(instance: Any) -> dict[str, Any]:
+    return dict(field._canonical(instance).get("long_effects") or {})
+
+
+def test_public_intent_result_redacts_adjudication_privacy(bundle, wizard) -> None:
+    from src.rulesets.dnd2024.combat.visibility import public_intent_result
+
+    engine, instance = field._setup(bundle, wizard, uid="hero")
+    resolved, events = _cast_ok(
+        engine, instance, "spell:identify",
+        declarations=_declaration("object", "locket"),
+        submitted_by="hero", actor_id="player:hero",
+    )
+    assert field._of_type(events, REQUESTED_EVENT)[0]["material_check"] == "needs_gm"
+
+    own = public_intent_result(
+        deepcopy(resolved), viewer_id="hero", viewer_is_gm=False,
+    )
+    own_events = field._of_type(own["event_batch"]["events"], REQUESTED_EVENT)
+    assert len(own_events) == 1
+    assert "material_check" not in own_events[0]
+    assert own_events[0]["declarations"][0]["label"] == "locket"
+
+    other = public_intent_result(
+        deepcopy(resolved), viewer_id="someone_else", viewer_is_gm=False,
+    )
+    assert field._of_type(other["event_batch"]["events"], REQUESTED_EVENT) == []
+    gm = public_intent_result(deepcopy(resolved), viewer_id="gm", viewer_is_gm=True)
+    assert field._of_type(gm["event_batch"]["events"], REQUESTED_EVENT)[0][
+        "material_check"
+    ] == "needs_gm"
+
+    answer = _answer(engine, instance, own_events[0]["adjudication_id"], text="A locket.")
+    assert answer["ok"] is True, answer
+    answer_events = answer["event_batch"]["events"]
+    own_answer = public_intent_result(
+        deepcopy(answer), viewer_id="hero", viewer_is_gm=False,
+    )
+    assert field._of_type(own_answer["event_batch"]["events"], RESOLVED_EVENT)
+    other_answer = public_intent_result(
+        deepcopy(answer), viewer_id="someone_else", viewer_is_gm=False,
+    )
+    assert field._of_type(other_answer["event_batch"]["events"], RESOLVED_EVENT) == []
+    assert any(event.get("type") == RESOLVED_EVENT for event in answer_events)
+
+
+def test_empty_gm_uid_cannot_resolve_an_adjudication() -> None:
+    from types import SimpleNamespace
+
+    from src.rulesets.dnd2024.field.adjudications import (
+        AdjudicationRefusal,
+        validate_adjudication_resolve,
+    )
+
+    instance = SimpleNamespace(gm_uid="")
+    intent = {
+        "intent_id": "resolve-empty-gm", "expected_version": 0,
+        "submitted_by": "", "adjudication_id": "sa_any",
+    }
+    with pytest.raises(AdjudicationRefusal) as refused:
+        validate_adjudication_resolve(
+            instance, {"version": 0, "adjudications": {}}, intent,
+        )
+    assert refused.value.code == "adjudication_gm_only"

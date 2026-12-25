@@ -6602,6 +6602,8 @@
   "fieldSpellRitual": "Ritual",
   "fieldSpellAdjudicationBadge": "GM reply requested",
   "fieldSpellAdjudicationNote": "The GM will answer in their own words after the cast; the reply appears below.",
+  "fieldSpellAdjudicationAutoBadge": "Auto-settled",
+  "fieldSpellAdjudicationAutoNote": "Costs and automatic facts settle with the cast; no GM reply is needed.",
   "fieldSpellCastingTime": "Casting Time",
   "fieldSpellRange": "Range",
   "fieldSpellDuration": "Duration",

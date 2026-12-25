@@ -52,6 +52,7 @@ describe('FieldSpellText', () => {
       concentration: false,
       ritual: true,
       adjudication: true,
+      needs_gm_reply: true,
       target_kind: 'object',
       required_targets: true,
       available_slot_levels: [0, 1],
@@ -69,6 +70,26 @@ describe('FieldSpellText', () => {
     expect(text).toContain('You touch the object and learn its properties.')
     expect(text).toContain('需 GM 答复')
     expect(text).toContain('提交后由 GM 用自己的话答复')
+  })
+
+  it('labels an auto-fact-only adjudication spell as auto-settled', () => {
+    const spell: RulesetCombatSpell = {
+      spell_ref: 'spell:light',
+      name: 'Light',
+      level: 0,
+      adjudication: true,
+      needs_gm_reply: false,
+      target_kind: 'object',
+      required_targets: true,
+      available_slot_levels: [0],
+      description: 'You touch one object and cause it to shed bright light.',
+      concentration: false,
+    }
+    const wrapper = mount(FieldSpellText, { props: { spell } })
+    const text = wrapper.text()
+    expect(text).toContain('自动结算')
+    expect(text).toContain('无需 GM 答复')
+    expect(text).not.toContain('提交后由 GM 用自己的话答复')
   })
 })
 

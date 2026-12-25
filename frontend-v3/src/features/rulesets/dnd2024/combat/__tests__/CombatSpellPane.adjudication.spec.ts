@@ -45,6 +45,7 @@ const LIGHT: RulesetCombatSpell = {
   available_slot_levels: [0],
   mode: 'adjudication',
   adjudication: true,
+  needs_gm_reply: false,
   target_kind: 'object',
   required_targets: true,
   target_side: 'ally',
@@ -66,6 +67,7 @@ const DETECT_MAGIC: RulesetCombatSpell = {
   available_slot_levels: [1, 2],
   mode: 'adjudication',
   adjudication: true,
+  needs_gm_reply: true,
   target_kind: 'self',
   required_targets: false,
   target_side: 'ally',
@@ -111,7 +113,8 @@ describe('CombatSpellPane adjudication spells', () => {
     const text = wrapper.text()
     expect(text).toContain('Light')
     expect(text).toContain('You touch one object and cause it to shed bright light.')
-    expect(text).toContain('需 GM 答复')
+    expect(text).toContain('自动结算')
+    expect(text).not.toContain('提交后由 GM 用自己的话答复')
     expect(wrapper.find('[data-testid="combat-adjudication-declaration"]').exists()).toBe(true)
 
     const cast = wrapper.findAll('button').find(button => button.text().includes('施放法术'))

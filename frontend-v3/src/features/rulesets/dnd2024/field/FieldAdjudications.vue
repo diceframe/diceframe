@@ -83,7 +83,7 @@ function submit(item: RulesetAdjudication): void {
         >
           <header class="flex flex-wrap items-center gap-1.5">
             <span class="text-xs font-semibold text-[var(--text-primary)]">
-              {{ item.spell_name }} (Lv.{{ item.level ?? item.slot_level ?? 0 }})
+              {{ item.spell_name }} ({{ t('fieldSpellLevelTag', { level: item.level ?? item.slot_level ?? 0 }) }})
             </span>
             <span class="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent-strong)]">
               {{ t('fieldAdjudicationPending') }}
@@ -91,7 +91,7 @@ function submit(item: RulesetAdjudication): void {
           </header>
           <p class="text-[11px] text-[var(--text-muted)]">
             {{ t('fieldAdjudicationCaster') }}: {{ item.actor_id }} ·
-            {{ t('fieldAdjudicationSlot') }}: Lv.{{ item.slot_level ?? item.level ?? 0 }}
+            {{ t('fieldAdjudicationSlot') }}: {{ t('fieldSpellLevelTag', { level: item.slot_level ?? item.level ?? 0 }) }}
             <template v-if="item.ritual"> · {{ t('fieldSpellRitual') }}</template>
           </p>
           <p v-if="item.description" class="whitespace-pre-line text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -158,7 +158,7 @@ function submit(item: RulesetAdjudication): void {
         >
           <header class="flex flex-wrap items-center gap-1.5">
             <span class="text-xs font-semibold text-[var(--text-secondary)]">
-              {{ item.spell_name }} (Lv.{{ item.level ?? item.slot_level ?? 0 }})
+              {{ item.spell_name }} ({{ t('fieldSpellLevelTag', { level: item.level ?? item.slot_level ?? 0 }) }})
             </span>
             <span class="rounded bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
               {{ t('fieldAdjudicationResolved') }}
@@ -181,7 +181,7 @@ function submit(item: RulesetAdjudication): void {
       >
         <header class="flex flex-wrap items-center gap-1.5">
           <span class="text-xs font-semibold text-[var(--text-primary)]">
-            {{ item.spell_name }} (Lv.{{ item.level ?? item.slot_level ?? 0 }})
+            {{ item.spell_name }} ({{ t('fieldSpellLevelTag', { level: item.level ?? item.slot_level ?? 0 }) }})
           </span>
           <span
             class="rounded px-1.5 py-0.5 text-[11px]"

@@ -25,7 +25,10 @@ function forward(payload: { adjudication_id: string; text: string }): void {
 </script>
 
 <template>
-  <div v-if="adjudications.length" class="pointer-events-auto">
+  <div
+    v-if="adjudications.length"
+    class="pointer-events-auto max-h-64 overflow-y-auto rounded-xl"
+  >
     <FieldAdjudications
       :adjudications="adjudications"
       :is-gm="isGm"

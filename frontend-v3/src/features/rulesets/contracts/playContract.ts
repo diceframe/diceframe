@@ -179,6 +179,8 @@ export interface RulesetCombatSpell {
   summon_counts?: Record<string, { base?: number; per_slot?: number }>
   /** OPEN-S1: adjudication declaration rows. */
   adjudication?: boolean
+  /** Whether the cast leaves a pending free-text request for the GM. */
+  needs_gm_reply?: boolean
   target_kind?: string
   required_targets?: boolean
   description?: string

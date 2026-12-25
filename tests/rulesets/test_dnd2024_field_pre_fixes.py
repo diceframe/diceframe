@@ -147,7 +147,8 @@ def test_prepared_ritual_offers_slot_and_ritual_routes(bundle) -> None:
 
     assert row["mode"] == "adjudication"
     assert row["ritual"] is True and row["ritual_only"] is False
-    assert 0 in row["available_slot_levels"]
+    # The ritual route is the switch, not a free "level 0" slot option.
+    assert 0 not in row["available_slot_levels"]
     assert any(level >= 1 for level in row["available_slot_levels"])
 
 

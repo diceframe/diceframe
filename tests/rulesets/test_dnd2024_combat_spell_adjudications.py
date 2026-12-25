@@ -279,11 +279,14 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
     assert light["school"]
     assert light["components"]
     assert light["concentration"] is False
+    assert light["needs_gm_reply"] is False
     assert 0 in light["available_slot_levels"]
     detect = adjudications["spell:detect_magic"]
     assert detect["target_kind"] == "self"
     assert detect["required_targets"] is False
     assert detect["concentration"] is True
+    assert detect["needs_gm_reply"] is True
+    assert adjudications["spell:continual_flame"]["needs_gm_reply"] is True
     assert "spell:augury" not in adjudications
     assert "spell:identify" not in adjudications
     assert "spell:alarm" not in adjudications
@@ -292,3 +295,34 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
 def test_combat_casting_time_gate_uses_seconds_boundary(runtime, bundle) -> None:
     assert timeunits.casting_time_to_seconds("Action or Ritual") == 6
     assert timeunits.casting_time_to_seconds("1 min or Ritual") == 60
+
+
+def test_bare_combat_engine_reduces_adjudication_and_scene_events(runtime, bundle) -> None:
+    """The base combat engine must reduce every event a combat cast emits."""
+
+    instance = field._instance(_sheet(runtime))
+    engine = Dnd2024CombatEngine(bundle, EncounterAccess.sandbox())
+    start = engine.resolve_intent(instance, {
+        "intent_id": "start-bare", "type": "combat.start",
+        "expected_version": field._version(instance),
+        "submitted_by": "gm", "enemies": [_goblin()],
+    }, SequenceRng([20, 1]))
+    assert start["ok"] is True, start
+    assert engine.apply_batch(instance, start["event_batch"])["applied"] is True
+
+    cast = _cast(
+        engine, instance, "spell:continual_flame", slot_level=2,
+        declarations=OBJECT_DECLARATIONS,
+    )
+    assert cast["ok"] is True, cast
+    events = field._apply(engine, instance, cast)
+    fact = _events_of(events, "dnd2024.scene.fact_set")[0]
+    assert fact["fact_kind"] == "light_sources"
+    assert "expires_at_minute" not in fact["value"]
+    assert field._state(instance)["scenes"]["current"]["facts"]["light_sources"][
+        fact["fact_id"]
+    ]["ref"] == "spell:continual_flame"
+    request = _events_of(events, REQUESTED_EVENT)[0]
+    record = field._state(instance)["adjudications"][request["adjudication_id"]]
+    assert record["status"] == "pending"
+    assert record["spell_ref"] == "spell:continual_flame"

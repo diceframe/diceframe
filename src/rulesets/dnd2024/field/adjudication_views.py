@@ -12,14 +12,13 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
-from ..spells.adjudications import ADJUDICATION_KIND, adjudication_entry
-from .adjudications import RESOLVE_INTENT_TYPE
+from ..spells.adjudications import adjudication_entry
+from .adjudications import RESOLVE_INTENT_TYPE, viewer_actor_id
 from .facts import scene_facts_view
 
 
 def _viewer_actor_id(viewer_id: str) -> str:
-    value = str(viewer_id or "")
-    return value if value.startswith(("player:", "companion:")) else f"player:{value}"
+    return viewer_actor_id(viewer_id)
 
 
 def _spell_meta(spell: Mapping[str, Any] | None) -> dict[str, Any]:

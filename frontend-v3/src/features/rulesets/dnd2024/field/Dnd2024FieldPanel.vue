@@ -310,7 +310,7 @@ function submitCapability(): void {
           <DfField :label="t('combatSpellLabel')" class="space-y-1">
             <template #default="{ id }">
               <DfSelect :id="id" v-model="spellRef" size="xs" class="rounded-lg">
-                <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">{{ row.name }} (Lv.{{ row.level ?? 0 }})</option>
+                <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">{{ row.name }} ({{ t('fieldSpellLevelTag', { level: row.level ?? 0 }) }})</option>
               </DfSelect>
             </template>
           </DfField>

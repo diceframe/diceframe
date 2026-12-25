@@ -25,6 +25,10 @@ const hasMeta = computed(() => {
   const spell = props.spell
   return Boolean(spell && (spell.casting_time || spell.range_text || spell.duration))
 })
+
+const needsGmReply = computed(() => Boolean(
+  props.spell?.adjudication && props.spell.needs_gm_reply !== false,
+))
 </script>
 
 <template>
@@ -48,10 +52,16 @@ const hasMeta = computed(() => {
         {{ t('fieldSpellRitual') }}
       </span>
       <span
-        v-if="spell.adjudication"
+        v-if="spell.adjudication && needsGmReply"
         class="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent-strong)]"
       >
         {{ t('fieldSpellAdjudicationBadge') }}
+      </span>
+      <span
+        v-else-if="spell.adjudication"
+        class="rounded bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
+      >
+        {{ t('fieldSpellAdjudicationAutoBadge') }}
       </span>
     </div>
 
@@ -81,7 +91,7 @@ const hasMeta = computed(() => {
       {{ spell.description }}
     </p>
     <p v-if="spell.adjudication" class="text-[11px] text-[var(--text-muted)]">
-      {{ t('fieldSpellAdjudicationNote') }}
+      {{ needsGmReply ? t('fieldSpellAdjudicationNote') : t('fieldSpellAdjudicationAutoNote') }}
     </p>
   </div>
 </template>

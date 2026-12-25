@@ -63,8 +63,8 @@ from .adjudications import (
     adjudication_cast_events,
     adjudication_id_for,
     adjudication_resolve_events,
-    reduce_adjudication_event,
     validate_adjudication_cast,
+    validate_adjudication_holders,
     validate_adjudication_resolve,
 )
 from .availability import field_available_intents
@@ -77,7 +77,7 @@ from .expiry import (
     needs_deadline,
     stamp_field_expiry,
 )
-from .facts import reduce_scene_event, scene_intent_events, validate_scene_intent
+from .facts import scene_intent_events, validate_scene_intent
 from .facts_schema import SCENE_INTENT_TYPES, SceneFactError
 from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
 from .scope import (
@@ -638,6 +638,9 @@ class Dnd2024FieldMixin:
                 )
             try:
                 validate_adjudication_cast(state, entry, intent)
+                validate_adjudication_holders(
+                    instance, entry, actor_id=actor_id, target_ids=target_ids,
+                )
             except AdjudicationRefusal as exc:
                 raise _FieldRefusal(exc.code, exc.message) from None
             if (
@@ -857,10 +860,6 @@ class Dnd2024FieldMixin:
 
     def _reduce_event(self, snapshot: dict[str, Any], event: dict[str, Any]) -> None:
         event_type = str(event.get("type") or "")
-        if reduce_adjudication_event(snapshot, event):
-            return
-        if event_type.startswith("dnd2024.scene.") and reduce_scene_event(snapshot, event):
-            return
         if event_type == "dnd2024.spell.narrative":
             return
         if (

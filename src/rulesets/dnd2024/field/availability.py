@@ -20,6 +20,7 @@ from ..items.activation import ItemActivationError, validate_activation_declarat
 from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
 from ..spells.casting import free_cast_resource
 from ..spells.ritual import ritual_capable_refs, spellbook_refs
+from .adjudications import has_gm_text
 from .eligibility import field_action_eligible
 from .expiry import (
     minutes_for_effect,
@@ -157,10 +158,6 @@ def _field_spell_rows(
                 continue
             row["available_slot_levels"] = levels
         if spell_ref in ritual:
-            if row.get("adjudication"):
-                row["available_slot_levels"] = sorted(
-                    set(row.get("available_slot_levels") or ()) | {0}
-                )
             row["ritual"] = True
             row["ritual_only"] = not row.get("available_slot_levels")
         rows.append(row)
@@ -203,7 +200,11 @@ def _field_spell_rows(
             if spell_ref in prepared else []
         )
         if is_ritual:
-            levels = sorted(set(levels) | {0})
+            if not levels:
+                levels = [0]
+            ritual_only = levels == [0]
+        else:
+            ritual_only = False
         if not levels:
             continue
         if (
@@ -220,12 +221,13 @@ def _field_spell_rows(
             "available_slot_levels": levels,
             "mode": "adjudication",
             "adjudication": True,
+            "needs_gm_reply": has_gm_text(entry),
             "target_kind": str(targets.get("kind") or "self"),
             "required_targets": bool(targets.get("required")),
             "target_side": "ally",
             "target_count": 1,
             **_spell_text_fields(spell),
-            **({"ritual": True, "ritual_only": levels == [0]} if is_ritual else {}),
+            **({"ritual": True, "ritual_only": ritual_only} if is_ritual else {}),
         })
     return rows
 

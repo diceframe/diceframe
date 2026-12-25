@@ -6602,6 +6602,8 @@
   "fieldSpellRitual": "仪式",
   "fieldSpellAdjudicationBadge": "需 GM 答复",
   "fieldSpellAdjudicationNote": "提交后由 GM 用自己的话答复；答复会显示在下方。",
+  "fieldSpellAdjudicationAutoBadge": "自动结算",
+  "fieldSpellAdjudicationAutoNote": "费用与自动事实已随施法一步结算，无需 GM 答复。",
   "fieldSpellCastingTime": "施法时间",
   "fieldSpellRange": "射程",
   "fieldSpellDuration": "持续时间",

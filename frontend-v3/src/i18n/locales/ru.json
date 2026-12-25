@@ -6602,6 +6602,8 @@
   "fieldSpellRitual": "Ритуал",
   "fieldSpellAdjudicationBadge": "Нужен ответ ГМ",
   "fieldSpellAdjudicationNote": "После сотворения ГМ ответит своими словами; ответ появится ниже.",
+  "fieldSpellAdjudicationAutoBadge": "Авторасчёт",
+  "fieldSpellAdjudicationAutoNote": "Затраты и автоматические факты применяются вместе с заклинанием; ответ Мастера не требуется.",
   "fieldSpellCastingTime": "Время сотворения",
   "fieldSpellRange": "Дистанция",
   "fieldSpellDuration": "Длительность",
