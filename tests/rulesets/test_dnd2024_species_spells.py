@@ -634,7 +634,19 @@ def test_gnome_pb_pool_allows_exactly_proficiency_bonus_casts() -> None:
         5,
     )
     _, instance = monk_instance(_RUNTIME, sheet)
-    engine = _RUNTIME._exploration_engine("en")
+    # Test-only declaration: this test pins the species pool, not the first
+    # adjudication batch, and speak-with-animals has no effect rows yet.
+    runtime = Dnd2024Runtime()
+    bundle = runtime.load_bundle("en")
+    bundle.entities.setdefault("spell_adjudication", {})["speak_with_animals"] = {
+        "schema_version": 1, "kind": "spell_adjudication", "id": "speak_with_animals",
+        "source_ref": "srd-5.2.1:test:speak_with_animals", "automation_level": "guided",
+        "spell": "speak_with_animals", "hint": "Describe what the beasts share.",
+        "targets": {"kind": "self", "required": False, "max": 1},
+        "parts": [{"kind": "gm_text"}],
+    }
+    bundle._derived.pop("dnd2024.spell_adjudication_ids", None)
+    engine = runtime._exploration_engine("en")
     for remaining in (2, 1, 0):
         result = _explore(engine, instance, "spell:speak_with_animals", slot_level=0)
         assert result["ok"], result

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "detect_magic"
+  },
+  "fields": {
+    "hint": "描述施法者在专注期间察觉到的魔法灵光或效果。"
+  }
+}

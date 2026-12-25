@@ -177,6 +177,62 @@ export interface RulesetCombatSpell {
   summon_control?: { cost?: string; range_ft?: number; hours?: number }
   /** Remains summons: per-slot animation / reassert head counts. */
   summon_counts?: Record<string, { base?: number; per_slot?: number }>
+  /** OPEN-S1: adjudication declaration rows. */
+  adjudication?: boolean
+  /** Whether the cast leaves a pending free-text request for the GM. */
+  needs_gm_reply?: boolean
+  target_kind?: string
+  required_targets?: boolean
+  description?: string
+  school?: string
+  duration?: string
+  range_text?: string
+  components?: string[]
+  material_text?: string
+  concentration?: boolean
+}
+
+export interface RulesetAdjudicationDeclaration {
+  kind: string
+  label: string
+  scene?: string
+  anchor?: string
+  gm_confirmed?: boolean
+}
+
+export interface RulesetAdjudicationAutoFact {
+  slot: string
+  target?: string
+  id?: string
+  fact_id?: string
+}
+
+export interface RulesetAdjudication {
+  adjudication_id: string
+  status: 'pending' | 'resolved' | string
+  actor_id: string
+  spell_ref: string
+  spell_name?: string
+  level?: number
+  slot_level?: number
+  ritual?: boolean
+  target_ids?: string[]
+  declarations?: RulesetAdjudicationDeclaration[]
+  auto_facts?: RulesetAdjudicationAutoFact[]
+  created_at_minute?: number
+  resolved_at_minute?: number
+  text?: string
+  description?: string
+  school?: string
+  casting_time?: string
+  range_text?: string
+  duration?: string
+  concentration?: boolean
+  components?: string[]
+  material_text?: string
+  hint?: string
+  material_check?: string
+  actions?: { resolve?: Record<string, unknown> }
 }
 
 /** One familiar attack offered by the Pact of the Chain forgo-attack row. */

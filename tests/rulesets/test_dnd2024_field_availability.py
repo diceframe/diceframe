@@ -74,18 +74,25 @@ def test_field_projection_lists_lay_on_hands_spells_and_items(bundle, sheets) ->
     assert any(row["item_ref"] == POTION for row in potion["items"])
 
 
-def test_projected_narrative_spell_is_submittable(bundle, sheets) -> None:
-    engine, instance = field._setup(bundle, sheets["bard7"])
+def test_projected_adjudication_spell_is_submittable(bundle, sheets) -> None:
+    sheet = deepcopy(sheets["cleric5"])
+    block = sheet["ruleset_character"]["spellcasting"]["class"]
+    if "spell:detect_magic" not in block["prepared_spell_refs"]:
+        block["prepared_spell_refs"].append("spell:detect_magic")
+    engine, instance = field._setup(bundle, sheet)
 
     actions = engine.available_intents(instance, "gm")
     spells = next(action["spells"] for action in actions if action["type"] == "cast_spell")
-    guidance = next(row for row in spells if row["spell_ref"] == "spell:guidance")
+    row = next(row for row in spells if row["spell_ref"] == "spell:detect_magic")
 
-    assert guidance["mode"] == "narrative"
-    assert guidance["available_slot_levels"] == [0]
+    assert row["mode"] == "adjudication"
+    assert row["adjudication"] is True
+    assert row["target_kind"] == "self" and row["required_targets"] is False
+    assert row["description"]
+    assert 1 in row["available_slot_levels"]
     intent = field._intent(
-        instance, "cast_spell", spell_ref="spell:guidance", slot_level=0,
-        target_id="player:gm",
+        instance, "cast_spell", spell_ref="spell:detect_magic", slot_level=1,
+        target_ids=[],
     )
     assert engine.validate_intent(instance, intent)["ok"] is True
 

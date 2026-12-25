@@ -106,8 +106,11 @@ def _setup(
     return Dnd2024FieldEngine(bundle, EncounterAccess.sandbox()), instance
 
 
-def _state(instance: GameInstance) -> dict[str, Any]:
+def field_state(instance: GameInstance) -> dict[str, Any]:
     return ruleset_runtime.state(instance)
+
+
+_state = field_state
 
 
 def _combat(instance: GameInstance) -> dict[str, Any]:
@@ -122,7 +125,33 @@ def _version(instance: GameInstance) -> int:
     return int(_state(instance).get("version", 0) or 0)
 
 
+_ADJUDICATION_DECLARATIONS = {
+    "spell:light": ("object", "staff"),
+    "spell:identify": ("object", "locket"),
+    "spell:alarm": ("place", "north door"),
+    "spell:continual_flame": ("object", "torch"),
+}
+
+
+def _add_scrying_adjudication(runtime: Dnd2024Runtime) -> None:
+    """Test-only declaration so generic timing tests can cast ``scrying``."""
+
+    bundle = runtime.load_bundle("en")
+    bundle.entities.setdefault("spell_adjudication", {})["scrying"] = {
+        "schema_version": 1, "kind": "spell_adjudication", "id": "scrying",
+        "source_ref": "srd-5.2.1:test:scrying", "automation_level": "guided",
+        "spell": "scrying", "hint": "Describe what the sensor sees.",
+        "targets": {"kind": "self", "required": False, "max": 1},
+        "parts": [{"kind": "gm_text"}],
+    }
+    bundle._derived.pop("dnd2024.spell_adjudication_ids", None)
+
+
 def _intent(instance: GameInstance, intent_type: str, **fields: Any) -> dict[str, Any]:
+    if intent_type in {"cast_spell", "exploration.cast_spell"} and "declarations" not in fields:
+        declaration = _ADJUDICATION_DECLARATIONS.get(str(fields.get("spell_ref") or ""))
+        if declaration is not None:
+            fields["declarations"] = [{"kind": declaration[0], "label": declaration[1]}]
     return {
         "intent_id": f"field-{intent_type}-{_version(instance)}",
         "type": intent_type,
@@ -587,7 +616,7 @@ def test_font_of_magic_slot_creation_settles_out_of_combat(runtime, bundle) -> N
 # ---------------------------------------------------------------------------
 
 
-def test_narrative_cantrip_emits_narrative_events_and_cost(bundle, sheets) -> None:
+def test_adjudication_cantrip_settles_in_one_step(bundle, sheets) -> None:
     engine, instance = _setup(bundle, sheets["wizard5"])
     before = deepcopy(_canonical(instance)["spellcasting"]["class"]["slots_current"])
 
@@ -602,8 +631,10 @@ def test_narrative_cantrip_emits_narrative_events_and_cost(bundle, sheets) -> No
     assert _seconds(resolved) == 6
     cast = _of_type(events, "dnd2024.spell.cast")[0]
     assert cast["context"] == "field"
-    narrative = _of_type(events, "dnd2024.spell.narrative")
-    assert narrative and narrative[0]["spell_ref"] == "spell:light"
+    assert cast["adjudication_id"].startswith("sa_")
+    assert _of_type(events, "dnd2024.spell.narrative") == []
+    assert _of_type(events, "dnd2024.scene.fact_set")
+    assert not (field_state(instance).get("adjudications") or {})
     assert _canonical(instance)["spellcasting"]["class"]["slots_current"] == before
 
 
@@ -624,7 +655,8 @@ def test_narrative_levelled_spell_spends_its_slot_and_starts_concentration(
     _field_clean(instance)
     assert _seconds(resolved) == 6
     assert int(_canonical(instance)["spellcasting"]["class"]["slots_current"]["1"]) == before - 1
-    assert _of_type(events, "dnd2024.spell.narrative")
+    assert _of_type(events, "dnd2024.spell.narrative") == []
+    assert _of_type(events, "dnd2024.spell.adjudication.requested")
     started = _of_type(events, "dnd2024.concentration.started")
     assert len(started) == 1
     assert started[0]["expires_at_minute"] == now + 10
@@ -657,11 +689,12 @@ def test_casting_time_bills_one_minute_for_a_minute_long_spell(bundle, sheets) -
 
 def test_casting_time_bills_ten_minutes_for_a_ten_minute_spell(bundle, sheets) -> None:
     runtime = Dnd2024Runtime()
+    _add_scrying_adjudication(runtime)
     sheet = spellbook._wizard_sheet(runtime, level=9, prepared=True)
     block = sheet["ruleset_character"]["spellcasting"]["class"]
     block["prepared_spell_refs"].append("spell:scrying")
     block["spellbook_refs"].append("spell:scrying")
-    engine, instance = _setup(bundle, sheet)
+    engine, instance = _setup(runtime.load_bundle("en"), sheet)
 
     resolved = _resolve(
         engine, instance,
@@ -701,6 +734,7 @@ async def test_ten_minute_cast_keeps_concentration_until_ten_minutes_after_it_la
     bundle,
 ) -> None:
     runtime = Dnd2024Runtime()
+    _add_scrying_adjudication(runtime)
     sheet = spellbook._wizard_sheet(runtime, level=9, prepared=True)
     block = sheet["ruleset_character"]["spellcasting"]["class"]
     block["prepared_spell_refs"].append("spell:scrying")

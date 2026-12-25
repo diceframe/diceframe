@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "identify"
+  },
+  "fields": {
+    "hint": "Reply with what the spell reveals about the declared object: its properties, origin, or any fact the table needs. Leave the reply blank when the answer is already obvious."
+  }
+}

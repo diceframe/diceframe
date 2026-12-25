@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "pass_without_trace"
+  },
+  "fields": {
+    "hint": "遮蔽已生效。记下随行对象，并答复桌面上关于躲藏、追踪或被察觉的后果。"
+  }
+}
