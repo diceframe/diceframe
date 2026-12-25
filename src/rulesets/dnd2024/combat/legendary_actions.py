@@ -277,12 +277,12 @@ def project_combat_after_events(
     overlay: dict[str, dict[str, Any]] = {}
     existing = combat.get(PROJECTED_ACTORS_KEY)
     if isinstance(existing, Mapping):
-        for actor_id, row in existing.items():
-            if isinstance(row, Mapping):
+        for actor_id, saved_row in existing.items():
+            if isinstance(saved_row, Mapping):
                 overlay[str(actor_id)] = {
-                    "hp": int(row.get("hp", 0) or 0),
-                    "temp_hp": int(row.get("temp_hp", 0) or 0),
-                    "conditions": deepcopy(dict(row.get("conditions") or {})),
+                    "hp": int(saved_row.get("hp", 0) or 0),
+                    "temp_hp": int(saved_row.get("temp_hp", 0) or 0),
+                    "conditions": deepcopy(dict(saved_row.get("conditions") or {})),
                 }
     else:
         actor_ids: set[str] = {
