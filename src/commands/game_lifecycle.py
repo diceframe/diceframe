@@ -38,7 +38,11 @@ from src.engine.language import localized_text, normalize_language
 from src.engine.narrative_perspective import narrative_perspective_instruction
 from src.gameplays.builtin import DEFAULT_GAMEPLAYS
 from src.llm.parser import normalize_tag_protocol, sanitize_narration
-from src.rulesets.contracts import NarrativeProfileRuntime, RunLifecycleRuntime
+from src.rulesets.contracts import (
+    LiveAdvancementPolicyRuntime,
+    NarrativeProfileRuntime,
+    RunLifecycleRuntime,
+)
 
 logger = logging.getLogger("trpg")
 
@@ -146,6 +150,12 @@ class GameLifecycle:
         # an unreadable slot cannot leave a half-built candidate.
         source_world_ref = content_binding.world_ref(source)
         source_book_refs = content_binding.book_refs(source)
+        try:
+            source_advancement = self._live_advancement_policy(source)
+        except Exception as exc:
+            raise RunInitializationError(
+                "RULESET_RUNTIME_INIT_FAILED", str(exc),
+            ) from exc
         candidate = await self.create_game(
             source.game_key,
             world_id=source.world_id,
@@ -230,6 +240,9 @@ class GameLifecycle:
                 candidate,
                 preserve_characters=preserve_players,
             )
+            # Initializing the run rebuilds the ruleset state, which is where
+            # the live advancement policy lives; put the table's choice back.
+            self._restore_live_advancement_policy(candidate, source_advancement)
         except Exception as exc:
             raise RunInitializationError(
                 "RULESET_RUNTIME_INIT_FAILED", str(exc),
@@ -293,27 +306,51 @@ class GameLifecycle:
         ]
         return "；".join(parts)[:NARRATIVE_LINE_CHARS].strip()
 
+    def _bound_ruleset_runtime(self, instance: GameInstance) -> Any:
+        """The runtime this save is bound to, or ``None`` (legacy / unregistered)."""
+        from src.engine.modules import ruleset_runtime
+
+        binding = dict(ruleset_runtime.binding(instance) or {})
+        runtime_id = str(binding.get("id") or "")
+        ruleset_registry = getattr(self.prompt, "ruleset_registry", None)
+        if not runtime_id or runtime_id == "core:legacy" or ruleset_registry is None:
+            return None
+        return ruleset_registry.get(
+            runtime_id,
+            minimum_version=int(binding.get("version", 1) or 1),
+        )
+
+    def _live_advancement_policy(self, instance: GameInstance) -> dict[str, str] | None:
+        """The ruleset-owned advancement policy of ``instance``; ``None`` if it has none."""
+        runtime = self._bound_ruleset_runtime(instance)
+        if not isinstance(runtime, LiveAdvancementPolicyRuntime):
+            return None
+        policy = runtime.live_advancement_policy(instance)
+        return {"mode": policy["mode"], "authority": policy["authority"]}
+
+    def _restore_live_advancement_policy(
+        self, candidate: GameInstance, policy: dict[str, str] | None,
+    ) -> None:
+        if policy is None:
+            return
+        runtime = self._bound_ruleset_runtime(candidate)
+        if isinstance(runtime, LiveAdvancementPolicyRuntime):
+            runtime.configure_live_advancement(
+                candidate, policy["mode"], policy["authority"],
+            )
+
     def _initialize_ruleset_run(
         self,
         candidate: GameInstance,
         *,
         preserve_characters: bool,
     ) -> None:
-        from src.engine.modules import ruleset_runtime
-
-        binding = dict(ruleset_runtime.binding(candidate) or {})
-        runtime_id = str(binding.get("id") or "")
-        ruleset_registry = getattr(self.prompt, "ruleset_registry", None)
-        if runtime_id and runtime_id != "core:legacy" and ruleset_registry is not None:
-            runtime = ruleset_registry.get(
-                runtime_id,
-                minimum_version=int(binding.get("version", 1) or 1),
+        runtime = self._bound_ruleset_runtime(candidate)
+        if isinstance(runtime, RunLifecycleRuntime):
+            runtime.initialize_new_run(
+                candidate,
+                preserve_characters=preserve_characters,
             )
-            if isinstance(runtime, RunLifecycleRuntime):
-                runtime.initialize_new_run(
-                    candidate,
-                    preserve_characters=preserve_characters,
-                )
 
     async def start_game(
         self,
