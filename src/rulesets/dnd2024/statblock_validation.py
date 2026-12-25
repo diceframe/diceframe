@@ -513,6 +513,11 @@ def _validate_enemy_actions(
         str(row.get("id") or "").lower(): row for row in raw
         if isinstance(row, dict) and str(row.get("kind") or "") == "save_action"
     }
+    # S0-MM14 C2：Multiattack 的施法替换项引用同档案的施法动作，同样先收全。
+    spellcasters = {
+        str(row.get("id") or "").lower(): row for row in raw
+        if isinstance(row, dict) and str(row.get("kind") or "") == "spellcasting"
+    }
     for action in raw:
         if not isinstance(action, dict):
             raise CombatIntentError(f"{label} action must be an object")
@@ -524,6 +529,7 @@ def _validate_enemy_actions(
         if kind == "multiattack":
             validate_multiattack_action(
                 action, f"{label} {action_id}", attack_ids, save_actions,
+                spellcasters=spellcasters,
             )
             continue
         if kind == "save_action":

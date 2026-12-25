@@ -925,8 +925,8 @@ def test_two_branches_that_share_a_first_word_still_get_distinct_labels() -> Non
     assert all(len(label) <= 32 for label in labels)
 
 
-def test_an_area_action_is_not_used_as_a_multiattack_part() -> None:
-    """区域动作当 part 时只有一个目标，打不出它的范围——不导入，并写明原因。"""
+def test_an_area_action_can_be_a_combo_part_settled_on_the_last_step() -> None:
+    """S0-MM14 C2：区域动作可以当 part——目标列表由意图的 `target_ids` 带入。"""
 
     record = _multiattack_record(
         "The probe makes two Claw attacks and uses Breath.",
@@ -936,8 +936,14 @@ def test_an_area_action_is_not_used_as_a_multiattack_part() -> None:
         "Dexterity Saving Throw: DC 15, each creature in a 15-foot Cone. "
         "Failure: 7 (2d6) Fire damage."
     )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
 
-    assert IMP.unmapped(record) == ["Multiattack (area action)"]
+    assert multi["combo"] == [
+        {"attack_id": "claw-0", "count": 2},
+        {"action_id": "save-0", "count": 1},
+    ]
+    assert IMP.unmapped(record) == []
 
 
 def test_an_action_that_changes_the_target_before_attacks_is_left_a_gap() -> None:
@@ -985,31 +991,176 @@ def _area_action_record(desc: str, attacks: list[str]) -> dict:
     return _record(actions=rows)
 
 
-@pytest.mark.parametrize(
-    ("desc", "attacks"),
-    [
-        (
-            "The probe makes three Spear attacks. It can replace one attack with "
-            "a use of Breath.",
-            ["Spear"],
-        ),
-        (
-            "The probe makes one Ram attack, one Bite attack, and one Claw attack. "
-            "It can replace the Claw attack with a use of Breath.",
-            ["Ram", "Bite", "Claw"],
-        ),
-    ],
-)
-def test_a_replace_with_an_area_action_is_left_unmapped(
-    desc: str, attacks: list[str],
-) -> None:
-    """区域动作当 part 时只有一个目标：替换分支也必须 fail-closed。"""
+def test_a_replace_with_an_area_action_keeps_the_replacement_branch() -> None:
+    """S0-MM14 C2：替换成区域动作不再整条丢；分支里是带区域声明的动作 part。"""
 
-    record = _area_action_record(desc, attacks)
+    record = _area_action_record(
+        "The probe makes three Spear attacks. It can replace one attack with "
+        "a use of Breath.",
+        ["Spear"],
+    )
     actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
 
-    assert not [row for row in actions if row["kind"] == "multiattack"]
-    assert IMP.unmapped(record) == ["Multiattack (area action)"]
+    assert [row["label"] for row in multi["choice"]] == [
+        "attacks_only", "replace_with_action",
+    ]
+    assert multi["choice"][1]["parts"] == [
+        {"attack_id": "spear-0", "count": 2},
+        {"action_id": "save-0", "count": 1},
+    ]
+    assert IMP.unmapped(record) == []
+
+
+def test_replacing_a_named_attack_with_an_area_action_drops_that_attack() -> None:
+    """"replace the Claw attack with a use of Fire Breath if available."（Chimera）"""
+
+    record = _area_action_record(
+        "The probe makes one Ram attack, one Bite attack, and one Claw attack. "
+        "It can replace the Claw attack with a use of Breath if available.",
+        ["Ram", "Bite", "Claw"],
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert multi["choice"][1]["parts"] == [
+        {"attack_id": "ram-0", "count": 1},
+        {"attack_id": "bite-0", "count": 1},
+        {"action_id": "save-0", "count": 1},
+    ]
+    assert IMP.unmapped(record) == []
+
+
+def _dragon_multiattack_record(desc: str, *, spells: list[str] | None = None) -> dict:
+    rows = [
+        {"name": name, "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +5, reach 5 ft. 5 (1d6 + 2) Piercing damage."}
+        for name in ("Rend", "Tail")
+    ]
+    rows.append({
+        "name": "Fire Breath", "action_type": "ACTION",
+        "desc": "Dexterity Saving Throw: DC 15, each creature in a 30-foot Cone. "
+                "Failure: 10 (3d6) Fire damage. Success: Half damage.",
+    })
+    if spells is not None:
+        rows.append({
+            "name": "Spellcasting", "action_type": "ACTION",
+            "desc": _spellcasting_desc(
+                "The dragon casts one of the following spells, using Charisma as "
+                "the spellcasting ability (spell save DC 15, +7 to hit with spell "
+                "attacks):",
+                "- **At Will:** " + ", ".join(spells),
+            ),
+        })
+    rows.append({"name": "Multiattack", "action_type": "ACTION", "desc": desc})
+    return _record(actions=rows)
+
+
+def test_a_replace_with_another_attack_becomes_a_choice_branch() -> None:
+    """Dragon Turtle："replace one attack with a Tail attack"。"""
+
+    record = _dragon_multiattack_record(
+        "The dragon makes three Rend attacks. It can replace one attack with a "
+        "Tail attack.",
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert [row["label"] for row in multi["choice"]] == [
+        "attacks_only", "replace_with_attack",
+    ]
+    assert multi["choice"][1]["parts"] == [
+        {"attack_id": "rend-0", "count": 2},
+        {"attack_id": "tail-0", "count": 1},
+    ]
+    assert IMP.unmapped(record) == []
+
+
+def test_replacing_two_attacks_with_a_breath_drops_two_attacks_once() -> None:
+    record = _dragon_multiattack_record(
+        "The dragon makes three Rend attacks. It can replace two attacks with a "
+        "use of Fire Breath.",
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert multi["choice"][1]["parts"] == [
+        {"attack_id": "rend-0", "count": 1},
+        {"action_id": "save-0", "count": 1},
+    ]
+    assert IMP.unmapped(record) == []
+
+
+def test_a_two_option_replacement_offers_one_branch_per_option() -> None:
+    record = _dragon_multiattack_record(
+        "The dragon makes three Rend attacks. It can replace one attack with a "
+        "use of (A) Fire Breath or (B) Spellcasting to cast Scorching Ray.",
+        spells=["Scorching Ray"],
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert [row["label"] for row in multi["choice"]] == [
+        "attacks_only", "replace_a", "replace_b",
+    ]
+    assert multi["choice"][1]["parts"] == [
+        {"attack_id": "rend-0", "count": 2},
+        {"action_id": "save-0", "count": 1},
+    ]
+    assert multi["choice"][2]["parts"] == [
+        {"attack_id": "rend-0", "count": 2},
+        {"action_id": "spellcasting", "spell_id": "scorching_ray", "count": 1},
+    ]
+    assert IMP.unmapped(record) == []
+
+
+def test_a_cast_replacement_keeps_the_slot_level_it_prints() -> None:
+    record = _dragon_multiattack_record(
+        "The dragon makes three Rend attacks. It can replace one attack with a "
+        "use of Spellcasting to cast Acid Arrow (level 3 version).",
+        spells=["Acid Arrow"],
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert multi["choice"][1]["parts"][-1] == {
+        "action_id": "spellcasting", "spell_id": "acid_arrow",
+        "slot_level": 3, "count": 1,
+    }
+    assert multi["choice"][1]["label"] == "replace_with_cast"
+    assert IMP.unmapped(record) == []
+
+
+def test_a_replacement_whose_alternative_cannot_be_parsed_is_left_a_gap() -> None:
+    for desc, spells in (
+        (
+            "The dragon makes three Rend attacks. It can replace one attack "
+            "with a use of (A) Fire Breath or (B) Weakening Breath.",
+            ["Scorching Ray"],
+        ),
+        (
+            "The dragon makes three Rend attacks. It can replace one attack "
+            "with a use of Spellcasting to cast Acid Arrow.",
+            ["Scorching Ray"],
+        ),
+        (
+            "The dragon makes three Rend attacks. It can replace one attack "
+            "with a use of Spellcasting.",
+            ["Scorching Ray"],
+        ),
+        (
+            "The dragon makes three Rend attacks. It can replace one attack "
+            "with a use of Spellcasting to cast Scorching Ray (level 0 version).",
+            ["Scorching Ray"],
+        ),
+    ):
+        record = _dragon_multiattack_record(desc, spells=spells)
+        actions = IMP.map_actions(
+            record["actions"], IMP.map_attacks(record["actions"]),
+        )
+
+        assert not [row for row in actions if row["kind"] == "multiattack"], desc
+        assert IMP.unmapped(record) == ["Multiattack"], desc
 
 
 def test_replace_any_attacks_with_an_action_is_left_unmapped() -> None:
@@ -1561,8 +1712,8 @@ def test_spellcasting_is_mapped_for_gaps_and_other_named_casts_stay_gaps() -> No
     assert IMP.unmapped({"name": "Fiend", "size": "Large", "actions": [hellfire]}) == [
         "Hellfire Spellcasting",
     ]
-    assert IMP.DEFAULT_CR_MAX == 5.0
-    assert IMP.CR_MAX == 5.0
+    assert IMP.DEFAULT_CR_MAX == 30.0
+    assert IMP.CR_MAX == 30.0
 
 # ---------------------------------------------------------------------------
 # S0-MM13: CR<=5 traits — passive closed set and generated ability_rules

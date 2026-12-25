@@ -34,7 +34,16 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 light_extra_attack_source,
     unarmed_option,
 )
+from .multiattack_parts import (
+    multiattack_action_targets,
+    multiattack_cast_targets,
+    multiattack_scope,
+)
 from .reaction_spells import effective_armor_class
+from .spellcasting_intent import (
+    spellcasting_cast_payload,
+    spellcasting_slot_level,
+)
 from .weapon_masteries import nick_active
 
 
@@ -118,6 +127,8 @@ class CombatAttackResolutionMixin:
         _sacred_weapon_bonus_value: Any
         _sacred_weapon_events: Any
         _spell_end_trigger_events: Any
+        _enemy_cast_part_events: Any
+        spells: Any
         catalog: Any
 
     @staticmethod
@@ -508,6 +519,8 @@ class CombatAttackResolutionMixin:
         # 的 per_turn/recharge 规则，后一段在同一批内必须看得到（见 ability_rules）。
         rule_ctx = AbilityRuleContext()
         parts = self._multiattack_parts(actor, action, intent)
+        # S0-MM14 C2：替换项自己的目标与施法几何；`target_id` 仍是攻击目标。
+        scope = multiattack_scope(intent)
         # 攻击上限只数攻击：动作型 part（S0-MM8f）不占攻击次数。
         total = sum(count for kind, _payload, count in parts if kind == "attack")
         target = self._actor_view(instance, combat, target_id)
@@ -533,10 +546,20 @@ class CombatAttackResolutionMixin:
         # Claw attacks"），由它买单；之后的第一击不能再从经济里扣第二次。
         action_paid = False
         for kind, payload, count in parts:
-            if kind == "action":
-                if target_hp <= 0:
-                    # 目标已经倒下：和攻击一样收尾，而不是对着尸体再掷一次豁免
-                    # （那会白烧日限、还会给尸体挂上条件）。
+            if kind in {"action", "cast"}:
+                if kind == "action":
+                    targets = multiattack_action_targets(scope, target_id)
+                else:
+                    targets = multiattack_cast_targets(
+                        scope, target_id, payload["entry"],
+                    )
+                # 目标在前面几击里已经倒下就不再对它结算；区域替换仍打到其余
+                # 活着的目标，一个都不剩才按目标已倒收尾（不白烧日限/充能）。
+                alive_targets = [
+                    item for item in targets
+                    if not (item == target_id and target_hp <= 0)
+                ]
+                if not alive_targets:
                     events.append({
                         "type": "dnd2024.multiattack.truncated",
                         "actor_id": actor_id, "action_id": str(action.get("id") or ""),
@@ -552,10 +575,16 @@ class CombatAttackResolutionMixin:
                         attacks_per_action=total,
                     ))
                     action_paid = True
-                part_events = self._multiattack_action_part_events(
-                    instance, working_combat, payload, actor_id, target_id,
-                    int(count), rng, used_this_batch, rule_ctx,
-                )
+                if kind == "action":
+                    part_events = self._multiattack_action_part_events(
+                        instance, working_combat, payload, actor_id,
+                        alive_targets, int(count), rng, used_this_batch, rule_ctx,
+                    )
+                else:
+                    part_events = self._multiattack_cast_part_events(
+                        instance, working_combat, payload, actor_id,
+                        alive_targets, scope, rng, used_this_batch,
+                    )
                 self._stamp_check_roll_ids(part_events, roll_seq)
                 events.extend(part_events)
                 target_hp, target_temp_hp = _apply_damage_events(
@@ -665,7 +694,7 @@ class CombatAttackResolutionMixin:
 
     def _multiattack_action_part_events(
         self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
-        actor_id: str, target_id: str, count: int, rng: Any,
+        actor_id: str, target_ids: list[str], count: int, rng: Any,
         used_this_batch: dict[str, int], rule_ctx: Any = None,
     ) -> list[dict[str, Any]]:
         """One save action inside a Multiattack ("makes two Claws and uses X").
@@ -673,6 +702,10 @@ class CombatAttackResolutionMixin:
         The action is already bought by the Multiattack, so nothing spends an
         action here; the usage ledger is still charged, because "uses Roar" that
         is 3/Day must read as spent.
+
+        S0-MM14 C2: an area action part settles every listed living target per
+        use (each rolls its own save); the allowance is still charged once per
+        use.  Targets that fell to earlier parts of this batch are dropped.
 
         An action that has run out is **skipped, not fatal**: SRD prints
         "The sphinx makes two Claw attacks and uses Roar." without any
@@ -685,9 +718,12 @@ class CombatAttackResolutionMixin:
         produced: list[dict[str, Any]] = []
         action_id = str(action.get("id") or "")
         actor = self._actor_view(instance, combat, actor_id)
-        target = self._actor_view(instance, combat, target_id)
-        target_hp = int(target["hp"])
-        target_temp_hp = int(target.get("temp_hp", 0) or 0)
+        target_hp: dict[str, int] = {}
+        target_temp_hp: dict[str, int] = {}
+        for item in target_ids:
+            target = self._actor_view(instance, combat, item)
+            target_hp[item] = int(target["hp"])
+            target_temp_hp[item] = int(target.get("temp_hp", 0) or 0)
         raw_limits = action.get("usage_limits")
         limits: dict[str, Any] = raw_limits if isinstance(raw_limits, dict) else {}
         for _ in range(max(count, 1)):
@@ -707,27 +743,35 @@ class CombatAttackResolutionMixin:
                 "action_id": action_id,
                 "usage_limits": deepcopy(action.get("usage_limits")),
             })
-            self._settle_save_action_for_target(
-                instance, combat, action, action_id, actor_id, target_id, produced, rng,
-                rule_ctx,
-            )
+            living = [item for item in target_ids if target_hp.get(item, 0) > 0]
+            pending = False
+            ended = False
+            for index, item in enumerate(living):
+                if self._settle_save_action_for_target(
+                    instance, combat, action, action_id, actor_id, item,
+                    produced, rng, rule_ctx,
+                    remaining_target_ids=living[index + 1:],
+                ):
+                    pending = True
+                    break
+                if any(
+                    event.get("type") == "dnd2024.combat.ended"
+                    for event in produced[start:]
+                ):
+                    ended = True
+                    break
             resolved = produced[start:]
-            target_hp, target_temp_hp = _apply_damage_events(
-                resolved, target_id, target_hp, target_temp_hp,
-            )
-            if any(
-                event.get("type") == "dnd2024.decision.pending"
-                for event in resolved
-            ):
+            for item in target_ids:
+                target_hp[item], target_temp_hp[item] = _apply_damage_events(
+                    resolved, item, target_hp[item], target_temp_hp[item],
+                )
+            if pending:
                 # 未决窗口不能在它答完之前继续掷豁免：剩余次数到此为止。
                 break
-            if any(
-                event.get("type") == "dnd2024.combat.ended"
-                for event in resolved
-            ):
+            if ended:
                 break
-            if target_hp <= 0:
-                # count=2 的第一段已经打倒目标：第二段不再对着尸体掷豁免，
+            if all(target_hp.get(item, 0) <= 0 for item in target_ids):
+                # count=2 的第一段已经打倒全部目标：第二段不再对着尸体掷豁免，
                 # 也不能再烧一次日限。
                 produced.append({
                     "type": "dnd2024.multiattack.part_skipped",
@@ -736,6 +780,58 @@ class CombatAttackResolutionMixin:
                 })
                 break
         return produced
+
+    def _multiattack_cast_part_events(
+        self, instance: Any, combat: dict[str, Any], payload: dict[str, Any],
+        actor_id: str, target_ids: list[str], scope: dict[str, Any], rng: Any,
+        used_this_batch: dict[str, int],
+    ) -> list[dict[str, Any]]:
+        """One fixed cast from a Multiattack replacement branch (S0-MM14 C2).
+
+        The Multiattack already paid for the action, so the shared stat-block
+        cast tail only charges usage and settles the spell.  An exhausted
+        spellcasting action or per-spell allowance is skipped with a ledger
+        event, matching how an exhausted save-action part is handled.
+        """
+
+        action = payload["action"]
+        entry = payload["entry"]
+        spell_id = str(payload["spell_id"])
+        action_id = str(action.get("id") or "")
+        actor = self._actor_view(instance, combat, actor_id)
+        raw_limits = action.get("usage_limits")
+        limits: dict[str, Any] = raw_limits if isinstance(raw_limits, dict) else {}
+        if not self._action_still_available(actor, action_id, limits, used_this_batch):
+            return [{
+                "type": "dnd2024.multiattack.part_skipped",
+                "actor_id": actor_id, "action_id": action_id,
+                "reason": "usage_exhausted",
+            }]
+        spell_key = f"{action_id}:{spell_id}"
+        entry_limits = entry.get("usage_limits")
+        if isinstance(entry_limits, dict) and not self._action_still_available(
+            actor, spell_key, entry_limits, used_this_batch,
+        ):
+            return [{
+                "type": "dnd2024.multiattack.part_skipped",
+                "actor_id": actor_id, "action_id": action_id,
+                "reason": "usage_exhausted",
+            }]
+        used_this_batch[action_id] = used_this_batch.get(action_id, 0) + 1
+        used_this_batch[spell_key] = used_this_batch.get(spell_key, 0) + 1
+        spell = self.spells.get(f"spell:{spell_id}")
+        slot_level = (
+            spellcasting_slot_level(entry, spell)
+            if isinstance(spell, dict) else None
+        )
+        if slot_level is None:
+            raise CombatIntentError("this spellcasting entry has no valid slot level")
+        return self._enemy_cast_part_events(
+            instance, combat, actor_id=actor_id, action=action,
+            action_id=action_id, spell_id=spell_id, entry=entry,
+            slot_level=slot_level, payload=spellcasting_cast_payload(scope),
+            target_ids=target_ids, rng=rng,
+        )
 
     def _action_still_available(
         self, actor: dict[str, Any], action_id: str,

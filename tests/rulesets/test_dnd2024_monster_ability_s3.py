@@ -184,14 +184,14 @@ def test_defaults_do_not_count_toward_the_twenty_rule_limit() -> None:
     assert "ability_rules must list 0 to 20 entries" in str(caught.value)
 
 
-def test_srd_trait_case_set_covers_all_33_monsters() -> None:
+def test_srd_trait_case_set_covers_all_37_monsters() -> None:
     counts = Counter(
         trait for _monster_id, trait_ids, _record in SRD_TRAIT_CASES
         for trait in trait_ids
     )
-    # S0-MM14 之后 unicorn 转正（魔抗 +1）→ 33 只。
-    assert len(SRD_TRAIT_CASES) == 33
-    assert counts == {"pack_tactics": 18, "flyby": 7, "magic_resistance": 8}
+    # S0-MM14 C2 后 CR6+ 的成龙入目录（魔抗 +4）→ 37 只。
+    assert len(SRD_TRAIT_CASES) == 37
+    assert counts == {"pack_tactics": 18, "flyby": 7, "magic_resistance": 12}
     assert all("ability_rules" not in record for _i, _t, record in SRD_TRAIT_CASES)
 
 

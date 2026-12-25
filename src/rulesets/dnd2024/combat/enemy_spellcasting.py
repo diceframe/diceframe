@@ -62,6 +62,30 @@ class CombatEnemySpellcastingMixin:
                 "type": "dnd2024.action.spent", "actor_id": actor_id,
                 "resource": self._spend_action_resource(combat, cost), "amount": 1,
             },
+        ]
+        events.extend(self._enemy_cast_part_events(
+            instance, combat, actor_id=actor_id, action=action,
+            action_id=action_id, spell_id=spell_id, entry=entry,
+            slot_level=slot_level, payload=spellcasting_cast_payload(intent),
+            target_ids=spellcasting_target_ids(intent), rng=rng,
+        ))
+        return events
+
+    def _enemy_cast_part_events(
+        self, instance: Any, combat: dict[str, Any], *, actor_id: str,
+        action: Mapping[str, Any], action_id: str, spell_id: str,
+        entry: Mapping[str, Any], slot_level: int,
+        payload: Mapping[str, Any], target_ids: list[str], rng: Any,
+    ) -> list[dict[str, Any]]:
+        """One stat-block cast without paying for the action.
+
+        Charges the usage ledger (the spellcasting action plus a per-spell
+        allowance when the listing has one) and settles the spell with the
+        printed numbers.  A Multiattack cast part shares this tail because the
+        Multiattack already bought the action.
+        """
+
+        events: list[dict[str, Any]] = [
             {
                 "type": "dnd2024.action.used", "actor_id": actor_id,
                 "action_id": action_id,
@@ -82,15 +106,15 @@ class CombatEnemySpellcastingMixin:
             cast_fixed["save_dc"] = int(action["save_dc"])
         if action.get("attack_bonus") is not None:
             cast_fixed["attack_bonus"] = int(action["attack_bonus"])
-        target_ids = spellcasting_target_ids(intent)
-        if str(entry.get("target_scope") or "") == "self" and not target_ids:
-            target_ids = [actor_id]
+        resolved_targets = list(target_ids)
+        if str(entry.get("target_scope") or "") == "self" and not resolved_targets:
+            resolved_targets = [actor_id]
         child: dict[str, Any] = {
             "type": "cast_spell", "actor_id": actor_id,
             "spell_ref": f"spell:{spell_id}", "slot_level": int(slot_level),
         }
-        child.update(spellcasting_cast_payload(intent))
-        child["target_ids"] = target_ids
+        child.update(payload)
+        child["target_ids"] = resolved_targets
         spell_events = self._spell_events(
             instance, combat, child, rng, pay_cost=False, cast_fixed=cast_fixed,
         )

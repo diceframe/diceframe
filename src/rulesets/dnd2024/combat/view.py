@@ -63,6 +63,7 @@ from .primitives import (
     player_actor as _player_actor,
     resolve_attack_ref,
 )
+from .multiattack_parts import expand_multiattack_parts
 from .projected_actors import apply_projected_actor, attach_legendary_action_state
 from .targeting import takes_chosen_targets
 
@@ -1085,102 +1086,13 @@ class CombatViewMixin(CombatFormViewMixin):
     ) -> list[tuple[str, dict[str, Any], int]]:
         """Expand a Multiattack action into ``(kind, payload, count)`` rows.
 
-        Three shapes, one expansion: ``repeat`` is a single part, ``combo`` is
-        the list, ``choice`` is the branch the intent names.  Every reference is
-        resolved **inside this creature's own lists** — a Multiattack that named
-        another monster's attack would silently borrow its numbers.
-
-        S0-MM8f: a part may name one of the creature's own save actions instead
-        of an attack ("makes two Pincer attacks and uses Paralyzing Tentacles").
-        ``kind`` is therefore ``"attack"`` or ``"action"``; the count belongs to
-        that one entry either way.
+        The declaration grammar lives in ``multiattack_parts.expand``; the
+        intent only contributes the chosen branch or the pool sequence.
         """
 
-        if intent.get("sequence") is not None and not isinstance(action.get("pool"), dict):
-            # 只有池形状按顺序结算。别的形状带 sequence 说明客户端对形状理解
-            # 错了，静默忽略会让它以为顺序生效了。
-            raise CombatIntentError("only a pool multiattack takes a sequence")
-        raw_parts: list[dict[str, Any]] = []
-        repeat = action.get("repeat")
-        if isinstance(repeat, dict):
-            raw_parts = [repeat]
-        elif isinstance(action.get("combo"), list):
-            raw_parts = list(action["combo"])
-        elif isinstance(action.get("pool"), dict):
-            # S0-MM5：池由意图里的 `sequence` 决定顺序与次数。校验放在这里，
-            # 因为校验与结算都从同一个展开点读它——两处各写一遍必然分叉。
-            pool = action["pool"]
-            allowed = [str(item) for item in pool.get("attacks") or []]
-            sequence = intent.get("sequence")
-            if not isinstance(sequence, list) or not sequence:
-                raise CombatIntentError("this multiattack needs a sequence of attacks")
-            wanted = int(pool.get("count") or 0)
-            if len(sequence) != wanted:
-                raise CombatIntentError(
-                    f"this multiattack needs exactly {wanted} attacks in its sequence"
-                )
-            picked = [str(item) for item in sequence]
-            for attack_id in picked:
-                if attack_id not in allowed:
-                    raise CombatIntentError(
-                        "this multiattack sequence names an attack outside the pool"
-                    )
-            for row in pool.get("at_least") or []:
-                need = int(row.get("count") or 0)
-                if picked.count(str(row.get("attack_id"))) < need:
-                    raise CombatIntentError(
-                        "this multiattack sequence does not meet the at_least rule"
-                    )
-            for row in pool.get("at_most") or []:
-                room = int(row.get("count") or 0)
-                if picked.count(str(row.get("attack_id"))) > room:
-                    raise CombatIntentError(
-                        "this multiattack sequence breaks the at_most rule"
-                    )
-            # 相邻同名合并成 (attack, count)：下游只认识"打几次什么"。
-            raw_parts = []
-            for attack_id in picked:
-                if raw_parts and raw_parts[-1]["attack_id"] == attack_id:
-                    raw_parts[-1]["count"] += 1
-                else:
-                    raw_parts.append({"attack_id": attack_id, "count": 1})
-        elif isinstance(action.get("choice"), list):
-            wanted = str(intent.get("choice") or "")
-            branch = next(
-                (
-                    row for row in action["choice"]
-                    if isinstance(row, dict) and str(row.get("label") or "") == wanted
-                ),
-                None,
-            )
-            if branch is None:
-                raise CombatIntentError("this multiattack has no such branch")
-            raw_parts = list(branch.get("parts") or [])
-        attacks = [item for item in actor.get("attacks") or [] if isinstance(item, dict)]
-        declared = {
-            str(row.get("id") or ""): row
-            for row in actor.get("actions") or [] if isinstance(row, dict)
-        }
-        resolved: list[tuple[str, dict[str, Any], int]] = []
-        for part in raw_parts:
-            named_action = str(part.get("action_id") or "")
-            if named_action:
-                entry = declared.get(named_action)
-                if entry is None or str(entry.get("kind") or "") != "save_action":
-                    raise CombatIntentError(
-                        f"multiattack names a save action this creature does not have: "
-                        f"{named_action}"
-                    )
-                resolved.append(("action", deepcopy(entry), int(part.get("count") or 1)))
-                continue
-            attack = resolve_attack_ref(attacks, str(part.get("attack_id") or ""))
-            if attack is None:
-                raise CombatIntentError(
-                    f"multiattack names an attack this creature does not have: "
-                    f"{part.get('attack_id')}"
-                )
-            resolved.append(("attack", deepcopy(attack), int(part.get("count") or 0)))
-        return resolved
+        return expand_multiattack_parts(
+            actor, action, intent.get("choice"), intent.get("sequence"),
+        )
 
     @staticmethod
     def _feature_character(actor: dict[str, Any]) -> dict[str, Any]:
