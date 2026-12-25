@@ -114,6 +114,7 @@ class CombatHeroicInspirationMixin:
         _actor_view_from_data: Any
         _apply_effect_items: Any
         _attack_check_window_offer: Any
+        _condition_realignment_events: Any
         _consume_attack_conditions: Any
         _consume_save_markers: Any
         _damage_instance_event: Any
@@ -123,6 +124,7 @@ class CombatHeroicInspirationMixin:
         _destroy_check_events: Any
         _distance: Any
         _failed_attack_window_offer: Any
+        _logical_minutes: Any
         _fresh_economy: Any
         _heroic_superior_inspiration_refills: Any
         _ability_damage_events: Any
