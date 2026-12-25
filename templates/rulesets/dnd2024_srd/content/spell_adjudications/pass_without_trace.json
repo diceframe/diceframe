@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "pass_without_trace",
+  "source_ref": "srd-5.2.1:p151:pass_without_trace",
+  "automation_level": "guided",
+  "spell": "pass_without_trace",
+  "hint": "The veil is active. Note who travels under it and reply with any hiding, tracking, or notice consequence the table asks about.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "caster.long_effect",
+      "target": "caster",
+      "id": "pass_without_trace",
+      "value": {
+        "detail": {},
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

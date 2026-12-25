@@ -134,7 +134,7 @@ def test_ritual_adept_keeps_book_rituals_ritual_only(
 
     row = _spell_row(engine.available_intents(instance, "gm"), "spell:detect_magic")
 
-    assert row["mode"] == "narrative"
+    assert row["mode"] == "adjudication"
     assert row["available_slot_levels"] == [0]
     assert row["ritual"] is True and row["ritual_only"] is True
 
@@ -145,7 +145,7 @@ def test_prepared_ritual_offers_slot_and_ritual_routes(bundle) -> None:
 
     row = _spell_row(engine.available_intents(instance, "gm"), "spell:alarm")
 
-    assert row["mode"] == "narrative"
+    assert row["mode"] == "adjudication"
     assert row["ritual"] is True and row["ritual_only"] is False
     assert 0 in row["available_slot_levels"]
     assert any(level >= 1 for level in row["available_slot_levels"])
@@ -162,11 +162,14 @@ def test_find_the_path_is_offered_with_a_one_day_ceiling(
     )
     engine, instance = field._setup(bundle, wizard)
 
-    row = _spell_row(engine.available_intents(instance, "gm"), "spell:find_the_path")
-
-    assert row["mode"] == "narrative"
-    assert 6 in row["available_slot_levels"]
     assert minutes_for_narrative(engine.spells.get("spell:find_the_path")) == 1440
+    # find_the_path is an old NARR candidate, not in the OPEN-S1 first batch.
+    rows = [
+        row for action in engine.available_intents(instance, "gm")
+        if action.get("type") == "cast_spell"
+        for row in action.get("spells") or []
+    ]
+    assert not any(row["spell_ref"] == "spell:find_the_path" for row in rows)
 
 
 def test_until_dispelled_spell_casts_without_a_deadline(
@@ -189,7 +192,8 @@ def test_until_dispelled_spell_casts_without_a_deadline(
     assert resolved["ok"] is True, resolved
     events = field._apply(engine, instance, resolved)
     assert not [event for event in events if "expires_at_minute" in event]
-    assert field._of_type(events, "dnd2024.spell.narrative")
+    assert field._of_type(events, "dnd2024.spell.adjudication.requested")
+    assert field._of_type(events, "dnd2024.scene.fact_set")[0]["value"].get("expires_at_minute") is None
 
 
 def test_material_flags_follow_the_material_text(bundle) -> None:

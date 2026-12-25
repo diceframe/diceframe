@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "divination"
+  },
+  "fields": {
+    "hint": "Answer the question about an event within the next 7 days with a truthful short reply, riddle, or phrase as the table prefers."
+  }
+}

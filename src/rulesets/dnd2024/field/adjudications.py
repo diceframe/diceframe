@@ -1,0 +1,565 @@
+"""Open-cast adjudication settlement, reducer, material advisory and GM reply.
+
+A spell declaration's ``parts`` are settled in one cast batch:
+
+* ``auto_fact`` parts become scene facts / long effects during settlement;
+* an optional ``gm_text`` part leaves one pending free-text request that the
+  GM resolves through ``spell.adjudication.resolve``.
+
+Nothing here defers costs: slot / action / concentration / clock / auto facts
+are already paid before the request exists, and a GM reply never costs, refunds
+or rewrites state other than the reply text and status.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from collections import Counter
+from collections.abc import Mapping
+from copy import deepcopy
+from typing import Any
+
+from src.rulesets.events import EventBatchError
+
+from ..combat.primitives import CombatIntentError
+from ..spells.casting import spell_caster, spell_cost_events
+from ..spells.feat_spells import concentration_holder
+from .expiry import minutes_for_narrative, narrative_is_permanent
+from .facts_schema import DEFAULT_SCENE_ID
+from .refs import DeclarationRefError, validate_declaration_refs
+
+REQUESTED_EVENT = "dnd2024.spell.adjudication.requested"
+RESOLVED_EVENT = "dnd2024.spell.adjudication.resolved"
+RESOLVE_INTENT_TYPE = "spell.adjudication.resolve"
+MAX_PENDING = 50
+MAX_RESOLVED = 20
+MAX_TEXT = 2000
+MAX_REASON = 200
+
+_MATERIAL_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "worth", "which", "spell", "consumes",
+    "consumed", "some", "that", "this", "other", "from", "into", "each",
+    "your", "you", "are", "can", "not", "any", "one", "used", "using",
+    "must", "value", "total", "plus", "such", "than", "or", "of", "a",
+    "an", "at", "least", "is", "it", "to", "in", "on",
+})
+
+
+class AdjudicationRefusal(Exception):
+    """A stable-code refusal for adjudication validation / resolution."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _record_map(state: Mapping[str, Any]) -> dict[str, Any]:
+    raw = state.get("adjudications")
+    return raw if isinstance(raw, dict) else {}
+
+
+def pending_count(state: Mapping[str, Any]) -> int:
+    records = _record_map(state)
+    return sum(
+        1 for item in records.values()
+        if isinstance(item, Mapping) and str(item.get("status") or "") == "pending"
+    )
+
+
+def has_gm_text(entry: Mapping[str, Any]) -> bool:
+    return any(
+        isinstance(part, Mapping) and part.get("kind") == "gm_text"
+        for part in entry.get("parts") or ()
+    )
+
+
+def adjudication_id_for(intent_id: str, spell_ref: str) -> str:
+    digest = hashlib.sha256(f"{intent_id}|{spell_ref}".encode("utf-8")).hexdigest()
+    return f"sa_{digest[:16]}"
+
+
+def _declarations(entry: Mapping[str, Any], intent: Mapping[str, Any]) -> list[dict[str, Any]]:
+    targets = entry.get("targets") or {}
+    required = bool(targets.get("required"))
+    limit = int(targets.get("max") or 1)
+    raw = intent.get("declarations")
+    if not required:
+        if raw not in (None, []):
+            raise AdjudicationRefusal(
+                "adjudication_declarations_not_allowed",
+                "this spell does not accept target declarations",
+            )
+        return []
+    if raw is None or (isinstance(raw, (list, tuple)) and not raw):
+        raise AdjudicationRefusal(
+            "adjudication_declarations_required",
+            "this spell requires at least one target declaration",
+        )
+    try:
+        rows = validate_declaration_refs(raw, limit=limit)
+    except DeclarationRefError as exc:
+        raise AdjudicationRefusal(exc.code, str(exc)) from None
+    if not rows:
+        raise AdjudicationRefusal(
+            "adjudication_declarations_required",
+            "this spell requires at least one target declaration",
+        )
+    return rows
+
+
+def cast_declarations(entry: Mapping[str, Any], intent: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Validate and normalize the target declarations of an adjudication cast."""
+
+    return _declarations(entry, intent)
+
+
+def validate_adjudication_cast(
+    state: Mapping[str, Any], entry: Mapping[str, Any], intent: Mapping[str, Any],
+) -> None:
+    """Validate a cast for an adjudication spell before any state changes."""
+
+    _declarations(entry, intent)
+    if has_gm_text(entry) and pending_count(state) >= MAX_PENDING:
+        raise AdjudicationRefusal(
+            "adjudications_full",
+            "too many adjudications are waiting for the GM",
+        )
+
+
+# ---------------------------------------------------------------------------
+# material advisory (never blocking)
+# ---------------------------------------------------------------------------
+
+
+def _material_keywords(material_text: str) -> list[str]:
+    words = re.findall(r"[a-z]{3,}", material_text.lower())
+    return [word for word in words if word not in _MATERIAL_STOPWORDS]
+
+
+def _collect_owned(
+    engine: Any, instance: Any, actor_id: str,
+) -> tuple[list[str], set[str]]:
+    texts: list[str] = []
+    types: set[str] = set()
+
+    def add_row(row: Any) -> None:
+        if isinstance(row, Mapping):
+            for key in ("name", "item_ref", "base_item_ref", "type", "item_type"):
+                value = row.get(key)
+                if isinstance(value, str) and value.strip():
+                    texts.append(value.strip().lower())
+            raw_type = row.get("type") or row.get("item_type")
+            if isinstance(raw_type, str) and raw_type.strip():
+                types.add(raw_type.strip().lower())
+        elif isinstance(row, str) and row.strip():
+            texts.append(row.strip().lower())
+
+    def add_rows(rows: Any) -> None:
+        if isinstance(rows, list):
+            for row in rows:
+                add_row(row)
+        elif isinstance(rows, Mapping):
+            for key in ("item_refs", "items", "item_grants"):
+                add_rows(rows.get(key))
+
+    if actor_id.startswith("player:"):
+        uid = actor_id.split(":", 1)[1]
+        sheet = instance.get_character_sheet(uid) if uid in instance.players else None
+        if isinstance(sheet, Mapping):
+            add_rows(sheet.get("equipment"))
+            add_rows(sheet.get("inventory"))
+            nested = sheet.get("ruleset_character")
+            if isinstance(nested, Mapping):
+                add_rows(nested.get("equipment"))
+                add_rows(nested.get("inventory"))
+    canonical = engine._canonical_for_actor(instance, actor_id) or {}
+    if isinstance(canonical, Mapping):
+        add_rows(canonical.get("equipment"))
+        add_rows(canonical.get("inventory"))
+    return texts, types
+
+
+def material_check(
+    engine: Any, instance: Any, actor_id: str, spell: Mapping[str, Any],
+) -> str:
+    """Advisory only: ok if the character plausibly carries the components."""
+
+    components = [str(item) for item in (spell.get("components") or [])]
+    if "M" not in components:
+        return "ok"
+    texts, types = _collect_owned(engine, instance, actor_id)
+    if not texts:
+        return "needs_gm"
+    joined = " ".join(texts)
+    has_focus = (
+        "focus" in types
+        or any(
+            "focus" in text or "component_pouch" in text or "component pouch" in text
+            for text in texts
+        )
+    )
+    expensive = bool(spell.get("material_cost_specified")) or bool(
+        spell.get("material_consumed")
+    )
+    if not expensive and has_focus:
+        return "ok"
+    keywords = _material_keywords(str(spell.get("material_text") or ""))
+    if keywords and any(word in joined for word in keywords):
+        return "ok"
+    return "needs_gm"
+
+
+# ---------------------------------------------------------------------------
+# settlement events
+# ---------------------------------------------------------------------------
+
+
+def _long_effect_actor_id(
+    part: Mapping[str, Any], actor_id: str, target_ids: list[str],
+) -> str:
+    if str(part.get("slot") or "") == "caster.long_effect":
+        return actor_id
+    for target_id in target_ids:
+        if target_id.startswith(("player:", "companion:")):
+            return target_id
+    raise CombatIntentError("target.long_effect requires an explicit target actor")
+
+
+def adjudication_effect_events(
+    engine: Any, instance: Any, intent: Mapping[str, Any],
+    *, actor_id: str, spell_ref: str, spell: Mapping[str, Any],
+    entry: Mapping[str, Any], slot_level: int, target_ids: list[str],
+    adjudication_id: str, now_minute: int, clock_offset_minutes: int,
+) -> list[dict[str, Any]]:
+    """The auto-fact events followed by the optional GM free-text request."""
+
+    spell_id = spell_ref.removeprefix("spell:")
+    declarations = cast_declarations(entry, intent)
+    events: list[dict[str, Any]] = []
+    auto_summary: list[dict[str, Any]] = []
+    for index, part in enumerate(entry.get("parts") or ()):
+        if not isinstance(part, Mapping) or part.get("kind") != "auto_fact":
+            continue
+        slot = str(part.get("slot") or "")
+        target = str(part.get("target") or "")
+        fact_id = str(part.get("id") or "")
+        value = deepcopy(dict(part.get("value") or {}))
+        duration_from = value.pop("duration_from", None)
+        minutes = minutes_for_narrative(dict(spell)) if duration_from == "catalog" else None
+        deadline = (
+            now_minute + int(clock_offset_minutes) + int(minutes)
+            if minutes is not None else None
+        )
+        if slot == "scene.light_sources":
+            label = value.get("label") or str(spell.get("name") or spell_id)
+            row: dict[str, Any] = {
+                "id": fact_id,
+                "label": str(label),
+                "radius_ft": int(value.get("radius_ft") or 0),
+                "level": str(value.get("level") or ""),
+                "ref": str(value.get("ref") or f"spell:{spell_id}"),
+                "visibility": "public",
+            }
+            if deadline is not None:
+                row["expires_at_minute"] = deadline
+            events.append({
+                "type": "dnd2024.scene.fact_set",
+                "scene_id": DEFAULT_SCENE_ID,
+                "fact_kind": "light_sources",
+                "fact_id": fact_id,
+                "value": row,
+                "label": "",
+                "visibility": "public",
+            })
+            auto_summary.append({
+                "slot": slot, "target": target, "id": fact_id, "fact_id": fact_id,
+            })
+        elif slot == "scene.ambient_light":
+            visibility = str(value.get("visibility") or "public")
+            events.append({
+                "type": "dnd2024.scene.fact_set",
+                "scene_id": DEFAULT_SCENE_ID,
+                "fact_kind": "ambient_light",
+                "fact_id": "",
+                "value": {"level": str(value.get("level") or ""), "visibility": visibility},
+                "label": "",
+                "visibility": visibility,
+            })
+            auto_summary.append({
+                "slot": slot, "target": target, "id": fact_id, "fact_id": "",
+            })
+        else:
+            effect_actor_id = _long_effect_actor_id(part, actor_id, list(target_ids))
+            effect_id = f"{adjudication_id}:{index}"
+            long_visibility = value.get("visibility")
+            payload: dict[str, Any] = {
+                "expires_at": deadline,
+                "detail": deepcopy(value.get("detail") or {}),
+                "source": {
+                    "type": "spell", "ref": spell_ref,
+                    "adjudication_id": adjudication_id,
+                },
+                "kind": "spell",
+            }
+            if deadline is None:
+                payload["duration"] = (
+                    "until_dispelled" if duration_from == "catalog" else "permanent"
+                )
+            if long_visibility in {"public", "gm"}:
+                payload["visibility"] = str(long_visibility)
+            events.append({
+                "type": "dnd2024.long_effect.applied",
+                "actor_id": effect_actor_id,
+                "effect_id": effect_id,
+                "effect": payload,
+            })
+            auto_summary.append({
+                "slot": slot, "target": target, "id": fact_id,
+                "fact_id": effect_id,
+            })
+
+    if has_gm_text(entry):
+        events.append({
+            "type": REQUESTED_EVENT,
+            "adjudication_id": adjudication_id,
+            "actor_id": actor_id,
+            "spell_ref": spell_ref,
+            "slot_level": int(slot_level),
+            "ritual": bool(intent.get("ritual")),
+            "target_ids": list(target_ids),
+            "declarations": declarations,
+            "auto_facts": auto_summary,
+            "material_check": material_check(engine, instance, actor_id, spell),
+            "created_at_minute": now_minute + int(clock_offset_minutes),
+        })
+    return events
+
+
+def adjudication_cast_events(
+    engine: Any, instance: Any, combat: Mapping[str, Any], intent: Mapping[str, Any],
+    *, spell_ref: str, spell: Mapping[str, Any], entry: Mapping[str, Any],
+    slot_level: int, target_ids: list[str], clock_offset_minutes: int,
+    actor_id: str, adjudication_id: str,
+) -> list[dict[str, Any]]:
+    """Settle one adjudication cast: cost, concentration, cast, auto facts, request."""
+
+    actor_view = engine._actor_view(instance, combat, actor_id)
+    now_minute = int(engine._logical_minutes(instance))
+    ritual = bool(intent.get("ritual"))
+    events: list[dict[str, Any]] = []
+    if not ritual:
+        caster = spell_caster(actor_view, spell_ref)
+        events.extend(spell_cost_events(caster, spell, int(slot_level)))
+    if bool(spell.get("concentration")):
+        canonical = deepcopy(engine._canonical_for_actor(instance, actor_id))
+        if concentration_holder(canonical).get("concentration"):
+            events.append({
+                "type": "dnd2024.concentration.ended", "actor_id": actor_id,
+                "reason": "new_concentration_spell",
+            })
+        started: dict[str, Any] = {
+            "type": "dnd2024.concentration.started", "actor_id": actor_id,
+            "spell_ref": spell_ref, "target_ids": list(target_ids),
+        }
+        minutes = minutes_for_narrative(dict(spell))
+        if minutes is None:
+            if not narrative_is_permanent(dict(spell)):
+                raise CombatIntentError("concentration has no world-clock duration")
+        else:
+            started["expires_at_minute"] = (
+                now_minute + int(clock_offset_minutes) + int(minutes)
+            )
+        events.append(started)
+    cast_event: dict[str, Any] = {
+        "type": "dnd2024.spell.cast", "actor_id": actor_id,
+        "spell_ref": spell_ref, "slot_level": int(slot_level),
+        "target_ids": list(target_ids), "context": "field",
+        "adjudication_id": adjudication_id,
+    }
+    if ritual:
+        cast_event["ritual"] = True
+    events.append(cast_event)
+    events.extend(adjudication_effect_events(
+        engine, instance, intent,
+        actor_id=actor_id, spell_ref=spell_ref, spell=spell, entry=entry,
+        slot_level=int(slot_level), target_ids=list(target_ids),
+        adjudication_id=adjudication_id,
+        now_minute=now_minute, clock_offset_minutes=int(clock_offset_minutes),
+    ))
+    return events
+
+
+# ---------------------------------------------------------------------------
+# GM resolve intent
+# ---------------------------------------------------------------------------
+
+
+def _resolve_request(
+    instance: Any, state: Mapping[str, Any], intent: Any,
+) -> tuple[dict[str, Any], str]:
+    if not isinstance(intent, Mapping):
+        raise AdjudicationRefusal("INVALID_INTENT", "intent must be an object")
+    intent_id = str(intent.get("intent_id") or "").strip()
+    if not intent_id or len(intent_id) > 120:
+        raise AdjudicationRefusal(
+            "INVALID_INTENT", "intent_id is required and must be at most 120 characters"
+        )
+    expected = intent.get("expected_version")
+    if isinstance(expected, bool) or not isinstance(expected, int):
+        raise AdjudicationRefusal("INVALID_INTENT", "expected_version must be an integer")
+    current = int(state.get("version", 0) or 0)
+    if expected != current:
+        raise AdjudicationRefusal(
+            "INVALID_INTENT", f"state version conflict: expected {expected}, current {current}"
+        )
+    gm_uid = str(getattr(instance, "gm_uid", "") or "")
+    if str(intent.get("submitted_by") or "") != gm_uid:
+        raise AdjudicationRefusal(
+            "adjudication_gm_only", "only the GM can answer a spell adjudication"
+        )
+    raw_id = intent.get("adjudication_id")
+    adjudication_id = raw_id.strip() if isinstance(raw_id, str) else ""
+    records = state.get("adjudications")
+    record = records.get(adjudication_id) if isinstance(records, Mapping) else None
+    if not adjudication_id or not isinstance(record, dict):
+        raise AdjudicationRefusal("adjudication_missing", "adjudication does not exist")
+    if str(record.get("status") or "") != "pending":
+        raise AdjudicationRefusal(
+            "adjudication_not_pending", "this adjudication has already been answered"
+        )
+    raw_text = intent.get("text")
+    if raw_text is None:
+        text = ""
+    elif not isinstance(raw_text, str):
+        raise AdjudicationRefusal("adjudication_text_invalid", "text must be a string")
+    else:
+        text = raw_text.strip()
+        if len(text) > MAX_TEXT:
+            raise AdjudicationRefusal(
+                "adjudication_text_too_long",
+                f"text must be at most {MAX_TEXT} characters",
+            )
+    return record, text
+
+
+def validate_adjudication_resolve(
+    instance: Any, state: Mapping[str, Any], intent: Any,
+) -> None:
+    _resolve_request(instance, state, intent)
+
+
+def adjudication_resolve_events(
+    instance: Any, state: Mapping[str, Any], intent: Any, *, now_minute: int,
+) -> list[dict[str, Any]]:
+    record, text = _resolve_request(instance, state, intent)
+    return [{
+        "type": RESOLVED_EVENT,
+        "adjudication_id": str(record.get("adjudication_id") or ""),
+        "actor_id": str(record.get("actor_id") or ""),
+        "spell_ref": str(record.get("spell_ref") or ""),
+        "text": text,
+        "resolved_at_minute": int(now_minute),
+    }]
+
+
+# ---------------------------------------------------------------------------
+# reducer
+# ---------------------------------------------------------------------------
+
+
+def _prune_resolved(records: dict[str, Any]) -> None:
+    resolved = [
+        key for key, item in records.items()
+        if isinstance(item, Mapping) and str(item.get("status") or "") == "resolved"
+    ]
+    while len(resolved) > MAX_RESOLVED:
+        records.pop(resolved.pop(0), None)
+
+
+def reduce_adjudication_event(
+    snapshot: dict[str, Any], event: Mapping[str, Any],
+) -> bool:
+    event_type = str(event.get("type") or "")
+    if event_type not in {REQUESTED_EVENT, RESOLVED_EVENT}:
+        return False
+    state = snapshot.get("ruleset_state")
+    if not isinstance(state, dict):
+        raise EventBatchError("ruleset_state is not an object")
+    raw = state.get("adjudications")
+    if raw is None:
+        records: dict[str, Any] = {}
+        state["adjudications"] = records
+    elif isinstance(raw, dict):
+        records = raw
+    else:
+        raise EventBatchError("adjudications is not an object")
+
+    adjudication_id = str(event.get("adjudication_id") or "").strip()
+    if not adjudication_id:
+        raise EventBatchError("adjudication event needs an adjudication_id")
+
+    if event_type == RESOLVED_EVENT:
+        record = records.get(adjudication_id)
+        if not isinstance(record, dict):
+            return True
+        if str(record.get("status") or "") != "pending":
+            return True
+        record["text"] = str(event.get("text") or "")
+        resolved_at = event.get("resolved_at_minute")
+        if isinstance(resolved_at, bool) or not isinstance(resolved_at, int):
+            raise EventBatchError("resolved event needs an integer resolved_at_minute")
+        record["resolved_at_minute"] = resolved_at
+        record["status"] = "resolved"
+        _prune_resolved(records)
+        return True
+
+    if adjudication_id in records:
+        # Replay / duplicate id never overwrites an existing record (in
+        # particular a resolved answer).
+        return True
+    pending = sum(
+        1 for item in records.values()
+        if isinstance(item, Mapping) and str(item.get("status") or "") == "pending"
+    )
+    if pending >= MAX_PENDING:
+        raise EventBatchError("pending adjudications are full")
+    record = {
+        "adjudication_id": adjudication_id,
+        "actor_id": str(event.get("actor_id") or ""),
+        "spell_ref": str(event.get("spell_ref") or ""),
+        "slot_level": int(event.get("slot_level") or 0),
+        "ritual": bool(event.get("ritual")),
+        "target_ids": [str(item) for item in (event.get("target_ids") or []) if str(item)],
+        "declarations": deepcopy(list(event.get("declarations") or [])),
+        "auto_facts": deepcopy(list(event.get("auto_facts") or [])),
+        "material_check": str(event.get("material_check") or "ok"),
+        "created_at_minute": int(event.get("created_at_minute") or 0),
+        "status": "pending",
+    }
+    records[adjudication_id] = record
+    _prune_resolved(records)
+    return True
+
+
+__all__ = [
+    "AdjudicationRefusal",
+    "MAX_PENDING",
+    "MAX_RESOLVED",
+    "MAX_TEXT",
+    "REQUESTED_EVENT",
+    "RESOLVED_EVENT",
+    "RESOLVE_INTENT_TYPE",
+    "adjudication_cast_events",
+    "adjudication_effect_events",
+    "adjudication_id_for",
+    "adjudication_resolve_events",
+    "cast_declarations",
+    "has_gm_text",
+    "material_check",
+    "pending_count",
+    "reduce_adjudication_event",
+    "validate_adjudication_cast",
+    "validate_adjudication_resolve",
+]

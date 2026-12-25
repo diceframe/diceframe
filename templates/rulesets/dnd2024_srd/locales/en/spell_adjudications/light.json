@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "light"
+  },
+  "fields": {
+    "hint": "Confirm which held or loose object the light is on and that it stays in the scene; the cast itself is already paid and no reply is required."
+  }
+}

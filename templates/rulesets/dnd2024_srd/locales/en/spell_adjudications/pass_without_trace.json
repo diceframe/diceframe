@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "pass_without_trace"
+  },
+  "fields": {
+    "hint": "The veil is active. Note who travels under it and reply with any hiding, tracking, or notice consequence the table asks about."
+  }
+}
