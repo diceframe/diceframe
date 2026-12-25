@@ -217,7 +217,7 @@ const selectedPayload = computed<JsonRecord | null>(() => {
         const raw = distanceInput.value
         if (raw === '' || raw === null || raw === undefined) return null
         const value = Number(raw)
-        if (!Number.isFinite(value) || !Number.isInteger(value) || value === 0) return null
+        if (!Number.isFinite(value) || !Number.isInteger(value)) return null
         payload[row.displacement.kind === 'teleport' ? 'teleport_distance' : 'distance'] = value
       }
     }

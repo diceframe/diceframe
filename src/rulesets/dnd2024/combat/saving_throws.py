@@ -407,10 +407,11 @@ class CombatSavingThrowsMixin:
         # Concentration.  The source list goes through the same net-mode
         # helper as every other d20 roll, so Advantage and Disadvantage
         # cancel instead of stacking.
+        conditions = self._effective_conditions(instance, combat, target)
         disadvantage_sources = [
             {"code": condition_id, "mode": "disadvantage"}
             for condition_id in check_mode_sources(
-                self.catalog.conditions, target.get("conditions") or {},
+                self.catalog.conditions, conditions,
                 surface="concentration", mode="disadvantage",
             )
         ]
@@ -424,7 +425,7 @@ class CombatSavingThrowsMixin:
             second = None
             roll = first
         check_bonus_rolls = condition_check_bonus_rolls(
-            self.catalog.conditions, target.get("conditions") or {}, "saving_throw", rng,
+            self.catalog.conditions, conditions, "saving_throw", rng,
         )
         aura = self._saving_throw_aura_bonus(instance, combat, target)
         check_bonus = sum(row["roll"] for row in check_bonus_rolls)
@@ -490,13 +491,19 @@ class CombatSavingThrowsMixin:
                 "resource": cost, "amount": 1,
             })
         modifier = ability_modifier(int((actor.get("abilities") or {}).get(ability, 10)))
+        # 条件施加的检定劣势/罚骰都读有效条件集：被光环压制的条件不能让
+        # 本次检定多一个劣势或罚骰（与攻击/法术检定同一口径）。
+        conditions = (
+            self._effective_conditions(instance, combat, actor)
+            if instance is not None else (actor.get("conditions") or {})
+        )
         # S0-SP2：条件施加的属性检定劣势；S3a：物种长时效果授予的属性检定
         # 优势（大型形态的力量检定）。无来源时仍只掷一颗骰，既有的骰序不变。
         declared: list[dict[str, Any]] = [
             {"code": condition_id, "mode": "disadvantage"}
             for condition_id in check_disadvantage_sources(
                 self.catalog.conditions,
-                actor.get("conditions") or {},
+                conditions,
                 surface="ability_check",
                 ability=ability,
             )
@@ -508,7 +515,7 @@ class CombatSavingThrowsMixin:
                 declared.append(source)
         rolls, roll, mode = d20_check_roll(declared, rng)
         penalty_rolls = condition_check_penalty_rolls(
-            self.catalog.conditions, actor.get("conditions") or {},
+            self.catalog.conditions, conditions,
             "ability_check", rng,
         )
         penalty = sum(row["roll"] for row in penalty_rolls)
@@ -548,6 +555,7 @@ class CombatSavingThrowsMixin:
 
     def _skill_check_bonus(
         self, actor: dict[str, Any], skill: str, base: int,
+        *, conditions: dict[str, Any] | None = None,
     ) -> tuple[int, str, list[str]]:
         """The skill's bonus after content-declared replacements and adds.
 
@@ -566,7 +574,10 @@ class CombatSavingThrowsMixin:
             self.features.check_modifiers(character, "skill_check"),
             skill=skill,
             ability=default_ability,
-            conditions=actor.get("conditions") or {},
+            conditions=(
+                conditions if conditions is not None
+                else (actor.get("conditions") or {})
+            ),
         )
         if not rows:
             return base, default_ability, []
@@ -600,8 +611,9 @@ class CombatSavingThrowsMixin:
 
         actor_id = str(actor["actor_id"])
         base_bonus = int(actor["skill_values"].get(skill, 0) or 0)
+        conditions = self._effective_conditions(instance, combat, actor)
         bonus, check_ability, bonus_sources = self._skill_check_bonus(
-            actor, skill, base_bonus,
+            actor, skill, base_bonus, conditions=conditions,
         )
         declared = list(sources or ())
         # S0-SP2：条件施加的检定劣势。技能检定按"该技能用的属性"匹配——
@@ -609,7 +621,7 @@ class CombatSavingThrowsMixin:
         # 不吃这个劣势，Athletics 吃。
         for condition_id in check_disadvantage_sources(
             self.catalog.conditions,
-            actor.get("conditions") or {},
+            conditions,
             surface="skill_check",
             # 用**本次实际**的属性，不是技能的默认属性：Primal Knowledge 在
             # 狂暴时把 Acrobatics 之类做成力量检定，按默认属性匹配会让
@@ -634,7 +646,7 @@ class CombatSavingThrowsMixin:
         floor, floor_sources = self._skill_check_floor(actor, skill)
         effective = max(natural, floor) if floor else natural
         penalty_rolls = condition_check_penalty_rolls(
-            self.catalog.conditions, actor.get("conditions") or {},
+            self.catalog.conditions, conditions,
             "ability_check", rng,
         )
         penalty = sum(row["roll"] for row in penalty_rolls)

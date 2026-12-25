@@ -804,7 +804,8 @@ def test_spend_turns_a_hit_into_a_miss_and_stops_before_damage(runtime, sheets) 
     assert check["kind"] == "attack"
     assert check["total"] == 11
     assert check["check_penalty"] == 4
-    assert check["check_penalty_rolls"] == [4]
+    assert check["window_roll"] == 4
+    assert "check_penalty_rolls" not in check
     assert check["success"] is False
     assert check["critical"] is False
     assert check["natural"] == 11

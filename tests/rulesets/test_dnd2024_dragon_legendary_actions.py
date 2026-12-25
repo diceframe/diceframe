@@ -707,7 +707,7 @@ def test_cloaked_flight_provokes_when_the_threat_can_see_invisible() -> None:
     assert _state(instance)["positions"]["enemy:dragon-1"] == 45
 
 
-def test_cloaked_flight_can_be_skipped_when_no_legal_landing_exists() -> None:
+def test_cloaked_flight_can_stay_in_place_when_no_landing_cell_is_free() -> None:
     engine, instance = _instance()
     _start(engine, instance, [_cloaked_enemy()], board={
         "id": "scene:tiny", "width": 2, "height": 1, "cell_size": 5,
@@ -715,11 +715,19 @@ def test_cloaked_flight_can_be_skipped_when_no_legal_landing_exists() -> None:
     }, spatial_positions={
         "player:gm": {"x": 0, "y": 0}, "enemy:dragon-1": {"x": 1, "y": 0},
     })
-    # On a 2x1 board the only other cell is occupied: there is nowhere to fly,
-    # so the option is blocked and the window never opens (no wedged turn).
-    events = _end_current(engine, instance)
-    assert not _of(events, "dnd2024.legendary_window.opened")
-    assert len(_of(events, "dnd2024.turn.advanced")) == 1
+    # "can fly up to half its Fly Speed" includes 0 feet: even on a board with
+    # no free landing cell the self-cast stays available, in place.
+    _open_window(engine, instance)
+    row = _window_row(engine, instance, "cloaked-flight")
+    assert row["available"] is True
+
+    events = _la(engine, instance, "cloaked-flight", {"target_cell": {"x": 1, "y": 0}})
+
+    assert [
+        event for event in _of(events, "condition.applied")
+        if event.get("condition") == "invisible"
+    ]
+    assert _state(instance)["spatial_position"]["enemy:dragon-1"]["x"] == 1
 
 
 def test_grid_cloaked_flight_uses_target_cell_and_fly_budget() -> None:
@@ -746,6 +754,8 @@ def test_grid_cloaked_flight_uses_target_cell_and_fly_budget() -> None:
     assert occupied["ok"] is False
     good = _la_intent(instance, "cloaked-flight", {"target_cell": {"x": 5, "y": 1}})
     assert engine.validate_intent(instance, good)["ok"] is True
+    stay = _la_intent(instance, "cloaked-flight", {"target_cell": {"x": 3, "y": 1}})
+    assert engine.validate_intent(instance, stay)["ok"] is True
 
     events = _events(engine, instance, good, Rng([]))
     moves = _of(events, "dnd2024.position.changed")
@@ -762,11 +772,32 @@ def test_cloaked_flight_validation_rejects_unknown_fields_and_missing_landing() 
     missing = engine.validate_intent(instance, _la_intent(instance, "cloaked-flight"))
     assert missing["ok"] is False
     assert "distance" in str(missing.get("error") or "")
+    stay = engine.validate_intent(instance, _la_intent(
+        instance, "cloaked-flight", {"distance": 0},
+    ))
+    assert stay["ok"] is True
     unknown = engine.validate_intent(instance, _la_intent(
         instance, "cloaked-flight", {"distance": 20, "target_ids": ["player:gm"], "x": 1},
     ))
     assert unknown["ok"] is False
     assert "unknown field" in str(unknown.get("error") or "")
+
+
+def test_invisible_legendary_flight_measures_the_sense_range_to_the_dragon() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, [_cloaked_enemy()])
+    combat = _state(instance)
+    combat["positions"]["player:gm"] = 30
+    combat["positions"]["enemy:dragon-1"] = 5
+    threat = {
+        "actor_id": "player:gm", "conditions": {},
+        "senses": {"blindsight": 10},
+    }
+    # 25 feet: outside Blindsight 10, so the invisible dragon is unseen.
+    assert engine._sees_invisible(combat, threat, "enemy:dragon-1") is False
+    combat["positions"]["player:gm"] = 10
+    # 5 feet: inside Blindsight 10, so the threat counts.
+    assert engine._sees_invisible(combat, threat, "enemy:dragon-1") is True
 
 
 def test_automatic_intent_can_choose_cloaked_flight_without_wedging() -> None:

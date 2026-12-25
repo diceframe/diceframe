@@ -122,7 +122,7 @@ class CombatLegendaryActionResolutionMixin:
             threat = self._actor_view(instance, combat, target_id)
             if not self._reaction_eligible(combat, threat, opportunity=True):
                 continue
-            if invisible and not self._sees_invisible(combat, threat, target_id):
+            if invisible and not self._sees_invisible(combat, threat, actor_id):
                 continue
             if not any(
                 int(attack.get("range") or 0) <= 5
@@ -417,40 +417,40 @@ class CombatLegendaryActionResolutionMixin:
             # 施法自身留下待决（反制/专注等）时先不位移；窗口进入 settling。
             # 自施法 buff（Cloaked Flight）不会走到这里。
             return events
-        if (
-            str(plan.get("kind") or "") == "move" and displacement.get("provokes")
-        ):
-            # 位移发生在施法之后：隐形已经落在龙身上，威胁者的视野判断
-            # 读施法后的投影，看不见龙的人不构成借机威胁。
-            after_cast = project_combat_after_events(combat, events)
-            threats = self._legendary_move_threats(
-                instance, after_cast, actor_id, plan,
-            )
-            if threats:
-                events.append({
-                    "type": "dnd2024.decision.pending",
-                    "decision_id": f"decision:{legendary_action_intent_id(intent)}",
-                    "kind": "opportunity_attack",
-                    "assigned_to": str(getattr(instance, "gm_uid", "") or ""),
-                    "options": ["resolve", "decline"],
-                    "threat_actor_ids": threats,
-                    "movement": {
-                        "actor_id": actor_id,
-                        "movement_cost": 0,
-                        **(
-                            {"target_cell": dict(plan["target_cell"])}
-                            if plan.get("grid")
-                            else {"distance": int(plan["distance"])}
-                        ),
-                    },
-                })
-                return events
-        moved = displacement_event(actor_id, plan)
-        events.append(moved)
         if str(plan.get("kind") or "") == "move":
+            # 位移发生在施法之后：隐形已经落在龙身上，威胁者与进格判定的
+            # 视野/状态都读施法后的投影，不能拿施法前旧 state。
+            after_cast = project_combat_after_events(combat, events)
+            if displacement.get("provokes"):
+                threats = self._legendary_move_threats(
+                    instance, after_cast, actor_id, plan,
+                )
+                if threats:
+                    events.append({
+                        "type": "dnd2024.decision.pending",
+                        "decision_id": f"decision:{legendary_action_intent_id(intent)}",
+                        "kind": "opportunity_attack",
+                        "assigned_to": str(getattr(instance, "gm_uid", "") or ""),
+                        "options": ["resolve", "decline"],
+                        "threat_actor_ids": threats,
+                        "movement": {
+                            "actor_id": actor_id,
+                            "movement_cost": 0,
+                            **(
+                                {"target_cell": dict(plan["target_cell"])}
+                                if plan.get("grid")
+                                else {"distance": int(plan["distance"])}
+                            ),
+                        },
+                    })
+                    return events
+            moved = displacement_event(actor_id, plan)
+            events.append(moved)
             events.extend(self._legendary_move_entry_events(
-                instance, combat, moved, rng,
+                instance, after_cast, moved, rng,
             ))
+            return events
+        events.append(displacement_event(actor_id, plan))
         return events
 
     def _legendary_action_skip_events(

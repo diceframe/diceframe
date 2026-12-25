@@ -1496,12 +1496,12 @@ class CombatCheckWindowsMixin:
             return check
         if code == "cutting_words_check":
             # 条件罚骰（Giggling Magic）已经占着 check_penalty：窗口再罚是叠加，
-            # 不是覆盖，否则 _check_total 重算时会把先前那一份弄丢。
+            # 不是覆盖，否则 _check_total 重算时会把先前那一份弄丢。窗口骰本身
+            # 已由 ``window_roll`` 记账，不再混进条件罚骰的 dict 列表。
             check.update({
                 **window,
                 "total": int(check["total"]) - die,
                 "check_penalty": int(check.get("check_penalty", 0) or 0) + die,
-                "check_penalty_rolls": [*list(check.get("check_penalty_rolls") or []), die],
             })
             check["success"] = self._attack_check_success(check)
             if not check["success"] and check.get("critical_upgrade"):
@@ -1551,7 +1551,6 @@ class CombatCheckWindowsMixin:
                 **window,
                 "total": total,
                 "check_penalty": int(check.get("check_penalty", 0) or 0) + die,
-                "check_penalty_rolls": [*list(check.get("check_penalty_rolls") or []), die],
                 "success": total >= int(check["target"]),
             })
             return check

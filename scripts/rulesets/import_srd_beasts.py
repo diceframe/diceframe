@@ -2110,10 +2110,7 @@ def _legendary_complete_save_effect(work: str) -> dict | None:
     })
     if parsed is None:
         return None
-    try:
-        from src.rulesets.dnd2024.combat.validation_multiattack import validate_save_action
-        validate_save_action(parsed, "legendary save")
-    except Exception:
+    if not _validated_legendary_save_declaration(parsed, "legendary save"):
         return None
     fail_rows = list(parsed.get("on_fail") or [])
     damage_rows = [row for row in fail_rows if "damage" in row]
@@ -2313,11 +2310,20 @@ def _legendary_half_damage_row(dice: str, damage_type: str) -> dict:
     return {"damage": [pool]}
 
 
-def _validated_legendary_save(effect: dict) -> dict | None:
+def _validated_legendary_save_declaration(effect: dict, label: str) -> bool:
+    """Run the catalog's save-action validator without swallowing import errors."""
+
+    from src.rulesets.dnd2024.combat.primitives import CombatIntentError
+    from src.rulesets.dnd2024.combat.validation_multiattack import validate_save_action
     try:
-        from src.rulesets.dnd2024.combat.validation_multiattack import validate_save_action
-        validate_save_action(effect, "legendary save")
-    except Exception:
+        validate_save_action(effect, label)
+    except CombatIntentError:
+        return False
+    return True
+
+
+def _validated_legendary_save(effect: dict) -> dict | None:
+    if not _validated_legendary_save_declaration(effect, "legendary save"):
         return None
     return effect
 

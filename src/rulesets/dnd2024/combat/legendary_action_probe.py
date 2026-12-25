@@ -167,15 +167,24 @@ def spellcasting_displacement_payloads(
                 for dy in range(-ring, ring + 1):
                     if max(abs(dx), abs(dy)) != ring:
                         continue
+                    if len(payloads) >= 24:
+                        break
                     payloads.append({"target_cell": {
                         "x": int(start.get("x", 0)) + dx,
                         "y": int(start.get("y", 0)) + dy,
                     }})
-                    if len(payloads) >= 24:
-                        return payloads
+                if len(payloads) >= 24:
+                    break
+            if len(payloads) >= 24:
+                break
+        # "up to half its Speed" includes staying in place (0 feet) even when
+        # every other cell is walled off or occupied.
+        payloads.append({"target_cell": {
+            "x": int(start.get("x", 0)), "y": int(start.get("y", 0)),
+        }})
         return payloads
     key = "distance" if kind == "move" else "teleport_distance"
-    return [{key: budget}, {key: -budget}]
+    return [{key: budget}, {key: -budget}, {key: 0}]
 
 
 def probe_targets(
