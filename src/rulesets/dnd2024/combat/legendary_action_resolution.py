@@ -420,7 +420,9 @@ class CombatLegendaryActionResolutionMixin:
         if str(plan.get("kind") or "") == "move":
             # 位移发生在施法之后：隐形已经落在龙身上，威胁者与进格判定的
             # 视野/状态都读施法后的投影，不能拿施法前旧 state。
-            after_cast = project_combat_after_events(combat, events)
+            after_cast = project_combat_after_events(
+                self, instance, combat, events,
+            )
             if displacement.get("provokes"):
                 threats = self._legendary_move_threats(
                     instance, after_cast, actor_id, plan,

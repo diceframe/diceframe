@@ -811,3 +811,30 @@ def test_automatic_intent_can_choose_cloaked_flight_without_wedging() -> None:
     assert automatic["type"] == "legendary_action"
     assert automatic["option_id"] == "cloaked-flight"
     assert "distance" in automatic or "target_cell" in automatic
+
+
+@pytest.mark.parametrize("bad_cell", [
+    {},
+    {"x": 0},
+    {"y": 0},
+    {"x": False, "y": False},
+    {"x": "abc", "y": 0},
+])
+def test_grid_legendary_displacement_rejects_malformed_target_cell(
+    bad_cell: dict[str, object],
+) -> None:
+    engine, instance = _instance()
+    _start(engine, instance, [_cloaked_enemy()])
+    combat = _state(instance)
+    combat["grid"] = {"width": 10, "height": 10, "cell_size_ft": 5}
+    combat["spatial_positions"] = {
+        "player:gm": {"x": 2, "y": 0},
+        "enemy:dragon-1": {"x": 0, "y": 0},
+    }
+    _open_window(engine, instance)
+
+    rejected = engine.validate_intent(instance, _la_intent(
+        instance, "cloaked-flight", {"target_cell": bad_cell},
+    ))
+    assert rejected["ok"] is False
+    assert "target_cell" in str(rejected.get("error") or "")

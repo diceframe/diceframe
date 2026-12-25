@@ -78,6 +78,26 @@ def combat_adjudication_spell_events(
     return [*frame, *effects]
 
 
+def resolve_combat_adjudication_fallback(
+    engine: Any, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    actor: dict[str, Any], *, spell_ref: str, spell: dict[str, Any],
+    slot_level: int, intent_id: str,
+) -> list[dict[str, Any]]:
+    """Resolve an adjudication-only spell when no deterministic spell effect exists."""
+
+    entry = adjudication_entry(engine.bundle, spell_ref)
+    if entry is None:
+        raise CombatIntentError("spell is not deterministically automated yet")
+    from ..field.adjudications import adjudication_id_for, adjudication_target_ids
+
+    aid = adjudication_id_for(intent_id, spell_ref)
+    return combat_adjudication_spell_events(
+        engine, instance, combat, intent, actor, spell_ref=spell_ref,
+        spell=spell, entry=entry, slot_level=slot_level,
+        target_ids=adjudication_target_ids(intent), adjudication_id=aid,
+    )
+
+
 def validate_combat_adjudication_cast(
     engine: Any, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     actor: dict[str, Any], economy: dict[str, Any], spell: dict[str, Any],

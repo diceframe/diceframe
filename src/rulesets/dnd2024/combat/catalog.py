@@ -156,6 +156,27 @@ CHECK_PENALTY_KINDS = frozenset({"attack", "ability_check"})
 CHECK_BONUS_DIE_SIDES = frozenset({4, 6, 8, 10, 12, 20})
 
 
+def _valid_check_dice_declarations(
+    raw: Any, allowed_kinds: frozenset[str],
+) -> bool:
+    return (
+        isinstance(raw, list)
+        and bool(raw)
+        and all(
+            isinstance(d, dict)
+            and set(d) == {"die", "kinds"}
+            and not isinstance(d.get("die"), bool)
+            and isinstance(d.get("die"), int)
+            and d.get("die") in CHECK_BONUS_DIE_SIDES
+            and isinstance(d.get("kinds"), list)
+            and bool(d.get("kinds"))
+            and all(isinstance(k, str) and k in allowed_kinds for k in d["kinds"])
+            and len(set(d["kinds"])) == len(d["kinds"])
+            for d in raw
+        )
+    )
+
+
 def _check_mode_shape(effect: dict[str, Any], spell_id: str) -> None:
     """这条 ``spell_effects`` 的键集合，与它声明的 mode 的形状是否一致。
 
@@ -1216,47 +1237,15 @@ class Dnd2024CombatCatalog:
                 )
             modes = entry.get("attack_modes")
             bonus_dice = entry.get("check_bonus_dice")
-            if bonus_dice is not None and (
-                not isinstance(bonus_dice, list)
-                or not bonus_dice
-                or any(
-                    not isinstance(declaration, dict)
-                    or set(declaration) != {"die", "kinds"}
-                    or isinstance(declaration.get("die"), bool)
-                    or not isinstance(declaration.get("die"), int)
-                    or declaration.get("die") not in CHECK_BONUS_DIE_SIDES
-                    or not isinstance(declaration.get("kinds"), list)
-                    or not declaration.get("kinds")
-                    or any(
-                        not isinstance(kind, str) or kind not in CHECK_BONUS_KINDS
-                        for kind in declaration["kinds"]
-                    )
-                    or len(set(declaration["kinds"])) != len(declaration["kinds"])
-                    for declaration in bonus_dice
-                )
+            if bonus_dice is not None and not _valid_check_dice_declarations(
+                bonus_dice, CHECK_BONUS_KINDS,
             ):
                 raise CombatCatalogError(
                     f"combat condition bonus dice are invalid: {condition_id}"
                 )
             penalty_dice = entry.get("check_penalty_dice")
-            if penalty_dice is not None and (
-                not isinstance(penalty_dice, list)
-                or not penalty_dice
-                or any(
-                    not isinstance(declaration, dict)
-                    or set(declaration) != {"die", "kinds"}
-                    or isinstance(declaration.get("die"), bool)
-                    or not isinstance(declaration.get("die"), int)
-                    or declaration.get("die") not in CHECK_BONUS_DIE_SIDES
-                    or not isinstance(declaration.get("kinds"), list)
-                    or not declaration.get("kinds")
-                    or any(
-                        not isinstance(kind, str) or kind not in CHECK_PENALTY_KINDS
-                        for kind in declaration["kinds"]
-                    )
-                    or len(set(declaration["kinds"])) != len(declaration["kinds"])
-                    for declaration in penalty_dice
-                )
+            if penalty_dice is not None and not _valid_check_dice_declarations(
+                penalty_dice, CHECK_PENALTY_KINDS,
             ):
                 raise CombatCatalogError(
                     f"combat condition penalty dice are invalid: {condition_id}"

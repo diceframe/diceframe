@@ -510,6 +510,18 @@ def condition_check_penalty_rolls(
     return rolls
 
 
+def condition_check_penalty_fields(
+    registry: dict[str, dict[str, Any]], conditions: dict[str, Any],
+    kind: str, rng: Any,
+) -> tuple[int, dict[str, Any]]:
+    """Roll penalty dice and return ``(total_penalty, event_fields)``."""
+
+    rolls = condition_check_penalty_rolls(registry, conditions, kind, rng)
+    penalty = sum(row["roll"] for row in rolls)
+    fields = {"check_penalty": penalty, "check_penalty_rolls": rolls} if penalty else {}
+    return penalty, fields
+
+
 def attack_sources(
     registry: dict[str, dict], actor: dict, target: dict, range_disadvantage: bool,
     *, actor_senses: frozenset[str] = frozenset(),

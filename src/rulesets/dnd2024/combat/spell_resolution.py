@@ -7,20 +7,11 @@ from typing import TYPE_CHECKING, Any
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.features.resources import (
-    OVERCHANNEL_FEATURE_ID,
-    OVERCHANNEL_OWNER,
-    USAGE_SCOPE_LONG_REST,
-    feature_usage_count,
+    OVERCHANNEL_FEATURE_ID, OVERCHANNEL_OWNER, USAGE_SCOPE_LONG_REST, feature_usage_count,
 )
 from .effect_items import (
-    ORDER_INNATE_SORCERY,
-    ORDER_PLAIN,
-    ORDER_SPELL,
-    EffectSource,
-    damage_item,
-    declared_condition_codes,
-    normalize_spell_effect,
-    render_effect,
+    ORDER_INNATE_SORCERY, ORDER_PLAIN, ORDER_SPELL, EffectSource,
+    damage_item, declared_condition_codes, normalize_spell_effect, render_effect,
 )
 from .d20_defer import defer_context_of, mark_rng
 from .cast_frame import cast_frame_events
@@ -30,31 +21,19 @@ from .spell_shapes import Resolution, Window, ZoneKind, shape_of
 from .spell_repeat import self_heal_events
 from .spell_healing import healing_spell_events
 from .action_adapter import (
-    double_dice_counts,
-    formula_node_from_dice_formula,
-    heal_ability_modifier_node,
-    maximize_dice_nodes,
-    roll_damage_node,
-    spell_formula_node,
+    double_dice_counts, formula_node_from_dice_formula, heal_ability_modifier_node,
+    maximize_dice_nodes, roll_damage_node, spell_formula_node,
 )
 from .primitives import (
-    CombatIntentError,
-    actor_kind as _actor_kind,
-    enemy_actor as _enemy_actor,
-    world_minutes,
+    CombatIntentError, actor_kind as _actor_kind, enemy_actor as _enemy_actor, world_minutes,
 )
 from .revive import revive_spell_events, stabilize_spell_events
 from .check_modes import (
-    HUNTERS_MARK_REF,
-    condition_check_bonus_rolls,
-    condition_check_penalty_rolls,
-    condition_flags,
-    effective_speed,
-    owned_mark,
+    HUNTERS_MARK_REF, condition_check_bonus_rolls, condition_check_penalty_fields,
+    condition_flags, effective_speed, owned_mark,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
-    committed_hit_events,
-    held_hit_declarations,
+    committed_hit_events, held_hit_declarations,
 )
 from . import invocation_effects
 from . import spell_overchannel
@@ -72,7 +51,7 @@ from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
 from ..spells.casting import free_cast_resource
 from ..spells.adjudications import adjudication_entry
-from .adjudication_spells import combat_adjudication_spell_events
+from .adjudication_spells import resolve_combat_adjudication_fallback
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
 
@@ -699,16 +678,10 @@ class CombatSpellResolutionMixin:
             else self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
         )
         if effect is None:
-            entry = adjudication_entry(self.bundle, spell_ref)
-            if entry is None:
-                raise CombatIntentError("spell is not deterministically automated yet")
-            from ..field.adjudications import adjudication_id_for, adjudication_target_ids
-            slot = int(intent.get("slot_level", spell["level"]) or 0)
-            aid = adjudication_id_for(str(intent.get("intent_id") or ""), spell_ref)
-            return combat_adjudication_spell_events(
-                self, instance, combat, intent, actor, spell_ref=spell_ref,
-                spell=spell, entry=entry, slot_level=slot,
-                target_ids=adjudication_target_ids(intent), adjudication_id=aid,
+            return resolve_combat_adjudication_fallback(
+                self, instance, combat, intent, actor, spell_ref=spell_ref, spell=spell,
+                slot_level=int(intent.get("slot_level", spell["level"]) or 0),
+                intent_id=str(intent.get("intent_id") or ""),
             )
         # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)
@@ -878,13 +851,11 @@ class CombatSpellResolutionMixin:
                 )
                 # 加值骰逐掷骰各一枚：多道射线逐 beam 各掷一次。
                 check_bonus = sum(row["roll"] for row in check_bonus_rolls)
-                # Giggling Magic：法术攻击也是攻击检定，罚骰同样要减。
-                check_penalty_rolls = condition_check_penalty_rolls(
+                check_penalty, penalty_fields = condition_check_penalty_fields(
                     self.catalog.conditions,
                     self._effective_conditions(instance, combat, visible_actor),
                     "attack", rng,
                 )
-                check_penalty = sum(row["roll"] for row in check_penalty_rolls)
                 # 破甲一击的 +5 说的是"另一次攻击掷骰"，不区分武器还是法术：
                 # 只给武器路径加会让友军的 Fire Bolt 白打，而条件挂到自然过期。
                 sundering_bonus, sundering_condition = self._sundering_bonus(
@@ -957,9 +928,7 @@ class CombatSpellResolutionMixin:
                     "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
                     "total": total,
                     **({"sundering_bonus": sundering_bonus} if sundering_bonus else {}),
-                    **({"check_penalty": check_penalty,
-                        "check_penalty_rolls": check_penalty_rolls}
-                       if check_penalty else {}),
+                    **penalty_fields,
                     "target": target_ac, "success": succeeded, "critical": critical,
                     **(
                         {
@@ -1389,12 +1358,11 @@ class CombatSpellResolutionMixin:
                     if source_level > slot_level:
                         modifier = ability_modifier(actor["abilities"][actor["spell_ability"]])
                         roll = int(rng.randint(1, 20))
-                        penalty_rolls = condition_check_penalty_rolls(
+                        penalty, penalty_fields = condition_check_penalty_fields(
                             self.catalog.conditions,
                             self._effective_conditions(instance, combat, actor),
                             "ability_check", rng,
                         )
-                        penalty = sum(row["roll"] for row in penalty_rolls)
                         success = roll + modifier - penalty >= 10 + source_level
                         events.append({
                             "type": "check.resolved", "kind": "ability_check",
@@ -1405,9 +1373,7 @@ class CombatSpellResolutionMixin:
                             "total": roll + modifier - penalty,
                             "target": 10 + source_level,
                             "success": success, "condition": condition_id,
-                            **({"check_penalty": penalty,
-                                "check_penalty_rolls": penalty_rolls}
-                               if penalty else {}),
+                            **penalty_fields,
                         })
                         if not success:
                             continue
