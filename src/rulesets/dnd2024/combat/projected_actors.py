@@ -34,3 +34,20 @@ def apply_projected_actor(
     if "conditions" in row:
         merged["conditions"] = deepcopy(row.get("conditions") or {})
     return merged
+
+
+def attach_legendary_action_state(
+    combat: Mapping[str, Any], view: dict[str, Any], actor_id: str,
+) -> dict[str, Any]:
+    """Attach live legendary-action remaining uses to an enemy actor view."""
+
+    if not view.get("legendary_actions"):
+        return view
+    state = (combat.get("legendary_actions") or {}).get(actor_id) or {}
+    view["legendary_action_state"] = {
+        "uses_left": int(state.get(
+            "uses_left", view.get("legendary_action_uses", 0),
+        ) or 0),
+        "options_used": list(state.get("options_used") or []),
+    }
+    return view

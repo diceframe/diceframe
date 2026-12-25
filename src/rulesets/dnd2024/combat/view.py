@@ -63,7 +63,7 @@ from .primitives import (
     player_actor as _player_actor,
     resolve_attack_ref,
 )
-from .projected_actors import apply_projected_actor
+from .projected_actors import apply_projected_actor, attach_legendary_action_state
 from .targeting import takes_chosen_targets
 
 
@@ -276,15 +276,7 @@ class CombatViewMixin(CombatFormViewMixin):
             view = statblock_actor_view(
                 actor_id, kind="enemy", side="enemy", entry=enemy,
             )
-            if view.get("legendary_actions"):
-                state = (combat.get("legendary_actions") or {}).get(actor_id) or {}
-                view["legendary_action_state"] = {
-                    "uses_left": int(state.get(
-                        "uses_left", view.get("legendary_action_uses", 0),
-                    ) or 0),
-                    "options_used": list(state.get("options_used") or []),
-                }
-            return view, None
+            return attach_legendary_action_state(combat, view, actor_id), None
         raise CombatIntentError("actor_id is invalid")
 
     def _base_actor_view(
