@@ -292,6 +292,9 @@ class PromptComposer:
             if advancement_prompt:
                 gm_prompt = gm_prompt + "\n\n" + advancement_prompt
         gm_prompt = gm_prompt + "\n\n" + gm_language_instruction(getattr(instance, "language", "zh-CN"))
+        if instance.adventure_binding:
+            from src.localization.messages import t
+            gm_prompt += "\n\n" + t("adventures.scene_context.narrative_language", language)
         if self.auto_storyboard:
             gm_prompt = gm_prompt + "\n\n" + localized_text(language, {
                 "en": (

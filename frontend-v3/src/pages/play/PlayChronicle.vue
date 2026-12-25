@@ -7,6 +7,7 @@ import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
 import PlayInlineProposals from './PlayInlineProposals.vue'
 import PlayLiveStreamCard from './PlayLiveStreamCard.vue'
 import PlayManualRollCard, { type ManualRollTimelineRecord } from './PlayManualRollCard.vue'
+import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayChronicleRoundEntry from './PlayChronicleRoundEntry.vue'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import type { JsonRecord } from '@/features/rulesets/api'
@@ -69,6 +70,7 @@ const emit = defineEmits<{
   fact: [content: string, round: number]
   speak: [key: string, text: string]
   'reveal-check': [checkId: string]
+  'roll-round-checks': [token: string]
   'luck-decision': [check: CheckResult, spend: boolean]
   refresh: []
   'open-combat': []
@@ -300,14 +302,20 @@ watch(
         </div>
       </div>
 
+      <PlayerRollPrompt
+        v-if="game?.pending_player_roll && !readonly"
+        :pending="game.pending_player_roll" :busy="busy"
+        @roll="emit('roll-round-checks', $event)"
+      />
+
       <!-- Active Round Dice Checks (STRICTLY AFTER Player Action & BEFORE GM Narration!) -->
       <div v-if="activeRoundChecks.length" class="mx-auto w-full space-y-2 df-chronicle-enter" :class="compact ? 'max-w-full' : 'max-w-[820px]'">
         <CheckRevealCard
           v-for="(chk, cIdx) in activeRoundChecks" :key="chk.check_id || `live-${cIdx}`"
           :check="chk" :game-key="gameKey" :run-id="game?.run_id" :round-number="activeRoundNumber"
           :actor-id="actorId" :is-gm="isGm" :push-quick-confirm="pushQuickConfirm" :scene="String(game?.scene || '')" :readonly="readonly" :busy="busy"
-          :animate="isLiveCheckAnimated(chk, cIdx)"
-          :click-mode="diceRevealMode === 'click'" :reveal="revealRecordFor(chk)"
+          :animate="chk.actor_control !== 'ai' && isLiveCheckAnimated(chk, cIdx)"
+          :click-mode="!chk.player_roll_batch && diceRevealMode === 'click'" :reveal="revealRecordFor(chk)"
           :can-reveal="Boolean(chk.check_id && (!chk.actor_uid || chk.actor_uid === actorId || isGm))"
           :can-decide-luck="Boolean(!chk.actor_uid || chk.actor_uid === actorId || isGm)"
           @reveal="(c) => { if (c.check_id) emit('reveal-check', String(c.check_id)) }"
@@ -316,6 +324,7 @@ watch(
       </div>
 
       <PlayLiveStreamCard
+        v-if="!game?.pending_player_roll"
         :gm-title="gmTitle"
         :rule-id="ruleId"
         :npcs="npcs"

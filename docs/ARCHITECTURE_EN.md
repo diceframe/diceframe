@@ -2073,6 +2073,11 @@ CheckResult
 
 ---
 
+With manual rolling enabled in a solo table, the server validates and saves the round's narrative check requests before waiting.
+The owner confirms the current batch, and the server saves the rolls and notifies the play surface before continuing the story once any check choices are resolved.
+The owner can roll only for their character or also for AI seats. Multiplayer tables and existing saves without this preference retain automatic settlement and their reveal preference.
+This applies to narrative checks. Authoritative combat runtimes keep their own action and check flow.
+
 ## 13.2 Actor Resolution
 
 The planner currently supports explicit actors:

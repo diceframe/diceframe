@@ -721,11 +721,9 @@ class GameInstance:
     def reset_round_checks(self, *, prepared: bool = False) -> None:
         checks.require_writable(self)
         self._round_check_generation += 1
-        checks.replace_last_check(self, None)
-        checks.last_checks(self).clear()
+        checks.clear_round(self, prepared=prepared)
         module_hooks.run(module_hooks.ROUND_RESET, self)
         self.round_unpriced_purchase_intents.clear()
-        checks.replace_round_checks_prepared(self, prepared)
 
     def mark_log_persisted(self) -> None:
         """记录当前日志已经完整写入增量聊天日志。"""

@@ -252,3 +252,105 @@ async def test_concurrent_preparation_cannot_overwrite_the_committed_roll():
     await first
     assert domain(instance) == expected
     assert checks.last_checks(instance) == committed
+
+
+@pytest.mark.asyncio
+async def test_solo_player_roll_survives_reload_and_rerolls_neither_on_retry_nor_double_click():
+    from src.engine.modules import game_config
+
+    resolver = Resolver()
+    instance, processor, current = setup(resolver)
+    instance.gm_uid = "p1"
+    game_config.replace_solo_mode(instance, True)
+    checks.set_player_roll_mode(instance, "self")
+
+    assert await processor.prepare_round_checks_ai(instance) == []
+    assert resolver.calls == 0
+    assert not instance.action_queue[0].get("dice_value")
+    pending = checks.public_player_roll(instance, "p1")
+    assert pending["checks"][0]["actor_name"] == "Tester"
+    assert checks.public_player_roll(instance, "spectator") is None
+
+    resumed = GameInstance.from_dict(instance.to_dict())
+    current["instance"] = resumed
+    assert checks.public_player_roll(resumed, "p1") == pending
+    await resumed.pause()
+    assert checks.public_player_roll(resumed, "p1") is None
+    await resumed.resume()
+    assert checks.public_player_roll(resumed, "p1") == pending
+    assert await processor.prepare_round_checks_ai(resumed) == []
+    assert await processor.prepare_round_checks_ai(resumed, roll_token="old-round") == []
+    assert resolver.calls == 0
+
+    results = await processor.prepare_round_checks_ai(resumed, roll_token=pending["token"])
+    assert results[0]["roll"] == 8
+    assert checks.public_player_roll(resumed, "p1") is None
+    assert await processor.prepare_round_checks_ai(resumed, roll_token=pending["token"]) == results
+    assert resolver.calls == 1
+    assert processor.llm_client.calls == 1
+
+
+@pytest.mark.parametrize(
+    ("mode", "ai_seat", "expected_rolldown"),
+    [("self", True, ["Tester"]), ("party", True, ["Tester", "Ally"]), ("party", False, [])],
+)
+@pytest.mark.asyncio
+async def test_solo_rolls_scope_is_based_on_seat_control(mode, ai_seat, expected_rolldown):
+    from src.engine.modules import game_config
+
+    resolver = Resolver()
+    instance, processor, _ = setup(resolver)
+    instance.gm_uid = "p1"
+    game_config.replace_solo_mode(instance, True)
+    checks.set_player_roll_mode(instance, mode)
+    instance.players["ally"] = {
+        "user_id": "ally", "character_name": "Ally", "control": {"mode": "ai" if ai_seat else "human"},
+        "character_sheet": {"attributes": {"str": 8}, "skills": []},
+    }
+    instance.action_queue.append({"user_id": "ally", "text": "hold the door"})
+
+    async def plan(*args, **kwargs):
+        return SimpleNamespace(
+            tool_calls=[{"name": "dice_checks", "arguments": {"checks": [
+                {"player": uid, "attribute": "str", "target": 12} for uid in instance.players
+            ]}}],
+            total_tokens=5, provider_used="test", native_tools=True,
+        )
+
+    processor.llm_client.call_tools = plan
+    results = await processor.prepare_round_checks_ai(instance)
+    pending = checks.public_player_roll(instance, "p1")
+    assert ([item["actor_name"] for item in pending["checks"]] if pending else []) == expected_rolldown
+    if expected_rolldown:
+        assert not results and resolver.calls == 0
+        results = await processor.prepare_round_checks_ai(instance, roll_token=pending["token"])
+        assert all(check["player_roll_batch"] for check in results)
+    assert len(results) == 2
+    assert results[1]["actor_control"] == ("ai" if ai_seat else "human")
+    assert resolver.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_offline_check_planning_also_waits_for_the_solo_roller(monkeypatch):
+    from src.engine.modules import game_config
+
+    instance, processor, _current = setup(None)
+    instance.gm_uid = "p1"
+    game_config.replace_solo_mode(instance, True)
+    checks.set_player_roll_mode(instance, "self")
+    instance.action_queue[0]["selected_attribute"] = "str"
+    rule = RuleSystem({
+        "rule_id": "test_d20", "dice_system": "d20",
+        "attributes": [{"key": "str", "name": "Strength"}],
+    })
+    processor._prompt.load_rule_context = lambda *_: SimpleNamespace(rule=rule, dice_system="d20")
+
+    async def unavailable(*args, **kwargs):
+        return [], {"available": False}
+
+    monkeypatch.setattr("src.commands.round_checks.plan_round_checks", unavailable)
+    assert await processor.prepare_round_checks_ai(instance) == []
+    assert not instance.action_queue[0].get("dice_value")
+    pending = checks.public_player_roll(instance, "p1")
+    assert pending["checks"][0]["dice"] == "d20"
+    assert await processor.prepare_round_checks_ai(instance, roll_token=pending["token"])

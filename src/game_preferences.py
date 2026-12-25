@@ -8,6 +8,7 @@ from src.content.gm_style import normalize_gm_style_override
 
 UNSET = object()
 ENUMS = {
+    'player_roll_mode': {'off', 'self', 'party'},
     'dice_reveal_mode': {'auto', 'click'},
     'narrative_perspective': {'auto', 'immersive', 'third_person'},
     'story_mode': {'prose', 'dialogue'},
@@ -19,6 +20,7 @@ ENUMS = {
 def default_preferences() -> dict[str, Any]:
     return {
         'push_enabled': True, 'push_quick_confirm': True, 'quick_actions_enabled': True, 'dice_reveal_mode': 'auto', 'luck_timeout_seconds': 60,
+        'player_roll_mode': 'off',
         'narrative_perspective': 'auto', 'story_mode': 'prose', 'gm_style_override': None,
         'advancement_mode': 'milestone', 'advancement_authority': 'ai_gm',
     }

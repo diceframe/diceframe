@@ -29,6 +29,7 @@ import {
 } from '@/features/play/recovery/useActionRecovery'
 import PlayPreviewBanner from './PlayPreviewBanner.vue'
 import { composerDraftKey, composerIdentityKey } from './composerDraft'
+import PartyCommandPopover from '@/features/play/PartyCommandPopover.vue'
 import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { useVoiceInput } from '@/lib/voice'
@@ -50,6 +51,7 @@ const props = withDefaults(defineProps<{
   directorArmed?: boolean
   directorText?: string
   gmTitle: string
+  aiTeammates?: Array<{ user_id: string; character_name?: string }>
   isGm?: boolean
   isPreview?: boolean
   delegate?: boolean
@@ -382,6 +384,7 @@ function onKeydown(e: KeyboardEvent) {
             <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
             <span>{{ t('directorSteer') }}</span>
           </button>
+          <PartyCommandPopover v-if="!combatActive && aiTeammates?.length" :teammates="aiTeammates" :disabled="inputDisabled" @add="draft = [draft.trim(), $event].filter(Boolean).join('\n')" />
           <PlayComposerToolsMenu
             :is-gm="isGm"
             @open-ruleset="emit('open-ruleset')"

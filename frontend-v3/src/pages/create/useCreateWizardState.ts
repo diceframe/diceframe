@@ -69,6 +69,7 @@ export function useCreateWizardState() {
   const creatingFromSeed = ref(false)
 
   const soloMode = ref(true)
+  const playerRollMode = ref<string | number>('self')
   const openRoom = ref(false)
   const roomPassword = ref('')
   const party = ref<PartyDraft[]>([
@@ -228,7 +229,7 @@ export function useCreateWizardState() {
     aiSeed,
     seedCode,
     creatingFromSeed,
-    soloMode,
+    soloMode, playerRollMode,
     openRoom,
     roomPassword,
     party,

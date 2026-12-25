@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { KeyRound } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import PlayerRollPreference from '@/features/play/dice/PlayerRollPreference.vue'
 import DfField from '@/components/ui/DfField.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
@@ -15,6 +16,8 @@ const props = defineProps<{
   open: boolean
   gameKey: string
   isGm: boolean
+  solo?: boolean
+  hasAi?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -117,6 +120,13 @@ watch(() => props.open, (isOpen) => { if (isOpen) void loadPrefs() })
           </template>
         </DfField>
       </div>
+
+      <PlayerRollPreference
+        v-if="isGm && solo"
+        :model-value="prefString('player_roll_mode') || 'off'"
+        :has-ai="Boolean(hasAi)"
+        @update:model-value="setPref('player_roll_mode', $event)"
+      />
 
       <!-- GM-only Room Password -->
       <div v-if="isGm" class="pt-3 border-t border-[var(--border-subtle)] space-y-3">

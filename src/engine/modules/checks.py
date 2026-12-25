@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
+
+from src.engine.game_state import GameState
 
 from src.engine.contracts import CheckResult
 from src.engine.module_state import (
@@ -20,6 +23,8 @@ def fresh() -> dict[str, Any]:
         "last_checks": [],
         "round_checks_prepared": False,
         "manual_roll_requests": [],
+        "player_roll_mode": "off",
+        "player_roll": None,
     }
 
 
@@ -34,6 +39,9 @@ def ensure(raw: Any) -> dict[str, Any]:
         if not isinstance(raw.get(key), list):
             raw[key] = []
     raw["round_checks_prepared"] = bool(raw.get("round_checks_prepared", False))
+    if raw.get("player_roll_mode") not in ("self", "party"):
+        raw["player_roll_mode"] = "off"
+    raw.setdefault("player_roll", None)
     return raw
 
 
@@ -107,6 +115,7 @@ def clear_round(instance: Any, *, prepared: bool = False) -> None:
     slot["last_check"] = None
     slot["last_checks"].clear()
     slot["round_checks_prepared"] = prepared
+    slot["player_roll"] = None
 
 
 def invalidate_prepared(instance: Any) -> None:
@@ -117,6 +126,49 @@ def invalidate_prepared(instance: Any) -> None:
 def add_manual_roll_request(instance: Any, req: dict[str, Any]) -> None:
     require_writable(instance)
     manual_roll_requests(instance).append(req)
+
+
+def player_roll_mode(instance: Any) -> str:
+    return get_module_state(instance, MODULE_NAME)["player_roll_mode"]
+
+
+def set_player_roll_mode(instance: Any, mode: str) -> None:
+    require_writable(instance)
+    if mode not in ("off", "self", "party"):
+        raise ValueError("invalid player roll mode")
+    get_module_state(instance, MODULE_NAME)["player_roll_mode"] = mode
+
+
+def player_roll(instance: Any) -> dict | None:
+    return get_module_state(instance, MODULE_NAME)["player_roll"]
+
+
+def player_roll_waiting(instance: Any) -> bool:
+    return (
+        instance.state == GameState.ACTIVE_JUDGMENT
+        and player_roll(instance) is not None
+        and not round_checks_prepared(instance)
+    )
+
+
+def stage_player_roll(
+    instance: Any, entries: list[dict], *, runtime: bool, deferred_indexes: list[int] | None = None,
+) -> None:
+    require_writable(instance)
+    get_module_state(instance, MODULE_NAME)["player_roll"] = {
+        "token": uuid4().hex,
+        "entries": entries,
+        "runtime": runtime,
+        "deferred_indexes": deferred_indexes or [],
+        "unpriced_purchase_intents": instance.round_unpriced_purchase_intents,
+    }
+
+
+def public_player_roll(instance: Any, viewer_uid: str) -> dict | None:
+    if not viewer_uid or viewer_uid != instance.gm_uid or not player_roll_waiting(instance):
+        return None
+    pending = player_roll(instance)
+    return {"token": pending["token"], "checks": pending["entries"]}
 
 
 SPEC = ModuleStateSpec(name=MODULE_NAME, schema_version=SCHEMA_VERSION, fresh=fresh, ensure=ensure)

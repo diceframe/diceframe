@@ -775,3 +775,45 @@ async def test_timeout_scheduling_failure_does_not_fail_the_pause() -> None:
     pending = await submit_action(dependencies, "game", "gm", "调查石门")
     assert pending["status"] == 200
     assert pending["payload"]["phase"] == "luck"
+
+
+@pytest.mark.asyncio
+async def test_only_current_gm_roll_can_unblock_a_waiting_round():
+    from src.engine.game_instance import GameInstance
+    from src.engine.modules import checks
+
+    instance = GameInstance(("web", "roll-test", "bot"))
+    instance.gm_uid = "gm"
+    instance.state = GameState.ACTIVE_JUDGMENT
+    checks.stage_player_roll(instance, [{"id": "check"}], runtime=False)
+    api = FakeApi(instance)
+    events = []
+
+    async def prepare(target, *, roll_token):
+        assert target is instance
+        assert roll_token == checks.player_roll(instance)["token"]
+        events.append("roll")
+        checks.mark_prepared(instance)
+
+    async def save(target):
+        assert checks.round_checks_prepared(target)
+        events.append("save")
+
+    async def narrate(target, **kwargs):
+        assert target is instance
+        events.append("narrate")
+        return "It opens.", None
+
+    deps = replace(api.dependencies, prepare_round_checks_ai=prepare, process_round=narrate, save_instance=save)
+    token = checks.player_roll(instance)["token"]
+    assert (await advance_round(deps, "game", "guest", roll_token=token))["status"] == 403
+    assert (await advance_round(deps, "game", "gm", roll_token="old"))["status"] == 409
+    assert (await advance_round(deps, "game", "gm", force=True))["payload"]["phase"] == "awaiting_player_roll"
+    assert not events
+    class Stream:
+        async def checks_changed(self):
+            events.append("notify")
+
+    result = await advance_round(deps, "game", "gm", roll_token=token, on_delta=Stream())
+    assert result["payload"]["phase"] == "done"
+    assert events == ["roll", "save", "notify", "narrate"]

@@ -18,6 +18,7 @@ export interface AdventureSummary {
   summary?: string
   description?: string
   opening_prompt?: string
+  content_locale?: string
   format?: string
   estimated_minutes?: number
   custom?: boolean

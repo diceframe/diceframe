@@ -231,6 +231,7 @@ def build_ai_player_prompt(instance: GameInstance, uid: str) -> str:
     base = localized_text(language, _ACTION_PROMPT).format(
         name=character_name(instance, uid), uid=uid,
     )
+    base += "\n" + t("commands.ai_player.teammate_requests", language)
     sheet = (instance.players.get(uid) or {}).get("character_sheet")
     rp_block = format_roleplay_profile_prompt(
         sheet.get("roleplay_profile") if isinstance(sheet, dict) else None

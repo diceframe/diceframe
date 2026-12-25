@@ -25,6 +25,9 @@ class _NarrationBroadcaster:
     async def __call__(self, text: str) -> None:
         await self.pool.broadcast(self.game_key, {"type": "narration_delta", "text": text})
 
+    async def checks_changed(self) -> None:
+        await self.pool.broadcast(self.game_key, {"type": "round_checks_changed"})
+
     async def story_update(self, story: dict) -> None:
         await self.pool.broadcast(self.game_key, {"type": "story_update", "story": story})
 

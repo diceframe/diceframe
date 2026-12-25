@@ -187,6 +187,7 @@ async def create_game(
     adventure_source_kind: str = "",
     adventure_source_id: str = "",
     play_mode: str = "",
+    player_roll_mode: Any = UNSET,
     narrative_perspective: Any = UNSET,
     story_mode: Any = UNSET,
     gm_style_override: Any = UNSET,
@@ -211,6 +212,16 @@ async def create_game(
             "ok": False,
             "error_code": "INVALID_STORY_MODE",
             "error": t("webui.services.game_lifecycle.story_mode_invalid"),
+        }
+    if player_roll_mode is UNSET:
+        player_roll_mode = "off"
+    try:
+        validate_preferences({"player_roll_mode": player_roll_mode}, partial=True)
+    except ValueError:
+        return {
+            "ok": False,
+            "error_code": "INVALID_PLAYER_ROLL_MODE",
+            "error": t("webui.services.game_lifecycle.player_roll_mode_invalid"),
         }
     if config_error := dependencies.llm_configuration_error(language):
         return config_error
@@ -488,6 +499,7 @@ async def create_game(
     )
     instance.set_gm_style_override(normalized_gm_style)
     game_preferences.apply(instance, {key: defaults[key] for key in ('push_enabled', 'quick_actions_enabled', 'dice_reveal_mode', 'luck_timeout_seconds')})
+    game_preferences.apply(instance, {'player_roll_mode': player_roll_mode if solo else 'off'})
     if isinstance(runtime, LiveAdvancementPolicyRuntime):
         try:
             runtime.configure_live_advancement(

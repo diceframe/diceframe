@@ -120,7 +120,7 @@ class TurnDependencies:
     parse_game_key: Callable[[str], tuple[str, ...]]
     ruleset_registry: "RulesetRuntimeRegistry"
     load_rule_for_game: Callable[[Any], Any | None]
-    prepare_round_checks_ai: Callable[[Any], Awaitable[Any]] | None
+    prepare_round_checks_ai: Callable[..., Awaitable[Any]] | None
     prepare_round_checks: Callable[[Any], Any] | None
     resolve_pending_dice: Callable[..., Awaitable[dict[str, Any]]]
     roll_for_game: Callable[[str], dict[str, Any]]
@@ -641,6 +641,8 @@ def _round_rollback_failed_result(instance: "GameInstance") -> TurnResult:
 
 def _not_processed_result(instance: "GameInstance", reason: str) -> TurnResult:
     """本轮未执行：区分"有人在生成中""已被 GM 抢占"和"状态已变化"。"""
+    if reason == "player_roll_pending":
+        return _player_roll_wait()
     if reason == "busy":
         return _result({
             "ok": False,
@@ -898,6 +900,10 @@ async def _advance_progression(
         return _check_model_result(instance, exc)
     if run_changed is not None and run_changed():
         return _gate_rejection(instance, viewer_uid, RUN_CHANGED)
+    if checks.player_roll_waiting(instance):
+        await dependencies.save_instance(instance)
+        await _notify_checks_changed(on_delta)
+        return _player_roll_wait()
     if check_decisions.pending_any(instance):
         await dependencies.save_instance(instance)
         _arm_decision_timeouts(dependencies, instance)
@@ -1283,12 +1289,75 @@ async def continue_after_decision(
     return _result(payload)
 
 
+async def _notify_checks_changed(on_delta: NarrationDelta | None) -> None:
+    notify = getattr(on_delta, "checks_changed", None)
+    if notify is not None:
+        try:
+            await notify()
+        except Exception:
+            logger.warning("Could not notify clients of the persisted check state", exc_info=True)
+
+
+def _player_roll_wait() -> TurnResult:
+    return _result({"ok": True, "phase": "awaiting_player_roll", "advanced": False})
+
+
+def _roll_conflict(key: str) -> TurnResult:
+    return _result({"ok": False, "error": t(f"{_NS}.{key}"), "error_code": key}, 409)
+
+
+async def _confirm_player_roll(
+    dependencies: TurnDependencies,
+    instance: "GameInstance",
+    game_key: str,
+    actor_uid: str,
+    roll_token: str,
+    *,
+    on_delta: NarrationDelta | None,
+    on_reset: NarrationReset | None,
+) -> TurnResult:
+    # Serialize duplicate clicks across tabs before invoking the runtime RNG.
+    async with instance.authoritative_write() as writable:
+        pending = checks.player_roll(instance)
+        if (
+            not writable
+            or dependencies.get_instance(instance.game_key) is not instance
+            or instance.state != GameState.ACTIVE_JUDGMENT
+            or not pending
+            or pending["token"] != roll_token
+        ):
+            return _roll_conflict("player_roll_stale")
+        if checks.player_roll_waiting(instance):
+            prepare = dependencies.prepare_round_checks_ai
+            if prepare is None:
+                return _roll_conflict("player_roll_unavailable")
+            try:
+                await prepare(instance, roll_token=roll_token)
+            except CheckPreparationError:
+                return _roll_conflict("player_roll_unavailable")
+            if checks.player_roll_waiting(instance):
+                return _roll_conflict("player_roll_unavailable")
+        # A repeat after a failed save can resume from the committed dice.
+        await dependencies.save_instance(instance)
+        waiting_for_choice = check_decisions.pending_any(instance)
+        if waiting_for_choice:
+            _arm_decision_timeouts(dependencies, instance)
+    await _notify_checks_changed(on_delta)
+    if waiting_for_choice:
+        return _result(_pending_luck_payload(instance))
+    return await continue_after_decision(
+        dependencies, game_key, actor_uid, {"ok": True, "ready_to_resolve": True},
+        on_delta=on_delta, on_reset=on_reset,
+    )
+
+
 async def advance_round(
     dependencies: TurnDependencies,
     game_key: str,
     actor_uid: str,
     *,
     force: bool = False,
+    roll_token: str = "",
     on_delta: NarrationDelta | None = None,
     on_reset: NarrationReset | None = None,
     _allow_preempt: bool = True,
@@ -1312,6 +1381,13 @@ async def advance_round(
     round_safety.require_writable(instance)
     adventure_runtime_state.require_writable(instance)
     ruleset_runtime.require_writable(instance)
+    if roll_token:
+        return await _confirm_player_roll(
+            dependencies, instance, game_key, actor_uid, roll_token, on_delta=on_delta, on_reset=on_reset,
+        )
+    if checks.player_roll_waiting(instance):
+        # Advancing the round cannot silently impersonate the player's roll.
+        return _player_roll_wait()
     if force and _allow_preempt and instance.round_processing_in_flight():
         if await instance.cancel_round_processing():
             logger.warning("GM 强制推进：已中止在飞生成 - game_key=%s", game_key)
@@ -1338,6 +1414,10 @@ async def advance_round(
                 if not await _rollback_unprocessed_advance(dependencies, instance, game_key):
                     return _round_rollback_failed_result(instance)
             return _check_model_result(instance, exc)
+        if checks.player_roll_waiting(instance):
+            await dependencies.save_instance(instance)
+            await _notify_checks_changed(on_delta)
+            return _player_roll_wait()
         pending_luck = check_decisions.pending_any(instance)
         if pending_luck and not force:
             _arm_decision_timeouts(dependencies, instance)
@@ -1397,6 +1477,10 @@ async def advance_round(
             if not await _rollback_unprocessed_advance(dependencies, instance, game_key):
                 return _round_rollback_failed_result(instance)
             return _check_model_result(instance, exc)
+        if checks.player_roll_waiting(instance):
+            await dependencies.save_instance(instance)
+            await _notify_checks_changed(on_delta)
+            return _player_roll_wait()
         pending_luck = check_decisions.pending_any(instance)
         if pending_luck and not force:
             await dependencies.save_instance(instance)

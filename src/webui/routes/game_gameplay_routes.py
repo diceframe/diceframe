@@ -596,12 +596,15 @@ async def api_advance(request: web.Request) -> web.Response:
         body = await request.json()
     except Exception:
         body = {}
+    if not isinstance(body, dict):
+        body = {}
     on_delta, on_reset = _narration_callbacks(request, gk)
     try:
         result = await api.advance_turn(
             gk,
             request.get("user_id", ""),
             force=bool(body.get("force")),
+            **({"roll_token": body["roll_token"]} if isinstance(body.get("roll_token"), str) else {}),
             on_delta=on_delta,
             on_reset=on_reset,
         )

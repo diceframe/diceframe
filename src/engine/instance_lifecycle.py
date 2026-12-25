@@ -56,6 +56,11 @@ def pause_locked(instance: GameInstance) -> None:
 
 def resume_locked(instance: GameInstance) -> None:
     """``resume`` 的持锁实现（调用方必须已持有 ``_lock``）。"""
+    from src.engine.modules import checks
+
+    if checks.player_roll(instance) is not None:
+        instance.state = GameState.ACTIVE_JUDGMENT
+        return
     instance.state = GameState.ACTIVE_ACTION
 
 

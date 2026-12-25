@@ -6,6 +6,8 @@ import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
 import PlayComposer, { type ActionSubmitResult } from './PlayComposer.vue'
 import PlayOppositePartyDock from './PlayOppositePartyDock.vue'
+import { rollRoundChecks } from '@/features/play/dice/rollRoundChecks'
+import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
 import PlaySidebar from './PlaySidebar.vue'
 import TacticalBoardPanel from './TacticalBoardPanel.vue'
@@ -113,6 +115,12 @@ const props = defineProps<{
   resolveCombatDecision: (dec: RulesetPendingDecision, option: string, extra?: JsonRecord) => Promise<void>
   toggleDelegate: () => void
 }>()
+
+async function handlePlayerRoll(token: string) {
+  if (props.submitting || props.viewerReadonly) return
+  await props.runGmAction(() => rollRoundChecks(props.gameKey, token))
+  emit('refresh')
+}
 
 const emit = defineEmits<{
   refresh: []
@@ -389,6 +397,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             @fact="(txt, r) => runGmAction(() => gamesApi.addFact(gameKey, txt, r), 'factRecorded')"
             @speak="handleSpeak"
             @reveal-check="(cid) => runGmAction(() => playDeepApi.revealCheck(gameKey, cid))"
+            @roll-round-checks="handlePlayerRoll"
             @luck-decision="handleLuckDecision"
             @refresh="emit('refresh')"
             @open-combat="emit('open-combat')"
@@ -414,7 +423,10 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
       />
       <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
 
+      <PlayerRollPrompt v-if="game?.pending_player_roll && !viewerReadonly" :pending="game.pending_player_roll" :busy="submitting" dock @roll="handlePlayerRoll" />
+
       <PlayComposer
+        v-show="!game?.pending_player_roll || viewerReadonly"
         :game-key="gameKey"
         :run-id="game?.run_id"
         :actor-id="activeUserId"
@@ -422,6 +434,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         :quick-actions="game?.quick_actions || []"
         :action-deck="game?.table_surface?.action_deck || []"
         :skills="activePlayerSkills"
+        :ai-teammates="isGm && game?.solo_mode ? players.filter(seat => seat.control?.mode === 'ai' && seat.user_id !== activeUserId) : []"
         :director-armed="Boolean(game?.table_chronicle?.director?.armed)"
         :director-text="game?.table_chronicle?.director?.text || ''"
         :gm-title="gmTitle"

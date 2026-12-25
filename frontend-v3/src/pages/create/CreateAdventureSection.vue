@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { AlertTriangle, Compass } from 'lucide-vue-next'
+import AdventureLanguageHint from '@/features/create/AdventureLanguageHint.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSectionLink from '@/components/ui/DfSectionLink.vue'
 import type { RuleSummary, WorldSummary } from '@/api/types'
@@ -29,7 +30,7 @@ const emit = defineEmits<{
   'switch-free': []
 }>()
 
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 
 function worldIdOf(w: WorldSummary): string {
   return String(w.world_id || w.id || '')
@@ -117,9 +118,10 @@ const worldPolicyLabel = computed(() => {
           {{ t('createAdventureRequiredRule', { rule: String(selectedAdventure.required_rule_name || selectedAdventure.required_rule_id) }) }}
         </span>
       </div>
-      <p v-if="selectedAdventure.summary || selectedAdventure.description" class="text-[var(--text-muted)] leading-relaxed">
-        {{ selectedAdventure.summary || selectedAdventure.description }}
-      </p>
+      <AdventureLanguageHint
+        :content-locale="selectedAdventure.content_locale" :language="locale"
+        :summary="selectedAdventure.summary || selectedAdventure.description"
+      />
     </div>
 
     <p v-if="issue === 'adventureSelectionRequired'" class="text-xs text-[var(--text-muted)]">

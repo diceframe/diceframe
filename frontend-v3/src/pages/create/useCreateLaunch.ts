@@ -128,7 +128,10 @@ export function useCreateLaunch(state: CreateWizardState, hooks: CreateLaunchHoo
         gmStyleFollowWorld: state.gmStyleFollowWorld.value, gmTone: state.gmTone.value, gmVerbosity: state.gmVerbosity.value, gmPace: state.gmPace.value, gmCustomInstructions: state.gmCustomInstructions.value,
         openRoom: state.openRoom.value, roomPassword: state.roomPassword.value, mapBackground: selectedMapBackground, players: playersPayload,
       })
-      const res = await gamesApi.create(payload)
+      const res = await gamesApi.create({
+        ...payload,
+        ...(effectiveSolo ? { player_roll_mode: state.playerRollMode.value } : {}),
+      })
       if (res.ok === false || res.error) throw new Error(res.error || t('requestFailed'))
       if (res.game_key && state.coverBase64.value) {
         await gamesApi.setSceneImage(res.game_key, { file_data: state.coverBase64.value, file_name: state.coverFileName.value || 'cover.jpg' }).catch(() => null)

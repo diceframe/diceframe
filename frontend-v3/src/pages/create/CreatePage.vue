@@ -52,7 +52,7 @@ const launch = useCreateLaunch(state, {
 const {
   step, launchMode, rules, worlds, loading, loadError, catalogueReady, hasSavedDraft, starterOpen,
   showStarterSection, creating, craftingWorld, craftingRule, selectedRuleId, selectedRule, lorebookPolicy,
-  selectedLorebookIds, excludedDefaultLorebookIds, aiSeed, seedCode, creatingFromSeed, soloMode,
+  selectedLorebookIds, excludedDefaultLorebookIds, aiSeed, seedCode, creatingFromSeed, soloMode, playerRollMode,
   openRoom, roomPassword, party, importEmbeddedLore, ruleBuilder, difficulty, narrativePerspective,
   storyMode, advancementMode, advancementAuthority, gmStyleFollowWorld, gmTone, gmVerbosity, gmPace,
   gmCustomInstructions, coverFileName, coverPreview, mapBackgroundChoice, mapBackgroundFile, mapBackgroundFileName,
@@ -151,6 +151,10 @@ onMounted(() => { restoreDraft(); void loadOptions() })
 
           <CreatePrefsStep
             v-else
+            v-model:player-roll-mode="playerRollMode"
+            :show-player-roll="soloMode && launchMode !== 'seed'"
+            :has-ai="party.some(seat => seat.control === 'ai')"
+            :adventure-content-locale="launchMode === 'adventure' ? selectedAdventure?.content_locale : undefined"
             :game-language="gameLanguage" :difficulty="difficulty" :narrative-perspective="narrativePerspective" :story-mode="storyMode"
             :supports-advancement="supportsAdvancement" :advancement-mode="advancementMode" :advancement-authority="advancementAuthority"
             :gm-style-follow-world="gmStyleFollowWorld" :gm-tone="gmTone" :gm-verbosity="gmVerbosity" :gm-pace="gmPace"
