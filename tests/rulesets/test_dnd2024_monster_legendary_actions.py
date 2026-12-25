@@ -252,6 +252,8 @@ def test_end_turn_opens_window_without_advancing_and_gm_sees_options_and_skip() 
     skip_rows = [row for row in rows if row.get("type") == "legendary_action.skip"]
     assert len(skip_rows) == 1
     assert skip_rows[0]["window_id"] == window["window_id"]
+    assert skip_rows[0]["label_key"] == "combatLegendarySkip"
+    assert "label" not in skip_rows[0]
     assert "attack" not in {item["type"] for item in rows}
 
     # A non-GM player sees only the communication option, never the window verbs.
@@ -717,7 +719,7 @@ def test_move_entry_damage_that_kills_the_attacker_skips_the_attack() -> None:
         "magical": False, "darkness": False,
         "spell_ref": "spell:insect_plague", "caster_id": "player:gm",
         "concentration": True, "ward_type": "", "owner_id": "player:gm",
-        "beneficiaries": "all", "half_cover": False, "difficult_terrain": True,
+        "beneficiaries": "all", "half_cover": False, "difficult_terrain": False,
         "anchor": "fixed", "self_driven_ft": 0, "once_per_turn": True,
         "speed_halved": False, "unaffected": [], "resistance_from_owner": False,
         "expires_at_minute": 10, "expires_at_round": 101,
@@ -968,3 +970,201 @@ def test_victory_is_checked_before_a_window_would_open() -> None:
     state = ruleset_runtime.state(instance)
     assert state["combat"]["status"] == "ended"
     assert state["combat"].get("legendary_window") is None
+
+
+def _seed_companion(instance: GameInstance, companion_id: str = "mira") -> None:
+    party = ruleset_runtime.state(instance).setdefault("party", {})
+    party.setdefault("companions", {})[companion_id] = {
+        "id": companion_id, "name": "Mira", "controller": "ai", "active": True,
+        "ruleset_character": {
+            "resources": {"hp": 20, "max_hp": 20},
+            "conditions": {},
+            "abilities": {
+                "str": 14, "dex": 12, "con": 14,
+                "int": 10, "wis": 12, "cha": 10,
+            },
+            "derived": {
+                "armor_class": 16, "speed": 30, "initiative": 1,
+                "proficiency_bonus": 2, "saving_throws": {},
+            },
+            "proficiencies": {"skill_values": {}, "weapon_category_refs": []},
+            "equipment": {"item_refs": []},
+            "build": {"class_levels": [{"class_ref": "class:fighter", "level": 5}]},
+        },
+    }
+
+
+def test_event_projection_updates_players_companions_and_conditions() -> None:
+    from src.rulesets.dnd2024.combat.legendary_actions import (
+        project_combat_after_events,
+    )
+
+    engine, instance, _ = _instance()
+    _start(engine, instance, [_enemy(options=[_lash()])])
+    _seed_companion(instance)
+    combat = _state(instance)
+    projected = project_combat_after_events(engine, instance, combat, [
+        {"type": "resource.changed", "resource": "hp",
+         "target_id": "player:gm", "delta": -999},
+        {"type": "condition.applied", "target_id": "player:gm",
+         "condition": "prone"},
+        {"type": "resource.changed", "resource": "hp",
+         "target_id": "companion:mira", "delta": -5},
+        {"type": "condition.applied", "target_id": "companion:mira",
+         "condition": "prone"},
+    ])
+    player = engine._actor_view(instance, projected, "player:gm")
+    assert player["hp"] == 0 and "prone" in player["conditions"]
+    companion = engine._actor_view(instance, projected, "companion:mira")
+    assert companion["hp"] == 15 and "prone" in companion["conditions"]
+
+
+def test_legendary_candidates_see_projected_player_death() -> None:
+    from src.rulesets.dnd2024.combat.legendary_actions import legendary_candidates
+
+    engine, instance, _ = _instance()
+    _start(engine, instance, [_enemy(options=[_lash()])])
+    _open_window(engine, instance)
+    combat = _state(instance)
+    window = combat["legendary_window"]
+    alive = legendary_candidates(
+        engine, instance, combat, "player:gm",
+        window_id=window["window_id"],
+    )
+    assert alive == ["enemy:dragon-1"]
+    # The killing blow only exists as an event in this batch: the candidate
+    # probe must read the projected player HP, not the pre-batch snapshot.
+    dead = legendary_candidates(
+        engine, instance, combat, "player:gm",
+        window_id=window["window_id"],
+        events=[{
+            "type": "resource.changed", "resource": "hp",
+            "target_id": "player:gm", "delta": -999,
+        }],
+    )
+    assert dead == []
+
+
+def test_pounce_allows_zero_distance_and_opens_with_zero_speed_budget() -> None:
+    engine, instance, _ = _instance()
+    enemy = _enemy(options=[_pounce()], position=5)
+    enemy["speed"] = 0
+    _start(engine, instance, [enemy])
+    _open_window(engine, instance)
+    intent = _la_intent(instance, option_id="pounce", extra={"distance": 0})
+    assert engine.validate_intent(instance, intent)["ok"] is True
+    events = _events(engine, instance, intent, Rng([20, 1]))
+    moves = _of(events, "dnd2024.position.changed")
+    assert len(moves) == 1 and moves[0]["distance"] == 0
+    assert [
+        event for event in _of(events, "check.resolved")
+        if event.get("kind") == "attack"
+    ]
+    assert _state(instance)["legendary_window"] is None
+
+
+def test_grid_pounce_charges_difficult_terrain() -> None:
+    engine, instance, _ = _instance()
+    enemy = _enemy(
+        attacks=[{
+            "id": "rend-0", "name": "Rend", "attack_bonus": 4,
+            "damage": [{"dice": "1d4", "type": "slashing"}], "range": 20,
+        }],
+        options=[_pounce()],
+    )
+    _start_grid(
+        engine, instance, [enemy],
+        {"player:gm": {"x": 1, "y": 1}, "enemy:dragon-1": {"x": 5, "y": 1}},
+    )
+    _state(instance)["board"]["terrain"] = {"difficult": [[4, 1], [3, 1], [2, 1]]}
+    _open_window(engine, instance)
+    intent = _la_intent(
+        instance, option_id="pounce", extra={"target_cell": {"x": 2, "y": 1}},
+    )
+    rejected = engine.validate_intent(instance, intent)
+    assert rejected["ok"] is False and "only 15 remain" in rejected["error"]
+
+
+def test_frightened_legendary_move_cannot_approach_its_fear_source() -> None:
+    engine, instance, _ = _instance()
+    _start(engine, instance, [_enemy(options=[_pounce()], position=5)])
+    _state(instance)["enemies"]["dragon-1"]["conditions"] = {
+        "frightened": {"source_actor_id": "player:gm"},
+    }
+    _open_window(engine, instance)
+    # Staying put is legal, so the zero-distance fallback keeps the window open.
+    assert engine.validate_intent(
+        instance, _la_intent(instance, option_id="pounce", extra={"distance": 0}),
+    )["ok"] is True
+    rejected = engine.validate_intent(
+        instance, _la_intent(instance, option_id="pounce", extra={"distance": -5}),
+    )
+    assert rejected["ok"] is False and "frightened" in rejected["error"]
+
+
+def test_legendary_move_releases_grapple_after_leaving_five_feet() -> None:
+    engine, instance, _ = _instance(
+        extra_players=(("ally", "stalwart_guardian", "Mira"),),
+    )
+    _start(
+        engine, instance, [_enemy(options=[_pounce(provokes=False)], position=5)],
+        positions={"gm": 0, "ally": 15},
+    )
+    _open_window(engine, instance)
+    _state(instance)["grapples"] = {
+        "player:gm": {"by": "enemy:dragon-1", "dc": 12, "round": 1, "turn_index": 0},
+    }
+    intent = _la_intent(
+        instance, option_id="pounce", target_id="player:ally",
+        extra={"distance": 10},
+    )
+    assert engine.validate_intent(instance, intent)["ok"] is True
+    events = _events(engine, instance, intent, Rng([20, 1]))
+    released = [
+        event for event in _of(events, "condition.removed")
+        if event.get("condition") == "grappled"
+        and event.get("target_id") == "player:gm"
+    ]
+    assert len(released) == 1
+
+
+def test_entry_pending_decision_pauses_the_attack_until_resolved(monkeypatch) -> None:
+    engine, instance, _ = _instance()
+    _start(engine, instance, [_enemy(options=[_pounce()], position=5)])
+    _open_window(engine, instance)
+    pending = {
+        "type": "dnd2024.decision.pending",
+        "decision_id": "decision:entry",
+        "kind": "opportunity_attack",
+        "assigned_to": "gm",
+        "options": ["resolve", "decline"],
+        "threat_actor_ids": ["player:gm"],
+        "movement": {
+            "actor_id": "enemy:dragon-1", "distance": -5, "movement_cost": 0,
+        },
+    }
+
+    def fake_entry(self, instance, combat, event, rng):
+        return [dict(pending)]
+
+    monkeypatch.setattr(
+        Dnd2024CombatEngine, "_legendary_move_entry_events", fake_entry,
+    )
+    resolved = engine.resolve_intent(
+        instance,
+        _la_intent(instance, option_id="pounce", extra={"distance": -5}),
+        Rng([20, 1]),
+    )
+    assert resolved["ok"] is True, resolved
+    events = resolved["event_batch"]["events"]
+    assert not [
+        event for event in _of(events, "check.resolved")
+        if event.get("kind") == "attack"
+    ]
+    assert [
+        event for event in _of(events, "dnd2024.decision.pending")
+        if event.get("decision_id") == "decision:entry"
+    ]
+    updated = _of(events, "dnd2024.legendary_window.updated")
+    assert updated and updated[-1]["phase"] == "settling"
+    assert updated[-1]["resume"]["kind"] == "attack_after_move"

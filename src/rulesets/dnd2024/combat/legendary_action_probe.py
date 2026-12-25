@@ -76,15 +76,17 @@ def attack_displacement_payloads(
         budget = int(displacement.get("up_to_ft") or 0)
     else:
         return []
-    if budget <= 0:
-        return []
     reach = attack_range(engine, instance, combat, actor_id, attack_id)
     if is_grid(combat):
         board = combat.get("board") or {}
         current = position_of(combat, actor_id)
         target_pos = position_of(combat, target_id)
+        # "up to half its Speed" includes staying put: keep the current cell as
+        # a candidate even when the budget is 0 or every other cell is blocked.
+        cells = list(grid_cells_within(combat, actor_id, max(budget, 0)))
+        cells.append({"x": int(current.get("x", 0)), "y": int(current.get("y", 0))})
         scored = []
-        for cell in grid_cells_within(combat, actor_id, budget):
+        for cell in cells:
             landing = {
                 "x": cell["x"], "y": cell["y"],
                 "footprint": current.get("footprint") or {"w": 1, "h": 1},
@@ -104,18 +106,19 @@ def attack_displacement_payloads(
     delta = target - origin
     direction = 1 if delta > 0 else -1 if delta < 0 else 1
     needed = max(0, abs(delta) - reach)
-    if needed <= 0:
-        amount = min(5, budget)
-    else:
-        amount = min(budget, needed)
-    if amount <= 0:
-        return []
-    if needed > budget:
-        # Could not get in range with the full displacement; still return the
-        # longest move so the authoritative validator reports the illegal range.
-        amount = budget
     key = "distance" if kind == "move" else "teleport_distance"
-    return [{key: direction * amount}]
+    payloads: list[dict[str, Any]] = []
+    if budget > 0:
+        amount = min(5, budget) if needed <= 0 else min(budget, needed)
+        if amount > 0:
+            if needed > budget:
+                # Could not get in range with the full displacement; still
+                # return the longest move so validation reports the illegal range.
+                amount = budget
+            payloads.append({key: direction * amount})
+    if abs(delta) <= reach or budget <= 0:
+        payloads.append({key: 0})
+    return payloads
 
 
 def probe_targets(

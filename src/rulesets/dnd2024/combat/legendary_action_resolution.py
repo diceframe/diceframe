@@ -53,6 +53,7 @@ class CombatLegendaryActionResolutionMixin:
         _available_attacks: Any
         _effective_conditions: Any
         _legendary_move_entry_events: Any
+        _grapple_release_events: Any
         _distance: Any
         _distance_after_move: Any
         _opportunity_attacks_waived: Any
@@ -115,6 +116,33 @@ class CombatLegendaryActionResolutionMixin:
         if condition_flags(self.catalog.conditions, conditions)["incapacitated"]:
             return None
         return actor
+
+    def _legendary_move_grapple_release_events(
+        self, combat: Mapping[str, Any], actor_id: str, plan: Mapping[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Grapples that end because a legendary move left their 5-foot reach."""
+
+        events: list[dict[str, Any]] = []
+        grapples = combat.get("grapples") or {}
+        if plan.get("grid"):
+            board = combat.get("board") or {}
+            landing = plan["target_cell"]
+            for target_id, record in grapples.items():
+                if not isinstance(record, Mapping):
+                    continue
+                if str(record.get("by") or "") != actor_id:
+                    continue
+                target_pos = position_of(combat, str(target_id))
+                if distance_ft(board, target_pos, landing) <= 5:
+                    continue
+                events.append({
+                    "type": "condition.removed", "target_id": str(target_id),
+                    "condition": "grappled",
+                })
+            return events
+        return self._grapple_release_events(
+            combat, actor_id, int(plan.get("distance") or 0), "",
+        )
 
     def _legendary_attack_allowed(
         self, instance: Any, combat: dict[str, Any],
@@ -196,14 +224,28 @@ class CombatLegendaryActionResolutionMixin:
             moved = displacement_event(actor_id, plan)
             events.append(moved)
             if str(plan.get("kind") or "") == "move":
+                events.extend(
+                    self._legendary_move_grapple_release_events(combat, actor_id, plan)
+                )
                 entry_events = self._legendary_move_entry_events(
                     instance, combat, moved, rng,
                 )
                 events.extend(entry_events)
+                if pending_decisions_after(combat, events):
+                    # Entry settlement opened a decision: hold the attack until
+                    # the table resolves it, like an opportunity attack does.
+                    events.append(window_settling_event(
+                        window_id, actor_id=actor_id,
+                        after_move_attack={
+                            "actor_id": actor_id, "option_id": option_id,
+                            "attack_id": attack_id, "target_id": target_id,
+                        },
+                    ))
+                    return events
             combat_for_attack = combat_after_displacement(combat, actor_id, plan)
         if entry_events:
             combat_for_attack = project_combat_after_events(
-                combat_for_attack, entry_events,
+                self, instance, combat_for_attack, entry_events,
             )
         if self._legendary_attack_allowed(
             instance, combat_for_attack, actor_id, target_id, attack_id,
@@ -311,7 +353,7 @@ class CombatLegendaryActionResolutionMixin:
         actor_id = str(resume.get("actor_id") or "")
         target_id = str(resume.get("target_id") or "")
         attack_id = str(resume.get("attack_id") or "")
-        projected = project_combat_after_events(combat, events)
+        projected = project_combat_after_events(self, instance, combat, events)
         extra: list[dict[str, Any]] = []
         if self._legendary_attack_allowed(
             instance, projected, actor_id, target_id, attack_id,

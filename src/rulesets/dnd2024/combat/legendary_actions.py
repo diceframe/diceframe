@@ -19,7 +19,12 @@ from typing import Any
 from .check_modes import condition_flags
 from .legendary_action_probe import legendary_option_legal, probe_targets
 from .obscurement import zone_speed_halved
-from .primitives import actor_kind, combat_turn_slots
+from .primitives import (
+    PROJECTED_ACTORS_KEY,
+    CombatIntentError,
+    actor_kind,
+    combat_turn_slots,
+)
 
 LEGENDARY_WINDOW_OPENED = "dnd2024.legendary_window.opened"
 LEGENDARY_WINDOW_UPDATED = "dnd2024.legendary_window.updated"
@@ -153,7 +158,7 @@ def legendary_candidates(
     excluded = {str(item) for item in exclude}
     event_list = list(events)
     projected = (
-        project_combat_after_events(combat, event_list)
+        project_combat_after_events(engine, instance, combat, event_list)
         if event_list else combat
     )
     order = [str(item) for item in (projected.get("initiative") or [])]
@@ -246,13 +251,17 @@ def pending_decisions_after(
 
 
 def project_combat_after_events(
-    combat: Mapping[str, Any], events: Iterable[Mapping[str, Any]],
+    engine: Any, instance: Any, combat: Mapping[str, Any],
+    events: Iterable[Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """A shallow combat copy with enemy HP/conditions and positions updated.
+    """A shallow combat copy with every actor's HP/conditions/positions updated.
 
     Used only while planning the next events inside one authoritative batch:
-    resolution reads distances, living enemies and slots off this copy so a
-    legendary action that kills the next actor actually skips them.
+    resolution reads distances, living actors and slots off this copy so a
+    legendary action that kills the next actor actually skips them.  Enemies
+    live in ``combat["enemies"]``; players, companions and summons live in the
+    instance, so their post-event HP/temp HP/conditions are carried in a
+    temporary overlay that ``_build_base_actor_view`` reads back.
     """
 
     from .spatial import position_delta
@@ -265,6 +274,40 @@ def project_combat_after_events(
             copied["conditions"] = dict(entry.get("conditions") or {})
             enemies[str(enemy_id)] = copied
     projected["enemies"] = enemies
+    overlay: dict[str, dict[str, Any]] = {}
+    existing = combat.get(PROJECTED_ACTORS_KEY)
+    if isinstance(existing, Mapping):
+        for actor_id, row in existing.items():
+            if isinstance(row, Mapping):
+                overlay[str(actor_id)] = {
+                    "hp": int(row.get("hp", 0) or 0),
+                    "temp_hp": int(row.get("temp_hp", 0) or 0),
+                    "conditions": deepcopy(dict(row.get("conditions") or {})),
+                }
+    else:
+        actor_ids: set[str] = {
+            str(item) for item in (combat.get("initiative") or [])
+        }
+        try:
+            actor_ids.update(
+                str(target["actor_id"])
+                for target in engine._all_targets(instance, combat)
+            )
+        except CombatIntentError:
+            pass
+        for actor_id in sorted(actor_ids):
+            kind, _raw = actor_kind(actor_id)
+            if kind == "enemy":
+                continue
+            try:
+                view = engine._base_actor_view(instance, combat, actor_id)
+            except CombatIntentError:
+                continue
+            overlay[actor_id] = {
+                "hp": int(view.get("hp", 0) or 0),
+                "temp_hp": int(view.get("temp_hp", 0) or 0),
+                "conditions": deepcopy(dict(view.get("conditions") or {})),
+            }
     positions = {
         str(key): int(value or 0)
         for key, value in (combat.get("positions") or {}).items()
@@ -279,27 +322,52 @@ def project_combat_after_events(
     event_list = list(events)
     for event in event_list:
         etype = event.get("type")
-        if etype == "resource.changed" and event.get("resource") == "hp":
+        if etype == "resource.changed":
             target_id = str(event.get("target_id") or "")
             kind, raw_id = actor_kind(target_id)
+            row: dict[str, Any] | None = None
             if kind == "enemy" and raw_id in enemies:
-                enemies[raw_id]["hp"] = (
-                    int(enemies[raw_id].get("hp", 0) or 0)
-                    + int(event.get("delta") or 0)
+                row = enemies[raw_id]
+            elif target_id in overlay:
+                row = overlay[target_id]
+            if row is None:
+                continue
+            resource = str(event.get("resource") or "hp")
+            if resource == "temp_hp":
+                row["temp_hp"] = max(
+                    int(row.get("temp_hp", 0) or 0),
+                    int(event.get("amount", 0) or 0),
                 )
+                continue
+            if resource != "hp":
+                continue
+            delta = int(event.get("delta", 0) or 0)
+            temp_hp = int(row.get("temp_hp", 0) or 0)
+            if delta < 0 and temp_hp > 0 and not event.get("healing"):
+                absorbed = min(temp_hp, -delta)
+                temp_hp -= absorbed
+                delta += absorbed
+                row["temp_hp"] = temp_hp
+            row["hp"] = max(0, int(row.get("hp", 0) or 0) + delta)
         elif etype in {"condition.applied", "condition.removed"}:
             target_id = str(event.get("target_id") or "")
             kind, raw_id = actor_kind(target_id)
+            row = None
             if kind == "enemy" and raw_id in enemies:
-                condition = str(event.get("condition") or "")
-                row = enemies[raw_id]["conditions"]
-                if etype == "condition.applied":
-                    row[condition] = {
-                        key: value for key, value in event.items()
-                        if key not in {"type", "target_id", "condition"}
-                    }
-                else:
-                    row.pop(condition, None)
+                row = enemies[raw_id]
+            elif target_id in overlay:
+                row = overlay[target_id]
+            if row is None:
+                continue
+            condition = str(event.get("condition") or "")
+            conditions = row["conditions"]
+            if etype == "condition.applied":
+                conditions[condition] = {
+                    key: value for key, value in event.items()
+                    if key not in {"type", "target_id", "condition"}
+                }
+            else:
+                conditions.pop(condition, None)
         elif etype == "dnd2024.position.changed":
             actor_id = str(event.get("actor_id") or "")
             if not actor_id:
@@ -318,8 +386,9 @@ def project_combat_after_events(
     projected["positions"] = positions
     if spatial_positions:
         projected["spatial_position"] = spatial_positions
+    if overlay:
+        projected[PROJECTED_ACTORS_KEY] = overlay
     return projected
-
 
 def player_conditions_after_events(
     engine: Any, instance: Any, combat: Mapping[str, Any],
@@ -357,7 +426,7 @@ def legendary_combat_outcome(
     """Victory / party-incapacitated / party-defeated after a batch's effects."""
 
     event_list = list(events)
-    projected = project_combat_after_events(combat, event_list)
+    projected = project_combat_after_events(engine, instance, combat, event_list)
     if not any(
         int(enemy.get("hp", 0) or 0) > 0
         for enemy in (projected.get("enemies") or {}).values()
@@ -492,7 +561,7 @@ def legendary_finish_events(
                 str(window.get("window_id") or ""), phase="choosing", resume=None,
             )]
         return []
-    projected = project_combat_after_events(combat, event_list)
+    projected = project_combat_after_events(engine, instance, combat, event_list)
     player_conditions = player_conditions_after_events(
         engine, instance, projected, event_list,
     )

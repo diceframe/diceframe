@@ -13,10 +13,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from . import terrain as terrain_rules
 from .check_modes import effective_speed
 from .obscurement import zone_speed_halved
 from .primitives import CombatIntentError
-from .spatial import SpatialError, check_move, is_grid
+from .spatial import SpatialError, check_move, is_grid, position_of
 from .teleport import teleport_plan
 
 
@@ -28,8 +29,19 @@ def legendary_half_speed(
         engine.catalog.conditions, actor.get("conditions") or {},
         int(actor.get("speed") or 0),
         zone_halved=zone_speed_halved(combat, actor_id),
+        worn=actor.get("worn"),
     )
     return speed // 2
+
+
+def _same_cell(
+    combat: Mapping[str, Any], actor_id: str, cell: Mapping[str, Any],
+) -> bool:
+    current = position_of(combat, actor_id)
+    return (
+        int(cell.get("x", 0) or 0) == int(current.get("x", 0) or 0)
+        and int(cell.get("y", 0) or 0) == int(current.get("y", 0) or 0)
+    )
 
 
 def legendary_displacement_plan(
@@ -40,14 +52,35 @@ def legendary_displacement_plan(
 
     kind = str(displacement.get("kind") or "")
     grid = is_grid(combat)
+    actor = engine._actor_view(instance, combat, actor_id)
+    approach_sources = engine._restriction_sources(
+        actor.get("conditions") or {}, "cannot_approach_source",
+    )
     if kind == "move":
         half = legendary_half_speed(engine, instance, combat, actor_id)
         if grid:
             cell = intent.get("target_cell")
             if not isinstance(cell, Mapping):
                 raise CombatIntentError("this legendary action move needs target_cell")
+            if _same_cell(combat, actor_id, cell):
+                # "up to half its Speed" includes staying put (0 feet).
+                return {
+                    "kind": "move", "grid": True,
+                    "target_cell": {
+                        "x": int(cell.get("x", 0) or 0),
+                        "y": int(cell.get("y", 0) or 0),
+                    },
+                }
             try:
-                check_move(combat, actor_id, {"target_cell": cell}, budget_ft=half)
+                ground_ft = terrain_rules.gate_extra_ft(
+                    combat, actor_id, {"target_cell": cell}, instance,
+                )
+                check_move(
+                    combat, actor_id, {"target_cell": cell},
+                    budget_ft=half,
+                    approach_sources=approach_sources,
+                    extra_ft=ground_ft,
+                )
             except SpatialError as exc:
                 raise CombatIntentError(str(exc)) from exc
             return {
@@ -58,14 +91,24 @@ def legendary_displacement_plan(
                 },
             }
         distance = intent.get("distance")
-        if isinstance(distance, bool) or not isinstance(distance, int) or distance == 0:
+        if isinstance(distance, bool) or not isinstance(distance, int):
             raise CombatIntentError(
-                "this legendary action move needs a non-zero distance"
+                "this legendary action move needs an integer distance"
             )
         if abs(distance) > half:
             raise CombatIntentError(
                 "the legendary action move exceeds half its Speed"
             )
+        if distance != 0:
+            for source_id in approach_sources:
+                before = engine._distance(combat, actor_id, source_id)
+                after = engine._distance_after_move(
+                    combat, actor_id, source_id, distance,
+                )
+                if after < before:
+                    raise CombatIntentError(
+                        "a frightened creature cannot move closer to the source of its fear"
+                    )
         return {"kind": "move", "grid": False, "distance": int(distance)}
     if kind == "teleport":
         up_to_ft = int(displacement.get("up_to_ft") or 0)
@@ -73,7 +116,14 @@ def legendary_displacement_plan(
             cell = intent.get("target_cell")
             if not isinstance(cell, Mapping):
                 raise CombatIntentError("this legendary teleport needs target_cell")
-            actor = engine._actor_view(instance, combat, actor_id)
+            if _same_cell(combat, actor_id, cell):
+                return {
+                    "kind": "teleport", "grid": True,
+                    "target_cell": {
+                        "x": int(cell.get("x", 0) or 0),
+                        "y": int(cell.get("y", 0) or 0),
+                    },
+                }
             try:
                 plan = teleport_plan(
                     combat, actor, {}, {"target_cell": cell},
@@ -93,9 +143,9 @@ def legendary_displacement_plan(
                 },
             }
         distance = intent.get("teleport_distance")
-        if isinstance(distance, bool) or not isinstance(distance, int) or distance == 0:
+        if isinstance(distance, bool) or not isinstance(distance, int):
             raise CombatIntentError(
-                "this legendary teleport needs a non-zero teleport_distance"
+                "this legendary teleport needs an integer teleport_distance"
             )
         if abs(distance) > up_to_ft:
             raise CombatIntentError(

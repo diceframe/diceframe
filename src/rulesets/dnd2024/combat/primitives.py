@@ -23,6 +23,11 @@ INITIATIVE_CHOICES = frozenset({"uncanny_metabolism", "persistent_rage"})
 # 15 级的持久狂暴用这个 duration 记账：它不靠每回合续期维持，
 # 只被 Unconscious 与真实穿上重甲提前结束。
 PERSISTENT_RAGE_DURATION = "persistent_rage"
+# 传奇动作规划期的事件投影在这份 combat 副本上挂一张非敌方角色的
+# {actor_id: {hp, temp_hp, conditions}} 覆写表；只有临时副本会带这个键，
+# 永远不会进入落盘状态。读取点 `_build_base_actor_view` 与写入点
+# `project_combat_after_events` 共用同一个名字。
+PROJECTED_ACTORS_KEY = "projected_actors"
 
 # 怪物尺寸（S0-MM1）。顺序即大小序：比较只能走 ``size_at_most``，不要在
 # 各处自己比较字符串——"large 比 medium 大"这种事实只应该写一次。

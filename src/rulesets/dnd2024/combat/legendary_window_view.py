@@ -88,6 +88,8 @@ def legendary_window_rows(
         "type": "legendary_action.skip",
         "expected_version": int(version),
         "window_id": window_id,
-        "label": "Skip legendary actions",
+        # No printed name exists for the skip verb; clients render their own
+        # localized label from this key instead of displaying an English one.
+        "label_key": "combatLegendarySkip",
     })
     return rows
