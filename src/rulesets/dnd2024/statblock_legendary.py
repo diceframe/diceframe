@@ -46,6 +46,9 @@ SAVE_ACTION_EFFECT_KEYS = frozenset({
 SPELLCASTING_EFFECT_KEYS = frozenset({
     "kind", "spell", "slot_level", "ability", "save_dc", "attack_bonus",
     "requires_components",
+    # S0-MM14 C3：Cloaked Flight 先给自己施法再飞半速。`target_scope` 只
+    # 接受 self（法术打自己）；`displacement` 复用攻击选项的位移形状。
+    "target_scope", "displacement",
 })
 SPELLCASTING_REQUIRED_KEYS = frozenset({"spell", "ability"})
 NOT_AUTOMATED_KEYS = frozenset({"kind"})
@@ -143,6 +146,12 @@ def _validate_spellcasting_effect(effect: dict[str, Any], label: str) -> None:
     requires = effect.get("requires_components")
     if requires is not None and not isinstance(requires, bool):
         raise CombatIntentError(f"{label} spellcasting requires_components must be a boolean")
+    target_scope = effect.get("target_scope")
+    if target_scope is not None and target_scope != "self":
+        raise CombatIntentError(f"{label} spellcasting target_scope must be self")
+    displacement = effect.get("displacement")
+    if displacement is not None:
+        _validate_displacement(displacement, label)
 
 
 def validate_legendary_action_effect(

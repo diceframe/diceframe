@@ -34,13 +34,28 @@ def legendary_half_speed(
     return speed // 2
 
 
+def _parse_target_cell(cell: Mapping[str, Any]) -> tuple[int, int]:
+    """Validate and unpack integer grid coordinates (rejecting missing keys/bools)."""
+
+    if "x" not in cell or "y" not in cell:
+        raise CombatIntentError("target_cell must specify integer x and y")
+    x, y = cell["x"], cell["y"]
+    if (
+        isinstance(x, bool) or not isinstance(x, int)
+        or isinstance(y, bool) or not isinstance(y, int)
+    ):
+        raise CombatIntentError("target_cell must specify integer x and y")
+    return x, y
+
+
 def _same_cell(
     combat: Mapping[str, Any], actor_id: str, cell: Mapping[str, Any],
 ) -> bool:
+    x, y = _parse_target_cell(cell)
     current = position_of(combat, actor_id)
     return (
-        int(cell.get("x", 0) or 0) == int(current.get("x", 0) or 0)
-        and int(cell.get("y", 0) or 0) == int(current.get("y", 0) or 0)
+        x == int(current.get("x", 0) or 0)
+        and y == int(current.get("y", 0) or 0)
     )
 
 

@@ -315,6 +315,12 @@
     "hasted": {"kind": "effect", "source_ref": "spell:haste", "speed_doubled": true, "armor_class_bonus": 2, "check_modes": [{"surface": "saving_throw", "mode": "advantage", "abilities": ["dex"]}], "extra_action": {"verbs": ["attack", "dash", "disengage", "hide"], "attacks": 1}},
     "slowed": {"kind": "effect", "source_ref": "spell:slow", "speed_halved": true, "armor_class_bonus": -2, "saving_throw_bonus": [{"bonus": -2, "abilities": ["dex"]}], "cannot_take_reactions": true, "turn_choice_limit": ["action", "bonus_action"], "attack_action_limit": 1},
     "slowing_breath": {"kind": "effect", "source_ref": "srd-5.2.1:p344-364:stat-blocks", "speed_halved": true, "cannot_take_reactions": true, "turn_choice_limit": ["action", "bonus_action"]},
+    "scorching_sands": {"kind": "effect", "source_ref": "srd-5.2.1:p344-364:stat-blocks", "speed_halved": true},
+    "freezing_burst": {"kind": "effect", "source_ref": "srd-5.2.1:p344-364:stat-blocks", "speed_zero": true},
+    "cloud_of_insects": {"kind": "effect", "source_ref": "srd-5.2.1:p344-364:stat-blocks", "check_modes": [{"surface": "concentration", "mode": "disadvantage"}]},
+    "giggling_magic_d6": {"kind": "effect", "source_ref": "srd-5.2.1:p344-364:stat-blocks", "check_penalty_dice": [{"die": 6, "kinds": ["ability_check", "attack"]}]},
+    "giggling_magic_d8": {"kind": "effect", "source_ref": "srd-5.2.1:p344-364:stat-blocks", "check_penalty_dice": [{"die": 8, "kinds": ["ability_check", "attack"]}]},
+    "noxious_miasma": {"kind": "effect", "source_ref": "srd-5.2.1:p344-364:stat-blocks", "armor_class_bonus": -2},
     "freedom_of_movement": {"kind": "effect", "source_ref": "spell:freedom_of_movement", "difficult_terrain_immune": true, "speed_reduction_immune": true, "speed_grants": [{"mode": "swim", "equal_to": "speed"}], "immune_conditions": ["paralyzed", "restrained"], "auto_escape": {"movement_ft": 5, "conditions": ["grappled", "restrained"]}}
   }
 }

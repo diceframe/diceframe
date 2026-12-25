@@ -872,6 +872,7 @@ class CombatHeroicInspirationMixin:
                 + int(check.get("modifier", 0) or 0)
                 + int(check.get("check_bonus", 0) or 0)
                 + int(check.get("sundering_bonus", 0) or 0)
+                - int(check.get("check_penalty", 0) or 0)
             )
             crit_threshold = int(
                 settlement.get("crit_threshold") or check.get("crit_threshold") or 20
@@ -1012,7 +1013,10 @@ class CombatHeroicInspirationMixin:
             check["rolls"] = list(reroll["rolls"])
             natural = self._heroic_natural(check, check["rolls"])
             check["natural"] = natural
-            check["total"] = natural + int(check.get("modifier", 0) or 0)
+            check["total"] = (
+                natural + int(check.get("modifier", 0) or 0)
+                - int(check.get("check_penalty", 0) or 0)
+            )
             check["success"] = int(check["total"]) >= int(check.get("target", 0) or 0)
             self._heroic_stamp_reroll(check, reroll, old_roll_id)
         events.append(check)

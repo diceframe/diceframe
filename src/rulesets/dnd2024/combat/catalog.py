@@ -148,7 +148,33 @@ SPELL_MODES = frozenset({
 #: ``statblock_schema``；这里保留同名 re-export 供既有导入方使用。
 # check_bonus_dice 使用规则语言的语义检定类别，而不是事件 kind 值。
 CHECK_BONUS_KINDS = frozenset({"attack", "saving_throw", "ability_check"})
+#: Surfaces a penalty die is actually read on today: Giggling Magic only
+#: subtracts from ability checks and attack rolls, and every one of those
+#: paths reads ``check_penalty_dice``.  A saving-throw declaration would load
+#: and then silently do nothing, so it is refused.
+CHECK_PENALTY_KINDS = frozenset({"attack", "ability_check"})
 CHECK_BONUS_DIE_SIDES = frozenset({4, 6, 8, 10, 12, 20})
+
+
+def _valid_check_dice_declarations(
+    raw: Any, allowed_kinds: frozenset[str],
+) -> bool:
+    return (
+        isinstance(raw, list)
+        and bool(raw)
+        and all(
+            isinstance(d, dict)
+            and set(d) == {"die", "kinds"}
+            and not isinstance(d.get("die"), bool)
+            and isinstance(d.get("die"), int)
+            and d.get("die") in CHECK_BONUS_DIE_SIDES
+            and isinstance(d.get("kinds"), list)
+            and bool(d.get("kinds"))
+            and all(isinstance(k, str) and k in allowed_kinds for k in d["kinds"])
+            and len(set(d["kinds"])) == len(d["kinds"])
+            for d in raw
+        )
+    )
 
 
 def _check_mode_shape(effect: dict[str, Any], spell_id: str) -> None:
@@ -955,6 +981,9 @@ class Dnd2024CombatCatalog:
                 # 与 `check_modifiers`（特性给的加值/替换）不是同一件事：那是
                 # "改数值"，这是"优劣势"，两套并存。
                 "check_modes", "damage_roll_modifier",
+                # S0-MM14 C3：罚骰（Giggling Magic）与 check_bonus_dice 同一
+                # 形状，但只允许已接读者的检定面（攻击 / 能力检定）。
+                "check_penalty_dice",
                 # S0-MV S2：豁免平加值 / 惩罚、受限额外动作池、每回合只能选
                 # 一个动作槽位、Attack action 攻击次数上限与禁止反应。
                 "saving_throw_bonus", "extra_action", "turn_choice_limit",
@@ -1208,27 +1237,18 @@ class Dnd2024CombatCatalog:
                 )
             modes = entry.get("attack_modes")
             bonus_dice = entry.get("check_bonus_dice")
-            if bonus_dice is not None and (
-                not isinstance(bonus_dice, list)
-                or not bonus_dice
-                or any(
-                    not isinstance(declaration, dict)
-                    or set(declaration) != {"die", "kinds"}
-                    or isinstance(declaration.get("die"), bool)
-                    or not isinstance(declaration.get("die"), int)
-                    or declaration.get("die") not in CHECK_BONUS_DIE_SIDES
-                    or not isinstance(declaration.get("kinds"), list)
-                    or not declaration.get("kinds")
-                    or any(
-                        not isinstance(kind, str) or kind not in CHECK_BONUS_KINDS
-                        for kind in declaration["kinds"]
-                    )
-                    or len(set(declaration["kinds"])) != len(declaration["kinds"])
-                    for declaration in bonus_dice
-                )
+            if bonus_dice is not None and not _valid_check_dice_declarations(
+                bonus_dice, CHECK_BONUS_KINDS,
             ):
                 raise CombatCatalogError(
                     f"combat condition bonus dice are invalid: {condition_id}"
+                )
+            penalty_dice = entry.get("check_penalty_dice")
+            if penalty_dice is not None and not _valid_check_dice_declarations(
+                penalty_dice, CHECK_PENALTY_KINDS,
+            ):
+                raise CombatCatalogError(
+                    f"combat condition penalty dice are invalid: {condition_id}"
                 )
             hit_extra = entry.get("hit_extra_damage")
             if hit_extra is not None:
@@ -1339,6 +1359,10 @@ class Dnd2024CombatCatalog:
                         "saving_throw_bonus", "extra_action",
                         "turn_choice_limit", "attack_action_limit",
                         "cannot_take_reactions",
+                        # S0-MM14 C3：只声明优劣势/罚骰的条件（Cloud of
+                        # Insects 的专注豁免劣势、Giggling Magic 的罚骰）
+                        # 同样是完整机制声明，不该被要求补攻击模式。
+                        "check_modes", "check_penalty_dice",
                     )
                 )
             ):

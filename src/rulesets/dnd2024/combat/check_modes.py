@@ -481,6 +481,47 @@ def condition_check_bonus_rolls(
     return rolls
 
 
+def condition_check_penalty_rolls(
+    registry: dict[str, dict[str, Any]], conditions: dict[str, Any],
+    kind: str, rng: Any,
+) -> list[dict[str, Any]]:
+    """Roll the registry-declared per-check penalty dice for this check kind.
+
+    Giggling Magic: the target rolls 1d6/1d8 whenever it makes an ability
+    check or attack roll and subtracts the number rolled from the D20 Test.
+    Rows mirror ``condition_check_bonus_rolls`` so the caller subtracts the
+    sum and keeps the dice trail reproducible; ``kind`` is the rule-language
+    value (``ability_check`` covers skill checks too, ``attack`` covers spell
+    attacks).
+    """
+
+    rolls: list[dict[str, Any]] = []
+    for condition_id, entry in registry.items():
+        if condition_id not in conditions:
+            continue
+        for declaration in entry.get("check_penalty_dice") or []:
+            if kind not in (declaration.get("kinds") or []):
+                continue
+            die = int(declaration["die"])
+            rolls.append({
+                "condition": str(condition_id), "die": die,
+                "roll": int(rng.randint(1, die)),
+            })
+    return rolls
+
+
+def condition_check_penalty_fields(
+    registry: dict[str, dict[str, Any]], conditions: dict[str, Any],
+    kind: str, rng: Any,
+) -> tuple[int, dict[str, Any]]:
+    """Roll penalty dice and return ``(total_penalty, event_fields)``."""
+
+    rolls = condition_check_penalty_rolls(registry, conditions, kind, rng)
+    penalty = sum(row["roll"] for row in rolls)
+    fields = {"check_penalty": penalty, "check_penalty_rolls": rolls} if penalty else {}
+    return penalty, fields
+
+
 def attack_sources(
     registry: dict[str, dict], actor: dict, target: dict, range_disadvantage: bool,
     *, actor_senses: frozenset[str] = frozenset(),

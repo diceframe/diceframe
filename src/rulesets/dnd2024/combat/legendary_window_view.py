@@ -114,6 +114,8 @@ def legendary_window_rows(
                 # Every side is projected; the V3 form filters by target_side,
                 # and an ally-only buff needs its allies in the list.
                 row["targets"] = all_targets
+                if isinstance(effect.get("displacement"), Mapping):
+                    row["displacement"] = deepcopy(effect["displacement"])
                 metadata = spell_profile_row(
                     engine, actor, effect, legendary_spellcasting_entry(effect),
                 )

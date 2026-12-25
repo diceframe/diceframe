@@ -611,7 +611,8 @@ def test_cutting_words_check_face_can_turn_a_hit_into_a_miss(runtime, sheets) ->
     check = _checked(events)
     assert check["total"] == 9
     assert check["check_penalty"] == 6
-    assert check["check_penalty_rolls"] == [6]
+    assert check["window_roll"] == 6
+    assert "check_penalty_rolls" not in check
     assert check["success"] is False
     assert _pending(instance) == []
     assert _pool(instance, "bardic_inspiration", "p2")["current"] == 1

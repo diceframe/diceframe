@@ -17,11 +17,15 @@ from .catalog_errors import CombatCatalogError
 #: abilities without importing the catalog back (the catalog imports this module).
 SAVE_ABILITIES = frozenset({"str", "dex", "con", "int", "wis", "cha"})
 
-#: The three d20-test surfaces a condition can bend.  ``saving_throw`` is the
-#: only one with an Advantage consumer today (S0-MV S2); the other two still
-#: roll Disadvantage from ``check_modes`` and flat bonuses from
-#: ``saving_throw_bonus`` only where a reader exists.
-CHECK_SURFACES = frozenset({"ability_check", "skill_check", "saving_throw"})
+#: The d20-test surfaces a condition can bend.  ``saving_throw`` is the only
+#: one with an Advantage consumer today; the other two still roll Disadvantage
+#: from ``check_modes`` and flat bonuses from ``saving_throw_bonus`` only where
+#: a reader exists.  ``concentration`` is the Constitution save to maintain
+#: Concentration: a separate surface because Cloud of Insects only burdens that
+#: one roll, not every save the holder makes.
+CHECK_SURFACES = frozenset({
+    "ability_check", "skill_check", "saving_throw", "concentration",
+})
 
 #: Modes a ``check_modes`` row may state.  Advantage is refused on a surface
 #: with no Advantage reader, so a declaration can never look effective while

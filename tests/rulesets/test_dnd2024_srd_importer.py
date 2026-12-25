@@ -2173,7 +2173,12 @@ def test_legendary_spellcasting_copies_printed_numbers_and_rejects_composites() 
         "fly up to half its Fly Speed.",
         record, [],
     )
-    assert composite == {"kind": "not_automated"}
+    assert composite == {
+        "kind": "spellcasting", "spell": "invisibility", "ability": "cha",
+        "save_dc": 17, "attack_bonus": 9, "requires_components": True,
+        "target_scope": "self",
+        "displacement": {"kind": "move", "fraction": "half", "provokes": True},
+    }
     unknown = IMP.parse_legendary_effect(
         "The dragon uses Spellcasting to cast Wishful Thinking.", record, [],
     )
@@ -2197,7 +2202,7 @@ def test_legendary_save_effect_requires_full_consumption() -> None:
         "area": {"shape": "sphere", "size_ft": 20},
         "range_ft": 90, "requires_sight": True,
     }
-    # A rider the existing save_action contract cannot express is not half-imported.
+    # C3：Cold Gale 的"伤害 + 推离 + 半伤"有完整表达，落成带区域/推离的结果行。
     complex_work = (
         "Dexterity Saving Throw: DC 19, each creature in a 60-foot-long, "
         "10-foot-wide Line. Failure: 14 (4d6) Cold damage, and the target is "
@@ -2205,6 +2210,20 @@ def test_legendary_save_effect_requires_full_consumption() -> None:
         "damage only."
     )
     assert IMP.parse_legendary_effect(complex_work, _record(), []) == {
+        "kind": "save_action", "ability": "dex", "dc": 19,
+        "on_fail": [
+            {"damage": [{"dice": "4d6", "type": "cold"}]},
+            {"push": 30},
+        ],
+        "on_success": [{"damage": [{"dice": "2d6", "type": "cold"}]}],
+        "area": {"shape": "line", "size_ft": 60, "width_ft": 10},
+    }
+    # A rider no condition-effect entry can express is still not half-imported.
+    unknown_rider = (
+        "Dexterity Saving Throw: DC 19, one creature the dragon can see within "
+        "60 feet. Failure: 10 (3d6) Fire damage, and the target is turned inside out."
+    )
+    assert IMP.parse_legendary_effect(unknown_rider, _record(), []) == {
         "kind": "not_automated",
     }
 
@@ -2376,3 +2395,57 @@ def test_mapped_breaths_keep_their_printed_name_and_text() -> None:
     assert [row["id"] for row in mapped] == ["save-0"]
     assert mapped[0]["name"] == "Slowing Breath"
     assert mapped[0]["description"] == _SLOWING_BREATH_DESC
+
+
+def test_dragon_rider_legendary_actions_parse_and_fail_closed() -> None:
+    scorching = (
+        "Dexterity Saving Throw: DC 16, one creature the dragon can see within 120 feet. "
+        "Failure: 27 (6d8) Fire damage, and the target's Speed is halved until the end of "
+        "its next turn."
+    )
+    parsed = IMP.parse_legendary_effect(scorching, _record(), [])
+    assert parsed["kind"] == "save_action"
+    assert parsed["on_fail"][1]["condition"]["code"] == "scorching_sands"
+    wrong_ability = scorching.replace("Dexterity", "Constitution")
+    assert IMP.parse_legendary_effect(wrong_ability, _record(), []) == {
+        "kind": "not_automated",
+    }
+    truncated = scorching.replace(" until the end of its next turn", "")
+    assert IMP.parse_legendary_effect(truncated, _record(), []) == {
+        "kind": "not_automated",
+    }
+    cold_gale = (
+        "Dexterity Saving Throw: DC 19, each creature in a 60-foot-long, 10-foot-wide Line. "
+        "Failure: 14 (4d6) Cold damage, and the target is pushed up to 30 feet straight away "
+        "from the dragon. Success: Half damage only."
+    )
+    assert IMP.parse_legendary_effect(cold_gale, _record(), [])["on_fail"] == [
+        {"damage": [{"dice": "4d6", "type": "cold"}]},
+        {"push": 30},
+    ]
+    missing_success = cold_gale.replace(" Success: Half damage only.", "")
+    assert IMP.parse_legendary_effect(missing_success, _record(), []) == {
+        "kind": "not_automated",
+    }
+    giggling = (
+        "Charisma Saving Throw: DC 21, one creature the dragon can see within 120 feet. "
+        "Failure: 31 (9d6) Psychic damage. Until the end of its next turn, the target "
+        "rolls 1d8 whenever it makes an ability check or attack roll and subtracts the "
+        "number rolled from the D20 Test."
+    )
+    assert IMP.parse_legendary_effect(giggling, _record(), [])["on_fail"][1] == {
+        "condition": {"code": "giggling_magic_d8"},
+        "lifetime": {"duration": "target_turn_end"},
+    }
+    wrong_die = giggling.replace("1d8", "1d10")
+    assert IMP.parse_legendary_effect(wrong_die, _record(), []) == {
+        "kind": "not_automated",
+    }
+    # Cloaked Flight needs the creature's Spellcasting action to copy its numbers.
+    cloaked = (
+        "The dragon uses Spellcasting to cast Invisibility on itself, and it can fly up "
+        "to half its Fly Speed."
+    )
+    assert IMP.parse_legendary_effect(cloaked, _record(), []) == {
+        "kind": "not_automated",
+    }

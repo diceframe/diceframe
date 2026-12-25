@@ -439,6 +439,45 @@ def test_high_level_source_failure_keeps_the_condition() -> None:
 
 # --- #7 a successful check ends the source concentration -----------------
 
+def test_giggling_magic_penalizes_a_spell_attack_check() -> None:
+    _runtime, engine, instance = new_combat(enemies=[enemy(position=30)])
+    add_player_condition(instance, "gm", "giggling_magic_d6")
+
+    result = cast(
+        engine, instance, "spell:fire_bolt", 0, ["enemy:goblin-1"], rolls=[18, 3],
+    )
+
+    check = check_of(result, "spell_attack")
+    assert check["check_penalty"] == 3
+    assert check["check_penalty_rolls"] == [
+        {"condition": "giggling_magic_d6", "die": 6, "roll": 3},
+    ]
+    assert check["total"] == (
+        check["natural"] + check["modifier"] + check.get("check_bonus", 0)
+        + check.get("sundering_bonus", 0) - 3
+    )
+
+
+def test_giggling_magic_penalizes_a_dispel_magic_ability_check() -> None:
+    _runtime, engine, instance = new_combat()
+    inject_high_level_source(instance)
+    add_player_condition(instance, "gm", "giggling_magic_d6")
+    modifier = ability_modifier(canonical(instance)["abilities"]["int"])
+
+    result = cast(
+        engine, instance, "spell:dispel_magic", 3, ["enemy:goblin-1"],
+        rolls=[18, 4],
+    )
+
+    check = check_of(result, "ability_check")
+    assert check["check_penalty"] == 4
+    assert check["check_penalty_rolls"] == [
+        {"condition": "giggling_magic_d6", "die": 6, "roll": 4},
+    ]
+    assert check["total"] == 18 + modifier - 4
+    assert check["success"] is (check["total"] >= 14)
+
+
 def test_high_level_source_success_ends_the_concentration() -> None:
     _runtime, engine, instance = new_combat()
     inject_high_level_source(instance)

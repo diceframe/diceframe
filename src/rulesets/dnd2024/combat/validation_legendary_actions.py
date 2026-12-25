@@ -156,7 +156,14 @@ class CombatLegendaryActionValidationMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         intent: dict[str, Any], effect: Mapping[str, Any],
     ) -> None:
+        grid = is_grid(combat)
+        displacement = effect.get("displacement")
         allowed = set(_BASE_KEYS) | set(SPELLCASTING_CAST_PAYLOAD_KEYS)
+        if isinstance(displacement, Mapping):
+            if str(displacement.get("kind") or "") == "move":
+                allowed.add("target_cell" if grid else "distance")
+            else:
+                allowed.add("target_cell" if grid else "teleport_distance")
         unknown = sorted(set(intent) - allowed)
         if unknown:
             raise CombatIntentError(
@@ -168,6 +175,12 @@ class CombatLegendaryActionValidationMixin:
             spell_ref=f"spell:{spell_id}", spell_id=spell_id,
             action=effect, entry=legendary_spellcasting_entry(effect),
         )
+        if isinstance(displacement, Mapping):
+            # 施法先落地，位移的落点仍按同一份位移校验（半速预算 / 格子合法性）。
+            legendary_displacement_plan(
+                self, instance, combat, str(actor["actor_id"]),
+                displacement, intent,
+            )
 
     def _validate_legendary_attack(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],

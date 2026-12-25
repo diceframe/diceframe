@@ -347,7 +347,11 @@ def _settlements(instance: Any) -> list[dict[str, Any]]:
                     "actor": str(event.get("actor_id") or "") or batch_actor,
                     "target": target_id,
                     "d20": int(event.get("natural") or 0),
-                    "modifier": int(event.get("modifier") or 0) + int(event.get("check_bonus") or 0),
+                    "modifier": (
+                        int(event.get("modifier") or 0)
+                        + int(event.get("check_bonus") or 0)
+                        - int(event.get("check_penalty") or 0)
+                    ),
                     "total": event.get("total"),
                     "hit": bool(event.get("success")),
                     "critical": bool(event.get("critical")),
@@ -369,6 +373,7 @@ def _settlements(instance: Any) -> list[dict[str, Any]]:
                         int(event.get("modifier") or 0)
                         + int(event.get("check_bonus") or 0)
                         + int(event.get("aura_bonus") or 0)
+                        - int(event.get("check_penalty") or 0)
                     ),
                     "total": event.get("total"),
                     "success": bool(event.get("success")),
