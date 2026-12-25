@@ -32,7 +32,7 @@ RULE_KEYS = frozenset({
 
 #: Closed ``when`` keys per trigger (v1 contract).
 WHEN_FIELDS: dict[str, frozenset[str]] = {
-    "passive": frozenset({"roll", "requires", "against"}),
+    "passive": frozenset({"roll", "requires", "against", "attack_kind"}),
     "on_hit": frozenset({"attack_kind"}),
     "on_damaged": frozenset({"damage_type_in", "melee_only", "source_within_ft"}),
     "on_reduced_to_0": frozenset({"damage_type_not", "not_from_critical"}),
@@ -212,10 +212,14 @@ def _validate_when(
 def _validate_passive_when(when: dict[str, Any], label: str) -> None:
     roll = when.get("roll")
     if roll == "attack":
-        if set(when) != {"roll", "requires"}:
+        if set(when) - {"roll", "requires", "attack_kind"} or "requires" not in when:
             raise AbilityRuleError(
-                f"{label}.when attack roll requires exactly roll and requires"
+                f"{label}.when attack roll requires roll, requires and optional attack_kind"
             )
+        if "attack_kind" in when:
+            kind = when["attack_kind"]
+            if not isinstance(kind, str) or kind not in ATTACK_KINDS:
+                raise AbilityRuleError(f"{label}.when.attack_kind is invalid")
         _validate_passive_requires(when.get("requires"), label, PASSIVE_ATTACK_REQUIRES)
     elif roll == "save":
         if set(when) - {"roll", "against", "requires"}:

@@ -1446,6 +1446,10 @@ def map_actions(
 #: S0-MM11A / S0-MM13：只声明不结算的特质。与
 #: `combat/primitives.PASSIVE_TRAITS` 同一份名单——导入器是独立脚本、不 import
 #: 规则集代码，所以这里重复一份，并用测试把两者铐住。
+#: 战斗里可观察、但引擎目前只声明不结算的子集，与 combat/primitives.py 同步。
+UNSETTLED_PASSIVE_TRAITS = frozenset({
+    "immutable_form", "air_form", "fire_form", "vampire_weakness",
+})
 PASSIVE_TRAITS = frozenset({
     "hold_breath", "illumination", "sunlight_sensitivity", "web_walker",
     # S0-MM13：地形/移动/体型。
@@ -1697,10 +1701,16 @@ def parse_trait_ability_rules(trait: dict) -> list[dict]:
     if key == "bloodied fury":
         if _BLOODIED_FURY_RE.fullmatch(desc) is None:
             return []
+        when: dict[str, Any] = {"roll": "attack", "requires": ["bloodied"]}
+        lowered = desc.lower()
+        if "melee attack rolls" in lowered:
+            when["attack_kind"] = "melee"
+        elif "ranged attack rolls" in lowered:
+            when["attack_kind"] = "ranged"
         return [{
             "id": "bloodied_fury", "name": name, "text": desc,
             "trigger": "passive",
-            "when": {"roll": "attack", "requires": ["bloodied"]},
+            "when": when,
             "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
         }]
     if key == "bloodied frenzy":

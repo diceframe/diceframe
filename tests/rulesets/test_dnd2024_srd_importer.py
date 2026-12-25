@@ -1722,14 +1722,25 @@ def test_undead_fortitude_reads_the_dynamic_dc_and_exclusions() -> None:
 
 
 def test_bloodied_fury_reads_both_wordings_and_fails_closed() -> None:
-    for text in (
-        "While Bloodied, the boar has Advantage on attack rolls.",
-        "The boar has Advantage on melee attack rolls while it is Bloodied.",
-    ):
+    cases = (
+        (
+            "While Bloodied, the boar has Advantage on attack rolls.",
+            {"roll": "attack", "requires": ["bloodied"]},
+        ),
+        (
+            "The boar has Advantage on melee attack rolls while it is Bloodied.",
+            {"roll": "attack", "attack_kind": "melee", "requires": ["bloodied"]},
+        ),
+        (
+            "While Bloodied, the archer has Advantage on ranged attack rolls.",
+            {"roll": "attack", "attack_kind": "ranged", "requires": ["bloodied"]},
+        ),
+    )
+    for text, when in cases:
         assert IMP.parse_trait_ability_rules(_trait("Bloodied Fury", text)) == [{
             "id": "bloodied_fury", "name": "Bloodied Fury", "text": text,
             "trigger": "passive",
-            "when": {"roll": "attack", "requires": ["bloodied"]},
+            "when": when,
             "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
         }]
     # Frenzy wording grants saves too and must not be read as Fury.

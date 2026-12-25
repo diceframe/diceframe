@@ -72,7 +72,7 @@ ENABLED_EFFECT_FIELDS: dict[tuple[str, str], frozenset[str] | None] = {
 
 #: ``trigger -> allowed when keys`` in this slice.
 ENABLED_WHEN_FIELDS: dict[str, frozenset[str]] = {
-    "passive": frozenset({"roll", "requires", "against"}),
+    "passive": frozenset({"roll", "requires", "against", "attack_kind"}),
     "on_hit": frozenset({"attack_kind"}),
     "on_damaged": frozenset({"damage_type_in", "melee_only", "source_within_ft"}),
     "on_reduced_to_0": frozenset({"damage_type_not", "not_from_critical"}),

@@ -123,7 +123,7 @@ class CombatAbilityRulesMixin:
 
     def _passive_attack_sources(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
-        target: dict[str, Any],
+        target: dict[str, Any], *, melee: bool = False,
     ) -> list[dict[str, Any]]:
         """Attack-roll sources from passive ``when.roll == "attack"`` rules.
 
@@ -146,6 +146,7 @@ class CombatAbilityRulesMixin:
         sources: list[dict[str, Any]] = []
         context = {
             "roll": "attack",
+            "attack_kind": "melee" if melee else "ranged",
             "requires": {"ally_within_5ft": ally, "bloodied": bloodied},
         }
         for rule in attack_rules:

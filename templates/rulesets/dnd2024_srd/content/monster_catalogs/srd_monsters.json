@@ -10399,6 +10399,7 @@
           "trigger": "passive",
           "when": {
             "roll": "attack",
+            "attack_kind": "melee",
             "requires": [
               "bloodied"
             ]

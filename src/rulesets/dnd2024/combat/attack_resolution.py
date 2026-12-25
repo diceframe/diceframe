@@ -240,7 +240,7 @@ class CombatAttackResolutionMixin:
         # 被动态 `when.roll == "attack"` 的 `modifier.roll` 来源（含迁移 trait
         # 的默认声明，见 `abilities/defaults.py`）按有效规则序追加。
         extra.extend(self._passive_attack_sources(
-            instance, combat, actor, target,
+            instance, combat, actor, target, melee=melee,
         ))
         # 猎人 7 的防御战术：两个选项都是"这一掷"的事实，不是条件，来源在
         # 各自的模块里合成（`combat/defensive_tactics.py`）。

@@ -840,6 +840,13 @@ TRAIT_IDS = frozenset({
 #:
 #: 将来做这些模型时，把对应 id 从这里移走并接上机制；`passive_traits()` 是那份
 #: 待办的机器可读清单，别靠人记。
+#:
+#: 其中下面这几个在战斗里**有可观察效果**（变形免疫、穿格/进入他人空间、
+#: 火焰形态、吸血鬼弱点），目前只作声明记录、引擎不结算；它们与普通背景类
+#: 被动特质分开标记，避免把"声明了"误读成"已结算"：
+UNSETTLED_PASSIVE_TRAITS = frozenset({
+    "immutable_form", "air_form", "fire_form", "vampire_weakness",
+})
 PASSIVE_TRAITS = frozenset({
     "hold_breath", "illumination", "sunlight_sensitivity", "web_walker",
     "tunneler", "standing_leap", "running_leap", "jumper", "beast_of_burden",

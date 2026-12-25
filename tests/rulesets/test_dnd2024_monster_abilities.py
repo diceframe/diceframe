@@ -848,3 +848,34 @@ def test_bloodied_predicate_boundaries() -> None:
     assert _bloodied({"hp": True, "max_hp": 40}) is False
     assert _bloodied({"hp": 5}) is False
     assert _bloodied({}) is False
+
+
+def test_passive_attack_kind_filters_melee_and_ranged_rolls() -> None:
+    from src.rulesets.dnd2024.abilities import evaluator
+
+    rule = {
+        "trigger": "passive",
+        "when": {
+            "roll": "attack", "attack_kind": "melee", "requires": ["bloodied"],
+        },
+        "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+    }
+    context = {
+        "roll": "attack", "attack_kind": "melee",
+        "requires": {"bloodied": True},
+    }
+    assert evaluator.match(rule, context) is True
+    assert evaluator.match(rule, {**context, "attack_kind": "ranged"}) is False
+    assert evaluator.match(rule, {**context, "requires": {"bloodied": False}}) is False
+
+
+def test_unsettled_combat_passives_are_an_explicit_subset() -> None:
+    from src.rulesets.dnd2024.combat.primitives import (
+        PASSIVE_TRAITS,
+        UNSETTLED_PASSIVE_TRAITS,
+    )
+
+    assert UNSETTLED_PASSIVE_TRAITS <= PASSIVE_TRAITS
+    assert UNSETTLED_PASSIVE_TRAITS == frozenset({
+        "immutable_form", "air_form", "fire_form", "vampire_weakness",
+    })
