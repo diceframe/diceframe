@@ -12,13 +12,28 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .errors import ItemActivationError
 
 #: 每条法术条目的键闭集。``slot_level`` 可省：省了就是"按法术自己的环阶放"。
-SPELL_ENTRY_KEYS = frozenset({"spell", "charge_cost", "slot_level"})
+#: 另外三个键是**物品级施法覆盖**：同一张法术表在不同载体上印的不是同一段话
+#: （药水只作用于饮者、无需专注、时长按药水写死），覆盖写在条目上而不是改
+#: 法术目录——目录是"法术长什么样"，物品是"这件东西怎么放它"。
+#: * ``self_only``：本次施放只能指向使用者本人；
+#: * ``no_concentration``：不接受专注（必须同时给 ``duration``，否则条件没有
+#:   结束时钟）；
+#: * ``duration``：把条件寿命改写成这个时长码（如 ``8_hour``）。
+SPELL_ENTRY_KEYS = frozenset({
+    "spell", "charge_cost", "slot_level",
+    "self_only", "no_concentration", "duration",
+})
+#: 时长码只收 minute / hour / day：`N_round` 会通过正则却落不进度表——
+#: 战斗到期表只认 ``10 轮 -> one_minute``，``2_round`` 既没有回合计数也没有
+#: 世界时钟到期，条件会变成永久状态。声明期直接拒掉（fail closed）。
+_ITEM_DURATION_RE = re.compile(r"^[1-9]\d*_(minute|hour|day)$")
 #: 需要**放置**的法术：区域与遮蔽区要一个原点，触发伤害要一次"打中了"的上游。
 #: 物品合成的 intent 两样都没有，照放只会把区域落在施法者脚下——不是崩，是
 #: 静默错。它们照样可以出现在数据里，只是在动作坞里算"暂不可用"。
@@ -63,6 +78,25 @@ def normalise_spell_entries(
                 f"activation.spells[{index}].charge_cost must be a non-negative integer"
             )
         entry: dict[str, Any] = {"spell": spell, "charge_cost": charge}
+        for flag in ("self_only", "no_concentration"):
+            if flag in row:
+                if row[flag] is not True:
+                    raise ItemActivationError(
+                        f"activation.spells[{index}].{flag} must be true"
+                    )
+                entry[flag] = True
+        if "duration" in row:
+            duration = row["duration"]
+            if not isinstance(duration, str) or not _ITEM_DURATION_RE.fullmatch(duration):
+                raise ItemActivationError(
+                    f"activation.spells[{index}].duration must be a duration code "
+                    "such as 1_minute, 10_minute, 8_hour or 1_day"
+                )
+            entry["duration"] = duration
+        if entry.get("no_concentration") and "duration" not in entry:
+            raise ItemActivationError(
+                f"activation.spells[{index}].no_concentration requires duration"
+            )
         level = row.get("slot_level")
         if level is not None:
             if (
@@ -170,6 +204,30 @@ def spell_is_offered(automation: Any) -> bool:
     if not isinstance(automation, Mapping):
         return False
     return str(automation.get("mode") or "") not in ITEM_UNPLACEABLE_SPELL_MODES
+
+
+def item_spell_effect(
+    automation: Any, entry: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """The spell's effect as this item entry casts it, or ``None`` when unknown.
+
+    The catalogue describes what the spell does when a character casts it; an
+    item entry may override two facts that the printed item states differently:
+    ``no_concentration`` removes the concentration requirement, and ``duration``
+    replaces the condition's length code.  The returned copy is the one
+    authority both validation and settlement read, so the target check cannot
+    judge one shape while the events settle another.
+    """
+
+    if not isinstance(automation, Mapping):
+        return None
+    effect = dict(automation)
+    if entry.get("no_concentration") is True:
+        effect.pop("concentration", None)
+    duration = entry.get("duration")
+    if isinstance(duration, str) and duration:
+        effect["condition_duration"] = duration
+    return effect
 
 
 def spell_reach(automation: Any) -> int | None:
