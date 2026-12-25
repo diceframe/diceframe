@@ -262,6 +262,45 @@ def test_sleep_breath_remains_in_effect_when_combat_ends_early() -> None:
     assert "unconscious" not in instance.get_character_sheet("gm")["ruleset_character"]["conditions"]
 
 
+def test_sleep_breath_turns_are_clamped_to_world_clock_time_between_fights() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _breath("Sleep Breath", SLEEP.format(minutes="10 minutes")))
+    _breathe(engine, instance, [1])
+    _end_turn(engine, instance, "enemy:wyrmling-1")
+    _end_turn(engine, instance, "player:gm", rolls=[1])
+    conditions = instance.get_character_sheet("gm")["ruleset_character"]["conditions"]
+    deadline = conditions["unconscious"]["expires_at_minute"]
+    assert conditions["unconscious"]["turns_remaining"] == 100
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "end-combat", "type": "combat.end", "submitted_by": "gm",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+    }, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"]
+
+    # Five of the ten minutes pass between the two fights.
+    instance.world_state["clock"] = clock_from_total_minutes(deadline - 5)
+    restart = {
+        "intent_id": "start-2", "type": "combat.start",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm",
+        "enemies": [_enemy(_breath("Sleep Breath", SLEEP.format(minutes="10 minutes")))],
+    }
+    resumed = engine.resolve_intent(instance, restart, SequenceRng([1, 20]))
+    assert resumed["ok"] is True, resumed
+    aligned = _of_type(resumed["event_batch"]["events"], "dnd2024.condition.realigned")
+    assert aligned == [{
+        "type": "dnd2024.condition.realigned", "target_id": "player:gm",
+        "condition": "unconscious", "turns_remaining": 50,
+    }]
+    assert engine.apply_batch(instance, resumed["event_batch"])["applied"]
+
+    condition = _player_conditions(engine, instance)["unconscious"]
+    assert condition["turns_remaining"] == 50
+    assert condition["expires_at_minute"] == deadline
+
+
 @pytest.mark.parametrize(("minutes", "duration", "turns"), [
     ("1 minute", "one_minute", 10),
     ("10 minutes", "10_minute", 100),

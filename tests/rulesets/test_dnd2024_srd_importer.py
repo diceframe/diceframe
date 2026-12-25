@@ -2193,6 +2193,16 @@ def test_a_malformed_breath_body_with_matching_head_is_refused() -> None:
     assert IMP.parse_save_action(_breath_action("Sleep Breath", wrong_upgrade)) is None
 
 
+def test_a_breath_with_a_usage_limit_is_left_as_a_gap() -> None:
+    action = _breath_action("Sleep Breath", _SLEEP_BREATH_DESC)
+    action["usage_limits"] = {"type": "RECHARGE_ON_ROLL", "param": 5}
+    assert IMP.parse_save_action(action) is None
+    assert IMP.unmapped(_record(actions=[action])) == ["Sleep Breath"]
+
+    named = _breath_action("Slowing Breath (Recharge 5-6)", _SLOWING_BREATH_DESC)
+    assert IMP.parse_save_action(named) is None
+
+
 def test_mapped_breaths_keep_their_printed_name_and_text() -> None:
     action = _breath_action("Slowing Breath", _SLOWING_BREATH_DESC)
     mapped = IMP.map_actions([action], [])

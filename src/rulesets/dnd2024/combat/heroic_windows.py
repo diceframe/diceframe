@@ -1329,6 +1329,7 @@ class CombatHeroicInspirationMixin:
                 },
             })
         return [
+            *self._condition_realignment_events(instance),
             *started, *refills, *opening,
             *self._turn_start_events(instance, None, first, rng),
         ]

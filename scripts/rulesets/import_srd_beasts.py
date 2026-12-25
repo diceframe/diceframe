@@ -1107,6 +1107,15 @@ def parse_save_action(action: dict) -> dict | None:
     text = str(action.get("desc") or "")
     breath = _parse_dragon_breath(text)
     if breath is not None:
+        # 龙息分支早于通用尾部，所以使用次数必须在这里自己守住：带充能/
+        # 每日次数的龙息还没在本片验证过，宁可留缺口也不能悄悄丢掉限制。
+        name = str(action.get("name") or "")
+        if (
+            action.get("usage_limits")
+            or _USAGE_RE.search(text) or _USAGE_PER_DAY_RE.search(text)
+            or _USAGE_RE.search(name) or _USAGE_PER_DAY_RE.search(name)
+        ):
+            return None
         return {
             "id": "save-action",
             "name": str(action.get("name") or "Breath"),

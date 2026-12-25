@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from src.engine.modules import ruleset_runtime
 from ..abilities.resolver import passive_facts
-from ..timeunits import rounds_to_minutes_ceil
+from ..timeunits import ROUNDS_PER_MINUTE, rounds_to_minutes_ceil
 from .check_modes import condition_flags
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
@@ -14,9 +15,11 @@ from .primitives import (
     WORLD_CLOCK_DURATIONS,
     CombatIntentError,
     actor_kind as _actor_kind,
+    canonical as _canonical,
     companion_actor as _companion_actor,
     enemy_actor as _enemy_actor,
     player_actor as _player_actor,
+    summon_actor as _summon_actor,
 )
 from ..character.attunement import item_requires_attunement
 from ..character.item_targets import worn_item_refs
@@ -57,6 +60,41 @@ def world_clock_expired_codes(conditions: Any, now: int) -> set[str]:
             and now >= meta["expires_at_minute"]
         )
     }
+
+
+def realign_turn_deadlines(conditions: Any, now_minute: int) -> dict[str, int]:
+    """Turn counters that must be shortened to match the world-clock deadline.
+
+    A save-action effect carries both a turn counter (for combat) and an
+    absolute ``expires_at_minute`` (for the world clock).  Combat rounds do not
+    advance the world clock, so time spent between two fights only shows on the
+    deadline.  When the next fight starts, the counter has to be clamped to the
+    minutes still left instead of waiting out the whole printed duration.
+    Returns ``{condition_id: turns_remaining}`` for entries needing a rewrite.
+    """
+
+    if not isinstance(conditions, dict):
+        return {}
+    aligned: dict[str, int] = {}
+    for code, meta in conditions.items():
+        if not isinstance(meta, dict):
+            continue
+        if meta.get("source_rider") != "save_action":
+            continue
+        deadline = meta.get("expires_at_minute")
+        turns = meta.get("turns_remaining")
+        if isinstance(deadline, bool) or not isinstance(deadline, int):
+            continue
+        if isinstance(turns, bool) or not isinstance(turns, int) or turns <= 0:
+            continue
+        remaining_minutes = deadline - now_minute
+        if remaining_minutes <= 0:
+            # Already due: the world-clock sweep removes it before this runs.
+            continue
+        capped = remaining_minutes * ROUNDS_PER_MINUTE
+        if capped < turns:
+            aligned[str(code)] = capped
+    return aligned
 
 
 def worn_item_expired_codes(
@@ -404,6 +442,52 @@ class CombatConditionsMixin:
             if rows:
                 expired[identifier] = rows
         return expired
+
+    def _condition_realignment_events(self, instance: Any) -> list[dict[str, Any]]:
+        """Shorten save-action turn counters to the remaining world-clock time.
+
+        Called when a fight starts: conditions that survived the previous fight
+        kept their printed counter, while the clock kept moving between fights.
+        The events narrow ``turns_remaining`` to ``(deadline - now)`` worth of
+        rounds; the deadline itself stays untouched.
+        """
+
+        now = self._logical_minutes(instance)
+        actors: list[tuple[str, dict[str, Any]]] = []
+        for uid in sorted(getattr(instance, "players", {}) or {}):
+            actors.append((
+                _player_actor(str(uid)),
+                _canonical(instance.get_character_sheet(str(uid))),
+            ))
+        state = ruleset_runtime.read_state(instance) or {}
+        party = state.get("party") if isinstance(state, dict) else None
+        companions = party.get("companions") if isinstance(party, dict) else None
+        if isinstance(companions, dict):
+            for companion_id, companion in sorted(companions.items()):
+                if not isinstance(companion, dict) or not companion.get("active", True):
+                    continue
+                actors.append((
+                    _companion_actor(str(companion_id)),
+                    companion.get("ruleset_character") or {},
+                ))
+        summons = party.get("summons") if isinstance(party, dict) else None
+        if isinstance(summons, dict):
+            for summon_id, record in sorted(summons.items()):
+                if isinstance(record, dict):
+                    actors.append((_summon_actor(str(summon_id)), record))
+        events: list[dict[str, Any]] = []
+        for actor_id, character in actors:
+            conditions = (
+                character.get("conditions") if isinstance(character, dict) else None
+            )
+            for code, turns in sorted(realign_turn_deadlines(conditions, now).items()):
+                events.append({
+                    "type": "dnd2024.condition.realigned",
+                    "target_id": actor_id,
+                    "condition": code,
+                    "turns_remaining": turns,
+                })
+        return events
 
     def _timed_condition_expiry_events(
         self, instance: Any, combat: dict[str, Any],
