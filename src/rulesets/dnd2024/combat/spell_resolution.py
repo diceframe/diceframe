@@ -575,10 +575,8 @@ class CombatSpellResolutionMixin:
         所以只能由来源算好交给渲染器——效果项本身不知道自己是法术。
         """
 
-        # 物品施法也走这里（如 ``potion_of_speed`` 的 ``hasted``），所以它的
-        # ``source_spell_ref`` 与法术原文同为 ``spell:haste``。将来实现加速术
-        # 结束后的迟缓（lethargy）时必须看来源是否来自物品而非专注施放，别把
-        # 迅捷药水也判成迟缓。
+        # 物品施法（如 potion_of_speed）共用 source_spell_ref=spell:haste；
+        # 未来做加速术迟缓（lethargy）须按物品来源区分，避免误伤药水。
         return EffectSource(
             ref=spell_ref,
             # 施放侧的历史键序：`duration` 在 `source_actor_id` 之前。
@@ -704,15 +702,12 @@ class CombatSpellResolutionMixin:
             if entry is None:
                 raise CombatIntentError("spell is not deterministically automated yet")
             from ..field.adjudications import adjudication_id_for, adjudication_target_ids
-
+            slot = int(intent.get("slot_level", spell["level"]) or 0)
+            aid = adjudication_id_for(str(intent.get("intent_id") or ""), spell_ref)
             return combat_adjudication_spell_events(
                 self, instance, combat, intent, actor, spell_ref=spell_ref,
-                spell=spell, entry=entry,
-                slot_level=int(intent.get("slot_level", spell["level"]) or 0),
-                target_ids=adjudication_target_ids(intent),
-                adjudication_id=adjudication_id_for(
-                    str(intent.get("intent_id") or ""), spell_ref,
-                ),
+                spell=spell, entry=entry, slot_level=slot,
+                target_ids=adjudication_target_ids(intent), adjudication_id=aid,
             )
         # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)
