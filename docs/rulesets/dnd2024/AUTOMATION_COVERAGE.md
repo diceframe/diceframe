@@ -74,7 +74,7 @@
 - 完整怪物图鉴、网格 VTT、擒抱/推撞等尚未建模的战斗动作。
 - 复活效果；普通治疗明确不能令死亡角色复活。
 - 任意自由文本冒险的自动规则解释，以及《灰沼失灯记》之外的完整长篇战役内容。
-- 脱战没有战场位置模型：物种主动能力中的传送（歌利亚「云之远迹」）在探索/领域路径显式 fail closed（`field_action_unsupported`），不会在战斗外静默放行或消耗资源；覆盖见 `test_dnd2024_goliath_regressions.py::test_cloud_jaunt_fails_closed_out_of_combat`。
+- 脱战没有战场位置模型：物种主动能力中的传送（歌利亚「云之远迹」）与矮人「石中精妙」（`tremorsense` 需要 GM 的战斗表面裁定）在探索/领域路径显式 fail closed（`field_action_unsupported`），不会在战斗外静默放行或消耗资源；覆盖见 `test_dnd2024_goliath_regressions.py::test_cloud_jaunt_fails_closed_out_of_combat` 与 `test_dnd2024_field_scope.py`。
 
 ## 怪物声明式能力（`ability_rules`）
 
