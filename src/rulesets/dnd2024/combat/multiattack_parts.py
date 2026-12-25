@@ -65,10 +65,8 @@ def multiattack_cast_targets(
     listed = _scope_targets(scope, "target_ids")
     if listed is not None:
         return listed
-    if str(entry.get("target_scope") or "") == "self":
-        return []
-    if "area_origin" in scope:
-        # 网格区域法术用落点选目标，默认塞进攻击目标会把"打哪一格"改掉。
+    if multiattack_cast_placed(scope, entry):
+        # 自施法或区域落点/朝向法术由自身几何选目标，不回落默认攻击目标。
         return []
     return [default] if default else []
 
