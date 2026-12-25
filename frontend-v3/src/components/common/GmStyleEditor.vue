@@ -43,12 +43,20 @@ const isInherited = computed(() => props.allowInherit && model.value === null)
 const style = computed<GmStyleValue>(() => normalizeStyle(model.value))
 
 const customToneInput = ref('')
-const toneMode = computed(() => (PRESET_TONES.has(style.value.tone) ? style.value.tone : '__custom__'))
+const customToneSelected = ref(false)
+const toneMode = computed(() => (
+  customToneSelected.value || !PRESET_TONES.has(style.value.tone)
+    ? '__custom__'
+    : style.value.tone
+))
 
 watch(
   () => style.value.tone,
   (next) => {
-    if (!PRESET_TONES.has(next)) customToneInput.value = next
+    if (!PRESET_TONES.has(next)) {
+      customToneInput.value = next
+      customToneSelected.value = true
+    }
   },
   { immediate: true },
 )
@@ -67,8 +75,10 @@ function setInheritMode(mode: string) {
 
 function onToneSelect(val: string) {
   if (val === '__custom__') {
+    customToneSelected.value = true
     updateField('tone', customToneInput.value.trim() || '')
   } else {
+    customToneSelected.value = false
     customToneInput.value = ''
     updateField('tone', val)
   }

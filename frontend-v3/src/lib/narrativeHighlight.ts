@@ -89,7 +89,7 @@ const QUOTE_PATTERNS: RegExp[] = [
 
 const ROLL_RE = /(?:\b\d*d\d+(?:\s*[+-]\s*\d+)?\b|\bDC\s*\d+\b|难度\s*\d+|检定|掷骰|大成功|大失败|优势|劣势|\b(?:critical success|critical failure|advantage|disadvantage|saving throw|ability check|skill check)\b|クリティカル|ファンブル|有利|不利|\b(?:Rettungswurf|Fertigkeitsprobe|Vorteil|Nachteil)\b|критический успех|критический провал|преимущество|помеха)/gi
 
-const CHANGE_RE = /(?:(?:HP|MP|SAN|XP|SP|AC|生命值?|理智值?|魔力|金币|经验值?|gold|sanity|mana|hp|mp|xp)\s*[+-]\s*\d+|\b[+-]\d+\s*(?:HP|MP|SAN|XP|gp|sp|cp|gold)\b)/gi
+const CHANGE_RE = /(?:(?:HP|MP|SAN|XP|SP|AC|生命值?|理智值?|魔力|金币|经验值?|gold|sanity|mana|hp|mp|xp)\s*[+-]\s*\d+|(?<![\w])[+-]\d+\s*(?:HP|MP|SAN|XP|gp|sp|cp|gold)\b)/gi
 
 const KEY_RE = /(?:线索|秘密|弱点|陷阱|谜题|关键物品|危险|警告|代价|悬赏|\b(?:clue|secret|weakness|trap|puzzle|key item|warning|bounty)\b|手がかり|弱点|罠|謎|警告|\b(?:Hinweis|Geheimnis|Schwäche|Falle|Rätsel|Warnung)\b|улика|тайна|слабость|ловушка|загадка|предупреждение)/gi
 
@@ -106,11 +106,17 @@ function collectRegex(text: string, re: RegExp, cls: string, priority: number, o
   }
 }
 
+const ASCII_WORD_TERM_RE = /^[A-Za-z0-9_ ]+$/
+
 function collectLore(text: string, terms: string[] | undefined, cls: string, priority: number, out: HighlightMatch[]): void {
   if (!terms?.length) return
   for (const term of terms) {
     if (term.length < 2) continue
-    const re = new RegExp(escapeRegExp(term), 'g')
+    const escaped = escapeRegExp(term)
+    const pattern = ASCII_WORD_TERM_RE.test(term)
+      ? `(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`
+      : escaped
+    const re = new RegExp(pattern, 'g')
     collectRegex(text, re, cls, priority, out)
   }
 }

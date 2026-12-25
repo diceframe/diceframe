@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 
@@ -135,7 +136,10 @@ async def api_ui_preferences_update(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "preferences": updated}, headers={"Cache-Control": "no-store"})
 
 
-def _prompts_dir() -> Path:
+def _prompts_dir(api: Any = None) -> Path:
+    configured = getattr(api, "prompts_dir", None)
+    if configured:
+        return Path(configured)
     return Path(__file__).resolve().parents[3] / "prompts"
 
 
@@ -159,7 +163,7 @@ async def api_system_prompts_list(request: web.Request) -> web.Response:
     if denied := _owner_required_error(request):
         return denied
     api = _get_api(request)
-    templates = list_prompt_templates(_prompts_dir(), api.data_dir)
+    templates = list_prompt_templates(_prompts_dir(api), api.data_dir)
     return web.json_response({"ok": True, "templates": templates}, headers={"Cache-Control": "no-store"})
 
 
@@ -175,11 +179,25 @@ async def api_system_prompt_save(request: web.Request) -> web.Response:
         body = None
     content = body.get("content") if isinstance(body, dict) else None
     if not isinstance(content, str):
-        return web.json_response({"ok": False, "error": "content must be a string", "error_code": "invalid_prompt_override"}, status=400)
+        return web.json_response(
+            {
+                "ok": False,
+                "error": t("webui.routes.system.prompt_override_invalid"),
+                "error_code": "invalid_prompt_override",
+            },
+            status=400,
+        )
     try:
         result = save_prompt_override(_get_api(request).data_dir, filename, content)
-    except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_prompt_override"}, status=400)
+    except ValueError:
+        return web.json_response(
+            {
+                "ok": False,
+                "error": t("webui.routes.system.prompt_override_invalid"),
+                "error_code": "invalid_prompt_override",
+            },
+            status=400,
+        )
     return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
@@ -191,8 +209,15 @@ async def api_system_prompt_reset(request: web.Request) -> web.Response:
     filename = request.match_info["filename"]
     try:
         result = reset_prompt_override(_get_api(request).data_dir, filename)
-    except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_prompt_override"}, status=400)
+    except ValueError:
+        return web.json_response(
+            {
+                "ok": False,
+                "error": t("webui.routes.system.prompt_override_invalid"),
+                "error_code": "invalid_prompt_override",
+            },
+            status=400,
+        )
     return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 

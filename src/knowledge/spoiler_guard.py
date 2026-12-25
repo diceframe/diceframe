@@ -103,8 +103,14 @@ def parse_spoiler_policy(entry: object) -> SpoilerPolicy:
 
 
 def _known_party_evidence_text(instance: Any, actions_text: str = "") -> str:
-    """Collect player-discoverable facts/items/clues that may unlock a sealed entry."""
-    chunks: list[str] = [str(actions_text or ""), str(getattr(instance, "scene", "") or "")]
+    """Collect authoritative party facts/items/clues that may unlock a sealed entry.
+
+    Player input (`actions_text`) is intentionally excluded: player speech is an
+    action attempt, not established world truth, so mentioning a clue name in an
+    action cannot bypass spoiler gates.
+    """
+    _ = actions_text
+    chunks: list[str] = [str(getattr(instance, "scene", "") or "")]
     players = getattr(instance, "players", None)
     if isinstance(players, dict):
         for pdata in players.values():
@@ -136,9 +142,14 @@ def _known_party_evidence_text(instance: Any, actions_text: str = "") -> str:
         pass
     log = getattr(instance, "log", None)
     if isinstance(log, list):
-        for entry in log[-12:]:
+        for entry in log:
             if isinstance(entry, dict):
-                chunks.append(str(entry.get("gm_response") or "")[:600])
+                gm_resp = str(entry.get("gm_response") or "")
+                if gm_resp:
+                    chunks.append(gm_resp)
+                changes = entry.get("state_changes")
+                if isinstance(changes, list):
+                    chunks.extend(str(item or "") for item in changes if item)
     return "\n".join(part for part in chunks if part).casefold()
 
 

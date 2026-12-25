@@ -33,4 +33,17 @@ describe('narrativeHighlight & locale typography', () => {
     const html = renderNarrativeMarkdown('他说：“你好。”', { enabled: false })
     expect(html).not.toContain('df-kw-quote')
   })
+
+  it('matches signed numeric resource deltas and enforces word boundaries for short ASCII entity names', () => {
+    const html = renderNarrativeMarkdown('Always watch Al closely: +5 HP, -3 SAN, +20 gold.', {
+      enabled: true,
+      lore: { npc: ['Al'] },
+    })
+    expect(html).toContain('<span class="df-kw df-kw-change">+5 HP</span>')
+    expect(html).toContain('<span class="df-kw df-kw-change">-3 SAN</span>')
+    expect(html).toContain('<span class="df-kw df-kw-change">+20 gold</span>')
+    expect(html).toContain('<span class="df-kw df-kw-npc">Al</span>')
+    expect(html).toContain('Always')
+    expect(html).not.toContain('<span class="df-kw df-kw-npc">Al</span>ways')
+  })
 })

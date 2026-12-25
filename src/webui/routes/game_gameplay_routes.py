@@ -381,6 +381,7 @@ _TRAVEL_OPTIONS_EMPTY_CODES = frozenset({
     "travel_unavailable",
     "no_known_location",
     "journey_halted",
+    "ruleset_runtime_unavailable",
 })
 
 

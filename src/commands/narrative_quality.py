@@ -364,6 +364,37 @@ async def review_narrative_semantics(
     ]
 
 
+def _public_output_text(response_candidate: Any, data_candidate: dict[str, Any]) -> str:
+    """Collect all player-visible text fields produced by the GM candidate."""
+    parts: list[str] = [str(getattr(response_candidate, "narration", "") or "")]
+    state_update = data_candidate.get("state_update")
+    if isinstance(state_update, dict):
+        scene = state_update.get("scene")
+        if isinstance(scene, str) and scene.strip():
+            parts.append(scene)
+        quick_actions = state_update.get("quick_actions")
+        if isinstance(quick_actions, list):
+            for item in quick_actions:
+                if isinstance(item, str) and item.strip():
+                    parts.append(item)
+                elif isinstance(item, dict):
+                    for key in ("label", "text", "action"):
+                        val = item.get(key)
+                        if isinstance(val, str) and val.strip():
+                            parts.append(val)
+    top_quick_actions = data_candidate.get("quick_actions")
+    if isinstance(top_quick_actions, list):
+        for item in top_quick_actions:
+            if isinstance(item, str) and item.strip():
+                parts.append(item)
+            elif isinstance(item, dict):
+                for key in ("label", "text", "action"):
+                    val = item.get(key)
+                    if isinstance(val, str) and val.strip():
+                        parts.append(val)
+    return "\n".join(parts)
+
+
 def build_quality_gate(
     instance: Any,
     llm_client: Any,
@@ -373,6 +404,8 @@ def build_quality_gate(
     semantic_review: bool,
     public_narration_context: str = "",
     allowed_player_uids: set[str] | None = None,
+    sealed_terms: Sequence[str] | None = None,
+    spoiler_allowed_context: str | None = None,
 ) -> Callable[[Any, dict[str, Any]], Awaitable[list[str]]]:
     """Build the gate the writer loop runs before it accepts a response.
 
@@ -382,6 +415,7 @@ def build_quality_gate(
     """
 
     repair_requested = False
+    snapshot_sealed_terms = tuple(sealed_terms) if sealed_terms is not None else None
     narrative_quality_metrics.record(
         instance, turn=True, complex_turn=semantic_review,
     )
@@ -395,12 +429,20 @@ def build_quality_gate(
         structural_issues = inspect_narrative_output(
             response_candidate, data_candidate, allowed_player_uids=allowed_player_uids,
         )
-        sealed_terms = getattr(instance, "_active_spoiler_sealed_terms", ()) or ()
-        if sealed_terms:
+        effective_sealed_terms = (
+            snapshot_sealed_terms
+            if snapshot_sealed_terms is not None
+            else (getattr(instance, "_active_spoiler_sealed_terms", ()) or ())
+        )
+        if effective_sealed_terms:
             spoiler_issues = detect_spoiler_leaks(
-                str(getattr(response_candidate, "narration", "") or ""),
-                sealed_terms,
-                allowed_context=actions_text,
+                _public_output_text(response_candidate, data_candidate),
+                effective_sealed_terms,
+                allowed_context=(
+                    spoiler_allowed_context
+                    if spoiler_allowed_context is not None
+                    else actions_text
+                ),
             )
             if spoiler_issues:
                 structural_issues = [*structural_issues, *spoiler_issues][:8]

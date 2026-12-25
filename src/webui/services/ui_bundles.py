@@ -1043,6 +1043,8 @@ class UiBundleRemoteUpdater:
 
     async def auto_sync_once(self) -> str:
         """Check for newer UI bundle and silently force-apply unless local checksums are dirty."""
+        if not bool(self._config_state().get("auto_update_enabled", True)):
+            return "disabled"
         if self._task is not None and not self._task.done():
             return "busy"
         check = await self.check_update()

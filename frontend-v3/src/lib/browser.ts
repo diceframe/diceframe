@@ -55,15 +55,17 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     el.style.opacity = '0'
     el.style.pointerEvents = 'none'
     host.appendChild(el)
-    el.focus({ preventScroll: true })
-    el.select()
-    el.setSelectionRange(0, text.length)
-    const ok = document.execCommand('copy')
-    el.remove()
-    if (prevFocus && prevFocus.isConnected) {
-      prevFocus.focus({ preventScroll: true })
+    try {
+      el.focus({ preventScroll: true })
+      el.select()
+      el.setSelectionRange(0, text.length)
+      return document.execCommand('copy')
+    } finally {
+      el.remove()
+      if (prevFocus && prevFocus.isConnected) {
+        prevFocus.focus({ preventScroll: true })
+      }
     }
-    return ok
   } catch {
     return false
   }

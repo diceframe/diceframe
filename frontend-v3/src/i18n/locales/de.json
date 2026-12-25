@@ -632,7 +632,8 @@
     "importer_package_not_found": "Das Importpaket ist noch nicht bereit",
     "travel_unavailable": "Für diese Sitzung ist noch keine Überland-Reisekarte eingerichtet",
     "no_known_location": "Dein aktueller Kartenort ist unbekannt; eine Reise kann noch nicht geplant werden",
-    "journey_halted": "Die Reise ist derzeit angehalten; löse zuerst die aktuelle Begegnung"
+    "journey_halted": "Die Reise ist derzeit angehalten; löse zuerst die aktuelle Begegnung",
+    "invalid_prompt_override": "Ungültige Vorlage oder ungültiger Inhalt für die System-Prompt-Überschreibung."
   },
   "apiFormat": "API-Format",
   "apiFormatOpenAI": "OpenAI-kompatibel",
@@ -6707,8 +6708,11 @@
   "sysPromptResetConfirm": "Überschreibung für {name} entfernen und den Standard wiederherstellen?",
   "sysPromptResetDone": "Standard-Prompt wiederhergestellt",
   "sysPromptSaved": "Prompt-Überschreibung gespeichert und aktiviert",
-  "autoUpdateLabel": "Auto-Update (App + Frontend-UI)",
   "autoUpdateHint": "Lädt App-Updates im Hintergrund und aktualisiert die UI automatisch, sofern keine lokalen UI-Änderungen vorliegen.",
   "updateApplyUiConflictNote": "Lokale UI-Änderungen erkannt; dein angepasstes UI bleibt als Sicherung erhalten.",
-  "autoUpdateEnableNow": "Auto-Update aktivieren"
+  "autoUpdateEnableNow": "Auto-Update aktivieren",
+  "autoUpdateStatusOn": "Auto-Update aktiv",
+  "autoUpdateStatusOff": "Auto-Update aus",
+  "autoUpdateDisableAction": "Auto-Update deaktivieren",
+  "autoUpdateEnableAction": "Auto-Update aktivieren"
 }

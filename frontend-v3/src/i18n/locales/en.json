@@ -632,7 +632,8 @@
     "importer_package_not_found": "Import package is not ready",
     "travel_unavailable": "No overland travel map is configured for this session yet",
     "no_known_location": "Your current map location is unknown, so travel cannot be planned yet",
-    "journey_halted": "The journey is currently halted; resolve the active encounter before continuing"
+    "journey_halted": "The journey is currently halted; resolve the active encounter before continuing",
+    "invalid_prompt_override": "Invalid system prompt override template or content."
   },
   "apiFormat": "API Format",
   "apiFormatOpenAI": "OpenAI compatible",
@@ -6707,8 +6708,11 @@
   "sysPromptResetConfirm": "Remove your override for {name} and restore the built-in prompt immediately?",
   "sysPromptResetDone": "Restored built-in default prompt",
   "sysPromptSaved": "System prompt override saved and applied",
-  "autoUpdateLabel": "Auto-Update (App + Frontend UI)",
   "autoUpdateHint": "Silently downloads app updates and hot-updates the UI when local UI files are unmodified; prompts to backup or overwrite if local UI edits are detected.",
   "updateApplyUiConflictNote": "Local frontend modifications were detected; your custom UI will be preserved in backup or can be switched manually in the UI Bundle card.",
-  "autoUpdateEnableNow": "Enable Auto-Update"
+  "autoUpdateEnableNow": "Enable Auto-Update",
+  "autoUpdateStatusOn": "Auto-update on",
+  "autoUpdateStatusOff": "Auto-update off",
+  "autoUpdateDisableAction": "Turn off auto-update",
+  "autoUpdateEnableAction": "Turn on auto-update"
 }

@@ -632,7 +632,8 @@
     "importer_package_not_found": "インポート用パッケージはまだ準備できていません",
     "travel_unavailable": "現在のセッションには利用可能な広域移動マップがありません",
     "no_known_location": "現在地がマップ上で特定できていないため、旅程を計画できません",
-    "journey_halted": "旅は現在中断中です。進行中の出来事を解決してから再開してください"
+    "journey_halted": "旅は現在中断中です。進行中の出来事を解決してから再開してください",
+    "invalid_prompt_override": "システムプロンプト上書きのパラメータが無効、または文字数制限を超えています。"
   },
   "apiFormat": "インターフェース形式",
   "apiFormatOpenAI": "OpenAI 互換",
@@ -6707,8 +6708,11 @@
   "sysPromptResetConfirm": "{name} の上書きを削除して内蔵既定に戻しますか？",
   "sysPromptResetDone": "内蔵既定プロンプトに戻しました",
   "sysPromptSaved": "システムプロンプトの上書きを保存しました",
-  "autoUpdateLabel": "自動更新（本体＋フロントエンド UI）",
   "autoUpdateHint": "ローカル UI 変更がない場合はバックグラウンドで自動ダウンロード・熱更新します。変更検知時はバックアップ確認を表示します。",
   "updateApplyUiConflictNote": "ローカル UI 変更が検出されています。更新時にカスタム UI のバックアップが保持されます。",
-  "autoUpdateEnableNow": "自動更新を有効化"
+  "autoUpdateEnableNow": "自動更新を有効化",
+  "autoUpdateStatusOn": "自動更新オン",
+  "autoUpdateStatusOff": "自動更新オフ",
+  "autoUpdateDisableAction": "自動更新をオフにする",
+  "autoUpdateEnableAction": "自動更新をオンにする"
 }

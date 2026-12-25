@@ -71,8 +71,16 @@ def test_spoiler_gate_withholds_or_downgrades_sealed_gm_entry_until_unlocked() -
     assert kept[0]["_spoiler_surface_only"] is True
     assert set(terms) == {"守钟人", "艾伦"}
 
-    # Once round and clue requirements are both satisfied, full secret unlocks cleanly
+    # Player merely mentioning the clue name in actions_text must NOT unlock the secret
     inst.round_number = 6
+    kept_talk_only, terms_talk_only = apply_gm_spoiler_gates(
+        [sealed_entry], inst, "信纸上画着鱼形纹章吗？",
+    )
+    assert len(kept_talk_only) == 1
+    assert kept_talk_only[0]["_spoiler_surface_only"] is True
+    assert set(terms_talk_only) == {"守钟人", "艾伦"}
+
+    # Once round and authoritative clue evidence are both satisfied, full secret unlocks cleanly
     inst.players["p1"]["character_sheet"]["key_items"] = ["鱼形纹章"]
     kept_unlocked, terms_unlocked = apply_gm_spoiler_gates([sealed_entry], inst, "调查纹章")
     assert len(kept_unlocked) == 1
@@ -94,3 +102,22 @@ def test_detect_spoiler_leaks_catches_premature_disclosure_but_allows_player_ech
         allowed_context="信里提到守钟人了吗？",
     )
     assert echoed == []
+
+
+@pytest.mark.asyncio
+async def test_quality_gate_checks_quick_actions_and_scene_for_spoiler_leaks() -> None:
+    from src.commands.narrative_quality import build_quality_gate
+
+    inst = _make_instance(round_number=1)
+    gate = build_quality_gate(
+        inst,
+        None,
+        runtime=None,
+        actions_text="系统块：守钟人",
+        semantic_review=False,
+        sealed_terms=("守钟人",),
+        spoiler_allowed_context="调查码头",
+    )
+    resp = type("_Resp", (), {"narration": "雾气笼罩着栈道。"})()
+    issues = await gate(resp, {"state_update": {"quick_actions": ["追问守钟人的下落"]}})
+    assert any("spoiler:leaked_term:守钟人" in item for item in issues)

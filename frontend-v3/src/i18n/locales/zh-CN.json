@@ -632,7 +632,8 @@
     "importer_package_not_found": "导入内容包尚未生成",
     "travel_unavailable": "当前场景尚未配置可用的大地图旅行路线",
     "no_known_location": "当前角色尚未定位到地图节点，无法规划旅程",
-    "journey_halted": "当前旅程已暂停，请先处理当前事件后再继续"
+    "journey_halted": "当前旅程已暂停，请先处理当前事件后再继续",
+    "invalid_prompt_override": "系统提示词覆写参数无效或内容超出限制。"
   },
   "apiFormat": "接口格式",
   "apiFormatOpenAI": "OpenAI 兼容",
@@ -6707,8 +6708,11 @@
   "sysPromptResetConfirm": "确定删除 {name} 的自定义覆写并立即恢复为内置默认版本吗？",
   "sysPromptResetDone": "已恢复内置默认提示词",
   "sysPromptSaved": "系统提示词覆写已保存并立即生效",
-  "autoUpdateLabel": "自动更新（主程序 + 前端界面）",
   "autoUpdateHint": "开启后无本地界面改动时后台静默下载主程序并热更新前端；若检测到界面修改则暂停并弹窗提示备份或覆盖。",
   "updateApplyUiConflictNote": "检测到你修改过本地前端界面：升级时会自动保留你的自定义界面备份，或前往界面热更新卡片手动切换。",
-  "autoUpdateEnableNow": "开启自动更新并下载"
+  "autoUpdateEnableNow": "开启自动更新并下载",
+  "autoUpdateStatusOn": "自动更新已开启",
+  "autoUpdateStatusOff": "自动更新已关闭",
+  "autoUpdateDisableAction": "关闭自动更新",
+  "autoUpdateEnableAction": "开启自动更新"
 }

@@ -620,9 +620,14 @@ class LoreRetriever:
                 row["_semantic_score"] = score
             hits.append(row)
 
-        merged, budget_omitted = self._apply_budgets(hits, overall_budget)
+        active_sealed_terms: list[str] = []
         if viewer_is_gm:
-            merged, active_sealed_terms = apply_gm_spoiler_gates(merged, instance, actions_text)
+            gated_hits, active_sealed_terms = apply_gm_spoiler_gates(hits, instance, actions_text)
+        else:
+            gated_hits = hits
+        merged, budget_omitted = self._apply_budgets(gated_hits, overall_budget)
+        self.last_active_sealed_terms = list(active_sealed_terms)
+        if viewer_is_gm and mutate_timers:
             try:
                 setattr(instance, "_active_spoiler_sealed_terms", list(active_sealed_terms))
             except Exception:

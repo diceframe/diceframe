@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CheckCircle2, Download, ExternalLink, Power, RotateCcw } from 'lucide-vue-next'
+import { CheckCircle2, Download, ExternalLink, Power, RefreshCw, RotateCcw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
 import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSelect from '@/components/ui/DfSelect.vue'
-import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -50,7 +49,15 @@ const releasePageUrl = computed(() => String(
 ))
 
 const moreItems = computed<DfMoreMenuItem[]>(() => {
-  const items: DfMoreMenuItem[] = []
+  const items: DfMoreMenuItem[] = [
+    {
+      id: 'auto-update-toggle',
+      label: updateStore.autoUpdateEnabled ? t('autoUpdateDisableAction') : t('autoUpdateEnableAction'),
+      icon: RefreshCw,
+      disabled: actionBusy.value,
+      onSelect: () => onAutoUpdateToggle(!updateStore.autoUpdateEnabled),
+    },
+  ]
   if (releasePageUrl.value) {
     items.push({ id: 'release', label: t('openReleasePage'), icon: ExternalLink, onSelect: openReleasePage })
   }
@@ -98,6 +105,7 @@ async function onChannelChange(nextChannel: string) {
 }
 
 async function onAutoUpdateToggle(enabled: boolean) {
+  const prev = !enabled
   settingsStore.config.auto_update_enabled = enabled
   updateStore.setAutoUpdateEnabled(enabled)
   try {
@@ -108,6 +116,8 @@ async function onAutoUpdateToggle(enabled: boolean) {
       void updateStore.checkAppUpdate(false, { autoDownloadIfClean: true })
     }
   } catch (err) {
+    settingsStore.config.auto_update_enabled = prev
+    updateStore.setAutoUpdateEnabled(prev)
     toast.error(errorMessage(err))
   }
 }
@@ -180,10 +190,17 @@ async function handleFocusAutoDownload() {
   void router.replace({ query: nextQuery })
 }
 
+watch(
+  () => settingsStore.config.auto_update_enabled,
+  (val) => {
+    if (typeof val === 'boolean') {
+      updateStore.setAutoUpdateEnabled(val)
+    }
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
-  if (typeof settingsStore.config.auto_update_enabled === 'boolean') {
-    updateStore.setAutoUpdateEnabled(settingsStore.config.auto_update_enabled)
-  }
   void updateStore.refreshAppStatus()
   if (!updateStore.appCheck) void updateStore.checkAppUpdate(false)
   void handleFocusAutoDownload()
@@ -202,10 +219,14 @@ watch(() => route.query.focus, () => {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <strong class="block text-[13px] font-semibold">{{ t('versionUpdate') }}</strong>
-        <small class="text-xs text-[var(--text-muted)]">
-          {{ updateStore.appCheck?.current_version || updateStore.appStatus?.current_version || t('clickCheckVersion') }}
-          <span v-if="updateStore.appLatestVersion && updateStore.hasAppUpdate" class="ml-1.5 text-[var(--accent-strong)] font-semibold">
+        <small class="text-xs text-[var(--text-muted)] inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span>{{ updateStore.appCheck?.current_version || updateStore.appStatus?.current_version || t('clickCheckVersion') }}</span>
+          <span v-if="updateStore.appLatestVersion && updateStore.hasAppUpdate" class="text-[var(--accent-strong)] font-semibold">
             → {{ updateStore.appLatestVersion }}
+          </span>
+          <span class="opacity-60">·</span>
+          <span :title="t('autoUpdateHint')">
+            {{ updateStore.autoUpdateEnabled ? t('autoUpdateStatusOn') : t('autoUpdateStatusOff') }}
           </span>
         </small>
       </div>
@@ -237,18 +258,6 @@ watch(() => route.query.focus, () => {
         </DfButton>
         <DfMoreMenu :items="moreItems" :busy="actionBusy" width="w-52" />
       </div>
-    </div>
-
-    <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
-      <div class="min-w-0">
-        <strong class="block text-[12.5px] font-semibold text-[var(--text-primary)]">{{ t('autoUpdateLabel') }}</strong>
-        <p class="text-[11px] text-[var(--text-muted)] leading-relaxed">{{ t('autoUpdateHint') }}</p>
-      </div>
-      <DfSwitch
-        :model-value="updateStore.autoUpdateEnabled"
-        :label="t('autoUpdateLabel')"
-        @update:model-value="onAutoUpdateToggle($event)"
-      />
     </div>
 
     <!-- Live Download / Verify Progress -->
