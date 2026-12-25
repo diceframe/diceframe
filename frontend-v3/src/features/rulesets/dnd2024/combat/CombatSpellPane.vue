@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import CastOriginSelect from './CastOriginSelect.vue'
+import FieldSpellText from '../field/FieldSpellText.vue'
 import SpellPlacementPanel from './SpellPlacementPanel.vue'
 import SummonControls from './SummonControls.vue'
 import TeleportControls from './TeleportControls.vue'
@@ -49,6 +51,7 @@ const selectedSummonForm = ref('')
 const selectedSummonCreatureType = ref('')
 const declareLuck = ref(false)
 const declareMaximize = ref(false)
+const declarationLabel = ref('')
 
 const spells = computed<RulesetCombatSpell[]>(() => props.spellAction?.spells || [])
 const unavailableSpells = computed(() => (
@@ -183,6 +186,7 @@ watch(selectedSpell, spell => {
   if (!spell.available_slot_levels.includes(selectedSlot.value)) {
     selectedSlot.value = spell.available_slot_levels[0] ?? 0
   }
+  declarationLabel.value = ''
   selectedResistType.value = spell.resist_choice?.[0] || ''
   selectedSummonCreatureType.value = spell.summon_creature_types?.[0] || ''
   const firstLegal = legalTargets.value[0]?.actor_id || ''
@@ -268,14 +272,40 @@ const castPayload = computed<JsonRecord | null>(() => {
   })
 })
 
+const adjudicationPayload = computed<JsonRecord | null>(() => {
+  const spell = selectedSpell.value
+  if (!spell?.adjudication || !props.spellAction) return null
+  const label = declarationLabel.value.trim()
+  if (spell.required_targets && !label) return null
+  const payload: JsonRecord = {
+    type: 'cast_spell',
+    actor_id: String(props.spellAction.actor_id || ''),
+    spell_ref: spell.spell_ref,
+    slot_level: Number(selectedSlot.value),
+  }
+  if (spell.required_targets) {
+    payload.declarations = [{
+      kind: spell.target_kind || 'object',
+      label,
+    }]
+  }
+  return payload
+})
+
+const stagePayload = computed<JsonRecord | null>(() => (
+  selectedSpell.value?.adjudication ? adjudicationPayload.value : castPayload.value
+))
+
 const spellPreview = useSpellPreview({
   gameKey: computed(() => props.gameKey),
   payload: computed(() => (
-    selectedSpell.value?.mode === 'teleport'
-    || props.grid.originPoint
-    || (props.grid.canPlace && selectedTargets.value.some(Boolean))
-      ? castPayload.value
-      : null
+    selectedSpell.value?.adjudication
+      ? null
+      : selectedSpell.value?.mode === 'teleport'
+        || props.grid.originPoint
+        || (props.grid.canPlace && selectedTargets.value.some(Boolean))
+          ? castPayload.value
+          : null
   )),
   version: computed(() => props.stateVersion),
   enabled: computed(() => !props.busy),
@@ -302,7 +332,7 @@ function togglePlacement(): void {
 }
 
 function stageSpell(): void {
-  if (castPayload.value) emit('stage', castPayload.value)
+  if (stagePayload.value) emit('stage', stagePayload.value)
 }
 </script>
 
@@ -347,15 +377,37 @@ function stageSpell(): void {
         </DfField>
       </div>
 
+      <!-- Adjudication spell: show the printed spell and require a declaration -->
+      <template v-if="selectedSpell?.adjudication">
+        <FieldSpellText :spell="selectedSpell" />
+        <DfField
+          v-if="selectedSpell.required_targets"
+          for-id="combat-adjudication-declaration"
+          :label="t('fieldAdjudicationDeclarations')"
+          class="space-y-1"
+        >
+          <template #default="{ id }">
+            <DfInput
+              :id="id"
+              v-model="declarationLabel"
+              :placeholder="t('fieldAdjudicationDeclarationPlaceholder')"
+              class="h-8 text-xs"
+              data-testid="combat-adjudication-declaration"
+            />
+          </template>
+        </DfField>
+      </template>
+
       <!-- Borrowed Cast Origin -->
       <CastOriginSelect
-        v-if="spellAction?.origins?.length"
+        v-if="!selectedSpell?.adjudication && spellAction?.origins?.length"
         v-model="castOriginId"
         :origins="spellAction.origins"
       />
 
       <!-- AoE Placement & Multi-Target / Multi-Beam -->
       <SpellPlacementPanel
+        v-if="!selectedSpell?.adjudication"
         v-model:targets="selectedTargets"
         v-model:target-count="selectedTargetCount"
         :can-place="grid.canPlace"
@@ -379,7 +431,7 @@ function stageSpell(): void {
 
       <!-- Teleport destination / companions / failed-arrival warning (S0-MV S3-FE) -->
       <TeleportControls
-        v-if="selectedSpell?.mode === 'teleport'"
+        v-if="!selectedSpell?.adjudication && selectedSpell?.mode === 'teleport'"
         :spell="selectedSpell"
         :grid="grid.isGrid"
         :teleport="tp"
@@ -389,7 +441,7 @@ function stageSpell(): void {
       />
 
       <SummonControls
-        v-if="selectedSpell?.mode === 'summon' || selectedSpell?.mode === 'construct'"
+        v-if="!selectedSpell?.adjudication && (selectedSpell?.mode === 'summon' || selectedSpell?.mode === 'construct')"
         v-model:form="selectedSummonForm"
         v-model:creature-type="selectedSummonCreatureType"
         :spell="selectedSpell"
@@ -398,7 +450,7 @@ function stageSpell(): void {
       />
 
       <!-- Extra spell parameters: resist type, luck, overchannel -->
-      <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
+      <div v-if="!selectedSpell?.adjudication" class="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
         <div v-if="selectedSpell?.resist_choice?.length" class="inline-flex items-center gap-1.5">
           <span>{{ t('combatSpellResistType') }}</span>
           <div class="w-32 shrink-0">
@@ -425,7 +477,7 @@ function stageSpell(): void {
         </label>
       </div>
 
-      <DfButton size="xs" variant="primary" :disabled="!castPayload || busy" :loading="busy" @click="stageSpell">
+      <DfButton size="xs" variant="primary" :disabled="!stagePayload || busy" :loading="busy" @click="stageSpell">
         <Wand2 class="h-3.5 w-3.5" />
         <span>{{ t('combatCastBtn') }}</span>
       </DfButton>
