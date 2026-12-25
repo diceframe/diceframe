@@ -5,9 +5,12 @@ export type { ItemSpellRow }
 export { intentId } from '@/lib/intentId'
 
 export function itemTakesTarget(
-  item: { target?: string } | null | undefined,
+  item: { target?: string; spells?: ItemSpellRow[] } | null | undefined,
+  spellRef?: string | null,
 ): boolean {
-  return item?.target === 'ally' || item?.target === 'creature'
+  if (item?.target !== 'ally' && item?.target !== 'creature') return false
+  const chosen = spellRef ? itemSpellFor(item, spellRef) : null
+  return chosen?.self_only !== true
 }
 
 export function itemTargetsFor<T extends { side?: string }>(
@@ -68,7 +71,7 @@ export function itemReadyToStage(
   spellRef: string | null | undefined,
 ): boolean {
   if (!item) return false
-  if (itemTakesTarget(item) && !targetId) return false
+  if (itemTakesTarget(item, spellRef) && !targetId) return false
   return !itemSpells(item).length || Boolean(itemSpellFor(item, spellRef))
 }
 

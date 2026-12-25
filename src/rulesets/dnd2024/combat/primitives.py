@@ -487,6 +487,12 @@ def attack_kind_matches(
     return "weapon" in declared and kind != "unarmed_strike"
 
 
+#: GM surface-contact adjudication vocabulary.  ``stone`` means the creature is
+#: on or touching a stone surface (floor, wall, ceiling); ``air`` touches no
+#: surface; ``other`` touches a non-stone surface; ``none`` clears the claim.
+SURFACE_INTENT_FIELD = "surface"
+SURFACE_CONTACTS = ("stone", "air", "other", "none")
+
 INTENT_TYPES = frozenset({
     "encounter.ready", "encounter.unready", "combat.start", "combat.end", "combat.message",
     # GM 撤销一次待确认的遭遇请求。请求只在等 GM 点头；在点头或摇头之前，
@@ -498,6 +504,9 @@ INTENT_TYPES = frozenset({
     # S0-GEO7 E5：GM 在战斗中途开关一扇门。门是场地事实而不是谁的回合动作，
     # 所以它读的是墙的稳定身份（canonical_id），不是坐标。
     "combat.set_door",
+    # 石面/空中等表面接触是桌子上的判断（"他正站在石地上"），只有 GM 能声明；
+    # 维度让矮人石中精妙与震颤感知定位有可核实的场景事实，而不需要世界地面模型。
+    "combat.set_surface",
     # G16：GM 裁定原语——施加/移除规则书里的状态。法术/特性/物品自己产生的
     # 效应不在施加范围内，但 GM 可以移除它们（清理动作）。
     "gm_condition",

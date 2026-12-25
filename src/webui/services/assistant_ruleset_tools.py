@@ -44,6 +44,10 @@ CONDITION_DURATIONS = ('combat', 'actor_turn_start', 'target_turn_start', 'targe
 #: the same boundary reason as ``CONDITION_DURATIONS``; a ruleset-side test
 #: holds the two equal.
 DOOR_STATES = ('closed', 'open', 'locked')
+#: Surface contacts a GM may declare, mirrored from the ruleset's
+#: ``SURFACE_CONTACTS`` for the same boundary reason; a ruleset-side test holds
+#: the two equal.  ``none`` clears a previous declaration.
+SURFACE_CONTACTS = ('stone', 'air', 'other', 'none')
 
 RULESET_DOMAIN_PREFIX = 'ruleset-'
 #: `register_source()` and `ApplicationAction.domain` both cap at 40 chars and
@@ -118,8 +122,8 @@ def _ruleset_state(game: Any) -> dict:
 def _targetable_actors(game: Any) -> list[dict]:
     """Combat actors a GM declaration can name, in stable order.
 
-    Both cover and condition validation accept only players and enemies, so
-    companions are deliberately absent here: offering a value the validator
+    Cover, condition, and surface validation accept only players and enemies,
+    so companions are deliberately absent here: offering a value the validator
     will reject would turn one clean retry into two.
     """
 
@@ -166,6 +170,20 @@ def _set_door_schema() -> dict:
             'state': {'type': 'string', 'enum': list(DOOR_STATES)},
         },
         'required': ['game_key', 'run_id', 'wall_id', 'state'],
+        'additionalProperties': False,
+    }
+
+
+def _set_surface_schema() -> dict:
+    return {
+        'type': 'object',
+        'properties': {
+            'game_key': {'type': 'string', 'maxLength': 200},
+            'run_id': {'type': 'string', 'maxLength': 120},
+            'target_id': {'type': 'string', 'maxLength': 120},
+            'surface': {'type': 'string', 'enum': list(SURFACE_CONTACTS)},
+        },
+        'required': ['game_key', 'run_id', 'target_id', 'surface'],
         'additionalProperties': False,
     }
 
@@ -430,6 +448,57 @@ def dnd2024_tools(
             getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
         )
 
+    async def set_surface(args: dict, owner: str) -> Any:
+        game, viewer = _game(deps, args, owner)
+        if args['run_id'] != game.run_id:
+            raise ValueError('Run changed; refresh first')
+        if not is_game_gm(game, owner):
+            return {
+                'ok': False,
+                'error_code': 'FORBIDDEN',
+                'error': t("webui.services.assistant_ruleset_tools.surface_gm_only"),
+            }
+        combat = _ruleset_state(game).get('combat') or {}
+        if str(combat.get('status') or '') != 'active':
+            return {
+                'ok': False,
+                'error_code': 'COMBAT_NOT_ACTIVE',
+                'error': t("webui.services.assistant_ruleset_tools.surface_combat_inactive"),
+            }
+        targets = _targetable_actors(game)
+        target_id = str(args['target_id'])
+        if target_id not in {row['actor_id'] for row in targets}:
+            return {
+                'ok': False,
+                'error_code': 'UNKNOWN_TARGET',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.target_not_participant",
+                    target=repr(target_id),
+                ),
+                'targets': targets,
+            }
+        surface = str(args.get('surface') or '')
+        if surface not in SURFACE_CONTACTS:
+            return {
+                'ok': False,
+                'error_code': 'invalid_arguments',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.surface_invalid",
+                    allowed=', '.join(SURFACE_CONTACTS),
+                ),
+            }
+        intent = {
+            'type': 'combat.set_surface',
+            'intent_id': uuid.uuid4().hex,
+            'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
+            'target_id': target_id,
+            'surface': surface,
+        }
+        return await _call(
+            submitter, args['game_key'],
+            getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
+        )
+
     return (
         ApplicationAction(
             'set_cover',
@@ -502,6 +571,32 @@ def dnd2024_tools(
                 'state is one of: closed (blocks movement and sight), '
                 'open (blocks neither), locked (closed, and the players have no '
                 'way to open it from their side).'
+            ),
+        ),
+        ApplicationAction(
+            'set_surface',
+            'Declare what surface one combatant is on or touching',
+            _set_surface_schema(),
+            set_surface,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'Declare what surface one combatant is on or touching right now '
+                '(the table\'s judgement about the scene, not a roll). Only the '
+                'GM may call this, and only while combat is active. Use it before '
+                'a player activates Stonecunning (a dwarf must be on or touching '
+                'a stone surface) or when a creature needs to be located through '
+                'a stone surface. '
+                'target_id must be one of the actor_id values from '
+                'get_ruleset_available_actions (gameplay.combat.actors), e.g. '
+                'player:<uid> or enemy:<id>; an unknown id comes back with the '
+                'current list. '
+                'surface is one of: stone (on or touching a stone surface such as '
+                'a stone floor, wall, or ceiling, natural or worked), air (in the '
+                'air and touching no surface), other (on or touching a non-stone '
+                'surface), none (clear the previous declaration).'
             ),
         ),
     )

@@ -18,7 +18,7 @@
       "darkvision_120": "You have Darkvision out to 120 feet: within that range, Dim Light counts as Bright Light and Darkness as Dim Light, seen in shades of gray.",
       "dwarven_resilience": "You have Resistance to Poison damage and Advantage on saves to avoid or end the Poisoned condition.",
       "dwarven_toughness": "Your Hit Point maximum increases by 1, and by 1 more each time you gain a level.",
-      "stonecunning": "As a Bonus Action, you gain Tremorsense out to 60 feet for 10 minutes while on or touching a stone surface (natural or worked). Uses equal your Proficiency Bonus, regained on a Long Rest."
+      "stonecunning": "As a Bonus Action, you gain Tremorsense with a range of 60 feet for 10 minutes. You must be on a stone surface or touching a stone surface to use this Tremorsense; the stone can be natural or worked. Uses equal your Proficiency Bonus, regained on a Long Rest."
     }
   }
 }

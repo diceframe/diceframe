@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ..items.activation_spells import item_spell_effect
+from .primitives import CombatIntentError
+
 
 def item_caster_view(
     actor: dict[str, Any], cast_fixed: Mapping[str, Any],
@@ -94,7 +97,13 @@ def item_cast_events(
     """
 
     spell_id = str(entry["spell"])
-    spell_effect = settler.catalog.spell_effects.get(spell_id) or {}
+    spell_effect = item_spell_effect(
+        settler.catalog.spell_effects.get(spell_id), entry,
+    )
+    if entry.get("self_only") and target_id != actor_id:
+        raise CombatIntentError("this item can only target its user")
+    if spell_effect is None:
+        spell_effect = {}
     raw_slot = entry.get("slot_level")
     declared = raw_slot if isinstance(raw_slot, int) and not isinstance(raw_slot, bool) else None
     count = int(spell_effect.get("target_count", 1) or 1)
@@ -118,12 +127,17 @@ def item_cast_events(
     if declared is not None:
         # 不新增 intent 键分支（fitness 的 intent_switch 只看字面量下标）。
         intent = {**intent, "slot_level": declared}
+    override = spell_effect or None
+    call: dict[str, Any] = {"pay_cost": False}
     if cast_fixed:
         # 只在声明了固定数值时才把新关键字传给 ``_spell_events``：没有
         # ``cast_fixed`` 的施放与引入本片之前调用形状完全一致。
-        events = settler._spell_events(
-            instance, combat, intent, rng, pay_cost=False, cast_fixed=cast_fixed,
-        )
+        call["cast_fixed"] = cast_fixed
+    if any(key in entry for key in ("no_concentration", "duration")):
+        # 同理：只有条目真的改写了效果（去专注 / 改时长）时才传覆盖形状；
+        # 纯 ``self_only`` 条目与目录同形，不传时读目录即可。
+        call["spell_effect"] = override
+    events = settler._spell_events(instance, combat, intent, rng, **call)
+    if cast_fixed:
         tag_cast_provenance(events, actor_id, cast_fixed)
-        return events
-    return settler._spell_events(instance, combat, intent, rng, pay_cost=False)
+    return events

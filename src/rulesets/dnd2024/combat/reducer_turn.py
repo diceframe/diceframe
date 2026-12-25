@@ -132,6 +132,8 @@ def _reduce_combat_started(
         # C2A：掩护声明随战斗生灭，不落盘到角色卡。
         "cover": {},
         "obscurement": {},
+        # 表面接触（石面/空中/其他）是 GM 对本场场景的现场确认，同样随战斗生灭。
+        "surfaces": {},
         "zones": {},
         # 遭遇级的持握与骑乘：两者都随这场战斗生灭，不落盘到角色卡。
         "hands": {},
@@ -180,7 +182,7 @@ def _reduce_combat_ended(
     # 一场已经结束的战斗的姿势。
     for key in (
         "hands", "mounted", "light_attacks", "loading_shots", "attack_marks",
-        "granted_attacks",
+        "granted_attacks", "surfaces",
     ):
         combat[key] = {}
     # 英雄激励窗口的核销账本同样只属于"这一场"：窗口 id 含全局

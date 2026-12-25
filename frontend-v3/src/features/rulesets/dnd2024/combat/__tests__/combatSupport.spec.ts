@@ -31,6 +31,12 @@ describe('combatSupport item & granted-attack helpers', () => {
     expect(itemTakesTarget({ target: 'self' })).toBe(false)
     expect(itemTargetsFor(targets, { target: 'ally' })).toHaveLength(1)
     expect(itemTargetsFor(targets, { target: 'creature' })).toHaveLength(2)
+    const selfPotion = {
+      target: 'creature',
+      spells: [{ spell: 'haste', charge_cost: 0, self_only: true }],
+    }
+    expect(itemTakesTarget(selfPotion, 'haste@0')).toBe(false)
+    expect(itemTakesTarget(selfPotion)).toBe(true)
   })
 
   it('keys item spells by spell@slot_level and validates staging readiness', () => {
@@ -38,14 +44,14 @@ describe('combatSupport item & granted-attack helpers', () => {
       item_ref: 'item:staff_of_healing',
       target: 'ally',
       spells: [
-        { spell: 'spell:cure_wounds', charge_cost: 1, slot_level: 1 },
-        { spell: 'spell:cure_wounds', charge_cost: 2, slot_level: 2 },
+        { spell: 'cure_wounds', charge_cost: 1, slot_level: 1 },
+        { spell: 'cure_wounds', charge_cost: 2, slot_level: 2 },
       ],
     }
-    expect(itemSpellKey(staff.spells[1]!)).toBe('spell:cure_wounds@2')
-    expect(itemReadyToStage(staff, '', 'spell:cure_wounds@2')).toBe(false)
+    expect(itemSpellKey(staff.spells[1]!)).toBe('cure_wounds@2')
+    expect(itemReadyToStage(staff, '', 'cure_wounds@2')).toBe(false)
     expect(itemReadyToStage(staff, 'player:a', '')).toBe(false)
-    expect(itemReadyToStage(staff, 'player:a', 'spell:cure_wounds@2')).toBe(true)
+    expect(itemReadyToStage(staff, 'player:a', 'cure_wounds@2')).toBe(true)
 
     expect(itemActivationPayload({
       type: 'activate_item',
@@ -53,15 +59,34 @@ describe('combatSupport item & granted-attack helpers', () => {
       itemRef: staff.item_ref,
       needsTarget: true,
       targetId: 'player:b',
-      spell: 'spell:cure_wounds',
+      spell: 'cure_wounds',
       slotLevel: 2,
     })).toEqual({
       type: 'activate_item',
       actor_id: 'player:a',
       item_ref: 'item:staff_of_healing',
       target_id: 'player:b',
-      spell: 'spell:cure_wounds',
+      spell: 'cure_wounds',
       slot_level: 2,
+    })
+
+    const selfPotion = {
+      target: 'creature',
+      spells: [{ spell: 'haste', charge_cost: 0, self_only: true }],
+    }
+    expect(itemReadyToStage(selfPotion, '', 'haste@0')).toBe(true)
+    expect(itemActivationPayload({
+      type: 'activate_item',
+      actorId: 'player:a',
+      itemRef: 'item:potion_of_speed',
+      needsTarget: itemTakesTarget(selfPotion, 'haste@0'),
+      targetId: '',
+      spell: 'haste',
+    })).toEqual({
+      type: 'activate_item',
+      actor_id: 'player:a',
+      item_ref: 'item:potion_of_speed',
+      spell: 'haste',
     })
   })
 

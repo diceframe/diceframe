@@ -28,6 +28,7 @@ from src.rulesets.dnd2024.character.species_rules import (
 from src.rulesets.dnd2024.features.resources import effective_character_size
 
 from .attack_budget import spend_attack_budget, starts_new_attack_budget
+from .environment import declared_surface
 from .footprints import space_available, with_size_footprints
 from .primitives import (
     CombatIntentError,
@@ -476,6 +477,64 @@ class CombatSpeciesEffectsMixin:
         if not space_available(combat, actor_id, candidate):
             return "there is not enough room to become Large"
         return ""
+
+    def _validate_species_tremorsense(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: Any,
+    ) -> str:
+        """Stonecunning's Tremorsense requires stone the GM has confirmed."""
+
+        del instance, capability
+        actor_id = str(actor.get("actor_id") or "")
+        if declared_surface(combat, actor_id) != "stone":
+            return t(
+                "rulesets.dnd2024.combat.engine.stonecunning_requires_stone_surface"
+            )
+        return ""
+
+    def _species_tremorsense_events(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        actor: dict[str, Any], capability: Any,
+    ) -> list[dict[str, Any]]:
+        """Grant a timed, non-visual Tremorsense on the character's long effects.
+
+        The surface itself is an external fact the GM declares (``surfaces``);
+        the effect only carries the sense declaration.  Existing consumers that
+        ask "does this creature see?" match negated-by codes, so a Tremorsense
+        row never cancels Invisible's attack modifiers or the obscurement ladder.
+        """
+
+        del combat
+        effect = self._species_rule_effect(actor, capability, "tremorsense")
+        range_ft = effect.get("range_ft")
+        if (
+            isinstance(range_ft, bool)
+            or not isinstance(range_ft, int)
+            or range_ft <= 0
+        ):
+            range_ft = 60
+        raw_minutes = effect.get("minutes")
+        minutes = (
+            raw_minutes
+            if isinstance(raw_minutes, int)
+            and not isinstance(raw_minutes, bool)
+            and raw_minutes > 0
+            else 10
+        )
+        return [{
+            "type": "dnd2024.long_effect.applied",
+            "actor_id": actor_id,
+            "effect_id": capability.feature_id,
+            "effect": {
+                "feature_id": capability.feature_id,
+                "expires_at": world_minutes(instance) + minutes,
+                "detail": {
+                    "senses": [{"code": "tremorsense", "range_ft": range_ft}],
+                    "source_ref": capability.feature_id,
+                    "rule_id": capability.id,
+                },
+            },
+        }]
 
     def _sync_effective_footprints(
         self, instance: Any, state: dict[str, Any],

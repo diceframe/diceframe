@@ -18,3 +18,7 @@
   breath_weapon_attack_unavailable: "the Attack action is no longer available"
   breath_weapon_pact_only: "the attacks left in this action are for your pact weapon only"
   species_trait_reroll_unavailable: "this species reroll is not available"
+  surface_gm_only: "only the GM can declare a surface contact"
+  surface_invalid: "surface must be one of %{allowed}"
+  surface_target_missing: "surface target actor does not exist"
+  stonecunning_requires_stone_surface: "Stonecunning needs the GM to confirm you are on or touching a stone surface"
