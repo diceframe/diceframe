@@ -567,7 +567,8 @@ class CombatMartialActionsMixin:
             )
             if replacement:
                 check["total"] = total
-                check["success"] = total >= dc
+                if check.get("legendary_resistance") is None:
+                    check["success"] = total >= dc
                 check.update(replacement)
             events.append(check)
             succeeded = check["success"]
@@ -659,7 +660,8 @@ class CombatMartialActionsMixin:
             )
             if replacement:
                 check["total"] = total
-                check["success"] = total >= dc
+                if check.get("legendary_resistance") is None:
+                    check["success"] = total >= dc
                 check.update(replacement)
             events.append(check)
             # 真实的豁免：Staggering 的"下一次豁免劣势"在这里消费。
@@ -812,7 +814,8 @@ class CombatMartialActionsMixin:
         )
         if replacement:
             check["total"] = total
-            check["success"] = total >= dc
+            if check.get("legendary_resistance") is None:
+                check["success"] = total >= dc
             check.update(replacement)
         events.append(check)
         # 同上：Open Hand 的豁免也是"真实豁免"，标记在这里消费。

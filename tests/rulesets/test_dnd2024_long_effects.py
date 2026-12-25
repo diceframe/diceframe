@@ -1174,15 +1174,33 @@ def test_intimidating_presence_rejects_duplicate_empty_and_out_of_range_targets(
 
 
 def test_intimidating_presence_honors_legendary_resistance_via_saving_throw_pipeline(berserker) -> None:
+    from tests.rulesets.dnd2024_monk_common import SequenceRng
+
     engine, instance = _setup(berserker)
     boss = _two_enemies()[0]
     boss["traits"] = [{"id": "legendary_resistance", "params": {"per_day": 1}}]
     _start(engine, instance, enemies=[boss])
 
-    events = _apply(engine, instance, _capability(
+    pending = _capability(
         engine, instance, "intimidating_presence", [1],
         target_ids=["enemy:goblin-1"],
-    ))
+    )
+    assert pending["ok"] is True
+    decision = pending["pending_decision"]
+    assert decision["kind"] == "legendary_resistance"
+    _apply(engine, instance, pending)
+
+    state = ruleset_runtime.state(instance)
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "resolve-legendary-resistance",
+        "type": "decision.resolve",
+        "expected_version": int(state["version"]),
+        "submitted_by": "gm",
+        "decision_id": decision["decision_id"],
+        "option": "use",
+    }, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    events = _apply(engine, instance, resolved)
 
     check = _of_type(events, "check.resolved")[0]
     assert check["success"] is True

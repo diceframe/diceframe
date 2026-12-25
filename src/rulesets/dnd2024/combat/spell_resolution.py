@@ -712,14 +712,10 @@ class CombatSpellResolutionMixin:
         # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)
         if shape.window is Window.ON_HIT:
-            # ON_HIT 法术只能在命中触发窗口里选（`combat/hit_triggers.py`），
-            # 不走直施路径；校验层已拒绝，这里是 fail closed 的最后一道。
-            raise CombatIntentError(
-                "triggered spells are chosen in the hit trigger window"
-            )
+            # ON_HIT 法术走命中触发窗口（combat/hit_triggers.py），直施 fail closed。
+            raise CombatIntentError("triggered spells are chosen in the hit trigger window")
         if intent.get("retarget_mark"):
-            # 转移标记不是再施一次法：它是同一个法术实例换了个目标，所以
-            # 不扣任何施法资源，也不重置剩余时长。
+            # 转移标记复用原法术实例，不扣资源也不重置剩余时长。
             return self._mark_retarget_events(instance, combat, intent, effect)
         slot_level = int(intent.get("slot_level", spell["level"]) or 0)
         metamagic_events, effect, metamagic_plan = self._metamagic_events(
@@ -1177,6 +1173,9 @@ class CombatSpellResolutionMixin:
                     check_event.update(replacement)
                     check_event["total"] = total
                     check_event["success"] = total >= spell_dc
+                    if check_event.get("legendary_resistance") is not None:
+                        # 传奇抗性已改写为成功，后续复算不得覆盖回失败。
+                        check_event["success"] = True
                 succeeded = check_event["success"]
                 save_check_index = len(events)
                 events.append(check_event)

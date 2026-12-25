@@ -77,9 +77,17 @@ def validate_trait_rows(raw: Any, label: str) -> None:
                 raise CombatIntentError(f"{label} hold breath minutes is invalid")
         if trait_id == "legendary_resistance":
             per_day = params.get("per_day", LEGENDARY_RESISTANCE_DEFAULT_PER_DAY)
-            if isinstance(per_day, bool) or not isinstance(per_day, int) or not 1 <= per_day <= 5:
+            if isinstance(per_day, bool) or not isinstance(per_day, int) or not 1 <= per_day <= 6:
                 raise CombatIntentError(
                     f"{label} legendary resistance per_day is invalid"
+                )
+            lair = params.get("lair_per_day")
+            if lair is not None and (
+                isinstance(lair, bool) or not isinstance(lair, int)
+                or not per_day <= lair <= 6
+            ):
+                raise CombatIntentError(
+                    f"{label} legendary resistance lair_per_day is invalid"
                 )
 
 

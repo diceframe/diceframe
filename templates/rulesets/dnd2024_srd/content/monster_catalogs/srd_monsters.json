@@ -3252,7 +3252,23 @@
           "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage plus 7 (2d6) Poison damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "invisibility",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "cha",
+          "requires_components": false,
+          "spells": [
+            {
+              "spell": "invisibility",
+              "target_scope": "self"
+            }
+          ],
+          "name": "Invisibility",
+          "description": "The imp casts Invisibility on itself, requiring no spell components and using Charisma as the spellcasting ability.\n\n- **At Will:** Invisibility"
+        }
+      ],
       "traits": [
         {
           "id": "magic_resistance",
@@ -3450,7 +3466,23 @@
           ]
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "invisibility",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "cha",
+          "requires_components": false,
+          "spells": [
+            {
+              "spell": "invisibility",
+              "target_scope": "self"
+            }
+          ],
+          "name": "Invisibility",
+          "description": "The quasit casts Invisibility on itself, requiring no spell components and using Charisma as the spellcasting ability."
+        }
+      ],
       "traits": [
         {
           "id": "magic_resistance",
@@ -4241,7 +4273,26 @@
           "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Slashing damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "sleep",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "cha",
+          "requires_components": false,
+          "spells": [
+            {
+              "spell": "sleep"
+            }
+          ],
+          "save_dc": 10,
+          "usage_limits": {
+            "per_day": 1
+          },
+          "name": "Sleep",
+          "description": "The mephit casts the Sleep spell, requiring no spell components and using Charisma as the spellcasting ability (spell save DC 10)."
+        }
+      ],
       "traits": []
     },
     {
@@ -4709,6 +4760,23 @@
         }
       ],
       "actions": [
+        {
+          "id": "fog-cloud",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "cha",
+          "requires_components": false,
+          "spells": [
+            {
+              "spell": "fog_cloud"
+            }
+          ],
+          "usage_limits": {
+            "per_day": 1
+          },
+          "name": "Fog Cloud",
+          "description": "The mephit casts Fog Cloud, requiring no spell components and using Charisma as the spellcasting ability.\n\n- **At Will:**\n- **1/Day Each:** Fog Cloud"
+        },
         {
           "id": "save-0",
           "name": "Frost Breath",
@@ -7052,6 +7120,29 @@
           ],
           "name": "Spellcasting",
           "description": "The priest casts one of the following spells, using Wisdom as the spellcasting ability:\n\n- **At Will:** Light, Thaumaturgy"
+        },
+        {
+          "id": "divine-aid",
+          "kind": "spellcasting",
+          "cost": "bonus_action",
+          "ability": "wis",
+          "requires_components": true,
+          "spells": [
+            {
+              "spell": "bless"
+            },
+            {
+              "spell": "healing_word"
+            },
+            {
+              "spell": "sanctuary"
+            }
+          ],
+          "usage_limits": {
+            "per_day": 1
+          },
+          "name": "Divine Aid",
+          "description": "The priest casts Bless, Healing Word, or Sanctuary, using the same spellcasting ability as Spellcasting."
         }
       ],
       "traits": []
@@ -7399,7 +7490,23 @@
           "description": "Melee Attack Roll: +6, reach 5 ft. 6 (1d4 + 4) Piercing damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "invisibility",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "cha",
+          "requires_components": false,
+          "spells": [
+            {
+              "spell": "invisibility",
+              "target_scope": "self"
+            }
+          ],
+          "name": "Invisibility",
+          "description": "The sprite casts Invisibility on itself, requiring no spell components and using Charisma as the spellcasting ability."
+        }
+      ],
       "traits": []
     },
     {
@@ -9363,6 +9470,121 @@
       ]
     },
     {
+      "id": "cultist-fanatic",
+      "name": "Cultist Fanatic",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_cultist-fanatic",
+      "creature_type": "humanoid",
+      "subtype": "",
+      "size": "small",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 44,
+      "hit_dice": "8d8+8",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 11,
+        "dex": 14,
+        "con": 12,
+        "int": 10,
+        "wis": 14,
+        "cha": 13
+      },
+      "saving_throws": {
+        "wis": 4
+      },
+      "skills": {
+        "deception": 3,
+        "persuasion": 3,
+        "religion": 2
+      },
+      "passive_perception": 12,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "pact-blade-0",
+          "name": "Pact Blade",
+          "attack_bonus": 4,
+          "damage": [
+            {
+              "dice": "1d8+2",
+              "type": "slashing"
+            },
+            {
+              "dice": "2d6",
+              "type": "necrotic"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Slashing damage plus 7 (2d6) Necrotic damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "spellcasting",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "wis",
+          "requires_components": true,
+          "save_dc": 12,
+          "attack_bonus": 4,
+          "spells": [
+            {
+              "spell": "light"
+            },
+            {
+              "spell": "thaumaturgy"
+            },
+            {
+              "spell": "hold_person",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "command",
+              "usage_limits": {
+                "per_day": 2
+              }
+            }
+          ],
+          "name": "Spellcasting",
+          "description": "The cultist casts one of the following spells, using Wisdom as the spellcasting ability (spell save DC 12, +4 to hit with spell attacks):\n\n- **At Will:** Light, Thaumaturgy\n- **1/Day Each:** Hold Person\n- **2/Day Each:** Command"
+        },
+        {
+          "id": "spiritual-weapon",
+          "kind": "spellcasting",
+          "cost": "bonus_action",
+          "ability": "wis",
+          "requires_components": true,
+          "spells": [
+            {
+              "spell": "spiritual_weapon"
+            }
+          ],
+          "save_dc": 12,
+          "attack_bonus": 4,
+          "usage_limits": {
+            "per_day": 2
+          },
+          "name": "Spiritual Weapon",
+          "description": "The cultist casts the Spiritual Weapon spell, using the same spellcasting ability as Spellcasting."
+        }
+      ],
+      "traits": []
+    },
+    {
       "id": "druid",
       "name": "Druid",
       "source_ref": "srd-5.2.1:creatures:srd-2024_druid",
@@ -10587,6 +10809,147 @@
             "count": 2
           },
           "description": "The bear makes two Rend attacks."
+        }
+      ],
+      "traits": []
+    },
+    {
+      "id": "priest",
+      "name": "Priest",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_priest",
+      "creature_type": "humanoid",
+      "subtype": "",
+      "size": "small",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 38,
+      "hit_dice": "7d8+7",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 16,
+        "dex": 10,
+        "con": 12,
+        "int": 13,
+        "wis": 16,
+        "cha": 13
+      },
+      "saving_throws": {},
+      "skills": {
+        "medicine": 7,
+        "perception": 5,
+        "religion": 5
+      },
+      "passive_perception": 15,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "mace-0",
+          "name": "Mace",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d6+3",
+              "type": "bludgeoning"
+            },
+            {
+              "dice": "2d4",
+              "type": "radiant"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage plus 5 (2d4) Radiant damage."
+        },
+        {
+          "id": "radiant-flame-0",
+          "name": "Radiant Flame",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d10",
+              "type": "radiant"
+            }
+          ],
+          "range": 60,
+          "long_range": 60,
+          "description": "Ranged Attack Roll: +5, range 60 ft. 11 (2d10) Radiant damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "mace-0",
+              "radiant-flame-0"
+            ],
+            "count": 2
+          },
+          "description": "The priest makes two attacks, using Mace or Radiant Flame in any combination."
+        },
+        {
+          "id": "spellcasting",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "wis",
+          "requires_components": true,
+          "save_dc": 13,
+          "spells": [
+            {
+              "spell": "light"
+            },
+            {
+              "spell": "thaumaturgy"
+            },
+            {
+              "spell": "spirit_guardians",
+              "usage_limits": {
+                "per_day": 1
+              }
+            }
+          ],
+          "name": "Spellcasting",
+          "description": "The priest casts one of the following spells, using Wisdom as the spellcasting ability (spell save DC 13):\n\n- **At Will:** Light, Thaumaturgy\n- **1/Day:** Spirit Guardians"
+        },
+        {
+          "id": "divine-aid",
+          "kind": "spellcasting",
+          "cost": "bonus_action",
+          "ability": "wis",
+          "requires_components": true,
+          "spells": [
+            {
+              "spell": "bless"
+            },
+            {
+              "spell": "dispel_magic"
+            },
+            {
+              "spell": "healing_word"
+            },
+            {
+              "spell": "lesser_restoration"
+            }
+          ],
+          "save_dc": 13,
+          "usage_limits": {
+            "per_day": 3
+          },
+          "name": "Divine Aid",
+          "description": "The priest casts Bless, Dispel Magic, Healing Word, or Lesser Restoration, using the same spellcasting ability as Spellcasting."
         }
       ],
       "traits": []
@@ -13490,8 +13853,7 @@
     ],
     "dust-mephit": [
       "Blinding Breath",
-      "Death Burst",
-      "Sleep"
+      "Death Burst"
     ],
     "frog": [
       "Standing Leap"
@@ -13536,11 +13898,9 @@
       "Telepathic Bond"
     ],
     "ice-mephit": [
-      "Death Burst",
-      "Fog Cloud"
+      "Death Burst"
     ],
     "imp": [
-      "Invisibility",
       "Shape-Shift"
     ],
     "lemure": [
@@ -13569,14 +13929,10 @@
       "Enthralling Panache",
       "Multiattack"
     ],
-    "priest-acolyte": [
-      "Divine Aid (Bonus Action: spell)"
-    ],
     "pseudodragon": [
       "Sting"
     ],
     "quasit": [
-      "Invisibility",
       "Scare",
       "Shape-Shift"
     ],
@@ -13616,8 +13972,7 @@
       "Burst of Ingenuity (Reaction)"
     ],
     "sprite": [
-      "Heart Sight",
-      "Invisibility"
+      "Heart Sight"
     ],
     "steam-mephit": [
       "Blurred Form",
@@ -13691,15 +14046,10 @@
     ],
     "couatl": [
       "Constrict (rider)",
-      "Divine Aid (Bonus Action: spell)",
       "Shielded Mind"
-    ],
-    "cultist-fanatic": [
-      "Spiritual Weapon (Bonus Action: spell)"
     ],
     "doppelganger": [
       "Multiattack",
-      "Read Thoughts",
       "Shape-Shift (Bonus Action: form)",
       "Unsettling Visage"
     ],
@@ -13739,7 +14089,6 @@
     ],
     "ghost": [
       "Ethereal Sight",
-      "Etherealness",
       "Incorporeal Movement",
       "Possession"
     ],
@@ -13790,7 +14139,6 @@
     ],
     "night-hag": [
       "Coven Magic",
-      "Nightmare Haunting",
       "Shape-Shift (Bonus Action: form)",
       "Soul Bag"
     ],
@@ -13811,9 +14159,6 @@
       "Ethereal Jaunt (Bonus Action: movement)",
       "Ethereal Sight"
     ],
-    "priest": [
-      "Divine Aid (Bonus Action: spell)"
-    ],
     "roper": [
       "Multiattack",
       "Reel",
@@ -13829,7 +14174,6 @@
     ],
     "sea-hag": [
       "Coven Magic",
-      "Illusory Appearance",
       "Vile Appearance"
     ],
     "shambling-mound": [
@@ -13839,7 +14183,6 @@
       "Paralyzing Breath"
     ],
     "succubus": [
-      "Charm",
       "Incubus Form",
       "Multiattack",
       "Shape-Shift (Bonus Action: form)"
@@ -13847,10 +14190,6 @@
     "troll": [
       "Loathsome Limbs (4/Day)",
       "Regeneration"
-    ],
-    "unicorn": [
-      "Legendary Resistance (3/Day)",
-      "Unicorn's Blessing (Bonus Action: spell)"
     ],
     "vampire-familiar": [
       "Umbral Dagger (condition without a stated duration)",

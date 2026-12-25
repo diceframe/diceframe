@@ -322,14 +322,166 @@ def test_a_legacy_parry_still_maps() -> None:
     assert IMP.unmapped(record) == []
 
 
-def test_legendary_resistance_with_a_lair_variant_is_a_gap() -> None:
-    """"3/Day, or 4/Day in Lair"：巢穴那一份没有参数可放。"""
+def test_legendary_resistance_reads_base_and_lair_uses() -> None:
+    """"3/Day, or 4/Day in Lair"：基础次数与巢穴次数都是印刷事实。"""
 
     record = _record(traits=[{
         "name": "Legendary Resistance", "desc": "Legendary Resistance (3/Day, or 4/Day in Lair).",
     }])
 
-    assert IMP.unmapped(record) == ["Legendary Resistance (Lair variant)"]
+    assert IMP.unmapped(record) == []
+    traits = IMP.map_traits(record["traits"])
+    assert traits == [{
+        "id": "legendary_resistance",
+        "name": "Legendary Resistance",
+        "text": "Legendary Resistance (3/Day, or 4/Day in Lair).",
+        "params": {"per_day": 3, "lair_per_day": 4},
+    }]
+
+
+def test_printed_legendary_resistance_name_with_uses_is_mapped() -> None:
+    """真实 feed 把次数写在名字里：``Legendary Resistance (3/Day)``。"""
+
+    record = _record(traits=[{
+        "name": "Legendary Resistance (4/Day, or 5/Day in Lair)",
+        "desc": "If the creature fails a saving throw, it can choose to succeed instead.",
+    }])
+
+    assert IMP.unmapped(record) == []
+    mapped = IMP.map_traits(record["traits"])
+    assert mapped[0]["params"] == {"per_day": 4, "lair_per_day": 5}
+
+
+def test_named_spellcasting_copies_numbers_from_the_primary_action() -> None:
+    primary = {
+        "name": "Spellcasting", "action_type": "ACTION",
+        "desc": "The priest casts one of the following spells, using Wisdom as the "
+                "spellcasting ability (spell save DC 13, +5 to hit with spell attacks).\n"
+                "- **At Will:** Light\n- **1/Day Each:** Bless",
+    }
+    action = {
+        "name": "Divine Aid", "action_type": "BONUS_ACTION",
+        "desc": "The priest casts Bless, Dispel Magic, Healing Word, or Lesser "
+                "Restoration, requiring no spell components and using the same "
+                "spellcasting ability as Spellcasting.",
+        "usage_limits": {"type": "PER_DAY", "param": 3},
+    }
+    record = _record(actions=[primary, action])
+
+    assert IMP.unmapped(record) == []
+    parsed = IMP.parse_named_spellcasting_action(action, IMP.parse_spellcasting_action(primary))
+    assert parsed == {
+        "id": "divine-aid", "kind": "spellcasting", "cost": "bonus_action",
+        "ability": "wis", "save_dc": 13, "attack_bonus": 5,
+        "requires_components": False, "usage_limits": {"per_day": 3},
+        "spells": [
+            {"spell": "bless"}, {"spell": "dispel_magic"},
+            {"spell": "healing_word"}, {"spell": "lesser_restoration"},
+        ],
+    }
+
+
+def test_named_spellcasting_reads_inline_dc_self_target_and_level_version() -> None:
+    invisibility = {
+        "name": "Invisibility", "action_type": "ACTION",
+        "desc": "The imp casts Invisibility on itself, requiring no spell components "
+                "and using Charisma as the spellcasting ability.",
+    }
+    parsed = IMP.parse_named_spellcasting_action(invisibility, None)
+    assert parsed is not None
+    assert parsed["cost"] == "action"
+    assert parsed["ability"] == "cha"
+    assert "save_dc" not in parsed
+    assert parsed["spells"] == [{"spell": "invisibility", "target_scope": "self"}]
+
+    solar = {
+        "name": "Divine Aid", "action_type": "BONUS_ACTION",
+        "desc": "The solar casts Cure Wounds (level 2 version), Lesser Restoration, "
+                "or Remove Curse, using the same spellcasting ability as Spellcasting.",
+    }
+    primary = {
+        "name": "Spellcasting", "action_type": "ACTION",
+        "desc": "The solar casts one of the following spells, using Charisma as the "
+                "spellcasting ability (spell save DC 22).\n- **At Will:** Light",
+    }
+    copied = IMP.parse_named_spellcasting_action(solar, IMP.parse_spellcasting_action(primary))
+    assert copied is not None
+    assert copied["spells"][0] == {"spell": "cure_wounds", "slot_level": 2}
+    assert copied["save_dc"] == 22
+
+
+def test_named_spellcasting_fails_closed_without_primary_or_unknown_spell() -> None:
+    no_primary = {
+        "name": "Divine Aid", "action_type": "BONUS_ACTION",
+        "desc": "The priest casts Bless, using the same spellcasting ability as Spellcasting.",
+    }
+    assert IMP.parse_named_spellcasting_action(no_primary, None) is None
+
+    unknown = {
+        "name": "Mystery Cast", "action_type": "ACTION",
+        "desc": "The creature casts Not A Real Spell, using Charisma as the "
+                "spellcasting ability.",
+    }
+    assert IMP.parse_named_spellcasting_action(unknown, None) is None
+    assert IMP.unmapped(_record(actions=[unknown])) == ["Mystery Cast"]
+
+
+def test_named_spellcasting_keeps_recharge_and_bonus_action_cost() -> None:
+    action = {
+        "name": "Slow", "action_type": "BONUS_ACTION",
+        "desc": "The golem casts the Slow spell, requiring no spell components and "
+                "using Constitution as the spellcasting ability (spell save DC 17).",
+        "usage_limits": {"type": "RECHARGE", "param": 5},
+    }
+    parsed = IMP.parse_named_spellcasting_action(action, None)
+    assert parsed is not None
+    assert parsed["cost"] == "bonus_action"
+    assert parsed["ability"] == "con"
+    assert parsed["save_dc"] == 17
+    assert parsed["usage_limits"] == {"recharge": {"from": 5, "to": 6}}
+    assert parsed["spells"] == [{"spell": "slow"}]
+
+
+def test_named_spellcasting_rejects_extra_prefix_and_suffix_text() -> None:
+    prefix = {
+        "name": "Divine Aid", "action_type": "ACTION",
+        "desc": "While on the Ethereal Plane, the hag casts Dream, using "
+                "Charisma as the spellcasting ability.",
+    }
+    assert IMP.parse_named_spellcasting_action(prefix, None) is None
+    suffix = {
+        "name": "Divine Aid", "action_type": "ACTION",
+        "desc": "The lich casts Fear, using the same spellcasting ability as "
+                "Spellcasting. The lich can't take this action again until the "
+                "start of its next turn.",
+    }
+    assert IMP.parse_named_spellcasting_action(suffix, None) is None
+    inline_suffix = {
+        "name": "Invisibility", "action_type": "ACTION",
+        "desc": "The imp casts Invisibility on itself, requiring no spell "
+                "components and using Charisma as the spellcasting ability "
+                "(spell save DC 12). The spell ends early in bright light.",
+    }
+    assert IMP.parse_named_spellcasting_action(inline_suffix, None) is None
+
+
+def test_legendary_lair_uses_are_case_insensitive_and_bounded() -> None:
+    record = _record(traits=[{
+        "name": "Legendary Resistance (4/Day, or 5/Day in lair)",
+        "desc": "If the creature fails a saving throw, it can choose to succeed instead.",
+    }])
+    mapped = IMP.map_traits(record["traits"])
+    assert mapped[0]["params"] == {"per_day": 4, "lair_per_day": 5}
+    too_high = _record(traits=[{
+        "name": "Legendary Resistance (7/Day)",
+        "desc": "If the creature fails a saving throw, it can choose to succeed instead.",
+    }])
+    assert IMP.map_traits(too_high["traits"]) == []
+    lower_lair = _record(traits=[{
+        "name": "Legendary Resistance (4/Day, or 3/Day in Lair)",
+        "desc": "If the creature fails a saving throw, it can choose to succeed instead.",
+    }])
+    assert IMP.map_traits(lower_lair["traits"]) == []
 
 
 def test_rider_durations_match_the_engine() -> None:
