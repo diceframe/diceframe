@@ -174,11 +174,11 @@ def expand_multiattack_parts(
             else:
                 raw_parts.append({"attack_id": attack_id, "count": 1})
     elif isinstance(action.get("choice"), list):
-        wanted = str(choice or "")
+        wanted_label = str(choice or "")
         branch = next(
             (
                 row for row in action["choice"]
-                if isinstance(row, dict) and str(row.get("label") or "") == wanted
+                if isinstance(row, dict) and str(row.get("label") or "") == wanted_label
             ),
             None,
         )
