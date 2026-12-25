@@ -6708,7 +6708,7 @@
   "sysPromptResetConfirm": "Remove your override for {name} and restore the built-in prompt immediately?",
   "sysPromptResetDone": "Restored built-in default prompt",
   "sysPromptSaved": "System prompt override saved and applied",
-  "autoUpdateHint": "Silently downloads app updates and hot-updates the UI when local UI files are unmodified; prompts to backup or overwrite if local UI edits are detected.",
+  "autoUpdateHint": "When enabled and local UI files are clean, application core updates download silently in the background and prompt before applying; pauses and prompts if local UI edits exist. Frontend UI hot updates run independently.",
   "updateApplyUiConflictNote": "Local frontend modifications were detected; your custom UI will be preserved in backup or can be switched manually in the UI Bundle card.",
   "autoUpdateEnableNow": "Enable Auto-Update",
   "autoUpdateStatusOn": "Auto-update on",

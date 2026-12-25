@@ -6708,7 +6708,7 @@
   "sysPromptResetConfirm": "确定删除 {name} 的自定义覆写并立即恢复为内置默认版本吗？",
   "sysPromptResetDone": "已恢复内置默认提示词",
   "sysPromptSaved": "系统提示词覆写已保存并立即生效",
-  "autoUpdateHint": "开启后无本地界面改动时后台静默下载主程序并热更新前端；若检测到界面修改则暂停并弹窗提示备份或覆盖。",
+  "autoUpdateHint": "开启后无本地界面改动时将在后台静默下载主程序更新，下载完成后再提示确认应用；若检测到本地界面修改则暂停并弹窗提示。前端界面热更新独立运行。",
   "updateApplyUiConflictNote": "检测到你修改过本地前端界面：升级时会自动保留你的自定义界面备份，或前往界面热更新卡片手动切换。",
   "autoUpdateEnableNow": "开启自动更新并下载",
   "autoUpdateStatusOn": "自动更新已开启",

@@ -129,7 +129,6 @@ function enableAutoUpdateAndProceed() {
   void settingsStore.savePatch({ auto_update_enabled: true }).catch(() => undefined)
   updateStore.markPromptNotified()
   settleOnce()
-  void updateStore.checkUiUpdate({ autoApplyIfClean: true })
   void updateStore.checkAppUpdate(false, { autoDownloadIfClean: true })
 }
 
@@ -180,9 +179,9 @@ onBeforeUnmount(() => {
         />
       </section>
 
-      <!-- Track 2: Standalone Frontend UI Bundle Prompt -->
+      <!-- Track 2: Standalone Frontend UI Bundle Conflict Prompt -->
       <section
-        v-if="updateStore.hasUiUpdate || (updateStore.uiHasLocalConflict && updateStore.uiRemoteDownload.state === 'conflict')"
+        v-if="updateStore.uiHasLocalConflict && (updateStore.hasUiUpdate || updateStore.uiRemoteDownload.state === 'conflict')"
         class="space-y-3"
         :class="updateStore.hasAppUpdate ? 'border-t border-[var(--border-subtle)] pt-4' : ''"
       >
@@ -193,14 +192,14 @@ onBeforeUnmount(() => {
             </span>
             <div class="min-w-0">
               <div class="text-[13px] font-semibold text-[var(--text-primary)]">{{ t('updateUiTrack') }}</div>
-              <p v-if="updateStore.uiHasLocalConflict" class="mt-0.5 text-[11.5px] text-[var(--text-muted)] leading-relaxed">{{ t('uiSilentPausedConflictHint') }}</p>
+              <p class="mt-0.5 text-[11.5px] text-[var(--text-muted)] leading-relaxed">{{ t('uiSilentPausedConflictHint') }}</p>
             </div>
           </div>
           <span class="shrink-0 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--info-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--info)]">
             v{{ updateStore.uiCheck?.current_version }} → v{{ updateStore.uiCheck?.latest_version || updateStore.uiRemoteDownload.version }}
           </span>
         </div>
-        <div v-if="updateStore.uiHasLocalConflict" class="flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[var(--warning-soft)]/65 px-3 py-2 text-[11px] text-[var(--warning)]">
+        <div class="flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[var(--warning-soft)]/65 px-3 py-2 text-[11px] text-[var(--warning)]">
           <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
           <span>{{ t('uiBundleDirtyBanner') }}</span>
         </div>
@@ -215,7 +214,7 @@ onBeforeUnmount(() => {
       <div
         v-if="updateStore.uiRemoteDownload.state === 'done'"
         class="flex flex-wrap items-center justify-between gap-3"
-        :class="(updateStore.hasAppUpdate || updateStore.hasUiUpdate) ? 'border-t border-[var(--border-subtle)] pt-4' : ''"
+        :class="(updateStore.hasAppUpdate || (updateStore.uiHasLocalConflict && updateStore.hasUiUpdate)) ? 'border-t border-[var(--border-subtle)] pt-4' : ''"
       >
         <div class="flex min-w-0 items-center gap-2.5">
           <span class="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[var(--info-soft)] text-[var(--info)]">
@@ -233,7 +232,7 @@ onBeforeUnmount(() => {
     <template #footer>
       <DfButton size="sm" variant="ghost" @click="dismiss">{{ t('laterAction') }}</DfButton>
       <DfButton
-        v-if="!updateStore.autoUpdateEnabled && !updateStore.uiHasLocalConflict"
+        v-if="updateStore.hasAppUpdate && !updateStore.autoUpdateEnabled && !updateStore.uiHasLocalConflict"
         size="sm"
         variant="outline"
         @click="enableAutoUpdateAndProceed"

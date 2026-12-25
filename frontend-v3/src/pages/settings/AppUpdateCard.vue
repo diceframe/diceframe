@@ -112,7 +112,6 @@ async function onAutoUpdateToggle(enabled: boolean) {
     await settingsStore.savePatch({ auto_update_enabled: enabled })
     toast.success(t('settingsSaved'))
     if (enabled) {
-      void updateStore.checkUiUpdate({ autoApplyIfClean: true })
       void updateStore.checkAppUpdate(false, { autoDownloadIfClean: true })
     }
   } catch (err) {

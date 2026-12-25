@@ -192,12 +192,9 @@ export const useUpdateStore = defineStore('update', () => {
     if (hasAppUpdate.value && appLatestVersion.value && !canSilentAppDownload.value) {
       parts.push(`app:${appLatestVersion.value}`)
     }
-    // Clean UI updates are silently downloaded & force-applied without prompting;
-    // prompt when local files fail signature check, a remote download hit conflict,
-    // or auto-update is explicitly disabled.
-    if (hasUiUpdate.value && !autoUpdateEnabled.value) {
-      parts.push(`ui:${uiCheck.value?.latest_version || 'available'}`)
-    } else if (uiHasLocalConflict.value && (hasUiUpdate.value || uiRemoteDownload.value.state === 'conflict')) {
+    // Clean UI updates are always silently downloaded & force-applied without prompting;
+    // only prompt when local files fail signature check or a remote download hit conflict.
+    if (uiHasLocalConflict.value && (hasUiUpdate.value || uiRemoteDownload.value.state === 'conflict')) {
       const ver = uiCheck.value?.latest_version || uiRemoteDownload.value.version || 'dirty'
       parts.push(`ui-conflict:${ver}`)
     }
@@ -342,7 +339,7 @@ export const useUpdateStore = defineStore('update', () => {
 
   async function checkUiUpdate(options?: { autoApplyIfClean?: boolean }) {
     if (uiCheckInFlight) return uiCheckInFlight
-    const autoApplyIfClean = options?.autoApplyIfClean ?? autoUpdateEnabled.value
+    const autoApplyIfClean = options?.autoApplyIfClean ?? true
     checkingUi.value = true
     const req = (async () => {
       try {

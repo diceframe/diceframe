@@ -6708,7 +6708,7 @@
   "sysPromptResetConfirm": "Überschreibung für {name} entfernen und den Standard wiederherstellen?",
   "sysPromptResetDone": "Standard-Prompt wiederhergestellt",
   "sysPromptSaved": "Prompt-Überschreibung gespeichert und aktiviert",
-  "autoUpdateHint": "Lädt App-Updates im Hintergrund und aktualisiert die UI automatisch, sofern keine lokalen UI-Änderungen vorliegen.",
+  "autoUpdateHint": "Bei unveränderter lokaler Oberfläche werden App-Updates im Hintergrund geladen und vor dem Anwenden bestätigt; bei lokalen Änderungen wird pausiert und gewarnt. UI-Hot-Updates laufen unabhängig.",
   "updateApplyUiConflictNote": "Lokale UI-Änderungen erkannt; dein angepasstes UI bleibt als Sicherung erhalten.",
   "autoUpdateEnableNow": "Auto-Update aktivieren",
   "autoUpdateStatusOn": "Auto-Update aktiv",
