@@ -723,6 +723,12 @@ def _replacement_parts(
     for option in options:
         if option.lower().endswith(" if available"):
             option = option[: -len(" if available")].strip()
+        # 拆分 (A)/(B) 之后每一项都要各自剥掉句首的 "a use of "：单个
+        # 替换项在拆对之前已经剥过，成对写法里的第二项还没有。
+        if option.startswith("a use of "):
+            option = option[len("a use of "):].strip()
+        if not option:
+            return None
         cast = _SPELLCAST_OPTION_RE.fullmatch(option)
         if cast is not None:
             declaration = _spellcasting_declaration(actions)

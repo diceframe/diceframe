@@ -60,14 +60,33 @@ def multiattack_action_targets(
 def multiattack_cast_targets(
     scope: Mapping[str, Any], default: str, entry: Mapping[str, Any],
 ) -> list[str]:
-    """Targets of a cast part; a self-scoped spell needs none."""
+    """Targets of a cast part; a self-scoped or placed-area spell needs none."""
 
     listed = _scope_targets(scope, "target_ids")
     if listed is not None:
         return listed
     if str(entry.get("target_scope") or "") == "self":
         return []
+    if "area_origin" in scope:
+        # 网格区域法术用落点选目标，默认塞进攻击目标会把"打哪一格"改掉。
+        return []
     return [default] if default else []
+
+
+def multiattack_cast_placed(
+    scope: Mapping[str, Any], entry: Mapping[str, Any],
+) -> bool:
+    """Whether a cast part chooses its own placement instead of target ids.
+
+    Such a part may legitimately carry no target ids: a self-scoped spell has
+    only the caster, and a placed area is resolved from ``area_origin`` (with
+    an optional direction / wall side) rather than from a list of creatures.
+    """
+
+    return (
+        str(entry.get("target_scope") or "") == "self"
+        or any(key in scope for key in ("area_origin", "direction_deg", "wall_side"))
+    )
 
 
 def multiattack_part_usage_keys(part: Mapping[str, Any]) -> tuple[str, ...]:

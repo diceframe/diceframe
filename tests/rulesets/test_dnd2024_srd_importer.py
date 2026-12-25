@@ -1114,6 +1114,22 @@ def test_a_two_option_replacement_offers_one_branch_per_option() -> None:
     assert IMP.unmapped(record) == []
 
 
+def test_each_option_strips_its_own_use_of_prefix() -> None:
+    record = _dragon_multiattack_record(
+        "The dragon makes three Rend attacks. It can replace one attack with "
+        "(A) a use of Fire Breath or (B) a use of Spellcasting to cast Scorching Ray.",
+        spells=["Scorching Ray"],
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert multi["choice"][1]["parts"][-1] == {"action_id": "save-0", "count": 1}
+    assert multi["choice"][2]["parts"][-1] == {
+        "action_id": "spellcasting", "spell_id": "scorching_ray", "count": 1,
+    }
+    assert IMP.unmapped(record) == []
+
+
 def test_a_cast_replacement_keeps_the_slot_level_it_prints() -> None:
     record = _dragon_multiattack_record(
         "The dragon makes three Rend attacks. It can replace one attack with a "

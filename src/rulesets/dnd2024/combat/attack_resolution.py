@@ -36,6 +36,7 @@ light_extra_attack_source,
 )
 from .multiattack_parts import (
     multiattack_action_targets,
+    multiattack_cast_placed,
     multiattack_cast_targets,
     multiattack_scope,
 )
@@ -547,6 +548,10 @@ class CombatAttackResolutionMixin:
         action_paid = False
         for kind, payload, count in parts:
             if kind in {"action", "cast"}:
+                placed = (
+                    kind == "cast"
+                    and multiattack_cast_placed(scope, payload["entry"])
+                )
                 if kind == "action":
                     targets = multiattack_action_targets(scope, target_id)
                 else:
@@ -555,11 +560,13 @@ class CombatAttackResolutionMixin:
                     )
                 # 目标在前面几击里已经倒下就不再对它结算；区域替换仍打到其余
                 # 活着的目标，一个都不剩才按目标已倒收尾（不白烧日限/充能）。
+                # 自施法或带落点几何的施法没有"目标全倒"这回事：空地落点与
+                # 只作用于施法者自己的法术本来就允许空目标表。
                 alive_targets = [
                     item for item in targets
                     if not (item == target_id and target_hp <= 0)
                 ]
-                if not alive_targets:
+                if not alive_targets and not placed:
                     events.append({
                         "type": "dnd2024.multiattack.truncated",
                         "actor_id": actor_id, "action_id": str(action.get("id") or ""),

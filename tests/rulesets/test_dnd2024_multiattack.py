@@ -1311,6 +1311,58 @@ def test_an_exhausted_cast_allowance_skips_the_part_and_hides_the_branch() -> No
     assert len([r for r in _of_type(events, "check.resolved") if r["kind"] == "attack"]) == 2
 
 
+def test_a_self_scoped_cast_part_is_not_truncated_for_its_empty_target_list() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _cast_multiattack_enemy(
+        [{"spell": "false_life", "target_scope": "self"}], spell_id="false_life",
+    ))
+
+    events = _multiattack(
+        engine, instance, choice="replace_with_cast",
+        rolls=[15, 1, 15, 1, 1, 1, 1, 1, 1],
+    )
+
+    assert not _of_type(events, "dnd2024.multiattack.truncated")
+    assert [row["action_id"] for row in _of_type(events, "dnd2024.action.used")] == [
+        "spellcasting",
+    ]
+    temp_hp = [
+        row for row in _of_type(events, "resource.changed")
+        if row.get("resource") == "temp_hp" and row.get("target_id") == "enemy:beast-1"
+    ]
+    assert temp_hp, "false life should land on the caster"
+
+
+def test_a_placed_area_cast_part_does_not_need_target_ids() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _cast_multiattack_enemy(
+        [{"spell": "shatter"}], spell_id="shatter",
+    ))
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["position_mode"] = "grid"
+    combat["board"] = {
+        "id": "scene:test", "width": 12, "height": 9, "cell_size": 5,
+        "distance_metric": "dnd2024", "walls": [],
+    }
+    combat["spatial_position"] = {
+        "player:gm": {"x": 7, "y": 6, "footprint": {"w": 1, "h": 1}},
+        "enemy:beast-1": {"x": 8, "y": 6, "footprint": {"w": 2, "h": 2}},
+    }
+
+    events = _multiattack(
+        engine, instance, choice="replace_with_cast",
+        rolls=[15, 1, 15, 1, 1, 1, 1, 1, 1],
+        extra={"area_origin": {"x": 7, "y": 6}},
+    )
+
+    assert not _of_type(events, "dnd2024.multiattack.truncated")
+    saves = [
+        row for row in _of_type(events, "check.resolved")
+        if row.get("kind") == "saving_throw" and row.get("actor_id") == "player:gm"
+    ]
+    assert saves, "shatter should settle the creature inside the placed sphere"
+
+
 def test_cast_part_declarations_fail_closed() -> None:
     from src.rulesets.dnd2024.combat.primitives import CombatIntentError
     from src.rulesets.dnd2024.combat.validation_multiattack import validate_multiattack_action
