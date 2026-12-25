@@ -175,7 +175,7 @@ def evaluate_spoiler_gate(
     try:
         current_round = int(progression.current_round(instance) or 0)
     except Exception:
-        current_round = int(getattr(instance, "round_number", 0) or 0)
+        current_round = 0
 
     round_ok = policy.reveal_after_round <= 0 or current_round >= policy.reveal_after_round
     clues_ok = True
