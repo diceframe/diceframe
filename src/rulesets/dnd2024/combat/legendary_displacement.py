@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from . import terrain as terrain_rules
+from .terrain import gate_extra_ft
 from .check_modes import effective_speed
 from .obscurement import zone_speed_halved
 from .primitives import CombatIntentError
@@ -72,7 +72,7 @@ def legendary_displacement_plan(
                     },
                 }
             try:
-                ground_ft = terrain_rules.gate_extra_ft(
+                ground_ft = gate_extra_ft(
                     combat, actor_id, {"target_cell": cell}, instance,
                 )
                 check_move(

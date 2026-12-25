@@ -51,7 +51,6 @@ from .primitives import (
     current_turn_slot,
     DIVINE_SENSE_CONDITION,
     FEATURE_STATE_KEYS,
-    PROJECTED_ACTORS_KEY,
     CombatIntentError,
     UNARMED_STRIKE_REF,
     action_available_in_form,
@@ -63,6 +62,7 @@ from .primitives import (
     player_actor as _player_actor,
     resolve_attack_ref,
 )
+from .projected_actors import apply_projected_actor
 from .targeting import takes_chosen_targets
 
 
@@ -213,33 +213,6 @@ class CombatViewMixin(CombatFormViewMixin):
             if isinstance(record, dict)
         }
 
-    @staticmethod
-    def _apply_projected_actor(
-        combat: Mapping[str, Any], view: dict[str, Any], actor_id: str,
-    ) -> dict[str, Any]:
-        """Apply the legendary planning overlay (HP / temp HP / conditions).
-
-        ``project_combat_after_events`` copies non-enemy actors into a temporary
-        combat overlay so planning sees the same HP and conditions the event
-        batch would leave behind.  Normal combat state never carries the key,
-        so this is a no-op outside that planning window.
-        """
-
-        overlay = combat.get(PROJECTED_ACTORS_KEY)
-        if not isinstance(overlay, Mapping):
-            return view
-        row = overlay.get(str(actor_id))
-        if not isinstance(row, Mapping):
-            return view
-        merged = dict(view)
-        if "hp" in row:
-            merged["hp"] = int(row.get("hp", 0) or 0)
-        if "temp_hp" in row:
-            merged["temp_hp"] = int(row.get("temp_hp", 0) or 0)
-        if "conditions" in row:
-            merged["conditions"] = deepcopy(row.get("conditions") or {})
-        return merged
-
     def _build_base_actor_view(
         self, instance: Any, combat: dict[str, Any], actor_id: str,
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
@@ -260,7 +233,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 self._player_view(raw_id, character, world_minutes(instance)),
             )
             view = self._shaped_view(view, character)
-            return self._apply_projected_actor(combat, view, actor_id), character
+            return apply_projected_actor(combat, view, actor_id), character
         if kind == "companion":
             # Companion 是"己方角色"：复用 player canonical 视图结构与装备/法术
             # 目录，不走 enemy attack profile。
@@ -270,7 +243,7 @@ class CombatViewMixin(CombatFormViewMixin):
             view["kind"] = "companion"
             view = self._with_hands(combat, view)
             view = self._shaped_view(view, character)
-            return self._apply_projected_actor(combat, view, actor_id), character
+            return apply_projected_actor(combat, view, actor_id), character
         if kind == "summon":
             record = self._summon(instance, raw_id)
             entry = {
@@ -294,7 +267,7 @@ class CombatViewMixin(CombatFormViewMixin):
             if record.get("command_cost"):
                 view["command_cost"] = str(record["command_cost"])
                 view["commanded"] = bool(record.get("commanded"))
-            return self._apply_projected_actor(combat, view, actor_id), None
+            return apply_projected_actor(combat, view, actor_id), None
         if kind == "enemy":
             enemy = combat.get("enemies", {}).get(raw_id)
             if not isinstance(enemy, dict):
