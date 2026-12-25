@@ -56,6 +56,10 @@ def build_item_spell_row(
         declared = entry.get("slot_level")
         if isinstance(declared, int) and not isinstance(declared, bool):
             row["slot_level"] = declared
+        if entry.get("self_only") is True:
+            # 这条法术只作用于使用者：前端不该为它要求选目标，直接不带
+            # target_id（结算侧默认取使用者本人）。
+            row["self_only"] = True
         if cast_fixed:
             # 这一条法术的 DC / 攻击加值来自物品本身，不是施法者：透给动作坞，
             # 让界面和日志能标明"来源=物品"（与结算事件同一份声明）。

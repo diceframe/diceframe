@@ -57,6 +57,16 @@ class EffectOperations(Protocol):
         capability: FeatureCapability,
     ) -> str: ...
 
+    def _species_tremorsense_events(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        actor: dict[str, Any], capability: FeatureCapability,
+    ) -> list[dict[str, Any]]: ...
+
+    def _validate_species_tremorsense(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: FeatureCapability,
+    ) -> str: ...
+
     def _species_teleport_events(
         self, instance: Any, combat: dict[str, Any], actor_id: str,
         actor: dict[str, Any], capability: FeatureCapability, intent: dict[str, Any],
@@ -168,6 +178,22 @@ def large_form(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
 ) -> list[dict[str, Any]]:
     return context.operations._species_large_form_events(
+        context.instance, context.combat, context.actor_id, context.actor, capability,
+    )
+
+
+def validate_tremorsense(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    return context.operations._validate_species_tremorsense(
+        context.instance, context.combat, context.actor, capability,
+    )
+
+
+def tremorsense(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._species_tremorsense_events(
         context.instance, context.combat, context.actor_id, context.actor, capability,
     )
 

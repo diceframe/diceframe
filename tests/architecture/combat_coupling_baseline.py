@@ -433,6 +433,7 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "combat.set_cover",
     "combat.set_door",
     "combat.set_obscurement",
+    "combat.set_surface",
     "combat.start",
     "dash",
     "death_save",

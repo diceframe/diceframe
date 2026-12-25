@@ -72,6 +72,7 @@ from .support_actions import CombatSupportActionsMixin
 from .defensive_tactics import CombatDefensiveTacticsMixin
 from .ongoing_effects import CombatOngoingEffectsMixin, drop_world_clock_conditions
 from .primitives import (
+    SURFACE_INTENT_FIELD,
     TURN_WINDOW_CLOSED_EVENT,
     CombatIntentError,
     actor_kind as _actor_kind,
@@ -435,6 +436,15 @@ class Dnd2024CombatEngine(
                 "type": "dnd2024.door.changed",
                 "wall_id": str(intent["wall_id"]),
                 "state": str(intent["state"]),
+                "source": "gm",
+            })
+        elif intent_type == "combat.set_surface":
+            # 表面接触同样是叠在本场战斗上的一层：事件只记 GM 对哪个生物
+            # 确认了什么表面，不修改地图或角色卡，重放不会分叉。
+            events.append({
+                "type": "dnd2024.surface.declared",
+                "target_id": str(intent["target_id"]),
+                "surface": str(intent[SURFACE_INTENT_FIELD]),
                 "source": "gm",
             })
         elif intent_type == "gm_condition":
@@ -971,9 +981,13 @@ class Dnd2024CombatEngine(
                 "mode": str(combat.get("mode") or ""),
                 "adventure_binding": deepcopy(combat.get("adventure_binding")),
                 "bardic_instances": self._active_bardic_view(instance, combat),
-                # 私有侦测只交给持有者本人：同一条 combat 视图对别人是空的。
+                # 私有侦测只交给持有者本人（震颤感知定位仅对持有者本人与 GM 暴露）：
+                # 同一条 combat 视图对无关玩家是空的。
                 "private_senses": (
-                    self._divine_sense_projection(instance, combat, viewer_id)
+                    self._private_senses_projection(
+                        instance, combat,
+                        viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
+                    )
                     if combat.get("status") == "active" else {}
                 ),
                 # G16：GM 的裁定面板要能"先读定义再施加"。玩家侧不给这份目录，
@@ -987,6 +1001,9 @@ class Dnd2024CombatEngine(
                 # 玩家侧**整条键都不出现**——留一个空字典仍然在告诉玩家"这里
                 # 本来有敌人的档案"，与 `encounter_presets` 同一套做法。
                 **({"stat_blocks": self._enemy_stat_blocks(instance, combat)}
+                   if viewer_is_gm else {}),
+                # 表面接触声明属于 GM 现场裁定事实，仅向 GM 投影，不在玩家载荷出现。
+                **({"surfaces": deepcopy(combat.get("surfaces") or {})}
                    if viewer_is_gm else {}),
                 "actors": actors,
                 **({"scene_objects": scene_objects} if scene_objects else {}),

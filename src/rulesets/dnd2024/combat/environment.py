@@ -29,7 +29,14 @@ from .obscurement import (
     zone_is_darkness,
     zone_projection,
 )
-from .primitives import SMITE_OF_PROTECTION_CONDITION, world_minutes
+from .primitives import (
+    SMITE_OF_PROTECTION_CONDITION,
+    CombatIntentError,
+    actor_kind,
+    enemy_actor,
+    player_actor,
+    world_minutes,
+)
 from .zone_walls import combat_zone_walls
 
 if TYPE_CHECKING:
@@ -45,6 +52,69 @@ def _level_for_bonus(bonus: int) -> str:
     if bonus >= 2:
         return "half"
     return "none"
+
+
+def declared_surface(combat: Mapping[str, Any], actor_id: str) -> str:
+    """The surface the GM confirmed for one actor, or ``""`` when unset."""
+
+    surfaces = combat.get("surfaces")
+    row = surfaces.get(str(actor_id)) if isinstance(surfaces, Mapping) else None
+    if not isinstance(row, Mapping):
+        return ""
+    return str(row.get("surface") or "")
+
+
+def _raw_actor_conditions(
+    instance: Any, combat: Mapping[str, Any], actor_id: str,
+) -> Mapping[str, Any]:
+    """Read raw conditions for a player or enemy without building actor views."""
+
+    kind, raw_id = actor_kind(actor_id)
+    if kind == "enemy":
+        enemy = (combat.get("enemies") or {}).get(raw_id)
+        raw = enemy.get("conditions") if isinstance(enemy, Mapping) else None
+        return raw if isinstance(raw, Mapping) else {}
+    if kind == "player":
+        if raw_id not in (getattr(instance, "players", None) or {}):
+            return {}
+        sheet = instance.get_character_sheet(raw_id)
+        character = (
+            sheet.get("ruleset_character")
+            if isinstance(sheet, Mapping) else None
+        )
+        if (
+            not isinstance(character, Mapping)
+            and isinstance(sheet, Mapping)
+            and sheet.get("rule_binding")
+        ):
+            character = sheet
+        raw = character.get("conditions") if isinstance(character, Mapping) else None
+        return raw if isinstance(raw, Mapping) else {}
+    return {}
+
+
+def _target_is_dead(
+    instance: Any, combat: Mapping[str, Any], actor_id: str,
+) -> bool:
+    """Whether ``actor_id`` is dead or defeated, read directly off raw state."""
+
+    kind, raw_id = actor_kind(actor_id)
+    if kind == "enemy":
+        enemy = (combat.get("enemies") or {}).get(raw_id)
+        if not isinstance(enemy, Mapping):
+            return True
+        conditions = enemy.get("conditions")
+        cond_map = conditions if isinstance(conditions, Mapping) else {}
+        return (
+            int(enemy.get("hp", 0) or 0) <= 0
+            or "dead" in cond_map
+            or "defeated" in cond_map
+        )
+    if kind == "player":
+        if raw_id not in (getattr(instance, "players", None) or {}):
+            return True
+        return "dead" in _raw_actor_conditions(instance, combat, actor_id)
+    return True
 
 
 def zone_cover_level(
@@ -449,6 +519,9 @@ class CombatEnvironmentMixin:
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
         @staticmethod
         def _position(combat: dict[str, Any], actor_id: str) -> int: ...
+        def _divine_sense_projection(
+            self, instance: Any, combat: dict[str, Any], viewer_id: str,
+        ) -> dict[str, Any]: ...
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
 
@@ -585,3 +658,144 @@ class CombatEnvironmentMixin:
             ability,
             axis=axis,
         )
+
+    def _attach_tremorsense_targets(
+        self, instance: Any, combat: dict[str, Any], view: dict[str, Any],
+    ) -> None:
+        """Add the ``tremorsense_targets`` hint only while Tremorsense is live."""
+
+        senses = view.get("senses")
+        if not isinstance(senses, list):
+            return
+        if not any(
+            isinstance(row, Mapping) and str(row.get("code") or "") == "tremorsense"
+            for row in senses
+        ):
+            return
+        # 定位只是投影提示：列出 GM 确认为同处石面的生物（含隐形），
+        # 不改变 Invisible 的攻击修正或任何目标选择规则。
+        view["tremorsense_targets"] = self._tremorsense_targets(
+            instance,
+            combat,
+            str(view.get("actor_id") or ""),
+            senses,
+            observer_conditions=view.get("conditions"),
+        )
+
+    def _tremorsense_targets(
+        self,
+        instance: Any,
+        combat: dict[str, Any],
+        actor_id: str,
+        senses: Iterable[Mapping[str, Any]],
+        *,
+        observer_conditions: Mapping[str, Any] | None = None,
+    ) -> list[str]:
+        """Creatures the GM's surface facts let a Tremorsense observer pinpoint.
+
+        Projection only: Tremorsense locates a creature without seeing it, so
+        the list never feeds attack modifiers, target selection, or hiding.
+        Both ends must be declared on a stone surface by the GM and have a
+        placed position; an unconscious or dead observer pinpoints nobody, and
+        dead or defeated targets are omitted (fail closed).
+        """
+
+        conditions = (
+            observer_conditions
+            if isinstance(observer_conditions, Mapping)
+            else _raw_actor_conditions(instance, combat, actor_id)
+        )
+        if "dead" in conditions or "unconscious" in conditions:
+            return []
+        range_ft = 0
+        for row in senses:
+            if str(row.get("code") or "") == "tremorsense":
+                range_ft = max(range_ft, int(row.get("range_ft", 0) or 0))
+        if range_ft <= 0 or declared_surface(combat, actor_id) != "stone":
+            return []
+        positions = (
+            combat.get("spatial_position") if is_grid(combat)
+            else combat.get("positions")
+        )
+        positions = positions if isinstance(positions, Mapping) else {}
+        if actor_id not in positions:
+            return []
+        targets: list[str] = []
+        for other_id in self._surface_candidates(instance, combat):
+            if other_id == actor_id or other_id not in positions:
+                continue
+            if _target_is_dead(instance, combat, other_id):
+                continue
+            if declared_surface(combat, other_id) != "stone":
+                continue
+            try:
+                distance = self._distance(combat, actor_id, other_id)
+            except CombatIntentError:
+                continue
+            if distance <= range_ft:
+                targets.append(other_id)
+        return targets
+
+    def _surface_candidates(
+        self, instance: Any, combat: dict[str, Any],
+    ) -> list[str]:
+        """Every combat actor that ``combat.set_surface`` can declare a surface for."""
+
+        ids = [player_actor(uid) for uid in instance.players]
+        ids.extend(
+            enemy_actor(enemy_id)
+            for enemy_id in (combat.get("enemies") or {})
+        )
+        return [actor_id for actor_id in ids if actor_id]
+
+    def _tremorsense_projection(
+        self, instance: Any, combat: dict[str, Any],
+        *, viewer_id: str, viewer_is_gm: bool,
+    ) -> dict[str, list[str]]:
+        """Tremorsense pinpoints visible to this viewer (holder and GM only).
+
+        Like Divine Sense, pinpointing is private knowledge: another seated
+        player must never learn where an invisible creature stands through a
+        teammate's Stonecunning.  The GM sees every active Tremorsense holder's
+        pinpoints keyed by ``actor_id``; a non-GM player sees at most their own
+        character's entry.
+        """
+
+        if viewer_is_gm:
+            candidate_ids = self._surface_candidates(instance, combat)
+        elif viewer_id:
+            candidate_ids = [player_actor(str(viewer_id))]
+        else:
+            return {}
+        projected: dict[str, list[str]] = {}
+        for actor_id in candidate_ids:
+            try:
+                view = self._base_actor_view(instance, combat, actor_id)
+            except CombatIntentError:
+                continue
+            senses = view.get("senses")
+            if not isinstance(senses, list) or not any(
+                isinstance(row, Mapping)
+                and str(row.get("code") or "") == "tremorsense"
+                for row in senses
+            ):
+                continue
+            projected[actor_id] = self._tremorsense_targets(
+                instance, combat, actor_id, senses,
+                observer_conditions=view.get("conditions"),
+            )
+        return projected
+
+    def _private_senses_projection(
+        self, instance: Any, combat: dict[str, Any],
+        *, viewer_id: str, viewer_is_gm: bool,
+    ) -> dict[str, Any]:
+        """Viewer-scoped private sense projections (Divine Sense + Tremorsense)."""
+
+        senses = self._divine_sense_projection(instance, combat, viewer_id)
+        tremorsense = self._tremorsense_projection(
+            instance, combat, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
+        )
+        if tremorsense:
+            senses = {**senses, "tremorsense_targets": tremorsense}
+        return senses

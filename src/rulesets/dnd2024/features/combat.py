@@ -39,12 +39,15 @@ from .resources import ResourceDefinition
 #: kind joins the registry in ``features/kinds.py`` and this set together.
 _SPECIES_ACTIVE_EFFECT_KINDS = frozenset({
     "dash", "temp_hp", "grant_flight", "large_form", "teleport",
+    "tremorsense",
 })
 #: 替换一次 Attack action 攻击的物种效果（吐息武器）。
 _SPECIES_ATTACK_REPLACE_EFFECT_KINDS = frozenset({"breath_weapon"})
 #: Active kinds that create a timed long effect and can therefore be ended
 #: early through an ``end_long_effect`` capability.
-_SPECIES_TIMED_EFFECT_KINDS = frozenset({"grant_flight", "large_form"})
+_SPECIES_TIMED_EFFECT_KINDS = frozenset({
+    "grant_flight", "large_form", "tremorsense",
+})
 _SPECIES_RECOVERY_POLICIES: dict[str, dict[str, str]] = {
     "long_rest": {"long_rest": "all"},
     "short_or_long_rest": {"short_rest": "all", "long_rest": "all"},

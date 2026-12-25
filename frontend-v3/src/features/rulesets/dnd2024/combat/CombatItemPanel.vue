@@ -70,7 +70,7 @@ function stageItem(): void {
     type: 'activate_item',
     actorId: String(props.action.actor_id || ''),
     itemRef: itemDockRef(item),
-    needsTarget: itemTakesTarget(item),
+    needsTarget: itemTakesTarget(item, selectedItemSpellRef.value),
     targetId: selectedItemTargetId.value,
     spell: chosenSpell?.spell,
     slotLevel: chosenSpell?.slot_level,
@@ -97,7 +97,7 @@ function stageItem(): void {
     />
 
     <DfField
-      v-if="itemTakesTarget(selectedItem)"
+      v-if="itemTakesTarget(selectedItem, selectedItemSpellRef)"
       for-id="combat-dock-item-target"
       :label="t('rulesetSelectTarget')"
       class="space-y-1"
