@@ -68,6 +68,8 @@ class CombatSavingThrowsMixin:
     # S0-EFFECT1 P3：唯一应用点定义在 hit_resolution 的 mixin 上，这里声明给
     # 类型检查器；运行时同一个引擎实例上就有。
     _apply_effect_items: Any
+    # Giggling Magic 等条件的有效条件快照由 conditions mixin 提供；同一引擎实例上有。
+    _effective_conditions: Any
 
     if TYPE_CHECKING:
         _feature_character: Any
