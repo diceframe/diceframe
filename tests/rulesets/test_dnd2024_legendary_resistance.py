@@ -456,3 +456,153 @@ def test_a_table_without_a_gm_still_auto_uses_legendary_resistance(berserker) ->
     assert automatic is not None
     assert automatic["type"] == "decision.resolve"
     assert automatic["option"] == "use"
+
+
+@pytest.fixture(scope="module")
+def land_druid_and_ally() -> tuple[dict, dict]:
+    from tests.rulesets.test_dnd2024_combat import _character
+    from tests.rulesets.test_dnd2024_land_active import _land_druid
+
+    _engine, druid_instance = _land_druid(3)
+    druid_sheet = deepcopy(druid_instance.get_character_sheet("gm"))
+    druid_sheet["ruleset_character"].setdefault("resources", {}).setdefault(
+        "class", {},
+    )["wild_shape"] = {"current": 2, "maximum": 2}
+    druid_sheet["ruleset_character"]["derived"]["spell_save_dc"] = 17
+    ally_sheet = _character(Dnd2024Runtime(), "stalwart_guardian", "Ally")
+    return druid_sheet, ally_sheet
+
+
+def _player_aoe_with_heroic_ally_and_lr_boss(druid_sheet: dict, ally_sheet: dict):
+    """Circle of the Land Druid casts Land's Aid targeting an HI ally then an LR boss."""
+
+    from tests.rulesets.test_dnd2024_combat import _goblin
+
+    engine, instance = _setup(deepcopy(druid_sheet))
+    instance.players["ally"] = {
+        "character_name": "Ally", "character_sheet": deepcopy(ally_sheet),
+    }
+
+    boss = _goblin(position=10)
+    boss["traits"] = [{"id": "legendary_resistance", "params": {"per_day": 2}}]
+    started = engine.resolve_intent(instance, {
+        "intent_id": "start-defer-lr", "type": "combat.start",
+        "expected_version": 0, "submitted_by": "gm", "enemies": [boss],
+    }, SequenceRng([10, 20, 1]))
+    assert started["ok"] is True, started
+    assert engine.apply_batch(instance, started["event_batch"])["applied"] is True
+    ally_live = instance.get_character_sheet("ally")
+    ally_live["ruleset_character"]["heroic_inspiration"] = {
+        "granted": True, "source": "species:human:resourceful",
+    }
+    instance.set_character_sheet("ally", ally_live)
+    combat = ruleset_runtime.state(instance)["combat"]
+    assert combat["initiative"][0] == "player:gm"
+    combat["positions"]["player:ally"] = 5
+    return engine, instance
+
+
+@pytest.mark.parametrize(
+    ("hi_option", "hi_rolls", "lr_option"),
+    [
+        ("spend", [20, 2], "use"),
+        ("decline", [2], "decline"),
+    ],
+)
+def test_aoe_chains_deferred_heroic_inspiration_into_legendary_resistance(
+    land_druid_and_ally: tuple[dict, dict],
+    hi_option: str, hi_rolls: list[int], lr_option: str,
+) -> None:
+    """AoE save intent: player d20_defer resolves, then monster LR opens cleanly."""
+
+    from src.rulesets.dnd2024.combat.check_windows import CHECK_WINDOW_DECISION
+
+    druid_sheet, ally_sheet = land_druid_and_ally
+    engine, instance = _player_aoe_with_heroic_ally_and_lr_boss(druid_sheet, ally_sheet)
+    # 共享伤害 2d6 (3, 4)，第一目标 player:ally 豁免掷 2 失败触发 d20_defer；
+    # 冻结后的假骰面不得抢先触发第二目标 enemy:goblin-1 的 Legendary Resistance。
+    cast = engine.resolve_intent(instance, {
+        "intent_id": f"land-aid-{hi_option}", "type": "land_aid",
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "origin": 5, "damage_targets": ["player:ally", "enemy:goblin-1"],
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+    }, SequenceRng([3, 4, 2]))
+    assert cast["ok"] is True, cast
+    hi_window = cast["pending_decision"]
+    assert hi_window is not None
+    assert hi_window["kind"] == CHECK_WINDOW_DECISION
+    assert hi_window["window_code"] == "heroic_inspiration"
+    assert hi_window["actor_id"] == "player:ally"
+    assert hi_window["rolls"] == [2]
+    _apply(engine, instance, cast)
+    assert instance.get_character_sheet("gm")["ruleset_character"]["resources"][
+        "class"
+    ]["wild_shape"]["current"] == 2
+
+    # 解决玩家的延迟窗口：内部重放（_events_only=True）碰到敌方 LR 失败，
+    # 不得抛 KeyError，而是把 GM 的 LR 决策窗口接力出来。
+    hi_intent: dict = {
+        "intent_id": f"resolve-hi-{hi_option}", "type": "decision.resolve",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "ally", "decision_id": hi_window["decision_id"],
+        "option": hi_option,
+    }
+    if hi_option == "spend":
+        hi_intent["die_index"] = 0
+    after_hi = engine.resolve_intent(instance, hi_intent, SequenceRng(list(hi_rolls)))
+    assert after_hi["ok"] is True, after_hi
+    lr_window = after_hi["pending_decision"]
+    assert lr_window is not None
+    assert lr_window["kind"] == LEGENDARY_RESISTANCE_DECISION
+    assert lr_window["actor_id"] == "enemy:goblin-1"
+    assert lr_window["assigned_to"] == "gm"
+    assert lr_window["check"]["natural"] == 2
+    _apply(engine, instance, after_hi)
+    assert ruleset_runtime.state(instance)["combat"]["pending_decisions"] == [lr_window]
+
+    # GM 解决 LR 决策：重放不得重新弹出玩家已处理过的 HI 窗口，且正常收尾。
+    after_lr = _resolve_decision(
+        engine, instance, lr_window["decision_id"], lr_option, rolls=[],
+    )
+    assert after_lr["ok"] is True, after_lr
+    assert after_lr["pending_decision"] is None
+    events = _apply(engine, instance, after_lr)
+    assert ruleset_runtime.state(instance)["combat"]["pending_decisions"] == []
+    assert instance.get_character_sheet("gm")["ruleset_character"]["resources"][
+        "class"
+    ]["wild_shape"]["current"] == 1
+
+    checks = {
+        row["actor_id"]: row for row in _of_type(events, "check.resolved")
+        if row.get("kind") == "saving_throw"
+    }
+    assert set(checks) == {"player:ally", "enemy:goblin-1"}
+    ally_canonical = instance.get_character_sheet("ally")["ruleset_character"]
+    ally_hi = ally_canonical["heroic_inspiration"]
+    if hi_option == "spend":
+        assert checks["player:ally"]["success"] is True
+        assert checks["player:ally"]["natural"] == 20
+        assert checks["player:ally"]["rerolled_rolls"] == [2]
+        assert checks["player:ally"]["roll_id"].endswith("-hi")
+        assert ally_hi["granted"] is False
+    else:
+        assert checks["player:ally"]["success"] is False
+        assert checks["player:ally"]["natural"] == 2
+        assert "rerolled_from" not in checks["player:ally"]
+        assert ally_hi["granted"] is True
+
+    if lr_option == "use":
+        assert checks["enemy:goblin-1"]["success"] is True
+        assert checks["enemy:goblin-1"]["legendary_resistance"] == 1
+        assert _usage(instance)["trait:legendary_resistance"]["used"] == 1
+    else:
+        assert checks["enemy:goblin-1"]["success"] is False
+        assert checks["enemy:goblin-1"]["legendary_resistance_declined"] is True
+        assert _usage(instance) == {}
+
+    damage_rolls = [
+        event.get("rolls") for event in events
+        if event.get("type") == "resource.changed"
+        and event.get("resource") == "hp" and int(event.get("delta", 0)) < 0
+    ]
+    assert damage_rolls and all(rolls == [3, 4] for rolls in damage_rolls)
