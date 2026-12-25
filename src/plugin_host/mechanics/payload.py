@@ -15,13 +15,21 @@ from typing import Any
 
 from ..mechanics_manifest import MECHANICS_HOOKS
 from .diagnostics import MechanicsRuntimeError
-from .limits import MAX_JSON_DEPTH, MAX_SAFE_INTEGER, API_VERSION
+from .limits import (
+    API_VERSION,
+    MAX_ACTIONS,
+    MAX_EFFECTS,
+    MAX_JSON_DEPTH,
+    MAX_SAFE_INTEGER,
+    MAX_STATE_WRITES,
+)
 
 REQUEST_FIELDS = frozenset({"api_version", "hook", "pack", "context", "state", "input"})
 RESPONSE_OK_FIELDS = frozenset({"ok", "effects", "state", "view", "derived", "actions"})
 RESPONSE_ERROR_FIELDS = frozenset({"ok", "error"})
 GUEST_ERROR_FIELDS = frozenset({"code", "message_key"})
-GUEST_ERROR_CODE_RE = re.compile(r"^[a-z][a-z0-9_]{2,63}$")
+GUEST_ERROR_CODE_RE = re.compile(r"\A[a-z][a-z0-9_]{2,63}\Z")
+GUEST_MESSAGE_KEY_RE = re.compile(r"\A[a-z0-9][a-z0-9._:-]{0,127}\Z")
 
 
 def _payload_invalid(detail: str) -> MechanicsRuntimeError:
@@ -149,7 +157,6 @@ def decode_canonical_json(
         raise _payload_invalid("payload nesting exceeds the depth limit") from exc
     except ValueError as exc:
         raise _payload_invalid("payload is not valid JSON") from exc
-    _check_json_value(value)
     canonical = canonical_json(value, max_bytes=max_bytes)
     if canonical != raw:
         raise _payload_invalid("payload is not canonical JSON")
@@ -193,6 +200,23 @@ def validate_request(value: Any) -> Mapping[str, Any]:
     return request
 
 
+def _validate_mapping_list(
+    response: Mapping[str, Any],
+    key: str,
+    max_items: int,
+) -> None:
+    if key not in response:
+        return
+    items = response[key]
+    if not isinstance(items, list):
+        raise _payload_invalid(f"response.{key} must be an array")
+    if len(items) > max_items:
+        raise _payload_invalid(f"response.{key} exceeds the {max_items} item limit")
+    for item in items:
+        if not isinstance(item, Mapping):
+            raise _payload_invalid(f"response.{key} items must be objects")
+
+
 def validate_response(value: Any) -> Mapping[str, Any]:
     """Validate the closed response envelope (including guest error shape)."""
 
@@ -204,12 +228,9 @@ def validate_response(value: Any) -> Mapping[str, Any]:
         unknown = sorted(set(response) - RESPONSE_OK_FIELDS)
         if unknown:
             raise _payload_invalid("response has unknown top-level keys")
-        if "effects" in response and not isinstance(response["effects"], list):
-            raise _payload_invalid("response.effects must be an array")
-        if "state" in response and not isinstance(response["state"], list):
-            raise _payload_invalid("response.state must be an array")
-        if "actions" in response and not isinstance(response["actions"], list):
-            raise _payload_invalid("response.actions must be an array")
+        _validate_mapping_list(response, "effects", MAX_EFFECTS)
+        _validate_mapping_list(response, "state", MAX_STATE_WRITES)
+        _validate_mapping_list(response, "actions", MAX_ACTIONS)
         if "derived" in response and not isinstance(response["derived"], Mapping):
             raise _payload_invalid("response.derived must be an object")
         if "view" in response and not isinstance(response["view"], Mapping):
@@ -221,16 +242,19 @@ def validate_response(value: Any) -> Mapping[str, Any]:
     if set(error) - GUEST_ERROR_FIELDS:
         raise _payload_invalid("error has unknown fields")
     code = error.get("code")
-    if not isinstance(code, str) or not GUEST_ERROR_CODE_RE.match(code):
+    if not isinstance(code, str) or not GUEST_ERROR_CODE_RE.fullmatch(code):
         raise _payload_invalid("error.code does not match the guest code syntax")
-    if "message_key" in error and not isinstance(error["message_key"], str):
-        raise _payload_invalid("error.message_key must be a string")
+    if "message_key" in error:
+        message_key = error["message_key"]
+        if not isinstance(message_key, str) or not GUEST_MESSAGE_KEY_RE.fullmatch(message_key):
+            raise _payload_invalid("error.message_key does not match the message key syntax")
     return response
 
 
 __all__ = [
     "GUEST_ERROR_CODE_RE",
     "GUEST_ERROR_FIELDS",
+    "GUEST_MESSAGE_KEY_RE",
     "REQUEST_FIELDS",
     "RESPONSE_ERROR_FIELDS",
     "RESPONSE_OK_FIELDS",

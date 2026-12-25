@@ -12,12 +12,22 @@ tests; real seeded game RNG and persisted receipts arrive in L3b.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, TypeGuard
 
 from .diagnostics import MechanicsRuntimeError
-from .limits import RNG_SIDES_MAX, RNG_SIDES_MIN, RNG_STREAM_MAX, RNG_STREAM_MIN
+from .limits import (
+    MAX_RNG_CALLS_PER_EXEC,
+    RNG_SIDES_MAX,
+    RNG_SIDES_MIN,
+    RNG_STREAM_MAX,
+    RNG_STREAM_MIN,
+)
 
 RngSupplier = Callable[[int, int, int], int]
+
+
+def _is_strict_int(value: Any) -> TypeGuard[int]:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def default_rng_value(stream: int, sides: int, counter: int) -> int:
@@ -32,13 +42,19 @@ class RngLedger:
     def __init__(
         self,
         *,
-        recorded: Sequence[Mapping[str, Any]] = (),
+        recorded: Sequence[Mapping[str, Any]] | None = None,
         supplier: RngSupplier | None = None,
+        max_calls: int = MAX_RNG_CALLS_PER_EXEC,
     ) -> None:
-        self._recorded: list[dict[str, Any]] = [dict(item) for item in recorded]
+        if not _is_strict_int(max_calls) or max_calls < 0:
+            raise ValueError("max_calls must be a non-negative integer")
+        self._recorded: list[dict[str, Any]] = (
+            [dict(item) for item in recorded] if recorded is not None else []
+        )
         self._supplier: RngSupplier = supplier or default_rng_value
+        self._max_calls = max_calls
         self._receipts: list[dict[str, Any]] = []
-        self._replaying = bool(self._recorded)
+        self._replaying = recorded is not None
         self._error: MechanicsRuntimeError | None = None
 
     @property
@@ -54,11 +70,31 @@ class RngLedger:
             self._error = error
         return 0
 
+    def verify_complete(self) -> None:
+        """Fail closed if a deferred error occurred or replay left receipts unused."""
+
+        if self._error is not None:
+            raise self._error
+        if self._replaying and len(self._receipts) != len(self._recorded):
+            error = MechanicsRuntimeError(
+                "mechanics_rng_mismatch",
+                "replay consumed fewer RNG receipts than recorded",
+            )
+            self._fail(error)
+            raise error
+
     def roll(self, stream: int, sides: int) -> int:
         """Serve one ``df.rng_i32(stream, sides)`` call or record the failure."""
 
         if self._error is not None:
             return 0
+        if not _is_strict_int(stream) or not _is_strict_int(sides):
+            return self._fail(
+                MechanicsRuntimeError(
+                    "mechanics_guest_error",
+                    "df.rng_i32 called with non-integer arguments",
+                )
+            )
         stream_value = int(stream)
         sides_value = int(sides)
         if not (RNG_STREAM_MIN <= stream_value <= RNG_STREAM_MAX) or not (
@@ -71,6 +107,13 @@ class RngLedger:
                 )
             )
         counter = len(self._receipts)
+        if counter >= self._max_calls:
+            return self._fail(
+                MechanicsRuntimeError(
+                    "mechanics_guest_error",
+                    "df.rng_i32 exceeded the per-call limit",
+                )
+            )
         if self._replaying:
             if counter >= len(self._recorded):
                 return self._fail(
@@ -80,10 +123,16 @@ class RngLedger:
                     )
                 )
             receipt = self._recorded[counter]
+            rec_stream = receipt.get("stream")
+            rec_sides = receipt.get("sides")
+            rec_counter = receipt.get("counter")
             if (
-                receipt.get("stream") != stream_value
-                or receipt.get("sides") != sides_value
-                or receipt.get("counter") != counter
+                not _is_strict_int(rec_stream)
+                or not _is_strict_int(rec_sides)
+                or not _is_strict_int(rec_counter)
+                or rec_stream != stream_value
+                or rec_sides != sides_value
+                or rec_counter != counter
             ):
                 return self._fail(
                     MechanicsRuntimeError(
@@ -92,9 +141,7 @@ class RngLedger:
                     )
                 )
             value = receipt.get("value")
-            if not isinstance(value, int) or isinstance(value, bool) or not (
-                1 <= value <= sides_value
-            ):
+            if not _is_strict_int(value) or not (1 <= value <= sides_value):
                 return self._fail(
                     MechanicsRuntimeError(
                         "mechanics_rng_mismatch",
@@ -103,14 +150,15 @@ class RngLedger:
                 )
             self._receipts.append(dict(receipt))
             return int(value)
-        value = int(self._supplier(stream_value, sides_value, counter))
-        if not 1 <= value <= sides_value:
+        raw_value = self._supplier(stream_value, sides_value, counter)
+        if not _is_strict_int(raw_value) or not (1 <= raw_value <= sides_value):
             return self._fail(
                 MechanicsRuntimeError(
                     "mechanics_guest_error",
                     "RNG supplier returned a value outside [1, sides]",
                 )
             )
+        value = int(raw_value)
         self._receipts.append(
             {
                 "stream": stream_value,

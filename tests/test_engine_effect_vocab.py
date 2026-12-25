@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from types import MappingProxyType
+
 import pytest
 
 from src.engine import effect_vocab
@@ -39,14 +42,14 @@ def test_bundle_allowed_effect_ops_is_the_same_object() -> None:
     assert bundle.ALLOWED_EFFECT_OPS == EXPECTED_OPS
 
 
-def test_owner_hints_partition_the_vocabulary() -> None:
-    hints = effect_vocab.EFFECT_OP_OWNER_HINTS
-    assert set(hints) == EXPECTED_OPS
-    assert set(hints.values()) == {"neutral", "dnd2024"}
-    neutral = {op for op, owner in hints.items() if owner == "neutral"}
-    bound = {op for op, owner in hints.items() if owner == "dnd2024"}
+def test_scopes_partition_the_vocabulary() -> None:
+    scopes = effect_vocab.EFFECT_OP_SCOPES
+    assert set(scopes) == EXPECTED_OPS
+    assert set(scopes.values()) == {"neutral", "ruleset"}
+    neutral = {op for op, scope in scopes.items() if scope == "neutral"}
+    bound = {op for op, scope in scopes.items() if scope == "ruleset"}
     assert neutral == effect_vocab.NEUTRAL_EFFECT_OPS
-    assert bound == effect_vocab.DND2024_BOUND_EFFECT_OPS
+    assert bound == effect_vocab.RULESET_BOUND_EFFECT_OPS
     assert neutral | bound == EXPECTED_OPS
     assert not (neutral & bound)
     assert bound == frozenset({
@@ -54,10 +57,22 @@ def test_owner_hints_partition_the_vocabulary() -> None:
     })
 
 
+def test_effect_op_scopes_is_immutable() -> None:
+    assert isinstance(effect_vocab.EFFECT_OP_SCOPES, MappingProxyType)
+    with pytest.raises(TypeError):
+        effect_vocab.EFFECT_OP_SCOPES["deal_damage"] = "ruleset"  # type: ignore[index]
+
+
+def test_effect_vocab_contains_no_ruleset_hardcoding() -> None:
+    source = Path(effect_vocab.__file__).read_text(encoding="utf-8")
+    assert "dnd2024" not in source.lower()
+    assert not hasattr(effect_vocab, "DND2024_BOUND_EFFECT_OPS")
+
+
 @pytest.mark.parametrize("op", sorted(EXPECTED_OPS))
 def test_is_effect_op_accepts_every_known_op(op: str) -> None:
     assert effect_vocab.is_effect_op(op) is True
-    assert effect_vocab.effect_op_owner_hint(op) in {"neutral", "dnd2024"}
+    assert effect_vocab.effect_op_scope(op) in {"neutral", "ruleset"}
 
 
 @pytest.mark.parametrize("op", ["", "unknown_op", "DEAL_DAMAGE", None, 1])
@@ -65,9 +80,9 @@ def test_is_effect_op_rejects_unknown_values(op: object) -> None:
     assert effect_vocab.is_effect_op(op) is False
 
 
-def test_effect_op_owner_hint_rejects_unknown_ops() -> None:
+def test_effect_op_scope_rejects_unknown_ops() -> None:
     with pytest.raises(ValueError, match="unknown effect op"):
-        effect_vocab.effect_op_owner_hint("not_an_op")
+        effect_vocab.effect_op_scope("not_an_op")
 
 
 def test_bundle_still_rejects_unknown_effect_ops() -> None:

@@ -204,9 +204,10 @@ def test_validate_response_accepts_ok_variants() -> None:
     for response in (
         {"ok": True},
         {"ok": True, "derived": {"x": 1}},
-        {"ok": True, "effects": [], "state": [], "view": {"t": "x"}},
-        {"ok": True, "actions": []},
+        {"ok": True, "effects": [{"op": "heal"}], "state": [{"scope": "game"}], "view": {"t": "x"}},
+        {"ok": True, "actions": [{"id": "a1"}]},
         {"ok": False, "error": {"code": "demo_failure", "message_key": "demo.fail"}},
+        {"ok": False, "error": {"code": "demo_failure", "message_key": "pack:key-1_a"}},
         {"ok": False, "error": {"code": "demo_failure"}},
     ):
         assert validate_response(response) is response
@@ -220,8 +221,14 @@ def test_validate_response_accepts_ok_variants() -> None:
         {"ok": 1},
         {"ok": True, "unknown": 1},
         {"ok": True, "effects": {}},
+        {"ok": True, "effects": [1]},
+        {"ok": True, "effects": [{"op": "heal"}] * (mechanics_limits.MAX_EFFECTS + 1)},
         {"ok": True, "state": "x"},
+        {"ok": True, "state": ["bad"]},
+        {"ok": True, "state": [{"scope": "game"}] * (mechanics_limits.MAX_STATE_WRITES + 1)},
         {"ok": True, "actions": {}},
+        {"ok": True, "actions": [[]]},
+        {"ok": True, "actions": [{"id": "a"}] * (mechanics_limits.MAX_ACTIONS + 1)},
         {"ok": True, "derived": []},
         {"ok": True, "view": "x"},
         {"ok": False},
@@ -229,8 +236,14 @@ def test_validate_response_accepts_ok_variants() -> None:
         {"ok": False, "error": "x"},
         {"ok": False, "error": {"code": "Demo"}},
         {"ok": False, "error": {"code": "ab"}},
+        {"ok": False, "error": {"code": "demo_failure\n"}},
         {"ok": False, "error": {"code": "demo_failure", "extra": 1}},
         {"ok": False, "error": {"code": "demo_failure", "message_key": 1}},
+        {"ok": False, "error": {"code": "demo_failure", "message_key": ""}},
+        {"ok": False, "error": {"code": "demo_failure", "message_key": "demo.fail\n"}},
+        {"ok": False, "error": {"code": "demo_failure", "message_key": "bad key"}},
+        {"ok": False, "error": {"code": "demo_failure", "message_key": "<script>"}},
+        {"ok": False, "error": {"code": "demo_failure", "message_key": "a" * 129}},
     ],
 )
 def test_validate_response_rejections(response: object) -> None:
@@ -244,6 +257,14 @@ def test_call_limit_defaults_and_constants() -> None:
     assert (API_VERSION, MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MEMORY_LIMIT_BYTES) == (
         1, 256 * 1024, 1024 * 1024, 16 * 1024 * 1024,
     )
+    assert mechanics_limits.MAX_MODULE_BYTES == 4 * 1024 * 1024
+    assert mechanics_limits.MAX_WASM_STACK_BYTES == 512 * 1024
+    assert mechanics_limits.MAX_MEMORIES == 1
+    assert mechanics_limits.MAX_TABLES == 4
+    assert mechanics_limits.MAX_TABLE_ELEMENTS == 10_000
+    assert mechanics_limits.MAX_INSTANCES == 1
+    assert mechanics_limits.MAX_RNG_CALLS_PER_EXEC == 1024
+    assert mechanics_limits.MAX_STATE_WRITES == 32
     assert DEFAULT_FUEL_PER_CALL == FUEL_MAX == 10_000_000
     assert DEFAULT_TIMEOUT_MS == TIMEOUT_MAX == 250
     assert MechanicsCallLimits() == MechanicsCallLimits(DEFAULT_FUEL_PER_CALL, DEFAULT_TIMEOUT_MS)
@@ -306,7 +327,7 @@ def test_error_keeps_code_detail_and_guest_fields() -> None:
     assert str(bare) == "mechanics_host_unavailable"
 
 
-def test_mechanics_raises_declare_registered_codes(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mechanics_raises_declare_registered_codes() -> None:
     source_by_file = {
         path.name: path.read_text(encoding="utf-8")
         for path in sorted(MECHANICS_DIR.glob("*.py"))
@@ -413,6 +434,57 @@ def test_rng_ledger_replay_rejects_corrupt_recorded_value(bad_value: object) -> 
     ledger = RngLedger(recorded=({"stream": 1, "sides": 20, "value": bad_value, "counter": 0},))
     assert ledger.roll(1, 20) == 0
     assert ledger.error is not None and ledger.error.code == "mechanics_rng_mismatch"
+
+
+def test_rng_ledger_replay_empty_recorded_rejects_any_roll() -> None:
+    ledger = RngLedger(recorded=())
+    assert ledger.roll(1, 20) == 0
+    assert ledger.error is not None and ledger.error.code == "mechanics_rng_mismatch"
+
+    unused = RngLedger(recorded=())
+    unused.verify_complete()
+
+
+def test_rng_ledger_verify_complete_rejects_unconsumed_receipts() -> None:
+    recorded = (
+        {"stream": 1, "sides": 20, "value": 12, "counter": 0},
+        {"stream": 2, "sides": 6, "value": 2, "counter": 1},
+    )
+    ledger = RngLedger(recorded=recorded)
+    assert ledger.roll(1, 20) == 12
+    assert _error_code(ledger.verify_complete) == "mechanics_rng_mismatch"
+    assert ledger.error is not None and ledger.error.code == "mechanics_rng_mismatch"
+
+
+def test_rng_ledger_enforces_max_calls() -> None:
+    ledger = RngLedger(max_calls=2)
+    assert ledger.roll(1, 20) > 0
+    assert ledger.roll(1, 20) > 0
+    assert ledger.roll(1, 20) == 0
+    assert ledger.error is not None and ledger.error.code == "mechanics_guest_error"
+    assert len(ledger.receipts) == 2
+    assert _error_code(ledger.verify_complete) == "mechanics_guest_error"
+
+
+@pytest.mark.parametrize(
+    "receipt",
+    [
+        {"stream": True, "sides": 20, "value": 12, "counter": 0},
+        {"stream": 1, "sides": True, "value": 1, "counter": 0},
+        {"stream": 1, "sides": 20, "value": 12, "counter": False},
+        {"stream": 1, "sides": 20, "value": True, "counter": 0},
+    ],
+)
+def test_rng_ledger_replay_rejects_bool_fields_in_receipt(receipt: dict[str, object]) -> None:
+    ledger = RngLedger(recorded=(receipt,))
+    assert ledger.roll(1, 20) == 0
+    assert ledger.error is not None and ledger.error.code == "mechanics_rng_mismatch"
+
+
+def test_rng_ledger_rejects_bool_arguments() -> None:
+    ledger = RngLedger()
+    assert ledger.roll(True, 20) == 0  # type: ignore[arg-type]
+    assert ledger.error is not None and ledger.error.code == "mechanics_guest_error"
 
 
 # ---- optional dependency gate ---------------------------------------------
