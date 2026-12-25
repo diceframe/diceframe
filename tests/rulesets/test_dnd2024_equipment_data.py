@@ -55,6 +55,7 @@ MAGIC_WEAPONS = (
     "dagger_of_venom",
     "defender",
     "dragon_slayer",
+    "dwarven_thrower",
     "energy_bow",
     "frost_brand",
     "giant_slayer",

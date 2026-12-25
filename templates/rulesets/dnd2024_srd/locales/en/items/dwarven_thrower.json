@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dwarven_thrower"
+  },
+  "fields": {
+    "name": "Dwarven Thrower",
+    "guided_choice": "player: apply the extra 1d8 Force damage (2d8 against Giants) on ranged hits and the return to hand by hand",
+    "description": "Dwarven Thrower: magic warhammer with a +3 bonus to attack rolls and damage rolls made with it; it has the Thrown property with a normal range of 20 feet and a long range of 60 feet; when you hit with a ranged attack using this weapon, the target takes an extra 1d8 Force damage (2d8 if it is a Giant), and the weapon flies back to your hand immediately after the attack; the extra damage and return are handled by hand; requires attunement by a dwarf or a creature attuned to a Belt of Dwarvenkind."
+  }
+}

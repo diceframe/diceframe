@@ -136,7 +136,8 @@ def test_raw_catalog_rows_declare_inheritance_instead_of_copies(bundle) -> None:
     raw = bundle.get(*CATALOG)["weapons"]
 
     # + IT-20 的 vicious_weapon / sword_of_life_stealing（同样继承 longsword）
-    assert len(raw) == 38 + len(MAGIC_WEAPONS) + 2
+    # IT-20 的 +2 与 IT-21 的 dwarven_thrower 各带一条继承档案
+    assert len(raw) == 38 + len(MAGIC_WEAPONS) + 3
     assert raw["longsword_plus_1"] == {"base_weapon": "longsword"}
     assert raw["energy_bow"] == {
         "base_weapon": "longbow",
@@ -170,7 +171,7 @@ def test_every_magic_weapon_resolves_to_base_plus_its_declared_difference(
     plain = {wid for wid, row in raw.items() if "base_weapon" not in row}
 
     assert len(plain) == 38
-    assert len(catalog.weapons) == 38 + len(MAGIC_WEAPONS) + 2
+    assert len(catalog.weapons) == 38 + len(MAGIC_WEAPONS) + 3
     assert set(catalog.weapons) == set(raw)
     for weapon_id, (base_id, overrides, removed) in MAGIC_WEAPONS.items():
         expected = {
@@ -214,7 +215,7 @@ def test_equipment_catalog_reads_resolved_profiles_not_inheritance_rows(
 
     equipment = Dnd2024EquipmentCatalog.from_bundle(bundle)
 
-    assert len(equipment.weapons) == 38 + len(MAGIC_WEAPONS) + 2
+    assert len(equipment.weapons) == 38 + len(MAGIC_WEAPONS) + 3
     assert equipment.weapons["energy_bow"]["ranged"] is True
     assert equipment.weapons["hammer_of_thunderbolts"]["two_handed"] is True
     assert equipment.weapons["quarterstaff_of_the_acrobat"]["category"] == "simple"

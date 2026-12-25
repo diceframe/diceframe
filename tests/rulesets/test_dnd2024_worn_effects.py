@@ -44,6 +44,7 @@ def _worn_payload(attack=None, damage=None) -> dict:
         "save_bonus": 0,
         "resistance": {}, "immunity": {}, "condition_immunity": {},
         "set_ability": {},
+        "ability_bonus": {},
         "spell_bonus": {"attack": 0, "dc": 0},
         "advantage": {},
         "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
