@@ -3,12 +3,15 @@ import { computed, ref, watch } from 'vue'
 import { Backpack, Sparkles, Swords, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from '../combat/ItemSpellSelect.vue'
+import FieldAdjudications from './FieldAdjudications.vue'
+import FieldSpellText from './FieldSpellText.vue'
 import {
   intentId,
   itemActivationPayload,
@@ -20,7 +23,7 @@ import {
   itemTakesTarget,
   itemTargetsFor,
 } from '../combat/combatSupport'
-import type { RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
+import type { RulesetAdjudication, RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string
@@ -46,6 +49,7 @@ const actorRef = computed(() => (
 ))
 
 const actions = ref<RulesetCombatAction[]>([])
+const adjudications = ref<RulesetAdjudication[]>([])
 const version = ref(0)
 const mode = ref<FieldMode>('spell')
 const busy = ref(false)
@@ -56,6 +60,7 @@ const spellRef = ref('')
 const slotLevel = ref(0)
 const ritual = ref(false)
 const targetId = ref('')
+const declarationLabel = ref('')
 const itemKey = ref('')
 const itemTargetId = ref('')
 const itemSpellRef = ref('')
@@ -105,6 +110,9 @@ async function load(): Promise<void> {
     version.value = Number(gp.state_version || 0)
     const raw = (res.available_actions || gp.available_actions || []) as RulesetCombatAction[]
     actions.value = raw.filter(isFieldAction)
+    adjudications.value = Array.isArray(gp.adjudications)
+      ? (gp.adjudications as unknown as RulesetAdjudication[])
+      : []
     if (!spellRows.value.some(s => s.spell_ref === spellRef.value)) {
       spellRef.value = spellRows.value[0]?.spell_ref || ''
     }
@@ -124,8 +132,10 @@ async function load(): Promise<void> {
 
 watch(() => [props.gameKey, props.actorId, props.refreshKey] as const, () => { void load() }, { immediate: true })
 watch(selectedSpell, spell => {
-  slotLevel.value = spell?.available_slot_levels?.[0] ?? 0
+  const levels = spell?.available_slot_levels || []
+  slotLevel.value = levels.find(level => level > 0) ?? levels[0] ?? 0
   ritual.value = Boolean(spell?.ritual_only)
+  declarationLabel.value = ''
 })
 watch(selectedItem, item => {
   const spells = itemSpells(item)
@@ -141,7 +151,8 @@ const canSubmit = computed(() => {
   if (mode.value === 'spell') {
     if (!selectedSpell.value) return false
     if (!selectedSpell.value.available_slot_levels.includes(slotLevel.value)) return false
-    if (selectedSpell.value.target_count && !targetId.value) return false
+    if (selectedSpell.value.target_count && !selectedSpell.value.adjudication && !targetId.value) return false
+    if (selectedSpell.value.adjudication && selectedSpell.value.required_targets && !declarationLabel.value.trim()) return false
     return true
   }
   if (mode.value === 'item') {
@@ -180,14 +191,31 @@ async function submit(payload: JsonRecord): Promise<void> {
 
 function submitSpell(): void {
   if (!spellAction.value || !selectedSpell.value) return
-  const asRitual = ritual.value && Boolean(selectedSpell.value.ritual)
-  void submit({
+  const spell = selectedSpell.value
+  const asRitual = ritual.value && Boolean(spell.ritual)
+  const payload: JsonRecord = {
     type: 'cast_spell',
     actor_id: spellAction.value.actor_id,
-    spell_ref: selectedSpell.value.spell_ref,
+    spell_ref: spell.spell_ref,
     slot_level: asRitual ? 0 : Number(slotLevel.value),
-    target_ids: targetId.value ? [targetId.value] : [],
-    ...(asRitual ? { ritual: true } : {}),
+  }
+  if (spell.adjudication && spell.required_targets) {
+    payload.declarations = [{
+      kind: spell.target_kind || 'object',
+      label: declarationLabel.value.trim(),
+    }]
+  } else if (targetId.value) {
+    payload.target_ids = [targetId.value]
+  }
+  if (asRitual) payload.ritual = true
+  void submit(payload)
+}
+
+function resolveAdjudication(payload: { adjudication_id: string; text: string }): void {
+  void submit({
+    type: 'spell.adjudication.resolve',
+    adjudication_id: payload.adjudication_id,
+    text: payload.text,
   })
 }
 
@@ -282,7 +310,7 @@ function submitCapability(): void {
           <DfField :label="t('combatSpellLabel')" class="space-y-1">
             <template #default="{ id }">
               <DfSelect :id="id" v-model="spellRef" size="xs" class="rounded-lg">
-                <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">{{ row.name }}</option>
+                <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">{{ row.name }} ({{ t('fieldSpellLevelTag', { level: row.level ?? 0 }) }})</option>
               </DfSelect>
             </template>
           </DfField>
@@ -302,11 +330,26 @@ function submitCapability(): void {
             </template>
           </DfField>
         </div>
+        <FieldSpellText :spell="selectedSpell" />
         <label v-if="selectedSpell?.ritual" class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
           <DfSwitch v-model="ritual" :disabled="Boolean(selectedSpell.ritual_only)" :label="t('fieldRitualCast')" />
           <span>{{ t('fieldRitualCast') }}</span>
         </label>
-        <DfField v-if="selectedSpell?.target_count" :label="t('rulesetSelectTarget')" class="space-y-1">
+        <DfField
+          v-if="selectedSpell?.adjudication && selectedSpell.required_targets"
+          :label="t('fieldAdjudicationDeclarations')"
+          class="space-y-1"
+        >
+          <template #default="{ id }">
+            <DfInput
+              :id="id"
+              v-model="declarationLabel"
+              :placeholder="t('fieldAdjudicationDeclarationPlaceholder')"
+              class="h-8 text-xs"
+            />
+          </template>
+        </DfField>
+        <DfField v-if="selectedSpell?.target_count && !selectedSpell.adjudication" :label="t('rulesetSelectTarget')" class="space-y-1">
           <template #default="{ id }">
             <DfSelect :id="id" v-model="targetId" size="xs" class="rounded-lg">
               <option value="">{{ t('combatNone') }}</option>
@@ -380,6 +423,13 @@ function submitCapability(): void {
         </DfButton>
       </div>
     </template>
+
+    <FieldAdjudications
+      :adjudications="adjudications"
+      :is-gm="isGm"
+      :busy="busy"
+      @resolve="resolveAdjudication"
+    />
   </section>
 </template>
 

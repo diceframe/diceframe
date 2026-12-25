@@ -159,8 +159,8 @@ def test_exploration_concentration_replaces_previous() -> None:
     assert canonical["spellcasting"]["class"]["concentration"]["spell_ref"] == "spell:bless"
 
 
-def test_exploration_narrative_cast_consumes_slot_without_effect() -> None:
-    """§32：已知法术无确定性效果 → 合法施放、扣位、resolution=narrative。"""
+def test_exploration_adjudication_cast_consumes_slot_and_requests_gm_text() -> None:
+    """OPEN-S1：无确定性效果但已声明为 adjudication 的法术 → 一步结算、扣位、待 GM 答复。"""
     runtime, instance, engine = _wizard_instance()
 
     resolved = engine.resolve_intent(instance, {
@@ -171,16 +171,25 @@ def test_exploration_narrative_cast_consumes_slot_without_effect() -> None:
     }, SequenceRng([1]))
     assert resolved["ok"] is True
     assert any(
-        event["type"] == "dnd2024.spell.narrative"
-        and event.get("resolution") == "narrative"
+        event["type"] == "dnd2024.spell.adjudication.requested"
         for event in resolved["events"]
     )
-    engine.apply_batch(instance, resolved["event_batch"])
+    assert not any(
+        event["type"] == "dnd2024.spell.narrative"
+        for event in resolved["events"]
+    )
+    applied = engine.apply_batch(instance, resolved["event_batch"])
+    assert applied["applied"] is True
     slots = (
         instance.players["gm"]["character_sheet"]["ruleset_character"]
         ["spellcasting"]["class"]["slots_current"]["1"]
     )
     assert slots == 1  # 2 → 1
+    adjudications = ruleset_runtime.state(instance)["adjudications"]
+    assert len(adjudications) == 1
+    record = next(iter(adjudications.values()))
+    assert record["spell_ref"] == "spell:detect_magic"
+    assert record["status"] == "pending"
 
 
 def test_exploration_rejects_offensive_spells_and_forged_submitters() -> None:

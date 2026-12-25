@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "legend_lore"
+  },
+  "fields": {
+    "hint": "The caster names or describes a famous person, place, or object. Narrate a brief legendary account—accurate, but possibly cryptic or poetic. If the subject is not legendary, the spell fails and the caster hears a sad trombone. Incense worth 250+ GP and four ivory strips worth 50+ GP each are consumed (material advisory)."
+  }
+}

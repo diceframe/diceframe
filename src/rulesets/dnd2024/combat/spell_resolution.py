@@ -70,6 +70,8 @@ from .area_settlement import cast_area_events, move_entry_events, zone_created_e
 from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
 from ..spells.casting import free_cast_resource
+from ..spells.adjudications import adjudication_entry
+from .adjudication_spells import combat_adjudication_spell_events
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
 
@@ -110,6 +112,7 @@ class CombatSpellResolutionMixin:
 
     if TYPE_CHECKING:
         # Supplied by the combat engine and its other mixins; no runtime state.
+        bundle: Any
         def _consume_save_markers(self, target_id: str, target: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _damage_roll(self, damage_node: Any, plan: Any, rng: Any, *, allow_metamagic: bool = True) -> Any: ...
         def _duration_for(self, effect: dict[str, Any], spell: dict[str, Any] | None, slot_level: int, plan: Any) -> Any: ...
@@ -694,8 +697,23 @@ class CombatSpellResolutionMixin:
             raise CombatIntentError("spell is missing")
         effect = (
             spell_effect if spell_effect is not None
-            else self.catalog.spell_effects[spell_ref.removeprefix("spell:")]
+            else self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
         )
+        if effect is None:
+            entry = adjudication_entry(self.bundle, spell_ref)
+            if entry is None:
+                raise CombatIntentError("spell is not deterministically automated yet")
+            from ..field.adjudications import adjudication_id_for, adjudication_target_ids
+
+            return combat_adjudication_spell_events(
+                self, instance, combat, intent, actor, spell_ref=spell_ref,
+                spell=spell, entry=entry,
+                slot_level=int(intent.get("slot_level", spell["level"]) or 0),
+                target_ids=adjudication_target_ids(intent),
+                adjudication_id=adjudication_id_for(
+                    str(intent.get("intent_id") or ""), spell_ref,
+                ),
+            )
         # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)
         if shape.window is Window.ON_HIT:

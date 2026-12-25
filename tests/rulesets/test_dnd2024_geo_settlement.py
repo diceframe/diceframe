@@ -586,9 +586,12 @@ def test_on_a_board_stepping_into_the_cube_settles() -> None:
     zone = _zone(instance)
     assert zone["shape"] == "cube" and zone["size_ft"] == 10
     assert zone["origin_point"] == {"x": 5.5, "y": 5.5}
+    ruleset_runtime.state(instance)["combat"]["spatial_position"][PLAYER] = {
+        "x": 1, "y": 5, "footprint": {"w": 1, "h": 1},
+    }
     _room_to_walk(instance)
 
-    events = _move(engine, instance, target_cell={"x": 6, "y": 5})
+    events = _move(engine, instance, target_cell={"x": 4, "y": 5})
 
     checks = _of(events, "check.resolved", kind="saving_throw")
     assert [event["actor_id"] for event in checks] == [PLAYER]
@@ -1836,10 +1839,10 @@ def test_a_board_step_across_the_cube_without_stopping_settles_nothing() -> None
     engine, instance = _grease_combat(grid=True)
     combat = ruleset_runtime.state(instance)["combat"]
     combat["reactions"][ENEMY] = 0
-    combat["spatial_position"][PLAYER] = {"x": 3, "y": 5, "footprint": {"w": 1, "h": 1}}
+    combat["spatial_position"][PLAYER] = {"x": 3, "y": 4, "footprint": {"w": 1, "h": 1}}
     _room_to_walk(instance)
 
-    events = _move(engine, instance, target_cell={"x": 8, "y": 5})  # 跨过 5..6
+    events = _move(engine, instance, target_cell={"x": 7, "y": 4})  # 跨过 4..6
 
     assert not _of(events, "check.resolved", kind="saving_throw")
     assert not _of(events, "dnd2024.zone.settled")
@@ -1877,9 +1880,12 @@ def test_on_a_board_stepping_out_of_the_cube_settles_nothing() -> None:
     engine, instance = _grease_combat(grid=True)
     # 反应已用掉：这一步不再开借机攻击窗口，测的是"离开圈不结算"。
     ruleset_runtime.state(instance)["combat"]["reactions"][ENEMY] = 0
+    ruleset_runtime.state(instance)["combat"]["spatial_position"][PLAYER] = {
+        "x": 1, "y": 5, "footprint": {"w": 1, "h": 1},
+    }
     _room_to_walk(instance)
-    _move(engine, instance, target_cell={"x": 6, "y": 5})  # 先走进去
-    events = _move(engine, instance, target_cell={"x": 7, "y": 5})  # 再走远
+    _move(engine, instance, target_cell={"x": 4, "y": 5})  # 先走进去
+    events = _move(engine, instance, target_cell={"x": 7, "y": 4})  # 再走远
 
     assert not _of(events, "check.resolved", kind="saving_throw")
 

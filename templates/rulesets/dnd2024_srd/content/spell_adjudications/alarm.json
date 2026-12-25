@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "alarm",
+  "source_ref": "srd-5.2.1:p107:alarm",
+  "automation_level": "guided",
+  "spell": "alarm",
+  "hint": "The ward is cast. State what it protects (a door, window, or 20-foot cube), who does not trigger it, and whether the alert is audible or mental; use the reply when it is triggered.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

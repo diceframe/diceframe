@@ -495,7 +495,9 @@ def test_matrix_05_contact_other_plane_is_not_automated_and_spends_nothing(
     engine, instance = _combat_warlock(runtime, 9)
     result = _cast(engine, instance, "spell:contact_other_plane", 0)
     assert result["ok"] is False
-    assert "not deterministically automated" in str(result.get("error") or result)
+    # Declared as an adjudication spell in OPEN-S2, but its 1-minute cast
+    # cannot be scheduled in combat, so it is still refused and costs nothing.
+    assert "casting time is not available in combat" in str(result.get("error") or result)
     assert _slot(resolver, _player(instance), "contact_patron")["uses_remaining"] == 1
     assert ruleset_runtime.state(instance)["version"] == 1
     assert ruleset_runtime.state(instance)["combat"]["economy"]["action"] == 1

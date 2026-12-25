@@ -359,7 +359,7 @@ def test_a_move_wall_zone_blocks_check_move_only_when_declared() -> None:
     assert spatial.check_move(clear, PLAYER, payload, budget_ft=30) == 20
 
 
-def test_reachable_cells_steps_around_or_stops_at_a_move_wall_zone() -> None:
+def test_reachable_cells_uses_the_straight_move_against_a_move_wall_zone() -> None:
     blocking = _combat(
         zones={"zone-wall": _wall_zone("zone-wall", x=3.0, movement=True)},
         positions={PLAYER: _at(0, 3)},
@@ -374,10 +374,19 @@ def test_reachable_cells_steps_around_or_stops_at_a_move_wall_zone() -> None:
         zones={"zone-wall": _wall_zone(
             "zone-wall", x=3.0, y0=1.5, y1=4.5, movement=True,
         )},
+        positions={PLAYER: _at(0, 0)},
+    )
+    through_gap = terrain.reachable_cells(gap, PLAYER, budget_ft=30)
+    assert (4, 0) in through_gap, "直线穿过缺口才可达"
+    blocked = _combat(
+        zones={"zone-wall": _wall_zone(
+            "zone-wall", x=3.0, y0=1.5, y1=4.5, movement=True,
+        )},
         positions={PLAYER: _at(0, 3)},
     )
-    around = terrain.reachable_cells(gap, PLAYER, budget_ft=30)
-    assert (4, 3) in around, "留了缺口就能绕过去"
+    assert (4, 3) not in terrain.reachable_cells(blocked, PLAYER, budget_ft=30), (
+        "弯过去是另一次移动，不在这条直线上"
+    )
 
     open_combat = _combat(
         zones={"zone-wall": _wall_zone("zone-wall", x=3.0, movement=False)},

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "detect_thoughts"
+  },
+  "fields": {
+    "hint": "专注至多 1 分钟。回答施法者的感知：30 尺内会思考的生物、所声明生物的表层想法（若它通晓语言或心灵感应），以及施法者之后以魔法动作深入探查时的一次感知豁免——失败揭示更深想法，成功则法术终止。目标会察觉窥探。"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "identify"
+  },
+  "fields": {
+    "hint": "答复法术揭示了目标物件的什么：属性、来历或桌面需要的其他事实。答案显而易见时可留空。"
+  }
+}

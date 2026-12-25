@@ -105,22 +105,24 @@ def test_invisibility_gets_a_sixty_minute_deadline(bundle, sheets) -> None:
     assert _concentration(instance)["expires_at_minute"] == now + 60
 
 
-def test_guidance_concentration_expires_after_one_minute(bundle, sheets) -> None:
-    engine, instance = field._setup(bundle, _prepared(sheets["cleric5"], "spell:guidance"))
+def test_adjudication_concentration_expires_after_ten_minutes(bundle, sheets) -> None:
+    engine, instance = field._setup(bundle, _prepared(sheets["cleric5"], "spell:detect_magic"))
     now = field._clock(instance)
 
     resolved = field._resolve(
         engine, instance,
-        field._intent(instance, "cast_spell", spell_ref="spell:guidance",
-                      slot_level=0, target_id="self"),
+        field._intent(instance, "cast_spell", spell_ref="spell:detect_magic",
+                      slot_level=1, target_id="self"),
     )
+    assert resolved["ok"] is True, resolved
     events = field._apply(engine, instance, resolved)
 
     started = field._of_type(events, "dnd2024.concentration.started")
     assert len(started) == 1
-    assert started[0]["expires_at_minute"] == now + 1
-    assert _concentration(instance)["spell_ref"] == "spell:guidance"
-    assert _concentration(instance)["expires_at_minute"] == now + 1
+    assert started[0]["expires_at_minute"] == now + 10
+    assert _concentration(instance)["spell_ref"] == "spell:detect_magic"
+    assert _concentration(instance)["expires_at_minute"] == now + 10
+    assert field._of_type(events, "dnd2024.spell.adjudication.requested")
 
 
 def test_one_round_fills_one_minute_and_is_swept(bundle, sheets) -> None:
@@ -197,27 +199,29 @@ def test_field_deadline_overrides_a_combat_stamped_one() -> None:
 
 def test_a_second_concentration_replaces_the_first(bundle, sheets) -> None:
     engine, instance = field._setup(
-        bundle, _prepared(_prepared(sheets["cleric5"], "spell:guidance"),
-                          "spell:detect_magic"),
+        bundle, _prepared(_prepared(sheets["cleric5"], "spell:detect_magic"),
+                          "spell:pass_without_trace"),
     )
     first = field._resolve(
-        engine, instance,
-        field._intent(instance, "cast_spell", spell_ref="spell:guidance",
-                      slot_level=0, target_id="self"),
-    )
-    field._apply(engine, instance, first)
-
-    second = field._resolve(
         engine, instance,
         field._intent(instance, "cast_spell", spell_ref="spell:detect_magic",
                       slot_level=1, target_id="self"),
     )
+    assert first["ok"] is True, first
+    field._apply(engine, instance, first)
+
+    second = field._resolve(
+        engine, instance,
+        field._intent(instance, "cast_spell", spell_ref="spell:pass_without_trace",
+                      slot_level=2, target_id="self"),
+    )
+    assert second["ok"] is True, second
     events = field._apply(engine, instance, second)
 
     ended = field._of_type(events, "dnd2024.concentration.ended")
     assert any(item.get("reason") == "new_concentration_spell" for item in ended)
-    assert _concentration(instance)["spell_ref"] == "spell:detect_magic"
-    assert _concentration(instance)["expires_at_minute"] == field._clock(instance) + 10
+    assert _concentration(instance)["spell_ref"] == "spell:pass_without_trace"
+    assert _concentration(instance)["expires_at_minute"] == field._clock(instance) + 60
 
 
 def test_incapacitated_holder_loses_field_concentration(bundle, sheets) -> None:

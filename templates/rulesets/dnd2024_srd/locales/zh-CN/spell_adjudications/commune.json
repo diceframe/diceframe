@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "commune"
+  },
+  "fields": {
+    "hint": "施法者联系神明或其代理人。在法术结束前如实回答至多三个是非问题；超出神明认知的问题可答“不清楚”，可能误导或违背其兴致的问题可答一句短语。记录长休前的施法次数：第 2 次起每次累计 25% 几率不作答复。"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "find_traps"
+  },
+  "fields": {
+    "hint": "揭示 120 尺内且视线所及是否有陷阱，并说明其危害的大致形式——不给出具体位置。陷阱包括以伤害或阻碍为目的的装置或魔法（如警报术、守卫刻纹）；自然脆弱点、不稳定天花板与隐藏陷坑不算。"
+  }
+}

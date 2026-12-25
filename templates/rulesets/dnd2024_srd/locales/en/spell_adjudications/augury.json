@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "augury"
+  },
+  "fields": {
+    "hint": "Give an omen for the declared plan in the next 30 minutes (weal, woe, both, or neither), with a short sign if useful."
+  }
+}
