@@ -1701,7 +1701,7 @@ def parse_trait_ability_rules(trait: dict) -> list[dict]:
     if key == "bloodied fury":
         if _BLOODIED_FURY_RE.fullmatch(desc) is None:
             return []
-        when: dict[str, Any] = {"roll": "attack", "requires": ["bloodied"]}
+        when = {"roll": "attack", "requires": ["bloodied"]}
         lowered = desc.lower()
         if "melee attack rolls" in lowered:
             when["attack_kind"] = "melee"
