@@ -32,14 +32,19 @@ from .primitives import (
 def validate_multiattack_action(
     action: dict[str, Any], label: str, attack_ids: set[str],
     save_actions: dict[str, dict[str, Any]] | None = None,
+    spellcasters: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """S0-MM3b: repeat / combo / choice, and nothing else.
 
     S0-MM8f: a part may name one of the creature's own ``save_action``s
     (``{"action_id": ..., "count": 1}``).  That is how "makes two Pincer
     attacks and uses Paralyzing Tentacles" and "replace one attack with a use
-    of Shield Bash" are expressed.  ``action_ids`` holds only the save actions
-    -- pointing at another Multiattack would nest actions.
+    of Shield Bash" are expressed.  ``save_actions`` holds only the save
+    actions -- pointing at another Multiattack would nest actions.
+
+    S0-MM14 C2: an area save action may be a part (the intent carries its
+    ``target_ids``), and a cast part names the creature's spellcasting action
+    plus one spell it lists (``{"action_id", "spell_id", "slot_level"?}``).
     """
 
     shapes = [key for key in ("repeat", "combo", "choice", "pool") if key in action]
@@ -65,7 +70,9 @@ def validate_multiattack_action(
         # "先施加条件、后打攻击"的顺序就拒绝，而不是让它悄悄少一次优势。
         pending_effects = False
         for part in entry:
-            if not isinstance(part, dict) or set(part) - {"attack_id", "action_id", "count"}:
+            if not isinstance(part, dict) or set(part) - {
+                "attack_id", "action_id", "count", "spell_id", "slot_level",
+            }:
                 raise CombatIntentError(f"{label} {where} part is invalid")
             attack_id = part.get("attack_id")
             named_action = part.get("action_id")
@@ -75,7 +82,55 @@ def validate_multiattack_action(
                     f"{label} {where} part needs exactly one of attack_id or action_id"
                 )
             count = part.get("count")
+            if attack_id is not None and (
+                "spell_id" in part or "slot_level" in part
+            ):
+                raise CombatIntentError(
+                    f"{label} {where} attack part cannot carry spell fields"
+                )
+            if named_action is not None and "spell_id" in part:
+                if not isinstance(named_action, str) or not re.fullmatch(
+                    r"[a-z0-9][a-z0-9_.-]{0,63}", named_action
+                ):
+                    raise CombatIntentError(f"{label} {where} action id is invalid")
+                declaration = (spellcasters or {}).get(named_action.lower())
+                if declaration is None:
+                    raise CombatIntentError(
+                        f"{label} {where} names a spellcasting action this creature "
+                        "does not have"
+                    )
+                spell_id = part.get("spell_id")
+                if not isinstance(spell_id, str) or not re.fullmatch(
+                    r"[a-z][a-z0-9_]{0,63}", spell_id
+                ):
+                    raise CombatIntentError(f"{label} {where} spell id is invalid")
+                listed = {
+                    str(row.get("spell") or "")
+                    for row in declaration.get("spells") or []
+                    if isinstance(row, dict)
+                }
+                if spell_id not in listed:
+                    raise CombatIntentError(
+                        f"{label} {where} names a spell this spellcasting action "
+                        "does not list"
+                    )
+                slot_level = part.get("slot_level")
+                if slot_level is not None and (
+                    isinstance(slot_level, bool)
+                    or not isinstance(slot_level, int)
+                    or not 1 <= slot_level <= 9
+                ):
+                    raise CombatIntentError(f"{label} {where} slot level is invalid")
+                if isinstance(count, bool) or count != 1:
+                    raise CombatIntentError(f"{label} {where} cast count is invalid")
+                # 施法可能改变目标状态；放在攻击之后是唯一的合法顺序。
+                pending_effects = True
+                continue
             if named_action is not None:
+                if "slot_level" in part:
+                    raise CombatIntentError(
+                        f"{label} {where} slot level needs a spell id"
+                    )
                 if not isinstance(named_action, str) or not re.fullmatch(
                     r"[a-z0-9][a-z0-9_.-]{0,63}", named_action
                 ):
@@ -84,12 +139,6 @@ def validate_multiattack_action(
                 if declaration is None:
                     raise CombatIntentError(
                         f"{label} {where} names a save action this creature does not have"
-                    )
-                if declaration.get("area") is not None:
-                    # A7：区域动作在 Multiattack 里只有一个目标，打不出它的范围。
-                    # 要么以后给 part 一个目标集合，要么就停在"不导入"。
-                    raise CombatIntentError(
-                        f"{label} {where} cannot use an area action as a part"
                     )
                 if any(
                     "condition" in row or "push" in row

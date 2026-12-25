@@ -116,8 +116,9 @@ def _next_turn(engine, instance, actor_id: str) -> None:
 
 
 def _multiattack(engine, instance, *, rolls: list[int], choice: str | None = None,
-                 intent_id: str = "multi-1") -> list[dict]:
-    intent = {
+                 intent_id: str = "multi-1", target_ids: list[str] | None = None,
+                 extra: dict | None = None) -> list[dict]:
+    intent: dict = {
         "intent_id": intent_id, "type": "multiattack",
         "expected_version": int(ruleset_runtime.state(instance)["version"]),
         "submitted_by": "gm", "actor_id": "enemy:beast-1",
@@ -125,6 +126,10 @@ def _multiattack(engine, instance, *, rolls: list[int], choice: str | None = Non
     }
     if choice is not None:
         intent["choice"] = choice
+    if target_ids is not None:
+        intent["target_ids"] = target_ids
+    if extra:
+        intent.update(extra)
     return _events(engine, instance, intent, SequenceRng(rolls))
 
 
@@ -867,29 +872,6 @@ def test_a_thrown_weapon_is_not_at_long_range_while_still_close() -> None:
     assert Dnd2024CombatEngine.attack_range_disadvantage(profile, 61) is False
 
 
-def test_an_area_action_cannot_be_a_multiattack_part() -> None:
-    """区域动作当 part 时只有一个目标：契约拒绝，而不是悄悄少打。"""
-
-    engine, instance = _instance()
-    breath = _save_action_blob("save-0", name="Breath")
-    breath["area"] = {"shape": "cone", "size_ft": 15}
-    enemy = _enemy(
-        [_attack("claw-0", "Claw")],
-        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
-          "combo": [{"attack_id": "claw-0", "count": 2},
-                    {"action_id": "save-0", "count": 1}]},
-         breath],
-    )
-
-    resolved = engine.resolve_intent(instance, {
-        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
-        "submitted_by": "gm", "enemies": [enemy],
-    }, SequenceRng([1, 20]))
-
-    assert resolved["ok"] is False
-    assert "area action" in resolved["error"]
-
-
 def test_an_attack_after_a_condition_part_is_refused() -> None:
     """动作施加条件后又打攻击：后续攻击读不到那个条件，所以拒绝这种顺序。"""
 
@@ -1061,3 +1043,367 @@ def test_multiattack_save_part_enforces_the_declared_sight_gate() -> None:
 
     assert resolved["ok"] is False
     assert "not visible" in resolved["error"]
+
+
+
+# S0-MM14 C2：替换 part 的目标/几何与施法结算 --------------------------------
+
+
+def _two_player_instance() -> tuple[Dnd2024CombatEngine, GameInstance]:
+    runtime = Dnd2024Runtime()
+    instance = GameInstance(
+        game_key=("test", "dnd2024-multiattack-two", "bot"),
+        rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    first = _character(runtime, "stalwart_guardian", "Arden")
+    second = _character(runtime, "stalwart_guardian", "Bria")
+    instance.players["gm"] = {"character_name": "Arden", "character_sheet": first}
+    instance.players["p2"] = {"character_name": "Bria", "character_sheet": second}
+    assert instance.bind_ruleset_runtime(first["rule_binding"])
+    return Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox()), instance
+
+
+def _resolve_multiattack(
+    engine, instance, *, choice: str | None = None,
+    target_ids: list[str] | None = None, extra: dict | None = None,
+) -> dict:
+    version = int(ruleset_runtime.state(instance)["version"])
+    intent: dict = {
+        "intent_id": f"multi-{version}", "type": "multiattack",
+        "expected_version": version,
+        "submitted_by": "gm", "actor_id": "enemy:beast-1",
+        "target_id": "player:gm", "action_id": "multiattack-0",
+    }
+    if choice is not None:
+        intent["choice"] = choice
+    if target_ids is not None:
+        intent["target_ids"] = target_ids
+    if extra:
+        intent.update(extra)
+    return engine.resolve_intent(instance, intent, SequenceRng([]))
+
+
+def _area_breath_blob() -> dict:
+    breath = _save_action_blob("save-0", name="Breath", dc=5)
+    breath["area"] = {"shape": "cone", "size_ft": 15}
+    breath["on_success"] = [
+        {"damage": [{"dice": "2d6", "type": "psychic", "half": True}]},
+    ]
+    return breath
+
+
+def _breath_multiattack_enemy(breath: dict) -> dict:
+    enemy = _enemy(
+        [_attack("rend-0", "Rend", range_ft=100, long_range=100)],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "choice": [
+              {"label": "attacks_only", "parts": [{"attack_id": "rend-0", "count": 3}]},
+              {"label": "replace_with_action", "parts": [
+                  {"attack_id": "rend-0", "count": 2},
+                  {"action_id": "save-0", "count": 1},
+              ]},
+          ]},
+         breath],
+    )
+    enemy["initiative_modifier"] = 30
+    return enemy
+
+
+def test_an_area_action_part_settles_every_listed_target_once() -> None:
+    """替换分支里的区域龙息：一个动作只付一次，两个目标各掷自己的豁免。"""
+
+    engine, instance = _two_player_instance()
+    _start(engine, instance, _breath_multiattack_enemy(_area_breath_blob()))
+
+    events = _multiattack(
+        engine, instance, choice="replace_with_action",
+        target_ids=["player:gm", "player:p2"],
+        rolls=[1, 1, 1, 1, 20, 1, 1, 1, 1, 1],
+    )
+
+    attacks = [r for r in _of_type(events, "check.resolved") if r["kind"] == "attack"]
+    assert len(attacks) == 2
+    saves = [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+    assert [r["actor_id"] for r in saves] == ["player:gm", "player:p2"]
+    assert [r["success"] for r in saves] == [True, False]
+    used = [e for e in _of_type(events, "dnd2024.action.used") if e["action_id"] == "save-0"]
+    assert len(used) == 1
+    spent = _of_type(events, "dnd2024.attack.spent")
+    assert spent and spent[0]["attacks_per_action"] == 2
+    lost: dict[str, int] = {}
+    for actor in ("player:gm", "player:p2"):
+        lost[actor] = sum(
+            -int(row["delta"]) for row in _of_type(events, "resource.changed")
+            if row.get("target_id") == actor and row.get("resource") == "hp"
+        )
+    assert lost["player:p2"] > lost["player:gm"] > 0, lost
+
+
+def test_a_single_target_action_part_refuses_a_second_target() -> None:
+    engine, instance = _two_player_instance()
+    _start(engine, instance, _breath_multiattack_enemy(
+        _save_action_blob("save-0", name="Breath", dc=5),
+    ))
+
+    resolved = _resolve_multiattack(
+        engine, instance, choice="replace_with_action",
+        target_ids=["player:gm", "player:p2"],
+    )
+
+    assert resolved["ok"] is False
+    assert "declares no area" in resolved["error"]
+
+
+def test_extra_targets_on_an_attack_only_branch_are_refused() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("rend-0", "Rend")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "choice": [
+              {"label": "attacks_only", "parts": [{"attack_id": "rend-0", "count": 3}]},
+              {"label": "replace_with_action", "parts": [
+                  {"attack_id": "rend-0", "count": 2},
+                  {"action_id": "save-0", "count": 1},
+              ]},
+          ]},
+         _area_breath_blob()],
+    ))
+
+    resolved = _resolve_multiattack(
+        engine, instance, choice="attacks_only", target_ids=["player:gm"],
+    )
+
+    assert resolved["ok"] is False
+    assert "unknown field" in resolved["error"]
+
+
+def test_cast_geometry_on_an_action_only_branch_is_refused() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("rend-0", "Rend")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "choice": [
+              {"label": "attacks_only", "parts": [{"attack_id": "rend-0", "count": 3}]},
+              {"label": "replace_with_action", "parts": [
+                  {"attack_id": "rend-0", "count": 2},
+                  {"action_id": "save-0", "count": 1},
+              ]},
+          ]},
+         _area_breath_blob()],
+    ))
+
+    resolved = _resolve_multiattack(
+        engine, instance, choice="replace_with_action",
+        target_ids=["player:gm"], extra={"direction_deg": 0},
+    )
+
+    assert resolved["ok"] is False
+    assert "unknown field" in resolved["error"]
+
+
+def _spellcasting_blob(spells: list[dict]) -> dict:
+    return {
+        "id": "spellcasting", "name": "Spellcasting", "kind": "spellcasting",
+        "cost": "action", "ability": "cha", "save_dc": 15, "attack_bonus": 7,
+        "requires_components": False, "spells": spells,
+        "description": "The caster uses Spellcasting.",
+    }
+
+
+def _cast_multiattack_enemy(spells: list[dict], *, spell_id: str = "guiding_bolt") -> dict:
+    return _enemy(
+        [_attack("rend-0", "Rend")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "choice": [
+              {"label": "attacks_only", "parts": [{"attack_id": "rend-0", "count": 3}]},
+              {"label": "replace_with_cast", "parts": [
+                  {"attack_id": "rend-0", "count": 2},
+                  {"action_id": "spellcasting", "spell_id": spell_id, "count": 1},
+              ]},
+          ]},
+         _spellcasting_blob(spells)],
+    )
+
+
+def test_a_cast_part_uses_the_printed_bonus_and_charges_the_cast() -> None:
+    """替换分支的施法：两击之后用 Spellcasting 的印刷加值结算法术，不再扣动作。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _cast_multiattack_enemy([{"spell": "guiding_bolt"}]))
+
+    events = _multiattack(
+        engine, instance, choice="replace_with_cast",
+        rolls=[15, 1, 15, 1, 15, 1, 1, 1, 1],
+    )
+
+    attacks = [r for r in _of_type(events, "check.resolved") if r["kind"] == "attack"]
+    assert len(attacks) == 2
+    spell_attacks = [
+        r for r in _of_type(events, "check.resolved") if r["kind"] == "spell_attack"
+    ]
+    assert len(spell_attacks) == 1
+    assert spell_attacks[0]["modifier_source"] == "statblock"
+    used = _of_type(events, "dnd2024.action.used")
+    assert [row["action_id"] for row in used] == ["spellcasting"]
+    assert not _of_type(events, "dnd2024.action.spent")
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    assert economy["action"] == 0
+    spent = _of_type(events, "dnd2024.attack.spent")
+    assert spent and spent[0]["attacks_per_action"] == 2
+
+
+def test_a_cast_part_for_an_unautomated_spell_is_refused() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _cast_multiattack_enemy(
+        [{"spell": "ice_knife"}], spell_id="ice_knife",
+    ))
+
+    resolved = _resolve_multiattack(engine, instance, choice="replace_with_cast")
+
+    assert resolved["ok"] is False
+    assert "not deterministically automated" in resolved["error"]
+
+
+def test_cast_part_geometry_reaches_the_spell_gate() -> None:
+    """施法几何字段转发到法术校验：非区域法术收到 placement 字段必须被拒。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _cast_multiattack_enemy([{"spell": "guiding_bolt"}]))
+
+    resolved = _resolve_multiattack(
+        engine, instance, choice="replace_with_cast",
+        target_ids=["player:gm"], extra={"direction_deg": 0},
+    )
+
+    assert resolved["ok"] is False
+    assert "only area spells take a placement" in resolved["error"]
+
+
+def test_an_exhausted_cast_allowance_skips_the_part_and_hides_the_branch() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _cast_multiattack_enemy([
+        {"spell": "guiding_bolt", "usage_limits": {"per_day": 1}},
+    ]))
+
+    _multiattack(
+        engine, instance, choice="replace_with_cast",
+        rolls=[15, 1, 15, 1, 15, 1, 1, 1, 1],
+    )
+    usage = ruleset_runtime.state(instance)["combat"]["enemies"]["beast-1"]["usage"]
+    assert usage["spellcasting:guiding_bolt"] == {"used": 1, "available": False}
+
+    _next_turn(engine, instance, "enemy:beast-1")
+    options = engine.available_intents(instance, "gm")
+    multi = next(
+        row for row in options
+        if row.get("type") == "multiattack" and row.get("action_id") == "multiattack-0"
+    )
+    assert multi["choice_ids"] == ["attacks_only", "replace_with_cast"]
+    assert multi["unavailable_choice_ids"] == ["replace_with_cast"]
+
+    events = _multiattack(
+        engine, instance, choice="replace_with_cast", intent_id="multi-2",
+        rolls=[15, 1, 15, 1],
+    )
+    skipped = _of_type(events, "dnd2024.multiattack.part_skipped")
+    assert skipped and skipped[0]["reason"] == "usage_exhausted"
+    assert not [r for r in _of_type(events, "check.resolved") if r["kind"] == "spell_attack"]
+    assert len([r for r in _of_type(events, "check.resolved") if r["kind"] == "attack"]) == 2
+
+
+def test_a_self_scoped_cast_part_is_not_truncated_for_its_empty_target_list() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _cast_multiattack_enemy(
+        [{"spell": "false_life", "target_scope": "self"}], spell_id="false_life",
+    ))
+
+    events = _multiattack(
+        engine, instance, choice="replace_with_cast",
+        rolls=[15, 1, 15, 1, 1, 1, 1, 1, 1],
+    )
+
+    assert not _of_type(events, "dnd2024.multiattack.truncated")
+    assert [row["action_id"] for row in _of_type(events, "dnd2024.action.used")] == [
+        "spellcasting",
+    ]
+    temp_hp = [
+        row for row in _of_type(events, "resource.changed")
+        if row.get("resource") == "temp_hp" and row.get("target_id") == "enemy:beast-1"
+    ]
+    assert temp_hp, "false life should land on the caster"
+
+
+def test_a_placed_area_cast_part_does_not_need_target_ids() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _cast_multiattack_enemy(
+        [{"spell": "shatter"}], spell_id="shatter",
+    ))
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["position_mode"] = "grid"
+    combat["board"] = {
+        "id": "scene:test", "width": 12, "height": 9, "cell_size": 5,
+        "distance_metric": "dnd2024", "walls": [],
+    }
+    combat["spatial_position"] = {
+        "player:gm": {"x": 7, "y": 6, "footprint": {"w": 1, "h": 1}},
+        "enemy:beast-1": {"x": 8, "y": 6, "footprint": {"w": 2, "h": 2}},
+    }
+
+    events = _multiattack(
+        engine, instance, choice="replace_with_cast",
+        rolls=[15, 1, 15, 1, 1, 1, 1, 1, 1],
+        extra={"area_origin": {"x": 7, "y": 6}},
+    )
+
+    assert not _of_type(events, "dnd2024.multiattack.truncated")
+    saves = [
+        row for row in _of_type(events, "check.resolved")
+        if row.get("kind") == "saving_throw" and row.get("actor_id") == "player:gm"
+    ]
+    assert saves, "shatter should settle the creature inside the placed sphere"
+
+
+def test_cast_part_declarations_fail_closed() -> None:
+    from src.rulesets.dnd2024.combat.primitives import CombatIntentError
+    from src.rulesets.dnd2024.combat.validation_multiattack import validate_multiattack_action
+
+    spellcaster = {
+        "id": "spellcasting", "kind": "spellcasting",
+        "spells": [{"spell": "guiding_bolt"}],
+    }
+
+    def declaration(part: dict) -> dict:
+        return {
+            "id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+            "choice": [
+                {"label": "attacks_only", "parts": [{"attack_id": "rend-0", "count": 3}]},
+                {"label": "replace_with_cast", "parts": [
+                    {"attack_id": "rend-0", "count": 2}, part,
+                ]},
+            ],
+        }
+
+    validate_multiattack_action(
+        declaration({
+            "action_id": "spellcasting", "spell_id": "guiding_bolt",
+            "slot_level": 2, "count": 1,
+        }),
+        "enemy", {"rend-0"}, {},
+        spellcasters={"spellcasting": spellcaster},
+    )
+    for bad in (
+        {"action_id": "spellcasting", "spell_id": "guiding_bolt", "count": 2},
+        {"action_id": "spellcasting", "spell_id": "guiding_bolt", "count": 1, "slot_level": 0},
+        {"action_id": "spellcasting", "spell_id": "guiding_bolt", "count": 1, "slot_level": True},
+        {"action_id": "spellcasting", "spell_id": "acid_arrow", "count": 1},
+        {"action_id": "other", "spell_id": "guiding_bolt", "count": 1},
+        {"action_id": "spellcasting", "count": 1},
+        {"action_id": "save-0", "slot_level": 2, "count": 1},
+        {"attack_id": "rend-0", "spell_id": "guiding_bolt", "count": 1},
+    ):
+        with pytest.raises(CombatIntentError):
+            validate_multiattack_action(
+                declaration(bad), "enemy", {"rend-0"},
+                {"save-0": {"id": "save-0", "kind": "save_action"}},
+                spellcasters={"spellcasting": spellcaster},
+            )

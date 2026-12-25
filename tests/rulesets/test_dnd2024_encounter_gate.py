@@ -274,10 +274,12 @@ def test_a_cr_with_no_catalog_peer_is_refused_and_the_ceiling_says_so() -> None:
 
     pricing = _party()
     limits = temporary_encounter_budget(pricing)
-    assert limits["max_cr"] == 5, "队伍上限是 3+5，但目录只到 CR 5：核对到哪，上限到哪"
+    # 队伍上限是 3+5；S0-MM14 C2 把目录扫到 CR 24（Ancient Red Dragon），
+    # 所以上限现在由队伍决定是 8，而不是被目录截在 5。
+    assert limits["max_cr"] == 8
 
     veteran = {
-        "cr": "6", "hp": 500, "armor_class": 25,
+        "cr": "25", "hp": 500, "armor_class": 25,
         "attacks": [{"attack_bonus": 15, "damage": "4d12+40"}],
     }
     with pytest.raises(ValueError, match="没有样本"):
@@ -338,12 +340,14 @@ def test_the_temporary_encounter_messages_follow_the_request_language() -> None:
     assert _temporary_prompt("ja").startswith("You are"), "社区语言缺文案时回落英文"
 
     pricing = _party()
+    # CR 6 现在有目录样本（Chimera / Wyvern / Young Brass）；改由 HP 与所报 CR
+    # 不符触发拒绝，同样能验证提示语言跟随请求语言。
     veteran = _draft("4d12+40", cr="6", hp=500)
-    with pytest.raises(ValueError, match="没有样本"):
+    with pytest.raises(ValueError, match="生命值"):
         validate_final_temporary_enemies(pricing, [veteran])
     token = set_request_language("en")
     try:
-        with pytest.raises(ValueError, match="no sample"):
+        with pytest.raises(ValueError, match="hit points"):
             validate_final_temporary_enemies(pricing, [veteran])
     finally:
         reset_request_language(token)

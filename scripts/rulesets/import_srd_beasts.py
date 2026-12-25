@@ -40,8 +40,8 @@ import urllib.request
 from pathlib import Path
 
 BASE = "https://api.open5e.com/v2/creatures/"
-#: 收进来的最高 CR（S0-MM4；MC-S0 提到 5，覆盖已入库的 CR 5 条目）。
-DEFAULT_CR_MAX = 5.0
+#: 收进来的最高 CR（S0-MM4；MC-S0 提到 5；S0-MM14 C2 提到 30，全量入账）。
+DEFAULT_CR_MAX = 30.0
 CR_MAX = DEFAULT_CR_MAX
 #: 已经交付过的那一档：这一档的条目即使有缺口也留在 ``entries`` 里
 #: （删既有内容是独立决定），缺口记进 ``incomplete``。
@@ -92,7 +92,7 @@ def fetch_all(opener: urllib.request.OpenerDirector) -> list[dict]:
     # API 的 ``cr__lte`` 没有生效（实测返回 CR 0–8），所以过滤放在本地，
     # 与 equipment 导入踩到的"查询参数不生效"是同一类问题。
     # 收的是 **CR 上限以内的全部生物**，不只是 Beast：目录按类型可筛，不必靠
-    # "只导野兽"来自我限制。上限是 ``CR_MAX``，默认 4（S0-MM4）。
+    # 上限是 ``CR_MAX``（S0-MM4 引入；S0-MM14 C2 提到 30，全 CR 入账）。
     return [
         record for record in records
         if float(record.get("challenge_rating") or 0) <= CR_MAX
@@ -579,16 +579,21 @@ def _parse_whole_group_or(
     }
 
 
-#: A/B 类引用动作的两种写法。"uses X"（固定附加）与
-#: "replace one attack with a use of X"（可替换）。
+#: "and uses X"（固定附加，"makes two Claw attacks and uses Roar"）。
 _USES_ACTION_RE = re.compile(r"\band uses? (?P<name>[A-Z][A-Za-z' -]*?)(?: twice)?(?: if available)?[.,]")
-_REPLACE_ACTION_RE = re.compile(
-    r"replace (?P<count>one|two|any) attacks? with a use of (?P<name>[A-Z][A-Za-z' -]*?)(?: if available)?[.,]"
+#: S0-MM14 C2：替换句——"It can replace one/two attacks with ..." 或指名
+#: "replace the Claw attack with ..."（Chimera）。替换项可以是动作、固定施法或攻击。
+_REPLACE_CLAUSE_RE = re.compile(
+    r"It can replace "
+    r"(?:(?:the (?P<named>[A-Z][A-Za-z' -]*?) attack)|(?P<count>one|two|any) attacks?)"
+    r" with (?P<what>.+?)\.\s*$",
+    re.DOTALL,
 )
-#: 指名替换："replace **the Claw** attack with a use of Fire Breath"（Chimera）。
-_REPLACE_NAMED_RE = re.compile(
-    r"replace the (?P<attack>[A-Z][A-Za-z' -]*?) attack with a use of "
-    r"(?P<name>[A-Z][A-Za-z' -]*?)(?: if available)?[.,]"
+_REPLACE_PAIR_RE = re.compile(r"^\(A\) (?P<a>.+?) or \(B\) (?P<b>.+)$")
+_REPLACE_ATTACK_RE = re.compile(r"^an? (?P<name>[A-Z][A-Za-z' -]*?) attack$")
+_SPELLCAST_OPTION_RE = re.compile(
+    r"^Spellcasting to cast (?P<spell>[A-Z][A-Za-z' -]*?)"
+    r"(?:\s*\(level (?P<level>\d+) version\))?$"
 )
 
 
@@ -602,6 +607,17 @@ def _save_action_declaration(actions: list[dict], name: str) -> dict | None:
     return None
 
 
+def _spellcasting_declaration(actions: list[dict]) -> dict | None:
+    """The creature's primary Spellcasting declaration (replacement casts use it)."""
+
+    for action in actions:
+        if str(action.get("kind") or "") != "spellcasting":
+            continue
+        if str(action.get("id") or "") == "spellcasting":
+            return action
+        if str(action.get("name") or "").strip().lower() == "spellcasting":
+            return action
+    return None
 
 
 def _action_changes_the_target(declaration: dict) -> bool:
@@ -618,27 +634,16 @@ def _action_changes_the_target(declaration: dict) -> bool:
 def multiattack_gap(action: dict, actions: list[dict]) -> str:
     """Why a Multiattack that mentions an action cannot be expressed, if it can't.
 
-    引擎对两种顺序明确不接（见 `combat/validation.py`）：区域动作当 part 时
-    只有一个目标；动作施加条件后又打攻击时，后续攻击看不到那个条件。这里给出
-    可读的原因，账本上才不会只剩一个 "Multiattack"。
+    引擎明确不接"动作施加条件后又打攻击"的顺序（见 `combat/validation.py`：
+    后续攻击读的是批前快照）。这里给出可读的原因，账本上才不会只剩一个
+    "Multiattack"。
     """
 
     text = str(action.get("desc") or "")
-    names = [
-        match.group("name") for match in _USES_ACTION_RE.finditer(text)
-    ] + [
-        match.group("name")
-        for match in _REPLACE_ACTION_RE.finditer(text)
-    ] + [
-        match.group("name")
-        for match in _REPLACE_NAMED_RE.finditer(text)
-    ]
-    for name in names:
-        declaration = _save_action_declaration(actions, name or "")
+    for match in _USES_ACTION_RE.finditer(text):
+        declaration = _save_action_declaration(actions, match.group("name") or "")
         if declaration is None:
             continue
-        if declaration.get("area") is not None:
-            return "area action"
         if _action_changes_the_target(declaration) and re.search(
             r"(?:and uses?|and it can)[^.]*?\.\s*\S", text,
         ):
@@ -696,94 +701,158 @@ def _parse_two_combo_or(action: dict, attacks: list[dict]) -> dict | None:
     }
 
 
+def _replacement_parts(
+    clause: re.Match, attacks: list[dict], actions: list[dict],
+) -> list[tuple[str, dict]] | None:
+    """One replacement clause as ``[(kind, part), ...]`` or ``None`` (gap).
+
+    ``(A) X or (B) Y`` yields two alternatives; every alternative must resolve
+    (unknown spell, unresolved action or unparsed breath fails the whole line).
+    """
+
+    what = clause.group("what").strip()
+    if what.lower().endswith(" if available"):
+        what = what[: -len(" if available")].strip()
+    if what.startswith("a use of "):
+        what = what[len("a use of "):].strip()
+    pair = _REPLACE_PAIR_RE.fullmatch(what)
+    options = [pair.group("a").strip(), pair.group("b").strip()] if pair else [what]
+    if any(not option for option in options):
+        return None
+    resolved: list[tuple[str, dict]] = []
+    for option in options:
+        if option.lower().endswith(" if available"):
+            option = option[: -len(" if available")].strip()
+        # 拆分 (A)/(B) 之后每一项都要各自剥掉句首的 "a use of "：单个
+        # 替换项在拆对之前已经剥过，成对写法里的第二项还没有。
+        if option.startswith("a use of "):
+            option = option[len("a use of "):].strip()
+        if not option:
+            return None
+        cast = _SPELLCAST_OPTION_RE.fullmatch(option)
+        if cast is not None:
+            declaration = _spellcasting_declaration(actions)
+            if declaration is None:
+                return None
+            spell_id = _spell_id_from_name(cast.group("spell"))
+            if spell_id not in _spell_ids():
+                return None
+            listed = {
+                str(row.get("spell") or "")
+                for row in declaration.get("spells") or []
+                if isinstance(row, dict)
+            }
+            if spell_id not in listed:
+                return None
+            part: dict = {
+                "action_id": str(declaration.get("id") or ""),
+                "spell_id": spell_id, "count": 1,
+            }
+            if cast.group("level") is not None:
+                slot_level = int(cast.group("level"))
+                if not 1 <= slot_level <= 9:
+                    return None
+                part["slot_level"] = slot_level
+            resolved.append(("cast", part))
+            continue
+        attack = _REPLACE_ATTACK_RE.fullmatch(option)
+        if attack is not None:
+            attack_id = _resolve_attack_id(attacks, attack.group("name"))
+            if attack_id is None:
+                return None
+            resolved.append(("attack", {"attack_id": attack_id, "count": 1}))
+            continue
+        if option.startswith("Spellcasting"):
+            # "a use of Spellcasting" 没点名法术：读不出要放什么，整条留缺口。
+            return None
+        declaration = _save_action_declaration(actions, option)
+        if declaration is None:
+            return None
+        resolved.append((
+            "action",
+            {"action_id": str(declaration.get("id") or ""), "count": 1},
+        ))
+    return resolved
+
+
+def _drop_named_attack_part(
+    parts: list[dict], attack_id: str | None,
+) -> list[dict] | None:
+    """Take one count off the attack part named by "replace the X attack"."""
+
+    if attack_id is None:
+        return None
+    reduced: list[dict] = []
+    dropped = False
+    for part in parts:
+        count = int(part["count"])
+        if not dropped and part.get("attack_id") == attack_id and count > 0:
+            count -= 1
+            dropped = True
+        if count > 0:
+            reduced.append({**part, "count": count})
+    return reduced if dropped else None
+
+
 def _parse_action_part(
     action: dict, attacks: list[dict], actions: list[dict],
 ) -> dict | None:
-    """S0-MM8f 的 A 类与 B 类：把一个 save_action 作为 part。
+    """S0-MM8f 的 A 类与 B 类，以及 S0-MM14 C2 的替换形态。
 
     * A ``"makes two Pincer attacks and uses Paralyzing Tentacles"`` →
       ``combo`` 里直接多一个 action part（固定附加，不占攻击位）；
-    * B ``"makes three Spear attacks. It can replace one attack with a use of
-      Shield Bash"`` → ``choice`` 两分支：不替换 / 少一次攻击 + 一个 action part。
+    * B ``"makes three Spear attacks. It can replace one attack with ..."`` →
+      ``choice`` 分支：不替换 / 少几次攻击 + 替换项。替换项可以是本生物的
+      ``save_action``（含区域动作）、固定施法（Spellcasting 动作 + 法术），或
+      另一记攻击；``(A) X or (B) Y`` 拆成两个替换分支。
 
-    动作名解析不到本生物已映射的 ``save_action`` 时整条不解析——把没落地的
-    动作塞进 part，等于宣称一个引擎执行不了的动作。
+    任何引用解析不到本生物已映射的声明时整条不解析——把没落地的动作塞进
+    part，等于宣称一个引擎执行不了的动作。
     """
 
     text = str(action.get("desc") or "")
-    named = _REPLACE_NAMED_RE.search(text)
-    if named is not None:
-        declaration = _save_action_declaration(actions, named.group("name"))
-        if declaration is None or declaration.get("area") is not None:
-            # 引用不到的动作不能宣称落地；区域动作当 part 时只有一个目标，
-            # 打不出它的范围，同样整条不解析。
+    clause = _REPLACE_CLAUSE_RE.search(text)
+    if clause is not None:
+        if clause.group("named") is None and clause.group("count") == "any":
+            # "replace any attacks" 没有可安全表达的次数：不能把 any 静默当成
+            # 两次（那会凭空多扣一次攻击），宁可走 unmapped fail-closed。
             return None
-        action_id = str(declaration.get("id") or "")
+        options = _replacement_parts(clause, attacks, actions)
         base = _parse_attack_sequence(action, attacks)
-        if base is None:
+        if options is None or base is None:
             return None
-        target_attack = _resolve_attack_id(attacks, named.group("attack"))
-        reduced = None
-        if target_attack is not None:
-            reduced = [
-                {**part, "count": int(part["count"]) - 1} if part.get("attack_id") == target_attack
-                else part
-                for part in base
-            ]
-            if any(int(part["count"]) < 0 for part in reduced):
-                reduced = None
-            else:
-                reduced = [part for part in reduced if int(part["count"]) > 0]
+        if clause.group("named") is not None:
+            reduced = _drop_named_attack_part(
+                base, _resolve_attack_id(attacks, clause.group("named")),
+            )
+        else:
+            spent = 2 if clause.group("count") == "two" else 1
+            reduced = _drop_attack_part(base, attacks, spent)
         if reduced is None:
             return None
+        branches = [{"label": "attacks_only", "parts": base}]
+        if len(options) == 1:
+            kind, part = options[0]
+            label = {
+                "attack": "replace_with_attack",
+                "cast": "replace_with_cast",
+                "action": "replace_with_action",
+            }[kind]
+            branches.append({"label": label, "parts": [*reduced, part]})
+        else:
+            for letter, (_kind, part) in zip(("a", "b"), options):
+                branches.append({"label": f"replace_{letter}", "parts": [*reduced, part]})
         return {
             "id": str(action.get("id") or "multiattack-0"),
             "name": str(action.get("name") or "Multiattack"),
             "kind": "multiattack",
-            "choice": [
-                {"label": "attacks_only", "parts": base},
-                {"label": "replace_with_action", "parts": [
-                    *reduced, {"action_id": action_id, "count": 1},
-                ]},
-            ],
-        }
-    replaced = _REPLACE_ACTION_RE.search(text)
-    if replaced is not None:
-        declaration = _save_action_declaration(actions, replaced.group("name"))
-        if declaration is None or declaration.get("area") is not None:
-            # 引用不到的动作不能宣称落地；区域动作当 part 时只有一个目标。
-            return None
-        # "replace any attacks" 没有可安全表达的次数：不能把 any 静默当成
-        # 两次（那会凭空多扣一次攻击），宁可走 unmapped fail-closed。
-        if replaced.group("count") == "any":
-            return None
-        action_id = str(declaration.get("id") or "")
-        base = _parse_attack_sequence(action, attacks)
-        if base is None:
-            return None
-        spent = 1 if replaced.group("count") == "one" else 2
-        reduced = _drop_attack_part(base, attacks, spent)
-        if reduced is None:
-            return None
-        return {
-            "id": str(action.get("id") or "multiattack-0"),
-            "name": str(action.get("name") or "Multiattack"),
-            "kind": "multiattack",
-            "choice": [
-                {"label": "attacks_only", "parts": base},
-                {"label": "replace_with_action", "parts": [
-                    *reduced, {"action_id": action_id, "count": 1},
-                ]},
-            ],
+            "choice": branches,
         }
     used = _USES_ACTION_RE.search(text)
     if used is None:
         return None
     declaration = _save_action_declaration(actions, used.group("name"))
     if declaration is None:
-        return None
-    if declaration.get("area") is not None:
-        # 区域动作当 part 时只能打一个目标：宁可不导入。
         return None
     action_id = str(declaration.get("id") or "")
     base = _parse_attack_sequence(action, attacks)
@@ -1490,6 +1559,7 @@ def map_actions(
 
     by_index: dict[int, dict] = {}
     save_actions: list[dict] = []
+    spellcasting_actions: list[dict] = []
     form_actions: list[dict] = []
     move_actions: list[dict] = []
     convert_actions: list[dict] = []
@@ -1514,10 +1584,12 @@ def map_actions(
             parsed_spellcasting = parse_spellcasting_action(action)
             if parsed_spellcasting is not None:
                 by_index[index] = parsed_spellcasting
+                spellcasting_actions.append(parsed_spellcasting)
             continue
         named_spellcasting = parse_named_spellcasting_action(action, primary_spellcasting)
         if named_spellcasting is not None:
             by_index[index] = named_spellcasting
+            spellcasting_actions.append(named_spellcasting)
             continue
         if action_type == "BONUS_ACTION":
             # 形态优先：Shape-Shift 的正文里没有豁免，不会被误判成存档动作，
@@ -1561,7 +1633,9 @@ def map_actions(
             continue
         if str(action.get("name") or "").strip().lower() != "multiattack":
             continue
-        parsed = parse_multiattack(action, attacks, save_actions)
+        parsed = parse_multiattack(
+            action, attacks, [*save_actions, *spellcasting_actions],
+        )
         if parsed is not None:
             by_index[index] = parsed
     # 输出按档案里的声明顺序，不按"先动作后连击"：顺序也是数据的一部分，
@@ -2941,7 +3015,7 @@ def main() -> int:
     global CR_MAX
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--max-cr", type=float, default=CR_MAX,
-                        help="highest challenge rating to import (default 5)")
+                        help="highest challenge rating to import (default 30)")
     CR_MAX = parser.parse_args().max_cr
     records = fetch_all(opener)
     monsters: list[dict] = []

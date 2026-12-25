@@ -80,6 +80,7 @@ from .spell_healing import (
     automatic_power_word_heal_intent,
 )
 from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
+from .multiattack_parts import multiattack_part_usage_keys
 from .visibility import gm_pending_decisions, public_pending_decisions
 
 logger = logging.getLogger(__name__)
@@ -658,12 +659,10 @@ class CombatAvailabilityMixin:
                         for row in choices
                         if isinstance(row, dict)
                         and any(
-                            str(part.get("action_id") or "")
-                            and not self._action_usage(
-                                actor, str(part["action_id"]),
-                            )["available"]
+                            not self._action_usage(actor, key)["available"]
                             for part in row.get("parts") or []
                             if isinstance(part, dict)
+                            for key in multiattack_part_usage_keys(part)
                         )
                     ]
                     if blocked:

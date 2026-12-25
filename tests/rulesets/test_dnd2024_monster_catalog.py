@@ -59,13 +59,14 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     # 135 只 CR 0–1（S0-MM2 的全部）+ 50 只 CR 2–4
     # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10B/MM10C/MM11A + MC-S0 的 druid
     # + S0-MM13 的 6 只 + S0-MM14 的 Bronze/Silver 雏龙 2 只）+ 10 只 CR 5
-    # （S0-MM7/MM8a/MM8f/MM11A + S0-MM13 的 3 只 + 并集后转正的 unicorn）。
+    # （S0-MM7/MM8a/MM8f/MM11A + S0-MM13 的 3 只 + 并集后转正的 unicorn）
+    # = 195 只 CR<=5；S0-MM14 C2 把 CR_MAX 提到 30 后再收 39 只 CR 6–24。
     # 只收零缺口的条目。
-    assert len(entries) == 195
+    assert len(entries) == 234
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
-    assert high and all(float(cr_value(entry["cr"])) <= 5 for entry in high)
+    assert len(high) == 99
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
         # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
@@ -73,6 +74,26 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
         "air-elemental", "earth-elemental", "giant-crocodile", "giant-shark",
         "gladiator", "hill-giant", "triceratops", "unicorn", "werebear", "xorn",
     }, five
+    beyond = {
+        entry["id"] for entry in entries
+        if float(cr_value(entry["cr"])) > 5
+    }
+    assert beyond == {
+        "adult-black-dragon", "adult-blue-dragon", "adult-brass-dragon",
+        "adult-bronze-dragon", "adult-copper-dragon", "adult-green-dragon",
+        "adult-red-dragon", "adult-silver-dragon", "adult-white-dragon",
+        "ancient-black-dragon", "ancient-blue-dragon", "ancient-brass-dragon",
+        "ancient-bronze-dragon", "ancient-copper-dragon", "ancient-green-dragon",
+        "ancient-red-dragon", "ancient-silver-dragon", "ancient-white-dragon",
+        "bone-devil", "chimera", "deva", "dragon-turtle", "drider",
+        "giant-ape", "ice-devil", "purple-worm", "spirit-naga", "stone-golem",
+        "tyrannosaurus-rex", "wyvern", "young-black-dragon", "young-blue-dragon",
+        "young-brass-dragon", "young-bronze-dragon", "young-copper-dragon",
+        "young-green-dragon", "young-red-dragon", "young-silver-dragon",
+        "young-white-dragon",
+    }, sorted(beyond)
+    assert "adult-gold-dragon" not in {entry["id"] for entry in entries}
+    assert "adult-gold-dragon" in catalog.skipped()
     kinds = {entry["creature_type"] for entry in entries}
     assert {"beast", "humanoid", "undead", "fiend", "dragon"} <= kinds
 
@@ -116,9 +137,15 @@ def test_the_gap_tables_name_what_each_entry_is_missing(catalog) -> None:
         )
     }
     assert spellcasters == {
-        "cultist-fanatic", "druid", "dryad", "dust-mephit", "giant-owl",
-        "ice-mephit", "imp", "priest", "priest-acolyte", "quasit", "sprite",
-        "unicorn",
+        "adult-black-dragon", "adult-blue-dragon", "adult-brass-dragon",
+        "adult-bronze-dragon", "adult-copper-dragon", "adult-green-dragon",
+        "adult-red-dragon", "adult-silver-dragon", "ancient-black-dragon",
+        "ancient-blue-dragon", "ancient-brass-dragon", "ancient-bronze-dragon",
+        "ancient-copper-dragon", "ancient-green-dragon", "ancient-red-dragon",
+        "ancient-silver-dragon", "cultist-fanatic", "deva", "drider", "druid",
+        "dryad", "dust-mephit", "giant-owl", "ice-devil", "ice-mephit", "imp",
+        "priest", "priest-acolyte", "quasit", "spirit-naga", "sprite",
+        "stone-golem", "unicorn",
     }
     # 两张表互斥，且与 entries 的关系是结构性的，不是数字巧合。
     assert not set(incomplete) & set(skipped)
@@ -265,7 +292,7 @@ def test_s0mm8b_the_defence_column_is_carried_through(catalog) -> None:
         entry["id"]: entry["condition_immunities"]
         for entry in catalog.all() if entry.get("condition_immunities")
     }
-    assert len(immune) == 27
+    assert len(immune) == 34
     assert immune["ghoul"] == ["charmed", "exhaustion", "poisoned"]
     # 收的只能是 15 个标准条件码；"cannot be surprised" 这类不是条件。
     canonical = {
@@ -564,3 +591,38 @@ def test_constrictors_declare_printed_range_and_sight(payload: dict) -> None:
         constrict = next(action for action in rows[name]["actions"] if action["name"] == "Constrict")
         assert constrict["range_ft"] == range_ft
         assert constrict["requires_sight"] is True
+
+
+def test_s0mm14_c2_dragon_replacements_are_declared_in_the_catalog(catalog) -> None:
+    """S0-MM14 C2：重生成后的目录里，替换分支是声明的一部分。"""
+
+    by_id = {entry["id"]: entry for entry in catalog.all()}
+
+    def branches(monster_id: str) -> dict[str, list[dict]]:
+        row = next(
+            act for act in by_id[monster_id]["actions"]
+            if act["kind"] == "multiattack"
+        )
+        return {branch["label"]: branch["parts"] for branch in row["choice"]}
+
+    assert branches("adult-red-dragon")["replace_with_cast"][-1] == {
+        "action_id": "spellcasting", "spell_id": "scorching_ray", "count": 1,
+    }
+    assert branches("ancient-red-dragon")["replace_with_cast"][-1]["slot_level"] == 3
+    brass = branches("adult-brass-dragon")
+    assert set(brass) == {"attacks_only", "replace_a", "replace_b"}
+    assert brass["replace_a"][-1] == {"action_id": "save-1", "count": 1}
+    assert brass["replace_b"][-1]["spell_id"] == "scorching_ray"
+    assert branches("dragon-turtle")["replace_with_attack"] == [
+        {"attack_id": "bite-0", "count": 2},
+        {"attack_id": "tail-0", "count": 1},
+    ]
+    assert branches("young-brass-dragon")["replace_with_action"] == [
+        {"attack_id": "rend-0", "count": 1},
+        {"action_id": "save-1", "count": 1},
+    ]
+    silver = branches("adult-silver-dragon")
+    assert silver["replace_b"][-1] == {
+        "action_id": "spellcasting", "spell_id": "ice_knife", "count": 1,
+    }
+    assert "Multiattack" in catalog.skipped()["adult-gold-dragon"]

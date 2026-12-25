@@ -17,9 +17,17 @@ from ..features.attack_declarations import (
     declaration_value, unarmed_option, validate_cunning_strike, validate_uses,
     validate_weapon_selection,
 )
+from .multiattack_parts import (
+    multiattack_action_targets,
+    multiattack_cast_targets,
+    multiattack_scope,
+)
+from .spellcasting_intent import (
+    SPELLCASTING_CAST_PAYLOAD_KEYS,
+    spellcasting_cast_payload,
+)
 from .primitives import (
     CombatIntentError,
-    save_action_target_size_error,
     size_at_most_step,
     two_handed_weapon_refs,
     weapon_attack_is_ranged,
@@ -63,6 +71,8 @@ class CombatValidationAttackMixin:
             ...
         _validate_sacred_weapon: Any
         _validate_pact_weapon_damage: Any
+        _validate_save_action_payload: Any
+        _validate_enemy_spell_profile: Any
         _declared_action: Any
         _multiattack_parts: Any
         _attack_check_mode: Any
@@ -675,12 +685,12 @@ class CombatValidationAttackMixin:
         # 字段闭集：`second_target_of` 是 Horde Breaker 的免费第二击通道，
         # 让它出现在 Multiattack 上等于白送一次动作；其余字段（换手、双手、
         # Lucky）都只属于玩家武器意图。
-        if set(intent) - {
+        if set(intent) - ({
             "intent_id", "type", "expected_version", "submitted_by", "actor_id",
             "target_id", "action_id", "choice",
             # S0-MM5：池形状按声明的顺序结算，所以 `sequence` 只属于这一形状。
             "sequence",
-        }:
+        } | set(SPELLCASTING_CAST_PAYLOAD_KEYS)):
             raise CombatIntentError("multiattack intent has unknown field(s)")
         action = self._declared_action(actor, intent)
         if action is None:
@@ -688,20 +698,36 @@ class CombatValidationAttackMixin:
         parts = self._multiattack_parts(actor, action, intent)
         if not parts:
             raise CombatIntentError("multiattack resolves to no attack")
+        # S0-MM14 C2：替换项（区域豁免 / 施法）自带目标与几何；`target_id` 仍是
+        # 攻击目标。没带替换项的分支收到这些字段等于静默忽略，直接拒绝。
+        scope = multiattack_scope(intent)
+        if scope and not any(kind in {"action", "cast"} for kind, _, _ in parts):
+            raise CombatIntentError("multiattack intent has unknown field(s)")
+        if scope and not any(kind == "cast" for kind, _, _ in parts) and (
+            set(scope) - {"target_ids"}
+        ):
+            raise CombatIntentError("multiattack intent has unknown field(s)")
         distance = self._distance(combat, str(actor["actor_id"]), target_id)
         for kind, payload, _count in parts:
-            if kind != "attack":
-                # 存档型动作的选谁前提：体型、以及印在目标句里的距离/可见性。
-                # Multiattack 是另一条入口，只在校验独立 save_action 时判，
-                # 巨蛇就能把界外或看不见的生物缠住（S0-MM10B）。
-                size_error = save_action_target_size_error(payload, target, str(target_id))
-                if size_error:
-                    raise CombatIntentError(f"{size_error} in this Multiattack")
-                space_error = self._save_action_space_error(
-                    instance, combat, payload, actor, target, str(target_id),
+            if kind == "action":
+                # 存档型动作的选谁前提（体型/距离/可见性）与多目标区域都走
+                # 独立 save_action 的同一份检查（S0-MM10B / C2）。
+                self._validate_save_action_payload(
+                    instance, combat, payload, actor,
+                    {"target_ids": multiattack_action_targets(scope, target_id)},
+                    allowed_keys={"target_ids"}, label="multiattack",
                 )
-                if space_error:
-                    raise CombatIntentError(f"{space_error} in this Multiattack")
+                continue
+            if kind == "cast":
+                targets = multiattack_cast_targets(scope, target_id, payload["entry"])
+                sub = spellcasting_cast_payload(scope)
+                sub["target_ids"] = targets
+                self._validate_enemy_spell_profile(
+                    instance, combat, actor, sub,
+                    spell_ref=f"spell:{payload['spell_id']}",
+                    spell_id=str(payload["spell_id"]),
+                    action=payload["action"], entry=payload["entry"],
+                )
                 continue
             long_range = int(payload.get("long_range") or payload.get("range", 5))
             if distance > long_range:
