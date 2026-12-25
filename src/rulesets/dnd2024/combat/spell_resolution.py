@@ -696,15 +696,12 @@ class CombatSpellResolutionMixin:
             if entry is None:
                 raise CombatIntentError("spell is not deterministically automated yet")
             from ..field.adjudications import adjudication_id_for, adjudication_target_ids
-
+            slot = int(intent.get("slot_level", spell["level"]) or 0)
+            aid = adjudication_id_for(str(intent.get("intent_id") or ""), spell_ref)
             return combat_adjudication_spell_events(
                 self, instance, combat, intent, actor, spell_ref=spell_ref,
-                spell=spell, entry=entry,
-                slot_level=int(intent.get("slot_level", spell["level"]) or 0),
-                target_ids=adjudication_target_ids(intent),
-                adjudication_id=adjudication_id_for(
-                    str(intent.get("intent_id") or ""), spell_ref,
-                ),
+                spell=spell, entry=entry, slot_level=slot,
+                target_ids=adjudication_target_ids(intent), adjudication_id=aid,
             )
         # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)
