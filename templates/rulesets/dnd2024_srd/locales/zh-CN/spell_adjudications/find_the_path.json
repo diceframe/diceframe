@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "find_the_path"
+  },
+  "fields": {
+    "hint": "施法者说出目的地。在其专注期间（至多 1 日），给出最直接的物理路线：距离与方向，以及遇岔路时哪条最直接。若目的地在另一位面、不断移动或描述不够具体，法术失效。"
+  }
+}

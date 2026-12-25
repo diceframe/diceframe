@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "commune_with_nature"
+  },
+  "fields": {
+    "hint": "给出至多三条周边自然信息：户外 3 里内，洞穴与天然地下 300 尺内；被建筑覆盖的区域无效。从聚居地、位面传送门、CR 10+ 的天族/妖精/邪魔/元素/亡灵位置、最广布的植物或矿物或动物、水体中选择。"
+  }
+}

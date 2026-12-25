@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "species",
   "creature_type": "humanoid",
-  "automation_level": "guided",
+  "automation_level": "deterministic",
   "id": "halfling",
   "size_options": [
     "small"
@@ -18,7 +18,7 @@
     {
       "id": "halfling_nimbleness",
       "source_ref": "srd-5.2.1:p86:halfling",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "luck",
@@ -28,7 +28,7 @@
     {
       "id": "naturally_stealthy",
       "source_ref": "srd-5.2.1:p86:halfling",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     }
   ],
   "trait_rules": [
@@ -44,12 +44,32 @@
       ]
     },
     {
+      "id": "halfling_nimbleness",
+      "trait_id": "halfling_nimbleness",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "creature_space_passage"
+        }
+      ]
+    },
+    {
       "id": "luck",
       "trait_id": "luck",
       "trigger": "d20_test",
       "effects": [
         {
           "kind": "reroll_natural_one"
+        }
+      ]
+    },
+    {
+      "id": "naturally_stealthy",
+      "trait_id": "naturally_stealthy",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "creature_obscurement"
         }
       ]
     }

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "commune"
+  },
+  "fields": {
+    "hint": "The caster contacts a deity or its agent. Answer up to three yes/no questions truthfully before the spell ends; questions beyond the deity's knowledge may get “unclear,” and misleading or unwelcome ones a short phrase. Track casts before a long rest: the second cast and each later one adds a cumulative 25% chance of no answer."
+  }
+}

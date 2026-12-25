@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "alarm"
+  },
+  "fields": {
+    "hint": "警报已设下。说明它保护的门窗或 20 尺立方区域、哪些生物不触发、警报是声音还是精神；触发时用答复说明。"
+  }
+}

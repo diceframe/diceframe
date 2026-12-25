@@ -293,9 +293,30 @@ def _reduce_concentration_started(
             instance["mark_expires_hours"] = int(event["mark_expires_hours"])
         if event.get("extended"):
             instance["extended"] = True
+        if event.get("adjudication_id"):
+            instance["adjudication_id"] = str(event["adjudication_id"])
         concentration_holder(canonical_actor_character(snapshot, kind, raw_id))[
             "concentration"
         ] = instance
+
+
+def _end_adjudication_long_effects(
+    character: dict[str, Any], adjudication_id: str,
+) -> None:
+    """Drop long effects an adjudication cast applied under concentration."""
+
+    effects = character.get("long_effects")
+    if not isinstance(effects, dict):
+        return
+    for effect_id, effect in list(effects.items()):
+        source = effect.get("source") if isinstance(effect, dict) else None
+        if (
+            isinstance(source, dict)
+            and str(source.get("adjudication_id") or "") == adjudication_id
+        ):
+            effects.pop(effect_id, None)
+    if not effects:
+        character.pop("long_effects", None)
 
 
 def _reduce_concentration_retargeted(
@@ -348,9 +369,12 @@ def _reduce_concentration_ended(
         if isinstance(enemy, dict):
             enemy["concentration"] = None
     elif kind in {"player", "companion"}:
-        concentration_holder(canonical_actor_character(snapshot, kind, raw_id))[
-            "concentration"
-        ] = None
+        character = canonical_actor_character(snapshot, kind, raw_id)
+        holder = concentration_holder(character)
+        active = holder.get("concentration")
+        if isinstance(active, dict) and active.get("adjudication_id"):
+            _end_adjudication_long_effects(character, str(active["adjudication_id"]))
+        holder["concentration"] = None
     ctx.remove_concentration_conditions(snapshot, combat, owner)
     # 专注结束即回原形：形态的来源（`source_actor_id`）记在 active 上，所以
     # 回滚也在这里按来源扫一遍，而不是靠事件流再补一条（旧存档 / 多来源同批

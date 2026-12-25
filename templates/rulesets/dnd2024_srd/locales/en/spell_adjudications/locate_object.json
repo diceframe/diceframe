@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "locate_object"
+  },
+  "fields": {
+    "hint": "The caster names or describes a known object or a type of object (a specific object must have been seen within 30 feet before). If one is within 1,000 feet, state its direction and, if it moves, its direction of travel. Any lead, even a thin sheet, blocks it. Concentration up to 10 minutes."
+  }
+}

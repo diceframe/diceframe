@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "continual_flame",
+  "source_ref": "srd-5.2.1:p119:continual_flame",
+  "automation_level": "guided",
+  "spell": "continual_flame",
+  "hint": "The flame is permanent and the cast is paid. Check whether the caster actually has ruby dust worth 50+ GP, then reply with any correction or detail the table needs.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "scene.light_sources",
+      "target": "declared",
+      "id": "continual_flame",
+      "value": {
+        "radius_ft": 20,
+        "level": "bright",
+        "ref": "spell:continual_flame"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

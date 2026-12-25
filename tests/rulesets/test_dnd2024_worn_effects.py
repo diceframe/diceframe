@@ -44,12 +44,13 @@ def _worn_payload(attack=None, damage=None) -> dict:
         "save_bonus": 0,
         "resistance": {}, "immunity": {}, "condition_immunity": {},
         "set_ability": {},
+        "ability_bonus": {},
         "spell_bonus": {"attack": 0, "dc": 0},
         "advantage": {},
         "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
         "weapon_proficiency": {},
         "speed_grants": [], "difficult_terrain_immune": False,
-        "speed_reduction_immune": False,
+        "speed_reduction_immune": False, "weapon_riders": {},
     }
 
 # 盾牌 +1 是"单字段 ac_bonus 含魔法加值"的声明（3 = 普通盾牌 2 + 1）；RAW 里

@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -41,9 +42,9 @@ logger = logging.getLogger(__name__)
 
 WORN_MODES = frozenset({
     "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
-    "condition_immunity", "set_ability", "spell_bonus", "advantage",
-    "weapon_proficiency", "speed_grant", "difficult_terrain_immune",
-    "speed_reduction_immune",
+    "condition_immunity", "set_ability", "ability_bonus", "spell_bonus",
+    "advantage", "weapon_proficiency", "speed_grant",
+    "difficult_terrain_immune", "speed_reduction_immune",
 })
 # 每个 mode 的键集合必须**恰好**匹配：多一个键是写错的内容，不是可选扩展。
 WORN_MODE_KEYS: dict[str, frozenset[str]] = {
@@ -54,6 +55,9 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     "immunity": frozenset({"mode", "damage_type"}),
     "condition_immunity": frozenset({"mode", "conditions"}),
     "set_ability": frozenset({"mode", "ability", "score"}),
+    # IT-21：静态属性加值带上限（矮人腰带：体质 +2，至多 20）。``value`` 与
+    # ``maximum`` 都必填：缺上限会让加值无界，缺加值则是空声明。
+    "ability_bonus": frozenset({"mode", "ability", "value", "maximum"}),
     # 两轴必须都写：``dc: 0`` 是"这件物品不加 DC"的显式声明，不是缺省。
     # 允许"只写 attack"会让同一张表里出现两种省略约定。
     "spell_bonus": frozenset({"mode", "attack", "dc"}),
@@ -98,6 +102,10 @@ MAX_WORN_BONUS = 3
 # 上界 30 是 D&D 属性表的硬顶，"变为 31" 在任何官方物品里都不存在。
 MIN_SET_ABILITY = 1
 MAX_SET_ABILITY = 30
+# ``ability_bonus`` 的 value / maximum 都落在属性域 1..30：上限不是加值域，
+# 仍受 D&D 属性表硬顶约束。
+MIN_ABILITY_BONUS = 1
+MAX_ABILITY_BONUS = 30
 #: 属性词表直接复用 ``character.primitives``——它是叶子模块（不 import 任何
 #: ruleset 子包），所以这里不需要像伤害类型那样再拷一份加一致性测试。
 WORN_ABILITIES = frozenset(ABILITY_IDS)
@@ -130,6 +138,38 @@ def normalise_set_ability(ability: Any, score: Any, *, where: str) -> tuple[str,
     ):
         raise ValueError(f"{where}.score must be an integer between 1 and 30")
     return ability, score
+
+
+def normalise_ability_bonus(
+    ability: Any, value: Any, maximum: Any, *, where: str = "worn",
+) -> tuple[str, dict[str, int]]:
+    """Validate one ``worn[].mode = "ability_bonus"`` row and return its payload.
+
+    The row adds ``value`` to the current score and caps the result at
+    ``maximum``; it never lowers a score already above the cap.  Both numbers
+    use the 1..30 ability domain and are required: a missing cap would let the
+    bonus grow without the rule's "to a maximum of 20".
+    """
+
+    if not isinstance(ability, str) or ability not in WORN_ABILITIES:
+        raise ValueError(f"unknown ability: {ability!r}")
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not MIN_ABILITY_BONUS <= value <= MAX_ABILITY_BONUS
+    ):
+        raise ValueError(
+            f"{where}.value must be an integer between 1 and 30"
+        )
+    if (
+        isinstance(maximum, bool)
+        or not isinstance(maximum, int)
+        or not MIN_ABILITY_BONUS <= maximum <= MAX_ABILITY_BONUS
+    ):
+        raise ValueError(
+            f"{where}.maximum must be an integer between 1 and 30"
+        )
+    return ability, {"value": value, "maximum": maximum}
 
 
 def normalise_worn_speed_grant(
@@ -287,6 +327,12 @@ class WornEffects:
     #: 只记**参数**：同一个属性只有最高值生效，来源名没有消费者（worn 不产
     #: 事件），多存一个 ref 只会让"取高"与"先到先得"两套语义并存。
     set_ability: dict[str, int] = field(default_factory=dict)
+    #: ``ability -> [{"value", "maximum"}, ...]``（IT-21）：静态属性加值带上限。
+    #: 同一属性的多条声明**不叠加**，但谁"最优"取决于角色当前值：``+2 上限 20``
+    #: 与 ``+1 上限 22`` 在 CON 18 时分别给出 20 / 19，在 CON 20 时分别给出
+    #: 20 / 21。所以这里保留全部候选，由 :func:`effective_abilities` 按当前值
+    #: 逐条算结果再取最大——聚合阶段就删掉一条会按装备顺序产生错答案。
+    ability_bonus: dict[str, list[dict[str, int]]] = field(default_factory=dict)
     #: ``axis -> bonus``，两轴恒在（``{"attack": 0, "dc": 0}``）。与
     #: ``save_bonus`` 同类：平坦加值、逐轴求和。
     spell_bonus: dict[str, int] = field(
@@ -311,6 +357,10 @@ class WornEffects:
     #: 困难地形不额外耗移动（#169 自由行动戒指）与速度不会被削减。
     difficult_terrain_immune: bool = False
     speed_reduction_immune: bool = False
+    #: IT-20：武器命中/暴击附伤声明，按物品 ref 分桶。声明是"持握该武器时"
+    #: 的被动事实，所以和其余穿戴效果同走这一个投影；命中结算只读当前
+    #: 攻击武器那一桶，别把副手武器或背包里的同伴也算进来。
+    weapon_riders: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
     def as_payload(self) -> dict[str, Any]:
         """Every key, always -- consumers read ``.get()`` without probing."""
@@ -323,6 +373,10 @@ class WornEffects:
             "immunity": dict(self.immunity),
             "condition_immunity": dict(self.condition_immunity),
             "set_ability": dict(self.set_ability),
+            "ability_bonus": {
+                ability: [dict(bonus) for bonus in bonuses]
+                for ability, bonuses in self.ability_bonus.items()
+            },
             "spell_bonus": {
                 axis: int(self.spell_bonus.get(axis, 0)) for axis in SPELL_BONUS_AXES
             },
@@ -333,6 +387,9 @@ class WornEffects:
             "speed_grants": [dict(row) for row in self.speed_grants],
             "difficult_terrain_immune": bool(self.difficult_terrain_immune),
             "speed_reduction_immune": bool(self.speed_reduction_immune),
+            "weapon_riders": {
+                ref: deepcopy(rows) for ref, rows in self.weapon_riders.items()
+            },
         }
 
 
@@ -422,6 +479,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     immunity: dict[str, str] = {}
     condition_immunity: dict[str, str] = {}
     set_ability: dict[str, int] = {}
+    ability_bonus: dict[str, list[dict[str, int]]] = {}
     spell_bonus = {axis: 0 for axis in SPELL_BONUS_AXES}
     advantage: dict[str, str] = {}
     weapon_attack_bonus: dict[str, int] = {}
@@ -430,6 +488,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     speed_grants: list[dict[str, Any]] = []
     difficult_terrain_immune = False
     speed_reduction_immune = False
+    weapon_riders: dict[str, list[dict[str, Any]]] = {}
     save_bonus = 0
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
@@ -443,6 +502,16 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
             # 未同调 = 普通物品：整组跳过（与 ``derive_armor_class`` 对魔法加值
             # 的门控同一语义），不按 mode 分别判断。
             continue
+        declared_riders = item.get("weapon_riders")
+        if isinstance(declared_riders, list):
+            # 深拷贝：``save`` 是嵌套字典，浅拷贝会让投影与 bundle 缓存共享
+            # 同一份内层对象，任何一方的改写都会串到另一侧。
+            copied = [
+                deepcopy(dict(row)) for row in declared_riders
+                if isinstance(row, Mapping)
+            ]
+            if copied:
+                weapon_riders[ref] = copied
         rows = item.get("worn")
         if not isinstance(rows, list):
             continue
@@ -504,6 +573,17 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                 # 等价于 max()。两件同属性物品（护手 19 + 腰带 21）同时穿戴时
                 # 也只有最高的那个生效。
                 set_ability[ability] = max(set_ability.get(ability, 0), score)
+            elif mode == "ability_bonus":
+                try:
+                    ability, bonus = normalise_ability_bonus(
+                        row.get("ability"), row.get("value"),
+                        row.get("maximum"), where="worn",
+                    )
+                except ValueError:
+                    continue
+                # 同一属性多条声明：不叠加但保留每一条候选；最优候选随角色
+                # 当前属性变化（见 ``effective_abilities``），这里不提前淘汰。
+                ability_bonus.setdefault(ability, []).append(bonus)
             elif mode == "spell_bonus":
                 # 逐轴求和：两件各 +1 是 +2（与 ``save_bonus`` 同类）。加载期
                 # 已保证两轴都是 0..3 且不全为 0；运行期遇到坏数据只跳过该轴，
@@ -553,6 +633,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         immunity=immunity,
         condition_immunity=condition_immunity,
         set_ability=set_ability,
+        ability_bonus=ability_bonus,
         spell_bonus=spell_bonus,
         advantage=advantage,
         weapon_attack_bonus=weapon_attack_bonus,
@@ -561,6 +642,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         speed_grants=speed_grants,
         difficult_terrain_immune=difficult_terrain_immune,
         speed_reduction_immune=speed_reduction_immune,
+        weapon_riders=weapon_riders,
     )
 
 
@@ -632,6 +714,7 @@ def condition_set_ability(conditions: Any) -> dict[str, int]:
 
 def effective_abilities(
     abilities: Mapping[str, Any], set_ability: Mapping[str, Any] | None,
+    ability_bonus: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The ability scores an actor actually uses while wearing its items.
 
@@ -640,6 +723,14 @@ def effective_abilities(
     inert by RAW.  A missing score is replaced outright: there is no original
     value to compare against, and writing N is closer to the declaration than
     inventing a 10.
+
+    ``ability_bonus`` (IT-21) adds ``value`` to the score and caps the result
+    at ``maximum``.  It runs after ``set_ability`` and never lowers a score
+    already above the cap: ``max(current, min(current + value, cap))``.  One
+    ability may carry several candidates (several worn items); they do not
+    stack and the best one wins **for this current score**, so the loop takes
+    the maximum over the per-candidate results instead of picking a candidate
+    up front.
 
     This is the single function behind both consumers: the reconciler passes its
     result into every ability-derived formula, and the combat view replaces its
@@ -658,6 +749,32 @@ def effective_abilities(
             merged[ability] = raw_score
         else:
             merged[ability] = max(current, raw_score)
+    for ability, declared in (ability_bonus or {}).items():
+        if not isinstance(ability, str) or ability not in WORN_ABILITIES:
+            continue
+        current = merged.get(ability)
+        if isinstance(current, bool) or not isinstance(current, int):
+            continue
+        candidates = (
+            declared if isinstance(declared, (list, tuple)) else [declared]
+        )
+        best = current
+        for declaration in candidates:
+            if not isinstance(declaration, Mapping):
+                continue
+            value = declaration.get("value")
+            maximum = declaration.get("maximum")
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not MIN_ABILITY_BONUS <= value <= MAX_ABILITY_BONUS
+                or isinstance(maximum, bool)
+                or not isinstance(maximum, int)
+                or not MIN_ABILITY_BONUS <= maximum <= MAX_ABILITY_BONUS
+            ):
+                continue
+            best = max(best, min(current + value, maximum))
+        merged[ability] = best
     return merged
 
 
@@ -762,6 +879,7 @@ def apply_worn_projection(
     view["abilities"] = effective_abilities(
         effective_abilities(
             view.get("abilities") or {}, view["worn"].get("set_ability") or {},
+            view["worn"].get("ability_bonus"),
         ),
         condition_set_ability(view.get("conditions")),
     )

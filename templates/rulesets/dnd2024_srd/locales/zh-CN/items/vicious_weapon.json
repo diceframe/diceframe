@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "vicious_weapon"
+  },
+  "fields": {
+    "name": "恶毒武器",
+    "description": "恶毒武器：魔法武器，命中任意生物时额外造成 2d6 点武器伤害类型的伤害；无需同调。"
+  }
+}

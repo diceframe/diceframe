@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "arcane_eye"
+  },
+  "fields": {
+    "hint": "在 30 尺内一处空间创造隐形且不受伤害的魔法眼。描述施法者在至多 1 小时专注内看到的内容（30 尺黑暗视觉，可观察任意方向）；施法者可用附赠动作使其移动 30 尺。固体障碍阻挡它，但它可穿过宽于 1 寸的缝隙。"
+  }
+}

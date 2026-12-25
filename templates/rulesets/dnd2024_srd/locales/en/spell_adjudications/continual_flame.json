@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "continual_flame"
+  },
+  "fields": {
+    "hint": "The flame is permanent and the cast is paid. Check whether the caster actually has ruby dust worth 50+ GP, then reply with any correction or detail the table needs."
+  }
+}

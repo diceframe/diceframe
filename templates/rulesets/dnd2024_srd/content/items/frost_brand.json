@@ -5,13 +5,20 @@
   "source_ref": "dmg-2024:treasure:frost-brand",
   "srd_scope": "srd-5.2.1:p223:magic-item:82",
   "automation_level": "guided",
-  "guided_choice": "player: apply the extra 1d6 Cold damage and flame-extinguishing by hand",
+  "guided_choice": "player: track the flame-extinguishing property by hand",
   "item_type": "weapon",
   "damage": "1d8",
   "worn": [
     {
       "mode": "resistance",
       "damage_type": "fire"
+    }
+  ],
+  "weapon_riders": [
+    {
+      "on": "hit",
+      "dice": "1d6",
+      "damage_type": "cold"
     }
   ],
   "rarity": "very_rare",

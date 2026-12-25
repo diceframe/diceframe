@@ -453,3 +453,107 @@ def test_redirect_damage_clamps_at_zero_for_negative_dex_modifier() -> None:
     landed = _event(resolved, "resource.changed")
     assert landed["amount"] == 0
     assert landed["delta"] == 0
+
+
+# --- IT-20: item weapon riders survive a full Deflect reduction -------------
+
+
+def _deflect_decision(
+    riders: dict,
+) -> dict:
+    return {
+        "actor_id": "player:gm",
+        "attacker_id": "enemy:goblin-1",
+        "damage_event": {
+            "type": "resource.changed", "resource": "hp", "target_id": "player:gm",
+            "delta": -4, "amount": 4, "damage_type": "slashing",
+            "critical": True, "rolls": [4], "source_actor_id": "enemy:goblin-1",
+            **riders,
+        },
+    }
+
+
+def _deflect_choice() -> dict:
+    return {
+        "feature_id": "deflect_attacks", "reduction_dice": "1d10",
+        "reduction_ability": "dex", "class_level": 3, "reduction_level_scale": 1,
+        "redirect": {
+            "focus_cost": 1, "dice_count": 2, "ability": "dex", "range": 5,
+            "damage_type": "slashing", "requires_total_cover": True,
+        },
+    }
+
+
+def test_deflect_keeps_weapon_crit_riders_and_grants_no_redirect() -> None:
+    """A natural-20 rider is still owed after the main damage hits zero.
+
+    ``sword_of_life_stealing`` has only ``weapon_crit_riders`` and no
+    ``hit_riders``: if Deflect does not see that tail it both opens a Redirect
+    window the monk has not paid for and swallows the rider and its temp HP.
+    """
+
+    engine, instance, _sheet = _instance(
+        level=3, focus=3, enemy=[goblin(), _second_goblin()],
+    )
+    combat = ruleset_runtime.state(instance)["combat"]
+    decision = _deflect_decision({"weapon_crit_riders": [{
+        "feature_id": "weapon_rider", "owner": "item:sword_of_life_stealing",
+        "dice": "2d6", "damage_type": "necrotic",
+        "source_actor_id": "enemy:goblin-1", "gain_temp_hp": True,
+    }]})
+
+    events = engine._damage_reduction_events(
+        instance, combat, decision, _deflect_choice(), [], SequenceRng([10, 3, 4]),
+    )
+
+    assert _event(events, "dnd2024.damage.reduced")["final_amount"] == 0
+    assert not any(
+        item.get("type") == "dnd2024.decision.pending" for item in events
+    ), "a pending natural-20 rider must not be replaced by a Redirect window"
+    rider = [
+        item for item in events
+        if item.get("type") == "resource.changed"
+        and item.get("resource") == "hp"
+        and item.get("feature_id") == "weapon_rider"
+    ]
+    assert len(rider) == 1
+    assert rider[0]["damage_type"] == "necrotic"
+    assert rider[0]["rolls"] == [3, 4]
+    temp_hp = [
+        item for item in events
+        if item.get("type") == "resource.changed"
+        and item.get("resource") == "temp_hp"
+    ]
+    assert len(temp_hp) == 1
+    assert temp_hp[0]["target_id"] == "enemy:goblin-1"
+    assert temp_hp[0]["amount"] == 7
+
+
+def test_deflect_keeps_weapon_rider_saves_and_grants_no_redirect() -> None:
+    engine, instance, _sheet = _instance(
+        level=3, focus=3, enemy=[goblin(), _second_goblin()],
+    )
+    combat = ruleset_runtime.state(instance)["combat"]
+    decision = _deflect_decision({"weapon_rider_saves": [{
+        "owner": "item:giant_slayer",
+        "save": {
+            "ability": "str", "dc": 15, "condition": "prone",
+            "duration": "until_stand",
+        },
+    }]})
+
+    events = engine._damage_reduction_events(
+        instance, combat, decision, _deflect_choice(), [], SequenceRng([10, 1]),
+    )
+
+    assert _event(events, "dnd2024.damage.reduced")["final_amount"] == 0
+    assert not any(
+        item.get("type") == "dnd2024.decision.pending" for item in events
+    )
+    saves = [
+        item for item in events
+        if item.get("type") == "check.resolved"
+        and item.get("kind") == "saving_throw"
+    ]
+    assert len(saves) == 1
+    assert saves[0]["ability"] == "str" and saves[0]["success"] is False

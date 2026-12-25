@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "locate_animals_or_plants"
+  },
+  "fields": {
+    "hint": "施法者点名或描述某种野兽、植物生物或非魔法植物。若 5 里内存在该类，给出最近个体所在方位与距离。立即。"
+  }
+}
