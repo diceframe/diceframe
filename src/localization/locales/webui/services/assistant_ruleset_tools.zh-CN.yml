@@ -11,3 +11,6 @@
   door_gm_only: "只有主持人可以开关门"
   door_combat_inactive: "只有在战斗中才能开关门"
   door_not_found: "%{wall} 不是本局棋盘上的一扇门"
+  surface_gm_only: "只有主持人可以声明战斗者所处或接触的表面"
+  surface_combat_inactive: "只有在战斗中才能声明表面接触"
+  surface_invalid: "表面必须是以下之一：%{allowed}"

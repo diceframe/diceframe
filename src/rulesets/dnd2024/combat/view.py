@@ -63,6 +63,7 @@ from .primitives import (
     player_actor as _player_actor,
     resolve_attack_ref,
 )
+from .projected_actors import apply_projected_actor, attach_legendary_action_state
 from .targeting import takes_chosen_targets
 
 
@@ -233,7 +234,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 self._player_view(raw_id, character, world_minutes(instance)),
             )
             view = self._shaped_view(view, character)
-            return view, character
+            return apply_projected_actor(combat, view, actor_id), character
         if kind == "companion":
             # Companion 是"己方角色"：复用 player canonical 视图结构与装备/法术
             # 目录，不走 enemy attack profile。
@@ -243,7 +244,7 @@ class CombatViewMixin(CombatFormViewMixin):
             view["kind"] = "companion"
             view = self._with_hands(combat, view)
             view = self._shaped_view(view, character)
-            return view, character
+            return apply_projected_actor(combat, view, actor_id), character
         if kind == "summon":
             record = self._summon(instance, raw_id)
             entry = {
@@ -267,15 +268,15 @@ class CombatViewMixin(CombatFormViewMixin):
             if record.get("command_cost"):
                 view["command_cost"] = str(record["command_cost"])
                 view["commanded"] = bool(record.get("commanded"))
-            return view, None
+            return apply_projected_actor(combat, view, actor_id), None
         if kind == "enemy":
             enemy = combat.get("enemies", {}).get(raw_id)
             if not isinstance(enemy, dict):
                 raise CombatIntentError("enemy actor does not exist")
-            return statblock_actor_view(
+            view = statblock_actor_view(
                 actor_id, kind="enemy", side="enemy", entry=enemy,
-            ), None
-            return view, None
+            )
+            return attach_legendary_action_state(combat, view, actor_id), None
         raise CombatIntentError("actor_id is invalid")
 
     def _base_actor_view(
@@ -322,6 +323,7 @@ class CombatViewMixin(CombatFormViewMixin):
             commands = commandable_summons(instance, str(view["actor_id"]))
             if commands:
                 view["commandable_summons"] = commands
+        self._attach_tremorsense_targets(instance, combat, view)
         if character is not None:
             resolved_actor_id = str(view["actor_id"])
             view["ward_resistance_type"] = self._ward_resistance_type(
@@ -744,7 +746,9 @@ class CombatViewMixin(CombatFormViewMixin):
         # S0-GEO8：角色的物种也能授予感官（黑暗视觉）。它不来自特性——
         # `features_for` 只走 by_class——所以必须在这里按 `sources.species_ref`
         # 查实体补上，否则"精灵在黑暗里看得见"这条规则没有任何东西去实现。
-        view["senses"] = sense_declarations(self, view, declared=species_senses(self, character))
+        view["senses"] = sense_declarations(
+            self, view, declared=species_senses(self, character, now_minutes=now_minutes),
+        )
         return apply_worn_projection(view, character, self.bundle)
 
     @staticmethod

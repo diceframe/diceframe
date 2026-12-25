@@ -76,6 +76,8 @@ from .primitives import (
     CONDITION_CODES,
     GM_CONDITION_DURATIONS,
     INTENT_TYPES,
+    SURFACE_CONTACTS,
+    SURFACE_INTENT_FIELD,
     MAX_ATTACK_DAMAGE_PARTS,
     MAX_ATTACK_RIDERS,
     RELENTLESS_RAGE_DECISION,
@@ -117,6 +119,7 @@ from .validation_attack import CombatValidationAttackMixin
 from .validation_encounter import CombatValidationEncounterMixin
 from .validation_spells import CombatValidationSpellsMixin
 from .validation_enemy_spellcasting import CombatEnemySpellcastingValidationMixin
+from .validation_legendary_actions import CombatLegendaryActionValidationMixin
 from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
@@ -164,6 +167,7 @@ class CombatValidationMixin(
     CombatValidationAttackMixin,
     CombatValidationSpellsMixin,
     CombatEnemySpellcastingValidationMixin,
+    CombatLegendaryActionValidationMixin,
     CombatValidationFormsMixin,
     CombatValidationChoicesMixin,
     CombatValidationMovementMixin,
@@ -380,6 +384,38 @@ class CombatValidationMixin(
             # 它改的是"能不能走过去"的答案。
             self._validate_set_door(combat, intent, submitted_by, gm_uid)
             return
+        if intent_type == "combat.set_surface":
+            # 表面接触是桌子上的判断（"他正站在石地上"），只有 GM 能声明；
+            # 客户端提交的是枚举值，不是推导出的布尔或结果。
+            if submitted_by != gm_uid:
+                raise CombatIntentError(
+                    t("rulesets.dnd2024.combat.engine.surface_gm_only")
+                )
+            target_id = str(intent.get("target_id") or "")
+            surface = str(intent.get(SURFACE_INTENT_FIELD) or "")
+            if surface not in SURFACE_CONTACTS:
+                raise CombatIntentError(
+                    t(
+                        "rulesets.dnd2024.combat.engine.surface_invalid",
+                        allowed=", ".join(SURFACE_CONTACTS),
+                    )
+                )
+            kind, raw_id = _actor_kind(target_id)
+            if kind == "player":
+                if raw_id not in instance.players:
+                    raise CombatIntentError(
+                        t("rulesets.dnd2024.combat.engine.surface_target_missing")
+                    )
+            elif kind == "enemy":
+                if raw_id not in (combat.get("enemies") or {}):
+                    raise CombatIntentError(
+                        t("rulesets.dnd2024.combat.engine.surface_target_missing")
+                    )
+            else:
+                raise CombatIntentError(
+                    t("rulesets.dnd2024.combat.engine.surface_target_missing")
+                )
+            return
         if intent_type == "gm_condition":
             # 状态是规则书事实，所以只有 GM 能裁定；客户端提交的是状态 id
             # 与动作，永远不是"这个状态会做什么"（那由 catalog 解释器回答）。
@@ -533,6 +569,11 @@ class CombatValidationMixin(
             # 借机攻击的最终资格由 resolution 的 _reaction_eligible 复查：
             # 开窗后威胁者失能 / 禁反应 / 反应耗尽时清除决策并继续移动。
             # 这里若提前按反应预算拒绝，最终复查将永远不可达。
+            return
+        if intent_type in {"legendary_action", "legendary_action.skip"}:
+            self._validate_legendary_action(
+                instance, combat, intent, submitted_by, gm_uid,
+            )
             return
         actor_id = str(intent.get("actor_id") or "")
         if actor_id != self._current_actor(combat):
@@ -828,10 +869,22 @@ class CombatValidationMixin(
         pending_kinds = {row.get("kind") for row in combat.get("pending_decisions", [])}
         if LEGACY_HEROIC_REROLL_DECISION in pending_kinds:
             return _TURN_DECISION_ERRORS[CHECK_WINDOW_DECISION]
-        return next(
+        pending_error = next(
             (message for kind, message in _TURN_DECISION_ERRORS.items() if kind in pending_kinds),
             "",
         )
+        if pending_error:
+            return pending_error
+        window = combat.get("legendary_window")
+        if (
+            isinstance(window, dict)
+            and intent_type not in {
+                "legendary_action", "legendary_action.skip",
+                "combat.message", "combat.end", "decision.resolve",
+            }
+        ):
+            return "resolve the legendary action window first"
+        return ""
 
     ABILITY_CHECK_COSTS = frozenset({"action", "bonus_action", "none"})
 

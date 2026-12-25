@@ -143,11 +143,11 @@ def ensure_defer_recording(
     return ctx, recorder
 
 
-def deferred_pending_result(
+def make_intent_result(
     intent_id: str, intent_type: str, expected: int, batch_id: str,
-    pending: dict[str, Any], source_ref: str,
+    events: list[dict[str, Any]], pending: dict[str, Any] | None, source_ref: str,
 ) -> dict[str, Any]:
-    """Wrap a deferred d20 pending decision as the intent's only event."""
+    """Build the standard ``resolve_intent`` response envelope."""
 
     return {
         "ok": True,
@@ -155,11 +155,23 @@ def deferred_pending_result(
             "batch_id": batch_id,
             "intent_id": intent_id, "intent_type": intent_type,
             "expected_version": expected, "result_version": expected + 1,
-            "events": [{"type": "dnd2024.decision.pending", **pending}],
+            "events": events,
             "source_ref": source_ref,
         },
         "pending_decision": pending,
     }
+
+
+def deferred_pending_result(
+    intent_id: str, intent_type: str, expected: int, batch_id: str,
+    pending: dict[str, Any], source_ref: str,
+) -> dict[str, Any]:
+    """Wrap a deferred d20 pending decision as the intent's only event."""
+
+    return make_intent_result(
+        intent_id, intent_type, expected, batch_id,
+        [{"type": "dnd2024.decision.pending", **pending}], pending, source_ref,
+    )
 
 
 def mark_rng(rng: Any) -> int | None:

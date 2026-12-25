@@ -8,6 +8,7 @@ from typing import Any
 from src.rulesets.events import EventBatchError
 
 from . import spatial
+from .primitives import SURFACE_CONTACTS
 from .reducer_common import EventHandler, ReduceContext
 from .zone_walls import WALL_CHANNEL_FIELDS
 # ``position_delta`` 是几何读法（feet + away_from 与 positions 的关系），所以它
@@ -287,6 +288,26 @@ def _reduce_obscurement_declared(
         }
 
 
+def _reduce_surface_declared(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    target_id = str(event.get("target_id") or "")
+    surface = str(event.get("surface") or "")
+    if not target_id or surface not in SURFACE_CONTACTS:
+        # 畸形事件不能写入未知的表面接触值；fail closed 保持原样。
+        return
+    surfaces = combat.setdefault("surfaces", {})
+    if surface == "none":
+        # 撤销就是删键：与掩护、遮蔽同口径，不留墓碑。
+        surfaces.pop(target_id, None)
+    else:
+        surfaces[target_id] = {
+            "surface": surface,
+            "source": str(event.get("source") or "gm"),
+        }
+
+
 def _reduce_door_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -317,5 +338,6 @@ SPATIAL_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.zone.moved": _reduce_zone_moved,
     "dnd2024.zone.settled": _reduce_zone_settled,
     "dnd2024.obscurement.declared": _reduce_obscurement_declared,
+    "dnd2024.surface.declared": _reduce_surface_declared,
     "dnd2024.door.changed": _reduce_door_changed,
 }

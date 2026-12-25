@@ -37,6 +37,7 @@ from .combat.validation_forms_enemy import validate_form_change
 from .combat.validation_move_grant import validate_grant_move
 from .combat.validation_multiattack import validate_multiattack_action, validate_save_action
 from .statblock_spellcasting import validate_spellcasting_action
+from .statblock_legendary import validate_legendary_actions
 from .combat.validation_traits import validate_trait_rows
 
 
@@ -256,6 +257,7 @@ def validate_enemy_profiles(enemies: Any) -> None:
             if name:
                 known_refs.add(name)
         _validate_enemy_actions(enemy, f"enemy {enemy_id}", known_refs)
+        validate_legendary_actions(enemy, f"enemy {enemy_id}", attack_ids)
         _validate_enemy_traits(enemy, f"enemy {enemy_id}")
         _validate_enemy_ability_rules(enemy, f"enemy {enemy_id}")
         if not isinstance(enemy.get("creature_type", ""), str) or (enemy.get("creature_type") and enemy["creature_type"] not in CREATURE_TYPES):

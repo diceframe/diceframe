@@ -18,3 +18,7 @@
   breath_weapon_attack_unavailable: "攻击动作已不可用"
   breath_weapon_pact_only: "本次动作剩余的攻击次数仅限契约武器使用"
   species_trait_reroll_unavailable: "当前没有可用的幸运重掷"
+  surface_gm_only: "只有主持人可以声明表面接触"
+  surface_invalid: "表面必须是以下之一：%{allowed}"
+  surface_target_missing: "表面声明的目标角色不存在"
+  stonecunning_requires_stone_surface: "石中精妙需要主持人确认你位于石质表面上或触碰着石质表面"

@@ -308,6 +308,29 @@ def lr_pending_response(
     return result
 
 
+def dispatch_with_lr_offer(
+    dispatch_fn: Any, *, rng: Any, intent: dict[str, Any],
+    intent_id: str, intent_type: str, expected: int, batch_id: str,
+    submitted_event: dict[str, Any], gm_uid: str, source_ref: str,
+    events_only: bool = False, defer_ctx: Any = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Run ``dispatch_fn(recorder)`` inside one LR offer scope."""
+
+    recorder = RecordingRng(rng)
+    token = begin_offer()
+    try:
+        return dispatch_fn(recorder), None
+    except LegendaryResistancePending as signal:
+        lr_res = lr_pending_response(
+            intent, intent_id, intent_type, expected, batch_id,
+            submitted_event, signal, recorder.log, gm_uid, source_ref,
+            events_only=events_only, defer_ctx=defer_ctx,
+        )
+        return None, lr_res
+    finally:
+        end_offer(token)
+
+
 def finish_legendary_resistance(
     engine: Any, instance: Any, combat: dict[str, Any],
     decision: dict[str, Any], option: str, rng: Any,

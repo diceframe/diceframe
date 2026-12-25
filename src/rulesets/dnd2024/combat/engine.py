@@ -57,7 +57,10 @@ from .chain_familiar import familiar_attack_events
 from .scene_objects import public_scene_objects
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
-from .d20_defer import DeferContext, defer_context_of, deferred_pending_result, ensure_defer_recording
+from .d20_defer import (
+    DeferContext, defer_context_of, deferred_pending_result,
+    ensure_defer_recording, make_intent_result,
+)
 from .heroic_deferred import CombatHeroicDeferredMixin
 from .heroic_windows import CombatHeroicInspirationMixin
 from .heroic_checks import CombatHeroicCheckMixin
@@ -72,6 +75,7 @@ from .support_actions import CombatSupportActionsMixin
 from .defensive_tactics import CombatDefensiveTacticsMixin
 from .ongoing_effects import CombatOngoingEffectsMixin, drop_world_clock_conditions
 from .primitives import (
+    SURFACE_INTENT_FIELD,
     TURN_WINDOW_CLOSED_EVENT,
     CombatIntentError,
     actor_kind as _actor_kind,
@@ -95,14 +99,7 @@ from .validation import CombatValidationMixin
 from .view import CombatViewMixin
 from .triggered_spells import CombatTriggeredSpellsMixin, reject_legacy_hit_windows
 from .hit_triggers import CombatHitTriggersMixin
-from .legendary_resistance import (
-    LegendaryResistancePending,
-    RecordingRng as LegendaryResistanceRecordingRng,
-    begin_offer,
-    end_offer,
-    lr_pending_response,
-    resolves_lr_pending,
-)
+from .legendary_resistance import dispatch_with_lr_offer, resolves_lr_pending
 from .reaction_spells import CombatReactionSpellsMixin
 from .visibility import public_pending_decisions
 from .area_settlement import zone_expiry_ends_concentration
@@ -285,29 +282,20 @@ class Dnd2024CombatEngine(
         expected = int(intent["expected_version"])
         batch_id = stable_batch_id(intent, expected)
         is_lr_resolution = (
-            intent_type == "decision.resolve"
-            and resolves_lr_pending(combat, intent)
+            intent_type == "decision.resolve" and resolves_lr_pending(combat, intent)
         )
-        pending: dict[str, Any] | None = None
-        recorder = LegendaryResistanceRecordingRng(rng)
-        token = begin_offer()
-        try:
-            pending = self._dispatch_intent_events(
-                instance, combat, intent, intent_type, recorder, events,
-            )
-        except LegendaryResistancePending as signal:
-            lr_res = lr_pending_response(
-                intent, intent_id, intent_type, expected, batch_id,
-                events[0], signal, recorder.log,
-                str(getattr(instance, "gm_uid", "") or ""),
-                "srd-5.2.1:p24-p27:playing-the-game",
-                events_only=_events_only,
-                defer_ctx=record_ctx or defer_context_of(rng),
-            )
-            if lr_res is not None:
-                return lr_res
-        finally:
-            end_offer(token)
+        pending, lr_res = dispatch_with_lr_offer(
+            lambda rec: self._dispatch_intent_events(
+                instance, combat, intent, intent_type, rec, events,
+            ),
+            rng=rng, intent=intent, intent_id=intent_id, intent_type=intent_type,
+            expected=expected, batch_id=batch_id, submitted_event=events[0],
+            gm_uid=str(getattr(instance, "gm_uid", "") or ""),
+            source_ref="srd-5.2.1:p24-p27:playing-the-game",
+            events_only=_events_only, defer_ctx=record_ctx or defer_context_of(rng),
+        )
+        if lr_res is not None:
+            return lr_res
         if pending is None:
             pending = next(({key: value for key, value in event.items() if key != "type"} for event in events
                             if event.get("type") == "dnd2024.decision.pending"), None)
@@ -316,44 +304,29 @@ class Dnd2024CombatEngine(
         if record_ctx is not None and record_ctx.pending_decision is not None:
             return deferred_pending_result(
                 intent_id, intent_type, expected, batch_id,
-                record_ctx.pending_decision,
-                "srd-5.2.1:p24-p27:playing-the-game",
+                record_ctx.pending_decision, "srd-5.2.1:p24-p27:playing-the-game",
             )
         if is_lr_resolution:
             # ``finish_legendary_resistance`` already post-processed its shadow
             # fork; only the outer world-clock removals belong to this batch.
             events[1:1] = expiry_events
         else:
-            # 回合开始窗口在读事件之前关闭：一旦这个回合干了别的事，"at the start
-            # of your turn" 就已经过去了，不能回头补。窗口属于经济预算，所以它是
-            # 一条事件而不是某个分支里顺手改的状态。
+            # 回合开始窗口在读事件之前关闭，属于经济预算事件。
             events.extend(self._turn_window_closure_events(combat, intent))
             events.extend(self._incapacitation_cleanup_events(instance, combat, events))
             events.extend(self._source_incapacitation_events(instance, combat, events))
             events.extend(self._timed_condition_expiry_events(instance, combat))
             events.extend(self._shape_exit_events(instance, combat, events))
             events.extend(self._zone_expiry_events(instance, combat))
-            # 世界时钟驱动的到期：事件排在这一批效果之前，移除的是旧实例，
-            # 同一批里新施加的同名状态不受影响。结算已经在过期后的工作副本上
-            # 完成，所以快照与事件流对得上。end_turn 由回合推进处统一查，这里
-            # 不能重复发同一条移除事件。
+            # 世界时钟到期排在本批效果之前；end_turn 由回合推进处统一查，不重复发。
             events[1:1] = expiry_events
-            # 卓越防御有两个上限、其中一轮数只在先攻表存在时才有意义。
             if intent_type != "end_turn" and combat.get("initiative"):
                 events.extend(self._superior_defense_expiry_events(instance, combat))
-            # S0-MM1：条件免疫是 stat block 事实，拦在"产出侧"一处，覆盖所有生产者。
             events = self._statblock_immunity_events(combat, events)
-
-        batch = {
-            "batch_id": batch_id,
-            "intent_id": intent_id,
-            "intent_type": intent_type,
-            "expected_version": expected,
-            "result_version": expected + 1,
-            "events": events,
-            "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
-        }
-        return {"ok": True, "event_batch": batch, "pending_decision": pending}
+        return make_intent_result(
+            intent_id, intent_type, expected, batch_id, events, pending,
+            "srd-5.2.1:p24-p27:playing-the-game",
+        )
 
     def _intent_events(
         self, instance: Any, intent: dict[str, Any], rng: Any,
@@ -435,6 +408,15 @@ class Dnd2024CombatEngine(
                 "type": "dnd2024.door.changed",
                 "wall_id": str(intent["wall_id"]),
                 "state": str(intent["state"]),
+                "source": "gm",
+            })
+        elif intent_type == "combat.set_surface":
+            # 表面接触同样是叠在本场战斗上的一层：事件只记 GM 对哪个生物
+            # 确认了什么表面，不修改地图或角色卡，重放不会分叉。
+            events.append({
+                "type": "dnd2024.surface.declared",
+                "target_id": str(intent["target_id"]),
+                "surface": str(intent[SURFACE_INTENT_FIELD]),
                 "source": "gm",
             })
         elif intent_type == "gm_condition":
@@ -567,8 +549,15 @@ class Dnd2024CombatEngine(
             events.extend(self._death_save_events(instance, combat, intent, rng))
         elif intent_type == "stabilize":
             events.extend(self._stabilize_events(instance, combat, intent, rng))
+        elif intent_type == "legendary_action":
+            events.extend(self._legendary_action_events(instance, combat, intent, rng))
+        elif intent_type == "legendary_action.skip":
+            events.extend(self._legendary_action_skip_events(instance, combat, intent, rng))
         elif intent_type == "decision.resolve":
             events.extend(self._decision_events(instance, combat, intent, rng))
+            events.extend(self._legendary_resume_after_decision(
+                instance, combat, intent, rng, events,
+            ))
         else:  # pragma: no cover - validation guards this
             raise CombatIntentError("unsupported intent")
         return pending
@@ -971,9 +960,13 @@ class Dnd2024CombatEngine(
                 "mode": str(combat.get("mode") or ""),
                 "adventure_binding": deepcopy(combat.get("adventure_binding")),
                 "bardic_instances": self._active_bardic_view(instance, combat),
-                # 私有侦测只交给持有者本人：同一条 combat 视图对别人是空的。
+                # 私有侦测只交给持有者本人（震颤感知定位仅对持有者本人与 GM 暴露）：
+                # 同一条 combat 视图对无关玩家是空的。
                 "private_senses": (
-                    self._divine_sense_projection(instance, combat, viewer_id)
+                    self._private_senses_projection(
+                        instance, combat,
+                        viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
+                    )
                     if combat.get("status") == "active" else {}
                 ),
                 # G16：GM 的裁定面板要能"先读定义再施加"。玩家侧不给这份目录，
@@ -987,6 +980,9 @@ class Dnd2024CombatEngine(
                 # 玩家侧**整条键都不出现**——留一个空字典仍然在告诉玩家"这里
                 # 本来有敌人的档案"，与 `encounter_presets` 同一套做法。
                 **({"stat_blocks": self._enemy_stat_blocks(instance, combat)}
+                   if viewer_is_gm else {}),
+                # 表面接触声明属于 GM 现场裁定事实，仅向 GM 投影，不在玩家载荷出现。
+                **({"surfaces": deepcopy(combat.get("surfaces") or {})}
                    if viewer_is_gm else {}),
                 "actors": actors,
                 **({"scene_objects": scene_objects} if scene_objects else {}),

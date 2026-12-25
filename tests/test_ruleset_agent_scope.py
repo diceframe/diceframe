@@ -207,7 +207,7 @@ def _tool(
     deps: RulesetToolDependencies, name: str, runtime_id: str = "core:dnd2024",
 ):
     tools = {tool.name: tool for tool in dnd2024_tools(deps, runtime_id)}
-    assert set(tools) == {"set_cover", "set_condition", "set_door"}
+    assert set(tools) == {"set_cover", "set_condition", "set_door", "set_surface"}
     return tools[name]
 
 
@@ -371,7 +371,7 @@ def test_a_runtime_without_a_builder_offers_no_tools(monkeypatch):
     assert WebAPI._ruleset_agent_tools(None, deps, "core:legacy") == ()
     assert {
         tool.name for tool in WebAPI._ruleset_agent_tools(None, deps, "core:dnd2024")
-    } == {"set_cover", "set_condition", "set_door"}
+    } == {"set_cover", "set_condition", "set_door", "set_surface"}
 
     # 上面两条只证明输出；这条证明输出是查表来的——把表清空，同一个
     # runtime id 也必须变成"没有工具"，否则表只是摆设。

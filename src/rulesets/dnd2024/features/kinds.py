@@ -255,6 +255,9 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     "large_form": KindHandler(
         resolve=effects.large_form, validate=effects.validate_large_form,
     ),
+    "tremorsense": KindHandler(
+        resolve=effects.tremorsense, validate=effects.validate_tremorsense,
+    ),
     "teleport": KindHandler(
         resolve=effects.teleport, validate=effects.validate_teleport,
     ),

@@ -23,6 +23,13 @@ INITIATIVE_CHOICES = frozenset({"uncanny_metabolism", "persistent_rage"})
 # 15 级的持久狂暴用这个 duration 记账：它不靠每回合续期维持，
 # 只被 Unconscious 与真实穿上重甲提前结束。
 PERSISTENT_RAGE_DURATION = "persistent_rage"
+# 传奇动作规划期的事件投影在这份 combat 副本上挂一张非敌方角色的
+# {actor_id: {hp, temp_hp, conditions}} 覆写表；只有临时副本会带这个键，
+# 永远不会进入落盘状态。读取点 `_build_base_actor_view` 与写入点
+# `project_combat_after_events` 共用同一个名字。
+PROJECTED_ACTORS_KEY = "projected_actors"
+# 英雄激励溢出的可选转让决策：不阻塞回合、休息或传奇动作窗口。
+HEROIC_TRANSFER_DECISION = "heroic_inspiration_transfer"
 
 # 怪物尺寸（S0-MM1）。顺序即大小序：比较只能走 ``size_at_most``，不要在
 # 各处自己比较字符串——"large 比 medium 大"这种事实只应该写一次。
@@ -480,6 +487,12 @@ def attack_kind_matches(
     return "weapon" in declared and kind != "unarmed_strike"
 
 
+#: GM surface-contact adjudication vocabulary.  ``stone`` means the creature is
+#: on or touching a stone surface (floor, wall, ceiling); ``air`` touches no
+#: surface; ``other`` touches a non-stone surface; ``none`` clears the claim.
+SURFACE_INTENT_FIELD = "surface"
+SURFACE_CONTACTS = ("stone", "air", "other", "none")
+
 INTENT_TYPES = frozenset({
     "encounter.ready", "encounter.unready", "combat.start", "combat.end", "combat.message",
     # GM 撤销一次待确认的遭遇请求。请求只在等 GM 点头；在点头或摇头之前，
@@ -491,6 +504,9 @@ INTENT_TYPES = frozenset({
     # S0-GEO7 E5：GM 在战斗中途开关一扇门。门是场地事实而不是谁的回合动作，
     # 所以它读的是墙的稳定身份（canonical_id），不是坐标。
     "combat.set_door",
+    # 石面/空中等表面接触是桌子上的判断（"他正站在石地上"），只有 GM 能声明；
+    # 维度让矮人石中精妙与震颤感知定位有可核实的场景事实，而不需要世界地面模型。
+    "combat.set_surface",
     # G16：GM 裁定原语——施加/移除规则书里的状态。法术/特性/物品自己产生的
     # 效应不在施加范围内，但 GM 可以移除它们（清理动作）。
     "gm_condition",
@@ -515,6 +531,9 @@ INTENT_TYPES = frozenset({
     # S0-MM3c：目标掷一次豁免，失败吃全额、成功吃（数据声明的）半伤。
     # 掷骰由服务端做，客户端只提交动作 id。
     "save_action",
+    # MONSTER-LEGENDARY LA-S1：另一生物回合结束后的传奇动作窗口动词。
+    "legendary_action",
+    "legendary_action.skip",
     # MC-S1：敌人用 stat block 上印刷的施法列表施放法术。与 cast_spell 分开，
     # 所以不会走玩家法术位/超魔/已知法术规则，也不会误开反制窗口。
     "spellcasting",
