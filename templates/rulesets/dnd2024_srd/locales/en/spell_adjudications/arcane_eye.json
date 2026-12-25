@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "arcane_eye"
+  },
+  "fields": {
+    "hint": "Create an invisible, invulnerable eye in a space within 30 feet. Describe what it sees (30-foot Darkvision, any direction) while the caster concentrates up to 1 hour; the caster can move it 30 feet as a Bonus Action. Solid obstacles block it, but it passes through gaps wider than 1 inch."
+  }
+}

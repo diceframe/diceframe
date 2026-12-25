@@ -51,6 +51,16 @@ ADJUDICATION_REFS = (
 )
 ADJUDICATION_IDS = {ref.removeprefix("spell:") for ref in ADJUDICATION_REFS}
 
+S2_IDS = frozenset({
+    "commune", "commune_with_nature", "contact_other_plane", "legend_lore",
+    "speak_with_animals", "speak_with_plants", "detect_thoughts", "scrying",
+    "clairvoyance", "arcane_eye", "locate_object", "locate_creature",
+    "locate_animals_or_plants", "find_the_path", "find_traps", "dream",
+    "minor_illusion", "disguise_self", "arcanist_s_magic_aura", "arcane_lock",
+    "tiny_hut",
+})
+ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS
+
 
 @pytest.fixture(scope="module")
 def runtime() -> Dnd2024Runtime:
@@ -150,11 +160,11 @@ def _declaration(kind: str, label: str = "target") -> list[dict[str, str]]:
 
 
 def test_bundle_loads_adjudications_and_locale_overlays(runtime, bundle) -> None:
-    assert spell_adjudication_ids(bundle) == ADJUDICATION_IDS
+    assert spell_adjudication_ids(bundle) == ALL_ADJUDICATION_IDS
     validate_adjudication_entities(bundle)
     zh = runtime.load_bundle("zh-CN")
-    assert spell_adjudication_ids(zh) == ADJUDICATION_IDS
-    for spell_id in ADJUDICATION_IDS:
+    assert spell_adjudication_ids(zh) == ALL_ADJUDICATION_IDS
+    for spell_id in ALL_ADJUDICATION_IDS:
         en_entry = adjudication_entry(bundle, spell_id)
         zh_entry = adjudication_entry(zh, spell_id)
         assert en_entry is not None and zh_entry is not None

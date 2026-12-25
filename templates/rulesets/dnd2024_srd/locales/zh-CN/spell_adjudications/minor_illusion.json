@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "minor_illusion"
+  },
+  "fields": {
+    "hint": "施法者在 30 尺内创造一段声响或一个不大于 5 尺立方体的物件影像，持续 1 分钟；不留下持久状态。裁定生物以研究动作进行智力（调查）对抗法术豁免 DC 是否识破，以及物理互动如何揭露幻象。施法者可再次施放本法术终止它。"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "locate_animals_or_plants",
+  "source_ref": "srd-5.2.1:p144:locate_animals_or_plants",
+  "automation_level": "guided",
+  "spell": "locate_animals_or_plants",
+  "hint": "The caster names or describes a kind of beast, plant creature, or nonmagical plant. If any are within 5 miles, state the direction and distance to the nearest one. Instantaneous.",
+  "targets": {
+    "kind": "other",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

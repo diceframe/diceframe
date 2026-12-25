@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "clairvoyance",
+  "source_ref": "srd-5.2.1:p115:clairvoyance",
+  "automation_level": "guided",
+  "spell": "clairvoyance",
+  "hint": "Place an invisible, harmless sensor within 1 mile—a familiar place or a conspicuous spot—choosing sight or hearing. Describe what it perceives for up to 10 minutes (concentration); the caster can switch between seeing and hearing with a Bonus Action. Creatures that can see invisibility perceive a glowing fist-sized orb.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

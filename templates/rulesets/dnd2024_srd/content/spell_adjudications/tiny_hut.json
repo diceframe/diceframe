@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "tiny_hut",
+  "source_ref": "srd-5.2.1:p169:tiny_hut",
+  "automation_level": "guided",
+  "spell": "tiny_hut",
+  "hint": "A 10-foot Emanation stays fixed for 8 hours; the spell fails if it cannot fully enclose all creatures in the area. Only creatures and objects inside at the cast pass freely; spells of level 3 or lower cannot cross it. Describe the interior and any dim light or darkness the caster sets; it is opaque outside, transparent inside, and ends if the caster leaves or casts it again.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

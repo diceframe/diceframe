@@ -130,21 +130,8 @@ _ADJUDICATION_DECLARATIONS = {
     "spell:identify": ("object", "locket"),
     "spell:alarm": ("place", "north door"),
     "spell:continual_flame": ("object", "torch"),
+    "spell:scrying": ("other", "the old tower"),
 }
-
-
-def _add_scrying_adjudication(runtime: Dnd2024Runtime) -> None:
-    """Test-only declaration so generic timing tests can cast ``scrying``."""
-
-    bundle = runtime.load_bundle("en")
-    bundle.entities.setdefault("spell_adjudication", {})["scrying"] = {
-        "schema_version": 1, "kind": "spell_adjudication", "id": "scrying",
-        "source_ref": "srd-5.2.1:test:scrying", "automation_level": "guided",
-        "spell": "scrying", "hint": "Describe what the sensor sees.",
-        "targets": {"kind": "self", "required": False, "max": 1},
-        "parts": [{"kind": "gm_text"}],
-    }
-    bundle._derived.pop("dnd2024.spell_adjudication_ids", None)
 
 
 def _intent(instance: GameInstance, intent_type: str, **fields: Any) -> dict[str, Any]:
@@ -689,7 +676,6 @@ def test_casting_time_bills_one_minute_for_a_minute_long_spell(bundle, sheets) -
 
 def test_casting_time_bills_ten_minutes_for_a_ten_minute_spell(bundle, sheets) -> None:
     runtime = Dnd2024Runtime()
-    _add_scrying_adjudication(runtime)
     sheet = spellbook._wizard_sheet(runtime, level=9, prepared=True)
     block = sheet["ruleset_character"]["spellcasting"]["class"]
     block["prepared_spell_refs"].append("spell:scrying")
@@ -734,7 +720,6 @@ async def test_ten_minute_cast_keeps_concentration_until_ten_minutes_after_it_la
     bundle,
 ) -> None:
     runtime = Dnd2024Runtime()
-    _add_scrying_adjudication(runtime)
     sheet = spellbook._wizard_sheet(runtime, level=9, prepared=True)
     block = sheet["ruleset_character"]["spellcasting"]["class"]
     block["prepared_spell_refs"].append("spell:scrying")

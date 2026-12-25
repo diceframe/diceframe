@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "disguise_self"
+  },
+  "fields": {
+    "hint": "The illusion changes the caster's appearance and carried belongings for 1 hour; the long effect is recorded. Note the appearance chosen. To see through it, a creature must use the Study action and succeed on Intelligence (Investigation) against the spell save DC. Physical inspection reveals the disguise—e.g. objects pass through an illusory hat."
+  }
+}
