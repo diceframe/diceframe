@@ -15184,6 +15184,212 @@
       "traits": []
     },
     {
+      "id": "unicorn",
+      "name": "Unicorn",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_unicorn",
+      "creature_type": "celestial",
+      "subtype": "",
+      "size": "large",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 12,
+      "hp": 97,
+      "hit_dice": "13d10+26",
+      "speeds": {
+        "walk": 50
+      },
+      "abilities": {
+        "str": 18,
+        "dex": 14,
+        "con": 15,
+        "int": 11,
+        "wis": 17,
+        "cha": 16
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 13,
+      "languages": [
+        "language:celestial",
+        "language:elvish",
+        "language:sylvan"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "charmed",
+        "paralyzed",
+        "poisoned"
+      ],
+      "attacks": [
+        {
+          "id": "hooves-0",
+          "name": "Hooves",
+          "attack_bonus": 7,
+          "damage": [
+            {
+              "dice": "2d6+4",
+              "type": "bludgeoning"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +7, reach 5 ft. 11 (2d6 + 4) Bludgeoning damage."
+        },
+        {
+          "id": "radiant-horn-0",
+          "name": "Radiant Horn",
+          "attack_bonus": 7,
+          "damage": [
+            {
+              "dice": "1d10+4",
+              "type": "radiant"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +7, reach 5 ft. 9 (1d10 + 4) Radiant damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "combo": [
+            {
+              "attack_id": "hooves-0",
+              "count": 1
+            },
+            {
+              "attack_id": "radiant-horn-0",
+              "count": 1
+            }
+          ],
+          "description": "The unicorn makes one Hooves attack and one Radiant Horn attack."
+        },
+        {
+          "id": "spellcasting",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "cha",
+          "requires_components": false,
+          "save_dc": 14,
+          "spells": [
+            {
+              "spell": "detect_evil_and_good"
+            },
+            {
+              "spell": "druidcraft"
+            },
+            {
+              "spell": "calm_emotions",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "dispel_evil_and_good",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "entangle",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "pass_without_trace",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "word_of_recall",
+              "usage_limits": {
+                "per_day": 1
+              }
+            }
+          ],
+          "name": "Spellcasting",
+          "description": "The unicorn casts one of the following spells, requiring no spell components and using Charisma as the spellcasting ability (spell save DC 14):\n\n- **At Will:** Detect Evil and Good, Druidcraft\n- **1/Day Each:** Calm Emotions, Dispel Evil and Good, Entangle, Pass without Trace, Word of Recall"
+        },
+        {
+          "id": "unicorns-blessing",
+          "kind": "spellcasting",
+          "cost": "bonus_action",
+          "ability": "cha",
+          "requires_components": true,
+          "spells": [
+            {
+              "spell": "cure_wounds"
+            },
+            {
+              "spell": "lesser_restoration"
+            }
+          ],
+          "save_dc": 14,
+          "usage_limits": {
+            "per_day": 3
+          },
+          "name": "Unicorn's Blessing",
+          "description": "The unicorn touches another creature with its horn and casts Cure Wounds or Lesser Restoration on that creature, using the same spellcasting ability as Spellcasting."
+        }
+      ],
+      "traits": [
+        {
+          "id": "legendary_resistance",
+          "name": "Legendary Resistance (3/Day)",
+          "text": "If the unicorn fails a saving throw, it can choose to succeed instead.",
+          "params": {
+            "per_day": 3
+          }
+        },
+        {
+          "id": "magic_resistance",
+          "name": "Magic Resistance",
+          "text": "The unicorn has Advantage on saving throws against spells and other magical effects."
+        }
+      ],
+      "legendary_action_uses": 3,
+      "legendary_actions": [
+        {
+          "id": "charging-horn",
+          "name": "Charging Horn",
+          "cost": 1,
+          "description": "The unicorn moves up to half its Speed without provoking Opportunity Attacks, and it makes one Radiant Horn attack.",
+          "effect": {
+            "kind": "attack",
+            "attack_ids": [
+              "radiant-horn-0"
+            ],
+            "displacement": {
+              "kind": "move",
+              "fraction": "half",
+              "provokes": false
+            }
+          }
+        },
+        {
+          "id": "shimmering-shield",
+          "name": "Shimmering Shield",
+          "cost": 1,
+          "description": "The unicorn targets itself or one creature it can see within 60 feet of itself. The target gains 10 (3d6) Temporary Hit Points, and its AC increases by 2 until the end of the unicorn's next turn. The unicorn can't take this action again until the start of its next turn.",
+          "effect": {
+            "kind": "not_automated"
+          },
+          "option_limit": "until_owner_turn_start"
+        }
+      ]
+    },
+    {
       "id": "werebear",
       "name": "Werebear",
       "source_ref": "srd-5.2.1:creatures:srd-2024_werebear",
