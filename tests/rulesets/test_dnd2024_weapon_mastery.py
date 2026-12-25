@@ -77,6 +77,7 @@ MASTERY_BY_WEAPON = {
     "dagger_of_venom": "nick",
     "defender": "sap",
     "dragon_slayer": "sap",
+    "dwarven_thrower": "push",
     "energy_bow": "slow",
     "frost_brand": "sap",
     "giant_slayer": "sap",

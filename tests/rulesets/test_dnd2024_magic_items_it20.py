@@ -195,8 +195,9 @@ def test_new_magic_weapons_inherit_longsword_profiles(bundle) -> None:
     catalog = Dnd2024CombatCatalog.from_bundle(bundle)
     equipment = Dnd2024EquipmentCatalog.from_bundle(bundle)
 
-    assert len(catalog.weapons) == 63
-    assert len(equipment.weapons) == 63
+    # IT-21 又加了一条 dwarven_thrower 档案（继承 warhammer）。
+    assert len(catalog.weapons) == 64
+    assert len(equipment.weapons) == 64
     for weapon_id in ("vicious_weapon", "sword_of_life_stealing"):
         profile = catalog.weapons[weapon_id]
         assert profile["base_weapon"] == "longsword"
@@ -217,10 +218,11 @@ def test_new_items_and_counts_after_it20(runtime, bundle) -> None:
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
 
-    assert len(items) == 356
-    assert len(magic) == 241
-    assert len(scoped) == 241
-    assert tiers == {"deterministic": 152, "guided": 100, "reference": 104}
+    # IT-21 新落的两件矮人魔法物品均为 guided。
+    assert len(items) == 358
+    assert len(magic) == 243
+    assert len(scoped) == 243
+    assert tiers == {"deterministic": 152, "guided": 102, "reference": 104}
 
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")

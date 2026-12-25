@@ -166,8 +166,9 @@ def validate_worn_declaration(
         DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, SPELL_BONUS_AXES,
         VALUE_MODES, WEAPON_ONLY_MODES, WORN_DAMAGE_TYPES,
         WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
-        is_weapon_bonus_scope, normalise_set_ability,
-        normalise_worn_speed_grant, weapon_scope_target,
+        is_weapon_bonus_scope, normalise_ability_bonus,
+        normalise_set_ability, normalise_worn_speed_grant,
+        weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -271,6 +272,17 @@ def validate_worn_declaration(
                 raise ItemActivationError(str(exc)) from None
             # 一件物品对同一属性设定两次是数据错误；不同属性（力 19 + 敏 19）
             # 是合法的，所以判别键必须带属性名。
+            key = (str(mode), ability)
+        elif mode == "ability_bonus":
+            # 加值与上限都是 1..30 且必填；边界与运行期共用 normalise。
+            try:
+                ability, _bonus = normalise_ability_bonus(
+                    row.get("ability"), row.get("value"),
+                    row.get("maximum"), where="worn",
+                )
+            except ValueError as exc:
+                raise ItemActivationError(str(exc)) from None
+            # 同一属性只能声明一条加值；不同属性（体 +2 与敏 +1）可共存。
             key = (str(mode), ability)
         elif mode == "spell_bonus":
             # 两轴都是加值域 0..3：0 表示"这根轴不加"，不是缺省写法。
