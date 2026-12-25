@@ -88,7 +88,7 @@ def _full_monster() -> dict:
 def test_every_srd_statblock_passes_the_content_pack_contract() -> None:
     payload = json.loads(SRD_CATALOG.read_text(encoding="utf-8"))
     entries = payload["entries"]
-    assert len(entries) == 192
+    assert len(entries) == 195
     for entry in entries:
         record = {key: value for key, value in entry.items() if key != "id"}
         record["profile_id"] = entry["id"]

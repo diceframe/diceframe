@@ -21,6 +21,7 @@ from .effect_items import (
     duration_of,
     normalize_outcome_row,
     render_effect,
+    stamp_turn_duration_events,
 )
 from .invocation_effects import concentration_advantage
 from .primitives import (
@@ -99,6 +100,8 @@ class CombatSavingThrowsMixin:
         _save_window_offer: Any
         _death_save_check_window: Any
         _deferred_after_check: Any
+        def _logical_minutes(self, instance: Any) -> int:
+            ...
         def _end_turn_events(
             self, instance: Any, combat: dict[str, Any], rng: Any,
             intent: dict[str, Any] | None = None, *, settled_condition: str = "",
@@ -958,11 +961,13 @@ class CombatSavingThrowsMixin:
             # 失败可以是"维持"（Hold Person）也可以是"升级"（Sleep：第二次失败
             # 改为昏迷）。升级项写在 `condition.applied.repeat_fail` 里，用的是
             # 同一套效果项与同一个渲染器——升级后的状态要带自己的来源与期限。
-            events.extend(self._repeat_fail_events(actor_id, condition_id, meta))
+            events.extend(self._repeat_fail_events(
+                actor_id, condition_id, meta, now_minute=self._logical_minutes(instance),
+            ))
         return events
 
     def _repeat_fail_events(
-        self, actor_id: str, condition_id: str, meta: dict[str, Any],
+        self, actor_id: str, condition_id: str, meta: dict[str, Any], *, now_minute: int,
     ) -> list[dict[str, Any]]:
         """Apply what a *failed* repeat save turns the condition into.
 
@@ -993,11 +998,26 @@ class CombatSavingThrowsMixin:
                 concentration_owner=str(meta.get("concentration_owner") or ""),
                 duration_text=duration_of(item, str(meta.get("duration") or "combat")),
             )
-            events.extend(render_effect(
+            upgraded = render_effect(
                 item, target_id=actor_id,
                 source_actor_id=str(meta.get("source_actor_id") or actor_id),
                 source=source,
-            ))
+            )
+            if meta.get("source_rider") == "save_action":
+                for event in upgraded:
+                    event["source_rider"] = meta["source_rider"]
+            stamp_turn_duration_events(upgraded, now_minute=now_minute)
+            for event in upgraded:
+                # S0-MM14：升级发生在持有者自己的回合末（重复豁免之后）。
+                # 新状态的计数器从下一个回合末开始走，不能在同一批的
+                # turn.advanced 里先扣掉一格——"昏迷 10 分钟"不该当场变 9:59。
+                if (
+                    event.get("type") == "condition.applied"
+                    and event.get("turns_remaining") is not None
+                    and not event.get("concentration_owner")
+                ):
+                    event["expires_after"] = 2
+            events.extend(upgraded)
         return events
 
     def _death_save_events(

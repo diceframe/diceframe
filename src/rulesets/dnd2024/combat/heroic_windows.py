@@ -35,7 +35,12 @@ from .spatial import POSITION_MODE_GRID, start_input
 from .summon_presence import insert_linked_slots, place_grid_summons, start_initiative
 from .action_adapter import double_dice_counts, formula_node_from_dice_formula
 from .activation_effects import activation_effect_events
-from .effect_items import ORDER_APPLICATION, normalize_outcome_row, render_effect
+from .effect_items import (
+    ORDER_APPLICATION,
+    normalize_outcome_row,
+    render_effect,
+    stamp_turn_duration_events,
+)
 from .item_cast import item_cast_events
 from .primitives import (
     HEROIC_TRANSFER_DECISION,
@@ -109,6 +114,7 @@ class CombatHeroicInspirationMixin:
         _actor_view_from_data: Any
         _apply_effect_items: Any
         _attack_check_window_offer: Any
+        _condition_realignment_events: Any
         _consume_attack_conditions: Any
         _consume_save_markers: Any
         _damage_instance_event: Any
@@ -118,6 +124,7 @@ class CombatHeroicInspirationMixin:
         _destroy_check_events: Any
         _distance: Any
         _failed_attack_window_offer: Any
+        _logical_minutes: Any
         _fresh_economy: Any
         _heroic_superior_inspiration_refills: Any
         _ability_damage_events: Any
@@ -1116,10 +1123,13 @@ class CombatHeroicInspirationMixin:
                             melee=False, victim=target,
                         ))
                     continue
-                events.extend(self._apply_effect_items(
+                applied = self._apply_effect_items(
                     instance, combat, actor_id, target, [("save_action", item)], rng,
                     events=events, order=ORDER_APPLICATION,
-                ))
+                    save_dc=int(action.get("dc") or 0),
+                )
+                stamp_turn_duration_events(applied, now_minute=self._logical_minutes(instance))
+                events.extend(applied)
 
     # -------------------------------------------------------------- death save
 
@@ -1321,6 +1331,7 @@ class CombatHeroicInspirationMixin:
                 },
             })
         return [
+            *self._condition_realignment_events(instance),
             *started, *refills, *opening,
             *self._turn_start_events(instance, None, first, rng),
         ]

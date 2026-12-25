@@ -2051,3 +2051,161 @@ def test_legendary_metadata_gap_keeps_malformed_row_as_gap() -> None:
     with pytest.raises(ValueError) as caught:
         IMP.map_record(without_uses)
     assert "legendary action uses" in str(caught.value)
+
+
+# ---------------------------------------------------------------------------
+# S0-MM14：四种龙息（两阶段失败 / 条件效果 / 推倒）
+# ---------------------------------------------------------------------------
+
+_SLEEP_BREATH_DESC = (
+    "Constitution Saving Throw: DC 15, each creature in a 30-foot Cone. "
+    "Failure: The target has the Incapacitated condition until the end of its next turn, "
+    "at which point it repeats the save. Second Failure The target has the Unconscious "
+    "condition for 10 minutes. This effect ends for the target if it takes damage or a "
+    "creature within 5 feet of it takes an action to wake it."
+)
+_PARALYZING_BREATH_DESC = (
+    "Constitution Saving Throw: DC 15, each creature in a 30-foot Cone. "
+    "First Failure The target has the Incapacitated condition until the end of its next turn, "
+    "when it repeats the save. Second Failure The target has the Paralyzed condition, and it "
+    "repeats the save at the end of each of its turns, ending the effect on itself on a "
+    "success. After 1 minute, it succeeds automatically."
+)
+_SLOWING_BREATH_DESC = (
+    "Constitution Saving Throw: DC 15, each creature in a 30-foot Cone. "
+    "Failure: The target can't take Reactions; its Speed is halved; and it can take either an "
+    "action or a Bonus Action on its turn, not both. This effect lasts until the end of its "
+    "next turn."
+)
+_REPULSION_BREATH_DESC = (
+    "Strength Saving Throw: DC 15, each creature in a 30-foot Cone. "
+    "Failure: The target is pushed up to 40 feet straight away from the dragon and has the "
+    "Prone condition."
+)
+_WEAKENING_BREATH_DESC = (
+    "Strength Saving Throw: DC 17, each creature that isn't currently affected by this breath "
+    "in a 30-foot Cone. Failure: The target has Disadvantage on Strength-based D20 Test and "
+    "subtracts 3 (1d6) from its damage rolls. It repeats the save at the end of each of its "
+    "turns, ending the effect on itself on a success. After 1 minute, it succeeds automatically."
+)
+
+
+def _breath_action(name: str, desc: str) -> dict:
+    return {"name": name, "action_type": "ACTION", "desc": desc}
+
+
+def test_sleep_breath_parses_into_a_two_stage_save_action() -> None:
+    action = _breath_action("Sleep Breath", _SLEEP_BREATH_DESC)
+    record = _record(actions=[action])
+
+    assert IMP.unmapped(record) == []
+    parsed = IMP.parse_save_action(action)
+    assert parsed is not None
+    assert (parsed["kind"], parsed["ability"], parsed["dc"]) == ("save_action", "con", 15)
+    assert parsed["area"] == {"shape": "cone", "size_ft": 30}
+    assert parsed["on_fail"] == [{
+        "condition": {"code": "incapacitated"},
+        "lifetime": {"duration": "target_turn_end", "ends_on_damage": True},
+        "upkeep": {
+            "repeat_save": "con",
+            "repeat_fail": [{
+                "condition": {"code": "unconscious"},
+                "lifetime": {"duration": "10_minute", "ends_on_damage": True},
+            }],
+        },
+    }]
+
+
+def test_sleep_breath_keeps_a_one_minute_upgrade_short_spelling() -> None:
+    action = _breath_action(
+        "Sleep Breath", _SLEEP_BREATH_DESC.replace("10 minutes", "1 minute"),
+    )
+    parsed = IMP.parse_save_action(action)
+    assert parsed is not None
+    upgrade = parsed["on_fail"][0]["upkeep"]["repeat_fail"][0]
+    assert upgrade["lifetime"]["duration"] == "1_minute"
+
+
+def test_paralyzing_breath_parses_the_upgrade_with_its_own_repeat_save() -> None:
+    action = _breath_action("Paralyzing Breath", _PARALYZING_BREATH_DESC)
+    assert IMP.unmapped(_record(actions=[action])) == []
+    parsed = IMP.parse_save_action(action)
+    assert parsed is not None
+    assert parsed["on_fail"] == [{
+        "condition": {"code": "incapacitated"},
+        "lifetime": {"duration": "target_turn_end"},
+        "upkeep": {
+            "repeat_save": "con",
+            "repeat_fail": [{
+                "condition": {"code": "paralyzed"},
+                "lifetime": {"duration": "1_minute"},
+                "upkeep": {"repeat_save": "con"},
+            }],
+        },
+    }]
+
+
+def test_slowing_breath_parses_the_source_bound_condition_effect() -> None:
+    action = _breath_action("Slowing Breath", _SLOWING_BREATH_DESC)
+    assert IMP.unmapped(_record(actions=[action])) == []
+    parsed = IMP.parse_save_action(action)
+    assert parsed is not None
+    assert parsed["on_fail"] == [{
+        "condition": {"code": "slowing_breath"},
+        "lifetime": {"duration": "target_turn_end"},
+    }]
+
+
+def test_repulsion_breath_parses_push_and_prone() -> None:
+    action = _breath_action("Repulsion Breath", _REPULSION_BREATH_DESC)
+    assert IMP.unmapped(_record(actions=[action])) == []
+    parsed = IMP.parse_save_action(action)
+    assert parsed is not None
+    assert parsed["ability"] == "str" and parsed["dc"] == 15
+    assert parsed["on_fail"] == [
+        {"push": 40},
+        {"condition": "prone", "duration": "until_stand"},
+    ]
+
+
+def test_weakening_breath_stays_a_gap_until_its_damage_penalty_has_a_consumer() -> None:
+    action = _breath_action("Weakening Breath", _WEAKENING_BREATH_DESC)
+    assert IMP.parse_save_action(action) is None
+    assert IMP.unmapped(_record(actions=[action])) == ["Weakening Breath"]
+
+
+def test_a_partially_readable_breath_is_left_as_a_gap_not_half_imported() -> None:
+    truncated = _SLEEP_BREATH_DESC.replace(
+        " This effect ends for the target if it takes damage or a creature within 5 feet of "
+        "it takes an action to wake it.", "",
+    )
+    action = _breath_action("Sleep Breath", truncated)
+    assert IMP.parse_save_action(action) is None
+    assert IMP.unmapped(_record(actions=[action])) == ["Sleep Breath"]
+
+
+def test_a_malformed_breath_body_with_matching_head_is_refused() -> None:
+    wrong_ability = _SLOWING_BREATH_DESC.replace(
+        "Constitution Saving Throw", "Strength Saving Throw",
+    )
+    assert IMP.parse_save_action(_breath_action("Slowing Breath", wrong_ability)) is None
+    wrong_upgrade = _SLEEP_BREATH_DESC.replace("Unconscious", "Paralyzed")
+    assert IMP.parse_save_action(_breath_action("Sleep Breath", wrong_upgrade)) is None
+
+
+def test_a_breath_with_a_usage_limit_is_left_as_a_gap() -> None:
+    action = _breath_action("Sleep Breath", _SLEEP_BREATH_DESC)
+    action["usage_limits"] = {"type": "RECHARGE_ON_ROLL", "param": 5}
+    assert IMP.parse_save_action(action) is None
+    assert IMP.unmapped(_record(actions=[action])) == ["Sleep Breath"]
+
+    named = _breath_action("Slowing Breath (Recharge 5-6)", _SLOWING_BREATH_DESC)
+    assert IMP.parse_save_action(named) is None
+
+
+def test_mapped_breaths_keep_their_printed_name_and_text() -> None:
+    action = _breath_action("Slowing Breath", _SLOWING_BREATH_DESC)
+    mapped = IMP.map_actions([action], [])
+    assert [row["id"] for row in mapped] == ["save-0"]
+    assert mapped[0]["name"] == "Slowing Breath"
+    assert mapped[0]["description"] == _SLOWING_BREATH_DESC

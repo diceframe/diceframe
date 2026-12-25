@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..character.primitives import ABILITY_IDS, DAMAGE_TYPES
+from ..timeunits import rounds_to_minutes_ceil
 from .effect_legacy import (
     CAST_OR_ALLIES,
     LEGACY_ONLY_FIELDS,
@@ -45,7 +46,7 @@ from .effect_legacy import (
 )
 from .modifier_values import validate_modifier_values
 from .healing_declarations import FULL_HEALING
-from .primitives import CombatIntentError
+from .primitives import CombatIntentError, stamp_expiry_tier
 from .construct_declarations import CONSTRUCT_FIELDS, construct_payload_from_effect, validate_construct_payload
 from .spatial import AREA_GEOMETRY_KEYS
 
@@ -268,6 +269,9 @@ ORDER_SPELL = (
 ORDER_APPLICATION = (
     "type", "target_id", "condition", "duration", "source_actor_id",
     "source_rider", "expires_after", "escape_dc",
+    # S0-MM14：save_action 结果行允许写 v2 效果项后，重复豁免与升级链也由
+    # 同一个发射点落地；新增键排在既有键之后，旧事件形状不变。
+    "ends_on_damage", "save_repeat", "repeat_fail", "turns_remaining",
 )
 
 # 特性侧的顺序各自不同，所以按**发射点**逐个声明，不合并。这张表就是
@@ -674,6 +678,28 @@ def duration_of(item: dict[str, Any], default: str = "combat") -> str:
     if isinstance(lifetime, dict) and lifetime.get("duration"):
         return str(lifetime["duration"])
     return default
+
+
+def stamp_turn_duration_events(events: list[dict[str, Any]], *, now_minute: int) -> None:
+    """Stamp ``turns_remaining`` on applied conditions whose duration is in turns.
+
+    Non-cast application points (save-action rows, ``repeat_fail`` upgrades) do
+    not pass through ``stamp_persistent_effect``.  Without the counter a
+    ``1_minute`` / ``10_minute`` condition would either never expire or expire
+    on the first turn end; the table is the same one the cast path uses.
+    Already-stamped events and maintainer-owned (concentration) conditions are
+    left alone by ``stamp_expiry_tier`` itself.
+    """
+
+    for event in events:
+        if event.get("type") != "condition.applied":
+            continue
+        duration = str(event.get("duration") or "")
+        if duration:
+            stamp_expiry_tier(event, duration)
+        turns = event.get("turns_remaining")
+        if event.get("source_rider") == "save_action" and isinstance(turns, int):
+            event["expires_at_minute"] = now_minute + rounds_to_minutes_ceil(turns)
 
 
 def area_settles_at_cast(effect: dict[str, Any]) -> bool:

@@ -242,6 +242,29 @@ def _reduce_condition_applied(
         )
 
 
+def _reduce_condition_realigned(
+    snapshot: dict[str, Any], event: dict[str, Any], ctx: ReduceContext,
+) -> None:
+    """Clamp an active condition's turn counter to the remaining world clock.
+
+    Emitted by combat start: the condition survived the previous fight and the
+    world clock moved on, so its printed counter overstates the time left.
+    """
+
+    combat = snapshot["ruleset_state"]["combat"]
+    conditions = ctx.conditions_of(snapshot, combat, str(event["target_id"]))
+    condition_id = str(event.get("condition") or "")
+    meta = conditions.get(condition_id)
+    if not isinstance(meta, dict):
+        raise EventBatchError("a realigned condition must be active")
+    turns = event.get("turns_remaining")
+    if isinstance(turns, bool) or not isinstance(turns, int) or turns <= 0:
+        raise EventBatchError(
+            "a realigned condition needs a positive turns_remaining"
+        )
+    meta["turns_remaining"] = turns
+
+
 def _reduce_condition_removed(
     snapshot: dict[str, Any], event: dict[str, Any], ctx: ReduceContext,
 ) -> None:
@@ -409,6 +432,7 @@ CONDITION_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.form.changed": _reduce_enemy_form_change,
     "dnd2024.form.reverted": _reduce_form_change,
     "condition.applied": _reduce_condition_applied,
+    "dnd2024.condition.realigned": _reduce_condition_realigned,
     "condition.removed": _reduce_condition_removed,
     "dnd2024.condition.sustained": _reduce_condition_sustained,
     "dnd2024.concentration.started": _reduce_concentration_started,

@@ -1793,7 +1793,10 @@ class CombatCheckWindowsMixin:
         else:
             meta = settlement.get("repeat_meta")
             if isinstance(meta, dict) and condition_id:
-                events.extend(self._repeat_fail_events(actor_id, condition_id, meta))
+                events.extend(self._repeat_fail_events(
+                    actor_id, condition_id, meta,
+                    now_minute=self._logical_minutes(instance),
+                ))
         remaining = [tuple(row) for row in settlement.get("remaining") or []]
         if remaining:
             # `_save_repeat_events`，不是不存在的 `_repeat_save_events`。

@@ -212,7 +212,13 @@ def _reduce_combat_ended(
             # 不在官方提前结束条件里，仍在期限内的它必须留下来。
             if not (
                 isinstance(value, dict)
-                and value.get("duration") == PERSISTENT_RAGE_DURATION
+                and (
+                    value.get("duration") == PERSISTENT_RAGE_DURATION
+                    or (
+                        value.get("source_rider") == "save_action"
+                        and isinstance(value.get("expires_at_minute"), int)
+                    )
+                )
             )
             and (
                 key == "rage" or (

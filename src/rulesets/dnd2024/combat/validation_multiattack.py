@@ -16,7 +16,7 @@ import re
 from typing import Any
 
 from .action_adapter import validate_damage_formula
-from .effect_items import SAVE_ACTION_ROW_FIELDS
+from .effect_items import SAVE_ACTION_ROW_FIELDS, validate_effect_item
 from .primitives import (
     SIZE_CODES,
     validate_statblock_text,
@@ -160,6 +160,19 @@ def validate_multiattack_action(
         parts_of(branch.get("parts"), f"choice {branch_label}")
 
 
+#: S0-MM14：`save_action` 结果行的 v2 形状只认带这些维度的行；旧行方言
+#: （平铺 condition 字符串、push 整数）没有这些键。
+_V2_OUTCOME_KEYS = frozenset({"lifetime", "upkeep", "scope", "face", "gate"})
+
+
+def _is_v2_outcome_row(row: dict[str, Any]) -> bool:
+    """Whether one outcome row is written in the v2 effect-item dialect."""
+
+    return isinstance(row.get("condition"), dict) or bool(
+        set(row) & _V2_OUTCOME_KEYS
+    )
+
+
 def validate_save_action(action: dict[str, Any], label: str) -> None:
     """S0-MM3c: "one save, then one of two outcomes".
 
@@ -227,7 +240,18 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
             raise CombatIntentError(f"{label} save action {key} must list 1 to 2 outcomes")
         for row in rows:
             # S0-EFFECT1 P3：结果行可以是效果项（条件 / 推挤），不只是伤害。
-            if not isinstance(row, dict) or set(row) - SAVE_ACTION_ROW_FIELDS:
+            if not isinstance(row, dict):
+                raise CombatIntentError(f"{label} save action {key} outcome is invalid")
+            # S0-MM14：龙息这类结果行直接写成 v2 效果项（带 lifetime / upkeep
+            # 的两阶段链）；旧行方言原样保留，两种形状不混写。
+            if _is_v2_outcome_row(row):
+                if "gate" in row:
+                    raise CombatIntentError(
+                        f"{label} save action {key} outcome cannot add a second gate"
+                    )
+                validate_effect_item(row, f"{label} save action {key} outcome")
+                continue
+            if set(row) - SAVE_ACTION_ROW_FIELDS:
                 raise CombatIntentError(f"{label} save action {key} outcome is invalid")
             parts = row.get("damage")
             if isinstance(parts, list):

@@ -974,6 +974,118 @@ def parse_save_area(desc: str) -> dict | None:
     return area
 
 
+# ---------------------------------------------------------------------------
+# S0-MM14：四种龙息的印刷句式。全文匹配、读不全就 None（留给账本记缺口），
+# 不靠"看起来像"半截落地。两阶段失败复用 v2 效果项的 repeat_save/repeat_fail。
+# ---------------------------------------------------------------------------
+
+_BREATH_HEAD_RE = re.compile(
+    r"(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
+    r"Saving Throw: DC (?P<dc>\d+), each creature in a (?P<size>\d+)-foot Cone\. "
+    r"(?P<body>.+)\Z"
+)
+_SLEEP_BREATH_RE = re.compile(
+    r"Failure: The target has the Incapacitated condition until the end of its next turn, "
+    r"at which point it repeats the save\. Second Failure The target has the Unconscious "
+    r"condition for (?P<duration>1 minute|10 minutes)\. This effect ends for the target if it "
+    r"takes damage or a creature within 5 feet of it takes an action to wake it\."
+)
+_PARALYZING_BREATH_RE = re.compile(
+    r"First Failure The target has the Incapacitated condition until the end of its next turn, "
+    r"when it repeats the save\. Second Failure The target has the Paralyzed condition, and it "
+    r"repeats the save at the end of each of its turns, ending the effect on itself on a "
+    r"success\. After 1 minute, it succeeds automatically\."
+)
+_SLOWING_BREATH_RE = re.compile(
+    r"Failure: The target can't take Reactions; its Speed is halved; and it can take either an "
+    r"action or a Bonus Action on its turn, not both\. This effect lasts until the end of its "
+    r"next turn\."
+)
+_REPULSION_BREATH_RE = re.compile(
+    r"Failure: The target is pushed up to (?P<feet>\d+) feet straight away from the dragon "
+    r"and has the Prone condition\."
+)
+_SLEEP_DURATIONS = {"1 minute": "1_minute", "10 minutes": "10_minute"}
+
+
+def _parse_dragon_breath(text: str) -> dict | None:
+    """One of the four breath shapes that need more than one plain outcome row.
+
+    Sleep / Paralyzing carry a two-stage failure (incapacitated -> repeat save
+    -> upgrade); Slowing applies a source-bound condition effect; Repulsion
+    pushes and knocks Prone.  Weakening Breath stays a gap in this slice (its
+    damage-roll subtraction has no consumer yet).
+    """
+
+    head = _BREATH_HEAD_RE.fullmatch(text)
+    if head is None:
+        return None
+    ability = _ABILITIES.get(head.group("ability").lower())
+    dc = int(head.group("dc"))
+    size = int(head.group("size"))
+    if ability is None or not 1 <= dc <= 30 or not 5 <= size <= 200:
+        return None
+    body = head.group("body")
+    area = {"shape": "cone", "size_ft": size}
+    if ability == "con":
+        sleep = _SLEEP_BREATH_RE.fullmatch(body)
+        if sleep is not None:
+            duration = _SLEEP_DURATIONS[sleep.group("duration")]
+            return {
+                "ability": ability, "dc": dc, "area": area,
+                "on_fail": [{
+                    "condition": {"code": "incapacitated"},
+                    "lifetime": {"duration": "target_turn_end", "ends_on_damage": True},
+                    "upkeep": {
+                        "repeat_save": "con",
+                        "repeat_fail": [{
+                            "condition": {"code": "unconscious"},
+                            "lifetime": {"duration": duration, "ends_on_damage": True},
+                        }],
+                    },
+                }],
+            }
+        if _PARALYZING_BREATH_RE.fullmatch(body) is not None:
+            return {
+                "ability": ability, "dc": dc, "area": area,
+                "on_fail": [{
+                    "condition": {"code": "incapacitated"},
+                    "lifetime": {"duration": "target_turn_end"},
+                    "upkeep": {
+                        "repeat_save": "con",
+                        "repeat_fail": [{
+                            "condition": {"code": "paralyzed"},
+                            "lifetime": {"duration": "1_minute"},
+                            "upkeep": {"repeat_save": "con"},
+                        }],
+                    },
+                }],
+            }
+        if _SLOWING_BREATH_RE.fullmatch(body) is not None:
+            return {
+                "ability": ability, "dc": dc, "area": area,
+                "on_fail": [{
+                    "condition": {"code": "slowing_breath"},
+                    "lifetime": {"duration": "target_turn_end"},
+                }],
+            }
+        return None
+    if ability == "str":
+        repulsion = _REPULSION_BREATH_RE.fullmatch(body)
+        if repulsion is not None:
+            feet = int(repulsion.group("feet"))
+            if not 5 <= feet <= 600:
+                return None
+            return {
+                "ability": ability, "dc": dc, "area": area,
+                "on_fail": [
+                    {"push": feet},
+                    {"condition": "prone", "duration": "until_stand"},
+                ],
+            }
+    return None
+
+
 def parse_save_action(action: dict) -> dict | None:
     """One "save or suffer" action as ``on_fail`` / ``on_success`` damage.
 
@@ -993,6 +1105,23 @@ def parse_save_action(action: dict) -> dict | None:
     """
 
     text = str(action.get("desc") or "")
+    breath = _parse_dragon_breath(text)
+    if breath is not None:
+        # 龙息分支早于通用尾部，所以使用次数必须在这里自己守住：带充能/
+        # 每日次数的龙息还没在本片验证过，宁可留缺口也不能悄悄丢掉限制。
+        name = str(action.get("name") or "")
+        if (
+            action.get("usage_limits")
+            or _USAGE_RE.search(text) or _USAGE_PER_DAY_RE.search(text)
+            or _USAGE_RE.search(name) or _USAGE_PER_DAY_RE.search(name)
+        ):
+            return None
+        return {
+            "id": "save-action",
+            "name": str(action.get("name") or "Breath"),
+            "kind": "save_action",
+            **breath,
+        }
     if _SAVE_TARGET_PRECONDITION_RE.search(text):
         # 目标已经被某个状态占住才轮得到这条动作（"one creature … that has the
         # Prone condition"）。前提既不能在意图里声明、也不在结算前验，所以整条
@@ -2271,6 +2400,8 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
 #: 引擎里真有 escape 路径的条件（`srd_combat_core.json` 的 conditions 段声明了
 #: ``escape`` 的那些）。有测试拿目录对照这份清单，改一边就会红。
 ESCAPABLE_CONDITIONS = frozenset({"grappled", "restrained"})
+#: S0-MM14：按持有者回合计数的时长（1_minute / 10_minute / one_minute 等）。
+_TURN_COUNTED_DURATION_RE = re.compile(r"(?:one|\d+)_(?:round|minute|hour)s?")
 
 
 def _has_engine_fallbacks(riders: list[dict]) -> bool:
@@ -2283,8 +2414,22 @@ def _has_engine_fallbacks(riders: list[dict]) -> bool:
     """
 
     for rider in riders:
-        if "save" in rider or rider.get("kind") in {"push", "grapple"}:
+        if "save" in rider or rider.get("kind") in {"push", "grapple"} or "push" in rider:
             return True
+        # S0-MM14：v2 效果项结果行（龙息的两阶段链/条件效果）。有轮数或
+        # 按回合计数的时长、或有"受伤结束"都说明结束条件已落地。
+        if isinstance(rider.get("condition"), dict):
+            lifetime = rider.get("lifetime")
+            if isinstance(lifetime, dict):
+                duration = str(lifetime.get("duration") or "")
+                if (
+                    lifetime.get("rounds") is not None
+                    or lifetime.get("ends_on_damage")
+                    or duration in RIDER_DURATIONS
+                    or _TURN_COUNTED_DURATION_RE.fullmatch(duration)
+                ):
+                    return True
+            continue
         # S0-MM10B：结果行里的效果项没有 ``kind``，它用 ``condition`` 直说。
         # 挣脱难度就是它的"期限"——但**只有引擎声明了 escape 的条件**才算数：
         # conditions 注册表里目前只有 grappled / restrained 有这条路径，别的条件
