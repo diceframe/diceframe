@@ -7,3 +7,5 @@ pytest-xdist>=3.6,<4
 pytest-split>=0.9,<1
 ruff>=0.12,<1
 mypy>=1.15,<2
+# Sandboxed mechanics executor (ABI v1, L3); optional at runtime, needed by tests/CI.
+wasmtime==51.0.0

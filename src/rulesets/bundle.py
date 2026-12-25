@@ -9,6 +9,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from src.engine.effect_vocab import EFFECT_OPS as ALLOWED_EFFECT_OPS
 from src.engine.language import content_locale_candidates
 
 
@@ -35,13 +36,8 @@ LOCALE_FIELDS = frozenset({
     "recommendation_reason", "tutorial", "labels", "text", "guided_choice",
     "persona_suggestions",
 })
-ALLOWED_EFFECT_OPS = frozenset({
-    "grant_proficiency", "grant_language", "grant_item", "modify_ability",
-    "modify_derived_stat", "add_resource", "consume_resource",
-    "restore_resource", "apply_condition", "remove_condition", "deal_damage",
-    "heal", "force_save", "make_attack", "set_concentration",
-    "grant_action", "grant_reaction",
-})
+#: Effect ops come from the ruleset-neutral vocabulary (``src.engine.effect_vocab``);
+#: the local name stays ``ALLOWED_EFFECT_OPS`` for bundle validation callers.
 
 
 class RulesetBundleError(ValueError):
