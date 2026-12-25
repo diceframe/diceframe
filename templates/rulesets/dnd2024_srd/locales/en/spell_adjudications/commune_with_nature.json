@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "commune_with_nature"
+  },
+  "fields": {
+    "hint": "Give up to three facts about the surrounding nature: outdoors within 3 miles, caves and natural underground within 300 feet; buildings block the spell. Choose settlements, planar portals, a CR 10+ celestial/fey/fiend/elemental/undead location, the most prevalent plant, mineral, or animal, or bodies of water."
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "arcane_lock"
+  },
+  "fields": {
+    "hint": "施法者触碰关着的门、窗、闸门、容器或出入口并施以魔法锁，持续至被解除；记录允许开关的生物与密语（5 尺内念出后解锁 1 分钟）。任何非魔法方式都无法解锁。价值 25+GP 的金粉被消耗（材料提示）。"
+  }
+}

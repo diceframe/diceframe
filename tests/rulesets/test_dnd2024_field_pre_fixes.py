@@ -164,13 +164,15 @@ def test_find_the_path_is_offered_with_a_one_day_ceiling(
     engine, instance = field._setup(bundle, wizard)
 
     assert minutes_for_narrative(engine.spells.get("spell:find_the_path")) == 1440
-    # find_the_path is an old NARR candidate, not in the OPEN-S1 first batch.
     rows = [
         row for action in engine.available_intents(instance, "gm")
         if action.get("type") == "cast_spell"
         for row in action.get("spells") or []
     ]
-    assert not any(row["spell_ref"] == "spell:find_the_path" for row in rows)
+    row = next(row for row in rows if row["spell_ref"] == "spell:find_the_path")
+    assert row["mode"] == "adjudication" and row["adjudication"] is True
+    assert row["target_kind"] == "place" and row["required_targets"] is True
+    assert row["concentration"] is True and not row.get("ritual")
 
 
 def test_until_dispelled_spell_casts_without_a_deadline(

@@ -29,6 +29,13 @@ ADJUDICATION_REFS = (
     "spell:speak_with_dead",
 )
 OBJECT_DECLARATIONS = [{"kind": "object", "label": "staff"}]
+S2_COMBAT_REFS = (
+    "spell:speak_with_animals", "spell:speak_with_plants", "spell:find_traps",
+    "spell:disguise_self", "spell:arcane_lock",
+)
+S2_NOT_COMBAT_REFS = (
+    "spell:detect_thoughts", "spell:find_the_path", "spell:commune",
+)
 
 
 @pytest.fixture(scope="module")
@@ -44,7 +51,13 @@ def bundle(runtime: Dnd2024Runtime):
 def _sheet(runtime: Dnd2024Runtime) -> dict[str, Any]:
     import test_dnd2024_spell_adjudications as adjudication
 
-    return adjudication._wizard_sheet(runtime)
+    row = adjudication._wizard_sheet(runtime)
+    block = row["ruleset_character"]["spellcasting"]["class"]
+    refs = block.setdefault("prepared_spell_refs", [])
+    for ref in S2_COMBAT_REFS + S2_NOT_COMBAT_REFS:
+        if ref not in refs:
+            refs.append(ref)
+    return row
 
 
 def _goblin(position: int = 5) -> dict[str, Any]:
@@ -270,6 +283,8 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
     assert set(adjudications) == {
         "spell:light", "spell:continual_flame", "spell:pass_without_trace",
         "spell:detect_magic", "spell:divination", "spell:speak_with_dead",
+        "spell:speak_with_animals", "spell:speak_with_plants",
+        "spell:find_traps", "spell:disguise_self", "spell:arcane_lock",
     }
     light = adjudications["spell:light"]
     assert light["mode"] == "adjudication"
@@ -290,6 +305,10 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
     assert "spell:augury" not in adjudications
     assert "spell:identify" not in adjudications
     assert "spell:alarm" not in adjudications
+    assert all(ref not in adjudications for ref in S2_NOT_COMBAT_REFS)
+    assert adjudications["spell:disguise_self"]["target_kind"] == "self"
+    assert adjudications["spell:arcane_lock"]["target_kind"] == "object"
+    assert adjudications["spell:arcane_lock"]["required_targets"] is True
 
 
 def test_combat_casting_time_gate_uses_seconds_boundary(runtime, bundle) -> None:

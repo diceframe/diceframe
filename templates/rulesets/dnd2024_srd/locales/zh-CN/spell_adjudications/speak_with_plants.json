@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "speak_with_plants"
+  },
+  "fields": {
+    "hint": "30 尺灵光范围内的植物获得有限知觉并听从简单命令，持续 10 分钟。回答它们最近一日察觉到的事；裁定植物丛的困难地形是否变为普通地形，或枝叶藤蔓是否活动。植物不能拔根或移动，植物生物可正常交谈。"
+  }
+}

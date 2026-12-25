@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "dream"
+  },
+  "fields": {
+    "hint": "The caster names a known creature on the same plane. If the target sleeps, the messenger (the caster or a willing creature touched) appears, shapes the dream, and speaks; if awake, the messenger knows and may end or wait. A nightmare conveys at most ten words, then the target makes a Wisdom save; on failure it gains no rest benefit and takes 3d6 Psychic damage on waking."
+  }
+}

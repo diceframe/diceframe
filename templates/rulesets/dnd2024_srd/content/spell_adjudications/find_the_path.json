@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "find_the_path",
+  "source_ref": "srd-5.2.1:p131:find_the_path",
+  "automation_level": "guided",
+  "spell": "find_the_path",
+  "hint": "The caster states a destination. While the caster concentrates, up to 1 day, reveal the shortest physical route: distance and direction, and which branch at a fork leads most directly there. The spell fails if the destination is on another plane, moves, or was described too vaguely.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}
