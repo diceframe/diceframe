@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "species",
   "creature_type": "humanoid",
-  "automation_level": "guided",
+  "automation_level": "deterministic",
   "id": "dwarf",
   "size_options": [
     "medium"
@@ -32,7 +32,7 @@
     {
       "id": "stonecunning",
       "source_ref": "srd-5.2.1:p84:dwarf",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     }
   ],
   "trait_rules": [
@@ -50,6 +50,23 @@
           "against_condition": "poisoned"
         }
       ]
+    },
+    {
+      "id": "stonecunning",
+      "trait_id": "stonecunning",
+      "trigger": "bonus_action",
+      "effects": [
+        {
+          "kind": "tremorsense",
+          "range_ft": 60,
+          "minutes": 10
+        }
+      ],
+      "uses": {
+        "resource_id": "stonecunning",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
     }
   ]
 }

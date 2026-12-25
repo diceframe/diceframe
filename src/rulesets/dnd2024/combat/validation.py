@@ -76,6 +76,8 @@ from .primitives import (
     CONDITION_CODES,
     GM_CONDITION_DURATIONS,
     INTENT_TYPES,
+    SURFACE_CONTACTS,
+    SURFACE_INTENT_FIELD,
     MAX_ATTACK_DAMAGE_PARTS,
     MAX_ATTACK_RIDERS,
     RELENTLESS_RAGE_DECISION,
@@ -377,6 +379,38 @@ class CombatValidationMixin(
             # 门是场地事实而不是谁的回合动作，所以校验住在移动 mixin：
             # 它改的是"能不能走过去"的答案。
             self._validate_set_door(combat, intent, submitted_by, gm_uid)
+            return
+        if intent_type == "combat.set_surface":
+            # 表面接触是桌子上的判断（"他正站在石地上"），只有 GM 能声明；
+            # 客户端提交的是枚举值，不是推导出的布尔或结果。
+            if submitted_by != gm_uid:
+                raise CombatIntentError(
+                    t("rulesets.dnd2024.combat.engine.surface_gm_only")
+                )
+            target_id = str(intent.get("target_id") or "")
+            surface = str(intent.get(SURFACE_INTENT_FIELD) or "")
+            if surface not in SURFACE_CONTACTS:
+                raise CombatIntentError(
+                    t(
+                        "rulesets.dnd2024.combat.engine.surface_invalid",
+                        allowed=", ".join(SURFACE_CONTACTS),
+                    )
+                )
+            kind, raw_id = _actor_kind(target_id)
+            if kind == "player":
+                if raw_id not in instance.players:
+                    raise CombatIntentError(
+                        t("rulesets.dnd2024.combat.engine.surface_target_missing")
+                    )
+            elif kind == "enemy":
+                if raw_id not in (combat.get("enemies") or {}):
+                    raise CombatIntentError(
+                        t("rulesets.dnd2024.combat.engine.surface_target_missing")
+                    )
+            else:
+                raise CombatIntentError(
+                    t("rulesets.dnd2024.combat.engine.surface_target_missing")
+                )
             return
         if intent_type == "gm_condition":
             # 状态是规则书事实，所以只有 GM 能裁定；客户端提交的是状态 id

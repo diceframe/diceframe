@@ -480,6 +480,9 @@ def test_every_registered_effect_kind_accepts_its_closed_shape() -> None:
         }]),
         _rule(id="rest_aware", trigger="passive", effects=[{"kind": "rest_awareness"}]),
         _rule(id="sleep_immune", trigger="passive", effects=[{"kind": "magic_sleep_immunity"}]),
+        _rule(id="tremor", trigger="bonus_action", effects=[{
+            "kind": "tremorsense", "range_ft": 60, "minutes": 10,
+        }]),
         _rule(id="nimbleness", trigger="passive", effects=[{"kind": "creature_space_passage"}]),
         _rule(id="stealthy", trigger="passive", effects=[{"kind": "creature_obscurement"}]),
     ]

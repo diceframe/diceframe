@@ -99,6 +99,9 @@ EXPECTED_UNSUPPORTED_CAPABILITY_KINDS = frozenset({
     "resistance_all",
     "steady_aim",
     "teleport",
+    # Stonecunning needs the GM's combat surface ruling; out of combat it fails
+    # closed like the other combat-only species capabilities.
+    "tremorsense",
 })
 
 

@@ -322,6 +322,7 @@ class CombatViewMixin(CombatFormViewMixin):
             commands = commandable_summons(instance, str(view["actor_id"]))
             if commands:
                 view["commandable_summons"] = commands
+        self._attach_tremorsense_targets(instance, combat, view)
         if character is not None:
             resolved_actor_id = str(view["actor_id"])
             view["ward_resistance_type"] = self._ward_resistance_type(
@@ -744,7 +745,9 @@ class CombatViewMixin(CombatFormViewMixin):
         # S0-GEO8：角色的物种也能授予感官（黑暗视觉）。它不来自特性——
         # `features_for` 只走 by_class——所以必须在这里按 `sources.species_ref`
         # 查实体补上，否则"精灵在黑暗里看得见"这条规则没有任何东西去实现。
-        view["senses"] = sense_declarations(self, view, declared=species_senses(self, character))
+        view["senses"] = sense_declarations(
+            self, view, declared=species_senses(self, character, now_minutes=now_minutes),
+        )
         return apply_worn_projection(view, character, self.bundle)
 
     @staticmethod

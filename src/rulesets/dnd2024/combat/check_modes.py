@@ -599,7 +599,9 @@ def marked_target_id(actor: dict) -> str:
     return str(owned_mark(actor).get("mark_target_id") or "")
 
 
-def species_senses(engine: Any, character: Any) -> list[dict[str, Any]]:
+def species_senses(
+    engine: Any, character: Any, *, now_minutes: int | None = None,
+) -> list[dict[str, Any]]:
     """The senses this character's species grants, as declaration rows.
 
     The number lives on the species entity, not on the sheet: the sheet records
@@ -607,10 +609,14 @@ def species_senses(engine: Any, character: Any) -> list[dict[str, Any]]:
     references, so reading the range from the entity is what makes a corrected
     entry reach every character grown from it.  S2 adds active ``sense_override``
     rows (Drow Darkvision 120): the effective row per sense code is the highest
-    range, and ``source`` names the declaration that won.
+    range, and ``source`` names the declaration that won.  Timed non-visual
+    senses (Stonecunning's Tremorsense) come from live ``long_effects`` while
+    they are unexpired at ``now_minutes``.
     """
 
-    return SpeciesTraitResolver(engine.bundle).effective_sense_rows(character)
+    return SpeciesTraitResolver(engine.bundle).effective_sense_rows(
+        character, now_minutes=now_minutes,
+    )
 
 
 def sense_declarations(
