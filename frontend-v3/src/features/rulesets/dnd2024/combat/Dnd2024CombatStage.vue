@@ -12,6 +12,7 @@ import CombatTargetContextCard from './CombatTargetContextCard.vue'
 import CombatTheaterArena from './CombatTheaterArena.vue'
 import type { AdjudicableCondition } from './ConditionAdjudicator.vue'
 import GridCombatBoard from './GridCombatBoard.vue'
+import LegendaryActionWindow from './LegendaryActionWindow.vue'
 import { battleDistance } from './battleView'
 import { castPlaceableArea } from './spellPayload'
 import { useCombatHud } from './useCombatHud'
@@ -60,6 +61,7 @@ const toast = useToastStore()
 const dockTab = ref<'attack' | 'spell' | 'move' | 'item' | 'feature' | 'enemy_spellcasting'>('attack')
 const enemyPlaceable = ref<PlaceableArea | null>(null)
 const capabilityPlaceable = ref<PlaceableArea | null>(null)
+const legendaryPlaceable = ref<PlaceableArea | null>(null)
 const selectedTargetId = ref('')
 const selectedSpellRef = ref('')
 const castOriginId = ref('')
@@ -88,6 +90,9 @@ const actions = computed<RulesetCombatAction[]>(() => {
   const raw = props.gameplayRes?.available_actions || gameplay.value.available_actions
   return Array.isArray(raw) ? (raw as RulesetCombatAction[]) : []
 })
+const legendaryActive = computed(() => actions.value.some(a => (
+  a.type === 'legendary_action' || a.type === 'legendary_action.skip'
+)))
 
 const findAction = (type: string) => actions.value.find(r => r.type === type) || null
 const moveAction = computed(() => findAction('move'))
@@ -119,9 +124,13 @@ const { tokens, floaters, portraitForActor } = useCombatHud({
   ownActorId: props.actorId, gameplayRes: () => props.gameplayRes, t,
 })
 const currentToken = computed(() => tokens.value.find(tok => tok.isCurrent) || null)
-const originToken = computed(() => (
-  castOriginId.value ? tokens.value.find(tok => tok.id === castOriginId.value) || null : null
+const legendaryOriginId = computed(() => (
+  legendaryActive.value ? String(legendaryPlaceable.value?.actor_id || '') : ''
 ))
+const originToken = computed(() => {
+  const id = legendaryActive.value ? legendaryOriginId.value : castOriginId.value
+  return id ? tokens.value.find(tok => tok.id === id) || null : null
+})
 const isOwnTurn = computed(() => (
   props.isGm
   || currentActorId.value === `player:${props.actorId}`
@@ -141,6 +150,7 @@ const teleport = useTeleportCast({
 })
 
 const placeableArea = computed<PlaceableArea | null>(() => {
+  if (legendaryActive.value) return legendaryPlaceable.value
   if (dockTab.value === 'enemy_spellcasting') return enemyPlaceable.value
   if (dockTab.value === 'feature') return capabilityPlaceable.value
   return dockTab.value === 'spell' ? castPlaceableArea(selectedSpell.value, castOriginId.value) : null
@@ -245,24 +255,16 @@ function rollTreasure(): void {
     <div class="absolute inset-0">
       <GridCombatBoard
         v-if="grid.isGrid && grid.board"
-        :game-key="gameKey"
-        :rule-id="ruleId" :is-gm="isGm"
-        fullscreen
-        :board="grid.board"
-        :zones="combat?.zones"
+        :game-key="gameKey" :rule-id="ruleId" :is-gm="isGm" fullscreen
+        :board="grid.board" :zones="combat?.zones"
         :tokens="tokens" :floaters="floaters"
         :movement-remaining="Number(moveAction?.movement_remaining || 0)"
-        :target-id="selectedTargetId"
-        :selectable-ids="actors.map(a => a.actor_id)"
-        :selected-cell="grid.selectedCell"
-        :reachable="grid.reachable"
-        :can-move="grid.canMove"
+        :target-id="selectedTargetId" :selectable-ids="actors.map(a => a.actor_id)"
+        :selected-cell="grid.selectedCell" :reachable="grid.reachable" :can-move="grid.canMove"
         :placement="grid.canPlace || grid.originPoint ? { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay } : null"
         :preview-affected="previewAffected"
-        :range-cells="grid.rangeCells"
-        :range-gates="grid.rangeGates"
-        :diagonal="grid.diagonalRule"
-        :teleport-cells="grid.teleportCells"
+        :range-cells="grid.rangeCells" :range-gates="grid.rangeGates"
+        :diagonal="grid.diagonalRule" :teleport-cells="grid.teleportCells"
         @select-token="selectedTargetId = $event"
         @choose-cell="grid.chooseCell($event)"
         @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
@@ -315,6 +317,19 @@ function rollTreasure(): void {
         />
       </div>
     </div>
+    <!-- Legendary action window (GM only; hidden when none) -->
+    <div
+      v-if="legendaryActive"
+      class="pointer-events-none absolute top-[76px] inset-x-4 z-30 flex justify-center"
+    >
+      <div class="pointer-events-auto w-full max-w-2xl">
+        <LegendaryActionWindow
+          :actions="actions" :tokens="tokens" :grid="grid" :is-gm="isGm" :busy="busy"
+          @submit="emit('submit', $event)"
+          @placeable-change="legendaryPlaceable = $event"
+        />
+      </div>
+    </div>
     <!-- Floating Left Target Context & On-Demand GM Tools -->
     <div class="pointer-events-none absolute left-4 top-[82px] z-20 w-[300px] max-w-[85vw] space-y-2">
       <div class="pointer-events-auto">
@@ -334,9 +349,7 @@ function rollTreasure(): void {
         />
       </div>
       <CombatAdjudicationsPanel
-        :adjudications="adjudications"
-        :is-gm="isGm"
-        :busy="busy"
+        :adjudications="adjudications" :is-gm="isGm" :busy="busy"
         @resolve="emit('submit', $event)"
       />
       <CombatRecentEvents :events="recentEvents" floating />
@@ -345,24 +358,12 @@ function rollTreasure(): void {
     <div ref="dockWrap" class="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
       <div class="pointer-events-auto w-full max-w-4xl">
         <CombatActionDock
-          v-model:tab="dockTab"
-          v-model:spell-ref="selectedSpellRef"
-          v-model:cast-origin-id="castOriginId"
-          :game-key="gameKey"
-          :rule-id="ruleId"
-          :state-version="stateVersion"
-          :actions="actions"
-          :current-actor="currentActor"
-          :economy="economy"
-          :tokens="tokens"
-          :grid="grid"
-          :teleport="teleport"
-          :scene-objects="sceneObjects"
-          :target-id="selectedTargetId"
-          :distance-to-target="distanceToTarget"
-          :is-gm="isGm"
-          :busy="busy"
-          fullscreen
+          v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
+          :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
+          :actions="actions" :current-actor="currentActor" :economy="economy"
+          :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
+          :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
+          :is-gm="isGm" :busy="busy" fullscreen
           @stage="emit('submit', $event)"
           @update:target-id="selectedTargetId = $event"
           @preview-affected="previewAffected = $event"
@@ -402,26 +403,25 @@ function rollTreasure(): void {
         @decide="(opt, extra) => emit('decide', dec, opt, extra)"
       />
     </div>
+    <LegendaryActionWindow
+      v-if="legendaryActive"
+      :actions="actions" :tokens="tokens" :grid="grid" :is-gm="isGm" :busy="busy"
+      @submit="emit('submit', $event)"
+      @placeable-change="legendaryPlaceable = $event"
+    />
     <!-- Main Visual Battlefield (2D Grid OR Atmospheric Theater Arena) -->
     <GridCombatBoard
       v-if="grid.isGrid && grid.board"
-      :game-key="gameKey"
-      :rule-id="ruleId" :is-gm="isGm"
-      :board="grid.board"
-      :zones="combat?.zones"
+      :game-key="gameKey" :rule-id="ruleId" :is-gm="isGm"
+      :board="grid.board" :zones="combat?.zones"
       :tokens="tokens" :floaters="floaters"
       :movement-remaining="Number(moveAction?.movement_remaining || 0)"
-      :target-id="selectedTargetId"
-      :selectable-ids="actors.map(a => a.actor_id)"
-      :selected-cell="grid.selectedCell"
-      :reachable="grid.reachable"
-      :can-move="grid.canMove"
+      :target-id="selectedTargetId" :selectable-ids="actors.map(a => a.actor_id)"
+      :selected-cell="grid.selectedCell" :reachable="grid.reachable" :can-move="grid.canMove"
       :placement="grid.canPlace || grid.originPoint ? { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay } : null"
       :preview-affected="previewAffected"
-      :range-cells="grid.rangeCells"
-      :range-gates="grid.rangeGates"
-      :diagonal="grid.diagonalRule"
-      :teleport-cells="grid.teleportCells"
+      :range-cells="grid.rangeCells" :range-gates="grid.rangeGates"
+      :diagonal="grid.diagonalRule" :teleport-cells="grid.teleportCells"
       @select-token="selectedTargetId = $event"
       @choose-cell="grid.chooseCell($event)"
       @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
@@ -460,23 +460,12 @@ function rollTreasure(): void {
 
     <!-- Unified Bottom Action Dock -->
     <CombatActionDock
-      v-model:tab="dockTab"
-      v-model:spell-ref="selectedSpellRef"
-      v-model:cast-origin-id="castOriginId"
-      :game-key="gameKey"
-      :rule-id="ruleId"
-      :state-version="stateVersion"
-      :actions="actions"
-      :current-actor="currentActor"
-      :economy="economy"
-      :tokens="tokens"
-      :grid="grid"
-      :teleport="teleport"
-      :scene-objects="sceneObjects"
-      :target-id="selectedTargetId"
-      :distance-to-target="distanceToTarget"
-      :is-gm="isGm"
-      :busy="busy"
+      v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
+      :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
+      :actions="actions" :current-actor="currentActor" :economy="economy"
+      :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
+      :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
+      :is-gm="isGm" :busy="busy"
       @stage="emit('submit', $event)"
       @update:target-id="selectedTargetId = $event"
       @preview-affected="previewAffected = $event"

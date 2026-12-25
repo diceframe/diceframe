@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
+from .enemy_spellcasting_view import spell_profile_row
 from .legendary_action_probe import legendary_option_legal, probe_targets
 from .legendary_actions import (
     BLOCKED_NO_LEGAL_TARGET,
@@ -20,7 +21,15 @@ from .legendary_actions import (
     legendary_options,
     legendary_runtime_state,
 )
-from .primitives import actor_kind
+from .legendary_spellcasting import legendary_spellcasting_entry
+from .primitives import SAVE_ACTION_MAX_TARGETS, actor_kind
+
+_SPELL_METADATA_KEYS = (
+    "name", "spell_ref", "spell_id", "level", "slot_level", "casting_time", "range",
+    "mode", "target_side", "target_count", "repeat_targets", "target_scope",
+    "shape", "origin_mode", "size_ft", "chosen_subject", "area_anchor",
+    "area_aim", "length_ft", "width_ft", "resist_choice",
+)
 
 
 def legendary_window_rows(
@@ -39,6 +48,9 @@ def legendary_window_rows(
         exclude=acted,
     )
     enemies = combat.get("enemies") or {}
+    all_targets = [
+        dict(target) for target in engine._all_targets(instance, combat)
+    ]
     rows: list[dict[str, Any]] = []
     for actor_id in candidates:
         kind, raw_id = actor_kind(actor_id)
@@ -46,6 +58,7 @@ def legendary_window_rows(
         if not isinstance(enemy, Mapping):
             continue
         state = legendary_runtime_state(combat, actor_id, enemy)
+        actor = engine._actor_view(instance, combat, actor_id)
         targets = [
             dict(target)
             for target in engine._hostile_targets(instance, combat, actor_id)
@@ -54,6 +67,7 @@ def legendary_window_rows(
         for option in legendary_options(enemy):
             effect = option.get("effect")
             effect = effect if isinstance(effect, Mapping) else {}
+            effect_kind = str(effect.get("kind") or "not_automated")
             blocker = legendary_option_blocker(engine, option, state)
             if blocker == "" and not legendary_option_legal(
                 engine, instance, combat,
@@ -74,15 +88,39 @@ def legendary_window_rows(
                 "available": blocker == "",
                 "blocked_reason": blocker,
                 "uses_left": int(state["uses_left"]),
-                "effect_kind": str(effect.get("kind") or "not_automated"),
-                "targets": targets if str(effect.get("kind") or "") == "attack" else [],
+                "effect_kind": effect_kind,
+                "targets": [],
             }
-            if str(effect.get("kind") or "") == "attack":
+            if effect_kind == "attack":
+                row["targets"] = targets
                 row["attack_ids"] = list(effect.get("attack_ids") or [])
+                row["attack_names"] = {
+                    str(attack.get("id") or ""): str(attack.get("name") or "")
+                    for attack in actor.get("attacks") or []
+                    if isinstance(attack, Mapping) and attack.get("id")
+                }
                 if isinstance(effect.get("displacement"), Mapping):
                     row["displacement"] = deepcopy(effect["displacement"])
-            elif str(effect.get("kind") or "") == "spellcasting":
+            elif effect_kind == "save_action":
+                row["targets"] = targets
+                if isinstance(effect.get("area"), Mapping):
+                    row["area"] = deepcopy(effect["area"])
+                    row["max_targets"] = SAVE_ACTION_MAX_TARGETS
+                for key in ("max_target_size", "range_ft", "requires_sight"):
+                    if effect.get(key) is not None:
+                        row[key] = deepcopy(effect[key])
+            elif effect_kind == "spellcasting":
                 row["spell"] = str(effect.get("spell") or "")
+                # Every side is projected; the V3 form filters by target_side,
+                # and an ally-only buff needs its allies in the list.
+                row["targets"] = all_targets
+                metadata = spell_profile_row(
+                    engine, actor, effect, legendary_spellcasting_entry(effect),
+                )
+                if isinstance(metadata, Mapping):
+                    for key in _SPELL_METADATA_KEYS:
+                        if key in metadata:
+                            row[key] = deepcopy(metadata[key])
             rows.append(row)
     rows.append({
         "type": "legendary_action.skip",

@@ -350,14 +350,14 @@ def _snap_half(value: float) -> float:
     return math.floor(value * 2 + 0.5) / 2
 
 
-def safe_area_candidates(
+def area_candidates_for_effect(
     combat: Mapping[str, Any],
     actor_id: str,
     effect: Mapping[str, Any],
     hostiles: Sequence[str],
     allies: Sequence[str],
 ) -> list[AreaCandidate]:
-    """Safe area-placement candidates on a grid, swallowing missing-position gaps."""
+    """Every engine placement for an area effect, safe ones first."""
 
     area = {
         "shape": str(effect.get("shape") or "sphere"),
@@ -368,13 +368,30 @@ def safe_area_candidates(
         "settlements": effect.get("settlements") or (),
     }
     try:
-        candidates = area_candidates(
+        return area_candidates(
             combat, area, hostiles=hostiles, allies=allies, caster_id=actor_id,
         )
     except spatial.SpatialError:
         _targeting_logger.warning("area candidates skipped: no usable grid position", exc_info=True)
         return []
-    return [candidate for candidate in candidates if candidate.safe]
+
+
+def safe_area_candidates(
+    combat: Mapping[str, Any],
+    actor_id: str,
+    effect: Mapping[str, Any],
+    hostiles: Sequence[str],
+    allies: Sequence[str],
+) -> list[AreaCandidate]:
+    """Safe area-placement candidates on a grid, swallowing missing-position gaps."""
+
+    return [
+        candidate
+        for candidate in area_candidates_for_effect(
+            combat, actor_id, effect, hostiles, allies,
+        )
+        if candidate.safe
+    ]
 
 
 def area_placements_for_effect(

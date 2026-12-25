@@ -94,6 +94,22 @@ def _spell_row(
     return row
 
 
+def spell_profile_row(
+    engine: Any, actor: dict[str, Any], action: Mapping[str, Any],
+    entry: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Geometry/target row for a fixed spellcasting profile (LA-S2).
+
+    Reuses the exact enemy-spellcasting row projection so a legendary
+    spellcasting option and a stat-block Spellcasting entry carry the same
+    fields; the caller keeps its own option-level availability.
+    """
+
+    return _spell_row(
+        engine, actor, action, "legendary_action", entry, cost_available=True,
+    )
+
+
 def enemy_spellcasting_rows(
     engine: Any, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
     economy: dict[str, Any], *, version: int,
