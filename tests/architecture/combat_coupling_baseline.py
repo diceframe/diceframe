@@ -418,6 +418,19 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     # 以便跳过重复的回合收尾后处理；读取的 `decision_id` 属 answer-intent
     # 统一方案，随 GAP-43 C 迁移一起消失。
     DependencyDebt("src/rulesets/dnd2024/combat/legendary_resistance.py", "intent_switch", "decision_id"),
+    # LA-S1: the two new legendary-action window verbs.  Each remaining key is
+    # the payload of the new `legendary_action` / `legendary_action.skip`
+    # contract that no shared helper owns yet: the validation mixin reads the
+    # submitted verb (`type`) and the window the GM is resolving (`window_id`);
+    # the displacement reader reads the requested landing (`target_cell`,
+    # `distance`, `teleport_distance`).  Actor/option/target/attack/id reads go
+    # through the shared `legendary_action_*` payload helpers.  They leave with
+    # GAP-43 C when the window verbs move to declarations.
+    DependencyDebt("src/rulesets/dnd2024/combat/legendary_displacement.py", "intent_switch", "distance"),
+    DependencyDebt("src/rulesets/dnd2024/combat/legendary_displacement.py", "intent_switch", "target_cell"),
+    DependencyDebt("src/rulesets/dnd2024/combat/legendary_displacement.py", "intent_switch", "teleport_distance"),
+    DependencyDebt("src/rulesets/dnd2024/combat/validation_legendary_actions.py", "intent_switch", "type"),
+    DependencyDebt("src/rulesets/dnd2024/combat/validation_legendary_actions.py", "intent_switch", "window_id"),
 })
 
 #: Intent types the combat contract declares.  A new intent type is a new public
@@ -452,6 +465,9 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "gm_condition",
     "hide",
     "land_aid",
+    # LA-S1: the GM resolves an open legendary action window.
+    "legendary_action",
+    "legendary_action.skip",
     "move",
     "multiattack",
     "save_action",

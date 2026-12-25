@@ -46,6 +46,9 @@ ENEMY_KEYS = frozenset({
     "reactions",
     # MONSTER-ABILITIES S0：数据驱动的自定义怪物能力规则（闭集，缺省合法）。
     "ability_rules",
+    # MONSTER-LEGENDARY S0：传奇动作是回合外的独立池与窗口，不属于动作经济。
+    "legendary_action_uses",
+    "legendary_actions",
 })
 
 # 只属于"一次战斗里的实例"，不是印刷出来的 stat block 事实。

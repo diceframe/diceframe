@@ -54,6 +54,11 @@ SPELLS_PATH = (
     Path(__file__).resolve().parents[2]
     / "templates/rulesets/dnd2024_srd/content/spell_catalogs/srd_spells.json"
 )
+# validate_save_action lives in src/; make the repo root importable when this
+# script is executed directly (python scripts/rulesets/import_srd_beasts.py).
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.append(_REPO_ROOT)
 
 ABILITIES = {
     "strength": "str", "dexterity": "dex", "constitution": "con",
@@ -1785,6 +1790,333 @@ def map_traits(record_traits: list[dict]) -> list[dict]:
     return produced
 
 
+#: 2024 SRD 5.2.1 p344-364：每只传奇生物每轮可用的传奇动作次数（基础值，
+#: 非巢穴）。对官方 PDF 逐只核对后显式列出 30 项；open5e 不返回这个字段，
+#: 也不猜默认 3。巢穴中的 ``(4 in Lair)`` 变体不在本线（GAP-109）。
+LEGENDARY_ACTION_USES: dict[str, int] = {
+    "srd-2024_unicorn": 3, "srd-2024_aboleth": 3, "srd-2024_sphinx-of-lore": 3,
+    "srd-2024_adult-brass-dragon": 3, "srd-2024_adult-white-dragon": 3,
+    "srd-2024_vampire": 3, "srd-2024_adult-black-dragon": 3,
+    "srd-2024_adult-copper-dragon": 3, "srd-2024_adult-bronze-dragon": 3,
+    "srd-2024_adult-green-dragon": 3, "srd-2024_mummy-lord": 3,
+    "srd-2024_adult-blue-dragon": 3, "srd-2024_adult-silver-dragon": 3,
+    "srd-2024_adult-gold-dragon": 3, "srd-2024_adult-red-dragon": 3,
+    "srd-2024_sphinx-of-valor": 3, "srd-2024_ancient-brass-dragon": 3,
+    "srd-2024_ancient-white-dragon": 3, "srd-2024_ancient-black-dragon": 3,
+    "srd-2024_ancient-copper-dragon": 3, "srd-2024_lich": 3,
+    "srd-2024_solar": 3, "srd-2024_ancient-bronze-dragon": 3,
+    "srd-2024_ancient-green-dragon": 3, "srd-2024_ancient-blue-dragon": 3,
+    "srd-2024_ancient-silver-dragon": 3, "srd-2024_kraken": 3,
+    "srd-2024_ancient-gold-dragon": 3, "srd-2024_ancient-red-dragon": 3,
+    "srd-2024_tarrasque": 3,
+}
+#: 41/82 选项带"直到自己下回合开始前不能再次使用"锁。19 条以
+#: ``Failure or Success:`` 开头（存进 description 的原文照留，解析前连前缀剥掉）。
+OPTION_LOCK_RE = re.compile(
+    r"(?:Failure or Success:\s*)?The [^.]*? can't take this action again "
+    r"until the start of its next turn\.?\s*$"
+)
+_LA_MOVE_PREFIX_RE = re.compile(
+    r"^The (?P<owner>[a-z']+) (?:can )?(?:move|moves) up to half its Speed"
+    r"(?P<no_oa> without provoking Opportunity Attacks)?, "
+    r"and it makes one (?P<names>.+?) attack\.$"
+)
+_LA_TELEPORT_PREFIX_RE = re.compile(
+    r"^The (?P<owner>[a-z']+) can teleport up to (?P<ft>\d+) feet "
+    r"to an unoccupied space it can see, and it makes one (?P<names>.+?) attack\.$"
+)
+_LA_PLAIN_ATTACK_RE = re.compile(
+    r"^The (?P<owner>[a-z']+) makes one (?P<names>.+?) attack\.$"
+)
+_LA_CAST_SPELLCASTING_RE = re.compile(
+    r"^The (?P<owner>[a-z']+) uses Spellcasting to cast "
+    r"(?P<spell>[A-Z][A-Za-z' -]+?)(?: \(level (?P<level>\d+) version\))?"
+    r"(?: on itself)?\.$"
+)
+_LA_CAST_SAME_ABILITY_RE = re.compile(
+    r"^The (?P<owner>[a-z']+) casts (?P<spell>[A-Z][A-Za-z' -]+?)"
+    r"(?: \(level (?P<level>\d+) version\))?, "
+    r"using the same spellcasting ability as Spellcasting\.$"
+)
+_LA_CAST_INLINE_RE = re.compile(
+    r"^The (?P<owner>[a-z']+) casts (?P<spell>[A-Z][A-Za-z' -]+?)"
+    r"(?: \(level (?P<level>\d+) version\))?, "
+    r"requiring no (?P<components>Material|spell) components and using "
+    r"(?P<ability>[A-Za-z]+) as the spellcasting ability "
+    r"\(spell save DC (?P<dc>\d+)(?:, \+(?P<attack_bonus>\d+) to hit with spell attacks)?\)\.$"
+)
+#: 传奇豁免选项的"完整消费"模板（S0 核对版）：只有整套文本都被现有
+#: parse_save_action 与 validate_save_action 表达时才产出 effect；复杂 rider
+#: （速度/AC/推离/放逐/罚骰/专注劣势/目标过滤/传送等）一律 not_automated。
+_LA_SAVE_FULL_RE = re.compile(
+    r"^(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
+    r"Saving Throw: DC (?P<dc>\d+), "
+    r"(?:one creature the [a-z']+ can see within (?P<one_range>\d+) feet"
+    r"|each creature in a (?P<size>\d+)-foot-radius Sphere"
+    r"(?: \[Area of Effect\]\|XPHB\|Sphere)? centered on a point the [a-z']+ "
+    r"can see within (?P<range>\d+) feet)"
+    r"\. Failure: (?P<flat>\d+) \((?P<dice>\d+d\d+(?: \+ \d+)?)\) "
+    r"(?P<damage_type>[A-Z][a-z]+) damage"
+    r"(?:, and the target has the (?P<condition>[A-Z][a-z]+) condition "
+    r"until the end of its next turn)?"
+    r"\.(?: Success: (?P<success>Half damage(?: only)?|"
+    r"\d+ \(\d+d\d+(?: \+ \d+)?\) [A-Z][a-z]+ damage)\.)?$"
+)
+
+
+def _legendary_attack_lookup(attacks: list[dict]) -> dict[str, str]:
+    lookup: dict[str, str] = {}
+    for attack in attacks:
+        attack_id = str(attack.get("id") or "")
+        if not attack_id:
+            continue
+        for raw in (str(attack.get("name") or ""), attack_id):
+            key = " ".join(raw.lower().split())
+            if key:
+                lookup.setdefault(key, attack_id)
+    return lookup
+
+
+def _legendary_effect_from_attack(
+    names: str, attacks: list[dict], displacement: dict | None,
+) -> dict | None:
+    parts = [part.strip() for part in names.split(" or ", 1)]
+    if not parts or any(not part for part in parts):
+        return None
+    lookup = _legendary_attack_lookup(attacks)
+    ids: list[str] = []
+    for part in parts:
+        attack_id = lookup.get(" ".join(part.lower().split()))
+        if attack_id is None:
+            return None
+        if attack_id in ids:
+            return None
+        ids.append(attack_id)
+    effect: dict = {"kind": "attack", "attack_ids": ids}
+    if displacement is not None:
+        effect["displacement"] = displacement
+    return effect
+
+
+def _legendary_complete_save_effect(work: str) -> dict | None:
+    match = _LA_SAVE_FULL_RE.fullmatch(work)
+    if match is None or "Saving Throw:" not in work:
+        return None
+    parsed = parse_save_action({
+        "name": "Legendary Save", "desc": work, "action_type": "ACTION",
+    })
+    if parsed is None:
+        return None
+    try:
+        from src.rulesets.dnd2024.combat.validation_multiattack import validate_save_action
+        validate_save_action(parsed, "legendary save")
+    except Exception:
+        return None
+    fail_rows = list(parsed.get("on_fail") or [])
+    damage_rows = [row for row in fail_rows if "damage" in row]
+    condition_rows = [row for row in fail_rows if "damage" not in row]
+    if len(damage_rows) != 1:
+        return None
+    condition = match.group("condition")
+    if condition is None:
+        if condition_rows:
+            return None
+    elif len(condition_rows) != 1 or (
+        condition_rows[0].get("condition") != condition.lower()
+        or condition_rows[0].get("duration") != "target_turn_end"
+    ):
+        return None
+    parts = damage_rows[0]["damage"]
+    if len(parts) != 1:
+        return None
+    expected_dice = match.group("dice").replace(" ", "")
+    if parts[0].get("dice") != expected_dice:
+        return None
+    area = parsed.get("area")
+    if match.group("one_range") is not None:
+        if area is not None or parsed.get("range_ft") != int(match.group("one_range")):
+            return None
+        if not parsed.get("requires_sight"):
+            return None
+    else:
+        expected_area = {"shape": "sphere", "size_ft": int(match.group("size"))}
+        if area != expected_area or parsed.get("range_ft") != int(match.group("range")):
+            return None
+        if not parsed.get("requires_sight"):
+            return None
+    success = match.group("success")
+    success_rows = parsed.get("on_success")
+    if success is None:
+        if success_rows:
+            return None
+    elif not success_rows:
+        return None
+    elif success.startswith("Half damage"):
+        pool = success_rows[0].get("damage") or [{}]
+        if not (pool[0].get("half") or pool[0].get("dice") != expected_dice):
+            return None
+    else:
+        expected = re.search(r"\((\d+d\d+(?: \+ \d+)?)\)", success)
+        pool = success_rows[0].get("damage") or [{}]
+        if expected is None or pool[0].get("dice") != expected.group(1).replace(" ", ""):
+            return None
+    if parsed.get("max_target_size") is not None:
+        return None
+    effect: dict = {"kind": "save_action"}
+    for key in (
+        "ability", "dc", "on_fail", "on_success", "area",
+        "max_target_size", "range_ft", "requires_sight",
+    ):
+        if key in parsed and parsed[key] is not None:
+            effect[key] = parsed[key]
+    return effect
+
+
+def _legendary_effect_from_spell(
+    work: str, spellcasting: dict | None,
+) -> dict | None:
+    def casting_numbers(
+        ability: str | None, save_dc: int | None, attack_bonus: int | None,
+        requires_components: bool | None,
+    ) -> dict | None:
+        if ability is None:
+            return None
+        numbers: dict = {"ability": ability}
+        if save_dc is not None:
+            numbers["save_dc"] = save_dc
+        if attack_bonus is not None:
+            numbers["attack_bonus"] = attack_bonus
+        if requires_components is not None:
+            numbers["requires_components"] = requires_components
+        return numbers
+
+    match = _LA_CAST_SPELLCASTING_RE.fullmatch(work)
+    if match is not None:
+        if spellcasting is None:
+            return None
+        numbers = casting_numbers(
+            spellcasting.get("ability"), spellcasting.get("save_dc"),
+            spellcasting.get("attack_bonus"),
+            spellcasting.get("requires_components"),
+        )
+    else:
+        match = _LA_CAST_SAME_ABILITY_RE.fullmatch(work)
+        if match is not None:
+            if spellcasting is None:
+                return None
+            numbers = casting_numbers(
+                spellcasting.get("ability"), spellcasting.get("save_dc"),
+                spellcasting.get("attack_bonus"),
+                spellcasting.get("requires_components"),
+            )
+        else:
+            match = _LA_CAST_INLINE_RE.fullmatch(work)
+            if match is None:
+                return None
+            ability = _ABILITIES.get(match.group("ability").lower())
+            if ability is None:
+                return None
+            attack_bonus = match.group("attack_bonus")
+            numbers = casting_numbers(
+                ability, int(match.group("dc")),
+                int(attack_bonus) if attack_bonus is not None else None,
+                match.group("components") != "spell",
+            )
+    if numbers is None:
+        return None
+    slug = _spell_id_from_name(match.group("spell"))
+    if not slug or slug not in _spell_ids():
+        return None
+    effect: dict = {"kind": "spellcasting", "spell": slug, **numbers}
+    level = match.group("level")
+    if level is not None:
+        effect["slot_level"] = int(level)
+    return effect
+
+
+def parse_legendary_effect(
+    work: str, record: dict, attacks: list[dict],
+) -> dict:
+    for pattern, build in (
+        (_LA_MOVE_PREFIX_RE, lambda m: {
+            "kind": "move", "fraction": "half",
+            "provokes": m.group("no_oa") is None,
+        }),
+        (_LA_TELEPORT_PREFIX_RE, lambda m: {
+            "kind": "teleport", "up_to_ft": int(m.group("ft")),
+        }),
+    ):
+        match = pattern.fullmatch(work)
+        if match is not None:
+            effect = _legendary_effect_from_attack(
+                match.group("names"), attacks, build(match),
+            )
+            return effect if effect is not None else {"kind": "not_automated"}
+    match = _LA_PLAIN_ATTACK_RE.fullmatch(work)
+    if match is not None:
+        effect = _legendary_effect_from_attack(match.group("names"), attacks, None)
+        return effect if effect is not None else {"kind": "not_automated"}
+
+    spellcasting: dict | None = None
+    for action in record.get("actions") or []:
+        if (
+            str(action.get("action_type") or "ACTION") == "ACTION"
+            and str(action.get("name") or "").strip().lower() == "spellcasting"
+        ):
+            spellcasting = parse_spellcasting_action(action)
+            break
+    effect = _legendary_effect_from_spell(work, spellcasting)
+    if effect is not None:
+        return effect
+
+    if "Saving Throw:" in work:
+        save = _legendary_complete_save_effect(work)
+        return save if save is not None else {"kind": "not_automated"}
+    return {"kind": "not_automated"}
+
+
+def parse_legendary_actions(record: dict, attacks: list[dict]) -> list[dict]:
+    """Every readable ``LEGENDARY_ACTION`` row, in printed order.
+
+    ``description`` keeps the printed text including the reuse lock.  A row that
+    cannot even name itself / state its cost is skipped and stays a gap; an
+    unautomated *effect* is kept as ``not_automated`` (D3: not a gap).
+    """
+
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for raw in record.get("actions") or []:
+        if str(raw.get("action_type") or "").upper() != "LEGENDARY_ACTION":
+            continue
+        name = str(raw.get("name") or "").strip()
+        desc = str(raw.get("desc") or "").strip()
+        cost = raw.get("legendary_action_cost")
+        if (
+            not name or not desc
+            or isinstance(cost, bool) or not isinstance(cost, int) or not 1 <= cost <= 3
+        ):
+            continue
+        option_id = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:64]
+        if not option_id or option_id in seen:
+            continue
+        lock = OPTION_LOCK_RE.search(desc)
+        work = desc[:lock.start()].strip() if lock is not None else desc
+        if not work:
+            continue
+        seen.add(option_id)
+        row: dict = {
+            "id": option_id,
+            "name": name,
+            "cost": cost,
+            "description": desc,
+            "effect": parse_legendary_effect(work, record, attacks),
+        }
+        if lock is not None:
+            row["option_limit"] = "until_owner_turn_start"
+        rows.append(row)
+    return rows
+
+
 def map_record(record: dict) -> dict:
     scores = {
         ABILITIES[key]: int(value)
@@ -1839,6 +2171,16 @@ def map_record(record: dict) -> dict:
         rule for trait in record_traits
         for rule in parse_trait_ability_rules(trait)
     ]
+    legendary_actions = parse_legendary_actions(record, attacks)
+    legendary_fields: dict = {}
+    if legendary_actions:
+        key = str(record["key"])
+        if key not in LEGENDARY_ACTION_USES:
+            raise ValueError(f"no legendary action uses entry for {key}")
+        legendary_fields = {
+            "legendary_action_uses": LEGENDARY_ACTION_USES[key],
+            "legendary_actions": legendary_actions,
+        }
     return {
         "id": str(record["key"]).removeprefix("srd-2024_"),
         "name": str(record["name"]),
@@ -1875,6 +2217,7 @@ def map_record(record: dict) -> dict:
         **({"ability_rules": trait_rules} if trait_rules else {}),
         **({"reactions": map_reactions(record.get("actions") or [])}
            if map_reactions(record.get("actions") or []) else {}),
+        **legendary_fields,
     }
 
 
@@ -2347,6 +2690,9 @@ def unmapped(record: dict) -> list[str]:
 
     actions = record.get("actions") or []
     attacks = map_attacks(actions)
+    captured_legendary = [
+        str(row.get("name") or "") for row in parse_legendary_actions(record, attacks)
+    ]
     mapped = {str(attack.get("name") or ""): attack for attack in attacks}
     mapped_actions = map_actions(actions, attacks, str(record.get("size") or ""))
     primary_spellcasting = next(
@@ -2364,6 +2710,14 @@ def unmapped(record: dict) -> list[str]:
         kind = str(action.get("action_type") or "ACTION").upper()
         desc = str(action.get("desc") or "")
         if kind != "ACTION":
+            if kind == "LEGENDARY_ACTION":
+                # 已捕获进 legendary_actions 的选项不是缺口；只有连 name/desc/
+                # cost 都读不出来、被 parse_legendary_actions 跳过的行仍是缺口。
+                if name in captured_legendary:
+                    captured_legendary.remove(name)
+                    continue
+                dropped.append(f"{name} (Legendary Action)")
+                continue
             # Bonus 动作仍是缺口；Reaction 里只有 Parry 有消费者（S0-MM6）。
             if any(row.get("id") == name.strip().lower().replace(" ", "_")
                    for row in map_reactions([action])):

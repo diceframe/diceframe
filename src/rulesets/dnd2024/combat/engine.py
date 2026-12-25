@@ -57,7 +57,10 @@ from .chain_familiar import familiar_attack_events
 from .scene_objects import public_scene_objects
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
-from .d20_defer import DeferContext, defer_context_of, deferred_pending_result, ensure_defer_recording
+from .d20_defer import (
+    DeferContext, defer_context_of, deferred_pending_result,
+    ensure_defer_recording, make_intent_result,
+)
 from .heroic_deferred import CombatHeroicDeferredMixin
 from .heroic_windows import CombatHeroicInspirationMixin
 from .heroic_checks import CombatHeroicCheckMixin
@@ -301,8 +304,7 @@ class Dnd2024CombatEngine(
         if record_ctx is not None and record_ctx.pending_decision is not None:
             return deferred_pending_result(
                 intent_id, intent_type, expected, batch_id,
-                record_ctx.pending_decision,
-                "srd-5.2.1:p24-p27:playing-the-game",
+                record_ctx.pending_decision, "srd-5.2.1:p24-p27:playing-the-game",
             )
         if is_lr_resolution:
             # ``finish_legendary_resistance`` already post-processed its shadow
@@ -318,22 +320,13 @@ class Dnd2024CombatEngine(
             events.extend(self._zone_expiry_events(instance, combat))
             # 世界时钟到期排在本批效果之前；end_turn 由回合推进处统一查，不重复发。
             events[1:1] = expiry_events
-            # 卓越防御有两个上限、其中一轮数只在先攻表存在时才有意义。
             if intent_type != "end_turn" and combat.get("initiative"):
                 events.extend(self._superior_defense_expiry_events(instance, combat))
-            # S0-MM1：条件免疫是 stat block 事实，拦在"产出侧"一处，覆盖所有生产者。
             events = self._statblock_immunity_events(combat, events)
-
-        batch = {
-            "batch_id": batch_id,
-            "intent_id": intent_id,
-            "intent_type": intent_type,
-            "expected_version": expected,
-            "result_version": expected + 1,
-            "events": events,
-            "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
-        }
-        return {"ok": True, "event_batch": batch, "pending_decision": pending}
+        return make_intent_result(
+            intent_id, intent_type, expected, batch_id, events, pending,
+            "srd-5.2.1:p24-p27:playing-the-game",
+        )
 
     def _intent_events(
         self, instance: Any, intent: dict[str, Any], rng: Any,
@@ -556,8 +549,15 @@ class Dnd2024CombatEngine(
             events.extend(self._death_save_events(instance, combat, intent, rng))
         elif intent_type == "stabilize":
             events.extend(self._stabilize_events(instance, combat, intent, rng))
+        elif intent_type == "legendary_action":
+            events.extend(self._legendary_action_events(instance, combat, intent, rng))
+        elif intent_type == "legendary_action.skip":
+            events.extend(self._legendary_action_skip_events(instance, combat, intent, rng))
         elif intent_type == "decision.resolve":
             events.extend(self._decision_events(instance, combat, intent, rng))
+            events.extend(self._legendary_resume_after_decision(
+                instance, combat, intent, rng, events,
+            ))
         else:  # pragma: no cover - validation guards this
             raise CombatIntentError("unsupported intent")
         return pending
