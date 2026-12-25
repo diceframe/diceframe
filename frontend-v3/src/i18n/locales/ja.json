@@ -6708,7 +6708,7 @@
   "sysPromptResetConfirm": "{name} の上書きを削除して内蔵既定に戻しますか？",
   "sysPromptResetDone": "内蔵既定プロンプトに戻しました",
   "sysPromptSaved": "システムプロンプトの上書きを保存しました",
-  "autoUpdateHint": "有効かつローカル UI に変更がない場合、アプリ本体の更新をバックグラウンドで自動ダウンロードし、適用前に確認します。変更を検知した場合は一時停止して通知します（フロントエンド UI の自動更新は独立して動作します）。",
+  "autoUpdateHint": "オンにすると、新バージョンをバックグラウンドで自動ダウンロードし、適用前に確認を求めます。",
   "updateApplyUiConflictNote": "ローカル UI 変更が検出されています。更新時にカスタム UI のバックアップが保持されます。",
   "autoUpdateEnableNow": "自動更新を有効化",
   "autoUpdateStatusOn": "自動更新オン",
