@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "augury"
+  },
+  "fields": {
+    "hint": "为声明的未来 30 分钟内的计划给出一个凶兆（吉、凶、吉凶皆有或无吉无凶），需要时附一句简短征兆。"
+  }
+}

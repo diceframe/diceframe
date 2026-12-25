@@ -166,8 +166,9 @@ def validate_worn_declaration(
         DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, SPELL_BONUS_AXES,
         VALUE_MODES, WEAPON_ONLY_MODES, WORN_DAMAGE_TYPES,
         WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
-        is_weapon_bonus_scope, normalise_set_ability,
-        normalise_worn_speed_grant, weapon_scope_target,
+        is_weapon_bonus_scope, normalise_ability_bonus,
+        normalise_set_ability, normalise_worn_speed_grant,
+        weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -271,6 +272,17 @@ def validate_worn_declaration(
                 raise ItemActivationError(str(exc)) from None
             # 一件物品对同一属性设定两次是数据错误；不同属性（力 19 + 敏 19）
             # 是合法的，所以判别键必须带属性名。
+            key = (str(mode), ability)
+        elif mode == "ability_bonus":
+            # 加值与上限都是 1..30 且必填；边界与运行期共用 normalise。
+            try:
+                ability, _bonus = normalise_ability_bonus(
+                    row.get("ability"), row.get("value"),
+                    row.get("maximum"), where="worn",
+                )
+            except ValueError as exc:
+                raise ItemActivationError(str(exc)) from None
+            # 同一属性只能声明一条加值；不同属性（体 +2 与敏 +1）可共存。
             key = (str(mode), ability)
         elif mode == "spell_bonus":
             # 两轴都是加值域 0..3：0 表示"这根轴不加"，不是缺省写法。
@@ -520,12 +532,13 @@ def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None
             or item.get("activation") is not None
             or "ac_bonus" in item
             or item.get("permanent_effect") is not None
+            or item.get("weapon_riders") is not None
             or automation == "reference"
         )
         if not has_channel:
             problems.append(
                 "magic item declares no worn, activation, ac_bonus, "
-                "permanent_effect, or reference"
+                "permanent_effect, weapon_riders, or reference"
             )
     if automation == "guided":
         if "guided_choice" not in item:
@@ -557,6 +570,7 @@ def validate_item_declarations(bundle: Any) -> None:
     from .charges import ChargesError, recharge_upper_bound, validate_charges_declaration
     from .charges import validate_destroy_declaration, validate_recharge_declaration
     from .permanent import validate_permanent_effect_declaration
+    from .weapon_riders import validate_weapon_riders_declaration
     from ..character.attunement import validate_item_declaration as _validate_attunement_declaration
 
     # 条件白名单来自内容包自己的战斗目录：包声明了哪些状态，就以哪些为准。
@@ -634,6 +648,7 @@ def validate_item_declarations(bundle: Any) -> None:
             item, condition_ids=condition_ids, skill_ids=skill_ids,
             weapon_ids=weapon_ids,
         )
+        validate_weapon_riders_declaration(item, condition_ids=condition_ids)
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
         validate_enchantment_layer_declaration(item)

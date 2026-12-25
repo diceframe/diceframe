@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "scrying",
+  "source_ref": "srd-5.2.1:p160:scrying",
+  "automation_level": "guided",
+  "spell": "scrying",
+  "hint": "The caster targets a creature on the same plane, or a place seen before. For a creature, call a Wisdom save with your modifiers for knowledge (+5/+0/−5) and connection (−2/−4/−10); success bars the target for 24 hours. On a failure describe what the invisible sensor sees and hears within 10 feet of the creature (or the fixed place).",
+  "targets": {
+    "kind": "other",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

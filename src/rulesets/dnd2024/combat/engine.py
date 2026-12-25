@@ -67,6 +67,7 @@ from .terrain import reachable_cells
 from . import invocation_effects
 from .stealth_actions import CombatStealthActionsMixin
 from .martial_actions import CombatMartialActionsMixin
+from .movement_context import CombatMovementContextMixin
 from .support_actions import CombatSupportActionsMixin
 from .defensive_tactics import CombatDefensiveTacticsMixin
 from .ongoing_effects import CombatOngoingEffectsMixin, drop_world_clock_conditions
@@ -115,7 +116,7 @@ class Dnd2024CombatEngine(
     CombatHitTriggersMixin,
     CombatReactionSpellsMixin, CombatCheckWindowsMixin, CombatDivineActionsMixin,
     CombatGazeOfTwoMindsMixin,
-    CombatStealthActionsMixin,
+    CombatStealthActionsMixin, CombatMovementContextMixin,
     CombatMartialActionsMixin,
     CombatSupportActionsMixin,
     CombatOngoingEffectsMixin,
@@ -872,6 +873,7 @@ class Dnd2024CombatEngine(
                 actor.get("conditions") or {}, "cannot_approach_source",
             ),
             instance=instance,
+            space=self._movement_space(instance, combat),
         )
         return {
             "budget_ft": budget,

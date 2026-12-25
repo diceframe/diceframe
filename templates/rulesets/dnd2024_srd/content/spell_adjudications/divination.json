@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "divination",
+  "source_ref": "srd-5.2.1:p125:divination",
+  "automation_level": "guided",
+  "spell": "divination",
+  "hint": "Answer the question about an event within the next 7 days with a truthful short reply, riddle, or phrase as the table prefers.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "sword_of_life_stealing",
+  "source_ref": "dmg-2024:treasure:sword-of-life-stealing",
+  "srd_scope": "srd-5.2.1:p248:magic-item:226",
+  "automation_level": "deterministic",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "weapon_riders": [
+    {
+      "on": "crit",
+      "dice": "15",
+      "damage_type": "necrotic",
+      "except_creature_types": [
+        "construct",
+        "undead"
+      ],
+      "gain_temp_hp": true
+    }
+  ]
+}

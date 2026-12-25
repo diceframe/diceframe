@@ -265,20 +265,24 @@ def test_worn_speed_grant_modes_mirror_the_catalog_set() -> None:
     assert WORN_SPEED_GRANT_MODES == SPEED_GRANT_MODES
 
 
-def test_worn_payload_carries_fifteen_keys_in_order(bundle) -> None:
+def test_worn_payload_carries_sixteen_keys_in_order(bundle) -> None:
     payload = worn_effects(
         {"equipment_refs": [FREE_ACTION], "attuned_refs": [FREE_ACTION]}, bundle,
     ).as_payload()
 
     assert list(payload) == [
         "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
-        "condition_immunity", "set_ability", "spell_bonus", "advantage",
+        "condition_immunity", "set_ability", "ability_bonus", "spell_bonus",
+        "advantage",
         "weapon_attack_bonus", "weapon_damage_bonus", "weapon_proficiency",
         "speed_grants", "difficult_terrain_immune", "speed_reduction_immune",
+        "weapon_riders",
     ]
     assert payload["speed_grants"] == []
+    assert payload["ability_bonus"] == {}
     assert payload["difficult_terrain_immune"] is True
     assert payload["speed_reduction_immune"] is True
+    assert payload["weapon_riders"] == {}
 
 
 def test_ring_of_swimming_needs_no_attunement_but_free_action_does(bundle) -> None:

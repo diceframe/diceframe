@@ -17,6 +17,10 @@ The prices this module adds to the ruler's distance:
   charged only to a mover that cannot swim -- which is why it needs the mover's
   own ``swim_speed`` and why the board records the water but never charges for
   it.  Both prices apply when a cell is both, because the book adds them.
+* **Creature spaces.** Another creature's space is Difficult Terrain unless
+  that creature is Tiny or the mover's ally; the price is the same per-foot
+  difficult-terrain price and does not stack with mud.  Whether the mover may
+  cross it at all is decided by ``movement_space`` for the gate.
 * **Diagonals.** A table variant (``dnd2024.combat.movement.diagonal``) charges
   a diagonal step more than an orthogonal one.  Unlike mud this is a property
   of the lattice, not of the ground, so it is charged to every walker, flyer
@@ -32,7 +36,6 @@ numbers for one move.
 
 from __future__ import annotations
 
-import heapq
 from typing import Any, Iterable, Mapping
 
 from src.rulesets.dnd2024.options import option_value
@@ -43,18 +46,19 @@ from .board_terrain import (
     board_in_deep_water,
     footprint_cells,
 )
+from .movement_space import (
+    claimed_cells, grid_path_cells, grid_path_footprints, space_is_difficult,
+)
 from .diagonal import ALTERNATING, FLAT, extra_cells, step_extra_cells
 from .spatial import (
     SpatialError,
+    check_move,
     distance_ft,
-    door_overrides,
     fits_board,
     is_grid,
-    occupied_cells,
     position_of,
     require_target_cell,
     swarm_actor_ids,
-    wall_blocks,
 )
 from .spatial import move_cost_ft as spatial_move_cost_ft
 from .obscurement import zone_contains_cell
@@ -280,11 +284,75 @@ def _diagonal_extra_ft(
     return extra_cells(mode, steps, taken) * cell_size
 
 
+def creature_space_extra_ft(
+    combat: Mapping[str, Any], actor_id: str, target_cell: Mapping[str, Any],
+    *, space: Mapping[str, Mapping[str, Any]] | None = None,
+    mode: str = FLAT, taken: int = 0,
+) -> int:
+    """Extra feet this move owes for crossing another creature's space.
+
+    "Another creature's space is Difficult Terrain unless that creature is Tiny
+    or your ally."  The price is the same per-foot difficult-terrain price mud
+    uses, and Difficult Terrain is not cumulative: a cell that is already mud
+    is not charged twice.  Swarms claim no cell and share space freely, so they
+    neither pay nor create this price.
+    """
+
+    if not isinstance(space, Mapping) or not space:
+        return 0
+    if not is_grid(combat) or difficult_terrain_immune(combat, actor_id):
+        return 0
+    board = combat.get("board") or {}
+    if not isinstance(board, Mapping) or "width" not in board or "height" not in board:
+        return 0
+    cell_size = int(board.get("cell_size", 0) or 0)
+    if cell_size <= 0:
+        return 0
+    start = position_of(combat, str(actor_id))
+    footprint = start.get("footprint") if isinstance(start, Mapping) else None
+    if not fits_board(board, {**target_cell, "footprint": footprint}):
+        return 0
+    positions = combat.get("spatial_position") or {}
+    if not isinstance(positions, Mapping):
+        return 0
+    sharing = swarm_actor_ids(combat)
+    if str(actor_id) in sharing:
+        return 0
+    claimed = claimed_cells(positions, mover_id=str(actor_id), sharing=sharing)
+    if not claimed:
+        return 0
+    zones = _difficult_zones(combat)
+    marked = _difficult_marks(combat)
+    cells = grid_path_cells(start, target_cell)
+    steps = grid_path_footprints(start, target_cell)
+    diagonals = _diagonal_steps(start, target_cell)
+    mover = space.get(str(actor_id))
+    # Mud already charges for its own cell, but only a walker pays it: a flyer
+    # still owes the creature-space price over a muddy enemy.
+    walking = movement_mode_of(combat, str(actor_id)) == "walk"
+    extra = 0
+    for index, cell in enumerate(cells):
+        if walking and _cell_is_difficult(zones, marked, combat, cell, footprint):
+            continue
+        if not any(
+            (other := claimed.get(entered)) is not None
+            and space_is_difficult(mover, space.get(other))
+            for entered in steps[index]
+        ):
+            continue
+        step = cell_size
+        if index < diagonals:
+            step += step_extra_cells(mode, taken + index) * cell_size
+        extra += step
+    return extra * DIFFICULT_TERRAIN_EXTRA_PER_FT
+
+
 def extra_ft(
     combat: Mapping[str, Any], actor_id: str, target_cell: Mapping[str, Any],
     instance: Any = None,
+    *, space: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> int:
-    """Everything the ground and the lattice add on top of the distance."""
+    """Everything the ground, creatures and the lattice add on top of distance."""
 
     mode = diagonal_mode(instance)
     taken = diagonal_taken(combat)
@@ -292,43 +360,12 @@ def extra_ft(
         combat, actor_id, target_cell, mode=mode, taken=taken,
     ) + deep_water_extra_ft(
         combat, actor_id, target_cell, mode=mode, taken=taken,
+    ) + creature_space_extra_ft(
+        combat, actor_id, target_cell, space=space, mode=mode, taken=taken,
     )
     return _diagonal_extra_ft(
         combat, actor_id, target_cell, mode, taken,
     ) + ground
-
-
-def grid_path_cells(
-    start: Mapping[str, Any], end: Mapping[str, Any],
-) -> list[tuple[int, int]]:
-    """The cells a straight move crosses, excluding the one it starts in.
-
-    ``chebyshev`` steps, diagonals first: the same count of steps the distance
-    is measured in, so a path never costs more or less than the ruler says
-    before terrain is applied.  The rules do not name a path, and on a square
-    grid several exist between the same two cells; taking the diagonal first is
-    the lattice twin of a straight line — a choice, recorded here rather than
-    left to whichever loop was easier to write.
-
-    The starting cell is excluded because standing in mud costs nothing; the
-    target cell is included because entering it does.
-    """
-
-    x, y = int(start.get("x", 0) or 0), int(start.get("y", 0) or 0)
-    target_x, target_y = int(end.get("x", 0) or 0), int(end.get("y", 0) or 0)
-    step_x = (target_x > x) - (target_x < x)
-    step_y = (target_y > y) - (target_y < y)
-    cells: list[tuple[int, int]] = []
-    while (x, y) != (target_x, target_y):
-        if x != target_x and y != target_y:
-            x += step_x
-            y += step_y
-        elif x != target_x:
-            x += step_x
-        else:
-            y += step_y
-        cells.append((x, y))
-    return cells
 
 
 def _difficult_zones(combat: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -540,6 +577,7 @@ def deep_water_extra_ft(
 def gate_extra_ft(
     combat: Mapping[str, Any], actor_id: str, intent: Mapping[str, Any],
     instance: Any = None,
+    *, space: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> int:
     """Ground price for one move intent, refused before any path is sampled.
 
@@ -562,12 +600,13 @@ def gate_extra_ft(
         raise SpatialError(
             "POSITION_OUT_OF_BOARD", "token does not fit inside the board",
         )
-    return extra_ft(combat, str(actor_id), target_cell, instance)
+    return extra_ft(combat, str(actor_id), target_cell, instance, space=space)
 
 
 def move_cost_ft(
     combat: Mapping[str, Any], actor_id: str, target_cell: Mapping[str, Any],
     instance: Any = None,
+    *, space: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> int:
     """What one grid move costs: the distance plus the price of the path.
 
@@ -578,62 +617,29 @@ def move_cost_ft(
     """
 
     return spatial_move_cost_ft(combat, actor_id, target_cell) + extra_ft(
-        combat, actor_id, target_cell, instance,
+        combat, actor_id, target_cell, instance, space=space,
     )
-
-
-#: The eight cell steps, in a fixed order so a tie is broken the same way twice.
-_STEPS: tuple[tuple[int, int], ...] = (
-    (1, 0), (0, 1), (-1, 0), (0, -1),
-    (1, 1), (1, -1), (-1, 1), (-1, -1),
-)
-
-
-def _cell_position(cell: tuple[int, int], footprint: Any) -> dict[str, Any]:
-    """One cell as a position, carrying the mover's own footprint.
-
-    The footprint matters: ``spatial._anchor`` centres a token on
-    ``x + w/2``, so a wall is crossed at a different place for a Large mover
-    than for a Medium one.  Dropping it here would price and block one creature
-    like another.
-    """
-
-    position: dict[str, Any] = {"x": cell[0], "y": cell[1]}
-    if isinstance(footprint, Mapping):
-        position["footprint"] = footprint
-    return position
 
 
 def reachable_cells(
     combat: Mapping[str, Any], actor_id: str, *,
     budget_ft: int, approach_sources: Iterable[str] = (),
     instance: Any = None,
+    space: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[tuple[int, int], int]:
-    """Every cell this actor can actually get to, and what the cheapest route costs.
+    """Every cell this actor can reach with one legal move, and what it costs.
 
-    This answers a different question than ``move_cost_ft``: that one prices the
-    straight line the gate will charge for one intent, this one asks which
-    cells a *sequence* of legal single-cell moves can reach, and at what price.
-    The difference is not academic — ``spatial.check_move`` blocks a straight
-    segment that crosses a wall, so without this the only legal answers are
-    lines of sight, and a client that draws them refuses moves the server would
-    accept.
+    The same question ``spatial.check_move`` answers for a ``move`` intent with
+    one ``target_cell``: the token fits the board, the destination is not
+    another creature's space, the straight line does not cross a wall, every
+    occupied cell crossed may be passed through, the destination does not move
+    closer to a feared source, and the price (distance + mud + deep water +
+    diagonals + creature spaces) is within ``budget_ft``.
 
-    Each step is priced the way the gate prices a one-cell move: ``cell_size``
-    for the step (diagonals too — ``spatial.distance_ft`` is chebyshev, five
-    feet a step) plus ``cell_size`` again when the cell entered is difficult
-    terrain and the mover walks.  Same predicates as the gate, so a cell is
-    reachable exactly when stepping into it would be accepted.
-
-    What this deliberately does **not** reuse is ``check_move`` itself: it
-    prices only from the actor's real position, and a route *around* a wall is
-    the whole point of this function.  Reusing the predicates and the unit
-    price keeps the two answers from drifting; reusing the gate would have
-    meant pretending every intermediate cell is where the token stands.
-
-    The result excludes the starting cell, never enters ``combat``, and is not
-    written to any event: a visibility/reachability set that replays would fork
-    the transcript (see the line contract, §4.5).
+    Asking the gate itself keeps the client's click gate, the server's gate and
+    the recorded price from drifting apart.  A cell behind a wall or a blocking
+    creature is absent: reaching it means another move, which is judged here
+    the same way.  Nothing in the answer is written to combat state.
     """
 
     budget = max(0, int(budget_ft or 0))
@@ -647,124 +653,32 @@ def reachable_cells(
         return {}
     try:
         start = position_of(combat, str(actor_id))
-    except SpatialError:
-        # A grid actor without a coordinate is a broken state, not an empty
-        # answer to invent.  The caller keeps its own error surface; here the
-        # honest projection is "no cells".
+        width, height = int(board["width"]), int(board["height"])
+    except (SpatialError, TypeError, ValueError):
         return {}
-    footprint = start.get("footprint")
+    sources = [str(source_id) for source_id in approach_sources]
     start_cell = (int(start.get("x", 0) or 0), int(start.get("y", 0) or 0))
-    positions = combat.get("spatial_position") or {}
-    if not isinstance(positions, Mapping):
-        positions = {}
-    # The same occupancy rule the gate applies: a swarm shares space both ways,
-    # and a swarm therefore claims no cell at all; everyone else owns theirs.
-    sharing = swarm_actor_ids(combat)
-    mover_shares_space = str(actor_id) in sharing
-    claimed: dict[tuple[int, int], str] = {}
-    for other_id, other in positions.items():
-        if str(other_id) == str(actor_id) or not isinstance(other, Mapping):
-            continue
-        if str(other_id) in sharing:
-            continue
-        for cell in occupied_cells(other):
-            claimed[cell] = str(other_id)
-    sources = [
-        str(source_id) for source_id in approach_sources
-        if str(source_id) in positions
-    ]
-    walking = movement_mode_of(combat, str(actor_id)) == "walk"
-    doors = door_overrides(combat)
-    zone_walls = combat_zone_walls(combat)
-    # Parsed once, not once per candidate cell: this loop asks "is it
-    # difficult" for every neighbour it expands.  A mover that ignores
-    # difficult terrain has no mud to parse: nothing it enters is priced.
-    pays_mud = walking and not difficult_terrain_immune(combat, str(actor_id))
-    zones = _difficult_zones(combat) if pays_mud else []
-    marked = _difficult_marks(combat) if pays_mud else frozenset()
-    # Deep water is parsed once for the same reason, and dropped entirely for a
-    # swimmer: "does the water cost me anything" is a fact about the mover, not
-    # about the cell, so it is not a per-cell question at all.
-    deep = (
-        _deep_water_marks(combat)
-        if walking and swim_speed_of(combat, str(actor_id)) <= 0
-        else frozenset()
-    )
-    mode = diagonal_mode(instance)
-    start_parity = (diagonal_taken(combat) % 2) if mode == ALTERNATING else 0
-    start_state = (start_cell, start_parity)
-    best_state: dict[tuple[tuple[int, int], int], int] = {start_state: 0}
-    frontier: list[tuple[int, tuple[int, int], int]] = [(0, start_cell, start_parity)]
-    while frontier:
-        cost, cell, parity = heapq.heappop(frontier)
-        if cost != best_state.get((cell, parity)):
-            continue  # a cheaper route to this cell landed while it sat here
-        here = _cell_position(cell, footprint)
-        for step_x, step_y in _STEPS:
-            target = (cell[0] + step_x, cell[1] + step_y)
-            candidate = _cell_position(target, footprint)
-            if not fits_board(board, candidate):
+    radius = budget // cell_size
+    if radius <= 0:
+        return {}
+    x_lo, x_hi = max(0, start_cell[0] - radius), min(width - 1, start_cell[0] + radius)
+    y_lo, y_hi = max(0, start_cell[1] - radius), min(height - 1, start_cell[1] + radius)
+    cells: dict[tuple[int, int], int] = {}
+    for x in range(x_lo, x_hi + 1):
+        for y in range(y_lo, y_hi + 1):
+            if (x, y) == start_cell:
                 continue
-            if not mover_shares_space and any(
-                occupied in claimed for occupied in occupied_cells(candidate)
-            ):
+            target_cell = {"x": x, "y": y}
+            try:
+                ground = extra_ft(
+                    combat, str(actor_id), target_cell, instance, space=space,
+                )
+                distance = check_move(
+                    combat, str(actor_id), {"target_cell": target_cell},
+                    budget_ft=budget, approach_sources=sources,
+                    extra_ft=ground, space=space,
+                )
+            except SpatialError:
                 continue
-            if wall_blocks(
-                board, here, candidate, channel="move", doors=doors,
-                extra_walls=zone_walls,
-            ):
-                continue
-            if _approaches_source(board, here, candidate, sources, positions):
-                continue
-            is_diag = step_x != 0 and step_y != 0
-            step_base = cell_size
-            next_parity = parity
-            if is_diag:
-                step_base += step_extra_cells(mode, parity) * cell_size
-                if mode == ALTERNATING:
-                    next_parity = (parity + 1) % 2
-            step_cost = step_base
-            if walking and _cell_is_difficult(
-                zones, marked, combat, target, footprint,
-            ):
-                step_cost += step_base * DIFFICULT_TERRAIN_EXTRA_PER_FT
-            if deep and any(
-                spot in deep for spot in footprint_cells(target, footprint)
-            ):
-                step_cost += step_base * DEEP_WATER_EXTRA_PER_STEP
-            total = cost + step_cost
-            if total > budget:
-                continue
-            next_state = (target, next_parity)
-            if total < best_state.get(next_state, budget + 1):
-                best_state[next_state] = total
-                heapq.heappush(frontier, (total, target, next_parity))
-    best: dict[tuple[int, int], int] = {}
-    for (cell, _parity), cost in best_state.items():
-        if cell == start_cell:
-            continue
-        if cost < best.get(cell, budget + 1):
-            best[cell] = cost
-    return best
-
-
-def _approaches_source(
-    board: Mapping[str, Any], here: Mapping[str, Any],
-    candidate: Mapping[str, Any], sources: Iterable[str],
-    positions: Mapping[str, Any],
-) -> bool:
-    """Whether this one step ends closer to a source it must not approach.
-
-    Frightened says "can't move closer", and it is judged per move — the gate
-    refuses the whole intent if its end point is nearer.  A route that walks
-    sideways and then away is therefore legal, which is why the test is on the
-    single step rather than on the start of the route.
-    """
-
-    for source_id in sources:
-        position = positions.get(source_id)
-        if not isinstance(position, Mapping):
-            continue
-        if distance_ft(board, candidate, position) < distance_ft(board, here, position):
-            return True
-    return False
+            cells[(x, y)] = distance + max(0, ground)
+    return cells

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "speak_with_animals"
+  },
+  "fields": {
+    "hint": "For 10 minutes the caster can understand beasts and communicate with them, and all skill options apply when influencing them. Answer what nearby beasts know: places and creatures they noticed in the past day, plus simple wants, warnings, or directions. Beasts have little to say about topics beyond survival and companionship."
+  }
+}

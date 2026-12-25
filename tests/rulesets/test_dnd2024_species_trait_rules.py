@@ -287,6 +287,14 @@ def test_a_valid_declaration_passes_and_keeps_existing_fields(
             "unknown field",
         ),
         (
+            _rule(effects=[{"kind": "creature_space_passage", "x": 1}]),
+            "unknown field",
+        ),
+        (
+            _rule(effects=[{"kind": "creature_obscurement", "x": 1}]),
+            "unknown field",
+        ),
+        (
             _rule(effects=[{"kind": "rest_duration", "rest": "long", "minutes": 0}]),
             "positive integer",
         ),
@@ -475,6 +483,8 @@ def test_every_registered_effect_kind_accepts_its_closed_shape() -> None:
         _rule(id="tremor", trigger="bonus_action", effects=[{
             "kind": "tremorsense", "range_ft": 60, "minutes": 10,
         }]),
+        _rule(id="nimbleness", trigger="passive", effects=[{"kind": "creature_space_passage"}]),
+        _rule(id="stealthy", trigger="passive", effects=[{"kind": "creature_obscurement"}]),
     ]
     assert {kind for rule in rules for kind in (e["kind"] for e in rule["effects"])} == EFFECT_KINDS
     validate_trait_rules(_species_with_rules(rules))

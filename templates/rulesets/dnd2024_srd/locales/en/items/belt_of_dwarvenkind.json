@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "belt_of_dwarvenkind"
+  },
+  "fields": {
+    "name": "Belt of Dwarvenkind",
+    "guided_choice": "player: track Dwarvish, Persuasion Advantage against dwarves and duergar, the daily beard, and the non-dwarf benefits (Darkvision, Poison Resistance, Poisoned save Advantage) by hand",
+    "description": "Belt of Dwarvenkind: while wearing this belt, your Constitution increases by 2, to a maximum of 20; you know Dwarvish and have Advantage on Charisma (Persuasion) checks made to interact with dwarves and duergar; if you aren't a dwarf or a duergar, you also have Darkvision out to 60 feet, Resistance to Poison damage, and Advantage on saving throws to avoid or end the Poisoned condition; the daily beard growth and all benefits other than the Constitution increase are handled by hand; requires attunement."
+  }
+}

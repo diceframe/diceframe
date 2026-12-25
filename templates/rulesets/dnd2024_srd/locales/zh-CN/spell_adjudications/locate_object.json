@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "locate_object"
+  },
+  "fields": {
+    "hint": "施法者点名或描述熟悉的物件或某类物件（特定物件须曾在 30 尺内见过）。若在 1000 尺内，给出其方位；若其移动，也给出移动方向。任何厚度的铅（哪怕薄片）都会阻断。专注至多 10 分钟。"
+  }
+}

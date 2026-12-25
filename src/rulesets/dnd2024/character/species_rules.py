@@ -171,6 +171,8 @@ EFFECT_FIELDS: dict[str, frozenset[str]] = {
     "rest_awareness": frozenset(),
     "magic_sleep_immunity": frozenset(),
     "tremorsense": frozenset({"range_ft", "minutes"}),
+    "creature_space_passage": frozenset(),
+    "creature_obscurement": frozenset(),
 }
 EFFECT_KINDS = frozenset(EFFECT_FIELDS)
 
@@ -361,6 +363,7 @@ def _validate_effect(
     elif kind in {
         "grant_heroic_inspiration", "dash", "drop_to_one_hp", "teleport",
         "reroll_natural_one", "rest_awareness", "magic_sleep_immunity",
+        "creature_space_passage", "creature_obscurement",
     }:
         pass
     elif kind == "temp_hp":
@@ -1206,6 +1209,32 @@ class SpeciesTraitResolver:
         """
 
         return self._first_effect_source(character, "magic_sleep_immunity")
+
+    def creature_space_passage_source(
+        self, character: Mapping[str, Any] | None,
+    ) -> str:
+        """Source ref of an active ``creature_space_passage`` rule, or ``""``.
+
+        Halfling Nimbleness: the character may move through the space of any
+        creature a size larger than them, but still cannot stop there.  The
+        common creature-space rule remains the baseline; this only widens the
+        larger-creature clause for the declared character.
+        """
+
+        return self._first_effect_source(character, "creature_space_passage")
+
+    def creature_obscurement_source(
+        self, character: Mapping[str, Any] | None,
+    ) -> str:
+        """Source ref of an active ``creature_obscurement`` rule, or ``""``.
+
+        Naturally Stealthy: the character may take the Hide action while
+        obscured only by a creature at least one size larger than them.  This
+        grants Hide eligibility only; it does not change ordinary sight,
+        obscurement, cover or attack rules.
+        """
+
+        return self._first_effect_source(character, "creature_obscurement")
 
     def triggered_effect_rows(
         self, character: Mapping[str, Any] | None, trigger: str, kind: str,

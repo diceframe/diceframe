@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "identify",
+  "source_ref": "srd-5.2.1:p142:identify",
+  "automation_level": "guided",
+  "spell": "identify",
+  "hint": "Reply with what the spell reveals about the declared object: its properties, origin, or any fact the table needs. Leave the reply blank when the answer is already obvious.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

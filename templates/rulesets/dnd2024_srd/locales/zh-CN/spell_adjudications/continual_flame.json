@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "continual_flame"
+  },
+  "fields": {
+    "hint": "火焰永久生效、施法已结算。核对施法者是否确有价值 50+ GP 的红宝石粉，再答复需要补充或更正的内容。"
+  }
+}

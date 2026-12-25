@@ -762,6 +762,57 @@ def _validate_unbinding(
     return matches[0]
 
 
+def _cascade_unmet_attunements(
+    canonical: dict[str, Any], remaining: set[str], bundle: Any,
+) -> list[str]:
+    """Drop every binding in ``remaining`` whose prerequisite just stopped holding.
+
+    Binding checks the requirement once, at bind time; nothing re-checked the
+    bindings already on the sheet when the set changed.  That let a non-dwarf
+    keep Dwarven Thrower after unbinding the Belt of Dwarvenkind that was the
+    only reason the thrower was legal.  Re-check the whole remaining set after
+    every change, to a fixed point: dropping one item can break the next link
+    of an ``attuned_to`` chain.
+    """
+
+    dropped: list[str] = []
+    changed = True
+    while changed:
+        changed = False
+        bases: set[str] = set()
+        for target in remaining:
+            try:
+                bases.add(split_target(target)[0])
+            except ItemTargetError:
+                continue
+        for target in sorted(remaining):
+            base, _instance = split_target(target)
+            item = (
+                bundle.get("item", base.removeprefix("item:"))
+                if bundle is not None else None
+            )
+            if not isinstance(item, Mapping):
+                continue
+            try:
+                requirement = normalise_attunement_requirement(item)
+            except AttunementError:
+                continue
+            if requirement is None:
+                continue
+            # 与 ``_validate_binding`` 同一口径：前置判定看的是"除自己外"的
+            # 同调集合，自己的 ref 不算满足 ``attuned_to`` 的凭据。
+            if character_meets_attunement_requirement(
+                canonical, bundle, requirement,
+                attuned_bases=bases - {base},
+            ):
+                continue
+            remaining.discard(target)
+            bases.discard(base)
+            dropped.append(target)
+            changed = True
+    return dropped
+
+
 def apply_short_rest_attunement(
     canonical: dict[str, Any], payload: Any, request: Any,
     bundle: Any, resolver: Any,
@@ -816,6 +867,16 @@ def apply_short_rest_attunement(
             "type": "attune_item",
             "item_ref": attuned_base,
             "instance_id": attuned_instance or "",
+        })
+    # 解绑/换绑会改变同调集合：依赖该集合前置（attuned_to）的既有绑定必须
+    # 跟着失效，否则"解腰带"之后飞锤仍然合法。
+    for target in _cascade_unmet_attunements(canonical, remaining, bundle):
+        base, instance_id = split_target(target)
+        events.append({
+            "type": "unattune_item",
+            "item_ref": base,
+            "instance_id": instance_id or "",
+            "reason": "requirement_unmet",
         })
     # 解绑永远允许（即使旧档/特性变化已让现有数量超容量）；只有新增绑定
     # 才需要满足容量。这样失配的旧档可以逐步收敛回合法状态。

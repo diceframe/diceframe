@@ -816,6 +816,7 @@ class CombatResolutionMixin(
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
         actor_id = str(intent["actor_id"])
         grid = spatial.is_grid(combat)
+        space = self._movement_space(instance, combat) if grid else None
         target_cell = spatial.require_target_cell(intent) if grid else None
         distance = (
             spatial.move_cost_ft(combat, actor_id, target_cell)
@@ -866,7 +867,9 @@ class CombatResolutionMixin(
         drag_id = str(intent.get("drag_target_id") or "")
         move_cost = distance if grid else abs(distance)
         if grid:
-            move_cost = terrain_rules.move_cost_ft(combat, actor_id, target_cell, instance)
+            move_cost = terrain_rules.move_cost_ft(
+                combat, actor_id, target_cell, instance, space=space,
+            )
         # The allowance covers the paid price; its sign still carries direction.
         covered = self._covered_by_move_allowance(combat, actor_id, move_cost if distance >= 0 else -move_cost, economy)
         # "without provoking Opportunity Attacks" 是这一段位移自己的性质，
