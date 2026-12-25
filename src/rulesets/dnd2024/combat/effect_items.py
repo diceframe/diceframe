@@ -243,6 +243,14 @@ ORDER_RIDER = (
     "duration", "expires_after", "escape_dc",
 )
 
+#: IT-20：魔法武器自身的命中附伤带豁免时挂上的状态。来源是物品条目 ref，
+#: 所以多一个 ``feature_id``（沿用物品条件事件把 ``item:<id>`` 落在这里的
+#: 约定），其余顺序与 rider 发射点一致。
+ORDER_WEAPON_RIDER = (
+    "type", "target_id", "condition", "source_actor_id", "source_rider",
+    "feature_id", "duration", "expires_after", "escape_dc",
+)
+
 #: 施放侧：`duration` 先，五个快照在后，可选项夹在中间。
 ORDER_SPELL = (
     "type", "target_id", "condition", "duration", "source_actor_id",

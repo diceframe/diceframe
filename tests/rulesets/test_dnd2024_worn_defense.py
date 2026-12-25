@@ -123,7 +123,7 @@ def _empty() -> dict[str, Any]:
         "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
         "weapon_proficiency": {},
         "speed_grants": [], "difficult_terrain_immune": False,
-        "speed_reduction_immune": False,
+        "speed_reduction_immune": False, "weapon_riders": {},
     }
 
 
@@ -793,7 +793,7 @@ def test_all_three_carriers_work_side_by_side(runtime) -> None:
         "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
         "weapon_proficiency": {},
         "speed_grants": [], "difficult_terrain_immune": False,
-        "speed_reduction_immune": False,
+        "speed_reduction_immune": False, "weapon_riders": {},
     }
     # 斗篷的 AC 走另一条通道：视图里看得见，``worn`` 里没有。
     plain_sheet = plain_instance.get_character_sheet("gm")["ruleset_character"]

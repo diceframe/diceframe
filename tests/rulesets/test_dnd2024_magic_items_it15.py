@@ -360,6 +360,7 @@ def test_staff_of_power_aggregates_every_held_bonus(bundle) -> None:
         "condition_immunity", "set_ability", "spell_bonus", "advantage",
         "weapon_attack_bonus", "weapon_damage_bonus", "weapon_proficiency",
         "speed_grants", "difficult_terrain_immune", "speed_reduction_immune",
+        "weapon_riders",
     ]
 
 

@@ -92,8 +92,10 @@ MASTERY_BY_WEAPON = {
     "staff_of_the_woodlands": "topple",
     "staff_of_thunder_and_lightning": "topple",
     "sun_blade": "sap",
+    "sword_of_life_stealing": "sap",
     "thunderous_greatclub": "push",
     "trident_of_fish_command": "topple",
+    "vicious_weapon": "sap",
     "vorpal_sword": "sap",
 }
 

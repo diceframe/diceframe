@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "vicious_weapon",
+  "source_ref": "dmg-2024:treasure:vicious-weapon",
+  "srd_scope": "srd-5.2.1:p250:magic-item:238",
+  "automation_level": "deterministic",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "rarity": "rare",
+  "requires_attunement": false,
+  "weapon_riders": [
+    {
+      "on": "hit",
+      "dice": "2d6",
+      "damage_type": "weapon"
+    }
+  ]
+}

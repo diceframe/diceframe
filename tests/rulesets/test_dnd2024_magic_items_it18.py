@@ -135,7 +135,8 @@ def _patched_weapons(bundle, mutate) -> Any:
 def test_raw_catalog_rows_declare_inheritance_instead_of_copies(bundle) -> None:
     raw = bundle.get(*CATALOG)["weapons"]
 
-    assert len(raw) == 38 + len(MAGIC_WEAPONS)
+    # + IT-20 的 vicious_weapon / sword_of_life_stealing（同样继承 longsword）
+    assert len(raw) == 38 + len(MAGIC_WEAPONS) + 2
     assert raw["longsword_plus_1"] == {"base_weapon": "longsword"}
     assert raw["energy_bow"] == {
         "base_weapon": "longbow",
@@ -169,7 +170,7 @@ def test_every_magic_weapon_resolves_to_base_plus_its_declared_difference(
     plain = {wid for wid, row in raw.items() if "base_weapon" not in row}
 
     assert len(plain) == 38
-    assert len(catalog.weapons) == 38 + len(MAGIC_WEAPONS)
+    assert len(catalog.weapons) == 38 + len(MAGIC_WEAPONS) + 2
     assert set(catalog.weapons) == set(raw)
     for weapon_id, (base_id, overrides, removed) in MAGIC_WEAPONS.items():
         expected = {
@@ -213,7 +214,7 @@ def test_equipment_catalog_reads_resolved_profiles_not_inheritance_rows(
 
     equipment = Dnd2024EquipmentCatalog.from_bundle(bundle)
 
-    assert len(equipment.weapons) == 38 + len(MAGIC_WEAPONS)
+    assert len(equipment.weapons) == 38 + len(MAGIC_WEAPONS) + 2
     assert equipment.weapons["energy_bow"]["ranged"] is True
     assert equipment.weapons["hammer_of_thunderbolts"]["two_handed"] is True
     assert equipment.weapons["quarterstaff_of_the_acrobat"]["category"] == "simple"
@@ -312,8 +313,8 @@ def test_three_special_weapons_localize_the_narrowed_choice_and_text(runtime) ->
             "玩家：手工处理束缚之箭与传送之箭特性",
         ),
         "sun_blade": (
-            "player: track the blade form, the extra 1d8 Radiant damage against Undead, and the sunlight property by hand",
-            "玩家：手工记录光刃形态、对亡灵的额外 1d8 光耀伤害与阳光特性",
+            "player: track the blade form and the sunlight property by hand",
+            "玩家：手工记录光刃形态与阳光特性",
         ),
         "quarterstaff_of_the_acrobat": (
             "player: track the form changes, Acrobatics Advantage, +5 AC Reaction, and the thrown return by hand",

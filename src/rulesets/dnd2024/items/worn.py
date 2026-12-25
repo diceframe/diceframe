@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -311,6 +312,10 @@ class WornEffects:
     #: 困难地形不额外耗移动（#169 自由行动戒指）与速度不会被削减。
     difficult_terrain_immune: bool = False
     speed_reduction_immune: bool = False
+    #: IT-20：武器命中/暴击附伤声明，按物品 ref 分桶。声明是"持握该武器时"
+    #: 的被动事实，所以和其余穿戴效果同走这一个投影；命中结算只读当前
+    #: 攻击武器那一桶，别把副手武器或背包里的同伴也算进来。
+    weapon_riders: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
     def as_payload(self) -> dict[str, Any]:
         """Every key, always -- consumers read ``.get()`` without probing."""
@@ -333,6 +338,9 @@ class WornEffects:
             "speed_grants": [dict(row) for row in self.speed_grants],
             "difficult_terrain_immune": bool(self.difficult_terrain_immune),
             "speed_reduction_immune": bool(self.speed_reduction_immune),
+            "weapon_riders": {
+                ref: deepcopy(rows) for ref, rows in self.weapon_riders.items()
+            },
         }
 
 
@@ -430,6 +438,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     speed_grants: list[dict[str, Any]] = []
     difficult_terrain_immune = False
     speed_reduction_immune = False
+    weapon_riders: dict[str, list[dict[str, Any]]] = {}
     save_bonus = 0
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
@@ -443,6 +452,16 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
             # 未同调 = 普通物品：整组跳过（与 ``derive_armor_class`` 对魔法加值
             # 的门控同一语义），不按 mode 分别判断。
             continue
+        declared_riders = item.get("weapon_riders")
+        if isinstance(declared_riders, list):
+            # 深拷贝：``save`` 是嵌套字典，浅拷贝会让投影与 bundle 缓存共享
+            # 同一份内层对象，任何一方的改写都会串到另一侧。
+            copied = [
+                deepcopy(dict(row)) for row in declared_riders
+                if isinstance(row, Mapping)
+            ]
+            if copied:
+                weapon_riders[ref] = copied
         rows = item.get("worn")
         if not isinstance(rows, list):
             continue
@@ -561,6 +580,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         speed_grants=speed_grants,
         difficult_terrain_immune=difficult_terrain_immune,
         speed_reduction_immune=speed_reduction_immune,
+        weapon_riders=weapon_riders,
     )
 
 

@@ -37,8 +37,8 @@ I0B_IDS = (
     "dragon_scale_mail_brass", "dragon_scale_mail_bronze",
     "dragon_scale_mail_copper", "dragon_scale_mail_gold",
     "dragon_scale_mail_green", "dragon_scale_mail_red",
-    "dragon_scale_mail_silver", "dragon_scale_mail_white", "dragon_slayer",
-    "dwarven_plate", "elven_chain", "energy_bow", "frost_brand", "giant_slayer",
+    "dragon_scale_mail_silver", "dragon_scale_mail_white",
+    "dwarven_plate", "elven_chain", "energy_bow", "frost_brand",
     "glamoured_studded_leather", "hammer_of_thunderbolts", "hat_of_disguise",
     "helm_of_comprehending_languages", "helm_of_teleportation", "holy_avenger",
     "luck_blade", "mace_of_smiting", "medallion_of_thoughts",
@@ -150,12 +150,10 @@ _CITATIONS = {
     "dragon_scale_mail_red": ("dmg-2024:treasure:dragon-scale-mail:red", "srd-5.2.1:p218:magic-item:61"),
     "dragon_scale_mail_silver": ("dmg-2024:treasure:dragon-scale-mail:silver", "srd-5.2.1:p218:magic-item:61"),
     "dragon_scale_mail_white": ("dmg-2024:treasure:dragon-scale-mail:white", "srd-5.2.1:p218:magic-item:61"),
-    "dragon_slayer": ("dmg-2024:treasure:dragon-slayer", "srd-5.2.1:p219:magic-item:62"),
     "dwarven_plate": ("dmg-2024:treasure:dwarven-plate", "srd-5.2.1:p219:magic-item:66"),
     "elven_chain": ("dmg-2024:treasure:elven-chain", "srd-5.2.1:p220:magic-item:72"),
     "energy_bow": ("dmg-2024:treasure:energy-bow", "srd-5.2.1:p220:magic-item:73"),
     "frost_brand": ("dmg-2024:treasure:frost-brand", "srd-5.2.1:p223:magic-item:82"),
-    "giant_slayer": ("dmg-2024:treasure:giant-slayer", "srd-5.2.1:p223:magic-item:86"),
     "glamoured_studded_leather": ("dmg-2024:treasure:glamoured-studded-leather", "srd-5.2.1:p223:magic-item:87"),
     "hammer_of_thunderbolts": ("dmg-2024:treasure:hammer-of-thunderbolts", "srd-5.2.1:p224:magic-item:92"),
     "hat_of_disguise": ("dmg-2024:treasure:hat-of-disguise", "srd-5.2.1:p224:magic-item:94"),
@@ -262,7 +260,8 @@ def _attunement_events(result: dict) -> list[dict]:
 # --------------------------------------------------------------------------
 
 def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
-    assert len(I0B_IDS) == 97
+    # IT-20 起 dragon_slayer / giant_slayer 已转 deterministic，余 95 件仍 guided。
+    assert len(I0B_IDS) == 95
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")
     validate_item_declarations(en)
@@ -271,8 +270,8 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
         item["id"] for item in en.list("item")
         if item.get("automation_level") == "guided"
     ]
-    # 4 golden items + the 97 landed here + ring_of_free_action (IT-17)
-    assert len(guided) == 102
+    # 4 golden items + the 95 remaining landed here + ring_of_free_action (IT-17)
+    assert len(guided) == 100
     assert set(I0B_IDS) <= set(guided)
     for item_id in I0B_IDS:
         item = en.get("item", item_id)
