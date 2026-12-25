@@ -327,9 +327,12 @@ class WornEffects:
     #: 只记**参数**：同一个属性只有最高值生效，来源名没有消费者（worn 不产
     #: 事件），多存一个 ref 只会让"取高"与"先到先得"两套语义并存。
     set_ability: dict[str, int] = field(default_factory=dict)
-    #: ``ability -> {"value", "maximum"}``（IT-21）：静态属性加值带上限。与
-    #: ``set_ability`` 同取向，同一属性只有加值最高的一条生效（不叠加）。
-    ability_bonus: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: ``ability -> [{"value", "maximum"}, ...]``（IT-21）：静态属性加值带上限。
+    #: 同一属性的多条声明**不叠加**，但谁"最优"取决于角色当前值：``+2 上限 20``
+    #: 与 ``+1 上限 22`` 在 CON 18 时分别给出 20 / 19，在 CON 20 时分别给出
+    #: 20 / 21。所以这里保留全部候选，由 :func:`effective_abilities` 按当前值
+    #: 逐条算结果再取最大——聚合阶段就删掉一条会按装备顺序产生错答案。
+    ability_bonus: dict[str, list[dict[str, int]]] = field(default_factory=dict)
     #: ``axis -> bonus``，两轴恒在（``{"attack": 0, "dc": 0}``）。与
     #: ``save_bonus`` 同类：平坦加值、逐轴求和。
     spell_bonus: dict[str, int] = field(
@@ -371,8 +374,8 @@ class WornEffects:
             "condition_immunity": dict(self.condition_immunity),
             "set_ability": dict(self.set_ability),
             "ability_bonus": {
-                ability: dict(bonus)
-                for ability, bonus in self.ability_bonus.items()
+                ability: [dict(bonus) for bonus in bonuses]
+                for ability, bonuses in self.ability_bonus.items()
             },
             "spell_bonus": {
                 axis: int(self.spell_bonus.get(axis, 0)) for axis in SPELL_BONUS_AXES
@@ -476,7 +479,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     immunity: dict[str, str] = {}
     condition_immunity: dict[str, str] = {}
     set_ability: dict[str, int] = {}
-    ability_bonus: dict[str, dict[str, int]] = {}
+    ability_bonus: dict[str, list[dict[str, int]]] = {}
     spell_bonus = {axis: 0 for axis in SPELL_BONUS_AXES}
     advantage: dict[str, str] = {}
     weapon_attack_bonus: dict[str, int] = {}
@@ -578,10 +581,9 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                     )
                 except ValueError:
                     continue
-                # 同一属性多条声明：取加值最高的一条（不叠加）。
-                current = ability_bonus.get(ability)
-                if current is None or bonus["value"] > current["value"]:
-                    ability_bonus[ability] = bonus
+                # 同一属性多条声明：不叠加但保留每一条候选；最优候选随角色
+                # 当前属性变化（见 ``effective_abilities``），这里不提前淘汰。
+                ability_bonus.setdefault(ability, []).append(bonus)
             elif mode == "spell_bonus":
                 # 逐轴求和：两件各 +1 是 +2（与 ``save_bonus`` 同类）。加载期
                 # 已保证两轴都是 0..3 且不全为 0；运行期遇到坏数据只跳过该轴，
@@ -724,7 +726,11 @@ def effective_abilities(
 
     ``ability_bonus`` (IT-21) adds ``value`` to the score and caps the result
     at ``maximum``.  It runs after ``set_ability`` and never lowers a score
-    that is already above the cap: ``max(current, min(current + value, cap))``.
+    already above the cap: ``max(current, min(current + value, cap))``.  One
+    ability may carry several candidates (several worn items); they do not
+    stack and the best one wins **for this current score**, so the loop takes
+    the maximum over the per-candidate results instead of picking a candidate
+    up front.
 
     This is the single function behind both consumers: the reconciler passes its
     result into every ability-derived formula, and the combat view replaces its
@@ -743,28 +749,32 @@ def effective_abilities(
             merged[ability] = raw_score
         else:
             merged[ability] = max(current, raw_score)
-    for ability, declaration in (ability_bonus or {}).items():
-        if (
-            not isinstance(ability, str)
-            or ability not in WORN_ABILITIES
-            or not isinstance(declaration, Mapping)
-        ):
-            continue
-        value = declaration.get("value")
-        maximum = declaration.get("maximum")
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, int)
-            or not MIN_ABILITY_BONUS <= value <= MAX_ABILITY_BONUS
-            or isinstance(maximum, bool)
-            or not isinstance(maximum, int)
-            or not MIN_ABILITY_BONUS <= maximum <= MAX_ABILITY_BONUS
-        ):
+    for ability, declared in (ability_bonus or {}).items():
+        if not isinstance(ability, str) or ability not in WORN_ABILITIES:
             continue
         current = merged.get(ability)
         if isinstance(current, bool) or not isinstance(current, int):
             continue
-        merged[ability] = max(current, min(current + value, maximum))
+        candidates = (
+            declared if isinstance(declared, (list, tuple)) else [declared]
+        )
+        best = current
+        for declaration in candidates:
+            if not isinstance(declaration, Mapping):
+                continue
+            value = declaration.get("value")
+            maximum = declaration.get("maximum")
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not MIN_ABILITY_BONUS <= value <= MAX_ABILITY_BONUS
+                or isinstance(maximum, bool)
+                or not isinstance(maximum, int)
+                or not MIN_ABILITY_BONUS <= maximum <= MAX_ABILITY_BONUS
+            ):
+                continue
+            best = max(best, min(current + value, maximum))
+        merged[ability] = best
     return merged
 
 

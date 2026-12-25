@@ -1,7 +1,7 @@
 """IT-21：矮人两件套 —— Belt of Dwarvenkind（#20）与 Dwarven Thrower（#67）。
 
 本片补上 I0 遗留的「矮人两件套」。两个新物品都落在 ``guided``：
-- ``belt_of_dwarvenkind``：新增 ``worn.mode = "ability_bonus"``（贫血+2 上限 20），
+- ``belt_of_dwarvenkind``：新增 ``worn.mode = "ability_bonus"``（体质 +2 上限 20），
   余下语言、游说优势、黑暗视觉、毒素抗性与中毒豁免优势由玩家手工处理；
 - ``dwarven_thrower``：以 ``base_weapon: warhammer`` 继承武器档案并补投掷
   20/60 尺，持握 +3 攻击/伤害走 ``this_weapon``，同调前置为「矮人或已同调
@@ -22,6 +22,8 @@ from typing import Any
 import pytest
 
 from src.rulesets.dnd2024.character.attunement import (
+    apply_short_rest_attunement,
+    attuned_refs,
     attunement_requirement_text,
     character_meets_attunement_requirement,
     normalise_attunement_requirement,
@@ -407,10 +409,10 @@ def test_belt_projects_capped_constitution_bonus_only_when_attuned(bundle) -> No
     effects = worn_effects(
         {"equipment_refs": [BELT], "attuned_refs": [BELT]}, bundle,
     )
-    assert effects.ability_bonus == {"con": {"value": 2, "maximum": 20}}
+    assert effects.ability_bonus == {"con": [{"value": 2, "maximum": 20}]}
     payload = effects.as_payload()
     assert list(payload) == _PAYLOAD_KEYS
-    assert payload["ability_bonus"] == {"con": {"value": 2, "maximum": 20}}
+    assert payload["ability_bonus"] == {"con": [{"value": 2, "maximum": 20}]}
     assert payload["set_ability"] == {}
 
     assert worn_effects({"equipment_refs": [BELT]}, bundle).ability_bonus == {}
@@ -419,7 +421,7 @@ def test_belt_projects_capped_constitution_bonus_only_when_attuned(bundle) -> No
     ).ability_bonus == {}
 
 
-def test_distinct_ability_bonuses_coexist_and_same_ability_takes_highest(
+def test_distinct_ability_bonuses_coexist_and_same_ability_keeps_candidates(
     bundle,
 ) -> None:
     patched = _patched_belt(bundle, [
@@ -431,8 +433,8 @@ def test_distinct_ability_bonuses_coexist_and_same_ability_takes_highest(
         {"equipment_refs": [BELT], "attuned_refs": [BELT]}, patched,
     )
     assert effects.ability_bonus == {
-        "con": {"value": 2, "maximum": 20},
-        "str": {"value": 1, "maximum": 20},
+        "con": [{"value": 2, "maximum": 20}],
+        "str": [{"value": 1, "maximum": 20}],
     }
 
     other = deepcopy(bundle.get("item", "ring_of_protection"))
@@ -444,7 +446,61 @@ def test_distinct_ability_bonuses_coexist_and_same_ability_takes_highest(
         combined = worn_effects(
             {"equipment_refs": order, "attuned_refs": order}, two_items,
         )
-        assert combined.ability_bonus == {"con": {"value": 2, "maximum": 20}}
+        candidates = combined.ability_bonus["con"]
+        assert sorted(
+            (row["value"], row["maximum"]) for row in candidates
+        ) == [(1, 25), (2, 20)], "candidates must not depend on equipment order"
+        # CON 20 时 `{2,20}` 只给到 20，`{1,25}` 给到 21：按元组选"更大加值"
+        # 会丢掉真正有效的后一条。
+        assert effective_abilities(
+            {"con": 20}, None, combined.ability_bonus,
+        ) == {"con": 21}
+        assert effective_abilities(
+            {"con": 18}, None, combined.ability_bonus,
+        ) == {"con": 20}
+
+
+def test_same_value_different_maximum_breaks_ties_by_current_score(bundle) -> None:
+    patched = _patched_belt(bundle, [
+        {"mode": "ability_bonus", "ability": "con", "value": 2, "maximum": 20},
+    ])
+    validate_item_declarations(patched)
+    other = deepcopy(bundle.get("item", "ring_of_protection"))
+    other["worn"] = [
+        {"mode": "ability_bonus", "ability": "con", "value": 2, "maximum": 22},
+    ]
+    two_items = _PatchedItems(bundle, {"ring_of_protection": other})
+    for order in ([BELT, "item:ring_of_protection"], ["item:ring_of_protection", BELT]):
+        combined = worn_effects(
+            {"equipment_refs": order, "attuned_refs": order}, two_items,
+        )
+        assert effective_abilities(
+            {"con": 20}, None, combined.ability_bonus,
+        ) == {"con": 22}
+        assert effective_abilities(
+            {"con": 18}, None, combined.ability_bonus,
+        ) == {"con": 20}
+
+
+def test_set_ability_runs_before_ability_bonus() -> None:
+    """Order is fixed: ``set_ability`` replaces the base, then the capped bonus adds.
+
+    If the bonus ran first, CON 10 + 2 = 12 and the gauntlets' "becomes 18"
+    would win the max and lose the +2; the declared order gives 18 + 2 -> 20.
+    """
+
+    merged = effective_abilities(
+        {"con": 10},
+        {"con": 18},
+        {"con": [{"value": 2, "maximum": 20}]},
+    )
+    assert merged == {"con": 20}
+    # 上限仍封顶：18 + 2 夹在 19 上限时是 19，而不是 20 或 18。
+    assert effective_abilities(
+        {"con": 10},
+        {"con": 18},
+        {"con": [{"value": 2, "maximum": 19}]},
+    ) == {"con": 19}
 
 
 # --------------------------------------------------------------------------
@@ -484,7 +540,7 @@ def test_combat_view_and_derived_sheet_apply_belt_con_bonus(runtime) -> None:
     base_con = bare_view["abilities"]["con"]
     assert belt_view["abilities"]["con"] == min(base_con + 2, 20)
     assert belt_view["worn"]["ability_bonus"] == {
-        "con": {"value": 2, "maximum": 20},
+        "con": [{"value": 2, "maximum": 20}],
     }
     unattuned = _combat_view(runtime, [BELT], [])
     assert unattuned["worn"]["ability_bonus"] == {}
@@ -558,6 +614,45 @@ def test_dwarven_thrower_attunement_requirement_accepts_dwarf_or_belt_bearer(
     assert attunement_requirement_text(zh, requirement) == (
         "需由矮人或已同调矮人腰带的生物同调"
     )
+
+
+def test_unbinding_belt_cascades_to_thrower_for_non_dwarf(runtime) -> None:
+    sheet, character = _sheet(runtime, equipment=[
+        {"name": "belt_of_dwarvenkind", "item_ref": BELT},
+        {"name": "dwarven_thrower", "item_ref": THROWER},
+    ])
+    character["attunement"] = {"refs": [BELT, THROWER]}
+
+    result = runtime.complete_rest(
+        None, sheet, "short", {}, attunement={"unattune": BELT},
+    )
+
+    events = result["events"]
+    assert [event["type"] for event in events] == [
+        "unattune_item", "unattune_item",
+    ]
+    assert events[0]["item_ref"] == BELT and events[0]["reason"] == "manual"
+    assert events[1]["item_ref"] == THROWER
+    assert events[1]["reason"] == "requirement_unmet"
+    assert attuned_refs(result["character"]["ruleset_character"]) == set()
+
+
+def test_dwarf_keeps_thrower_after_unbinding_belt(runtime) -> None:
+    bundle = runtime.load_bundle("en")
+    canonical: dict[str, Any] = {
+        "identity": {"species_ref": "species:dwarf"},
+        "attunement": {"refs": [BELT, THROWER]},
+    }
+
+    events = apply_short_rest_attunement(
+        canonical, None, {"unattune": BELT}, bundle, None,
+    )
+
+    assert events == [{
+        "type": "unattune_item", "item_ref": BELT,
+        "instance_id": "", "reason": "manual",
+    }]
+    assert attuned_refs(canonical) == {THROWER}
 
 
 # --------------------------------------------------------------------------
