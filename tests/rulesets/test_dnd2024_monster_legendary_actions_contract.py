@@ -157,7 +157,13 @@ def test_top_level_legendary_rejections(extra: dict, needle: str) -> None:
     (_option(effect={"kind": "spellcasting", "spell": "guiding_bolt", "ability": "cha", "save_dc": 31}), "save_dc"),
     (_option(effect={"kind": "spellcasting", "spell": "guiding_bolt", "ability": "cha", "attack_bonus": 21}), "attack_bonus"),
     (_option(effect={"kind": "spellcasting", "spell": "guiding_bolt", "ability": "cha", "requires_components": "no"}), "requires_components"),
-    (_option(effect={"kind": "spellcasting", "spell": "guiding_bolt", "ability": "cha", "target_scope": "self"}), "unknown field"),
+    (_option(effect={"kind": "spellcasting", "spell": "guiding_bolt", "ability": "cha", "target_scope": "ally"}), "target_scope must be self"),
+    (_option(effect={"kind": "spellcasting", "spell": "guiding_bolt", "ability": "cha",
+                     "displacement": {"kind": "move", "fraction": "quarter", "provokes": True}}), "fraction"),
+    (_option(effect={"kind": "spellcasting", "spell": "guiding_bolt", "ability": "cha",
+                     "displacement": {"kind": "move", "fraction": "half"}}), "displacement"),
+    (_option(effect={"kind": "spellcasting", "spell": "guiding_bolt", "ability": "cha",
+                     "displacement": {"kind": "blink"}}), "displacement kind"),
     (_option(effect={"kind": "not_automated", "text": "x"}), "not_automated"),
 ])
 def test_option_and_effect_rejections(option: dict, needle: str) -> None:

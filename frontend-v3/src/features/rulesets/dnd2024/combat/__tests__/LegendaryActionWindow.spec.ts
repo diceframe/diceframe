@@ -263,6 +263,56 @@ describe('LegendaryActionWindow', () => {
     })
   })
 
+  it('supports a self-scoped spellcasting displacement in theater and grid modes', async () => {
+    const cloaked = spellRow({
+      option_id: 'cloaked-flight',
+      label: 'Cloaked Flight',
+      spell: 'invisibility',
+      spell_ref: 'spell:invisibility',
+      spell_id: 'invisibility',
+      mode: 'buff',
+      target_side: 'self',
+      target_scope: 'self',
+      target_count: 1,
+      displacement: { kind: 'move', fraction: 'half', provokes: true },
+    })
+    const theater = stubGrid()
+    const wrapper = mountWindow([cloaked], theater)
+    await openOption(wrapper, 'cloaked-flight')
+
+    const submit = () => wrapper.find('[data-testid="legendary-submit"]')
+    expect(submit().attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-testid="legendary-distance"]').setValue('40')
+    await flushPromises()
+    expect(submit().attributes('disabled')).toBeUndefined()
+    await submit().trigger('click')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
+      type: 'legendary_action',
+      window_id: WINDOW_ID,
+      actor_id: 'enemy:dragon-1',
+      option_id: 'cloaked-flight',
+      distance: 40,
+    })
+
+    const grid = stubGrid({ isGrid: true })
+    const gridWrapper = mountWindow([cloaked], grid)
+    await openOption(gridWrapper, 'cloaked-flight')
+    expect(gridWrapper.emitted('placeable-change')?.at(-1)?.[0]).toEqual({
+      shape: 'cell', cell_only: true,
+    })
+    await gridWrapper.find('[data-testid="legendary-pick-cell"]').trigger('click')
+    Object.assign(grid, { originPoint: { x: 4.5, y: 2.5 } })
+    await flushPromises()
+    await gridWrapper.find('[data-testid="legendary-submit"]').trigger('click')
+    expect(gridWrapper.emitted('submit')?.[0]?.[0]).toEqual({
+      type: 'legendary_action',
+      window_id: WINDOW_ID,
+      actor_id: 'enemy:dragon-1',
+      option_id: 'cloaked-flight',
+      target_cell: { x: 4, y: 2 },
+    })
+  })
+
   it('submits save_action targets and respects the area target limit', async () => {
     const wrapper = mountWindow([saveRow()])
     await openOption(wrapper, 'thunder')

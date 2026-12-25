@@ -131,6 +131,53 @@ def attack_displacement_payloads(
     return payloads
 
 
+def spellcasting_displacement_payloads(
+    engine: Any, instance: Any, combat: Mapping[str, Any], actor_id: str,
+    effect: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Landing payloads for a self-cast legendary option that also moves.
+
+    Cloaked Flight casts Invisibility on itself and then flies up to half its
+    Speed; there is no hostile target to anchor the probe on, so the payloads
+    are the nearest free cells (grid) or both signed distances (theater).
+    """
+
+    displacement = effect.get("displacement")
+    if not isinstance(displacement, Mapping):
+        return []
+    kind = str(displacement.get("kind") or "")
+    if kind == "move":
+        budget = legendary_half_speed(engine, instance, combat, actor_id)
+    elif kind == "teleport":
+        budget = int(displacement.get("up_to_ft") or 0)
+    else:
+        return []
+    if budget <= 0:
+        return []
+    if is_grid(combat):
+        board = combat.get("board") or {}
+        cell_size = int(board.get("cell_size") or 5)
+        max_steps = budget // cell_size
+        if max_steps <= 0:
+            return []
+        start = position_of(combat, actor_id)
+        payloads: list[dict[str, Any]] = []
+        for ring in range(1, max_steps + 1):
+            for dx in range(-ring, ring + 1):
+                for dy in range(-ring, ring + 1):
+                    if max(abs(dx), abs(dy)) != ring:
+                        continue
+                    payloads.append({"target_cell": {
+                        "x": int(start.get("x", 0)) + dx,
+                        "y": int(start.get("y", 0)) + dy,
+                    }})
+                    if len(payloads) >= 24:
+                        return payloads
+        return payloads
+    key = "distance" if kind == "move" else "teleport_distance"
+    return [{key: budget}, {key: -budget}]
+
+
 def probe_targets(
     engine: Any, instance: Any, combat: Mapping[str, Any], actor_id: str,
 ) -> list[dict[str, Any]]:
@@ -302,6 +349,13 @@ def option_probe_intents(
     if effect_kind == "spellcasting":
         profile = legendary_spellcasting_profile(engine, effect)
         if not profile.automated:
+            return
+        if isinstance(effect.get("displacement"), Mapping):
+            # 自施法 + 位移：没有敌对目标可锚，探针只给落点载荷。
+            for payload in spellcasting_displacement_payloads(
+                engine, instance, combat, actor_id, effect,
+            ):
+                yield {**base, **payload}
             return
         for payload in spellcasting_payloads(
             engine, instance, combat, actor_id, effect, profile, targets,

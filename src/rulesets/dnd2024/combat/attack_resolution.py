@@ -21,7 +21,12 @@ from .primitives import (
     two_handed_weapon_refs,
 )
 from .ability_rules import AbilityRuleContext
-from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
+from .check_modes import (
+    condition_check_bonus_rolls,
+    condition_check_penalty_rolls,
+    condition_flags,
+    mode_from_sources,
+)
 from .equipment_view import worn_attack_bonus, worn_grants_weapon_proficiency
 from .flanking import flanking_bonus_rolls, flanking_source
 from src.rulesets.dnd2024.options import option_values
@@ -1158,11 +1163,17 @@ class CombatAttackResolutionMixin:
             ),
         ]
         check_bonus = sum(row["roll"] for row in check_bonus_rolls)
+        # Giggling Magic: 1d6/1d8 subtracted from the D20 Test on attack rolls.
+        check_penalty_rolls = condition_check_penalty_rolls(
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, actor), "attack", rng,
+        )
+        check_penalty = sum(row["roll"] for row in check_penalty_rolls)
         # Sundering Blow：另一个生物对该目标的第一次攻击 +5。攻击者本人
         # 不受益，所以这里必须比对施加者；条件本身是唯一的（同一条件下一次
         # 只能挂一份），因此"一次攻击最多 +5"由数据形状保证。
         sundering_bonus, sundering_condition = self._sundering_bonus(target, actor_id)
-        total = natural + attack_bonus + check_bonus + sundering_bonus
+        total = natural + attack_bonus + check_bonus + sundering_bonus - check_penalty
         # 掩蔽是位置事实，不是目标身上的状态：同一只生物走出灵光就失去它，
         # 走回来（效果尚未到期）又恢复。查询与光环豁免加值同源。
         cover = self._cover_record(
@@ -1259,6 +1270,10 @@ class CombatAttackResolutionMixin:
             "total": total, "target": target_ac, "success": hit, "critical": critical,
             "roll_id": self._roll_id(events, "attack", actor_id),
         }
+        if check_penalty:
+            # 与 check_bonus 对称，只在真有罚骰时加键：既有事件形状不变。
+            check_event["check_penalty"] = check_penalty
+            check_event["check_penalty_rolls"] = check_penalty_rolls
         if crit_threshold != 20:
             # 默认 20 时不写字段，避免对既有事件消费方的无谓扰动。
             check_event["crit_threshold"] = crit_threshold

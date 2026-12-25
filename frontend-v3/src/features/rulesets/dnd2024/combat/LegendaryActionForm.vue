@@ -138,7 +138,8 @@ const spellPlaceable = computed<PlaceableArea | null>(() => {
 })
 
 const cellPlaceable = computed<PlaceableArea | null>(() => {
-  if (effectKind.value !== 'attack' || !props.option.displacement || !props.grid.isGrid) return null
+  if (!props.option.displacement || !props.grid.isGrid) return null
+  if (effectKind.value !== 'attack' && effectKind.value !== 'spellcasting') return null
   return { shape: 'cell', cell_only: true }
 })
 
@@ -208,6 +209,18 @@ const selectedPayload = computed<JsonRecord | null>(() => {
       payload.target_ids = ids
     }
     if (row.resist_choice?.length) payload.resist_type = resistType.value
+    if (row.displacement) {
+      if (props.grid.isGrid) {
+        if (!pickedCell.value) return null
+        payload.target_cell = { x: pickedCell.value.x, y: pickedCell.value.y }
+      } else {
+        const raw = distanceInput.value
+        if (raw === '' || raw === null || raw === undefined) return null
+        const value = Number(raw)
+        if (!Number.isFinite(value) || !Number.isInteger(value) || value === 0) return null
+        payload[row.displacement.kind === 'teleport' ? 'teleport_distance' : 'distance'] = value
+      }
+    }
     return payload
   }
   return null
@@ -316,48 +329,6 @@ resetForm()
           data-testid="legendary-target"
         />
       </DfField>
-      <DfField
-        v-if="option.displacement"
-        :label="grid.isGrid ? t('combatLegendaryLanding') : distanceLabel()"
-        :hint="grid.isGrid ? '' : distanceHint()"
-        class="space-y-1"
-      >
-        <div v-if="grid.isGrid" class="flex flex-wrap items-center gap-2">
-          <DfButton
-            size="xs"
-            :variant="grid.placingOrigin ? 'primary' : 'outline'"
-            :disabled="busy"
-            data-testid="legendary-pick-cell"
-            @click="togglePlacement"
-          >
-            {{ grid.placingOrigin ? t('cancel') : t('combatLegendaryPickCell') }}
-          </DfButton>
-          <span
-            v-if="pickedCell"
-            class="text-xs font-mono text-[var(--accent-strong)]"
-            data-testid="legendary-cell"
-          >
-            {{ t('combatLegendaryCell', { x: pickedCell.x, y: pickedCell.y }) }}
-          </span>
-          <DfButton
-            v-if="grid.originPoint"
-            size="xs"
-            variant="ghost"
-            data-testid="legendary-clear-cell"
-            @click="grid.clearPlacement()"
-          >
-            {{ t('combatSpellPlaceClear') }}
-          </DfButton>
-        </div>
-        <DfInput
-          v-else
-          v-model="distanceInput"
-          type="number"
-          step="5"
-          class="h-8 text-xs"
-          data-testid="legendary-distance"
-        />
-      </DfField>
     </template>
 
     <template v-else-if="effectKind === 'save_action' || effectKind === 'spellcasting'">
@@ -403,6 +374,49 @@ resetForm()
         />
       </label>
     </template>
+
+    <DfField
+      v-if="option.displacement && (effectKind === 'attack' || effectKind === 'spellcasting')"
+      :label="grid.isGrid ? t('combatLegendaryLanding') : distanceLabel()"
+      :hint="grid.isGrid ? '' : distanceHint()"
+      class="space-y-1"
+    >
+      <div v-if="grid.isGrid" class="flex flex-wrap items-center gap-2">
+        <DfButton
+          size="xs"
+          :variant="grid.placingOrigin ? 'primary' : 'outline'"
+          :disabled="busy"
+          data-testid="legendary-pick-cell"
+          @click="togglePlacement"
+        >
+          {{ grid.placingOrigin ? t('cancel') : t('combatLegendaryPickCell') }}
+        </DfButton>
+        <span
+          v-if="pickedCell"
+          class="text-xs font-mono text-[var(--accent-strong)]"
+          data-testid="legendary-cell"
+        >
+          {{ t('combatLegendaryCell', { x: pickedCell.x, y: pickedCell.y }) }}
+        </span>
+        <DfButton
+          v-if="grid.originPoint"
+          size="xs"
+          variant="ghost"
+          data-testid="legendary-clear-cell"
+          @click="grid.clearPlacement()"
+        >
+          {{ t('combatSpellPlaceClear') }}
+        </DfButton>
+      </div>
+      <DfInput
+        v-else
+        v-model="distanceInput"
+        type="number"
+        step="5"
+        class="h-8 text-xs"
+        data-testid="legendary-distance"
+      />
+    </DfField>
 
     <DfButton
       size="xs"

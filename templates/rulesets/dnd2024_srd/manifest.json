@@ -24,6 +24,7 @@
     "effect_items",
     "trait_rules",
     "ability_rules",
-    "actions"
+    "actions",
+    "legendary_actions"
   ]
 }

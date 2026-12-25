@@ -626,3 +626,80 @@ def test_s0mm14_c2_dragon_replacements_are_declared_in_the_catalog(catalog) -> N
         "action_id": "spellcasting", "spell_id": "ice_knife", "count": 1,
     }
     assert "Multiattack" in catalog.skipped()["adult-gold-dragon"]
+
+
+def test_s0mm14_c3_dragon_legendary_actions_are_typed_in_the_catalog(catalog) -> None:
+    """S0-MM14 C3：14 条龙类传奇动作落成可结算 effect；unicorn 仍留 not_automated。"""
+
+    by_id = {entry["id"]: entry for entry in catalog.all()}
+
+    def option(monster_id: str, option_id: str) -> dict:
+        return next(
+            row for row in by_id[monster_id]["legendary_actions"]
+            if row["id"] == option_id
+        )
+
+    remaining = [
+        (entry["id"], row["name"])
+        for entry in catalog.all()
+        for row in entry.get("legendary_actions") or []
+        if row["effect"]["kind"] == "not_automated"
+    ]
+    assert remaining == [("unicorn", "Shimmering Shield")]
+
+    scorching = option("adult-brass-dragon", "scorching-sands")["effect"]
+    assert scorching == {
+        "kind": "save_action", "ability": "dex", "dc": 16,
+        "on_fail": [
+            {"damage": [{"dice": "6d8", "type": "fire"}]},
+            {"condition": {"code": "scorching_sands"},
+             "lifetime": {"duration": "target_turn_end"}},
+        ],
+        "range_ft": 120, "requires_sight": True,
+    }
+    assert option("ancient-brass-dragon", "scorching-sands")["effect"]["dc"] == 20
+    assert option("ancient-brass-dragon", "scorching-sands")["effect"]["on_fail"][0] == {
+        "damage": [{"dice": "8d8", "type": "fire"}],
+    }
+
+    freezing = option("adult-white-dragon", "freezing-burst")["effect"]
+    assert freezing["area"] == {"shape": "sphere", "size_ft": 30}
+    assert freezing["on_fail"][1]["condition"]["code"] == "freezing_burst"
+    ancient_freezing = option("ancient-white-dragon", "freezing-burst")["effect"]
+    assert ancient_freezing["dc"] == 20
+    assert ancient_freezing["on_fail"][0] == {
+        "damage": [{"dice": "4d6", "type": "cold"}],
+    }
+
+    cloud = option("adult-black-dragon", "cloud-of-insects")["effect"]
+    assert cloud["on_fail"][1]["condition"]["code"] == "cloud_of_insects"
+    assert option("ancient-black-dragon", "cloud-of-insects")["effect"]["dc"] == 21
+
+    giggling = option("adult-copper-dragon", "giggling-magic")["effect"]
+    assert giggling["range_ft"] == 90
+    assert giggling["on_fail"][1]["condition"]["code"] == "giggling_magic_d6"
+    ancient_giggling = option("ancient-copper-dragon", "giggling-magic")["effect"]
+    assert ancient_giggling["range_ft"] == 120
+    assert ancient_giggling["on_fail"][1]["condition"]["code"] == "giggling_magic_d8"
+
+    noxious = option("adult-green-dragon", "noxious-miasma")["effect"]
+    assert noxious["area"] == {"shape": "sphere", "size_ft": 20}
+    assert noxious["on_fail"][1]["condition"]["code"] == "noxious_miasma"
+    ancient_noxious = option("ancient-green-dragon", "noxious-miasma")["effect"]
+    assert ancient_noxious["area"] == {"shape": "sphere", "size_ft": 30}
+
+    gale = option("adult-silver-dragon", "cold-gale")["effect"]
+    assert gale["area"] == {"shape": "line", "size_ft": 60, "width_ft": 10}
+    assert gale["on_fail"] == [
+        {"damage": [{"dice": "4d6", "type": "cold"}]},
+        {"push": 30},
+    ]
+    assert gale["on_success"] == [{"damage": [{"dice": "2d6", "type": "cold"}]}]
+
+    cloaked = option("adult-blue-dragon", "cloaked-flight")["effect"]
+    assert cloaked == {
+        "kind": "spellcasting", "spell": "invisibility", "ability": "cha",
+        "save_dc": 18, "requires_components": True, "target_scope": "self",
+        "displacement": {"kind": "move", "fraction": "half", "provokes": True},
+    }
+    assert option("ancient-blue-dragon", "cloaked-flight")["effect"]["save_dc"] == 22

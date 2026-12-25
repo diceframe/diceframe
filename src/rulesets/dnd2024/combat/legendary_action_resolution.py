@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from .check_modes import condition_flags
+from .check_modes import condition_flags, vision_codes
 from .legendary_actions import (
     LEGENDARY_ACTION_USED,
     LEGENDARY_WINDOW_CLOSED,
@@ -69,6 +69,33 @@ class CombatLegendaryActionResolutionMixin:
         _hostile_targets: Any
         _validate_attack: Any
 
+    def _sees_invisible(
+        self, combat: Mapping[str, Any], threat: Mapping[str, Any],
+        target_id: str,
+    ) -> bool:
+        """Whether a threat can see a target hidden by the Invisible condition.
+
+        Uses the same negation list as spell targeting and the attack matrix
+        (``see_invisibility`` / ``truesight`` / ``blindsight`` via the
+        condition's own ``attack_modes``), so Cloaked Flight does not provoke
+        Opportunity Attacks from a creature that cannot see the dragon.
+        """
+
+        negations: set[str] = set()
+        for declaration in (
+            (self.catalog.conditions.get("invisible") or {}).get("attack_modes") or []
+        ):
+            negations.update(str(code) for code in declaration.get("negated_by") or [])
+        if not negations:
+            return False
+        try:
+            distance = self._distance(
+                combat, str(threat["actor_id"]), target_id,
+            )
+        except CombatIntentError:
+            distance = None
+        return bool(negations & vision_codes(self, dict(threat), distance=distance))
+
     def _legendary_move_threats(
         self, instance: Any, combat: dict[str, Any], actor_id: str,
         plan: Mapping[str, Any],
@@ -76,6 +103,7 @@ class CombatLegendaryActionResolutionMixin:
         actor = self._actor_view(instance, combat, actor_id)
         if self._opportunity_attacks_waived(actor):
             return []
+        invisible = "invisible" in (actor.get("conditions") or {})
         threats: list[str] = []
         grid = bool(plan.get("grid"))
         for target in self._hostile_targets(instance, combat, actor_id):
@@ -93,6 +121,8 @@ class CombatLegendaryActionResolutionMixin:
                 continue
             threat = self._actor_view(instance, combat, target_id)
             if not self._reaction_eligible(combat, threat, opportunity=True):
+                continue
+            if invisible and not self._sees_invisible(combat, threat, target_id):
                 continue
             if not any(
                 int(attack.get("range") or 0) <= 5
@@ -369,11 +399,58 @@ class CombatLegendaryActionResolutionMixin:
             "slot_level": int(profile.slot_level),
         }
         child.update(spellcasting_cast_payload(intent))
-        child["target_ids"] = spellcasting_target_ids(intent)
+        target_ids = spellcasting_target_ids(intent)
+        if not target_ids and str(effect.get("target_scope") or "") == "self":
+            target_ids = [actor_id]
+        child["target_ids"] = target_ids
         events = self._spell_events(
             instance, combat, child, rng, pay_cost=False, cast_fixed=cast_fixed,
         )
         tag_cast_provenance(events, actor_id, cast_fixed)
+        displacement = effect.get("displacement")
+        if not isinstance(displacement, Mapping):
+            return events
+        plan = legendary_displacement_plan(
+            self, instance, combat, actor_id, displacement, intent,
+        )
+        if pending_decisions_after({}, events):
+            # 施法自身留下待决（反制/专注等）时先不位移；窗口进入 settling。
+            # 自施法 buff（Cloaked Flight）不会走到这里。
+            return events
+        if (
+            str(plan.get("kind") or "") == "move" and displacement.get("provokes")
+        ):
+            # 位移发生在施法之后：隐形已经落在龙身上，威胁者的视野判断
+            # 读施法后的投影，看不见龙的人不构成借机威胁。
+            after_cast = project_combat_after_events(combat, events)
+            threats = self._legendary_move_threats(
+                instance, after_cast, actor_id, plan,
+            )
+            if threats:
+                events.append({
+                    "type": "dnd2024.decision.pending",
+                    "decision_id": f"decision:{legendary_action_intent_id(intent)}",
+                    "kind": "opportunity_attack",
+                    "assigned_to": str(getattr(instance, "gm_uid", "") or ""),
+                    "options": ["resolve", "decline"],
+                    "threat_actor_ids": threats,
+                    "movement": {
+                        "actor_id": actor_id,
+                        "movement_cost": 0,
+                        **(
+                            {"target_cell": dict(plan["target_cell"])}
+                            if plan.get("grid")
+                            else {"distance": int(plan["distance"])}
+                        ),
+                    },
+                })
+                return events
+        moved = displacement_event(actor_id, plan)
+        events.append(moved)
+        if str(plan.get("kind") or "") == "move":
+            events.extend(self._legendary_move_entry_events(
+                instance, combat, moved, rng,
+            ))
         return events
 
     def _legendary_action_skip_events(

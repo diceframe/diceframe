@@ -10235,7 +10235,29 @@
           "cost": 1,
           "description": "Dexterity Saving Throw: DC 16, one creature the dragon can see within 120 feet. Failure: 27 (6d8) Fire damage, and the target's Speed is halved until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "dex",
+            "dc": 16,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "6d8",
+                    "type": "fire"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "scorching_sands"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "range_ft": 120,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         }
@@ -10384,7 +10406,33 @@
           "cost": 1,
           "description": "Constitution Saving Throw: DC 14, each creature in a 30-foot-radius Sphere [Area of Effect]|XPHB|Sphere centered on a point the dragon can see within 120 feet. Failure: 7 (2d6) Cold damage, and the target's Speed is 0 until the end of the target's next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "con",
+            "dc": 14,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "2d6",
+                    "type": "cold"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "freezing_burst"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "area": {
+              "shape": "sphere",
+              "size_ft": 30
+            },
+            "range_ft": 120,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -10619,7 +10667,29 @@
           "cost": 1,
           "description": "Dexterity Saving Throw: DC 17, one creature the dragon can see within 120 feet. Failure: 22 (4d10) Poison damage, and the target has Disadvantage on saving throws to maintain Concentration until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "dex",
+            "dc": 17,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "4d10",
+                    "type": "poison"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "cloud_of_insects"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "range_ft": 120,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -10888,7 +10958,29 @@
           "cost": 1,
           "description": "Charisma Saving Throw: DC 17, one creature the dragon can see within 90 feet. Failure: 24 (7d6) Psychic damage. Until the end of its next turn, the target rolls 1d6 whenever it makes an ability check or attack roll and subtracts the number rolled from the D20 Test. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "cha",
+            "dc": 17,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "7d6",
+                    "type": "psychic"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "giggling_magic_d6"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "range_ft": 90,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -11587,7 +11679,33 @@
           "cost": 1,
           "description": "Constitution Saving Throw: DC 17, each creature in a 20-foot-radius Sphere [Area of Effect]|XPHB|Sphere centered on a point the dragon can see within 90 feet. Failure: 7 (2d6) Poison damage, and the target takes a -2 penalty to AC until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "con",
+            "dc": 17,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "2d6",
+                    "type": "poison"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "noxious_miasma"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "area": {
+              "shape": "sphere",
+              "size_ft": 20
+            },
+            "range_ft": 90,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -11937,7 +12055,17 @@
           "cost": 1,
           "description": "The dragon uses Spellcasting to cast Invisibility on itself, and it can fly up to half its Fly Speed. The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "spellcasting",
+            "spell": "invisibility",
+            "ability": "cha",
+            "save_dc": 18,
+            "requires_components": true,
+            "target_scope": "self",
+            "displacement": {
+              "kind": "move",
+              "fraction": "half",
+              "provokes": true
+            }
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -12229,7 +12357,37 @@
           "cost": 1,
           "description": "Dexterity Saving Throw: DC 19, each creature in a 60-foot-long, 10-foot-wide Line. Failure: 14 (4d6) Cold damage, and the target is pushed up to 30 feet straight away from the dragon. Success: Half damage only. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "dex",
+            "dc": 19,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "4d6",
+                    "type": "cold"
+                  }
+                ]
+              },
+              {
+                "push": 30
+              }
+            ],
+            "on_success": [
+              {
+                "damage": [
+                  {
+                    "dice": "2d6",
+                    "type": "cold"
+                  }
+                ]
+              }
+            ],
+            "area": {
+              "shape": "line",
+              "size_ft": 60,
+              "width_ft": 10
+            }
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -15835,7 +15993,29 @@
           "cost": 1,
           "description": "Dexterity Saving Throw: DC 20, one creature the dragon can see within 120 feet. Failure: 36 (8d8) Fire damage, and the target's Speed is halved until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "dex",
+            "dc": 20,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "8d8",
+                    "type": "fire"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "scorching_sands"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "range_ft": 120,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         }
@@ -15984,7 +16164,33 @@
           "cost": 1,
           "description": "Constitution Saving Throw: DC 20, each creature in a 30-foot-radius Sphere [Area of Effect]|XPHB|Sphere centered on a point the dragon can see within 120 feet. Failure: 14 (4d6) Cold damage, and the target's Speed is 0 until the end of the target's next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "con",
+            "dc": 20,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "4d6",
+                    "type": "cold"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "freezing_burst"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "area": {
+              "shape": "sphere",
+              "size_ft": 30
+            },
+            "range_ft": 120,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -16226,7 +16432,29 @@
           "cost": 1,
           "description": "Dexterity Saving Throw: DC 21, one creature the dragon can see within 120 feet. Failure: 33 (6d10) Poison damage, and the target has Disadvantage on saving throws to maintain Concentration until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "dex",
+            "dc": 21,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "6d10",
+                    "type": "poison"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "cloud_of_insects"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "range_ft": 120,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -16501,7 +16729,29 @@
           "cost": 1,
           "description": "Charisma Saving Throw: DC 21, one creature the dragon can see within 120 feet. Failure: 31 (9d6) Psychic damage. Until the end of its next turn, the target rolls 1d8 whenever it makes an ability check or attack roll and subtracts the number rolled from the D20 Test. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "cha",
+            "dc": 21,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "9d6",
+                    "type": "psychic"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "giggling_magic_d8"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "range_ft": 120,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -17061,7 +17311,33 @@
           "cost": 1,
           "description": "Constitution Saving Throw: DC 21, each creature in a 30-foot-radius Sphere [Area of Effect]|XPHB|Sphere centered on a point the dragon can see within 90 feet. Failure: 17 (5d6) Poison damage, and the target takes a -2 penalty to AC until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "con",
+            "dc": 21,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "5d6",
+                    "type": "poison"
+                  }
+                ]
+              },
+              {
+                "condition": {
+                  "code": "noxious_miasma"
+                },
+                "lifetime": {
+                  "duration": "target_turn_end"
+                }
+              }
+            ],
+            "area": {
+              "shape": "sphere",
+              "size_ft": 30
+            },
+            "range_ft": 90,
+            "requires_sight": true
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -17279,7 +17555,17 @@
           "cost": 1,
           "description": "The dragon uses Spellcasting to cast Invisibility on itself, and it can fly up to half its Fly Speed. The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "spellcasting",
+            "spell": "invisibility",
+            "ability": "cha",
+            "save_dc": 22,
+            "requires_components": true,
+            "target_scope": "self",
+            "displacement": {
+              "kind": "move",
+              "fraction": "half",
+              "provokes": true
+            }
           },
           "option_limit": "until_owner_turn_start"
         },
@@ -17586,7 +17872,37 @@
           "cost": 1,
           "description": "Dexterity Saving Throw: DC 23, each creature in a 60-foot-long, 10-foot-wide Line. Failure: 14 (4d6) Cold damage, and the target is pushed up to 30 feet straight away from the dragon. Success: Half damage only. Failure or Success: The dragon can't take this action again until the start of its next turn.",
           "effect": {
-            "kind": "not_automated"
+            "kind": "save_action",
+            "ability": "dex",
+            "dc": 23,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "4d6",
+                    "type": "cold"
+                  }
+                ]
+              },
+              {
+                "push": 30
+              }
+            ],
+            "on_success": [
+              {
+                "damage": [
+                  {
+                    "dice": "2d6",
+                    "type": "cold"
+                  }
+                ]
+              }
+            ],
+            "area": {
+              "shape": "line",
+              "size_ft": 60,
+              "width_ft": 10
+            }
           },
           "option_limit": "until_owner_turn_start"
         },

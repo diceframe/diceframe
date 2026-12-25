@@ -47,6 +47,7 @@ from .revive import revive_spell_events, stabilize_spell_events
 from .check_modes import (
     HUNTERS_MARK_REF,
     condition_check_bonus_rolls,
+    condition_check_penalty_rolls,
     condition_flags,
     effective_speed,
     owned_mark,
@@ -877,6 +878,13 @@ class CombatSpellResolutionMixin:
                 )
                 # 加值骰逐掷骰各一枚：多道射线逐 beam 各掷一次。
                 check_bonus = sum(row["roll"] for row in check_bonus_rolls)
+                # Giggling Magic：法术攻击也是攻击检定，罚骰同样要减。
+                check_penalty_rolls = condition_check_penalty_rolls(
+                    self.catalog.conditions,
+                    self._effective_conditions(instance, combat, visible_actor),
+                    "attack", rng,
+                )
+                check_penalty = sum(row["roll"] for row in check_penalty_rolls)
                 # 破甲一击的 +5 说的是"另一次攻击掷骰"，不区分武器还是法术：
                 # 只给武器路径加会让友军的 Fire Bolt 白打，而条件挂到自然过期。
                 sundering_bonus, sundering_condition = self._sundering_bonus(
@@ -886,7 +894,7 @@ class CombatSpellResolutionMixin:
                 cover = self._cover_record(
                     instance, strike_combat, target, observer_id=strike_space_id,
                 )
-                total = roll + bonus + check_bonus + sundering_bonus
+                total = roll + bonus + check_bonus + sundering_bonus - check_penalty
                 target_ac = effective_armor_class(
                     target, self.catalog.conditions,
                 ) + int(cover["armor_class_bonus"])
@@ -921,7 +929,7 @@ class CombatSpellResolutionMixin:
                     # 只重掷那一颗，加值与掩蔽都不重来。
                     first = roll
                     roll = int(rng.randint(1, 20))
-                    total = roll + bonus + check_bonus + sundering_bonus
+                    total = roll + bonus + check_bonus + sundering_bonus - check_penalty
                     succeeded = roll != 1 and (roll == 20 or total >= target_ac)
                     seeking = {"before": first, "after": roll}
                 critical = roll == 20
@@ -949,6 +957,9 @@ class CombatSpellResolutionMixin:
                     "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
                     "total": total,
                     **({"sundering_bonus": sundering_bonus} if sundering_bonus else {}),
+                    **({"check_penalty": check_penalty,
+                        "check_penalty_rolls": check_penalty_rolls}
+                       if check_penalty else {}),
                     "target": target_ac, "success": succeeded, "critical": critical,
                     **(
                         {
@@ -1378,15 +1389,25 @@ class CombatSpellResolutionMixin:
                     if source_level > slot_level:
                         modifier = ability_modifier(actor["abilities"][actor["spell_ability"]])
                         roll = int(rng.randint(1, 20))
-                        success = roll + modifier >= 10 + source_level
+                        penalty_rolls = condition_check_penalty_rolls(
+                            self.catalog.conditions,
+                            self._effective_conditions(instance, combat, actor),
+                            "ability_check", rng,
+                        )
+                        penalty = sum(row["roll"] for row in penalty_rolls)
+                        success = roll + modifier - penalty >= 10 + source_level
                         events.append({
                             "type": "check.resolved", "kind": "ability_check",
                             "actor_id": actor_id, "target_id": target_id,
                             "ability": actor["spell_ability"], "rolls": [roll],
                             "natural": roll, "modifier": modifier,
                             "check_bonus": 0, "check_bonus_rolls": [],
-                            "total": roll + modifier, "target": 10 + source_level,
+                            "total": roll + modifier - penalty,
+                            "target": 10 + source_level,
                             "success": success, "condition": condition_id,
+                            **({"check_penalty": penalty,
+                                "check_penalty_rolls": penalty_rolls}
+                               if penalty else {}),
                         })
                         if not success:
                             continue

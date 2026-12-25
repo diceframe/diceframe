@@ -32,6 +32,9 @@ def legendary_spellcasting_entry(effect: Mapping[str, Any]) -> dict[str, Any]:
     slot_level = effect.get("slot_level")
     if slot_level is not None:
         entry["slot_level"] = slot_level
+    target_scope = effect.get("target_scope")
+    if target_scope is not None:
+        entry["target_scope"] = str(target_scope)
     return entry
 
 

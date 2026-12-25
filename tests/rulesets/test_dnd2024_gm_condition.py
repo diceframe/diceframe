@@ -249,7 +249,10 @@ def test_the_effects_live_in_their_own_section_with_a_named_source():
     # + S0-MV S2 的两条：hasted / slowed → 30；S0-SUMMON S2 的
     #   web_bolt_slowed（速度归零）→ 32；物种霜之寒触（goliath_frost_chill）→ 33。
     # + S0-MM14 的 slowing_breath（龙息条件效果）→ 34。
-    assert len(catalog.effects) == 34
+    # + S0-MM14 C3 的六条龙类传奇动作条件效果（scorching_sands / freezing_burst /
+    #   cloud_of_insects / giggling_magic_d6 / giggling_magic_d8 / noxious_miasma）
+    #   → 40。
+    assert len(catalog.effects) == 40
     for effect_id, entry in catalog.effects.items():
         assert entry["kind"] == "effect"
         assert str(entry.get("source_ref") or ""), effect_id

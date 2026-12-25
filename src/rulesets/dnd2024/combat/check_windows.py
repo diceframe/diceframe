@@ -1422,6 +1422,7 @@ class CombatCheckWindowsMixin:
                 "type", "kind", "actor_id", "source_actor_id", "ability",
                 "modifier", "check_bonus", "check_bonus_rolls", "aura_bonus",
                 "aura_sources", "target", "repeat_save", "death_save_crit_threshold",
+                "check_penalty", "check_penalty_rolls",
             ) if key in check
         }
         rerolled = {
@@ -1487,17 +1488,20 @@ class CombatCheckWindowsMixin:
                 "rolls": rolls,
                 "natural": natural,
                 "total": natural + int(check.get("modifier", 0) or 0)
-                + int(check.get("check_bonus", 0) or 0),
+                + int(check.get("check_bonus", 0) or 0)
+                - int(check.get("check_penalty", 0) or 0),
                 "critical": natural >= int(check.get("crit_threshold", 20) or 20),
             })
             check["success"] = self._attack_check_success(check)
             return check
         if code == "cutting_words_check":
+            # 条件罚骰（Giggling Magic）已经占着 check_penalty：窗口再罚是叠加，
+            # 不是覆盖，否则 _check_total 重算时会把先前那一份弄丢。
             check.update({
                 **window,
                 "total": int(check["total"]) - die,
-                "check_penalty": die,
-                "check_penalty_rolls": [die],
+                "check_penalty": int(check.get("check_penalty", 0) or 0) + die,
+                "check_penalty_rolls": [*list(check.get("check_penalty_rolls") or []), die],
             })
             check["success"] = self._attack_check_success(check)
             if not check["success"] and check.get("critical_upgrade"):
@@ -1546,8 +1550,8 @@ class CombatCheckWindowsMixin:
             check.update({
                 **window,
                 "total": total,
-                "check_penalty": die,
-                "check_penalty_rolls": [die],
+                "check_penalty": int(check.get("check_penalty", 0) or 0) + die,
+                "check_penalty_rolls": [*list(check.get("check_penalty_rolls") or []), die],
                 "success": total >= int(check["target"]),
             })
             return check
@@ -2004,7 +2008,9 @@ class CombatCheckWindowsMixin:
             # that even that cannot reach the DC.
             best = 20 + int(check.get("modifier", 0) or 0) + int(
                 check.get("check_bonus", 0) or 0
-            ) + int(check.get("aura_bonus", 0) or 0)
+            ) + int(check.get("aura_bonus", 0) or 0) - int(
+                check.get("check_penalty", 0) or 0
+            )
             option = "spend" if best >= target else "decline"
         elif code == "stroke_of_luck_attack" and failed:
             option = "spend"
@@ -2017,6 +2023,7 @@ class CombatCheckWindowsMixin:
                 + int(check.get("check_bonus", 0) or 0)
                 + int(check.get("aura_bonus", 0) or 0)
                 + int(decision.get("reroll_bonus", 0) or 0)
+                - int(check.get("check_penalty", 0) or 0)
             )
             option = "spend" if best >= target else "decline"
         return self._window_resolve_intent(instance, decision, version, option)

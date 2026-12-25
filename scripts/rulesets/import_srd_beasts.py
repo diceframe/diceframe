@@ -2237,6 +2237,235 @@ def _legendary_effect_from_spell(
     return effect
 
 
+#: S0-MM14 C3：成年/古龙剩余的六类"豁免 + 骑手"传奇动作与 Cloaked Flight。
+#: 每条都全文匹配——多一个词、少一个词都返回 None 留给账本记缺口，不靠
+#: "看起来像"半截落地。骑手落成条件效果条目（`srd_combat_core.json` 的
+#: `condition_effects`），结果行沿用 C1 的 v2 效果项方言。
+_LA_RIDER_SAVE_HEAD = (
+    r"(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
+    r"Saving Throw: DC (?P<dc>\d+), "
+)
+_LA_SCORCHING_SANDS_RE = re.compile(
+    _LA_RIDER_SAVE_HEAD
+    + r"one creature the (?P<owner>[a-z']+) can see within (?P<range>\d+) feet\. "
+    r"Failure: (?P<flat>\d+) \((?P<dice>\d+d\d+)\) Fire damage, and the target's "
+    r"Speed is halved until the end of its next turn\."
+)
+_LA_FREEZING_BURST_RE = re.compile(
+    _LA_RIDER_SAVE_HEAD
+    + r"each creature in a (?P<size>\d+)-foot-radius Sphere "
+    r"(?:\[Area of Effect\]\|XPHB\|Sphere )?centered on a point the (?P<owner>[a-z']+) "
+    r"can see within (?P<range>\d+) feet\. Failure: (?P<flat>\d+) \((?P<dice>\d+d\d+)\) "
+    r"Cold damage, and the target's Speed is 0 until the end of the target's next turn\."
+)
+_LA_CLOUD_OF_INSECTS_RE = re.compile(
+    _LA_RIDER_SAVE_HEAD
+    + r"one creature the (?P<owner>[a-z']+) can see within (?P<range>\d+) feet\. "
+    r"Failure: (?P<flat>\d+) \((?P<dice>\d+d\d+)\) Poison damage, and the target has "
+    r"Disadvantage on saving throws to maintain Concentration until the end of its next turn\."
+)
+_LA_GIGGLING_MAGIC_RE = re.compile(
+    _LA_RIDER_SAVE_HEAD
+    + r"one creature the (?P<owner>[a-z']+) can see within (?P<range>\d+) feet\. "
+    r"Failure: (?P<flat>\d+) \((?P<dice>\d+d\d+)\) Psychic damage\. Until the end of its "
+    r"next turn, the target rolls (?P<die>1d[68]) whenever it makes an ability check or "
+    r"attack roll and subtracts the number rolled from the D20 Test\."
+)
+_LA_NOXIOUS_MIASMA_RE = re.compile(
+    _LA_RIDER_SAVE_HEAD
+    + r"each creature in a (?P<size>\d+)-foot-radius Sphere "
+    r"(?:\[Area of Effect\]\|XPHB\|Sphere )?centered on a point the (?P<owner>[a-z']+) "
+    r"can see within (?P<range>\d+) feet\. Failure: (?P<flat>\d+) \((?P<dice>\d+d\d+)\) "
+    r"Poison damage, and the target takes a -2 penalty to AC until the end of its next turn\."
+)
+_LA_COLD_GALE_RE = re.compile(
+    _LA_RIDER_SAVE_HEAD
+    + r"each creature in a (?P<length>\d+)-foot-long, (?P<width>\d+)-foot-wide Line\. "
+    r"Failure: (?P<flat>\d+) \((?P<dice>\d+d\d+)\) Cold damage, and the target is pushed "
+    r"up to (?P<push>\d+) feet straight away from the (?P<owner>[a-z']+)\. "
+    r"Success: Half damage only\."
+)
+_LA_CLOAKED_FLIGHT_RE = re.compile(
+    r"The (?P<owner>[a-z']+) uses Spellcasting to cast (?P<spell>Invisibility) on itself, "
+    r"and it can fly up to half its Fly Speed\."
+)
+_GIGGLING_CONDITIONS = {"1d6": "giggling_magic_d6", "1d8": "giggling_magic_d8"}
+
+
+def _legendary_rider_damage_row(dice: str, damage_type: str) -> dict:
+    return {"damage": [{"dice": dice, "type": damage_type}]}
+
+
+def _legendary_rider_condition_row(code: str) -> dict:
+    return {
+        "condition": {"code": code},
+        "lifetime": {"duration": "target_turn_end"},
+    }
+
+
+def _legendary_half_damage_row(dice: str, damage_type: str) -> dict:
+    count, _, sides = dice.partition("d")
+    n = int(count)
+    if n % 2 == 0:
+        pool = {"dice": f"{n // 2}d{sides}", "type": damage_type}
+    else:
+        pool = {"dice": dice, "type": damage_type, "half": True}
+    return {"damage": [pool]}
+
+
+def _validated_legendary_save(effect: dict) -> dict | None:
+    try:
+        from src.rulesets.dnd2024.combat.validation_multiattack import validate_save_action
+        validate_save_action(effect, "legendary save")
+    except Exception:
+        return None
+    return effect
+
+
+def _legendary_dragon_rider_save_effect(work: str) -> dict | None:
+    """Six "save + rider" dragon legendary actions, each full-text matched."""
+
+    def base(match: re.Match[str], expected_ability: str) -> dict | None:
+        ability = _ABILITIES.get(match.group("ability").lower())
+        dc = int(match.group("dc"))
+        if ability != expected_ability or not 1 <= dc <= 30:
+            return None
+        return {"kind": "save_action", "ability": ability, "dc": dc}
+
+    match = _LA_SCORCHING_SANDS_RE.fullmatch(work)
+    if match is not None:
+        effect = base(match, "dex")
+        range_ft = int(match.group("range"))
+        if effect is None or not 5 <= range_ft <= 600:
+            return None
+        effect.update({
+            "on_fail": [
+                _legendary_rider_damage_row(match.group("dice"), "fire"),
+                _legendary_rider_condition_row("scorching_sands"),
+            ],
+            "range_ft": range_ft,
+            "requires_sight": True,
+        })
+        return _validated_legendary_save(effect)
+
+    match = _LA_FREEZING_BURST_RE.fullmatch(work)
+    if match is not None:
+        effect = base(match, "con")
+        size = int(match.group("size"))
+        range_ft = int(match.group("range"))
+        if effect is None or not 5 <= size <= 600 or not 5 <= range_ft <= 600:
+            return None
+        effect.update({
+            "on_fail": [
+                _legendary_rider_damage_row(match.group("dice"), "cold"),
+                _legendary_rider_condition_row("freezing_burst"),
+            ],
+            "area": {"shape": "sphere", "size_ft": size},
+            "range_ft": range_ft,
+            "requires_sight": True,
+        })
+        return _validated_legendary_save(effect)
+
+    match = _LA_CLOUD_OF_INSECTS_RE.fullmatch(work)
+    if match is not None:
+        effect = base(match, "dex")
+        range_ft = int(match.group("range"))
+        if effect is None or not 5 <= range_ft <= 600:
+            return None
+        effect.update({
+            "on_fail": [
+                _legendary_rider_damage_row(match.group("dice"), "poison"),
+                _legendary_rider_condition_row("cloud_of_insects"),
+            ],
+            "range_ft": range_ft,
+            "requires_sight": True,
+        })
+        return _validated_legendary_save(effect)
+
+    match = _LA_GIGGLING_MAGIC_RE.fullmatch(work)
+    if match is not None:
+        effect = base(match, "cha")
+        range_ft = int(match.group("range"))
+        condition = _GIGGLING_CONDITIONS.get(match.group("die"))
+        if effect is None or condition is None or not 5 <= range_ft <= 600:
+            return None
+        effect.update({
+            "on_fail": [
+                _legendary_rider_damage_row(match.group("dice"), "psychic"),
+                _legendary_rider_condition_row(condition),
+            ],
+            "range_ft": range_ft,
+            "requires_sight": True,
+        })
+        return _validated_legendary_save(effect)
+
+    match = _LA_NOXIOUS_MIASMA_RE.fullmatch(work)
+    if match is not None:
+        effect = base(match, "con")
+        size = int(match.group("size"))
+        range_ft = int(match.group("range"))
+        if effect is None or not 5 <= size <= 600 or not 5 <= range_ft <= 600:
+            return None
+        effect.update({
+            "on_fail": [
+                _legendary_rider_damage_row(match.group("dice"), "poison"),
+                _legendary_rider_condition_row("noxious_miasma"),
+            ],
+            "area": {"shape": "sphere", "size_ft": size},
+            "range_ft": range_ft,
+            "requires_sight": True,
+        })
+        return _validated_legendary_save(effect)
+
+    match = _LA_COLD_GALE_RE.fullmatch(work)
+    if match is not None:
+        effect = base(match, "dex")
+        length = int(match.group("length"))
+        width = int(match.group("width"))
+        push = int(match.group("push"))
+        if (
+            effect is None
+            or not 5 <= length <= 600 or not 5 <= width <= 60
+            or not 5 <= push <= 600
+        ):
+            return None
+        dice = match.group("dice")
+        effect.update({
+            "on_fail": [
+                _legendary_rider_damage_row(dice, "cold"),
+                {"push": push},
+            ],
+            "on_success": [_legendary_half_damage_row(dice, "cold")],
+            "area": {"shape": "line", "size_ft": length, "width_ft": width},
+        })
+        return _validated_legendary_save(effect)
+    return None
+
+
+def _legendary_cloaked_flight(work: str, spellcasting: dict | None) -> dict | None:
+    """Cloaked Flight: cast Invisibility on itself, then fly half its Speed."""
+
+    match = _LA_CLOAKED_FLIGHT_RE.fullmatch(work)
+    if match is None or spellcasting is None:
+        return None
+    ability = spellcasting.get("ability")
+    if ability is None:
+        return None
+    slug = _spell_id_from_name(match.group("spell"))
+    if not slug or slug not in _spell_ids():
+        return None
+    effect: dict = {"kind": "spellcasting", "spell": slug, "ability": ability}
+    if spellcasting.get("save_dc") is not None:
+        effect["save_dc"] = spellcasting["save_dc"]
+    if spellcasting.get("attack_bonus") is not None:
+        effect["attack_bonus"] = spellcasting["attack_bonus"]
+    if spellcasting.get("requires_components") is not None:
+        effect["requires_components"] = spellcasting["requires_components"]
+    effect["target_scope"] = "self"
+    effect["displacement"] = {"kind": "move", "fraction": "half", "provokes": True}
+    return effect
+
+
 def parse_legendary_effect(
     work: str, record: dict, attacks: list[dict],
 ) -> dict:
@@ -2268,12 +2497,17 @@ def parse_legendary_effect(
         ):
             spellcasting = parse_spellcasting_action(action)
             break
+    cloaked = _legendary_cloaked_flight(work, spellcasting)
+    if cloaked is not None:
+        return cloaked
     effect = _legendary_effect_from_spell(work, spellcasting)
     if effect is not None:
         return effect
 
     if "Saving Throw:" in work:
         save = _legendary_complete_save_effect(work)
+        if save is None:
+            save = _legendary_dragon_rider_save_effect(work)
         return save if save is not None else {"kind": "not_automated"}
     return {"kind": "not_automated"}
 

@@ -40,6 +40,7 @@ from .check_modes import (
     check_disadvantage_sources,
     check_mode_sources,
     condition_check_bonus_rolls,
+    condition_check_penalty_rolls,
     condition_flags,
     condition_saving_throw_bonus,
     d20_check_roll,
@@ -402,11 +403,23 @@ class CombatSavingThrowsMixin:
             advantage_sources.append(
                 {"code": concentration_feature, "mode": "advantage"},
             )
+        # Cloud of Insects: Disadvantage on saving throws to maintain
+        # Concentration.  The source list goes through the same net-mode
+        # helper as every other d20 roll, so Advantage and Disadvantage
+        # cancel instead of stacking.
+        disadvantage_sources = [
+            {"code": condition_id, "mode": "disadvantage"}
+            for condition_id in check_mode_sources(
+                self.catalog.conditions, target.get("conditions") or {},
+                surface="concentration", mode="disadvantage",
+            )
+        ]
+        mode = mode_from_sources([*advantage_sources, *disadvantage_sources])
         first = int(rng.randint(1, 20))
         second: int | None
-        if advantage_sources:
+        if mode:
             second = int(rng.randint(1, 20))
-            roll = max(first, second)
+            roll = max(first, second) if mode == "advantage" else min(first, second)
         else:
             second = None
             roll = first
@@ -423,6 +436,8 @@ class CombatSavingThrowsMixin:
             "rolls": [value for value in (first, second) if value is not None],
             "natural": roll, "modifier": modifier,
             **({"advantage_sources": advantage_sources} if advantage_sources else {}),
+            **({"disadvantage_sources": disadvantage_sources}
+               if disadvantage_sources else {}),
             "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
             "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"],
             **({"item_bonus": item_bonus} if item_bonus else {}),
@@ -492,7 +507,12 @@ class CombatSavingThrowsMixin:
             if source not in declared:
                 declared.append(source)
         rolls, roll, mode = d20_check_roll(declared, rng)
-        total = roll + modifier
+        penalty_rolls = condition_check_penalty_rolls(
+            self.catalog.conditions, actor.get("conditions") or {},
+            "ability_check", rng,
+        )
+        penalty = sum(row["roll"] for row in penalty_rolls)
+        total = roll + modifier - penalty
         event: dict[str, Any] = {
             "type": "check.resolved", "kind": "ability_check", "actor_id": actor_id,
             "ability": ability, "rolls": rolls, "natural": roll,
@@ -500,6 +520,9 @@ class CombatSavingThrowsMixin:
             "success": total >= dc,
             "roll_id": self._roll_id(events, "ability_check", actor_id),
         }
+        if penalty:
+            event["check_penalty"] = penalty
+            event["check_penalty_rolls"] = penalty_rolls
         if mode:
             event["advantage_mode"] = mode
             event["advantage_sources"] = declared
@@ -610,7 +633,12 @@ class CombatSavingThrowsMixin:
         rolls, natural, mode = d20_check_roll(declared, rng)
         floor, floor_sources = self._skill_check_floor(actor, skill)
         effective = max(natural, floor) if floor else natural
-        total = effective + bonus
+        penalty_rolls = condition_check_penalty_rolls(
+            self.catalog.conditions, actor.get("conditions") or {},
+            "ability_check", rng,
+        )
+        penalty = sum(row["roll"] for row in penalty_rolls)
+        total = effective + bonus - penalty
         success = total >= dc
         event: dict[str, Any] = {
             "type": "check.resolved", "kind": kind, "actor_id": actor_id,
@@ -620,6 +648,9 @@ class CombatSavingThrowsMixin:
             "modifier": bonus, "total": total, "target": dc, "success": success,
             "roll_id": self._roll_id(events, kind, actor_id),
         }
+        if penalty:
+            event["check_penalty"] = penalty
+            event["check_penalty_rolls"] = penalty_rolls
         if check_ability:
             event["skill"] = skill
             event["effective_ability"] = check_ability
