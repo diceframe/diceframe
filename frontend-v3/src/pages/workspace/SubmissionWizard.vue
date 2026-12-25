@@ -6,7 +6,8 @@ import DfInput from '@/components/ui/DfInput.vue'
 import type { SuitePackagePlan } from '@/features/creator/blueprintNav'
 import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
-import { CONTENT_PACK_ID_PATTERN, contentPackSubmissionUrl, parseGithubRepository } from './creatorTemplates'
+import { contentPackSubmissionUrl } from '@/lib/contentPackSubmission'
+import { CONTENT_PACK_ID_PATTERN, parseGithubRepository } from './creatorTemplates'
 
 const props = defineProps<{
   pluginId: string
