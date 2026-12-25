@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "dwarven_thrower",
+  "source_ref": "dmg-2024:treasure:dwarven-thrower",
+  "srd_scope": "srd-5.2.1:p219:magic-item:67",
+  "automation_level": "guided",
+  "guided_choice": "player: apply the extra 1d8 Force damage (2d8 against Giants) on ranged hits and the return to hand by hand",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 3,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 3,
+      "applies_to": "this_weapon"
+    }
+  ],
+  "rarity": "very_rare",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "species",
+        "id": "dwarf"
+      },
+      {
+        "kind": "attuned_to",
+        "ref": "item:belt_of_dwarvenkind"
+      }
+    ]
+  }
+}

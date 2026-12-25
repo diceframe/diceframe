@@ -113,7 +113,9 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("goliath", "giant_ancestry"),
     ("goliath", "large_form"),
     ("halfling", "brave"),
+    ("halfling", "halfling_nimbleness"),
     ("halfling", "luck"),
+    ("halfling", "naturally_stealthy"),
     ("human", "resourceful"),
     ("human", "skillful"),
     ("human", "versatile"),
@@ -146,6 +148,8 @@ TRAIT_RULE_MECHANISMS: dict[str, str | tuple[str, ...]] = {
     "breath_weapon": "breath_weapon",
     "luck": "reroll_natural_one",
     "trance": ("rest_duration", "rest_awareness", "magic_sleep_immunity"),
+    "halfling_nimbleness": "creature_space_passage",
+    "naturally_stealthy": "creature_obscurement",
 }
 
 

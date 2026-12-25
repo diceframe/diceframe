@@ -1,20 +1,22 @@
-"""S0-GEO13: how far a token can actually walk, priced cell by cell.
+"""S0-GEO13: which cells one move can reach, priced by the gate itself.
 
-The client used to answer this itself (``battleView.ts::gridReachableCells``:
-a chebyshev radius minus walls, no path search, no difficult terrain) and then
-gate clicks on the answer.  An approximation as a gate refuses moves the server
-would accept, which is why the authoritative set belongs on this side.
+The client used to answer this itself (``battleView.ts::gridReachableCells``)
+and gate clicks on the approximation.  The server projection now asks the same
+question one ``move`` intent asks: a single straight move to ``target_cell``
+must fit the board, stop off occupied cells, keep its straight line out of
+walls, cross only passable creature spaces (2024 Moving Around Other
+Creatures) and cost no more than the movement left.
 
-The tests pin four things that a "reasonable looking" implementation gets
-wrong:
+The tests pin what a "reasonable looking" implementation gets wrong:
 
-* **a wall is stepped around, not only shot through**.  ``check_move`` prices
-  one straight line, so the reachable set must not be that line;
-* **the unit price is the gate's** — ``cell_size`` a step, diagonals included,
-  plus ``cell_size`` again when the cell entered is difficult terrain and the
-  mover walks.  Reachable agrees with ``terrain.move_cost_ft`` wherever a
-  straight move is legal, and is cheaper only where a detour saves mud;
-* **occupancy and walls still refuse**, the same predicates the gate uses;
+* **a wall blocks the straight move; walking around it is a separate move**.
+  The projection is not a path search: a cell whose straight line crosses a
+  wall is absent even when a bent route could reach it;
+* **the price is the gate's** — distance plus mud, deep water, diagonal rule
+  and creature-space Difficult Terrain, read through ``terrain.extra_ft``;
+* **occupancy and walls refuse the same way the gate refuses**; a creature
+  crossed on a straight line must be passable for this mover, and an occupied
+  destination is never a legal stop;
 * **nothing of this lands in state**: the projection appears in the gameplay
   view for the acting token and nowhere else.
 
@@ -130,23 +132,21 @@ def _short_wall() -> dict:
     return {"x0": 3.0, "y0": 5.0, "x1": 5.0, "y1": 5.0}
 
 
-def test_a_wall_is_stepped_around_rather_than_only_shot_through() -> None:
-    """直走一步就穿墙（5 尺），绕过墙的右端要三步（15 尺）。
+def test_a_wall_blocks_the_straight_move_and_no_route_is_guessed() -> None:
+    """墙后的格不在一次移动的可达集里：绕过去是另一次移动。
 
-    这正是前端那份近似做不到的事：它逐段判墙，于是墙后整片都不可达——
-    而服务端只要求"别穿墙"，不要求"别绕路"。
+    投影与门禁回答同一个问题（一次 ``move`` 的直线位移），所以不再替
+    任何人在一次点击里寻路；``move_cost_ft`` 仍只报直线价，墙由门禁拒绝。
     """
 
     combat = _combat_with({PLAYER: _at(4, 4)}, walls=[_short_wall()])
 
     assert spatial.wall_blocks(combat["board"], _at(4, 4), _at(4, 5), channel="move") is True
 
-    tight = reachable_cells(combat, PLAYER, budget_ft=10)
-    loose = reachable_cells(combat, PLAYER, budget_ft=15)
+    cells = reachable_cells(combat, PLAYER, budget_ft=30)
 
-    assert (4, 5) not in tight, "10 尺走不完绕行"
-    assert loose[(4, 5)] == 15, "(4,4)→(5,4)→(5,5)→(4,5)"
-    # 直线价照旧只收 5 尺——它答的是另一个问题，不会因为绕路而变。
+    assert (4, 5) not in cells, "直线穿墙的格不可点"
+    assert (4, 3) in cells and (3, 4) in cells, "同侧的格照常可达"
     assert move_cost_ft(combat, PLAYER, {"x": 4, "y": 5}) == 5
 
 
@@ -154,10 +154,11 @@ def test_a_wall_is_stepped_around_rather_than_only_shot_through() -> None:
 
 def test_another_token_owns_its_cells() -> None:
     combat = _combat_with({PLAYER: _at(0, 0), ENEMY: _at(1, 1)})
-    cells = reachable_cells(combat, PLAYER, budget_ft=10)
+    cells = reachable_cells(combat, PLAYER, budget_ft=20)
 
-    assert (1, 1) not in cells
+    assert (1, 1) not in cells, "被占的格不能作为终点"
     assert (1, 0) in cells
+    assert (2, 2) not in cells, "未知占据者挡在直线上，不能穿过"
 
 
 def test_a_swarm_claims_no_cell_at_all_so_anyone_may_step_there() -> None:
@@ -182,8 +183,8 @@ def test_a_swarm_may_walk_into_a_body_that_owns_the_cell() -> None:
 
 # --- price ----------------------------------------------------------------
 
-def test_mud_costs_one_more_step_and_a_detour_can_beat_the_straight_line() -> None:
-    """斜线穿过两格泥地（+10），L 形多走一步但不进泥（+5）：绕路更便宜。"""
+def test_mud_is_priced_on_the_same_straight_path_as_the_gate() -> None:
+    """斜线穿过两格泥地（+10）：投影报的就是门禁收的 25 尺，没有更便宜的路线。"""
 
     combat = _combat_with(
         {PLAYER: _at(0, 0)},
@@ -191,10 +192,8 @@ def test_mud_costs_one_more_step_and_a_detour_can_beat_the_straight_line() -> No
     )
     cells = reachable_cells(combat, PLAYER, budget_ft=30)
 
-    # 直线：3 步 15 尺 + 两格泥 10 尺。
     assert move_cost_ft(combat, PLAYER, {"x": 3, "y": 3}) == 25
-    # 折线：(0,0)→(1,0)→(2,1)→(3,2)→(3,3)，4 步 20 尺，一格泥都不进。
-    assert cells[(3, 3)] == 20
+    assert cells[(3, 3)] == 25
 
 
 def test_a_straight_clear_move_prices_exactly_like_move_cost_ft() -> None:

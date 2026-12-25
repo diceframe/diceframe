@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Iterable
 
 from .board_terrain import footprint_cells
 from .effect_items import ORDER_HIDE, EffectSource, render_effect
+from .movement_space import occupied_cells, size_at_least_one_larger
 from .primitives import CombatIntentError
-from .spatial import SpatialError, is_grid, position_of
+from .spatial import SpatialError, anchor_point, is_grid, position_of
 from .vision import visible_cells
 
 if TYPE_CHECKING:
@@ -20,6 +21,9 @@ class CombatStealthActionsMixin:
     if TYPE_CHECKING:
         _actor_view: Callable[[Any, dict[str, Any], str], dict[str, Any]]
         _all_targets: Callable[[Any, dict[str, Any]], list[dict[str, Any]]]
+        _movement_space: Callable[
+            [Any, dict[str, Any]], dict[str, dict[str, Any]],
+        ]
         _spend_action_resource: Callable[..., str]
         cover_level: Callable[[Any, dict[str, Any], str], str]
         obscurement_level: Callable[[dict[str, Any], str], str]
@@ -63,20 +67,114 @@ class CombatStealthActionsMixin:
             cover = self.cover_level(instance, combat, actor_id)
             if cover in self.HIDE_COVER_LEVELS:
                 source = "cover"
+        creature_gate = self._creature_obscurement_gate(instance, combat, actor_id)
+        if not source and creature_gate["obscured"]:
+            source = "creature"
         if not source:
             return {
                 "allowed": False, "source": "",
                 "reason": "no heavy obscurement or three-quarters cover",
             }
-        if self._in_enemy_sight(instance, combat, actor_id):
+        if self._in_enemy_sight(
+            instance, combat, actor_id, creature_gate["blocked"],
+        ):
             return {
                 "allowed": False, "source": "",
                 "reason": "in an enemy's line of sight",
             }
         return {"allowed": True, "source": source, "reason": ""}
 
+    def _creature_obscurement_gate(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+    ) -> dict[str, Any]:
+        """Hide-only creature obscurement (Naturally Stealthy).
+
+        A species ``creature_obscurement`` declaration lets the actor treat
+        hiding behind a creature at least one size larger as obscured.  Only
+        Hide reads this: ``visible_cells``, cover and attack/spell sight rules
+        still ignore creatures.  An enemy is blocked when the straight line
+        from its anchor to the actor's anchor crosses a cell occupied by an
+        eligible larger creature; the actor is obscured only when every enemy
+        that could otherwise see them is blocked this way.
+        """
+
+        unavailable: dict[str, Any] = {
+            "available": False, "obscured": False, "blocked": frozenset(),
+        }
+        if not is_grid(combat):
+            return unavailable
+        facts = self._movement_space(instance, combat)
+        actor = facts.get(str(actor_id)) or {}
+        if not actor.get("creature_obscurement"):
+            return unavailable
+        actor_size = str(actor.get("size") or "")
+        try:
+            actor_position = position_of(combat, str(actor_id))
+        except SpatialError:
+            return unavailable
+        own_cells = set(footprint_cells(
+            (int(actor_position.get("x") or 0), int(actor_position.get("y") or 0)),
+            actor_position.get("footprint") if isinstance(actor_position, dict) else None,
+        ))
+        positions = combat.get("spatial_position") or {}
+        if not isinstance(positions, dict):
+            return unavailable
+        blockers = [
+            occupied_cells(position)
+            for other_id, position in positions.items()
+            if str(other_id) != str(actor_id)
+            and isinstance(position, dict)
+            and not (facts.get(str(other_id)) or {}).get("dead")
+            and not (facts.get(str(other_id)) or {}).get("invisible")
+            and size_at_least_one_larger(
+                str((facts.get(str(other_id)) or {}).get("size") or ""),
+                actor_size,
+            )
+        ]
+        if not blockers:
+            return unavailable
+        actor_side = str(actor.get("side") or "")
+        actor_anchor = anchor_point(actor_position)
+        threats: list[str] = []
+        blocked: set[str] = set()
+        for target in self._all_targets(instance, combat):
+            enemy_id = str(target.get("actor_id") or "")
+            if not enemy_id or str(target.get("side") or "") == actor_side:
+                continue
+            if target.get("is_dead") or int(target.get("hp", 0) or 0) <= 0:
+                continue
+            enemy = self._actor_view(instance, combat, enemy_id)
+            if not (visible_cells(combat, enemy) & own_cells):
+                continue
+            if self.effective_obscurement(
+                instance, combat, enemy_id, str(actor_id),
+            )["blocks_sight"]:
+                continue
+            threats.append(enemy_id)
+            try:
+                enemy_position = position_of(combat, enemy_id)
+            except SpatialError:
+                continue
+            enemy_anchor = anchor_point(enemy_position)
+            enemy_cells = occupied_cells(enemy_position)
+            blocked_by_creature = any(
+                _segment_crosses_cell(enemy_anchor, actor_anchor, cell)
+                for cells in blockers
+                for cell in cells
+                if cell not in own_cells and cell not in enemy_cells
+            )
+            if blocked_by_creature:
+                blocked.add(enemy_id)
+        return {
+            "available": True,
+            # 所有能看见的敌人都被挡住（包括零个——都看不见时本来就不在视线内）。
+            "obscured": len(blocked) == len(threats),
+            "blocked": frozenset(blocked),
+        }
+
     def _in_enemy_sight(
         self, instance: Any, combat: dict[str, Any], actor_id: str,
+        blocked_enemy_ids: Iterable[str] = (),
     ) -> bool:
         """Whether any living enemy can see a cell the actor occupies.
 
@@ -84,6 +182,8 @@ class CombatStealthActionsMixin:
         the actor's cells, and the obscurement exit must not already say the
         actor is unseen.  A wall hides the cells (``visible_cells``); declared
         heavy obscurement hides the creature (``effective_obscurement``).
+        ``blocked_enemy_ids`` are enemies hidden from by a larger creature for
+        an actor with ``creature_obscurement`` (Hide only).
         """
 
         board = combat.get("board")
@@ -100,13 +200,14 @@ class CombatStealthActionsMixin:
         ))
         actor = self._actor_view(instance, combat, actor_id)
         actor_side = str(actor.get("side") or "")
+        blocked = {str(enemy_id) for enemy_id in blocked_enemy_ids}
         for target in self._all_targets(instance, combat):
             if str(target.get("side") or "") == actor_side:
                 continue
             if target.get("is_dead") or int(target.get("hp", 0) or 0) <= 0:
                 continue
             enemy_id = str(target.get("actor_id") or "")
-            if not enemy_id:
+            if not enemy_id or enemy_id in blocked:
                 continue
             enemy = self._actor_view(instance, combat, enemy_id)
             if not (visible_cells(combat, enemy) & own_cells):
@@ -185,3 +286,39 @@ class CombatStealthActionsMixin:
         if str(economy.get("actor_id") or "") != str(actor_id):
             return False
         return bool(economy.get("moved"))
+
+
+def _segment_crosses_cell(
+    first: dict[str, float], second: dict[str, float],
+    cell: tuple[int, int],
+) -> bool:
+    """Whether the segment crosses the cell's interior for a positive length.
+
+    Merely grazing a corner (the diagonal between two tokens) is not crossing;
+    treating the closed square as hit let a side bystander hide from an enemy
+    standing right next to the halfling.
+    """
+
+    ax, ay = float(first["x"]), float(first["y"])
+    bx, by = float(second["x"]), float(second["y"])
+    dx, dy = bx - ax, by - ay
+    cx, cy = float(cell[0]), float(cell[1])
+    low, high = 0.0, 1.0
+    for p, q in (
+        (-dx, ax - cx), (dx, cx + 1.0 - ax),
+        (-dy, ay - cy), (dy, cy + 1.0 - ay),
+    ):
+        if p == 0.0:
+            if q < 0.0:
+                return False
+            continue
+        t = q / p
+        if p < 0.0:
+            if t > high:
+                return False
+            low = max(low, t)
+        else:
+            if t < low:
+                return False
+            high = min(high, t)
+    return high - low > 1e-9

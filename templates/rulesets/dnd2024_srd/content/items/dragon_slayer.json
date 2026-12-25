@@ -4,8 +4,7 @@
   "id": "dragon_slayer",
   "source_ref": "dmg-2024:treasure:dragon-slayer",
   "srd_scope": "srd-5.2.1:p219:magic-item:62",
-  "automation_level": "guided",
-  "guided_choice": "player: apply the extra 3d6 damage against Dragons by hand",
+  "automation_level": "deterministic",
   "item_type": "weapon",
   "damage": "1d8",
   "worn": [
@@ -18,6 +17,14 @@
       "mode": "damage_bonus",
       "value": 1,
       "applies_to": "this_weapon"
+    }
+  ],
+  "weapon_riders": [
+    {
+      "on": "hit",
+      "dice": "3d6",
+      "damage_type": "weapon",
+      "vs_creature_types": ["dragon"]
     }
   ],
   "rarity": "rare",

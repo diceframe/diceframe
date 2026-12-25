@@ -39,6 +39,7 @@ from src.rulesets.events import stable_batch_id
 
 from ..character.attunement import AttunementError, canonical_item_ref
 from ..combat.action_adapter import spell_target_limit
+from ..combat.adjudication_spells import AdjudicationCombatRefusal
 from ..combat.engine import Dnd2024CombatEngine
 from ..combat.invocation_effects import cast_route_refusal
 from ..combat.ongoing_effects import drop_world_clock_conditions
@@ -47,6 +48,7 @@ from ..combat.revive_window import revive_window_error
 from ..combat.reducer_common import canonical_actor_character
 from ..features.attack_declarations import validate_uses
 from ..items.activation import ItemActivationError, validate_activation_declaration
+from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
 from ..spells.ritual import can_cast_as_ritual, spellbook_refs
@@ -54,6 +56,16 @@ from ..timeunits import (
     SECONDS_PER_ROUND,
     action_clock_advance_minutes,
     casting_time_to_seconds,
+)
+from .adjudications import (
+    AdjudicationRefusal,
+    RESOLVE_INTENT_TYPE,
+    adjudication_cast_events,
+    adjudication_id_for,
+    adjudication_resolve_events,
+    validate_adjudication_cast,
+    validate_adjudication_holders,
+    validate_adjudication_resolve,
 )
 from .availability import field_available_intents
 from .eligibility import field_action_eligible
@@ -65,12 +77,13 @@ from .expiry import (
     needs_deadline,
     stamp_field_expiry,
 )
-from .facts import reduce_scene_event, scene_intent_events, validate_scene_intent
+from .facts import scene_intent_events, validate_scene_intent
 from .facts_schema import SCENE_INTENT_TYPES, SceneFactError
 from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
     HOSTILE_ACTION_REQUIRES_COMBAT,
+    SPELL_NOT_DECLARED_FOR_FIELD,
     UNSUPPORTED,
     ScopeDecision,
     classify,
@@ -117,6 +130,7 @@ _ECONOMY_FLAG_EVENTS = frozenset({
 _MESSAGES = {
     HOSTILE_ACTION_REQUIRES_COMBAT: "hostile actions require combat",
     FIELD_ACTION_UNSUPPORTED: "this action is not supported out of combat",
+    SPELL_NOT_DECLARED_FOR_FIELD: "this spell is not declared for field play",
 }
 
 
@@ -227,6 +241,7 @@ class Dnd2024FieldMixin:
         def resolve_intent(
             self, instance: Any, intent: dict[str, Any], rng: Any,
         ) -> dict[str, Any]: ...
+        def _validate(self, instance: Any, intent: dict[str, Any]) -> None: ...
 
     # -- dispatch ---------------------------------------------------------
 
@@ -261,6 +276,7 @@ class Dnd2024FieldMixin:
             spell_effects=self.catalog.spell_effects,
             spells=self.spells,
             capabilities=self._field_capability_table(),
+            adjudication_spells=spell_adjudication_ids(self.bundle),
         )
         if decision.kind == UNSUPPORTED and decision.reason == "intent_type_unsupported":
             # Not a field intent and not hostile: combat.start, encounter.*,
@@ -269,6 +285,16 @@ class Dnd2024FieldMixin:
         return decision
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
+        if (
+            isinstance(intent, dict)
+            and str(intent.get("type") or "") == RESOLVE_INTENT_TYPE
+        ):
+            state = self.read_state(instance)
+            try:
+                validate_adjudication_resolve(instance, state, intent)
+            except AdjudicationRefusal as exc:
+                return {"ok": False, "code": exc.code, "error": exc.message}
+            return {"ok": True}
         if isinstance(intent, dict) and str(intent.get("type") or "") in SCENE_INTENT_TYPES:
             try:
                 validate_scene_intent(
@@ -283,7 +309,13 @@ class Dnd2024FieldMixin:
             return {"ok": True}
         state = self.read_state(instance)
         if self._field_combat_active(state):
-            return super().validate_intent(instance, intent)
+            try:
+                self._validate(instance, intent)
+            except AdjudicationCombatRefusal as exc:
+                return {"ok": False, "code": exc.code, "error": str(exc)}
+            except CombatIntentError as exc:
+                return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
+            return {"ok": True}
         decision = self._field_decision(intent)
         if decision is None:
             return super().validate_intent(instance, intent)
@@ -297,9 +329,69 @@ class Dnd2024FieldMixin:
             return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
         return {"ok": True}
 
+    def _resolve_adjudication_intent(
+        self, instance: Any, intent: dict[str, Any],
+    ) -> dict[str, Any]:
+        intent_id = str(intent.get("intent_id") or "")
+        prior = next(
+            (
+                item for item in ruleset_runtime.event_ledger(instance)
+                if item.get("intent_id") == intent_id
+            ),
+            None,
+        )
+        if prior is not None:
+            expected = intent.get("expected_version")
+            if (
+                isinstance(expected, bool) or not isinstance(expected, int)
+                or str(prior.get("batch_id") or "") != stable_batch_id(intent, expected)
+            ):
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": t("rulesets.dnd2024.combat.engine.intent_id_conflict"),
+                }
+            return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
+        state = self.read_state(instance)
+        try:
+            validate_adjudication_resolve(instance, state, intent)
+        except AdjudicationRefusal as exc:
+            return {"ok": False, "code": exc.code, "error": exc.message}
+        state = self.initialize_state(instance)
+        resolved = adjudication_resolve_events(
+            instance, state, intent, now_minute=int(self._logical_minutes(instance)),
+        )
+        events: list[dict[str, Any]] = [{
+            "type": "intent.submitted", "intent_type": RESOLVE_INTENT_TYPE,
+            "actor_id": str(resolved[0].get("actor_id") or "") if resolved else "",
+            "submitted_by": str(intent.get("submitted_by") or ""),
+            "context": "field",
+        }, *resolved]
+        expected = int(intent["expected_version"])
+        batch = {
+            "batch_id": stable_batch_id(intent, expected),
+            "intent_id": intent_id,
+            "intent_type": RESOLVE_INTENT_TYPE,
+            "expected_version": expected,
+            "result_version": expected + 1,
+            "events": events,
+            "source_ref": "srd-5.2.1:spell-adjudication",
+        }
+        return {
+            "ok": True,
+            "event_batch": batch,
+            "pending_decision": None,
+            "time_cost_seconds": None,
+        }
+
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
+        if (
+            isinstance(intent, dict)
+            and str(intent.get("type") or "") == RESOLVE_INTENT_TYPE
+        ):
+            return self._resolve_adjudication_intent(instance, intent)
         if isinstance(intent, dict) and str(intent.get("type") or "") in SCENE_INTENT_TYPES:
             return self._resolve_field_intent(instance, intent, rng)
         state = self.read_state(instance)
@@ -367,7 +459,7 @@ class Dnd2024FieldMixin:
         intent_type = str(intent.get("type") or "")
         if intent_type == "cast_spell":
             self._validate_field_cast(
-                instance, combat, normalized, actor, canonical, decision,
+                instance, state, combat, normalized, actor, canonical, decision,
             )
         elif intent_type == "class_capability":
             self._validate_field_capability(instance, combat, normalized, actor)
@@ -446,8 +538,9 @@ class Dnd2024FieldMixin:
             raise CombatIntentError("a ritual cast spends no spell slot")
 
     def _validate_field_cast(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-        actor: dict[str, Any], canonical: dict[str, Any], decision: ScopeDecision,
+        self, instance: Any, state: dict[str, Any], combat: dict[str, Any],
+        intent: dict[str, Any], actor: dict[str, Any], canonical: dict[str, Any],
+        decision: ScopeDecision,
     ) -> None:
         spell_ref = str(intent.get("spell_ref") or "")
         spell = self.spells.get(spell_ref)
@@ -536,6 +629,30 @@ class Dnd2024FieldMixin:
                 if error:
                     raise CombatIntentError(error)
             return
+        if effect is None:
+            entry = adjudication_entry(self.bundle, spell_ref)
+            if entry is None:
+                raise _FieldRefusal(
+                    SPELL_NOT_DECLARED_FOR_FIELD,
+                    "this spell is not declared for field play",
+                )
+            try:
+                validate_adjudication_cast(state, entry, intent)
+                validate_adjudication_holders(
+                    instance, entry, actor_id=actor_id, target_ids=target_ids,
+                )
+            except AdjudicationRefusal as exc:
+                raise _FieldRefusal(exc.code, exc.message) from None
+            if (
+                bool(spell.get("concentration"))
+                and minutes_for_narrative(spell) is None
+                and not narrative_is_permanent(spell)
+            ):
+                raise _FieldRefusal(
+                    FIELD_ACTION_UNSUPPORTED,
+                    "this concentration spell has no world-clock duration out of combat",
+                )
+            return
         if isinstance(effect, dict):
             resist_choices = effect.get("resist_choice")
             if resist_choices:
@@ -552,18 +669,6 @@ class Dnd2024FieldMixin:
                 FIELD_ACTION_UNSUPPORTED,
                 "this effect has no world-clock duration out of combat",
             )
-        if (
-            bool(spell.get("concentration")) and effect is None
-            and minutes_for_narrative(spell) is None
-        ):
-            raise _FieldRefusal(
-                FIELD_ACTION_UNSUPPORTED,
-                "this concentration spell has no world-clock duration out of combat",
-            )
-        if effect is None:
-            for target_id in target_ids:
-                self._actor_view(instance, combat, target_id)
-            return
         required_count = spell_target_limit(
             effect, spell, slot_level,
             character_level=int((actor.get("build") or {}).get("level", 1) or 1),
@@ -665,18 +770,27 @@ class Dnd2024FieldMixin:
             # same transaction; a deadline runs from when the cast *finishes*.
             clock_offset_minutes = action_clock_advance_minutes(time_cost_seconds)
             effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+            slot_level = (
+                0 if ritual else int(normalized.get("slot_level", spell["level"]) or 0)
+            )
             if effect is None:
-                events.extend(self._field_narrative_events(
-                    instance, combat, normalized,
+                entry = adjudication_entry(self.bundle, spell_ref)
+                if not isinstance(entry, dict):
+                    raise CombatIntentError("spell adjudication declaration is missing")
+                events.extend(adjudication_cast_events(
+                    self, instance, combat, normalized, spell_ref=spell_ref,
+                    spell=spell, entry=entry, slot_level=slot_level,
+                    target_ids=_field_target_ids(normalized, actor_id),
                     clock_offset_minutes=clock_offset_minutes,
+                    actor_id=actor_id,
+                    adjudication_id=adjudication_id_for(
+                        str(intent.get("intent_id") or ""), spell_ref,
+                    ),
                 ))
             elif revive_definition(spell_ref) is not None:
                 events.extend(self._field_revive_events(instance, combat, normalized))
             else:
                 events.extend(self._spell_events(instance, combat, normalized, rng))
-            slot_level = (
-                0 if ritual else int(normalized.get("slot_level", spell["level"]) or 0)
-            )
             stamp_field_expiry(
                 events,
                 now_minute=self._logical_minutes(instance) + clock_offset_minutes,
@@ -710,63 +824,6 @@ class Dnd2024FieldMixin:
                 None if time_cost_seconds is None else int(time_cost_seconds)
             ),
         }
-
-    def _field_narrative_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-        *, clock_offset_minutes: int = 0,
-    ) -> list[dict[str, Any]]:
-        """Undeclared utility spells: pay the resource, narrate, keep the clock."""
-
-        actor_id = str(intent["actor_id"])
-        spell_ref = str(intent["spell_ref"])
-        spell = self.spells.get(spell_ref)
-        if not isinstance(spell, dict):  # pragma: no cover - validation guards this
-            raise CombatIntentError("spell does not exist in the ruleset")
-        ritual = bool(intent.get("ritual"))
-        slot_level = 0 if ritual else int(intent.get("slot_level", spell["level"]) or 0)
-        target_ids = _field_target_ids(intent, actor_id)
-        events: list[dict[str, Any]] = []
-        actor_view = self._actor_view(instance, combat, actor_id)
-        if not ritual:
-            caster = spell_caster(actor_view, spell_ref)
-            events.extend(spell_cost_events(caster, spell, slot_level))
-        if bool(spell.get("concentration")):
-            canonical = deepcopy(self._canonical_for_actor(instance, actor_id))
-            if concentration_holder(canonical).get("concentration"):
-                events.append({
-                    "type": "dnd2024.concentration.ended", "actor_id": actor_id,
-                    "reason": "new_concentration_spell",
-                })
-            started: dict[str, Any] = {
-                "type": "dnd2024.concentration.started", "actor_id": actor_id,
-                "spell_ref": spell_ref, "target_ids": target_ids,
-            }
-            minutes = minutes_for_narrative(spell)
-            if minutes is None:
-                # A permanent duration (Until dispelled) has no deadline to
-                # stamp; a concentration with no parsable length is still a
-                # refusal -- guessing "forever" would make it never end.
-                if not narrative_is_permanent(spell):
-                    raise CombatIntentError("concentration has no world-clock duration")
-            else:
-                started["expires_at_minute"] = (
-                    self._logical_minutes(instance) + int(clock_offset_minutes) + minutes
-                )
-            events.append(started)
-        cast_event: dict[str, Any] = {
-            "type": "dnd2024.spell.cast", "actor_id": actor_id,
-            "spell_ref": spell_ref, "slot_level": slot_level,
-            "target_ids": target_ids, "context": "field",
-        }
-        if ritual:
-            cast_event["ritual"] = True
-        events.append(cast_event)
-        events.append({
-            "type": "dnd2024.spell.narrative", "actor_id": actor_id,
-            "spell_ref": spell_ref, "slot_level": slot_level,
-            "resolution": "narrative",
-        })
-        return events
 
     def _field_revive_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
@@ -803,8 +860,6 @@ class Dnd2024FieldMixin:
 
     def _reduce_event(self, snapshot: dict[str, Any], event: dict[str, Any]) -> None:
         event_type = str(event.get("type") or "")
-        if event_type.startswith("dnd2024.scene.") and reduce_scene_event(snapshot, event):
-            return
         if event_type == "dnd2024.spell.narrative":
             return
         if (

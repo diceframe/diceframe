@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "locate_creature"
+  },
+  "fields": {
+    "hint": "施法者点名或描述熟悉的生物或某类生物（该类须曾在 30 尺内见过）。若在 1000 尺内，给出其方位与移动方向。任何厚度的铅都会阻断；不处于原本形态的生物无法定位。专注至多 1 小时。"
+  }
+}

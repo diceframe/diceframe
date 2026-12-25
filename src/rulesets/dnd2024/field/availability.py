@@ -12,12 +12,15 @@ combat is active; the field engine delegates to ``super()`` otherwise.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from ..combat.capability_projection import project_capability_action
 from ..items.activation import ItemActivationError, validate_activation_declaration
+from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
 from ..spells.casting import free_cast_resource
 from ..spells.ritual import ritual_capable_refs, spellbook_refs
+from .adjudications import has_gm_text
 from .eligibility import field_action_eligible
 from .expiry import (
     minutes_for_effect,
@@ -106,10 +109,25 @@ def _ritual_refs(
     )
 
 
+def _spell_text_fields(spell: Mapping[str, Any]) -> dict[str, Any]:
+    """Presentation fields every field cast row carries for the spell card."""
+
+    return {
+        "description": str(spell.get("description") or ""),
+        "school": str(spell.get("school") or ""),
+        "duration": str(spell.get("duration") or ""),
+        "range_text": str(spell.get("range") or ""),
+        "components": [str(item) for item in (spell.get("components") or [])],
+        "material_text": str(spell.get("material_text") or ""),
+        "concentration": bool(spell.get("concentration")),
+    }
+
+
 def _field_spell_rows(
     engine: Any, instance: Any, actor: dict[str, Any], canonical: dict[str, Any],
 ) -> list[dict[str, Any]]:
     capabilities = engine._field_capability_table()
+    adjudication_spells = spell_adjudication_ids(engine.bundle)
     ritual = _ritual_refs(engine, actor, canonical)
     rows: list[dict[str, Any]] = []
     economy = {"action": 1, "bonus_action": 1, "reaction": 1}
@@ -122,10 +140,14 @@ def _field_spell_rows(
             spell_effects=engine.catalog.spell_effects,
             spells=engine.spells,
             capabilities=capabilities,
+            adjudication_spells=adjudication_spells,
         )
         if not decision.allowed:
             continue
         spell = engine.spells.get(spell_ref)
+        if not isinstance(spell, dict):
+            continue
+        row.update(_spell_text_fields(spell))
         effect = engine.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
         if needs_deadline(effect):
             levels = [
@@ -160,9 +182,14 @@ def _field_spell_rows(
             spell_effects=engine.catalog.spell_effects,
             spells=engine.spells,
             capabilities=capabilities,
+            adjudication_spells=adjudication_spells,
         )
         if not decision.allowed:
             continue
+        entry = adjudication_entry(engine.bundle, spell_ref)
+        if not isinstance(entry, dict):
+            continue
+        targets = entry.get("targets") or {}
         is_ritual = spell_ref in ritual
         prepared = set(actor.get("spell_refs") or ())
         # A prepared ritual spell keeps both routes: its normal slot cast and
@@ -173,7 +200,11 @@ def _field_spell_rows(
             if spell_ref in prepared else []
         )
         if is_ritual:
-            levels = sorted(set(levels) | {0})
+            if not levels:
+                levels = [0]
+            ritual_only = levels == [0]
+        else:
+            ritual_only = False
         if not levels:
             continue
         if (
@@ -188,10 +219,15 @@ def _field_spell_rows(
             "level": spell["level"],
             "casting_time": spell["casting_time"],
             "available_slot_levels": levels,
-            "mode": "narrative",
+            "mode": "adjudication",
+            "adjudication": True,
+            "needs_gm_reply": has_gm_text(entry),
+            "target_kind": str(targets.get("kind") or "self"),
+            "required_targets": bool(targets.get("required")),
             "target_side": "ally",
             "target_count": 1,
-            **({"ritual": True, "ritual_only": levels == [0]} if is_ritual else {}),
+            **_spell_text_fields(spell),
+            **({"ritual": True, "ritual_only": ritual_only} if is_ritual else {}),
         })
     return rows
 
@@ -216,6 +252,7 @@ def field_available_intents(
     economy = {"action": 1, "bonus_action": 1, "reaction": 1}
     actions: list[dict[str, Any]] = []
     capabilities = engine._field_capability_table()
+    adjudication_spells = spell_adjudication_ids(engine.bundle)
 
     spells = _field_spell_rows(engine, instance, actor, canonical)
     if spells:
@@ -235,6 +272,7 @@ def field_available_intents(
                 spell_effects=engine.catalog.spell_effects,
                 spells=engine.spells,
                 capabilities=capabilities,
+                adjudication_spells=adjudication_spells,
             ).allowed
         ]
         if allowed_items:
@@ -251,6 +289,7 @@ def field_available_intents(
             spell_effects=engine.catalog.spell_effects,
             spells=engine.spells,
             capabilities=capabilities,
+            adjudication_spells=adjudication_spells,
         )
         if not decision.allowed:
             continue

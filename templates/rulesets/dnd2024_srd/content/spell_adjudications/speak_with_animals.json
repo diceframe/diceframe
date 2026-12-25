@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "speak_with_animals",
+  "source_ref": "srd-5.2.1:p164:speak_with_animals",
+  "automation_level": "guided",
+  "spell": "speak_with_animals",
+  "hint": "For 10 minutes the caster can understand beasts and communicate with them, and all skill options apply when influencing them. Answer what nearby beasts know: places and creatures they noticed in the past day, plus simple wants, warnings, or directions. Beasts have little to say about topics beyond survival and companionship.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

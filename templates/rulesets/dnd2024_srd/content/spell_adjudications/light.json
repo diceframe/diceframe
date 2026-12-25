@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "light",
+  "source_ref": "srd-5.2.1:p144:light",
+  "automation_level": "guided",
+  "spell": "light",
+  "hint": "Confirm which held or loose object the light is on and that it stays in the scene; the cast itself is already paid and no reply is required.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "scene.light_sources",
+      "target": "declared",
+      "id": "light",
+      "value": {
+        "radius_ft": 20,
+        "level": "bright",
+        "ref": "spell:light",
+        "duration_from": "catalog"
+      }
+    }
+  ]
+}

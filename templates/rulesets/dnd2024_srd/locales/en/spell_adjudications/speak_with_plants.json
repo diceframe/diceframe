@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "speak_with_plants"
+  },
+  "fields": {
+    "hint": "Plants in a 30-foot Emanation gain limited awareness for 10 minutes and obey simple commands. Answer what they noticed in the past day; rule whether plant growth becomes difficult or normal terrain, or whether branches and vines move. Plants cannot uproot or move, and a plant creature can converse normally."
+  }
+}
