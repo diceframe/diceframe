@@ -58,6 +58,7 @@ class CombatMovementContextMixin:
     ) -> dict[str, Any] | None:
         character: dict[str, Any] | None = None
         kind, raw_id = actor_kind(actor_id)
+        zero_hp = False
         if kind == "enemy":
             enemies = combat.get("enemies") or {}
             enemy = enemies.get(raw_id) if isinstance(enemies, dict) else None
@@ -68,6 +69,7 @@ class CombatMovementContextMixin:
             side = "enemy"
             size = str(form.get("size") or enemy.get("size") or "")
             conditions = enemy.get("conditions")
+            zero_hp = int(enemy.get("hp", 0) or 0) <= 0
         else:
             try:
                 view, character = self._build_base_actor_view(
@@ -91,7 +93,8 @@ class CombatMovementContextMixin:
             "side": side,
             "size": size,
             "incapacitated": bool(flags.get("incapacitated")),
-            "dead": "dead" in conditions,
+            "dead": zero_hp or "dead" in conditions or "defeated" in conditions,
+            "invisible": "invisible" in conditions,
             "pass_larger": pass_larger,
             "creature_obscurement": creature_obscurement,
         }

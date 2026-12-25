@@ -46,7 +46,9 @@ from .board_terrain import (
     board_in_deep_water,
     footprint_cells,
 )
-from .movement_space import claimed_cells, grid_path_cells, space_is_difficult
+from .movement_space import (
+    claimed_cells, grid_path_cells, grid_path_footprints, space_is_difficult,
+)
 from .diagonal import ALTERNATING, FLAT, extra_cells, step_extra_cells
 from .spatial import (
     SpatialError,
@@ -322,16 +324,21 @@ def creature_space_extra_ft(
     zones = _difficult_zones(combat)
     marked = _difficult_marks(combat)
     cells = grid_path_cells(start, target_cell)
+    steps = grid_path_footprints(start, target_cell)
     diagonals = _diagonal_steps(start, target_cell)
     mover = space.get(str(actor_id))
+    # Mud already charges for its own cell, but only a walker pays it: a flyer
+    # still owes the creature-space price over a muddy enemy.
+    walking = movement_mode_of(combat, str(actor_id)) == "walk"
     extra = 0
     for index, cell in enumerate(cells):
-        other = claimed.get(cell)
-        if not other:
+        if walking and _cell_is_difficult(zones, marked, combat, cell, footprint):
             continue
-        if _cell_is_difficult(zones, marked, combat, cell, footprint):
-            continue
-        if not space_is_difficult(mover, space.get(other)):
+        if not any(
+            (other := claimed.get(entered)) is not None
+            and space_is_difficult(mover, space.get(other))
+            for entered in steps[index]
+        ):
             continue
         step = cell_size
         if index < diagonals:
@@ -651,9 +658,14 @@ def reachable_cells(
         return {}
     sources = [str(source_id) for source_id in approach_sources]
     start_cell = (int(start.get("x", 0) or 0), int(start.get("y", 0) or 0))
+    radius = budget // cell_size
+    if radius <= 0:
+        return {}
+    x_lo, x_hi = max(0, start_cell[0] - radius), min(width - 1, start_cell[0] + radius)
+    y_lo, y_hi = max(0, start_cell[1] - radius), min(height - 1, start_cell[1] + radius)
     cells: dict[tuple[int, int], int] = {}
-    for x in range(width):
-        for y in range(height):
+    for x in range(x_lo, x_hi + 1):
+        for y in range(y_lo, y_hi + 1):
             if (x, y) == start_cell:
                 continue
             target_cell = {"x": x, "y": y}

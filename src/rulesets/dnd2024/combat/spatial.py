@@ -25,7 +25,7 @@ from .diagonal import FLAT, step_extra_cells
 from .board_terrain import normalize_terrain
 from .light import normalize_ambient, normalize_lights
 from .movement_space import (
-    claimed_cells, grid_path_cells, occupied_cells, space_passage_blocker,
+    claimed_cells, grid_path_footprints, occupied_cells, space_passage_blocker,
 )
 from .spatial_walls import (
     DOOR_STATES,
@@ -436,7 +436,7 @@ def check_move(
     ):
         raise SpatialError("GRID_MOVE_BLOCKED_BY_WALL", "a wall blocks this move")
     blocker = space_passage_blocker(
-        str(actor_id), grid_path_cells(start, target)[:-1], claimed, space,
+        str(actor_id), grid_path_footprints(start, target)[:-1], claimed, space,
         mover_shares_space=mover_shares_space,
     )
     if blocker is not None:

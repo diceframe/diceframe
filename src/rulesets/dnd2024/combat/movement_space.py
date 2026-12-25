@@ -92,9 +92,32 @@ def grid_path_cells(
     return cells
 
 
+def grid_path_footprints(
+    start: Mapping[str, Any], end: Mapping[str, Any],
+) -> list[set[tuple[int, int]]]:
+    """The cells newly covered at each step of a footprint mover's path.
+
+    A Large token sweeps its whole base, not just its anchor.  Subtracting the
+    previous footprint lists each cell once when the body enters it, so a
+    blocker in a cell the anchor never visits still blocks, and a creature's
+    space is not charged again on every later step that still overlaps it.
+    """
+
+    footprint = start.get("footprint") if isinstance(start, Mapping) else None
+    previous = occupied_cells(start)
+    steps: list[set[tuple[int, int]]] = []
+    for x, y in grid_path_cells(start, end):
+        current = occupied_cells({"x": x, "y": y, "footprint": footprint})
+        steps.append(current - previous)
+        previous = current
+    return steps
+
+
 def size_at_least_one_larger(size: str, base: str) -> bool:
     """Whether ``size`` is at least one category larger than ``base``."""
 
+    size = str(size or "").strip().lower()
+    base = str(base or "").strip().lower()
     if size not in SIZE_CODES or base not in SIZE_CODES:
         return False
     return SIZE_CODES.index(size) > SIZE_CODES.index(base)
@@ -117,9 +140,9 @@ def may_pass_creature_space(
 ) -> bool:
     """Whether ``mover`` may move through ``occupant``'s space.
 
-    Passing is allowed through an ally, a creature with the Incapacitated
-    condition, a Tiny creature, or a creature at least two sizes larger or
-    smaller.  A species ``creature_space_passage`` (Halfling Nimbleness)
+    Passing is allowed through an ally, a dead creature, a creature with the
+    Incapacitated condition, a Tiny creature, or a creature at least two sizes
+    larger or smaller.  A species ``creature_space_passage`` (Halfling Nimbleness)
     additionally opens every creature larger than the mover.  Unknown facts
     answer ``False`` so a token the engine cannot classify is never crossed.
     """
@@ -127,6 +150,8 @@ def may_pass_creature_space(
     if not isinstance(mover, Mapping) or not isinstance(occupant, Mapping):
         return False
     if _same_side(mover, occupant):
+        return True
+    if occupant.get("dead") is True:
         return True
     if occupant.get("incapacitated") is True:
         return True
@@ -162,21 +187,22 @@ def space_is_difficult(
 
 
 def space_passage_blocker(
-    mover_id: str, cells: Iterable[tuple[int, int]],
+    mover_id: str, footprints: Iterable[Iterable[tuple[int, int]]],
     claimed: Mapping[tuple[int, int], str],
     space: Mapping[str, Mapping[str, Any]] | None,
     *, mover_shares_space: bool = False,
 ) -> str | None:
-    """First occupant blocking passage through ``cells``, or ``None``."""
+    """First occupant blocking passage through ``footprints``, or ``None``."""
 
     if mover_shares_space:
         return None
     mover = space.get(str(mover_id)) if isinstance(space, Mapping) else None
-    for cell in cells:
-        other = claimed.get(cell)
-        if not other:
-            continue
-        occupant = space.get(other) if isinstance(space, Mapping) else None
-        if not may_pass_creature_space(mover, occupant):
-            return other
+    for footprint in footprints:
+        for cell in footprint:
+            other = claimed.get(cell)
+            if not other:
+                continue
+            occupant = space.get(other) if isinstance(space, Mapping) else None
+            if not may_pass_creature_space(mover, occupant):
+                return other
     return None

@@ -125,6 +125,7 @@ class CombatStealthActionsMixin:
             if str(other_id) != str(actor_id)
             and isinstance(position, dict)
             and not (facts.get(str(other_id)) or {}).get("dead")
+            and not (facts.get(str(other_id)) or {}).get("invisible")
             and size_at_least_one_larger(
                 str((facts.get(str(other_id)) or {}).get("size") or ""),
                 actor_size,
@@ -166,7 +167,8 @@ class CombatStealthActionsMixin:
                 blocked.add(enemy_id)
         return {
             "available": True,
-            "obscured": bool(threats) and len(blocked) == len(threats),
+            # 所有能看见的敌人都被挡住（包括零个——都看不见时本来就不在视线内）。
+            "obscured": len(blocked) == len(threats),
             "blocked": frozenset(blocked),
         }
 
@@ -290,7 +292,12 @@ def _segment_crosses_cell(
     first: dict[str, float], second: dict[str, float],
     cell: tuple[int, int],
 ) -> bool:
-    """Whether segment ``first``-``second`` meets the closed unit cell square."""
+    """Whether the segment crosses the cell's interior for a positive length.
+
+    Merely grazing a corner (the diagonal between two tokens) is not crossing;
+    treating the closed square as hit let a side bystander hide from an enemy
+    standing right next to the halfling.
+    """
 
     ax, ay = float(first["x"]), float(first["y"])
     bx, by = float(second["x"]), float(second["y"])
@@ -314,4 +321,4 @@ def _segment_crosses_cell(
             if t < low:
                 return False
             high = min(high, t)
-    return low <= high
+    return high - low > 1e-9

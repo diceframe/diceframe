@@ -494,3 +494,229 @@ def test_creature_difficult_terrain_does_not_stack_with_mud_or_ignore_immunity()
         }),
         GM, {"x": 2, "y": 1}, space=space,
     ) == 10, "无视困难地形的角色同样忽略生物空间加价"
+
+
+# --- review regressions: footprints, corpses, flight, diagonals -----------
+
+def _space_combat(
+    positions: dict[str, dict],
+    *,
+    zones: dict | None = None,
+    economy: dict | None = None,
+    width: int = 8,
+    height: int = 4,
+) -> dict:
+    return {
+        "position_mode": "grid",
+        "board": {
+            "id": "b", "width": width, "height": height, "cell_size": 5,
+            "distance_metric": "dnd2024", "walls": [],
+        },
+        "spatial_position": positions,
+        "zones": zones or {},
+        "enemies": {},
+        "economy": economy or {},
+    }
+
+
+def _space_facts(
+    mover: dict[str, dict], others: dict[str, dict] | None = None,
+) -> dict[str, dict]:
+    facts = {
+        GM: {
+            "side": "party", "size": "medium", "incapacitated": False,
+            "dead": False, "invisible": False, "pass_larger": False,
+            "creature_obscurement": False,
+        },
+        "enemy:goblin-1": {
+            "side": "enemy", "size": "medium", "incapacitated": False,
+            "dead": False, "invisible": False, "pass_larger": False,
+            "creature_obscurement": False,
+        },
+    }
+    facts.update(others or {})
+    facts.update(mover)
+    return facts
+
+
+@pytest.mark.parametrize(
+    ("footprint", "mover_size", "enemy_size", "enemy_xy", "target", "base"),
+    [
+        ({"w": 2, "h": 2}, "large", "medium", (2, 1), {"x": 3, "y": 0}, 15),
+        ({"w": 3, "h": 3}, "huge", "large", (1, 3), {"x": 2, "y": 1}, 10),
+    ],
+)
+def test_footprint_mover_checks_the_whole_base_for_blocking_and_price(
+    footprint: dict, mover_size: str, enemy_size: str,
+    enemy_xy: tuple[int, int], target: dict, base: int,
+) -> None:
+    combat = _space_combat({
+        GM: {"x": 0, "y": 0, "footprint": footprint},
+        "enemy:goblin-1": {"x": enemy_xy[0], "y": enemy_xy[1]},
+    })
+    mover = {"side": "party", "size": mover_size, "incapacitated": False,
+             "dead": False, "invisible": False, "pass_larger": False,
+             "creature_obscurement": False}
+    enemy = {"side": "enemy", "size": enemy_size, "incapacitated": False,
+             "dead": False, "invisible": False, "pass_larger": False,
+             "creature_obscurement": False}
+
+    blocked = _space_facts({GM: mover}, {"enemy:goblin-1": enemy})
+    with pytest.raises(spatial.SpatialError) as caught:
+        spatial.check_move(
+            combat, GM, {"target_cell": target},
+            budget_ft=30, extra_ft=0, space=blocked,
+        )
+    assert caught.value.code == "GRID_MOVE_BLOCKED_BY_CREATURE"
+
+    passable = _space_facts(
+        {GM: mover}, {"enemy:goblin-1": {**enemy, "incapacitated": True}},
+    )
+    assert terrain.creature_space_extra_ft(
+        combat, GM, target, space=passable,
+    ) == 5
+    assert terrain.move_cost_ft(combat, GM, target, space=passable) == base + 5
+    assert spatial.check_move(
+        combat, GM, {"target_cell": target},
+        budget_ft=base + 5, extra_ft=5, space=passable,
+    ) == base
+
+
+def test_flying_mover_still_pays_creature_space_over_mud() -> None:
+    zones = {
+        "mud": {
+            "projection": "grid_2d", "shape": "cube", "size_ft": 5,
+            "origin_point": {"x": 1.5, "y": 1.5}, "difficult_terrain": True,
+        },
+    }
+    combat = _space_combat(
+        {
+            GM: {"x": 0, "y": 1, "footprint": {"w": 1, "h": 1}},
+            "enemy:goblin-1": {"x": 1, "y": 1, "footprint": {"w": 1, "h": 1}},
+        },
+        zones=zones,
+        economy={"actor_id": GM, "speed": 30, "fly_speed": 30, "movement": 30},
+        height=2,
+    )
+    space = _space_facts({})
+    assert terrain.creature_space_extra_ft(
+        combat, GM, {"x": 2, "y": 1}, space=space,
+    ) == 5
+    assert terrain.move_cost_ft(combat, GM, {"x": 2, "y": 1}, space=space) == 15
+
+    walking = {**combat, "economy": {
+        "actor_id": GM, "speed": 30, "movement": 30,
+    }}
+    assert terrain.move_cost_ft(
+        walking, GM, {"x": 2, "y": 1}, space=space,
+    ) == 15, "泥地本身已计困难地形，生物空间不叠第二次"
+
+
+def test_defeated_enemy_corpse_is_passable_but_still_costs() -> None:
+    engine, instance = _start(
+        {"gm": "lucky_scout"},
+        {GM: (0, 2), "enemy:goblin-1": (1, 2)},
+    )
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "enemy:goblin-1",
+        "condition": "defeated", "source_actor_id": GM,
+    }])
+    batch = _move_ok(engine, instance, GM, 2, 2)
+    assert _charged(batch) == 15
+
+
+def test_defeated_creature_no_longer_obscures_for_naturally_stealthy() -> None:
+    enemies = [_foe("goblin-1"), _foe("goblin-2")]
+    engine, instance = _start(
+        {"gm": "lucky_scout"},
+        {GM: (0, 2), "enemy:goblin-1": (2, 2), "enemy:goblin-2": (6, 2)},
+        enemies=enemies,
+    )
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "enemy:goblin-1",
+        "condition": "defeated", "source_actor_id": GM,
+    }])
+    gate = engine.hide_preconditions(instance, _combat(instance), GM)
+    assert gate["allowed"] is False
+
+
+def test_invisible_creature_does_not_obscure_for_naturally_stealthy() -> None:
+    engine, instance = _hide_table("stalwart_guardian")
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": ALLY,
+        "condition": "invisible", "duration": "combat",
+    }])
+    gate = engine.hide_preconditions(instance, _combat(instance), GM)
+    assert gate["allowed"] is False
+
+
+def test_diagonal_corner_grazing_does_not_count_as_creature_obscurement() -> None:
+    # The enemy at (1,1) is right next to the halfling at (0,0); the ally at
+    # (1,0) only touches the diagonal segment at its corner, not across it.
+    engine, instance = _start(
+        {"gm": "lucky_scout", "ally": "stalwart_guardian"},
+        {GM: (0, 0), ALLY: (1, 0), "enemy:goblin-1": (1, 1)},
+        width=5, height=5,
+    )
+    gate = engine.hide_preconditions(instance, _combat(instance), GM)
+    assert gate["allowed"] is False
+
+
+def test_no_enemy_with_line_of_sight_still_allows_hide_behind_creature() -> None:
+    engine, instance = _hide_table("stalwart_guardian")
+    combat = _combat(instance)
+    combat["board"]["walls"] = [
+        {"x0": 1.0, "y0": 0.0, "x1": 1.0, "y1": 9.0},
+    ]
+    gate = engine.hide_preconditions(instance, combat, GM)
+    assert gate == {"allowed": True, "source": "creature", "reason": ""}
+
+
+def test_size_comparison_ignores_case_and_whitespace() -> None:
+    from src.rulesets.dnd2024.combat.movement_space import size_at_least_one_larger
+
+    assert size_at_least_one_larger(" Medium ", "small") is True
+    assert size_at_least_one_larger("Small", " small ") is False
+
+
+def test_reachable_projection_only_walks_cells_inside_the_budget_box() -> None:
+    engine, instance = _start(
+        {"gm": "lucky_scout"},
+        {GM: (0, 2), "enemy:goblin-1": (15, 15)},
+        width=16, height=16,
+    )
+    cells = _reachable(engine, instance)
+    for key in cells:
+        x, y = (int(part) for part in key.split(","))
+        assert abs(x - 0) <= 6 and abs(y - 2) <= 6, key
+
+
+def test_resumed_move_keeps_creature_space_cost_after_declining_oa() -> None:
+    engine, instance = _start(
+        {"gm": "lucky_scout"},
+        {
+            GM: (0, 2),
+            "enemy:goblin-1": (1, 2),
+            "enemy:goblin-2": (0, 3),
+        },
+        enemies=[_foe("goblin-1"), _foe("goblin-2")],
+    )
+    resolved = _move(engine, instance, GM, 2, 2)
+    assert resolved["ok"] is True, resolved
+    assert resolved["pending_decision"]["kind"] == "opportunity_attack"
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+
+    decision = _combat(instance)["pending_decisions"][0]
+    version = int(ruleset_runtime.state(instance)["version"])
+    decided = engine.resolve_intent(instance, {
+        "intent_id": f"decide-{version}", "type": "decision.resolve",
+        "expected_version": version, "submitted_by": "gm",
+        "decision_id": decision["decision_id"], "option": "decline",
+    }, SequenceRng([]))
+    assert decided["ok"] is True, decided
+    assert engine.apply_batch(instance, decided["event_batch"])["applied"] is True
+    moved = next(
+        event for event in decided["event_batch"]["events"]
+        if event["type"] == "dnd2024.position.changed"
+    )
+    assert moved["movement_cost"] == 15
