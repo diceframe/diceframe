@@ -100,6 +100,8 @@ class CombatSavingThrowsMixin:
         _save_window_offer: Any
         _death_save_check_window: Any
         _deferred_after_check: Any
+        def _logical_minutes(self, instance: Any) -> int:
+            ...
         def _end_turn_events(
             self, instance: Any, combat: dict[str, Any], rng: Any,
             intent: dict[str, Any] | None = None, *, settled_condition: str = "",
