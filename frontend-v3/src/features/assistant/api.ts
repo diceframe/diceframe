@@ -57,6 +57,21 @@ export interface AgentDraftReview {
   [key: string]: unknown
 }
 
+export interface AgentTaskPlanStep {
+  id?: string
+  title?: string
+  summary?: string
+  path?: string
+  action?: string
+  status?: 'pending' | 'in_progress' | 'done' | 'skipped'
+}
+
+export interface AgentTaskPlan {
+  goal?: string
+  intent?: string
+  steps: AgentTaskPlanStep[]
+}
+
 export interface AgentApproval {
   approval_id: string
   plan_digest: string
@@ -69,6 +84,7 @@ export interface AgentApproval {
   resumable?: boolean
   execution_status?: string
   execution_state?: Record<string, unknown>
+  batch_items?: unknown[]
   preview?: unknown
 }
 
@@ -81,6 +97,7 @@ export interface AgentSessionSnapshot {
   status?: string
   authorization?: AgentAuthorization | null
   task?: AgentTaskState | null
+  task_plan?: AgentTaskPlan | null
 }
 
 export interface AgentConfirmResult {
@@ -165,7 +182,7 @@ async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers)
     if (
       event === 'session' || event === 'status' || event === 'tool_start' || event === 'tool_result'
       || event === 'draft' || event === 'approval' || event === 'navigate' || event === 'authorization'
-      || event === 'task' || event === 'plan'
+      || event === 'task' || event === 'plan' || event === 'steering_applied'
     ) {
       handlers.onAgentEvent?.(event, payload)
     }
@@ -333,6 +350,13 @@ export function authorizeAssistantAgent(input: {
 
 export function cancelAssistantAgent(sessionId: string) {
   return agentRequestJson<{ ok?: boolean; cancelled?: boolean }>('/assistant/agent/cancel', { session_id: sessionId })
+}
+
+export function steerAssistantAgent(sessionId: string, text: string) {
+  return agentRequestJson<{ ok?: boolean; session_id?: string; queued?: boolean; active?: boolean; queue_size?: number }>(
+    '/assistant/agent/steer',
+    { session_id: sessionId, text },
+  )
 }
 
 export async function uploadAssistantAttachment(file: File, sessionId?: string): Promise<Record<string, unknown>> {

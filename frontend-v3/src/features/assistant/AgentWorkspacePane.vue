@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CheckCircle2, Circle, Loader2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import AgentAuthorizationPanel from './AgentAuthorizationPanel.vue'
 import AgentCapabilitiesPanel from './AgentCapabilitiesPanel.vue'
@@ -10,6 +11,7 @@ import type {
   AgentAuthorizationMode,
   AgentContextPayload,
   AgentDraftReview,
+  AgentTaskPlan,
   AgentTaskState,
 } from './api'
 import { useAppLocale } from '@/lib/i18n'
@@ -19,6 +21,7 @@ const props = defineProps<{
   narrowPane: 'chat' | 'task' | 'capabilities'
   authorization: AgentAuthorization | null
   taskState: AgentTaskState | null
+  taskPlan?: AgentTaskPlan | null
   agentContext: AgentContextPayload
   authBusy: boolean
   actionBusy: boolean
@@ -82,6 +85,35 @@ const { t } = useAppLocale()
         @authorize="emit('authorize', $event)"
         @continue-task="emit('continueTask')"
       />
+
+      <!-- Active Task Checklist Plan -->
+      <section
+        v-if="props.taskPlan?.steps?.length"
+        class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-2"
+        data-testid="agent-task-plan-card"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <strong class="text-[11.5px] font-semibold text-[var(--text-primary)] truncate">
+            {{ props.taskPlan.goal || props.taskPlan.intent || t('agentTaskPlanTitle') }}
+          </strong>
+          <span class="text-[10.5px] font-mono text-[var(--text-muted)] shrink-0">
+            {{ props.taskPlan.steps.filter(s => s.status === 'done').length }}/{{ props.taskPlan.steps.length }}
+          </span>
+        </div>
+        <ul class="space-y-1.5">
+          <li
+            v-for="(step, idx) in props.taskPlan.steps"
+            :key="step.id || idx"
+            class="flex items-start gap-1.5 text-[11px] leading-snug"
+            :class="step.status === 'done' ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-secondary)]'"
+          >
+            <CheckCircle2 v-if="step.status === 'done'" class="h-3.5 w-3.5 text-[var(--success)] shrink-0 mt-0.5" />
+            <Loader2 v-else-if="step.status === 'in_progress'" class="h-3.5 w-3.5 text-[var(--accent-strong)] animate-spin shrink-0 mt-0.5" />
+            <Circle v-else class="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
+            <span class="min-w-0 break-words">{{ step.title || step.summary || step.path }}</span>
+          </li>
+        </ul>
+      </section>
 
       <!-- Pending Approval Card with AgentExecutionSummary & Mutually Exclusive Approve/Resume -->
       <div v-if="props.pendingApproval" class="rounded-xl border border-[var(--warning)]/50 bg-[var(--warning-soft)] p-3 space-y-2.5">

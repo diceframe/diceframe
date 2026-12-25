@@ -365,8 +365,30 @@ async def api_agent_cancel(request):
         )
 
 
+async def api_agent_steer(request):
+    owner = _owner(request)
+    try:
+        body = _body(await request.json(), ('session_id', 'text'))
+        return web.json_response(
+            _get_api(request).assistant_agent_steer(
+                owner, _id(body.get('session_id')), str(body.get('text') or ''),
+            )
+        )
+    except PermissionError as exc:
+        return _json_failure(
+            "webui.routes.assistant_agent.agent_forbidden", exc,
+            code="agent_forbidden", status=403,
+        )
+    except (ValueError, TypeError) as exc:
+        return _json_failure(
+            "webui.routes.assistant_agent.invalid_agent_request", exc,
+            code="invalid_agent_request", status=400,
+        )
+
+
 def register_agent(app):
     app.router.add_get('/api/assistant/agent/capabilities', api_agent_capabilities)
+    app.router.add_post('/api/assistant/agent/steer', api_agent_steer)
     app.router.add_post('/api/assistant/agent/attachments', api_agent_attachments)
     app.router.add_post('/api/assistant/agent/authorization', api_agent_authorization)
     app.router.add_post('/api/assistant/agent/cancel', api_agent_cancel)

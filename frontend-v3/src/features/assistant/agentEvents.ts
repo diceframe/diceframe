@@ -11,6 +11,7 @@ import type {
   AgentApproval,
   AgentAuthorization,
   AgentDraftReview,
+  AgentTaskPlan,
   AgentTaskState,
 } from './api'
 
@@ -21,6 +22,8 @@ export interface AgentEventContext {
   statusText: Ref<string>
   authorization: Ref<AgentAuthorization | null>
   taskState: Ref<AgentTaskState | null>
+  taskPlan?: Ref<AgentTaskPlan | null>
+  queuedSteerCount?: Ref<number>
   pendingApproval: Ref<AgentApproval | null>
   activeDraftId: Ref<string>
   activeDraftReview: Ref<AgentDraftReview | null>
@@ -43,6 +46,22 @@ export function applyAgentEvent(
     if (isActive()) ctx.authorization.value = (payload.authorization as AgentAuthorization | null) ?? null
   } else if (event === 'task') {
     if (isActive()) ctx.taskState.value = (payload.task as AgentTaskState | null) ?? (payload as unknown as AgentTaskState)
+  } else if (event === 'plan') {
+    if (isActive() && ctx.taskPlan) {
+      const raw = (payload.plan && typeof payload.plan === 'object' ? payload.plan : payload) as Record<string, unknown>
+      if (Array.isArray(raw.steps)) {
+        ctx.taskPlan.value = {
+          goal: typeof raw.goal === 'string' ? raw.goal : (typeof raw.intent === 'string' ? raw.intent : ''),
+          intent: typeof raw.intent === 'string' ? raw.intent : '',
+          steps: raw.steps as AgentTaskPlan['steps'],
+        }
+      }
+    }
+  } else if (event === 'steering_applied') {
+    if (isActive() && ctx.queuedSteerCount) {
+      const applied = Array.isArray(payload.messages) ? payload.messages.length : 1
+      ctx.queuedSteerCount.value = Math.max(0, ctx.queuedSteerCount.value - applied)
+    }
   } else if (event === 'approval') {
     if (isActive()) {
       ctx.pendingApproval.value = normalizeApproval(payload.approval ?? payload)

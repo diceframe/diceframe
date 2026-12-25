@@ -76,4 +76,24 @@ describe('applyAgentEvent', () => {
     expect(ctx.msg.navigateTo).toEqual({ route: 'settings', query: { section: 'ai' } })
     window.removeEventListener(AGENT_DOMAIN_REFRESH_EVENT, listener)
   })
+
+  it('tracks task plan checklist and decrements queued steering counter', () => {
+    const taskPlan = ref(null)
+    const queuedSteerCount = ref(2)
+    const ctx = makeContext({ taskPlan, queuedSteerCount })
+    applyAgentEvent(ctx, 'plan', {
+      plan: {
+        goal: 'Build harbor pack',
+        steps: [
+          { id: '1', title: 'Draft NPC', status: 'done' },
+          { id: '2', title: 'Draft lorebook', status: 'in_progress' },
+        ],
+      },
+    })
+    expect(taskPlan.value).toMatchObject({ goal: 'Build harbor pack' })
+    expect((taskPlan.value as { steps: unknown[] } | null)?.steps).toHaveLength(2)
+
+    applyAgentEvent(ctx, 'steering_applied', { messages: ['Make it darker'] })
+    expect(queuedSteerCount.value).toBe(1)
+  })
 })

@@ -6655,5 +6655,10 @@
   "fieldAdjudicationKindOther": "Sonstiges",
   "fieldAdjudicationFactLight": "Lichtquelle",
   "fieldAdjudicationFactAmbientLight": "Umgebungslicht",
-  "fieldAdjudicationFactLongEffect": "Langeffekt"
+  "fieldAdjudicationFactLongEffect": "Langeffekt",
+  "agentSteerSend": "Folgeanweisung einreihen",
+  "agentSteeringQueued": "Eingereiht – wird vor dem nächsten Schritt angewendet",
+  "agentSteeringPlaceholder": "Während der Ausführung Hinweise oder Korrekturen eingeben (Enter zum Einreihen)…",
+  "agentTaskPlanTitle": "Aufgabenplan",
+  "agentQueuedFollowupBadge": "{count} eingereihte Anweisung(en) werden im nächsten Schritt aktiv"
 }

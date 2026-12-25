@@ -6655,5 +6655,10 @@
   "fieldAdjudicationKindOther": "Other",
   "fieldAdjudicationFactLight": "Light source",
   "fieldAdjudicationFactAmbientLight": "Ambient light",
-  "fieldAdjudicationFactLongEffect": "Long effect"
+  "fieldAdjudicationFactLongEffect": "Long effect",
+  "agentSteerSend": "Queue follow-up instruction",
+  "agentSteeringQueued": "Queued — will be injected before the next step",
+  "agentSteeringPlaceholder": "Type a follow-up or course correction while running (Enter to queue)…",
+  "agentTaskPlanTitle": "Task Checklist",
+  "agentQueuedFollowupBadge": "{count} queued follow-up(s) will apply on the next step"
 }

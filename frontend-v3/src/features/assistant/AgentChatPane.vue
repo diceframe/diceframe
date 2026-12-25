@@ -19,6 +19,7 @@ const props = defineProps<{
   sending: boolean
   speakingId: string
   taskState: AgentTaskState | null
+  queuedSteerCount?: number
   actionBusy: boolean
   voice: AgentVoiceState
 }>()
@@ -91,6 +92,12 @@ defineExpose({ scrollToBottom })
     </div>
 
     <footer class="p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/60 space-y-2 shrink-0">
+      <div
+        v-if="props.sending && (props.queuedSteerCount || 0) > 0"
+        class="rounded-lg border border-[var(--accent-border)]/60 bg-[var(--accent-soft)]/45 px-2.5 py-1 text-[11px] text-[var(--accent-strong)] flex items-center justify-between gap-2"
+      >
+        <span>{{ t('agentQueuedFollowupBadge', { count: props.queuedSteerCount }) }}</span>
+      </div>
       <input ref="attachInput" type="file" accept=".txt,.md,.json,.csv,.log" class="hidden" @change="emit('attach', $event)" />
       <div class="flex items-end gap-1.5">
         <button
@@ -117,10 +124,20 @@ defineExpose({ scrollToBottom })
         <textarea
           v-model="draft"
           rows="2"
-          :placeholder="props.voice.transcribing ? t('asrTranscribing') : props.voice.recording ? (props.voice.interim || t('voiceListening')) : t('aiAssistantPlaceholder')"
+          :placeholder="props.voice.transcribing ? t('asrTranscribing') : props.voice.recording ? (props.voice.interim || t('voiceListening')) : props.sending ? t('agentSteeringPlaceholder') : t('aiAssistantPlaceholder')"
           class="flex-1 min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)] resize-none"
           @keydown.enter.exact.prevent="emit('send')"
         />
+        <DfButton
+          v-if="props.sending && draft.trim()"
+          size="icon"
+          variant="accent-soft"
+          :title="t('agentSteerSend')"
+          :aria-label="t('agentSteerSend')"
+          @click="emit('send')"
+        >
+          <Send class="h-4 w-4" />
+        </DfButton>
         <DfButton v-if="props.sending" size="icon" variant="danger" :title="t('agentStopAction')" @click="emit('stop')">
           <Square class="h-3.5 w-3.5" />
         </DfButton>

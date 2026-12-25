@@ -55,6 +55,10 @@ function handleCheckJump(item: ReadinessCheckItem) {
     emit('playtest')
     return
   }
+  if (item.targetView === 'overview' && !item.targetPath) {
+    emit('open-add-modal')
+    return
+  }
   emit('navigate', item.targetView, item.targetPath)
 }
 

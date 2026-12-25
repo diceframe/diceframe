@@ -2,3 +2,5 @@
 "zh-CN":
   project_not_accessible: "无法访问工程"
   execution_interrupted: "执行已中断；请恢复以核对所有者回执"
+  repeated_read_paused: "已暂停：这一轮里重复读取了相同内容且未产生新进展，已先停住避免空转。回复「继续」即可跳过重复读取、直接按你的要求创建或修改内容，也可以顺便补充细节。"
+  batch_approval_label: "批量应用 %{count} 项变更"
