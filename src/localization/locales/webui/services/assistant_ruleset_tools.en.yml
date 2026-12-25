@@ -13,3 +13,4 @@
   door_not_found: "%{wall} is not a door on this board"
   surface_gm_only: "Only the game master can declare what surface a combatant is on or touching"
   surface_combat_inactive: "Surfaces can only be declared during combat"
+  surface_invalid: "surface must be one of %{allowed}"

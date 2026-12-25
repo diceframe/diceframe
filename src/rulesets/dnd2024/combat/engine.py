@@ -946,9 +946,13 @@ class Dnd2024CombatEngine(
                 "mode": str(combat.get("mode") or ""),
                 "adventure_binding": deepcopy(combat.get("adventure_binding")),
                 "bardic_instances": self._active_bardic_view(instance, combat),
-                # 私有侦测只交给持有者本人：同一条 combat 视图对别人是空的。
+                # 私有侦测只交给持有者本人（震颤感知定位仅对持有者本人与 GM 暴露）：
+                # 同一条 combat 视图对无关玩家是空的。
                 "private_senses": (
-                    self._divine_sense_projection(instance, combat, viewer_id)
+                    self._private_senses_projection(
+                        instance, combat,
+                        viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
+                    )
                     if combat.get("status") == "active" else {}
                 ),
                 # G16：GM 的裁定面板要能"先读定义再施加"。玩家侧不给这份目录，
@@ -962,6 +966,9 @@ class Dnd2024CombatEngine(
                 # 玩家侧**整条键都不出现**——留一个空字典仍然在告诉玩家"这里
                 # 本来有敌人的档案"，与 `encounter_presets` 同一套做法。
                 **({"stat_blocks": self._enemy_stat_blocks(instance, combat)}
+                   if viewer_is_gm else {}),
+                # 表面接触声明属于 GM 现场裁定事实，仅向 GM 投影，不在玩家载荷出现。
+                **({"surfaces": deepcopy(combat.get("surfaces") or {})}
                    if viewer_is_gm else {}),
                 "actors": actors,
                 **({"scene_objects": scene_objects} if scene_objects else {}),

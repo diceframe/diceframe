@@ -8,6 +8,7 @@ from typing import Any
 from src.rulesets.events import EventBatchError
 
 from . import spatial
+from .primitives import SURFACE_CONTACTS
 from .reducer_common import EventHandler, ReduceContext
 from .zone_walls import WALL_CHANNEL_FIELDS
 # ``position_delta`` 是几何读法（feet + away_from 与 positions 的关系），所以它
@@ -291,9 +292,12 @@ def _reduce_surface_declared(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     combat = snapshot["ruleset_state"]["combat"]
+    target_id = str(event.get("target_id") or "")
+    surface = str(event.get("surface") or "")
+    if not target_id or surface not in SURFACE_CONTACTS:
+        # 畸形事件不能写入未知的表面接触值；fail closed 保持原样。
+        return
     surfaces = combat.setdefault("surfaces", {})
-    target_id = str(event["target_id"])
-    surface = str(event["surface"])
     if surface == "none":
         # 撤销就是删键：与掩护、遮蔽同口径，不留墓碑。
         surfaces.pop(target_id, None)

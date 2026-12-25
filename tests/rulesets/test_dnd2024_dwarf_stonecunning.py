@@ -32,6 +32,7 @@ from src.rulesets.dnd2024.character.species_rules import (
     SpeciesDeclarationError,
     validate_trait_rules,
 )
+from src.rulesets.dnd2024.combat.environment import declared_surface
 from src.rulesets.dnd2024.combat.primitives import SURFACE_CONTACTS
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.dnd2024.resting.engine import Dnd2024RestEngine
@@ -43,10 +44,13 @@ from src.webui.services.assistant_ruleset_tools import (
 
 from dnd2024_monk_common import SequenceRng, advance
 from test_dnd2024_channel_control import (
+    _add_ally,
     _apply,
     _canonical,
     _capability,
     _combat,
+    _conditions,
+    _enemy,
     _inject,
     _next_turn,
     _of_type,
@@ -552,3 +556,323 @@ def test_set_surface_tool_refuses_non_gm_and_unknown_targets(dwarf_sheet) -> Non
     assert unknown["ok"] is False
     assert unknown["error_code"] == "UNKNOWN_TARGET"
     assert _surface_state(instance) == {}
+
+
+def test_set_surface_tool_refuses_inactive_combat_invalid_surface_and_companions(
+    dwarf_sheet,
+) -> None:
+    engine, instance = _setup(dwarf_sheet)
+    captured: dict = {}
+    tools = _tools(engine, instance, captured)
+    base = {
+        "game_key": "test|dwarf|bot",
+        "run_id": instance.run_id,
+        "target_id": _PLAYER,
+        "surface": "stone",
+    }
+    inactive = asyncio.run(tools["set_surface"].handler(base, "gm"))
+    assert inactive["ok"] is False
+    assert inactive["error_code"] == "COMBAT_NOT_ACTIVE"
+    assert captured == {}
+
+    _start(engine, instance)
+    for bad_surface in ("wood", "", "stone "):
+        invalid = asyncio.run(tools["set_surface"].handler(
+            {**base, "surface": bad_surface}, "gm",
+        ))
+        assert invalid["ok"] is False, bad_surface
+        assert invalid["error_code"] == "invalid_arguments", bad_surface
+        assert captured == {}
+    assert _surface_state(instance) == {}
+
+    # Companions are outside the GM surface target set, matching cover/condition.
+    ruleset_runtime.state(instance)["party"]["companions"]["mira"] = {
+        "name": "Mira",
+        "active": True,
+        "ruleset_character": deepcopy(dwarf_sheet["ruleset_character"]),
+    }
+    companion_tool = asyncio.run(tools["set_surface"].handler(
+        {**base, "target_id": "companion:mira"}, "gm",
+    ))
+    assert companion_tool["ok"] is False
+    assert companion_tool["error_code"] == "UNKNOWN_TARGET"
+    assert [row["actor_id"] for row in companion_tool["targets"]] == [_PLAYER, _ENEMY]
+
+    companion_intent = _declare(engine, instance, "stone", target_id="companion:mira")
+    assert companion_intent["ok"] is False
+    assert companion_intent["error"] == t(
+        "rulesets.dnd2024.combat.engine.surface_target_missing"
+    )
+    assert engine._surface_candidates(instance, _combat(instance)) == [_PLAYER, _ENEMY]
+
+
+# ---------------------------------------------------------------------------
+# 6. Grid 2D distance, unplaced positions, dead/unconscious filtering,
+#    multiplayer privacy isolation, cross-combat carry-over & legacy saves
+# ---------------------------------------------------------------------------
+
+
+def _end_combat(engine, instance) -> list[dict]:
+    state = ruleset_runtime.state(instance)
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"end-{state['version']}",
+        "type": "combat.end",
+        "expected_version": int(state.get("version", 0) or 0),
+        "submitted_by": "gm",
+    }, SequenceRng([]))
+    return _apply(engine, instance, resolved)
+
+
+def _start_grid(
+    sheet: dict, *, positions: dict[str, dict[str, int]],
+    enemies: list[dict] | None = None,
+):
+    engine, instance = _setup(sheet)
+    state = ruleset_runtime.state(instance)
+    board = {
+        "id": "scene:cavern",
+        "width": 20,
+        "height": 20,
+        "cell_size": 5,
+        "distance_metric": "dnd2024",
+        "walls": [],
+    }
+    enemy_list = enemies or [_enemy()]
+    version = int(state.get("version", 0) or 0)
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"grid-start-{version}",
+        "type": "combat.start",
+        "expected_version": version,
+        "submitted_by": "gm",
+        "enemies": enemy_list,
+        "board": board,
+        "spatial_positions": deepcopy(positions),
+    }, SequenceRng([20, *[3 for _ in enemy_list]]))
+    _apply(engine, instance, resolved)
+    return engine, instance
+
+
+def test_grid_2d_tremorsense_distance_and_unplaced_tokens(dwarf_sheet) -> None:
+    far_enemy = _enemy(enemy_id="goblin-far")
+    engine, instance = _start_grid(
+        dwarf_sheet,
+        positions={
+            _PLAYER: {"x": 1, "y": 1},
+            _ENEMY: {"x": 13, "y": 1},          # 12 cells = 60 ft (in range)
+            "enemy:goblin-far": {"x": 14, "y": 1},  # 13 cells = 65 ft (out of range)
+        },
+        enemies=[_enemy(), far_enemy],
+    )
+    _stone(engine, instance, _PLAYER, _ENEMY, "enemy:goblin-far")
+    _apply(engine, instance, _capability(engine, instance, "stonecunning"))
+
+    combat = _combat(instance)
+    assert combat["position_mode"] == "grid"
+    assert _view(engine, instance, combat)["tremorsense_targets"] == [_ENEMY]
+
+    # Target token removed from spatial_position -> omitted (fail closed).
+    combat["spatial_position"].pop(_ENEMY, None)
+    assert _view(engine, instance, combat)["tremorsense_targets"] == []
+
+    # Observer token removed from spatial_position -> empty (fail closed).
+    combat["spatial_position"][_ENEMY] = {"x": 2, "y": 1}
+    combat["spatial_position"].pop(_PLAYER, None)
+    assert _view(engine, instance, combat)["tremorsense_targets"] == []
+
+
+def test_theater_1d_unplaced_observer_or_target_fails_closed(dwarf_sheet) -> None:
+    engine, instance = _started(dwarf_sheet)
+    _stone(engine, instance, _PLAYER, _ENEMY)
+    _apply(engine, instance, _capability(engine, instance, "stonecunning"))
+
+    combat = _combat(instance)
+    combat["positions"][_PLAYER] = 0
+    combat["positions"][_ENEMY] = 10
+    assert _view(engine, instance, combat)["tremorsense_targets"] == [_ENEMY]
+
+    # Observer missing from positions must fail closed instead of defaulting to 0.
+    combat["positions"].pop(_PLAYER, None)
+    assert _view(engine, instance, combat)["tremorsense_targets"] == []
+
+    # Target missing from positions must also be omitted.
+    combat["positions"][_PLAYER] = 0
+    combat["positions"].pop(_ENEMY, None)
+    assert _view(engine, instance, combat)["tremorsense_targets"] == []
+
+
+def test_dead_targets_and_unconscious_or_dead_observers_are_filtered(
+    dwarf_sheet,
+) -> None:
+    engine, instance = _setup(dwarf_sheet)
+    _add_ally(instance, _sheet("human"), uid="ally")
+    # Roll order sorts players by uid: ally, gm, then enemy.
+    _start(engine, instance, rolls=(10, 20, 3))
+    ally = "player:ally"
+    _stone(engine, instance, _PLAYER, ally, _ENEMY)
+    _apply(engine, instance, _capability(engine, instance, "stonecunning"))
+
+    combat = _combat(instance)
+    combat["positions"] = {_PLAYER: 0, ally: 10, _ENEMY: 15}
+    assert _view(engine, instance, combat)["tremorsense_targets"] == [ally, _ENEMY]
+
+    # Enemy with hp <= 0 is omitted.
+    combat["enemies"]["goblin-1"]["hp"] = 0
+    assert _view(engine, instance, combat)["tremorsense_targets"] == [ally]
+
+    # Enemy with defeated condition (even with hp > 0) is omitted.
+    combat["enemies"]["goblin-1"]["hp"] = 10
+    combat["enemies"]["goblin-1"]["conditions"] = {"defeated": {"source": "zero_hp"}}
+    assert _view(engine, instance, combat)["tremorsense_targets"] == [ally]
+
+    # Enemy with dead condition is omitted.
+    combat["enemies"]["goblin-1"]["conditions"] = {"dead": {"source": "test"}}
+    assert _view(engine, instance, combat)["tremorsense_targets"] == [ally]
+
+    # Restore enemy; ally unconscious is still alive, ally dead is omitted.
+    combat["enemies"]["goblin-1"]["conditions"] = {}
+    _conditions(instance, ally)["unconscious"] = {"source": "zero_hp"}
+    assert _view(engine, instance, combat)["tremorsense_targets"] == [ally, _ENEMY]
+    _conditions(instance, ally).pop("unconscious", None)
+    _conditions(instance, ally)["dead"] = {"source": "test"}
+    assert _view(engine, instance, combat)["tremorsense_targets"] == [_ENEMY]
+
+    # Unconscious observer pinpoints nobody.
+    _conditions(instance, _PLAYER)["unconscious"] = {"source": "zero_hp"}
+    assert _view(engine, instance, combat)["tremorsense_targets"] == []
+    _conditions(instance, _PLAYER).pop("unconscious", None)
+    assert _view(engine, instance, combat)["tremorsense_targets"] == [_ENEMY]
+
+    # Dead observer pinpoints nobody.
+    _conditions(instance, _PLAYER)["dead"] = {"source": "test"}
+    assert _view(engine, instance, combat)["tremorsense_targets"] == []
+
+
+def test_gameplay_view_isolates_tremorsense_and_surfaces_by_viewer(
+    dwarf_sheet,
+) -> None:
+    engine, instance = _setup(_sheet("human"))
+    _add_ally(instance, dwarf_sheet, uid="dwarf")
+    _add_ally(instance, _sheet("human"), uid="ally")
+    # Roll order sorts players by uid: ally, dwarf, gm, then enemy.
+    _start(engine, instance, rolls=(5, 20, 10, 2))
+    dwarf_actor = "player:dwarf"
+    ally_actor = "player:ally"
+    _stone(engine, instance, dwarf_actor, _ENEMY)
+    _inject(engine, instance, [{
+        "type": "condition.applied",
+        "target_id": _ENEMY,
+        "condition": "invisible",
+        "duration": "combat",
+    }])
+    combat = _combat(instance)
+    combat["positions"] = {
+        "player:gm": 0, dwarf_actor: 0, ally_actor: 5, _ENEMY: 20,
+    }
+    resolved = _capability(engine, instance, "stonecunning", actor_id=dwarf_actor)
+    _apply(engine, instance, resolved)
+
+    dwarf_view = engine.gameplay_view(instance, viewer_id="dwarf", viewer_is_gm=False)
+    ally_view = engine.gameplay_view(instance, viewer_id="ally", viewer_is_gm=False)
+    gm_view = engine.gameplay_view(instance, viewer_id="gm", viewer_is_gm=True)
+
+    # Public actors never carry tremorsense_targets.
+    for payload in (dwarf_view, ally_view, gm_view):
+        assert all(
+            "tremorsense_targets" not in actor
+            for actor in payload["combat"]["actors"]
+        )
+
+    # Dwarf holder sees own pinpoints; surfaces stay GM-only.
+    assert dwarf_view["combat"]["private_senses"] == {
+        "tremorsense_targets": {dwarf_actor: [_ENEMY]},
+    }
+    assert "surfaces" not in dwarf_view["combat"]
+
+    # Another seated player learns neither tremorsense_targets nor surfaces.
+    assert ally_view["combat"]["private_senses"] == {}
+    assert "surfaces" not in ally_view["combat"]
+
+    # GM sees both active tremorsense pinpoints and declared surfaces.
+    assert gm_view["combat"]["private_senses"] == {
+        "tremorsense_targets": {dwarf_actor: [_ENEMY]},
+    }
+    assert gm_view["combat"]["surfaces"] == {
+        dwarf_actor: {"surface": "stone", "source": "gm"},
+        _ENEMY: {"surface": "stone", "source": "gm"},
+    }
+
+    # Once expired, tremorsense_targets disappears cleanly from private_senses.
+    expires_at = _canonical(instance, "dwarf")["long_effects"][
+        "species:dwarf:stonecunning"
+    ]["expires_at"]
+    instance.world_state["clock"] = clock_from_minutes(expires_at)
+    assert engine.gameplay_view(
+        instance, viewer_id="dwarf", viewer_is_gm=False,
+    )["combat"]["private_senses"] == {}
+    assert engine.gameplay_view(
+        instance, viewer_id="gm", viewer_is_gm=True,
+    )["combat"]["private_senses"] == {}
+
+
+def test_stonecunning_persists_across_combats_while_surfaces_reset_and_legacy_saves_load(
+    dwarf_sheet,
+) -> None:
+    engine, instance = _started(dwarf_sheet)
+    _stone(engine, instance, _PLAYER, _ENEMY)
+    _apply(engine, instance, _capability(engine, instance, "stonecunning"))
+    started_at = _canonical(instance)["long_effects"]["species:dwarf:stonecunning"][
+        "expires_at"
+    ] - 10
+
+    # Ending combat clears combat["surfaces"] immediately.
+    _end_combat(engine, instance)
+    assert _surface_state(instance) == {}
+    gm_ended = engine.gameplay_view(instance, viewer_id="gm", viewer_is_gm=True)
+    assert gm_ended["combat"]["surfaces"] == {}
+    assert gm_ended["combat"]["private_senses"] == {}
+
+    # 5 minutes later (still within 10 minutes), start a second combat.
+    instance.world_state["clock"] = clock_from_minutes(started_at + 5)
+    second_enemy = _enemy(enemy_id="goblin-2", position=25)
+    _start(engine, instance, enemies=[second_enemy], intent_id="start-2")
+    assert _surface_state(instance) == {}
+    view = _view(engine, instance, _combat(instance))
+    assert any(row["code"] == "tremorsense" for row in view["senses"])
+    # Old surfaces are gone; fail closed until the GM confirms stone again.
+    assert view["tremorsense_targets"] == []
+
+    _stone(engine, instance, _PLAYER, "enemy:goblin-2")
+    assert _view(engine, instance, _combat(instance))["tremorsense_targets"] == [
+        "enemy:goblin-2"
+    ]
+
+    # Legacy saves lacking surfaces / resources.species / long_effects still read cleanly.
+    _combat(instance).pop("surfaces", None)
+    _canonical(instance)["resources"].pop("species", None)
+    _canonical(instance).pop("long_effects", None)
+    assert declared_surface(_combat(instance), _PLAYER) == ""
+    legacy_view = engine.gameplay_view(instance, viewer_id="gm", viewer_is_gm=True)
+    assert legacy_view["combat"]["surfaces"] == {}
+    assert legacy_view["combat"]["private_senses"] == {}
+
+
+def test_surface_reducer_ignores_malformed_events_fail_closed(dwarf_sheet) -> None:
+    engine, instance = _started(dwarf_sheet)
+    _stone(engine, instance, _PLAYER)
+    _inject(engine, instance, [
+        {
+            "type": "dnd2024.surface.declared",
+            "target_id": _ENEMY,
+            "surface": "wood",
+            "source": "gm",
+        },
+        {
+            "type": "dnd2024.surface.declared",
+            "target_id": "",
+            "surface": "stone",
+            "source": "gm",
+        },
+    ])
+    assert _surface_state(instance) == {
+        _PLAYER: {"surface": "stone", "source": "gm"},
+    }

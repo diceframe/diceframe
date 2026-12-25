@@ -163,7 +163,7 @@ def _reduce_combat_ended(
     # 一场已经结束的战斗的姿势。
     for key in (
         "hands", "mounted", "light_attacks", "loading_shots", "attack_marks",
-        "granted_attacks",
+        "granted_attacks", "surfaces",
     ):
         combat[key] = {}
     # 英雄激励窗口的核销账本同样只属于"这一场"：窗口 id 含全局

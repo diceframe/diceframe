@@ -122,8 +122,8 @@ def _ruleset_state(game: Any) -> dict:
 def _targetable_actors(game: Any) -> list[dict]:
     """Combat actors a GM declaration can name, in stable order.
 
-    Both cover and condition validation accept only players and enemies, so
-    companions are deliberately absent here: offering a value the validator
+    Cover, condition, and surface validation accept only players and enemies,
+    so companions are deliberately absent here: offering a value the validator
     will reject would turn one clean retry into two.
     """
 
@@ -477,12 +477,22 @@ def dnd2024_tools(
                 ),
                 'targets': targets,
             }
+        surface = str(args.get('surface') or '')
+        if surface not in SURFACE_CONTACTS:
+            return {
+                'ok': False,
+                'error_code': 'invalid_arguments',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.surface_invalid",
+                    allowed=', '.join(SURFACE_CONTACTS),
+                ),
+            }
         intent = {
             'type': 'combat.set_surface',
             'intent_id': uuid.uuid4().hex,
             'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
             'target_id': target_id,
-            'surface': str(args['surface']),
+            'surface': surface,
         }
         return await _call(
             submitter, args['game_key'],
