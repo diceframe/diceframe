@@ -31,7 +31,11 @@ from .summoning import has_summon_cast_input, validate_summon_cast
 from .spell_constructs import validate_construct_cast
 from .preserve_remains import has_preserve_cast_input, validate_preserve_cast
 from .revive_window import revive_window_error
-from .adjudication_spells import validate_combat_adjudication_cast
+from .adjudication_spells import (
+    REFUSAL_MODIFIER_KEYS,
+    AdjudicationCombatRefusal,
+    validate_combat_adjudication_cast,
+)
 from ..spells.adjudications import adjudication_entry
 
 
@@ -597,9 +601,19 @@ class CombatValidationSpellsMixin:
             entry = adjudication_entry(self.bundle, spell_ref)
             if entry is None:
                 raise CombatIntentError("spell is not deterministically automated yet")
+            from ..field.adjudications import adjudication_target_ids
+
+            for key in REFUSAL_MODIFIER_KEYS:
+                if intent.get(key):
+                    raise AdjudicationCombatRefusal(
+                        "adjudication_modifiers_not_supported",
+                        f"{key} is not supported for a spell adjudication",
+                    )
             validate_combat_adjudication_cast(
                 self, instance, combat, intent, actor, economy, spell,
                 spell_ref, entry,
+                slot_level=intent.get("slot_level", spell["level"]),
+                target_ids=adjudication_target_ids(intent),
             )
             return
         if spell_ref not in actor["spell_refs"]:

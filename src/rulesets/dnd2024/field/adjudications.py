@@ -80,6 +80,14 @@ def adjudication_id_for(intent_id: str, spell_ref: str) -> str:
     return f"sa_{digest[:16]}"
 
 
+def adjudication_target_ids(intent: Mapping[str, Any]) -> list[str]:
+    """Normalise ``target_id`` / ``target_ids`` for an adjudication cast."""
+
+    raw_targets = intent.get("target_ids")
+    values = raw_targets if isinstance(raw_targets, list) else [intent.get("target_id")]
+    return [str(item) for item in values if str(item or "")]
+
+
 def _declarations(entry: Mapping[str, Any], intent: Mapping[str, Any]) -> list[dict[str, Any]]:
     targets = entry.get("targets") or {}
     required = bool(targets.get("required"))
@@ -555,6 +563,7 @@ __all__ = [
     "adjudication_effect_events",
     "adjudication_id_for",
     "adjudication_resolve_events",
+    "adjudication_target_ids",
     "cast_declarations",
     "has_gm_text",
     "material_check",

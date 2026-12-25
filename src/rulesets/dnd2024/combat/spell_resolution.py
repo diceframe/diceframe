@@ -71,7 +71,7 @@ from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
 from ..spells.casting import free_cast_resource
 from ..spells.adjudications import adjudication_entry
-from .adjudication_spells import adjudication_target_ids, combat_adjudication_spell_events
+from .adjudication_spells import combat_adjudication_spell_events
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
 
@@ -695,11 +695,16 @@ class CombatSpellResolutionMixin:
             entry = adjudication_entry(self.bundle, spell_ref)
             if entry is None:
                 raise CombatIntentError("spell is not deterministically automated yet")
+            from ..field.adjudications import adjudication_id_for, adjudication_target_ids
+
             return combat_adjudication_spell_events(
                 self, instance, combat, intent, actor, spell_ref=spell_ref,
                 spell=spell, entry=entry,
                 slot_level=int(intent.get("slot_level", spell["level"]) or 0),
                 target_ids=adjudication_target_ids(intent),
+                adjudication_id=adjudication_id_for(
+                    str(intent.get("intent_id") or ""), spell_ref,
+                ),
             )
         # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)

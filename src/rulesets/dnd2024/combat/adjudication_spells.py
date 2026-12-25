@@ -31,12 +31,6 @@ class AdjudicationCombatRefusal(CombatIntentError):
         self.code = code
 
 
-def adjudication_target_ids(intent: dict[str, Any]) -> list[str]:
-    raw_targets = intent.get("target_ids")
-    values = raw_targets if isinstance(raw_targets, list) else [intent.get("target_id")]
-    return [str(item) for item in values if str(item or "")]
-
-
 def adjudication_casting_time_ok(spell: dict[str, Any]) -> bool:
     raw = str(spell.get("casting_time") or "")
     seconds = casting_time_to_seconds(raw)
@@ -51,13 +45,13 @@ def combat_adjudication_spell_events(
     engine: Any, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     actor: dict[str, Any], *, spell_ref: str, spell: dict[str, Any],
     entry: dict[str, Any], slot_level: int, target_ids: list[str],
+    adjudication_id: str,
 ) -> list[dict[str, Any]]:
     """Settle one in-combat adjudication cast through the shared field parts."""
 
-    from ..field.adjudications import adjudication_effect_events, adjudication_id_for
+    from ..field.adjudications import adjudication_effect_events
     from ..field.expiry import minutes_for_narrative
 
-    adjudication_id = adjudication_id_for(str(intent.get("intent_id") or ""), spell_ref)
     now_minute = int(engine._logical_minutes(instance))
     frame = cast_frame_events(
         engine, actor, spell, spell_ref, slot_level,
@@ -86,19 +80,19 @@ def combat_adjudication_spell_events(
 def validate_combat_adjudication_cast(
     engine: Any, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     actor: dict[str, Any], economy: dict[str, Any], spell: dict[str, Any],
-    spell_ref: str, entry: dict[str, Any],
+    spell_ref: str, entry: dict[str, Any], *, slot_level: int,
+    target_ids: list[str],
 ) -> None:
-    """Validate one in-combat cast of an adjudication-only spell."""
+    """Validate one in-combat cast of an adjudication-only spell.
+
+    Intent-key reads (modifiers, slot, targets) stay at the caller so this
+    module owns only the adjudication rules; the caller already lives on the
+    baseline for those ``intent`` switches.
+    """
 
     from ..field.adjudications import AdjudicationRefusal, validate_adjudication_cast
     from ..field.expiry import minutes_for_narrative, narrative_is_permanent
 
-    for key in REFUSAL_MODIFIER_KEYS:
-        if intent.get(key):
-            raise AdjudicationCombatRefusal(
-                "adjudication_modifiers_not_supported",
-                f"{key} is not supported for a spell adjudication",
-            )
     target_kind = str((entry.get("targets") or {}).get("kind") or "")
     if target_kind not in COMBAT_TARGET_KINDS:
         raise AdjudicationCombatRefusal(
@@ -122,7 +116,6 @@ def validate_combat_adjudication_cast(
     cost = "bonus_action" if raw_casting_time.startswith("Bonus Action") else "action"
     if not slot_available(economy, cost):
         raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
-    slot_level = intent.get("slot_level", spell["level"])
     if isinstance(slot_level, bool) or not isinstance(slot_level, int):
         raise CombatIntentError("slot_level must be an integer")
     if economy.get("quickened_cast") and slot_level >= 1:
@@ -147,7 +140,6 @@ def validate_combat_adjudication_cast(
             and int((actor.get("font_slots") or {}).get(str(slot_level), 0) or 0) < 1
         ):
             raise CombatIntentError("the selected spell slot is not available")
-    target_ids = adjudication_target_ids(intent)
     refusal = cast_route_refusal(
         engine.features, engine._feature_character(actor), actor, slot_level,
         spell_ref, free_cast_resource(actor, spell_ref, spell_level),
