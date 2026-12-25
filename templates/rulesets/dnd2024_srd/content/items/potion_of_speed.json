@@ -4,15 +4,17 @@
   "id": "potion_of_speed",
   "source_ref": "dmg-2024:treasure:potion-of-speed",
   "srd_scope": "srd-5.2.1:p236:magic-item:160",
-  "automation_level": "guided",
-  "guided_choice": "player: resolve Haste for 1 minute by hand",
+  "automation_level": "deterministic",
   "item_type": "potion",
   "activation": {
     "cost": "action",
     "spells": [
       {
         "spell": "haste",
-        "charge_cost": 0
+        "charge_cost": 0,
+        "self_only": true,
+        "no_concentration": true,
+        "duration": "1_minute"
       }
     ]
   },

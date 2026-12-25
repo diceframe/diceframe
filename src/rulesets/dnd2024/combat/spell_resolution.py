@@ -658,6 +658,7 @@ class CombatSpellResolutionMixin:
         *, repeat: bool = False, pay_cost: bool = True,
         cast_fixed: dict[str, Any] | None = None,
         construct: dict[str, Any] | None = None,
+        spell_effect: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Settle one cast.  ``repeat`` is the second attack of a running spell:
         no slot, no earlier spell ended, no concentration instance started, and
@@ -687,7 +688,10 @@ class CombatSpellResolutionMixin:
         spell = self.spells.get(spell_ref)
         if spell is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("spell is missing")
-        effect = self.catalog.spell_effects[spell_ref.removeprefix("spell:")]
+        effect = (
+            spell_effect if spell_effect is not None
+            else self.catalog.spell_effects[spell_ref.removeprefix("spell:")]
+        )
         # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)
         if shape.window is Window.ON_HIT:

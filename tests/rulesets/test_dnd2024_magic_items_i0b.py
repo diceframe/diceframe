@@ -46,7 +46,7 @@ I0B_IDS = (
     "periapt_of_health", "plate_armor_of_etherealness",
     "potion_of_animal_friendship", "potion_of_clairvoyance",
     "potion_of_diminution", "potion_of_gaseous_form", "potion_of_growth",
-    "potion_of_mind_reading", "potion_of_speed", "quarterstaff_of_the_acrobat",
+    "potion_of_mind_reading", "quarterstaff_of_the_acrobat",
     "ring_of_animal_influence", "ring_of_jumping", "ring_of_shooting_stars",
     "ring_of_telekinesis", "ring_of_three_wishes", "ring_of_water_walking",
     "robe_of_stars", "robe_of_the_archmagi", "rod_of_alertness",
@@ -174,7 +174,6 @@ _CITATIONS = {
     "potion_of_gaseous_form": ("dmg-2024:treasure:potion-of-gaseous-form", "srd-5.2.1:p235:magic-item:149"),
     "potion_of_growth": ("dmg-2024:treasure:potion-of-growth", "srd-5.2.1:p235:magic-item:151"),
     "potion_of_mind_reading": ("dmg-2024:treasure:potion-of-mind-reading", "srd-5.2.1:p236:magic-item:157"),
-    "potion_of_speed": ("dmg-2024:treasure:potion-of-speed", "srd-5.2.1:p236:magic-item:160"),
     "quarterstaff_of_the_acrobat": ("dmg-2024:treasure:quarterstaff-of-the-acrobat", "srd-5.2.1:p237:magic-item:163"),
     "ring_of_animal_influence": ("dmg-2024:treasure:ring-of-animal-influence", "srd-5.2.1:p237:magic-item:164"),
     "ring_of_jumping": ("dmg-2024:treasure:ring-of-jumping", "srd-5.2.1:p238:magic-item:171"),
@@ -260,8 +259,9 @@ def _attunement_events(result: dict) -> list[dict]:
 # --------------------------------------------------------------------------
 
 def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
-    # IT-20 起 dragon_slayer / giant_slayer 已转 deterministic，余 95 件仍 guided。
-    assert len(I0B_IDS) == 95
+    # IT-20 起 dragon_slayer / giant_slayer 已转 deterministic，IT-22 起
+    # potion_of_speed 已转 deterministic，余 94 件仍 guided。
+    assert len(I0B_IDS) == 94
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")
     validate_item_declarations(en)
@@ -270,9 +270,9 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
         item["id"] for item in en.list("item")
         if item.get("automation_level") == "guided"
     ]
-    # 4 golden items + the 95 remaining landed here + ring_of_free_action (IT-17)
+    # 4 golden items + the 94 remaining landed here + ring_of_free_action (IT-17)
     # + IT-21 的 belt_of_dwarvenkind / dwarven_thrower（2 件 guided）
-    assert len(guided) == 102
+    assert len(guided) == 101
     assert set(I0B_IDS) <= set(guided)
     for item_id in I0B_IDS:
         item = en.get("item", item_id)

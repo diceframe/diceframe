@@ -222,7 +222,7 @@ def test_new_items_and_counts_after_it20(runtime, bundle) -> None:
     assert len(items) == 358
     assert len(magic) == 243
     assert len(scoped) == 243
-    assert tiers == {"deterministic": 152, "guided": 102, "reference": 104}
+    assert tiers == {"deterministic": 153, "guided": 101, "reference": 104}
 
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")

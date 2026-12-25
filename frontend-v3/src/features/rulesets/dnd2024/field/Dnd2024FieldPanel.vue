@@ -198,7 +198,7 @@ function submitItem(): void {
     type: 'activate_item',
     actorId: String(itemAction.value.actor_id || ''),
     itemRef: itemDockRef(selectedItem.value),
-    needsTarget: itemTakesTarget(selectedItem.value),
+    needsTarget: itemTakesTarget(selectedItem.value, itemSpellRef.value),
     targetId: itemTargetId.value,
     spell: chosenSpell?.spell,
     slotLevel: chosenSpell?.slot_level,
@@ -332,7 +332,7 @@ function submitCapability(): void {
           </template>
         </DfField>
         <ItemSpellSelect v-if="selectedItemSpells.length" v-model:spell="itemSpellRef" :spells="selectedItemSpells" />
-        <DfField v-if="itemTakesTarget(selectedItem)" :label="t('rulesetSelectTarget')" class="space-y-1">
+        <DfField v-if="itemTakesTarget(selectedItem, itemSpellRef)" :label="t('rulesetSelectTarget')" class="space-y-1">
           <template #default="{ id }">
             <DfSelect :id="id" v-model="itemTargetId" size="xs" class="rounded-lg">
               <option value="">{{ t('combatNone') }}</option>

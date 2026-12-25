@@ -31,6 +31,12 @@ describe('combatSupport item & granted-attack helpers', () => {
     expect(itemTakesTarget({ target: 'self' })).toBe(false)
     expect(itemTargetsFor(targets, { target: 'ally' })).toHaveLength(1)
     expect(itemTargetsFor(targets, { target: 'creature' })).toHaveLength(2)
+    const selfPotion = {
+      target: 'creature',
+      spells: [{ spell: 'spell:haste', charge_cost: 0, self_only: true }],
+    }
+    expect(itemTakesTarget(selfPotion, 'spell:haste@0')).toBe(false)
+    expect(itemTakesTarget(selfPotion)).toBe(true)
   })
 
   it('keys item spells by spell@slot_level and validates staging readiness', () => {
@@ -62,6 +68,25 @@ describe('combatSupport item & granted-attack helpers', () => {
       target_id: 'player:b',
       spell: 'spell:cure_wounds',
       slot_level: 2,
+    })
+
+    const selfPotion = {
+      target: 'creature',
+      spells: [{ spell: 'spell:haste', charge_cost: 0, self_only: true }],
+    }
+    expect(itemReadyToStage(selfPotion, '', 'spell:haste@0')).toBe(true)
+    expect(itemActivationPayload({
+      type: 'activate_item',
+      actorId: 'player:a',
+      itemRef: 'item:potion_of_speed',
+      needsTarget: itemTakesTarget(selfPotion, 'spell:haste@0'),
+      targetId: '',
+      spell: 'spell:haste',
+    })).toEqual({
+      type: 'activate_item',
+      actor_id: 'player:a',
+      item_ref: 'item:potion_of_speed',
+      spell: 'spell:haste',
     })
   })
 

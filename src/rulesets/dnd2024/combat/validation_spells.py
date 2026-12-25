@@ -11,7 +11,7 @@ from ..features.models import ClassFeatureError
 from ..features.resources import OVERCHANNEL_FEATURE_ID, OVERCHANNEL_OWNER, OVERCHANNEL_SPELL_CLASS, feature_usage_count
 from ..spells.metamagic import MetamagicError
 from ..character.primitives import ability_modifier
-from ..items.activation_spells import spell_reach
+from ..items.activation_spells import item_spell_effect, spell_reach
 from ..items.charges import charges_of
 from .primitives import designated_unaffected, slot_available, CombatIntentError, world_minutes
 from .check_modes import owned_mark, vision_codes
@@ -115,9 +115,13 @@ class CombatValidationSpellsMixin:
         物品施法不是绕过阵营、掩体或倒地判据的第二条通道。
         """
 
-        automation = self.catalog.spell_effects.get(str(entry["spell"]))
+        automation = item_spell_effect(
+            self.catalog.spell_effects.get(str(entry["spell"])), entry,
+        )
         if not isinstance(automation, dict):
             raise CombatIntentError("spell is not deterministically automated yet")
+        if entry.get("self_only") and target_id != str(actor["actor_id"]):
+            raise CombatIntentError("this item can only target its user")
         maximum = spell_reach(automation)
         if maximum is None:
             raise CombatIntentError("this spell declares no range")

@@ -201,6 +201,7 @@ export interface ItemSpellRow {
   name?: string
   charge_cost: number
   slot_level?: number
+  self_only?: boolean
 }
 
 export interface RulesetActivatableItem {
