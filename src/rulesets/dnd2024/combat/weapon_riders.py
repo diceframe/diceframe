@@ -45,6 +45,10 @@ class CombatWeaponRiderMixin:
             against_spell: bool = False, forced_outcome: str = "",
             purpose: Any = "",
         ) -> dict[str, Any]: ...
+        def _condition_immunity_blocker(
+            self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
+            condition_id: str,
+        ) -> dict[str, str] | None: ...
 
     def _weapon_rider_declarations(
         self, actor: dict[str, Any], weapon: dict[str, Any],
@@ -164,6 +168,19 @@ class CombatWeaponRiderMixin:
             )
             applied.append(check)
             if check.get("success"):
+                continue
+            code = str(save.get("condition") or "")
+            blocker = self._condition_immunity_blocker(
+                instance, combat, target, code,
+            )
+            if blocker is not None:
+                # 豁免失败但目标免疫这个条件：不落 condition.applied，在豁免
+                # 事件上记下被谁拦住（与其它条件施加通道同一形状）。
+                scope = str(blocker.get("scope") or "")
+                check["blocked_condition"] = code
+                check[
+                    "blocked_by_aura" if scope == "aura" else "blocked_by_feature"
+                ] = {key: value for key, value in blocker.items() if key != "scope"}
                 continue
             applied.extend(render_effect(
                 effect,

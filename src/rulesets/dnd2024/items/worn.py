@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -338,8 +339,7 @@ class WornEffects:
             "difficult_terrain_immune": bool(self.difficult_terrain_immune),
             "speed_reduction_immune": bool(self.speed_reduction_immune),
             "weapon_riders": {
-                ref: [dict(row) for row in rows]
-                for ref, rows in self.weapon_riders.items()
+                ref: deepcopy(rows) for ref, rows in self.weapon_riders.items()
             },
         }
 
@@ -454,7 +454,12 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
             continue
         declared_riders = item.get("weapon_riders")
         if isinstance(declared_riders, list):
-            copied = [dict(row) for row in declared_riders if isinstance(row, Mapping)]
+            # 深拷贝：``save`` 是嵌套字典，浅拷贝会让投影与 bundle 缓存共享
+            # 同一份内层对象，任何一方的改写都会串到另一侧。
+            copied = [
+                deepcopy(dict(row)) for row in declared_riders
+                if isinstance(row, Mapping)
+            ]
             if copied:
                 weapon_riders[ref] = copied
         rows = item.get("worn")

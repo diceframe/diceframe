@@ -439,6 +439,7 @@ def _combat_with(
     creature_type: str = "humanoid", attuned: bool = True,
     hp: int = 100, distance: int = 5, abilities: dict[str, int] | None = None,
     resist_damage_types: list[str] | None = None,
+    worn_refs: list[str] | None = None,
 ) -> tuple[Dnd2024CombatEngine, GameInstance]:
     choices = runtime.builder_choices(None, {"locale": "en"})
     preset = next(
@@ -454,10 +455,15 @@ def _combat_with(
         "name": weapon_ref, "type": "weapon", "slot": "main_hand",
         "item_ref": weapon_ref,
     }]
+    for worn_ref in worn_refs or []:
+        sheet["equipment"].append({
+            "name": worn_ref, "type": "wondrous", "slot": "accessory",
+            "item_ref": worn_ref,
+        })
     sheet["inventory"] = []
-    sheet["ruleset_character"]["attunement"] = {
-        "refs": [weapon_ref] if attuned else [],
-    }
+    attuned_refs = [weapon_ref] if attuned else []
+    attuned_refs.extend(worn_refs or [])
+    sheet["ruleset_character"]["attunement"] = {"refs": attuned_refs}
     reconciler = Dnd2024CharacterStateReconciler(runtime.load_bundle("en"))
     reconciler.reconcile(sheet, frozenset({"equipment"}))
     if abilities is not None:
@@ -626,6 +632,44 @@ def test_giant_slayer_extra_damage_and_prone_save(runtime: Dnd2024Runtime) -> No
         event["type"] == "check.resolved" and event.get("kind") == "saving_throw"
         for event in plain["event_batch"]["events"]
     )
+
+
+def test_weapon_rider_save_respects_condition_immunity(
+    runtime: Dnd2024Runtime,
+) -> None:
+    """A failed rider save still cannot apply a condition the target is immune to.
+
+    The worn periapt grants ``poisoned`` immunity; the rider save fails but the
+    save event carries the blocker instead of a ``condition.applied``.
+    """
+
+    periapt = "item:periapt_of_proof_against_poison"
+    engine, instance = _combat_with(
+        runtime, "item:giant_slayer", worn_refs=[periapt],
+    )
+    combat = ruleset_runtime.state(instance)["combat"]
+    target = engine._actor_view(instance, combat, PLAYER)
+    damage_event = {"weapon_rider_saves": [{
+        "owner": "item:giant_slayer",
+        "save": {
+            "ability": "str", "dc": 15, "condition": "poisoned",
+            "duration": "combat",
+        },
+    }]}
+
+    events = engine._weapon_rider_save_events(
+        instance, combat, "enemy:goblin-1", target, damage_event,
+        SequenceRng([1]), events=[],
+    )
+
+    check = next(
+        event for event in events
+        if event["type"] == "check.resolved" and event.get("kind") == "saving_throw"
+    )
+    assert check["success"] is False
+    assert check["blocked_condition"] == "poisoned"
+    assert check["blocked_by_feature"]["feature_id"] == periapt
+    assert not any(event["type"] == "condition.applied" for event in events)
 
 
 def test_sword_of_life_stealing_natural_20_grants_equal_temp_hp(

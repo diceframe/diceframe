@@ -101,10 +101,10 @@ def validate_weapon_riders_declaration(
 ) -> None:
     """Validate ``item.weapon_riders``; fail closed on any unknown shape."""
 
-    if "weapon_riders" not in item:
-        return
     if not isinstance(item, Mapping):
         raise ItemActivationError("item must be an object")
+    if "weapon_riders" not in item:
+        return
     item_type = str(item.get("item_type") or "")
     form = item.get("weapon_form")
     if item_type != "weapon" and not (isinstance(form, str) and form):
