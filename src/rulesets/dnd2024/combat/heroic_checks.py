@@ -28,6 +28,7 @@ class CombatHeroicCheckMixin:
         _save_window_offer: Any
         _strength_total_replacement: Any
         _repeat_fail_events: Any
+        _logical_minutes: Any
         _save_repeat_events: Any
         _consume_save_markers: Any
 
@@ -209,7 +210,10 @@ class CombatHeroicCheckMixin:
         else:
             meta = settlement.get("repeat_meta")
             if isinstance(meta, dict) and condition_id:
-                events.extend(self._repeat_fail_events(actor_id, condition_id, meta))
+                events.extend(self._repeat_fail_events(
+                    actor_id, condition_id, meta,
+                    now_minute=self._logical_minutes(instance),
+                ))
         remaining = [tuple(row) for row in settlement.get("remaining") or []]
         if remaining:
             events.extend(
