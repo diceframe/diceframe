@@ -6,6 +6,7 @@ from copy import deepcopy
 from collections.abc import Mapping
 from typing import Any
 from .invocation_effects import free_cast_blocked_reason, free_cast_offered, free_cast_scope, spell_slot_route
+from .adjudication_spells import adjudication_spell_row
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.features import CombatCapabilityView
@@ -1272,7 +1273,12 @@ class CombatViewMixin(CombatFormViewMixin):
         for ref in actor["spell_refs"]:
             spell = self.spells.get(ref)
             effect = self.catalog.spell_effects.get(str(ref).removeprefix("spell:"))
-            if spell is None or effect is None:
+            if spell is None:
+                continue
+            if effect is None:
+                row = adjudication_spell_row(self, instance, actor, economy, ref, spell)
+                if row is not None:
+                    result.append(row)
                 continue
             # 只有 CAST 窗口的法术能经 cast_spell 直施；ON_HIT 与 ON_BEING_HIT
             # 各自只在自己的窗口（命中触发 / 受击反应）里出现。

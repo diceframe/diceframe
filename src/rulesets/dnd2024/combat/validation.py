@@ -718,9 +718,11 @@ class CombatValidationMixin(
             if combat.get("position_mode") == spatial.POSITION_MODE_GRID:
                 # S0-TERRAIN1：地面的价格在**门禁**这一侧算，与预算同源——
                 # 同一段路，放行它的数和事件记的数必须是一个数。
+                space = self._movement_space(instance, combat)
                 try:
                     ground_ft = terrain_rules.gate_extra_ft(
                         combat, str(actor["actor_id"]), intent, instance,
+                        space=space,
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc
@@ -734,6 +736,7 @@ class CombatValidationMixin(
                         toward_targets=toward_targets,
                         charge_ft=charged,
                         extra_ft=ground_ft,
+                        space=space,
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc

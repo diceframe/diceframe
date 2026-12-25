@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "detect_thoughts"
+  },
+  "fields": {
+    "hint": "Concentration up to 1 minute. Answer what the caster senses: thinking creatures within 30 feet, the surface thoughts of the declared creature (if it knows a language or telepathy), and—when the caster later probes with a Magic action—a Wisdom save; failure reveals deeper thoughts, success ends the spell. The target notices the intrusion."
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "locate_creature"
+  },
+  "fields": {
+    "hint": "The caster names or describes a known creature or kind of creature (a kind must have been seen within 30 feet before). If one is within 1,000 feet, state its direction and movement direction. Any lead blocks it, and a creature not in its original form cannot be found. Concentration up to 1 hour."
+  }
+}

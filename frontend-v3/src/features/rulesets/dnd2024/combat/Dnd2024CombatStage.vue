@@ -4,6 +4,7 @@ import type { GameplayResponse, JsonRecord } from '@/api/modules/rulesetGameplay
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import CombatActionDock from './CombatActionDock.vue'
+import CombatAdjudicationsPanel from './CombatAdjudicationsPanel.vue'
 import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatInitiativeStrip from './CombatInitiativeStrip.vue'
 import CombatRecentEvents from './CombatRecentEvents.vue'
@@ -19,6 +20,7 @@ import { useCombatDockSafeArea } from './useCombatDockSafeArea'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
 import { useTeleportCast } from './useTeleportCast'
 import type {
+  RulesetAdjudication,
   RulesetCombatAction,
   RulesetCombatActor,
   RulesetCombatState,
@@ -126,7 +128,7 @@ const legendaryOriginId = computed(() => (
   legendaryActive.value ? String(legendaryPlaceable.value?.actor_id || '') : ''
 ))
 const originToken = computed(() => {
-  const id = castOriginId.value || legendaryOriginId.value
+  const id = legendaryActive.value ? legendaryOriginId.value : castOriginId.value
   return id ? tokens.value.find(tok => tok.id === id) || null : null
 })
 const isOwnTurn = computed(() => (
@@ -186,6 +188,10 @@ const conditionCatalog = computed<AdjudicableCondition[]>(() => (
   Array.isArray(combat.value?.condition_catalog) ? combat.value.condition_catalog : []
 ))
 const adjudicationTargets = computed(() => actors.value.map(a => ({ id: a.actor_id, name: a.name })))
+const adjudications = computed<RulesetAdjudication[]>(() => {
+  const raw = gameplay.value.adjudications
+  return Array.isArray(raw) ? (raw as unknown as RulesetAdjudication[]) : []
+})
 
 const recentEvents = computed<JsonRecord[]>(() => {
   const list = gameplay.value.recent_combat_events
@@ -249,24 +255,16 @@ function rollTreasure(): void {
     <div class="absolute inset-0">
       <GridCombatBoard
         v-if="grid.isGrid && grid.board"
-        :game-key="gameKey"
-        :rule-id="ruleId" :is-gm="isGm"
-        fullscreen
-        :board="grid.board"
-        :zones="combat?.zones"
+        :game-key="gameKey" :rule-id="ruleId" :is-gm="isGm" fullscreen
+        :board="grid.board" :zones="combat?.zones"
         :tokens="tokens" :floaters="floaters"
         :movement-remaining="Number(moveAction?.movement_remaining || 0)"
-        :target-id="selectedTargetId"
-        :selectable-ids="actors.map(a => a.actor_id)"
-        :selected-cell="grid.selectedCell"
-        :reachable="grid.reachable"
-        :can-move="grid.canMove"
+        :target-id="selectedTargetId" :selectable-ids="actors.map(a => a.actor_id)"
+        :selected-cell="grid.selectedCell" :reachable="grid.reachable" :can-move="grid.canMove"
         :placement="grid.canPlace || grid.originPoint ? { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay } : null"
         :preview-affected="previewAffected"
-        :range-cells="grid.rangeCells"
-        :range-gates="grid.rangeGates"
-        :diagonal="grid.diagonalRule"
-        :teleport-cells="grid.teleportCells"
+        :range-cells="grid.rangeCells" :range-gates="grid.rangeGates"
+        :diagonal="grid.diagonalRule" :teleport-cells="grid.teleportCells"
         @select-token="selectedTargetId = $event"
         @choose-cell="grid.chooseCell($event)"
         @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
@@ -350,30 +348,22 @@ function rollTreasure(): void {
           @roll-treasure="rollTreasure"
         />
       </div>
-      <CombatRecentEvents :events="recentEvents" fullscreen />
+      <CombatAdjudicationsPanel
+        :adjudications="adjudications" :is-gm="isGm" :busy="busy"
+        @resolve="emit('submit', $event)"
+      />
+      <CombatRecentEvents :events="recentEvents" floating />
     </div>
     <!-- Bottom Centered Floating Game Action Dock -->
     <div ref="dockWrap" class="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
       <div class="pointer-events-auto w-full max-w-4xl">
         <CombatActionDock
-          v-model:tab="dockTab"
-          v-model:spell-ref="selectedSpellRef"
-          v-model:cast-origin-id="castOriginId"
-          :game-key="gameKey"
-          :rule-id="ruleId"
-          :state-version="stateVersion"
-          :actions="actions"
-          :current-actor="currentActor"
-          :economy="economy"
-          :tokens="tokens"
-          :grid="grid"
-          :teleport="teleport"
-          :scene-objects="sceneObjects"
-          :target-id="selectedTargetId"
-          :distance-to-target="distanceToTarget"
-          :is-gm="isGm"
-          :busy="busy"
-          fullscreen
+          v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
+          :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
+          :actions="actions" :current-actor="currentActor" :economy="economy"
+          :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
+          :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
+          :is-gm="isGm" :busy="busy" fullscreen
           @stage="emit('submit', $event)"
           @update:target-id="selectedTargetId = $event"
           @preview-affected="previewAffected = $event"
@@ -422,23 +412,16 @@ function rollTreasure(): void {
     <!-- Main Visual Battlefield (2D Grid OR Atmospheric Theater Arena) -->
     <GridCombatBoard
       v-if="grid.isGrid && grid.board"
-      :game-key="gameKey"
-      :rule-id="ruleId" :is-gm="isGm"
-      :board="grid.board"
-      :zones="combat?.zones"
+      :game-key="gameKey" :rule-id="ruleId" :is-gm="isGm"
+      :board="grid.board" :zones="combat?.zones"
       :tokens="tokens" :floaters="floaters"
       :movement-remaining="Number(moveAction?.movement_remaining || 0)"
-      :target-id="selectedTargetId"
-      :selectable-ids="actors.map(a => a.actor_id)"
-      :selected-cell="grid.selectedCell"
-      :reachable="grid.reachable"
-      :can-move="grid.canMove"
+      :target-id="selectedTargetId" :selectable-ids="actors.map(a => a.actor_id)"
+      :selected-cell="grid.selectedCell" :reachable="grid.reachable" :can-move="grid.canMove"
       :placement="grid.canPlace || grid.originPoint ? { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay } : null"
       :preview-affected="previewAffected"
-      :range-cells="grid.rangeCells"
-      :range-gates="grid.rangeGates"
-      :diagonal="grid.diagonalRule"
-      :teleport-cells="grid.teleportCells"
+      :range-cells="grid.rangeCells" :range-gates="grid.rangeGates"
+      :diagonal="grid.diagonalRule" :teleport-cells="grid.teleportCells"
       @select-token="selectedTargetId = $event"
       @choose-cell="grid.chooseCell($event)"
       @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
@@ -468,25 +451,21 @@ function rollTreasure(): void {
       @roll-treasure="rollTreasure"
     />
 
-    <!-- Unified Bottom Action Dock -->
-    <CombatActionDock
-      v-model:tab="dockTab"
-      v-model:spell-ref="selectedSpellRef"
-      v-model:cast-origin-id="castOriginId"
-      :game-key="gameKey"
-      :rule-id="ruleId"
-      :state-version="stateVersion"
-      :actions="actions"
-      :current-actor="currentActor"
-      :economy="economy"
-      :tokens="tokens"
-      :grid="grid"
-      :teleport="teleport"
-      :scene-objects="sceneObjects"
-      :target-id="selectedTargetId"
-      :distance-to-target="distanceToTarget"
+    <CombatAdjudicationsPanel
+      :adjudications="adjudications"
       :is-gm="isGm"
       :busy="busy"
+      @resolve="emit('submit', $event)"
+    />
+
+    <!-- Unified Bottom Action Dock -->
+    <CombatActionDock
+      v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
+      :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
+      :actions="actions" :current-actor="currentActor" :economy="economy"
+      :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
+      :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
+      :is-gm="isGm" :busy="busy"
       @stage="emit('submit', $event)"
       @update:target-id="selectedTargetId = $event"
       @preview-affected="previewAffected = $event"

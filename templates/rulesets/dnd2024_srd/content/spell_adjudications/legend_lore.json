@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "legend_lore",
+  "source_ref": "srd-5.2.1:p144:legend_lore",
+  "automation_level": "guided",
+  "spell": "legend_lore",
+  "hint": "The caster names or describes a famous person, place, or object. Narrate a brief legendary account—accurate, but possibly cryptic or poetic. If the subject is not legendary, the spell fails and the caster hears a sad trombone. Incense worth 250+ GP and four ivory strips worth 50+ GP each are consumed (material advisory).",
+  "targets": {
+    "kind": "other",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

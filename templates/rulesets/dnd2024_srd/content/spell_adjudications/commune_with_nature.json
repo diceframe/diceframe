@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "commune_with_nature",
+  "source_ref": "srd-5.2.1:p116:commune_with_nature",
+  "automation_level": "guided",
+  "spell": "commune_with_nature",
+  "hint": "Give up to three facts about the surrounding nature: outdoors within 3 miles, caves and natural underground within 300 feet; buildings block the spell. Choose settlements, planar portals, a CR 10+ celestial/fey/fiend/elemental/undead location, the most prevalent plant, mineral, or animal, or bodies of water.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -28,6 +28,8 @@ PERSISTENT_RAGE_DURATION = "persistent_rage"
 # 永远不会进入落盘状态。读取点 `_build_base_actor_view` 与写入点
 # `project_combat_after_events` 共用同一个名字。
 PROJECTED_ACTORS_KEY = "projected_actors"
+# 英雄激励溢出的可选转让决策：不阻塞回合、休息或传奇动作窗口。
+HEROIC_TRANSFER_DECISION = "heroic_inspiration_transfer"
 
 # 怪物尺寸（S0-MM1）。顺序即大小序：比较只能走 ``size_at_most``，不要在
 # 各处自己比较字符串——"large 比 medium 大"这种事实只应该写一次。

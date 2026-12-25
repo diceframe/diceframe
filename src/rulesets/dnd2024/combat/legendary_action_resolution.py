@@ -239,7 +239,7 @@ class CombatLegendaryActionResolutionMixin:
                     instance, combat, moved, rng,
                 )
                 events.extend(entry_events)
-                if pending_decisions_after(combat, events):
+                if pending_decisions_after({}, events):
                     # Entry settlement opened a decision: hold the attack until
                     # the table resolves it, like an opportunity attack does.
                     events.append(window_settling_event(
@@ -313,7 +313,7 @@ class CombatLegendaryActionResolutionMixin:
             "option_limit": option.get("option_limit"),
         }]
         events.extend(effect_events)
-        if pending_decisions_after(combat, events):
+        if pending_decisions_after({}, events):
             # A decision already governs the rest (displacement opportunity is
             # already marked settling by ``_legendary_attack_events``).
             if not any(

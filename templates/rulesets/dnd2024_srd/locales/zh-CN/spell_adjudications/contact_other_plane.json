@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "contact_other_plane"
+  },
+  "fields": {
+    "hint": "要求一次 DC 15 智力豁免。成功时用单词回答至多五个问题（是、否、可能、不可能、无关或不清楚），单词会误导时可用一句短语。失败时受 6d6 心灵伤害并陷入失能直到完成长休（高等复原术可终止）。"
+  }
+}

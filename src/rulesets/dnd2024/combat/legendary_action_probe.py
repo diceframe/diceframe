@@ -227,6 +227,8 @@ def spellcasting_payloads(
             # Grid placed-area spells with chosen subjects need both geometry
             # and named targets; they remain outside this probe for now.
             return []
+        if str(spell_effect.get("origin_mode") or "center") == "face":
+            return [{}]
         # Theater has no placed origin: a settled area spell is validated as
         # its named targets, exactly as the manual form submits it.
     elif shape.zone is not None:

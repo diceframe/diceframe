@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "arcanist_s_magic_aura"
+  },
+  "fields": {
+    "hint": "施法者触碰一名自愿生物或未被着装或携带的物件。记录所选效应 24 小时：伪装（生物视为另一生物类别）或虚假灵光（物件看似魔法、非魔法或另一学派）。连续 30 日每日对同一目标施展则持续至被解除。说明侦测灵光的魔法会看到什么。"
+  }
+}

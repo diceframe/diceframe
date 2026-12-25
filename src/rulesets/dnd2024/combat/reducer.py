@@ -161,6 +161,19 @@ class CombatReducerMixin:
         # Preserve snapshot structure access ordering before dispatch.
         _ = snapshot["ruleset_state"]["combat"]
         event_type = str(event["type"])
+        # Scene facts and spell adjudication records are world state that both
+        # this engine and the field engine produce, so the base reducer owns
+        # reducing them: an engine must reduce every event it can emit.
+        if event_type.startswith("dnd2024.scene."):
+            from ..field.facts import reduce_scene_event
+
+            if reduce_scene_event(snapshot, event):
+                return
+        elif event_type.startswith("dnd2024.spell.adjudication."):
+            from ..field.adjudications import reduce_adjudication_event
+
+            if reduce_adjudication_event(snapshot, event):
+                return
         if event_type in _NOOP_EVENTS:
             return
         handler = EVENT_HANDLERS.get(event_type)

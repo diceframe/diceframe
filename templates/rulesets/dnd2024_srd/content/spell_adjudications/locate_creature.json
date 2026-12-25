@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "locate_creature",
+  "source_ref": "srd-5.2.1:p145:locate_creature",
+  "automation_level": "guided",
+  "spell": "locate_creature",
+  "hint": "The caster names or describes a known creature or kind of creature (a kind must have been seen within 30 feet before). If one is within 1,000 feet, state its direction and movement direction. Any lead blocks it, and a creature not in its original form cannot be found. Concentration up to 1 hour.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -5,7 +5,7 @@
   "source_ref": "dmg-2024:treasure:mace-of-smiting",
   "srd_scope": "srd-5.2.1:p229:magic-item:115",
   "automation_level": "guided",
-  "guided_choice": "player: use +3 attack/damage against Constructs, the 20 extra 7/14 Bludgeoning damage, and the destroy check by hand",
+  "guided_choice": "player: use +3 attack/damage against Constructs and the destroy check by hand",
   "item_type": "weapon",
   "damage": "1d6",
   "worn": [
@@ -18,6 +18,20 @@
       "mode": "damage_bonus",
       "value": 1,
       "applies_to": "this_weapon"
+    }
+  ],
+  "weapon_riders": [
+    {
+      "on": "crit",
+      "dice": "7",
+      "damage_type": "bludgeoning",
+      "except_creature_types": ["construct"]
+    },
+    {
+      "on": "crit",
+      "dice": "14",
+      "damage_type": "bludgeoning",
+      "vs_creature_types": ["construct"]
     }
   ],
   "rarity": "rare",

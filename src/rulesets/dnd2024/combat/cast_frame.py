@@ -58,6 +58,7 @@ def cast_frame_events(
     prior_events: Sequence[dict[str, Any]] = (),
     pay_cost: bool = True,
     origin_actor_id: str = "",
+    adjudication_id: str = "",
 ) -> list[dict[str, Any]]:
     """``prior_events`` 参与"旧专注是否已被结束"的判断：同一次施放不能对
     同一个所有者发两条 ``concentration.ended``。
@@ -123,5 +124,7 @@ def cast_frame_events(
             # Gaze of Two Minds: only a cast that used the linked space carries
             # this key, so every earlier cast event keeps its exact shape.
             cast_event["origin_actor_id"] = origin_actor_id
+        if adjudication_id:
+            cast_event["adjudication_id"] = adjudication_id
         events.append(cast_event)
     return events

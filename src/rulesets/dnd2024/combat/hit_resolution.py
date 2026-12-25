@@ -55,6 +55,7 @@ from .primitives import (
 )
 from .check_modes import HUNTERS_MARK_REF, marked_target_id, owned_mark
 from .hit_mastery import CombatHitMasteryMixin
+from .weapon_riders import CombatWeaponRiderMixin
 from src.rulesets.dnd2024.features.attack_declarations import (
     HELD_HIT_KEY,
     HURL,
@@ -67,7 +68,7 @@ if TYPE_CHECKING:
     from .catalog import Dnd2024CombatCatalog
 
 
-class CombatHitResolutionMixin(CombatHitMasteryMixin):
+class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
     """Turn a committed hit into damage, riders, and the target's response."""
 
     __slots__ = ()
@@ -452,10 +453,21 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
             instance, actor, weapon, intent, combat, target_id=target_id,
             damage_type=damage_type, check=check,
         )
+        item_hit_riders, item_crit_riders, item_save_rows = (
+            self._weapon_rider_declarations(
+                actor, weapon, target, check, damage_type=damage_type,
+            )
+        )
+        if item_hit_riders:
+            riders = [*riders, *item_hit_riders]
         if riders:
             # 声明先挂在伤害事件上，掷骰留到真正提交时：Shield/Uncanny Dodge
             # 把命中改判落空时，不给这些骰子白掷一次的机会。
             damage_event["hit_riders"] = riders
+        if item_crit_riders:
+            damage_event["weapon_crit_riders"] = item_crit_riders
+        if item_save_rows:
+            damage_event["weapon_rider_saves"] = item_save_rows
         if cunning_skip:
             # 审计事件也随伤害事件走：Shield 把命中改判落空时这一击根本没
             # 造成伤害，没有什么要解释的。
@@ -1074,8 +1086,16 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
                 event["delta"] = -scaled
             extra_damage = int(extra_damage * multiplier)
             rider_damage = int(rider_damage * multiplier)
-        events = [*extra_events, *rider_events]
+        crit_events, crit_damage = self._weapon_rider_crit_events(
+            instance, combat, attacker_id, target, damage_event, rng,
+            multiplier=multiplier,
+        )
+        events = [*extra_events, *rider_events, *crit_events]
         events.extend(self._statblock_rider_events(
+            instance, combat, attacker_id, target, damage_event, rng,
+            events=events,
+        ))
+        events.extend(self._weapon_rider_save_events(
             instance, combat, attacker_id, target, damage_event, rng,
             events=events,
         ))
@@ -1087,7 +1107,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
                     and str(event.get("target_id") or "") == str(target["actor_id"])
                 ):
                     event[SPECIES_REACTION_HANDLED_KEY] = True
-        return events, extra_damage + rider_damage
+        return events, extra_damage + rider_damage + crit_damage
 
     def _extra_damage_events(
         self, combat: dict[str, Any], target: dict[str, Any],
@@ -1256,6 +1276,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
         # ``_hit_rider_events``: their dice are a separate damage instance, so
         # they can neither be merged into this event nor ride along on the wire.
         event.pop("hit_riders", None)
+        event.pop("weapon_crit_riders", None)
+        event.pop("weapon_rider_saves", None)
         event.pop("hit_condition_effects", None)
         event.pop("brutal_strike_effects", None)
         cunning_skip = event.pop("cunning_strike_skipped", None)

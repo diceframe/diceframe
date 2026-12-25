@@ -651,10 +651,11 @@ class Dnd2024CharacterStateReconciler:
         worn = worn_effects(
             {"equipment_refs": list(item_refs), "attuned_refs": bound}, self.bundle,
         )
-        # 静态穿戴（腰带）与限时条件（力量药水）都是"属性变为 N"，走同一个
-        # 取高函数；条件 meta 从 canonical 读，与战斗视图同一份事实。
+        # 静态穿戴（护手/力量腰带设值、矮人腰带的属性加值带上限）与限时
+        # 条件（力量药水）走同一个属性求值函数；条件 meta 从 canonical 读，
+        # 与战斗视图同一份事实。
         effective = effective_abilities(
-            effective_abilities(abilities, worn.set_ability),
+            effective_abilities(abilities, worn.set_ability, worn.ability_bonus),
             condition_set_ability(canonical.get("conditions")),
         )
         # 装备实例条目（带通用附魔层的 base_item_ref）优先于去重的 ref 视图：

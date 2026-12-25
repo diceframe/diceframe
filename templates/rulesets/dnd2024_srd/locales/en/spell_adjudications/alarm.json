@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "alarm"
+  },
+  "fields": {
+    "hint": "The ward is cast. State what it protects (a door, window, or 20-foot cube), who does not trigger it, and whether the alert is audible or mental; use the reply when it is triggered."
+  }
+}

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { defineComponent } from 'vue'
+import CombatActionDock from '../CombatActionDock.vue'
 import Dnd2024CombatStage from '../Dnd2024CombatStage.vue'
 import { i18n } from '@/lib/i18n'
 
@@ -202,6 +203,39 @@ describe('Dnd2024CombatStage legendary action window', () => {
       mode: 'area', shape: 'cone', origin_mode: 'self', area_aim: 'angle',
       size_ft: 15, length_ft: 15, width_ft: 15, target_side: 'enemy',
     })])
+    await flushPromises()
+    await wrapper
+      .find('[data-testid="legendary-option"][data-option-id="breath"]')
+      .trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="combat-spell-place"]').trigger('click')
+    await flushPromises()
+    const board = wrapper.findComponent(GridBoardStub)
+    board.vm.$emit('pick-cell', { x: 2, y: 3 }, false)
+    await flushPromises()
+    await wrapper.find('[data-testid="legendary-submit"]').trigger('click')
+    const payload = wrapper.emitted('submit')?.at(-1)?.[0] as Record<string, unknown>
+    expect(payload).toMatchObject({
+      type: 'legendary_action',
+      option_id: 'breath',
+      direction_deg: 90,
+    })
+  })
+
+  it('aims a turned legendary area spell from the legendary creature token even with stale castOriginId', async () => {
+    const wrapper = mountStage([])
+    await flushPromises()
+    const dock = wrapper.findComponent(CombatActionDock)
+    dock.vm.$emit('update:castOriginId', 'player:gm')
+    await flushPromises()
+
+    await wrapper.setProps({
+      gameplayRes: gameplayRes([spellRow({
+        option_id: 'breath', label: 'Cone Breath',
+        mode: 'area', shape: 'cone', origin_mode: 'self', area_aim: 'angle',
+        size_ft: 15, length_ft: 15, width_ft: 15, target_side: 'enemy',
+      })]) as never,
+    })
     await flushPromises()
     await wrapper
       .find('[data-testid="legendary-option"][data-option-id="breath"]')
