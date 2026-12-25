@@ -236,6 +236,7 @@ const heading = computed(() => {
   }
   if (props.decision.kind === 'hit_trigger') return t('combatDecisionHitTriggerTitle')
   if (props.decision.kind === 'hit_reaction_spell') return t('combatDecisionHitReactionTitle')
+  if (props.decision.kind === 'legendary_resistance') return t('combatDecisionLegendaryResistanceTitle')
   return String(props.decision.title || props.decision.prompt || `${t('rulesetTermReaction')} · ${localizedTerm(props.decision.kind)}`)
 })
 </script>
@@ -435,6 +436,27 @@ const heading = computed(() => {
           {{ feat.name }}
         </DfButton>
         <DfButton size="xs" variant="outline" :loading="busy" @click="emit('decide', 'decline')">
+          {{ t('combatDecisionDecline') }}
+        </DfButton>
+      </div>
+    </template>
+
+    <!-- Legendary Resistance (GAP-31) -->
+    <template v-else-if="decision.kind === 'legendary_resistance'">
+      <p class="text-xs text-[var(--text-secondary)]">
+        {{ t('combatDecisionLegendaryResistanceHint', {
+          actor: targetName(String(decision.actor_id || '')),
+          total: Number((decision.check || {}).total ?? 0),
+          dc: Number((decision.check || {}).target ?? 0),
+          remaining: Number(decision.remaining ?? 0),
+          perDay: Number(decision.per_day ?? 0),
+        }) }}
+      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <DfButton data-testid="legendary-resistance-use" size="xs" variant="primary" :loading="busy" @click="emit('decide', 'use')">
+          {{ t('combatDecisionLegendaryResistanceUse') }}
+        </DfButton>
+        <DfButton data-testid="legendary-resistance-decline" size="xs" variant="outline" :loading="busy" @click="emit('decide', 'decline')">
           {{ t('combatDecisionDecline') }}
         </DfButton>
       </div>

@@ -57,7 +57,10 @@ from .chain_familiar import familiar_attack_events
 from .scene_objects import public_scene_objects
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
-from .d20_defer import DeferContext, RecordingRng
+from .d20_defer import (
+    DeferContext, defer_context_of, deferred_pending_result,
+    ensure_defer_recording, make_intent_result,
+)
 from .heroic_deferred import CombatHeroicDeferredMixin
 from .heroic_windows import CombatHeroicInspirationMixin
 from .heroic_checks import CombatHeroicCheckMixin
@@ -96,6 +99,7 @@ from .validation import CombatValidationMixin
 from .view import CombatViewMixin
 from .triggered_spells import CombatTriggeredSpellsMixin, reject_legacy_hit_windows
 from .hit_triggers import CombatHitTriggersMixin
+from .legendary_resistance import dispatch_with_lr_offer, resolves_lr_pending
 from .reaction_spells import CombatReactionSpellsMixin
 from .visibility import public_pending_decisions
 from .area_settlement import zone_expiry_ends_concentration
@@ -247,11 +251,7 @@ class Dnd2024CombatEngine(
         intent_type = str(intent["type"])
         record_ctx: DeferContext | None = None
         if not _events_only and intent_type != "decision.resolve":
-            record_ctx = DeferContext("record", deepcopy(intent))
-            recorder = RecordingRng(rng, context=record_ctx)
-            record_ctx.recorder = recorder
-            rng = recorder
-        actor_id = str(intent.get("actor_id") or "")
+            record_ctx, rng = ensure_defer_recording(rng, deepcopy(intent))
         events = [{
             "type": "intent.submitted", "intent_type": intent_type,
             "actor_id": str(intent.get("actor_id") or ""),
@@ -279,7 +279,71 @@ class Dnd2024CombatEngine(
                 instance = fork_domain_state(instance)
                 drop_world_clock_conditions(instance, expired)
                 combat = ruleset_runtime.state(instance)["combat"]
+        expected = int(intent["expected_version"])
+        batch_id = stable_batch_id(intent, expected)
+        is_lr_resolution = (
+            intent_type == "decision.resolve" and resolves_lr_pending(combat, intent)
+        )
+        pending, lr_res = dispatch_with_lr_offer(
+            lambda rec: self._dispatch_intent_events(
+                instance, combat, intent, intent_type, rec, events,
+            ),
+            rng=rng, intent=intent, intent_id=intent_id, intent_type=intent_type,
+            expected=expected, batch_id=batch_id, submitted_event=events[0],
+            gm_uid=str(getattr(instance, "gm_uid", "") or ""),
+            source_ref="srd-5.2.1:p24-p27:playing-the-game",
+            events_only=_events_only, defer_ctx=record_ctx or defer_context_of(rng),
+        )
+        if lr_res is not None:
+            return lr_res
+        if pending is None:
+            pending = next(({key: value for key, value in event.items() if key != "type"} for event in events
+                            if event.get("type") == "dnd2024.decision.pending"), None)
+        if _events_only:
+            return {"ok": True, "events": events, "pending_decision": pending}
+        if record_ctx is not None and record_ctx.pending_decision is not None:
+            return deferred_pending_result(
+                intent_id, intent_type, expected, batch_id,
+                record_ctx.pending_decision, "srd-5.2.1:p24-p27:playing-the-game",
+            )
+        if is_lr_resolution:
+            # ``finish_legendary_resistance`` already post-processed its shadow
+            # fork; only the outer world-clock removals belong to this batch.
+            events[1:1] = expiry_events
+        else:
+            # 回合开始窗口在读事件之前关闭，属于经济预算事件。
+            events.extend(self._turn_window_closure_events(combat, intent))
+            events.extend(self._incapacitation_cleanup_events(instance, combat, events))
+            events.extend(self._source_incapacitation_events(instance, combat, events))
+            events.extend(self._timed_condition_expiry_events(instance, combat))
+            events.extend(self._shape_exit_events(instance, combat, events))
+            events.extend(self._zone_expiry_events(instance, combat))
+            # 世界时钟到期排在本批效果之前；end_turn 由回合推进处统一查，不重复发。
+            events[1:1] = expiry_events
+            if intent_type != "end_turn" and combat.get("initiative"):
+                events.extend(self._superior_defense_expiry_events(instance, combat))
+            events = self._statblock_immunity_events(combat, events)
+        return make_intent_result(
+            intent_id, intent_type, expected, batch_id, events, pending,
+            "srd-5.2.1:p24-p27:playing-the-game",
+        )
+
+    def _intent_events(
+        self, instance: Any, intent: dict[str, Any], rng: Any,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        result = self.resolve_intent(
+            instance, deepcopy(intent), rng, _events_only=True,
+        )
+        return list(result["events"]), result.get("pending_decision")
+
+    def _dispatch_intent_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        intent_type: str, rng: Any, events: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        """Settlement branch for one intent; raises LR pending when a ruling is needed."""
+
         pending: dict[str, Any] | None = None
+        actor_id = str(intent.get("actor_id") or "")
         if intent_type in {"encounter.ready", "encounter.unready"}:
             events.append({
                 "type": "dnd2024.encounter.readiness.changed",
@@ -496,66 +560,7 @@ class Dnd2024CombatEngine(
             ))
         else:  # pragma: no cover - validation guards this
             raise CombatIntentError("unsupported intent")
-        if pending is None:
-            pending = next(({key: value for key, value in event.items() if key != "type"} for event in events
-                            if event.get("type") == "dnd2024.decision.pending"), None)
-        if _events_only:
-            return {"ok": True, "events": events, "pending_decision": pending}
-        if record_ctx is not None and record_ctx.pending_decision is not None:
-            pending = record_ctx.pending_decision
-            events = [{"type": "dnd2024.decision.pending", **pending}]
-            expected = int(intent["expected_version"])
-            return {
-                "ok": True,
-                "event_batch": {
-                    "batch_id": stable_batch_id(intent, expected),
-                    "intent_id": intent_id, "intent_type": intent_type,
-                    "expected_version": expected, "result_version": expected + 1,
-                    "events": events,
-                    "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
-                },
-                "pending_decision": pending,
-            }
-        expected = int(intent["expected_version"])
-        # 回合开始窗口在读事件之前关闭：一旦这个回合干了别的事，"at the start
-        # of your turn" 就已经过去了，不能回头补。窗口属于经济预算，所以它是
-        # 一条事件而不是某个分支里顺手改的状态。
-        events.extend(self._turn_window_closure_events(combat, intent))
-        events.extend(self._incapacitation_cleanup_events(instance, combat, events))
-        events.extend(self._source_incapacitation_events(instance, combat, events))
-        events.extend(self._timed_condition_expiry_events(instance, combat))
-        events.extend(self._shape_exit_events(instance, combat, events))
-        events.extend(self._zone_expiry_events(instance, combat))
-        # 世界时钟驱动的到期：事件排在这一批效果之前，移除的是旧实例，
-        # 同一批里新施加的同名状态不受影响。结算已经在过期后的工作副本上
-        # 完成，所以快照与事件流对得上。end_turn 由回合推进处统一查，这里
-        # 不能重复发同一条移除事件。
-        events[1:1] = expiry_events
-        # 卓越防御有两个上限、其中一轮数只在先攻表存在时才有意义。
-        if intent_type != "end_turn" and combat.get("initiative"):
-            events.extend(self._superior_defense_expiry_events(instance, combat))
-        # S0-MM1：条件免疫是 stat block 事实，拦在"产出侧"一处，覆盖所有生产者。
-        events = self._statblock_immunity_events(combat, events)
-
-        batch = {
-            "batch_id": stable_batch_id(intent, expected),
-            "intent_id": intent_id,
-            "intent_type": intent_type,
-            "expected_version": expected,
-            "result_version": expected + 1,
-            "events": events,
-            "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
-        }
-        return {"ok": True, "event_batch": batch, "pending_decision": pending}
-
-    def _intent_events(
-        self, instance: Any, intent: dict[str, Any], rng: Any,
-    ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-        result = self.resolve_intent(
-            instance, deepcopy(intent), rng, _events_only=True,
-        )
-        return list(result["events"]), result.get("pending_decision")
-
+        return pending
     def _turn_window_closure_events(
         self, combat: dict[str, Any], intent: dict[str, Any],
     ) -> list[dict[str, Any]]:

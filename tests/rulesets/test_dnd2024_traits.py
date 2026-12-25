@@ -299,6 +299,8 @@ def _apply_spend(engine, instance) -> None:
         [{"id": "magic_resistance", "params": {"per_day": 3}}],
         [{"id": "legendary_resistance", "params": {"per_day": 0}}],
         [{"id": "legendary_resistance", "params": {"per_day": 9}}],
+        [{"id": "legendary_resistance", "params": {"per_day": 3, "lair_per_day": 2}}],
+        [{"id": "legendary_resistance", "params": {"per_day": 3, "lair_per_day": 7}}],
         [{"id": "amphibious"}, {"id": "amphibious"}],
         [{"id": "pack_tactics", "desc": "free text"}],
         "magic_resistance",

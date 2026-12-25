@@ -1197,6 +1197,159 @@ def parse_spellcasting_action(action: dict) -> dict | None:
     return row
 
 
+_NAMED_CASTS_RE = re.compile(
+    r"^The [A-Za-z][A-Za-z' -]{0,40}? casts\s+(?P<rest>.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
+_NAMED_SAME_ABILITY_RE = re.compile(
+    r"using the same spellcasting ability as Spellcasting(?P<suffix>.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+_NAMED_INLINE_ABILITY_RE = re.compile(
+    r"using (?P<ability>[A-Za-z]+) as (?:the )?spellcasting ability(?P<suffix>.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+_NAMED_SAME_SUFFIX_RE = re.compile(r"^\s*\.?\s*$")
+_NAMED_INLINE_SUFFIX_RE = re.compile(
+    r"^\s*(?:\(\s*spell save DC \d+"
+    r"(?:\s*,\s*[+-]?\d+ to hit with spell attacks)?\s*\))?\s*\.?\s*$",
+    re.IGNORECASE,
+)
+_NAMED_LEVEL_RE = re.compile(r"\s*\(level (?P<level>\d+) version\)", re.IGNORECASE)
+_NAMED_TARGET_RE = re.compile(
+    r"\s+on (?:itself|that creature|one creature|a creature|the target)\s*$",
+    re.IGNORECASE,
+)
+_NAMED_SPELL_SPLIT_RE = re.compile(r"\s*(?:,\s*or\s+|,\s*|\s+or\s+)\s*", re.IGNORECASE)
+
+
+def parse_named_spellcasting_action(action: dict, primary: dict | None) -> dict | None:
+    """MC-S4: a separate named action that casts one or more fixed spells.
+
+    The action prints ``casts <spell list> [on itself], [requiring no spell
+    components and] using <ability> as the spellcasting ability`` or
+    ``using the same spellcasting ability as Spellcasting``.  The numbers in
+    the latter case are copied from the same creature's primary Spellcasting
+    row so the data stays self-contained.  Anything unreadable fails closed.
+    """
+
+    action_type = str(action.get("action_type") or "ACTION").upper()
+    if action_type not in {"ACTION", "BONUS_ACTION"}:
+        return None
+    name = str(action.get("name") or "").strip()
+    if not name or name.lower() in {"spellcasting", "multiattack"}:
+        return None
+    desc = str(action.get("desc") or "").strip()
+    cast = _NAMED_CASTS_RE.fullmatch(desc)
+    if cast is None:
+        return None
+    tail = cast.group("rest")
+    same = _NAMED_SAME_ABILITY_RE.search(tail)
+    inline = _NAMED_INLINE_ABILITY_RE.search(tail)
+    ability_match = same or inline
+    if ability_match is None:
+        return None
+    suffix = str(ability_match.group("suffix") or "")
+    if same is not None:
+        if _NAMED_SAME_SUFFIX_RE.fullmatch(suffix) is None:
+            return None
+    elif _NAMED_INLINE_SUFFIX_RE.fullmatch(suffix) is None:
+        return None
+    before = tail[:ability_match.start()]
+    for marker in (", requiring", " requiring", ", and requiring"):
+        pos = before.lower().find(marker)
+        if pos >= 0:
+            before = before[:pos]
+    before = before.strip().rstrip(",").strip()
+    target_scope = None
+    target_hit = _NAMED_TARGET_RE.search(before)
+    if target_hit is not None:
+        if target_hit.group(0).strip().lower().endswith("itself"):
+            target_scope = "self"
+        before = before[:target_hit.start()].strip().rstrip(",").strip()
+    before = re.sub(r",?\s+and\s*$", "", before, flags=re.IGNORECASE).strip()
+    if not before:
+        return None
+    tokens = [
+        token.strip()
+        for token in _NAMED_SPELL_SPLIT_RE.split(before)
+        if token.strip()
+    ]
+    if not tokens:
+        return None
+    known = _spell_ids()
+    spells: list[dict] = []
+    seen: set[str] = set()
+    for raw in tokens:
+        token = raw.strip()
+        slot_level = None
+        level_match = _NAMED_LEVEL_RE.search(token)
+        if level_match is not None:
+            slot_level = int(level_match.group("level"))
+            if not 1 <= slot_level <= 9:
+                return None
+            token = (token[:level_match.start()] + token[level_match.end():]).strip()
+        if token.lower().startswith("the "):
+            token = token[4:].strip()
+        if token.lower().endswith(" spell"):
+            token = token[:-6].strip()
+        if not token or "(" in token or ")" in token:
+            return None
+        spell_id = _spell_id_from_name(token)
+        if not spell_id or spell_id not in known or spell_id in seen:
+            return None
+        seen.add(spell_id)
+        entry: dict = {"spell": spell_id}
+        if slot_level is not None:
+            entry["slot_level"] = slot_level
+        if target_scope:
+            entry["target_scope"] = target_scope
+        spells.append(entry)
+    if same is not None:
+        if primary is None:
+            return None
+        ability = primary.get("ability")
+        save_dc = primary.get("save_dc")
+        attack_bonus = primary.get("attack_bonus")
+    else:
+        ability = _ABILITIES.get(str(inline.group("ability") or "").lower())
+        if ability is None:
+            return None
+        header = tail[ability_match.start():]
+        dc_match = _SPELLCASTING_DC_RE.search(header)
+        save_dc = int(dc_match.group("dc")) if dc_match is not None else None
+        attack_match = _SPELLCASTING_ATTACK_RE.search(header)
+        attack_bonus = (
+            int(attack_match.group("bonus")) if attack_match is not None else None
+        )
+    row: dict = {
+        "id": (
+            re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "")).strip("-")
+            or "spell"
+        ),
+        "kind": "spellcasting",
+        "cost": "bonus_action" if action_type == "BONUS_ACTION" else "action",
+        "ability": ability,
+        "requires_components": not re.search(
+            r"requiring no spell components", desc, re.IGNORECASE,
+        ),
+        "spells": spells,
+    }
+    if save_dc is not None:
+        row["save_dc"] = int(save_dc)
+    if attack_bonus is not None:
+        row["attack_bonus"] = int(attack_bonus)
+    limits = action.get("usage_limits")
+    if isinstance(limits, dict) and limits.get("type"):
+        limit_kind = str(limits["type"]).upper()
+        param = int(limits.get("param") or 0)
+        if limit_kind in {"RECHARGE_ON_ROLL", "RECHARGE"} and param:
+            row["usage_limits"] = {"recharge": {"from": param, "to": 6}}
+        elif limit_kind == "PER_DAY" and param:
+            row["usage_limits"] = {"per_day": param}
+    return row
+
+
 def map_actions(
     actions: list[dict], attacks: list[dict], record_size: str = "",
 ) -> list[dict]:
@@ -1211,6 +1364,15 @@ def map_actions(
     form_actions: list[dict] = []
     move_actions: list[dict] = []
     convert_actions: list[dict] = []
+    primary_spellcasting = next(
+        (
+            parsed
+            for item in actions
+            if str(item.get("name") or "").strip().lower() == "spellcasting"
+            and (parsed := parse_spellcasting_action(item)) is not None
+        ),
+        None,
+    )
     for index, action in enumerate(actions):
         action_type = str(action.get("action_type") or "ACTION")
         # S0-MM9A：`BONUS_ACTION` 里凡是能解析成"一次豁免 + 结果行"的，就是
@@ -1223,6 +1385,10 @@ def map_actions(
             parsed_spellcasting = parse_spellcasting_action(action)
             if parsed_spellcasting is not None:
                 by_index[index] = parsed_spellcasting
+            continue
+        named_spellcasting = parse_named_spellcasting_action(action, primary_spellcasting)
+        if named_spellcasting is not None:
+            by_index[index] = named_spellcasting
             continue
         if action_type == "BONUS_ACTION":
             # 形态优先：Shape-Shift 的正文里没有豁免，不会被误判成存档动作，
@@ -1321,6 +1487,9 @@ _TRAIT_IDS = {
     "hold breath": "hold_breath",
 }
 _LEGENDARY_USES_RE = re.compile(r"\((?P<count>\d)/(?:Day|day)")
+_LEGENDARY_LAIR_USES_RE = re.compile(
+    r"or (?P<count>\d)/Day in Lair", re.IGNORECASE,
+)
 #: "…has the Poisoned condition." 后面没有期限词：规则上它没有时限，
 #: 而引擎只有按遭遇的兜底。记成缺口，而不是悄悄填一个凑合的期限。
 _NO_STATED_DURATION = re.compile(r"has the \w+ condition\.(?! until)", re.IGNORECASE)
@@ -1383,7 +1552,12 @@ def map_traits(record_traits: list[dict]) -> list[dict]:
     seen: set[str] = set()
     for trait in record_traits or []:
         name = str(trait.get("name") or "").strip().lower()
-        trait_id = _TRAIT_IDS.get(name)
+        if name.startswith("legendary resistance"):
+            # 真实 feed 把次数写在印刷名里：``Legendary Resistance (3/Day)``。
+            # 按前缀识别，次数从名字或正文读；读不出用默认 3。
+            trait_id = "legendary_resistance"
+        else:
+            trait_id = _TRAIT_IDS.get(name)
         if trait_id is None or trait_id in seen:
             continue
         row: dict = {"id": trait_id}
@@ -1403,8 +1577,21 @@ def map_traits(record_traits: list[dict]) -> list[dict]:
                 else int(held.group("hours")) * 60
             )}
         if trait_id == "legendary_resistance":
-            uses = _LEGENDARY_USES_RE.search(str(trait.get("desc") or ""))
-            row["params"] = {"per_day": int(uses.group("count")) if uses else 3}
+            printed = f"{trait.get('name') or ''} {trait.get('desc') or ''}"
+            uses = _LEGENDARY_USES_RE.search(printed)
+            per_day = int(uses.group("count")) if uses else 3
+            if not 1 <= per_day <= 6:
+                continue
+            params = {"per_day": per_day}
+            if re.search(r"in\s+lair", printed, re.IGNORECASE):
+                lair = _LEGENDARY_LAIR_USES_RE.search(printed)
+                if lair is None:
+                    continue
+                lair_per_day = int(lair.group("count"))
+                if not 1 <= per_day <= lair_per_day <= 6:
+                    continue
+                params["lair_per_day"] = lair_per_day
+            row["params"] = params
         seen.add(trait_id)
         produced.append(row)
     return produced
@@ -2309,6 +2496,15 @@ def unmapped(record: dict) -> list[str]:
     ]
     mapped = {str(attack.get("name") or ""): attack for attack in attacks}
     mapped_actions = map_actions(actions, attacks, str(record.get("size") or ""))
+    primary_spellcasting = next(
+        (
+            parsed
+            for item in actions
+            if str(item.get("name") or "").strip().lower() == "spellcasting"
+            and (parsed := parse_spellcasting_action(item)) is not None
+        ),
+        None,
+    )
     dropped: list[str] = []
     for action in actions:
         name = str(action.get("name") or "")
@@ -2332,6 +2528,8 @@ def unmapped(record: dict) -> list[str]:
                 # S0-MM9A：能解析成存档动作的已经在 map_actions 里落地，走到这里
                 # 的都是别的形状。把"别的形状"分成可读的几类，账本才看得出下一步
                 # 该做哪一片（MM9B 形态 / MM9C 位移 / 施法 / 预算转换）。
+                if parse_named_spellcasting_action(action, primary_spellcasting) is not None:
+                    continue
                 if parse_shape_shift(action, size) is not None:
                     continue
                 if parse_move_grant(action) is not None:
@@ -2351,6 +2549,8 @@ def unmapped(record: dict) -> list[str]:
         if name.strip().lower() == "spellcasting":
             if parse_spellcasting_action(action) is not None:
                 continue
+        if parse_named_spellcasting_action(action, primary_spellcasting) is not None:
+            continue
         if kind == "ACTION" and name in mapped:
             limits = action.get("usage_limits") or {}
             if str(limits.get("type") or "").upper() == "RECHARGE_ON_ROLL":
@@ -2385,12 +2585,6 @@ def unmapped(record: dict) -> list[str]:
         if str(mapped[0].get("id") or "") == "hold_breath" and not mapped[0].get("params"):
             dropped.append(f"{trait.get('name')} (duration)")
             continue
-        if str(trait.get("name") or "").strip().lower() == "legendary resistance":
-            desc = str(trait.get("desc") or "")
-            if _LAIR_VARIANT.search(desc):
-                # "3/Day, or 4/Day in Lair"：巢穴那一份没有参数可放，
-                # 收进来会让"在巢穴里"永远是 3 次。
-                dropped.append(f"{trait.get('name')} (Lair variant)")
     return sorted({name for name in dropped if name})
 
 
