@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "contact_other_plane",
+  "source_ref": "srd-5.2.1:p119:contact_other_plane",
+  "automation_level": "guided",
+  "spell": "contact_other_plane",
+  "hint": "Call for a DC 15 Intelligence save. On a success, answer up to five questions with one word each (Yes, No, Maybe, Never, Irrelevant, or Unclear), or a short phrase if a word would mislead. On a failure, deal 6d6 Psychic damage and impose Incapacitated until a long rest (Greater Restoration ends it).",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

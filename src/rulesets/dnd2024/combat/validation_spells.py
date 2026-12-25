@@ -31,6 +31,12 @@ from .summoning import has_summon_cast_input, validate_summon_cast
 from .spell_constructs import validate_construct_cast
 from .preserve_remains import has_preserve_cast_input, validate_preserve_cast
 from .revive_window import revive_window_error
+from .adjudication_spells import (
+    REFUSAL_MODIFIER_KEYS,
+    AdjudicationCombatRefusal,
+    validate_combat_adjudication_cast,
+)
+from ..spells.adjudications import adjudication_entry
 
 
 class CombatValidationSpellsMixin:
@@ -41,6 +47,7 @@ class CombatValidationSpellsMixin:
     if TYPE_CHECKING:
         _feature_character: Any
         features: Any
+        bundle: Any
         spells: Any
         _actor_view: Any
         _require_range: Any
@@ -588,8 +595,27 @@ class CombatValidationSpellsMixin:
         spell_ref = str(intent.get("spell_ref") or "")
         spell = self.spells.get(spell_ref)
         effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
-        if spell is None or effect is None:
+        if spell is None:
             raise CombatIntentError("spell is not deterministically automated yet")
+        if effect is None:
+            entry = adjudication_entry(self.bundle, spell_ref)
+            if entry is None:
+                raise CombatIntentError("spell is not deterministically automated yet")
+            from ..field.adjudications import adjudication_target_ids
+
+            for key in REFUSAL_MODIFIER_KEYS:
+                if intent.get(key):
+                    raise AdjudicationCombatRefusal(
+                        "adjudication_modifiers_not_supported",
+                        f"{key} is not supported for a spell adjudication",
+                    )
+            validate_combat_adjudication_cast(
+                self, instance, combat, intent, actor, economy, spell,
+                spell_ref, entry,
+                slot_level=intent.get("slot_level", spell["level"]),
+                target_ids=adjudication_target_ids(intent),
+            )
+            return
         if spell_ref not in actor["spell_refs"]:
             raise CombatIntentError("spell is not prepared or known by the actor")
         # 后面每一条判断都问形状，不再比 mode 字面量：分辨率、窗口、区域种类

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "speak_with_dead"
+  },
+  "fields": {
+    "hint": "Play the corpse's answers to the caster's questions using only what it knew in life. Show in the reply whether it is friendly, evasive, or hostile."
+  }
+}

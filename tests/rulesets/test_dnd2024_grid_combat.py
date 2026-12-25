@@ -228,7 +228,7 @@ def test_grid_move_requires_target_cell_and_rejects_theater_distance(sheet) -> N
 
 def test_grid_opportunity_attack_uses_2d_threat_range(sheet) -> None:
     engine, instance, _ = _start(
-        sheet, positions={PLAYER: {"x": 1, "y": 1}, ENEMY: {"x": 2, "y": 1}},
+        sheet, positions={PLAYER: {"x": 1, "y": 1}, ENEMY: {"x": 2, "y": 2}},
     )
     batch = _move_ok(engine, instance, {"x": 4, "y": 1})
     pending = [

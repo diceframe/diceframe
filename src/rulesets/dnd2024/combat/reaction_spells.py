@@ -45,6 +45,9 @@ _DEFLECT_DICE_RE = NDM_DICE_RE
 #: 只在这一次伤害本身就是全部伤害时才成立。
 _CARRYING_TAIL_KEYS = frozenset({
     "hit_riders", "extra_damage_parts", "brutal_strike_effects",
+    # IT-20 的自然 20 附伤与其豁免：只有这些行的武器被拨挡减到 0 时，
+    # 命中仍拖着没结算的尾巴，不能开重定向窗口，也不能跳过 ``_hit_tail_events``。
+    "weapon_crit_riders", "weapon_rider_saves",
 })
 
 

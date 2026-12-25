@@ -57,7 +57,7 @@ from .chain_familiar import familiar_attack_events
 from .scene_objects import public_scene_objects
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
-from .d20_defer import DeferContext, RecordingRng as DeferRecordingRng
+from .d20_defer import DeferContext, defer_context_of, deferred_pending_result, ensure_defer_recording
 from .heroic_deferred import CombatHeroicDeferredMixin
 from .heroic_windows import CombatHeroicInspirationMixin
 from .heroic_checks import CombatHeroicCheckMixin
@@ -67,6 +67,7 @@ from .terrain import reachable_cells
 from . import invocation_effects
 from .stealth_actions import CombatStealthActionsMixin
 from .martial_actions import CombatMartialActionsMixin
+from .movement_context import CombatMovementContextMixin
 from .support_actions import CombatSupportActionsMixin
 from .defensive_tactics import CombatDefensiveTacticsMixin
 from .ongoing_effects import CombatOngoingEffectsMixin, drop_world_clock_conditions
@@ -99,7 +100,7 @@ from .legendary_resistance import (
     RecordingRng as LegendaryResistanceRecordingRng,
     begin_offer,
     end_offer,
-    pending_result,
+    lr_pending_response,
     resolves_lr_pending,
 )
 from .reaction_spells import CombatReactionSpellsMixin
@@ -122,7 +123,7 @@ class Dnd2024CombatEngine(
     CombatHitTriggersMixin,
     CombatReactionSpellsMixin, CombatCheckWindowsMixin, CombatDivineActionsMixin,
     CombatGazeOfTwoMindsMixin,
-    CombatStealthActionsMixin,
+    CombatStealthActionsMixin, CombatMovementContextMixin,
     CombatMartialActionsMixin,
     CombatSupportActionsMixin,
     CombatOngoingEffectsMixin,
@@ -253,11 +254,7 @@ class Dnd2024CombatEngine(
         intent_type = str(intent["type"])
         record_ctx: DeferContext | None = None
         if not _events_only and intent_type != "decision.resolve":
-            record_ctx = DeferContext("record", deepcopy(intent))
-            defer_recorder = DeferRecordingRng(rng, context=record_ctx)
-            record_ctx.recorder = defer_recorder
-            rng = defer_recorder
-        actor_id = str(intent.get("actor_id") or "")
+            record_ctx, rng = ensure_defer_recording(rng, deepcopy(intent))
         events = [{
             "type": "intent.submitted", "intent_type": intent_type,
             "actor_id": str(intent.get("actor_id") or ""),
@@ -299,12 +296,16 @@ class Dnd2024CombatEngine(
                 instance, combat, intent, intent_type, recorder, events,
             )
         except LegendaryResistancePending as signal:
-            return pending_result(
+            lr_res = lr_pending_response(
                 intent, intent_id, intent_type, expected, batch_id,
                 events[0], signal, recorder.log,
                 str(getattr(instance, "gm_uid", "") or ""),
                 "srd-5.2.1:p24-p27:playing-the-game",
+                events_only=_events_only,
+                defer_ctx=record_ctx or defer_context_of(rng),
             )
+            if lr_res is not None:
+                return lr_res
         finally:
             end_offer(token)
         if pending is None:
@@ -313,20 +314,11 @@ class Dnd2024CombatEngine(
         if _events_only:
             return {"ok": True, "events": events, "pending_decision": pending}
         if record_ctx is not None and record_ctx.pending_decision is not None:
-            pending = record_ctx.pending_decision
-            events = [{"type": "dnd2024.decision.pending", **pending}]
-            expected = int(intent["expected_version"])
-            return {
-                "ok": True,
-                "event_batch": {
-                    "batch_id": stable_batch_id(intent, expected),
-                    "intent_id": intent_id, "intent_type": intent_type,
-                    "expected_version": expected, "result_version": expected + 1,
-                    "events": events,
-                    "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
-                },
-                "pending_decision": pending,
-            }
+            return deferred_pending_result(
+                intent_id, intent_type, expected, batch_id,
+                record_ctx.pending_decision,
+                "srd-5.2.1:p24-p27:playing-the-game",
+            )
         if is_lr_resolution:
             # ``finish_legendary_resistance`` already post-processed its shadow
             # fork; only the outer world-clock removals belong to this batch.
@@ -362,6 +354,14 @@ class Dnd2024CombatEngine(
             "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
         }
         return {"ok": True, "event_batch": batch, "pending_decision": pending}
+
+    def _intent_events(
+        self, instance: Any, intent: dict[str, Any], rng: Any,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        result = self.resolve_intent(
+            instance, deepcopy(intent), rng, _events_only=True,
+        )
+        return list(result["events"]), result.get("pending_decision")
 
     def _dispatch_intent_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
@@ -896,6 +896,7 @@ class Dnd2024CombatEngine(
                 actor.get("conditions") or {}, "cannot_approach_source",
             ),
             instance=instance,
+            space=self._movement_space(instance, combat),
         )
         return {
             "budget_ft": budget,

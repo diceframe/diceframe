@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "speak_with_animals"
+  },
+  "fields": {
+    "hint": "持续 10 分钟，施法者能理解野兽并与其交流，对其交涉时任何技能选项均可适用。回答附近野兽知道的信息：过去一日察觉到的地点与生物，以及简单的需求、警告或方向。除生存与伙伴外，野兽大多说不出什么。"
+  }
+}

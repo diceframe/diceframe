@@ -129,6 +129,39 @@ def defer_context_of(rng: Any) -> DeferContext | None:
     return ctx if isinstance(ctx, DeferContext) else None
 
 
+def ensure_defer_recording(
+    rng: Any, intent: dict[str, Any],
+) -> tuple[DeferContext, Any]:
+    """Reuse an active defer context or wrap ``rng`` in a fresh recorder."""
+
+    existing = defer_context_of(rng)
+    if existing is not None:
+        return existing, rng
+    ctx = DeferContext("record", intent)
+    recorder = RecordingRng(rng, context=ctx)
+    ctx.recorder = recorder
+    return ctx, recorder
+
+
+def deferred_pending_result(
+    intent_id: str, intent_type: str, expected: int, batch_id: str,
+    pending: dict[str, Any], source_ref: str,
+) -> dict[str, Any]:
+    """Wrap a deferred d20 pending decision as the intent's only event."""
+
+    return {
+        "ok": True,
+        "event_batch": {
+            "batch_id": batch_id,
+            "intent_id": intent_id, "intent_type": intent_type,
+            "expected_version": expected, "result_version": expected + 1,
+            "events": [{"type": "dnd2024.decision.pending", **pending}],
+            "source_ref": source_ref,
+        },
+        "pending_decision": pending,
+    }
+
+
 def mark_rng(rng: Any) -> int | None:
     marker = getattr(rng, "defer_mark", None)
     if not callable(marker):

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "sword_of_life_stealing"
+  },
+  "fields": {
+    "name": "窃命剑",
+    "description": "窃命剑：以此魔法武器攻击生物且攻击检定掷出 20 时，若目标不是构装体或亡灵，则额外受到 15 点暗蚀伤害，你获得等于其受到的暗蚀伤害的临时生命值；需同调。"
+  }
+}

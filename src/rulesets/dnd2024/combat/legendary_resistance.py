@@ -223,8 +223,9 @@ def legendary_resistance_outcome(
 def make_pending_decision(
     source_intent: dict[str, Any], request_id: str,
     signal: LegendaryResistancePending, rng_log: list[int], gm_uid: str,
+    *, deferred_resolved: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    return {
+    decision: dict[str, Any] = {
         "decision_id": (
             f"legendary-resistance:{request_id}:{signal.offer_index}"
         ),
@@ -242,18 +243,23 @@ def make_pending_decision(
         "source_intent": deepcopy(source_intent),
         "rng_log": [int(value) for value in rng_log],
     }
+    if deferred_resolved:
+        decision["deferred_resolved"] = deepcopy(deferred_resolved)
+    return decision
 
 
 def pending_result(
     source_intent: dict[str, Any], request_id: str, request_type: str,
     expected_version: int, batch_id: str, submitted_event: dict[str, Any],
     signal: LegendaryResistancePending, rng_log: list[int],
-    gm_uid: str, source_ref: str,
+    gm_uid: str, source_ref: str, *,
+    deferred_resolved: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The response of the original intent: no effects yet, only the window."""
 
     decision = make_pending_decision(
         source_intent, request_id, signal, rng_log, gm_uid,
+        deferred_resolved=deferred_resolved,
     )
     expected = int(expected_version)
     events = [
@@ -270,6 +276,36 @@ def pending_result(
         "source_ref": source_ref,
     }
     return {"ok": True, "event_batch": batch, "pending_decision": decision}
+
+
+def lr_pending_response(
+    source_intent: dict[str, Any], request_id: str, request_type: str,
+    expected_version: int, batch_id: str, submitted_event: dict[str, Any],
+    signal: LegendaryResistancePending, rng_log: list[int],
+    gm_uid: str, source_ref: str, *,
+    events_only: bool = False, defer_ctx: Any = None,
+) -> dict[str, Any] | None:
+    """Build the LR response, or ``None`` when an earlier d20 defer already won."""
+
+    if defer_ctx is not None and defer_ctx.pending_decision is not None:
+        return None
+    deferred_resolved = (
+        deepcopy(defer_ctx.resolved_history)
+        if defer_ctx is not None and defer_ctx.resolved_history
+        else None
+    )
+    result = pending_result(
+        source_intent, request_id, request_type, expected_version, batch_id,
+        submitted_event, signal, rng_log, gm_uid, source_ref,
+        deferred_resolved=deferred_resolved,
+    )
+    if events_only:
+        return {
+            "ok": True,
+            "events": result["event_batch"]["events"],
+            "pending_decision": result["pending_decision"],
+        }
+    return result
 
 
 def finish_legendary_resistance(
@@ -311,7 +347,21 @@ def finish_legendary_resistance(
     ).hexdigest()[:16]
     replay_intent["intent_id"] = f"lr-replay:{digest}"
     replay_intent["expected_version"] = int(shadow_state.get("version", 0) or 0)
-    replay_rng = ReplayRng(rng, list(decision.get("rng_log") or []))
+    replay_rng: Any = ReplayRng(rng, list(decision.get("rng_log") or []))
+    deferred = decision.get("deferred_resolved")
+    if isinstance(deferred, list) and deferred:
+        from .d20_defer import DeferContext, RecordingRng as DeferRecordingRng
+
+        history = [dict(item) for item in deferred if isinstance(item, dict)]
+        if history:
+            defer_ctx = DeferContext("record", deepcopy(replay_intent))
+            defer_ctx.resolved_history = history
+            defer_ctx.resolved_entries = {
+                int(item["seq"]): item for item in history
+            }
+            defer_rng = DeferRecordingRng(replay_rng, context=defer_ctx)
+            defer_ctx.recorder = defer_rng
+            replay_rng = defer_rng
     token = _RULINGS.set(dict(rulings))
     try:
         result = engine.resolve_intent(shadow, replay_intent, replay_rng)

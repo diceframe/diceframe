@@ -186,3 +186,6 @@ def validate_spell_descriptions(bundle: LoadedRulesetBundle) -> None:
             raise SpellDescriptionError(
                 f"spell description overlay must cover every spell; missing {missing[0]!r}"
             )
+    from .adjudications import validate_adjudication_entities
+
+    validate_adjudication_entities(bundle)
