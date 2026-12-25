@@ -168,6 +168,8 @@ def public_player_roll(instance: Any, viewer_uid: str) -> dict | None:
     if not viewer_uid or viewer_uid != instance.gm_uid or not player_roll_waiting(instance):
         return None
     pending = player_roll(instance)
+    if pending is None:
+        return None
     return {"token": pending["token"], "checks": pending["entries"]}
 
 

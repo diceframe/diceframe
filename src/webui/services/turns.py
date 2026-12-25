@@ -1321,10 +1321,10 @@ async def _confirm_player_roll(
         pending = checks.player_roll(instance)
         if (
             not writable
-            or dependencies.get_instance(instance.game_key) is not instance
             or instance.state != GameState.ACTIVE_JUDGMENT
             or not pending
             or pending["token"] != roll_token
+            or dependencies.get_instance(instance.game_key) is not instance
         ):
             return _roll_conflict("player_roll_stale")
         if checks.player_roll_waiting(instance):
