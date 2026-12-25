@@ -346,6 +346,7 @@ export interface RulesetLegendaryActionRow {
   effect_kind?: string
   targets?: RulesetCombatActor[]
   attack_ids?: string[]
+  attack_names?: Record<string, string>
   displacement?: RulesetLegendaryActionDisplacement
   area?: { shape?: string; size_ft?: number }
   max_targets?: number
@@ -353,6 +354,7 @@ export interface RulesetLegendaryActionRow {
   range_ft?: number
   requires_sight?: boolean
   spell?: string
+  name?: string
   spell_ref?: string
   spell_id?: string
   level?: number

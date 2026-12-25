@@ -133,6 +133,7 @@ const spellPlaceable = computed<PlaceableArea | null>(() => {
     origin_mode: row.origin_mode,
     area_aim: aim,
     range_scope: null,
+    actor_id: String(row.actor_id || ''),
   }
 })
 
@@ -177,7 +178,7 @@ const selectedPayload = computed<JsonRecord | null>(() => {
         const raw = distanceInput.value
         if (raw === '' || raw === null || raw === undefined) return null
         const value = Number(raw)
-        if (!Number.isFinite(value) || !Number.isInteger(value) || value === 0) return null
+        if (!Number.isFinite(value) || !Number.isInteger(value)) return null
         payload[row.displacement.kind === 'teleport' ? 'teleport_distance' : 'distance'] = value
       }
     }
@@ -223,7 +224,10 @@ function resetForm(): void {
 }
 
 function attackIdOptions() {
-  return (props.option.attack_ids || []).map(id => ({ value: String(id), label: String(id) }))
+  return (props.option.attack_ids || []).map(id => ({
+    value: String(id),
+    label: String(props.option.attack_names?.[String(id)] || id),
+  }))
 }
 
 function resistOptions() {
@@ -362,7 +366,7 @@ resetForm()
         class="text-[11px] text-[var(--text-muted)]"
         data-testid="legendary-spell"
       >
-        {{ t('combatLegendarySpell') }}: {{ option.spell }}
+        {{ t('combatLegendarySpell') }}: {{ option.name || option.spell }}
       </div>
       <SpellPlacementPanel
         v-model:targets="selectedTargets"

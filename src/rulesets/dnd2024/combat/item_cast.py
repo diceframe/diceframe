@@ -33,7 +33,7 @@ def item_caster_view(
     return view
 
 
-def _tag_cast_provenance(
+def tag_cast_provenance(
     events: list[dict[str, Any]], actor_id: str, cast_fixed: Mapping[str, Any],
 ) -> None:
     """Name the source on the checks an item cast produced.
@@ -124,6 +124,6 @@ def item_cast_events(
         events = settler._spell_events(
             instance, combat, intent, rng, pay_cost=False, cast_fixed=cast_fixed,
         )
-        _tag_cast_provenance(events, actor_id, cast_fixed)
+        tag_cast_provenance(events, actor_id, cast_fixed)
         return events
     return settler._spell_events(instance, combat, intent, rng, pay_cost=False)

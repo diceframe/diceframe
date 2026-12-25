@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
-from .item_cast import _tag_cast_provenance
+from .item_cast import tag_cast_provenance
 from .primitives import CombatIntentError
 from .spellcasting_intent import (
     spellcasting_cast_payload,
@@ -94,6 +94,6 @@ class CombatEnemySpellcastingMixin:
         spell_events = self._spell_events(
             instance, combat, child, rng, pay_cost=False, cast_fixed=cast_fixed,
         )
-        _tag_cast_provenance(spell_events, actor_id, cast_fixed)
+        tag_cast_provenance(spell_events, actor_id, cast_fixed)
         events.extend(spell_events)
         return events

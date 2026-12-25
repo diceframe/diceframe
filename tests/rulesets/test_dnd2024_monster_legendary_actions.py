@@ -1497,6 +1497,48 @@ def test_automatic_legendary_area_spell_skips_instead_of_hitting_an_ally() -> No
     assert len(_of(events, "dnd2024.turn.advanced")) == 1
 
 
+def test_theater_area_spell_option_is_legal_and_available_for_gm() -> None:
+    engine, instance, _ = _instance()
+    _start(engine, instance, [_enemy(options=[_spell_option(
+        option_id="blast", spell="fireball", save_dc=15,
+    )])])
+    _open_window(engine, instance)
+    rows = [
+        row for row in engine.available_intents(instance, "gm")
+        if row.get("type") == "legendary_action"
+    ]
+    row = next(row for row in rows if row["option_id"] == "blast")
+    assert row["available"] is True and row["blocked_reason"] == ""
+    intent = _la_intent(
+        instance, option_id="blast", target_id=None,
+        extra={"target_ids": ["player:gm"]},
+    )
+    assert engine.validate_intent(instance, intent)["ok"] is True
+
+
+def test_legendary_ally_buff_is_offered_to_gm_and_projects_all_sides() -> None:
+    engine, instance, _ = _instance(extra_players=(("ally", "stalwart_guardian", "Mira"),))
+    _start(engine, instance, [
+        _enemy(options=[_spell_option(option_id="bless", spell="bless", save_dc=None)]),
+        _enemy(enemy_id="ogre-1", name="Ogre", options=None, initiative_modifier=-20),
+    ])
+    _open_window(engine, instance)
+    rows = [
+        row for row in engine.available_intents(instance, "gm")
+        if row.get("type") == "legendary_action"
+    ]
+    row = next(row for row in rows if row["option_id"] == "bless")
+    assert row["available"] is True and row["blocked_reason"] == ""
+    assert row["target_side"] == "ally"
+    target_ids = {target["actor_id"] for target in row["targets"]}
+    assert {"enemy:ogre-1", "player:gm"} <= target_ids
+    intent = _la_intent(
+        instance, option_id="bless", target_id=None,
+        extra={"target_ids": ["enemy:dragon-1"]},
+    )
+    assert engine.validate_intent(instance, intent)["ok"] is True
+
+
 def test_legendary_save_action_heroic_window_holds_advance_until_resolved() -> None:
     engine, instance, _ = _instance()
     _start(engine, instance, [_enemy(options=[_save_option()])])

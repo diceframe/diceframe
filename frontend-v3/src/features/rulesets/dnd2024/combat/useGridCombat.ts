@@ -28,6 +28,8 @@ export interface PlaceableArea {
   range_kind?: string
   /** LA-S3: a legendary displacement landing picks one cell, not an area. */
   cell_only?: boolean
+  /** LA-S3: the legendary actor this placement originates from (angle aim). */
+  actor_id?: string
 }
 
 export interface GridCombatOptions {

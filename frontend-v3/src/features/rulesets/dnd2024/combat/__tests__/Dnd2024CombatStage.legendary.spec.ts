@@ -7,8 +7,14 @@ import { i18n } from '@/lib/i18n'
 
 const WINDOW_ID = 'legendary-window:player:gm:0:1'
 const ACTORS = [
-  { actor_id: 'player:gm', name: 'Arden', kind: 'player', side: 'party', hp: 12, max_hp: 12 },
-  { actor_id: 'enemy:dragon-1', name: 'Adult Black Dragon', kind: 'enemy', side: 'enemy', hp: 60, max_hp: 60 },
+  {
+    actor_id: 'player:gm', name: 'Arden', kind: 'player', side: 'party',
+    hp: 12, max_hp: 12, spatial_position: { x: 0, y: 0 },
+  },
+  {
+    actor_id: 'enemy:dragon-1', name: 'Adult Black Dragon', kind: 'enemy', side: 'enemy',
+    hp: 60, max_hp: 60, spatial_position: { x: 2, y: 0 },
+  },
 ]
 
 const GridBoardStub = defineComponent({
@@ -68,7 +74,7 @@ function skipRow() {
     type: 'legendary_action.skip',
     expected_version: 5,
     window_id: WINDOW_ID,
-    label: 'Skip legendary actions',
+    label_key: 'combatLegendarySkip',
   }
 }
 
@@ -177,6 +183,41 @@ describe('Dnd2024CombatStage legendary action window', () => {
       attack_id: 'rend-0',
       target_id: 'player:gm',
       target_cell: { x: 2, y: 3 },
+    })
+  })
+
+  it('still renders the skip control when only the skip row remains', async () => {
+    const wrapper = mountStage([skipRow()])
+    await flushPromises()
+    expect(wrapper.find('[data-testid="legendary-action-window"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="legendary-skip"]').trigger('click')
+    expect(wrapper.emitted('submit')?.at(-1)?.[0]).toEqual({
+      type: 'legendary_action.skip', window_id: WINDOW_ID,
+    })
+  })
+
+  it('aims a turned legendary area spell from the legendary creature token', async () => {
+    const wrapper = mountStage([spellRow({
+      option_id: 'breath', label: 'Cone Breath',
+      mode: 'area', shape: 'cone', origin_mode: 'self', area_aim: 'angle',
+      size_ft: 15, length_ft: 15, width_ft: 15, target_side: 'enemy',
+    })])
+    await flushPromises()
+    await wrapper
+      .find('[data-testid="legendary-option"][data-option-id="breath"]')
+      .trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="combat-spell-place"]').trigger('click')
+    await flushPromises()
+    const board = wrapper.findComponent(GridBoardStub)
+    board.vm.$emit('pick-cell', { x: 2, y: 3 }, false)
+    await flushPromises()
+    await wrapper.find('[data-testid="legendary-submit"]').trigger('click')
+    const payload = wrapper.emitted('submit')?.at(-1)?.[0] as Record<string, unknown>
+    expect(payload).toMatchObject({
+      type: 'legendary_action',
+      option_id: 'breath',
+      direction_deg: 90,
     })
   })
 

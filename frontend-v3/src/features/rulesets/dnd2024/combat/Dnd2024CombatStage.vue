@@ -122,9 +122,13 @@ const { tokens, floaters, portraitForActor } = useCombatHud({
   ownActorId: props.actorId, gameplayRes: () => props.gameplayRes, t,
 })
 const currentToken = computed(() => tokens.value.find(tok => tok.isCurrent) || null)
-const originToken = computed(() => (
-  castOriginId.value ? tokens.value.find(tok => tok.id === castOriginId.value) || null : null
+const legendaryOriginId = computed(() => (
+  legendaryActive.value ? String(legendaryPlaceable.value?.actor_id || '') : ''
 ))
+const originToken = computed(() => {
+  const id = castOriginId.value || legendaryOriginId.value
+  return id ? tokens.value.find(tok => tok.id === id) || null : null
+})
 const isOwnTurn = computed(() => (
   props.isGm
   || currentActorId.value === `player:${props.actorId}`

@@ -158,7 +158,7 @@ describe('LegendaryActionWindow', () => {
       .find(`[data-testid="legendary-blocked"][data-option-id="${optionId}"]`)
       .text()
     expect(reason('tail')).toBe('尚未接入自动结算')
-    expect(reason('bite')).toBe('本窗口内已使用')
+    expect(reason('bite')).toBe('本轮已使用，需等到该生物下回合开始')
     expect(reason('claw')).toBe('剩余次数不足')
     expect(reason('wing')).toBe('当前没有合法目标或落点')
     expect(reason('odd')).toBe('custom_blocker')
@@ -226,6 +226,15 @@ describe('LegendaryActionWindow', () => {
     await flushPromises()
     await submit().trigger('click')
     expect(wrapper.emitted('submit')?.[1]?.[0]).toMatchObject({ teleport_distance: -30 })
+
+    // "up to half its Speed" includes staying put (0 feet).
+    await openOption(wrapper, 'pounce')
+    expect(submit().attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-testid="legendary-distance"]').setValue('0')
+    await flushPromises()
+    expect(submit().attributes('disabled')).toBeUndefined()
+    await submit().trigger('click')
+    expect(wrapper.emitted('submit')?.[2]?.[0]).toMatchObject({ distance: 0 })
   })
 
   it('arms grid cell placement for an attacking displacement and submits target_cell', async () => {

@@ -32,7 +32,7 @@ from .legendary_actions import (
     project_combat_after_events,
     window_settling_event,
 )
-from .item_cast import _tag_cast_provenance
+from .item_cast import tag_cast_provenance
 from .legendary_displacement import (
     combat_after_displacement,
     displacement_event,
@@ -373,7 +373,7 @@ class CombatLegendaryActionResolutionMixin:
         events = self._spell_events(
             instance, combat, child, rng, pay_cost=False, cast_fixed=cast_fixed,
         )
-        _tag_cast_provenance(events, actor_id, cast_fixed)
+        tag_cast_provenance(events, actor_id, cast_fixed)
         return events
 
     def _legendary_action_skip_events(

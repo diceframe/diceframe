@@ -25,7 +25,7 @@ from .legendary_spellcasting import legendary_spellcasting_entry
 from .primitives import SAVE_ACTION_MAX_TARGETS, actor_kind
 
 _SPELL_METADATA_KEYS = (
-    "spell_ref", "spell_id", "level", "slot_level", "casting_time", "range",
+    "name", "spell_ref", "spell_id", "level", "slot_level", "casting_time", "range",
     "mode", "target_side", "target_count", "repeat_targets", "target_scope",
     "shape", "origin_mode", "size_ft", "chosen_subject", "area_anchor",
     "area_aim", "length_ft", "width_ft", "resist_choice",
@@ -48,6 +48,9 @@ def legendary_window_rows(
         exclude=acted,
     )
     enemies = combat.get("enemies") or {}
+    all_targets = [
+        dict(target) for target in engine._all_targets(instance, combat)
+    ]
     rows: list[dict[str, Any]] = []
     for actor_id in candidates:
         kind, raw_id = actor_kind(actor_id)
@@ -91,6 +94,11 @@ def legendary_window_rows(
             if effect_kind == "attack":
                 row["targets"] = targets
                 row["attack_ids"] = list(effect.get("attack_ids") or [])
+                row["attack_names"] = {
+                    str(attack.get("id") or ""): str(attack.get("name") or "")
+                    for attack in actor.get("attacks") or []
+                    if isinstance(attack, Mapping) and attack.get("id")
+                }
                 if isinstance(effect.get("displacement"), Mapping):
                     row["displacement"] = deepcopy(effect["displacement"])
             elif effect_kind == "save_action":
@@ -103,7 +111,9 @@ def legendary_window_rows(
                         row[key] = deepcopy(effect[key])
             elif effect_kind == "spellcasting":
                 row["spell"] = str(effect.get("spell") or "")
-                row["targets"] = targets
+                # Every side is projected; the V3 form filters by target_side,
+                # and an ally-only buff needs its allies in the list.
+                row["targets"] = all_targets
                 metadata = spell_profile_row(
                     engine, actor, effect, legendary_spellcasting_entry(effect),
                 )

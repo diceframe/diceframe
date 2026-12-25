@@ -165,6 +165,24 @@ def _resolve_geometry(
     return factory() if callable(factory) else None
 
 
+def _probe_all_targets(
+    engine: Any, instance: Any, combat: Mapping[str, Any], actor_id: str,
+) -> list[dict[str, Any]]:
+    """Living actors on every side, for human-facing availability probes."""
+
+    rows = [
+        target for target in engine._all_targets(instance, combat)
+        if int(target.get("hp", 0) or 0) > 0
+        and not target.get("is_dead")
+        and "dead" not in (target.get("conditions") or {})
+    ]
+    rows.sort(key=lambda target: (
+        engine._distance(combat, actor_id, str(target["actor_id"])),
+        str(target["actor_id"]),
+    ))
+    return rows
+
+
 def spellcasting_payloads(
     engine: Any, instance: Any, combat: Mapping[str, Any], actor_id: str,
     effect: Mapping[str, Any], profile: Any,
@@ -172,45 +190,63 @@ def spellcasting_payloads(
     *, safe_only: bool = False,
 ) -> list[dict[str, Any]]:
     spell_effect = profile.spell_effect
-    if not isinstance(spell_effect, Mapping) or not spell_has_hostile_output(spell_effect):
+    if not isinstance(spell_effect, Mapping) or profile.shape is None:
+        return []
+    # Hostile-output and already-conditioned filters are automatic-play
+    # heuristics; a human GM's availability probe must still offer buffs and
+    # control spells whose target already carries a condition.
+    if safe_only and not spell_has_hostile_output(spell_effect):
         return []
     shape = profile.shape
-    if shape is None:
-        return []
     if shape.zone is ZoneKind.SETTLED:
-        geometry = _resolve_geometry(engine, geometry)
-        if takes_chosen_targets(spell_effect) or geometry is None or not is_grid(combat):
+        if is_grid(combat) and not takes_chosen_targets(spell_effect):
+            geometry = _resolve_geometry(engine, geometry)
+            if geometry is None:
+                return []
+            hostiles_side, allies_side = geometry["area_sides"](
+                engine._all_targets(instance, combat),
+                actor_side(actor_kind(actor_id)[0]),
+                actor_id,
+            )
+            if safe_only:
+                safe = geometry["safe_area_candidates"](
+                    combat, actor_id, spell_effect, hostiles_side, allies_side,
+                )
+                chosen_iter = geometry["ranked_area_candidates"](
+                    safe, min_hostiles=1,
+                )
+            else:
+                chosen_iter = iter(geometry["area_candidates"](
+                    combat, actor_id, spell_effect, hostiles_side, allies_side,
+                ))
+            return [
+                geometry["placement_fields"](chosen, spell_effect)
+                for chosen in chosen_iter
+            ]
+        if is_grid(combat):
+            # Grid placed-area spells with chosen subjects need both geometry
+            # and named targets; they remain outside this probe for now.
             return []
-        hostiles_side, allies_side = geometry["area_sides"](
-            engine._all_targets(instance, combat),
-            actor_side(actor_kind(actor_id)[0]),
-            actor_id,
-        )
-        if safe_only:
-            safe = geometry["safe_area_candidates"](
-                combat, actor_id, spell_effect, hostiles_side, allies_side,
-            )
-            chosen_iter = geometry["ranked_area_candidates"](
-                safe, min_hostiles=1,
-            )
-        else:
-            chosen_iter = iter(geometry["area_candidates"](
-                combat, actor_id, spell_effect, hostiles_side, allies_side,
-            ))
-        return [
-            geometry["placement_fields"](chosen, spell_effect)
-            for chosen in chosen_iter
-        ]
-    if shape.zone is not None:
+        # Theater has no placed origin: a settled area spell is validated as
+        # its named targets, exactly as the manual form submits it.
+    elif shape.zone is not None:
         return []
+    scope = str(
+        effect.get("target_scope") or profile.entry.get("target_scope") or ""
+    )
+    if scope == "self":
+        return [{}]
     conditions = (
         set() if spell_deals_damage(spell_effect)
         else spell_conditions(spell_effect)
     )
+    candidate_targets = (
+        targets if safe_only else _probe_all_targets(engine, instance, combat, actor_id)
+    )
     payloads: list[dict[str, Any]] = []
-    for target in targets:
+    for target in candidate_targets:
         target_id = str(target["actor_id"])
-        if conditions:
+        if safe_only and conditions:
             target_conditions = engine._actor_view(
                 instance, combat, target_id,
             ).get("conditions") or {}

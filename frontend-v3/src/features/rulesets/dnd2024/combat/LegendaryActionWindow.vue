@@ -88,7 +88,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    v-if="isGm && groups.length"
+    v-if="isGm && (groups.length || skipRow)"
     class="rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-3 space-y-2.5"
     data-testid="legendary-action-window"
   >
