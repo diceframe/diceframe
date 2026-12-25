@@ -128,15 +128,16 @@ def item_cast_events(
         # 不新增 intent 键分支（fitness 的 intent_switch 只看字面量下标）。
         intent = {**intent, "slot_level": declared}
     override = spell_effect or None
+    call: dict[str, Any] = {"pay_cost": False}
     if cast_fixed:
         # 只在声明了固定数值时才把新关键字传给 ``_spell_events``：没有
         # ``cast_fixed`` 的施放与引入本片之前调用形状完全一致。
-        events = settler._spell_events(
-            instance, combat, intent, rng, pay_cost=False, cast_fixed=cast_fixed,
-            spell_effect=override,
-        )
+        call["cast_fixed"] = cast_fixed
+    if any(key in entry for key in ("no_concentration", "duration")):
+        # 同理：只有条目真的改写了效果（去专注 / 改时长）时才传覆盖形状；
+        # 纯 ``self_only`` 条目与目录同形，不传时读目录即可。
+        call["spell_effect"] = override
+    events = settler._spell_events(instance, combat, intent, rng, **call)
+    if cast_fixed:
         _tag_cast_provenance(events, actor_id, cast_fixed)
-        return events
-    return settler._spell_events(
-        instance, combat, intent, rng, pay_cost=False, spell_effect=override,
-    )
+    return events
