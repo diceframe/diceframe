@@ -414,7 +414,13 @@ class CombatAvailabilityMixin:
         if isinstance(legendary_window, dict):
             if not viewer_is_gm:
                 return communication
-            if str(legendary_window.get("phase") or "choosing") != "choosing":
+            if (
+                str(legendary_window.get("phase") or "choosing") != "choosing"
+                or any(
+                    not self._is_heroic_transfer_decision(item)
+                    for item in (combat.get("pending_decisions") or [])
+                )
+            ):
                 return [*communication, *gm_end_combat]
             return [
                 *communication,

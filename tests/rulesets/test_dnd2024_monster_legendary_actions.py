@@ -1168,3 +1168,303 @@ def test_entry_pending_decision_pauses_the_attack_until_resolved(monkeypatch) ->
     updated = _of(events, "dnd2024.legendary_window.updated")
     assert updated and updated[-1]["phase"] == "settling"
     assert updated[-1]["resume"]["kind"] == "attack_after_move"
+
+
+def _grant_heroic_inspiration(
+    instance: GameInstance, uid: str, *, source: str = "heroic_warrior",
+) -> None:
+    sheet = copy.deepcopy(instance.get_character_sheet(uid))
+    sheet["ruleset_character"]["heroic_inspiration"] = {
+        "granted": True,
+        "source": source,
+    }
+    instance.set_character_sheet(uid, sheet)
+
+
+def _poison_rend(*, dc: int = 18, extra_riders: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return {
+        "id": "rend-0",
+        "name": "Venomous Rend",
+        "attack_bonus": 10,
+        "damage": [{"dice": "1d4", "type": "slashing"}],
+        "range": 5,
+        "riders": [
+            {
+                "kind": "condition",
+                "condition": "poisoned",
+                "save": {"ability": "con", "dc": dc},
+                "duration": "target_turn_end",
+            },
+            *(extra_riders or []),
+        ],
+    }
+
+
+@pytest.mark.parametrize("option", ["decline", "spend"])
+def test_legendary_attack_d20_defer_hides_window_and_completes_on_decision(
+    option: str,
+) -> None:
+    engine, instance, _ = _instance(
+        extra_players=(("ally", "stalwart_guardian", "Mira"),),
+    )
+    _start(
+        engine, instance,
+        [_enemy(attacks=[_poison_rend(dc=16)], options=[_lash()], uses=3)],
+        positions={"gm": 0, "ally": 5},
+    )
+    _grant_heroic_inspiration(instance, "ally")
+    _open_window(engine, instance)
+    hp_before = engine._actor_view(instance, _state(instance), "player:ally")["hp"]
+
+    # Attack roll 18 hits, damage roll 3, CON save roll 2 fails -> opens deferred check_window.
+    paused = _events(
+        engine, instance,
+        _la_intent(instance, target_id="player:ally"),
+        Rng([18, 3, 2]),
+    )
+    pending = _of(paused, "dnd2024.decision.pending")
+    assert len(pending) == 1
+    decision = pending[0]
+    assert decision["kind"] == "check_window"
+    assert decision["surface"] == "saving_throw"
+    assert decision["assigned_to"] == "ally"
+    assert _state(instance)["legendary_window"]["phase"] == "choosing"
+    assert _state(instance)["legendary_actions"]["enemy:dragon-1"]["uses_left"] == 3
+
+    # While a blocking check_window is pending, GM must not see legendary options or skip.
+    gm_rows = engine.available_intents(instance, "gm")
+    assert not [
+        row for row in gm_rows
+        if row.get("type") in {"legendary_action", "legendary_action.skip"}
+    ]
+    ally_rows = engine.available_intents(instance, "ally")
+    assert any(
+        row.get("type") == "decision.resolve"
+        and any(
+            item.get("decision_id") == decision["decision_id"]
+            for item in (row.get("decisions") or [])
+        )
+        for row in ally_rows
+    )
+
+    version = int(ruleset_runtime.state(instance)["version"])
+    resolved = _events(
+        engine, instance,
+        {
+            "intent_id": f"resolve-hi-{option}",
+            "type": "decision.resolve",
+            "expected_version": version,
+            "submitted_by": "ally",
+            "decision_id": decision["decision_id"],
+            "option": option,
+        },
+        Rng([20] if option == "spend" else []),
+    )
+    assert len(_of(resolved, "dnd2024.legendary_action.used")) == 1
+    assert len(_of(resolved, "dnd2024.legendary_window.closed")) == 1
+    assert len(_of(resolved, "dnd2024.turn.advanced")) == 1
+    assert not _of(resolved, "dnd2024.legendary_window.updated")
+    combat = _state(instance)
+    assert combat.get("legendary_window") is None
+    assert combat.get("pending_decisions") == []
+    assert combat["legendary_actions"]["enemy:dragon-1"]["uses_left"] == 2
+    ally_after = engine._actor_view(instance, combat, "player:ally")
+    assert ally_after["hp"] == hp_before - 3
+    hi_flag = instance.get_character_sheet("ally")["ruleset_character"]["heroic_inspiration"]
+    if option == "decline":
+        assert "poisoned" in ally_after["conditions"]
+        assert hi_flag["granted"] is True
+    else:
+        save_check = next(
+            event for event in _of(resolved, "check.resolved")
+            if event.get("kind") == "saving_throw"
+        )
+        assert save_check["natural"] == 20 and save_check["success"] is True
+        assert "poisoned" not in ally_after["conditions"]
+        assert hi_flag["granted"] is False
+
+
+def test_legendary_pounce_double_d20_defer_replays_cleanly_without_double_spend() -> None:
+    engine, instance, _ = _instance(
+        extra_players=(("ally", "stalwart_guardian", "Mira"),),
+    )
+    attack = _poison_rend(
+        dc=16,
+        extra_riders=[{
+            "kind": "condition",
+            "condition": "frightened",
+            "save": {"ability": "wis", "dc": 16},
+            "duration": "target_turn_end",
+        }],
+    )
+    _start(
+        engine, instance,
+        [_enemy(
+            position=15,
+            attacks=[attack],
+            options=[_pounce(provokes=False)],
+            uses=3,
+        )],
+        positions={"gm": 0, "ally": 5},
+    )
+    _grant_heroic_inspiration(instance, "ally")
+    _open_window(engine, instance)
+
+    # Pounce moves -10ft into reach, attack hits (18, dmg 4), 1st save fails (2) -> defer #1.
+    first_pause = _events(
+        engine, instance,
+        _la_intent(
+            instance, option_id="pounce", target_id="player:ally",
+            extra={"distance": -10},
+        ),
+        Rng([18, 4, 2]),
+    )
+    first_decision = _of(first_pause, "dnd2024.decision.pending")[0]
+    assert first_decision["kind"] == "check_window"
+    assert _state(instance)["legendary_actions"]["enemy:dragon-1"]["uses_left"] == 3
+
+    # Declining save #1 replays the pounce (must not stall after move), hits save #2 (3) -> defer #2.
+    version = int(ruleset_runtime.state(instance)["version"])
+    second_pause = _events(
+        engine, instance,
+        {
+            "intent_id": "resolve-hi-1",
+            "type": "decision.resolve",
+            "expected_version": version,
+            "submitted_by": "ally",
+            "decision_id": first_decision["decision_id"],
+            "option": "decline",
+        },
+        Rng([3]),
+    )
+    second_decision = _of(second_pause, "dnd2024.decision.pending")[0]
+    assert second_decision["kind"] == "check_window"
+    assert not _of(second_pause, "dnd2024.legendary_action.used")
+    assert _state(instance)["legendary_actions"]["enemy:dragon-1"]["uses_left"] == 3
+    assert _state(instance)["legendary_window"]["phase"] == "choosing"
+
+    # Spending Heroic Inspiration on save #2 rerolls 20 -> completes once without double spend.
+    version = int(ruleset_runtime.state(instance)["version"])
+    finished = _events(
+        engine, instance,
+        {
+            "intent_id": "resolve-hi-2",
+            "type": "decision.resolve",
+            "expected_version": version,
+            "submitted_by": "ally",
+            "decision_id": second_decision["decision_id"],
+            "option": "spend",
+        },
+        Rng([20]),
+    )
+    assert len(_of(finished, "dnd2024.legendary_action.used")) == 1
+    assert len(_of(finished, "dnd2024.legendary_window.closed")) == 1
+    assert len(_of(finished, "dnd2024.turn.advanced")) == 1
+    combat = _state(instance)
+    assert combat.get("legendary_window") is None
+    assert combat.get("pending_decisions") == []
+    assert combat["legendary_actions"]["enemy:dragon-1"]["uses_left"] == 2
+    assert combat["positions"]["enemy:dragon-1"] == 5
+    ally_after = engine._actor_view(instance, combat, "player:ally")
+    assert "poisoned" in ally_after["conditions"]
+    assert "frightened" not in ally_after["conditions"]
+
+
+def test_heroic_transfer_decision_does_not_block_or_stall_legendary_action() -> None:
+    from src.rulesets.dnd2024.combat.heroic_windows import HEROIC_TRANSFER_DECISION
+
+    engine, instance, _ = _instance(
+        extra_players=(("ally", "stalwart_guardian", "Mira"),),
+    )
+    _start(
+        engine, instance,
+        [_enemy(options=[_lash(), _pounce(provokes=True)], uses=3)],
+        positions={"gm": 0, "ally": 5},
+    )
+    transfer_decision = {
+        "decision_id": "heroic-transfer:test-1",
+        "kind": HEROIC_TRANSFER_DECISION,
+        "owner_id": "ally",
+        "assigned_to": "ally",
+        "eligible_target_ids": ["gm"],
+        "options": ["gm", "decline"],
+        "source": "species:human:resourceful",
+    }
+    _state(instance)["pending_decisions"].append(dict(transfer_decision))
+    _open_window(engine, instance)
+
+    # Non-blocking transfer must not hide legendary window actions from GM.
+    gm_rows = engine.available_intents(instance, "gm")
+    assert any(row.get("type") == "legendary_action" for row in gm_rows)
+    assert any(row.get("type") == "legendary_action.skip" for row in gm_rows)
+
+    events = _events(
+        engine, instance,
+        _la_intent(instance, option_id="lash", target_id="player:ally"),
+        Rng([18, 2]),
+    )
+    assert not _of(events, "dnd2024.legendary_window.updated")
+    assert len(_of(events, "dnd2024.legendary_window.closed")) == 1
+    assert len(_of(events, "dnd2024.turn.advanced")) == 1
+    combat = _state(instance)
+    assert combat.get("legendary_window") is None
+    assert [
+        item["decision_id"] for item in combat.get("pending_decisions", [])
+    ] == ["heroic-transfer:test-1"]
+
+
+def test_heroic_transfer_decision_does_not_stall_oa_settling_resume() -> None:
+    from src.rulesets.dnd2024.combat.heroic_windows import HEROIC_TRANSFER_DECISION
+
+    engine, instance, _ = _instance(
+        extra_players=(("ally", "stalwart_guardian", "Mira"),),
+    )
+    _start(
+        engine, instance,
+        [_enemy(position=5, options=[_pounce(provokes=True)], uses=3)],
+        positions={"gm": 0, "ally": 15},
+    )
+    _state(instance)["pending_decisions"].append({
+        "decision_id": "heroic-transfer:test-2",
+        "kind": HEROIC_TRANSFER_DECISION,
+        "owner_id": "ally",
+        "assigned_to": "ally",
+        "eligible_target_ids": ["gm"],
+        "options": ["gm", "decline"],
+        "source": "species:human:resourceful",
+    })
+    _open_window(engine, instance)
+
+    # Moving away from player:gm toward player:ally triggers an OA while transfer is pending.
+    paused = _events(
+        engine, instance,
+        _la_intent(
+            instance, option_id="pounce", target_id="player:ally",
+            extra={"distance": 10},
+        ),
+        Rng([18, 2]),
+    )
+    oa = _of(paused, "dnd2024.decision.pending")[0]
+    assert oa["kind"] == "opportunity_attack"
+    assert _state(instance)["legendary_window"]["phase"] == "settling"
+
+    version = int(ruleset_runtime.state(instance)["version"])
+    resumed = _events(
+        engine, instance,
+        {
+            "intent_id": "resolve-oa-with-transfer",
+            "type": "decision.resolve",
+            "expected_version": version,
+            "submitted_by": "gm",
+            "decision_id": oa["decision_id"],
+            "option": "decline",
+        },
+        Rng([18, 3]),
+    )
+    assert len(_of(resumed, "dnd2024.legendary_window.closed")) == 1
+    assert len(_of(resumed, "dnd2024.turn.advanced")) == 1
+    combat = _state(instance)
+    assert combat.get("legendary_window") is None
+    assert [
+        item["decision_id"] for item in combat.get("pending_decisions", [])
+    ] == ["heroic-transfer:test-2"]

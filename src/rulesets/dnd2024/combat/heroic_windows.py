@@ -38,6 +38,7 @@ from .activation_effects import activation_effect_events
 from .effect_items import ORDER_APPLICATION, normalize_outcome_row, render_effect
 from .item_cast import item_cast_events
 from .primitives import (
+    HEROIC_TRANSFER_DECISION,
     CombatIntentError,
     actor_kind as _actor_kind,
     canonical as _canonical,
@@ -51,7 +52,6 @@ from .reaction_spells import attack_is_ranged
 from .visibility import public_pending_decisions
 from ..surprise import surprise_event
 
-HEROIC_TRANSFER_DECISION = "heroic_inspiration_transfer"
 #: Pending-decision kind written by releases before Heroic Inspiration was
 #: narrowed to D20 Tests.  Old saves can still carry one.
 LEGACY_HEROIC_REROLL_DECISION = "heroic_inspiration_reroll"

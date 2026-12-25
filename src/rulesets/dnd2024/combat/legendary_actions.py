@@ -20,6 +20,7 @@ from .check_modes import condition_flags
 from .legendary_action_probe import legendary_option_legal, probe_targets
 from .obscurement import zone_speed_halved
 from .primitives import (
+    HEROIC_TRANSFER_DECISION,
     PROJECTED_ACTORS_KEY,
     CombatIntentError,
     actor_kind,
@@ -234,11 +235,15 @@ def legendary_window_open_events(
 def pending_decisions_after(
     combat: Mapping[str, Any], events: Iterable[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Pending decisions left after ``events`` (existing minus cleared plus new)."""
+    """Blocking pending decisions left after ``events`` (existing minus cleared plus new)."""
 
     pending: dict[str, dict[str, Any]] = {}
     for row in combat.get("pending_decisions") or []:
-        if isinstance(row, Mapping) and row.get("decision_id"):
+        if (
+            isinstance(row, Mapping)
+            and row.get("decision_id")
+            and str(row.get("kind") or "") != HEROIC_TRANSFER_DECISION
+        ):
             pending[str(row["decision_id"])] = dict(row)
     for event in events:
         etype = event.get("type")
@@ -246,6 +251,8 @@ def pending_decisions_after(
         if etype == "dnd2024.decision.cleared":
             pending.pop(decision_id, None)
         elif etype == "dnd2024.decision.pending":
+            if str(event.get("kind") or "") == HEROIC_TRANSFER_DECISION:
+                continue
             pending[decision_id] = dict(event)
     return list(pending.values())
 
