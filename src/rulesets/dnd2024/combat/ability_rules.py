@@ -49,6 +49,18 @@ RULE_CASCADE_LIMIT = 8
 _RULE_LEDGER_KEY = "ability_rules"
 
 
+def _bloodied(actor: dict[str, Any]) -> bool:
+    """S0-MM13: the Bloodied rule (``1 <= hp <= max_hp // 2``)."""
+
+    hp = actor.get("hp")
+    maximum = actor.get("max_hp")
+    if isinstance(hp, bool) or not isinstance(hp, int):
+        return False
+    if isinstance(maximum, bool) or not isinstance(maximum, int):
+        return False
+    return maximum > 0 and 1 <= hp <= maximum // 2
+
+
 class AbilityRuleContext:
     """Per-resolution working copy of what rules already spent or changed.
 
@@ -111,7 +123,7 @@ class CombatAbilityRulesMixin:
 
     def _passive_attack_sources(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
-        target: dict[str, Any],
+        target: dict[str, Any], *, melee: bool = False,
     ) -> list[dict[str, Any]]:
         """Attack-roll sources from passive ``when.roll == "attack"`` rules.
 
@@ -130,8 +142,13 @@ class CombatAbilityRulesMixin:
             bool(self._ally_within(instance, combat, actor, target, 5))
             if attack_rules else False
         )
+        bloodied = bool(attack_rules) and _bloodied(actor)
         sources: list[dict[str, Any]] = []
-        context = {"roll": "attack", "requires": {"ally_within_5ft": ally}}
+        context = {
+            "roll": "attack",
+            "attack_kind": "melee" if melee else "ranged",
+            "requires": {"ally_within_5ft": ally, "bloodied": bloodied},
+        }
         for rule in attack_rules:
             mode = _modifier_roll_mode(rule)
             if mode is None or not evaluator.match(rule, context):
@@ -145,7 +162,11 @@ class CombatAbilityRulesMixin:
         """Saving-throw sources from passive ``when.roll == "save"`` rules."""
 
         sources: list[dict[str, Any]] = []
-        context = {"roll": "save", "against_spell": bool(against_spell)}
+        context = {
+            "roll": "save",
+            "against_spell": bool(against_spell),
+            "requires": {"bloodied": _bloodied(actor)},
+        }
         for rule in trigger_rules(actor, "passive"):
             when = rule.get("when")
             if not isinstance(when, dict) or when.get("roll") != "save":

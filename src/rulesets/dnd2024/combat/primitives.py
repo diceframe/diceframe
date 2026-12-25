@@ -835,17 +835,50 @@ TRAIT_IDS = frozenset({
     "spider_climb", "water_breathing", "flyby", "amorphous",
     # S0-MM10C：群体可以与他人共享格子，双方都行。
     "swarm",
-    # S0-MM11A：只声明、不结算的特质（见 ``PASSIVE_TRAITS``）。
+    # S0-MM11A / S0-MM13：只声明、不结算的特质（见 ``PASSIVE_TRAITS``）。
     "hold_breath", "illumination", "sunlight_sensitivity", "web_walker",
+    # S0-MM13：地形/移动/体型。
+    "tunneler", "standing_leap", "running_leap", "jumper", "beast_of_burden",
+    "earth_glide", "air_form", "fire_form", "compression", "ice_walk",
+    "limited_amphibiousness", "siege_monster", "water_susceptibility",
+    # S0-MM13：感官/社交/背景。
+    "speak_with_beasts_and_plants", "sense_magic", "training",
+    "shielded_mind", "telepathic_bond", "treasure_sense", "iron_scent",
+    "draconic_origin", "confer_fire_resistance", "ethereal_sight",
+    "shark_telepathy", "vampiric_connection", "mimicry", "soul_bag",
+    "vampire_weakness", "troll_spawn",
+    # S0-MM13：变形/复原说明（发生在战斗账本之外）。
+    "immutable_form", "diabolical_restoration", "demonic_restoration",
+    "eldritch_restoration", "exalted_restoration", "elemental_restoration",
+    "fiendish_restoration", "hellish_restoration",
 })
-#: S0-MM11A：**引擎不结算**的特质。它们是 stat block 上的事实（能憋气多久、
-#: 发光、日光下劣势、无视蛛网），但都需要我们还没有的环境模型——光照、水深、
-#: 开口尺寸。收进来是为了让数据完整、让叙述有素材，不是为了假装它们生效。
+#: S0-MM11A / S0-MM13：**引擎不结算**的特质。它们是 stat block 上的事实（能憋气
+#: 多久、发光、日光下劣势、无视蛛网、钻地/窄缝/跳跃距离、感官与背景、变形与
+#: 复原说明），但都需要我们还没有的环境/巢穴/生前模型。收进来是为了让数据完整、
+#: 让叙述有素材，不是为了假装它们生效。
 #:
-#: 将来做环境模型时，把这些 id 从这里移走并接上机制；`passive_traits()` 是
-#: 那份待办的机器可读清单，别靠人记。
+#: 将来做这些模型时，把对应 id 从这里移走并接上机制；`passive_traits()` 是那份
+#: 待办的机器可读清单，别靠人记。
+#:
+#: 其中下面这几个在战斗里**有可观察效果**（变形免疫、穿格/进入他人空间、
+#: 火焰形态、吸血鬼弱点），目前只作声明记录、引擎不结算；它们与普通背景类
+#: 被动特质分开标记，避免把"声明了"误读成"已结算"：
+UNSETTLED_PASSIVE_TRAITS = frozenset({
+    "immutable_form", "air_form", "fire_form", "vampire_weakness",
+})
 PASSIVE_TRAITS = frozenset({
     "hold_breath", "illumination", "sunlight_sensitivity", "web_walker",
+    "tunneler", "standing_leap", "running_leap", "jumper", "beast_of_burden",
+    "earth_glide", "air_form", "fire_form", "compression", "ice_walk",
+    "limited_amphibiousness", "siege_monster", "water_susceptibility",
+    "speak_with_beasts_and_plants", "sense_magic", "training",
+    "shielded_mind", "telepathic_bond", "treasure_sense", "iron_scent",
+    "draconic_origin", "confer_fire_resistance", "ethereal_sight",
+    "shark_telepathy", "vampiric_connection", "mimicry", "soul_bag",
+    "vampire_weakness", "troll_spawn",
+    "immutable_form", "diabolical_restoration", "demonic_restoration",
+    "eldritch_restoration", "exalted_restoration", "elemental_restoration",
+    "fiendish_restoration", "hellish_restoration",
 })
 
 
@@ -884,6 +917,43 @@ TRAIT_PARAMS: dict[str, frozenset[str]] = {
     "illumination": frozenset(),
     "sunlight_sensitivity": frozenset(),
     "web_walker": frozenset(),
+    "tunneler": frozenset(),
+    "standing_leap": frozenset(),
+    "running_leap": frozenset(),
+    "jumper": frozenset(),
+    "beast_of_burden": frozenset(),
+    "earth_glide": frozenset(),
+    "air_form": frozenset(),
+    "fire_form": frozenset(),
+    "compression": frozenset(),
+    "ice_walk": frozenset(),
+    "limited_amphibiousness": frozenset(),
+    "siege_monster": frozenset(),
+    "water_susceptibility": frozenset(),
+    "speak_with_beasts_and_plants": frozenset(),
+    "sense_magic": frozenset(),
+    "training": frozenset(),
+    "shielded_mind": frozenset(),
+    "telepathic_bond": frozenset(),
+    "treasure_sense": frozenset(),
+    "iron_scent": frozenset(),
+    "draconic_origin": frozenset(),
+    "confer_fire_resistance": frozenset(),
+    "ethereal_sight": frozenset(),
+    "shark_telepathy": frozenset(),
+    "vampiric_connection": frozenset(),
+    "mimicry": frozenset(),
+    "soul_bag": frozenset(),
+    "vampire_weakness": frozenset(),
+    "troll_spawn": frozenset(),
+    "immutable_form": frozenset(),
+    "diabolical_restoration": frozenset(),
+    "demonic_restoration": frozenset(),
+    "eldritch_restoration": frozenset(),
+    "exalted_restoration": frozenset(),
+    "elemental_restoration": frozenset(),
+    "fiendish_restoration": frozenset(),
+    "hellish_restoration": frozenset(),
 }
 # 传奇抗性的默认次数：SRD 的"3/日（巢穴 4/日）"取前一条；巢穴次数作为
 # 印刷事实保留在 params.lair_per_day，但引擎尚无巢穴模式，结算只用 per_day。

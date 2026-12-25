@@ -1448,10 +1448,30 @@ def map_actions(
     return ordered
 
 
-#: S0-MM11A：只声明不结算的特质。与 `combat/primitives.PASSIVE_TRAITS` 同一份
-#: 名单——导入器是独立脚本、不 import 规则集代码，所以这里重复一份，并用测试
-#: 把两者铐住。
-PASSIVE_TRAITS = frozenset({"hold_breath", "illumination", "sunlight_sensitivity", "web_walker"})
+#: S0-MM11A / S0-MM13：只声明不结算的特质。与
+#: `combat/primitives.PASSIVE_TRAITS` 同一份名单——导入器是独立脚本、不 import
+#: 规则集代码，所以这里重复一份，并用测试把两者铐住。
+#: 战斗里可观察、但引擎目前只声明不结算的子集，与 combat/primitives.py 同步。
+UNSETTLED_PASSIVE_TRAITS = frozenset({
+    "immutable_form", "air_form", "fire_form", "vampire_weakness",
+})
+PASSIVE_TRAITS = frozenset({
+    "hold_breath", "illumination", "sunlight_sensitivity", "web_walker",
+    # S0-MM13：地形/移动/体型。
+    "tunneler", "standing_leap", "running_leap", "jumper", "beast_of_burden",
+    "earth_glide", "air_form", "fire_form", "compression", "ice_walk",
+    "limited_amphibiousness", "siege_monster", "water_susceptibility",
+    # S0-MM13：感官/社交/背景。
+    "speak_with_beasts_and_plants", "sense_magic", "training",
+    "shielded_mind", "telepathic_bond", "treasure_sense", "iron_scent",
+    "draconic_origin", "confer_fire_resistance", "ethereal_sight",
+    "shark_telepathy", "vampiric_connection", "mimicry", "soul_bag",
+    "vampire_weakness", "troll_spawn",
+    # S0-MM13：变形/复原说明。
+    "immutable_form", "diabolical_restoration", "demonic_restoration",
+    "eldritch_restoration", "exalted_restoration", "elemental_restoration",
+    "fiendish_restoration", "hellish_restoration",
+})
 
 
 def _put_text(row: dict, field: str, value: object) -> None:
@@ -1485,6 +1505,44 @@ _TRAIT_IDS = {
     "illumination": "illumination",
     # S0-MM11A：只声明不结算的四个特质。
     "hold breath": "hold_breath",
+    # S0-MM13：37 个只声明不结算的特质（印刷名小写后精确匹配）。
+    "tunneler": "tunneler",
+    "standing leap": "standing_leap",
+    "running leap": "running_leap",
+    "jumper": "jumper",
+    "beast of burden": "beast_of_burden",
+    "earth glide": "earth_glide",
+    "air form": "air_form",
+    "fire form": "fire_form",
+    "compression": "compression",
+    "ice walk": "ice_walk",
+    "limited amphibiousness": "limited_amphibiousness",
+    "siege monster": "siege_monster",
+    "water susceptibility": "water_susceptibility",
+    "speak with beasts and plants": "speak_with_beasts_and_plants",
+    "sense magic": "sense_magic",
+    "training": "training",
+    "shielded mind": "shielded_mind",
+    "telepathic bond": "telepathic_bond",
+    "treasure sense": "treasure_sense",
+    "iron scent": "iron_scent",
+    "draconic origin": "draconic_origin",
+    "confer fire resistance": "confer_fire_resistance",
+    "ethereal sight": "ethereal_sight",
+    "shark telepathy": "shark_telepathy",
+    "vampiric connection": "vampiric_connection",
+    "mimicry": "mimicry",
+    "soul bag": "soul_bag",
+    "vampire weakness": "vampire_weakness",
+    "troll spawn": "troll_spawn",
+    "immutable form": "immutable_form",
+    "diabolical restoration": "diabolical_restoration",
+    "demonic restoration": "demonic_restoration",
+    "eldritch restoration": "eldritch_restoration",
+    "exalted restoration": "exalted_restoration",
+    "elemental restoration": "elemental_restoration",
+    "fiendish restoration": "fiendish_restoration",
+    "hellish restoration": "hellish_restoration",
 }
 _LEGENDARY_USES_RE = re.compile(r"\((?P<count>\d)/(?:Day|day)")
 _LEGENDARY_LAIR_USES_RE = re.compile(
@@ -1538,6 +1596,141 @@ def map_reactions(actions: list[dict]) -> list[dict]:
         _put_text(reaction_row, "description", action.get("desc"))
         produced.append(reaction_row)
     return produced
+
+
+#: S0-MM13：CR≤5 特质缺口里能落到既有 `ability_rules` 契约的几条。这些特质不进
+#: `traits[]`/闭集，而是从印刷原文解析成自定义规则行（带 name/text，无 trait_id），
+#: 展示走 `custom_traits`。解析不完整一律返回 []，留给缺口账本继续记着。
+_TRAIT_DAMAGE_TYPES = frozenset({
+    "acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic",
+    "piercing", "poison", "psychic", "radiant", "slashing", "thunder",
+})
+_AGILE_TEXT_RE = re.compile(
+    r"^The .+? doesn't provoke (?:an? )?Opportunity Attacks? when it moves out "
+    r"of an enemy's reach\.$",
+)
+_DEATH_BURST_RE = re.compile(
+    r"^The .+? explodes when it dies\. "
+    r"(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
+    r"Saving Throw: DC (?P<dc>\d+), each creature in a (?P<radius>\d+)-foot "
+    r"Emanation originating from the .+?\. "
+    r"Failure: \d+ \((?P<dice>\d+d\d+)\) (?P<damage_type>[A-Za-z]+) damage\. "
+    r"Success: Half damage\.$",
+)
+_UNDEAD_FORTITUDE_RE = re.compile(
+    r"^If damage reduces the .+? to 0 Hit Points, it makes a "
+    r"(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
+    r"saving throw \(DC (?P<base>\d+) plus the damage taken\) unless the damage "
+    r"is (?P<excluded>[A-Za-z]+) or from a Critical Hit\. On a successful save, "
+    r"the .+? drops to 1 Hit Point instead\.$",
+)
+_BLOODIED_FURY_RE = re.compile(
+    r"^(?:While Bloodied, the .+? has Advantage on (?:(?:melee|ranged) )?attack "
+    r"rolls\.|The .+? has Advantage on (?:(?:melee|ranged) )?attack rolls while "
+    r"it is Bloodied\.)$",
+)
+_BLOODIED_FRENZY_RE = re.compile(
+    r"^(?:While Bloodied, the .+? has Advantage on attack rolls and saving "
+    r"throws\.|The .+? has Advantage on attack rolls and saving throws while it "
+    r"is Bloodied\.)$",
+)
+
+
+def parse_trait_ability_rules(trait: dict) -> list[dict]:
+    """S0-MM13: turn the supported prose traits into ``ability_rules`` rows."""
+
+    name = str(trait.get("name") or "").strip()
+    desc = str(trait.get("desc") or "").strip()
+    key = name.lower()
+    if not desc:
+        return []
+    if key == "agile":
+        if _AGILE_TEXT_RE.fullmatch(desc) is None:
+            return []
+        return [{
+            "id": "agile", "name": name, "text": desc, "trigger": "passive",
+            "effects": [{"modifier": {"opportunity_attacks": "none"}}],
+        }]
+    if key == "death burst":
+        matched = _DEATH_BURST_RE.fullmatch(desc)
+        if matched is None:
+            return []
+        ability = _ABILITIES.get(matched.group("ability").lower())
+        dc = int(matched.group("dc"))
+        radius = int(matched.group("radius"))
+        damage_type = matched.group("damage_type").lower()
+        if (
+            ability is None
+            or not 1 <= dc <= 30
+            or not 5 <= radius <= 30
+            or damage_type not in _TRAIT_DAMAGE_TYPES
+        ):
+            return []
+        return [{
+            "id": "death_burst", "name": name, "text": desc,
+            "trigger": "on_death", "targets": {"within_ft": radius},
+            "effects": [{
+                "gate": {"save": {"ability": ability, "dc": dc}},
+                "damage": {
+                    "dice": matched.group("dice"), "type": damage_type,
+                    "half_on_success": True,
+                },
+            }],
+        }]
+    if key == "undead fortitude":
+        matched = _UNDEAD_FORTITUDE_RE.fullmatch(desc)
+        if matched is None:
+            return []
+        ability = _ABILITIES.get(matched.group("ability").lower())
+        excluded = matched.group("excluded").lower()
+        base = int(matched.group("base"))
+        if (
+            ability is None
+            or excluded not in _TRAIT_DAMAGE_TYPES
+            or not 0 <= base <= 30
+        ):
+            return []
+        return [{
+            "id": "undead_fortitude", "name": name, "text": desc,
+            "trigger": "on_reduced_to_0",
+            "when": {
+                "damage_type_not": [excluded], "not_from_critical": True,
+            },
+            "effects": [{
+                "gate": {"save": {"ability": ability, "dc": {
+                    "base": base, "plus_damage_taken": True,
+                }}},
+                "revive": {},
+            }],
+        }]
+    if key == "bloodied fury":
+        if _BLOODIED_FURY_RE.fullmatch(desc) is None:
+            return []
+        when = {"roll": "attack", "requires": ["bloodied"]}
+        lowered = desc.lower()
+        if "melee attack rolls" in lowered:
+            when["attack_kind"] = "melee"
+        elif "ranged attack rolls" in lowered:
+            when["attack_kind"] = "ranged"
+        return [{
+            "id": "bloodied_fury", "name": name, "text": desc,
+            "trigger": "passive",
+            "when": when,
+            "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+        }]
+    if key == "bloodied frenzy":
+        if _BLOODIED_FRENZY_RE.fullmatch(desc) is None:
+            return []
+        return [
+            {
+                "id": f"bloodied_frenzy_{surface}", "name": name, "text": desc,
+                "trigger": "passive",
+                "when": {"roll": roll, "requires": ["bloodied"]},
+                "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+            }
+            for surface, roll in (("attack", "attack"), ("save", "save"))
+        ]
+    return []
 
 
 def map_traits(record_traits: list[dict]) -> list[dict]:
@@ -1973,6 +2166,11 @@ def map_record(record: dict) -> dict:
     languages = list(dict.fromkeys(languages))
     defenses = record.get("resistances_and_immunities") or {}
     attacks = map_attacks(record.get("actions") or [])
+    record_traits = record.get("traits") or []
+    trait_rules = [
+        rule for trait in record_traits
+        for rule in parse_trait_ability_rules(trait)
+    ]
     legendary_actions = parse_legendary_actions(record, attacks)
     legendary_fields: dict = {}
     if legendary_actions:
@@ -2015,7 +2213,8 @@ def map_record(record: dict) -> dict:
         "condition_immunities": condition_immunities(defenses),
         "attacks": attacks,
         "actions": map_actions(record.get("actions") or [], attacks),
-        "traits": map_traits(record.get("traits") or []),
+        "traits": map_traits(record_traits),
+        **({"ability_rules": trait_rules} if trait_rules else {}),
         **({"reactions": map_reactions(record.get("actions") or [])}
            if map_reactions(record.get("actions") or []) else {}),
         **legendary_fields,
@@ -2580,6 +2779,8 @@ def unmapped(record: dict) -> list[str]:
     for trait in record.get("traits") or []:
         mapped = map_traits([trait])
         if not mapped:
+            if parse_trait_ability_rules(trait):
+                continue
             dropped.append(str(trait.get("name") or ""))
             continue
         if str(mapped[0].get("id") or "") == "hold_breath" and not mapped[0].get("params"):

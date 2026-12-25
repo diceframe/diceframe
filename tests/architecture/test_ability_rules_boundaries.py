@@ -85,6 +85,18 @@ _FROZEN_TRAIT_IDS = frozenset({
     "magic_resistance", "amphibious", "legendary_resistance", "pack_tactics",
     "spider_climb", "water_breathing", "flyby", "amorphous", "swarm",
     "hold_breath", "illumination", "sunlight_sensitivity", "web_walker",
+    # S0-MM13：37 个只声明不结算的特质。
+    "tunneler", "standing_leap", "running_leap", "jumper", "beast_of_burden",
+    "earth_glide", "air_form", "fire_form", "compression", "ice_walk",
+    "limited_amphibiousness", "siege_monster", "water_susceptibility",
+    "speak_with_beasts_and_plants", "sense_magic", "training",
+    "shielded_mind", "telepathic_bond", "treasure_sense", "iron_scent",
+    "draconic_origin", "confer_fire_resistance", "ethereal_sight",
+    "shark_telepathy", "vampiric_connection", "mimicry", "soul_bag",
+    "vampire_weakness", "troll_spawn",
+    "immutable_form", "diabolical_restoration", "demonic_restoration",
+    "eldritch_restoration", "exalted_restoration", "elemental_restoration",
+    "fiendish_restoration", "hellish_restoration",
 })
 
 _LEGACY_BRANCH_FILES = (

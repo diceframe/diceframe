@@ -26,7 +26,7 @@
 <!-- trigger-matrix:start -->
 | trigger | when 字段 | targets |
 |---|---|---|
-| `passive` | `against`, `requires`, `roll` | 禁止 |
+| `passive` | `against`, `attack_kind`, `requires`, `roll` | 禁止 |
 | `on_hit` | `attack_kind` | `self`, `target` |
 | `on_damaged` | `damage_type_in`, `melee_only`, `source_within_ft` | `self`, `source` |
 | `on_reduced_to_0` | `damage_type_not`, `not_from_critical` | `self` |
@@ -34,7 +34,7 @@
 | `on_turn_start` | （无） | `self` |
 <!-- trigger-matrix:end -->
 
-- `passive`：常驻事实与条件掷骰来源；`when` 可选 `{"roll": "attack", "requires": ["ally_within_5ft"]}` 或 `{"roll": "save", "against": "spell"}`；无 `when` 时才贡献静态事实（抗性、感官、速度、AC、条件免疫、借机免疫）。
+- `passive`：常驻事实与条件掷骰来源；`when` 可选 `{"roll": "attack", "requires": ["ally_within_5ft"]}`（攻击掷骰可附带 `attack_kind`：`melee` / `ranged` / `any`）或 `{"roll": "save", "against": "spell"}`；无 `when` 时才贡献静态事实（抗性、感官、速度、AC、条件免疫、借机免疫）。
 - `on_hit`：怪物武器命中并完成该次伤害结算后触发；`when.attack_kind` 取 `melee` / `ranged` / `any`；缺省目标 `target`。
 - `on_damaged`：受伤后仍存活且实际失去 HP > 0 时触发；`when.damage_type_in`（伤害类型列表）、`melee_only`（bool）、`source_within_ft`（5..120）；缺省目标 `source`。
 - `on_reduced_to_0`：HP 将被降到 0 前拦截；只允许单条 effect item，必须含 `revive: {}`，可带 `gate.save`（静态 DC 1..30 或动态 `{"base": 0..30, "plus_damage_taken": true}`）；豁免**成功**则 HP 置 1（反向保住）；`when.damage_type_not` / `when.not_from_critical`。

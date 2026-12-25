@@ -56,11 +56,11 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     """CR 0–1 across all types, then CR 2+ without a single gap."""
 
     entries = list(catalog.all())
-    # 135 只 CR 0–1（S0-MM2 的全部）+ 40 只 CR 2–4
-    # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10B/MM10C/MM11A + MC-S0 的 druid）
-    # + 6 只 CR 5（S0-MM7/MM8a/MM8f/MM11A）。
+    # 135 只 CR 0–1（S0-MM2 的全部）+ 48 只 CR 2–4
+    # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10B/MM10C/MM11A + MC-S0 的 druid
+    # + S0-MM13 的 6 只）+ 9 只 CR 5（S0-MM7/MM8a/MM8f/MM11A + S0-MM13 的 3 只）。
     # 只收零缺口的条目。
-    assert len(entries) == 183
+    assert len(entries) == 192
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
@@ -68,8 +68,9 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
         # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
-        "giant-crocodile", "giant-shark", "gladiator", "hill-giant",
-        "triceratops", "werebear",
+        # S0-MM13：Air Elemental / Earth Elemental / Xorn 只剩被动声明或规则行。
+        "air-elemental", "earth-elemental", "giant-crocodile", "giant-shark",
+        "gladiator", "hill-giant", "triceratops", "werebear", "xorn",
     }, five
     kinds = {entry["creature_type"] for entry in entries}
     assert {"beast", "humanoid", "undead", "fiend", "dragon"} <= kinds
@@ -86,7 +87,11 @@ def test_the_gap_tables_name_what_each_entry_is_missing(catalog) -> None:
     skipped = catalog.skipped()
     assert incomplete and skipped
     # 已入库的洞：CR 0–1 里有名字的、带一次小能力的条目。
-    assert any("Bloodied Fury" in reasons for reasons in incomplete.values())
+    assert incomplete["dust-mephit"] == ["Blinding Breath"]
+    # S0-MM13：Bloodied Fury 已由规则行兑现，不再记在已入库的缺口里。
+    assert not any(
+        "Bloodied Fury" in reasons for reasons in incomplete.values()
+    )
     # MC-S0 之后主 Spellcasting 不再记缺口；带其它缺口的 CR 2+ 施法者仍未入库。
     assert not any(
         "Spellcasting" in reasons
@@ -173,8 +178,8 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
     """
 
-    assert len(catalog.find(cr_max="5")) == 183
-    assert len(catalog.find(cr_max="4")) == 177
+    assert len(catalog.find(cr_max="5")) == 192
+    assert len(catalog.find(cr_max="4")) == 183
     by_id = {entry["id"]: entry for entry in catalog.all()}
     for monster_id in ("giant-shark", "hill-giant", "triceratops"):
         entry = by_id[monster_id]
@@ -258,7 +263,7 @@ def test_s0mm8b_the_defence_column_is_carried_through(catalog) -> None:
         entry["id"]: entry["condition_immunities"]
         for entry in catalog.all() if entry.get("condition_immunities")
     }
-    assert len(immune) == 22
+    assert len(immune) == 26
     assert immune["ghoul"] == ["charmed", "exhaustion", "poisoned"]
     # 收的只能是 15 个标准条件码；"cannot be surprised" 这类不是条件。
     canonical = {

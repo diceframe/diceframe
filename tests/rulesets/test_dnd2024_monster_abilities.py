@@ -117,13 +117,20 @@ def test_migrated_trait_id_rules() -> None:
 
 @pytest.mark.parametrize(("when", "needle"), [
     ({}, "when must be a non-empty object"),
-    ({"roll": "attack"}, "attack roll requires exactly roll and requires"),
+    ({"roll": "attack"}, "attack roll requires roll, requires and optional attack_kind"),
     ({"roll": "attack", "requires": []}, "requires must be a non-empty list"),
     ({"roll": "attack", "requires": ["flanked"]}, "requires has unknown condition"),
+    ({"roll": "attack", "requires": ["bloodied"], "attack_kind": "spell"}, "attack_kind is invalid"),
+    ({"roll": "save"}, "save roll requires against or requires"),
     ({"roll": "save", "against": "weapon"}, "against is invalid"),
-    ({"roll": "save", "against": "spell", "requires": ["ally_within_5ft"]}, "requires exactly roll and against"),
+    ({"roll": "save", "against": []}, "against is invalid"),
+    ({"roll": "save", "requires": ["ally_within_5ft"]}, "unknown condition: ally_within_5ft"),
+    ({"roll": "save", "requires": []}, "requires must be a non-empty list"),
+    ({"roll": "save", "requires": ["ally_within_5ft", "ally_within_5ft"]}, "repeats an entry"),
+    ({"roll": "save", "requires": ["flanked"]}, "requires has unknown condition"),
+    ({"roll": "save", "against": "spell", "extra": 1}, "unknown field(s)"),
     ({"roll": "skill"}, "roll is invalid"),
-    ({"roll": "attack", "requires": ["ally_within_5ft"], "against": "spell"}, "attack roll requires exactly roll and requires"),
+    ({"roll": "attack", "requires": ["ally_within_5ft"], "against": "spell"}, "attack roll requires roll, requires and optional attack_kind"),
 ])
 def test_passive_when_shapes(when: dict, needle: str) -> None:
     _reject({"ability_rules": [_passive(
@@ -144,10 +151,69 @@ def test_s1_enabled_passive_when_shapes_pass() -> None:
             when={"roll": "save", "against": "spell"},
         ),
         _passive(
+            [{"modifier": {"roll": {"mode": "advantage"}}}],
+            id="bloodied_fury",
+            when={"roll": "attack", "requires": ["bloodied"]},
+        ),
+        _passive(
+            [{"modifier": {"roll": {"mode": "advantage"}}}],
+            id="bloodied_frenzy_save",
+            when={"roll": "save", "requires": ["bloodied"]},
+        ),
+        _passive(
+            [{"modifier": {"roll": {"mode": "advantage"}}}],
+            id="warded_bloodied_save",
+            when={"roll": "save", "against": "spell", "requires": ["bloodied"]},
+        ),
+        _passive(
             [{"modifier": {"opportunity_attacks": "none"}}],
             id="flyer",
         ),
     ]})
+
+
+def test_bloodied_requires_is_evaluated_per_roll_and_fails_closed() -> None:
+    from src.rulesets.dnd2024.abilities import evaluator
+
+    def rule(when: dict) -> dict:
+        return {
+            "id": "bloodied", "name": "Bloodied", "text": "When bloodied.",
+            "trigger": "passive", "when": when,
+            "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+        }
+
+    attack = rule({"roll": "attack", "requires": ["bloodied"]})
+    save = rule({"roll": "save", "requires": ["bloodied"]})
+    both = rule({
+        "roll": "save", "against": "spell", "requires": ["bloodied"],
+    })
+
+    assert evaluator.match(attack, {
+        "roll": "attack", "requires": {"bloodied": True},
+    })
+    assert not evaluator.match(attack, {
+        "roll": "attack", "requires": {"bloodied": False},
+    })
+    # Missing fact must be false, never guessed from a missing key.
+    assert not evaluator.match(attack, {"roll": "attack", "requires": {}})
+    assert not evaluator.match(attack, {"roll": "attack"})
+
+    assert evaluator.match(save, {
+        "roll": "save", "requires": {"bloodied": True},
+    })
+    assert not evaluator.match(save, {
+        "roll": "save", "requires": {"bloodied": False},
+    })
+    assert not evaluator.match(save, {"roll": "save", "against_spell": True})
+
+    assert evaluator.match(both, {
+        "roll": "save", "against_spell": True,
+        "requires": {"bloodied": True},
+    })
+    assert not evaluator.match(both, {
+        "roll": "save", "against_spell": False,
+        "requires": {"bloodied": True},
+    })
 
 
 @pytest.mark.parametrize(("rule", "needle"), [
@@ -768,3 +834,63 @@ def test_s2_enabled_table_defensive_reduced_to_0_checks() -> None:
         ], "when": {"attack_kind": "melee"}},
         "when has field not enabled: attack_kind",
     )
+
+def test_bloodied_predicate_boundaries() -> None:
+    from src.rulesets.dnd2024.combat.ability_rules import _bloodied
+
+    assert _bloodied({"hp": 20, "max_hp": 40}) is True
+    assert _bloodied({"hp": 1, "max_hp": 2}) is True
+    assert _bloodied({"hp": 1, "max_hp": 3}) is True
+    assert _bloodied({"hp": 21, "max_hp": 40}) is False
+    assert _bloodied({"hp": 40, "max_hp": 40}) is False
+    assert _bloodied({"hp": 0, "max_hp": 40}) is False
+    assert _bloodied({"hp": -1, "max_hp": 40}) is False
+    assert _bloodied({"hp": 1, "max_hp": 1}) is False
+    assert _bloodied({"hp": True, "max_hp": 40}) is False
+    assert _bloodied({"hp": 5}) is False
+    assert _bloodied({}) is False
+
+
+def test_passive_attack_kind_filters_melee_and_ranged_rolls() -> None:
+    from src.rulesets.dnd2024.abilities import evaluator
+
+    rule = {
+        "trigger": "passive",
+        "when": {
+            "roll": "attack", "attack_kind": "melee", "requires": ["bloodied"],
+        },
+        "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+    }
+    context = {
+        "roll": "attack", "attack_kind": "melee",
+        "requires": {"bloodied": True},
+    }
+    assert evaluator.match(rule, context) is True
+    assert evaluator.match(rule, {**context, "attack_kind": "ranged"}) is False
+    assert evaluator.match(rule, {**context, "requires": {"bloodied": False}}) is False
+
+    any_rule = _passive(
+        [{"modifier": {"roll": {"mode": "advantage"}}}],
+        when={
+            "roll": "attack", "attack_kind": "any", "requires": ["bloodied"],
+        },
+    )
+    _check({"ability_rules": [any_rule]})
+    assert evaluator.match(any_rule, context) is True
+    assert evaluator.match(any_rule, {**context, "attack_kind": "ranged"}) is True
+    assert evaluator.match(any_rule, {**context, "requires": {"bloodied": False}}) is False
+    assert evaluator.match(any_rule, {"roll": "save", "requires": {"bloodied": True}}) is False
+    assert evaluator.match(any_rule, {**context, "attack_kind": None}) is False
+    assert evaluator.match(any_rule, {**context, "attack_kind": "spell"}) is False
+
+
+def test_unsettled_combat_passives_are_an_explicit_subset() -> None:
+    from src.rulesets.dnd2024.combat.primitives import (
+        PASSIVE_TRAITS,
+        UNSETTLED_PASSIVE_TRAITS,
+    )
+
+    assert UNSETTLED_PASSIVE_TRAITS <= PASSIVE_TRAITS
+    assert UNSETTLED_PASSIVE_TRAITS == frozenset({
+        "immutable_form", "air_form", "fire_form", "vampire_weakness",
+    })

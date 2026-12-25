@@ -327,6 +327,8 @@ def test_the_catalog_traits_all_load_and_are_known() -> None:
         for trait in entry.get("traits") or []:
             counts[trait["id"]] = counts.get(trait["id"], 0) + 1
     # 十三个闭集 id 里，CR 0-1 覆盖到十二个（没有传奇生物在这一段）。
+    # S0-MM13 起这一档还带着新增的被动声明闭集（只声明不结算）与自定义能力
+    # 规则行不在 traits[] 里计数；这里只快照 CR 0–1 的 trait id 分布。
     assert counts == {
         "pack_tactics": 14, "water_breathing": 7, "amphibious": 6,
         "magic_resistance": 6, "flyby": 6, "spider_climb": 6, "amorphous": 2,
@@ -334,4 +336,10 @@ def test_the_catalog_traits_all_load_and_are_known() -> None:
         # S0-MM11A：只声明不结算的四个，CR 0–1 这一段各覆盖到几只。
         "web_walker": 2, "sunlight_sensitivity": 2, "illumination": 1,
         "hold_breath": 1,
+        # S0-MM13：CR 0–1 覆盖到的新增被动声明特质。
+        "beast_of_burden": 1, "compression": 1, "hellish_restoration": 1,
+        "iron_scent": 1, "jumper": 1, "limited_amphibiousness": 1,
+        "mimicry": 1, "running_leap": 1, "shark_telepathy": 1,
+        "speak_with_beasts_and_plants": 1, "standing_leap": 3,
+        "telepathic_bond": 1, "training": 1, "troll_spawn": 1,
     }

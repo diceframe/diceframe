@@ -492,6 +492,15 @@ def test_rider_durations_match_the_engine() -> None:
     assert IMP.RIDER_DURATIONS == RIDER_DURATIONS
 
 
+def test_unsettled_passive_traits_match_the_engine() -> None:
+    """导入器与引擎两处 UNSETTLED_PASSIVE_TRAITS 闭集必须保持一致。"""
+
+    from src.rulesets.dnd2024.combat.primitives import UNSETTLED_PASSIVE_TRAITS
+
+    assert IMP.UNSETTLED_PASSIVE_TRAITS == UNSETTLED_PASSIVE_TRAITS
+    assert IMP.UNSETTLED_PASSIVE_TRAITS <= IMP.PASSIVE_TRAITS
+
+
 def test_s0mm8b_condition_immunities_keep_only_canonical_codes() -> None:
     """防御栏原样进目录，但只收 15 个条件码。"""
 
@@ -1555,6 +1564,275 @@ def test_spellcasting_is_mapped_for_gaps_and_other_named_casts_stay_gaps() -> No
     assert IMP.DEFAULT_CR_MAX == 5.0
     assert IMP.CR_MAX == 5.0
 
+# ---------------------------------------------------------------------------
+# S0-MM13: CR<=5 traits — passive closed set and generated ability_rules
+# ---------------------------------------------------------------------------
+
+_PASSIVE_TRAIT_NAMES = {
+    "tunneler": "Tunneler",
+    "standing_leap": "Standing Leap",
+    "running_leap": "Running Leap",
+    "jumper": "Jumper",
+    "beast_of_burden": "Beast of Burden",
+    "earth_glide": "Earth Glide",
+    "air_form": "Air Form",
+    "fire_form": "Fire Form",
+    "compression": "Compression",
+    "ice_walk": "Ice Walk",
+    "limited_amphibiousness": "Limited Amphibiousness",
+    "siege_monster": "Siege Monster",
+    "water_susceptibility": "Water Susceptibility",
+    "speak_with_beasts_and_plants": "Speak with Beasts and Plants",
+    "sense_magic": "Sense Magic",
+    "training": "Training",
+    "shielded_mind": "Shielded Mind",
+    "telepathic_bond": "Telepathic Bond",
+    "treasure_sense": "Treasure Sense",
+    "iron_scent": "Iron Scent",
+    "draconic_origin": "Draconic Origin",
+    "confer_fire_resistance": "Confer Fire Resistance",
+    "ethereal_sight": "Ethereal Sight",
+    "shark_telepathy": "Shark Telepathy",
+    "vampiric_connection": "Vampiric Connection",
+    "mimicry": "Mimicry",
+    "soul_bag": "Soul Bag",
+    "vampire_weakness": "Vampire Weakness",
+    "troll_spawn": "Troll Spawn",
+    "immutable_form": "Immutable Form",
+    "diabolical_restoration": "Diabolical Restoration",
+    "demonic_restoration": "Demonic Restoration",
+    "eldritch_restoration": "Eldritch Restoration",
+    "exalted_restoration": "Exalted Restoration",
+    "elemental_restoration": "Elemental Restoration",
+    "fiendish_restoration": "Fiendish Restoration",
+    "hellish_restoration": "Hellish Restoration",
+}
+
+
+@pytest.mark.parametrize(("trait_id", "printed"), sorted(_PASSIVE_TRAIT_NAMES.items()))
+def test_the_passive_trait_set_is_recognized_by_printed_name(
+    trait_id: str, printed: str,
+) -> None:
+    assert IMP._TRAIT_IDS[printed.lower()] == trait_id
+    assert trait_id in IMP.PASSIVE_TRAITS
+    assert IMP.map_traits([{"name": printed}]) == [{
+        "id": trait_id, "name": printed, "settles": False,
+    }]
+
+
+def _trait(name: str, desc: str) -> dict:
+    return {"name": name, "desc": desc}
+
+
+def test_agile_maps_singular_and_plural_wording_and_fails_closed() -> None:
+    for text in (
+        "The deer doesn't provoke an Opportunity Attack when it moves out of "
+        "an enemy's reach.",
+        "The rat doesn't provoke Opportunity Attacks when it moves out of an "
+        "enemy's reach.",
+    ):
+        assert IMP.parse_trait_ability_rules(_trait("Agile", text)) == [{
+            "id": "agile", "name": "Agile", "text": text, "trigger": "passive",
+            "effects": [{"modifier": {"opportunity_attacks": "none"}}],
+        }]
+    broken = "The deer doesn't provoke Opportunity Attacks."
+    assert IMP.parse_trait_ability_rules(_trait("Agile", broken)) == []
+    assert IMP.unmapped(_record(traits=[_trait("Agile", broken)])) == ["Agile"]
+
+
+_DEATH_BURST_TEXT = (
+    "The mephit explodes when it dies. {ability} Saving Throw: DC {dc}, each "
+    "creature in a {radius}-foot Emanation originating from the mephit. "
+    "Failure: {average} ({dice}) {damage_type} damage. Success: Half damage."
+)
+
+
+@pytest.mark.parametrize(
+    ("ability", "dc", "radius", "average", "dice", "damage_type", "expected"),
+    [
+        ("Dexterity", 10, 5, 5, "2d4", "Bludgeoning", ("dex", 10, 5, "2d4", "bludgeoning")),
+        ("Constitution", 10, 5, 5, "2d4", "Cold", ("con", 10, 5, "2d4", "cold")),
+        ("Dexterity", 11, 5, 7, "2d6", "Fire", ("dex", 11, 5, "2d6", "fire")),
+        ("Dexterity", 10, 5, 5, "2d4", "Fire", ("dex", 10, 5, "2d4", "fire")),
+        ("Dexterity", 11, 10, 7, "2d6", "Fire", ("dex", 11, 10, "2d6", "fire")),
+    ],
+)
+def test_death_burst_reads_every_printed_field(
+    ability: str, dc: int, radius: int, average: int, dice: str,
+    damage_type: str, expected: tuple,
+) -> None:
+    text = _DEATH_BURST_TEXT.format(
+        ability=ability, dc=dc, radius=radius, average=average, dice=dice,
+        damage_type=damage_type,
+    )
+    save_ability, expected_dc, expected_radius, expected_dice, expected_type = expected
+    assert IMP.parse_trait_ability_rules(_trait("Death Burst", text)) == [{
+        "id": "death_burst", "name": "Death Burst", "text": text,
+        "trigger": "on_death", "targets": {"within_ft": expected_radius},
+        "effects": [{
+            "gate": {"save": {"ability": save_ability, "dc": expected_dc}},
+            "damage": {
+                "dice": expected_dice, "type": expected_type,
+                "half_on_success": True,
+            },
+        }],
+    }]
+
+
+@pytest.mark.parametrize("text", [
+    # Missing the Success half: not the closed Death Burst shape.
+    "The mephit explodes when it dies. Dexterity Saving Throw: DC 10, each "
+    "creature in a 5-foot Emanation originating from the mephit. Failure: "
+    "5 (2d4) Bludgeoning damage.",
+    # Unknown ability.
+    "The mephit explodes when it dies. Luck Saving Throw: DC 10, each "
+    "creature in a 5-foot Emanation originating from the mephit. Failure: "
+    "5 (2d4) Bludgeoning damage. Success: Half damage.",
+    # Radius outside the ability_rules contract.
+    "The mephit explodes when it dies. Dexterity Saving Throw: DC 10, each "
+    "creature in a 2-foot Emanation originating from the mephit. Failure: "
+    "5 (2d4) Bludgeoning damage. Success: Half damage.",
+    # Unknown damage type.
+    "The mephit explodes when it dies. Dexterity Saving Throw: DC 10, each "
+    "creature in a 5-foot Emanation originating from the mephit. Failure: "
+    "5 (2d4) Sonic damage. Success: Half damage.",
+])
+def test_death_burst_leaves_a_gap_when_any_field_is_unreadable(text: str) -> None:
+    assert IMP.parse_trait_ability_rules(_trait("Death Burst", text)) == []
+    assert IMP.unmapped(
+        _record(traits=[_trait("Death Burst", text)]),
+    ) == ["Death Burst"]
+
+
+def test_undead_fortitude_reads_the_dynamic_dc_and_exclusions() -> None:
+    text = (
+        "If damage reduces the zombie to 0 Hit Points, it makes a Constitution "
+        "saving throw (DC 5 plus the damage taken) unless the damage is Radiant "
+        "or from a Critical Hit. On a successful save, the zombie drops to 1 "
+        "Hit Point instead."
+    )
+    assert IMP.parse_trait_ability_rules(_trait("Undead Fortitude", text)) == [{
+        "id": "undead_fortitude", "name": "Undead Fortitude", "text": text,
+        "trigger": "on_reduced_to_0",
+        "when": {"damage_type_not": ["radiant"], "not_from_critical": True},
+        "effects": [{
+            "gate": {"save": {
+                "ability": "con",
+                "dc": {"base": 5, "plus_damage_taken": True},
+            }},
+            "revive": {},
+        }],
+    }]
+    broken = text.replace("unless the damage is Radiant or from a Critical Hit. ", "")
+    assert IMP.parse_trait_ability_rules(_trait("Undead Fortitude", broken)) == []
+    assert IMP.unmapped(_record(traits=[_trait("Undead Fortitude", broken)])) == [
+        "Undead Fortitude",
+    ]
+
+
+def test_bloodied_fury_reads_both_wordings_and_fails_closed() -> None:
+    cases = (
+        (
+            "While Bloodied, the boar has Advantage on attack rolls.",
+            {"roll": "attack", "requires": ["bloodied"]},
+        ),
+        (
+            "The boar has Advantage on melee attack rolls while it is Bloodied.",
+            {"roll": "attack", "attack_kind": "melee", "requires": ["bloodied"]},
+        ),
+        (
+            "While Bloodied, the archer has Advantage on ranged attack rolls.",
+            {"roll": "attack", "attack_kind": "ranged", "requires": ["bloodied"]},
+        ),
+    )
+    for text, when in cases:
+        assert IMP.parse_trait_ability_rules(_trait("Bloodied Fury", text)) == [{
+            "id": "bloodied_fury", "name": "Bloodied Fury", "text": text,
+            "trigger": "passive",
+            "when": when,
+            "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+        }]
+    # Frenzy wording grants saves too and must not be read as Fury.
+    frenzy_text = (
+        "While Bloodied, the berserker has Advantage on attack rolls and "
+        "saving throws."
+    )
+    assert IMP.parse_trait_ability_rules(_trait("Bloodied Fury", frenzy_text)) == []
+
+
+def test_bloodied_frenzy_expands_to_attack_and_save_passives() -> None:
+    text = (
+        "While Bloodied, the berserker has Advantage on attack rolls and "
+        "saving throws."
+    )
+    rules = IMP.parse_trait_ability_rules(_trait("Bloodied Frenzy", text))
+    assert [rule["id"] for rule in rules] == [
+        "bloodied_frenzy_attack", "bloodied_frenzy_save",
+    ]
+    assert [rule["when"] for rule in rules] == [
+        {"roll": "attack", "requires": ["bloodied"]},
+        {"roll": "save", "requires": ["bloodied"]},
+    ]
+    for rule in rules:
+        assert rule["name"] == "Bloodied Frenzy"
+        assert rule["text"] == text
+        assert rule["trigger"] == "passive"
+        assert rule["effects"] == [
+            {"modifier": {"roll": {"mode": "advantage"}}},
+        ]
+    assert IMP.parse_trait_ability_rules(
+        _trait("Bloodied Frenzy", "While Bloodied, the berserker is angry."),
+    ) == []
+
+
+def test_generated_trait_rules_are_written_to_ability_rules_not_traits() -> None:
+    record = _record(traits=[
+        _trait("Agile", "The deer doesn't provoke an Attack of Opportunity."),
+        _trait("Bloodied Fury", "While Bloodied, the boar has Advantage on attack rolls."),
+        _trait("Jumper", "The cat's jump distance uses Dexterity."),
+    ])
+    assert IMP.unmapped(record) == ["Agile"]
+    entry = IMP.map_record(record)
+    assert [row["id"] for row in entry["traits"]] == ["jumper"]
+    assert [rule["id"] for rule in entry["ability_rules"]] == ["bloodied_fury"]
+    assert "ability_rules" not in IMP.map_record(_record())
+
+
+def test_generated_trait_rules_pass_the_ability_rule_contract() -> None:
+    from src.rulesets.dnd2024.abilities.schema import validate_ability_rules
+    from src.rulesets.dnd2024.character.primitives import DAMAGE_TYPES
+    from src.rulesets.dnd2024.combat.effect_items import validate_effect_item
+    from src.rulesets.dnd2024.combat.primitives import validate_statblock_text
+
+    traits = [
+        _trait("Agile", "The deer doesn't provoke an Opportunity Attack when "
+                       "it moves out of an enemy's reach."),
+        _trait("Death Burst", _DEATH_BURST_TEXT.format(
+            ability="Dexterity", dc=10, radius=5, average=5, dice="2d4",
+            damage_type="Bludgeoning",
+        )),
+        _trait("Undead Fortitude", (
+            "If damage reduces the zombie to 0 Hit Points, it makes a "
+            "Constitution saving throw (DC 5 plus the damage taken) unless "
+            "the damage is Radiant or from a Critical Hit. On a successful "
+            "save, the zombie drops to 1 Hit Point instead."
+        )),
+        _trait("Bloodied Fury", "While Bloodied, the boar has Advantage on attack rolls."),
+        _trait("Bloodied Frenzy", (
+            "While Bloodied, the berserker has Advantage on attack rolls and "
+            "saving throws."
+        )),
+    ]
+    entry = IMP.map_record(_record(traits=traits))
+    assert [rule["id"] for rule in entry["ability_rules"]] == [
+        "agile", "death_burst", "undead_fortitude", "bloodied_fury",
+        "bloodied_frenzy_attack", "bloodied_frenzy_save",
+    ]
+    validate_ability_rules(
+        entry, validate_effect=validate_effect_item,
+        validate_text=validate_statblock_text, damage_types=DAMAGE_TYPES,
+        label="probe",
+    )
 
 # ---------------------------------------------------------------------------
 # 传奇动作（LA-S0）：30 只/82 条/41 锁元数据与闭集 effect
