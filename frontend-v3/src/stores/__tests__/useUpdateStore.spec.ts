@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   uiBundleApplyStaged: vi.fn(),
   updateCheck: vi.fn(),
   updateStatus: vi.fn(),
+  updateDownload: vi.fn(),
   updateApply: vi.fn(),
   updateRollback: vi.fn(),
   updateHealth: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('@/api/endpoints', () => ({
     uiBundleApplyStaged: mocks.uiBundleApplyStaged,
     updateCheck: mocks.updateCheck,
     updateStatus: mocks.updateStatus,
+    updateDownload: mocks.updateDownload,
     updateApply: mocks.updateApply,
     updateRollback: mocks.updateRollback,
     updateHealth: mocks.updateHealth,
@@ -91,6 +93,49 @@ describe('useUpdateStore silent UI hot-update', () => {
     expect(store.uiHasLocalConflict).toBe(true)
     expect(store.shouldShowPrompt).toBe(true)
     expect(store.uiAppliedNeedsReload).toBe(false)
+  })
+
+  it('silently downloads core app updates when auto-update is enabled and local UI is clean', async () => {
+    mocks.updateCheck.mockResolvedValue({
+      ok: true,
+      update_available: true,
+      current_version: '5.0.0',
+      latest_version: '5.1.0',
+    })
+    mocks.updateStatus.mockResolvedValue({
+      state: 'idle',
+      current_version: '5.0.0',
+      self_update: { supported: true, mode: 'portable' },
+    })
+    mocks.updateDownload.mockResolvedValue({ ok: true })
+
+    const store = useUpdateStore()
+    store.setAutoUpdateEnabled(true)
+    await store.checkAppUpdate(false)
+
+    expect(mocks.updateDownload).toHaveBeenCalledWith('portable')
+    expect(store.shouldShowPrompt).toBe(false)
+  })
+
+  it('prompts instead of silent download when auto-update is turned off', async () => {
+    mocks.updateCheck.mockResolvedValue({
+      ok: true,
+      update_available: true,
+      current_version: '5.0.0',
+      latest_version: '5.1.0',
+    })
+    mocks.updateStatus.mockResolvedValue({
+      state: 'idle',
+      current_version: '5.0.0',
+      self_update: { supported: true, mode: 'portable' },
+    })
+
+    const store = useUpdateStore()
+    store.setAutoUpdateEnabled(false)
+    await store.checkAppUpdate(false)
+
+    expect(mocks.updateDownload).not.toHaveBeenCalled()
+    expect(store.shouldShowPrompt).toBe(true)
   })
 })
 

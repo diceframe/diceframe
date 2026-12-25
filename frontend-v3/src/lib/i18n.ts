@@ -6,6 +6,8 @@ export {
   hasStoredLocaleChoice,
   markLocaleChosen,
   normalizeLocale,
+  resolveNarrativeIndent,
   useAppLocale,
   type AppLocale,
+  type LocaleOption,
 } from '@/i18n'

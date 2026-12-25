@@ -19,6 +19,7 @@ from src.engine.language import localized_text, normalize_language
 from src.engine.health import record_health_event
 from src.engine.modules import narrative_quality_metrics
 from src.engine.world.read import project_visible_state
+from src.knowledge.spoiler_guard import SPOILER_ISSUE_PREFIX, detect_spoiler_leaks
 from src.rulesets.contracts import NarrativeStatePolicyRuntime
 
 logger = logging.getLogger("trpg")
@@ -126,10 +127,20 @@ def quality_repair_instruction(language: str, issues: Iterable[str]) -> str:
 
     # 问题码本身是稳定契约；只有中文提示为它附上可读标签。
     labels = _SEMANTIC_ISSUE_LABELS if str(language or "").lower().startswith("zh") else {}
-    issue_lines = "\n".join(
-        f"- {labels.get(issue, issue)}"
-        for issue in list(issues)[:8]
-    )
+    formatted_issues: list[str] = []
+    for issue in list(issues)[:8]:
+        if issue.startswith(SPOILER_ISSUE_PREFIX):
+            leaked = issue[len(SPOILER_ISSUE_PREFIX):]
+            formatted_issues.append(localized_text(language, {
+                "en": f"Premature spoiler leak: do not reveal the sealed GM secret term `{leaked}` yet; rewrite with surface clues only.",
+                "zh-CN": f"提前剧透了未解锁的 GM 机密词「{leaked}」；请收回剧透，改为只给出表层线索或伏笔。",
+                "ja": f"未解放のGM秘匿語「{leaked}」を早計にネタバレしています。表層的な手がかりのみに書き直してください。",
+                "de": f"Vorzeitiger Spoiler des versiegelten GM-Begriffs „{leaked}“; bitte nur mit oberflächlichen Hinweisen neu schreiben.",
+                "ru": f"Преждевременный спойлер запечатанного секрета «{leaked}»; перепишите, оставив только поверхностные улики.",
+            }))
+        else:
+            formatted_issues.append(labels.get(issue, issue))
+    issue_lines = "\n".join(f"- {line}" for line in formatted_issues)
     return localized_text(language, {
         "en": (
             "QUALITY GATE REPAIR REQUIRED. Rewrite the complete response once.\n"
@@ -384,6 +395,15 @@ def build_quality_gate(
         structural_issues = inspect_narrative_output(
             response_candidate, data_candidate, allowed_player_uids=allowed_player_uids,
         )
+        sealed_terms = getattr(instance, "_active_spoiler_sealed_terms", ()) or ()
+        if sealed_terms:
+            spoiler_issues = detect_spoiler_leaks(
+                str(getattr(response_candidate, "narration", "") or ""),
+                sealed_terms,
+                allowed_context=actions_text,
+            )
+            if spoiler_issues:
+                structural_issues = [*structural_issues, *spoiler_issues][:8]
         if structural_issues or not semantic_review:
             issues = structural_issues
         else:

@@ -4,9 +4,15 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from pathlib import Path
 
 from aiohttp import web
 
+from src.content.prompt_overrides import (
+    list_prompt_templates,
+    reset_prompt_override,
+    save_prompt_override,
+)
 from src.web_transport.local_addresses import reachable_host_candidates
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, content_disposition_attachment, _require_confirmed_request
@@ -129,6 +135,67 @@ async def api_ui_preferences_update(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "preferences": updated}, headers={"Cache-Control": "no-store"})
 
 
+def _prompts_dir() -> Path:
+    return Path(__file__).resolve().parents[3] / "prompts"
+
+
+def _owner_required_error(request: web.Request) -> web.Response | None:
+    owner_allowed = not request.get(ACCESS_PASSWORD_CONFIGURED_KEY, False) or bool(
+        request.get("owner_authenticated", False)
+    )
+    if owner_allowed:
+        return None
+    return web.json_response(
+        {
+            "ok": False,
+            "error": t("webui.routes.system.admin_session_required"),
+            "error_code": "route_system_admin_session_required",
+        },
+        status=403,
+    )
+
+
+async def api_system_prompts_list(request: web.Request) -> web.Response:
+    if denied := _owner_required_error(request):
+        return denied
+    api = _get_api(request)
+    templates = list_prompt_templates(_prompts_dir(), api.data_dir)
+    return web.json_response({"ok": True, "templates": templates}, headers={"Cache-Control": "no-store"})
+
+
+async def api_system_prompt_save(request: web.Request) -> web.Response:
+    if denied := _owner_required_error(request):
+        return denied
+    if denied := _require_confirmed_request(request):
+        return denied
+    filename = request.match_info["filename"]
+    try:
+        body = await request.json()
+    except (ValueError, TypeError):
+        body = None
+    content = body.get("content") if isinstance(body, dict) else None
+    if not isinstance(content, str):
+        return web.json_response({"ok": False, "error": "content must be a string", "error_code": "invalid_prompt_override"}, status=400)
+    try:
+        result = save_prompt_override(_get_api(request).data_dir, filename, content)
+    except ValueError as exc:
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_prompt_override"}, status=400)
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+
+async def api_system_prompt_reset(request: web.Request) -> web.Response:
+    if denied := _owner_required_error(request):
+        return denied
+    if denied := _require_confirmed_request(request):
+        return denied
+    filename = request.match_info["filename"]
+    try:
+        result = reset_prompt_override(_get_api(request).data_dir, filename)
+    except ValueError as exc:
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_prompt_override"}, status=400)
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+
 def register_system(app: web.Application) -> None:
     app.router.add_get("/api/system/network", api_network_addresses)
     app.router.add_get("/api/system/update-check", api_update_check)
@@ -137,3 +204,6 @@ def register_system(app: web.Application) -> None:
     app.router.add_post("/api/system/runtime-logs/clear", api_clear_runtime_logs)
     app.router.add_get("/api/system/ui-preferences", api_ui_preferences_get)
     app.router.add_post("/api/system/ui-preferences", api_ui_preferences_update)
+    app.router.add_get("/api/system/prompts", api_system_prompts_list)
+    app.router.add_put("/api/system/prompts/{filename}", api_system_prompt_save)
+    app.router.add_delete("/api/system/prompts/{filename}", api_system_prompt_reset)

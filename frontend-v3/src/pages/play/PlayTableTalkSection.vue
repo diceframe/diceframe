@@ -9,9 +9,11 @@ import { errorMessage } from '@/api/client'
 import type { PlayerSeat, PrivateMessage } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import { playerColorStyle } from '@/utils/playerColor'
 
 interface TalkFeedItem {
   id: string
+  actorUid?: string
   speaker: string
   text: string
   reply?: string
@@ -64,6 +66,7 @@ async function loadTalk() {
         if (!u.text) continue
         items.push({
           id: u.id || `sp-${items.length}`,
+          actorUid: u.actor_uid || '',
           speaker: u.actor_name || u.actor_uid || t('player'),
           text: u.text,
           mode: u.mode,
@@ -76,6 +79,7 @@ async function loadTalk() {
         if (!ex.question && !ex.answer) continue
         items.push({
           id: ex.id || `tt-${items.length}`,
+          actorUid: ex.actor_uid || '',
           speaker: ex.actor_name || ex.actor_uid || t('player'),
           text: ex.question || '',
           reply: ex.answer || '',
@@ -109,6 +113,7 @@ async function sendTalk() {
           ...talkMessages.value,
           {
             id: u.id || `sp-${Date.now()}`,
+            actorUid: u.actor_uid || props.activeUserId || '',
             speaker: u.actor_name || u.actor_uid || t('player'),
             text: u.text || text,
             mode: u.mode,
@@ -178,13 +183,19 @@ watch(() => props.players, (list) => {
     <template v-if="activeSub === 'talk'">
       <div ref="talkFeedEl" class="max-h-44 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 space-y-2">
         <p v-if="!talkMessages.length" class="text-[11px] text-[var(--text-muted)]">{{ t('none') }}</p>
-        <div v-for="m in talkMessages.slice(-30)" :key="m.id" class="text-[11.5px] leading-snug space-y-0.5">
+        <div
+          v-for="m in talkMessages.slice(-30)"
+          :key="m.id"
+          :style="playerColorStyle(m.actorUid || m.speaker, players)"
+          class="text-[11.5px] leading-snug space-y-0.5"
+        >
           <div>
+            <span class="df-player-dot mr-1.5 align-middle" aria-hidden="true" />
             <span
               v-if="m.mode === 'in_character'"
               class="mr-1 px-1 py-0.5 rounded bg-[var(--accent-soft)] text-[9.5px] font-semibold text-[var(--accent-strong)]"
             >IC</span>
-            <strong class="text-[var(--accent-strong)]">{{ m.speaker }}: </strong>
+            <strong class="df-player-speaker-text">{{ m.speaker }}: </strong>
             <span class="text-[var(--text-primary)] whitespace-pre-wrap break-words">{{ m.text }}</span>
           </div>
           <div v-if="m.reply" class="pl-2 border-l-2 border-[var(--info)]/45 text-[11px] text-[var(--text-secondary)] whitespace-pre-wrap break-words">

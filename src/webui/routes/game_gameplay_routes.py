@@ -377,6 +377,13 @@ async def api_ruleset_submit_intent(request: web.Request) -> web.Response:
     return web.json_response(result, status=_ruleset_gameplay_status(result))
 
 
+_TRAVEL_OPTIONS_EMPTY_CODES = frozenset({
+    "travel_unavailable",
+    "no_known_location",
+    "journey_halted",
+})
+
+
 async def api_ruleset_travel_options(request: web.Request) -> web.Response:
     """Read-only: where this seat could walk, how far, how long."""
 
@@ -394,6 +401,8 @@ async def api_ruleset_travel_options(request: web.Request) -> web.Response:
         transport=str(request.query.get("transport") or "foot"),
         pace=str(request.query.get("pace") or "normal"),
     )
+    if not result.get("ok") and declared_error_code(result).lower() in _TRAVEL_OPTIONS_EMPTY_CODES:
+        return web.json_response(result, status=200)
     return web.json_response(result, status=_ruleset_gameplay_status(result))
 
 

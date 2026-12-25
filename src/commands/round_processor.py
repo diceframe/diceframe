@@ -841,9 +841,10 @@ class RoundProcessor:
             public_narration_context=public_narration_context,
             allowed_player_uids=allowed_uids,
         )
+        has_sealed_spoilers = bool(getattr(instance, "_active_spoiler_sealed_terms", None))
         buffered_stream = (
             BufferedNarrativeStream(on_delta)
-            if semantic_review_enabled and on_delta is not None else None
+            if (semantic_review_enabled or has_sealed_spoilers) and on_delta is not None else None
         )
 
         async def quality_reset() -> None:

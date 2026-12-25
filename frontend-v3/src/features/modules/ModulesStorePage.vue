@@ -14,10 +14,11 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.vue'
 import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
+import ModuleMarketHotShelves from './ModuleMarketHotShelves.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
 import { useModuleLocalImport } from './useModuleLocalImport'
-import { sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
+import { pickSpotlightPool, sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -26,7 +27,7 @@ import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
 const router = useRouter()
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const toast = useToastStore()
 const installTasks = useInstallTaskStore()
 
@@ -88,11 +89,8 @@ const tagOptions = computed(() => {
   return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
 })
 
-// Randomized spotlight candidates (official/verified preferred, falls back to all market packs)
-const spotlightPool = computed(() => {
-  const quality = market.value.filter(m => m.trust_level === 'official' || m.trust_level === 'verified' || (m.stats?.downloads_total || 0) > 0)
-  return quality.length >= 2 ? quality : market.value
-})
+// Randomized spotlight candidates (current language & official/verified preferred)
+const spotlightPool = computed(() => pickSpotlightPool(market.value, locale.value))
 
 const featuredPack = computed(() => {
   const pool = spotlightPool.value
@@ -139,8 +137,21 @@ const filteredMarket = computed(() => {
     if (!q) return true
     return `${m.name} ${m.id} ${m.description} ${m.author || ''} ${(m.tags || []).join(' ')}`.toLowerCase().includes(q)
   })
-  return sortModuleMarketItems(list, sortMode.value)
+  return sortModuleMarketItems(list, sortMode.value, locale.value)
 })
+
+const showHotShelves = computed(() =>
+  activeTab.value === 'store'
+  && !hasActiveFilter.value
+  && sortMode.value === 'recommended'
+  && market.value.length >= 2,
+)
+
+const catalogSectionEl = ref<HTMLElement | null>(null)
+function viewAllBySort(nextMode: ModuleSortMode) {
+  sortMode.value = nextMode
+  catalogSectionEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 
 const featuredCoverUrl = computed(() => {
   const fp = featuredPack.value
@@ -418,7 +429,23 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
     </div>
 
     <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
-      <ModuleStoreCardGrid v-if="activeTab === 'store'" :items="filteredMarket" :cover-urls="coverUrls" :loading="loading" :busy-ids="moduleRunningIds" @detail="detailItem = $event" @install="installOrUpdate" />
+      <div v-if="activeTab === 'store'" class="space-y-6">
+        <ModuleMarketHotShelves
+          v-if="showHotShelves"
+          :items="market"
+          :cover-urls="coverUrls"
+          :busy-ids="moduleRunningIds"
+          @detail="detailItem = $event"
+          @install="installOrUpdate"
+          @see-all="viewAllBySort"
+        />
+        <div ref="catalogSectionEl" class="space-y-3">
+          <div v-if="showHotShelves" class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+            <h3 class="text-sm font-bold text-[var(--text-primary)]">{{ t('modAllPacksTitle') }} ({{ filteredMarket.length }})</h3>
+          </div>
+          <ModuleStoreCardGrid :items="filteredMarket" :cover-urls="coverUrls" :loading="loading" :busy-ids="moduleRunningIds" @detail="detailItem = $event" @install="installOrUpdate" />
+        </div>
+      </div>
       <ModuleInstalledGrid v-else :items="filteredInstalled" :cover-urls="coverUrls" :loading="loading" />
     </DfLoadingState>
 

@@ -6,6 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
 import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -96,6 +97,21 @@ async function onChannelChange(nextChannel: string) {
   }
 }
 
+async function onAutoUpdateToggle(enabled: boolean) {
+  settingsStore.config.auto_update_enabled = enabled
+  updateStore.setAutoUpdateEnabled(enabled)
+  try {
+    await settingsStore.savePatch({ auto_update_enabled: enabled })
+    toast.success(t('settingsSaved'))
+    if (enabled) {
+      void updateStore.checkUiUpdate({ autoApplyIfClean: true })
+      void updateStore.checkAppUpdate(false, { autoDownloadIfClean: true })
+    }
+  } catch (err) {
+    toast.error(errorMessage(err))
+  }
+}
+
 async function startDownload() {
   actionBusy.value = true
   try {
@@ -165,6 +181,9 @@ async function handleFocusAutoDownload() {
 }
 
 onMounted(() => {
+  if (typeof settingsStore.config.auto_update_enabled === 'boolean') {
+    updateStore.setAutoUpdateEnabled(settingsStore.config.auto_update_enabled)
+  }
   void updateStore.refreshAppStatus()
   if (!updateStore.appCheck) void updateStore.checkAppUpdate(false)
   void handleFocusAutoDownload()
@@ -218,6 +237,18 @@ watch(() => route.query.focus, () => {
         </DfButton>
         <DfMoreMenu :items="moreItems" :busy="actionBusy" width="w-52" />
       </div>
+    </div>
+
+    <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+      <div class="min-w-0">
+        <strong class="block text-[12.5px] font-semibold text-[var(--text-primary)]">{{ t('autoUpdateLabel') }}</strong>
+        <p class="text-[11px] text-[var(--text-muted)] leading-relaxed">{{ t('autoUpdateHint') }}</p>
+      </div>
+      <DfSwitch
+        :model-value="updateStore.autoUpdateEnabled"
+        :label="t('autoUpdateLabel')"
+        @update:model-value="onAutoUpdateToggle($event)"
+      />
     </div>
 
     <!-- Live Download / Verify Progress -->

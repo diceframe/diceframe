@@ -66,7 +66,7 @@ CONFIG_KEYS = (
     "napcat_reply_delay_max_sec", "napcat_command_dedup_window_sec", "napcat_connection_id",
     "napcat_chat_filter_enabled", "napcat_show_dropped_logs", "napcat_group_list_mode", "napcat_group_list",
     "napcat_private_list_mode", "napcat_private_list", "napcat_blocked_users", "napcat_block_official_bots",
-    "update_channel",
+    "update_channel", "auto_update_enabled",
     "tts_provider", "tts_model", "tts_audio_format",
     "tts_default_voice", "tts_gm_voice", "tts_player_voice", "kokoro_custom_mirror_url", "tts_timeout_seconds", "tts_cache_mb",
     "asr_provider", "asr_model", "asr_timeout_seconds",
@@ -292,6 +292,8 @@ def prepare_config_update(current: dict[str, Any], body: dict[str, Any]) -> Prep
                 candidate[key] = list(dict.fromkeys(str(item).strip() for item in values if str(item).strip()))
             elif key == "update_channel":
                 candidate[key] = "preview" if str(raw).strip() == "preview" else "stable"
+            elif key == "auto_update_enabled":
+                candidate[key] = bool(raw)
             elif key == "tts_provider":
                 provider = str(raw or "").strip()
                 if provider not in SUPPORTED_PROVIDER_IDS:
