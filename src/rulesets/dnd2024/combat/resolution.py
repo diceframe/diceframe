@@ -41,6 +41,8 @@ from .area_settlement import (
     zone_turn_start_events,
 )
 from .pending_movement import resume_movement_events
+from .legendary_actions import advance_turn_events, legendary_window_open_events
+from .legendary_action_resolution import CombatLegendaryActionResolutionMixin
 from .obscurement import (
     SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members,
     zone_speed_halved,
@@ -129,6 +131,7 @@ def _equipment_modes(intent: dict[str, Any]) -> dict[str, str]:
 class CombatResolutionMixin(
     CombatAttackResolutionMixin, CombatAttackRidersMixin, CombatSavingThrowsMixin,
     CombatEnemyFormMixin, CombatFormExitMixin, CombatEnemySpellcastingMixin,
+    CombatLegendaryActionResolutionMixin,
 ):
     """Turn validated intents and server RNG into immutable event batches.
 
@@ -354,6 +357,13 @@ class CombatResolutionMixin(
                 # S0-MM3b：动作容器原样落地。Multiattack 的 part 引用同一只
                 # 生物的攻击表，因此它必须在同一个 dict 里，别处都读到。
                 "actions": deepcopy(raw.get("actions") or []),
+                **(
+                    {
+                        "legendary_action_uses": int(raw["legendary_action_uses"]),
+                        "legendary_actions": deepcopy(raw["legendary_actions"]),
+                    }
+                    if raw.get("legendary_actions") else {}
+                ),
                 # S0-MM3d：特质是事实声明。未知 id 已在装载期拒绝，所以这里
                 # 原样落地即可——消费者各自来查，引擎不替它们改数值。
                 "traits": deepcopy(raw.get("traits") or []),
@@ -1555,58 +1565,34 @@ class CombatResolutionMixin(
                 self, instance, combat, "holder_turn_end", rng=rng,
                 holder_id=str(previous_actor),
             ))
-        next_index = previous_index
-        wraps = 0
-        for _ in range(len(slots)):
-            next_index = (next_index + 1) % len(slots)
-            if next_index == 0:
-                wraps += 1
-            slot = slots[next_index]
-            if slot.get("retired"):
-                # 退场的召唤物槽保留占位（不 splice），跳过它。
-                continue
-            # 只在前一轮有效的 slot（Thief 的第二回合）在第二轮直接跳过，
-            # 不能让它把轮次预算或先攻顺序改掉。
-            rounds = slot.get("rounds")
-            if isinstance(rounds, list) and int(combat["round"]) + wraps not in rounds:
-                continue
-            candidate = self._actor_view(instance, combat, str(slot["actor_id"]))
-            # 失能单位跳过回合：敌人/队友 HP 归零即跳过；玩家 0 HP 走死亡豁免。
-            if candidate["kind"] in {"enemy", "companion", "summon"} and candidate["hp"] <= 0:
-                continue
-            conditions = player_conditions.get(candidate["actor_id"], candidate["conditions"])
-            if "dead" in conditions or "stable" in conditions:
-                continue
-            break
-        next_round = int(combat["round"]) + wraps
-        next_actor = str(slots[next_index]["actor_id"])
-        next_view = self._actor_view(instance, combat, next_actor)
+        window_events = legendary_window_open_events(
+            self, instance, combat, previous_actor, events,
+        )
+        if window_events is not None:
+            return [*events, *window_events]
         return [
             *events,
-            # 卓越防御按"一分钟"计时，不是按持有者的回合数：每当局势推进就
-            # 用两个上限各查一次，谁先到就结束谁。
-            *self._superior_defense_expiry_events(instance, combat, next_round),
-            *self._world_clock_expiry_events(instance, combat),
-            {
-                "type": "dnd2024.turn.advanced", "round": next_round,
-                "turn_index": next_index, "actor_id": next_actor,
-                "slot_id": str(slots[next_index]["slot_id"]),
-                "previous_actor_id": previous_actor,
-                "economy": self._fresh_economy(
-                    next_view,
-                    zone_speed_halved=zone_speed_halved(combat, next_actor),
-                ),
-            },
-            *self._turn_start_events(
-                instance, combat, next_view, rng,
-                # 这个回合开始属于**下一个**槽：`combat` 手里还是刚结束的那个
-                # 回合，拿它记账会跨轮记错一轮，也会挡住同一轮的第二个回合。
-                boundary=SettlementBoundary(
-                    round=next_round, turn_index=next_index,
-                    slot_id=str(slots[next_index]["slot_id"]),
-                ),
+            *advance_turn_events(
+                self, instance, combat, previous_actor, player_conditions, rng,
             ),
         ]
+
+    def _legendary_move_entry_events(
+        self, instance: Any, combat: dict[str, Any], event: dict[str, Any],
+        rng: Any,
+    ) -> list[dict[str, Any]]:
+        """Settle walked-into areas for a legendary action's displacement."""
+
+        return move_entry_events(self, instance, combat, event, rng=rng)
+
+    def _turn_start_boundary(
+        self, *, round: int, turn_index: int, slot_id: str,
+    ) -> SettlementBoundary:
+        """Build the boundary of an upcoming turn from the schedule slots."""
+
+        return SettlementBoundary(
+            round=round, turn_index=turn_index, slot_id=slot_id,
+        )
 
     def _turn_start_events(
         self, instance: Any, combat: dict[str, Any],

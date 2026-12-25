@@ -485,8 +485,15 @@ class Dnd2024CombatEngine(
             events.extend(self._death_save_events(instance, combat, intent, rng))
         elif intent_type == "stabilize":
             events.extend(self._stabilize_events(instance, combat, intent, rng))
+        elif intent_type == "legendary_action":
+            events.extend(self._legendary_action_events(instance, combat, intent, rng))
+        elif intent_type == "legendary_action.skip":
+            events.extend(self._legendary_action_skip_events(instance, combat, intent, rng))
         elif intent_type == "decision.resolve":
             events.extend(self._decision_events(instance, combat, intent, rng))
+            events.extend(self._legendary_resume_after_decision(
+                instance, combat, intent, rng, events,
+            ))
         else:  # pragma: no cover - validation guards this
             raise CombatIntentError("unsupported intent")
         if pending is None:

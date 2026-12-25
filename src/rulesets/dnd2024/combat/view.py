@@ -63,6 +63,7 @@ from .primitives import (
     player_actor as _player_actor,
     resolve_attack_ref,
 )
+from .projected_actors import apply_projected_actor, attach_legendary_action_state
 from .targeting import takes_chosen_targets
 
 
@@ -233,7 +234,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 self._player_view(raw_id, character, world_minutes(instance)),
             )
             view = self._shaped_view(view, character)
-            return view, character
+            return apply_projected_actor(combat, view, actor_id), character
         if kind == "companion":
             # Companion 是"己方角色"：复用 player canonical 视图结构与装备/法术
             # 目录，不走 enemy attack profile。
@@ -243,7 +244,7 @@ class CombatViewMixin(CombatFormViewMixin):
             view["kind"] = "companion"
             view = self._with_hands(combat, view)
             view = self._shaped_view(view, character)
-            return view, character
+            return apply_projected_actor(combat, view, actor_id), character
         if kind == "summon":
             record = self._summon(instance, raw_id)
             entry = {
@@ -267,15 +268,15 @@ class CombatViewMixin(CombatFormViewMixin):
             if record.get("command_cost"):
                 view["command_cost"] = str(record["command_cost"])
                 view["commanded"] = bool(record.get("commanded"))
-            return view, None
+            return apply_projected_actor(combat, view, actor_id), None
         if kind == "enemy":
             enemy = combat.get("enemies", {}).get(raw_id)
             if not isinstance(enemy, dict):
                 raise CombatIntentError("enemy actor does not exist")
-            return statblock_actor_view(
+            view = statblock_actor_view(
                 actor_id, kind="enemy", side="enemy", entry=enemy,
-            ), None
-            return view, None
+            )
+            return attach_legendary_action_state(combat, view, actor_id), None
         raise CombatIntentError("actor_id is invalid")
 
     def _base_actor_view(

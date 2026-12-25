@@ -155,6 +155,13 @@ def statblock_actor_view(
         "subtype": str(entry.get("subtype") or ""),
         "hit_dice": str(entry.get("hit_dice") or ""),
         "passive_perception": int(entry.get("passive_perception") or 0),
+        **(
+            {
+                "legendary_action_uses": int(entry.get("legendary_action_uses") or 0),
+                "legendary_actions": deepcopy(entry.get("legendary_actions") or []),
+            }
+            if entry.get("legendary_actions") else {}
+        ),
         **({"form": deepcopy(form)} if form else {}),
     }
     if form.get("speeds") or facts["speeds"]:
