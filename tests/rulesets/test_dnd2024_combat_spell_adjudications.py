@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 import test_dnd2024_field_actions as field
+import test_dnd2024_spellbook_items as spellbook
 from dnd2024_monk_common import SequenceRng
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
@@ -31,10 +32,14 @@ ADJUDICATION_REFS = (
 OBJECT_DECLARATIONS = [{"kind": "object", "label": "staff"}]
 S2_COMBAT_REFS = (
     "spell:speak_with_animals", "spell:speak_with_plants", "spell:find_traps",
-    "spell:disguise_self", "spell:arcane_lock",
+    "spell:disguise_self", "spell:arcane_lock", "spell:locate_object",
 )
 S2_NOT_COMBAT_REFS = (
-    "spell:detect_thoughts", "spell:find_the_path", "spell:commune",
+    "spell:commune", "spell:commune_with_nature", "spell:contact_other_plane",
+    "spell:legend_lore", "spell:detect_thoughts", "spell:scrying",
+    "spell:clairvoyance", "spell:arcane_eye", "spell:locate_creature",
+    "spell:locate_animals_or_plants", "spell:find_the_path", "spell:dream",
+    "spell:minor_illusion", "spell:arcanist_s_magic_aura", "spell:tiny_hut",
 )
 
 
@@ -49,12 +54,10 @@ def bundle(runtime: Dnd2024Runtime):
 
 
 def _sheet(runtime: Dnd2024Runtime) -> dict[str, Any]:
-    import test_dnd2024_spell_adjudications as adjudication
-
-    row = adjudication._wizard_sheet(runtime)
+    row = deepcopy(spellbook._wizard_sheet(runtime, level=13, prepared=True))
     block = row["ruleset_character"]["spellcasting"]["class"]
     refs = block.setdefault("prepared_spell_refs", [])
-    for ref in S2_COMBAT_REFS + S2_NOT_COMBAT_REFS:
+    for ref in ADJUDICATION_REFS + S2_COMBAT_REFS + S2_NOT_COMBAT_REFS:
         if ref not in refs:
             refs.append(ref)
     return row
@@ -285,7 +288,12 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
         "spell:detect_magic", "spell:divination", "spell:speak_with_dead",
         "spell:speak_with_animals", "spell:speak_with_plants",
         "spell:find_traps", "spell:disguise_self", "spell:arcane_lock",
+        "spell:locate_object",
     }
+    for ref in S2_COMBAT_REFS:
+        assert ref in adjudications
+    for ref in S2_NOT_COMBAT_REFS:
+        assert ref not in adjudications
     light = adjudications["spell:light"]
     assert light["mode"] == "adjudication"
     assert light["target_kind"] == "object"
@@ -309,6 +317,10 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
     assert adjudications["spell:disguise_self"]["target_kind"] == "self"
     assert adjudications["spell:arcane_lock"]["target_kind"] == "object"
     assert adjudications["spell:arcane_lock"]["required_targets"] is True
+    locate = adjudications["spell:locate_object"]
+    assert locate["target_kind"] == "object"
+    assert locate["required_targets"] is True
+    assert locate["needs_gm_reply"] is True
 
 
 def test_combat_casting_time_gate_uses_seconds_boundary(runtime, bundle) -> None:

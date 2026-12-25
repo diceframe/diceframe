@@ -7,7 +7,7 @@
   "spell": "locate_animals_or_plants",
   "hint": "The caster names or describes a kind of beast, plant creature, or nonmagical plant. If any are within 5 miles, state the direction and distance to the nearest one. Instantaneous.",
   "targets": {
-    "kind": "creature",
+    "kind": "other",
     "required": true,
     "max": 1
   },
