@@ -30,7 +30,10 @@ SPELL_ENTRY_KEYS = frozenset({
     "spell", "charge_cost", "slot_level",
     "self_only", "no_concentration", "duration",
 })
-_ITEM_DURATION_RE = re.compile(r"^[1-9]\d*_(round|minute|hour|day)$")
+#: 时长码只收 minute / hour / day：`N_round` 会通过正则却落不进度表——
+#: 战斗到期表只认 ``10 轮 -> one_minute``，``2_round`` 既没有回合计数也没有
+#: 世界时钟到期，条件会变成永久状态。声明期直接拒掉（fail closed）。
+_ITEM_DURATION_RE = re.compile(r"^[1-9]\d*_(minute|hour|day)$")
 #: 需要**放置**的法术：区域与遮蔽区要一个原点，触发伤害要一次"打中了"的上游。
 #: 物品合成的 intent 两样都没有，照放只会把区域落在施法者脚下——不是崩，是
 #: 静默错。它们照样可以出现在数据里，只是在动作坞里算"暂不可用"。

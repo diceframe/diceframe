@@ -21,6 +21,11 @@ from typing import Any
 
 import pytest
 
+from src.engine.game_instance import GameInstance
+from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.character.reconciliation import (
+    Dnd2024CharacterStateReconciler,
+)
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
     validate_item_declarations,
@@ -32,11 +37,13 @@ from src.rulesets.dnd2024.items.activation_spells import (
 )
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
+from test_dnd2024_counterspell import wizard_sheet  # noqa: E402
 from test_dnd2024_item_embedded_spell import (  # noqa: E402
     SequenceRng,
     _applied,
     _canonical,
     _carry,
+    _character,
     _event,
     _in_combat,
     _kinds,
@@ -141,7 +148,7 @@ def test_potion_of_speed_turns_deterministic_with_a_self_only_spell_entry() -> N
         "automation_level": "deterministic",
         "item_type": "potion",
         "activation": {
-            "cost": "action",
+            "cost": "bonus_action",
             "spells": [{
                 "spell": "haste",
                 "charge_cost": 0,
@@ -241,6 +248,8 @@ def test_override_keys_are_part_of_the_closed_entry_vocabulary() -> None:
     ({"spell": "haste", "charge_cost": 0, "duration": "concentration"}, "duration must be a duration code"),
     ({"spell": "haste", "charge_cost": 0, "duration": "8 hours"}, "duration must be a duration code"),
     ({"spell": "haste", "charge_cost": 0, "duration": "0_minute"}, "duration must be a duration code"),
+    ({"spell": "haste", "charge_cost": 0, "duration": "2_round"}, "duration must be a duration code"),
+    ({"spell": "haste", "charge_cost": 0, "duration": "1_round"}, "duration must be a duration code"),
     ({"spell": "haste", "charge_cost": 0, "duration": 8}, "duration must be a duration code"),
     ({"spell": "haste", "charge_cost": 0, "transmute": "fire"}, "unknown activation.spells field"),
 ])
@@ -357,3 +366,124 @@ def test_oil_of_slipperiness_grants_eight_hours_of_freedom_of_movement(runtime) 
     assert conditions["freedom_of_movement"].get("duration") == "8_hour"
     minute = conditions["freedom_of_movement"].get("expires_at_minute")
     assert isinstance(minute, int) and minute > 0
+
+
+# --------------------------------------------------------------------------
+# 4. 端到端：既有专注、省略目标、十回合到期与战斗结束清除
+# --------------------------------------------------------------------------
+
+def _caster_party() -> tuple[Dnd2024Runtime, GameInstance]:
+    """A wizard hero (with ``blur`` prepared) plus a melee ally."""
+
+    runtime = Dnd2024Runtime()
+    hero = wizard_sheet(runtime, level=5)
+    ally = _character(runtime, "stalwart_guardian", "Ally")
+    instance = GameInstance(
+        game_key=("test", "dnd2024-it22-caster", "bot"),
+        rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    instance.players["gm"] = {"character_name": "Caster", "character_sheet": hero}
+    instance.players["ally"] = {"character_name": "Ally", "character_sheet": ally}
+    assert instance.bind_ruleset_runtime(hero["ruleset_character"]["rule_binding"])
+    reconciler = Dnd2024CharacterStateReconciler(runtime.load_bundle("en"))
+    reconciler.reconcile(hero, frozenset({"equipment"}))
+    reconciler.reconcile(ally, frozenset({"equipment"}))
+    return runtime, instance
+
+
+def test_drinking_speed_while_concentrating_keeps_the_existing_concentration() -> None:
+    runtime, instance = _caster_party()
+    _carry(runtime, instance, "gm", {SPEED: 1})
+    combat = _in_combat(runtime, instance)
+
+    cast = combat.resolve_intent(instance, {
+        "intent_id": "cast-blur", "type": "cast_spell",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": PLAYER,
+        "spell_ref": "spell:blur", "slot_level": 2, "target_ids": [PLAYER],
+    }, SequenceRng([1]))
+    _applied(combat, instance, cast)
+    before = dict((_canonical(instance, "gm").get("conditions") or {})["blurred"])
+    assert before["concentration_owner"] == PLAYER
+
+    result = _activate_speed(combat, instance, intent_id="drink-while-concentrating")
+
+    assert result["ok"] is True, result
+    kinds = _kinds(result)
+    assert "dnd2024.concentration.started" not in kinds
+    assert not any("concentration.ended" in kind for kind in kinds)
+    _applied(combat, instance, result)
+    conditions = _canonical(instance, "gm").get("conditions") or {}
+    assert conditions["blurred"] == before
+    assert "hasted" in conditions
+    assert not conditions["hasted"].get("concentration_owner")
+
+
+def test_activate_item_without_target_id_falls_back_to_the_user(runtime) -> None:
+    _, instance = _party()
+    _carry(runtime, instance, "gm", {SPEED: 1})
+    combat = _in_combat(runtime, instance)
+
+    result = combat.resolve_intent(instance, {
+        "intent_id": "drink-no-target", "type": "activate_item",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": PLAYER,
+        "item_ref": SPEED, "spell": "haste",
+    }, SequenceRng([1]))
+
+    _applied(combat, instance, result)
+    applied = _event(result, "condition.applied")
+    assert applied["target_id"] == PLAYER
+    assert applied["condition"] == "hasted"
+
+
+def _end_hero_turns(
+    combat, instance, turns: int, *, start: int = 0,
+) -> int:
+    ended = 0
+    counter = start
+    while ended < turns:
+        state = ruleset_runtime.state(instance)["combat"]
+        current = str(state["economy"]["actor_id"])
+        submitted = "gm" if current.startswith("enemy:") else current.split(":", 1)[1]
+        result = combat.resolve_intent(instance, {
+            "intent_id": f"end-turn-{counter}", "type": "end_turn",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": submitted, "actor_id": current,
+        }, SequenceRng([]))
+        _applied(combat, instance, result)
+        counter += 1
+        if current == PLAYER:
+            ended += 1
+    return counter
+
+
+def test_hasted_from_potion_expires_after_ten_holder_turns(runtime) -> None:
+    _, instance = _party()
+    _carry(runtime, instance, "gm", {SPEED: 1})
+    combat = _in_combat(runtime, instance)
+    _applied(combat, instance, _activate_speed(combat, instance))
+
+    counter = _end_hero_turns(combat, instance, 9)
+    remaining = (_canonical(instance, "gm").get("conditions") or {})["hasted"]
+    assert remaining["turns_remaining"] == 1
+
+    _end_hero_turns(combat, instance, 1, start=counter)
+    assert "hasted" not in (_canonical(instance, "gm").get("conditions") or {})
+
+
+def test_combat_end_clears_hasted_from_potion(runtime) -> None:
+    _, instance = _party()
+    _carry(runtime, instance, "gm", {SPEED: 1})
+    combat = _in_combat(runtime, instance)
+    _applied(combat, instance, _activate_speed(combat, instance))
+    assert "hasted" in (_canonical(instance, "gm").get("conditions") or {})
+
+    ended = combat.resolve_intent(instance, {
+        "intent_id": "end-combat", "type": "combat.end",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm",
+    }, SequenceRng([]))
+
+    _applied(combat, instance, ended)
+    assert "hasted" not in (_canonical(instance, "gm").get("conditions") or {})

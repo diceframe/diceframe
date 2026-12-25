@@ -572,6 +572,10 @@ class CombatSpellResolutionMixin:
         所以只能由来源算好交给渲染器——效果项本身不知道自己是法术。
         """
 
+        # 物品施法也走这里（如 ``potion_of_speed`` 的 ``hasted``），所以它的
+        # ``source_spell_ref`` 与法术原文同为 ``spell:haste``。将来实现加速术
+        # 结束后的迟缓（lethargy）时必须看来源是否来自物品而非专注施放，别把
+        # 迅捷药水也判成迟缓。
         return EffectSource(
             ref=spell_ref,
             # 施放侧的历史键序：`duration` 在 `source_actor_id` 之前。

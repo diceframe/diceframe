@@ -7,7 +7,7 @@
   "automation_level": "deterministic",
   "item_type": "potion",
   "activation": {
-    "cost": "action",
+    "cost": "bonus_action",
     "spells": [
       {
         "spell": "haste",
