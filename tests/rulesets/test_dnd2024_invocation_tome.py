@@ -645,19 +645,25 @@ def test_an_automated_book_cantrip_casts_with_charisma(
     assert check["modifier"] == 4
 
 
-def test_a_book_ritual_without_an_effect_is_refused_in_combat(
+def test_a_book_ritual_casts_as_adjudication_in_combat(
     runtime: Dnd2024Runtime,
 ) -> None:
     engine, instance = _tome_combat(runtime)
-    refused = core._cast(engine, instance, {
+    resolved = core._cast(engine, instance, {
         "type": "cast_spell", "spell_ref": "spell:detect_magic",
         "slot_level": 1, "target_id": "player:gm",
     })
-    assert refused["ok"] is False
-    assert core._refusal(refused) == "spell is not deterministically automated yet"
+    assert resolved["ok"] is True, resolved
+    events = resolved["event_batch"]["events"]
+    cast = next(event for event in events if event["type"] == "dnd2024.spell.cast")
+    assert cast["adjudication_id"].startswith("sa_")
+    assert any(
+        event["type"] == "dnd2024.spell.adjudication.requested"
+        for event in events
+    )
 
 
-def test_the_combat_offer_lists_the_book_cantrips_but_not_its_rituals(
+def test_the_combat_offer_lists_the_book_cantrips_but_not_its_slow_rituals(
     runtime: Dnd2024Runtime,
 ) -> None:
     engine, instance = _tome_combat(runtime)
@@ -665,7 +671,10 @@ def test_the_combat_offer_lists_the_book_cantrips_but_not_its_rituals(
     cast = next(row for row in offers if row["type"] == "cast_spell")
     offered = {row["spell_ref"] for row in cast["spells"]}
     assert set(BOOK["cantrips"]) <= offered
-    assert not set(BOOK["rituals"]) & offered
+    # detect_magic is Action-or-Ritual and self-targeted, so it is offered as
+    # an adjudication row; identify's 1-minute cast keeps it out of combat.
+    assert "spell:detect_magic" in offered
+    assert "spell:identify" not in offered
 
 
 # ---------------------------------------------------------------------------

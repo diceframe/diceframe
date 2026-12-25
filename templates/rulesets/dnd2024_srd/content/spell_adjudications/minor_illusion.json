@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "minor_illusion",
+  "source_ref": "srd-5.2.1:p149:minor_illusion",
+  "automation_level": "guided",
+  "spell": "minor_illusion",
+  "hint": "The caster creates a sound or an image of an object up to a 5-foot cube within 30 feet, lasting 1 minute; no lasting state. Answer whether a creature using the Study action with Intelligence (Investigation) against the spell save DC sees through it, and how physical interaction reveals the illusion. The caster can end it by casting this spell again.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

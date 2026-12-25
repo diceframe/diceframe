@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "find_traps",
+  "source_ref": "srd-5.2.1:p131:find_traps",
+  "automation_level": "guided",
+  "spell": "find_traps",
+  "hint": "Reveal whether any traps are within 120 feet in line of sight, plus the general form of the danger they pose—not their exact locations. Traps include devices or magic meant to harm or hinder, such as Alarm or Glyph of Warding; natural weak spots, unstable ceilings, and hidden pits do not count.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

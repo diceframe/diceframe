@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "legend_lore"
+  },
+  "fields": {
+    "hint": "施法者点名或描述一个著名的人物、地点或物件。讲述一段简要的传奇传闻——内容准确，但可以隐晦或诗化。若该事物并不著名，法术失败，施法者听到长号的悲伤音符。价值 250+GP 的熏香与四块各值 50+GP 的象牙板被消耗（材料提示）。"
+  }
+}

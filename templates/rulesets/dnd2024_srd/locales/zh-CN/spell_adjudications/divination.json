@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "divination"
+  },
+  "fields": {
+    "hint": "针对未来 7 日内的一件事，给出真实的简短答复、谜语或短语。"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "detect_magic",
+  "source_ref": "srd-5.2.1:p123:detect_magic",
+  "automation_level": "guided",
+  "spell": "detect_magic",
+  "hint": "Describe the magical auras or effects the caster notices while concentrating on the declared area or object.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

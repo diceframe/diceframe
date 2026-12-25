@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "sword_of_life_stealing"
+  },
+  "fields": {
+    "name": "Sword of Life Stealing",
+    "description": "Sword of Life Stealing: when you attack a creature with this magic weapon and roll a 20 on the d20 for the attack roll, a target that isn't a Construct or an Undead takes an extra 15 Necrotic damage, and you gain Temporary Hit Points equal to the Necrotic damage taken; requires attunement."
+  }
+}

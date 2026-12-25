@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "detect_magic"
+  },
+  "fields": {
+    "hint": "Describe the magical auras or effects the caster notices while concentrating on the declared area or object."
+  }
+}

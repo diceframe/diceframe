@@ -4,8 +4,7 @@
   "id": "giant_slayer",
   "source_ref": "dmg-2024:treasure:giant-slayer",
   "srd_scope": "srd-5.2.1:p223:magic-item:86",
-  "automation_level": "guided",
-  "guided_choice": "player: apply the extra 2d6 damage and the Prone save against Giants by hand",
+  "automation_level": "deterministic",
   "item_type": "weapon",
   "damage": "1d8",
   "worn": [
@@ -18,6 +17,20 @@
       "mode": "damage_bonus",
       "value": 1,
       "applies_to": "this_weapon"
+    }
+  ],
+  "weapon_riders": [
+    {
+      "on": "hit",
+      "dice": "2d6",
+      "damage_type": "weapon",
+      "vs_creature_types": ["giant"],
+      "save": {
+        "ability": "str",
+        "dc": 15,
+        "condition": "prone",
+        "duration": "until_stand"
+      }
     }
   ],
   "rarity": "rare",

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "speak_with_dead"
+  },
+  "fields": {
+    "hint": "按尸体生前所知回答施法者的问题；在答复中体现它是否友好、回避或怀有敌意。"
+  }
+}

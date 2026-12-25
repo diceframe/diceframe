@@ -37,6 +37,7 @@ from src.rulesets.dnd2024.field.scope import (
     HOSTILE_CAPABILITY_TARGET_KINDS,
     HOSTILE_INTENT_TYPES,
     HOSTILE_SPELL_MODES,
+    SPELL_NOT_DECLARED_FOR_FIELD,
     UNSUPPORTED,
     ScopeDecision,
     classify,
@@ -381,15 +382,16 @@ def test_malformed_or_missing_mode_is_unsupported(effect: Any) -> None:
     assert decision.kind == UNSUPPORTED
 
 
-def test_spell_without_effect_declaration_uses_narrative_channel(
+def test_spell_without_effect_declaration_is_refused_for_field(
     spell_effects: dict[str, Any], spells: dict[str, Any],
 ) -> None:
     assert "message" not in spell_effects
     decision = _decide(
         _cast("spell:message", "player:u1"), spell_effects=spell_effects, spells=spells,
     )
-    assert decision.kind == FIELD
-    assert decision.reason == "spell_narrative"
+    assert decision.kind == UNSUPPORTED
+    assert decision.code == SPELL_NOT_DECLARED_FOR_FIELD
+    assert decision.reason == SPELL_NOT_DECLARED_FOR_FIELD
 
 
 def test_unknown_and_missing_spell_refs_are_unsupported(

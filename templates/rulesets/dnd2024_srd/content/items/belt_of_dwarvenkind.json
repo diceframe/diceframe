@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "belt_of_dwarvenkind",
+  "source_ref": "dmg-2024:treasure:belt-of-dwarvenkind",
+  "srd_scope": "srd-5.2.1:p213:magic-item:20",
+  "automation_level": "guided",
+  "guided_choice": "player: track Dwarvish, Persuasion Advantage against dwarves and duergar, the daily beard, and the non-dwarf benefits (Darkvision, Poison Resistance, Poisoned save Advantage) by hand",
+  "item_type": "wondrous",
+  "worn": [
+    {
+      "mode": "ability_bonus",
+      "ability": "con",
+      "value": 2,
+      "maximum": 20
+    }
+  ],
+  "rarity": "rare",
+  "requires_attunement": true
+}

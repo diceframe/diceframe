@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "augury",
+  "source_ref": "srd-5.2.1:p111:augury",
+  "automation_level": "guided",
+  "spell": "augury",
+  "hint": "Give an omen for the declared plan in the next 30 minutes (weal, woe, both, or neither), with a short sign if useful.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -1,24 +1,25 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ScrollText } from 'lucide-vue-next'
 import type { GameplayResponse, JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import CombatActionDock from './CombatActionDock.vue'
+import CombatAdjudicationsPanel from './CombatAdjudicationsPanel.vue'
 import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatInitiativeStrip from './CombatInitiativeStrip.vue'
+import CombatRecentEvents from './CombatRecentEvents.vue'
 import CombatTargetContextCard from './CombatTargetContextCard.vue'
 import CombatTheaterArena from './CombatTheaterArena.vue'
 import type { AdjudicableCondition } from './ConditionAdjudicator.vue'
 import GridCombatBoard from './GridCombatBoard.vue'
 import { battleDistance } from './battleView'
-import { formatCombatEventSummary } from './combatSupport'
 import { castPlaceableArea } from './spellPayload'
 import { useCombatHud } from './useCombatHud'
 import { useCombatDockSafeArea } from './useCombatDockSafeArea'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
 import { useTeleportCast } from './useTeleportCast'
 import type {
+  RulesetAdjudication,
   RulesetCombatAction,
   RulesetCombatActor,
   RulesetCombatState,
@@ -65,7 +66,6 @@ const castOriginId = ref('')
 const previewAffected = ref<string[]>([])
 const treasureTableRef = ref('')
 const treasureResult = ref('')
-const eventsExpanded = ref(false)
 const stageRoot = ref<HTMLElement | null>(null)
 const dockWrap = ref<HTMLElement | null>(null)
 // `--combat-dock-safe-bottom` is the occupied bottom strip (dock height + 12px
@@ -178,6 +178,10 @@ const conditionCatalog = computed<AdjudicableCondition[]>(() => (
   Array.isArray(combat.value?.condition_catalog) ? combat.value.condition_catalog : []
 ))
 const adjudicationTargets = computed(() => actors.value.map(a => ({ id: a.actor_id, name: a.name })))
+const adjudications = computed<RulesetAdjudication[]>(() => {
+  const raw = gameplay.value.adjudications
+  return Array.isArray(raw) ? (raw as unknown as RulesetAdjudication[]) : []
+})
 
 const recentEvents = computed<JsonRecord[]>(() => {
   const list = gameplay.value.recent_combat_events
@@ -329,24 +333,13 @@ function rollTreasure(): void {
           @roll-treasure="rollTreasure"
         />
       </div>
-      <div v-if="recentEvents.length" class="pointer-events-auto">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-          @click="eventsExpanded = !eventsExpanded"
-        >
-          <ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('combatRecentEvents') }} ({{ recentEvents.length }})</span>
-        </button>
-        <div
-          v-if="eventsExpanded"
-          class="mt-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-2.5 space-y-1 max-h-44 overflow-y-auto"
-        >
-          <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-[11px] text-[var(--text-secondary)]">
-            {{ ev.actor_name ? `${ev.actor_name} · ` : '' }}{{ formatCombatEventSummary(ev, t) }}
-          </div>
-        </div>
-      </div>
+      <CombatAdjudicationsPanel
+        :adjudications="adjudications"
+        :is-gm="isGm"
+        :busy="busy"
+        @resolve="emit('submit', $event)"
+      />
+      <CombatRecentEvents :events="recentEvents" floating />
     </div>
     <!-- Bottom Centered Floating Game Action Dock -->
     <div ref="dockWrap" class="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
@@ -458,6 +451,13 @@ function rollTreasure(): void {
       @roll-treasure="rollTreasure"
     />
 
+    <CombatAdjudicationsPanel
+      :adjudications="adjudications"
+      :is-gm="isGm"
+      :busy="busy"
+      @resolve="emit('submit', $event)"
+    />
+
     <!-- Unified Bottom Action Dock -->
     <CombatActionDock
       v-model:tab="dockTab"
@@ -485,13 +485,6 @@ function rollTreasure(): void {
     />
 
     <!-- Compact Recent Combat Events -->
-    <div v-if="recentEvents.length" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3 space-y-1">
-      <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-        {{ t('combatRecentEvents') }}
-      </div>
-      <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-xs text-[var(--text-secondary)] truncate">
-        {{ ev.actor_name ? `${ev.actor_name} · ` : '' }}{{ formatCombatEventSummary(ev, t) }}
-      </div>
-    </div>
+    <CombatRecentEvents :events="recentEvents" />
   </div>
 </template>

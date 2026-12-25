@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "clairvoyance"
+  },
+  "fields": {
+    "hint": "在 1 里内放置隐形且无害的传感器——熟悉的地点或显眼处——并选择观察或聆听。描述它在至多 10 分钟（专注）内感知的内容；施法者可用附赠动作在观察与聆听间切换。能看见隐形的生物会看到拳头大小的发光球体。"
+  }
+}

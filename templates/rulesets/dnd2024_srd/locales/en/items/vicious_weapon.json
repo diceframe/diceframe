@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "vicious_weapon"
+  },
+  "fields": {
+    "name": "Vicious Weapon",
+    "description": "Vicious Weapon: magic weapon that deals an extra 2d6 damage of the weapon's type to any creature it hits; no attunement required."
+  }
+}

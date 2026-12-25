@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "light"
+  },
+  "fields": {
+    "hint": "确认光亮附着在哪个手持或无主物件上，并把它留在场景里；施法已结算，无需额外答复。"
+  }
+}
