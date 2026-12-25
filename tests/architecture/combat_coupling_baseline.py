@@ -414,6 +414,10 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/view.py", "intent_switch", "attack_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/view.py", "intent_switch", "choice"),
     DependencyDebt("src/rulesets/dnd2024/combat/view.py", "intent_switch", "weapon_ref"),
+    # GAP-31：decision.resolve 结算前要知道它回答的是否是传奇抗性待决窗口，
+    # 以便跳过重复的回合收尾后处理；读取的 `decision_id` 属 answer-intent
+    # 统一方案，随 GAP-43 C 迁移一起消失。
+    DependencyDebt("src/rulesets/dnd2024/combat/legendary_resistance.py", "intent_switch", "decision_id"),
 })
 
 #: Intent types the combat contract declares.  A new intent type is a new public

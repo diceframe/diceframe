@@ -15,6 +15,7 @@ automatic behaviour: they are unit-level probes, not an authoritative intent.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from contextvars import ContextVar, Token
 from copy import deepcopy
 from typing import Any
@@ -28,6 +29,20 @@ from .primitives import (
 
 LEGENDARY_RESISTANCE_DECISION = "legendary_resistance"
 DECISION_OPTIONS = ("use", "decline")
+
+
+def resolves_lr_pending(
+    combat: Mapping[str, Any], intent: Mapping[str, Any],
+) -> bool:
+    """Whether a ``decision.resolve`` intent answers a pending LR offer."""
+
+    decision_id = str(intent.get("decision_id") or "")
+    return bool(decision_id) and any(
+        isinstance(item, dict)
+        and item.get("decision_id") == decision_id
+        and item.get("kind") == LEGENDARY_RESISTANCE_DECISION
+        for item in combat.get("pending_decisions") or []
+    )
 
 _COUNTER: ContextVar[list[int] | None] = ContextVar(
     "legendary_resistance_counter", default=None,

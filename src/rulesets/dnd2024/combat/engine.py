@@ -95,12 +95,12 @@ from .view import CombatViewMixin
 from .triggered_spells import CombatTriggeredSpellsMixin, reject_legacy_hit_windows
 from .hit_triggers import CombatHitTriggersMixin
 from .legendary_resistance import (
-    LEGENDARY_RESISTANCE_DECISION,
     LegendaryResistancePending,
     RecordingRng as LegendaryResistanceRecordingRng,
     begin_offer,
     end_offer,
     pending_result,
+    resolves_lr_pending,
 )
 from .reaction_spells import CombatReactionSpellsMixin
 from .visibility import public_pending_decisions
@@ -287,21 +287,10 @@ class Dnd2024CombatEngine(
                 combat = ruleset_runtime.state(instance)["combat"]
         expected = int(intent["expected_version"])
         batch_id = stable_batch_id(intent, expected)
-        is_lr_resolution = False
-        if intent_type == "decision.resolve":
-            decision_id = str(intent.get("decision_id") or "")
-            pending_row = next(
-                (
-                    item for item in combat.get("pending_decisions") or []
-                    if isinstance(item, dict)
-                    and item.get("decision_id") == decision_id
-                ),
-                None,
-            )
-            is_lr_resolution = bool(
-                isinstance(pending_row, dict)
-                and pending_row.get("kind") == LEGENDARY_RESISTANCE_DECISION
-            )
+        is_lr_resolution = (
+            intent_type == "decision.resolve"
+            and resolves_lr_pending(combat, intent)
+        )
         pending: dict[str, Any] | None = None
         recorder = LegendaryResistanceRecordingRng(rng)
         token = begin_offer()
@@ -339,11 +328,8 @@ class Dnd2024CombatEngine(
                 "pending_decision": pending,
             }
         if is_lr_resolution:
-            # ``finish_legendary_resistance`` already resolved the replayed
-            # intent end-to-end on its shadow fork, including every
-            # post-processing cleanup; running the cleanup again on this outer
-            # snapshot would duplicate closures, expiries and removals.  Only
-            # the outer world-clock removals belong to this batch.
+            # ``finish_legendary_resistance`` already post-processed its shadow
+            # fork; only the outer world-clock removals belong to this batch.
             events[1:1] = expiry_events
         else:
             # 回合开始窗口在读事件之前关闭：一旦这个回合干了别的事，"at the start
