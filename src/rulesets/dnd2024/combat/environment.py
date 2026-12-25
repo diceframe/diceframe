@@ -29,7 +29,14 @@ from .obscurement import (
     zone_is_darkness,
     zone_projection,
 )
-from .primitives import SMITE_OF_PROTECTION_CONDITION, world_minutes
+from .primitives import (
+    SMITE_OF_PROTECTION_CONDITION,
+    CombatIntentError,
+    companion_actor,
+    enemy_actor,
+    player_actor,
+    world_minutes,
+)
 from .zone_walls import combat_zone_walls
 
 if TYPE_CHECKING:
@@ -45,6 +52,16 @@ def _level_for_bonus(bonus: int) -> str:
     if bonus >= 2:
         return "half"
     return "none"
+
+
+def declared_surface(combat: Mapping[str, Any], actor_id: str) -> str:
+    """The surface the GM confirmed for one actor, or ``""`` when unset."""
+
+    surfaces = combat.get("surfaces")
+    row = surfaces.get(str(actor_id)) if isinstance(surfaces, Mapping) else None
+    if not isinstance(row, Mapping):
+        return ""
+    return str(row.get("surface") or "")
 
 
 def zone_cover_level(
@@ -449,6 +466,8 @@ class CombatEnvironmentMixin:
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
         @staticmethod
         def _position(combat: dict[str, Any], actor_id: str) -> int: ...
+        def _active_companions(self, instance: Any) -> dict[str, dict[str, Any]]: ...
+        def _active_summons(self, instance: Any) -> dict[str, dict[str, Any]]: ...
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
 
@@ -585,3 +604,81 @@ class CombatEnvironmentMixin:
             ability,
             axis=axis,
         )
+
+    def _attach_tremorsense_targets(
+        self, instance: Any, combat: dict[str, Any], view: dict[str, Any],
+    ) -> None:
+        """Add the ``tremorsense_targets`` hint only while Tremorsense is live."""
+
+        senses = view.get("senses")
+        if not isinstance(senses, list):
+            return
+        if not any(
+            isinstance(row, Mapping) and str(row.get("code") or "") == "tremorsense"
+            for row in senses
+        ):
+            return
+        # 定位只是投影提示：列出 GM 确认为同处石面的生物（含隐形），
+        # 不改变 Invisible 的攻击修正或任何目标选择规则。
+        view["tremorsense_targets"] = self._tremorsense_targets(
+            instance, combat, str(view.get("actor_id") or ""), senses,
+        )
+
+    def _tremorsense_targets(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        senses: Iterable[Mapping[str, Any]],
+    ) -> list[str]:
+        """Creatures the GM's surface facts let a Tremorsense observer pinpoint.
+
+        Projection only: Tremorsense locates a creature without seeing it, so
+        the list never feeds attack modifiers, target selection, or hiding.
+        Both ends must be declared on a stone surface by the GM; a creature in
+        the air, on another surface, or with no placed position is omitted
+        (fail closed -- the GM has not confirmed the shared surface).
+        """
+
+        range_ft = 0
+        for row in senses:
+            if str(row.get("code") or "") == "tremorsense":
+                range_ft = max(range_ft, int(row.get("range_ft", 0) or 0))
+        if range_ft <= 0 or declared_surface(combat, actor_id) != "stone":
+            return []
+        positions = (
+            combat.get("spatial_position") if is_grid(combat)
+            else combat.get("positions")
+        )
+        positions = positions if isinstance(positions, Mapping) else {}
+        targets: list[str] = []
+        for other_id in self._surface_candidates(instance, combat):
+            if other_id == actor_id or other_id not in positions:
+                continue
+            if declared_surface(combat, other_id) != "stone":
+                continue
+            try:
+                distance = self._distance(combat, actor_id, other_id)
+            except CombatIntentError:
+                continue
+            if distance <= range_ft:
+                targets.append(other_id)
+        return targets
+
+    def _surface_candidates(
+        self, instance: Any, combat: dict[str, Any],
+    ) -> list[str]:
+        """Every creature actor that could be pinpointed in this combat."""
+
+        ids = [player_actor(uid) for uid in instance.players]
+        ids.extend(
+            enemy_actor(enemy_id)
+            for enemy_id in (combat.get("enemies") or {})
+        )
+        ids.extend(
+            companion_actor(companion_id)
+            for companion_id in sorted(self._active_companions(instance))
+        )
+        summons = self._active_summons(instance)
+        ids.extend(
+            str(summons[summon_id].get("actor_id") or "")
+            for summon_id in sorted(summons)
+        )
+        return [actor_id for actor_id in ids if actor_id]

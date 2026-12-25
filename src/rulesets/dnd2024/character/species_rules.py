@@ -50,6 +50,10 @@ __all__ = [
 #: （``test_the_species_vocabulary_is_the_combat_vocabulary``）。
 SENSE_CODES = ("darkvision", "blindsight", "truesight")
 
+#: 激活型（限时）非视觉感官：通过 ``long_effects.detail.senses`` 进入角色视图。
+#: 它们不是视觉通道，不参与遮蔽视觉梯，也不解除 Invisible 的攻击修正。
+ACTIVE_SENSE_CODES = ("tremorsense",)
+
 
 def sense_rows(species: Mapping[str, Any], *, source: str) -> list[dict[str, Any]]:
     """The senses a species owns, as declaration rows.
@@ -166,6 +170,7 @@ EFFECT_FIELDS: dict[str, frozenset[str]] = {
     "rest_duration": frozenset({"rest", "minutes"}),
     "rest_awareness": frozenset(),
     "magic_sleep_immunity": frozenset(),
+    "tremorsense": frozenset({"range_ft", "minutes"}),
 }
 EFFECT_KINDS = frozenset(EFFECT_FIELDS)
 
@@ -439,6 +444,11 @@ def _validate_effect(
         rest = effect.get("rest")
         if not isinstance(rest, str) or rest not in REST_DURATION_KINDS:
             raise _error(species_id, f"{label}.rest must be short or long")
+        if not _is_positive_int(effect.get("minutes")):
+            raise _error(species_id, f"{label}.minutes must be a positive integer")
+    elif kind == "tremorsense":
+        if not _is_positive_int(effect.get("range_ft")):
+            raise _error(species_id, f"{label}.range_ft must be a positive integer")
         if not _is_positive_int(effect.get("minutes")):
             raise _error(species_id, f"{label}.minutes must be a positive integer")
 
@@ -1211,13 +1221,18 @@ class SpeciesTraitResolver:
         return rows
 
     def effective_sense_rows(
-        self, character: Mapping[str, Any] | None,
+        self, character: Mapping[str, Any] | None, *,
+        now_minutes: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Species base senses overlaid with active ``sense_override`` rows.
+        """Species base senses overlaid with ``sense_override`` and live effects.
 
         Rows keep the ``{code, range_ft, source}`` shape combat consumes; the
         highest range wins per sense code, and ``source`` records the winner
-        (``species:<id>`` or ``species:<id>:<rule_id>``).
+        (``species:<id>`` or ``species:<id>:<rule_id>``).  Timed non-visual
+        senses (Stonecunning's Tremorsense) are declared by an active
+        ``long_effects`` detail ``senses`` list; combat passes its already
+        filtered view, other callers may pass ``now_minutes`` to drop expired
+        entries themselves.
         """
 
         species = self._species(character)
@@ -1249,6 +1264,50 @@ class SpeciesTraitResolver:
                     "range_ft": range_ft,
                     "source": str(rule.get("source_ref") or ""),
                 }
+        raw_effects = (
+            character.get("long_effects")
+            if isinstance(character, Mapping)
+            else None
+        )
+        if isinstance(raw_effects, Mapping):
+            for effect in raw_effects.values():
+                if not isinstance(effect, Mapping):
+                    continue
+                expires = effect.get("expires_at")
+                if (
+                    now_minutes is not None
+                    and _is_int(expires)
+                    and now_minutes >= expires
+                ):
+                    continue
+                detail = effect.get("detail")
+                if not isinstance(detail, Mapping):
+                    continue
+                rows = detail.get("senses")
+                if not isinstance(rows, list):
+                    continue
+                source_ref = str(
+                    detail.get("source_ref")
+                    or effect.get("feature_id")
+                    or ""
+                )
+                for row in rows:
+                    if not isinstance(row, Mapping):
+                        continue
+                    code = str(row.get("code") or "")
+                    range_ft = row.get("range_ft")
+                    if code not in ACTIVE_SENSE_CODES or not _is_positive_int(range_ft):
+                        continue
+                    current = best.get(code)
+                    if current is not None and int(current.get("range_ft", 0)) >= range_ft:
+                        continue
+                    if current is None:
+                        order.append(code)
+                    best[code] = {
+                        "code": code,
+                        "range_ft": range_ft,
+                        "source": source_ref,
+                    }
         return [best[code] for code in order]
 
     # -- resource / capability / spell declarations ------------------------

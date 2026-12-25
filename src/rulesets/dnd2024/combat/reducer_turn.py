@@ -125,6 +125,8 @@ def _reduce_combat_started(
         # C2A：掩护声明随战斗生灭，不落盘到角色卡。
         "cover": {},
         "obscurement": {},
+        # 表面接触（石面/空中/其他）是 GM 对本场场景的现场确认，同样随战斗生灭。
+        "surfaces": {},
         "zones": {},
         # 遭遇级的持握与骑乘：两者都随这场战斗生灭，不落盘到角色卡。
         "hands": {},

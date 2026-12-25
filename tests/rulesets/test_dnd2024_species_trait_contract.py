@@ -103,6 +103,7 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("dwarf", "darkvision_120"),
     ("dwarf", "dwarven_resilience"),
     ("dwarf", "dwarven_toughness"),
+    ("dwarf", "stonecunning"),
     ("elf", "darkvision_60"),
     ("elf", "elven_lineage"),
     ("elf", "fey_ancestry"),
@@ -146,6 +147,7 @@ TRAIT_RULE_MECHANISMS: dict[str, str | tuple[str, ...]] = {
     "breath_weapon": "breath_weapon",
     "luck": "reroll_natural_one",
     "trance": ("rest_duration", "rest_awareness", "magic_sleep_immunity"),
+    "stonecunning": "tremorsense",
 }
 
 

@@ -71,6 +71,7 @@ from .support_actions import CombatSupportActionsMixin
 from .defensive_tactics import CombatDefensiveTacticsMixin
 from .ongoing_effects import CombatOngoingEffectsMixin, drop_world_clock_conditions
 from .primitives import (
+    SURFACE_INTENT_FIELD,
     TURN_WINDOW_CLOSED_EVENT,
     CombatIntentError,
     actor_kind as _actor_kind,
@@ -342,6 +343,15 @@ class Dnd2024CombatEngine(
                 "type": "dnd2024.door.changed",
                 "wall_id": str(intent["wall_id"]),
                 "state": str(intent["state"]),
+                "source": "gm",
+            })
+        elif intent_type == "combat.set_surface":
+            # 表面接触同样是叠在本场战斗上的一层：事件只记 GM 对哪个生物
+            # 确认了什么表面，不修改地图或角色卡，重放不会分叉。
+            events.append({
+                "type": "dnd2024.surface.declared",
+                "target_id": str(intent["target_id"]),
+                "surface": str(intent[SURFACE_INTENT_FIELD]),
                 "source": "gm",
             })
         elif intent_type == "gm_condition":

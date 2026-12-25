@@ -287,6 +287,23 @@ def _reduce_obscurement_declared(
         }
 
 
+def _reduce_surface_declared(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    surfaces = combat.setdefault("surfaces", {})
+    target_id = str(event["target_id"])
+    surface = str(event["surface"])
+    if surface == "none":
+        # 撤销就是删键：与掩护、遮蔽同口径，不留墓碑。
+        surfaces.pop(target_id, None)
+    else:
+        surfaces[target_id] = {
+            "surface": surface,
+            "source": str(event.get("source") or "gm"),
+        }
+
+
 def _reduce_door_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -317,5 +334,6 @@ SPATIAL_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.zone.moved": _reduce_zone_moved,
     "dnd2024.zone.settled": _reduce_zone_settled,
     "dnd2024.obscurement.declared": _reduce_obscurement_declared,
+    "dnd2024.surface.declared": _reduce_surface_declared,
     "dnd2024.door.changed": _reduce_door_changed,
 }

@@ -11,3 +11,5 @@
   door_gm_only: "Only the game master can open or close a door"
   door_combat_inactive: "Doors can only be opened or closed during combat"
   door_not_found: "%{wall} is not a door on this board"
+  surface_gm_only: "Only the game master can declare what surface a combatant is on or touching"
+  surface_combat_inactive: "Surfaces can only be declared during combat"
