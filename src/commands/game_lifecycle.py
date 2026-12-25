@@ -312,7 +312,7 @@ class GameLifecycle:
 
         binding = dict(ruleset_runtime.binding(instance) or {})
         runtime_id = str(binding.get("id") or "")
-        ruleset_registry = getattr(self.prompt, "ruleset_registry", None)
+        ruleset_registry = getattr(getattr(self, "prompt", None), "ruleset_registry", None)
         if not runtime_id or runtime_id == "core:legacy" or ruleset_registry is None:
             return None
         return ruleset_registry.get(
