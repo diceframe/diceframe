@@ -42,6 +42,8 @@ def _item_handle_entry(row: Any, bucket: str) -> dict[str, Any] | None:
             entry["instance_id"] = instance_id
         entry["name"] = name
         entry["qty"] = _inv_qty(row)
+        if row.get("broken") is True:
+            entry["broken"] = True
         if bucket == "equipment":
             slot = str(row.get("slot") or "")
             if slot:
@@ -71,7 +73,12 @@ def _item_receipt_ids(instance: Any) -> set[str]:
 def _related_item_details(
     sheet: dict[str, Any], needle: str, receipt_ids: set[str],
 ) -> list[dict[str, Any]]:
-    """Full rows only for the items this turn is about (never the whole pack)."""
+    """Full rows only for the items this turn is about (never the whole pack).
+
+    Related means named in the player message, referenced by a receipt, or
+    currently broken: a broken item's description carries its repair path for
+    the GM, so it stays visible in details until repaired.
+    """
 
     picked: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -88,7 +95,8 @@ def _related_item_details(
                 continue
             name = str(row.get("name") or "").strip()
             named = bool(needle and name and name.casefold() in needle)
-            if not (named or (instance_id and instance_id in receipt_ids)):
+            broken = row.get("broken") is True
+            if not (named or broken or (instance_id and instance_id in receipt_ids)):
                 continue
             seen.add(key)
             picked.append(dict(row))

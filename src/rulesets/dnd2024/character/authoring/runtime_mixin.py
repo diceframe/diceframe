@@ -11,6 +11,12 @@ from pydantic import ValidationError
 from src.engine.dice_rng import server_rng
 from src.localization.messages import t
 
+from ..item_condition import (
+    clear_instance_broken,
+    mark_instance_broken,
+    sync_live_row_conditions,
+)
+
 _AUTHORING_NS = "rulesets.dnd2024.character.authoring"
 
 
@@ -898,3 +904,25 @@ class CharacterWorkbenchRuntimeMixin:
         if not isinstance(item, Mapping):
             return None
         return str(item.get("name") or item_id)
+
+    def mark_item_broken(
+        self, sheet: dict[str, Any], instance_id: str, reason: str = "",
+    ) -> bool:
+        """Mark a canonical item instance broken and mirror the live row flag."""
+
+        canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
+        if not isinstance(canonical, dict):
+            return False
+        changed = mark_instance_broken(
+            canonical, str(instance_id or ""), str(reason or ""),
+        )
+        return sync_live_row_conditions(sheet) or changed
+
+    def repair_item(self, sheet: dict[str, Any], instance_id: str) -> bool:
+        """Clear a canonical broken mark and mirror the live row flag."""
+
+        canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
+        if not isinstance(canonical, dict):
+            return False
+        changed = clear_instance_broken(canonical, str(instance_id or ""))
+        return sync_live_row_conditions(sheet) or changed

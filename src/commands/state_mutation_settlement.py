@@ -19,7 +19,12 @@ player sheets BEFORE narration:
 - ``inventory_add`` accepts an optional canonical ``item_ref``
   (``item:<id>``) validated by the bound runtime through
   ``CharacterItemReferenceRuntime``; the granted row carries the ref and a
-  freshly minted instance id.
+  freshly minted instance id.  ``broken: true`` grants the item already broken
+  (always a fresh row, never merged into an intact stack).
+- ``inventory_damage`` marks one owned instance broken (by handle or unique
+  name); an equipped instance is unequipped back to the pack first.
+  ``inventory_repair`` clears the mark.  Both go through the optional
+  ``CharacterItemConditionRuntime`` hook so ruleset state stays canonical.
 - Inventory additions respect ADR 0002: items matching a round purchase intent
   or economy offer are blocked here so paid goods still require explicit payer
   confirmation.
@@ -46,7 +51,7 @@ from src.commands.item_instances import (
     is_item_instance_id,
     mint_item_instance_id,
 )
-from src.commands.state_items import take_from_inventory
+from src.commands.state_items import take_from_inventory, unequip_item
 from src.engine import module_hooks
 from src.engine.character_utils import apply_hp_delta
 from src.engine.difficulty import EASY as EASY_DIFFICULTY, HARD as HARD_DIFFICULTY
@@ -59,6 +64,7 @@ from src.engine.state_mutation_legality import (
     WORLD_MUTATION_KINDS,
 )
 from src.rulesets.contracts import (
+    CharacterItemConditionRuntime,
     CharacterItemReferenceRuntime,
     CharacterStateReconciliationRuntime,
 )
@@ -266,6 +272,66 @@ def _resolve_item_reference_name(
     if not isinstance(resolved, str) or not resolved.strip():
         return None
     return resolved.strip()
+
+
+def _locate_mutation_target(
+    sheet: Mapping[str, Any], item_name: str, raw_instance: str,
+) -> tuple[tuple[str, int, Any] | None, str, list[dict[str, Any]] | None]:
+    if raw_instance:
+        if not is_item_instance_id(raw_instance):
+            return None, "ITEM_TARGET_INVALID", None
+        found = _locate_instance(sheet, raw_instance)
+        if found is None:
+            return None, "ITEM_NOT_OWNED", None
+        return found, "", None
+    matches = _locate_by_name(sheet, item_name.strip().casefold())
+    if not matches:
+        return None, "ITEM_NOT_OWNED", None
+    if len(matches) > 1:
+        return None, "ITEM_AMBIGUOUS", [
+            _candidate(row, bucket)
+            for bucket, _index, row in matches[:_MAX_CANDIDATES]
+        ]
+    return matches[0], "", None
+
+
+def _write_live_row_broken(
+    sheet: dict[str, Any], instance_id: str, broken: bool, reason: str = "",
+) -> None:
+    for bucket in ("inventory", "equipment"):
+        rows = sheet.get(bucket)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict) or str(row.get("instance_id") or "") != instance_id:
+                continue
+            if broken:
+                row["broken"] = True
+                if reason:
+                    row["broken_reason"] = reason
+            else:
+                row.pop("broken", None)
+                row.pop("broken_reason", None)
+
+
+def _set_item_broken(
+    runtime: Any,
+    sheet: dict[str, Any],
+    instance_id: str,
+    broken: bool,
+    reason: str = "",
+) -> bool:
+    if isinstance(runtime, CharacterItemConditionRuntime):
+        try:
+            if broken:
+                runtime.mark_item_broken(sheet, instance_id, reason)
+            else:
+                runtime.repair_item(sheet, instance_id)
+        except Exception:
+            logger.warning("item condition hook failed: %s", instance_id, exc_info=True)
+            return False
+    _write_live_row_broken(sheet, instance_id, broken, reason)
+    return True
 
 
 def apply_planned_state_mutations(
@@ -553,6 +619,7 @@ def apply_planned_state_mutations(
             item_name = str(raw.get("item") or "").strip()[:120]
             raw_ref = str(raw.get("item_ref") or "").strip()[:120]
             qty = raw.get("quantity", 1)
+            raw_broken = raw.get("broken") is True
             if (
                 (not item_name and not raw_ref)
                 or isinstance(qty, bool)
@@ -604,13 +671,27 @@ def apply_planned_state_mutations(
                     continue
                 inventory = sheet["inventory"]
                 instance_id = mint_item_instance_id(sheet)
-                inventory.append({
+                new_row = {
                     "name": resolved,
                     "qty": qty,
                     "item_ref": raw_ref,
                     "instance_id": instance_id,
-                })
+                }
+                inventory.append(new_row)
+                if raw_broken:
+                    if not _set_item_broken(runtime, sheet, instance_id, True, reason):
+                        if new_row in inventory:
+                            inventory.remove(new_row)
+                        receipts.append({
+                            **base_receipt,
+                            "item": resolved,
+                            "item_ref": raw_ref,
+                            "status": "rejected",
+                            "code": "ITEM_TARGET_INVALID",
+                        })
+                        continue
                 touched_uids.add(uid)
+                extra: dict[str, Any] = {"broken": True} if raw_broken else {}
                 receipts.append({
                     **base_receipt,
                     "item": resolved,
@@ -618,6 +699,7 @@ def apply_planned_state_mutations(
                     "item_instance_id": instance_id,
                     "status": "applied",
                     "remaining": qty,
+                    **extra,
                 })
                 continue
 
@@ -636,7 +718,10 @@ def apply_planned_state_mutations(
                 })
                 continue
             inv = sheet["inventory"]
-            existing = _find_inventory_entry(inv, item_name)
+            # A broken grant never merges into an intact row: it is its own
+            # instance so "cannot equip" and a later repair address exactly it.
+            existing = None if raw_broken else _find_inventory_entry(inv, item_name)
+            added_broken_id = ""
             if existing is not None:
                 _, entry = existing
                 new_qty = _item_qty(entry) + qty
@@ -645,17 +730,98 @@ def apply_planned_state_mutations(
             else:
                 new_qty = qty
                 final_name = item_name
-                inv.append({
+                added_broken_id = mint_item_instance_id(sheet)
+                new_row = {
                     "name": item_name,
                     "qty": qty,
-                    "instance_id": mint_item_instance_id(sheet),
-                })
+                    "instance_id": added_broken_id,
+                }
+                inv.append(new_row)
+                if raw_broken and not _set_item_broken(
+                    runtime, sheet, added_broken_id, True, reason,
+                ):
+                    if new_row in inv:
+                        inv.remove(new_row)
+                    receipts.append({
+                        **base_receipt,
+                        "item": item_name,
+                        "status": "rejected",
+                        "code": "ITEM_TARGET_INVALID",
+                    })
+                    continue
             touched_uids.add(uid)
+            extra = {"item_instance_id": added_broken_id, "broken": True} if raw_broken else {}
             receipts.append({
                 **base_receipt,
                 "item": final_name,
                 "status": "applied",
                 "remaining": new_qty,
+                **extra,
+            })
+
+        elif kind in ("inventory_damage", "inventory_repair"):
+            item_name = str(raw.get("item") or "").strip()[:120]
+            raw_instance = str(raw.get("item_instance_id") or "").strip()[:64]
+            if not item_name and not raw_instance:
+                continue
+            damage = kind == "inventory_damage"
+            base_receipt = {
+                "player": uid,
+                "character_name": char_name,
+                "kind": kind,
+                "item": item_name,
+                "reason": reason,
+            }
+            if not _prepare_sheet_rows(sheet):
+                receipts.append({
+                    **base_receipt, "status": "rejected", "code": "ITEM_TARGET_INVALID",
+                })
+                continue
+            found, code, candidates = _locate_mutation_target(sheet, item_name, raw_instance)
+            if found is None:
+                rejected = {**base_receipt, "status": "rejected", "code": code}
+                if candidates:
+                    rejected["candidates"] = candidates
+                receipts.append(rejected)
+                continue
+            bucket, _index, row = found
+            row_dict = row if isinstance(row, dict) else None
+            handle_fields = _row_handle_fields(row_dict, bucket)
+            subject = str(
+                (row_dict or {}).get("name")
+                or (row if isinstance(row, str) else "")
+                or item_name
+            )
+            instance_id = str((row_dict or {}).get("instance_id") or "") or raw_instance
+            if not instance_id:
+                receipts.append({
+                    **base_receipt, "item": subject, **handle_fields,
+                    "status": "rejected", "code": "ITEM_TARGET_INVALID",
+                })
+                continue
+            if damage and bucket == "equipment":
+                # Broken items cannot stay equipped: move it back to the pack
+                # before marking, so the equipped projection drops it at once.
+                if not unequip_item(sheet, subject, instance_id=instance_id):
+                    receipts.append({
+                        **base_receipt, "item": subject, **handle_fields,
+                        "status": "rejected", "code": "ITEM_TARGET_INVALID",
+                    })
+                    continue
+                handle_fields.pop("slot", None)
+            if not _set_item_broken(runtime, sheet, instance_id, damage, reason):
+                receipts.append({
+                    **base_receipt, "item": subject, **handle_fields,
+                    "status": "rejected", "code": "ITEM_TARGET_INVALID",
+                })
+                continue
+            touched_uids.add(uid)
+            receipts.append({
+                **base_receipt,
+                "item": subject,
+                **handle_fields,
+                "status": "applied",
+                "broken": damage,
             })
 
         elif kind == "resource_delta":

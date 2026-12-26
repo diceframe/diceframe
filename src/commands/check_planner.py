@@ -1026,7 +1026,20 @@ async def plan_round_checks(
                         entry["item_instance_id"] = raw_instance
                     if kind == "inventory_add" and raw_ref:
                         entry["item_ref"] = raw_ref
+                    if kind == "inventory_add" and item.get("broken") is True:
+                        entry["broken"] = True
                     entry["quantity"] = qty
+                elif kind in ("inventory_damage", "inventory_repair"):
+                    uid = _match_player(instance, item.get("player"))
+                    item_name = str(item.get("item") or "").strip()[:120]
+                    raw_instance = str(item.get("item_instance_id") or "").strip()[:64]
+                    if not uid or not (item_name or raw_instance):
+                        continue
+                    entry["player"] = uid
+                    if item_name:
+                        entry["item"] = item_name
+                    if raw_instance:
+                        entry["item_instance_id"] = raw_instance
                 elif kind == "resource_delta":
                     uid = _match_player(instance, item.get("player"))
                     resource = str(item.get("resource") or "").strip()[:64]

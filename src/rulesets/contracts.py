@@ -521,6 +521,25 @@ class CharacterItemReferenceRuntime(Protocol):
 
 
 @runtime_checkable
+class CharacterItemConditionRuntime(Protocol):
+    """Optional hook: a ruleset-owned broken condition on owned instances.
+
+    A broken item stays on the sheet but cannot be equipped until repaired.
+    ``sheet`` is the live character sheet; the runtime records the canonical
+    state and mirrors the generic ``broken`` flag onto the matching live row
+    so generic equipment entry points can refuse it without reading ruleset
+    internals.  Returns whether anything changed; malformed state is refused
+    (``False``) rather than guessed.
+    """
+
+    def mark_item_broken(
+        self, sheet: dict[str, Any], instance_id: str, reason: str = "",
+    ) -> bool: ...
+
+    def repair_item(self, sheet: dict[str, Any], instance_id: str) -> bool: ...
+
+
+@runtime_checkable
 class CharacterWorkbenchRuntime(Protocol):
     """Optional character workbench protocol declared by a ruleset runtime.
 

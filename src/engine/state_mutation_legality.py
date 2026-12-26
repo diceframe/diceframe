@@ -17,7 +17,10 @@ from src.engine import module_hooks
 MAX_STATE_MUTATIONS = 8
 MAX_MUTATION_QTY = 20
 MAX_RESOURCE_DELTA = 200
-PLAYER_MUTATION_KINDS = ("inventory_consume", "inventory_add", "resource_delta")
+PLAYER_MUTATION_KINDS = (
+    "inventory_consume", "inventory_add", "inventory_damage",
+    "inventory_repair", "resource_delta",
+)
 WORLD_MUTATION_KINDS = ("scene_change", "quest_update", "npc_upsert", "memory_note")
 MUTATION_KINDS = (*PLAYER_MUTATION_KINDS, *WORLD_MUTATION_KINDS)
 
@@ -88,8 +91,19 @@ def format_state_mutations_block(instance: Any) -> str:
                     f"- APPLIED: {actor} consumed {r.get('quantity', 1)}x {r.get('item')}{_handle_suffix(r)} (remaining: {r.get('remaining', 0)})."
                 )
             elif kind == "inventory_add":
+                broken = " [broken]" if r.get("broken") is True else ""
                 lines.append(
-                    f"- APPLIED: {actor} gained {r.get('quantity', 1)}x {r.get('item')}{_handle_suffix(r)} (now holds: {r.get('remaining', 1)})."
+                    f"- APPLIED: {actor} gained {r.get('quantity', 1)}x {r.get('item')}{_handle_suffix(r)}{broken} (now holds: {r.get('remaining', 1)})."
+                )
+            elif kind == "inventory_damage":
+                note = str(r.get("reason") or "")
+                detail = f" ({note})" if note else ""
+                lines.append(
+                    f"- APPLIED: {actor} broke {r.get('item')}{_handle_suffix(r)}{detail}; it cannot be equipped until repaired."
+                )
+            elif kind == "inventory_repair":
+                lines.append(
+                    f"- APPLIED: {actor} repaired {r.get('item')}{_handle_suffix(r)}; it can be equipped again."
                 )
             elif kind == "resource_delta":
                 lines.append(

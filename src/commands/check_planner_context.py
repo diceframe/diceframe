@@ -277,6 +277,8 @@ def _item_context(sheet: dict[str, Any], action: str, target: str) -> dict[str, 
                         row[key] = value.strip()
                     elif key in entry:
                         partial = True
+                if entry.get("broken") is True:
+                    row["broken"] = True
                 quantity_key = "qty" if "qty" in entry else "quantity"
                 if quantity_key in entry:
                     quantity = entry[quantity_key]

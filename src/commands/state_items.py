@@ -571,6 +571,15 @@ def equip_owned_item(
     if not name:
         return False
     ensure_item_instance_ids(character_sheet)
+    target_ref, target_instance = _split_target(item_ref, instance_id)
+    inventory_rows = character_sheet.get("inventory")
+    _index, candidate = _find_inventory_row(
+        inventory_rows if isinstance(inventory_rows, list) else [],
+        name, target_ref, instance_id=target_instance,
+    )
+    if isinstance(candidate, dict) and candidate.get("broken") is True:
+        logger.warning("忽略装备已损坏物品: %s", name)
+        return False
     entry = take_from_inventory(
         character_sheet, name, item_ref, instance_id=instance_id,
     )

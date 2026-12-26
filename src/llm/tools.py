@@ -407,13 +407,19 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                     "description": (
                         "Optional and independent of checks. Propose concrete server-validated state changes "
                         "explicitly triggered by this round: character-scoped (inventory_consume, inventory_add, "
-                        "resource_delta — require player) or world-scoped (scene_change, quest_update, npc_upsert, "
-                        "memory_note — omit player). The server validates real inventory counts, bounds, and NPC "
-                        "admission before narration. For item mutations, pass item_instance_id when the item "
-                        "has a handle in item_handles (never guess from display names when several items share "
-                        "one); inventory_add may pass item_ref for an exact ruleset item identity. NEVER use "
-                        "inventory_add for purchased goods (use economy_actions). Omit when no concrete state "
-                        "change occurs."
+                        "inventory_damage, inventory_repair, resource_delta — require player) or world-scoped "
+                        "(scene_change, quest_update, npc_upsert, memory_note — omit player). The server "
+                        "validates real inventory counts, bounds, and NPC admission before narration. For item "
+                        "mutations, pass item_instance_id when the item has a handle in item_handles (never guess "
+                        "from display names when several items share one); inventory_add may pass item_ref for "
+                        "an exact ruleset item identity. A broken item cannot be equipped: inventory_damage marks "
+                        "one item broken (an equipped one is unequipped), inventory_repair restores it. Item "
+                        "descriptions (item_details) may state that an item can be repaired or combined into "
+                        "another item when a condition is met (for example a spell): settle that only after the "
+                        "condition is fulfilled, by removing the consumed inputs by handle and granting the "
+                        "result with item_ref; never invent a combination the descriptions do not state. NEVER "
+                        "use inventory_add for purchased goods (use economy_actions). Omit when no concrete "
+                        "state change occurs."
                     ),
                     "items": {
                         "type": "object",
@@ -423,7 +429,7 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                                 "type": "string",
                                 "description": (
                                     "Exact player id or character name from the supplied roster. "
-                                    "Required for inventory_consume, inventory_add, resource_delta; omit for world-scoped kinds."
+                                    "Required for inventory_consume, inventory_add, inventory_damage, inventory_repair, resource_delta; omit for world-scoped kinds."
                                 ),
                             },
                             "kind": {
@@ -431,6 +437,8 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                                 "enum": [
                                     "inventory_consume",
                                     "inventory_add",
+                                    "inventory_damage",
+                                    "inventory_repair",
                                     "resource_delta",
                                     "scene_change",
                                     "quest_update",
@@ -442,15 +450,16 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                             "item": {
                                 "type": "string",
                                 "maxLength": 120,
-                                "description": "Exact item name for inventory_consume or inventory_add.",
+                                "description": "Exact item name for inventory_consume, inventory_add, inventory_damage or inventory_repair.",
                             },
                             "item_instance_id": {
                                 "type": "string",
                                 "pattern": "^inst-[1-9][0-9]*$",
                                 "description": (
                                     "Optional stable item handle (e.g. inst-12) from item_handles or a "
-                                    "previous receipt. Prefer it over the display name for inventory_consume "
-                                    "or inventory_add; the server resolves it across inventory and worn equipment."
+                                    "previous receipt. Prefer it over the display name for inventory_consume, "
+                                    "inventory_add, inventory_damage or inventory_repair; the server resolves it "
+                                    "across inventory and worn equipment."
                                 ),
                             },
                             "item_ref": {
@@ -466,6 +475,13 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                                 "minimum": 1,
                                 "maximum": 20,
                                 "description": "Item quantity for inventory operations (default 1).",
+                            },
+                            "broken": {
+                                "type": "boolean",
+                                "description": (
+                                    "For inventory_add only: grant the item already broken (cannot be equipped "
+                                    "until repaired). Always creates a separate item instance."
+                                ),
                             },
                             "resource": {
                                 "type": "string",

@@ -138,6 +138,7 @@ files = [
     "src/rulesets/dnd2024/character/heroic_inspiration.py",
     "src/rulesets/dnd2024/character/authoring/contracts.py",
     "src/rulesets/dnd2024/character/authoring/error_codes.py",
+    "src/rulesets/dnd2024/character/item_condition.py",
     "src/rulesets/dnd2024/character/authoring/runtime_mixin.py",
     "src/rulesets/dnd2024/character/authoring/plan.py",
     "src/rulesets/dnd2024/character/authoring/evaluate.py",
