@@ -77,7 +77,6 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
           <strong class="flex items-center gap-2 df-display text-[14px] font-bold text-[var(--text-primary)] truncate">
-            <span class="df-player-dot" aria-hidden="true" />
             <span class="truncate">{{ p.character_name }}</span>
           </strong>
           <span class="text-[11px] text-[var(--text-muted)] truncate">

@@ -180,6 +180,37 @@ describe('useGameStream', () => {
     wrapper.unmount()
   })
 
+  it('backs off repeated connection failures until the stream actually opens', async () => {
+    const sources: FakeEventSource[] = []
+    const openSource = vi.fn(async () => {
+      const source = new FakeEventSource()
+      sources.push(source)
+      return source as unknown as EventSource
+    })
+    const { wrapper, streamApi } = mountStream({ onRefresh: vi.fn(), openSource })
+    try {
+      await streamApi.connectStream()
+      sources[0]!.onerror?.()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(openSource).toHaveBeenCalledTimes(2)
+
+      sources[1]!.onerror?.()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(openSource).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(openSource).toHaveBeenCalledTimes(3)
+      expect(streamApi.disconnected.value).toBe(true)
+
+      sources[2]!.onopen?.()
+      expect(streamApi.disconnected.value).toBe(false)
+      sources[2]!.onerror?.()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(openSource).toHaveBeenCalledTimes(4)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('merges narrow domain refresh scopes and upgrades to full refresh on unknown events', async () => {
     const fakeEs = new FakeEventSource()
     mockOpenGameEventSource.mockResolvedValue(fakeEs)

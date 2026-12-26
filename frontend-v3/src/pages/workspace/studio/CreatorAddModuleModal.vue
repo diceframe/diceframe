@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   BookOpen, Cpu, Download, FileText, GitBranch, Globe2,
   Layers, Scale, Sparkles, Sword, Users, Wand2,
@@ -22,8 +22,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   'add-module': [kind: AddableModuleKind, title: string]
+  'add-all-modules': [items: Array<{ kind: AddableModuleKind; title: string }>]
   'import-lorebook': [bookId: string, doc: Record<string, unknown>]
   'import-character': [card: CharacterCard]
+  'import-batch': [payload: { lorebooks?: Array<{ bookId: string; doc: Record<string, unknown> }>; characters?: CharacterCard[] }]
 }>()
 
 const { t } = useAppLocale()
@@ -37,6 +39,7 @@ const loadingLocal = ref(false)
 const importingId = ref('')
 const localBooks = ref<LorebookCard[]>([])
 const localCards = ref<CharacterCard[]>([])
+let modalSession = 0
 
 const moduleOptions: Array<{ kind: AddableModuleKind; icon: unknown; labelKey: string; descKey: string }> = [
   { kind: 'chapter', icon: FileText, labelKey: 'creatorQuickAddChapter', descKey: 'creatorQuickAddChapterDesc' },
@@ -50,21 +53,34 @@ const moduleOptions: Array<{ kind: AddableModuleKind; icon: unknown; labelKey: s
   { kind: 'tool', icon: Cpu, labelKey: 'creatorAddToolLabel', descKey: 'creatorAddToolDesc' },
 ]
 
+const totalImportable = computed(() => localBooks.value.length + localCards.value.length)
+
+function isActiveSession(session: number): boolean {
+  return props.open && session === modalSession
+}
+
 async function loadImportableAssets() {
+  const session = modalSession
   loadingLocal.value = true
   try {
     const [bRes, cRes] = await Promise.allSettled([lorebookApi.books(undefined, true), charactersApi.listCards()])
+    if (!isActiveSession(session)) return
     if (bRes.status === 'fulfilled') localBooks.value = bRes.value.books || bRes.value.lorebooks || []
     if (cRes.status === 'fulfilled') localCards.value = cRes.value.cards || []
   } finally {
-    loadingLocal.value = false
+    if (session === modalSession) loadingLocal.value = false
   }
 }
 
 watch(() => props.open, (isOpen) => {
+  modalSession += 1
   if (isOpen) {
     title.value = ''
+    importingId.value = ''
     if (tab.value === 'import') void loadImportableAssets()
+  } else {
+    importingId.value = ''
+    loadingLocal.value = false
   }
 })
 
@@ -75,26 +91,97 @@ watch(tab, (next) => {
 })
 
 function submitNew() {
+  if (props.busy) return
   const cleanTitle = title.value.trim() || selectedKind.value
   emit('add-module', selectedKind.value, cleanTitle)
 }
 
+function submitAllModules() {
+  if (props.busy) return
+  const prefix = title.value.trim()
+  emit(
+    'add-all-modules',
+    moduleOptions.map(opt => ({
+      kind: opt.kind,
+      title: prefix ? `${prefix} ${opt.kind}` : opt.kind,
+    })),
+  )
+}
+
+async function fetchLorebookDoc(book: LorebookCard): Promise<{ bookId: string; doc: Record<string, unknown> }> {
+  const blob = await lorebookApi.exportBook(book.id)
+  const raw = await blob.text()
+  return { bookId: book.id, doc: JSON.parse(raw) as Record<string, unknown> }
+}
+
+function reportFailedExports(failures: PromiseRejectedResult[]) {
+  if (!failures.length) return
+  const first = errorMessage(failures[0]!.reason)
+  toast.error(failures.length > 1 ? `${first} (+${failures.length - 1})` : first)
+}
+
 async function handleImportLorebook(book: LorebookCard) {
+  if (props.busy || importingId.value) return
+  const session = modalSession
   importingId.value = `book:${book.id}`
   try {
-    const blob = await lorebookApi.exportBook(book.id)
-    const raw = await blob.text()
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    emit('import-lorebook', book.id, parsed)
+    const { doc } = await fetchLorebookDoc(book)
+    if (!isActiveSession(session)) return
+    emit('import-lorebook', book.id, doc)
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (isActiveSession(session)) toast.error(errorMessage(err))
   } finally {
-    importingId.value = ''
+    if (session === modalSession) importingId.value = ''
+  }
+}
+
+async function handleImportAllLorebooks() {
+  if (props.busy || !localBooks.value.length || importingId.value) return
+  const session = modalSession
+  importingId.value = '__all_books__'
+  try {
+    const settled = await Promise.allSettled(localBooks.value.map(fetchLorebookDoc))
+    if (!isActiveSession(session)) return
+    const ok = settled
+      .filter((r): r is PromiseFulfilledResult<{ bookId: string; doc: Record<string, unknown> }> => r.status === 'fulfilled')
+      .map(r => r.value)
+    const failures = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+    reportFailedExports(failures)
+    if (ok.length) emit('import-batch', { lorebooks: ok })
+  } finally {
+    if (session === modalSession) importingId.value = ''
   }
 }
 
 function handleImportCard(card: CharacterCard) {
+  if (props.busy || importingId.value) return
   emit('import-character', card)
+}
+
+function handleImportAllCards() {
+  if (props.busy || !localCards.value.length || importingId.value) return
+  emit('import-batch', { characters: [...localCards.value] })
+}
+
+async function handleImportAllAssets() {
+  if (props.busy || !totalImportable.value || importingId.value) return
+  const session = modalSession
+  importingId.value = '__all_assets__'
+  try {
+    const settled = await Promise.allSettled(localBooks.value.map(fetchLorebookDoc))
+    if (!isActiveSession(session)) return
+    const lorebooks = settled
+      .filter((r): r is PromiseFulfilledResult<{ bookId: string; doc: Record<string, unknown> }> => r.status === 'fulfilled')
+      .map(r => r.value)
+    const failures = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+    reportFailedExports(failures)
+    const characters = [...localCards.value]
+    if (lorebooks.length || characters.length) {
+      emit('import-batch', { lorebooks, characters })
+    }
+  } finally {
+    if (session === modalSession) importingId.value = ''
+  }
 }
 </script>
 
@@ -156,9 +243,21 @@ function handleImportCard(card: CharacterCard) {
       <!-- Import From User's Existing Lorebooks & Character Vault -->
       <div v-else class="space-y-4">
         <div class="space-y-2">
-          <div class="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-            <Layers class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-            <span>{{ t('creatorImportLocalLorebooks') }} ({{ localBooks.length }})</span>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+              <Layers class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+              <span>{{ t('creatorImportLocalLorebooks') }} ({{ localBooks.length }})</span>
+            </div>
+            <DfButton
+              v-if="localBooks.length"
+              size="xs"
+              variant="outline"
+              :loading="importingId === '__all_books__'"
+              :disabled="Boolean(importingId && importingId !== '__all_books__') || busy"
+              @click="handleImportAllLorebooks"
+            >
+              {{ t('creatorImportAll') }}
+            </DfButton>
           </div>
           <div v-if="loadingLocal" class="text-[var(--text-muted)] py-2">{{ t('loading') }}</div>
           <div v-else-if="!localBooks.length" class="text-[var(--text-muted)] py-2">{{ t('noResults') }}</div>
@@ -176,6 +275,7 @@ function handleImportCard(card: CharacterCard) {
                 size="xs"
                 variant="outline"
                 :loading="importingId === `book:${book.id}`"
+                :disabled="Boolean(importingId) || busy"
                 @click="handleImportLorebook(book)"
               >
                 {{ t('import') }}
@@ -185,9 +285,20 @@ function handleImportCard(card: CharacterCard) {
         </div>
 
         <div class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-          <div class="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-            <Users class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-            <span>{{ t('creatorImportSharedCards') }} ({{ localCards.length }})</span>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+              <Users class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+              <span>{{ t('creatorImportSharedCards') }} ({{ localCards.length }})</span>
+            </div>
+            <DfButton
+              v-if="localCards.length"
+              size="xs"
+              variant="outline"
+              :disabled="Boolean(importingId) || busy"
+              @click="handleImportAllCards"
+            >
+              {{ t('creatorImportAll') }}
+            </DfButton>
           </div>
           <div v-if="!loadingLocal && !localCards.length" class="text-[var(--text-muted)] py-2">{{ t('noResults') }}</div>
           <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-1">
@@ -200,7 +311,7 @@ function handleImportCard(card: CharacterCard) {
                 <div class="font-medium text-[var(--text-primary)] truncate">{{ card.character_name || card.name || card.id }}</div>
                 <div class="text-[10.5px] text-[var(--text-muted)] truncate">{{ [card.race, card.class].filter(Boolean).join(' · ') || '—' }}</div>
               </div>
-              <DfButton size="xs" variant="outline" @click="handleImportCard(card)">
+              <DfButton size="xs" variant="outline" :disabled="Boolean(importingId) || busy" @click="handleImportCard(card)">
                 {{ t('import') }}
               </DfButton>
             </div>
@@ -211,8 +322,23 @@ function handleImportCard(card: CharacterCard) {
 
     <template #footer>
       <DfButton size="sm" variant="outline" @click="emit('close')">{{ t('cancel') }}</DfButton>
-      <DfButton v-if="tab === 'new'" size="sm" variant="primary" :loading="busy" @click="submitNew">
-        {{ t('creatorAddModuleConfirm') }}
+      <template v-if="tab === 'new'">
+        <DfButton size="sm" variant="outline" :disabled="busy" @click="submitAllModules">
+          {{ t('creatorAddAllModules') }}
+        </DfButton>
+        <DfButton size="sm" variant="primary" :loading="busy" :disabled="busy" @click="submitNew">
+          {{ t('creatorAddModuleConfirm') }}
+        </DfButton>
+      </template>
+      <DfButton
+        v-else-if="totalImportable > 0"
+        size="sm"
+        variant="primary"
+        :loading="importingId === '__all_assets__' || busy"
+        :disabled="Boolean(importingId && importingId !== '__all_assets__') || busy"
+        @click="handleImportAllAssets"
+      >
+        {{ t('creatorImportAll') }} ({{ totalImportable }})
       </DfButton>
     </template>
   </DfModal>

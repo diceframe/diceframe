@@ -120,7 +120,6 @@ const headerTag = computed(() => (
         :style="playerColorStyle(item.uid || item.name, players)"
         class="df-roll-chip inline-flex items-center gap-2 rounded-lg border bg-[var(--bg-surface-1)]/90 px-2.5 py-1.5 text-xs"
       >
-        <span class="df-player-dot" aria-hidden="true" />
         <PortraitImage
           :portrait="item.portrait"
           :rule-id="ruleId"

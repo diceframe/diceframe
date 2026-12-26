@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { CloudDownload, ExternalLink, Package, Palette, Play, RefreshCw, Search, Trash2, Upload, Wrench } from 'lucide-vue-next'
+import { CloudDownload, ExternalLink, Package, Palette, Play, Power, RefreshCw, Search, Settings2, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -25,11 +25,13 @@ const {
   skin, setSkin, activeTab, installed, market, contentItems, lorebooks, targetBookId, pluginThemes,
   tools, uiExtensions, uiDiagnostics, tunnelInfo, search, categoryFilter, loading, loaded, loadError,
   busyId, docsModal, hubDetailModal, hubDetailLoading, hubDetailBusy, uninstallTarget, uninstallDeleteData,
+  postInstallPrompt, postInstallEnabling, updatingAll,
   configModal, localInstallOpen, localFile, localOverwrite, toolArgs, toolResult, pluginTaskRunning,
-  pluginTypeLabel, filteredInstalled, filteredMarket, loadAll, restartPlugin, clearPluginCardCache,
-  importAllPluginContent, rescanAll, openDocs, openConfig, updatePlugin, submitLocalInstall, openHubDetail,
-  rateHubItem, likeHubItem, importPluginContentItem, runPluginTool, refreshTunnelStatus, togglePlugin,
-  installItem, openUninstallModal, confirmUninstallPlugin,
+  pluginTypeLabel, pluginUpdates, updatableCount, updatablePlugins, filteredInstalled, filteredMarket,
+  loadAll, restartPlugin, clearPluginCardCache, importAllPluginContent, rescanAll, openDocs, openConfig,
+  updatePlugin, updateAllPlugins, submitLocalInstall, openHubDetail, closeHubDetail, rateHubItem, likeHubItem,
+  importPluginContentItem, runPluginTool, refreshTunnelStatus, togglePlugin, installItem,
+  enablePostInstallPlugin, configurePostInstallPlugin, openUninstallModal, confirmUninstallPlugin,
 } = usePluginsPage()
 </script>
 
@@ -47,7 +49,10 @@ const {
     <!-- 5 Segmented Tabs + Search -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="inline-flex flex-wrap items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
-        <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'installed' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'installed'">{{ t('pluginsInstalledTab') }} ({{ installed.length }})</button>
+        <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5" :class="activeTab === 'installed' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'installed'">
+          <span>{{ t('pluginsInstalledTab') }} ({{ installed.length }})</span>
+          <span v-if="updatableCount" class="px-1.5 py-0.25 rounded-full bg-[var(--warning-soft)] text-[var(--warning)] text-[10.5px] font-bold">{{ updatableCount }}</span>
+        </button>
         <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'marketplace' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'marketplace'">{{ t('pluginMarketplaceTab') }} ({{ market.length }})</button>
         <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'content' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'content'">{{ t('pluginContentTab') }} ({{ contentItems.length }})</button>
         <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'themes' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'themes'">{{ t('pluginThemesTab') }}</button>
@@ -88,6 +93,25 @@ const {
 
       <!-- TAB 1: Installed -->
       <div v-if="activeTab === 'installed'" class="space-y-2.5">
+        <div
+          v-if="updatableCount > 0"
+          role="status"
+          class="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          <span class="font-medium text-[var(--warning)]">
+            {{ t('pluginUpdatesAvailableBanner', { count: updatableCount }) }}
+          </span>
+          <DfButton
+            v-if="updatablePlugins.length > 0"
+            size="xs"
+            variant="primary"
+            :loading="updatingAll"
+            @click="updateAllPlugins"
+          >
+            <CloudDownload class="h-3.5 w-3.5" />
+            <span>{{ t('pluginUpdateAll') }} ({{ updatablePlugins.length }})</span>
+          </DfButton>
+        </div>
         <p v-if="!filteredInstalled.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-12 text-center text-xs text-[var(--text-muted)]">{{ t('noPluginsAvailable') }}</p>
         <PluginInstalledRow
           v-for="p in filteredInstalled"
@@ -96,6 +120,7 @@ const {
           :busy="busyId === p.id"
           :task-running="pluginTaskRunning(p.id)"
           :type-label="pluginTypeLabel(p.plugin_type)"
+          :update-info="pluginUpdates[p.id]"
           @clear-cache="clearPluginCardCache(p)"
           @docs="openDocs(p)"
           @config="openConfig(p)"
@@ -114,6 +139,7 @@ const {
           :item="item"
           :busy="busyId === item.id"
           :task-running="pluginTaskRunning(item.id)"
+          :update-info="pluginUpdates[item.id]"
           @detail="openHubDetail"
           @install="installItem"
         />
@@ -222,11 +248,30 @@ const {
       :loading="hubDetailLoading"
       :busy="hubDetailBusy && hubDetailModal ? String(hubDetailModal.id || '') : busyId"
       :plugin-type-label="pluginTypeLabel"
-      @close="hubDetailModal = null"
+      @close="closeHubDetail"
       @install="installItem"
       @rate="rateHubItem"
       @toggle-like="likeHubItem"
     />
+
+    <!-- Post-Install Enable Prompt Modal -->
+    <DfModal :open="Boolean(postInstallPrompt)" :title="t('pluginPostInstallTitle')" width="max-w-md" @close="postInstallPrompt = null">
+      <div v-if="postInstallPrompt" class="space-y-2 text-xs">
+        <p class="text-[var(--text-primary)] leading-relaxed">
+          {{ t('pluginPostInstallBody', { name: postInstallPrompt.name || postInstallPrompt.id }) }}
+        </p>
+        <p class="font-mono text-[11px] text-[var(--text-muted)]">{{ postInstallPrompt.id }}</p>
+      </div>
+      <template #footer>
+        <DfButton variant="ghost" @click="postInstallPrompt = null">{{ t('pluginEnableLater') }}</DfButton>
+        <DfButton variant="outline" @click="configurePostInstallPlugin">
+          <Settings2 class="h-3.5 w-3.5" /><span>{{ t('pluginConfigureFirst') }}</span>
+        </DfButton>
+        <DfButton variant="primary" :loading="postInstallEnabling" @click="enablePostInstallPlugin">
+          <Power class="h-3.5 w-3.5" /><span>{{ t('pluginEnableNow') }}</span>
+        </DfButton>
+      </template>
+    </DfModal>
 
     <!-- Uninstall Plugin Confirmation Modal with delete_data option -->
     <DfModal :open="Boolean(uninstallTarget)" :title="t('uninstallPlugin')" width="max-w-md" @close="uninstallTarget = null">

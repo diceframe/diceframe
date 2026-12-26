@@ -5,6 +5,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import GenerationBudgetsSection from './GenerationBudgetsSection.vue'
+import ReasoningEffortSelect from './ReasoningEffortSelect.vue'
 import LocalEmbeddingCard from './LocalEmbeddingCard.vue'
 import ImagePromptsSection from './ImagePromptsSection.vue'
 import LocalKokoroCard from './LocalKokoroCard.vue'
@@ -19,16 +20,7 @@ const { t } = useAppLocale()
 const store = useSettingsStore()
 const toast = useToastStore()
 const saving = ref(false)
-
-const REASONING_OPTS = ['', 'none', 'low', 'medium', 'high'] as const
-
-function reasoningLabel(val: string): string {
-  if (val === 'none') return t('reasoningNone')
-  if (val === 'low') return t('reasoningLow')
-  if (val === 'medium') return t('reasoningMedium')
-  if (val === 'high') return t('reasoningHigh')
-  return t('reasoningDefault')
-}
+const invalidEfforts = ref<Record<string, boolean>>({})
 
 const modelSummaryCards = computed(() => {
   const c = store.config
@@ -74,6 +66,10 @@ const modelSummaryCards = computed(() => {
 const providers = computed(() => store.config.ai_providers || [])
 const openAiProviders = computed(() => providers.value.filter(p => p.api_format === 'openai'))
 
+function providerFormat(providerId?: string): string {
+  return providers.value.find(p => p.id === providerId)?.api_format || ''
+}
+
 function modelsFor(providerId?: string, capability?: ModelCapability, currentValue?: string): string[] {
   const provider = providers.value.find(p => p.id === providerId)
   const filtered = filterModelsByCapability(provider, capability)
@@ -89,9 +85,42 @@ function optNum(val: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined
 }
 
+const ANTHROPIC_UNSUPPORTED_EFFORTS = new Set(['none', 'minimal'])
+
+function clearUnsupportedAnthropicEffort(format: string, effort: string | undefined): string {
+  if (format.toLowerCase() === 'anthropic' && ANTHROPIC_UNSUPPORTED_EFFORTS.has(String(effort || '').toLowerCase())) {
+    return ''
+  }
+  return effort || ''
+}
+
+function hasActiveInvalidEffort(): boolean {
+  if (invalidEfforts.value.main) return true
+  if (store.config.fallback1_enabled && invalidEfforts.value.fallback1) return true
+  if (store.config.fallback2_enabled && invalidEfforts.value.fallback2) return true
+  if (store.config.check_model_enabled && invalidEfforts.value.check) return true
+  return false
+}
+
 watch(() => store.config.llm_provider_ref, (next) => {
   const list = modelsFor(next, 'chat')
   if (next && list.length && store.config.model && !list.includes(store.config.model)) store.config.model = list[0]!
+})
+watch(() => providerFormat(store.config.llm_provider_ref), (next, prev) => {
+  if (!store.loaded || prev === undefined || next === prev) return
+  store.config.model_reasoning_effort = clearUnsupportedAnthropicEffort(next, store.config.model_reasoning_effort)
+})
+watch(() => providerFormat(store.config.fallback1_provider_ref), (next, prev) => {
+  if (!store.loaded || prev === undefined || next === prev) return
+  store.config.fallback1_reasoning_effort = clearUnsupportedAnthropicEffort(next, store.config.fallback1_reasoning_effort)
+})
+watch(() => providerFormat(store.config.fallback2_provider_ref), (next, prev) => {
+  if (!store.loaded || prev === undefined || next === prev) return
+  store.config.fallback2_reasoning_effort = clearUnsupportedAnthropicEffort(next, store.config.fallback2_reasoning_effort)
+})
+watch(() => providerFormat(store.config.check_provider_ref), (next, prev) => {
+  if (!store.loaded || prev === undefined || next === prev) return
+  store.config.check_model_reasoning_effort = clearUnsupportedAnthropicEffort(next, store.config.check_model_reasoning_effort)
 })
 
 function onTtsProviderChange(nextProvider: string) {
@@ -112,6 +141,10 @@ function onTtsProviderChange(nextProvider: string) {
 const isDirty = computed(() => store.loaded && isModelsSectionDirty(store.config, store.savedConfig))
 
 async function save(): Promise<boolean> {
+  if (hasActiveInvalidEffort()) {
+    toast.error(t('reasoningEffortCustomInvalid'))
+    return false
+  }
   saving.value = true
   try {
     const c = store.config
@@ -252,11 +285,10 @@ defineExpose({ isDirty, saving, save, discard })
         </div>
         <div class="space-y-1">
           <label class="text-xs text-[var(--text-secondary)]">{{ t('reasoningEffortLabel') }}</label>
-          <DfSelect v-model="store.config.model_reasoning_effort" size="sm">
-            <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ reasoningLabel(r) }}</option>
-          </DfSelect>
+          <ReasoningEffortSelect v-model="store.config.model_reasoning_effort" :api-format="providerFormat(store.config.llm_provider_ref)" size="sm" @update:invalid="invalidEfforts.main = $event" />
         </div>
       </div>
+      <p class="px-4 pb-3 -mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">{{ t('reasoningEffortHint') }}</p>
 
       <!-- Fallback 1 & 2 Side-by-Side -->
       <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)]">
@@ -274,9 +306,7 @@ defineExpose({ isDirty, saving, save, discard })
               <option value="">{{ t('modelRoutingChooseModel') }}</option>
               <option v-for="m in modelsFor(store.config.fallback1_provider_ref, 'chat', store.config.fallback1_model)" :key="m" :value="m">{{ m }}</option>
             </DfSelect>
-            <DfSelect v-model="store.config.fallback1_reasoning_effort" size="sm">
-              <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ t('reasoningEffortLabel') }}: {{ reasoningLabel(r) }}</option>
-            </DfSelect>
+            <ReasoningEffortSelect v-model="store.config.fallback1_reasoning_effort" :api-format="providerFormat(store.config.fallback1_provider_ref)" size="sm" prefix-label @update:invalid="invalidEfforts.fallback1 = $event" />
           </div>
         </div>
 
@@ -294,9 +324,7 @@ defineExpose({ isDirty, saving, save, discard })
               <option value="">{{ t('modelRoutingChooseModel') }}</option>
               <option v-for="m in modelsFor(store.config.fallback2_provider_ref, 'chat', store.config.fallback2_model)" :key="m" :value="m">{{ m }}</option>
             </DfSelect>
-            <DfSelect v-model="store.config.fallback2_reasoning_effort" size="sm">
-              <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ t('reasoningEffortLabel') }}: {{ reasoningLabel(r) }}</option>
-            </DfSelect>
+            <ReasoningEffortSelect v-model="store.config.fallback2_reasoning_effort" :api-format="providerFormat(store.config.fallback2_provider_ref)" size="sm" prefix-label @update:invalid="invalidEfforts.fallback2 = $event" />
           </div>
         </div>
       </div>
@@ -318,9 +346,7 @@ defineExpose({ isDirty, saving, save, discard })
             <option value="">{{ t('modelRoutingChooseModel') }}</option>
             <option v-for="m in modelsFor(store.config.check_provider_ref, 'chat', store.config.check_model)" :key="m" :value="m">{{ m }}</option>
           </DfSelect>
-          <DfSelect v-model="store.config.check_model_reasoning_effort" size="sm" :disabled="!store.config.check_model_enabled">
-            <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ t('reasoningEffortLabel') }}: {{ reasoningLabel(r) }}</option>
-          </DfSelect>
+          <ReasoningEffortSelect v-model="store.config.check_model_reasoning_effort" :api-format="providerFormat(store.config.check_provider_ref)" size="sm" prefix-label :disabled="!store.config.check_model_enabled" @update:invalid="invalidEfforts.check = $event" />
         </div>
       </section>
 
