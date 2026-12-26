@@ -85,6 +85,10 @@ class CombatWeaponRiderMixin:
         crit_rows: list[dict[str, Any]] = []
         save_rows: list[dict[str, Any]] = []
         for item_ref, row in item_weapon_riders(actor.get("worn"), weapon):
+            if row.get("charge_cost") is not None:
+                # 耗充能行由命中触发窗口按玩家选择结算，被动通道绝不自动触发它；
+                # 否则每一次命中都会白送附伤而不扣充能。
+                continue
             if not rider_matches_target(row, target_kind):
                 continue
             declared_kinds = row.get("attack_kinds")

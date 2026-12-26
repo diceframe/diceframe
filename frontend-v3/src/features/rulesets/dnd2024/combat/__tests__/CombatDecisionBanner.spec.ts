@@ -119,3 +119,49 @@ describe('CombatDecisionBanner Legendary Resistance windows', () => {
     expect(wrapper.emitted('decide')?.[1]).toEqual(['decline'])
   })
 })
+
+describe('CombatDecisionBanner hit trigger charge rows', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'zh-CN'
+  })
+
+  it('offers the selectable charge range and sends the chosen count', async () => {
+    const wrapper = mount(CombatDecisionBanner, {
+      props: {
+        decision: {
+          decision_id: 'hit-trigger-charge-1',
+          kind: 'hit_trigger',
+          options: ['choice', 'done'],
+          triggers: [{
+            trigger_id: 'item:staff_of_striking@inst-1',
+            source: 'item',
+            name: '打击法杖',
+            damage_dice: '1d6',
+            damage_types: ['force'],
+            charge_cost: { min: 1, max: 3, available: 2 },
+          }],
+        },
+      },
+    })
+    const row = wrapper.find('[data-trigger-id="item:staff_of_striking@inst-1"]')
+    expect(row.exists()).toBe(true)
+    const select = row.find('select[aria-label="消耗充能"]')
+    expect(select.exists()).toBe(true)
+    expect(select.findAll('option').map(option => option.text())).toEqual([
+      '1 点充能', '2 点充能',
+    ])
+    expect((select.element as HTMLSelectElement).value).toBe('1')
+
+    await select.setValue('2')
+    await row.find('button').trigger('click')
+    expect(wrapper.emitted('decide')?.[0]).toEqual([
+      'choice',
+      {
+        trigger: {
+          trigger_id: 'item:staff_of_striking@inst-1',
+          charges: 2,
+        },
+      },
+    ])
+  })
+})
