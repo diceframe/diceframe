@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   BookOpen, Compass, Link2, Puzzle, Settings, Users,
 } from 'lucide-vue-next'
@@ -8,6 +8,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import JoinFriendModal from '@/components/common/JoinFriendModal.vue'
+import RecentFriendRoomsSection from '@/components/common/RecentFriendRoomsSection.vue'
 import GameCoverModal from './GameCoverModal.vue'
 import OverviewGalleryToolbar from './OverviewGalleryToolbar.vue'
 import OverviewHero from './OverviewHero.vue'
@@ -25,6 +26,7 @@ import { buildSaveMoreItems } from './overviewSaveMenu'
 
 const SETUP_DISMISS_KEY = 'diceframe:onboarding:setup:v1'
 
+const route = useRoute()
 const router = useRouter()
 const { locale, t } = useAppLocale()
 const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
@@ -44,6 +46,8 @@ const {
 const { peerEntryVisible, refresh: refreshPeerEntry } = usePeerEntryVisibility()
 const quickAiOpen = ref(false)
 const joinFriendOpen = ref(false)
+const joinInitialInput = ref('')
+const recentRoomsRef = ref<InstanceType<typeof RecentFriendRoomsSection> | null>(null)
 const coverModalGame = ref<GameSummary | null>(null)
 const importInput = ref<HTMLInputElement | null>(null)
 const setupDismissed = ref(false)
@@ -90,11 +94,29 @@ function onAiStatusClick() {
   else quickAiOpen.value = true
 }
 
+function consumeDeepLinkInvite() {
+  const incoming = typeof route.query.open_invite === 'string' ? route.query.open_invite.trim() : ''
+  if (!incoming) return
+  joinInitialInput.value = incoming
+  joinFriendOpen.value = true
+  const nextQuery = { ...route.query }
+  delete nextQuery.open_invite
+  void router.replace({ query: nextQuery })
+}
+
+function handleUpdateFriendRoomLink() {
+  joinInitialInput.value = ''
+  joinFriendOpen.value = true
+}
+
 function refreshOverview() {
   void gamesStore.load()
   void settingsStore.load()
   void refreshPeerEntry()
+  recentRoomsRef.value?.reload()
+  consumeDeepLinkInvite()
 }
+watch(() => route.query.open_invite, consumeDeepLinkInvite)
 onMounted(refreshOverview)
 onActivated(refreshOverview)
 </script>
@@ -171,7 +193,7 @@ onActivated(refreshOverview)
         :has-configured-provider="settingsStore.hasConfiguredProvider"
         :game-round="gameRound"
         :game-cover="gameCover"
-        @join="joinFriendOpen = true"
+        @join="joinInitialInput = ''; joinFriendOpen = true"
         @import="importInput?.click()"
         @refresh="gamesStore.load()"
         @create="router.push('/create')"
@@ -179,6 +201,8 @@ onActivated(refreshOverview)
         @quick-ai="quickAiOpen = true"
         @ai-status="onAiStatusClick"
       />
+
+      <RecentFriendRoomsSection ref="recentRoomsRef" @update-link="handleUpdateFriendRoomLink" />
 
       <OverviewGalleryToolbar
         v-model:search="search"
@@ -276,7 +300,7 @@ onActivated(refreshOverview)
       </DfLoadingState>
     </template>
 
-    <JoinFriendModal v-model:open="joinFriendOpen" :peer-available="peerEntryVisible" />
+    <JoinFriendModal v-model:open="joinFriendOpen" :peer-available="peerEntryVisible" :initial-input="joinInitialInput" />
     <QuickAiSetupModal :open="quickAiOpen" @close="quickAiOpen = false" @saved="gamesStore.load()" />
     <GameCoverModal :game="coverModalGame" :preview-url="coverModalGame ? gameCover(coverModalGame) : ''" @close="coverModalGame = null" @saved="onCoverSaved" />
   </DfPageShell>

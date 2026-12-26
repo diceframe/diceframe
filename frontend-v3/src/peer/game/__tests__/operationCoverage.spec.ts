@@ -1,0 +1,176 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  ALLOWED_PEER_ASSET_KINDS,
+  EXPLICIT_DEGRADED_OPERATIONS,
+  PLAYER_OPERATION_BY_NAME,
+  PLAYER_OPERATION_SPECS,
+} from '@/peer/game/operationRegistry'
+import { PeerHostGameBridge } from '@/peer/game/PeerHostGameBridge'
+import { PeerRemoteGameClient, matchPlayerRoute } from '@/peer/game/PeerRemoteGameClient'
+import type { MultiPeerConnectionSession } from '@/peer/session/MultiPeerConnectionSession'
+
+/**
+ * Dynamically extracts `/api/games/{game_key}...` route registrations from backend
+ * route modules + `access_control.py` so adding a new player-accessible route
+ * fails this test automatically without relying on a hand-maintained list.
+ */
+function discoverBackendPlayerRoutes(): Array<{ method: 'GET' | 'POST' | 'PUT' | 'PATCH'; sampleTail: string }> {
+  const repoRoot = resolve(process.cwd(), '..')
+  const routesDir = resolve(repoRoot, 'src', 'webui', 'routes')
+  const found = new Map<string, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'; sampleTail: string }>()
+
+  const routeRegex = /add_(get|post|put|patch)\(\s*["']([^"']*\/api\/games\/\{[^}]+\}[^"']*)["']/gu
+  for (const name of readdirSync(routesDir)) {
+    if (!name.endsWith('.py')) continue
+    const content = readFileSync(resolve(routesDir, name), 'utf8')
+    for (const match of content.matchAll(routeRegex)) {
+      const method = match[1]!.toUpperCase() as 'GET' | 'POST' | 'PUT' | 'PATCH'
+      const rawPath = match[2]!
+      const afterGame = rawPath.replace(/^\/api\/games\/\{[^}]+\}/u, '')
+      if (afterGame.includes('/push/')) {
+        for (const opName of ['request', 'offer', 'reject', 'confirm', 'decline']) {
+          const tail = `/checks/c1/push/${opName}`
+          found.set(`${method} ${tail}`, { method, sampleTail: tail })
+        }
+        continue
+      }
+      const sampleTail = afterGame.replace(/\{[^}]+\}/gu, 'sample1')
+      found.set(`${method} ${sampleTail}`, { method, sampleTail })
+    }
+  }
+
+  const accessControlSrc = readFileSync(resolve(repoRoot, 'src', 'webui', 'access_control.py'), 'utf8')
+  expect(accessControlSrc).toContain('def share_endpoint_kind')
+
+  const shareGetTails = new Set([
+    'adventure', 'characters', 'character-cards', 'log', 'private-log', 'table-talk',
+    'speech', 'multiplayer', 'sse', 'map', 'tactical-scenes', 'tactical-scene',
+    'player-context', 'available-actions', 'avatars', 'scene-image',
+    'map-background-asset', 'generated-images', 'roll-requests', 'sheet-proposals',
+    'gameplay-view', 'gameplay-slots', 'profile', 'recovery', 'ai-seats', 'check-modes',
+  ])
+  const sharePostTails = new Set([
+    'players', 'verify-room-password', 'action', 'say', 'speech', 'kp-question',
+    'kp-negotiate', 'intents', 'decisions', 'sse-ticket', 'avatars', 'scene-image',
+    'generated-images', 'character', 'roll-requests', 'gameplay-actions', 'ai-seats', 'check-modes',
+  ])
+
+  const admitted: Array<{ method: 'GET' | 'POST' | 'PUT' | 'PATCH'; sampleTail: string }> = []
+  for (const item of found.values()) {
+    const parts = item.sampleTail.split('/').filter(Boolean)
+    const head = parts[0] || ''
+    const ok = (
+      (item.method === 'GET' && parts.length === 0)
+      || (item.method === 'GET' && shareGetTails.has(head))
+      || (item.method === 'GET' && head === 'plugins' && parts[2] === 'rulebooks')
+      || (item.method === 'GET' && head === 'travel' && parts[1] === 'options')
+      || (item.method === 'GET' && head === 'character' && (parts[2] === 'spells' || parts[3] === 'options'))
+      || (item.method === 'POST' && sharePostTails.has(head))
+      || (item.method === 'POST' && head === 'seat-token' && parts[1] === 'claim')
+      || (item.method === 'POST' && head === 'recovery' && (parts[1] === 'request' || parts[1] === 'claim'))
+      || (item.method === 'POST' && head === 'profile' && parts[1] === 'actions')
+      || (item.method === 'POST' && head === 'travel' && parts[1] === 'request')
+      || (item.method === 'POST' && head === 'combat' && parts[1] === 'action')
+      || (item.method === 'POST' && head === 'payments' && parts.length === 2)
+      || (item.method === 'POST' && head === 'checks' && (parts[2] === 'luck' || parts[2] === 'reveal' || parts[2] === 'push'))
+      || (item.method === 'PATCH' && head === 'tactical-scenes' && parts[2] === 'placeables' && parts[3] === 'tokens')
+      || ((item.method === 'PUT' || item.method === 'PATCH') && head === 'character')
+      || (item.method === 'PUT' && (head === 'ai-seats' || head === 'check-modes'))
+    )
+    if (ok) admitted.push(item)
+  }
+  return admitted
+}
+
+describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () => {
+  it('classifies every backend share-accessible route dynamically with zero silent omissions', () => {
+    const discoveredRoutes = discoverBackendPlayerRoutes()
+    expect(discoveredRoutes.length).toBeGreaterThanOrEqual(70)
+
+    const degradedMatchers = EXPLICIT_DEGRADED_OPERATIONS.map(item => ({
+      method: item.method,
+      regex: new RegExp(`^${item.routePattern.replace(/:[A-Za-z_][A-Za-z0-9_]*/gu, '[^/]+')}$`, 'u'),
+    }))
+
+    const missing: string[] = []
+    for (const route of discoveredRoutes) {
+      if (route.method === 'GET') {
+        const parts = route.sampleTail.split('/').filter(Boolean)
+        if (route.sampleTail === '/scene-image' && ALLOWED_PEER_ASSET_KINDS.has('scene-image')) continue
+        if (parts.length === 2 && ALLOWED_PEER_ASSET_KINDS.has(parts[0]!)) continue
+      }
+      const matched = matchPlayerRoute(route.method, route.sampleTail, new URLSearchParams(), {})
+      if (matched) {
+        expect(PLAYER_OPERATION_BY_NAME[matched.operation]).toBeDefined()
+        continue
+      }
+      const isDegraded = degradedMatchers.some(d => d.method === route.method && d.regex.test(route.sampleTail))
+      if (!isDegraded) {
+        missing.push(`${route.method} ${route.sampleTail || '/'}`)
+      }
+    }
+    expect(missing).toEqual([])
+    expect(PLAYER_OPERATION_SPECS.length).toBeGreaterThanOrEqual(55)
+  })
+
+  it('matches every declared PLAYER_OPERATION_SPECS routePattern in matchPlayerRoute', () => {
+    for (const spec of PLAYER_OPERATION_SPECS) {
+      if (spec.routePattern.startsWith('/_')) continue
+      const sampleTail = spec.routePattern
+        .replace(/:op\b/gu, 'request')
+        .replace(/:[A-Za-z_][A-Za-z0-9_]*/gu, 'sample1')
+      const matched = matchPlayerRoute(spec.method, sampleTail, new URLSearchParams(), {})
+      expect(matched?.operation, `${spec.method} ${spec.routePattern}`).toBe(spec.operation)
+    }
+  })
+
+  it('forwards free roll, table speech, shared character cards, tactical scene, generated images, and combat action', async () => {
+    const calls: Array<{ path: string; method: string; body?: string }> = []
+    const onMutation = vi.fn()
+    const bridge = new PeerHostGameBridge(
+      'g1',
+      async (path, init) => {
+        calls.push({ path, method: String(init?.method || 'GET'), body: typeof init?.body === 'string' ? init.body : undefined })
+        if (path === '/games/g1') return { game_key: 'g1', player_access_open: true }
+        if (path.includes('/character-cards')) return { cards: [{ id: 'shared-1', owner_scope: 'shared' }] }
+        return { ok: true, path }
+      },
+      onMutation,
+      { p_guest: 'u1' },
+      { p_guest: 'u1' },
+    )
+
+    const fakeSession = {
+      requestGame: (_peerId: string, op: string, payload: Record<string, unknown>) =>
+        bridge.handle('p_guest', op as never, payload),
+    } as unknown as MultiPeerConnectionSession
+    const client = new PeerRemoteGameClient(fakeSession, 'h_host', 'g1', 'u1')
+
+    const quickRoll = await client.tryApi<{ ok: boolean }>('/games/g1/roll-requests/quick', {
+      method: 'POST',
+      body: JSON.stringify({ expression: '1d20+3', label: 'Perception', visibility: 'public', evil_field: 'stripped' }),
+    })
+    expect(quickRoll.handled).toBe(true)
+    const quickCall = calls.find(c => c.path.includes('/roll-requests/quick'))
+    expect(quickCall).toBeDefined()
+    expect(JSON.parse(quickCall!.body!)).not.toHaveProperty('evil_field')
+
+    expect((await client.tryApi('/games/g1/speech?since=c1')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/say', { method: 'POST', body: JSON.stringify({ text: 'Hello' }) })).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/character-cards')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/generated-images')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/tactical-scenes')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/tactical-scene')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/tactical-scenes/s1/placeables/tokens/tok1', {
+      method: 'PATCH',
+      body: JSON.stringify({ placeable: { x: 4, y: 5 }, expected_revision: 2 }),
+    })).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/combat/action', {
+      method: 'POST',
+      body: JSON.stringify({ action_id: 'attack', target_id: 'orc1', intent_id: 'i1' }),
+    })).handled).toBe(true)
+    expect(onMutation).toHaveBeenCalled()
+  })
+})

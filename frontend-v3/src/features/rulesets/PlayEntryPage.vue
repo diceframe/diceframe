@@ -6,6 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage, getCurrentGameKey, peekApiCache } from '@/api/client'
+import { activePeerGameClient } from '@/peer/game/bridge'
 import { useAppLocale } from '@/lib/i18n'
 import PlayPage from '@/pages/play/PlayPage.vue'
 import ProfileBoardPanel from './ProfileBoardPanel.vue'
@@ -17,13 +18,15 @@ const TABLETOP_MODES = new Set(['', 'free', 'adventure', 'gal'])
 const route = useRoute()
 const { t } = useAppLocale()
 const key = computed(() => String(route.query.game || getCurrentGameKey() || ''))
+const isPeerRoute = computed(() => route.query.peer === '1')
+const deferToPeerPlayPage = computed(() => isPeerRoute.value && !activePeerGameClient())
 
 const cachedDetail = key.value ? peekApiCache<Record<string, unknown>>(`/games/${encodeURIComponent(key.value)}`) : undefined
 const cachedMode = cachedDetail ? String(cachedDetail.play_mode || '').trim().toLowerCase() : ''
 const cachedIsTabletop = Boolean(cachedDetail && !cachedDetail.game_profile && TABLETOP_MODES.has(cachedMode))
 
-const loading = ref(!cachedIsTabletop && Boolean(key.value))
-const resolved = ref(!key.value || cachedIsTabletop)
+const loading = ref(!cachedIsTabletop && !deferToPeerPlayPage.value && Boolean(key.value))
+const resolved = ref(!key.value || cachedIsTabletop || deferToPeerPlayPage.value)
 const loadErr = ref('')
 const playMode = ref(cachedMode)
 const profileState = ref<ProfileView | null>(null)
@@ -41,10 +44,11 @@ async function dispatchMode() {
   profileState.value = null
   providerView.value = null
   providerDiagnostic.value = ''
-  if (!target) {
+  if (!target || deferToPeerPlayPage.value) {
     playMode.value = ''
     loading.value = false
     resolved.value = true
+    lastKey = target
     return
   }
   const hit = peekApiCache<Record<string, unknown>>(`/games/${encodeURIComponent(target)}`)

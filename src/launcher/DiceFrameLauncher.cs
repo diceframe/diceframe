@@ -62,6 +62,8 @@ internal static partial class DiceFrameLauncher
                 preferBrowser = true;
             }
         }
+        pendingOpenInvite = ParsePendingInviteArg(args);
+        RegisterCustomUriScheme();
 
         string installRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(
             Path.DirectorySeparatorChar,

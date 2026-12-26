@@ -89,6 +89,19 @@ class WebAccessControl:
         # with (see owner_grant / owner_revocation).
         request[ACCESS_CONTROL_KEY] = self
 
+        if request.path.startswith("/api/guest-relay/sessions/") and request.path.endswith("/events"):
+            relay_token = str(request.query.get("relay_token") or "")
+            relay_store = request.app.get("guest_relay_store")
+            parts = [part for part in request.path.split("/") if part]
+            session_id = parts[3] if len(parts) >= 5 else ""
+            if relay_store and relay_store.verify_stream_token(session_id, relay_token):
+                request["guest_relay_stream_authenticated"] = True
+                return await handler(request)
+            return web.json_response(
+                {"ok": False, "error": t("webui.access_control.sse_ticket_invalid"), "error_code": "guest_relay_stream_unauthorized"},
+                status=401,
+            )
+
         if request.path.endswith("/sse") and request.query.get("ticket"):
             game_key = self.bot_request_game_key(request)
             store = request.app.get("sse_tickets")

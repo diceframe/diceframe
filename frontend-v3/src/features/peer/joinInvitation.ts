@@ -1,4 +1,15 @@
 import { decodePeerInvite } from '@/peer/inviteCode'
+import {
+  HUBLESS_PREFIX,
+  MANUAL_ANSWER_PREFIX,
+  MANUAL_OFFER_PREFIX,
+  decodeHublessInvite,
+  decodeManualAnswer,
+  decodeManualOffer,
+  type HublessPeerInvite,
+  type ManualAnswerBundle,
+  type ManualOfferBundle,
+} from '@/peer/hubless/inviteFormats'
 
 export type InvalidJoinInvitationReason =
   | 'link'
@@ -10,7 +21,10 @@ export type InvalidJoinInvitationReason =
 
 export type JoinInvitation =
   | { kind: 'empty' }
-  | { kind: 'link'; url: string; origin: string }
+  | { kind: 'link'; url: string; origin: string; gameKey: string; hasSeatToken: boolean }
+  | { kind: 'hubless'; code: string; invite: HublessPeerInvite }
+  | { kind: 'manual-offer'; code: string; offer: ManualOfferBundle }
+  | { kind: 'manual-answer'; code: string; answer: ManualAnswerBundle }
   | { kind: 'peer'; code: string }
   | { kind: 'invalid'; reason: InvalidJoinInvitationReason }
 
@@ -23,10 +37,52 @@ export const joinInvitationErrorKeys: Record<InvalidJoinInvitationReason, string
   'expired-code': 'peerInviteExpired',
 }
 
+/** Unwrap `diceframe://join?url=...` or `diceframe://join?invite=...` deep links. */
+export function unwrapDeepLinkInvitation(raw: string): string {
+  const input = String(raw || '').trim()
+  if (!/^diceframe:\/\//iu.test(input)) return input
+  try {
+    const parsed = new URL(input)
+    const embedded = parsed.searchParams.get('url') || parsed.searchParams.get('invite') || ''
+    return embedded.trim() || input
+  } catch {
+    return input
+  }
+}
+
 /** Classify locally; never probe the pasted host or consume a one-time code. */
 export function classifyJoinInvitation(value: string): JoinInvitation {
-  const input = String(value || '').trim()
+  const input = unwrapDeepLinkInvitation(value)
   if (!input) return { kind: 'empty' }
+
+  if (input.startsWith(HUBLESS_PREFIX)) {
+    try {
+      const invite = decodeHublessInvite(input)
+      if (Date.parse(invite.expiresAt) <= Date.now()) return { kind: 'invalid', reason: 'expired-code' }
+      return { kind: 'hubless', code: input, invite }
+    } catch {
+      return { kind: 'invalid', reason: 'code' }
+    }
+  }
+
+  if (input.startsWith(MANUAL_OFFER_PREFIX)) {
+    try {
+      const offer = decodeManualOffer(input)
+      if (Date.parse(offer.expiresAt) <= Date.now()) return { kind: 'invalid', reason: 'expired-code' }
+      return { kind: 'manual-offer', code: input, offer }
+    } catch {
+      return { kind: 'invalid', reason: 'code' }
+    }
+  }
+
+  if (input.startsWith(MANUAL_ANSWER_PREFIX)) {
+    try {
+      const answer = decodeManualAnswer(input)
+      return { kind: 'manual-answer', code: input, answer }
+    } catch {
+      return { kind: 'invalid', reason: 'code' }
+    }
+  }
 
   if (input.startsWith('DFP2-')) {
     try {
@@ -60,12 +116,21 @@ export function classifyJoinInvitation(value: string): JoinInvitation {
   ) {
     return { kind: 'invalid', reason: 'unsupported-link' }
   }
-  if (!params.get('game')?.trim()) return { kind: 'invalid', reason: 'missing-game' }
-  if (params.getAll('game').length !== 1 || params.get('game')!.length > 512) {
+  const gameKey = params.get('game')?.trim() || ''
+  if (!gameKey) return { kind: 'invalid', reason: 'missing-game' }
+  if (params.getAll('game').length !== 1 || gameKey.length > 512) {
     return { kind: 'invalid', reason: 'link' }
   }
 
-  // Keep origin, deployment subpath, server and seat parameters on the original
-  // invitation. Rebuilding it as a local route could target another game/server.
-  return { kind: 'link', url: input, origin: url.origin }
+  return {
+    kind: 'link',
+    url: input,
+    origin: url.origin,
+    gameKey,
+    hasSeatToken: Boolean(params.get('seat')?.trim() || params.get('token')?.trim()),
+  }
+}
+
+export function buildDesktopDeepLink(webUrl: string): string {
+  return `diceframe://join?url=${encodeURIComponent(webUrl)}`
 }

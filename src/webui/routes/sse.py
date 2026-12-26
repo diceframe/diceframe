@@ -419,6 +419,11 @@ def _ticket_grant(
     """
     if request.get("bot_authenticated"):
         return request.get(BOT_GRANT_KEY)
+    if request.get("player_delegate") and user_id != inst.gm_uid:
+        return SseGrant(
+            seat_credential="",
+            room_password_hash=_room_password_marker(inst),
+        )
     if request.get("owner_authenticated"):
         return _owner_grant(request)
     share_request = bool(

@@ -1,0 +1,104 @@
+import { ref, watch, type Ref, type WatchStopHandle } from 'vue'
+import type { Router } from 'vue-router'
+import { api, setCurrentGameKey } from '@/api/client'
+import { activePeerGameClient } from '@/peer/game/bridge'
+import { usePeerSessionStore } from '@/peer/store/peerSession'
+import { readLastPeerMode } from '@/peer/store/peerSessionStorage'
+
+export interface UseJoinPeerFlowOptions {
+  gameKey: Ref<string>
+  isPeerJoin: Ref<boolean>
+  errMsg: Ref<string>
+  router: Router
+  t: (key: string) => string
+  loadRoom: () => Promise<void>
+}
+
+export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
+  const peerSession = usePeerSessionStore()
+  const peerRestoring = ref(false)
+  let stopPeerWatch: WatchStopHandle | null = null
+
+  function stopPeerFlow() {
+    stopPeerWatch?.()
+    stopPeerWatch = null
+  }
+
+  async function finalizeConnectedGuest(fallbackGameKey: string) {
+    const savedGameKey = peerSession.gameKey || fallbackGameKey
+    if (peerSession.actorId) {
+      const rebound = await peerSession.rebindIdentity()
+      if (rebound && peerSession.actorId) {
+        try { localStorage.setItem(`trpg_play_user_${savedGameKey}`, peerSession.actorId) } catch { /* ignore */ }
+        setCurrentGameKey(savedGameKey)
+        peerRestoring.value = false
+        await options.router.replace({
+          name: 'play',
+          query: { game: savedGameKey, user: peerSession.actorId, share: '1', peer: '1' },
+        })
+        return
+      }
+      if (peerSession.assignedActorId) {
+        peerRestoring.value = false
+        options.errMsg.value = options.t('peerAssignedIdentityFailed')
+        return
+      }
+    }
+    peerRestoring.value = false
+    if (savedGameKey) {
+      options.gameKey.value = savedGameKey
+      await options.loadRoom()
+    }
+  }
+
+  function startPeerJoinFlow(): boolean {
+    if (!options.isPeerJoin.value) return false
+    const key = options.gameKey.value.trim()
+
+    if (!activePeerGameClient()) {
+      const saved = peerSession.peekPersistedSession()
+      if (saved && (!key || saved.gameKey === key)) {
+        peerRestoring.value = true
+        peerSession.restore(api)
+      } else {
+        const lastMode = readLastPeerMode()
+        options.errMsg.value = lastMode === 'manual'
+          ? options.t('directConnectManualRepairHint')
+          : options.t('peerConnectionMissing')
+        return true
+      }
+    }
+
+    const savedGameKey = peerSession.gameKey || key
+    if (peerSession.isHost) {
+      peerRestoring.value = false
+      setCurrentGameKey(savedGameKey)
+      void options.router.replace({ name: 'play', query: { game: savedGameKey, peer: '1' } })
+      return true
+    }
+
+    peerRestoring.value = true
+    stopPeerWatch = watch(
+      () => peerSession.state,
+      async (next) => {
+        if (next !== 'connected' && next !== 'error' && next !== 'closed') return
+        stopPeerFlow()
+        if (next === 'connected') {
+          await finalizeConnectedGuest(savedGameKey)
+        } else {
+          peerRestoring.value = false
+          options.errMsg.value = peerSession.stateDetail || options.t('peerConnectionMissing')
+        }
+      },
+      { immediate: true },
+    )
+    return true
+  }
+
+  return {
+    peerSession,
+    peerRestoring,
+    startPeerJoinFlow,
+    stopPeerFlow,
+  }
+}

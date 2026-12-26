@@ -70,7 +70,7 @@ internal static partial class DiceFrameLauncher
             Console.WriteLine("Refusing to open an unverified backend address.");
             return;
         }
-        string url = verified.Url;
+        string url = AppendPendingInviteToUrl(verified.Url);
         if (appWindowNavigate == null && !preferBrowser && StartAppWindow(payloadDir))
         {
             DetachConsole(launcherLogsDir);

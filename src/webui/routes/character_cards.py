@@ -114,7 +114,11 @@ async def api_game_character_cards(request: web.Request) -> web.Response:
     api = _get_api(request)
     if not api.game_detail(request.match_info["game_key"]):
         return web.json_response({"error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
-    if sees_full_card_library(request):
+    share_scoped = (
+        request.query.get("share", "") in {"1", "true", "yes"}
+        or bool(request.get("player_delegate", False))
+    )
+    if sees_full_card_library(request) and not share_scoped:
         return web.json_response(api.list_character_cards())
     passport = _resolve_passport(request)
     if passport is not None:
