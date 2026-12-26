@@ -110,10 +110,26 @@ export function readLoadedTrysteroRelaySockets(): Record<string, WebSocket> {
   return loadedGetRelaySockets ? loadedGetRelaySockets() : {}
 }
 
+export const HUBLESS_INSECURE_CONTEXT = 'hubless_insecure_context'
+
+/**
+ * P2P identity generation requires WebCrypto (`crypto.subtle`), which browsers
+ * only expose in secure contexts (HTTPS or localhost/127.0.0.1). Plain-HTTP LAN
+ * access (e.g. Docker port published and opened via http://<ip>:<port>) would
+ * otherwise surface a raw `reading 'generateKey'` TypeError from Trystero.
+ */
+export function isHublessSecureContextAvailable(): boolean {
+  if (typeof window !== 'undefined' && window.isSecureContext === false) return false
+  return typeof globalThis.crypto?.subtle !== 'undefined'
+}
+
 export async function defaultTrysteroRoomFactory(
   config: HublessJoinConfig,
   roomId: string,
 ): Promise<HublessRoomLike> {
+  if (!isHublessSecureContextAvailable()) {
+    throw new Error(HUBLESS_INSECURE_CONTEXT)
+  }
   // trystero@0.27.0 default export uses Nostr strategy directly (HANDOFF §5).
   const mod = await import('trystero')
   if (typeof mod.getRelaySockets === 'function') {

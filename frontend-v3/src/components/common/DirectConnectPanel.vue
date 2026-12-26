@@ -215,6 +215,9 @@ function formatHublessError(err: unknown): string {
   if (raw === 'all_relays_unreachable' || raw === 'relay-failed') {
     return t('directConnectAllRelaysUnreachable')
   }
+  if (raw.includes('hubless_insecure_context')) {
+    return t('directConnectRequiresHttps')
+  }
   return errorMessage(err)
 }
 

@@ -182,6 +182,27 @@ describe('DirectConnectPanel resilience flows', () => {
     wrapper.unmount()
   })
 
+  it('shows a localized HTTPS hint instead of raw generateKey TypeError on insecure origins', async () => {
+    const store = usePeerSessionStore()
+    store.mode = 'hubless'
+    store.gameKey = 'g-1'
+    store.state = 'error'
+    store.stateDetail = 'hubless_insecure_context'
+
+    const wrapper = mount(DirectConnectPanel, {
+      props: { gameKey: 'g-1', gameTitle: 'Test Table' },
+      global: { plugins: [i18n] },
+    })
+    try {
+      await flushPromises()
+      const errBox = wrapper.get('[data-testid="direct-connect-error"]')
+      expect(errBox.text()).toContain(i18n.global.t('directConnectRequiresHttps'))
+    } finally {
+      wrapper.unmount()
+      store.reset()
+    }
+  })
+
   it('cancels pending host relay preparation when gameKey changes', async () => {
     const store = usePeerSessionStore()
     const cancelSpy = vi.spyOn(store, 'cancelHublessHostPreparation')

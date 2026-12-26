@@ -67,6 +67,7 @@ export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
   function formatGuestError(detail: string): string {
     if (!detail || detail === 'peer_closed') return options.t('peerConnectionMissing')
     if (detail === 'seat_revoked' || detail === 'invalid_seat_proof') return options.t('peerRoomGone')
+    if (detail.includes('hubless_insecure_context')) return options.t('directConnectRequiresHttps')
     if (detail === 'relay-failed' || detail === 'all_relays_unreachable' || detail.toLowerCase().includes('relay')) {
       return options.t('directConnectAllRelaysUnreachable')
     }
