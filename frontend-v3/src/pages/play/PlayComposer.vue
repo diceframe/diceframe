@@ -226,6 +226,20 @@ function settleSubmittedFailure(submittedIdentity: ActionRecoveryIdentity, submi
     writeActionRecovery(submittedIdentity, submittedText, record)
   }
 }
+function failSubmission(
+  submittedIdentity: ActionRecoveryIdentity,
+  submittedText: string,
+  code?: string,
+  message?: string,
+) {
+  const normalized = classifyRecoveryCode(code)
+  settleSubmittedFailure(submittedIdentity, submittedText, {
+    code: normalized,
+    message: message || t('requestFailed'),
+    kind: normalized === 'ROUND_PROCESSING_FAILED' || normalized === 'UNKNOWN' ? 'editable' : 'refresh',
+    createdAt: Date.now(),
+  })
+}
 
 async function send() {
   const val = draft.value.trim()
@@ -241,17 +255,12 @@ async function send() {
     prepareSubmission(submittedIdentity, submittedText)
     try {
       const result = await props.combatSubmitHandler(val)
-      if (result.ok) {
-        settleSubmittedSuccess(submittedIdentity, submittedText)
-      } else {
-        const code = classifyRecoveryCode(result.code)
-        settleSubmittedFailure(submittedIdentity, submittedText, {
-          code,
-          message: result.message || t('requestFailed'),
-          kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
-          createdAt: Date.now(),
-        })
-      }
+      if (result.ok) settleSubmittedSuccess(submittedIdentity, submittedText)
+      else failSubmission(submittedIdentity, submittedText, result.code, result.message)
+    } catch {
+      // A rejecting handler is a failed submission too: restore the cleared draft
+      // instead of losing it silently.
+      failSubmission(submittedIdentity, submittedText)
     } finally {
       localBusy.value = false
     }
@@ -264,18 +273,10 @@ async function send() {
     prepareSubmission(submittedIdentity, submittedText)
     try {
       const result = await props.submitHandler(val, selectedSkillAtSend)
-      if (result.ok) {
-        settleSubmittedSuccess(submittedIdentity, submittedText)
-      } else {
-        const code = classifyRecoveryCode(result.code)
-        const rec: ActionRecoveryRecord = {
-          code,
-          message: result.message || t('requestFailed'),
-          kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
-          createdAt: Date.now(),
-        }
-        settleSubmittedFailure(submittedIdentity, submittedText, rec)
-      }
+      if (result.ok) settleSubmittedSuccess(submittedIdentity, submittedText)
+      else failSubmission(submittedIdentity, submittedText, result.code, result.message)
+    } catch {
+      failSubmission(submittedIdentity, submittedText)
     } finally {
       localBusy.value = false
     }

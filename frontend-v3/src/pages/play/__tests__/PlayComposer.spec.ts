@@ -122,6 +122,27 @@ describe('PlayComposer combat submission', () => {
     wrapper.unmount()
   })
 
+  it('restores the draft when the submit handler rejects', async () => {
+    const handler = vi.fn()
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ ok: true })
+    const wrapper = mountComposer(handler)
+    const textarea = wrapper.find('textarea')
+    await textarea.setValue('Raise shield')
+    const send = wrapper.findAll('button').find(btn => btn.text().includes(i18n.global.t('send')))
+    await send!.trigger('click')
+    await flushPromises()
+
+    expect(textarea.attributes('disabled')).toBeUndefined()
+    expect(textarea.element.value).toBe('Raise shield')
+    expect(localStorage.getItem('df_v3_action_draft_g-1:run-1:u-1')).toBe('Raise shield')
+
+    await send!.trigger('click')
+    await flushPromises()
+    expect(textarea.element.value).toBe('')
+    wrapper.unmount()
+  })
+
   it('replaces the composer text when clicking another quick action', async () => {
     const wrapper = mountComposer(vi.fn(async () => ({ ok: true })))
     await wrapper.setProps({ combatActive: false, quickActions: ['Look around', 'Talk to stranger'] })
