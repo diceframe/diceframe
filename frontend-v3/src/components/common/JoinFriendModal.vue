@@ -1,20 +1,37 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertCircle, ExternalLink, Link2, PlugZap } from 'lucide-vue-next'
+import {
+  AlertCircle,
+  ClipboardPaste,
+  Copy,
+  ExternalLink,
+  Link2,
+  PlugZap,
+  ShieldAlert,
+} from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import { ApiError, errorMessage } from '@/api/client'
+import { openGuestRelayFromInvite } from '@/features/peer/guestRelayApi'
 import { classifyJoinInvitation, joinInvitationErrorKeys } from '@/features/peer/joinInvitation'
+import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
+import { usePeerSessionStore } from '@/peer/store/peerSession'
+import { useToastStore } from '@/stores/useToastStore'
 
 const props = withDefaults(defineProps<{
   open: boolean
   peerAvailable?: boolean
   /** When true, clicking P2P Connect / Host automatically navigates to /peer if caller does not intercept. */
   autoRoute?: boolean
+  /** Optional pre-filled invite URL or code (e.g. from diceframe:// protocol handoff). */
+  initialInput?: string
 }>(), {
   peerAvailable: false,
   autoRoute: true,
+  initialInput: '',
 })
 
 const emit = defineEmits<{
@@ -26,20 +43,142 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const { t } = useAppLocale()
+const toast = useToastStore()
+const peerSession = usePeerSessionStore()
+
 const input = ref('')
+const clipboardCandidate = ref('')
+const joiningInApp = ref(false)
+const inAppError = ref('')
+const pendingSelfSignedOrigin = ref('')
+
+// Manual zero-third-party pairing guest state (T02)
+const manualBusy = ref(false)
+const manualAnswerCode = ref('')
+const manualGameKey = ref('')
 
 const invitation = computed(() => classifyJoinInvitation(input.value))
 
+async function inspectClipboard() {
+  clipboardCandidate.value = ''
+  if (input.value.trim() || typeof navigator === 'undefined' || !navigator.clipboard?.readText) return
+  try {
+    const clip = (await navigator.clipboard.readText()).trim()
+    if (!clip) return
+    const classified = classifyJoinInvitation(clip)
+    if (
+      classified.kind === 'link'
+      || classified.kind === 'hubless'
+      || classified.kind === 'manual-offer'
+      || classified.kind === 'peer'
+    ) {
+      clipboardCandidate.value = clip
+    }
+  } catch {
+    // Clipboard permission denied or unsupported — stay silent.
+  }
+}
+
 watch(
-  () => props.open,
-  (isOpen) => {
-    if (!isOpen) input.value = ''
+  () => [props.open, props.initialInput] as const,
+  ([isOpen, initial]) => {
+    if (isOpen) {
+      inAppError.value = ''
+      pendingSelfSignedOrigin.value = ''
+      manualAnswerCode.value = ''
+      manualGameKey.value = ''
+      if (initial?.trim()) {
+        input.value = initial.trim()
+      } else {
+        void inspectClipboard()
+      }
+    } else {
+      input.value = ''
+      clipboardCandidate.value = ''
+      inAppError.value = ''
+      pendingSelfSignedOrigin.value = ''
+      manualAnswerCode.value = ''
+      manualGameKey.value = ''
+    }
+  },
+)
+
+watch(
+  () => peerSession.connected,
+  (isConnected) => {
+    if (isConnected && manualGameKey.value && !peerSession.isHost) {
+      const targetGame = manualGameKey.value
+      manualGameKey.value = ''
+      closeModal()
+      void router.push({ name: 'join', query: { game: targetGame, peer: '1' } })
+    }
   },
 )
 
 function closeModal() {
   emit('update:open', false)
   emit('close')
+}
+
+function applyClipboardCandidate() {
+  if (!clipboardCandidate.value) return
+  input.value = clipboardCandidate.value
+  clipboardCandidate.value = ''
+}
+
+async function joinLinkInApp(trustSelfSigned = false) {
+  if (invitation.value.kind !== 'link' || joiningInApp.value) return
+  joiningInApp.value = true
+  inAppError.value = ''
+  if (!trustSelfSigned) pendingSelfSignedOrigin.value = ''
+  try {
+    const { session, seatToken } = await openGuestRelayFromInvite(invitation.value.url, {
+      trustSelfSigned,
+    })
+    const query: Record<string, string> = { game: session.gameKey, share: '1' }
+    if (seatToken) query.seat = seatToken
+    closeModal()
+    await router.push({ path: session.routePath, query })
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'guest_relay_tls_untrusted') {
+      pendingSelfSignedOrigin.value = invitation.value.origin
+      inAppError.value = t('guestRelayTlsUntrustedHint')
+    } else {
+      inAppError.value = errorMessage(err)
+    }
+  } finally {
+    joiningInApp.value = false
+  }
+}
+
+function handleHublessConnect() {
+  if (invitation.value.kind !== 'hubless') return
+  const { invite } = invitation.value
+  peerSession.joinHublessGuest(invite)
+  closeModal()
+  void router.push({ name: 'join', query: { game: invite.gameKey, peer: '1' } })
+}
+
+async function handleManualOfferAccept() {
+  if (invitation.value.kind !== 'manual-offer' || manualBusy.value) return
+  manualBusy.value = true
+  inAppError.value = ''
+  try {
+    const { offer } = invitation.value
+    manualGameKey.value = offer.gameKey
+    manualAnswerCode.value = await peerSession.acceptManualGuestOffer(offer)
+    toast.success(t('directConnectManualAnswerReady'))
+  } catch (err) {
+    inAppError.value = errorMessage(err)
+  } finally {
+    manualBusy.value = false
+  }
+}
+
+async function copyManualAnswer() {
+  if (manualAnswerCode.value && await copyToClipboard(manualAnswerCode.value)) {
+    toast.success(t('inviteCopied'))
+  }
 }
 
 function handlePeerConnect() {
@@ -71,6 +210,21 @@ function handleHostPeer() {
     @update:open="emit('update:open', $event)"
   >
     <div class="space-y-4">
+      <!-- Clipboard Auto-Detection Pill -->
+      <div
+        v-if="clipboardCandidate && !input.trim()"
+        data-testid="friend-join-clipboard-banner"
+        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+      >
+        <div class="flex items-center gap-2 text-[var(--accent-strong)] min-w-0">
+          <ClipboardPaste class="h-4 w-4 shrink-0" />
+          <span class="truncate">{{ t('friendJoinClipboardDetected') }}</span>
+        </div>
+        <DfButton size="xs" variant="primary" @click="applyClipboardCandidate">
+          {{ t('friendJoinClipboardFill') }}
+        </DfButton>
+      </div>
+
       <label class="block space-y-1.5">
         <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('friendJoinLabel') }}</span>
         <textarea
@@ -95,9 +249,10 @@ function handleHostPeer() {
         <span>{{ t(joinInvitationErrorKeys[invitation.reason]) }}</span>
       </div>
 
+      <!-- HTTP/HTTPS Invite Link: In-App Guest Mode (Primary) + Browser Fallback -->
       <div
         v-else-if="invitation.kind === 'link'"
-        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-4 space-y-2.5"
+        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-4 space-y-3"
         role="status"
       >
         <div class="flex items-center gap-2 text-xs font-semibold text-[var(--accent-strong)]">
@@ -105,18 +260,111 @@ function handleHostPeer() {
           <span>{{ t('friendJoinLinkReady') }}</span>
         </div>
         <p class="font-mono text-xs text-[var(--text-secondary)] break-all">{{ invitation.origin }}</p>
-        <a
-          data-testid="friend-join-open-link"
-          :href="invitation.url"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-semibold hover:brightness-110 transition-all"
+        <p class="text-[11px] text-[var(--text-muted)]">{{ t('guestModeInAppBenefit') }}</p>
+
+        <div
+          v-if="pendingSelfSignedOrigin"
+          class="rounded-lg border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)] p-3 space-y-2 text-xs text-[var(--warning)]"
         >
-          <ExternalLink class="h-3.5 w-3.5" />
-          <span>{{ t('friendJoinOpenLink') }}</span>
-        </a>
+          <div class="flex items-start gap-2">
+            <ShieldAlert class="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{{ inAppError }}</span>
+          </div>
+          <DfButton size="xs" variant="primary" :loading="joiningInApp" @click="joinLinkInApp(true)">
+            {{ t('guestRelayTrustSelfSignedBtn') }}
+          </DfButton>
+        </div>
+        <div
+          v-else-if="inAppError"
+          class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
+          role="alert"
+        >
+          {{ inAppError }}
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <DfButton
+            data-testid="friend-join-in-app"
+            size="sm"
+            variant="primary"
+            :loading="joiningInApp"
+            @click="joinLinkInApp(false)"
+          >
+            <Link2 class="h-3.5 w-3.5" />
+            <span>{{ t('friendJoinInAppBtn') }}</span>
+          </DfButton>
+          <a
+            data-testid="friend-join-open-link"
+            :href="invitation.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] text-xs font-medium hover:text-[var(--text-primary)] transition-all"
+          >
+            <ExternalLink class="h-3.5 w-3.5" />
+            <span>{{ t('friendJoinOpenLink') }}</span>
+          </a>
+        </div>
       </div>
 
+      <!-- New Hubless Direct Connect Invite (DFD1-...) — ZERO Hub dependency -->
+      <div
+        v-else-if="invitation.kind === 'hubless'"
+        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-4 space-y-2.5"
+        role="status"
+      >
+        <div class="flex items-center gap-2 text-xs font-semibold text-[var(--accent-strong)]">
+          <PlugZap class="h-4 w-4 shrink-0" />
+          <span>{{ t('directConnectHublessInviteReady') }}</span>
+        </div>
+        <p class="text-xs text-[var(--text-primary)] font-medium">
+          {{ invitation.invite.gameTitle || invitation.invite.gameKey }}
+          <span v-if="invitation.invite.actorName" class="text-[var(--text-secondary)] font-normal">
+            · {{ invitation.invite.actorName }}
+          </span>
+        </p>
+        <p class="text-[11px] text-[var(--text-muted)]">{{ t('directConnectGuestPrivacyNote') }}</p>
+        <DfButton data-testid="friend-join-hubless" size="sm" variant="primary" @click="handleHublessConnect">
+          <PlugZap class="h-3.5 w-3.5" /><span>{{ t('friendJoinConnect') }}</span>
+        </DfButton>
+      </div>
+
+      <!-- Manual Zero-Third-Party Offer (DFM1-O-...) -->
+      <div
+        v-else-if="invitation.kind === 'manual-offer'"
+        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-4 space-y-2.5"
+        role="status"
+      >
+        <div class="flex items-center gap-2 text-xs font-semibold text-[var(--accent-strong)]">
+          <PlugZap class="h-4 w-4 shrink-0" />
+          <span>{{ t('directConnectManualOfferDetected') }}</span>
+        </div>
+        <p class="text-xs text-[var(--text-primary)] font-medium">
+          {{ invitation.offer.gameTitle || invitation.offer.gameKey }}
+        </p>
+        <template v-if="!manualAnswerCode">
+          <DfButton
+            data-testid="friend-join-manual-accept"
+            size="sm"
+            variant="primary"
+            :loading="manualBusy"
+            @click="handleManualOfferAccept"
+          >
+            <PlugZap class="h-3.5 w-3.5" />
+            <span>{{ t('directConnectManualAcceptBtn') }}</span>
+          </DfButton>
+        </template>
+        <template v-else>
+          <p class="text-[11px] text-[var(--text-secondary)]">{{ t('directConnectManualSendBackHint') }}</p>
+          <div class="flex items-center gap-2">
+            <DfInput :model-value="manualAnswerCode" readonly size="sm" class="font-mono text-[11px]" />
+            <DfButton size="xs" variant="primary" @click="copyManualAnswer">
+              <Copy class="h-3 w-3" /><span>{{ t('copy') }}</span>
+            </DfButton>
+          </div>
+        </template>
+      </div>
+
+      <!-- Legacy Hub Peer Code (DFP2-...) -->
       <div
         v-else-if="invitation.kind === 'peer'"
         class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-4 space-y-2.5"

@@ -3,10 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { AlertTriangle, Copy, KeyRound, RefreshCw, ShieldCheck, Trash2 } from 'lucide-vue-next'
 import DfQrCode from '@/components/common/DfQrCode.vue'
+import DirectConnectPanel from '@/components/common/DirectConnectPanel.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import DfTabs from '@/components/ui/DfTabs.vue'
 import { ApiError, currentBackendUrl, errorMessage } from '@/api/client'
 import { gamesApi, systemApi } from '@/api/endpoints'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
@@ -130,6 +132,11 @@ const canShareLink = computed(() =>
   && (!props.seatUid || Boolean(effectiveSeatToken.value)),
 )
 
+const activeTab = ref<'direct' | 'web'>('direct')
+const inviteTabs = computed(() => [
+  { id: 'direct', label: t('inviteTabDirectConnect') },
+  { id: 'web', label: t('inviteTabWebLink') },
+])
 const modalTitle = computed(() => props.title || (props.seatUid ? t('controlLink') : t('invitePlayer')))
 const modalHint = computed(() => props.hint || (props.seatUid ? t('controlLinkQrHint') : t('inviteNewCharacterQrHint')))
 const roomPasswordLiveProblem = computed(() => roomPasswordProblem(roomPasswordInput.value))
@@ -301,6 +308,8 @@ watch(
 <template>
   <DfModal :open="open" :title="modalTitle" :subtitle="modalHint" size="md" @close="handleClose" @update:open="emit('update:open', $event)">
     <div class="space-y-4">
+      <DfTabs v-model="activeTab" :items="inviteTabs" />
+
       <!-- Solo -> Multiplayer Auto-Switch Notice -->
       <div
         v-if="localSoloMode && showRoomPasswordControls"
@@ -313,121 +322,134 @@ watch(
         </DfButton>
       </div>
 
-      <!-- SEAT_TOKEN_EXISTS Rotation Confirmation -->
-      <div
-        v-if="needsRotateConfirm"
-        class="rounded-xl border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)] p-4 space-y-3 text-xs"
-        data-testid="seat-rotate-confirm"
-      >
-        <div class="flex items-start gap-2 text-[var(--warning)] font-semibold">
-          <AlertTriangle class="h-4 w-4 shrink-0 mt-0.5" />
-          <div class="space-y-1">
-            <strong>{{ t('seatLinkReissueTitle') }}</strong>
-            <p v-if="seatStaleNotice" class="font-normal">{{ t('seatLinkStale') }}</p>
-            <p class="font-normal text-[var(--text-secondary)]">{{ t('seatLinkReissueContent') }}</p>
+      <!-- Hubless Direct Connect + Manual Pairing Tab -->
+      <DirectConnectPanel
+        v-if="activeTab === 'direct'"
+        :game-key="gameKey"
+        :solo-mode="localSoloMode"
+        :seat-uid="seatUid"
+        @mode-changed="localSoloMode = $event; emit('mode-changed', $event)"
+      />
+
+      <!-- Web Link / LAN / Tunnel Tab -->
+      <template v-else>
+
+        <!-- SEAT_TOKEN_EXISTS Rotation Confirmation -->
+        <div
+          v-if="needsRotateConfirm"
+          class="rounded-xl border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)] p-4 space-y-3 text-xs"
+          data-testid="seat-rotate-confirm"
+        >
+          <div class="flex items-start gap-2 text-[var(--warning)] font-semibold">
+            <AlertTriangle class="h-4 w-4 shrink-0 mt-0.5" />
+            <div class="space-y-1">
+              <strong>{{ t('seatLinkReissueTitle') }}</strong>
+              <p v-if="seatStaleNotice" class="font-normal">{{ t('seatLinkStale') }}</p>
+              <p class="font-normal text-[var(--text-secondary)]">{{ t('seatLinkReissueContent') }}</p>
+            </div>
           </div>
-        </div>
-        <div class="flex justify-end gap-2">
-          <DfButton size="xs" variant="outline" @click="handleClose">{{ t('cancel') }}</DfButton>
-          <DfButton size="xs" variant="danger" :loading="seatIssuing" @click="requestSeatToken(true)">
-            {{ t('seatLinkReissueConfirm') }}
-          </DfButton>
-        </div>
-      </div>
-
-      <p v-if="seatError" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">{{ seatError }}</p>
-
-      <template v-if="!needsRotateConfirm">
-        <!-- Reachable Address Selector -->
-        <div class="space-y-1.5">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('inviteAddressLabel') }}</label>
-          <div class="flex gap-2">
-            <DfSelect v-model="selectedBase" size="sm" class="flex-1" :disabled="addressesLoading">
-              <option v-for="opt in baseOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-            </DfSelect>
-            <DfButton size="sm" variant="outline" :loading="addressesLoading" :title="t('refresh')" :aria-label="t('refresh')" @click="refreshAddresses">
-              <RefreshCw class="h-3.5 w-3.5" />
+          <div class="flex justify-end gap-2">
+            <DfButton size="xs" variant="outline" @click="handleClose">{{ t('cancel') }}</DfButton>
+            <DfButton size="xs" variant="danger" :loading="seatIssuing" @click="requestSeatToken(true)">
+              {{ t('seatLinkReissueConfirm') }}
             </DfButton>
           </div>
-          <p class="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
-            {{ t('inviteAddressHint') }}
-            <button type="button" class="ml-1 text-[var(--accent-strong)] underline cursor-pointer" @click="openShareSettings">
-              {{ t('inviteAddressSettingsLink') }}
-            </button>
-          </p>
-          <p v-if="localOnly" class="rounded-lg border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)] flex items-center gap-2">
-            <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
-            <span>{{ t('inviteLocalOnlyWarning') }}</span>
-          </p>
         </div>
 
-        <!-- QR Code + Copyable Link -->
-        <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-4 flex flex-col items-center gap-3">
-          <p v-if="!canShareLink" class="py-10 text-xs text-[var(--text-muted)]">{{ t('inviteAddressResolving') }}</p>
-          <template v-else>
-            <DfQrCode :value="link" :size="184" />
-            <p class="text-xs text-[var(--text-muted)] text-center">{{ t('inviteScanHint') }}</p>
-            <code class="w-full block rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 font-mono text-[11.5px] text-[var(--text-primary)] break-all select-all">
-              {{ link }}
-            </code>
-          </template>
+        <p v-if="seatError" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">{{ seatError }}</p>
+
+        <template v-if="!needsRotateConfirm">
+          <!-- Reachable Address Selector -->
+          <div class="space-y-1.5">
+            <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('inviteAddressLabel') }}</label>
+            <div class="flex gap-2">
+              <DfSelect v-model="selectedBase" size="sm" class="flex-1" :disabled="addressesLoading">
+                <option v-for="opt in baseOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </DfSelect>
+              <DfButton size="sm" variant="outline" :loading="addressesLoading" :title="t('refresh')" :aria-label="t('refresh')" @click="refreshAddresses">
+                <RefreshCw class="h-3.5 w-3.5" />
+              </DfButton>
+            </div>
+            <p class="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
+              {{ t('inviteAddressHint') }}
+              <button type="button" class="ml-1 text-[var(--accent-strong)] underline cursor-pointer" @click="openShareSettings">
+                {{ t('inviteAddressSettingsLink') }}
+              </button>
+            </p>
+            <p v-if="localOnly" class="rounded-lg border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)] flex items-center gap-2">
+              <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+              <span>{{ t('inviteLocalOnlyWarning') }}</span>
+            </p>
+          </div>
+
+          <!-- QR Code + Copyable Link -->
+          <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-4 flex flex-col items-center gap-3">
+            <p v-if="!canShareLink" class="py-10 text-xs text-[var(--text-muted)]">{{ t('inviteAddressResolving') }}</p>
+            <template v-else>
+              <DfQrCode :value="link" :size="184" />
+              <p class="text-xs text-[var(--text-muted)] text-center">{{ t('inviteScanHint') }}</p>
+              <code class="w-full block rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 font-mono text-[11.5px] text-[var(--text-primary)] break-all select-all">
+                {{ link }}
+              </code>
+            </template>
+          </div>
+        </template>
+
+        <!-- Room Password Management (Optional, when not single-seat takeover) -->
+        <div
+          v-if="showRoomPasswordControls && !seatUid"
+          class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-4 space-y-3"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <ShieldCheck class="h-4 w-4 text-[var(--accent-strong)]" />
+              <span>{{ t('roomPassword') }}</span>
+            </span>
+            <span
+              class="px-2 py-0.5 rounded-full text-[11px] font-medium"
+              :class="localHasPassword ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'bg-[var(--bg-surface-1)] text-[var(--text-muted)]'"
+            >
+              {{ localHasPassword ? t('roomPasswordConfigured') : t('roomPasswordUnconfigured') }}
+            </span>
+          </div>
+          <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('roomPasswordDialogHint') }}</p>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <DfInput
+              v-model="roomPasswordInput"
+              type="password"
+              autocomplete="new-password"
+              :placeholder="t('roomPasswordNewPlaceholder')"
+              :disabled="passwordBusy"
+              class="flex-1"
+            />
+            <DfButton
+              size="sm"
+              variant="primary"
+              :loading="passwordBusy"
+              :disabled="!roomPasswordInput || Boolean(roomPasswordLiveProblem)"
+              @click="submitRoomPassword(roomPasswordInput)"
+            >
+              <KeyRound class="h-3.5 w-3.5" /><span>{{ t('roomPasswordSave') }}</span>
+            </DfButton>
+            <DfButton
+              v-if="localHasPassword"
+              size="sm"
+              variant="danger"
+              :loading="passwordBusy"
+              @click="submitRoomPassword('')"
+            >
+              <Trash2 class="h-3.5 w-3.5" /><span>{{ t('roomPasswordRemove') }}</span>
+            </DfButton>
+          </div>
+          <p v-if="roomPasswordLiveHint" class="text-[11.5px] text-[var(--warning)]">{{ roomPasswordLiveHint }}</p>
+          <p v-if="passwordError" class="text-xs text-[var(--danger)]">{{ passwordError }}</p>
         </div>
       </template>
-
-      <!-- Room Password Management (Optional, when not single-seat takeover) -->
-      <div
-        v-if="showRoomPasswordControls && !seatUid"
-        class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-4 space-y-3"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-            <ShieldCheck class="h-4 w-4 text-[var(--accent-strong)]" />
-            <span>{{ t('roomPassword') }}</span>
-          </span>
-          <span
-            class="px-2 py-0.5 rounded-full text-[11px] font-medium"
-            :class="localHasPassword ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'bg-[var(--bg-surface-1)] text-[var(--text-muted)]'"
-          >
-            {{ localHasPassword ? t('roomPasswordConfigured') : t('roomPasswordUnconfigured') }}
-          </span>
-        </div>
-        <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('roomPasswordDialogHint') }}</p>
-        <div class="flex flex-col sm:flex-row gap-2">
-          <DfInput
-            v-model="roomPasswordInput"
-            type="password"
-            autocomplete="new-password"
-            :placeholder="t('roomPasswordNewPlaceholder')"
-            :disabled="passwordBusy"
-            class="flex-1"
-          />
-          <DfButton
-            size="sm"
-            variant="primary"
-            :loading="passwordBusy"
-            :disabled="!roomPasswordInput || Boolean(roomPasswordLiveProblem)"
-            @click="submitRoomPassword(roomPasswordInput)"
-          >
-            <KeyRound class="h-3.5 w-3.5" /><span>{{ t('roomPasswordSave') }}</span>
-          </DfButton>
-          <DfButton
-            v-if="localHasPassword"
-            size="sm"
-            variant="danger"
-            :loading="passwordBusy"
-            @click="submitRoomPassword('')"
-          >
-            <Trash2 class="h-3.5 w-3.5" /><span>{{ t('roomPasswordRemove') }}</span>
-          </DfButton>
-        </div>
-        <p v-if="roomPasswordLiveHint" class="text-[11.5px] text-[var(--warning)]">{{ roomPasswordLiveHint }}</p>
-        <p v-if="passwordError" class="text-xs text-[var(--danger)]">{{ passwordError }}</p>
-      </div>
     </div>
 
     <template #footer>
       <DfButton size="sm" variant="outline" @click="handleClose">{{ t('close') }}</DfButton>
-      <DfButton size="sm" variant="primary" :disabled="!canShareLink" @click="copyLink">
+      <DfButton v-if="activeTab === 'web'" size="sm" variant="primary" :disabled="!canShareLink" @click="copyLink">
         <Copy class="h-3.5 w-3.5" /><span>{{ t('inviteCopyLink') }}</span>
       </DfButton>
     </template>

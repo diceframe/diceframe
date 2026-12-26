@@ -1,71 +1,49 @@
-# Player Direct Connect (Experimental)
+# Player Direct Connect & Client Guest Mode
 
-Player Direct Connect is intended for small groups that do not want to deploy a separate public DiceFrame server. The host creates a temporary room in their own DiceFrame and issues a one-time link code to each friend. Once connected, game requests travel through a WebRTC data channel to the host. Saves, model configuration, rules, and GM processing remain under the host's control.
+DiceFrame V3 unifies multiplayer around two complementary paths: zero-install web links (ideal for mobile devices and friends without the app) and **Hub-independent Direct Connect** plus **in-app Client Guest Mode** for desktop users.
 
-DiceFrame Hub participates only in the brief connection handshake. It does not proxy game payloads or store campaign narration. Hosts should share link codes only with players they know and trust.
+Regardless of transport, the host machine remains the sole authority: saves, AI providers/keys, dice RNG, and ruleset enforcement stay on the host, and each guest receives only seat-authorized projections and operations.
 
-## Join friends from the homepage
+## 1. Hosting & Inviting Friends (Unified In-Game Modal)
 
-The regular invitation link is the default way to join a friend. The host enters the play page, clicks “Invite friends”, and copies the generated invitation link. A guest can open that link directly or return to the homepage and paste it into “Join friends”. The QR code remains available for scanning in the DiceFrame app, or the regular link can be opened on a supported device.
+Open **Invite Friends** inside any game to switch seamlessly between:
 
-Regular invitation links usually contain game information in a form such as `#/join?game=...`. They enter the public Web play flow and keep the existing seat credentials, character identity binding, and access checks. Guests do not need to extract a room ID, player ID, or other fields from the link, and they do not need to configure a model. `DFP2-...` is an advanced direct-connect code and cannot be opened as a regular invitation link.
+- **Direct Connect (No Server / Hubless, `DFD1-...`)**: Requires no DiceFrame Hub. Lazily loads a replaceable discovery adapter (Nostr by default; zero third-party network traffic during solo or local play) to establish encrypted WebRTC data channels, issuing per-seat invite codes and QR codes for existing characters and open seats.
+- **Zero-Third-Party Manual Pairing (`DFM1-O-...` / `DFM1-A-...`)**: Available under **Advanced network & manual pairing**. Works with zero discovery servers by exchanging compact offer and answer codes over chat.
+- **Web Link (LAN / Public / Tunnel)**: Generates standard HTTP/HTTPS invite links and QR codes so friends without DiceFrame can join directly in any browser.
 
-Hosts should use the advanced path only when they need experimental client direct connect: from “Join friends” on the homepage, open “More connection methods” and choose “Start direct connect (experimental)”. This creates a temporary direct-connect room and codes to share. Direct-connect codes and regular invitation links have different purposes; the host must remain online and authoritative for a direct-connect room.
+Closing the modal keeps active direct connections alive; use **End Direct Room** to disconnect all seats. Advanced settings expose optional STUN presets, self-hosted TURN credentials (kept strictly local), custom discovery relays, and an opt-in experimental multi-hop `scale` toggle (off by default).
 
-## Inviting existing characters and new players
+## 2. Joining Friends & Client Guest Mode
 
-The direct-connect setup page shows the save's character seats. One click creates the room and generates every available P2P link code as a batch:
+The single **Join Friends** input on the homepage detects all invitation formats automatically (and offers one-click fill when a valid invite is detected in the clipboard):
 
-- Every existing character automatically receives an identity-bound link code. Connecting restores that character without creating another character or consuming another seat.
-- Every free seat automatically receives a new-player link code. It opens character creation and consumes the seat only after character creation; an unsent or unused code consumes no save seat.
-- Each direct-connect link code may use only the existing character bound to it. A generic new-player code cannot claim another occupied character.
-- The batch size is constrained by both the save capacity and the DiceFrame Hub per-room peer limit.
-- Public Web play can still use the “web control link” beside a character. The host can copy it again whenever it is lost; it is different from the five-minute direct-connect link code.
+1. **HTTP/HTTPS Web Invite Links**:
+   - Inside the desktop client, **Join in App** (primary) opens an owner-scoped local Guest Relay that connects to your friend's server while **preserving your local character card vault, theme, and preferences** and **stripping all local owner credentials, cookies, and AI keys** before forwarding requests.
+   - A lightweight top **Guest Room** banner lets you return to your local lobby in one click without stopping your local server.
+   - **Recent Friend Rooms** are saved locally on the Overview page for one-click reconnection.
+   - Regular browsers continue to work zero-install, with a subtle **Open in Desktop App** (`diceframe://`) link in the header for Windows desktop users.
+2. **Hubless Direct Invite (`DFD1-...`)**: Connects directly over encrypted WebRTC without DiceFrame Hub.
+3. **Manual Offer (`DFM1-O-...`)**: Generates a `DFM1-A-...` answer code to send back to the host and enters automatically once connected.
+4. **Legacy Hub Code (`DFP2-...`)**: Preserved for backwards compatibility.
 
-A full save may therefore still create a direct-connect room when it has existing non-host characters that need to rejoin.
+## 3. Capability Parity & Seat-Scoped Realtime Sync
 
-## Before using it
+- A single declarative registry (`frontend-v3/src/peer/game/operationRegistry.ts`) aligns HTTP and P2P player capabilities—covering actions, quick/free rolls, assigned roll requests, reveal/luck/push, table speech and KP Q&A, shared character cards (strictly isolated from host private cards), tactical scenes and token movement, combat/ruleset intents, rest/ritual/advancement, and size-capped game image assets.
+- `PeerHostEventRelay` opens a backend-filtered per-seat SSE subscription for each bound peer so host actions, web players, AI teammates, and asynchronous resolutions arrive in real time and revoke immediately when player access closes, a seat is removed, or the room password changes.
+- Intentionally degraded operations (such as server TTS synthesis and raw multipart avatar uploads) are explicitly classified and guarded by CI coverage tests.
 
-- Link codes are single-use and expire after five minutes.
-- The host must keep DiceFrame and the direct-connect room online. Leaving the room ends the room and its game connections.
-- Symmetric NAT, strict firewalls, corporate networks, or browsers that disable WebRTC may prevent a connection.
-- The experimental transport forwards an explicit set of JSON game operations. Binary attachments, speech-recognition audio uploads, and some custom media are not transferred; the UI hides those entry points or falls back to bundled assets.
-- Direct connect is not a replacement for an unattended public server or a long-lived hosted room.
+## 4. Practical Limitations
 
-## Permissions and privacy
+- The host must remain online while a direct-connect room is active.
+- Discovery relays only exchange pairing signals; they do not provide free media/data relay. Under symmetric NAT or restrictive firewalls where direct hole-punching fails, use a LAN/public/tunnel web link or configure your own TURN server.
+- Zero-install browser joining still requires a reachable HTTP/HTTPS host URL.
 
-The host remains authoritative. Each connected peer is mapped to the identity bound by the system or created through that link and may use only whitelisted operations such as joining, submitting an action, reading that player's private information, resolving that player's confirmations, and editing that player's character. Extra client-supplied fields are stripped, and requests are rate- and concurrency-limited.
-
-Player actions, character data, and game requests reach the host device and may be processed by the model endpoint configured by the host. Participants should understand both the host and model-provider privacy boundaries before joining.
-
-## Effect on normal development
-
-Direct connect is an optional adapter. It does not change the dice, rules, lorebook, save, or round-processing core. When no peer session is active, or when a request does not belong to the active peer game, the frontend continues through the existing HTTP/SSE path.
-
-Normal source development therefore still needs only:
+## 5. Developer Regression Checks
 
 ```powershell
-python web_server.py
-
-cd frontend-v3
-npm run dev
-```
-
-Developing local Web UI, LAN play, bots, rules, or content packs does not require DiceFrame Hub or WebRTC configuration. A reachable rendezvous Hub and two browser endpoints are needed only when testing direct connect itself.
-
-The code boundary is intentionally narrow:
-
-- Backend Hub routes only obtain rendezvous configuration and create temporary rooms.
-- Frontend protocol, session, and game bridge code is grouped under `frontend-v3/src/peer/` (UI entry `PeerConnectPage.vue`).
-- `frontend-v3/src/api/client.ts` contains one nullable request interception point; without an active peer client it immediately falls back to the normal network request.
-- The host bridge calls the existing local game API instead of duplicating the dice or rules engine.
-
-## Developer regression tests
-
-```powershell
+python -m pytest -q tests/test_multiplayer_v3_backend.py tests/test_sse_revocation.py tests/test_gameplay_share_access.py
 cd frontend-v3
 npm run check
 npm run build
 ```
-
-Direct-connect protocol, invitations, game-operation whitelists, identity recovery, and inactive-peer HTTP fallback have focused tests.

@@ -1,28 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ArrowRight, BookmarkPlus, ShieldCheck } from 'lucide-vue-next'
-import BrandLogo from '@/components/BrandLogo.vue'
+import { ArrowRight, BookmarkPlus, ShieldCheck } from 'lucide-vue-next'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import LocalCardVaultPanel from '@/pages/characters/LocalCardVaultPanel.vue'
 import CreateCardReviewModal from '@/pages/create/CreateCardReviewModal.vue'
 import JoinBuilderLauncher from './JoinBuilderLauncher.vue'
+import JoinPageHeader from './JoinPageHeader.vue'
 import JoinPartySidebar from './JoinPartySidebar.vue'
 import JoinReturningCard from './JoinReturningCard.vue'
 import {
-  ROOM_TOKEN_REJECTED_EVENT,
-  api,
-  currentBackendUrl,
-  errorMessage,
-  getRoomToken,
-  getSeatToken,
-  hasAccessToken,
-  retryOnRateLimit,
-  setCurrentGameKey,
-  storeRoomToken,
-  storeSeatToken,
+  ROOM_TOKEN_REJECTED_EVENT, api, currentBackendUrl, errorMessage, getRoomToken,
+  getSeatToken, hasAccessToken, retryOnRateLimit, setCurrentGameKey, storeRoomToken, storeSeatToken,
 } from '@/api/client'
 import { gamesApi } from '@/api/endpoints'
 import type { CharacterCard, GameDetail, PlayerSeat } from '@/api/types'
@@ -31,6 +22,8 @@ import { buildJoinPlayerPayload, cardKeyOf, extractSeatTokenInput, normalizeRule
 import { characterBackstoryOf, discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
+import { activeGuestRelaySession, updateRecentFriendRoomActor } from '@/features/peer/guestSession'
+import { buildDesktopDeepLink } from '@/features/peer/joinInvitation'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { usePeerSessionStore } from '@/peer/store/peerSession'
 import { useToastStore } from '@/stores/useToastStore'
@@ -39,7 +32,7 @@ import { listLocalCards, saveLocalCard } from '@/utils/localCardVault'
 
 const route = useRoute()
 const router = useRouter()
-const { locale, t, options: localeOptions } = useAppLocale()
+const { locale, t } = useAppLocale()
 const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
 const { previews } = useThemeState()
 const toast = useToastStore()
@@ -79,10 +72,15 @@ const errMsg = ref('')
 let stopPeerWatch: WatchStopHandle | null = null
 
 const isPeerJoin = computed(() => route.query.peer === '1')
+const inGuestRelay = computed(() => Boolean(activeGuestRelaySession()))
 const isExternalShareGuest = computed(() =>
-  !hasAccessToken()
+  (!hasAccessToken() || inGuestRelay.value)
   && (route.query.share === '1' || route.query.share === 'true' || route.query.share === 'yes' || isPeerJoin.value),
 )
+const desktopDeepLink = computed(() => {
+  if (typeof window === 'undefined' || isPeerJoin.value || inGuestRelay.value || !isExternalShareGuest.value) return ''
+  return buildDesktopDeepLink(window.location.href)
+})
 const allCards = computed<CharacterCard[]>(() => [...localVaultCards.value, ...serverCards.value])
 const returningSeat = computed<PlayerSeat | null>(() =>
   returningUserId.value ? (party.value.find(p => p.user_id === returningUserId.value) || null) : null,
@@ -291,6 +289,10 @@ async function joinTable() {
       if (res.seat_token) storeSeatToken(key, res.seat_token)
     }
     if (userId) { try { localStorage.setItem(`trpg_play_user_${key}`, userId) } catch { /* ignore */ } }
+    const relay = activeGuestRelaySession()
+    if (relay && relay.gameKey === key && draft.value.character_name.trim()) {
+      updateRecentFriendRoomActor(key, relay.remoteOrigin, draft.value.character_name.trim())
+    }
     setCurrentGameKey(key)
     toast.success(t('enterGame'))
     void router.push({ name: 'play', query: playRouteQuery(key, userId || undefined) })
@@ -371,20 +373,12 @@ onBeforeUnmount(() => {
     <div class="pointer-events-none absolute inset-0 bg-cover bg-center scale-[1.03]" :style="{ backgroundImage: `url('${previews.login}')` }" />
     <div class="pointer-events-none absolute inset-0" style="background: var(--join-scrim);" />
 
-    <header class="df-on-media relative z-10 h-14 px-5 border-b border-white/10 bg-black/45 backdrop-blur-md flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 min-w-0">
-        <BrandLogo :size="28" />
-        <span v-if="game?.world_name" class="text-xs text-slate-300 truncate hidden sm:inline">· {{ game.world_name }}</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <select v-model="locale" class="h-8 rounded-lg border border-white/15 bg-black/45 px-2.5 py-0 leading-8 text-xs text-slate-200 outline-none">
-          <option v-for="opt in localeOptions" :key="opt.value" :value="opt.value" class="bg-[var(--join-select-bg)] text-slate-100">{{ opt.short }}</option>
-        </select>
-        <DfButton v-if="!isExternalShareGuest" size="xs" variant="outline" class="bg-black/45 text-slate-200 border-white/15" @click="router.push('/overview')">
-          <ArrowLeft class="h-3.5 w-3.5" /><span>{{ t('backToOverview') }}</span>
-        </DfButton>
-      </div>
-    </header>
+    <JoinPageHeader
+      :world-name="game?.world_name"
+      :desktop-deep-link="desktopDeepLink"
+      :is-external-share-guest="isExternalShareGuest"
+      @back="router.push('/overview')"
+    />
 
     <div class="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-8">
       <div class="w-full max-w-[1040px] grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">

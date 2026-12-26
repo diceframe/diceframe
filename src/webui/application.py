@@ -43,6 +43,7 @@ from src.webui.routes.creator import register_creator
 from src.webui.routes.foundry import register_foundry
 from src.webui.routes.mcp import register_mcp
 from src.webui.routes.games import register_games
+from src.webui.routes.guest_relay import register_guest_relay
 from src.webui.routes.generated_images import register_generated_images
 from src.webui.routes.embedding_models import register_embedding_models
 from src.webui.routes.generation import register_generation
@@ -243,5 +244,6 @@ def register_routes(
     application.router.add_post("/api/test-embedding", dependencies.test_embedding)
     application.router.add_post("/api/test-proxy", dependencies.test_proxy)
     register_generation(application)
+    register_guest_relay(application)
     register_sse(application)
     register_memory(application)

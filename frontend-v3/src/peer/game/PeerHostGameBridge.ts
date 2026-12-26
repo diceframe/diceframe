@@ -1,4 +1,8 @@
-import type { PeerGameOperation } from '@/peer/game/protocol'
+import {
+  ALLOWED_PEER_ASSET_KINDS,
+  MAX_PEER_ASSET_BYTES,
+  type PeerGameOperation,
+} from '@/peer/game/operationRegistry'
 import {
   JOIN_CHARACTER_FIELDS,
   MUTATING_OPERATIONS,
@@ -11,8 +15,13 @@ export type PeerLocalApiExecutor = (
   init?: RequestInit,
 ) => Promise<unknown>
 
-const MAX_REQUESTS_PER_MINUTE = 120
+export type PeerLocalBinaryExecutor = (
+  path: string,
+) => Promise<{ blob: Blob; contentType: string }>
+
+const MAX_REQUESTS_PER_MINUTE = 180
 const MAX_IN_FLIGHT_PER_PEER = 8
+const ALLOWED_ASSET_MIME_PREFIXES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']
 
 export class PeerHostGameBridge {
   private readonly actorByPeer = new Map<string, string>()
@@ -28,6 +37,7 @@ export class PeerHostGameBridge {
     assignedActorByPeer: Readonly<Record<string, string>> = {},
     boundActorByPeer: Readonly<Record<string, string>> = {},
     private readonly onActorBinding: (peerId: string, actorId: string) => void = () => undefined,
+    private readonly binaryExecutor?: PeerLocalBinaryExecutor,
   ) {
     if (!gameKey || gameKey.length > 512) throw new Error('invalid_game_key')
     this.assignedActorByPeer = new Map(
@@ -36,6 +46,10 @@ export class PeerHostGameBridge {
     for (const [peerId, actorId] of Object.entries(boundActorByPeer)) {
       if (actorId) this.actorByPeer.set(peerId, actorId)
     }
+  }
+
+  boundActorId(peerId: string): string {
+    return this.actorByPeer.get(peerId) || ''
   }
 
   async handle(
@@ -150,10 +164,10 @@ export class PeerHostGameBridge {
     const read = (suffix: string) => this.execute(
       `/games/${game}${suffix}${suffix.includes('?') ? '&' : '?'}${actorQuery}`,
     )
-    const write = (suffix: string, body: Record<string, unknown>) => (
+    const write = (suffix: string, body: Record<string, unknown>, method: 'POST' | 'PUT' | 'PATCH' = 'POST') => (
       this.execute(
         `/games/${game}${suffix}${suffix.includes('?') ? '&' : '?'}${actorQuery}`,
-        { method: 'POST', body: JSON.stringify(body) },
+        { method, body: JSON.stringify(body) },
       )
     )
 
@@ -163,6 +177,10 @@ export class PeerHostGameBridge {
     }
     if (operation === 'game.player_context') {
       return { ok: true, preview: false, delegate: false, user_id: actorId }
+    }
+    if (operation === 'game.character_cards') {
+      // Backend restricts `?share=1` strictly to shareable/plugin cards (never host private cards).
+      return read('/character-cards')
     }
     if (!actorId) {
       // JoinView needs the public ruleset bootstrap before binding, never the host roster.
@@ -178,11 +196,14 @@ export class PeerHostGameBridge {
     }
     if (operation === 'game.characters') return read('/characters')
     if (operation === 'roll.requests') return read('/roll-requests')
+    if (operation === 'roll.quick') return write('/roll-requests/quick', payload)
     if (operation === 'check_modes.read') return read('/check-modes')
     if (operation === 'recovery.read') return read('/recovery')
     if (operation === 'recovery.request') return write('/recovery/request', payload)
     if (operation === 'recovery.claim') return write('/recovery/claim', payload)
-    if (operation === 'check_modes.request') return write(`/check-modes/seats/${encodeURIComponent(actorId)}/request`, payload)
+    if (operation === 'check_modes.request') {
+      return write(`/check-modes/seats/${encodeURIComponent(actorId)}/request`, payload)
+    }
     if (operation === 'game.log') {
       const page = boundedInteger(payload.page, 1, 10_000, 1)
       const perPage = boundedInteger(payload.per_page, 1, 100, 50)
@@ -190,7 +211,49 @@ export class PeerHostGameBridge {
     }
     if (operation === 'game.private_log') return read('/private-log')
     if (operation === 'game.table_talk') return read('/table-talk')
+    if (operation === 'game.speech.read') {
+      const since = typeof payload.since === 'string' && payload.since.length <= 128
+        ? `?since=${encodeURIComponent(payload.since)}`
+        : ''
+      return read(`/speech${since}`)
+    }
+    if (operation === 'game.speech.send') {
+      return write('/say', {
+        text: typeof payload.text === 'string' ? payload.text : '',
+        mode: typeof payload.mode === 'string' ? payload.mode : 'in_character',
+        audience: typeof payload.audience === 'string' ? payload.audience : 'table',
+      })
+    }
     if (operation === 'game.map') return read('/map')
+    if (operation === 'game.adventure') return read('/adventure')
+    if (operation === 'game.gameplay_view') return read('/gameplay-view')
+    if (operation === 'game.gameplay_action') {
+      const actionName = requiredIdentifier(payload.action_name, 'action_name')
+      const { action_name: _ignored, ...rest } = payload
+      return write(`/gameplay-actions/${encodeURIComponent(actionName)}`, rest)
+    }
+    if (operation === 'game.profile.read') return read('/profile')
+    if (operation === 'game.profile.action') return write('/profile/actions', payload)
+    if (operation === 'game.sheet_proposals') return read('/sheet-proposals')
+    if (operation === 'game.travel.options') return read('/travel/options')
+    if (operation === 'game.travel.request') return write('/travel/request', payload)
+    if (operation === 'tactical.scenes') return read('/tactical-scenes')
+    if (operation === 'tactical.scene') return read('/tactical-scene')
+    if (operation === 'tactical.scene.detail') {
+      const sceneId = requiredIdentifier(payload.scene_id, 'scene_id')
+      return read(`/tactical-scenes/${encodeURIComponent(sceneId)}`)
+    }
+    if (operation === 'tactical.token.move') {
+      const sceneId = requiredIdentifier(payload.scene_id, 'scene_id')
+      const tokenId = requiredIdentifier(payload.token_id, 'token_id')
+      const { scene_id: _s, token_id: _t, ...body } = payload
+      return write(
+        `/tactical-scenes/${encodeURIComponent(sceneId)}/placeables/tokens/${encodeURIComponent(tokenId)}`,
+        body,
+        'PATCH',
+      )
+    }
+    if (operation === 'combat.action') return write('/combat/action', payload)
     if (operation === 'player.away') {
       return write(`/players/${encodeURIComponent(actorId)}/away`, {
         away: Boolean(payload.away),
@@ -228,19 +291,22 @@ export class PeerHostGameBridge {
       })
     }
     if (operation === 'character.update') {
-      return this.execute(
-        `/games/${game}/character/${encodeURIComponent(actorId)}?${actorQuery}`,
-        { method: 'PUT', body: JSON.stringify(payload) },
-      )
+      return write(`/character/${encodeURIComponent(actorId)}`, payload, 'PUT')
     }
     if (operation === 'character.profile') {
-      return this.execute(
-        `/games/${game}/character/${encodeURIComponent(actorId)}/profile?${actorQuery}`,
-        { method: 'PATCH', body: JSON.stringify(payload) },
-      )
+      return write(`/character/${encodeURIComponent(actorId)}/profile`, payload, 'PATCH')
     }
     if (operation === 'character.rest') {
       return write(`/character/${encodeURIComponent(actorId)}/rest`, payload)
+    }
+    if (operation === 'character.rest.options') {
+      return read(`/character/${encodeURIComponent(actorId)}/rest/options`)
+    }
+    if (operation === 'character.ritual') {
+      return write(`/character/${encodeURIComponent(actorId)}/ritual`, payload)
+    }
+    if (operation === 'character.ritual.options') {
+      return read(`/character/${encodeURIComponent(actorId)}/ritual/options`)
     }
     if (operation === 'character.spells') {
       // 只读：actor 来自 peer 绑定，客户端不能借路径参数读别人的卡。
@@ -259,7 +325,36 @@ export class PeerHostGameBridge {
         target_uid: actorId,
       })
     }
+    if (operation === 'asset.read') {
+      return this.readAsset(game, actorQuery, payload)
+    }
     throw new Error('peer_game_operation_not_supported')
+  }
+
+  private async readAsset(
+    encodedGame: string,
+    actorQuery: string,
+    payload: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (!this.binaryExecutor) throw new Error('peer_asset_transfer_unavailable')
+    const kind = requiredIdentifier(payload.kind, 'kind')
+    if (!ALLOWED_PEER_ASSET_KINDS.has(kind)) throw new Error('peer_asset_kind_forbidden')
+    const assetId = payload.asset_id !== undefined && payload.asset_id !== ''
+      ? requiredAssetId(payload.asset_id)
+      : ''
+    const suffix = kind === 'scene-image'
+      ? '/scene-image'
+      : `/${kind}/${encodeURIComponent(requiredAssetId(assetId))}`
+    const { blob, contentType } = await this.binaryExecutor(`/games/${encodedGame}${suffix}?${actorQuery}`)
+    const mime = (contentType || blob.type || '').split(';', 1)[0].trim().toLowerCase()
+    if (!ALLOWED_ASSET_MIME_PREFIXES.includes(mime)) throw new Error('peer_asset_mime_forbidden')
+    if (blob.size > MAX_PEER_ASSET_BYTES) throw new Error('peer_asset_too_large')
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    }
+    return { ok: true, content_type: mime, base64: btoa(binary), byte_length: bytes.length }
   }
 
   private async execute(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
@@ -289,6 +384,20 @@ function boundedInteger(
 function requiredIdentifier(value: unknown, name: string): string {
   if (typeof value !== 'string' || !value || value.length > 128) {
     throw new Error(`invalid_${name}`)
+  }
+  return value
+}
+
+function requiredAssetId(value: unknown): string {
+  if (
+    typeof value !== 'string'
+    || !value
+    || value.length > 200
+    || value.includes('..')
+    || value.includes('/')
+    || value.includes('\\')
+  ) {
+    throw new Error('invalid_asset_id')
   }
   return value
 }
