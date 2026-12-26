@@ -258,8 +258,9 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
         stop()
         clearPersistedPeerSession()
         updateState('error', detail)
+        throw err
       }
-      throw err
+      throw new DOMException('Session replaced', 'AbortError')
     })
   }
 
@@ -366,6 +367,9 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
       actorId: params.target?.actorId,
       actorName: params.target?.actorName,
       expiresAt,
+    }, {
+      stunUrls: params.stunUrls,
+      iceServers: params.iceServers,
     })
     manualSeats.value = [
       ...manualSeats.value.filter(seat => seat.peerId !== guestPeerId),

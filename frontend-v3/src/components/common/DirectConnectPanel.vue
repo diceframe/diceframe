@@ -339,6 +339,7 @@ function seatStateLabel(peerId: string): string {
 }
 
 watch(() => props.gameKey, (key) => {
+  peerSession.cancelHublessHostPreparation()
   loadHostNetworkSettings(key)
   lastTriedRelays.value = []
   hublessError.value = ''

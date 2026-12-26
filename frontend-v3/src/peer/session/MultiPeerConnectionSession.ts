@@ -115,9 +115,10 @@ export class MultiPeerConnectionSession {
   async createManualOfferForPeer(
     guestPeerId: string,
     meta: { roomId: string; seatProof: string; gameKey: string; gameTitle?: string; actorId?: string; actorName?: string; expiresAt: string },
+    iceOverride?: { stunUrls: readonly string[]; iceServers?: readonly RTCIceServer[] },
   ): Promise<string> {
     if (!this.options.isHost || this.mode !== 'manual') throw new Error('manual_mode_required')
-    const code = await createManualOfferCode(this.options.hostPeerId, guestPeerId, meta, this.manualContext())
+    const code = await createManualOfferCode(this.options.hostPeerId, guestPeerId, meta, this.manualContext(iceOverride))
     this.options.onPeerState(guestPeerId, 'waiting')
     return code
   }
@@ -197,10 +198,12 @@ export class MultiPeerConnectionSession {
     this.options.onState('closed')
   }
 
-  private manualContext(): ManualTransportContext {
+  private manualContext(
+    iceOverride?: { stunUrls: readonly string[]; iceServers?: readonly RTCIceServer[] },
+  ): ManualTransportContext {
     return {
-      stunUrls: this.options.stunUrls,
-      iceServers: this.options.iceServers,
+      stunUrls: iceOverride ? iceOverride.stunUrls : this.options.stunUrls,
+      iceServers: iceOverride ? iceOverride.iceServers : this.options.iceServers,
       onOpen: peerId => this.peerOpened(peerId),
       onMessage: (peerId, raw) => this.handleApplicationMessage(peerId, raw),
       onClose: (peerId, detail) => this.closePeer(peerId, detail),

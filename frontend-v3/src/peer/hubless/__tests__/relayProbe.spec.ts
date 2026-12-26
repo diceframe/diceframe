@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { decodeHublessInvite } from '@/peer/hubless/inviteFormats'
+import { decodeHublessInvite, decodeManualOffer } from '@/peer/hubless/inviteFormats'
 import { selectHealthyRelays, type RelayProbeResult } from '@/peer/hubless/relayProbe'
 import type { HublessRoomFactory, HublessRoomLike } from '@/peer/hubless/trysteroAdapter'
 import { MAX_STUN_URLS, stunUrlsForPreset } from '@/peer/inviteCode'
@@ -227,5 +227,107 @@ describe('P2P Nostr relay probing and multi-STUN resilience', () => {
     expect(store.lastRelays).toEqual(failedRelays)
     store.reset()
     expect(store.lastRelays).toEqual([])
+  })
+
+  it('converts a late connect rejection into AbortError when another session replaces it', async () => {
+    const store = usePeerSessionStore()
+    let failConnect!: (err: Error) => void
+    const pendingRoom: HublessRoomFactory = () => new Promise((_resolve, reject) => {
+      failConnect = reject
+    })
+
+    const pending = store.startHublessHost({
+      gameKey: 'old',
+      targets: [{}],
+      stunUrls: [],
+      roomFactory: pendingRoom,
+      relayProber: async () => ({ relays: ['wss://slow.example/'], probed: 1, reachable: 1, rotated: false }),
+      localApi: async () => ({}),
+    })
+    const outcome = pending.catch((err: unknown) => err)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    await store.startMulti({
+      mode: 'manual',
+      isHost: true,
+      localPeerId: 'host',
+      hostPeerId: 'host',
+      guestPeerIds: ['guest'],
+      token: 'test',
+      roomCode: 'new-room',
+      websocketUrl: '',
+      stunUrls: [],
+      gameKey: 'new',
+      localApi: async () => ({}),
+    })
+    failConnect(new Error('relay-failed'))
+
+    try {
+      expect(await outcome).toMatchObject({ name: 'AbortError' })
+      expect(store.gameKey).toBe('new')
+      expect(store.mode).toBe('manual')
+      expect(store.state).not.toBe('error')
+    } finally {
+      store.reset()
+    }
+  })
+
+  it('applies updated STUN/TURN settings to new manual offers without resetting an existing manual host session', async () => {
+    const seenIceConfigs: Array<RTCConfiguration | undefined> = []
+    class FakeRTCPeerConnection {
+      localDescription: (RTCSessionDescriptionInit & { toJSON: () => RTCSessionDescriptionInit }) | null = null
+      onicecandidate: ((ev: { candidate: RTCIceCandidate | null }) => void) | null = null
+      onconnectionstatechange: (() => void) | null = null
+      ondatachannel: ((ev: { channel: unknown }) => void) | null = null
+      connectionState = 'new'
+      constructor(config?: RTCConfiguration) {
+        seenIceConfigs.push(config)
+      }
+      createDataChannel() {
+        return { readyState: 'connecting', close: () => undefined, send: () => undefined }
+      }
+      async createOffer() {
+        return { type: 'offer' as const, sdp: 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n' }
+      }
+      async setLocalDescription(desc: RTCSessionDescriptionInit) {
+        this.localDescription = { ...desc, toJSON: () => desc }
+        queueMicrotask(() => this.onicecandidate?.({ candidate: null }))
+      }
+      close() {
+        this.connectionState = 'closed'
+      }
+    }
+
+    vi.stubGlobal('RTCPeerConnection', FakeRTCPeerConnection)
+    const store = usePeerSessionStore()
+    try {
+      const first = await store.createManualHostOffer({
+        gameKey: 'g-manual',
+        target: { actorName: 'P1' },
+        stunUrls: [],
+        localApi: async () => ({}),
+      })
+      const firstRoomCode = store.roomCode
+      const second = await store.createManualHostOffer({
+        gameKey: 'g-manual',
+        target: { actorName: 'P2' },
+        stunUrls: ['stun:own.example:3478'],
+        iceServers: [{ urls: 'turn:own.example:3478', username: 'u', credential: 'p' }],
+        localApi: async () => ({}),
+      })
+
+      expect(store.roomCode).toBe(firstRoomCode)
+      expect(decodeManualOffer(first.offerCode).stunUrls).toEqual([])
+      expect(decodeManualOffer(second.offerCode).stunUrls).toEqual(['stun:own.example:3478'])
+      expect(seenIceConfigs[0]?.iceServers).toEqual([])
+      expect(seenIceConfigs[1]?.iceServers).toEqual([
+        { urls: ['stun:own.example:3478'] },
+        { urls: 'turn:own.example:3478', username: 'u', credential: 'p' },
+      ])
+    } finally {
+      store.reset()
+      vi.unstubAllGlobals()
+    }
   })
 })

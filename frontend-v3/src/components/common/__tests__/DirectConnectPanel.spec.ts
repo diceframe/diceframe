@@ -181,4 +181,21 @@ describe('DirectConnectPanel resilience flows', () => {
     expect((manualDetails.element as HTMLDetailsElement).open).toBe(true)
     wrapper.unmount()
   })
+
+  it('cancels pending host relay preparation when gameKey changes', async () => {
+    const store = usePeerSessionStore()
+    const cancelSpy = vi.spyOn(store, 'cancelHublessHostPreparation')
+    const wrapper = mount(DirectConnectPanel, {
+      props: { gameKey: 'g-1', gameTitle: 'Table 1' },
+      global: { plugins: [i18n] },
+    })
+    try {
+      await flushPromises()
+      await wrapper.setProps({ gameKey: 'g-2' })
+      await flushPromises()
+      expect(cancelSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })
