@@ -108,7 +108,7 @@ service 之间互相 import 形成环
 | 世界模板 | `src/content/` / worlds service | Content V2 | World Content |
 | Adventure Bundle | `src/adventures/` | ruleset adventure binding | Adventure package |
 | 插件 | `src/plugin_host/host.py` | descriptors / capabilities | PluginHost |
-| Bot | `src/bots/bridge_core/` | DiceFrame HTTP API | Server API |
+| Bot | `src/bots/bridge_core/` / `src/bots/onebot/` | DiceFrame HTTP & SSE API | Server API |
 | Web 登录 / Access / 首次设密 | `src/webui/access_control.py` / `src/webui/first_run_setup.py` | middleware / session / loopback setup | Web Access |
 | 手机扫码登录 | `src/webui/pairing.py` | routes / device token | Access Control |
 | WebUI 启动 / 地址横幅 / 浏览器拉起 | `web_server.py` / `src/webui/startup_presentation.py` | composition / application / bootstrap | Composition Root |
@@ -555,7 +555,7 @@ Frontend / Bot / Plugin Client
 src/
 ├─ adventures/          独立 Adventure Bundle loader / graph contracts
 ├─ asr/                 语音识别能力
-├─ bots/                Bot bridge 共用逻辑
+├─ bots/                Bot bridge 平台无关核心（bridge_core/）与 OneBot v11/v12 传输驱动（onebot/）
 ├─ commands/            回合编排、检定、LLM、state apply 等应用/领域 orchestration
 ├─ compat/              旧格式兼容边界
 ├─ content/             Content V2、GM style 等内容语义
@@ -5125,6 +5125,21 @@ caller degrades to plain text
 这说明：
 
 > 卡片渲染失败不能成为游戏命令失败原因。
+
+---
+
+## 37.3 平台无关推送底座与 OneBot 传输隔离
+
+聊天平台接入分层如下：
+
+1. **平台无关聊天核心（`src/bots/bridge_core/`）**：
+   - `client.py` 封装 Bot 鉴权 HTTP 与实时 SSE 订阅（`iter_game_sse`，携带 `Last-Event-ID` 断点续传）；
+   - `service.py`、`commands.py`（配合 `command_lexicon.json`）、`presenters.py` 与 `src/localization/locales/bots/bridge_core/` 统一承载跑团指令、多语言展示与自由掷骰/待掷检定/桌边发言/属性加点/GM 控场能力；
+   - `sse_sync.py`（`BridgeSyncCoordinator`）维护按聊天流隔离的 SSE 订阅、指数退避重连、`revoked` 清理与轮询兜底；
+   - `projection_sync.py`（`BridgeProjectionSyncer` + `BridgeSyncSink` / `TextBridgeSyncSink`）统一持有状态差分、多群独立游标、`run_id` 重置、换绑 TOCTOU 防护、投递失败重试与隐私隔离（仅通知付款人、过滤私密发言与私密检定）。新平台（Discord、Telegram、Slack 等）只需实现 `BridgeSyncSink` 渲染回调即可复用完整实时推送，无需复制差分逻辑。
+2. **协议专属传输层（`src/bots/onebot/` 与 `plugins/qq-napcat/`）**：
+   - `src/bots/onebot/` 仅负责 OneBot v11/v12 协议自动探测、正/反向 WebSocket 连接与消息段归一化（兼容 NapCat、SnowCatQQ、SnowLuma、Lagrange），不混入跑团业务或非 OneBot 平台逻辑；
+   - `plugins/qq-napcat/src/bots/qq/web_sync.py` 作为薄 Sink 委托给 `BridgeProjectionSyncer`。
 
 ---
 
