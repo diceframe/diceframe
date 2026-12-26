@@ -278,8 +278,6 @@ export function useGameStream(options: UseGameStreamOptions) {
         return
       }
       eventSource = es
-      disconnected.value = false
-      retryCount = 0
 
       es.onopen = () => {
         if (epoch !== streamEpoch) return

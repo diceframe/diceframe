@@ -7,10 +7,11 @@ import DfModal from '@/components/ui/DfModal.vue'
 import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import { pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
-import { useAppLocale } from '@/lib/i18n'
+import { normalizeLocale, useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 import { useToastStore } from '@/stores/useToastStore'
 import type { ModuleMarketItem } from './api'
+import ModuleMarketLanguagePreview from './ModuleMarketLanguagePreview.vue'
 
 const props = defineProps<{
   item: ModuleMarketItem | null
@@ -22,7 +23,7 @@ const emit = defineEmits<{
   install: [item: ModuleMarketItem]
 }>()
 
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const toast = useToastStore()
 
 const loadingHub = ref(false)
@@ -101,9 +102,17 @@ watch(
   { immediate: true },
 )
 
-const renderedReadme = computed(() =>
-  renderMarkdown(readmeText.value || props.item?.description || t('noDescription')),
-)
+const showLanguagePreview = computed(() => {
+  const item = props.item
+  if (!item || item.installable === false || item.needs_core_update || item.verification_error) return false
+  const hasAdventure = item.content_profile === 'adventure-module' || (item.adventure_count ?? 0) > 0
+  return hasAdventure && Boolean(item.languages?.length)
+    && !item.languages?.some(language => normalizeLocale(language) === locale.value)
+})
+const renderedReadme = computed(() => {
+  if (!readmeText.value && showLanguagePreview.value) return ''
+  return renderMarkdown(readmeText.value || props.item?.description || t('noDescription'))
+})
 
 async function toggleLike() {
   if (!props.item?.id || actionBusy.value) return
@@ -255,8 +264,10 @@ async function setRating(stars: number | null) {
         </span>
       </div>
 
+      <ModuleMarketLanguagePreview v-if="showLanguagePreview" :key="item.id" :item="item" />
+
       <!-- Full Markdown README -->
-      <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-4 space-y-2">
+      <section v-if="renderedReadme || loadingHub" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-4 space-y-2">
         <div class="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
           <span>README</span>
           <span v-if="loadingHub" class="inline-flex items-center gap-1"><Loader2 class="h-3 w-3 animate-spin" />{{ t('loading') }}</span>

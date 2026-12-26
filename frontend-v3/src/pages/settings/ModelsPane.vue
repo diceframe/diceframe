@@ -65,6 +65,10 @@ const modelSummaryCards = computed(() => {
 const providers = computed(() => store.config.ai_providers || [])
 const openAiProviders = computed(() => providers.value.filter(p => p.api_format === 'openai'))
 
+function providerFormat(providerId?: string): string {
+  return providers.value.find(p => p.id === providerId)?.api_format || ''
+}
+
 function modelsFor(providerId?: string, capability?: ModelCapability, currentValue?: string): string[] {
   const provider = providers.value.find(p => p.id === providerId)
   const filtered = filterModelsByCapability(provider, capability)
@@ -80,9 +84,28 @@ function optNum(val: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined
 }
 
+const ANTHROPIC_UNSUPPORTED_EFFORTS = new Set(['none', 'minimal'])
+
+function clearUnsupportedAnthropicEffort(providerId: string | undefined, effort: string | undefined): string {
+  if (providerFormat(providerId).toLowerCase() === 'anthropic' && ANTHROPIC_UNSUPPORTED_EFFORTS.has(String(effort || '').toLowerCase())) {
+    return ''
+  }
+  return effort || ''
+}
+
 watch(() => store.config.llm_provider_ref, (next) => {
   const list = modelsFor(next, 'chat')
   if (next && list.length && store.config.model && !list.includes(store.config.model)) store.config.model = list[0]!
+  store.config.model_reasoning_effort = clearUnsupportedAnthropicEffort(next, store.config.model_reasoning_effort)
+})
+watch(() => store.config.fallback1_provider_ref, (next) => {
+  store.config.fallback1_reasoning_effort = clearUnsupportedAnthropicEffort(next, store.config.fallback1_reasoning_effort)
+})
+watch(() => store.config.fallback2_provider_ref, (next) => {
+  store.config.fallback2_reasoning_effort = clearUnsupportedAnthropicEffort(next, store.config.fallback2_reasoning_effort)
+})
+watch(() => store.config.check_provider_ref, (next) => {
+  store.config.check_model_reasoning_effort = clearUnsupportedAnthropicEffort(next, store.config.check_model_reasoning_effort)
 })
 
 function onTtsProviderChange(nextProvider: string) {
@@ -243,49 +266,49 @@ defineExpose({ isDirty, saving, save, discard })
         </div>
         <div class="space-y-1">
           <label class="text-xs text-[var(--text-secondary)]">{{ t('reasoningEffortLabel') }}</label>
-          <ReasoningEffortSelect v-model="store.config.model_reasoning_effort" size="sm" />
+          <ReasoningEffortSelect v-model="store.config.model_reasoning_effort" :api-format="providerFormat(store.config.llm_provider_ref)" size="sm" />
         </div>
       </div>
       <p class="px-4 pb-3 -mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">{{ t('reasoningEffortHint') }}</p>
 
       <!-- Fallback 1 & 2 Side-by-Side -->
-        <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)]">
-          <div class="p-4 space-y-3">
-            <div class="flex items-center justify-between gap-3">
-              <strong class="text-[13px] font-medium text-[var(--text-primary)]">{{ t('fallbackSlot1') }}</strong>
-              <DfSwitch :model-value="Boolean(store.config.fallback1_enabled)" @update:model-value="store.config.fallback1_enabled = $event" />
-            </div>
-            <div v-if="store.config.fallback1_enabled" class="space-y-2.5">
-              <DfSelect v-model="store.config.fallback1_provider_ref" size="sm">
-                <option value="">{{ t('modelRoutingChooseProvider') }}</option>
-                <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
-              </DfSelect>
-              <DfSelect v-model="store.config.fallback1_model" size="sm">
-                <option value="">{{ t('modelRoutingChooseModel') }}</option>
-                <option v-for="m in modelsFor(store.config.fallback1_provider_ref, 'chat', store.config.fallback1_model)" :key="m" :value="m">{{ m }}</option>
-              </DfSelect>
-              <ReasoningEffortSelect v-model="store.config.fallback1_reasoning_effort" size="sm" prefix-label />
-            </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)]">
+        <div class="p-4 space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <strong class="text-[13px] font-medium text-[var(--text-primary)]">{{ t('fallbackSlot1') }}</strong>
+            <DfSwitch :model-value="Boolean(store.config.fallback1_enabled)" @update:model-value="store.config.fallback1_enabled = $event" />
           </div>
-  
-          <div class="p-4 space-y-3">
-            <div class="flex items-center justify-between gap-3">
-              <strong class="text-[13px] font-medium text-[var(--text-primary)]">{{ t('fallbackSlot2') }}</strong>
-              <DfSwitch :model-value="Boolean(store.config.fallback2_enabled)" @update:model-value="store.config.fallback2_enabled = $event" />
-            </div>
-            <div v-if="store.config.fallback2_enabled" class="space-y-2.5">
-              <DfSelect v-model="store.config.fallback2_provider_ref" size="sm">
-                <option value="">{{ t('modelRoutingChooseProvider') }}</option>
-                <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
-              </DfSelect>
-              <DfSelect v-model="store.config.fallback2_model" size="sm">
-                <option value="">{{ t('modelRoutingChooseModel') }}</option>
-                <option v-for="m in modelsFor(store.config.fallback2_provider_ref, 'chat', store.config.fallback2_model)" :key="m" :value="m">{{ m }}</option>
-              </DfSelect>
-              <ReasoningEffortSelect v-model="store.config.fallback2_reasoning_effort" size="sm" prefix-label />
-            </div>
+          <div v-if="store.config.fallback1_enabled" class="space-y-2.5">
+            <DfSelect v-model="store.config.fallback1_provider_ref" size="sm">
+              <option value="">{{ t('modelRoutingChooseProvider') }}</option>
+              <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
+            </DfSelect>
+            <DfSelect v-model="store.config.fallback1_model" size="sm">
+              <option value="">{{ t('modelRoutingChooseModel') }}</option>
+              <option v-for="m in modelsFor(store.config.fallback1_provider_ref, 'chat', store.config.fallback1_model)" :key="m" :value="m">{{ m }}</option>
+            </DfSelect>
+            <ReasoningEffortSelect v-model="store.config.fallback1_reasoning_effort" :api-format="providerFormat(store.config.fallback1_provider_ref)" size="sm" prefix-label />
           </div>
         </div>
+  
+        <div class="p-4 space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <strong class="text-[13px] font-medium text-[var(--text-primary)]">{{ t('fallbackSlot2') }}</strong>
+            <DfSwitch :model-value="Boolean(store.config.fallback2_enabled)" @update:model-value="store.config.fallback2_enabled = $event" />
+          </div>
+          <div v-if="store.config.fallback2_enabled" class="space-y-2.5">
+            <DfSelect v-model="store.config.fallback2_provider_ref" size="sm">
+              <option value="">{{ t('modelRoutingChooseProvider') }}</option>
+              <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
+            </DfSelect>
+            <DfSelect v-model="store.config.fallback2_model" size="sm">
+              <option value="">{{ t('modelRoutingChooseModel') }}</option>
+              <option v-for="m in modelsFor(store.config.fallback2_provider_ref, 'chat', store.config.fallback2_model)" :key="m" :value="m">{{ m }}</option>
+            </DfSelect>
+            <ReasoningEffortSelect v-model="store.config.fallback2_reasoning_effort" :api-format="providerFormat(store.config.fallback2_provider_ref)" size="sm" prefix-label />
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Check Model & ImageGen -->
@@ -304,7 +327,7 @@ defineExpose({ isDirty, saving, save, discard })
             <option value="">{{ t('modelRoutingChooseModel') }}</option>
             <option v-for="m in modelsFor(store.config.check_provider_ref, 'chat', store.config.check_model)" :key="m" :value="m">{{ m }}</option>
           </DfSelect>
-          <ReasoningEffortSelect v-model="store.config.check_model_reasoning_effort" size="sm" prefix-label :disabled="!store.config.check_model_enabled" />
+          <ReasoningEffortSelect v-model="store.config.check_model_reasoning_effort" :api-format="providerFormat(store.config.check_provider_ref)" size="sm" prefix-label :disabled="!store.config.check_model_enabled" />
         </div>
       </section>
 

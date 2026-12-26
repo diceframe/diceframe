@@ -6869,5 +6869,16 @@
   "directConnectHostBannerOffline": "Прямое подключение приостановлено ({room}) · прежние коды сохранены",
   "directConnectHostRetryBtn": "Переподключить",
   "directConnectHostEndConfirm": "Сейчас подключено друзей: {count}. Завершение отключит их и аннулирует коды. Продолжить?",
-  "directConnectPanelRestoreHint": "Прежняя комната прямого подключения для этой игры временно офлайн. Переподключитесь, чтобы сохранить прежние коды."
+  "directConnectPanelRestoreHint": "Прежняя комната прямого подключения для этой игры временно офлайн. Переподключитесь, чтобы сохранить прежние коды.",
+  "marketCrossLanguageTitle": "Игра на другом языке",
+  "marketCrossLanguageHint": "При запуске приключения выберите язык для ИИ-ведущего.",
+  "marketTranslateSummary": "Перевести описание с помощью ИИ",
+  "pluginUpdateAction": "Обновить плагин",
+  "pluginCheckUpdate": "Проверить обновления",
+  "pluginUpdatesAvailableBanner": "Доступны обновления для {count} установленных плагинов",
+  "pluginPostInstallTitle": "Плагин установлен",
+  "pluginPostInstallBody": "«{name}» установлен, но ещё не включён. Вы можете включить его сейчас или сначала настроить.",
+  "pluginEnableNow": "Включить сейчас",
+  "pluginConfigureFirst": "Сначала настроить",
+  "pluginEnableLater": "Позже"
 }

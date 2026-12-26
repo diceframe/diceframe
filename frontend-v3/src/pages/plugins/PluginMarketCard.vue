@@ -4,11 +4,13 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { MarketplaceItem } from '@/api/types'
+import type { PluginUpdateInfo } from './pluginCatalog'
 
 defineProps<{
   item: MarketplaceItem
   busy: boolean
   taskRunning: boolean
+  updateInfo?: PluginUpdateInfo
 }>()
 
 const emit = defineEmits<{
@@ -20,11 +22,25 @@ const { t } = useAppLocale()
 </script>
 
 <template>
-  <article class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 flex flex-col justify-between gap-3.5 hover:border-[var(--accent-border)] transition-colors cursor-pointer" @click="emit('detail', item)">
+  <article
+    class="rounded-xl border bg-[var(--bg-surface-1)] p-4 flex flex-col justify-between gap-3.5 hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+    :class="item.installed && updateInfo?.hasUpdate ? 'border-[var(--warning)]/45' : 'border-[var(--border-subtle)]'"
+    @click="emit('detail', item)"
+  >
     <div class="space-y-2">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-[14px] font-semibold text-[var(--text-primary)] truncate">{{ item.name || item.id }}</h3>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <h3 class="text-[14px] font-semibold text-[var(--text-primary)] truncate">{{ item.name || item.id }}</h3>
+            <span
+              v-if="item.installed && updateInfo?.hasUpdate"
+              class="px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[10.5px] font-semibold text-[var(--warning)] shrink-0"
+            >
+              {{ updateInfo.latestVersion && updateInfo.latestVersion !== updateInfo.installedVersion
+                ? `v${updateInfo.installedVersion || '?'} → v${updateInfo.latestVersion}`
+                : t('updateAvailable') }}
+            </span>
+          </div>
           <p class="text-[11.5px] text-[var(--text-muted)] truncate">{{ item.id }} · {{ item.version || '-' }}</p>
         </div>
         <span v-if="item.stars || item.stats?.rating_average" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--bg-surface-2)] text-[11px] text-[var(--accent-strong)] shrink-0">
@@ -32,16 +48,27 @@ const { t } = useAppLocale()
         </span>
       </div>
       <p class="text-xs text-[var(--text-secondary)] line-clamp-3 leading-relaxed">{{ item.description || t('noDescription') }}</p>
+      <p v-if="updateInfo?.needsCoreUpdate" class="text-[11px] text-[var(--warning)]">
+        {{ t('pluginNeedsCoreUpdate', { version: updateInfo.minAppVersion || '' }) }}
+      </p>
     </div>
     <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]" @click.stop>
-      <DfButton size="xs" :variant="item.installed ? 'outline' : 'primary'" :disabled="item.installed || taskRunning" :loading="taskRunning || busy" class="flex-1" @click="emit('install', item)">
-        <CloudDownload class="h-3.5 w-3.5" /><span>{{ item.installed ? t('installed') : t('install') }}</span>
+      <DfButton
+        size="xs"
+        :variant="item.installed && !updateInfo?.hasUpdate ? 'outline' : 'primary'"
+        :disabled="taskRunning || Boolean(updateInfo?.blockedReason) || (item.installed && !updateInfo?.hasUpdate)"
+        :loading="taskRunning || busy"
+        class="flex-1"
+        @click="emit('install', item)"
+      >
+        <CloudDownload class="h-3.5 w-3.5" />
+        <span>{{ item.installed ? (updateInfo?.hasUpdate ? t('update') : t('installed')) : t('install') }}</span>
       </DfButton>
       <DfButton size="xs" variant="outline" @click="emit('detail', item)">{{ t('open') }}</DfButton>
     </div>
     <div v-if="taskRunning" class="space-y-1">
-      <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t('installInProgress') }}</span>
-      <DfProgressBar :label="t('installInProgress')" />
+      <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t(item.installed ? 'updateInProgress' : 'installInProgress') }}</span>
+      <DfProgressBar :label="t(item.installed ? 'updateInProgress' : 'installInProgress')" />
     </div>
   </article>
 </template>

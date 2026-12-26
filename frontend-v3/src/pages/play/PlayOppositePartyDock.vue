@@ -36,7 +36,6 @@ const { t } = useAppLocale()
       >
         <div class="flex items-center justify-between gap-2">
           <strong class="flex items-center gap-2 df-display text-sm font-bold text-[var(--text-primary)] truncate">
-            <span class="df-player-dot" aria-hidden="true" />
             <span class="truncate">{{ p.character_name }}</span>
           </strong>
           <span v-if="p.character_sheet?.level" class="text-[10.5px] text-[var(--accent-strong)] font-semibold">Lv.{{ p.character_sheet.level }}</span>

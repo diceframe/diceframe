@@ -190,7 +190,6 @@ watch(() => props.players, (list) => {
           class="text-[11.5px] leading-snug space-y-0.5"
         >
           <div>
-            <span class="df-player-dot mr-1.5 align-middle" aria-hidden="true" />
             <span
               v-if="m.mode === 'in_character'"
               class="mr-1 px-1 py-0.5 rounded bg-[var(--accent-soft)] text-[9.5px] font-semibold text-[var(--accent-strong)]"

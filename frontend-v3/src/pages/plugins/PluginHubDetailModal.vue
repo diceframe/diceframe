@@ -12,8 +12,11 @@ export interface HubDetailPayload {
   name?: string
   version?: string
   installed?: boolean
+  installed_version?: string
   installable?: boolean
   has_update?: boolean
+  needs_core_update?: boolean
+  min_app_version?: string
   plugin_type?: string
   category?: string
   description?: string
@@ -108,11 +111,22 @@ const distribution = computed(() => props.item?.rating_summary?.distribution || 
             <div class="flex flex-wrap items-center gap-2">
               <strong class="text-sm font-bold text-[var(--text-primary)] truncate">{{ item.name || item.id }}</strong>
               <span class="px-1.5 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono text-[10.5px]">v{{ item.version || '-' }}</span>
+              <span
+                v-if="item.installed && item.has_update"
+                class="px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[var(--warning)] font-semibold text-[10.5px]"
+              >
+                {{ item.installed_version && item.version && item.installed_version !== item.version
+                  ? `v${item.installed_version} → v${item.version}`
+                  : t('updateAvailable') }}
+              </span>
               <span v-if="item.plugin_type || item.category" class="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] text-[10.5px]">
                 {{ pluginTypeLabel(item.plugin_type || item.category) }}
               </span>
             </div>
             <p class="text-[var(--text-secondary)] leading-relaxed">{{ item.description || t('noDescription') }}</p>
+            <p v-if="item.needs_core_update" class="text-[11px] text-[var(--warning)]">
+              {{ t('pluginNeedsCoreUpdate', { version: item.min_app_version || '' }) }}
+            </p>
           </div>
         </div>
         <DfButton

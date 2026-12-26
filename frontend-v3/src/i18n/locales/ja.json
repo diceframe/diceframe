@@ -6869,5 +6869,16 @@
   "directConnectHostBannerOffline": "フレンド直結が一時停止中（{room}）· 既存の招待パスは保持されています",
   "directConnectHostRetryBtn": "今すぐ再接続",
   "directConnectHostEndConfirm": "現在 {count} 人のフレンドが接続中です。直結を終了すると切断され、招待パスも無効になります。続けますか？",
-  "directConnectPanelRestoreHint": "この卓の直結ルームがネットワーク変動で一時オフラインになりました。ワンクリックで既存の招待パスのまま復旧できます。"
+  "directConnectPanelRestoreHint": "この卓の直結ルームがネットワーク変動で一時オフラインになりました。ワンクリックで既存の招待パスのまま復旧できます。",
+  "marketCrossLanguageTitle": "別の言語で遊べます",
+  "marketCrossLanguageHint": "卓を作成するときに、AI GM が使う言語を選べます。",
+  "marketTranslateSummary": "概要を AI で翻訳",
+  "pluginUpdateAction": "プラグインを更新",
+  "pluginCheckUpdate": "更新を確認",
+  "pluginUpdatesAvailableBanner": "インストール済みプラグインに {count} 件の更新があります",
+  "pluginPostInstallTitle": "プラグインをインストールしました",
+  "pluginPostInstallBody": "「{name}」をインストールしました（既定では無効です）。今すぐ有効化するか、先に設定を行えます。",
+  "pluginEnableNow": "今すぐ有効化",
+  "pluginConfigureFirst": "先に設定する",
+  "pluginEnableLater": "あとで"
 }

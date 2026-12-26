@@ -9,10 +9,12 @@ const props = withDefaults(defineProps<{
   size?: 'xs' | 'sm' | 'md'
   prefixLabel?: boolean
   ariaLabel?: string
+  apiFormat?: string
 }>(), {
   disabled: false,
   size: 'sm',
   prefixLabel: false,
+  apiFormat: '',
 })
 
 const model = defineModel<string>({ default: '' })
@@ -32,8 +34,14 @@ const LABEL_KEYS: Record<string, string> = {
   max: 'reasoningEffortMax',
 }
 
+const ANTHROPIC_UNSUPPORTED = new Set(['none', 'minimal'])
+
 function isPreset(value: string): boolean {
   return (PRESETS as readonly string[]).includes(value)
+}
+
+function isPresetDisabled(option: string): boolean {
+  return props.apiFormat.trim().toLowerCase() === 'anthropic' && ANTHROPIC_UNSUPPORTED.has(option)
 }
 
 const customMode = ref(Boolean(model.value) && !isPreset(model.value))
@@ -119,7 +127,7 @@ function onCustomInput(raw: string | number) {
       :aria-label="ariaLabel || t('reasoningEffortLabel')"
       @update:model-value="selectValue = String($event ?? '')"
     >
-      <option v-for="option in PRESETS" :key="option" :value="option">{{ presetLabel(option) }}</option>
+      <option v-for="option in PRESETS" :key="option" :value="option" :disabled="isPresetDisabled(option)">{{ presetLabel(option) }}</option>
       <option :value="CUSTOM">{{ customLabel }}</option>
     </DfSelect>
     <template v-if="customMode">

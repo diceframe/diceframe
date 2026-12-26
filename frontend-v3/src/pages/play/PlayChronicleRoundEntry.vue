@@ -175,7 +175,6 @@ function saveEdit(round: number) {
       <div class="min-w-0 flex-1 space-y-1">
         <div class="flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
           <strong class="df-player-name-pill font-semibold truncate inline-flex items-center gap-1.5">
-            <span class="df-player-dot" aria-hidden="true" />
             <span class="truncate">{{ act.speaker }}</span>
             <HonorBadgePin v-if="act.uid && act.uid === actorId" :size="15" :instance-id="`act-${round}-${aIdx}`" />
           </strong>

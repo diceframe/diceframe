@@ -6869,5 +6869,16 @@
   "directConnectHostBannerOffline": "Direktverbindung pausiert ({room}) · bestehende Einladungscodes bleiben erhalten",
   "directConnectHostRetryBtn": "Neu verbinden",
   "directConnectHostEndConfirm": "Derzeit sind {count} Freund(e) verbunden. Das Beenden trennt alle Verbindungen und macht die Codes ungültig. Fortfahren?",
-  "directConnectPanelRestoreHint": "Ein früherer Direktverbindungsraum für dieses Spiel ging kurz offline. Verbinde neu, um bestehende Codes weiterzunutzen."
+  "directConnectPanelRestoreHint": "Ein früherer Direktverbindungsraum für dieses Spiel ging kurz offline. Verbinde neu, um bestehende Codes weiterzunutzen.",
+  "marketCrossLanguageTitle": "In deiner Sprache spielen",
+  "marketCrossLanguageHint": "Wähle beim Start dieses Abenteuers die Sprache für die KI-Spielleitung.",
+  "marketTranslateSummary": "Zusammenfassung mit KI übersetzen",
+  "pluginUpdateAction": "Plugin aktualisieren",
+  "pluginCheckUpdate": "Nach Update suchen",
+  "pluginUpdatesAvailableBanner": "Für {count} installierte Plugins sind Updates verfügbar",
+  "pluginPostInstallTitle": "Plugin installiert",
+  "pluginPostInstallBody": "„{name}“ wurde installiert, ist aber noch nicht aktiviert. Du kannst es jetzt aktivieren oder zuerst konfigurieren.",
+  "pluginEnableNow": "Jetzt aktivieren",
+  "pluginConfigureFirst": "Zuerst konfigurieren",
+  "pluginEnableLater": "Später"
 }

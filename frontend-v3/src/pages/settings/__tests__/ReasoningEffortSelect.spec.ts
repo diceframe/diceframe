@@ -44,4 +44,20 @@ describe('ReasoningEffortSelect', () => {
     expect(wrapper.find('input').attributes('aria-label')).toBe('自定义…')
     expect(wrapper.text()).toContain('关闭思考请选')
   })
+
+  it('disables none and minimal presets for Anthropic format', () => {
+    useAppLocale().locale.value = 'en'
+    const wrapper = mount(ReasoningEffortSelect, {
+      props: { modelValue: '', apiFormat: 'anthropic' },
+      global: { plugins: [i18n] },
+    })
+    const byVal = Object.fromEntries(
+      wrapper.findAll('option').map(opt => [opt.attributes('value') || '', opt.attributes('disabled') !== undefined]),
+    )
+    expect(byVal.none).toBe(true)
+    expect(byVal.minimal).toBe(true)
+    expect(byVal.low).toBe(false)
+    expect(byVal.high).toBe(false)
+    expect(byVal.max).toBe(false)
+  })
 })

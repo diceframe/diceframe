@@ -6869,5 +6869,16 @@
   "directConnectHostBannerOffline": "Direct Connect paused ({room}) · network blip detected, existing passes preserved",
   "directConnectHostRetryBtn": "Reconnect",
   "directConnectHostEndConfirm": "{count} friend(s) are currently connected. Ending Direct Connect will disconnect them and invalidate existing passes. Continue?",
-  "directConnectPanelRestoreHint": "A previous Direct Connect room for this table went offline briefly. Reconnect to keep using existing passes."
+  "directConnectPanelRestoreHint": "A previous Direct Connect room for this table went offline briefly. Reconnect to keep using existing passes.",
+  "marketCrossLanguageTitle": "Cross-language play",
+  "marketCrossLanguageHint": "When you start this adventure, choose a game language for the AI GM to use.",
+  "marketTranslateSummary": "AI translate summary",
+  "pluginUpdateAction": "Update plugin",
+  "pluginCheckUpdate": "Check & update",
+  "pluginUpdatesAvailableBanner": "{count} installed plugin(s) have updates available",
+  "pluginPostInstallTitle": "Plugin Installed",
+  "pluginPostInstallBody": "\"{name}\" is installed but not enabled yet. You can enable it now or configure it first.",
+  "pluginEnableNow": "Enable now",
+  "pluginConfigureFirst": "Configure first",
+  "pluginEnableLater": "Later"
 }

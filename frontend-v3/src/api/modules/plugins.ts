@@ -10,7 +10,7 @@ export const pluginsApi = {
   },
   updateConfig: (id: string, config: Record<string, unknown>) =>
     api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(id)}/config`, { method: 'PUT', body: JSON.stringify(config) }),
-  updatePlugin: (id: string) => api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(id)}/update`, { method: 'POST', body: '{}' }),
+  updatePlugin: (id: string) => api<{ ok?: boolean; up_to_date?: boolean }>(`/plugins/${encodeURIComponent(id)}/update`, { method: 'POST', body: '{}' }),
   tools: () => api<{ tools?: Array<Record<string, unknown>> }>('/plugins/tools'),
   uiExtensions: () => api<{ extensions?: Array<Record<string, unknown>>; views?: Array<Record<string, unknown>>; diagnostics?: Array<Record<string, unknown>> }>('/plugins/ui'),
   restartPlugin: (id: string) => api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(id)}/restart`, { method: 'POST', body: '{}' }),
@@ -30,9 +30,9 @@ export const pluginsApi = {
   toggleRunning: (id: string, running: boolean) =>
     api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(id)}/${running ? 'start' : 'stop'}`, { method: 'POST', body: '{}' }),
   installMarket: (id: string, overwrite = false) =>
-    api<{ ok?: boolean; error?: string }>('/plugins/marketplace/install', { method: 'POST', body: JSON.stringify({ plugin_id: id, overwrite }) }),
+    api<{ ok?: boolean; id?: string; error?: string }>('/plugins/marketplace/install', { method: 'POST', body: JSON.stringify({ plugin_id: id, overwrite }) }),
   installLocal: (form: FormData) =>
-    api<{ ok?: boolean; error?: string }>('/plugins/install', { method: 'POST', body: form }),
+    api<{ ok?: boolean; id?: string; error?: string }>('/plugins/install', { method: 'POST', body: form }),
   hubDetail: (id: string) => api<Record<string, unknown>>(`/hub/plugins/${encodeURIComponent(id)}`),
   hubReadme: (id: string) =>
     api<{ ok?: boolean; markdown?: string; html?: string; readme?: string; content?: string }>(`/hub/plugins/${encodeURIComponent(id)}/readme`),

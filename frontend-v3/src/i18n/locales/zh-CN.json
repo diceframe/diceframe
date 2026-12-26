@@ -6869,5 +6869,16 @@
   "directConnectHostBannerOffline": "好友直连已暂停（{room}）· 网络波动或节点中断，旧口令已保留",
   "directConnectHostRetryBtn": "立即重连",
   "directConnectHostEndConfirm": "当前还有 {count} 位好友在线，结束直连会断开所有好友连接并作废旧口令，确定继续吗？",
-  "directConnectPanelRestoreHint": "检测到该局之前开启的直连房间因网络波动暂时离线，可一键恢复并继续使用旧口令。"
+  "directConnectPanelRestoreHint": "检测到该局之前开启的直连房间因网络波动暂时离线，可一键恢复并继续使用旧口令。",
+  "marketCrossLanguageTitle": "支持跨语言游玩",
+  "marketCrossLanguageHint": "开团时可以选择游戏语言，AI 主持人会用该语言继续剧情。",
+  "marketTranslateSummary": "AI 翻译简介",
+  "pluginUpdateAction": "更新插件",
+  "pluginCheckUpdate": "检查并更新",
+  "pluginUpdatesAvailableBanner": "检测到 {count} 个已安装插件有新版本",
+  "pluginPostInstallTitle": "插件安装完成",
+  "pluginPostInstallBody": "「{name}」已安装，但默认尚未启用。你可以立即启用，或先进入配置填写连接信息。",
+  "pluginEnableNow": "立即启用",
+  "pluginConfigureFirst": "先去配置",
+  "pluginEnableLater": "稍后"
 }
