@@ -28,6 +28,7 @@ from src.rulesets.dnd2024.character.species_rules import (
 from src.rulesets.dnd2024.features.resources import effective_character_size
 
 from .attack_budget import spend_attack_budget, starts_new_attack_budget
+from .check_modes import damage_roll_penalty
 from .environment import declared_surface
 from .footprints import space_available, with_size_footprints
 from .primitives import (
@@ -152,6 +153,8 @@ class CombatSpeciesEffectsMixin:
 
     if TYPE_CHECKING:
         bundle: Any
+        catalog: Any
+        _effective_conditions: Any
 
         def _feature_character(self, actor: dict[str, Any]) -> dict[str, Any]: ...
         def _normalize_combat_state(self, state: dict[str, Any]) -> dict[str, Any]: ...
@@ -301,6 +304,12 @@ class CombatSpeciesEffectsMixin:
             self._attack_cost_event(combat, actor, attack_action=True),
         ]
         defeated: set[str] = set()
+        breath_penalty = damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(
+                instance, combat, self._actor_view(instance, combat, actor_id),
+            ),
+        )
         for target_id in targets:
             target = self._actor_view(instance, combat, target_id)
             check = self._saving_throw_check(
@@ -321,6 +330,7 @@ class CombatSpeciesEffectsMixin:
             damage_event, _amount = self._damage_instance_event(
                 dice, damage_type, target, False, rng,
                 half=bool(check.get("success")),
+                penalty_dice=breath_penalty,
             )
             if damage_event is not None:
                 amount = int(damage_event.get("amount", 0) or 0)

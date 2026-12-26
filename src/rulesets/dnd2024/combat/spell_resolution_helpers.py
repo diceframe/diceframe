@@ -2,12 +2,25 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .action_adapter import roll_damage_node
+from .check_modes import apply_damage_roll_penalty, damage_roll_penalty
 
 
 class CombatSpellResolutionHelpersMixin:
+
+    if TYPE_CHECKING:
+        catalog: Any
+
+        def _effective_conditions(
+            self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        ) -> dict[str, Any]: ...
+
+        def _damage_roll(
+            self, damage_node: Any, plan: Any, rng: Any,
+            *, allow_metamagic: bool = True,
+        ) -> tuple[int, list[int], dict[str, Any] | None]: ...
     def _consume_save_markers(
         self, target_id: str, target: dict[str, Any],
     ) -> list[dict[str, Any]]:
@@ -94,4 +107,26 @@ class CombatSpellResolutionHelpersMixin:
             "after": [updated[index] for index in chosen],
         }
         return damage + (sum(updated) - sum(rolls)), updated, empowered
+
+    def _spell_damage_roll(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        damage_node: Any, plan: Any, rng: Any, *, allow_metamagic: bool = True,
+    ) -> tuple[int, list[int], dict[str, Any] | None, dict[str, Any] | None]:
+        """``_damage_roll`` plus the dealer's damage-roll subtraction, if any.
+
+        Weakening Breath subtracts a rolled die from the caster's damage rolls;
+        the subtraction is applied after Empowered Spell has finished its
+        rerolls and before any half-on-success or resistance step.
+        """
+
+        damage, rolls, empowered = self._damage_roll(
+            damage_node, plan, rng, allow_metamagic=allow_metamagic,
+        )
+        conditions = self._effective_conditions(instance, combat, actor)
+        if not damage_roll_penalty(self.catalog.conditions, conditions):
+            return damage, rolls, empowered, None
+        damage, penalty = apply_damage_roll_penalty(
+            self.catalog.conditions, conditions, damage, rng,
+        )
+        return damage, rolls, empowered, penalty
 

@@ -34,6 +34,7 @@ from src.rulesets.dnd2024.features.hit_trigger_contract import (
     hit_trigger_damage_dice,
     hit_trigger_declaration,
 )
+from .check_modes import damage_roll_penalty, roll_damage_roll_penalty
 from .action_adapter import (
     double_dice_counts,
     formula_node_from_dice_formula,
@@ -775,6 +776,14 @@ class CombatHitTriggersMixin:
         if critical:
             node = double_dice_counts(node)
         damage, rolls = roll_damage_node(node, rng)
+        damage = max(0, int(damage))
+        damage_penalty: dict[str, Any] | None = None
+        penalty_dice = damage_roll_penalty(
+            self.catalog.conditions, actor.get("conditions") or {},
+        )
+        if penalty_dice:
+            signed, damage_penalty = roll_damage_roll_penalty(penalty_dice, rng)
+            damage = max(0, damage + signed)
         damage_type = str(effect.get("damage_type") or "")
         damage, resistance = self._resist_damage(
             target, max(0, int(damage)), damage_type,
@@ -792,6 +801,8 @@ class CombatHitTriggersMixin:
             # 阵营判据要读它。
             "source_actor_id": str(actor["actor_id"]),
         }
+        if damage_penalty:
+            event["damage_roll_penalty"] = damage_penalty
         if resistance:
             event["resisted"] = True
             event["resistance"] = resistance

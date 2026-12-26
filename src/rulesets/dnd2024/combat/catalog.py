@@ -29,6 +29,7 @@ from .condition_rules import (
     CHECK_SURFACES,
     SAVE_ABILITIES,
     validate_condition_attack_limit,
+    validate_condition_attack_modes,
     validate_condition_auto_escape,
     validate_condition_check_modes,
     validate_condition_extra_action,
@@ -1368,59 +1369,7 @@ class Dnd2024CombatCatalog:
             ):
                 result[str(condition_id)] = deepcopy(entry)
                 continue
-            if not isinstance(modes, list):
-                raise CombatCatalogError(
-                    f"combat condition attack_modes must be an array: {condition_id}"
-                )
-            for declaration in modes:
-                if not isinstance(declaration, dict):
-                    raise CombatCatalogError(
-                        f"combat condition attack mode must be an object: {condition_id}"
-                    )
-                if set(declaration) - {
-                    "side", "mode", "negated_by", "consume_on", "within_ft", "beyond_ft",
-                    # Grappled 的"对非擒抱者才有劣势"：它在读取时要看条件实例上
-                    # 的 source_actor_id，所以只能是声明字段，不能由 combat 猜。
-                    "unless_target_grappler",
-                }:
-                    raise CombatCatalogError(
-                        f"combat condition attack mode has unknown fields: {condition_id}"
-                    )
-                for bound in ("within_ft", "beyond_ft"):
-                    value = declaration.get(bound)
-                    if value is None:
-                        continue
-                    if (
-                        isinstance(value, bool) or not isinstance(value, int)
-                        or not 0 <= value <= 600
-                    ):
-                        raise CombatCatalogError(
-                            f"combat condition attack mode {bound} is invalid: {condition_id}"
-                        )
-                if "within_ft" in declaration and "beyond_ft" in declaration:
-                    raise CombatCatalogError(
-                        "combat condition attack mode cannot be both within and beyond"
-                        f": {condition_id}"
-                    )
-                if (
-                    declaration.get("side") not in {"actor", "target"}
-                    or declaration.get("mode") not in {"advantage", "disadvantage"}
-                ):
-                    raise CombatCatalogError(
-                        f"combat condition attack mode is invalid: {condition_id}"
-                    )
-                negated_by = declaration.get("negated_by")
-                if negated_by is not None and (
-                    not isinstance(negated_by, list)
-                    or any(not isinstance(code, str) or not code for code in negated_by)
-                ):
-                    raise CombatCatalogError(
-                        f"combat condition negated_by is invalid: {condition_id}"
-                    )
-                if "consume_on" in declaration and declaration["consume_on"] != "attack_resolved":
-                    raise CombatCatalogError(
-                        f"combat condition consume_on is invalid: {condition_id}"
-                    )
+            validate_condition_attack_modes(entry, str(condition_id))
             validate_condition_release(entry, str(condition_id))
             result[str(condition_id)] = deepcopy(entry)
         return result

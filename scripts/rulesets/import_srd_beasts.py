@@ -1074,18 +1074,56 @@ _REPULSION_BREATH_RE = re.compile(
     r"Failure: The target is pushed up to (?P<feet>\d+) feet straight away from the dragon "
     r"and has the Prone condition\."
 )
+#: S0-MM14 后续 Weakening 片：金龙五世代的第二种龙息。它把"尚未被此息影响"
+#: 写进目标句，所以不走 `_BREATH_HEAD_RE` 的通用头。骰值只收 1d4/1d6/1d10，
+#: 且印刷平均值必须与骰式一致（2↔1d4、3↔1d6、5↔1d10）。
+_WEAKENING_BREATH_RE = re.compile(
+    r"Strength Saving Throw: DC (?P<dc>\d+), each creature that isn't currently affected "
+    r"by this breath in a (?P<size>\d+)-foot Cone\. Failure: The target has Disadvantage on "
+    r"Strength-based D20 Test and subtracts (?P<flat>\d+) \((?P<count>\d+)d(?P<sides>\d+)\) "
+    r"from its damage rolls\. It repeats the save at the end of each of its turns, ending "
+    r"the effect on itself on a success\. After 1 minute, it succeeds automatically\."
+)
+_WEAKENING_BREATH_CONDITIONS = (
+    "weakening_breath_d4", "weakening_breath_d6", "weakening_breath_d10",
+)
 _SLEEP_DURATIONS = {"1 minute": "1_minute", "10 minutes": "10_minute"}
 
 
 def _parse_dragon_breath(text: str) -> dict | None:
-    """One of the four breath shapes that need more than one plain outcome row.
+    """One of the dragon breath shapes that need more than one plain outcome row.
 
     Sleep / Paralyzing carry a two-stage failure (incapacitated -> repeat save
     -> upgrade); Slowing applies a source-bound condition effect; Repulsion
-    pushes and knocks Prone.  Weakening Breath stays a gap in this slice (its
-    damage-roll subtraction has no consumer yet).
+    pushes and knocks Prone; Weakening Breath applies a Strength-based D20-Test
+    condition with a damage-roll subtraction and excludes creatures already
+    affected by the same breath.
     """
 
+    weakening = _WEAKENING_BREATH_RE.fullmatch(text)
+    if weakening is not None:
+        dc = int(weakening.group("dc"))
+        size = int(weakening.group("size"))
+        count = int(weakening.group("count"))
+        sides = int(weakening.group("sides"))
+        flat = int(weakening.group("flat"))
+        if (
+            not 1 <= dc <= 30 or not 5 <= size <= 200 or count != 1
+            or sides not in (4, 6, 10) or flat != (sides + 1) // 2
+        ):
+            return None
+        return {
+            "ability": "str", "dc": dc,
+            "area": {"shape": "cone", "size_ft": size},
+            # 已被"此息"（任一年龄段的 weakening_breath_*）影响的目标不参与
+            # 这次豁免：校验拒绝选择、也避免同一龙息重复叠层。
+            "exclude_conditions": list(_WEAKENING_BREATH_CONDITIONS),
+            "on_fail": [{
+                "condition": {"code": f"weakening_breath_d{sides}"},
+                "lifetime": {"duration": "1_minute"},
+                "upkeep": {"repeat_save": "str"},
+            }],
+        }
     head = _BREATH_HEAD_RE.fullmatch(text)
     if head is None:
         return None

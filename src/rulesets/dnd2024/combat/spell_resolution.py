@@ -95,6 +95,7 @@ class CombatSpellResolutionMixin:
         bundle: Any
         def _consume_save_markers(self, target_id: str, target: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _damage_roll(self, damage_node: Any, plan: Any, rng: Any, *, allow_metamagic: bool = True) -> Any: ...
+        def _spell_damage_roll(self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], damage_node: Any, plan: Any, rng: Any, *, allow_metamagic: bool = True) -> Any: ...
         def _duration_for(self, effect: dict[str, Any], spell: dict[str, Any] | None, slot_level: int, plan: Any) -> Any: ...
         def _mark_duration_hours(self, effect: dict[str, Any], slot_level: int) -> int: ...
         _ability_rule_context: Any
@@ -151,7 +152,7 @@ class CombatSpellResolutionMixin:
         ) -> tuple[int, str]: ...
         def _rider_damage_event(
             self, row: dict[str, Any], target: dict[str, Any],
-            critical: bool, rng: Any,
+            critical: bool, rng: Any, *, penalty_dice: str = "",
         ) -> tuple[dict[str, Any] | None, int]: ...
         def _saving_throw_check(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -830,6 +831,7 @@ class CombatSpellResolutionMixin:
                     extra_sources=extra_sources, combat=strike_combat,
                     ranged=spell_attack_is_ranged(effect),
                     space=strike_space, observer=origin.observer,
+                    ability=str(visible_actor.get("spell_ability") or ""),
                 )
                 defer_ctx = defer_context_of(rng)
                 defer_seq = None
@@ -960,8 +962,8 @@ class CombatSpellResolutionMixin:
                         actor, spell, spell_ref, damage_node,
                     )
                     damage_node = self._maybe_overchannel(intent, damage_node)
-                    damage, rolls, empowered = self._damage_roll(
-                        damage_node, metamagic_plan, rng,
+                    damage, rolls, empowered, damage_penalty = self._spell_damage_roll(
+                        instance, combat, actor, damage_node, metamagic_plan, rng,
                         allow_metamagic=not empowered_spent,
                     )
                     empowered_spent = empowered_spent or bool(empowered)
@@ -980,6 +982,7 @@ class CombatSpellResolutionMixin:
                         "damage_type": damage_type,
                         "critical": critical, "rolls": rolls,
                         "source_actor_id": actor_id,
+                        **({"damage_roll_penalty": damage_penalty} if damage_penalty else {}),
                     }
                     if overchannel:
                         damage_event["overchannel"] = True
@@ -1026,7 +1029,10 @@ class CombatSpellResolutionMixin:
                     # 独立实例、独立抗性，但只算一次专注豁免。
                     mark_row = self._mark_rider_row(actor, target_id)
                     mark_event, mark_damage = (
-                        self._rider_damage_event(mark_row, target, critical, rng)
+                        self._rider_damage_event(
+                            mark_row, target, critical, rng,
+                            penalty_dice=str((damage_penalty or {}).get("dice") or ""),
+                        )
                         if mark_row is not None else (None, 0)
                     )
                     if mark_event is not None:
@@ -1175,8 +1181,8 @@ class CombatSpellResolutionMixin:
                         actor, spell, spell_ref, damage_node,
                     )
                     damage_node = self._maybe_overchannel(intent, damage_node)
-                    damage, rolls, empowered = self._damage_roll(
-                        damage_node, metamagic_plan, rng,
+                    damage, rolls, empowered, damage_penalty = self._spell_damage_roll(
+                        instance, combat, actor, damage_node, metamagic_plan, rng,
                         allow_metamagic=not empowered_spent,
                     )
                     empowered_spent = empowered_spent or bool(empowered)
@@ -1207,6 +1213,7 @@ class CombatSpellResolutionMixin:
                             "damage_type": damage_type,
                             "critical": False, "rolls": rolls,
                             "source_actor_id": actor_id,
+                            **({"damage_roll_penalty": damage_penalty} if damage_penalty else {}),
                         }
                         if overchannel:
                             damage_event["overchannel"] = True
@@ -1250,8 +1257,8 @@ class CombatSpellResolutionMixin:
                         actor, spell, spell_ref, damage_node,
                     )
                 damage_node = self._maybe_overchannel(intent, damage_node)
-                damage, rolls, empowered = self._damage_roll(
-                    damage_node, metamagic_plan, rng,
+                damage, rolls, empowered, damage_penalty = self._spell_damage_roll(
+                    instance, combat, actor, damage_node, metamagic_plan, rng,
                     allow_metamagic=not empowered_spent,
                 )
                 empowered_spent = empowered_spent or bool(empowered)
@@ -1268,6 +1275,7 @@ class CombatSpellResolutionMixin:
                     "damage_type": damage_type,
                     "critical": False, "rolls": rolls,
                     "source_actor_id": actor_id,
+                    **({"damage_roll_penalty": damage_penalty} if damage_penalty else {}),
                 }
                 if overchannel:
                     damage_event["overchannel"] = True
