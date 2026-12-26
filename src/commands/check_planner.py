@@ -157,11 +157,13 @@ def _planner_system_prompt(instance: GameInstance, rule: RuleSystem | None) -> s
 
 
 def _prompt_text(language: str) -> str:
+    from src.content.prompt_overrides import resolve_prompt_text
     suffix = localized_text(
         language, {"en": "en", "zh-CN": "zh", "ja": "ja", "de": "de", "ru": "ru"}
     )
-    path = Path(__file__).resolve().parents[2] / "prompts" / f"check_planner_{suffix}.md"
-    return path.read_text(encoding="utf-8")
+    prompts_dir = Path(__file__).resolve().parents[2] / "prompts"
+    filename = f"check_planner_{suffix}.md"
+    return resolve_prompt_text(prompts_dir, filename) or (prompts_dir / filename).read_text(encoding="utf-8")
 
 
 from src.commands.check_planner_context import (

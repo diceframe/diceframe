@@ -7,6 +7,7 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
+import LoreSpoilerGuardFields from './LoreSpoilerGuardFields.vue'
 import type { LoreEntry, LorebookCard } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { loreTypeLabel } from '@/lib/ruleDisplay'
@@ -163,6 +164,11 @@ function setDraftNumber(key: string, value: unknown) {
             />
           </template>
         </DfField>
+
+        <LoreSpoilerGuardFields
+          v-if="editing.visibility === 'gm'"
+          v-model:editing="editing"
+        />
 
         <DfField for-id="lore-entry-keywords" :label="t('keywords')" class="space-y-1">
           <template #default="{ id }">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, FastForward, Pencil, Pin, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-vue-next'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
@@ -18,9 +19,10 @@ import {
 } from './usePlayChronicleMotion'
 import { resolveChroniclePortrait } from './playChronicleHelpers'
 import { copyToClipboard } from '@/lib/browser'
-import { renderMarkdown } from '@/lib/markdown'
+import { buildNarrativeLore, renderNarrativeMarkdown, useNarrativeHighlightPref } from '@/lib/narrativeHighlight'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import { playerColorStyle } from '@/utils/playerColor'
 
 const props = withDefaults(defineProps<{
   entry: LogEntry
@@ -80,6 +82,15 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const toast = useToastStore()
+const { enabled: narrativeHighlight } = useNarrativeHighlightPref()
+const narrativeLore = computed(() => buildNarrativeLore(props.game, props.players, props.npcs))
+
+function renderProse(source: string): string {
+  return renderNarrativeMarkdown(source, {
+    enabled: narrativeHighlight.value,
+    lore: narrativeLore.value,
+  })
+}
 
 const formatTimestamp = formatEntryTimestamp
 const gmTextOf = extractGmText
@@ -151,11 +162,17 @@ function saveEdit(round: number) {
     </div>
 
     <!-- Player Actions in This Round -->
-    <div v-for="(act, aIdx) in normalizedActions(entry)" :key="aIdx" class="df-chronicle-enter rounded-2xl border border-[var(--accent-border)]/45 bg-[var(--bg-surface-2)]/80 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3">
-      <PortraitImage :portrait="portraitOf(act.uid || act.speaker)" :rule-id="ruleId" :seed="act.uid || act.speaker" :name="act.speaker" :size="40" class="mt-0.5 ring-1 ring-[var(--accent-border)]/60" />
+    <div
+      v-for="(act, aIdx) in normalizedActions(entry)"
+      :key="aIdx"
+      :style="playerColorStyle(act.uid || act.speaker, players)"
+      class="df-chronicle-enter df-action-card rounded-2xl border bg-[var(--bg-surface-2)]/80 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3"
+    >
+      <PortraitImage :portrait="portraitOf(act.uid || act.speaker)" :rule-id="ruleId" :seed="act.uid || act.speaker" :name="act.speaker" :size="40" class="mt-0.5 df-player-avatar-ring" />
       <div class="min-w-0 flex-1 space-y-1">
         <div class="flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
-          <strong class="text-[var(--accent-strong)] font-semibold truncate inline-flex items-center gap-1.5">
+          <strong class="df-player-name-pill font-semibold truncate inline-flex items-center gap-1.5">
+            <span class="df-player-dot" aria-hidden="true" />
             <span class="truncate">{{ act.speaker }}</span>
             <HonorBadgePin v-if="act.uid && act.uid === actorId" :size="15" :instance-id="`act-${round}-${aIdx}`" />
           </strong>
@@ -331,14 +348,19 @@ function saveEdit(round: number) {
                 <Volume2 v-else class="h-3.5 w-3.5" />
               </button>
             </div>
-            <div class="df-prose" v-html="renderMarkdown(seg.text)" @click="openClickedImage" />
+            <div
+              class="df-prose"
+              :class="seg.kind === 'dialogue' ? '' : 'df-prose-narrative'"
+              v-html="renderProse(seg.text)"
+              @click="openClickedImage"
+            />
           </div>
         </div>
       </div>
 
       <!-- Prose Narrative Markdown Body (click to finish typewriter immediately if revealing) -->
-      <div v-else class="df-prose" @click="!openClickedImage($event) && isFreshTyping && freshRevealRound === round && flushFreshRound()">
-        <span v-html="renderMarkdown(activeGmBody(entry, round))" />
+      <div v-else class="df-prose df-prose-narrative" @click="!openClickedImage($event) && isFreshTyping && freshRevealRound === round && flushFreshRound()">
+        <span v-html="renderProse(activeGmBody(entry, round))" />
         <span v-if="isFreshTyping && freshRevealRound === round" class="df-stream-caret" aria-hidden="true" />
       </div>
 

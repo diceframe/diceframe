@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,21 @@ class JsonBridgeStore:
         self.players: dict[str, dict[str, str]] = {}
         self.recent_message_ids: list[str] = []
         self.recent_command_signatures: dict[str, float] = {}
+        self._binding_listeners: list[Callable[[], None]] = []
+
+    def add_binding_listener(self, listener: Callable[[], None]) -> None:
+        if listener not in self._binding_listeners:
+            self._binding_listeners.append(listener)
+
+    def remove_binding_listener(self, listener: Callable[[], None]) -> None:
+        self._binding_listeners = [cb for cb in self._binding_listeners if cb != listener]
+
+    def _notify_binding_listeners(self) -> None:
+        for listener in list(self._binding_listeners):
+            try:
+                listener()
+            except Exception:
+                continue
 
     async def load(self) -> None:
         if not self.path.exists():
@@ -50,19 +67,28 @@ class JsonBridgeStore:
         bot_surface: str = "full",
     ) -> None:
         async with self._lock:
-            self.groups[str(stream_id)] = {
+            stream_key = str(stream_id)
+            prefix = f"{stream_key}:"
+            self.players = {
+                key: value
+                for key, value in self.players.items()
+                if not key.startswith(prefix) or value.get("game_key") == game_key
+            }
+            self.groups[stream_key] = {
                 "game_key": game_key,
                 "gm_platform_id": str(gm_platform_id),
                 "gm_uid": gm_uid,
                 "roster": roster or [],
                 "language": str(language or "zh-CN"),
                 "bot_surface": str(bot_surface or "none"),
+                "binding_version": uuid.uuid4().hex,
             }
             self.players[self.player_key(stream_id, gm_platform_id)] = {
                 "game_key": game_key,
                 "user_id": gm_uid,
             }
             self._persist_locked()
+        self._notify_binding_listeners()
 
     async def unbind_group(self, stream_id: str) -> None:
         async with self._lock:
@@ -76,6 +102,7 @@ class JsonBridgeStore:
                     if not key.startswith(prefix) or value.get("game_key") != game_key
                 }
             self._persist_locked()
+        self._notify_binding_listeners()
 
     def group(self, stream_id: str) -> dict[str, Any] | None:
         return self.groups.get(str(stream_id))
@@ -90,6 +117,29 @@ class JsonBridgeStore:
 
     async def update_roster(self, stream_id: str, roster: list[dict[str, Any]]) -> None:
         await self.update_group_roster(stream_id, roster)
+
+    def group_sync_cursor(self, stream_id: str) -> str:
+        group = self.groups.get(str(stream_id))
+        return str((group or {}).get("sse_cursor") or "")
+
+    async def set_group_sync_cursor(
+        self,
+        stream_id: str,
+        cursor: str,
+        *,
+        expected_version: str | None = None,
+    ) -> None:
+        clean = str(cursor or "").strip()
+        async with self._lock:
+            group = self.groups.get(str(stream_id))
+            if not group:
+                return
+            if expected_version is not None and str(group.get("binding_version") or "") != expected_version:
+                return
+            if group.get("sse_cursor") == clean:
+                return
+            group["sse_cursor"] = clean
+            self._persist_locked()
 
     def player(self, stream_id: str, platform_user_id: str) -> dict[str, str] | None:
         return self.players.get(self.player_key(stream_id, platform_user_id))

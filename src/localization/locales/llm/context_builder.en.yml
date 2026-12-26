@@ -1,0 +1,9 @@
+# src/llm/context_builder.py
+"en":
+  lore_vis_character: " [visible only to %{targets}]"
+  lore_vis_gm_surface: " [GM surface hint only; deeper truth sealed]"
+  lore_vis_gm_secret: " [GM-ONLY SECRET — unknown to players, do not reveal directly]"
+  lore_section_public: "### [Public Established Facts]"
+  lore_section_character: "### [Character-Specific Knowledge (Do not share publicly without PRIVATE tag)]"
+  lore_section_gm_secret: "### [GM-Only Secrets (Hidden from players — never spoil casually)]"
+  lore_rule_spoiler: "- Information discipline: entries under [GM-Only Secrets] are unknown to players. Never blurt them out via narration or casual NPC dialogue just because a player asks directly; reveal hidden truths only through investigation, checks, concrete clues, or justified NPC motives, and use PRIVATE tags for single-character knowledge."

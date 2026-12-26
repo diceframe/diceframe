@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from src.bots.bridge_core.client import DiceFrameClient
+from src.bots.bridge_core.sse_sync import BridgeSyncCoordinator, SseSyncConfig
 from src.bots.bridge_core.store import JsonBridgeStore
 from src.bots.qq.adapter import QQTRPGAdapter
 from src.bots.qq.config import QQBotConfig, _read_generation_file
@@ -24,8 +25,15 @@ async def run() -> None:
     _configure_file_logging(config)
     logger = logging.getLogger("trpg.qq.main")
     logger.info(
-        "群聊插件启动: pid=%s parent_pid=%s data=%s api=%s napcat=%s",
-        os.getpid(), config.parent_pid, config.data_path, config.trpg_api_base, config.ws_url,
+        "群聊插件启动: pid=%s parent_pid=%s data=%s api=%s mode=%s protocol=%s sync=%s target=%s",
+        os.getpid(),
+        config.parent_pid,
+        config.data_path,
+        config.trpg_api_base,
+        config.connection_mode,
+        config.protocol,
+        config.sync_mode,
+        config.reverse_ws_path if config.connection_mode == "reverse_ws" else config.ws_url,
     )
     config.validate()
     # SIGTERM（宿主 stop() 的 terminate()）时取消主任务，走 finally 链优雅退出并清理锁；
@@ -62,16 +70,35 @@ async def _run_with_config(config: QQBotConfig) -> None:
 
     transport = NapCatTransport(config, on_payload)
     adapter = QQTRPGAdapter(api, store, transport, config)
+    sync_coordinator: BridgeSyncCoordinator | None = None
+    if float(getattr(config, "web_sync_interval_sec", 0) or 0) > 0 or config.sync_mode == "sse":
+        sync_coordinator = BridgeSyncCoordinator(
+            api,
+            store,
+            sync_stream=adapter._sync_web_group,
+            on_revoked=adapter._handle_sse_revoked,
+            config=SseSyncConfig(
+                mode=config.sync_mode,
+                poll_interval_sec=max(1.0, float(config.web_sync_interval_sec or 5.0)),
+            ),
+        )
+        adapter._sync_coordinator = sync_coordinator
     parent_watch_task = asyncio.create_task(_watch_parent_process(
         config.parent_pid, transport,
         generation_file=config.generation_file,
         initial_generation=config.host_generation,
     ))
     card_cleanup_task = asyncio.create_task(_periodic_card_cache_cleanup(adapter, config))
-    web_sync_task = asyncio.create_task(_periodic_web_sync(adapter, config))
+    web_sync_task = (
+        asyncio.create_task(sync_coordinator.run())
+        if sync_coordinator is not None
+        else asyncio.create_task(_periodic_web_sync(adapter, config))
+    )
     try:
         await transport.run()
     finally:
+        if sync_coordinator is not None:
+            await sync_coordinator.stop()
         for task in (parent_watch_task, card_cleanup_task, web_sync_task):
             task.cancel()
         for task in (parent_watch_task, card_cleanup_task, web_sync_task):

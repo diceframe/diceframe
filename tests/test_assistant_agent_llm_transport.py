@@ -267,10 +267,30 @@ async def test_real_client_batched_read_tools_run_sequentially_and_reach_draft(t
         assert len(requests) == 3 and dispatched == ["worlds", "adventures"]
         assert any(event == "draft" for event, _ in events)
         assert not any(event == "approval" for event, _ in events)
-        history = json.loads(next(message["content"] for message in requests[1]["messages"] if message["role"] == "user"))["agent_history"]
-        returns = [part for message in history for part in message["parts"] if part["part_kind"] == "tool-return"]
-        assert [part["tool_name"] for part in returns] == ["read", "read"]
-        assert all(part["part_kind"] != "retry-prompt" for message in history for part in message["parts"])
+        wire_msgs = requests[1]["messages"]
+        if mode == "json-fallback":
+            history = json.loads(next(message["content"] for message in wire_msgs if message["role"] == "user"))["agent_history"]
+            returns = [part for message in history for part in message["parts"] if part["part_kind"] == "tool-return"]
+            assert [part["tool_name"] for part in returns] == ["read", "read"]
+        elif mode == "anthropic":
+            assistant_uses = [
+                blk["name"] for m in wire_msgs if m.get("role") == "assistant"
+                for blk in (m.get("content") or []) if isinstance(blk, dict) and blk.get("type") == "tool_use"
+            ]
+            tool_results = [
+                blk for m in wire_msgs if m.get("role") == "user"
+                for blk in (m.get("content") or []) if isinstance(blk, dict) and blk.get("type") == "tool_result"
+            ]
+            assert assistant_uses == ["read", "read"]
+            assert len(tool_results) == 2
+        else:
+            assistant_calls = [
+                tc["function"]["name"] for m in wire_msgs if m.get("role") == "assistant"
+                for tc in (m.get("tool_calls") or [])
+            ]
+            tool_msgs = [m for m in wire_msgs if m.get("role") == "tool"]
+            assert assistant_calls == ["read", "read"]
+            assert len(tool_msgs) == 2
     finally:
         await client.close()
         await server.close()

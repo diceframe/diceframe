@@ -7,6 +7,8 @@ import TableClocksAndClues from './TableClocksAndClues.vue'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import type { GameDetail, PlayerSeat, PrivateMessage } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { playerColorStyle } from '@/utils/playerColor'
+import './playChronicle.css'
 
 const props = withDefaults(defineProps<{
   game: GameDetail
@@ -66,10 +68,18 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
   </div>
 
   <div class="space-y-2.5">
-    <article v-for="p in players" :key="p.user_id" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-2">
+    <article
+      v-for="p in players"
+      :key="p.user_id"
+      :style="playerColorStyle(p.user_id, players)"
+      class="df-party-card rounded-xl border bg-[var(--bg-surface-2)]/70 p-3 space-y-2 transition-colors"
+    >
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <strong class="block df-display text-[14px] font-bold text-[var(--text-primary)] truncate">{{ p.character_name }}</strong>
+          <strong class="flex items-center gap-2 df-display text-[14px] font-bold text-[var(--text-primary)] truncate">
+            <span class="df-player-dot" aria-hidden="true" />
+            <span class="truncate">{{ p.character_name }}</span>
+          </strong>
           <span class="text-[11px] text-[var(--text-muted)] truncate">
             {{ game.table_surface?.actor_summaries?.[p.user_id]?.subtitle || [p.character_sheet?.race, p.character_sheet?.class].filter(Boolean).join(' · ') }}
           </span>

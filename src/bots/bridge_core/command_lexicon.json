@@ -1,0 +1,117 @@
+{
+  "quick_roll_prefixes": [
+    "自由掷骰",
+    "掷骰",
+    "投骰",
+    "骰子",
+    "roll",
+    ".r",
+    "。r",
+    "/r",
+    "r"
+  ],
+  "roll_list_commands": [
+    "待掷骰",
+    "待检定",
+    "检定列表",
+    "掷骰列表",
+    "rolls",
+    "checks",
+    "pending rolls",
+    "pending checks"
+  ],
+  "roll_resolve_prefixes": [
+    "投检定",
+    "掷检定",
+    "完成检定",
+    "响应掷骰",
+    "执行检定",
+    "rollcheck",
+    "checkroll",
+    "resolve roll",
+    "do check"
+  ],
+  "say_ic_prefixes": [
+    "角色说",
+    "说话",
+    "台词",
+    "发言",
+    "说",
+    "say",
+    "ic"
+  ],
+  "say_ooc_prefixes": [
+    "场外",
+    "桌外",
+    "讨论",
+    "ooc"
+  ],
+  "attributes_commands": [
+    "加点",
+    "属性",
+    "查看属性",
+    "attributes",
+    "stats"
+  ],
+  "allocate_prefixes": [
+    "加",
+    "分配",
+    "add",
+    "alloc",
+    "allocate"
+  ],
+  "gm_command_prefixes": [
+    "主持人指令",
+    "gm指令",
+    "gm",
+    "directive"
+  ],
+  "rollback_commands": [
+    "回滚",
+    "撤回上一轮",
+    "回退上一轮",
+    "回退",
+    "rollback",
+    "undo round"
+  ],
+  "bare_commands": [
+    ".r",
+    "。r",
+    "/r",
+    "自由掷骰",
+    "投骰",
+    "待掷骰",
+    "待检定",
+    "检定列表",
+    "rolls",
+    "checks",
+    "投检定",
+    "掷检定",
+    "rollcheck",
+    "checkroll",
+    "说",
+    "说话",
+    "台词",
+    "say",
+    "ic",
+    "场外",
+    "桌外",
+    "ooc",
+    "加点",
+    "属性",
+    "attributes",
+    "stats",
+    "加",
+    "add",
+    "托管",
+    "取消托管",
+    "停止托管",
+    "host",
+    "unhost",
+    "gm",
+    "gm指令",
+    "回滚",
+    "撤回上一轮",
+    "rollback"
+  ]
+}

@@ -75,6 +75,18 @@ def collect_tool_usage():
         _active.reset(token)
 
 
+def record_stream_usage(usage: dict[str, Any] | None, *, output_truncated: bool = False) -> None:
+    """Attach streaming usage reported via SSE frames onto the current ledger attempt."""
+    ledger = _active.get()
+    if ledger is None or not ledger.attempts:
+        return
+    item = ledger.attempts[-1]
+    if isinstance(usage, dict):
+        item.update(reported_usage({"usage": usage}))
+    if output_truncated:
+        item["output_truncated"] = True
+
+
 @asynccontextmanager
 async def observed_post(session, url, *, json: dict[str, Any], negotiation_retry: bool = False, **kwargs):
     ledger = _active.get()
@@ -94,20 +106,22 @@ async def observed_post(session, url, *, json: dict[str, Any], negotiation_retry
                     schema_chars=len(json_module.dumps(json.get('tools', []), ensure_ascii=False)),
                     max_output_tokens=json.get('max_completion_tokens', json.get('max_tokens')))
     ledger.attempts.append(item)
+    is_stream = bool(json.get("stream"))
     try:
         async with session.post(url, json=json, **kwargs) as response:
             item["status"] = response.status
-            try:
-                # aiohttp caches the body; callers can still parse it normally.
-                data = await response.json()
-            except Exception:
-                data = None
-            item.update(reported_usage(data))
-            if isinstance(data, dict):
-                choices = data.get('choices')
-                finish = (choices[0].get('finish_reason') if isinstance(choices, list) and choices
-                          and isinstance(choices[0], dict) else data.get('stop_reason'))
-                item['output_truncated'] = finish in ('length', 'max_tokens')
+            if not is_stream:
+                try:
+                    # aiohttp caches the body; callers can still parse it normally.
+                    data = await response.json()
+                except Exception:
+                    data = None
+                item.update(reported_usage(data))
+                if isinstance(data, dict):
+                    choices = data.get('choices')
+                    finish = (choices[0].get('finish_reason') if isinstance(choices, list) and choices
+                              and isinstance(choices[0], dict) else data.get('stop_reason'))
+                    item['output_truncated'] = finish in ('length', 'max_tokens')
             yield response
     finally:
         if tracing:

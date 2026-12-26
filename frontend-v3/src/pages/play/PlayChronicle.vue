@@ -22,6 +22,7 @@ import { chronicleRoundNumber, resolveChroniclePortrait } from './playChronicleH
 import './playChronicle.css'
 import { useImageLightbox } from '@/composables/useImageLightbox'
 import { useAppLocale } from '@/lib/i18n'
+import { playerColorStyle } from '@/utils/playerColor'
 
 const props = withDefaults(defineProps<{
   gameKey?: string
@@ -288,11 +289,19 @@ watch(
 
       <!-- Active Round Player Bubbles (STRICTLY ABOVE GM Thinking & Live Streaming!) -->
       <div v-if="pendingRoundActions.length" class="mx-auto w-full space-y-2" :class="compact ? 'max-w-full' : 'max-w-[820px]'">
-        <div v-for="(sa, sIdx) in pendingRoundActions" :key="`${sa.user_id}-${sIdx}`" class="df-chronicle-enter rounded-2xl border border-[var(--accent-border)]/65 bg-[var(--bg-surface-2)]/85 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3">
-          <PortraitImage :portrait="portraitOf(sa.user_id || sa.character_name || '')" :rule-id="ruleId" :seed="sa.user_id || sa.character_name" :name="sa.character_name || sa.user_id" :size="40" class="mt-0.5 ring-1 ring-[var(--accent-border)]/60" />
+        <div
+          v-for="(sa, sIdx) in pendingRoundActions"
+          :key="`${sa.user_id}-${sIdx}`"
+          :style="playerColorStyle(sa.user_id || sa.character_name || '', players)"
+          class="df-chronicle-enter df-action-card rounded-2xl border bg-[var(--bg-surface-2)]/85 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3"
+        >
+          <PortraitImage :portrait="portraitOf(sa.user_id || sa.character_name || '')" :rule-id="ruleId" :seed="sa.user_id || sa.character_name" :name="sa.character_name || sa.user_id" :size="40" class="mt-0.5 df-player-avatar-ring" />
           <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex items-center justify-between text-[11.5px] text-[var(--accent-strong)]">
-              <strong class="truncate">{{ sa.character_name || sa.user_id }}</strong>
+            <div class="flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
+              <strong class="df-player-name-pill font-semibold truncate inline-flex items-center gap-1.5">
+                <span class="df-player-dot" aria-hidden="true" />
+                <span class="truncate">{{ sa.character_name || sa.user_id }}</span>
+              </strong>
               <span v-if="sa.revision_count" class="font-mono shrink-0">{{ sa.revision_count }}/3</span>
             </div>
             <p class="text-[14px] text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">{{ sa.text }}</p>
