@@ -39,6 +39,12 @@ AUTO_SYNC_RETRY_BACKOFFS: tuple[float, ...] = (120.0, 600.0, 1800.0)
 _SHA256_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
 _BUNDLE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$")
 _MIN_APP_VERSION_RE = re.compile(r"^\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.]+)?$")
+_UI_NUMBER = r"(?:0|[1-9][0-9]*)"
+_UI_PRE = rf"(?:{_UI_NUMBER}|[0-9]*[a-zA-Z-][a-zA-Z0-9-]*)"
+_UI_VERSION_RE = re.compile(
+    rf"[vV]?{_UI_NUMBER}\.{_UI_NUMBER}\.{_UI_NUMBER}(?:-{_UI_PRE}(?:\.{_UI_PRE})*)?"
+    r"(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?"
+)
 _CHECKSUM_FILE = "sha256sums.json"
 _MANIFEST_FILE = "ui-manifest.json"
 _ACTIVE_FILE = "active.json"
@@ -175,7 +181,7 @@ class UiBundleManager:
             return {"active_id": "builtin", "previous_id": "builtin"}
         try:
             data = json.loads(pointer.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
+            if isinstance(data, dict) and isinstance(data.get("active_id"), str) and data["active_id"]:
                 return {
                     "active_id": str(data.get("active_id") or "builtin"),
                     "previous_id": str(data.get("previous_id") or "builtin"),
@@ -198,12 +204,18 @@ class UiBundleManager:
             **({"builtin_version": builtin_version} if builtin_version else {}),
         }
         tmp = self._bundles_root / f".{_ACTIVE_FILE}.{time.time_ns()}.tmp"
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(self._active_pointer_path())
+        try:
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self._active_pointer_path())
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def _prune_old_bundles(self) -> list[str]:
         """Keep active/previous/backups/modified bundles; remove stale clean copies."""
         pointer = self._read_pointer()
+        if "app_version" not in pointer:  # Never prune from the serving fallback.
+            return []
         keep = {"builtin", pointer["active_id"], pointer["previous_id"]}
         if not self._bundles_root.is_dir():
             return []
@@ -219,102 +231,104 @@ class UiBundleManager:
             manifest = self._read_manifest(child, child.name)
             if str(manifest.get("source") or "") != "official":
                 continue
-            report = self.inspect_modifications(child)
-            if not report.tracked or report.dirty:
+            if not _UI_VERSION_RE.fullmatch(str(manifest.get("version") or "")):
                 continue
             try:
+                report = self.inspect_modifications(child)
+                if not report.tracked or report.dirty:
+                    continue
                 shutil.rmtree(child)
             except OSError:
                 continue
             removed.append(child.name)
         return removed
 
-    def _is_legacy_pointer_stale(self, active_id: str, builtin_version: str) -> bool:
-        """Check whether a pre-builtin_version pointer is stuck on an older clean official bundle."""
-        if active_id == "builtin":
-            return False
-        if not self.bundle_supports_host(active_id):
-            return True
-        try:
-            old_dir = self._bundle_dir(active_id)
-        except UiBundleError:
-            return False
-        if not old_dir.is_dir():
-            return False
-        manifest = self._read_manifest(old_dir, active_id)
-        active_version = str(manifest.get("version") or "").strip()
-        if not active_version or not semver_below(builtin_version, active_version):
-            return False
-        if str(manifest.get("source") or "") != "official" or active_id.startswith("custom-backup-"):
-            return False
-        report = self.inspect_modifications(old_dir)
-        return report.tracked and not report.dirty
+    def _usable_builtin_version(self) -> str:
+        """Only a stamped, readable, host-compatible build can replace a working UI."""
+        manifest = self._read_manifest(self._builtin_dir, "builtin")
+        version = str(manifest.get("version") or "").strip()
+        contract = manifest.get("api_contract_version")
+        if (
+            not _UI_VERSION_RE.fullmatch(version)
+            or type(contract) is not int
+            or not 0 < contract <= self._api_contract_version
+            or not self.supports_min_app_version(_manifest_min_app_version(manifest))
+        ):
+            return ""
+        with (self._builtin_dir / "index.html").open("rb") as entry:
+            return version if entry.read(1) else ""
 
     def reconcile_app_version(self) -> str:
-        """Reset a stale external UI bundle when the app or built-in UI was updated."""
+        """Startup maintenance must not prevent serving an existing installation."""
         if not self._app_version or not self._active_pointer_path().is_file():
             return "unchanged"
-        pointer = self._read_pointer()
-        app_changed = str(pointer.get("app_version") or "") != self._app_version
-        builtin_version = self._builtin_version()
-        pointer_builtin_version = str(pointer.get("builtin_version") or "").strip()
-        active_id = pointer["active_id"]
-        builtin_upgraded = bool(
-            pointer_builtin_version and semver_below(builtin_version, pointer_builtin_version),
-        )
-        legacy_stale = (
-            not app_changed
-            and not builtin_upgraded
-            and not pointer_builtin_version
-            and self._is_legacy_pointer_stale(active_id, builtin_version)
-        )
-        if not app_changed and not builtin_upgraded and not legacy_stale:
-            if not pointer_builtin_version:
-                self._write_pointer(active_id, pointer["previous_id"])
-            self._prune_old_bundles()
+        try:
+            pointer = self._read_pointer()
+            if "app_version" not in pointer:
+                return "unchanged"
+            builtin = self._usable_builtin_version()
+            if not builtin:
+                return "unchanged"
+            result = self._reconcile_pointer(pointer, builtin)
+        except (OSError, ValueError) as exc:
+            logger.warning("Deferring UI bundle reconciliation: %s", exc)
             return "unchanged"
-        if active_id != "builtin":
-            keep_old = False
-            try:
-                old_dir = self._bundle_dir(active_id)
-                if old_dir.is_dir():
-                    manifest = self._read_manifest(old_dir, active_id)
-                    active_version = str(manifest.get("version") or "").strip()
-                    host_compatible = self.bundle_supports_host(active_id)
-                    if (
-                        host_compatible
-                        and active_version
-                        and not semver_below(builtin_version, active_version)
-                    ):
-                        self._write_pointer(active_id, pointer["previous_id"])
-                        self._prune_old_bundles()
-                        logger.info(
-                            "Host or built-in UI updated (app=%s, builtin=%s); kept newer-or-equal UI bundle %s",
-                            self._app_version, builtin_version, active_id,
-                        )
-                        return "kept_external"
-                    report = self.inspect_modifications(old_dir)
-                    is_backup = (
-                        active_id.startswith("custom-backup-")
-                        or str(manifest.get("source") or "") == "backup"
-                    )
-                    is_official = str(manifest.get("source") or "") == "official"
-                    if host_compatible and is_official and report.tracked and not report.dirty and not is_backup:
-                        shutil.rmtree(old_dir)
-                    else:
-                        keep_old = True
-            except (UiBundleError, OSError):
-                keep_old = False
-            self._write_pointer("builtin", active_id if keep_old else "builtin")
+
+        # Only prune after the pointer commit. Re-read both slots before removal.
+        try:
             self._prune_old_bundles()
-            logger.info(
-                "Host or built-in UI updated (app=%s, builtin=%s); switched active UI bundle %s back to builtin",
-                self._app_version, builtin_version, active_id,
-            )
+        except OSError as exc:
+            logger.warning("Deferring UI bundle cleanup: %s", exc)
+        return result
+
+    def _reconcile_pointer(self, pointer: dict[str, Any], builtin: str) -> str:
+        active = pointer["active_id"]
+        previous = pointer["previous_id"]
+        recorded = pointer["builtin_version"].strip()
+        app_changed = pointer["app_version"] != self._app_version
+        if recorded and not _UI_VERSION_RE.fullmatch(recorded):
+            return "unchanged"
+        if not app_changed and recorded and not semver_below(builtin, recorded):
+            return "unchanged"
+
+        migrating = not recorded
+        if active == "builtin":
+            self._write_pointer(active, previous)
+            return "unchanged" if migrating else "recorded"
+
+        if not self.bundle_supports_host(active):
+            self._write_pointer("builtin", active)
             return "reset_to_builtin"
-        self._write_pointer("builtin", pointer["previous_id"])
-        self._prune_old_bundles()
-        return "recorded"
+
+        directory = self._bundle_dir(active)
+        manifest = self._read_manifest(directory, active)
+        version = str(manifest.get("version") or "").strip()
+        if not _UI_VERSION_RE.fullmatch(version):
+            return "unchanged"
+        if not semver_below(builtin, version):
+            self._write_pointer(active, previous)
+            return "unchanged" if migrating else "kept_external"
+
+        report = self.inspect_modifications(directory)
+        clean_official = (
+            manifest.get("source") == "official"
+            and not active.startswith("custom-backup-")
+            and report.tracked and not report.dirty
+        )
+        # A newer previous slot suggests a rollback. Without a recorded
+        # baseline we cannot infer that the user wants to undo it.
+        if migrating and (not clean_official or self._possible_rollback(previous, version)):
+            self._write_pointer(active, previous)
+            return "unchanged"
+        self._write_pointer("builtin", active if migrating or not clean_official else previous)
+        return "reset_to_builtin"
+
+    def _possible_rollback(self, previous: str, active_version: str) -> bool:
+        if previous == "builtin":
+            return False
+        manifest = self._read_manifest(self._bundle_dir(previous), previous)
+        version = str(manifest.get("version") or "").strip()
+        return not _UI_VERSION_RE.fullmatch(version) or semver_below(version, active_version)
 
     def _bundle_dir(self, bundle_id: str) -> Path:
         if bundle_id == "builtin":

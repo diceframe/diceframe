@@ -30,7 +30,7 @@ def version_below(minimum: str, current: str) -> bool:
 
 def _semver_key(value: str) -> tuple[tuple[int, int, int, int], int, tuple[tuple[int, int, str], ...]]:
     text = str(value or "").strip().lstrip("vV")
-    core, _, prerelease = text.partition("-")
+    core, _, prerelease = text.partition("+")[0].partition("-")
     numbers = []
     for chunk in core.split("."):
         try:
@@ -47,7 +47,7 @@ def _semver_key(value: str) -> tuple[tuple[int, int, int, int], int, tuple[tuple
             else:
                 identifiers.append((1, 0, part))
     # A release ranks above any prerelease with the same core version.
-    return (tuple(numbers[:4]), 0 if identifiers else 1, tuple(identifiers))
+    return ((numbers[0], numbers[1], numbers[2], numbers[3]), 0 if identifiers else 1, tuple(identifiers))
 
 
 def semver_below(minimum: str, current: str) -> bool:
