@@ -11,6 +11,8 @@ import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGamepl
 import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from '../combat/ItemSpellSelect.vue'
 import FieldAdjudications from './FieldAdjudications.vue'
+import FieldGmFacts from './FieldGmFacts.vue'
+import FieldGmOverride from './FieldGmOverride.vue'
 import FieldSpellText from './FieldSpellText.vue'
 import {
   intentId,
@@ -24,6 +26,7 @@ import {
   itemTargetsFor,
 } from '../combat/combatSupport'
 import type { RulesetAdjudication, RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
+import type { RulesetGmOverrideAction, RulesetSceneFacts } from './gmFieldContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string
@@ -50,6 +53,8 @@ const actorRef = computed(() => (
 
 const actions = ref<RulesetCombatAction[]>([])
 const adjudications = ref<RulesetAdjudication[]>([])
+const sceneFacts = ref<RulesetSceneFacts | null>(null)
+const gmOverride = ref<RulesetGmOverrideAction | null>(null)
 const version = ref(0)
 const mode = ref<FieldMode>('spell')
 const busy = ref(false)
@@ -113,6 +118,8 @@ async function load(): Promise<void> {
     adjudications.value = Array.isArray(gp.adjudications)
       ? (gp.adjudications as unknown as RulesetAdjudication[])
       : []
+    sceneFacts.value = (gp.scene_facts as unknown as RulesetSceneFacts | undefined) || null
+    gmOverride.value = (raw.find(row => row.type === 'gm_spell_override') as unknown as RulesetGmOverrideAction | undefined) || null
     if (!spellRows.value.some(s => s.spell_ref === spellRef.value)) {
       spellRef.value = spellRows.value[0]?.spell_ref || ''
     }
@@ -423,6 +430,21 @@ function submitCapability(): void {
         </DfButton>
       </div>
     </template>
+
+    <FieldGmFacts
+      v-if="isGm"
+      :scene-facts="sceneFacts"
+      :actors="gmOverride?.actors || []"
+      :busy="busy"
+      @submit="submit"
+    />
+
+    <FieldGmOverride
+      v-if="isGm && gmOverride?.spells?.length"
+      :action="gmOverride"
+      :busy="busy"
+      @submit="submit"
+    />
 
     <FieldAdjudications
       :adjudications="adjudications"

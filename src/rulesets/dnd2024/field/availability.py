@@ -232,6 +232,55 @@ def _field_spell_rows(
     return rows
 
 
+def _gm_override_action(
+    engine: Any, instance: Any, actor_ref: str, version: int,
+    adjudication_spells: frozenset[str],
+) -> dict[str, Any] | None:
+    """The GM-only override catalogue: undeclared spells and player actors.
+
+    The row is data for the GM override form / Agent tool; submitting still
+    goes through a normal ``cast_spell`` intent with ``gm_override: true``.
+    """
+
+    gm_uid = str(getattr(instance, "gm_uid", "") or "")
+    if not gm_uid or actor_ref != f"player:{gm_uid}":
+        return None
+    effects = engine.catalog.spell_effects
+    catalog = engine.spells
+    catalog_rows = getattr(catalog, "spells", None) or {}
+    labels = getattr(catalog, "labels", None) or {}
+    spells: list[dict[str, Any]] = []
+    for bare, spell in catalog_rows.items():
+        if bare in effects or bare in adjudication_spells:
+            continue
+        if not isinstance(spell, Mapping):
+            continue
+        spells.append({
+            "spell_ref": f"spell:{bare}",
+            "name": str(labels.get(bare) or spell.get("name") or bare),
+            "level": int(spell.get("level") or 0),
+            "casting_time": str(spell.get("casting_time") or ""),
+            "ritual": bool(spell.get("ritual")),
+        })
+    spells.sort(key=lambda row: (row["level"], row["name"], row["spell_ref"]))
+    players = getattr(instance, "players", None) or {}
+    actors = [
+        {
+            "actor_id": f"player:{uid}",
+            "name": str((players.get(uid) or {}).get("character_name") or uid),
+        }
+        for uid in sorted(players)
+    ]
+    return {
+        "type": "gm_spell_override",
+        "label": "GM: allow an undeclared spell",
+        "expected_version": version,
+        "actor_id": f"player:{gm_uid}",
+        "spells": spells,
+        "actors": actors,
+    }
+
+
 def field_available_intents(
     engine: Any, instance: Any, actor_id: str,
 ) -> list[dict[str, Any]]:
@@ -241,18 +290,20 @@ def field_available_intents(
     combat = state["combat"]
     version = int(state["version"])
     actor_ref = _actor_ref(actor_id, instance)
+    adjudication_spells = spell_adjudication_ids(engine.bundle)
+    gm_row = _gm_override_action(engine, instance, actor_ref, version, adjudication_spells)
+    gm_rows = [gm_row] if gm_row else []
     if not actor_ref.startswith("player:") or actor_ref.removeprefix("player:") not in instance.players:
-        return []
+        return gm_rows
     if not all(_has_canonical_state(instance, uid) for uid in instance.players):
-        return []
+        return gm_rows
     actor = engine._actor_view(instance, combat, actor_ref)
     canonical = engine._canonical_for_actor(instance, actor_ref)
     if not field_action_eligible(engine.catalog.conditions, canonical):
-        return []
+        return gm_rows
     economy = {"action": 1, "bonus_action": 1, "reaction": 1}
-    actions: list[dict[str, Any]] = []
+    actions: list[dict[str, Any]] = list(gm_rows)
     capabilities = engine._field_capability_table()
-    adjudication_spells = spell_adjudication_ids(engine.bundle)
 
     spells = _field_spell_rows(engine, instance, actor, canonical)
     if spells:

@@ -49,6 +49,9 @@ if TYPE_CHECKING:
 _NOOP_EVENTS = frozenset({
     "intent.submitted",
     "dnd2024.spell.cast",
+    # GM-admitted cast of a spell with no deterministic or adjudication
+    # declaration: the audit record is the event itself, no state is written.
+    "dnd2024.spell.override",
     "dnd2024.combat.message",
     "dnd2024.spell.countered",
     # condition.blocked 是 S0-MM1 的免疫回执。
