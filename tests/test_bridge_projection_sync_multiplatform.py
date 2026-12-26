@@ -251,3 +251,351 @@ async def test_custom_interactive_sink_receives_structured_payloads(tmp_path: Pa
 
     assert sink.roll_buttons == [{"stream_id": "tg-chat-9", "request_id": "mr-tg-1", "dc": 55, "language": "zh-CN"}]
     assert sink.round_embeds == [(2, "渡口的钟声在雾里响起。", ["推开铁门", "观察水渍"])]
+
+
+# ---------------------------- PR #1450 Review Regressions (R3 & R4)
+
+
+@pytest.mark.asyncio
+async def test_r3_rebind_and_unbind_mid_sync_blocks_old_deliveries_and_cancels_tasks(
+    tmp_path: Path,
+) -> None:
+    """R3: rebinding or unbinding mid-sync aborts old deliveries, cursors, and coordinator tasks."""
+    store = JsonBridgeStore(tmp_path / "r3_sessions.json")
+    await store.bind_group("stream-r3", "game-old", "gm-plat", "gm-old", language="zh-CN")
+    await store.bind_player("stream-r3", "p-plat", "p-old")
+
+    delivered_rounds: list[tuple[str, int, str]] = []
+    delivered_speech: list[tuple[str, str]] = []
+    delivered_dm: list[tuple[str, str]] = []
+    delivered_images: list[tuple[str, str]] = []
+    rebind_triggered = {"done": False}
+
+    class RecordingSink(BaseBridgeSyncSink):
+        async def on_round_advanced(
+            self,
+            stream_id: str,
+            game_key: str,
+            round_number: int,
+            round_entry: dict[str, Any],
+            seen_actions: set[str],
+            *,
+            quick_actions: list[str] | None,
+            language: str,
+        ) -> None:
+            delivered_rounds.append((game_key, round_number, str(round_entry.get("gm_response") or "")))
+
+        async def on_table_speech(
+            self, stream_id: str, game_key: str, utterance: dict[str, Any], language: str,
+        ) -> None:
+            delivered_speech.append((game_key, str(utterance.get("text") or "")))
+
+        async def on_private_payment_prompt(
+            self, platform_user_id: str, game_key: str, payer_uid: str,
+        ) -> None:
+            delivered_dm.append((game_key, platform_user_id))
+
+        async def on_scene_image_changed(
+            self,
+            stream_id: str,
+            game_key: str,
+            gm_uid: str,
+            scene_image: dict[str, Any],
+            language: str,
+        ) -> None:
+            delivered_images.append((game_key, str(scene_image.get("url") or "")))
+
+    state = {"round": 1, "scene": {"url": "v1"}, "speech": [], "payments": [], "recent": []}
+
+    class RebindMidSyncApi:
+        async def game_detail(self, game_key: str, _actor: str) -> dict[str, Any]:
+            return {
+                "run_id": "run-old",
+                "round_number": state["round"],
+                "recap": {"pending_actions": [], "recent_rounds": list(state["recent"])},
+                "pending_luck_decisions": [],
+                "economy_proposals": list(state["payments"]),
+                "scene_image": dict(state["scene"]),
+                "quick_actions": [],
+            }
+
+        async def roll_requests(self, _gk: str, _actor: str) -> dict[str, Any]:
+            return {"ok": True, "run_id": "run-old", "requests": []}
+
+        async def table_speech(self, game_key: str, _actor: str, *, since: str = "") -> dict[str, Any]:
+            # Exact reviewer repro: group rebinds from game-old -> game-new DURING an async await
+            # inside sync_stream right before round delivery!
+            if state["round"] == 3 and not rebind_triggered["done"]:
+                rebind_triggered["done"] = True
+                await store.bind_group("stream-r3", "game-new", "gm-plat", "gm-new", language="zh-CN")
+            return {"ok": True, "utterances": list(state["speech"]), "cursor": "1"}
+
+    syncer = BridgeProjectionSyncer(RebindMidSyncApi(), store, RecordingSink())
+
+    # Baseline on game-old at round 1
+    await syncer.sync_stream("stream-r3")
+    assert syncer.state.last_round["stream-r3:game-old"] == 1
+
+    # Advance game-old to round 3; mid-sync table_speech rebinds stream-r3 -> game-new
+    state["round"] = 3
+    state["recent"] = [
+        {"round": 2, "gm_response": "old round 2"},
+        {"round": 3, "gm_response": "old round 3"},
+    ]
+    state["speech"] = [{"id": "s1", "audience": "table", "text": "old speech"}]
+    await syncer.sync_stream("stream-r3")
+
+    assert store.group("stream-r3")["game_key"] == "game-new"
+    assert delivered_rounds == []
+    assert delivered_speech == []
+    # Cursor for game-old MUST NOT have been advanced after rebind
+    assert syncer.state.last_round["stream-r3:game-old"] == 1
+
+    # Sub-case B: rebinding to the SAME game_key (new binding_version) mid-sync ALSO aborts delivery
+    await store.bind_group("stream-r3", "game-same", "gm-plat", "gm-same", language="zh-CN")
+    same_rebind = {"done": False}
+    same_rounds: list[int] = []
+
+    class SameKeyApi:
+        def __init__(self) -> None:
+            self.round_no = 1
+
+        async def game_detail(self, _gk: str, _actor: str) -> dict[str, Any]:
+            return {
+                "run_id": "run-same",
+                "round_number": self.round_no,
+                "recap": {
+                    "pending_actions": [],
+                    "recent_rounds": [{"round": 2, "gm_response": "stale same-key round"}],
+                },
+                "pending_luck_decisions": [],
+                "economy_proposals": [],
+                "scene_image": {},
+            }
+
+        async def roll_requests(self, _gk: str, _actor: str) -> dict[str, Any]:
+            if self.round_no == 2 and not same_rebind["done"]:
+                same_rebind["done"] = True
+                # Rebind to exact same game_key & gm_uid -> binding_version changes!
+                await store.bind_group("stream-r3", "game-same", "gm-plat", "gm-same", language="zh-CN")
+            return {"ok": True, "run_id": "run-same", "requests": []}
+
+    class SameSink(BaseBridgeSyncSink):
+        async def on_round_advanced(
+            self, stream_id, game_key, round_number, round_entry, seen_actions, *, quick_actions, language,
+        ) -> None:
+            same_rounds.append(round_number)
+
+    same_api = SameKeyApi()
+    same_syncer = BridgeProjectionSyncer(same_api, store, SameSink())
+    await same_syncer.sync_stream("stream-r3")
+    same_api.round_no = 2
+    await same_syncer.sync_stream("stream-r3")
+    assert same_rounds == []
+    assert same_syncer.state.last_round["stream-r3:game-same"] == 1
+
+    # Sub-case C: active_sync_binding_valid guard stops TextBridgeSyncSink DM/image/text after await
+    await store.bind_group("stream-r3", "game-dm", "gm-plat", "gm-dm", language="en")
+    await store.bind_player("stream-r3", "p-dm", "payer-1")
+    dm_sent: list[tuple[str, str]] = []
+    stream_sent: list[tuple[str, str]] = []
+
+    class SlowDmApi:
+        async def detail(self, _gk: str, _actor: str) -> dict[str, Any]:
+            # Unbind while fetching payer detail for DM prompt!
+            await store.unbind_group("stream-r3")
+            return {
+                "language": "en",
+                "economy_proposals": [
+                    {"id": "pay-1", "sequence": 1, "status": "pending", "payer_uid": "payer-1", "amount": 5, "reason": "Inn"},
+                ],
+            }
+
+        async def game_detail(self, _gk: str, _actor: str) -> dict[str, Any]:
+            return {
+                "run_id": "run-dm",
+                "round_number": 1,
+                "recap": {"pending_actions": [], "recent_rounds": []},
+                "pending_luck_decisions": [],
+                "economy_proposals": [
+                    {"id": "pay-1", "sequence": 1, "status": "pending", "approval_policy": "payer", "payer_uid": "payer-1"},
+                ],
+                "scene_image": {},
+            }
+
+    slow_api = SlowDmApi()
+    text_sink = TextBridgeSyncSink(
+        send_stream_text=lambda s, txt: _append_async(stream_sent, (s, txt)),
+        send_private_text=lambda u, txt: _append_async(dm_sent, (u, txt)),
+        api=slow_api,
+    )
+    dm_syncer = BridgeProjectionSyncer(slow_api, store, text_sink)
+    await dm_syncer.sync_stream("stream-r3")
+    assert dm_sent == []
+    assert stream_sent == []
+
+    # Sub-case D: BridgeSyncCoordinator immediately cancels in-flight sync task on rebind/unbind
+    await store.bind_group("stream-coord", "game-a", "gm-plat", "gm-a", language="zh-CN")
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def slow_sync(_stream_id: str) -> None:
+        started.set()
+        try:
+            await asyncio.sleep(30.0)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    coord = BridgeSyncCoordinator(
+        object(),
+        store,
+        sync_stream=slow_sync,
+        config=SseSyncConfig(mode="poll", poll_interval_sec=60.0),
+    )
+    try:
+        coord.request_sync("stream-coord")
+        await asyncio.wait_for(started.wait(), timeout=2.0)
+        # Rebind triggers store binding listener -> coord cancels old in-flight sync immediately
+        await store.bind_group("stream-coord", "game-b", "gm-plat", "gm-b", language="zh-CN")
+        await asyncio.wait_for(cancelled.wait(), timeout=2.0)
+    finally:
+        await coord.stop()
+
+
+async def _append_async(target: list[Any], value: Any) -> None:
+    target.append(value)
+
+
+@pytest.mark.asyncio
+async def test_r4_reconnect_delivers_all_intermediate_rounds_in_order_and_reports_window_gap(
+    tmp_path: Path,
+) -> None:
+    """R4: reconnect delivers all unsynced rounds sequentially, commits per round, reports window gaps."""
+    store = JsonBridgeStore(tmp_path / "r4_sessions.json")
+    await store.bind_group("stream-r4", "game-r4", "gm-plat", "gm-1", language="zh-CN")
+
+    api_state: dict[str, Any] = {
+        "round": 1,
+        "recent": [{"round": 1, "gm_response": "第 1 轮历史"}],
+        "quick_actions": ["行动 A"],
+    }
+
+    class MultiRoundApi:
+        async def game_detail(self, _gk: str, _actor: str) -> dict[str, Any]:
+            return {
+                "run_id": "run-r4",
+                "round_number": api_state["round"],
+                "recap": {
+                    "pending_actions": [],
+                    "recent_rounds": list(api_state["recent"]),
+                },
+                "pending_luck_decisions": [],
+                "economy_proposals": [],
+                "scene_image": {},
+                "quick_actions": list(api_state["quick_actions"]),
+            }
+
+    events: list[tuple[str, Any]] = []
+    fail_on_round: set[int] = set()
+
+    class OrderedSink(BaseBridgeSyncSink):
+        async def on_rounds_missed(
+            self, stream_id: str, game_key: str, from_round: int, to_round: int, language: str,
+        ) -> None:
+            events.append(("missed", (from_round, to_round)))
+
+        async def on_round_advanced(
+            self,
+            stream_id: str,
+            game_key: str,
+            round_number: int,
+            round_entry: dict[str, Any],
+            seen_actions: set[str],
+            *,
+            quick_actions: list[str] | None,
+            language: str,
+        ) -> None:
+            if round_number in fail_on_round:
+                raise RuntimeError(f"simulated delivery error on round {round_number}")
+            events.append(("round", (round_number, round_entry.get("gm_response"), quick_actions)))
+
+    syncer = BridgeProjectionSyncer(MultiRoundApi(), store, OrderedSink())
+
+    # 1) First bind establishes baseline at round 1 WITHOUT flooding history
+    await syncer.sync_stream("stream-r4")
+    assert events == []
+    assert syncer.state.last_round["stream-r4:game-r4"] == 1
+
+    # 2) Exact reviewer repro: disconnect at round 1, reconnect at round 3 with [r1, r2, r3]
+    api_state["round"] = 3
+    api_state["recent"] = [
+        {"round": 1, "gm_response": "第 1 轮历史"},
+        {"round": 2, "gm_response": "第 2 轮雾中钟声"},
+        {"round": 3, "gm_response": "第 3 轮船夫现身"},
+    ]
+    api_state["quick_actions"] = ["登船", "询问船夫"]
+    # Simulate failure on round 3 first to verify per-round cursor commit!
+    fail_on_round.add(3)
+    await syncer.sync_stream("stream-r4")
+    assert events == [("round", (2, "第 2 轮雾中钟声", None))]
+    assert syncer.state.last_round["stream-r4:game-r4"] == 2
+
+    # Retry succeeds on round 3 without duplicating round 2, and passes quick_actions on latest round
+    fail_on_round.clear()
+    await syncer.sync_stream("stream-r4")
+    assert events == [
+        ("round", (2, "第 2 轮雾中钟声", None)),
+        ("round", (3, "第 3 轮船夫现身", ["登船", "询问船夫"])),
+    ]
+    assert syncer.state.last_round["stream-r4:game-r4"] == 3
+
+    # 3) Window overflow: last=3, game jumps to round 8, server only retained last 3 rounds [6, 7, 8]
+    events.clear()
+    api_state["round"] = 8
+    api_state["recent"] = [
+        {"round": 6, "gm_response": "第 6 轮"},
+        {"round": 7, "gm_response": "第 7 轮"},
+        {"round": 8, "gm_response": "第 8 轮"},
+    ]
+    await syncer.sync_stream("stream-r4")
+    assert events == [
+        ("missed", (4, 5)),
+        ("round", (6, "第 6 轮", None)),
+        ("round", (7, "第 7 轮", None)),
+        ("round", (8, "第 8 轮", ["登船", "询问船夫"])),
+    ]
+    assert syncer.state.last_round["stream-r4:game-r4"] == 8
+
+    # 4) TextBridgeSyncSink renders localized missed-rounds notice (range & single) + rounds in order
+    sent_texts: list[str] = []
+    text_sink = TextBridgeSyncSink(
+        send_stream_text=lambda _s, txt: _append_async(sent_texts, txt),
+        command_prefix="/df",
+    )
+    text_syncer = BridgeProjectionSyncer(MultiRoundApi(), store, text_sink)
+    api_state["round"] = 1
+    api_state["recent"] = [{"round": 1, "gm_response": "r1"}]
+    await text_syncer.sync_stream("stream-r4")
+    assert sent_texts == []
+
+    # Single missed round (round 2 outside window, round 3 available)
+    api_state["round"] = 3
+    api_state["recent"] = [{"round": 3, "gm_response": "第三轮正文"}]
+    await text_syncer.sync_stream("stream-r4")
+    assert len(sent_texts) == 2
+    assert "第 2 轮" in sent_texts[0] and "/df recap" in sent_texts[0]
+    assert "第三轮正文" in sent_texts[1]
+
+    # Range missed rounds (rounds 4-5 outside window, rounds 6-7 available)
+    sent_texts.clear()
+    api_state["round"] = 7
+    api_state["recent"] = [
+        {"round": 6, "gm_response": "第六轮正文"},
+        {"round": 7, "gm_response": "第七轮正文"},
+    ]
+    await text_syncer.sync_stream("stream-r4")
+    assert len(sent_texts) == 3
+    assert "4～5" in sent_texts[0] and "/df recap" in sent_texts[0]
+    assert "第六轮正文" in sent_texts[1]
+    assert "第七轮正文" in sent_texts[2]

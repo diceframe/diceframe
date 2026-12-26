@@ -5134,9 +5134,9 @@ caller degrades to plain text
 
 1. **平台无关聊天核心（`src/bots/bridge_core/`）**：
    - `client.py` 封装 Bot 鉴权 HTTP 与实时 SSE 订阅（`iter_game_sse`，携带 `Last-Event-ID` 断点续传）；
-   - `service.py`、`commands.py`（配合 `command_lexicon.json`）、`presenters.py` 与 `src/localization/locales/bots/bridge_core/` 统一承载跑团指令、多语言展示与自由掷骰/待掷检定/桌边发言/属性加点/GM 控场能力；
-   - `sse_sync.py`（`BridgeSyncCoordinator`）维护按聊天流隔离的 SSE 订阅、指数退避重连、`revoked` 清理与轮询兜底；
-   - `projection_sync.py`（`BridgeProjectionSyncer` + `BridgeSyncSink` / `TextBridgeSyncSink`）统一持有状态差分、多群独立游标、`run_id` 重置、换绑 TOCTOU 防护、投递失败重试与隐私隔离（仅通知付款人、过滤私密发言与私密检定）。新平台（Discord、Telegram、Slack 等）只需实现 `BridgeSyncSink` 渲染回调即可复用完整实时推送，无需复制差分逻辑。
+   - `service.py`、`commands.py`（配合 `command_lexicon.json`）、`roll_selection.py`（`RollSelectionRegistry`，强制私密检定仅限私聊、并将列表序号与 `request_id` 快照绑定）、`presenters.py` 与 `src/localization/locales/bots/bridge_core/` 统一承载跑团指令、多语言展示与自由掷骰/待掷检定/桌边发言/属性加点/GM 控场能力；
+   - `sse_sync.py`（`BridgeSyncCoordinator`）维护按聊天流隔离的 SSE 订阅、指数退避重连、`revoked` 清理与轮询兜底，并在换绑/解绑时按 `binding_version` 立即取消旧连接与在途同步任务；
+   - `projection_sync.py`（`BridgeProjectionSyncer` + `BridgeSyncSink` / `TextBridgeSyncSink`）统一持有状态差分、多群独立游标、`run_id` 重置、每步异步前后 `binding_version` 防串流校验、断线多回合顺序补发与窗口遗漏提示（`on_rounds_missed`）、投递失败重试与隐私隔离（仅通知付款人、过滤私密发言与私密检定）。新平台（Discord、Telegram、Slack 等）只需实现 `BridgeSyncSink` 渲染回调即可复用完整实时推送，无需复制差分逻辑。
 2. **协议专属传输层（`src/bots/onebot/` 与 `plugins/qq-napcat/`）**：
    - `src/bots/onebot/` 仅负责 OneBot v11/v12 协议自动探测、正/反向 WebSocket 连接与消息段归一化（兼容 NapCat、SnowCatQQ、SnowLuma、Lagrange），不混入跑团业务或非 OneBot 平台逻辑；
    - `plugins/qq-napcat/src/bots/qq/web_sync.py` 作为薄 Sink 委托给 `BridgeProjectionSyncer`。

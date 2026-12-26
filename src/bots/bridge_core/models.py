@@ -15,6 +15,7 @@ class BridgeInput:
     platform: str = ""
     language: str = ""
     raw_message: Any = None
+    is_private: bool = False
 
 
 @dataclass

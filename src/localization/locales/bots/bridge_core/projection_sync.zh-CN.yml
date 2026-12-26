@@ -5,3 +5,5 @@ zh-CN:
   quick_actions_line: "可选行动：%{actions}"
   payment_dm_header: "待确认经济提案："
   payment_dm_footer: "确认：%{confirm_cmd}；拒绝：%{reject_cmd}"
+  rounds_missed_single: "⚠️ 断线期间第 %{from_round} 轮超出了服务端最近回合窗口，无法补发；可发送「%{recap_cmd}」查看前情摘要。"
+  rounds_missed_range: "⚠️ 断线期间第 %{from_round}～%{to_round} 轮超出了服务端最近回合窗口，无法完整补发；可发送「%{recap_cmd}」查看前情摘要。"

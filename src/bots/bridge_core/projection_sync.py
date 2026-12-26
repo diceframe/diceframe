@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Awaitable, Callable, Iterable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -34,9 +35,21 @@ from src.bots.bridge_core.presenters import (
     payment_line,
     text_contains_summary_line,
 )
+from src.bots.bridge_core.roll_selection import is_roll_visible_in_channel
 from src.localization.messages import t
 
 DEFAULT_STALE_BINDING_FAILURE_LIMIT = 3
+
+_active_sync_guard: ContextVar[Callable[[], bool] | None] = ContextVar(
+    "diceframe_active_sync_guard",
+    default=None,
+)
+
+
+def active_sync_binding_valid() -> bool:
+    """Return False if the currently executing projection sync was invalidated by rebind/unbind."""
+    guard = _active_sync_guard.get()
+    return True if guard is None else bool(guard())
 
 
 def sync_stream_key(stream_id: str, game_key: str) -> str:
@@ -93,6 +106,15 @@ class BridgeSyncSink(Protocol):
         language: str,
     ) -> None: ...
 
+    async def on_rounds_missed(
+        self,
+        stream_id: str,
+        game_key: str,
+        from_round: int,
+        to_round: int,
+        language: str,
+    ) -> None: ...
+
     async def on_luck_prompt(
         self, stream_id: str, game_key: str, check: dict[str, Any], language: str,
     ) -> None: ...
@@ -136,6 +158,16 @@ class BaseBridgeSyncSink:
         seen_actions: set[str],
         *,
         quick_actions: list[str] | None,
+        language: str,
+    ) -> None:
+        return None
+
+    async def on_rounds_missed(
+        self,
+        stream_id: str,
+        game_key: str,
+        from_round: int,
+        to_round: int,
         language: str,
     ) -> None:
         return None
@@ -203,6 +235,8 @@ class TextBridgeSyncSink(BaseBridgeSyncSink):
     async def on_web_action(
         self, stream_id: str, game_key: str, action: dict[str, Any], language: str,
     ) -> None:
+        if not active_sync_binding_valid():
+            return
         if str(action.get("source") or "") in self._local_action_sources:
             return
         text = str(action.get("text") or "").strip()
@@ -217,6 +251,34 @@ class TextBridgeSyncSink(BaseBridgeSyncSink):
             t("bots.bridge_core.projection_sync.web_action_line", language, name=name, text=text),
         )
 
+    async def on_rounds_missed(
+        self,
+        stream_id: str,
+        game_key: str,
+        from_round: int,
+        to_round: int,
+        language: str,
+    ) -> None:
+        if not active_sync_binding_valid():
+            return
+        recap_cmd = command_example("recap", command_prefix=self._command_prefix)
+        if from_round >= to_round:
+            text = t(
+                "bots.bridge_core.projection_sync.rounds_missed_single",
+                language,
+                from_round=from_round,
+                recap_cmd=recap_cmd,
+            )
+        else:
+            text = t(
+                "bots.bridge_core.projection_sync.rounds_missed_range",
+                language,
+                from_round=from_round,
+                to_round=to_round,
+                recap_cmd=recap_cmd,
+            )
+        await self._send_stream_text(stream_id, text)
+
     async def on_round_advanced(
         self,
         stream_id: str,
@@ -228,13 +290,19 @@ class TextBridgeSyncSink(BaseBridgeSyncSink):
         quick_actions: list[str] | None,
         language: str,
     ) -> None:
+        if not active_sync_binding_valid():
+            return
         actions = round_entry.get("actions") if isinstance(round_entry.get("actions"), list) else []
         for action in actions:
+            if not active_sync_binding_valid():
+                return
             if not isinstance(action, dict):
                 continue
             sig = str(action.get("signature") or "")
             if sig and sig not in seen_actions:
                 await self.on_web_action(stream_id, game_key, action, language)
+                if not active_sync_binding_valid():
+                    return
                 seen_actions.add(sig)
 
         narration = str(round_entry.get("gm_response") or "").strip()
@@ -258,24 +326,28 @@ class TextBridgeSyncSink(BaseBridgeSyncSink):
                         actions=" / ".join(items),
                     )
                 )
-        if lines:
+        if lines and active_sync_binding_valid():
             await self._send_stream_text(stream_id, "\n".join(lines))
 
     async def on_luck_prompt(
         self, stream_id: str, game_key: str, check: dict[str, Any], language: str,
     ) -> None:
+        if not active_sync_binding_valid():
+            return
         text = "\n".join(luck_prompt_lines([check], language, command_prefix=self._command_prefix))
         await self._send_stream_text(stream_id, text)
 
     async def on_private_payment_prompt(
         self, platform_user_id: str, game_key: str, payer_uid: str,
     ) -> None:
-        if self._send_private_text is None or self._api is None:
+        if self._send_private_text is None or self._api is None or not active_sync_binding_valid():
             return
         detail_fn = getattr(self._api, "detail", None) or getattr(self._api, "game_detail", None)
         if not callable(detail_fn):
             return
         detail = await detail_fn(game_key, payer_uid)
+        if not active_sync_binding_valid():
+            return
         language = bridge_language((detail or {}).get("language"))
         raw = (detail or {}).get("economy_proposals")
         proposals = [
@@ -298,6 +370,8 @@ class TextBridgeSyncSink(BaseBridgeSyncSink):
                 reject_cmd=command_example(f"reject pay {first_ref}", command_prefix=self._command_prefix),
             )
         )
+        if not active_sync_binding_valid():
+            return
         await self._send_private_text(platform_user_id, "\n".join(lines))
 
     async def on_scene_image_changed(
@@ -310,17 +384,23 @@ class TextBridgeSyncSink(BaseBridgeSyncSink):
     ) -> None:
         if self._send_stream_image is None or self._api is None or self._asset_dir is None:
             return
+        if not active_sync_binding_valid():
+            raise ValueError("stream binding changed before scene fetch")
         download_fn = getattr(self._api, "download_scene_image", None)
         if not callable(download_fn):
             return
         image_path = await download_fn(game_key, gm_uid, self._asset_dir)
-        if self._binding_matches is not None and not self._binding_matches(stream_id, game_key, gm_uid):
+        if not active_sync_binding_valid() or (
+            self._binding_matches is not None and not self._binding_matches(stream_id, game_key, gm_uid)
+        ):
             raise ValueError("stream binding changed before scene delivery")
         await self._send_stream_image(stream_id, str(image_path), "")
 
     async def on_manual_roll_prompt(
         self, stream_id: str, game_key: str, request: dict[str, Any], language: str,
     ) -> None:
+        if not active_sync_binding_valid():
+            return
         cmd = command_example("rollcheck", command_prefix=self._command_prefix)
         await self._send_stream_text(
             stream_id,
@@ -330,6 +410,8 @@ class TextBridgeSyncSink(BaseBridgeSyncSink):
     async def on_table_speech(
         self, stream_id: str, game_key: str, utterance: dict[str, Any], language: str,
     ) -> None:
+        if not active_sync_binding_valid():
+            return
         await self._send_stream_text(stream_id, format_table_speech_line(utterance, language))
 
 
@@ -364,20 +446,32 @@ class BridgeProjectionSyncer:
 
     async def sync_stream(self, stream_id: str) -> None:
         """Diff and deliver all unseen updates for one bound stream."""
-        group = self.store.group(stream_id)
-        if not isinstance(group, dict):
+        token = self.binding_token(stream_id)
+        if token is None:
             return
-        game_key = str(group.get("game_key") or "")
-        gm_uid = str(group.get("gm_uid") or "")
-        if not game_key or not gm_uid:
-            return
+        group = self.store.group(stream_id) or {}
+        game_key, gm_uid, _ = token
         detail_fn = getattr(self.api, "game_detail", None) or getattr(self.api, "detail", None)
         if not callable(detail_fn):
             return
+        guard_token = _active_sync_guard.set(lambda: self.binding_token(stream_id) == token)
+        try:
+            await self._sync_stream_locked(stream_id, token, group, detail_fn)
+        finally:
+            _active_sync_guard.reset(guard_token)
+
+    async def _sync_stream_locked(
+        self,
+        stream_id: str,
+        token: tuple[str, str, str],
+        group: dict[str, Any],
+        detail_fn: Callable[[str, str], Awaitable[Any]],
+    ) -> None:
+        game_key, gm_uid, _ = token
         try:
             detail = await detail_fn(game_key, gm_uid)
         except DiceFrameHTTPError as exc:
-            if not self.binding_matches(stream_id, game_key, gm_uid):
+            if not self._token_valid(stream_id, token):
                 return
             legacy_invalid_actor = t("webui.access_control.bot_actor_invalid", "zh-CN")
             stale_binding = (
@@ -409,7 +503,7 @@ class BridgeProjectionSyncer:
             self.logger.warning("Projection sync detail fetch failed: %s", game_key, exc_info=True)
             return
 
-        if not self.binding_matches(stream_id, game_key, gm_uid):
+        if not self._token_valid(stream_id, token):
             return
         self.state.failures.pop(stream_id, None)
         if not isinstance(detail, dict):
@@ -428,6 +522,8 @@ class BridgeProjectionSyncer:
 
         pending = recap.get("pending_actions") if isinstance(recap.get("pending_actions"), list) else []
         for action in pending:
+            if not self._token_valid(stream_id, token):
+                return
             if not isinstance(action, dict):
                 continue
             sig = str(action.get("signature") or "")
@@ -435,13 +531,18 @@ class BridgeProjectionSyncer:
                 continue
             try:
                 await self.sink.on_web_action(stream_id, game_key, action, language)
-                seen.add(sig)
             except Exception:
                 self.logger.warning(
                     "Projection sync web action delivery failed: stream=%s sig=%s",
                     stream_id, sig, exc_info=True,
                 )
+                continue
+            if not self._token_valid(stream_id, token):
+                return
+            seen.add(sig)
 
+        if not self._token_valid(stream_id, token):
+            return
         pending_luck = (
             detail.get("pending_luck_decisions")
             if isinstance(detail.get("pending_luck_decisions"), list) else []
@@ -455,6 +556,8 @@ class BridgeProjectionSyncer:
         seen_luck.intersection_update(current_luck_ids)
         if not self._is_action_inflight(game_key):
             for check in pending_luck:
+                if not self._token_valid(stream_id, token):
+                    return
                 if not isinstance(check, dict):
                     continue
                 check_id = str(check.get("check_id") or "")
@@ -462,17 +565,30 @@ class BridgeProjectionSyncer:
                     continue
                 try:
                     await self.sink.on_luck_prompt(stream_id, game_key, check, language)
-                    seen_luck.add(check_id)
                 except Exception:
                     self.logger.warning(
                         "Projection sync luck prompt failed: stream=%s check=%s",
                         stream_id, check_id, exc_info=True,
                     )
+                    continue
+                if not self._token_valid(stream_id, token):
+                    return
+                seen_luck.add(check_id)
 
-        await self.sync_pending_payments(stream_id, game_key, detail)
-        await self.sync_scene_image(stream_id, game_key, detail, gm_uid=gm_uid, language=language)
-        await self.sync_manual_roll_requests(stream_id, game_key, gm_uid, language=language)
-        await self.sync_table_speech(stream_id, game_key, gm_uid, language=language)
+        if not self._token_valid(stream_id, token):
+            return
+        await self.sync_pending_payments(stream_id, game_key, detail, expected_token=token)
+        if not self._token_valid(stream_id, token):
+            return
+        await self.sync_scene_image(stream_id, game_key, detail, gm_uid=gm_uid, language=language, expected_token=token)
+        if not self._token_valid(stream_id, token):
+            return
+        await self.sync_manual_roll_requests(stream_id, game_key, gm_uid, language=language, expected_token=token)
+        if not self._token_valid(stream_id, token):
+            return
+        await self.sync_table_speech(stream_id, game_key, gm_uid, language=language, expected_token=token)
+        if not self._token_valid(stream_id, token):
+            return
 
         current_round = int(detail.get("round_number") or 0)
         last = self.state.last_round.get(sync_key)
@@ -492,28 +608,85 @@ class BridgeProjectionSyncer:
             return
 
         rounds = recap.get("recent_rounds") if isinstance(recap.get("recent_rounds"), list) else []
+        pending_rounds = self._extract_pending_rounds(rounds, last=last, current_round=current_round)
+        if not pending_rounds:
+            return
+
+        expected_next = last + 1
+        missed_fn = getattr(self.sink, "on_rounds_missed", None)
+        for idx, (round_no, entry) in enumerate(pending_rounds):
+            if not self._token_valid(stream_id, token):
+                return
+            if round_no > expected_next:
+                if callable(missed_fn):
+                    try:
+                        await missed_fn(stream_id, game_key, expected_next, round_no - 1, language)
+                    except Exception:
+                        self.logger.warning(
+                            "Projection sync missed-rounds notice failed: stream=%s range=%s..%s",
+                            stream_id, expected_next, round_no - 1, exc_info=True,
+                        )
+                        return
+                if not self._token_valid(stream_id, token):
+                    return
+                self.state.last_round[sync_key] = round_no - 1
+                expected_next = round_no
+
+            is_latest_delivered = idx == len(pending_rounds) - 1 and round_no == current_round
+            try:
+                await self.sink.on_round_advanced(
+                    stream_id,
+                    game_key,
+                    round_no,
+                    entry,
+                    seen,
+                    quick_actions=detail.get("quick_actions") if is_latest_delivered else None,
+                    language=language,
+                )
+            except Exception:
+                self.logger.warning(
+                    "Projection sync round delivery failed: stream=%s round=%s",
+                    stream_id, round_no, exc_info=True,
+                )
+                return
+            if not self._token_valid(stream_id, token):
+                return
+            self.state.last_round[sync_key] = round_no
+            seen.clear()
+            expected_next = round_no + 1
+
+        if self._token_valid(stream_id, token):
+            self.state.seen_luck.pop(sync_key, None)
+
+    @staticmethod
+    def _extract_pending_rounds(
+        rounds: list[Any],
+        *,
+        last: int,
+        current_round: int,
+    ) -> list[tuple[int, dict[str, Any]]]:
+        """Extract unsynced rounds in ascending order; preserve legacy unnumbered fallback."""
         if not rounds:
-            return
-        latest = rounds[-1] if isinstance(rounds[-1], dict) else {}
-        try:
-            await self.sink.on_round_advanced(
-                stream_id,
-                game_key,
-                current_round,
-                latest,
-                seen,
-                quick_actions=detail.get("quick_actions"),
-                language=language,
-            )
-        except Exception:
-            self.logger.warning(
-                "Projection sync round delivery failed: stream=%s round=%s",
-                stream_id, current_round, exc_info=True,
-            )
-            return
-        self.state.last_round[sync_key] = current_round
-        seen.clear()
-        self.state.seen_luck.pop(sync_key, None)
+            return []
+        numbered: dict[int, dict[str, Any]] = {}
+        has_any_round_number = False
+        for item in rounds:
+            if not isinstance(item, dict):
+                continue
+            raw_round = item.get("round")
+            if isinstance(raw_round, bool) or raw_round is None:
+                continue
+            try:
+                round_no = int(raw_round)
+            except (TypeError, ValueError):
+                continue
+            has_any_round_number = True
+            if last < round_no <= current_round:
+                numbered[round_no] = item
+        if has_any_round_number:
+            return sorted(numbered.items(), key=lambda pair: pair[0])
+        latest = rounds[-1] if isinstance(rounds[-1], dict) else None
+        return [(current_round, latest)] if latest is not None else []
 
     async def handle_revoked(
         self,
@@ -521,8 +694,10 @@ class BridgeProjectionSyncer:
         game_key: str,
         gm_uid: str,
         payload: dict[str, Any],
+        *,
+        expected_version: str | None = None,
     ) -> None:
-        if not self.binding_matches(stream_id, game_key, gm_uid):
+        if not self.binding_matches(stream_id, game_key, gm_uid, expected_version=expected_version):
             return
         code = str(payload.get("error_code") or payload.get("code") or "")
         if code in {"GAME_NOT_FOUND", "BOT_ACTOR_INVALID"}:
@@ -531,15 +706,23 @@ class BridgeProjectionSyncer:
             )
 
     async def sync_pending_payments(
-        self, stream_id: str, game_key: str, detail: dict[str, Any],
+        self,
+        stream_id: str,
+        game_key: str,
+        detail: dict[str, Any],
+        *,
+        expected_token: tuple[str, str, str] | None = None,
     ) -> None:
         """Notify only platform identities bound in ``stream_id`` for payer-approved proposals."""
         proposals = detail.get("economy_proposals")
         if not isinstance(proposals, list):
             return
+        token = expected_token if expected_token is not None else self._token_for_game(stream_id, game_key)
         seen = self.state.seen_payments.setdefault(sync_stream_key(stream_id, game_key), set())
         current: set[str] = set()
         for proposal in proposals:
+            if not self._token_valid(stream_id, token):
+                return
             if (
                 not isinstance(proposal, dict)
                 or str(proposal.get("status") or "") != "pending"
@@ -551,6 +734,8 @@ class BridgeProjectionSyncer:
             if not payer_uid or not proposal_id:
                 continue
             for platform_user_id in self.platform_users_for_actor(stream_id, game_key, payer_uid):
+                if not self._token_valid(stream_id, token):
+                    return
                 signature = f"{proposal_id}:{platform_user_id}"
                 current.add(signature)
                 if signature in seen:
@@ -563,8 +748,11 @@ class BridgeProjectionSyncer:
                         stream_id, proposal_id, platform_user_id, exc_info=True,
                     )
                     continue
+                if not self._token_valid(stream_id, token):
+                    return
                 seen.add(signature)
-        seen.intersection_update(current)
+        if self._token_valid(stream_id, token):
+            seen.intersection_update(current)
 
     async def sync_scene_image(
         self,
@@ -574,7 +762,11 @@ class BridgeProjectionSyncer:
         *,
         gm_uid: str = "",
         language: str = "zh-CN",
+        expected_token: tuple[str, str, str] | None = None,
     ) -> None:
+        token = expected_token if expected_token is not None else self._token_for_game(stream_id, game_key)
+        if not self._token_valid(stream_id, token):
+            return
         reference = detail.get("scene_image")
         if not isinstance(reference, dict):
             reference = {}
@@ -596,6 +788,8 @@ class BridgeProjectionSyncer:
         except Exception:
             self.logger.warning("Projection sync scene image failed: stream=%s", stream_id, exc_info=True)
             return
+        if not self._token_valid(stream_id, token):
+            return
         self.state.scene_images[sync_key] = signature
 
     async def sync_manual_roll_requests(
@@ -605,9 +799,13 @@ class BridgeProjectionSyncer:
         gm_uid: str,
         *,
         language: str = "zh-CN",
+        expected_token: tuple[str, str, str] | None = None,
     ) -> None:
         list_fn = getattr(self.api, "roll_requests", None)
         if not callable(list_fn) or not isinstance(self.state.seen_roll_requests, dict):
+            return
+        token = expected_token if expected_token is not None else self._token_for_game(stream_id, game_key)
+        if not self._token_valid(stream_id, token):
             return
         try:
             listing = await list_fn(game_key, gm_uid)
@@ -617,7 +815,7 @@ class BridgeProjectionSyncer:
                 stream_id, game_key, exc_info=True,
             )
             return
-        if not self.binding_matches(stream_id, game_key, gm_uid):
+        if not self._token_valid(stream_id, token) or not self.binding_matches(stream_id, game_key, gm_uid):
             return
         requests = (
             listing.get("requests")
@@ -633,6 +831,8 @@ class BridgeProjectionSyncer:
             return
         seen = self.state.seen_roll_requests[sync_key]
         for req in requests:
+            if not self._token_valid(stream_id, token):
+                return
             if not isinstance(req, dict):
                 continue
             req_id = str(req.get("id") or "")
@@ -641,18 +841,21 @@ class BridgeProjectionSyncer:
             if (
                 str(req.get("status") or "") != "pending"
                 or str(req.get("source") or "") == "quick"
-                or str(req.get("visibility") or "party") == "private"
+                or not is_roll_visible_in_channel(req, is_private_channel=False)
             ):
                 seen.add(req_id)
                 continue
             try:
                 await self.sink.on_manual_roll_prompt(stream_id, game_key, req, language)
-                seen.add(req_id)
             except Exception:
                 self.logger.warning(
                     "Projection sync manual roll prompt failed: stream=%s req=%s",
                     stream_id, req_id, exc_info=True,
                 )
+                continue
+            if not self._token_valid(stream_id, token):
+                return
+            seen.add(req_id)
 
     async def sync_table_speech(
         self,
@@ -661,6 +864,7 @@ class BridgeProjectionSyncer:
         gm_uid: str,
         *,
         language: str = "zh-CN",
+        expected_token: tuple[str, str, str] | None = None,
     ) -> None:
         speech_fn = getattr(self.api, "table_speech", None)
         if (
@@ -668,6 +872,9 @@ class BridgeProjectionSyncer:
             or not isinstance(self.state.speech_cursors, dict)
             or not isinstance(self.state.seen_speech_ids, dict)
         ):
+            return
+        token = expected_token if expected_token is not None else self._token_for_game(stream_id, game_key)
+        if not self._token_valid(stream_id, token):
             return
         sync_key = sync_stream_key(stream_id, game_key)
         prev_cursor = self.state.speech_cursors.get(sync_key)
@@ -679,7 +886,11 @@ class BridgeProjectionSyncer:
                 stream_id, game_key, exc_info=True,
             )
             return
-        if not self.binding_matches(stream_id, game_key, gm_uid) or not isinstance(data, dict):
+        if (
+            not self._token_valid(stream_id, token)
+            or not self.binding_matches(stream_id, game_key, gm_uid)
+            or not isinstance(data, dict)
+        ):
             return
         new_cursor = str(data.get("cursor") or "")
         utterances = data.get("utterances") if isinstance(data.get("utterances"), list) else []
@@ -691,6 +902,8 @@ class BridgeProjectionSyncer:
             self.state.speech_cursors[sync_key] = new_cursor
             return
         for item in utterances:
+            if not self._token_valid(stream_id, token):
+                return
             if not isinstance(item, dict):
                 continue
             item_id = str(item.get("id") or "")
@@ -702,15 +915,17 @@ class BridgeProjectionSyncer:
                 continue
             try:
                 await self.sink.on_table_speech(stream_id, game_key, item, language)
-                if item_id:
-                    seen_ids.add(item_id)
             except Exception:
                 self.logger.warning(
                     "Projection sync table speech delivery failed: stream=%s id=%s",
                     stream_id, item_id, exc_info=True,
                 )
                 return
-        if new_cursor:
+            if not self._token_valid(stream_id, token):
+                return
+            if item_id:
+                seen_ids.add(item_id)
+        if new_cursor and self._token_valid(stream_id, token):
             self.state.speech_cursors[sync_key] = new_cursor
 
     def mark_round_delivered(self, stream_id: str, game_key: str, round_number: int) -> None:
@@ -733,9 +948,42 @@ class BridgeProjectionSyncer:
     def clear_cursor(self, stream_id: str, game_key: str) -> None:
         self.state.clear_stream(sync_stream_key(stream_id, game_key))
 
-    def binding_matches(self, stream_id: str, game_key: str, gm_uid: str) -> bool:
+    def binding_token(self, stream_id: str) -> tuple[str, str, str] | None:
+        current = self.store.group(stream_id)
+        if not isinstance(current, dict):
+            return None
+        game_key = str(current.get("game_key") or "").strip()
+        gm_uid = str(current.get("gm_uid") or "").strip()
+        if not game_key or not gm_uid:
+            return None
+        version = str(current.get("binding_version") or "").strip()
+        return (game_key, gm_uid, version)
+
+    def _token_for_game(self, stream_id: str, game_key: str) -> tuple[str, str, str] | None:
+        token = self.binding_token(stream_id)
+        if token is not None and token[0] == game_key:
+            return token
+        return None
+
+    def _token_valid(self, stream_id: str, expected_token: tuple[str, str, str] | None) -> bool:
+        if expected_token is None:
+            return True
+        return self.binding_token(stream_id) == expected_token
+
+    def binding_matches(
+        self,
+        stream_id: str,
+        game_key: str,
+        gm_uid: str,
+        *,
+        expected_version: str | None = None,
+    ) -> bool:
         current = self.store.group(stream_id) or {}
-        return str(current.get("game_key") or "") == game_key and str(current.get("gm_uid") or "") == gm_uid
+        if str(current.get("game_key") or "") != game_key or str(current.get("gm_uid") or "") != gm_uid:
+            return False
+        if expected_version is not None and str(current.get("binding_version") or "") != expected_version:
+            return False
+        return True
 
     def platform_users_for_actor(self, stream_id: str, game_key: str, actor_uid: str) -> list[str]:
         prefix = f"{stream_id}:"

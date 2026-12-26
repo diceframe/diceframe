@@ -89,6 +89,7 @@ class FakeDiceFrameServer:
         self.gm_commands: list[str] = []
         self.rollback_calls: int = 0
         self.resolved_payments: list[tuple[str, bool]] = []
+        self.resolved_roll_ids: list[str] = []
         self.sse_last_event_ids: list[str] = []
         self.sse_connections: int = 0
         self._sse_queues: list[asyncio.Queue[tuple[str, str, dict[str, Any]] | None]] = []
@@ -275,6 +276,7 @@ class FakeDiceFrameServer:
             "verdict": "success" if req.get("target") and 16 >= int(req["target"]) else "",
         }
         req["results"][target] = res
+        self.resolved_roll_ids.append(rid)
         if all(u in req["results"] for u in req["target_uids"]):
             req["status"] = "resolved"
         return web.json_response({"ok": True, "result": res, "request": req})
@@ -760,3 +762,357 @@ def test_qq_plugin_config_schema_and_env_compat(monkeypatch: pytest.MonkeyPatch,
     assert ob_cfg.normalized_protocol() == "onebot12"
     assert ob_cfg.normalized_connection_mode() == "reverse_ws"
     assert ob_cfg.normalized_reverse_paths() == ("/snowcat/ws",)
+
+
+# ---------------------------- 5. PR #1450 Review Regressions (R1 & R2)
+
+
+@pytest.mark.asyncio
+async def test_r1_private_manual_roll_never_leaks_to_group_and_works_in_dm(tmp_path: Path) -> None:
+    """R1: visibility=private manual roll checks never leak or execute in group chat; DM works."""
+    server = FakeDiceFrameServer(language="en")
+    await server.start()
+    client = DiceFrameClient(server.base_url, server.bot_token)
+    store = JsonBridgeStore(tmp_path / "r1_service.json")
+    service = DiceFrameBridgeService(client, store, config=BridgeServiceConfig(command_dedup_window_sec=0))
+
+    class RecordingSender:
+        def __init__(self) -> None:
+            self.group_texts: list[tuple[str, str]] = []
+            self.private_texts: list[tuple[str, str]] = []
+
+        async def send_group_text(self, group_id: str, text: str) -> dict[str, Any]:
+            self.group_texts.append((group_id, text))
+            return {}
+
+        async def send_private_text(self, user_id: str, text: str) -> dict[str, Any]:
+            self.private_texts.append((user_id, text))
+            return {}
+
+        async def send_group_image(self, group_id: str, image_path: str, caption: str = "") -> dict[str, Any]:
+            return {}
+
+        async def send_private_image(self, user_id: str, image_path: str, caption: str = "") -> dict[str, Any]:
+            return {}
+
+    qq_store = JsonBridgeStore(tmp_path / "r1_qq.json")
+    sender = RecordingSender()
+    adapter = QQTRPGAdapter(client, qq_store, sender)
+    adapter.self_id = "99999"
+
+    def make_private_check(req_id: str = "mr-priv-1") -> dict[str, Any]:
+        return {
+            "id": req_id,
+            "run_id": server.run_id,
+            "source": "gm",
+            "purpose": "check",
+            "label": "Hidden",
+            "formula": "1d20",
+            "target": 12,
+            "comparison": "at_least",
+            "visibility": "private",
+            "created_by": "gm-1",
+            "target_uids": ["p-1"],
+            "target_names": {"p-1": "艾琳"},
+            "status": "pending",
+            "results": {},
+        }
+
+    try:
+        # ---- Part A: DiceFrameBridgeService (generic chat core)
+        await service.handle(BridgeInput("stream-r1", "gm-plat", "/df bind game-1 bind-ok"))
+        await service.handle(BridgeInput("stream-r1", "p-plat", "/df join 艾琳"))
+        server.roll_requests_list.append(make_private_check("mr-priv-svc"))
+
+        # Group list (as player AND as GM) must NOT expose private check
+        grp_list_player = await service.handle(BridgeInput("stream-r1", "p-plat", "/df checks", is_private=False))
+        assert "Hidden" not in grp_list_player.replies[0]
+        grp_list_gm = await service.handle(BridgeInput("stream-r1", "gm-plat", "/df checks", is_private=False))
+        assert "Hidden" not in grp_list_gm.replies[0]
+
+        # Group rollcheck / rollcheck 1 / bare roll must NOT execute or expose private check
+        for cmd in ("/df rollcheck", "/df rollcheck 1", "/df roll"):
+            res = await service.handle(BridgeInput("stream-r1", "p-plat", cmd, is_private=False))
+            assert "Hidden" not in res.replies[0]
+        assert server.resolved_roll_ids == []
+
+        # Private DM list & resolve DOES work for authorized target player
+        dm_list = await service.handle(BridgeInput("stream-r1", "p-plat", "/df checks", is_private=True))
+        assert "Hidden" in dm_list.replies[0]
+        dm_roll = await service.handle(BridgeInput("stream-r1", "p-plat", "/df rollcheck 1", is_private=True))
+        assert "Hidden" in dm_roll.replies[0] and "16" in dm_roll.replies[0]
+        assert server.resolved_roll_ids == ["mr-priv-svc"]
+
+        # ---- Part B: QQTRPGAdapter (QQ plugin)
+        server.roll_requests_list.clear()
+        server.resolved_roll_ids.clear()
+        await qq_store.bind_group("88001", "game-1", "10001", "gm-1", server.players, language="en")
+        await qq_store.bind_player("88001", "10002", "p-1")
+        server.roll_requests_list.append(make_private_check("mr-priv-qq"))
+
+        # Group commands (GM checks, player checks, rollcheck, rollcheck 1, bare roll) must NEVER leak Hidden
+        await adapter._handle_command("88001", "10001", "checks")
+        await adapter._handle_command("88001", "10002", "checks")
+        await adapter._handle_command("88001", "10002", "rollcheck")
+        await adapter._handle_command("88001", "10002", "rollcheck 1")
+        await adapter._handle_command("88001", "10002", "roll")
+        assert all("Hidden" not in text for _, text in sender.group_texts)
+        assert server.resolved_roll_ids == []
+
+        # Private DM commands in QQ MUST list and resolve Hidden exclusively in private DM
+        await adapter._handle_private("10002", "checks")
+        assert any("Hidden" in text for _, text in sender.private_texts)
+        await adapter._handle_private("10002", "rollcheck 1")
+        assert any("Hidden" in text and "16" in text for _, text in sender.private_texts)
+        assert server.resolved_roll_ids == ["mr-priv-qq"]
+        assert all("Hidden" not in text for _, text in sender.group_texts)
+    finally:
+        await client.close()
+        await server.stop()
+
+
+@pytest.mark.asyncio
+async def test_r2_roll_selection_unified_numbering_and_snapshot_drift_guard(tmp_path: Path) -> None:
+    """R2: list & resolve share exact numbering + snapshot request_id binding prevents mis-rolls."""
+    server = FakeDiceFrameServer(language="zh-CN")
+    server.players.append({
+        "user_id": "p-2",
+        "character_name": "巴顿",
+        "control": {"mode": "human"},
+        "character_sheet": {"hp": 14, "max_hp": 14, "gold": 10, "attributes": {}, "level_up_points": 0},
+    })
+    await server.start()
+    client = DiceFrameClient(server.base_url, server.bot_token)
+    store = JsonBridgeStore(tmp_path / "r2_service.json")
+    service = DiceFrameBridgeService(client, store, config=BridgeServiceConfig(command_dedup_window_sec=0))
+
+    class RecordingSender:
+        def __init__(self) -> None:
+            self.group_texts: list[str] = []
+
+        async def send_group_text(self, group_id: str, text: str) -> dict[str, Any]:
+            self.group_texts.append(text)
+            return {}
+
+        async def send_private_text(self, user_id: str, text: str) -> dict[str, Any]:
+            return {}
+
+        async def send_group_image(self, group_id: str, image_path: str, caption: str = "") -> dict[str, Any]:
+            return {}
+
+        async def send_private_image(self, user_id: str, image_path: str, caption: str = "") -> dict[str, Any]:
+            return {}
+
+    qq_store = JsonBridgeStore(tmp_path / "r2_qq.json")
+    sender = RecordingSender()
+    adapter = QQTRPGAdapter(client, qq_store, sender)
+
+    def reset_three_checks() -> None:
+        server.resolved_roll_ids.clear()
+        server.roll_requests_list[:] = [
+            {
+                "id": "B1",
+                "run_id": server.run_id,
+                "source": "gm",
+                "purpose": "check",
+                "label": "B1",
+                "formula": "1d20",
+                "visibility": "party",
+                "target_uids": ["p-2"],
+                "target_names": {"p-2": "巴顿"},
+                "status": "pending",
+                "results": {},
+            },
+            {
+                "id": "A1",
+                "run_id": server.run_id,
+                "source": "gm",
+                "purpose": "check",
+                "label": "A1",
+                "formula": "1d20",
+                "visibility": "party",
+                "target_uids": ["p-1"],
+                "target_names": {"p-1": "艾琳"},
+                "status": "pending",
+                "results": {},
+            },
+            {
+                "id": "A2",
+                "run_id": server.run_id,
+                "source": "gm",
+                "purpose": "check",
+                "label": "A2",
+                "formula": "1d20",
+                "visibility": "party",
+                "target_uids": ["p-1"],
+                "target_names": {"p-1": "艾琳"},
+                "status": "pending",
+                "results": {},
+            },
+        ]
+
+    try:
+        # ---- Part A: DiceFrameBridgeService
+        await service.handle(BridgeInput("stream-r2", "gm-plat", "/df 绑定 game-1 bind-ok"))
+        await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 加入 艾琳"))
+        await service.handle(BridgeInput("stream-r2", "p2-plat", "/df 加入 巴顿"))
+
+        # 1) Exact reviewer repro: [B1 (B), A1 (A), A2 (A)] -> A runs `投检定 2` -> MUST resolve A1
+        reset_three_checks()
+        listed = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 待掷骰"))
+        assert "#1 · B1" in listed.replies[0]
+        assert "#2 · A1" in listed.replies[0]
+        assert "#3 · A2" in listed.replies[0]
+
+        # Picking #1 (belongs to B) must be refused
+        wrong_owner = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 投检定 1"))
+        assert "并非指定给你" in wrong_owner.replies[0]
+        assert server.resolved_roll_ids == []
+
+        # Bare `投检定` when A has two pending checks must NOT guess; lists numbered choices
+        ambiguous = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 投检定"))
+        assert "#2 · A1" in ambiguous.replies[0] and "#3 · A2" in ambiguous.replies[0]
+        assert server.resolved_roll_ids == []
+
+        # Picking #2 resolves A1 (NOT A2!)
+        r_a1 = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 投检定 2"))
+        assert "A1" in r_a1.replies[0]
+        assert server.resolved_roll_ids == ["A1"]
+
+        # Repeating #2 is refused as already completed (must NOT roll A2!)
+        repeat_a1 = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 投检定 2"))
+        assert "已完成" in repeat_a1.replies[0]
+        assert server.resolved_roll_ids == ["A1"]
+
+        # Picking #3 from the same displayed list still resolves A2!
+        r_a2 = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 投检定 3"))
+        assert "A2" in r_a2.replies[0]
+        assert server.resolved_roll_ids == ["A1", "A2"]
+
+        # 2) Drift guard: B1 completes AFTER A listed -> live list shifts to [A1, A2],
+        #    yet A typing `投检定 2` STILL resolves A1 via snapshot binding!
+        reset_three_checks()
+        await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 待掷骰"))
+        server.roll_requests_list[0]["status"] = "resolved"
+        drift_res = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 投检定 2"))
+        assert "A1" in drift_res.replies[0]
+        assert server.resolved_roll_ids == ["A1"]
+
+        # 3) Cancelled/removed guard: A1 disappears AFTER A listed -> live list is [B1, A2],
+        #    A typing `投检定 2` MUST be refused (prompting refresh) and NOT mis-roll A2!
+        reset_three_checks()
+        await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 待掷骰"))
+        server.roll_requests_list[:] = [r for r in server.roll_requests_list if r["id"] != "A1"]
+        stale_1 = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 投检定 2"))
+        assert "checks" in stale_1.replies[0]
+        assert server.resolved_roll_ids == []
+        # Retrying without refresh stays refused
+        stale_2 = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 投检定 2"))
+        assert "checks" in stale_2.replies[0]
+        assert server.resolved_roll_ids == []
+        # Refreshing list re-binds #2 -> A2, and now #2 succeeds
+        refreshed = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 待掷骰"))
+        assert "#2 · A2" in refreshed.replies[0]
+        ok_after_refresh = await service.handle(BridgeInput("stream-r2", "p1-plat", "/df 投检定 2"))
+        assert "A2" in ok_after_refresh.replies[0]
+        assert server.resolved_roll_ids == ["A2"]
+
+        # ---- Part B: QQTRPGAdapter (same matrix via group commands + direct no-snapshot pick)
+        await qq_store.bind_group("88002", "game-1", "10001", "gm-1", server.players, language="zh-CN")
+        await qq_store.bind_player("88002", "10002", "p-1")
+        reset_three_checks()
+
+        # Direct `投检定 2` without prior list still uses unified numbering -> resolves A1
+        await adapter._handle_command("88002", "10002", "投检定 2")
+        assert server.resolved_roll_ids == ["A1"]
+        assert "A1" in sender.group_texts[-1]
+
+        # List + drift in QQ
+        reset_three_checks()
+        await adapter._handle_command("88002", "10002", "待掷骰")
+        server.roll_requests_list[:] = [r for r in server.roll_requests_list if r["id"] != "A1"]
+        await adapter._handle_command("88002", "10002", "投检定 2")
+        assert server.resolved_roll_ids == []
+        assert "待掷骰" in sender.group_texts[-1]
+    finally:
+        await client.close()
+        await server.stop()
+
+
+@pytest.mark.asyncio
+async def test_r3_r4_qq_adapter_reply_delay_rebind_guard_and_missed_round_notice(tmp_path: Path) -> None:
+    """R3+R4 on QQTRPGAdapter: rebind during _reply_delay aborts send; missed rounds emit QQ notice."""
+    store = JsonBridgeStore(tmp_path / "qq_r34.json")
+    await store.bind_group("88003", "game-old", "10001", "gm-old", language="zh-CN")
+
+    class RecordingSender:
+        def __init__(self) -> None:
+            self.group_texts: list[tuple[str, str]] = []
+            self.group_images: list[tuple[str, str]] = []
+
+        async def send_group_text(self, group_id: str, text: str) -> dict[str, Any]:
+            self.group_texts.append((group_id, text))
+            return {}
+
+        async def send_private_text(self, user_id: str, text: str) -> dict[str, Any]:
+            return {}
+
+        async def send_group_image(self, group_id: str, image_path: str, caption: str = "") -> dict[str, Any]:
+            self.group_images.append((group_id, image_path))
+            return {}
+
+        async def send_private_image(self, user_id: str, image_path: str, caption: str = "") -> dict[str, Any]:
+            return {}
+
+    state: dict[str, Any] = {"round": 1, "recent": [{"round": 1, "gm_response": "old r1"}]}
+
+    class FakeApi:
+        async def game_detail(self, _gk: str, _actor: str) -> dict[str, Any]:
+            return {
+                "run_id": "run-qq",
+                "round_number": state["round"],
+                "recap": {"pending_actions": [], "recent_rounds": list(state["recent"])},
+                "pending_luck_decisions": [],
+                "economy_proposals": [],
+                "scene_image": {},
+            }
+
+    sender = RecordingSender()
+    adapter = QQTRPGAdapter(FakeApi(), store, sender)
+    adapter._render_card_png = lambda *a, **kw: tmp_path / "card.png"  # type: ignore[method-assign]
+
+    # Baseline at round 1
+    await adapter._sync_web_group("88003")
+    assert adapter._web_sync_last_round["88003:game-old"] == 1
+
+    # R3: rebind happens INSIDE _reply_delay() right before sender.send_group_image!
+    async def rebind_during_delay() -> None:
+        await store.bind_group("88003", "game-new", "10001", "gm-new", language="zh-CN")
+
+    adapter._reply_delay = rebind_during_delay  # type: ignore[method-assign]
+    state["round"] = 2
+    state["recent"] = [{"round": 2, "gm_response": "stale game-old round 2"}]
+    await adapter._sync_web_group("88003")
+    assert sender.group_texts == []
+    assert sender.group_images == []
+    assert adapter._web_sync_last_round["88003:game-old"] == 1
+
+    # R4: QQ missed-rounds notice + catch-up delivery on game-new
+    async def noop_delay() -> None:
+        return None
+
+    adapter._reply_delay = noop_delay  # type: ignore[method-assign]
+    state["round"] = 1
+    state["recent"] = [{"round": 1, "gm_response": "new r1"}]
+    await adapter._sync_web_group("88003")
+    assert adapter._web_sync_last_round["88003:game-new"] == 1
+
+    state["round"] = 5
+    state["recent"] = [
+        {"round": 4, "gm_response": "new r4"},
+        {"round": 5, "gm_response": "new r5"},
+    ]
+    await adapter._sync_web_group("88003")
+    assert any("2～3" in text and "@我 前情" in text for _, text in sender.group_texts)
+    assert len(sender.group_images) == 2
+    assert adapter._web_sync_last_round["88003:game-new"] == 5

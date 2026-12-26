@@ -15,8 +15,10 @@ from src.bots.bridge_core.projection_sync import (
     BridgeProjectionSyncer,
     DEFAULT_STALE_BINDING_FAILURE_LIMIT,
     SyncCursorState,
+    active_sync_binding_valid,
     sync_stream_key,
 )
+from src.localization.messages import t
 
 _STALE_BINDING_FAILURE_LIMIT = DEFAULT_STALE_BINDING_FAILURE_LIMIT
 
@@ -31,6 +33,32 @@ class _QQProjectionSink(BaseBridgeSyncSink):
         self, stream_id: str, game_key: str, action: dict[str, Any], language: str,
     ) -> None:
         await self._adapter._send_web_action_to_group(stream_id, action)
+
+    async def on_rounds_missed(
+        self,
+        stream_id: str,
+        game_key: str,
+        from_round: int,
+        to_round: int,
+        language: str,
+    ) -> None:
+        recap_cmd = "@me recap" if bridge_is_english(language) else "@我 前情"
+        if from_round >= to_round:
+            text = t(
+                "bots.bridge_core.projection_sync.rounds_missed_single",
+                language,
+                from_round=from_round,
+                recap_cmd=recap_cmd,
+            )
+        else:
+            text = t(
+                "bots.bridge_core.projection_sync.rounds_missed_range",
+                language,
+                from_round=from_round,
+                to_round=to_round,
+                recap_cmd=recap_cmd,
+            )
+        await self._adapter._send_group_text(stream_id, text)
 
     async def on_round_advanced(
         self,
@@ -139,7 +167,11 @@ class QQWebSyncMixin:
 
     async def _send_private_payment_prompt(self, platform_user_id: str, game_key: str, actor_uid: str) -> None:
         """Use the payer's own projection so private proposal fields stay private."""
+        if not active_sync_binding_valid():
+            return
         delivered = await self._send_payment_list_private(platform_user_id, game_key, actor_uid, announce=False)
+        if not active_sync_binding_valid():
+            return
         if not delivered:
             raise RuntimeError("private payment prompt delivery failed")
 
@@ -159,6 +191,8 @@ class QQWebSyncMixin:
         return self._projection_syncer().binding_matches(group_id, game_key, gm_uid)
 
     async def _send_scene_image_update(self, group_id: str, game_key: str) -> None:
+        if not active_sync_binding_valid():
+            raise ValueError("group binding changed during scene sync")
         group = self.store.group(group_id) or {}
         if str(group.get("game_key") or "") != game_key:
             raise ValueError("group binding changed during scene sync")
@@ -167,12 +201,14 @@ class QQWebSyncMixin:
             game_key, gm_uid, self.card_dir,
         )
         await self._reply_delay()
-        if not self._web_binding_matches(group_id, game_key, gm_uid):
+        if not active_sync_binding_valid() or not self._web_binding_matches(group_id, game_key, gm_uid):
             raise ValueError("group binding changed before scene delivery")
         await self.sender.send_group_image(group_id, str(image))
 
     async def _send_web_action_to_group(self, group_id: str, action: dict) -> None:
         """网页玩家行动实时转发：纯文本「角色名：行动」，像群友发言。"""
+        if not active_sync_binding_valid():
+            return
         if str(action.get("source") or "") == "group":
             return
         language = self._group_language(self.store.group(group_id))
@@ -185,14 +221,22 @@ class QQWebSyncMixin:
 
     async def _send_web_round_to_group(self, group_id: str, round_entry: dict, round_number: int, seen: set[str], *, quick_actions: list[str] | None = None) -> None:
         """轮次推进时：补发未被实时转发的行动 + 合并卡。"""
+        if not active_sync_binding_valid():
+            return
         actions = round_entry.get("actions") or []
         for action in actions:
+            if not active_sync_binding_valid():
+                return
             if not isinstance(action, dict):
                 continue
             sig = str(action.get("signature") or "")
             if sig and sig not in seen:
                 await self._send_web_action_to_group(group_id, action)
+                if not active_sync_binding_valid():
+                    return
                 seen.add(sig)
+        if not active_sync_binding_valid():
+            return
         await self._send_round_summary_card(
             group_id,
             round_number,

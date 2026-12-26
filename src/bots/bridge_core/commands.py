@@ -315,7 +315,7 @@ def is_roll_request_list(text: str) -> bool:
 
 
 def parse_roll_resolve(text: str) -> int | None:
-    """Return 1-based pending check index if ``text`` resolves a manual roll."""
+    """Return 1-based pending check index, ``0`` when bare, or ``None`` if not matched."""
     matched = _strip_command_prefix(
         text,
         lexicon_terms("roll_resolve_prefixes"),
@@ -325,7 +325,7 @@ def parse_roll_resolve(text: str) -> int | None:
         return None
     _prefix, remainder = matched
     if not remainder:
-        return 1
+        return 0
     number = re.match(r"^#?(\d+)$", remainder.strip())
     if not number:
         return None

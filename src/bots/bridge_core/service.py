@@ -49,7 +49,6 @@ from src.bots.bridge_core.presenters import (
     character_creation_text,
     extra_gameplay_help_line,
     format_action_result,
-    format_manual_roll_item,
     format_manual_roll_resolution,
     format_quick_roll_result,
     format_table_speech_line,
@@ -61,6 +60,7 @@ from src.bots.bridge_core.presenters import (
     roster_name_by_uid,
     roster_names,
 )
+from src.bots.bridge_core.roll_selection import RollSelectionRegistry, actionable_visible_rolls
 from src.bots.bridge_core.store import JsonBridgeStore
 from src.bots.bridge_core.triggers import TriggerConfig, should_trigger, strip_prefix
 from src.engine.language import localized_text
@@ -84,6 +84,7 @@ class DiceFrameBridgeService:
         self.client = client
         self.store = store
         self.config = config or BridgeServiceConfig()
+        self._roll_selections = RollSelectionRegistry()
 
     async def handle(self, message: BridgeInput) -> BridgeResult:
         before = await self._apply_extensions("before_message", {
@@ -275,6 +276,7 @@ class DiceFrameBridgeService:
             )
         if verb == "解绑":
             await self.store.unbind_group(message.stream_id)
+            self._roll_selections.clear_scope(self._roll_scope_key(message))
             return bridge_text(language, "当前聊天流已解除 DiceFrame 绑定。", "This chat is no longer bound to DiceFrame.", de="Dieser Chat ist nicht mehr mit DiceFrame verbunden.")
         if verb == "邀请" or is_invite(text):
             return await self._invite(message)
@@ -320,17 +322,29 @@ class DiceFrameBridgeService:
             return await self._action(message, rest)
         return await self._action(message, text)
 
+    @staticmethod
+    def _roll_scope_key(message: BridgeInput) -> str:
+        if message.is_private:
+            return f"private:{message.stream_id}:{message.platform_user_id}"
+        return f"stream:{message.stream_id}"
+
     async def _bare_roll(self, message: BridgeInput, language: str) -> str:
         group = self.store.group(message.stream_id)
         player = self.store.player(message.stream_id, message.platform_user_id) if group else None
         if group and player and callable(getattr(self.client, "roll_requests", None)):
             game_key = str(group.get("game_key") or "")
             actor = str(player.get("user_id") or "")
+            gm_uid = str(group.get("gm_uid") or "")
             if game_key and actor:
                 listing = await self.client.roll_requests(game_key, actor)
-                own_pending = self._pending_manual_rolls_for_actor(listing, actor)
+                own_pending = actionable_visible_rolls(
+                    listing,
+                    actor,
+                    is_private_channel=message.is_private,
+                    viewer_is_gm=bool(gm_uid and actor == gm_uid),
+                )
                 if own_pending:
-                    return await self._resolve_roll_request(message, 1, prefetched=listing)
+                    return await self._resolve_roll_request(message, 0, prefetched=listing)
         effective_lang = self._group_language(group) if group else language
         notice = bridge_text(
             effective_lang,
@@ -353,7 +367,13 @@ class DiceFrameBridgeService:
         if not callable(quick_roll_fn):
             return t("bots.bridge_core.service.quick_roll_unsupported", language)
         try:
-            payload = await quick_roll_fn(game_key, actor, formula, label=label)
+            payload = await quick_roll_fn(
+                game_key,
+                actor,
+                formula,
+                label=label,
+                visibility="private" if message.is_private else "party",
+            )
         except DiceFrameHTTPError as exc:
             if exc.status == 400:
                 return t(
@@ -366,19 +386,6 @@ class DiceFrameBridgeService:
         actor_name = roster_name_by_uid(group, actor)
         return format_quick_roll_result(payload, language, actor_name=actor_name)
 
-    @staticmethod
-    def _pending_manual_rolls_for_actor(listing: dict[str, Any], actor: str) -> list[dict[str, Any]]:
-        items = listing.get("requests") if isinstance(listing.get("requests"), list) else []
-        pending: list[dict[str, Any]] = []
-        for req in items:
-            if not isinstance(req, dict) or str(req.get("status") or "") != "pending":
-                continue
-            targets = [str(uid) for uid in (req.get("target_uids") or []) if str(uid)]
-            results = req.get("results") if isinstance(req.get("results"), dict) else {}
-            if actor in targets and actor not in results:
-                pending.append(req)
-        return pending
-
     async def _roll_requests_list(self, message: BridgeInput) -> str:
         group, game_key, actor = self._require_actor_or_group_gm(message)
         language = self._group_language(group)
@@ -386,17 +393,17 @@ class DiceFrameBridgeService:
         if not callable(list_fn):
             return t("bots.bridge_core.service.roll_resolve_unsupported", language)
         listing = await list_fn(game_key, actor)
-        items = [
-            req for req in (listing.get("requests") or [])
-            if isinstance(req, dict) and str(req.get("status") or "") == "pending"
-        ]
-        if not items:
-            return t("bots.bridge_core.service.roll_requests_empty", language)
-        lines = [t("bots.bridge_core.service.roll_requests_header", language)]
-        for idx, req in enumerate(items, 1):
-            lines.append(format_manual_roll_item(req, idx, actor, language))
-        lines.append(t("bots.bridge_core.service.roll_requests_footer", language, cmd=self._cmd("rollcheck")))
-        return "\n".join(lines)
+        gm_uid = str(group.get("gm_uid") or "")
+        return self._roll_selections.format_list(
+            scope_key=self._roll_scope_key(message),
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            is_private_channel=message.is_private,
+            viewer_is_gm=bool(gm_uid and actor == gm_uid),
+            language=language,
+            rollcheck_cmd=self._cmd("rollcheck"),
+        )
 
     async def _resolve_roll_request(
         self,
@@ -412,17 +419,22 @@ class DiceFrameBridgeService:
         if not callable(list_fn) or not callable(resolve_fn):
             return t("bots.bridge_core.service.roll_resolve_unsupported", language)
         listing = prefetched if isinstance(prefetched, dict) else await list_fn(game_key, actor)
-        own_pending = self._pending_manual_rolls_for_actor(listing, actor)
-        if not own_pending:
-            return t("bots.bridge_core.service.roll_resolve_none", language)
-        if index < 1 or index > len(own_pending):
-            return t(
-                "bots.bridge_core.service.roll_resolve_bad_index",
-                language,
-                index=index,
-                list_cmd=self._cmd("checks"),
-            )
-        target_req = own_pending[index - 1]
+        gm_uid = str(group.get("gm_uid") or "")
+        outcome = self._roll_selections.select_for_resolve(
+            scope_key=self._roll_scope_key(message),
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            index=index,
+            is_private_channel=message.is_private,
+            viewer_is_gm=bool(gm_uid and actor == gm_uid),
+            language=language,
+            list_cmd=self._cmd("checks"),
+            rollcheck_cmd=self._cmd("rollcheck"),
+        )
+        if outcome.request is None:
+            return outcome.error_message
+        target_req = outcome.request
         run_id = str(target_req.get("run_id") or listing.get("run_id") or "")
         resolved = await resolve_fn(
             game_key,
@@ -650,6 +662,7 @@ class DiceFrameBridgeService:
             language,
             str(result.get("bot_surface") or "none"),
         )
+        self._roll_selections.clear_scope(self._roll_scope_key(message))
         world = str(result.get("world_name") or result.get("game_key") or game_key)
         return localized_text(
             language,

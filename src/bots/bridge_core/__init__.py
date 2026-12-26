@@ -22,7 +22,17 @@ from src.bots.bridge_core.projection_sync import (
     BridgeSyncSink,
     SyncCursorState,
     TextBridgeSyncSink,
+    active_sync_binding_valid,
     sync_stream_key,
+)
+from src.bots.bridge_core.roll_selection import (
+    RollListSnapshot,
+    RollSelectionOutcome,
+    RollSelectionRegistry,
+    actionable_visible_rolls,
+    is_roll_actionable_by,
+    is_roll_visible_in_channel,
+    visible_pending_rolls,
 )
 from src.bots.bridge_core.service import BridgeServiceConfig, DiceFrameBridgeService
 from src.bots.bridge_core.sse_sync import BridgeSyncCoordinator, SseSyncConfig
@@ -41,12 +51,20 @@ __all__ = [
     "DiceFrameClient",
     "DiceFrameHTTPError",
     "JsonBridgeStore",
+    "RollListSnapshot",
+    "RollSelectionOutcome",
+    "RollSelectionRegistry",
     "SseEvent",
     "SseSyncConfig",
     "SyncCursorState",
     "TextBridgeSyncSink",
     "TriggerConfig",
+    "actionable_visible_rolls",
+    "active_sync_binding_valid",
     "build_join_link",
+    "is_roll_actionable_by",
+    "is_roll_visible_in_channel",
     "request_language",
     "sync_stream_key",
+    "visible_pending_rolls",
 ]

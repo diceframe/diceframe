@@ -74,6 +74,7 @@ from src.bots.bridge_core.presenters import (
     unbound_group_text,
     unclaimed_player_text,
 )
+from src.bots.bridge_core.roll_selection import RollSelectionRegistry
 from src.bots.bridge_core.store import JsonBridgeStore
 from src.bots.bridge_core.card_renderer import render_card_png
 from src.bots.qq.character_flow import QQCharacterFlowMixin
@@ -185,6 +186,7 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
         self._web_sync_failures: dict[str, int] = {}
         self._group_action_inflight: dict[str, bool] = {}
         self._sync_coordinator: Any = None
+        self._roll_selections = RollSelectionRegistry()
 
     async def handle_payload(self, payload: dict[str, Any]) -> None:
         event = parse_inbound_event(payload, fallback_self_id=self.self_id)
@@ -474,6 +476,7 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
                 result.get("players", []),
                 language,
             )
+            self._roll_selections.clear_scope(f"group:{group_id}")
             if self._sync_coordinator is not None:
                 self._sync_coordinator.notify_bindings_changed()
             link = await self._join_link(result["game_key"])

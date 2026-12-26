@@ -7,11 +7,11 @@ from typing import Any
 from src.bots.bridge_core.errors import DiceFrameHTTPError
 from src.bots.bridge_core.language import bridge_is_english, bridge_text
 from src.bots.bridge_core.presenters import (
-    format_manual_roll_item,
     format_manual_roll_resolution,
     format_quick_roll_result,
     format_table_speech_line,
 )
+from src.bots.bridge_core.roll_selection import RollSelectionRegistry, actionable_visible_rolls
 from src.localization.messages import t
 
 
@@ -547,25 +547,31 @@ class QQGameCommandsMixin:
             ),
         )
 
-    @staticmethod
-    def _pending_manual_rolls_for_actor(listing: dict[str, Any], actor: str) -> list[dict[str, Any]]:
-        items = listing.get("requests") if isinstance(listing.get("requests"), list) else []
-        pending: list[dict[str, Any]] = []
-        for req in items:
-            if not isinstance(req, dict) or str(req.get("status") or "") != "pending":
+    def _roll_selection_registry(self) -> RollSelectionRegistry:
+        registry = getattr(self, "_roll_selections", None)
+        if not isinstance(registry, RollSelectionRegistry):
+            registry = RollSelectionRegistry()
+            self._roll_selections = registry
+        return registry
+
+    def _private_viewer_is_gm(self, platform_user_id: str, game_key: str, actor: str) -> bool:
+        if not actor:
+            return False
+        for group_id, binding in self.store.bindings_for_platform(platform_user_id):
+            if str(binding.get("game_key") or "") != game_key:
                 continue
-            targets = [str(uid) for uid in (req.get("target_uids") or []) if str(uid)]
-            results = req.get("results") if isinstance(req.get("results"), dict) else {}
-            if actor in targets and actor not in results:
-                pending.append(req)
-        return pending
+            group = self.store.group(group_id) or {}
+            if str(group.get("gm_uid") or "") == actor:
+                return True
+        return False
 
     async def _bare_roll_group(self, group_id: str, game_key: str, actor: str) -> None:
-        language = self._group_language(self.store.group(group_id))
+        group = self.store.group(group_id) or {}
+        language = self._group_language(group)
         if callable(getattr(self.api, "roll_requests", None)):
             listing = await self.api.roll_requests(game_key, actor)
-            if self._pending_manual_rolls_for_actor(listing, actor):
-                await self._resolve_roll_request_group(group_id, game_key, actor, 1, prefetched=listing)
+            if actionable_visible_rolls(listing, actor, is_private_channel=False):
+                await self._resolve_roll_request_group(group_id, game_key, actor, 0, prefetched=listing)
                 return
         english = bridge_is_english(language)
         notice = bridge_text(
@@ -585,8 +591,13 @@ class QQGameCommandsMixin:
         language = self._private_language(platform_user_id)
         if callable(getattr(self.api, "roll_requests", None)):
             listing = await self.api.roll_requests(game_key, actor)
-            if self._pending_manual_rolls_for_actor(listing, actor):
-                await self._resolve_roll_request_private(platform_user_id, game_key, actor, 1, prefetched=listing)
+            if actionable_visible_rolls(
+                listing,
+                actor,
+                is_private_channel=True,
+                viewer_is_gm=self._private_viewer_is_gm(platform_user_id, game_key, actor),
+            ):
+                await self._resolve_roll_request_private(platform_user_id, game_key, actor, 0, prefetched=listing)
                 return
         english = bridge_is_english(language)
         notice = bridge_text(
@@ -648,19 +659,17 @@ class QQGameCommandsMixin:
             await self._send_group_text(group_id, t("bots.bridge_core.service.roll_resolve_unsupported", language))
             return
         listing = await list_fn(game_key, actor)
-        items = [
-            req for req in (listing.get("requests") or [])
-            if isinstance(req, dict) and str(req.get("status") or "") == "pending"
-        ]
-        if not items:
-            await self._send_group_text(group_id, t("bots.bridge_core.service.roll_requests_empty", language))
-            return
         english = bridge_is_english(language)
-        lines = [t("bots.bridge_core.service.roll_requests_header", language)]
-        for idx, req in enumerate(items, 1):
-            lines.append(format_manual_roll_item(req, idx, actor, language))
-        lines.append(t("bots.bridge_core.service.roll_requests_footer", language, cmd="@me rollcheck" if english else "@我 投检定"))
-        await self._send_group_text(group_id, "\n".join(lines))
+        text = self._roll_selection_registry().format_list(
+            scope_key=f"group:{group_id}",
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            is_private_channel=False,
+            language=language,
+            rollcheck_cmd="@me rollcheck" if english else "@我 投检定",
+        )
+        await self._send_group_text(group_id, text)
 
     async def _send_roll_requests_private(self, platform_user_id: str, game_key: str, actor: str) -> None:
         language = self._private_language(platform_user_id)
@@ -669,19 +678,18 @@ class QQGameCommandsMixin:
             await self._send_private_text(platform_user_id, t("bots.bridge_core.service.roll_resolve_unsupported", language))
             return
         listing = await list_fn(game_key, actor)
-        items = [
-            req for req in (listing.get("requests") or [])
-            if isinstance(req, dict) and str(req.get("status") or "") == "pending"
-        ]
-        if not items:
-            await self._send_private_text(platform_user_id, t("bots.bridge_core.service.roll_requests_empty", language))
-            return
         english = bridge_is_english(language)
-        lines = [t("bots.bridge_core.service.roll_requests_header", language)]
-        for idx, req in enumerate(items, 1):
-            lines.append(format_manual_roll_item(req, idx, actor, language))
-        lines.append(t("bots.bridge_core.service.roll_requests_footer", language, cmd="rollcheck" if english else "投检定"))
-        await self._send_private_text(platform_user_id, "\n".join(lines))
+        text = self._roll_selection_registry().format_list(
+            scope_key=f"private:{platform_user_id}",
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            is_private_channel=True,
+            viewer_is_gm=self._private_viewer_is_gm(platform_user_id, game_key, actor),
+            language=language,
+            rollcheck_cmd="rollcheck" if english else "投检定",
+        )
+        await self._send_private_text(platform_user_id, text)
 
     async def _resolve_roll_request_group(
         self,
@@ -699,9 +707,13 @@ class QQGameCommandsMixin:
             game_key,
             actor,
             index,
+            scope_key=f"group:{group_id}",
+            is_private_channel=False,
+            viewer_is_gm=False,
             language=language,
             actor_name=self._roster_name_by_uid(group, actor),
             list_cmd="@me checks" if english else "@我 待掷骰",
+            rollcheck_cmd="@me rollcheck" if english else "@我 投检定",
             prefetched=prefetched,
         )
         await self._send_group_text(group_id, message)
@@ -721,9 +733,13 @@ class QQGameCommandsMixin:
             game_key,
             actor,
             index,
+            scope_key=f"private:{platform_user_id}",
+            is_private_channel=True,
+            viewer_is_gm=self._private_viewer_is_gm(platform_user_id, game_key, actor),
             language=language,
             actor_name="",
             list_cmd="checks" if english else "待掷骰",
+            rollcheck_cmd="rollcheck" if english else "投检定",
             prefetched=prefetched,
         )
         await self._send_private_text(platform_user_id, message)
@@ -734,9 +750,13 @@ class QQGameCommandsMixin:
         actor: str,
         index: int,
         *,
+        scope_key: str,
+        is_private_channel: bool,
+        viewer_is_gm: bool,
         language: str,
         actor_name: str,
         list_cmd: str,
+        rollcheck_cmd: str,
         prefetched: dict[str, Any] | None = None,
     ) -> str:
         list_fn = getattr(self.api, "roll_requests", None)
@@ -744,12 +764,21 @@ class QQGameCommandsMixin:
         if not callable(list_fn) or not callable(resolve_fn):
             return t("bots.bridge_core.service.roll_resolve_unsupported", language)
         listing = prefetched if isinstance(prefetched, dict) else await list_fn(game_key, actor)
-        own_pending = self._pending_manual_rolls_for_actor(listing, actor)
-        if not own_pending:
-            return t("bots.bridge_core.service.roll_resolve_none", language)
-        if index < 1 or index > len(own_pending):
-            return t("bots.bridge_core.service.roll_resolve_bad_index", language, index=index, list_cmd=list_cmd)
-        target_req = own_pending[index - 1]
+        outcome = self._roll_selection_registry().select_for_resolve(
+            scope_key=scope_key,
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            index=index,
+            is_private_channel=is_private_channel,
+            viewer_is_gm=viewer_is_gm,
+            language=language,
+            list_cmd=list_cmd,
+            rollcheck_cmd=rollcheck_cmd,
+        )
+        if outcome.request is None:
+            return outcome.error_message
+        target_req = outcome.request
         run_id = str(target_req.get("run_id") or listing.get("run_id") or "")
         resolved = await resolve_fn(
             game_key,
