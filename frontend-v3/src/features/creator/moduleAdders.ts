@@ -260,6 +260,57 @@ export function buildImportedLorebookInjection(
   }
 }
 
+function mergeVirtualFiles(
+  base: ReadonlyArray<{ path: string; content: string }>,
+  patch: Record<string, string>,
+): Array<{ path: string; content: string }> {
+  const map = new Map(base.map(f => [f.path, f.content]))
+  for (const [path, content] of Object.entries(patch)) map.set(path, content)
+  return Array.from(map.entries(), ([path, content]) => ({ path, content }))
+}
+
+export function buildBatchModuleInjection(
+  items: ReadonlyArray<{ kind: AddableModuleKind; title: string }>,
+  existingFiles: ReadonlyArray<{ path: string; content: string }>,
+  locale = 'zh-CN',
+): ModuleInjectionResult {
+  let virtual = [...existingFiles]
+  const files: Record<string, string> = {}
+  let openPath = ''
+  for (const item of items) {
+    const inj = buildModuleInjection(item.kind, item.title, virtual, locale)
+    Object.assign(files, inj.files)
+    virtual = mergeVirtualFiles(virtual, inj.files)
+    if (!openPath) openPath = inj.openPath
+  }
+  return { files, openPath }
+}
+
+export function buildBatchImportInjection(
+  payload: {
+    lorebooks?: ReadonlyArray<{ bookId: string; doc: Record<string, unknown> }>
+    characters?: ReadonlyArray<CharacterCard>
+  },
+  existingFiles: ReadonlyArray<{ path: string; content: string }>,
+): ModuleInjectionResult {
+  let virtual = [...existingFiles]
+  const files: Record<string, string> = {}
+  let openPath = ''
+  for (const lb of payload.lorebooks || []) {
+    const inj = buildImportedLorebookInjection(lb.bookId, lb.doc, virtual)
+    Object.assign(files, inj.files)
+    virtual = mergeVirtualFiles(virtual, inj.files)
+    if (!openPath) openPath = inj.openPath
+  }
+  for (const card of payload.characters || []) {
+    const inj = buildImportedCharacterInjection(card, virtual)
+    Object.assign(files, inj.files)
+    virtual = mergeVirtualFiles(virtual, inj.files)
+    if (!openPath) openPath = inj.openPath
+  }
+  return { files, openPath }
+}
+
 export function buildImportedCharacterInjection(
   card: CharacterCard,
   existingFiles: ReadonlyArray<{ path: string; content: string }>,

@@ -17,10 +17,15 @@ const props = withDefaults(defineProps<{
   apiFormat: '',
 })
 
+const emit = defineEmits<{
+  'update:invalid': [invalid: boolean]
+}>()
+
 const model = defineModel<string>({ default: '' })
 const { t } = useAppLocale()
 
 const PRESETS = ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+const ANTHROPIC_UNSUPPORTED = new Set(['none', 'minimal'])
 const CUSTOM = '__custom__'
 const CUSTOM_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const LABEL_KEYS: Record<string, string> = {
@@ -34,24 +39,20 @@ const LABEL_KEYS: Record<string, string> = {
   max: 'reasoningEffortMax',
 }
 
-const ANTHROPIC_UNSUPPORTED = new Set(['none', 'minimal'])
-
 function isPreset(value: string): boolean {
   return (PRESETS as readonly string[]).includes(value)
 }
 
 function isPresetDisabled(option: string): boolean {
-  return props.apiFormat.trim().toLowerCase() === 'anthropic' && ANTHROPIC_UNSUPPORTED.has(option)
+  return props.apiFormat.trim().toLowerCase() === 'anthropic' && ANTHROPIC_UNSUPPORTED.has(option.trim().toLowerCase())
 }
 
 const customMode = ref(Boolean(model.value) && !isPreset(model.value))
 const customDraft = ref(customMode.value ? model.value : '')
 let internalEmit = false
-let ignoreEcho: string | null = null
 
 function emitModel(value: string) {
   internalEmit = true
-  ignoreEcho = value
   try {
     model.value = value
   } finally {
@@ -59,7 +60,19 @@ function emitModel(value: string) {
   }
 }
 
-const customInvalid = computed(() => customMode.value && customDraft.value.trim().toLowerCase() === 'off')
+const customInvalid = computed(() => {
+  if (!customMode.value) return false
+  const trimmed = customDraft.value.trim()
+  if (!trimmed) return false
+  const lower = trimmed.toLowerCase()
+  if (lower === 'off') return true
+  if (isPresetDisabled(lower)) return true
+  return !CUSTOM_RE.test(trimmed)
+})
+
+watch(customInvalid, (invalid) => {
+  emit('update:invalid', invalid)
+}, { immediate: true })
 
 const selectValue = computed({
   get: () => (customMode.value ? CUSTOM : (isPreset(model.value) ? model.value : '')),
@@ -67,7 +80,7 @@ const selectValue = computed({
     if (next === CUSTOM) {
       customMode.value = true
       customDraft.value = isPreset(model.value) ? '' : model.value
-      emitModel(customDraft.value)
+      emitModel(customDraft.value.trim())
       return
     }
     customMode.value = false
@@ -78,16 +91,14 @@ const selectValue = computed({
 
 watch(model, (next) => {
   if (internalEmit) return
-  if (ignoreEcho !== null && next === ignoreEcho) {
-    ignoreEcho = null
-    return
-  }
   if (customMode.value) {
     if (isPreset(next)) {
-      if (next === '' && customDraft.value.trim().toLowerCase() === 'off') return
+      if (next === '' && customDraft.value.trim() === '') return
       customMode.value = false
       customDraft.value = ''
+      return
     }
+    customDraft.value = next
     return
   }
   if (next && !isPreset(next)) {
@@ -107,14 +118,18 @@ const customLabel = computed(() => (
 ))
 
 function onCustomInput(raw: string | number) {
-  let next = String(raw ?? '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64)
-  next = next.replace(/^[^A-Za-z0-9]+/, '')
+  const next = String(raw ?? '')
   customDraft.value = next
-  if (next.toLowerCase() === 'off') {
+  const trimmed = next.trim()
+  if (!trimmed) {
     emitModel('')
     return
   }
-  if (!next || CUSTOM_RE.test(next)) emitModel(next)
+  const lower = trimmed.toLowerCase()
+  if (lower === 'off' || isPresetDisabled(lower) || !CUSTOM_RE.test(trimmed)) {
+    return
+  }
+  emitModel(trimmed)
 }
 </script>
 
@@ -136,11 +151,12 @@ function onCustomInput(raw: string | number) {
         :placeholder="t('reasoningEffortCustomPlaceholder')"
         :disabled="disabled"
         :aria-label="t('reasoningEffortCustom')"
+        :aria-invalid="customInvalid || undefined"
         class="h-9 rounded-xl px-3 text-[13px]"
         :class="customInvalid ? 'border-[var(--danger)] focus:border-[var(--danger)]' : ''"
         @update:model-value="onCustomInput"
       />
-      <p v-if="customInvalid" class="text-[11px] text-[var(--danger)]">{{ t('reasoningEffortCustomInvalid') }}</p>
+      <p v-if="customInvalid" role="alert" class="text-[11px] text-[var(--danger)]">{{ t('reasoningEffortCustomInvalid') }}</p>
     </template>
   </div>
 </template>

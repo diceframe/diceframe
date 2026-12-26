@@ -19,15 +19,26 @@ export function usePluginHubDetail(options: {
   const hubDetailModal = ref<HubDetailPayload | null>(null)
   const hubDetailLoading = ref(false)
   const hubDetailBusy = computed(() => Boolean(hubDetailModal.value && options.pluginBusy(String(hubDetailModal.value.id || ''))))
+  let requestSeq = 0
+
+  function closeHubDetail() {
+    requestSeq += 1
+    hubDetailModal.value = null
+    hubDetailLoading.value = false
+  }
 
   async function openHubDetail(item: MarketplaceItem) {
+    const seq = ++requestSeq
     const updateInfo = options.pluginUpdates.value[item.id]
     hubDetailModal.value = {
       ...(item as unknown as HubDetailPayload),
+      installed: Boolean(updateInfo?.isInstalled ?? item.installed),
+      latest_version: updateInfo?.latestVersion || item.version,
       has_update: Boolean(updateInfo?.hasUpdate),
       installed_version: updateInfo?.installedVersion || item.installed_version,
       needs_core_update: Boolean(updateInfo?.needsCoreUpdate),
       min_app_version: updateInfo?.minAppVersion,
+      verification_error: updateInfo?.verificationError,
     }
     hubDetailLoading.value = true
     try {
@@ -36,7 +47,7 @@ export function usePluginHubDetail(options: {
         pluginsApi.hubReadme(item.id),
         pluginsApi.hubRatings(item.id),
       ])
-      if (hubDetailModal.value?.id !== item.id) return
+      if (seq !== requestSeq || hubDetailModal.value?.id !== item.id) return
       const detailData = detail.status === 'fulfilled' ? { ...detail.value } : {}
       // Hub detail returns `readme` as a metadata object ({ available, status, ... }); never let it overwrite markdown text.
       if (detailData.readme && typeof detailData.readme !== 'string') delete detailData.readme
@@ -54,17 +65,19 @@ export function usePluginHubDetail(options: {
       hubDetailModal.value = {
         ...(item as unknown as HubDetailPayload),
         ...(detailData as Partial<HubDetailPayload>),
-        installed: Boolean(item.installed || options.installed.value.some(p => p.id === item.id)),
+        installed: Boolean(liveUpdate?.isInstalled ?? item.installed ?? options.installed.value.some(p => p.id === item.id)),
+        latest_version: liveUpdate?.latestVersion || item.version,
         installed_version: liveUpdate?.installedVersion || item.installed_version,
         has_update: Boolean(liveUpdate?.hasUpdate),
         needs_core_update: Boolean(liveUpdate?.needsCoreUpdate),
         min_app_version: liveUpdate?.minAppVersion,
+        verification_error: liveUpdate?.verificationError,
         readme: readmeText || (typeof item.description === 'string' ? item.description : ''),
         own_rating: ownRatingRaw === null || ownRatingRaw === undefined ? null : Number(ownRatingRaw),
         rating_summary: (ratingsData.summary || ratingsData.rating_summary || detailData.rating_summary) as HubDetailPayload['rating_summary'],
       }
     } finally {
-      if (hubDetailModal.value?.id === item.id) hubDetailLoading.value = false
+      if (seq === requestSeq) hubDetailLoading.value = false
     }
   }
 
@@ -112,6 +125,7 @@ export function usePluginHubDetail(options: {
     hubDetailLoading,
     hubDetailBusy,
     openHubDetail,
+    closeHubDetail,
     rateHubItem,
     likeHubItem,
   }

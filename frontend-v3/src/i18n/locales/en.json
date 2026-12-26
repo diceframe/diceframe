@@ -6880,5 +6880,10 @@
   "pluginPostInstallBody": "\"{name}\" is installed but not enabled yet. You can enable it now or configure it first.",
   "pluginEnableNow": "Enable now",
   "pluginConfigureFirst": "Configure first",
-  "pluginEnableLater": "Later"
+  "pluginEnableLater": "Later",
+  "pluginUpdateAll": "Update all",
+  "pluginAlreadyUpToDate": "\"{name}\" is already up to date",
+  "pluginStartFailed": "Failed to start \"{name}\". Check its configuration and try again.",
+  "creatorAddAllModules": "Add all",
+  "creatorImportAll": "Import all"
 }

@@ -30,10 +30,8 @@ import {
   type StudioViewKind,
 } from '@/features/creator/blueprintNav'
 import {
-  buildImportedCharacterInjection,
-  buildImportedLorebookInjection,
-  buildModuleInjection,
-  type AddableModuleKind,
+  buildBatchImportInjection, buildBatchModuleInjection, buildImportedCharacterInjection,
+  buildImportedLorebookInjection, buildModuleInjection, type AddableModuleKind, type ModuleInjectionResult,
 } from '@/features/creator/moduleAdders'
 import { useUnsavedGuard } from '@/composables'
 import { useResizablePane } from '@/composables/useResizablePane'
@@ -212,23 +210,15 @@ async function patchFilesAndOpen(files: Record<string, string>, openPath?: strin
   }
 }
 
-async function handleAddModule(kind: AddableModuleKind, title: string) {
-  const inj = buildModuleInjection(kind, title, projectFiles.value, locale.value)
+async function applyModuleInjection(inj: ModuleInjectionResult) {
   addModuleOpen.value = false
-  await patchFilesAndOpen(inj.files, inj.openPath)
+  if (Object.keys(inj.files).length) await patchFilesAndOpen(inj.files, inj.openPath)
 }
-
-async function handleImportLorebook(bookId: string, doc: Record<string, unknown>) {
-  const inj = buildImportedLorebookInjection(bookId, doc, projectFiles.value)
-  addModuleOpen.value = false
-  await patchFilesAndOpen(inj.files, inj.openPath)
-}
-
-async function handleImportCharacter(card: CharacterCard) {
-  const inj = buildImportedCharacterInjection(card, projectFiles.value)
-  addModuleOpen.value = false
-  await patchFilesAndOpen(inj.files, inj.openPath)
-}
+const handleAddModule = (kind: AddableModuleKind, title: string) => applyModuleInjection(buildModuleInjection(kind, title, projectFiles.value, locale.value))
+const handleAddAllModules = (items: Array<{ kind: AddableModuleKind; title: string }>) => applyModuleInjection(buildBatchModuleInjection(items, projectFiles.value, locale.value))
+const handleImportLorebook = (bookId: string, doc: Record<string, unknown>) => applyModuleInjection(buildImportedLorebookInjection(bookId, doc, projectFiles.value))
+const handleImportCharacter = (card: CharacterCard) => applyModuleInjection(buildImportedCharacterInjection(card, projectFiles.value))
+const handleImportBatch = (payload: { lorebooks?: Array<{ bookId: string; doc: Record<string, unknown> }>; characters?: CharacterCard[] }) => applyModuleInjection(buildBatchImportInjection(payload, projectFiles.value))
 
 async function handleSaveAssets(nextContent: string) {
   await patchFilesAndOpen({ [assetsFilePath.value]: nextContent })
@@ -468,8 +458,10 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
       :busy="Boolean(runningAction)"
       @close="addModuleOpen = false"
       @add-module="handleAddModule"
+      @add-all-modules="handleAddAllModules"
       @import-lorebook="handleImportLorebook"
       @import-character="handleImportCharacter"
+      @import-batch="handleImportBatch"
     />
 
     <DfModal :open="createFileOpen" :title="t('creatorAddFileTitle')" width="max-w-md" @close="createFileOpen = false">

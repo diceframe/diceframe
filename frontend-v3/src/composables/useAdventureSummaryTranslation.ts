@@ -43,7 +43,7 @@ export function useAdventureSummaryTranslation(
   })
   const translated = ref<{ key: string; text: string } | null>(null)
   const showOriginal = ref(false)
-  const loadingKey = ref('')
+  const loadingKeys = ref<Set<string>>(new Set())
   const errorKey = ref('')
 
   watch(
@@ -60,8 +60,15 @@ export function useAdventureSummaryTranslation(
   const translation = computed(() => (
     !showOriginal.value && translated.value?.key === requestKey.value ? translated.value.text : ''
   ))
-  const loading = computed(() => loadingKey.value === requestKey.value)
+  const loading = computed(() => loadingKeys.value.has(requestKey.value))
   const failed = computed(() => errorKey.value === requestKey.value)
+
+  function setKeyLoading(key: string, active: boolean) {
+    const next = new Set(loadingKeys.value)
+    if (active) next.add(key)
+    else next.delete(key)
+    loadingKeys.value = next
+  }
 
   async function toggleTranslation() {
     const { summary, language } = source()
@@ -79,7 +86,7 @@ export function useAdventureSummaryTranslation(
     }
     const normalizedLang = normalizeLocale(language) || String(language || '').trim().toLowerCase()
     const target = LOCALE_OPTIONS.find(option => option.value === normalizedLang)?.label || language
-    loadingKey.value = key
+    setKeyLoading(key, true)
     errorKey.value = ''
     try {
       const text = await loadTranslation(key, summary, language, t('adventureTranslateSummaryPrompt', { language: target }))
@@ -90,7 +97,7 @@ export function useAdventureSummaryTranslation(
     } catch {
       if (requestKey.value === key) errorKey.value = key
     } finally {
-      if (loadingKey.value === key) loadingKey.value = ''
+      setKeyLoading(key, false)
     }
   }
 

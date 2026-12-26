@@ -6532,13 +6532,64 @@
   },
   "reviews": {
     "ja": {
-      "directConnectManualUseIce": "f1f253a75003cab2"
+      "creatorAddAllModules": "99d037c6411d3a67",
+      "creatorImportAll": "17be561e95966507",
+      "directConnectManualUseIce": "f1f253a75003cab2",
+      "marketCrossLanguageHint": "b1dd5e2cf4464e1a",
+      "marketCrossLanguageTitle": "115745bba01f3e32",
+      "marketTranslateSummary": "bf77d30f695ba851",
+      "pluginAlreadyUpToDate": "c5c125d84ef3dfcc",
+      "pluginCheckUpdate": "d484bac98c544e9a",
+      "pluginConfigureFirst": "6669a322b009a225",
+      "pluginEnableLater": "b718fbf789a9f5c9",
+      "pluginEnableNow": "b41811a7d59aafea",
+      "pluginPostInstallBody": "f4af704e565ba1ae",
+      "pluginPostInstallTitle": "135051ca12f57adc",
+      "pluginStartFailed": "c9a375b7c1534b0c",
+      "pluginUpdateAction": "967c27cf8e7daf2f",
+      "pluginUpdateAll": "b40ac595f0c6c8e7",
+      "pluginUpdatesAvailableBanner": "85db3a6d4ffc1442",
+      "reasoningEffortCustomInvalid": "55b3008a6d1e9977"
     },
     "de": {
-      "directConnectManualUseIce": "f1f253a75003cab2"
+      "creatorAddAllModules": "99d037c6411d3a67",
+      "creatorImportAll": "17be561e95966507",
+      "directConnectManualUseIce": "f1f253a75003cab2",
+      "marketCrossLanguageHint": "b1dd5e2cf4464e1a",
+      "marketCrossLanguageTitle": "115745bba01f3e32",
+      "marketTranslateSummary": "bf77d30f695ba851",
+      "pluginAlreadyUpToDate": "c5c125d84ef3dfcc",
+      "pluginCheckUpdate": "d484bac98c544e9a",
+      "pluginConfigureFirst": "6669a322b009a225",
+      "pluginEnableLater": "b718fbf789a9f5c9",
+      "pluginEnableNow": "b41811a7d59aafea",
+      "pluginPostInstallBody": "f4af704e565ba1ae",
+      "pluginPostInstallTitle": "135051ca12f57adc",
+      "pluginStartFailed": "c9a375b7c1534b0c",
+      "pluginUpdateAction": "967c27cf8e7daf2f",
+      "pluginUpdateAll": "b40ac595f0c6c8e7",
+      "pluginUpdatesAvailableBanner": "85db3a6d4ffc1442",
+      "reasoningEffortCustomInvalid": "55b3008a6d1e9977"
     },
     "ru": {
-      "directConnectManualUseIce": "f1f253a75003cab2"
+      "creatorAddAllModules": "99d037c6411d3a67",
+      "creatorImportAll": "17be561e95966507",
+      "directConnectManualUseIce": "f1f253a75003cab2",
+      "marketCrossLanguageHint": "b1dd5e2cf4464e1a",
+      "marketCrossLanguageTitle": "115745bba01f3e32",
+      "marketTranslateSummary": "bf77d30f695ba851",
+      "pluginAlreadyUpToDate": "c5c125d84ef3dfcc",
+      "pluginCheckUpdate": "d484bac98c544e9a",
+      "pluginConfigureFirst": "6669a322b009a225",
+      "pluginEnableLater": "b718fbf789a9f5c9",
+      "pluginEnableNow": "b41811a7d59aafea",
+      "pluginPostInstallBody": "f4af704e565ba1ae",
+      "pluginPostInstallTitle": "135051ca12f57adc",
+      "pluginStartFailed": "c9a375b7c1534b0c",
+      "pluginUpdateAction": "967c27cf8e7daf2f",
+      "pluginUpdateAll": "b40ac595f0c6c8e7",
+      "pluginUpdatesAvailableBanner": "85db3a6d4ffc1442",
+      "reasoningEffortCustomInvalid": "55b3008a6d1e9977"
     }
   }
 }

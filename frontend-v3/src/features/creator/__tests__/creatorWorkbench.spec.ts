@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { buildProjectBlueprint } from '../blueprintNav'
 import {
+  buildBatchImportInjection,
+  buildBatchModuleInjection,
   buildImportedCharacterInjection,
   buildImportedLorebookInjection,
   buildModuleInjection,
@@ -57,6 +59,35 @@ describe('features/creator unified workbench engines', () => {
 
     const cardInj = buildImportedCharacterInjection({ id: 'c1', character_name: 'Elena', race: 'Elf', class: 'Ranger' }, existing)
     expect(cardInj.openPath).toBe('content/characters/elena.json')
+
+    const batchMod = buildBatchModuleInjection([
+      { kind: 'chapter', title: 'ch1' },
+      { kind: 'lorebook', title: 'lore1' },
+      { kind: 'npc', title: 'npc1' },
+      { kind: 'rule', title: 'rule1' },
+    ], existing, 'zh-CN')
+    expect(Object.keys(batchMod.files)).toEqual(expect.arrayContaining([
+      'manuscript/01-ch1.md',
+      'content/lorebooks/lore1.json',
+      'content/npcs/npc1.json',
+      'content/rules/rule1.json',
+      'plugin.json',
+    ]))
+    const batchManifest = JSON.parse(batchMod.files['plugin.json']!) as { contributes: Record<string, string[]> }
+    expect(batchManifest.contributes.lorebooks).toContain('content/lorebooks/*.json')
+    expect(batchManifest.contributes.npcs).toContain('content/npcs/*.json')
+    expect(batchManifest.contributes.rules).toContain('content/rules/*.json')
+
+    const batchImport = buildBatchImportInjection({
+      lorebooks: [{ bookId: 'b1', doc: { name: 'B1', entries: [] } }],
+      characters: [{ id: 'c1', character_name: 'Elena' }, { id: 'c2', character_name: 'Elena' }],
+    }, existing)
+    expect(Object.keys(batchImport.files)).toEqual(expect.arrayContaining([
+      'content/lorebooks/b1.json',
+      'content/characters/elena.json',
+      'content/characters/elena-2.json',
+      'plugin.json',
+    ]))
   })
 
   it('computes layered scene flow layout and flags unreachable scenes', () => {

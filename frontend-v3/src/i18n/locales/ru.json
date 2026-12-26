@@ -6880,5 +6880,10 @@
   "pluginPostInstallBody": "«{name}» установлен, но ещё не включён. Вы можете включить его сейчас или сначала настроить.",
   "pluginEnableNow": "Включить сейчас",
   "pluginConfigureFirst": "Сначала настроить",
-  "pluginEnableLater": "Позже"
+  "pluginEnableLater": "Позже",
+  "pluginUpdateAll": "Обновить все",
+  "pluginAlreadyUpToDate": "«{name}» уже обновлён до последней версии",
+  "pluginStartFailed": "Не удалось запустить «{name}». Проверьте настройки и попробуйте снова.",
+  "creatorAddAllModules": "Добавить все",
+  "creatorImportAll": "Импортировать все"
 }

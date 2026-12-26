@@ -6880,5 +6880,10 @@
   "pluginPostInstallBody": "「{name}」をインストールしました（既定では無効です）。今すぐ有効化するか、先に設定を行えます。",
   "pluginEnableNow": "今すぐ有効化",
   "pluginConfigureFirst": "先に設定する",
-  "pluginEnableLater": "あとで"
+  "pluginEnableLater": "あとで",
+  "pluginUpdateAll": "すべて更新",
+  "pluginAlreadyUpToDate": "「{name}」はすでに最新です",
+  "pluginStartFailed": "「{name}」の起動に失敗しました。設定を確認して再試行してください。",
+  "creatorAddAllModules": "すべて追加",
+  "creatorImportAll": "すべてインポート"
 }

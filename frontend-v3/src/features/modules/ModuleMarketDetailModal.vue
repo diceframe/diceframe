@@ -106,8 +106,8 @@ const showLanguagePreview = computed(() => {
   const item = props.item
   if (!item || item.installable === false || item.needs_core_update || item.verification_error) return false
   const hasAdventure = item.content_profile === 'adventure-module' || (item.adventure_count ?? 0) > 0
-  return hasAdventure && Boolean(item.languages?.length)
-    && !item.languages?.some(language => normalizeLocale(language) === locale.value)
+  const langs = (item.languages || []).map(l => String(l || '').trim()).filter(Boolean)
+  return hasAdventure && langs.length > 0 && !langs.some(language => normalizeLocale(language) === locale.value)
 })
 const renderedReadme = computed(() => {
   if (!readmeText.value && showLanguagePreview.value) return ''
@@ -267,7 +267,7 @@ async function setRating(stars: number | null) {
       <ModuleMarketLanguagePreview v-if="showLanguagePreview" :key="item.id" :item="item" />
 
       <!-- Full Markdown README -->
-      <section v-if="renderedReadme || loadingHub" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-4 space-y-2">
+      <section v-if="renderedReadme || (loadingHub && !showLanguagePreview)" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-4 space-y-2">
         <div class="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
           <span>README</span>
           <span v-if="loadingHub" class="inline-flex items-center gap-1"><Loader2 class="h-3 w-3 animate-spin" />{{ t('loading') }}</span>

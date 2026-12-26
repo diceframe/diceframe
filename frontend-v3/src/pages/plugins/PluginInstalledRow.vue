@@ -53,6 +53,9 @@ const { t } = useAppLocale()
         <p v-if="updateInfo?.hasUpdate && updateInfo.needsCoreUpdate" class="text-[11px] text-[var(--warning)] mt-1">
           {{ t('pluginNeedsCoreUpdate', { version: updateInfo.minAppVersion || '' }) }}
         </p>
+        <p v-else-if="updateInfo?.hasUpdate && updateInfo.verificationError" class="text-[11px] text-[var(--warning)] mt-1">
+          {{ updateInfo.verificationError }}
+        </p>
         <div v-if="plugin.permissions?.length" class="flex flex-wrap gap-1 mt-1.5">
           <span v-for="perm in plugin.permissions" :key="perm" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[10px] font-mono text-[var(--text-muted)]">
             <Shield class="h-2.5 w-2.5" />{{ perm }}

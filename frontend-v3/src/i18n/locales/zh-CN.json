@@ -6880,5 +6880,10 @@
   "pluginPostInstallBody": "「{name}」已安装，但默认尚未启用。你可以立即启用，或先进入配置填写连接信息。",
   "pluginEnableNow": "立即启用",
   "pluginConfigureFirst": "先去配置",
-  "pluginEnableLater": "稍后"
+  "pluginEnableLater": "稍后",
+  "pluginUpdateAll": "全部更新",
+  "pluginAlreadyUpToDate": "「{name}」已是最新版本",
+  "pluginStartFailed": "「{name}」启动失败，请检查配置后重试",
+  "creatorAddAllModules": "全部添加",
+  "creatorImportAll": "全部导入"
 }

@@ -11,12 +11,14 @@ export interface HubDetailPayload {
   id: string
   name?: string
   version?: string
+  latest_version?: string
   installed?: boolean
   installed_version?: string
   installable?: boolean
   has_update?: boolean
   needs_core_update?: boolean
   min_app_version?: string
+  verification_error?: string
   plugin_type?: string
   category?: string
   description?: string
@@ -61,6 +63,16 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+
+const displayVersion = computed(() => props.item?.latest_version || props.item?.version || '-')
+const installDisabled = computed(() => Boolean(
+  !props.item
+  || props.busy === props.item.id
+  || props.item.installable === false
+  || props.item.needs_core_update
+  || props.item.verification_error
+  || props.item.security?.install_allowed === false,
+))
 
 const authorText = computed(() => {
   const a = props.item?.author
@@ -110,13 +122,13 @@ const distribution = computed(() => props.item?.rating_summary?.distribution || 
           <div class="min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-2">
               <strong class="text-sm font-bold text-[var(--text-primary)] truncate">{{ item.name || item.id }}</strong>
-              <span class="px-1.5 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono text-[10.5px]">v{{ item.version || '-' }}</span>
+              <span class="px-1.5 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono text-[10.5px]">v{{ displayVersion }}</span>
               <span
                 v-if="item.installed && item.has_update"
                 class="px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[var(--warning)] font-semibold text-[10.5px]"
               >
-                {{ item.installed_version && item.version && item.installed_version !== item.version
-                  ? `v${item.installed_version} → v${item.version}`
+                {{ item.installed_version && displayVersion !== '-' && item.installed_version !== displayVersion
+                  ? `v${item.installed_version} → v${displayVersion}`
                   : t('updateAvailable') }}
               </span>
               <span v-if="item.plugin_type || item.category" class="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] text-[10.5px]">
@@ -127,13 +139,16 @@ const distribution = computed(() => props.item?.rating_summary?.distribution || 
             <p v-if="item.needs_core_update" class="text-[11px] text-[var(--warning)]">
               {{ t('pluginNeedsCoreUpdate', { version: item.min_app_version || '' }) }}
             </p>
+            <p v-else-if="item.verification_error" class="text-[11px] text-[var(--warning)]">
+              {{ item.verification_error }}
+            </p>
           </div>
         </div>
         <DfButton
           v-if="!item.installed || item.has_update"
           size="sm"
           variant="primary"
-          :disabled="busy === item.id || item.installable === false || item.security?.install_allowed === false"
+          :disabled="installDisabled"
           :loading="busy === item.id"
           @click="emit('install', item)"
         >

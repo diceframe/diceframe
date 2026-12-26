@@ -4,12 +4,14 @@ export type PluginCategory = 'channel' | 'ruleset' | 'content' | 'tool' | 'theme
 export type PluginCategoryFilter = 'all' | Exclude<PluginCategory, 'other'>
 
 export interface PluginUpdateInfo {
+  isInstalled: boolean
   hasUpdate: boolean
   installedVersion: string
   latestVersion: string
   blockedReason: string
   needsCoreUpdate: boolean
   minAppVersion: string
+  verificationError: string
 }
 
 export function pluginTypeCategory(raw?: string): PluginCategory {
@@ -68,22 +70,26 @@ export function resolvePluginUpdate(
   installedPlugin?: PluginInfo | null,
 ): PluginUpdateInfo {
   const rec = (marketItem || {}) as Record<string, unknown>
+  const latestObj = rec.latest && typeof rec.latest === 'object' ? (rec.latest as Record<string, unknown>) : null
+  const useLatestRelease = Boolean(latestObj && latestObj.requires_approval !== true)
   const installedVersion = String(installedPlugin?.version || marketItem?.installed_version || '').trim()
-  const latestVersion = String(rec.latest_version || marketItem?.version || '').trim()
+  const latestVersion = String(
+    (useLatestRelease ? latestObj?.version : '') || marketItem?.version || '',
+  ).trim()
+  const latestCommitSha = String(
+    (useLatestRelease ? latestObj?.commit_sha : '') || rec.commit_sha || '',
+  ).trim()
   const isInstalled = Boolean(installedPlugin || marketItem?.installed)
 
   let hasUpdate = false
   if (isInstalled && marketItem) {
-    if (rec.update_available === true || rec.has_update === true) {
-      hasUpdate = true
-    } else if (latestVersion && installedVersion) {
+    if (latestVersion && installedVersion) {
       const cmp = comparePluginVersions(latestVersion, installedVersion)
       if (cmp > 0) {
         hasUpdate = true
       } else if (cmp === 0) {
-        const marketSha = String(rec.commit_sha || '').trim()
         const installedSha = String(rec.installed_commit_sha || '').trim()
-        if (marketSha && installedSha && marketSha !== installedSha) {
+        if (latestCommitSha && installedSha && latestCommitSha !== installedSha) {
           hasUpdate = true
         }
       }
@@ -93,17 +99,20 @@ export function resolvePluginUpdate(
   const minAppVersion = String(rec.min_app_version || '').trim()
   const needsCoreUpdate = Boolean(rec.needs_core_update)
   const verificationError = String(rec.verification_error || '').trim()
-  const blockedReason = rec.installable === false
-    ? (verificationError || (needsCoreUpdate ? minAppVersion || 'core_update' : String(rec.install_block_reason || 'blocked')))
-    : ''
+  const isUninstallable = rec.installable === false
+  const blockedReason = needsCoreUpdate
+    ? (minAppVersion || 'core_update')
+    : (verificationError || (isUninstallable ? 'unavailable' : ''))
 
   return {
+    isInstalled,
     hasUpdate,
     installedVersion,
     latestVersion,
     blockedReason,
     needsCoreUpdate,
     minAppVersion,
+    verificationError,
   }
 }
 

@@ -6880,5 +6880,10 @@
   "pluginPostInstallBody": "„{name}“ wurde installiert, ist aber noch nicht aktiviert. Du kannst es jetzt aktivieren oder zuerst konfigurieren.",
   "pluginEnableNow": "Jetzt aktivieren",
   "pluginConfigureFirst": "Zuerst konfigurieren",
-  "pluginEnableLater": "Später"
+  "pluginEnableLater": "Später",
+  "pluginUpdateAll": "Alle aktualisieren",
+  "pluginAlreadyUpToDate": "„{name}“ ist bereits auf dem neuesten Stand",
+  "pluginStartFailed": "„{name}“ konnte nicht gestartet werden. Prüfe die Konfiguration und versuche es erneut.",
+  "creatorAddAllModules": "Alle hinzufügen",
+  "creatorImportAll": "Alle importieren"
 }

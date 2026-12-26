@@ -29,7 +29,7 @@ const {
   configModal, localInstallOpen, localFile, localOverwrite, toolArgs, toolResult, pluginTaskRunning,
   pluginTypeLabel, pluginUpdates, updatableCount, updatablePlugins, filteredInstalled, filteredMarket,
   loadAll, restartPlugin, clearPluginCardCache, importAllPluginContent, rescanAll, openDocs, openConfig,
-  updatePlugin, updateAllPlugins, submitLocalInstall, openHubDetail, rateHubItem, likeHubItem,
+  updatePlugin, updateAllPlugins, submitLocalInstall, openHubDetail, closeHubDetail, rateHubItem, likeHubItem,
   importPluginContentItem, runPluginTool, refreshTunnelStatus, togglePlugin, installItem,
   enablePostInstallPlugin, configurePostInstallPlugin, openUninstallModal, confirmUninstallPlugin,
 } = usePluginsPage()
@@ -109,7 +109,7 @@ const {
             @click="updateAllPlugins"
           >
             <CloudDownload class="h-3.5 w-3.5" />
-            <span>{{ t('modUpdateAll') }} ({{ updatablePlugins.length }})</span>
+            <span>{{ t('pluginUpdateAll') }} ({{ updatablePlugins.length }})</span>
           </DfButton>
         </div>
         <p v-if="!filteredInstalled.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-12 text-center text-xs text-[var(--text-muted)]">{{ t('noPluginsAvailable') }}</p>
@@ -248,7 +248,7 @@ const {
       :loading="hubDetailLoading"
       :busy="hubDetailBusy && hubDetailModal ? String(hubDetailModal.id || '') : busyId"
       :plugin-type-label="pluginTypeLabel"
-      @close="hubDetailModal = null"
+      @close="closeHubDetail"
       @install="installItem"
       @rate="rateHubItem"
       @toggle-like="likeHubItem"

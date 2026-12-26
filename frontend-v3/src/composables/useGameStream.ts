@@ -143,6 +143,8 @@ export function useGameStream(options: UseGameStreamOptions) {
       eventCursor.value = ''
       accessClosed.value = false
       needsRoomPassword.value = false
+      disconnected.value = false
+      retryCount = 0
       clearLiveNarration()
     }
     if (accessClosed.value) return

@@ -55,7 +55,6 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--player-color, var(--accent)) 72%, transparent);
 }
 
-
 .df-player-name-pill {
   border-radius: 6px;
   padding: 1px 7px;
