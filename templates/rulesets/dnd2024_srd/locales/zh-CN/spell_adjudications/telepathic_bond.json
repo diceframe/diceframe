@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "telepathic_bond"
+  },
+  "fields": {
+    "hint": "施法已结算：你声明的每名自愿生物在 1 小时内心灵相连——玩家成员可直接互传讯息；非玩家成员由你扮演；有成员离开同一位面时关闭链接；不能以任何语言沟通的生物不受影响。"
+  }
+}

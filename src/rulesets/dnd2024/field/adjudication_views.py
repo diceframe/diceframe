@@ -14,6 +14,7 @@ from typing import Any
 
 from ..spells.adjudications import adjudication_entry
 from .adjudications import RESOLVE_INTENT_TYPE, viewer_actor_id
+from .communications import comms_view
 from .facts import scene_facts_view
 
 
@@ -96,12 +97,16 @@ def adjudications_view(
 def attach_gameplay_views(
     view: dict[str, Any], state: Mapping[str, Any] | None, bundle: Any,
     spells: Any, *, viewer_id: str = "", viewer_is_gm: bool = False,
+    instance: Any = None,
 ) -> None:
-    """Attach the scene facts and adjudication projections to a view."""
+    """Attach the scene facts, adjudication and communication projections."""
 
     view["scene_facts"] = scene_facts_view(state, viewer_is_gm=viewer_is_gm)
     view["adjudications"] = adjudications_view(
         state, bundle, spells, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
+    )
+    view["communications"] = comms_view(
+        state, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm, instance=instance,
     )
 
 

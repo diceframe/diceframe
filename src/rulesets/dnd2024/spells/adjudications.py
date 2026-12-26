@@ -50,6 +50,12 @@ _LIGHT_VALUE_FIELDS = frozenset({
 })
 _AMBIENT_VALUE_FIELDS = frozenset({"level", "visibility", "duration_from"})
 _LONG_VALUE_FIELDS = frozenset({"detail", "duration_from", "visibility"})
+#: Communication entries carry one ``comm_link`` part instead of facts/text.
+COMM_CHANNELS = frozenset({"sending", "bond"})
+_COMM_PART_FIELDS = frozenset({
+    "kind", "channel", "max_words", "block_minutes", "max_targets",
+    "duration_from",
+})
 
 
 class AdjudicationConfigError(ValueError):
@@ -179,6 +185,54 @@ def _validate_auto_fact(part: Any, spell_id: str, *, required: bool, path: str) 
         _validate_long_value(value, f"{path}.value")
 
 
+def _validate_comm_part(part: Any, path: str) -> None:
+    """Validate the single ``comm_link`` part of a communication spell."""
+
+    row = _closed(part, _COMM_PART_FIELDS, path)
+    channel = row.get("channel")
+    if channel not in COMM_CHANNELS:
+        raise AdjudicationConfigError(
+            f"{path}.channel must be one of {sorted(COMM_CHANNELS)}"
+        )
+    if channel == "sending":
+        if "duration_from" in row:
+            raise AdjudicationConfigError(
+                f"{path}.duration_from is not allowed for a sending entry"
+            )
+        words = row.get("max_words")
+        if isinstance(words, bool) or not isinstance(words, int) or not 1 <= words <= 100:
+            raise AdjudicationConfigError(
+                f"{path}.max_words must be an integer between 1 and 100"
+            )
+        block = row.get("block_minutes")
+        if isinstance(block, bool) or not isinstance(block, int) or not 1 <= block <= 1440:
+            raise AdjudicationConfigError(
+                f"{path}.block_minutes must be an integer between 1 and 1440"
+            )
+        return
+    if "max_words" in row or "block_minutes" in row:
+        raise AdjudicationConfigError(
+            f"{path}.max_words / block_minutes are not allowed for a bond entry"
+        )
+    targets = row.get("max_targets")
+    if isinstance(targets, bool) or not isinstance(targets, int) or not 1 <= targets <= MAX_TARGETS:
+        raise AdjudicationConfigError(
+            f"{path}.max_targets must be an integer between 1 and {MAX_TARGETS}"
+        )
+    _duration_from(row, path)
+
+
+def comm_part(entry: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The communication part of an adjudication entry, or ``None``."""
+
+    if not isinstance(entry, Mapping):
+        return None
+    for part in entry.get("parts") or ():
+        if isinstance(part, Mapping) and part.get("kind") == "comm_link":
+            return dict(part)
+    return None
+
+
 def validate_adjudication_entry(entry: Mapping[str, Any], spell_ids: set[str] | frozenset[str]) -> None:
     """Validate one declaration against the 339-spell catalog ids."""
 
@@ -232,6 +286,7 @@ def validate_adjudication_entry(entry: Mapping[str, Any], spell_ids: set[str] | 
             f"parts must be an array of 1 to {MAX_PARTS} entries"
         )
     gm_text_count = 0
+    comm_count = 0
     for index, part in enumerate(parts):
         path = f"parts[{index}]"
         if not isinstance(part, Mapping):
@@ -244,11 +299,27 @@ def validate_adjudication_entry(entry: Mapping[str, Any], spell_ids: set[str] | 
         if part_kind == "auto_fact":
             _validate_auto_fact(part, spell_id, required=required, path=path)
             continue
+        if part_kind == "comm_link":
+            _validate_comm_part(part, path)
+            comm_count += 1
+            continue
         raise AdjudicationConfigError(
-            f"{path}.kind must be 'auto_fact' or 'gm_text'"
+            f"{path}.kind must be 'auto_fact', 'gm_text' or 'comm_link'"
         )
     if gm_text_count > 1:
         raise AdjudicationConfigError("at most one gm_text part is allowed")
+    if comm_count:
+        if comm_count > 1 or len(parts) != 1:
+            raise AdjudicationConfigError(
+                "a communication entry carries exactly one comm_link part and no other parts"
+            )
+        comm = comm_part({"parts": parts}) or {}
+        if comm.get("channel") == "bond":
+            max_targets = int(parts[0].get("max_targets") or 0)
+            if max_targets > maximum:
+                raise AdjudicationConfigError(
+                    "comm_link.max_targets must not exceed targets.max"
+                )
 
 
 def _catalog_ids(bundle: Any) -> set[str]:
@@ -322,6 +393,7 @@ __all__ = [
     "TARGET_KINDS",
     "VISIBILITIES",
     "adjudication_entry",
+    "comm_part",
     "spell_adjudication_ids",
     "validate_adjudication_entities",
     "validate_adjudication_entry",

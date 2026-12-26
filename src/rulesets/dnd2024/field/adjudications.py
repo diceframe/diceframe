@@ -25,6 +25,7 @@ from src.rulesets.events import EventBatchError
 from ..combat.primitives import CombatIntentError
 from ..spells.casting import spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
+from .communications import comm_cast_events, validate_comm_cast
 from .expiry import minutes_for_narrative, narrative_is_permanent
 from .facts_schema import DEFAULT_SCENE_ID
 from .refs import DeclarationRefError, validate_declaration_refs
@@ -210,6 +211,7 @@ def validate_adjudication_cast(
     """Validate a cast for an adjudication spell before any state changes."""
 
     _declarations(entry, intent)
+    validate_comm_cast(entry, intent)
     if has_gm_text(entry) and pending_count(state) >= MAX_PENDING:
         raise AdjudicationRefusal(
             "adjudications_full",
@@ -328,18 +330,39 @@ def adjudication_effect_events(
     *, actor_id: str, spell_ref: str, spell: Mapping[str, Any],
     entry: Mapping[str, Any], slot_level: int, target_ids: list[str],
     adjudication_id: str, now_minute: int, clock_offset_minutes: int,
-    scene_id: str | None = None,
+    scene_id: str | None = None, rng: Any = None,
 ) -> list[dict[str, Any]]:
     """The auto-fact events followed by the optional GM free-text request."""
 
     spell_id = spell_ref.removeprefix("spell:")
     declarations = cast_declarations(entry, intent)
+    state = engine.read_state(instance)
     if scene_id is None:
-        scene_id = active_scene_id(engine.read_state(instance))
+        scene_id = active_scene_id(state)
     events: list[dict[str, Any]] = []
     auto_summary: list[dict[str, Any]] = []
     for index, part in enumerate(entry.get("parts") or ()):
-        if not isinstance(part, Mapping) or part.get("kind") != "auto_fact":
+        if not isinstance(part, Mapping):
+            continue
+        part_kind = str(part.get("kind") or "")
+        if part_kind == "comm_link":
+            duration_minutes: int | None = None
+            if str(part.get("channel") or "") == "bond":
+                duration_minutes = minutes_for_narrative(dict(spell))
+                if duration_minutes is None:
+                    raise CombatIntentError(
+                        "telepathic bond has no world-clock duration"
+                    )
+            events.extend(comm_cast_events(
+                instance, state, intent,
+                actor_id=actor_id, spell_ref=spell_ref, entry=entry,
+                declarations=[dict(item) for item in declarations],
+                adjudication_id=adjudication_id,
+                at_minute=now_minute + int(clock_offset_minutes),
+                rng=rng, duration_minutes=duration_minutes,
+            ))
+            continue
+        if part_kind != "auto_fact":
             continue
         slot = str(part.get("slot") or "")
         target = str(part.get("target") or "")
@@ -443,7 +466,7 @@ def adjudication_cast_events(
     engine: Any, instance: Any, combat: Mapping[str, Any], intent: Mapping[str, Any],
     *, spell_ref: str, spell: Mapping[str, Any], entry: Mapping[str, Any],
     slot_level: int, target_ids: list[str], clock_offset_minutes: int,
-    actor_id: str, adjudication_id: str,
+    actor_id: str, adjudication_id: str, rng: Any = None,
 ) -> list[dict[str, Any]]:
     """Settle one adjudication cast: cost, concentration, cast, auto facts, request."""
 
@@ -501,6 +524,7 @@ def adjudication_cast_events(
         slot_level=int(slot_level), target_ids=list(target_ids),
         adjudication_id=adjudication_id,
         now_minute=now_minute, clock_offset_minutes=int(clock_offset_minutes),
+        rng=rng,
     ))
     return events
 

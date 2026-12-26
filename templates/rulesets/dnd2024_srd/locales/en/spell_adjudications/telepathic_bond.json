@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "telepathic_bond"
+  },
+  "fields": {
+    "hint": "The cast is already paid. Every willing creature you declared is linked for 1 hour: player members message each other directly in their own panels; play any non-PC member yourself. Close the link if a member leaves your plane; creatures that cannot communicate in any language are not affected."
+  }
+}

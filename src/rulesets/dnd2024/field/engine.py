@@ -68,6 +68,12 @@ from .adjudications import (
     validate_adjudication_resolve,
 )
 from .availability import field_available_intents
+from .communications import (
+    COMM_INTENT_TYPES,
+    CommRefusal,
+    comm_intent_events,
+    validate_comm_intent,
+)
 from .eligibility import field_action_eligible
 from .expiry import (
     field_expiry_events,
@@ -307,6 +313,13 @@ class Dnd2024FieldMixin:
             except CombatIntentError as exc:
                 return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
             return {"ok": True}
+        if isinstance(intent, dict) and str(intent.get("type") or "") in COMM_INTENT_TYPES:
+            state = self.read_state(instance)
+            try:
+                validate_comm_intent(instance, state, intent)
+            except CommRefusal as exc:
+                return {"ok": False, "code": exc.code, "error": exc.message}
+            return {"ok": True}
         state = self.read_state(instance)
         if self._field_combat_active(state):
             try:
@@ -384,6 +397,61 @@ class Dnd2024FieldMixin:
             "time_cost_seconds": None,
         }
 
+    def _resolve_comm_intent(
+        self, instance: Any, intent: dict[str, Any], rng: Any,
+    ) -> dict[str, Any]:
+        intent_id = str(intent.get("intent_id") or "")
+        prior = next(
+            (
+                item for item in ruleset_runtime.event_ledger(instance)
+                if item.get("intent_id") == intent_id
+            ),
+            None,
+        )
+        if prior is not None:
+            expected = intent.get("expected_version")
+            if (
+                isinstance(expected, bool) or not isinstance(expected, int)
+                or str(prior.get("batch_id") or "") != stable_batch_id(intent, expected)
+            ):
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": t("rulesets.dnd2024.combat.engine.intent_id_conflict"),
+                }
+            return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
+        validation = self.validate_intent(instance, intent)
+        if not validation["ok"]:
+            return validation
+        state = self.initialize_state(instance)
+        resolved = comm_intent_events(
+            instance, state, intent,
+            at_minute=int(self._logical_minutes(instance)), rng=rng,
+        )
+        events: list[dict[str, Any]] = [{
+            "type": "intent.submitted",
+            "intent_type": str(intent.get("type") or ""),
+            "actor_id": str(intent.get("actor_id") or ""),
+            "submitted_by": str(intent.get("submitted_by") or ""),
+            "context": "field",
+        }, *resolved]
+        expected = int(intent["expected_version"])
+        batch = {
+            "batch_id": stable_batch_id(intent, expected),
+            "intent_id": intent_id,
+            "intent_type": str(intent.get("type") or ""),
+            "expected_version": expected,
+            "result_version": expected + 1,
+            "events": events,
+            "source_ref": "srd-5.2.1:communication-links",
+        }
+        return {
+            "ok": True,
+            "event_batch": batch,
+            "pending_decision": None,
+            "time_cost_seconds": None,
+        }
+
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
@@ -394,6 +462,8 @@ class Dnd2024FieldMixin:
             return self._resolve_adjudication_intent(instance, intent)
         if isinstance(intent, dict) and str(intent.get("type") or "") in SCENE_INTENT_TYPES:
             return self._resolve_field_intent(instance, intent, rng)
+        if isinstance(intent, dict) and str(intent.get("type") or "") in COMM_INTENT_TYPES:
+            return self._resolve_comm_intent(instance, intent, rng)
         state = self.read_state(instance)
         if self._field_combat_active(state):
             return super().resolve_intent(instance, intent, rng)
@@ -643,6 +713,8 @@ class Dnd2024FieldMixin:
                 )
             except AdjudicationRefusal as exc:
                 raise _FieldRefusal(exc.code, exc.message) from None
+            except CommRefusal as exc:
+                raise _FieldRefusal(exc.code, exc.message) from None
             if (
                 bool(spell.get("concentration"))
                 and minutes_for_narrative(spell) is None
@@ -786,6 +858,7 @@ class Dnd2024FieldMixin:
                     adjudication_id=adjudication_id_for(
                         str(intent.get("intent_id") or ""), spell_ref,
                     ),
+                    rng=rng,
                 ))
             elif revive_definition(spell_ref) is not None:
                 events.extend(self._field_revive_events(instance, combat, normalized))

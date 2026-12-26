@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "sending"
+  },
+  "fields": {
+    "hint": "The cast is already paid. A player target receives the message directly and may reply or block you for 8 hours; play a non-PC target's reply yourself. Mark a target on another plane so the 5% failure roll applies; 25 words is a helper, not enforced."
+  }
+}

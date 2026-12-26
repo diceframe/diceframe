@@ -11,7 +11,9 @@ import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGamepl
 import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from '../combat/ItemSpellSelect.vue'
 import FieldAdjudications from './FieldAdjudications.vue'
+import FieldCommsPanel from './FieldCommsPanel.vue'
 import FieldSpellText from './FieldSpellText.vue'
+import type { RulesetCommunications } from './commContract'
 import {
   intentId,
   itemActivationPayload,
@@ -50,6 +52,7 @@ const actorRef = computed(() => (
 
 const actions = ref<RulesetCombatAction[]>([])
 const adjudications = ref<RulesetAdjudication[]>([])
+const communications = ref<RulesetCommunications | null>(null)
 const version = ref(0)
 const mode = ref<FieldMode>('spell')
 const busy = ref(false)
@@ -77,6 +80,14 @@ const itemAction = computed(() => actions.value.find(a => a.type === 'activate_i
 const capabilityRows = computed(() => actions.value.filter(a => a.type === 'class_capability'))
 
 const spellRows = computed<RulesetCombatSpell[]>(() => spellAction.value?.spells || [])
+const hasSending = computed(() => spellRows.value.some(row => row.spell_ref === 'spell:sending'))
+const hasBond = computed(() => spellRows.value.some(row => row.spell_ref === 'spell:telepathic_bond'))
+const showComms = computed(() => Boolean(communications.value && (
+  hasSending.value
+  || hasBond.value
+  || communications.value.messages.length
+  || communications.value.links.length
+)))
 const itemRows = computed(() => itemAction.value?.items || [])
 const targets = computed(() => (
   spellAction.value?.targets || itemAction.value?.targets || capabilityRows.value[0]?.targets || []
@@ -113,6 +124,9 @@ async function load(): Promise<void> {
     adjudications.value = Array.isArray(gp.adjudications)
       ? (gp.adjudications as unknown as RulesetAdjudication[])
       : []
+    communications.value = gp.communications && typeof gp.communications === 'object'
+      ? (gp.communications as unknown as RulesetCommunications)
+      : null
     if (!spellRows.value.some(s => s.spell_ref === spellRef.value)) {
       spellRef.value = spellRows.value[0]?.spell_ref || ''
     }
@@ -429,6 +443,17 @@ function submitCapability(): void {
       :is-gm="isGm"
       :busy="busy"
       @resolve="resolveAdjudication"
+    />
+
+    <FieldCommsPanel
+      v-if="showComms"
+      :communications="communications"
+      :player-actor="actorRef"
+      :has-sending="hasSending"
+      :has-bond="hasBond"
+      :is-gm="isGm"
+      :busy="busy"
+      @submit="submit"
     />
   </section>
 </template>
