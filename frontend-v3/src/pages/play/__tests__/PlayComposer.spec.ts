@@ -55,6 +55,41 @@ describe('PlayComposer combat submission', () => {
     wrapper.unmount()
   })
 
+  it('clears the draft after success even when the round advanced during submission', async () => {
+    let resolveSubmit!: (value: { ok: boolean }) => void
+    const handler = vi.fn()
+      .mockImplementationOnce(() => new Promise<{ ok: boolean }>((resolve) => { resolveSubmit = resolve }))
+    const wrapper = mountComposer(handler)
+    const textarea = wrapper.find('textarea')
+    await textarea.setValue('Open the gate')
+    const send = wrapper.findAll('button').find(btn => btn.text().includes(i18n.global.t('send')))
+    await send!.trigger('click')
+    await nextTick()
+
+    await wrapper.setProps({ roundNumber: 3 })
+    await flushPromises()
+    resolveSubmit({ ok: true })
+    await flushPromises()
+
+    expect(textarea.element.value).toBe('')
+    expect(localStorage.getItem('df_v3_action_draft_g-1:run-1:u-1')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('clears the draft after success when the submitted text had surrounding whitespace', async () => {
+    const handler = vi.fn(async () => ({ ok: true }))
+    const wrapper = mountComposer(handler)
+    const textarea = wrapper.find('textarea')
+    await textarea.setValue('  Look around\n')
+    const send = wrapper.findAll('button').find(btn => btn.text().includes(i18n.global.t('send')))
+    await send!.trigger('click')
+    await flushPromises()
+
+    expect(handler).toHaveBeenCalledWith('Look around')
+    expect(textarea.element.value).toBe('')
+    wrapper.unmount()
+  })
+
   it('keeps the draft while busy or after failure and clears it only after success', async () => {
     let resolveFirst!: (value: { ok: boolean; message?: string; code?: string }) => void
     const handler = vi.fn()

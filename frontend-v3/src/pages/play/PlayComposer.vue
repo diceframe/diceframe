@@ -199,11 +199,16 @@ function clearDraftAndRecovery() {
   draft.value = ''; selectedSkill.value = ''; clearRecovery(); removeDraftStorage(recoveryIdentity.value)
 }
 function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
-  const same = composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)
+  const current = recoveryIdentity.value
+  const sameSeat = current.gameKey === submittedIdentity.gameKey
+    && current.runId === submittedIdentity.runId
+    && current.actorId === submittedIdentity.actorId
   clearActionRecovery(submittedIdentity); removeDraftStorage(submittedIdentity)
-  if (!same) return
+  if (!sameSeat) return
   dismissFirstTurnTip()
-  if (draft.value === submittedText) clearDraftAndRecovery()
+  // Match on trimmed text so trailing spaces/newlines from voice input or pasted text
+  // still clear the draft; leave untouched text alone if the user edited it meanwhile.
+  if (draft.value.trim() === submittedText) clearDraftAndRecovery()
   else saveRecovery(draft.value, recovery.value)
 }
 function settleSubmittedFailure(submittedIdentity: ActionRecoveryIdentity, submittedText: string, record: ActionRecoveryRecord) {
