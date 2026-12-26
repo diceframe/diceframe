@@ -1032,3 +1032,238 @@ def test_host_downgrade_resets_and_rejects_incompatible_bundle(tmp_path: Path) -
     downgraded.rollback()
     assert downgraded.status()["active_id"] == "builtin"
     assert downgraded.resolve_active_dir() == builtin_v3
+
+
+def _write_builtin_version(builtin_dir: Path, version: str, *, title: str | None = None) -> None:
+    builtin_dir.mkdir(parents=True, exist_ok=True)
+    (builtin_dir / "index.html").write_text(
+        f"<title>{title or f'Builtin {version}'}</title>", encoding="utf-8",
+    )
+    (builtin_dir / "ui-manifest.json").write_text(
+        json.dumps({
+            "id": "builtin",
+            "version": version,
+            "api_contract_version": UI_API_CONTRACT_VERSION,
+            "source": "builtin",
+        }, indent=2),
+        encoding="utf-8",
+    )
+
+
+def test_same_app_version_builtin_upgrade_resets_older_clean_external_bundle(tmp_path: Path) -> None:
+    builtin_v3 = tmp_path / "static-v3"
+    data_dir = tmp_path / "data"
+    _write_builtin_version(builtin_v3, "3.3.0")
+
+    before = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    before.install_zip(_make_bundle_zip("ui-3.3.1", "3.3.1", index_html="<title>External 3.3.1</title>"))
+    assert before.status()["active_id"] == "ui-3.3.1"
+
+    # Rebuilding static-v3 to 3.3.2 without bumping app_version must switch back to builtin.
+    _write_builtin_version(builtin_v3, "3.3.2")
+    rebuilt = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    assert rebuilt.reconcile_app_version() == "reset_to_builtin"
+    status = rebuilt.status()
+    assert status["active_id"] == "builtin"
+    assert status["previous_id"] == "builtin"
+    assert "Builtin 3.3.2" in (rebuilt.resolve_active_dir() / "index.html").read_text(encoding="utf-8")
+    assert not (data_dir / "ui_bundles" / "ui-3.3.1").exists()
+
+    # Subsequent same-version restarts keep an explicit manual choice.
+    restart = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    assert restart.reconcile_app_version() == "unchanged"
+    restart.install_zip(_make_bundle_zip("ui-3.3.1", "3.3.1", index_html="<title>Manual 3.3.1</title>"))
+    again = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    assert again.reconcile_app_version() == "unchanged"
+    assert again.status()["active_id"] == "ui-3.3.1"
+
+
+def test_same_app_version_builtin_upgrade_preserves_modified_and_newer_bundles(tmp_path: Path) -> None:
+    # 1. Locally modified older external bundle is preserved in previous_id instead of deleted.
+    builtin_a = tmp_path / "a" / "static-v3"
+    data_a = tmp_path / "a" / "data"
+    _write_builtin_version(builtin_a, "3.3.0")
+    mgr_a = UiBundleManager(data_a, builtin_a, app_version="5.0.6")
+    mgr_a.install_zip(_make_bundle_zip("ui-3.3.1", "3.3.1", index_html="<title>External 3.3.1</title>"))
+    (mgr_a.resolve_active_dir() / "index.html").write_text("<title>My Edited 3.3.1</title>", encoding="utf-8")
+
+    _write_builtin_version(builtin_a, "3.3.2")
+    rebuilt_a = UiBundleManager(data_a, builtin_a, app_version="5.0.6")
+    assert rebuilt_a.reconcile_app_version() == "reset_to_builtin"
+    assert rebuilt_a.status()["active_id"] == "builtin"
+    assert rebuilt_a.status()["previous_id"] == "ui-3.3.1"
+    assert (data_a / "ui_bundles" / "ui-3.3.1" / "index.html").read_text(encoding="utf-8") == "<title>My Edited 3.3.1</title>"
+
+    # 2. Newer external bundle is kept and never downgraded when builtin advances to an older version.
+    builtin_b = tmp_path / "b" / "static-v3"
+    data_b = tmp_path / "b" / "data"
+    _write_builtin_version(builtin_b, "3.3.0")
+    mgr_b = UiBundleManager(data_b, builtin_b, app_version="5.0.6")
+    mgr_b.install_zip(_make_bundle_zip("ui-3.4.0", "3.4.0", index_html="<title>External 3.4.0</title>"))
+
+    _write_builtin_version(builtin_b, "3.3.2")
+    rebuilt_b = UiBundleManager(data_b, builtin_b, app_version="5.0.6")
+    assert rebuilt_b.reconcile_app_version() == "kept_external"
+    assert rebuilt_b.status()["active_id"] == "ui-3.4.0"
+    restart_b = UiBundleManager(data_b, builtin_b, app_version="5.0.6")
+    assert restart_b.reconcile_app_version() == "unchanged"
+    assert restart_b.status()["active_id"] == "ui-3.4.0"
+
+
+def test_legacy_pointer_without_builtin_version_resets_only_clean_stale_official(tmp_path: Path) -> None:
+    # Clean stale official bundle with legacy active.json (no builtin_version) resets to builtin.
+    builtin_a = tmp_path / "a" / "static-v3"
+    data_a = tmp_path / "a" / "data"
+    _write_builtin_version(builtin_a, "3.3.0")
+    mgr_a = UiBundleManager(data_a, builtin_a, app_version="5.0.6")
+    mgr_a.install_zip(_make_bundle_zip("ui-3.3.1", "3.3.1", index_html="<title>External 3.3.1</title>"))
+    pointer_a = data_a / "ui_bundles" / "active.json"
+    raw_a = json.loads(pointer_a.read_text(encoding="utf-8"))
+    raw_a.pop("builtin_version", None)
+    pointer_a.write_text(json.dumps(raw_a), encoding="utf-8")
+
+    _write_builtin_version(builtin_a, "3.3.2")
+    upgraded_a = UiBundleManager(data_a, builtin_a, app_version="5.0.6")
+    assert upgraded_a.reconcile_app_version() == "reset_to_builtin"
+    assert upgraded_a.status()["active_id"] == "builtin"
+    assert upgraded_a.status()["previous_id"] == "ui-3.3.1"
+    assert upgraded_a.rollback()["active_id"] == "ui-3.3.1"
+    assert json.loads(pointer_a.read_text(encoding="utf-8"))["builtin_version"] == "3.3.2"
+
+    # Dirty bundle under legacy pointer without builtin_version is not silently overwritten.
+    builtin_b = tmp_path / "b" / "static-v3"
+    data_b = tmp_path / "b" / "data"
+    _write_builtin_version(builtin_b, "3.3.0")
+    mgr_b = UiBundleManager(data_b, builtin_b, app_version="5.0.6")
+    mgr_b.install_zip(_make_bundle_zip("ui-3.3.1", "3.3.1", index_html="<title>External 3.3.1</title>"))
+    (mgr_b.resolve_active_dir() / "index.html").write_text("<title>Local Mod</title>", encoding="utf-8")
+    pointer_b = data_b / "ui_bundles" / "active.json"
+    raw_b = json.loads(pointer_b.read_text(encoding="utf-8"))
+    raw_b.pop("builtin_version", None)
+    pointer_b.write_text(json.dumps(raw_b), encoding="utf-8")
+
+    _write_builtin_version(builtin_b, "3.3.2")
+    upgraded_b = UiBundleManager(data_b, builtin_b, app_version="5.0.6")
+    assert upgraded_b.reconcile_app_version() == "unchanged"
+    assert upgraded_b.status()["active_id"] == "ui-3.3.1"
+    # Backfilling builtin_version ensures a subsequent built-in advance is detected.
+    assert json.loads(pointer_b.read_text(encoding="utf-8"))["builtin_version"] == "3.3.2"
+
+    _write_builtin_version(builtin_b, "3.3.3")
+    next_b = UiBundleManager(data_b, builtin_b, app_version="5.0.6")
+    assert next_b.reconcile_app_version() == "reset_to_builtin"
+    assert next_b.status()["active_id"] == "builtin"
+    assert next_b.status()["previous_id"] == "ui-3.3.1"
+    assert (data_b / "ui_bundles" / "ui-3.3.1" / "index.html").read_text(encoding="utf-8") == "<title>Local Mod</title>"
+
+
+def test_reconcile_uses_semver_ordering_for_prerelease_ui_versions(tmp_path: Path) -> None:
+    builtin_v3 = tmp_path / "static-v3"
+    data_dir = tmp_path / "data"
+    _write_builtin_version(builtin_v3, "3.3.2-beta.1")
+
+    mgr = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    mgr.install_zip(_make_bundle_zip("ui-3.3.2-beta.2", "3.3.2-beta.2", index_html="<title>Beta 2</title>"))
+    assert mgr.status()["active_id"] == "ui-3.3.2-beta.2"
+
+    # Promoting built-in from 3.3.2-beta.1 to stable 3.3.2 must supersede 3.3.2-beta.2.
+    _write_builtin_version(builtin_v3, "3.3.2")
+    stable = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    assert stable.reconcile_app_version() == "reset_to_builtin"
+    assert stable.status()["active_id"] == "builtin"
+    assert not (data_dir / "ui_bundles" / "ui-3.3.2-beta.2").exists()
+
+
+@pytest.fixture
+def startup_ui(tmp_path: Path) -> UiBundleManager:
+    manager = UiBundleManager(tmp_path / "data", tmp_path / "static-v3", app_version="5.0.6")
+    _write_builtin_version(manager.builtin_dir, "3.3.0")
+    manager.install_zip(_make_bundle_zip("ui-old", "3.3.1"))
+    _write_builtin_version(manager.builtin_dir, "3.3.2")
+    return manager
+
+
+def _legacy_pointer(manager: UiBundleManager) -> None:
+    path = manager.bundles_root / "active.json"
+    data = json.loads(path.read_text())
+    del data["builtin_version"]
+    path.write_text(json.dumps(data))
+
+
+@pytest.mark.parametrize("host", ["5.0.6", "5.0.7"])
+def test_legacy_manual_rollback_keeps_both_slots(startup_ui: UiBundleManager, host: str) -> None:
+    m = startup_ui
+    m.install_zip(_make_bundle_zip("ui-new", "3.4.0"))
+    m.rollback()
+    _legacy_pointer(m)
+    m = UiBundleManager(m.bundles_root.parent, m.builtin_dir, app_version=host)
+    assert m.reconcile_app_version() == "unchanged"
+    assert m.status()["active_id"] == "ui-old"
+    assert m.rollback()["active_id"] == "ui-new"
+
+
+@pytest.mark.parametrize("failure", ["missing", "contract", "version", "host", "empty"])
+def test_unusable_builtin_defers_switch_until_repaired(startup_ui: UiBundleManager, failure: str) -> None:
+    m = startup_ui
+    path = m.builtin_dir / "ui-manifest.json"
+    manifest = json.loads(path.read_text())
+    if failure == "missing":
+        (m.builtin_dir / "index.html").unlink()
+    elif failure == "empty":
+        (m.builtin_dir / "index.html").write_bytes(b"")
+    elif failure == "contract":
+        manifest["api_contract_version"] = UI_API_CONTRACT_VERSION + 1
+    elif failure == "host":
+        manifest["min_app_version"] = "9.0.0"
+    else:
+        manifest["version"] = "9.bad"
+    path.write_text(json.dumps(manifest))
+    assert m.reconcile_app_version() == "unchanged"
+    assert m.resolve_active_dir().name == "ui-old"
+    _write_builtin_version(m.builtin_dir, "3.3.2")
+    assert m.reconcile_app_version() == "reset_to_builtin"
+
+
+@pytest.mark.parametrize("failure", ["hash", "replace", "backfill", "read"])
+def test_startup_io_failure_keeps_working_bundle(
+    startup_ui: UiBundleManager, failure: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    m = startup_ui
+    path = m.bundles_root / "active.json"
+    if failure in {"hash", "backfill"}:
+        _legacy_pointer(m)
+    if failure == "backfill":
+        _write_builtin_version(m.builtin_dir, "3.3.0")
+    before = path.read_bytes()
+
+    def locked(*args, **kwargs):
+        raise PermissionError("busy")
+
+    with monkeypatch.context() as patch:
+        if failure == "hash":
+            patch.setattr("src.webui.services.ui_bundles._sha256_file", locked)
+        elif failure == "read":
+            patch.setattr(Path, "read_text", locked)
+        else:
+            patch.setattr(Path, "replace", locked)
+        assert m.reconcile_app_version() == "unchanged"
+    assert path.read_bytes() == before
+    assert m.resolve_active_dir().name == "ui-old"
+    assert not list(m.bundles_root.glob("*.tmp"))
+
+
+def test_ui_build_metadata_does_not_affect_precedence(startup_ui: UiBundleManager) -> None:
+    m = startup_ui
+    _write_builtin_version(m.builtin_dir, "3.3.2+build.5")
+    assert m.reconcile_app_version() == "reset_to_builtin"
+    m.install_zip(_make_bundle_zip("equal", "3.3.3+build.1"))
+    _write_builtin_version(m.builtin_dir, "3.3.3")
+    assert m.reconcile_app_version() == "kept_external"
+
+
+def test_unknown_external_version_is_preserved(startup_ui: UiBundleManager) -> None:
+    m = startup_ui
+    m.install_zip(_make_bundle_zip("local", "unknown"))
+    _write_builtin_version(m.builtin_dir, "3.3.3")
+    assert m.reconcile_app_version() == "unchanged"
+    assert m.resolve_active_dir().name == "local"
