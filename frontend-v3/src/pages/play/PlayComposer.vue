@@ -28,7 +28,7 @@ import {
   type ActionRecoveryRecord,
 } from '@/features/play/recovery/useActionRecovery'
 import PlayPreviewBanner from './PlayPreviewBanner.vue'
-import { composerDraftKey, composerIdentityKey } from './composerDraft'
+import { composerDraftKey } from './composerDraft'
 import PartyCommandPopover from '@/features/play/PartyCommandPopover.vue'
 import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
@@ -195,25 +195,36 @@ function removeDraftStorage(identity: ActionRecoveryIdentity) {
   if (!key) return
   try { localStorage.removeItem(key) } catch { /* ignore */ }
 }
+function isSameSeat(a: ActionRecoveryIdentity, b: ActionRecoveryIdentity) {
+  return a.gameKey === b.gameKey && a.runId === b.runId && a.actorId === b.actorId
+}
 function clearDraftAndRecovery() {
   draft.value = ''; selectedSkill.value = ''; clearRecovery(); removeDraftStorage(recoveryIdentity.value)
 }
+function prepareSubmission(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
+  // Clear the visible draft as soon as it is submitted so the sent text never lingers
+  // in the input while the round is processing. The submitted text stays in recovery
+  // storage so a failed submission can restore it (P0-12).
+  saveRecovery(submittedText, null)
+  if (draft.value.trim() === submittedText) draft.value = ''
+}
 function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
   const current = recoveryIdentity.value
-  const sameSeat = current.gameKey === submittedIdentity.gameKey
-    && current.runId === submittedIdentity.runId
-    && current.actorId === submittedIdentity.actorId
   clearActionRecovery(submittedIdentity); removeDraftStorage(submittedIdentity)
-  if (!sameSeat) return
+  if (!isSameSeat(current, submittedIdentity)) return
   dismissFirstTurnTip()
-  // Match on trimmed text so trailing spaces/newlines from voice input or pasted text
-  // still clear the draft; leave untouched text alone if the user edited it meanwhile.
-  if (draft.value.trim() === submittedText) clearDraftAndRecovery()
+  // The draft is normally already cleared on submit; keep an untouched draft intact
+  // only if it still equals what was sent (round may have advanced meanwhile).
+  if (!draft.value.trim() || draft.value.trim() === submittedText) clearDraftAndRecovery()
   else saveRecovery(draft.value, recovery.value)
 }
 function settleSubmittedFailure(submittedIdentity: ActionRecoveryIdentity, submittedText: string, record: ActionRecoveryRecord) {
-  if (composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)) saveRecovery(submittedText, record)
-  else writeActionRecovery(submittedIdentity, submittedText, record)
+  if (isSameSeat(recoveryIdentity.value, submittedIdentity)) {
+    if (!draft.value.trim()) draft.value = submittedText
+    saveRecovery(submittedText, record)
+  } else {
+    writeActionRecovery(submittedIdentity, submittedText, record)
+  }
 }
 
 async function send() {
@@ -227,6 +238,7 @@ async function send() {
   if (props.combatActive) {
     if (!props.combatSubmitHandler) return
     localBusy.value = true
+    prepareSubmission(submittedIdentity, submittedText)
     try {
       const result = await props.combatSubmitHandler(val)
       if (result.ok) {
@@ -246,9 +258,10 @@ async function send() {
     return
   }
 
-  // P0-12: NEVER clear draft synchronously; clear ONLY after confirmed success!
+  // P0-12: keep the submitted text recoverable, but clear the composer immediately.
   if (props.submitHandler) {
     localBusy.value = true
+    prepareSubmission(submittedIdentity, submittedText)
     try {
       const result = await props.submitHandler(val, selectedSkillAtSend)
       if (result.ok) {
@@ -285,8 +298,9 @@ function focusInput() {
 function useCard(text: string, skillKey = '') {
   if (inputDisabled.value) return
   if (skillKey) selectedSkill.value = skillKey
-  if (!draft.value.trim()) draft.value = text
-  else if (!draft.value.includes(text)) draft.value = `${draft.value.trim()}；${text}`
+  // Quick actions prefill the composer: the latest clicked action replaces the
+  // previous prefill instead of appending to it.
+  draft.value = text
 }
 
 function onKeydown(e: KeyboardEvent) {
