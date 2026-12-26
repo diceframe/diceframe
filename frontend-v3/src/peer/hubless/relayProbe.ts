@@ -7,7 +7,7 @@ const EARLY_SETTLE_GRACE_MS = 180
 const NOSTR_OPEN_GRACE_MS = 450
 const NOSTR_PROBE_SUB_ID = 'df-probe'
 const TERMINAL_NOSTR_REJECTION_RE = /^(?:blocked|restricted|auth-required|pow|unsupported):/i
-const TERMINAL_NOSTR_NOTICE_RE = /\b(?:blocked|restricted|auth-required|pow|paid|denied|not allowed)\b/i
+const TERMINAL_NOSTR_NOTICE_RE = /^(?:error|blocked|restricted|auth-required|pow):|\b(?:auth[- ]required|payment required|paid relay|access denied|banned|not allowed)\b/i
 
 export function normalizeRelayUrlKey(url: string): string {
   const trimmed = String(url || '').trim()
@@ -143,6 +143,12 @@ export function probeWebSocketRelay(
       socket = new WebSocket(url)
       socket.onopen = () => {
         if (settled || !socket) return
+        // TCP/WS handshake succeeded; replace outer connect timeout with short Nostr protocol grace window.
+        globalThis.clearTimeout(timer)
+        if (typeof socket.send !== 'function') {
+          finish(true)
+          return
+        }
         // Verify Nostr ephemeral subscription readiness (kind 20000 + #x filter),
         // filtering out relays that accept TCP/WS then immediately reject with auth-required/restricted/blocked.
         try {
@@ -152,12 +158,10 @@ export function probeWebSocketRelay(
             { kinds: [20000], '#x': [NOSTR_PROBE_SUB_ID], limit: 1 },
           ]))
         } catch {
-          finish(true)
+          finish(false)
           return
         }
-        const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt
-        const remaining = Math.max(50, effectiveTimeout - elapsed - 20)
-        openGraceTimer = globalThis.setTimeout(() => finish(true), Math.min(NOSTR_OPEN_GRACE_MS, remaining))
+        openGraceTimer = globalThis.setTimeout(() => finish(true), Math.min(NOSTR_OPEN_GRACE_MS, effectiveTimeout))
       }
       socket.onmessage = (ev: MessageEvent) => {
         if (settled || typeof ev.data !== 'string') return
@@ -167,6 +171,10 @@ export function probeWebSocketRelay(
           const [msgType, subId, reason] = parsed
           if (msgType === 'EOSE' && subId === NOSTR_PROBE_SUB_ID) {
             finish(true)
+            return
+          }
+          if (msgType === 'AUTH') {
+            finish(false)
             return
           }
           if (msgType === 'CLOSED' && (subId === NOSTR_PROBE_SUB_ID || (typeof reason === 'string' && TERMINAL_NOSTR_REJECTION_RE.test(reason)))) {
@@ -261,7 +269,7 @@ function normalizeUrlList(urls: readonly string[] | undefined): string[] {
  * - Never runs at startup; called only when a host explicitly starts an auto
  *   direct-connect room without custom relays.
  * - Excludes previously tried relays first when rotating so retrying actually
- *   explores fresh relays across the full 31-relay pool.
+ *   explores fresh relays across the full 30-relay pool.
  */
 export async function selectHealthyRelays(
   options: SelectHealthyRelaysOptions = {},

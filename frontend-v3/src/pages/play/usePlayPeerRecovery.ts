@@ -84,6 +84,7 @@ export function usePlayPeerRecovery(options: UsePlayPeerRecoveryOptions) {
     const saved = peerSession.peekPersistedSession()
     if (saved && !saved.isHost && (!key || saved.gameKey === key) && saved.mode !== 'manual') {
       peerRecoveryState.value = 'restoring'
+      if (peerSession.state === 'error' || peerSession.state === 'closed') peerSession.stop()
       if (!activePeerGameClient()) peerSession.restore(api)
       stopWatch = watch(
         () => peerSession.state,

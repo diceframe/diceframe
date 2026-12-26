@@ -6861,12 +6861,12 @@
   "directConnectSelfProbeBtn": "自分の利用可能リレーを検出",
   "directConnectSelfProbeCopyBtn": "ホスト用にリレーをコピー",
   "directConnectSelfProbeNone": "現在のネットワークからは公開シグナリングリレーに接続できません。「手動ペアリングコード」または「Web リンク」をご利用ください。",
-  "directConnectHostBannerLive": "フレンド直連 稼働中",
+  "directConnectHostBannerLive": "フレンド直結 稼働中",
   "directConnectHostBannerSeats": "{connected}/{total} 人オンライン",
   "directConnectHostBannerRelays": "{open}/{total} リレー",
   "directConnectHostBackToGame": "卓へ戻る",
-  "directConnectHostBannerOffline": "フレンド直連が一時停止中（{room}）· 既存の招待パスは保持されています",
+  "directConnectHostBannerOffline": "フレンド直結が一時停止中（{room}）· 既存の招待パスは保持されています",
   "directConnectHostRetryBtn": "今すぐ再接続",
-  "directConnectHostEndConfirm": "現在 {count} 人のフレンドが接続中です。直連を終了すると切断され、招待パスも無効になります。続けますか？",
-  "directConnectPanelRestoreHint": "この卓の直連ルームがネットワーク変動で一時オフラインになりました。ワンクリックで既存の招待パスのまま復旧できます。"
+  "directConnectHostEndConfirm": "現在 {count} 人のフレンドが接続中です。直結を終了すると切断され、招待パスも無効になります。続けますか？",
+  "directConnectPanelRestoreHint": "この卓の直結ルームがネットワーク変動で一時オフラインになりました。ワンクリックで既存の招待パスのまま復旧できます。"
 }

@@ -378,10 +378,12 @@ onBeforeUnmount(() => {
 
           <JoinPeerStatusCard
             v-if="peerRestoring || (isPeerJoin && errMsg && !game)"
+            :game-key="gameKey"
             :restoring="peerRestoring"
             :slow-hint="peerSlowHint"
             :err-msg="errMsg"
             @retry="retryPeerJoin"
+            @back="router.push('/overview')"
           />
 
           <template v-else>

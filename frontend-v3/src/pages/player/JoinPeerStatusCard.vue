@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RefreshCw } from 'lucide-vue-next'
+import { ArrowLeft, RefreshCw } from 'lucide-vue-next'
 import RelayStatusDetails from '@/components/common/RelayStatusDetails.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { usePeerSessionStore } from '@/peer/store/peerSession'
+import { readLastPeerMode } from '@/peer/store/peerSessionStorage'
 
 const props = defineProps<{
+  gameKey: string
   restoring: boolean
   slowHint: boolean
   errMsg: string
@@ -14,13 +16,22 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   retry: []
+  back: []
 }>()
 
 const { t } = useAppLocale()
 const peerSession = usePeerSessionStore()
 
+const isHublessContext = computed(() =>
+  peerSession.mode === 'hubless' || readLastPeerMode() === 'hubless',
+)
+
+const displayRelays = computed(() =>
+  peerSession.activeRelays.length ? peerSession.activeRelays : peerSession.lastRelays,
+)
+
 const showSelfProbe = computed(() =>
-  peerSession.mode === 'hubless'
+  isHublessContext.value
   && (
     props.slowHint
     || Boolean(props.errMsg)
@@ -29,11 +40,15 @@ const showSelfProbe = computed(() =>
   ),
 )
 
-const canRetry = computed(() =>
-  !props.restoring
-  && Boolean(props.errMsg)
-  && peerSession.hasPersistedSession(),
-)
+const canRetry = computed(() => {
+  // Touch reactive state so persistence re-evaluates after session transitions.
+  void peerSession.state
+  if (props.restoring || !props.errMsg) return false
+  const saved = peerSession.peekPersistedSession()
+  if (!saved || saved.isHost || saved.mode === 'manual') return false
+  const key = props.gameKey.trim()
+  return !key || saved.gameKey === key
+})
 </script>
 
 <template>
@@ -52,18 +67,22 @@ const canRetry = computed(() =>
     </p>
 
     <RelayStatusDetails
-      v-if="peerSession.mode === 'hubless' && (peerSession.relayStatuses.length || peerSession.activeRelays.length || peerSession.diagnostic || showSelfProbe)"
+      v-if="isHublessContext && (peerSession.relayStatuses.length || displayRelays.length || peerSession.diagnostic || showSelfProbe)"
       :relay-statuses="peerSession.relayStatuses"
-      :fallback-relays="peerSession.activeRelays"
+      :fallback-relays="displayRelays"
       :selection-mode="peerSession.relaySelectionMode"
       :diagnostic="peerSession.diagnostic"
       :allow-self-probe="showSelfProbe"
     />
 
-    <div v-if="canRetry" class="pt-1">
-      <DfButton size="xs" variant="primary" data-testid="join-peer-retry-btn" @click="emit('retry')">
+    <div v-if="!restoring && errMsg" class="flex flex-wrap items-center gap-2 pt-1">
+      <DfButton v-if="canRetry" size="xs" variant="primary" data-testid="join-peer-retry-btn" @click="emit('retry')">
         <RefreshCw class="h-3 w-3" />
         <span>{{ t('directConnectHostRetryBtn') }}</span>
+      </DfButton>
+      <DfButton size="xs" variant="outline" data-testid="join-peer-back-btn" @click="emit('back')">
+        <ArrowLeft class="h-3 w-3" />
+        <span>{{ t('guestModeReturnLocalLobby') }}</span>
       </DfButton>
     </div>
   </div>

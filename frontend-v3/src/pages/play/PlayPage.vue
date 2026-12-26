@@ -396,7 +396,7 @@ onBeforeUnmount(() => {
     />
 
     <!-- Peer Session Recovery / Empty / Error State -->
-    <div v-if="peerRecoveryState === 'restoring'" data-testid="play-peer-restoring" class="relative z-10 flex-1 grid place-items-center p-6">
+    <div v-if="peerRecoveryState === 'restoring'" data-testid="play-peer-restoring" class="relative z-10 flex-1 overflow-y-auto grid place-items-center p-6">
       <div class="df-hero-frame df-liquid-glass max-w-md w-full rounded-3xl p-8 text-center space-y-3">
         <p class="text-sm font-semibold text-[var(--accent-strong)]">{{ t('directConnectRestoringSession') }}</p>
         <RelayStatusDetails v-if="peerSession.mode === 'hubless'" class="text-left" :relay-statuses="peerSession.relayStatuses" :fallback-relays="peerSession.activeRelays" :selection-mode="peerSession.relaySelectionMode" :diagnostic="peerSession.diagnostic" allow-self-probe />

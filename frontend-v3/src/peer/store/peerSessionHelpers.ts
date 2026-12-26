@@ -1,12 +1,25 @@
 import { apiBlob } from '@/api/client'
 import type { PeerLocalApiExecutor } from '@/peer/game/bridge'
 import type { HublessPeerInvite, ManualOfferBundle } from '@/peer/hubless/inviteFormats'
-import type { HublessRoomFactory, RelaySocketStatus } from '@/peer/hubless/trysteroAdapter'
+import type { HublessRoomFactory, RelaySocketsProvider, RelaySocketStatus } from '@/peer/hubless/trysteroAdapter'
 import type { PeerInviteTarget } from '@/peer/inviteCode'
 import type { PeerSignalingMode } from '@/peer/session/MultiPeerConnectionSession'
 import type { MultiStartOptions } from '@/peer/store/peerSessionStorage'
 
 const RELAY_POLL_INTERVAL_MS = 2_000
+
+export interface ActiveManualSeat {
+  peerId: string
+  actorId?: string
+  actorName?: string
+  offerCode: string
+  expiresAt: string
+}
+
+export interface StartMultiBehavior {
+  preservePersistedOnError?: boolean
+  relaySocketsProvider?: RelaySocketsProvider
+}
 
 export interface ManualHostOfferParams {
   gameKey: string
@@ -135,6 +148,7 @@ export function createRelayStatusPoller(
   intervalMs = RELAY_POLL_INTERVAL_MS,
 ): RelayStatusPoller {
   let timer: ReturnType<typeof globalThis.setInterval> | null = null
+  const earlyTimers: Array<ReturnType<typeof globalThis.setTimeout>> = []
 
   function refresh() {
     onUpdate(readStatuses())
@@ -145,11 +159,19 @@ export function createRelayStatusPoller(
       globalThis.clearInterval(timer)
       timer = null
     }
+    for (const handle of earlyTimers.splice(0)) {
+      globalThis.clearTimeout(handle)
+    }
   }
 
   function start() {
     stop()
     refresh()
+    // Fast initial samples so TLS handshake completions update UI within <1s instead of waiting 2s.
+    earlyTimers.push(
+      globalThis.setTimeout(refresh, 350),
+      globalThis.setTimeout(refresh, 900),
+    )
     timer = globalThis.setInterval(refresh, Math.max(250, intervalMs))
   }
 

@@ -4,8 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, ArrowRight, PlugZap, RefreshCw, Unplug } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { api } from '@/api/client'
+import { useGuestRelaySessionRef } from '@/features/peer/guestSession'
 import { useAppLocale } from '@/lib/i18n'
 import { usePeerSessionStore } from '@/peer/store/peerSession'
+import { isPublicRoute } from '@/router'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
@@ -13,9 +15,15 @@ const router = useRouter()
 const { t } = useAppLocale()
 const toast = useToastStore()
 const peerSession = usePeerSessionStore()
+const guestRelay = useGuestRelaySessionRef()
+
+const hiddenOnCurrentRoute = computed(() =>
+  Boolean(guestRelay.value) || isPublicRoute(route) || route.name === 'peer',
+)
 
 const isLiveHost = computed(() =>
-  peerSession.isHost
+  !hiddenOnCurrentRoute.value
+  && peerSession.isHost
   && Boolean(peerSession.gameKey)
   && peerSession.state !== 'idle'
   && peerSession.state !== 'closed'
@@ -23,7 +31,7 @@ const isLiveHost = computed(() =>
 )
 
 const showRestoreBanner = computed(() =>
-  !isLiveHost.value && Boolean(peerSession.pendingHostRestore),
+  !hiddenOnCurrentRoute.value && !isLiveHost.value && Boolean(peerSession.pendingHostRestore),
 )
 
 const activeGameKey = computed(() =>
@@ -53,7 +61,9 @@ function goToHostedGame() {
 }
 
 function retryHostRoom() {
-  peerSession.retryHostRestore(api)
+  if (!peerSession.retryHostRestore(api)) {
+    toast.info(t('peerRoomGone'))
+  }
 }
 
 async function endHostRoom() {
@@ -73,7 +83,7 @@ async function endHostRoom() {
   <div
     v-if="isLiveHost"
     data-testid="host-peer-banner"
-    class="sticky top-0 z-50 border-b border-[var(--accent-border)] bg-[color-mix(in_srgb,var(--bg-surface-2)_94%,var(--success)_6%)] backdrop-blur-md px-3 py-1.5 text-xs"
+    class="relative z-[var(--z-sticky,20)] shrink-0 border-b border-[var(--accent-border)] bg-[color-mix(in_srgb,var(--bg-surface-2)_94%,var(--success)_6%)] backdrop-blur-md px-3 py-1.5 text-xs"
     role="status"
   >
     <div class="mx-auto max-w-[1440px] flex flex-wrap items-center justify-between gap-2">
@@ -121,7 +131,7 @@ async function endHostRoom() {
   <div
     v-else-if="showRestoreBanner"
     data-testid="host-peer-restore-banner"
-    class="sticky top-0 z-50 border-b border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[color-mix(in_srgb,var(--bg-surface-2)_92%,var(--warning)_8%)] backdrop-blur-md px-3 py-1.5 text-xs"
+    class="relative z-[var(--z-sticky,20)] shrink-0 border-b border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[color-mix(in_srgb,var(--bg-surface-2)_92%,var(--warning)_8%)] backdrop-blur-md px-3 py-1.5 text-xs"
     role="alert"
   >
     <div class="mx-auto max-w-[1440px] flex flex-wrap items-center justify-between gap-2">

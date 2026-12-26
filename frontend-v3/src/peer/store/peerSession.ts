@@ -1,67 +1,26 @@
 import { computed, markRaw, ref } from 'vue'
 import { defineStore } from 'pinia'
-import {
-  PeerHostGameBridge,
-  PeerRemoteGameClient,
-  setActivePeerGameClient,
-  type PeerLocalApiExecutor,
-} from '@/peer/game/bridge'
+import { PeerHostGameBridge, PeerRemoteGameClient, setActivePeerGameClient, type PeerLocalApiExecutor } from '@/peer/game/bridge'
 import { PeerHostEventRelay } from '@/peer/game/PeerHostEventRelay'
 import type { PeerCapabilityGroup } from '@/peer/game/operationRegistry'
-import {
-  randomToken,
-  type EncodedHublessInvite,
-  type HublessPeerInvite,
-  type ManualAnswerBundle,
-  type ManualOfferBundle,
-} from '@/peer/hubless/inviteFormats'
+import { randomToken, type EncodedHublessInvite, type HublessPeerInvite, type ManualAnswerBundle, type ManualOfferBundle } from '@/peer/hubless/inviteFormats'
 import { prepareHublessHostSession, type HublessHostParams } from '@/peer/hubless/hostSession'
-import type {
-  HublessDiagnosticEvent,
-  HublessRoomFactory,
-  RelaySocketsProvider,
-  RelaySocketStatus,
-} from '@/peer/hubless/trysteroAdapter'
+import type { HublessDiagnosticEvent, HublessRoomFactory, RelaySocketsProvider, RelaySocketStatus } from '@/peer/hubless/trysteroAdapter'
 import type { PeerConnectionState } from '@/peer/protocol/signaling'
+import { MultiPeerConnectionSession, type PeerSignalingMode } from '@/peer/session/MultiPeerConnectionSession'
 import {
-  MultiPeerConnectionSession,
-  type PeerSignalingMode,
-} from '@/peer/session/MultiPeerConnectionSession'
-import {
-  clearPersistedPeerSession,
-  readPersistedPeerSession,
-  scrubPeerFromPersistedOptions,
-  writePersistedPeerSession,
-  type MultiStartOptions,
-  type RelaySelectionMode,
-  type PersistedPeerSession,
+  clearPersistedPeerSession, readPersistedPeerSession, scrubPeerFromPersistedOptions, writePersistedPeerSession,
+  type MultiStartOptions, type RelaySelectionMode, type PersistedPeerSession,
 } from '@/peer/store/peerSessionStorage'
 import {
-  buildHublessGuestStartOptions,
-  buildManualGuestStartOptions,
-  buildManualHostStartOptions,
-  cloneMultiStartOptions,
-  createRelayStatusPoller,
-  defaultBinaryExecutor,
-  omitRecordKey,
-  requiredLocalApi,
-  type ManualHostOfferParams,
+  buildHublessGuestStartOptions, buildManualGuestStartOptions, buildManualHostStartOptions,
+  cloneMultiStartOptions, createRelayStatusPoller, defaultBinaryExecutor, omitRecordKey, requiredLocalApi,
+  type ActiveManualSeat, type ManualHostOfferParams, type StartMultiBehavior,
 } from '@/peer/store/peerSessionHelpers'
 
+export type { ActiveManualSeat, StartMultiBehavior }
+
 const DEFAULT_HUBLESS_TTL_MS = 4 * 60 * 60 * 1000
-
-export interface ActiveManualSeat {
-  peerId: string
-  actorId?: string
-  actorName?: string
-  offerCode: string
-  expiresAt: string
-}
-
-export interface StartMultiBehavior {
-  preservePersistedOnError?: boolean
-  relaySocketsProvider?: RelaySocketsProvider
-}
 
 export const usePeerSessionStore = defineStore('peer-session', () => {
   const state = ref<PeerConnectionState>('idle')
@@ -85,8 +44,10 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
   const diagnostic = ref<HublessDiagnosticEvent | null>(null)
   const pendingHostRestore = ref<PersistedPeerSession | null>(null)
   const restoringHost = ref(false)
+  const errorGameKey = ref('')
 
   let session: MultiPeerConnectionSession | null = null
+  let sessionSeq = 0
   let remoteGameClient: PeerRemoteGameClient | null = null
   let hostEventRelay: PeerHostEventRelay | null = null
   let activeHostBridge: PeerHostGameBridge | null = null
@@ -111,8 +72,7 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     if (next === 'error' || next === 'closed') hublessInvites.value = []
   }
 
-  function stop(): void {
-    cancelHublessHostPreparation()
+  function releaseDeadRuntime(): void {
     relayPoller.stop()
     setActivePeerGameClient(null)
     remoteGameClient = null
@@ -120,8 +80,17 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     hostEventRelay = null
     activeHostBridge = null
     activePersistedOptions = null
-    session?.close()
     session = null
+    restoringHost.value = false
+    peerStates.value = Object.fromEntries(Object.keys(peerStates.value).map(id => [id, 'closed' as PeerConnectionState]))
+    if (relayStatuses.value.length) relayStatuses.value = relayStatuses.value.map(item => ({ ...item, state: 'closed' }))
+  }
+
+  function stop(): void {
+    sessionSeq += 1
+    cancelHublessHostPreparation()
+    session?.close()
+    releaseDeadRuntime()
     if (state.value !== 'idle') updateState('closed')
     peerStates.value = {}
     peerDetails.value = {}
@@ -144,6 +113,7 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     clearPersistedPeerSession()
     pendingHostRestore.value = null
     restoringHost.value = false
+    errorGameKey.value = ''
     lastRelays.value = []
     lastHublessHostNetwork = null
     state.value = 'idle'
@@ -157,9 +127,12 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     behavior: StartMultiBehavior = {},
   ): Promise<void> {
     const preservePersisted = Boolean(behavior.preservePersistedOnError)
-    const preExistingSaved = preservePersisted ? readPersistedPeerSession() : null
     stop()
-    if (!preservePersisted) {
+    const mySeq = ++sessionSeq
+    errorGameKey.value = ''
+    if (preservePersisted && options.isHost) {
+      restoringHost.value = true
+    } else {
       pendingHostRestore.value = null
       restoringHost.value = false
     }
@@ -227,14 +200,15 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
       gameKey: options.gameKey,
       relaySocketsProvider: behavior.relaySocketsProvider,
       onState(nextState, detail = '') {
-        if (session && session !== next) return
+        if (mySeq !== sessionSeq) return
         updateState(nextState, detail)
         if (nextState === 'closed') {
           relayPoller.stop()
           return
         }
         if (nextState === 'error') {
-          relayPoller.stop()
+          errorGameKey.value = options.gameKey
+          releaseDeadRuntime()
           if (connectSettled && options.isHost && effectiveMode !== 'manual') {
             pendingHostRestore.value = readPersistedPeerSession()
           } else if (!options.isHost && (detail === 'seat_revoked' || detail === 'invalid_seat_proof')) {
@@ -243,7 +217,7 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
         }
       },
       onPeerState(peerId, peerState, detail = '') {
-        if (session && session !== next) return
+        if (mySeq !== sessionSeq) return
         peerStates.value = { ...peerStates.value, [peerId]: peerState }
         peerDetails.value = { ...peerDetails.value, [peerId]: detail }
         if (peerState === 'connected') diagnostic.value = null
@@ -257,11 +231,11 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
         }
       },
       onDiagnostic(event) {
-        if (session && session !== next) return
+        if (mySeq !== sessionSeq) return
         diagnostic.value = event
       },
       onPeerCapabilities(_peerId, caps, protoVersion) {
-        if (session && session !== next) return
+        if (mySeq !== sessionSeq) return
         negotiatedCapabilities.value = [...caps]
         remoteGameClient?.setNegotiatedCapabilities(caps, protoVersion)
       },
@@ -269,7 +243,7 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
         ? (peerId, operation, payload) => hostBridge.handle(peerId, operation, payload)
         : undefined,
       onGameEvent(event) {
-        if (session && session !== next) return
+        if (mySeq !== sessionSeq) return
         remoteGameClient?.notifyStateChanged(event)
       },
     })
@@ -291,24 +265,30 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
       setActivePeerGameClient(remoteGameClient)
     }
     if (!preservePersisted) writePersistedPeerSession(persistedOptions)
-    return next.connect().then(() => {
-      if (session !== next) return
+    let connectPromise: Promise<void>
+    try {
+      connectPromise = next.connect()
+    } catch (syncErr) {
+      connectPromise = Promise.reject(syncErr)
+    }
+    return connectPromise.then(() => {
+      if (mySeq !== sessionSeq || state.value === 'error' || state.value === 'closed') return
       connectSettled = true
       if (preservePersisted) {
-        writePersistedPeerSession(persistedOptions)
+        if (activePersistedOptions && activePersistedOptions.guestPeerIds.length > 0) {
+          writePersistedPeerSession(activePersistedOptions)
+        }
         pendingHostRestore.value = null
         restoringHost.value = false
       }
       if (effectiveMode === 'hubless') relayPoller.start()
     }).catch((err) => {
-      if (session === next) {
+      if (mySeq === sessionSeq) {
         const detail = err instanceof Error ? err.message : 'hubless_discovery_failed'
         stop()
+        errorGameKey.value = options.gameKey
         if (preservePersisted) {
-          if (options.isHost) {
-            pendingHostRestore.value = preExistingSaved ?? readPersistedPeerSession()
-            restoringHost.value = false
-          }
+          if (options.isHost) pendingHostRestore.value = readPersistedPeerSession()
         } else {
           clearPersistedPeerSession()
         }
@@ -416,8 +396,12 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     peerDetails.value = omitRecordKey(peerDetails.value, peerId)
     if (activePersistedOptions) {
       activePersistedOptions = scrubPeerFromPersistedOptions(activePersistedOptions, peerId)
-      if (activePersistedOptions.guestPeerIds.length > 0) writePersistedPeerSession(activePersistedOptions)
-      else clearPersistedPeerSession()
+      if (activePersistedOptions.guestPeerIds.length > 0) {
+        writePersistedPeerSession(activePersistedOptions)
+      } else {
+        clearPersistedPeerSession()
+        if (isHost.value && mode.value === 'hubless') reset()
+      }
     }
   }
 
@@ -428,7 +412,6 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
   ): boolean {
     const saved = readPersistedPeerSession()
     if (!saved || session) return false
-    if (saved.isHost) restoringHost.value = true
     void startMulti(
       { ...saved, localApi, hublessRoomFactory: roomFactory },
       localApi,
@@ -443,7 +426,12 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     relaySocketsProvider?: RelaySocketsProvider,
   ): boolean {
     const saved = readPersistedPeerSession()
-    if (!saved || !saved.isHost || saved.mode === 'manual' || session || restoringHost.value) return false
+    if (!saved || !saved.isHost || saved.mode === 'manual') {
+      pendingHostRestore.value = null
+      restoringHost.value = false
+      return false
+    }
+    if (session || restoringHost.value) return false
     pendingHostRestore.value = saved
     return restore(localApi, roomFactory, relaySocketsProvider)
   }
@@ -474,7 +462,7 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     state, stateDetail, mode, roomCode, peerStates, peerDetails, gameKey, gameTitle,
     isHost, actorId, assignedActorId, connected, negotiatedCapabilities, hublessInvites, manualSeats,
     activeRelays, lastRelays, relaySelectionMode, relayStatuses, connectedRelayCount, diagnostic,
-    pendingHostRestore, restoringHost,
+    pendingHostRestore, restoringHost, errorGameKey,
     getHublessHostNetwork, cancelHublessHostPreparation, refreshRelayStatuses,
     updateState, startMulti, startHublessHost, joinHublessGuest,
     createManualHostOffer, acceptManualGuestOffer, acceptManualHostAnswer,
