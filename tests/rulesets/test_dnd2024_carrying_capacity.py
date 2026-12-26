@@ -533,7 +533,8 @@ def test_sheet_projection_flags_unknown_weights_and_never_writes_back(runtime) -
 
 def test_table_summary_does_not_show_carrying_as_a_summary_tile(runtime) -> None:
     sheet = _sheet(runtime, "goliath")
-    assert "carrying" in sheet["ruleset_character"]["derived"]
+    derived = sheet["ruleset_character"]["derived"]
+    assert isinstance(derived["carrying"], dict)
     summary = build_actor_summary(
         {"character_sheet": sheet}, None, language="en",
     )
@@ -542,6 +543,15 @@ def test_table_summary_does_not_show_carrying_as_a_summary_tile(runtime) -> None
     assert all(
         "carrying" not in tile["label"].lower() for tile in summary["summary_stats"]
     )
+    # Focused probe with a free tile slot: the object must still be skipped,
+    # so a shape change to a scalar would surface here as a tile.
+    probe = deepcopy(sheet)
+    probe["ruleset_character"]["derived"] = {"carrying": derived["carrying"]}
+    probe_summary = build_actor_summary(
+        {"character_sheet": probe}, None, language="en",
+    )
+    probe_keys = [tile["key"] for tile in probe_summary["summary_stats"]]
+    assert "carrying" not in probe_keys
 
 
 def test_carrying_module_handles_empty_rows_and_goliath_grant_state(runtime, bundle) -> None:
