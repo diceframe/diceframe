@@ -24,3 +24,6 @@
   round_processing: "本轮正在推进剧情，请等待下一轮开始"
   story_ended: "故事已经抵达结局，不能再提交行动"
   unsupported_gameplay: "当前客户端/服务端未安装玩法扩展：%{mode_id}"
+  player_roll_stale: "这次检定已变更。请刷新后重试。"
+  player_roll_unavailable: "规则引擎暂时无法掷骰，请稍后重试。"
+  player_roll_aborted: "待掷骰的规则引擎不可用，本轮已退回行动阶段，请检查规则后重试。"

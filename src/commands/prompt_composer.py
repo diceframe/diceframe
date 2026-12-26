@@ -19,7 +19,12 @@ from src.compat.callbacks import load_world_template as load_world_template_comp
 from src.content.gm_style import render_gm_style_section
 from src.content.prompt_overrides import register_prompt_cache_clear, resolve_prompt_text
 from src.engine.game_instance import GameInstance
-from src.engine.language import DEFAULT_LANGUAGE, gm_language_instruction, localized_text
+from src.engine.language import (
+    DEFAULT_LANGUAGE,
+    gm_language_instruction,
+    localized_text,
+    normalize_language,
+)
 from src.engine.modules import ruleset_runtime
 from src.engine import module_hooks
 from src.engine.narrative_perspective import narrative_perspective_instruction
@@ -301,6 +306,22 @@ class PromptComposer:
             if advancement_prompt:
                 gm_prompt = gm_prompt + "\n\n" + advancement_prompt
         gm_prompt = gm_prompt + "\n\n" + gm_language_instruction(getattr(instance, "language", "zh-CN"))
+        adventure_binding = getattr(instance, "adventure_binding", None)
+        if adventure_binding:
+            adventure_locale = ""
+            if isinstance(adventure_binding, dict):
+                adventure_locale = str(
+                    adventure_binding.get("content_locale")
+                    or adventure_binding.get("locale")
+                    or ""
+                )
+            if not adventure_locale and self._scene_context_provider is not None:
+                locale_fn = getattr(self._scene_context_provider, "adventure_locale", None)
+                if callable(locale_fn):
+                    adventure_locale = str(locale_fn(instance) or "")
+            if not adventure_locale or normalize_language(adventure_locale) != normalize_language(language):
+                from src.localization.messages import t
+                gm_prompt += "\n\n" + t("adventures.scene_context.narrative_language", language)
         if self.auto_storyboard:
             gm_prompt = gm_prompt + "\n\n" + localized_text(language, {
                 "en": (

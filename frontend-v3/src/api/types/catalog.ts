@@ -13,6 +13,7 @@ export interface RuleSummary {
   tags?: string[]
   mechanics?: string
   dice?: string
+  dice_system?: string
   combat_model?: string
   currency_name?: string
   custom?: boolean

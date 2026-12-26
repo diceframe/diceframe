@@ -433,6 +433,7 @@ def start_round_locked(instance: GameInstance) -> None:
     round_safety.keep_death_saves_for(instance, current)
     instance.state = GameState.ACTIVE_ACTION
     checks.invalidate_prepared(instance)
+    checks.clear_player_roll(instance)
     round_safety.clear_snapshots(instance)
     instance.action_queue.clear()
     instance.ready_players.clear()
@@ -568,6 +569,7 @@ def do_advance_locked(instance: GameInstance) -> bool:
         instance.ready_players.add(uid)
     instance.state = GameState.ACTIVE_JUDGMENT
     checks.invalidate_prepared(instance)
+    checks.clear_player_roll(instance)
     round_safety.capture_players(instance, snapshot_players(instance))
     instance.capture_round_entity_snapshot()
     logger.info("进入判定阶段 - game_key=%s, actions=%d",

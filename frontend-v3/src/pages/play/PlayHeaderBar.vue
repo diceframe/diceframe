@@ -190,7 +190,7 @@ const playbookOpen = ref(false)
         <button type="button" class="underline font-semibold cursor-pointer" @click="emit('reconnect')">{{ t('reconnectNow') }}</button>
       </span>
       <button
-        v-if="isGm && game.state === 'active_judgment'"
+        v-if="isGm && game.state === 'active_judgment' && !game.pending_player_roll"
         type="button"
         class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--warning-soft)] border border-[var(--warning)]/50 text-[var(--warning)] hover:brightness-110 cursor-pointer"
         @click="emit('force-advance')"

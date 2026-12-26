@@ -444,6 +444,7 @@ onBeforeUnmount(() => {
       :handle-delete-token="handleDeleteToken" :handle-add-encounter="handleAddEncounter"
       :set-turn="setTurn" :copy-seat-link="copySeatLink" :set-player-away="setPlayerAway"
       :set-player-control="setPlayerControl" :kick-player="kickPlayer" :run-gm-action="runGmAction"
+      :clear-live-narration="clearLiveNarration"
       :handle-rollback-round="handleRollbackRound" :handle-force-advance="handleForceAdvance"
       :handle-end-combat="handleEndCombat" :handle-luck-decision="handleLuckDecision"
       :handle-speak="handleSpeak" :submit-action="submitAction" :submit-combat-message="submitCombatMessage"

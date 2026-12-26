@@ -45,7 +45,14 @@ export interface PercentileDice {
   penalty_dice: number
 }
 
+export interface PendingPlayerRoll {
+  token: string
+  checks: Array<{ id: string; actor_name: string; label: string; dice: string }>
+}
+
 export interface CheckResult {
+  actor_control?: 'human' | 'ai' | 'unclaimed'
+  player_roll_batch?: boolean
   check_id?: string
   label?: string
   actor_uid?: string
@@ -220,6 +227,7 @@ export interface GameDetail {
   pending_luck_decisions?: CheckResult[]
   pending_push_decisions?: CheckResult[]
   round_check_results?: CheckResult[]
+  pending_player_roll?: PendingPlayerRoll | null
   manual_rolls?: Array<Record<string, unknown>>
   combat_extension?: Record<string, unknown> | null
   ruleset_runtime?: Record<string, unknown>

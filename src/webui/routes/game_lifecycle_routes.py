@@ -54,6 +54,7 @@ async def api_create_game(request: web.Request) -> web.Response:
         adventure_source_kind=str(body.get("adventure_source_kind", "") or ""),
         adventure_source_id=str(body.get("adventure_source_id", "") or ""),
         play_mode=str(body.get("play_mode", "") or ""),
+        player_roll_mode=body.get("player_roll_mode", UNSET),
         narrative_perspective=body.get("narrative_perspective", UNSET),
         story_mode=body.get("story_mode", UNSET),
         gm_style_override=body.get("gm_style_override", UNSET),

@@ -252,3 +252,191 @@ async def test_concurrent_preparation_cannot_overwrite_the_committed_roll():
     await first
     assert domain(instance) == expected
     assert checks.last_checks(instance) == committed
+
+
+@pytest.mark.asyncio
+async def test_solo_player_roll_survives_reload_and_rerolls_neither_on_retry_nor_double_click():
+    from src.engine.modules import game_config
+
+    resolver = Resolver()
+    instance, processor, current = setup(resolver)
+    instance.gm_uid = "p1"
+    game_config.replace_solo_mode(instance, True)
+    checks.set_player_roll_mode(instance, "self")
+
+    assert await processor.prepare_round_checks_ai(instance) == []
+    assert resolver.calls == 0
+    assert not instance.action_queue[0].get("dice_value")
+    pending = checks.public_player_roll(instance, "p1")
+    assert pending["checks"][0]["actor_name"] == "Tester"
+    assert checks.public_player_roll(instance, "spectator") is None
+
+    resumed = GameInstance.from_dict(instance.to_dict())
+    current["instance"] = resumed
+    assert checks.public_player_roll(resumed, "p1") == pending
+    await resumed.pause()
+    assert checks.public_player_roll(resumed, "p1") is None
+    await resumed.resume()
+    assert checks.public_player_roll(resumed, "p1") == pending
+    assert await processor.prepare_round_checks_ai(resumed) == []
+    assert await processor.prepare_round_checks_ai(resumed, roll_token="old-round") == []
+    assert resolver.calls == 0
+
+    results = await processor.prepare_round_checks_ai(resumed, roll_token=pending["token"])
+    assert results[0]["roll"] == 8
+    assert checks.public_player_roll(resumed, "p1") is None
+    assert await processor.prepare_round_checks_ai(resumed, roll_token=pending["token"]) == results
+    assert resolver.calls == 1
+    assert processor.llm_client.calls == 1
+
+
+@pytest.mark.parametrize(
+    ("mode", "ai_seat", "expected_rolldown"),
+    [("self", True, ["Tester"]), ("party", True, ["Tester", "Ally"]), ("party", False, [])],
+)
+@pytest.mark.asyncio
+async def test_solo_rolls_scope_is_based_on_seat_control(mode, ai_seat, expected_rolldown):
+    from src.engine.modules import game_config
+
+    resolver = Resolver()
+    instance, processor, _ = setup(resolver)
+    instance.gm_uid = "p1"
+    game_config.replace_solo_mode(instance, True)
+    checks.set_player_roll_mode(instance, mode)
+    instance.players["ally"] = {
+        "user_id": "ally", "character_name": "Ally", "control": {"mode": "ai" if ai_seat else "human"},
+        "character_sheet": {"attributes": {"str": 8}, "skills": []},
+    }
+    instance.action_queue.append({"user_id": "ally", "text": "hold the door"})
+
+    async def plan(*args, **kwargs):
+        return SimpleNamespace(
+            tool_calls=[{"name": "dice_checks", "arguments": {"checks": [
+                {"player": uid, "attribute": "str", "target": 12} for uid in instance.players
+            ]}}],
+            total_tokens=5, provider_used="test", native_tools=True,
+        )
+
+    processor.llm_client.call_tools = plan
+    results = await processor.prepare_round_checks_ai(instance)
+    pending = checks.public_player_roll(instance, "p1")
+    assert ([item["actor_name"] for item in pending["checks"]] if pending else []) == expected_rolldown
+    if expected_rolldown:
+        assert not results and resolver.calls == 0
+        results = await processor.prepare_round_checks_ai(instance, roll_token=pending["token"])
+        assert all(check["player_roll_batch"] for check in results)
+    assert len(results) == 2
+    assert results[1]["actor_control"] == ("ai" if ai_seat else "human")
+    assert resolver.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_offline_check_planning_also_waits_for_the_solo_roller(monkeypatch):
+    from src.engine.modules import game_config
+
+    instance, processor, _current = setup(None)
+    instance.gm_uid = "p1"
+    game_config.replace_solo_mode(instance, True)
+    checks.set_player_roll_mode(instance, "self")
+    instance.action_queue[0]["selected_attribute"] = "str"
+    rule = RuleSystem({
+        "rule_id": "test_d20", "dice_system": "d20",
+        "attributes": [{"key": "str", "name": "Strength"}],
+    })
+    processor._prompt.load_rule_context = lambda *_: SimpleNamespace(rule=rule, dice_system="d20")
+
+    async def unavailable(*args, **kwargs):
+        return [], {"available": False}
+
+    monkeypatch.setattr("src.commands.round_checks.plan_round_checks", unavailable)
+    assert await processor.prepare_round_checks_ai(instance) == []
+    assert not instance.action_queue[0].get("dice_value")
+    pending = checks.public_player_roll(instance, "p1")
+    assert pending["checks"][0]["dice"] == "d20"
+    assert await processor.prepare_round_checks_ai(instance, roll_token=pending["token"])
+
+
+@pytest.mark.asyncio
+async def test_solo_player_roll_multi_round_lifecycle_pause_and_recovery(tmp_path):
+    from src.engine.game_registry import GameRegistry
+    from src.engine.modules import game_config
+    from src.engine.persistence import recover_all, save
+
+    resolver = Resolver()
+    instance, processor, current = setup(resolver)
+    instance.gm_uid = "p1"
+    game_config.replace_solo_mode(instance, True)
+    checks.set_player_roll_mode(instance, "self")
+
+    # Round 1: stage -> settle -> finish_judgment -> Round 2 starts cleanly
+    assert await processor.prepare_round_checks_ai(instance) == []
+    pending_r1 = checks.public_player_roll(instance, "p1")
+    assert pending_r1 is not None
+    r1_results = await processor.prepare_round_checks_ai(instance, roll_token=pending_r1["token"])
+    assert len(r1_results) == 1
+    assert checks.round_checks_prepared(instance) is True
+
+    # Pause & resume after roll settled must NOT trap the table in ACTIVE_JUDGMENT
+    await instance.pause()
+    await instance.resume()
+    assert instance.state == GameState.ACTIVE_ACTION
+
+    # Simulate recovery after roll settled while still in ACTIVE_JUDGMENT (pre-narration crash)
+    instance.state = GameState.ACTIVE_JUDGMENT
+    registry = GameRegistry(save_dir=tmp_path)
+    registry.register(instance)
+    await save(registry, instance)
+    recovered_registry = GameRegistry(save_dir=tmp_path)
+    recovered = await recover_all(recovered_registry)
+    assert len(recovered) == 1
+    assert recovered[0].state == GameState.PAUSED
+
+    # Finish Round 1 judgment -> Round 2 clears player_roll & accepts new action + fresh roll prompt
+    instance.state = GameState.ACTIVE_JUDGMENT
+    await instance.finish_judgment("The door splinters open.")
+    assert instance.state == GameState.ACTIVE_ACTION
+    assert checks.player_roll(instance) is None
+    assert not checks.round_checks_prepared(instance)
+
+    assert await instance.add_action("p1", "search the hallway")
+    assert await instance.try_advance()
+    assert instance.state == GameState.ACTIVE_JUDGMENT
+    assert await processor.prepare_round_checks_ai(instance) == []
+    pending_r2 = checks.public_player_roll(instance, "p1")
+    assert pending_r2 is not None
+    assert pending_r2["token"] != pending_r1["token"]
+    r2_results = await processor.prepare_round_checks_ai(instance, roll_token=pending_r2["token"])
+    assert len(r2_results) == 1
+    assert resolver.calls == 2
+
+
+def test_checks_ensure_validates_player_roll_and_stage_copies_mutable_lists():
+    bad_payloads = [
+        "corrupt",
+        123,
+        {},
+        {"token": "", "entries": [], "runtime": False, "deferred_indexes": [], "unpriced_purchase_intents": []},
+        {"token": "abc", "entries": "not-a-list", "runtime": False, "deferred_indexes": [], "unpriced_purchase_intents": []},
+        {"token": "abc", "entries": [], "runtime": "yes", "deferred_indexes": [], "unpriced_purchase_intents": []},
+        {"token": "abc", "entries": [], "runtime": False},
+    ]
+    for bad in bad_payloads:
+        raw = {"schema_version": 1, "player_roll": bad}
+        checks.ensure(raw)
+        assert raw["player_roll"] is None
+
+    instance = GameInstance(("web", "copy-check", "bot"))
+    instance.round_unpriced_purchase_intents = [{"item": "sword"}]
+    entries = [{"id": "c1", "actor_name": "Hero", "label": "Str", "dice": "d20"}]
+    deferred = [1]
+    checks.stage_player_roll(instance, entries, runtime=False, deferred_indexes=deferred)
+    entries.append({"id": "mutated"})
+    entries[0]["label"] = "Mutated"
+    deferred.append(99)
+    instance.round_unpriced_purchase_intents.append({"item": "shield"})
+
+    staged = checks.player_roll(instance)
+    assert staged is not None
+    assert staged["entries"] == [{"id": "c1", "actor_name": "Hero", "label": "Str", "dice": "d20"}]
+    assert staged["deferred_indexes"] == [1]
+    assert staged["unpriced_purchase_intents"] == [{"item": "sword"}]

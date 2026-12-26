@@ -35,6 +35,7 @@ export interface CreateDraftData {
   gmPace?: string
   gmCustomInstructions?: string
   soloMode?: boolean
+  playerRollMode?: string
   openRoom?: boolean
   mapBackgroundChoice?: string
   party?: PartyDraft[]

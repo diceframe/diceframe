@@ -406,6 +406,7 @@ def game_detail(
             for intent in (getattr(instance, "round_unpriced_purchase_intents", None) or [])
             if isinstance(intent, dict) and intent.get("payer_uid") and intent.get("target")
         ],
+        "pending_player_roll": checks.public_player_roll(instance, viewer_uid if effective_gm else ""),
         "pending_luck_decisions": instance.pending_luck_checks(),
         "pending_push_decisions": check_decisions.pending(instance),
         "round_check_results": (

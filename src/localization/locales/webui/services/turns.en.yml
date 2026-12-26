@@ -24,3 +24,6 @@
   round_processing: "The round is in progress; wait for the next round to begin"
   story_ended: "The story has reached its ending; no more actions can be submitted"
   unsupported_gameplay: "This client/server does not have the gameplay extension installed: %{mode_id}"
+  player_roll_stale: "This check has changed. Refresh the game and try again."
+  player_roll_unavailable: "The rules engine is not ready to roll. Try again shortly."
+  player_roll_aborted: "The rules engine for the pending roll is unavailable. This round was rolled back to the action phase."
