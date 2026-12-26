@@ -19,6 +19,7 @@ from src.engine.language import localized_text, normalize_language
 from src.engine.health import record_health_event
 from src.engine.modules import narrative_quality_metrics
 from src.engine.world.read import project_visible_state
+from src.knowledge.spoiler_guard import SPOILER_ISSUE_PREFIX, detect_spoiler_leaks
 from src.rulesets.contracts import NarrativeStatePolicyRuntime
 
 logger = logging.getLogger("trpg")
@@ -126,10 +127,20 @@ def quality_repair_instruction(language: str, issues: Iterable[str]) -> str:
 
     # 问题码本身是稳定契约；只有中文提示为它附上可读标签。
     labels = _SEMANTIC_ISSUE_LABELS if str(language or "").lower().startswith("zh") else {}
-    issue_lines = "\n".join(
-        f"- {labels.get(issue, issue)}"
-        for issue in list(issues)[:8]
-    )
+    formatted_issues: list[str] = []
+    for issue in list(issues)[:8]:
+        if issue.startswith(SPOILER_ISSUE_PREFIX):
+            leaked = issue[len(SPOILER_ISSUE_PREFIX):]
+            formatted_issues.append(localized_text(language, {
+                "en": f"Premature spoiler leak: do not reveal the sealed GM secret term `{leaked}` yet; rewrite with surface clues only.",
+                "zh-CN": f"提前剧透了未解锁的 GM 机密词「{leaked}」；请收回剧透，改为只给出表层线索或伏笔。",
+                "ja": f"未解放のGM秘匿語「{leaked}」を早計にネタバレしています。表層的な手がかりのみに書き直してください。",
+                "de": f"Vorzeitiger Spoiler des versiegelten GM-Begriffs „{leaked}“; bitte nur mit oberflächlichen Hinweisen neu schreiben.",
+                "ru": f"Преждевременный спойлер запечатанного секрета «{leaked}»; перепишите, оставив только поверхностные улики.",
+            }))
+        else:
+            formatted_issues.append(labels.get(issue, issue))
+    issue_lines = "\n".join(f"- {line}" for line in formatted_issues)
     return localized_text(language, {
         "en": (
             "QUALITY GATE REPAIR REQUIRED. Rewrite the complete response once.\n"
@@ -353,6 +364,37 @@ async def review_narrative_semantics(
     ]
 
 
+def _public_output_text(response_candidate: Any, data_candidate: dict[str, Any]) -> str:
+    """Collect all player-visible text fields produced by the GM candidate."""
+    parts: list[str] = [str(getattr(response_candidate, "narration", "") or "")]
+    state_update = data_candidate.get("state_update")
+    if isinstance(state_update, dict):
+        scene = state_update.get("scene")
+        if isinstance(scene, str) and scene.strip():
+            parts.append(scene)
+        quick_actions = state_update.get("quick_actions")
+        if isinstance(quick_actions, list):
+            for item in quick_actions:
+                if isinstance(item, str) and item.strip():
+                    parts.append(item)
+                elif isinstance(item, dict):
+                    for key in ("label", "text", "action"):
+                        val = item.get(key)
+                        if isinstance(val, str) and val.strip():
+                            parts.append(val)
+    top_quick_actions = data_candidate.get("quick_actions")
+    if isinstance(top_quick_actions, list):
+        for item in top_quick_actions:
+            if isinstance(item, str) and item.strip():
+                parts.append(item)
+            elif isinstance(item, dict):
+                for key in ("label", "text", "action"):
+                    val = item.get(key)
+                    if isinstance(val, str) and val.strip():
+                        parts.append(val)
+    return "\n".join(parts)
+
+
 def build_quality_gate(
     instance: Any,
     llm_client: Any,
@@ -362,6 +404,8 @@ def build_quality_gate(
     semantic_review: bool,
     public_narration_context: str = "",
     allowed_player_uids: set[str] | None = None,
+    sealed_terms: Sequence[str] | None = None,
+    spoiler_allowed_context: str | None = None,
 ) -> Callable[[Any, dict[str, Any]], Awaitable[list[str]]]:
     """Build the gate the writer loop runs before it accepts a response.
 
@@ -371,6 +415,7 @@ def build_quality_gate(
     """
 
     repair_requested = False
+    snapshot_sealed_terms = tuple(sealed_terms) if sealed_terms is not None else None
     narrative_quality_metrics.record(
         instance, turn=True, complex_turn=semantic_review,
     )
@@ -384,6 +429,23 @@ def build_quality_gate(
         structural_issues = inspect_narrative_output(
             response_candidate, data_candidate, allowed_player_uids=allowed_player_uids,
         )
+        effective_sealed_terms = (
+            snapshot_sealed_terms
+            if snapshot_sealed_terms is not None
+            else (getattr(instance, "_active_spoiler_sealed_terms", ()) or ())
+        )
+        if effective_sealed_terms:
+            spoiler_issues = detect_spoiler_leaks(
+                _public_output_text(response_candidate, data_candidate),
+                effective_sealed_terms,
+                allowed_context=(
+                    spoiler_allowed_context
+                    if spoiler_allowed_context is not None
+                    else actions_text
+                ),
+            )
+            if spoiler_issues:
+                structural_issues = [*structural_issues, *spoiler_issues][:8]
         if structural_issues or not semantic_review:
             issues = structural_issues
         else:

@@ -1,0 +1,9 @@
+# src/llm/context_builder.py
+"zh-CN":
+  lore_vis_character: " [仅%{targets}可见]"
+  lore_vis_gm_surface: " [GM 表层线索；深层真相已封存]"
+  lore_vis_gm_secret: " [仅GM可见机密 — 玩家未知，禁止直接剧透]"
+  lore_section_public: "### 【公开设定与常识】"
+  lore_section_character: "### 【指定角色私密知识（仅对应角色知晓，非公开）】"
+  lore_section_gm_secret: "### 【GM 幕后机密（玩家未知，严禁直接剧透或借无关 NPC 脱口说出）】"
+  lore_rule_spoiler: "- 保密与防剧透纪律：【GM 幕后机密】分区的内容玩家目前未知，严禁因玩家随口提问就由旁白或无关 NPC 直接说出真相；只能提供符合角色/NPC 视角的表层线索或伏笔，需经调查、检定或剧情条件逐步揭示；仅指定角色可知的信息请使用 PRIVATE 标签传达。"

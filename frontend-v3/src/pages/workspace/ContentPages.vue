@@ -7,6 +7,7 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import GmStyleEditor from '@/components/common/GmStyleEditor.vue'
 import AdventureScriptImportModal from '@/features/adventures/AdventureScriptImportModal.vue'
 import AdventureVisualModal from './AdventureVisualModal.vue'
 import ContentAdventuresGrid from './ContentAdventuresGrid.vue'
@@ -155,12 +156,15 @@ function startGameplay(gp: Record<string, unknown>) {
     </DfLoadingState>
 
     <!-- World Definition Modal -->
-    <DfModal :open="worldModalOpen" :title="t('worldsTitle')" width="max-w-lg" @close="worldModalOpen = false">
+    <DfModal :open="worldModalOpen" :title="t('worldsTitle')" width="max-w-xl" @close="worldModalOpen = false">
       <div class="space-y-3 text-xs">
         <div class="space-y-1"><label>{{ t('worldName') }}</label><DfInput v-model="worldDraft.name" /></div>
         <div class="space-y-1"><label>{{ t('description') }}</label><textarea v-model="worldDraft.description" rows="4" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" /></div>
         <div class="space-y-1"><label>{{ t('worldFieldStarterScene') }}</label><DfInput v-model="worldDraft.starter_scene" /></div>
-        <div class="space-y-1"><label>{{ t('worldFieldGmStyle') }}</label><DfInput v-model="worldDraft.gm_style" /></div>
+        <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-3 space-y-2">
+          <strong class="block text-xs font-semibold text-[var(--accent-strong)]">{{ t('worldFieldGmStyle') }}</strong>
+          <GmStyleEditor v-model="worldDraft.gm_style" id-prefix="world-gm-style" />
+        </div>
       </div>
       <template #footer>
         <DfButton variant="ghost" @click="worldModalOpen = false">{{ t('cancel') }}</DfButton>

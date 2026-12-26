@@ -115,6 +115,17 @@ export function isModelsSectionDirty(current: AppConfig, saved: AppConfig): bool
   return JSON.stringify(modelsSnapshot(current)) !== JSON.stringify(modelsSnapshot(saved))
 }
 
+function normGmStyle(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  return {
+    tone: normStr(r.tone),
+    verbosity: normStr(r.verbosity ?? 'normal') || 'normal',
+    pace: normStr(r.pace ?? 'normal') || 'normal',
+    custom_instructions: normStr(r.custom_instructions),
+  }
+}
+
 function gameSnapshot(c: AppConfig) {
   const gd = c.game_defaults || {}
   return {
@@ -125,6 +136,7 @@ function gameSnapshot(c: AppConfig) {
     quick_actions_enabled: Boolean(gd.quick_actions_enabled ?? true),
     push_enabled: Boolean(gd.push_enabled ?? true),
     push_quick_confirm: Boolean(gd.push_quick_confirm ?? true),
+    gm_style_override: normGmStyle(gd.gm_style_override),
     assistant_agent_max_tokens: Number(c.assistant_agent_max_tokens ?? 0) || 0,
     assistant_agent_task_max_tokens: Number(c.assistant_agent_task_max_tokens ?? 256000) || 0,
   }

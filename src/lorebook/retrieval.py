@@ -31,6 +31,7 @@ from src.engine import module_hooks
 
 from src.engine.world_legality import actor_location_fact_key
 from src.engine.world_state import project_visible_state
+from src.knowledge.spoiler_guard import apply_gm_spoiler_gates
 from src.knowledge.visibility import entry_visible_to_viewer
 from src.memory.embedding import cosine_similarity
 from src.lorebook.matcher import BUDGET_CANDIDATE_SLACK, MIN_BUDGET_CANDIDATES
@@ -619,7 +620,18 @@ class LoreRetriever:
                 row["_semantic_score"] = score
             hits.append(row)
 
-        merged, budget_omitted = self._apply_budgets(hits, overall_budget)
+        active_sealed_terms: list[str] = []
+        if viewer_is_gm:
+            gated_hits, active_sealed_terms = apply_gm_spoiler_gates(hits, instance, actions_text)
+        else:
+            gated_hits = hits
+        merged, budget_omitted = self._apply_budgets(gated_hits, overall_budget)
+        self.last_active_sealed_terms = list(active_sealed_terms)
+        if viewer_is_gm and mutate_timers:
+            try:
+                setattr(instance, "_active_spoiler_sealed_terms", list(active_sealed_terms))
+            except Exception:
+                pass
         self.last_activation_trace = self._build_trace(
             hits, semantic_scores, merged,
             lexical_query=queries["lexical"],

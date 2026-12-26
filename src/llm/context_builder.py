@@ -17,7 +17,8 @@ from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text, normalize_language
 from src.engine.modules import checks, economy_state, progression_state
 from src.engine.visibility_rules import manual_roll_visible_to
-from src.knowledge.visibility import entry_visible_to_viewer
+from src.knowledge.visibility import classify_audience, entry_visible_to_viewer, visibility_values
+from src.localization.messages import t as msg_t
 from src.llm.parser import sanitize_narration
 from src.llm.private_perceptions import format_gm_private_perceptions
 from src.llm.world_prompt import format_world_state_block
@@ -722,38 +723,59 @@ async def build_context(
         parts.append(scene_text)
         sec_idx["scene_objectives"] = len(parts) - 1
 
-    # 1. Lorebook 条目（核心 NPC/场景优先）
-    #    投影按 §24/§25：标题声明"相关既有设定"+ 权威/自由度规则，条目带 id/type/tier/
-    #    unreliable；matcher 运行时元数据不进 prompt。
-    lorebook_text = ""
+    # 1. Lorebook 条目（按受众严格分区：公开设定 / 指定角色私密 / GM 幕后机密）
+    #    避免把 visible_to=[] 的 GM 秘密无标记混入公开设定导致模型直接剧透。
+    public_lore_lines: list[str] = []
+    character_lore_lines: list[str] = []
+    gm_secret_lines: list[str] = []
+    used_lore_chars = 0
     trimmed: list[str] = []
     injected_ids: list[str] = []
     for entry in lorebook_entries:
-        visible = entry.get("visible_to", [])
+        audience = classify_audience(entry)
         vis_hint = ""
-        if visible:
-            vis_hint = localized_text(language, {
-                "en": f" [visible only to {','.join(visible)}]",
-                "zh-CN": f" [仅{','.join(visible)}可见]",
-                "ja": f" [{','.join(visible)}のみに表示]",
-                "de": f" [nur sichtbar für {','.join(visible)}]",
-            })
+        if audience == "character":
+            targets = visibility_values(entry.get("visible_to"))
+            vis_hint = msg_t("llm.context_builder.lore_vis_character", language, targets=",".join(targets))
+        elif audience == "gm":
+            key = (
+                "llm.context_builder.lore_vis_gm_surface"
+                if entry.get("_spoiler_surface_only")
+                else "llm.context_builder.lore_vis_gm_secret"
+            )
+            vis_hint = msg_t(key, language)
+        base_len = len(lore_entry_projection(entry))
         entry_text = lore_entry_projection(entry, vis_hint=vis_hint)
         if not entry_text:
             continue
-        if len(lorebook_text) + len(entry_text) > budget_lorebook:
+        if used_lore_chars + base_len > budget_lorebook:
             trimmed.append(str(entry.get("id") or entry.get("name") or "?"))
             continue
-        lorebook_text += entry_text + "\n"
+        used_lore_chars += base_len + 1
         injected_ids.append(str(entry.get("id") or entry.get("name") or "?"))
+        if audience == "public":
+            public_lore_lines.append(entry_text)
+        elif audience == "character":
+            character_lore_lines.append(entry_text)
+        else:
+            gm_secret_lines.append(entry_text)
     if trimmed:
         logger.info("Lorebook 预算裁剪: 丢弃 %d 条 (%s), budget=%d",
                      len(trimmed), ", ".join(trimmed[:5]), budget_lorebook)
+    lore_sections: list[str] = []
+    if public_lore_lines:
+        lore_sections.append(msg_t("llm.context_builder.lore_section_public", language) + "\n" + "\n".join(public_lore_lines))
+    if character_lore_lines:
+        lore_sections.append(msg_t("llm.context_builder.lore_section_character", language) + "\n" + "\n".join(character_lore_lines))
+    if gm_secret_lines:
+        lore_sections.append(msg_t("llm.context_builder.lore_section_gm_secret", language) + "\n" + "\n".join(gm_secret_lines))
+    lorebook_text = "\n\n".join(lore_sections)
     if lorebook_text:
         header = "\n".join((
             _lore_rules_text(language, _LORE_HEADING),
             _lore_rules_text(language, _LORE_INTRO),
             _lore_rules_text(language, _LORE_CONSISTENCY_RULES),
+            msg_t("llm.context_builder.lore_rule_spoiler", language),
         ))
         parts.append(f"{header}\n\n{lorebook_text.strip()}")
         sec_idx["lorebook"] = len(parts) - 1

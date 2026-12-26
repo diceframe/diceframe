@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { RefreshCw } from 'lucide-vue-next'
+import { AlertTriangle, RefreshCw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import { errorMessage } from '@/api/client'
@@ -68,6 +68,13 @@ onMounted(() => {
       <p class="text-[var(--text-secondary)] leading-relaxed">
         {{ t('updateReadyApplyBody', { version: stagedVersion }) }}
       </p>
+      <div
+        v-if="updateStore.uiHasLocalConflict"
+        class="rounded-xl border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[var(--warning-soft)]/60 px-3 py-2 flex items-start gap-2 text-[11px] text-[var(--warning)]"
+      >
+        <AlertTriangle class="h-3.5 w-3.5 shrink-0 mt-0.5" />
+        <span>{{ t('updateApplyUiConflictNote') }}</span>
+      </div>
       <p v-if="applyError" data-testid="update-apply-error" class="text-[var(--danger)]">{{ applyError }}</p>
     </div>
     <template #footer>

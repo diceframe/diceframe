@@ -11,6 +11,7 @@ from typing import Any
 
 from aiohttp import web
 
+from src.content.prompt_overrides import configure_prompt_override_dir
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.version import __version__
 from src.web_transport import ServerTransport
@@ -150,6 +151,7 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
         "restart_task": None,
     }
     application[LAUNCHER_DATA_DIR_KEY] = Path(host_data)
+    configure_prompt_override_dir(Path(dependencies.data_dir) / "prompts_override")
     application["web_transport"] = dependencies.transport
     application["config_state"] = dependencies.config_state
     application[FIRST_RUN_SETUP_KEY] = FirstRunSetupService(

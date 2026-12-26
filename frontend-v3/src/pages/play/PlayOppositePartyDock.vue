@@ -2,6 +2,8 @@
 import { Users, X } from 'lucide-vue-next'
 import type { PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { playerColorStyle } from '@/utils/playerColor'
+import './playChronicle.css'
 
 defineProps<{
   players: PlayerSeat[]
@@ -26,9 +28,17 @@ const { t } = useAppLocale()
       </button>
     </div>
     <div class="p-3 space-y-2.5 overflow-y-auto flex-1 min-h-0">
-      <article v-for="p in players" :key="p.user_id" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/75 p-3 space-y-1.5">
+      <article
+        v-for="p in players"
+        :key="p.user_id"
+        :style="playerColorStyle(p.user_id, players)"
+        class="df-party-card rounded-xl border bg-[var(--bg-surface-2)]/75 p-3 space-y-1.5 transition-colors"
+      >
         <div class="flex items-center justify-between gap-2">
-          <strong class="df-display text-sm font-bold text-[var(--text-primary)] truncate">{{ p.character_name }}</strong>
+          <strong class="flex items-center gap-2 df-display text-sm font-bold text-[var(--text-primary)] truncate">
+            <span class="df-player-dot" aria-hidden="true" />
+            <span class="truncate">{{ p.character_name }}</span>
+          </strong>
           <span v-if="p.character_sheet?.level" class="text-[10.5px] text-[var(--accent-strong)] font-semibold">Lv.{{ p.character_sheet.level }}</span>
         </div>
         <p v-if="p.character_sheet?.max_hp" class="text-[11px] font-mono text-[var(--text-muted)]">HP {{ p.character_sheet.hp }} / {{ p.character_sheet.max_hp }}</p>

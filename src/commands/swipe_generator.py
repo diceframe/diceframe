@@ -19,6 +19,7 @@ from src.commands.economy_effects import (
 )
 from src.engine.economy import filter_unconfirmed_purchase_grants
 from src.engine import combat_narrative, module_hooks, progression
+from src.commands.narrative_quality import _public_output_text, quality_repair_instruction
 from src.commands.protocol_repair import repair_malformed_protocol_response
 from src.commands.round_actions import format_check_results_constraint
 from src.commands.round_effects import apply_confirmed_items, apply_puzzle_updates
@@ -31,6 +32,7 @@ from src.engine.round_snapshots import restore_narrative_state, rewind_narrative
 from src.engine.world_state import ensure_world_state
 from src.engine.economy import queue_effect_group, reconcile_rollback_snapshot, reverse_round_economy
 from src.imagegen.storyboards import normalize_scene_panels, storyboard_panel_metadata, storyboard_source_revision
+from src.knowledge.spoiler_guard import detect_spoiler_leaks
 from src.llm.context_builder import lore_char_budget
 from src.llm.parser import normalize_tag_protocol, sanitize_narration
 from src.lorebook.retrieval import LoreRetriever
@@ -196,11 +198,11 @@ class SwipeGenerator:
             restore_narrative_state(instance, target_entry.get("pre_narrative_state"))
             logger.info("Swipe: 已恢复 pre-state snapshot (round=%d)", round_num)
 
-        actions_text = "; ".join(
+        raw_player_actions_text = "; ".join(
             a.get("text", "") for a in target_entry.get("actions", [])
             if a.get("user_id") in instance.players
         )
-        actions_text += format_check_results_constraint(
+        actions_text = raw_player_actions_text + format_check_results_constraint(
             instance, list(target_entry.get("check_results") or [])
         )
         if instance.world_id:
@@ -217,6 +219,11 @@ class SwipeGenerator:
             overall_budget=lore_char_budget(
                 self.llm_client.default if getattr(self, "llm_client", None) else ""
             ),
+        )
+        active_sealed_terms = tuple(
+            getattr(self.lore_retriever, "last_active_sealed_terms", None)
+            or getattr(instance, "_active_spoiler_sealed_terms", ())
+            or ()
         )
 
         rule_ctx = self.prompt.load_swipe_rule_context(instance, self.load_world_template)
@@ -283,6 +290,44 @@ class SwipeGenerator:
             narration = response.content.split("---", 1)[0].strip()
         narration = sanitize_narration(narration)
         data = parse_tag_state(response.content, combat_model_s)
+        if active_sealed_terms:
+            leak_issues = detect_spoiler_leaks(
+                _public_output_text(
+                    type("_SwipeResp", (), {"narration": narration})(),
+                    data,
+                ),
+                active_sealed_terms,
+                allowed_context=raw_player_actions_text,
+            )
+            if leak_issues:
+                repair_note = quality_repair_instruction(instance.language, leak_issues)
+                repaired = await self.llm_client.call(
+                    system_prompt=gm_prompt,
+                    user_message=f"{context}\n\n---\n\n{repair_note}",
+                    temperature=max(0.4, temperature - 0.2),
+                    max_tokens=self.narrative_max_tokens,
+                )
+                repaired = await repair_malformed_protocol_response(
+                    self.llm_client,
+                    repaired,
+                    system_prompt=gm_prompt,
+                    user_message=context,
+                    language=instance.language,
+                    temperature=max(0.4, temperature - 0.2),
+                    max_tokens=self.narrative_max_tokens,
+                )
+                repaired.content = normalize_tag_protocol(repaired.content)
+                repaired = await ensure_story_response(
+                    instance, repaired, self.llm_client, system_prompt=gm_prompt,
+                    user_message=context, max_tokens=self.narrative_max_tokens,
+                    round_number=round_num, revision=len(swipes),
+                )
+                response = repaired
+                narration = response.content
+                if "---" in response.content:
+                    narration = response.content.split("---", 1)[0].strip()
+                narration = sanitize_narration(narration)
+                data = parse_tag_state(response.content, combat_model_s)
         if getattr(response, "story", None):
             bound_story_response(response, data, limit=story_limit(instance.language))
             narration = response.narration

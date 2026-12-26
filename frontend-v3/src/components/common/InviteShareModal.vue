@@ -219,10 +219,14 @@ async function switchToMultiplayer(silent = false): Promise<boolean> {
 async function copyLink() {
   if (!canShareLink.value || !link.value) return
   if (localSoloMode.value && props.showRoomPasswordControls) {
-    await switchToMultiplayer(false)
+    const switched = await switchToMultiplayer(false)
+    if (!switched) return
   }
-  if (await copyToClipboard(link.value)) {
+  const targetLink = link.value
+  if (await copyToClipboard(targetLink)) {
     toast.success(t('inviteCopied'))
+  } else {
+    toast.error(t('copyFailed'))
   }
 }
 
