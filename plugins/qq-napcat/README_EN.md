@@ -1,73 +1,59 @@
-# QQ / NapCat Plugin
+# QQ / OneBot Plugin (NapCat · SnowCatQQ · SnowLuma · Lagrange)
 
 [中文](README_CN.md) | English
 
-This is the QQ/NapCat chat adapter plugin for DiceFrame, connecting group chats to DiceFrame through a NapCat WebSocket server. Published independently and installable from the Extension Hub; its runtime code (`src/bots/qq/`) ships with this repository and depends on DiceFrame's Bot Bridge core (`bridge_core`). Card rendering reuses the main program's `bridge_core` renderer (requires DiceFrame v2.0.0+).
+This is DiceFrame's QQ group chat adapter plugin, built on a universal **OneBot v11 & OneBot v12** driver and **real-time SSE sync**. It supports **NapCat**, **SnowCatQQ**, **SnowLuma**, **Lagrange**, and standard OneBot v11/v12 runtimes over both **Forward WebSocket** and **Reverse WebSocket**.
 
 ## Quick Setup (4 Steps)
 
-### Step 1: Enable NapCat WebSocket Server
+### Step 1: Configure Your OneBot Runtime
 
-In NapCat, open **Network Settings → Network Configuration → WebSocket Server**, create and enable a server entry:
-
-- **Host**: `127.0.0.1` when running on the same machine as DiceFrame (or the reachable host IP for Docker / remote setups).
-- **Port**: `3001` by default (must match DiceFrame settings).
-- **Access Token (`access_token`)**: set a secret token and enter the exact same value in DiceFrame.
+- **NapCat / Lagrange (OneBot v11, Forward WS)**: Enable a WebSocket Server (default host `127.0.0.1`, port `3001`, optional `access_token`).
+- **SnowCatQQ / SnowLuma (OneBot v12 default, Forward or Reverse WS)**:
+  - **Forward WS**: Enable the OneBot v12 (or v11) WebSocket Server. If your server uses a custom path (e.g. `ws://127.0.0.1:3001/onebot/v12`), enter it in **Full WebSocket URL (Optional)**.
+  - **Reverse WS**: Switch **WebSocket Mode** in DiceFrame to **Reverse WebSocket** (default listens on `ws://127.0.0.1:3001/onebot/ws`, also accepting `/`, `/onebot/v11/ws`, and `/onebot/v12/ws`), and point your runtime's reverse WS client to that URL with the same `access_token`.
+  - Keep **OneBot Protocol** on **Auto-detect (`auto`)** — the driver automatically adapts between OneBot v12 (`send_message` / `upload_file` / `mention`) and OneBot v11 (`send_group_msg` / `at`).
 
 ### Step 2: Configure & Start in DiceFrame
 
-1. Open **Extension Hub → Installed**, then click **Configure** on `QQ / NapCat`.
-2. Fill the 3 core fields under **NapCat Connection**:
-   - **Host Address** (e.g. `127.0.0.1`)
-   - **Port** (e.g. `3001`)
-   - **Access Token** (matching NapCat's `access_token`)
-3. Toggle **Enable Adapter**, click **Save**, and click **Restart** after changing tokens or connection ports so the adapter connects immediately.
+1. Open **Extension Hub → Installed** and click **Configure** on this plugin.
+2. Fill in the connection settings under **OneBot Connection** (Sync Mode defaults to **Auto: Real-time SSE + Poll Fallback**).
+3. Toggle **Enable Adapter**, click **Save**, and click **Restart** whenever connection settings change.
 
-> The built-in `QQ / NapCat` plugin does **not** require a DiceFrame Bot API Token—the host generates and injects it automatically. Only external bridges (such as MaiBot Bridge) need to copy the service URL and token from **Settings → Bot API**.
+> The built-in plugin receives its DiceFrame Bot API token automatically from the host.
 
 ### Step 3: Bind a Game to Your Group
 
-1. Create or open a game in DiceFrame.
-2. Open the game's **Invite / Multiplayer** dialog and copy the one-time Bot bind command (`bind <game_key> <one-time-code>`).
-3. Send it in the target QQ group mentioning the Bot (e.g. `@Bot bind abc123 xyz789`). The one-time code expires immediately once bound.
+1. Open your game's **Invite / Multiplayer** dialog and copy the one-time Bot bind command (`bind <game_key> <one-time-code>`).
+2. Send `@Bot bind <game_key> <one-time-code>` in the target QQ group.
 
 ### Step 4: Claim a Character & Play
 
-- Players claim an existing Web character with `@Bot join CharacterName`, or create one via `@Bot create character` / `@Bot AI character`.
-- Submit in-character actions anytime with `@Bot <natural-language action>`.
+- Claim a character with `@Bot join CharacterName` (automatically switches unclaimed/AI seats to human control), or draft one via `@Bot create character` / `@Bot AI character`.
+- Submit actions anytime with `@Bot <natural-language action>`.
 
 ---
 
 ## Common Commands
 
-The Bot follows the bound game's language for help, status, recap, map, payments, character creation, and errors.
-
 | Command | Purpose | Who Can Use |
 | --- | --- | --- |
 | `@Bot help` | Show available commands | Everyone |
-| `@Bot bind <game_key> <code >` | Bind the Web game to this group (code expires on use) | GM |
-| `@Bot invite` | Send Web join link + one-image new-player guide | Everyone |
-| `@Bot invite @player` / `@Bot invite me` | Keep public link and also attempt DM delivery | Everyone |
-| `@Bot create character` | Send character creation guidance & Web entry link | Everyone |
-| `@Bot AI character` | Start DM-guided AI character draft (when enabled) | Everyone |
+| `@Bot bind <game_key> <code>` | Bind the Web game to this group (one-time code) | GM |
+| `@Bot invite` / `@Bot invite @player` | Send Web join link + quick-start card | Everyone |
+| `@Bot create character` / `@Bot AI character` | Character creation guide / DM-guided AI draft | Everyone |
 | `@Bot join CharacterName` | Claim an existing Web character | Players |
-| `@Bot ask kp <question>` / `@Bot ask: <q>` | Out-of-character table-talk question (no turn consumed) | Claimed seat |
-| `@Bot recap` | View public recap and recent turns | Everyone |
-| `@Bot map` | View current scene and known location connections | Everyone |
-| `@Bot status` | View HP, gold, and inventory summary | Claimed seat |
-| `@Bot sense` | Receive recent private character perceptions via DM | Claimed seat |
-| `@Bot pay` | Receive pending payment confirmations via DM | Claimed seat |
-| `@Bot confirm pay` / `@Bot reject pay` | Accept or reject a pending payment | Claimed seat |
-| `@Bot luck` / `@Bot no luck` | Spend Luck for a regular success or keep failure | Claimed seat |
+| `@Bot .r 1d20+2 Perception` / `@Bot roll 2d6` | Free dice roll (recorded on the table) | Claimed seat |
+| `@Bot checks` / `@Bot rollcheck [n]` | List or resolve GM-requested manual roll checks | Everyone / Target player |
+| `@Bot say <text>` / `@Bot ooc <text>` | In-character or out-of-character table speech (no action consumed, synced with WebUI) | Claimed seat |
+| `@Bot ask kp <question>` / `@Bot ask: <q>` | Out-of-character GM Q&A (no turn consumed) | Claimed seat |
+| `@Bot recap` / `@Bot map` | View public recap and scene locations | Everyone |
+| `@Bot status` / `@Bot attributes` / `@Bot add STR 1` | View status or spend level-up attribute points | Claimed seat |
+| `@Bot sense` | Receive private character perceptions via DM | Claimed seat |
+| `@Bot pay` / `@Bot confirm pay [n]` / `@Bot reject pay [n]` | View and resolve pending economy proposals | Claimed seat |
+| `@Bot luck` / `@Bot no luck` | Spend Luck or keep failure | Claimed seat |
+| `@Bot away` / `@Bot back` | Pause/resume participation without blocking rounds | Players / GM |
 | `@Bot advance` | Force the current round forward | GM / Authorized IDs |
-| `@Bot away` / `@Bot back` | Pause/resume participation without blocking the round | Players / GM |
+| `@Bot host Name` / `@Bot unhost Name` | Hand a seat to AI hosting or back to its human player | GM / Authorized IDs |
+| `@Bot gm <directive>` / `@Bot rollback` | Execute a GM resource/revive/narrative directive or roll back the last round | GM / Authorized IDs |
 | `@Bot <action>` | Submit a natural-language in-character action | Claimed seat |
-
----
-
-## Behavior & Configuration Notes
-
-- **Round Progression**: The round advances automatically once every active player submits an action, or when the GM / an authorized account (configured under **GM Permissions → Authorized Advance Users**) runs `@Bot advance`.
-- **Chat-Scope Filtering**: Both **Group List** and **Private Chat List** support **Whitelist** and **Blacklist** modes and take effect as soon as IDs are entered (one per line). An empty list imposes no restriction. **Blocked Users** are ignored globally, and **Block Official QQ Bots** is enabled by default.
-- **Image-Card Cache**: Temporary card PNGs are stored in `data/bot/cards`, automatically pruned by age/count, and can be cleared immediately via **Clear Card Cache** under **Extension Hub → Installed** without touching saves or character portraits.
-- **Bot Extensions**: When a `bot-extension` plugin is installed and enabled, QQ messages pass through shared command, reply, and rendering extensions with automatic fallback to built-in handlers.

@@ -1,0 +1,9 @@
+en:
+  default_adventurer: "Adventurer"
+  web_action_line: "%{name}: %{text}"
+  round_header: "📖 Round %{round} · GM Narration"
+  quick_actions_line: "Suggested actions: %{actions}"
+  payment_dm_header: "Pending economy proposals:"
+  payment_dm_footer: "Confirm: %{confirm_cmd}; Reject: %{reject_cmd}"
+  rounds_missed_single: "⚠️ Round %{from_round} fell outside the server's recent-round window while disconnected. Send “%{recap_cmd}” for a summary."
+  rounds_missed_range: "⚠️ Rounds %{from_round}–%{to_round} fell outside the server's recent-round window while disconnected. Send “%{recap_cmd}” for a summary."

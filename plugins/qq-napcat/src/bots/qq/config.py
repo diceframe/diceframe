@@ -1,11 +1,13 @@
-"""群聊 Bot 环境变量配置。"""
+"""群聊 Bot 环境变量配置（支持 NapCat / SnowCatQQ / SnowLuma / Lagrange 等 OneBot v11/v12）。"""
 
 from __future__ import annotations
 
-import os
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
+
+from src.bots.onebot.models import DEFAULT_REVERSE_WS_PATH, OneBotTransportConfig
 
 
 @dataclass(frozen=True)
@@ -40,19 +42,41 @@ class QQBotConfig:
     parent_pid: int
     generation_file: Path
     host_generation: str
+    protocol: str = "auto"
+    connection_mode: str = "forward_ws"
+    ws_url_override: str = ""
+    reverse_ws_path: str = DEFAULT_REVERSE_WS_PATH
+    sync_mode: str = "auto"
 
     @property
     def ws_url(self) -> str:
+        explicit = str(self.ws_url_override or "").strip()
+        if explicit:
+            return explicit
         return f"ws://{self.napcat_host}:{self.napcat_port}"
+
+    def to_onebot_config(self) -> OneBotTransportConfig:
+        return OneBotTransportConfig(
+            host=self.napcat_host,
+            port=self.napcat_port,
+            token=self.napcat_token,
+            protocol=self.protocol,
+            connection_mode=self.connection_mode,
+            ws_url=self.ws_url_override,
+            reverse_ws_path=self.reverse_ws_path,
+            heartbeat_sec=self.heartbeat_sec,
+            reconnect_delay_sec=self.reconnect_delay_sec,
+            action_timeout_sec=self.action_timeout_sec,
+        )
 
     @classmethod
     def from_env(cls) -> "QQBotConfig":
         root = Path(__file__).resolve().parents[3]
         plugin_data_dir = Path(os.getenv("DICEFRAME_PLUGIN_DATA_DIR", str(root / "data" / "bot")))
         return cls(
-            napcat_host=os.getenv("NAPCAT_HOST", "127.0.0.1"),
-            napcat_port=int(os.getenv("NAPCAT_PORT", "3001")),
-            napcat_token=os.getenv("NAPCAT_TOKEN", ""),
+            napcat_host=_env_str("NAPCAT_HOST", "ONEBOT_HOST", default="127.0.0.1"),
+            napcat_port=int(_env_str("NAPCAT_PORT", "ONEBOT_PORT", default="3001")),
+            napcat_token=_env_str("NAPCAT_TOKEN", "ONEBOT_TOKEN", default=""),
             heartbeat_sec=float(os.getenv("NAPCAT_HEARTBEAT_SEC", "30")),
             reconnect_delay_sec=float(os.getenv("NAPCAT_RECONNECT_DELAY_SEC", "5")),
             action_timeout_sec=float(os.getenv("NAPCAT_ACTION_TIMEOUT_SEC", "15")),
@@ -83,6 +107,11 @@ class QQBotConfig:
             parent_pid=int(os.getenv("TRPG_PARENT_PID", "0") or "0"),
             generation_file=plugin_data_dir / ".host-generation",
             host_generation=_read_generation_file(plugin_data_dir / ".host-generation"),
+            protocol=_protocol_mode(_env_str("NAPCAT_PROTOCOL", "ONEBOT_PROTOCOL", default="auto")),
+            connection_mode=_connection_mode(_env_str("NAPCAT_CONNECTION_MODE", "ONEBOT_CONNECTION_MODE", default="forward_ws")),
+            ws_url_override=_env_str("NAPCAT_WS_URL", "ONEBOT_WS_URL", default="").strip(),
+            reverse_ws_path=_env_str("NAPCAT_REVERSE_WS_PATH", "ONEBOT_REVERSE_WS_PATH", default=DEFAULT_REVERSE_WS_PATH).strip() or DEFAULT_REVERSE_WS_PATH,
+            sync_mode=_sync_mode(_env_str("NAPCAT_SYNC_MODE", "TRPG_BOT_SYNC_MODE", default="auto")),
         )
 
     def validate(self) -> None:
@@ -90,6 +119,8 @@ class QQBotConfig:
             raise ValueError("缺少 TRPG_BOT_TOKEN，Bot 不会以未鉴权模式启动")
         if not 1 <= self.napcat_port <= 65535:
             raise ValueError("NAPCAT_PORT 必须在 1 到 65535 之间")
+        if self.ws_url_override and not self.ws_url_override.startswith(("ws://", "wss://")):
+            raise ValueError("WebSocket URL 必须以 ws:// 或 wss:// 开头")
         for value, name in (
             (self.heartbeat_sec, "心跳间隔"),
             (self.reconnect_delay_sec, "重连等待"),
@@ -110,6 +141,14 @@ class QQBotConfig:
             raise ValueError("卡片缓存定时清理间隔不能小于 0")
 
 
+def _env_str(*names: str, default: str = "") -> str:
+    for name in names:
+        value = os.getenv(name)
+        if value is not None and value != "":
+            return value
+    return default
+
+
 def _env_bool(name: str, default: bool) -> bool:
     value = os.getenv(name)
     return default if value is None else value.strip().lower() in {"1", "true", "yes", "on"}
@@ -128,6 +167,25 @@ def _env_list(name: str) -> tuple[str, ...]:
 
 def _list_mode(value: str) -> str:
     return "blacklist" if str(value).lower() == "blacklist" else "whitelist"
+
+
+def _protocol_mode(value: str) -> str:
+    lowered = str(value or "auto").strip().lower()
+    if lowered in {"onebot11", "v11", "11"}:
+        return "onebot11"
+    if lowered in {"onebot12", "v12", "12"}:
+        return "onebot12"
+    return "auto"
+
+
+def _connection_mode(value: str) -> str:
+    lowered = str(value or "forward_ws").strip().lower()
+    return "reverse_ws" if lowered in {"reverse_ws", "reverse", "ws_reverse", "server"} else "forward_ws"
+
+
+def _sync_mode(value: str) -> str:
+    lowered = str(value or "auto").strip().lower()
+    return lowered if lowered in {"auto", "sse", "poll"} else "auto"
 
 
 def _read_generation_file(path: Path) -> str:

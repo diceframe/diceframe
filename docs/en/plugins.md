@@ -2,11 +2,13 @@
 
 English | [简体中文](../zh/plugins.md) · [Documentation](../README.md)
 
-The built-in QQ/NapCat plugin receives its DiceFrame Bot API Token automatically; open **System → Plugins → Installed**, click **Configure** on `QQ / NapCat` (which also includes an inline **Documentation** tab with full setup steps and `@Bot` command reference), and fill only the NapCat WebSocket host, port, and access token. External bridges such as MaiBot copy the service URL and token from **System → Settings → Online & Integrations → Bot API**.
+The built-in `QQ / OneBot (NapCat · SnowCatQQ)` plugin (plugin ID `qq-napcat`, fully backward compatible with existing NapCat configs) supports both **OneBot v11** (NapCat, Lagrange) and **OneBot v12** (SnowCatQQ, SnowLuma) over **Forward WebSocket** and **Reverse WebSocket**, with real-time **SSE sync** and automatic polling fallback. Open **System → Plugins → Installed**, click **Configure** (which includes an inline **Documentation** tab with full setup steps and `@Bot` command reference), and configure your OneBot connection settings. DiceFrame injects its internal Bot API token automatically; external bridges such as MaiBot copy the service URL and token from **System → Settings → Online & Integrations → Bot API**.
 
 The Bot follows the bound game's language for help and primary operation messages, with native Chinese and English commands available.
 
-Players can ask the GM an out-of-character question with `@Bot ask kp <question>` or `@Bot ask: <question>`. Answers use only the public story, current rules, and information known to the claimed character; they do not submit an action, advance the story, trigger a check, or consume the turn's action. Plain `ask the guard ...` remains an in-character action. Chinese games use `@Bot 询问 <问题>`.
+Common chat commands include character claims (`@Bot join <name>`, automatically handing unclaimed/AI seats back to human control), free dice rolls (`@Bot .r 1d20+2 Perception` / `@Bot roll 2d6`), GM-requested manual checks (`@Bot checks` / `@Bot rollcheck [n]`, pushed live via SSE), table speech without consuming an action (`@Bot say <text>` / `@Bot ooc <text>`, synced with WebUI), level-up attribute points (`@Bot attributes` / `@Bot add <attr> <n>`), Luck decisions (`@Bot luck` / `@Bot no luck`), economy proposals (`@Bot pay` / `@Bot confirm pay [n]` / `@Bot reject pay [n]`), and GM controls (`@Bot advance`, `@Bot host <name>` / `@Bot unhost <name>`, `@Bot gm <directive>`, `@Bot rollback`).
+
+Players can also ask the GM an out-of-character question with `@Bot ask kp <question>` or `@Bot ask: <question>`. Answers use only the public story, current rules, and information known to the claimed character; they do not submit an action, advance the story, trigger a check, or consume the turn's action. Plain `ask the guard ...` remains an in-character action. Chinese games use `@Bot 询问 <问题>`.
 
 ## Plugin store and privacy
 

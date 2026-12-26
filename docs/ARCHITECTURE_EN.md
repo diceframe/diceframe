@@ -107,7 +107,7 @@ All of these can appear to work in the short term, but they create a second auth
 | World templates | `src/content/` / worlds service | Content V2 | World Content |
 | Adventure Bundle | `src/adventures/` | ruleset adventure binding | Adventure package |
 | Plugins | `src/plugin_host/host.py` | descriptors / capabilities | PluginHost |
-| Bot | `src/bots/bridge_core/` | DiceFrame HTTP API | Server API |
+| Bot | `src/bots/bridge_core/` / `src/bots/onebot/` | DiceFrame HTTP & SSE API | Server API |
 | Web login / Access / First-run setup | `src/webui/access_control.py` / `src/webui/first_run_setup.py` | middleware / session / loopback setup | Web Access |
 | Mobile QR sign-in | `src/webui/pairing.py` | routes / device token | Access Control |
 | WebUI startup / ready banner / browser launch | `web_server.py` / `src/webui/startup_presentation.py` | composition / application / bootstrap | Composition Root |
@@ -563,7 +563,7 @@ The important architecture domains under `src/` are:
 src/
 ├─ adventures/          standalone Adventure Bundle loader / graph contracts
 ├─ asr/                 speech-recognition capabilities
-├─ bots/                shared Bot bridge logic
+├─ bots/                platform-neutral Bot bridge core (bridge_core/) and OneBot v11/v12 transport driver (onebot/)
 ├─ commands/            application/domain orchestration for rounds, checks, LLM, state apply, etc.
 ├─ compat/              legacy-format compatibility boundary
 ├─ content/             Content V2, GM style, and other content semantics
@@ -5230,6 +5230,21 @@ DiceFrame must never fall back to Pillow's default font without CJK glyphs and p
 This illustrates an important rule:
 
 > Card-rendering failure must not become a game-command failure.
+
+---
+
+## 37.3 Platform-Neutral Sync Foundation and OneBot Transport Isolation
+
+Chat platform integration is strictly layered:
+
+1. **Platform-neutral core (`src/bots/bridge_core/`)**:
+   - `client.py` encapsulates bot-authenticated HTTP routes and live SSE streaming (`iter_game_sse` with `Last-Event-ID` cursor resume);
+   - `service.py`, `commands.py` (backed by `command_lexicon.json`), `roll_selection.py` (`RollSelectionRegistry`, enforcing DM-only visibility for private checks and binding displayed indices to `request_id` snapshots), `presenters.py`, and `src/localization/locales/bots/bridge_core/` own gameplay command dispatch, localization, free dice rolls, manual roll checks, table speech, attribute allocation, and GM controls;
+   - `sse_sync.py` (`BridgeSyncCoordinator`) manages per-stream SSE subscriptions, exponential backoff reconnects, `revoked` handling, polling fallback, and immediate cancellation of stale workers and in-flight sync tasks when `binding_version` changes on rebind/unbind;
+   - `projection_sync.py` (`BridgeProjectionSyncer` + `BridgeSyncSink` / `TextBridgeSyncSink`) owns state diffing, per-stream cursors, `run_id` resets, per-await `binding_version` rebind guards, sequential multi-round reconnect catch-up with missed-round notices (`on_rounds_missed`), retry-on-failure semantics, and privacy filtering (payer-only payment DMs, public-only speech and checks). Future platforms (Discord, Telegram, Slack, etc.) implement only `BridgeSyncSink` presentation hooks without duplicating diffing logic.
+2. **Protocol-specific transport (`src/bots/onebot/` and `plugins/qq-napcat/`)**:
+   - `src/bots/onebot/` handles only OneBot v11/v12 auto-detection, Forward/Reverse WebSocket connections, and segment normalization (compatible with NapCat, SnowCatQQ, SnowLuma, and Lagrange) without mixing tabletop mechanics;
+   - `plugins/qq-napcat/src/bots/qq/web_sync.py` stays a thin presentation sink delegating to `BridgeProjectionSyncer`.
 
 ---
 
