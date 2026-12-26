@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Check, Copy, PlugZap, QrCode, RefreshCw, Shield, Trash2, Unplug, Users } from 'lucide-vue-next'
+import { Check, Copy, PlugZap, QrCode, RefreshCw, Trash2, Unplug, Users } from 'lucide-vue-next'
 import DfQrCode from '@/components/common/DfQrCode.vue'
+import DirectConnectAdvancedSection from '@/components/common/DirectConnectAdvancedSection.vue'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfInput from '@/components/ui/DfInput.vue'
-import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { api, errorMessage } from '@/api/client'
 import { gamesApi } from '@/api/endpoints'
@@ -45,12 +44,15 @@ const toast = useToastStore()
 const peerSession = usePeerSessionStore()
 
 const players = ref<PlayerSeat[]>([])
+const gameGmUid = ref('')
+const fetchedGameTitle = ref('')
 const maxPlayers = ref(6)
 const loadingSeats = ref(false)
 const creating = ref(false)
 const privacyAccepted = ref(false)
+const hublessError = ref('')
 
-// Advanced network settings (collapsed by default per HANDOFF §6)
+// Advanced network settings (collapsed by default)
 const stunPreset = ref<StunPresetId>('cloudflare')
 const customStun = ref('')
 const customRelays = ref('')
@@ -59,8 +61,9 @@ const turnUsername = ref('')
 const turnCredential = ref('')
 const experimentalScale = ref(false)
 
-// Manual zero-third-party pairing state (T02)
+// Manual zero-third-party pairing state
 const manualBusy = ref(false)
+const selectedManualTarget = ref('0')
 const manualOfferCode = ref('')
 const manualAnswerInput = ref('')
 const manualConnecting = ref(false)
@@ -72,11 +75,16 @@ const isHostingThisGame = computed(() =>
   peerSession.isHost
   && peerSession.gameKey === props.gameKey
   && peerSession.state !== 'idle'
-  && peerSession.state !== 'closed',
+  && peerSession.state !== 'closed'
+  && peerSession.state !== 'error',
 )
 
 const activeInvites = computed<EncodedHublessInvite[]>(() =>
   isHostingThisGame.value && peerSession.mode === 'hubless' ? peerSession.hublessInvites : [],
+)
+
+const activeManualSeats = computed(() =>
+  isHostingThisGame.value && peerSession.mode === 'manual' ? peerSession.manualSeats : [],
 )
 
 const connectedCount = computed(() =>
@@ -94,7 +102,7 @@ const inviteTargets = computed<PeerInviteTarget[]>(() => {
     return [{ actorId: props.seatUid, actorName: match?.character_name || props.seatUid }]
   }
   const targets: PeerInviteTarget[] = []
-  const gmUid = players.value[0]?.user_id || ''
+  const gmUid = gameGmUid.value || players.value[0]?.user_id || ''
   for (const seat of players.value) {
     if (seat.user_id !== gmUid) {
       targets.push({ actorId: seat.user_id, actorName: seat.character_name || seat.user_id })
@@ -107,6 +115,13 @@ const inviteTargets = computed<PeerInviteTarget[]>(() => {
   return targets.slice(0, 5)
 })
 
+const manualTargetOptions = computed(() =>
+  inviteTargets.value.map((target, idx) => ({
+    value: String(idx),
+    label: `${target.actorName || t('peerNewPlayerNumber', { number: idx + 1 })} · ${target.actorId ? t('peerExistingPlayer') : t('peerNewPlayerSeat')}`,
+  })),
+)
+
 async function loadSeats() {
   if (!props.gameKey) return
   loadingSeats.value = true
@@ -116,9 +131,12 @@ async function loadSeats() {
       gamesApi.characters(props.gameKey),
     ])
     players.value = chars.players || []
+    gameGmUid.value = String(detail.gm_uid || '')
+    fetchedGameTitle.value = String(detail.world_name || '')
     maxPlayers.value = Number(detail.max_players || 6)
   } catch {
     players.value = []
+    gameGmUid.value = ''
   } finally {
     loadingSeats.value = false
   }
@@ -152,12 +170,13 @@ async function ensureMultiplayerReady(): Promise<boolean> {
 async function startHublessRoom() {
   if (!props.gameKey || creating.value || !privacyAccepted.value) return
   creating.value = true
+  hublessError.value = ''
   try {
     await ensureMultiplayerReady()
     const { stunUrls, iceServers, relayUrls } = resolveIceOptions()
-    peerSession.startHublessHost({
+    await peerSession.startHublessHost({
       gameKey: props.gameKey,
-      gameTitle: props.gameTitle || props.gameKey,
+      gameTitle: props.gameTitle || fetchedGameTitle.value || props.gameKey,
       targets: inviteTargets.value,
       stunUrls,
       iceServers,
@@ -167,7 +186,9 @@ async function startHublessRoom() {
     })
     toast.success(t('directConnectRoomReady'))
   } catch (err) {
-    toast.error(errorMessage(err))
+    const msg = errorMessage(err)
+    hublessError.value = msg
+    toast.error(msg)
   } finally {
     creating.value = false
   }
@@ -179,10 +200,11 @@ async function generateManualOffer() {
   try {
     await ensureMultiplayerReady()
     const { stunUrls, iceServers } = resolveIceOptions()
+    const idx = Math.max(0, Math.min(inviteTargets.value.length - 1, Number(selectedManualTarget.value) || 0))
     const res = await peerSession.createManualHostOffer({
       gameKey: props.gameKey,
-      gameTitle: props.gameTitle || props.gameKey,
-      target: inviteTargets.value[0],
+      gameTitle: props.gameTitle || fetchedGameTitle.value || props.gameKey,
+      target: inviteTargets.value[idx],
       stunUrls,
       iceServers,
       localApi: (path, init) => api(path, init),
@@ -221,14 +243,15 @@ async function copyInvite(invite: EncodedHublessInvite) {
   }
 }
 
-async function copyManualOffer() {
-  if (manualOfferCode.value && await copyToClipboard(manualOfferCode.value)) {
+async function copyManualOffer(code = manualOfferCode.value) {
+  if (code && await copyToClipboard(code)) {
     toast.success(t('inviteCopied'))
   }
 }
 
 function endDirectRoom() {
   peerSession.reset()
+  hublessError.value = ''
   manualOfferCode.value = ''
   manualAnswerInput.value = ''
   toast.info(t('directConnectRoomEnded'))
@@ -247,17 +270,17 @@ onMounted(() => { void loadSeats() })
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-3.5">
     <!-- Active Hubless Room Dashboard -->
-    <template v-if="isHostingThisGame && peerSession.mode === 'hubless'">
-      <div class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <template v-if="isHostingThisGame && peerSession.mode === 'hubless' && activeInvites.length">
+      <div class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex items-center gap-2">
-          <PlugZap class="h-4 w-4 text-[var(--accent-strong)]" />
+          <span class="h-2 w-2 rounded-full bg-[var(--success)]" />
           <span class="font-semibold text-[var(--text-primary)]">
             {{ t('directConnectActiveSummary', { connected: connectedCount, total: activeInvites.length }) }}
           </span>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5">
           <DfButton size="xs" variant="outline" @click="startHublessRoom">
             <RefreshCw class="h-3 w-3" /><span>{{ t('directConnectRegenerate') }}</span>
           </DfButton>
@@ -269,30 +292,38 @@ onMounted(() => { void loadSeats() })
 
       <p class="text-[11px] text-[var(--text-muted)]">{{ t('directConnectCloseModalKeepsAlive') }}</p>
 
-      <div class="space-y-2.5 max-h-[300px] overflow-y-auto pr-1">
+      <div class="space-y-2 max-h-[300px] overflow-y-auto pr-1">
         <div
           v-for="inv in activeInvites"
           :key="inv.peerId"
-          class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 space-y-2"
+          data-testid="direct-connect-invite-card"
+          :data-actor-id="inv.actorId || ''"
+          :data-peer-id="inv.peerId"
+          class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3.5 py-2.5 space-y-2"
         >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-xs">
-              <Users class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-              <span class="font-semibold text-[var(--text-primary)]">{{ inv.actorName || t('peerNewPlayerNumber', { number: 1 }) }}</span>
-              <span
-                class="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                :class="peerSession.peerStates[inv.peerId] === 'connected'
-                  ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                  : 'bg-[var(--bg-surface-3)] text-[var(--text-muted)]'"
-              >
-                {{ seatStateLabel(inv.peerId) }}
-              </span>
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex items-center gap-2 text-xs">
+                <Users class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
+                <span class="font-semibold text-[var(--text-primary)] truncate">{{ inv.actorName || t('peerNewPlayerNumber', { number: 1 }) }}</span>
+                <span
+                  class="rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0"
+                  :class="peerSession.peerStates[inv.peerId] === 'connected'
+                    ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                    : 'bg-[var(--bg-surface-3)] text-[var(--text-muted)]'"
+                >
+                  {{ seatStateLabel(inv.peerId) }}
+                </span>
+              </div>
+              <p class="text-[11px] text-[var(--text-muted)] pl-5">
+                {{ inv.actorId ? t('directConnectSeatExistingHint') : t('directConnectSeatOpenHint') }}
+              </p>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 shrink-0">
               <DfButton size="xs" variant="primary" @click="copyInvite(inv)">
                 <Check v-if="copiedPeerId === inv.peerId" class="h-3 w-3" />
                 <Copy v-else class="h-3 w-3" />
-                <span>{{ t('copy') }}</span>
+                <span>{{ copiedPeerId === inv.peerId ? t('copied') : t('directConnectCopyPass') }}</span>
               </DfButton>
               <DfButton
                 size="xs"
@@ -305,6 +336,7 @@ onMounted(() => { void loadSeats() })
               <DfButton
                 size="xs"
                 variant="ghost"
+                data-testid="direct-connect-revoke-btn"
                 :aria-label="t('directConnectRevokeSeat')"
                 @click="peerSession.revokePeer(inv.peerId)"
               >
@@ -312,8 +344,8 @@ onMounted(() => { void loadSeats() })
               </DfButton>
             </div>
           </div>
-          <p class="font-mono text-[10px] text-[var(--text-muted)] truncate">{{ inv.inviteCode }}</p>
-          <div v-if="expandedQrPeerId === inv.peerId" class="flex justify-center pt-1">
+          <span data-testid="direct-connect-invite-code" class="sr-only">{{ inv.inviteCode }}</span>
+          <div v-if="expandedQrPeerId === inv.peerId" class="flex justify-center pt-1.5 pb-1">
             <DfQrCode :value="inv.inviteCode" :size="148" />
           </div>
         </div>
@@ -322,23 +354,28 @@ onMounted(() => { void loadSeats() })
 
     <!-- Create New Hubless Direct Connect Room -->
     <template v-else>
-      <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-4 space-y-3">
+      <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-4 space-y-3.5">
         <div class="flex items-start gap-2.5">
           <PlugZap class="h-4 w-4 text-[var(--accent-strong)] shrink-0 mt-0.5" />
           <div class="space-y-1 text-xs">
             <p class="font-semibold text-[var(--text-primary)]">{{ t('directConnectHublessTitle') }}</p>
             <p class="text-[var(--text-secondary)] leading-relaxed">{{ t('directConnectHublessDesc') }}</p>
+            <p class="text-[11px] text-[var(--text-muted)] leading-relaxed">{{ t('directConnectNoGuaranteeHint') }}</p>
           </div>
         </div>
 
-        <div class="flex items-start justify-between gap-3 text-xs text-[var(--text-secondary)]">
+        <label class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 px-3 py-2 flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)] cursor-pointer">
           <span class="leading-relaxed">{{ t('directConnectPrivacyConsent') }}</span>
           <DfSwitch v-model="privacyAccepted" data-testid="direct-connect-privacy-check" />
-        </div>
+        </label>
+
+        <p v-if="hublessError" data-testid="direct-connect-error" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]" role="alert">
+          {{ hublessError }}
+        </p>
 
         <DfButton
           data-testid="direct-connect-create-btn"
-          size="sm"
+          size="md"
           variant="primary"
           :loading="creating || loadingSeats"
           :disabled="!privacyAccepted || !inviteTargets.length"
@@ -351,80 +388,28 @@ onMounted(() => { void loadSeats() })
       </div>
     </template>
 
-    <!-- Collapsed Advanced Network Settings & Zero-Third-Party Manual Pairing (HANDOFF §5, §6) -->
-    <details class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3 text-xs">
-      <summary class="cursor-pointer font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1.5 select-none">
-        <Shield class="h-3.5 w-3.5" />
-        <span>{{ t('directConnectAdvancedSummary') }}</span>
-      </summary>
-
-      <div class="mt-3 pt-3 border-t border-[var(--border-subtle)] space-y-3">
-        <!-- Manual Zero-Third-Party Pairing (T02) -->
-        <div class="space-y-2">
-          <p class="font-semibold text-[var(--text-primary)]">{{ t('directConnectManualTitle') }}</p>
-          <p class="text-[11px] text-[var(--text-muted)]">{{ t('directConnectManualDesc') }}</p>
-          <DfButton size="xs" variant="outline" :loading="manualBusy" data-testid="direct-connect-manual-offer-btn" @click="generateManualOffer">
-            {{ t('directConnectManualGenerateBtn') }}
-          </DfButton>
-
-          <div v-if="manualOfferCode" class="space-y-2 pt-1">
-            <div class="flex items-center gap-2">
-              <DfInput :model-value="manualOfferCode" readonly size="sm" class="font-mono text-[11px]" />
-              <DfButton size="xs" variant="primary" @click="copyManualOffer">
-                <Copy class="h-3 w-3" /><span>{{ t('copy') }}</span>
-              </DfButton>
-            </div>
-            <div class="flex items-center gap-2">
-              <DfInput
-                v-model="manualAnswerInput"
-                size="sm"
-                :placeholder="t('directConnectManualAnswerPlaceholder')"
-                class="font-mono text-[11px]"
-              />
-              <DfButton
-                size="xs"
-                variant="primary"
-                :loading="manualConnecting"
-                :disabled="!manualAnswerInput.trim()"
-                @click="applyManualAnswer"
-              >
-                {{ t('directConnectManualConnectBtn') }}
-              </DfButton>
-            </div>
-          </div>
-        </div>
-
-        <!-- STUN / TURN / Custom Relay Overrides -->
-        <div class="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
-          <label class="block space-y-1">
-            <span class="text-[11px] text-[var(--text-muted)]">{{ t('directConnectStunLabel') }}</span>
-            <DfSelect v-model="stunPreset" size="sm" :options="stunOptions" />
-          </label>
-          <DfInput
-            v-if="stunPreset === 'custom'"
-            v-model="customStun"
-            size="sm"
-            :placeholder="t('directConnectCustomStunPlaceholder')"
-          />
-          <DfInput
-            v-model="customRelays"
-            size="sm"
-            :placeholder="t('directConnectCustomRelaysPlaceholder')"
-          />
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <DfInput v-model="turnUrl" size="sm" :placeholder="t('directConnectTurnUrlPlaceholder')" />
-            <DfInput v-model="turnUsername" size="sm" :placeholder="t('directConnectTurnUserPlaceholder')" />
-            <DfInput v-model="turnCredential" size="sm" type="password" :placeholder="t('directConnectTurnPassPlaceholder')" />
-          </div>
-          <div class="flex items-center justify-between gap-2 pt-1">
-            <div class="space-y-0.5">
-              <p class="font-medium text-[var(--text-primary)]">{{ t('directConnectExperimentalScaleTitle') }}</p>
-              <p class="text-[11px] text-[var(--text-muted)]">{{ t('directConnectExperimentalScaleDesc') }}</p>
-            </div>
-            <DfSwitch v-model="experimentalScale" />
-          </div>
-        </div>
-      </div>
-    </details>
+    <DirectConnectAdvancedSection
+      v-model:selected-manual-target="selectedManualTarget"
+      v-model:manual-answer-input="manualAnswerInput"
+      v-model:stun-preset="stunPreset"
+      v-model:custom-stun="customStun"
+      v-model:custom-relays="customRelays"
+      v-model:turn-url="turnUrl"
+      v-model:turn-username="turnUsername"
+      v-model:turn-credential="turnCredential"
+      v-model:experimental-scale="experimentalScale"
+      :manual-target-options="manualTargetOptions"
+      :manual-busy="manualBusy"
+      :manual-offer-code="manualOfferCode"
+      :manual-connecting="manualConnecting"
+      :active-manual-seats="activeManualSeats"
+      :peer-states="peerSession.peerStates"
+      :stun-options="stunOptions"
+      :seat-state-label="seatStateLabel"
+      @generate-manual-offer="generateManualOffer"
+      @apply-manual-answer="applyManualAnswer"
+      @copy-manual-offer="copyManualOffer"
+      @revoke-peer="peerSession.revokePeer($event)"
+    />
   </div>
 </template>

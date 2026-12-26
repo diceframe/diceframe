@@ -58,6 +58,20 @@ const manualAnswerCode = ref('')
 const manualGameKey = ref('')
 
 const invitation = computed(() => classifyJoinInvitation(input.value))
+const hasRecognizedInvite = computed(() =>
+  invitation.value.kind === 'link'
+  || invitation.value.kind === 'hubless'
+  || invitation.value.kind === 'manual-offer'
+  || invitation.value.kind === 'peer',
+)
+
+function clearInvitationInput() {
+  input.value = ''
+  inAppError.value = ''
+  pendingSelfSignedOrigin.value = ''
+  manualAnswerCode.value = ''
+  manualGameKey.value = ''
+}
 
 async function inspectClipboard() {
   clipboardCandidate.value = ''
@@ -151,12 +165,17 @@ async function joinLinkInApp(trustSelfSigned = false) {
   }
 }
 
-function handleHublessConnect() {
+async function handleHublessConnect() {
   if (invitation.value.kind !== 'hubless') return
+  inAppError.value = ''
   const { invite } = invitation.value
-  peerSession.joinHublessGuest(invite)
-  closeModal()
-  void router.push({ name: 'join', query: { game: invite.gameKey, peer: '1' } })
+  try {
+    await peerSession.joinHublessGuest(invite)
+    closeModal()
+    void router.push({ name: 'join', query: { game: invite.gameKey, peer: '1' } })
+  } catch (err) {
+    inAppError.value = errorMessage(err)
+  }
 }
 
 async function handleManualOfferAccept() {
@@ -225,18 +244,19 @@ function handleHostPeer() {
         </DfButton>
       </div>
 
-      <label class="block space-y-1.5">
+      <!-- Paste box is shown until a valid invitation is recognized, avoiding walls of raw encoded text -->
+      <label v-if="!hasRecognizedInvite" class="block space-y-1.5">
         <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('friendJoinLabel') }}</span>
         <textarea
           v-model="input"
           data-testid="friend-join-input"
-          rows="4"
+          rows="3"
           :placeholder="t('friendJoinPlaceholder')"
           :aria-invalid="invitation.kind === 'invalid'"
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)] break-all"
+          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)] break-all"
         />
       </label>
 
@@ -252,12 +272,17 @@ function handleHostPeer() {
       <!-- HTTP/HTTPS Invite Link: In-App Guest Mode (Primary) + Browser Fallback -->
       <div
         v-else-if="invitation.kind === 'link'"
-        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-4 space-y-3"
+        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/40 p-4 space-y-3"
         role="status"
       >
-        <div class="flex items-center gap-2 text-xs font-semibold text-[var(--accent-strong)]">
-          <Link2 class="h-4 w-4 shrink-0" />
-          <span>{{ t('friendJoinLinkReady') }}</span>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs font-semibold text-[var(--accent-strong)]">
+            <Link2 class="h-4 w-4 shrink-0" />
+            <span>{{ t('friendJoinLinkReady') }}</span>
+          </div>
+          <DfButton size="xs" variant="ghost" @click="clearInvitationInput">
+            {{ t('directConnectChangeInvite') }}
+          </DfButton>
         </div>
         <p class="font-mono text-xs text-[var(--text-secondary)] break-all">{{ invitation.origin }}</p>
         <p class="text-[11px] text-[var(--text-muted)]">{{ t('guestModeInAppBenefit') }}</p>
@@ -309,43 +334,73 @@ function handleHostPeer() {
       <!-- New Hubless Direct Connect Invite (DFD1-...) — ZERO Hub dependency -->
       <div
         v-else-if="invitation.kind === 'hubless'"
-        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-4 space-y-2.5"
+        class="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-4 space-y-3"
         role="status"
       >
-        <div class="flex items-center gap-2 text-xs font-semibold text-[var(--accent-strong)]">
-          <PlugZap class="h-4 w-4 shrink-0" />
-          <span>{{ t('directConnectHublessInviteReady') }}</span>
-        </div>
-        <p class="text-xs text-[var(--text-primary)] font-medium">
-          {{ invitation.invite.gameTitle || invitation.invite.gameKey }}
-          <span v-if="invitation.invite.actorName" class="text-[var(--text-secondary)] font-normal">
-            · {{ invitation.invite.actorName }}
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-strong)]">
+            <PlugZap class="h-3.5 w-3.5 shrink-0" />
+            <span>{{ t('directConnectHublessInviteReady') }}</span>
           </span>
-        </p>
+          <DfButton size="xs" variant="ghost" @click="clearInvitationInput">
+            {{ t('directConnectChangeInvite') }}
+          </DfButton>
+        </div>
+        <div class="space-y-1">
+          <p class="text-base font-bold text-[var(--text-primary)]">
+            {{ invitation.invite.gameTitle || invitation.invite.gameKey }}
+          </p>
+          <p class="text-xs text-[var(--text-secondary)]">
+            <template v-if="invitation.invite.actorId && invitation.invite.actorName">
+              {{ t('directConnectJoinSeatExisting', { name: invitation.invite.actorName }) }}
+            </template>
+            <template v-else>
+              {{ t('directConnectJoinSeatOpen') }}
+            </template>
+          </p>
+        </div>
         <p class="text-[11px] text-[var(--text-muted)]">{{ t('directConnectGuestPrivacyNote') }}</p>
-        <DfButton data-testid="friend-join-hubless" size="sm" variant="primary" @click="handleHublessConnect">
-          <PlugZap class="h-3.5 w-3.5" /><span>{{ t('friendJoinConnect') }}</span>
+        <p v-if="inAppError" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]" role="alert">{{ inAppError }}</p>
+        <DfButton data-testid="friend-join-hubless" size="md" variant="primary" class="w-full" @click="handleHublessConnect">
+          <PlugZap class="h-3.5 w-3.5" /><span>{{ t('directConnectJoinRoomNow') }}</span>
         </DfButton>
       </div>
 
       <!-- Manual Zero-Third-Party Offer (DFM1-O-...) -->
       <div
         v-else-if="invitation.kind === 'manual-offer'"
-        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-4 space-y-2.5"
+        class="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-4 space-y-3"
         role="status"
       >
-        <div class="flex items-center gap-2 text-xs font-semibold text-[var(--accent-strong)]">
-          <PlugZap class="h-4 w-4 shrink-0" />
-          <span>{{ t('directConnectManualOfferDetected') }}</span>
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-strong)]">
+            <PlugZap class="h-3.5 w-3.5 shrink-0" />
+            <span>{{ t('directConnectManualOfferDetected') }}</span>
+          </span>
+          <DfButton size="xs" variant="ghost" @click="clearInvitationInput">
+            {{ t('directConnectChangeInvite') }}
+          </DfButton>
         </div>
-        <p class="text-xs text-[var(--text-primary)] font-medium">
-          {{ invitation.offer.gameTitle || invitation.offer.gameKey }}
-        </p>
+        <div class="space-y-1">
+          <p class="text-base font-bold text-[var(--text-primary)]">
+            {{ invitation.offer.gameTitle || invitation.offer.gameKey }}
+          </p>
+          <p class="text-xs text-[var(--text-secondary)]">
+            <template v-if="invitation.offer.actorId && invitation.offer.actorName">
+              {{ t('directConnectJoinSeatExisting', { name: invitation.offer.actorName }) }}
+            </template>
+            <template v-else>
+              {{ t('directConnectJoinSeatOpen') }}
+            </template>
+          </p>
+        </div>
+        <p v-if="inAppError" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]" role="alert">{{ inAppError }}</p>
         <template v-if="!manualAnswerCode">
           <DfButton
             data-testid="friend-join-manual-accept"
-            size="sm"
+            size="md"
             variant="primary"
+            class="w-full"
             :loading="manualBusy"
             @click="handleManualOfferAccept"
           >
@@ -354,11 +409,11 @@ function handleHostPeer() {
           </DfButton>
         </template>
         <template v-else>
-          <p class="text-[11px] text-[var(--text-secondary)]">{{ t('directConnectManualSendBackHint') }}</p>
+          <p class="text-xs text-[var(--text-secondary)] leading-relaxed">{{ t('directConnectManualSendBackHint') }}</p>
           <div class="flex items-center gap-2">
-            <DfInput :model-value="manualAnswerCode" readonly size="sm" class="font-mono text-[11px]" />
-            <DfButton size="xs" variant="primary" @click="copyManualAnswer">
-              <Copy class="h-3 w-3" /><span>{{ t('copy') }}</span>
+            <DfInput :model-value="manualAnswerCode" data-testid="friend-join-manual-answer-code" readonly size="sm" class="font-mono text-[11px] text-[var(--text-muted)]" />
+            <DfButton size="sm" variant="primary" class="shrink-0" @click="copyManualAnswer">
+              <Copy class="h-3.5 w-3.5" /><span>{{ t('directConnectCopyForHost') }}</span>
             </DfButton>
           </div>
         </template>

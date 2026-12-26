@@ -2,21 +2,37 @@
  * Isolated Hubless WebRTC Discovery Adapter backed by Trystero (Nostr strategy).
  *
  * Design boundaries (HANDOFF §4.1, §5):
- * - Lazily imports `trystero/nostr` ONLY when a user explicitly starts/joins a
- *   Hubless room. Zero third-party connections at startup or during solo play.
- * - Accepts an injectable `roomFactory` for deterministic offline unit/integration
- *   testing without touching public Nostr relays in CI.
+ * - Lazily imports `trystero` ONLY when a user explicitly starts/joins a Hubless
+ *   room. Zero third-party connections at startup or during solo play.
+ * - Uses Trystero 0.27's real object-based `makeAction()` API (`send`, `onMessage`)
+ *   and context-based `onPeerJoin` / `onPeerLeave` without masking casts.
+ * - Passes custom relays via `relayConfig.urls` and Scale via `use: [scale()]`.
  * - Enforces authenticated host-star binding via per-seat `seatProof` before any
  *   application frame is delivered to the host game bridge.
  */
 
+import type {
+  DataPayload,
+  DataPayloadValue,
+  MessageAction,
+  MessageContext,
+  NostrRoomConfig,
+  PeerJoinContext,
+  PeerLeaveContext,
+  ReplayListenerOptions,
+  Room,
+  RoomError,
+  Unsubscribe,
+} from 'trystero'
+
 export interface HublessRoomLike {
-  makeAction<T>(namespace: string): [
-    send: (data: T, targetPeers?: string | string[] | null) => Promise<void[]>,
-    onReceive: (cb: (data: T, peerId: string) => void) => void,
-  ]
-  onPeerJoin(cb: (peerId: string) => void): void
-  onPeerLeave(cb: (peerId: string) => void): void
+  ready?: Promise<void>
+  makeAction<T = DataPayload>(
+    namespace: [T] extends [DataPayloadValue<T>] ? string : never,
+  ): MessageAction<T>
+  onPeerJoin(cb: (context: PeerJoinContext) => unknown, options?: ReplayListenerOptions): Unsubscribe
+  onPeerLeave(cb: (context: PeerLeaveContext) => unknown): Unsubscribe
+  onError?(cb: (error: RoomError) => unknown): Unsubscribe
   leave(): Promise<void> | void
 }
 
@@ -50,43 +66,55 @@ export interface HublessAdapterOptions {
   onError: (detail: string) => void
 }
 
-interface AuthPacket {
-  kind: 'auth'
-  peerId: string
-  seatProof: string
-  isHost: boolean
-}
+type AuthPacket =
+  | {
+      kind: 'auth'
+      peerId: string
+      seatProof: string
+      isHost: boolean
+    }
+  | {
+      kind: 'auth_challenge'
+    }
+  | {
+      kind: 'auth_rejected'
+      reason: string
+    }
 
 const APP_ID = 'diceframe-v3-p2p'
 
-async function defaultTrysteroRoomFactory(
+export async function defaultTrysteroRoomFactory(
   config: HublessJoinConfig,
   roomId: string,
 ): Promise<HublessRoomLike> {
   // trystero@0.27.0 default export uses Nostr strategy directly (HANDOFF §5).
   const mod = await import('trystero')
-  const joinConfig: Record<string, unknown> = {
+  const baseConfig: NostrRoomConfig = {
     appId: config.appId,
     password: config.password,
+    ...(config.relayUrls?.length ? { relayConfig: { urls: [...config.relayUrls] } } : {}),
+    ...(config.rtcConfig ? { rtcConfig: config.rtcConfig } : {}),
   }
-  if (config.relayUrls?.length) joinConfig.relayUrls = config.relayUrls
-  if (config.rtcConfig) joinConfig.rtcConfig = config.rtcConfig
-  const room = mod.joinRoom(joinConfig as unknown as Parameters<typeof mod.joinRoom>[0], roomId)
-  if (config.experimentalScale && typeof (room as unknown as { scale?: () => void }).scale === 'function') {
-    ;(room as unknown as { scale: () => void }).scale()
-  }
-  return room as unknown as HublessRoomLike
+  const room: Room = config.experimentalScale
+    ? mod.joinRoom({ ...baseConfig, use: [mod.scale()] }, roomId)
+    : mod.joinRoom(baseConfig, roomId)
+  return room
 }
 
 export class HublessDiscoveryAdapter {
   private room: HublessRoomLike | null = null
-  private sendAuth: ((data: AuthPacket, target?: string | string[] | null) => Promise<void[]>) | null = null
-  private sendFrame: ((data: string, target?: string | string[] | null) => Promise<void[]>) | null = null
+  private authAction: MessageAction<AuthPacket> | null = null
+  private frameAction: MessageAction<string> | null = null
+  private readonly unsubscribers: Unsubscribe[] = []
+  private readonly seatProofs: Map<string, string>
+  private readonly revokedPeers = new Set<string>()
   private readonly logicalByTransport = new Map<string, string>()
   private readonly transportByLogical = new Map<string, string>()
   private closed = false
 
-  constructor(private readonly options: HublessAdapterOptions) {}
+  constructor(private readonly options: HublessAdapterOptions) {
+    this.seatProofs = new Map(Object.entries(options.seatProofs))
+  }
 
   async connect(): Promise<void> {
     if (this.closed) return
@@ -94,6 +122,7 @@ export class HublessDiscoveryAdapter {
     if (this.options.stunUrls.length) iceServers.push({ urls: [...this.options.stunUrls] })
     if (this.options.iceServers?.length) iceServers.push(...this.options.iceServers)
     const factory = this.options.roomFactory ?? defaultTrysteroRoomFactory
+    let createdRoom: HublessRoomLike | null = null
     try {
       const room = await factory(
         {
@@ -105,90 +134,183 @@ export class HublessDiscoveryAdapter {
         },
         this.options.roomId,
       )
+      createdRoom = room
+      if (this.closed) {
+        await room.leave()
+        return
+      }
+      if (room.ready) await room.ready
       if (this.closed) {
         await room.leave()
         return
       }
       this.room = room
-      const [sendAuth, onAuth] = room.makeAction<AuthPacket>('df-auth')
-      const [sendFrame, onFrame] = room.makeAction<string>('df-frame')
-      this.sendAuth = sendAuth
-      this.sendFrame = sendFrame
+      const authAction = room.makeAction<AuthPacket>('df-auth')
+      const frameAction = room.makeAction<string>('df-frame')
+      this.authAction = authAction
+      this.frameAction = frameAction
 
-      onAuth((packet, transportPeerId) => {
-        if (this.closed || !packet || packet.kind !== 'auth') return
-        this.handleAuth(transportPeerId, packet)
-      })
-      onFrame((rawFrame, transportPeerId) => {
-        if (this.closed || typeof rawFrame !== 'string') return
-        const logicalId = this.logicalByTransport.get(transportPeerId)
-        if (!logicalId) return
-        this.options.onFrame(logicalId, rawFrame)
-      })
-      room.onPeerJoin((transportPeerId) => {
-        if (this.closed) return
-        const myProof = this.options.isHost
-          ? this.options.roomSecret
-          : (this.options.seatProofs[this.options.localPeerId] || '')
-        void this.sendAuth?.(
-          {
-            kind: 'auth',
-            peerId: this.options.localPeerId,
-            seatProof: myProof,
-            isHost: this.options.isHost,
+      this.unsubscribers.push(
+        authAction.onMessage((packet: AuthPacket, context: MessageContext) => {
+          if (this.closed || !packet) return
+          this.handleAuth(context.peerId, packet)
+        }),
+        frameAction.onMessage((rawFrame: string, context: MessageContext) => {
+          if (this.closed || typeof rawFrame !== 'string') return
+          const logicalId = this.logicalByTransport.get(context.peerId)
+          if (!logicalId || this.revokedPeers.has(logicalId)) return
+          this.options.onFrame(logicalId, rawFrame)
+        }),
+        room.onPeerJoin(
+          (context: PeerJoinContext) => {
+            if (this.closed) return
+            this.initiateAuth(context.peerId)
           },
-          transportPeerId,
+          { replay: true },
+        ),
+        room.onPeerLeave((context: PeerLeaveContext) => {
+          const transportPeerId = context.peerId
+          const logicalId = this.logicalByTransport.get(transportPeerId)
+          if (!logicalId) return
+          this.logicalByTransport.delete(transportPeerId)
+          if (this.transportByLogical.get(logicalId) === transportPeerId) {
+            this.transportByLogical.delete(logicalId)
+          }
+          this.options.onPeerClose(logicalId, 'peer_left')
+        }),
+      )
+      if (typeof room.onError === 'function') {
+        this.unsubscribers.push(
+          room.onError((roomErr: RoomError) => {
+            if (this.closed) return
+            if (
+              roomErr.code === 'relay-failed'
+              || roomErr.code === 'plugin-failed'
+              || roomErr.code === 'identity-failed'
+            ) {
+              const detail = roomErr.message || roomErr.code
+              this.close()
+              this.options.onError(detail)
+            }
+          }),
         )
-      })
-      room.onPeerLeave((transportPeerId) => {
-        const logicalId = this.logicalByTransport.get(transportPeerId)
-        if (!logicalId) return
-        this.logicalByTransport.delete(transportPeerId)
-        if (this.transportByLogical.get(logicalId) === transportPeerId) {
-          this.transportByLogical.delete(logicalId)
-        }
-        this.options.onPeerClose(logicalId, 'peer_left')
-      })
+      }
     } catch (err) {
-      this.options.onError(err instanceof Error ? err.message : 'hubless_discovery_failed')
+      const detail = err instanceof Error ? err.message : 'hubless_discovery_failed'
+      if (createdRoom && this.room !== createdRoom) {
+        try {
+          await createdRoom.leave()
+        } catch {
+          // ignore secondary cleanup errors
+        }
+      }
+      this.close()
+      this.options.onError(detail)
+      throw err instanceof Error ? err : new Error(detail)
     }
   }
 
   sendFrames(logicalPeerId: string, frames: readonly string[]): void {
     const transportId = this.transportByLogical.get(logicalPeerId)
-    if (!transportId || !this.sendFrame) throw new Error('data_channel_not_ready')
+    if (!transportId || !this.frameAction || this.revokedPeers.has(logicalPeerId)) {
+      throw new Error('data_channel_not_ready')
+    }
     for (const frame of frames) {
-      void this.sendFrame(frame, transportId).catch(() => {
+      void this.frameAction.send(frame, { target: transportId }).catch(() => {
         this.options.onPeerClose(logicalPeerId, 'data_channel_failed')
       })
     }
   }
 
   revokePeer(logicalPeerId: string): void {
+    this.revokedPeers.add(logicalPeerId)
+    this.seatProofs.delete(logicalPeerId)
     const transportId = this.transportByLogical.get(logicalPeerId)
     if (transportId) {
       this.logicalByTransport.delete(transportId)
       this.transportByLogical.delete(logicalPeerId)
+      void this.authAction?.send(
+        { kind: 'auth_rejected', reason: 'seat_revoked' },
+        { target: transportId },
+      ).catch(() => undefined)
     }
   }
 
   close(): void {
     if (this.closed) return
     this.closed = true
+    for (const unsub of this.unsubscribers.splice(0)) {
+      try {
+        unsub()
+      } catch {
+        // ignore unsubscribe cleanup failures
+      }
+    }
     const current = this.room
     this.room = null
-    this.sendAuth = null
-    this.sendFrame = null
+    this.authAction = null
+    this.frameAction = null
     this.logicalByTransport.clear()
     this.transportByLogical.clear()
-    if (current) void current.leave()
+    if (current) void Promise.resolve(current.leave()).catch(() => undefined)
+  }
+
+  private initiateAuth(transportPeerId: string): void {
+    if (this.options.isHost) {
+      void this.authAction?.send({ kind: 'auth_challenge' }, { target: transportPeerId }).catch(() => undefined)
+      return
+    }
+    this.sendGuestAuth(transportPeerId)
+  }
+
+  private sendGuestAuth(transportPeerId: string): void {
+    const myProof = this.seatProofs.get(this.options.localPeerId) || ''
+    void this.authAction?.send(
+      {
+        kind: 'auth',
+        peerId: this.options.localPeerId,
+        seatProof: myProof,
+        isHost: false,
+      },
+      { target: transportPeerId },
+    ).catch(() => undefined)
   }
 
   private handleAuth(transportPeerId: string, packet: AuthPacket): void {
+    if (packet.kind === 'auth_challenge') {
+      if (!this.options.isHost && !this.logicalByTransport.has(transportPeerId)) {
+        this.sendGuestAuth(transportPeerId)
+      }
+      return
+    }
+    if (packet.kind === 'auth_rejected') {
+      if (!this.options.isHost) {
+        const reason = packet.reason || 'seat_revoked'
+        this.close()
+        this.options.onError(reason)
+      }
+      return
+    }
+    if (packet.kind !== 'auth') return
+
     if (this.options.isHost) {
       if (packet.isHost) return
-      const expectedProof = this.options.seatProofs[packet.peerId]
-      if (!expectedProof || packet.seatProof !== expectedProof) return
+      if (this.revokedPeers.has(packet.peerId)) {
+        void this.authAction?.send(
+          { kind: 'auth_rejected', reason: 'seat_revoked' },
+          { target: transportPeerId },
+        ).catch(() => undefined)
+        return
+      }
+      const expectedProof = this.seatProofs.get(packet.peerId)
+      if (!expectedProof || packet.seatProof !== expectedProof) {
+        void this.authAction?.send(
+          { kind: 'auth_rejected', reason: 'invalid_seat_proof' },
+          { target: transportPeerId },
+        ).catch(() => undefined)
+        return
+      }
+      const alreadyMapped = this.logicalByTransport.get(transportPeerId) === packet.peerId
       // Replace stale transport for the same logical seat (reconnect after refresh).
       const prevTransport = this.transportByLogical.get(packet.peerId)
       if (prevTransport && prevTransport !== transportPeerId) {
@@ -196,13 +318,24 @@ export class HublessDiscoveryAdapter {
       }
       this.logicalByTransport.set(transportPeerId, packet.peerId)
       this.transportByLogical.set(packet.peerId, transportPeerId)
-      this.options.onPeerOpen(packet.peerId)
+      if (!alreadyMapped) this.options.onPeerOpen(packet.peerId)
+      // Acknowledge AFTER host registers the mapping so guest frames never race host auth.
+      void this.authAction?.send(
+        {
+          kind: 'auth',
+          peerId: this.options.hostPeerId,
+          seatProof: this.options.roomSecret,
+          isHost: true,
+        },
+        { target: transportPeerId },
+      ).catch(() => undefined)
     } else {
       if (!packet.isHost || packet.peerId !== this.options.hostPeerId) return
       if (packet.seatProof !== this.options.roomSecret) return
+      const alreadyMapped = this.logicalByTransport.get(transportPeerId) === this.options.hostPeerId
       this.logicalByTransport.set(transportPeerId, this.options.hostPeerId)
       this.transportByLogical.set(this.options.hostPeerId, transportPeerId)
-      this.options.onPeerOpen(this.options.hostPeerId)
+      if (!alreadyMapped) this.options.onPeerOpen(this.options.hostPeerId)
     }
   }
 }

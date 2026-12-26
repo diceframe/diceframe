@@ -13,6 +13,7 @@ import { HubSignalingChannel } from '@/peer/session/hubSignaling'
 import {
   acceptManualOfferCode, applyManualAnswerToTransport, createManualOfferCode, type ManualTransportContext,
 } from '@/peer/session/manualPairing'
+import { PendingIceQueue, PendingRequestMap } from '@/peer/session/sessionHelpers'
 import { WebRtcTransport, type TransportPriority } from '@/peer/transport/WebRtcTransport'
 
 export type PeerSignalingMode = 'hub' | 'hubless' | 'manual'
@@ -41,21 +42,8 @@ export interface MultiPeerConnectionOptions {
   onGameEvent?: (event: PeerGameEventPayload) => void
 }
 
-interface PendingGameRequest {
-  peerId: string
-  resolve: (payload: Record<string, unknown>) => void
-  reject: (error: Error) => void
-  timer: number
-}
-
-interface PendingIceItem {
-  candidate?: RTCIceCandidateInit
-  complete: boolean
-}
-
 const MAX_PENDING_GAME_REQUESTS = 32
 const GAME_REQUEST_TIMEOUT_MS = 2 * 60 * 1000
-const MAX_PENDING_ICE_PER_PEER = 64
 
 export class MultiPeerConnectionSession {
   private readonly mode: PeerSignalingMode
@@ -65,8 +53,12 @@ export class MultiPeerConnectionSession {
   private readonly heartbeats = new Map<string, PeerHeartbeat>()
   private readonly frameDecoders = new Map<string, ApplicationFrameDecoder>()
   private readonly openPeers = new Set<string>()
-  private readonly pendingGameRequests = new Map<string, PendingGameRequest>()
-  private readonly pendingIce = new Map<string, PendingIceItem[]>()
+  private readonly pendingGameRequests = new PendingRequestMap()
+  private readonly pendingIce = new PendingIceQueue()
+  private readonly activeGuestPeerIds: Set<string>
+  private readonly activeSeatProofs: Map<string, string>
+  private readonly revokedPeers = new Set<string>()
+  private connectPromise: Promise<void> = Promise.resolve()
   private closed = false
 
   constructor(private readonly options: MultiPeerConnectionOptions) {
@@ -74,6 +66,8 @@ export class MultiPeerConnectionSession {
     if (!options.localPeerId || !options.hostPeerId) throw new Error('invalid_peer_identity')
     if (options.isHost && options.localPeerId !== options.hostPeerId) throw new Error('invalid_host_identity')
     if (!options.isHost && !options.guestPeerIds.includes(options.localPeerId)) throw new Error('invalid_guest_identity')
+    this.activeGuestPeerIds = new Set(options.guestPeerIds)
+    this.activeSeatProofs = new Map(Object.entries(options.seatProofs || {}))
   }
 
   get connectedPeerIds(): readonly string[] {
@@ -84,17 +78,34 @@ export class MultiPeerConnectionSession {
     return this.mode
   }
 
-  connect(): void {
+  connect(): Promise<void> {
     this.closed = false
     if (this.mode === 'manual') {
       this.options.onState('waiting', this.progressDetail())
-      return
+      this.connectPromise = Promise.resolve()
+      return this.connectPromise
     }
     if (this.mode === 'hubless') {
-      this.connectHubless()
-      return
+      this.connectPromise = this.connectHubless()
+      return this.connectPromise
     }
     this.connectHub()
+    this.connectPromise = Promise.resolve()
+    return this.connectPromise
+  }
+
+  whenReady(): Promise<void> {
+    return this.connectPromise
+  }
+
+  addGuestPeer(guestPeerId: string, seatProof: string): void {
+    if (!this.options.isHost) throw new Error('host_only_operation')
+    if (!guestPeerId || !seatProof) throw new Error('invalid_peer_identity')
+    this.revokedPeers.delete(guestPeerId)
+    this.activeGuestPeerIds.add(guestPeerId)
+    this.activeSeatProofs.set(guestPeerId, seatProof)
+    this.options.onPeerState(guestPeerId, 'waiting')
+    this.updateAggregateState()
   }
 
   async createManualOfferForPeer(
@@ -109,19 +120,21 @@ export class MultiPeerConnectionSession {
 
   async acceptManualOffer(offer: ManualOfferBundle): Promise<string> {
     if (this.options.isHost || this.mode !== 'manual') throw new Error('manual_mode_required')
-    const code = await acceptManualOfferCode(offer, this.manualContext())
     this.options.onPeerState(offer.hostPeerId, 'connecting')
     this.options.onState('connecting', this.progressDetail())
-    return code
+    return acceptManualOfferCode(offer, this.manualContext())
   }
 
   async acceptManualAnswer(answer: ManualAnswerBundle): Promise<void> {
     if (!this.options.isHost || this.mode !== 'manual') throw new Error('manual_mode_required')
-    const expectedProof = this.options.seatProofs?.[answer.peerId]
+    if (this.revokedPeers.has(answer.peerId)) throw new Error('seat_revoked')
+    const expectedProof = this.activeSeatProofs.get(answer.peerId)
     if (!expectedProof || answer.seatProof !== expectedProof) throw new Error('invalid_seat_proof')
-    await applyManualAnswerToTransport(this.requiredTransport(answer.peerId), answer)
     this.options.onPeerState(answer.peerId, 'connecting')
-    this.options.onState('connecting', this.progressDetail())
+    if (this.openPeers.size === 0) {
+      this.options.onState('connecting', this.progressDetail())
+    }
+    await applyManualAnswerToTransport(this.requiredTransport(answer.peerId), answer)
   }
 
   requestGame(
@@ -163,6 +176,9 @@ export class MultiPeerConnectionSession {
   }
 
   disconnectPeer(peerId: string, reason = 'seat_revoked'): void {
+    this.revokedPeers.add(peerId)
+    this.activeGuestPeerIds.delete(peerId)
+    this.activeSeatProofs.delete(peerId)
     if (this.openPeers.has(peerId) && this.options.isHost) {
       this.trySendApplication(peerId, createGameChangedEvent({ event: 'sse.revoked', error_code: 'SEAT_TOKEN_INVALID' }))
     }
@@ -195,7 +211,7 @@ export class MultiPeerConnectionSession {
     }
   }
 
-  private connectHubless(): void {
+  private connectHubless(): Promise<void> {
     if (this.hubless) throw new Error('session_already_started')
     this.options.onState('waiting', this.progressDetail())
     this.hubless = new HublessDiscoveryAdapter({
@@ -204,21 +220,25 @@ export class MultiPeerConnectionSession {
       roomSecret: this.options.roomSecret || this.options.token,
       localPeerId: this.options.localPeerId,
       hostPeerId: this.options.hostPeerId,
-      seatProofs: this.options.seatProofs || {},
+      seatProofs: Object.fromEntries(this.activeSeatProofs),
       stunUrls: this.options.stunUrls,
       iceServers: this.options.iceServers,
       relayUrls: this.options.relayUrls,
       experimentalScale: this.options.experimentalScale,
       roomFactory: this.options.hublessRoomFactory,
       onPeerOpen: peerId => {
+        if (this.revokedPeers.has(peerId)) return
         if (!this.frameDecoders.has(peerId)) this.frameDecoders.set(peerId, new ApplicationFrameDecoder())
         this.peerOpened(peerId)
       },
       onPeerClose: (peerId, reason) => this.closePeer(peerId, reason),
-      onFrame: (peerId, raw) => this.handleApplicationMessage(peerId, raw),
+      onFrame: (peerId, raw) => {
+        if (this.revokedPeers.has(peerId)) return
+        this.handleApplicationMessage(peerId, raw)
+      },
       onError: detail => this.fail(detail),
     })
-    void this.hubless.connect()
+    return this.hubless.connect()
   }
 
   private connectHub(): void {
@@ -251,13 +271,13 @@ export class MultiPeerConnectionSession {
       onIce: async (fromId, candidate) => {
         const remotePeerId = this.requiredRemotePeerId(fromId)
         const transport = this.transports.get(remotePeerId)
-        if (!transport) this.bufferPendingIce(remotePeerId, { candidate, complete: false })
+        if (!transport) this.pendingIce.push(remotePeerId, { candidate, complete: false })
         else await transport.addRemoteCandidate(candidate)
       },
       onIceComplete: async fromId => {
         const remotePeerId = this.requiredRemotePeerId(fromId)
         const transport = this.transports.get(remotePeerId)
-        if (!transport) this.bufferPendingIce(remotePeerId, { complete: true })
+        if (!transport) this.pendingIce.push(remotePeerId, { complete: true })
         else await transport.completeRemoteIce()
       },
       onPeerLeft: rawPeerId => this.closePeer(this.requiredRemotePeerId(rawPeerId), 'peer_left'),
@@ -265,24 +285,6 @@ export class MultiPeerConnectionSession {
       onFail: detail => this.fail(detail),
     })
     this.hubChannel.connect()
-  }
-
-  private bufferPendingIce(remotePeerId: string, item: PendingIceItem): void {
-    const queue = this.pendingIce.get(remotePeerId) ?? []
-    if (queue.length < MAX_PENDING_ICE_PER_PEER) {
-      queue.push(item)
-      this.pendingIce.set(remotePeerId, queue)
-    }
-  }
-
-  private async flushPendingIce(remotePeerId: string, transport: WebRtcTransport): Promise<void> {
-    const queue = this.pendingIce.get(remotePeerId)
-    if (!queue) return
-    this.pendingIce.delete(remotePeerId)
-    for (const item of queue) {
-      if (item.complete) await transport.completeRemoteIce()
-      else if (item.candidate) await transport.addRemoteCandidate(item.candidate)
-    }
   }
 
   private ensureTransport(remotePeerId: string, initiator: boolean): WebRtcTransport {
@@ -305,7 +307,7 @@ export class MultiPeerConnectionSession {
     })
     this.transports.set(remotePeerId, transport)
     this.frameDecoders.set(remotePeerId, new ApplicationFrameDecoder())
-    void this.flushPendingIce(remotePeerId, transport).catch(() => this.closePeer(remotePeerId, 'peer_ice_failed'))
+    void this.pendingIce.flush(remotePeerId, transport).catch(() => this.closePeer(remotePeerId, 'peer_ice_failed'))
     return transport
   }
 
@@ -371,7 +373,7 @@ export class MultiPeerConnectionSession {
     this.frameDecoders.delete(remotePeerId)
     this.pendingIce.delete(remotePeerId)
     transport?.close()
-    this.rejectPendingRequests('peer_closed', remotePeerId)
+    this.pendingGameRequests.rejectAll('peer_closed', remotePeerId)
     this.options.onPeerState(remotePeerId, 'closed', detail)
     if (!this.closed) this.updateAggregateState()
   }
@@ -388,11 +390,13 @@ export class MultiPeerConnectionSession {
   }
 
   private progressDetail(): string {
-    return `${this.openPeers.size}/${this.options.isHost ? Math.max(1, this.options.guestPeerIds.length) : 1}`
+    return `${this.openPeers.size}/${this.options.isHost ? Math.max(1, this.activeGuestPeerIds.size) : 1}`
   }
 
   private requiredRemotePeerId(value: string | undefined): string {
-    const valid = value && (this.options.isHost ? this.options.guestPeerIds.includes(value) : value === this.options.hostPeerId)
+    const valid = value
+      && !this.revokedPeers.has(value)
+      && (this.options.isHost ? this.activeGuestPeerIds.has(value) : value === this.options.hostPeerId)
     if (!valid) throw new Error('unexpected_peer_id')
     return value
   }
@@ -430,21 +434,10 @@ export class MultiPeerConnectionSession {
     requestId: string,
     message: Extract<PeerApplicationMessage, { type: 'game.response' }>,
   ): void {
-    const pending = this.pendingGameRequests.get(requestId)
-    if (!pending || pending.peerId !== peerId) return
-    window.clearTimeout(pending.timer)
-    this.pendingGameRequests.delete(requestId)
+    const pending = this.pendingGameRequests.take(requestId, peerId)
+    if (!pending) return
     if (message.ok) pending.resolve(message.payload ?? {})
     else pending.reject(new Error(message.error || 'game_request_failed'))
-  }
-
-  private rejectPendingRequests(detail: string, peerId?: string): void {
-    for (const [requestId, pending] of this.pendingGameRequests) {
-      if (peerId && pending.peerId !== peerId) continue
-      window.clearTimeout(pending.timer)
-      this.pendingGameRequests.delete(requestId)
-      pending.reject(new Error(detail))
-    }
   }
 
   private sendApplication(peerId: string, message: PeerApplicationMessage, priority: TransportPriority = 'high'): void {
@@ -479,7 +472,7 @@ export class MultiPeerConnectionSession {
     this.transports.clear()
     this.openPeers.clear()
     this.pendingIce.clear()
-    this.rejectPendingRequests(reason)
+    this.pendingGameRequests.rejectAll(reason)
   }
 
   private fail(detail: string): void {

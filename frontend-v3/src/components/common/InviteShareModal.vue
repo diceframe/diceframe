@@ -132,10 +132,10 @@ const canShareLink = computed(() =>
   && (!props.seatUid || Boolean(effectiveSeatToken.value)),
 )
 
-const activeTab = ref<'direct' | 'web'>('direct')
+const activeTab = ref<'web' | 'direct'>('web')
 const inviteTabs = computed(() => [
-  { id: 'direct', label: t('inviteTabDirectConnect') },
   { id: 'web', label: t('inviteTabWebLink') },
+  { id: 'direct', label: t('inviteTabDirectConnect') },
 ])
 const modalTitle = computed(() => props.title || (props.seatUid ? t('controlLink') : t('invitePlayer')))
 const modalHint = computed(() => props.hint || (props.seatUid ? t('controlLinkQrHint') : t('inviteNewCharacterQrHint')))
@@ -283,6 +283,7 @@ watch(
   () => [props.open, props.gameKey, props.seatUid, props.seatToken] as const,
   async ([isOpen]) => {
     if (!isOpen) return
+    activeTab.value = 'web'
     resolved.value = false
     activeSeatToken.value = props.seatToken || ''
     needsRotateConfirm.value = false

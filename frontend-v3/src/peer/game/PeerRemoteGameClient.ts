@@ -23,7 +23,7 @@ export class PeerRemoteGameClient {
     private readonly session: MultiPeerConnectionSession,
     private readonly hostPeerId: string,
     readonly gameKey: string,
-    assignedActorId = '',
+    readonly assignedActorId = '',
   ) {
     // 指定角色的邀请码优先于本机旧缓存；普通邀请码刷新时恢复此前创建的角色。
     this.actorId = assignedActorId || readStoredPeerActor(gameKey)
@@ -142,9 +142,18 @@ export class PeerRemoteGameClient {
         writeStoredPeerActor(this.gameKey, this.actorId)
         return true
       }
+      this.clearUnassignedActor()
       return false
     } catch {
+      this.clearUnassignedActor()
       return false
+    }
+  }
+
+  private clearUnassignedActor(): void {
+    if (!this.assignedActorId) {
+      this.actorId = ''
+      clearStoredPeerActor(this.gameKey)
     }
   }
 
@@ -174,9 +183,12 @@ export function matchPlayerRoute(
   }
   if (method === 'POST' && tail === '/say') return { operation: 'game.speech.send', payload: body }
   if (method === 'GET' && tail === '/map') return { operation: 'game.map', payload: body }
+  if (method === 'GET' && tail === '/multiplayer') return { operation: 'game.multiplayer', payload: body }
   if (method === 'GET' && tail === '/player-context') return { operation: 'game.player_context', payload: body }
   if (method === 'GET' && tail === '/adventure') return { operation: 'game.adventure', payload: body }
   if (method === 'GET' && tail === '/gameplay-view') return { operation: 'game.gameplay_view', payload: body }
+  if (method === 'GET' && tail === '/generated-images') return { operation: 'game.generated_images', payload: body }
+  if (method === 'GET' && tail === '/generated-images/storyboard') return { operation: 'game.storyboard', payload: body }
   if (method === 'GET' && tail === '/profile') return { operation: 'game.profile.read', payload: body }
   if (method === 'POST' && tail === '/profile/actions') return { operation: 'game.profile.action', payload: body }
   if (method === 'GET' && tail === '/sheet-proposals') return { operation: 'game.sheet_proposals', payload: body }
@@ -191,6 +203,8 @@ export function matchPlayerRoute(
   if (method === 'POST' && tail === '/players') return { operation: 'player.create', payload: body }
   if (method === 'POST' && tail === '/action') return { operation: 'action.submit', payload: body }
   if (method === 'POST' && tail === '/kp-question') return { operation: 'kp.question', payload: body }
+  if (method === 'POST' && tail === '/kp-negotiate') return { operation: 'kp.negotiate', payload: body }
+  if (method === 'POST' && tail === '/kp-negotiate/adopt') return { operation: 'kp.negotiate_adopt', payload: body }
   if (method === 'GET' && tail === '/available-actions') return { operation: 'ruleset.actions', payload: body }
   if (method === 'POST' && tail === '/intents') return { operation: 'ruleset.intent', payload: body }
   if (method === 'POST' && tail === '/combat/action') return { operation: 'combat.action', payload: body }
@@ -202,6 +216,21 @@ export function matchPlayerRoute(
     return {
       operation: 'game.gameplay_action',
       payload: { ...body, action_name: decodeURIComponent(gameplayAction[1]) },
+    }
+  }
+  const gameplaySlot = /^\/gameplay-slots\/([^/]+)$/u.exec(tail)
+  if (method === 'GET' && gameplaySlot) {
+    return { operation: 'game.gameplay_slot', payload: { slot: decodeURIComponent(gameplaySlot[1]) } }
+  }
+  const pluginRulebooks = /^\/plugins\/([^/]+)\/rulebooks$/u.exec(tail)
+  if (method === 'GET' && pluginRulebooks) {
+    return { operation: 'game.plugin_rulebooks', payload: { plugin_id: decodeURIComponent(pluginRulebooks[1]) } }
+  }
+  const pluginRulebook = /^\/plugins\/([^/]+)\/rulebooks\/([^/]+)$/u.exec(tail)
+  if (method === 'GET' && pluginRulebook) {
+    return {
+      operation: 'game.plugin_rulebook',
+      payload: { plugin_id: decodeURIComponent(pluginRulebook[1]), entry_id: decodeURIComponent(pluginRulebook[2]) },
     }
   }
   const tacticalDetail = /^\/tactical-scenes\/([^/]+)$/u.exec(tail)
@@ -253,6 +282,8 @@ export function matchPlayerRoute(
   }
   const profile = /^\/character\/([^/]+)\/profile$/u.exec(tail)
   if (method === 'PATCH' && profile) return { operation: 'character.profile', payload: body }
+  const sheetProposal = /^\/character\/([^/]+)\/sheet-proposals$/u.exec(tail)
+  if (method === 'POST' && sheetProposal) return { operation: 'character.sheet_proposal', payload: body }
   const spells = /^\/character\/([^/]+)\/spells$/u.exec(tail)
   if (method === 'GET' && spells) return { operation: 'character.spells', payload: body }
   const restOptions = /^\/character\/([^/]+)\/rest\/options$/u.exec(tail)
@@ -317,5 +348,13 @@ function writeStoredPeerActor(gameKey: string, actorId: string): void {
     localStorage.setItem(PEER_ACTOR_KEY_PREFIX + gameKey, actorId)
   } catch {
     // 存储不可用时身份只在内存，刷新后降级为重建角色。
+  }
+}
+
+function clearStoredPeerActor(gameKey: string): void {
+  try {
+    localStorage.removeItem(PEER_ACTOR_KEY_PREFIX + gameKey)
+  } catch {
+    // ignore storage removal errors
   }
 }

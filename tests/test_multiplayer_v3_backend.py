@@ -13,13 +13,21 @@ import pytest
 from src.engine.modules import room_access
 from src.webui.access_control import WebAccessControl
 from src.webui.connection_pool import ConnectionPool
+from src.webui.routes.avatars import register_avatars
 from src.webui.routes.character_cards import register_character_cards
+from src.webui.routes.games import register_games
+from src.webui.routes.generated_images import register_generated_images
 from src.webui.routes.guest_relay import (
     is_allowed_relay_path,
     parse_friend_invite_url,
     register_guest_relay,
 )
+from src.webui.routes.maps import register_maps
+from src.webui.routes.plugins import register_plugins
+from src.webui.routes.scene_images import register_scene_images
+from src.webui.routes.speech import register_speech
 from src.webui.routes.sse import register_sse
+from src.webui.routes.tactical_scene import register_tactical_scene
 from src.webui.sse_ticket import SseTicketStore
 from test_game_query_routes_http import ROOM_HEADER, _owner, _owner_password  # noqa: F401
 from test_game_query_routes_http import play_env  # noqa: F401
@@ -195,3 +203,93 @@ async def test_guest_relay_proxies_scoped_game_strips_owner_creds_and_streams_ss
             headers=owner_headers,
         )
         assert gone.status == 404
+
+
+def test_every_share_accessible_backend_route_is_classified_in_peer_registry():
+    """Authoritative backend->frontend P2P coverage gate.
+
+    Enumerates every real aiohttp route under `/api/games/{game_key}...`
+    admitted by `WebAccessControl.share_endpoint_kind`, and asserts it is
+    either bridged in `PLAYER_OPERATION_SPECS` / `ALLOWED_PEER_ASSET_KINDS`
+    or explicitly classified in `EXPLICIT_DEGRADED_OPERATIONS`.
+    Adding a new player-reachable backend endpoint without updating the P2P
+    registry causes this test to fail immediately.
+    """
+    from pathlib import Path
+    import re
+
+    app = web.Application()
+    for registrar in (
+        register_games,
+        register_avatars,
+        register_character_cards,
+        register_generated_images,
+        register_maps,
+        register_plugins,
+        register_tactical_scene,
+        register_scene_images,
+        register_speech,
+        register_sse,
+    ):
+        registrar(app)
+
+    registry_path = Path(__file__).resolve().parents[1] / "frontend-v3" / "src" / "peer" / "game" / "operationRegistry.ts"
+    registry_src = registry_path.read_text(encoding="utf-8")
+
+    # Parse bridged op('...', 'METHOD', 'PATTERN', ...) specs
+    bridged: list[tuple[str, re.Pattern[str]]] = []
+    for match in re.finditer(r"op\(\s*'[^']+'\s*,\s*'(GET|POST|PUT|PATCH)'\s*,\s*'([^']*)'", registry_src):
+        method, pattern = match.group(1), match.group(2)
+        if pattern.startswith("/_"):
+            continue
+        regex = "^" + re.sub(r":[A-Za-z_][A-Za-z0-9_]*", "[^/]+", re.escape(pattern).replace(r"\:", ":")) + "$"
+        bridged.append((method, re.compile(regex)))
+
+    # Parse EXPLICIT_DEGRADED_OPERATIONS entries
+    degraded: list[tuple[str, re.Pattern[str]]] = []
+    for match in re.finditer(r"method:\s*'(GET|POST|PUT|PATCH)'\s*,\s*routePattern:\s*'([^']*)'", registry_src):
+        method, pattern = match.group(1), match.group(2)
+        regex = "^" + re.sub(r":[A-Za-z_][A-Za-z0-9_]*", "[^/]+", re.escape(pattern).replace(r"\:", ":")) + "$"
+        degraded.append((method, re.compile(regex)))
+
+    # Parse ALLOWED_PEER_ASSET_KINDS (binary GET routes served by tryAssetBlob)
+    asset_match = re.search(r"ALLOWED_PEER_ASSET_KINDS\s*=\s*new Set\(\[(.*?)\]\)", registry_src, re.S)
+    assert asset_match is not None
+    asset_kinds = set(re.findall(r"'([^']+)'", asset_match.group(1)))
+
+    def is_covered(method: str, tail: str) -> bool:
+        if method == "GET":
+            if tail == "/scene-image" and "scene-image" in asset_kinds:
+                return True
+            parts = [p for p in tail.split("/") if p]
+            if len(parts) == 2 and parts[0] in asset_kinds:
+                return True
+        if any(m == method and pat.match(tail) for m, pat in bridged):
+            return True
+        if any(m == method and pat.match(tail) for m, pat in degraded):
+            return True
+        return False
+
+    discovered: set[tuple[str, str]] = set()
+    for route in app.router.routes():
+        method = route.method.upper()
+        if method == "HEAD":
+            continue
+        info = route.resource.get_info()
+        pattern = info.get("formatter") or info.get("path") or ""
+        if "/api/games/{" not in pattern:
+            continue
+        sample_base = re.sub(r"\{[^}]+\}", "sample1", pattern)
+        canon = route.resource.canonical
+        if "/checks/" in canon and "/push/" in canon:
+            for op_name in ("request", "offer", "reject", "confirm", "decline"):
+                sample = sample_base.rsplit("/", 1)[0] + "/" + op_name
+                if WebAccessControl.share_endpoint_kind(SimpleNamespace(method=method, path=sample)):
+                    discovered.add((method, sample.split("/api/games/sample1", 1)[1]))
+            continue
+        if WebAccessControl.share_endpoint_kind(SimpleNamespace(method=method, path=sample_base)):
+            discovered.add((method, sample_base.split("/api/games/sample1", 1)[1]))
+
+    assert len(discovered) >= 75, f"expected full backend route discovery, got {len(discovered)}"
+    uncovered = sorted(f"{method} {tail or '/'}" for method, tail in discovered if not is_covered(method, tail))
+    assert uncovered == [], f"Backend share-accessible routes missing from P2P registry: {uncovered}"

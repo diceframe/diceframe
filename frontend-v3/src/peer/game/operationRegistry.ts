@@ -6,18 +6,22 @@
 export type PeerGameOperation =
   | 'game.detail' | 'game.characters' | 'game.character_cards' | 'game.log'
   | 'game.private_log' | 'game.table_talk' | 'game.speech.read' | 'game.speech.send'
-  | 'game.map' | 'game.player_context' | 'game.adventure' | 'game.gameplay_view'
-  | 'game.gameplay_action' | 'game.profile.read' | 'game.profile.action'
+  | 'game.map' | 'game.multiplayer' | 'game.player_context' | 'game.adventure'
+  | 'game.gameplay_view' | 'game.gameplay_action' | 'game.gameplay_slot'
+  | 'game.profile.read' | 'game.profile.action'
   | 'game.sheet_proposals' | 'game.travel.options' | 'game.travel.request'
+  | 'game.generated_images' | 'game.storyboard'
+  | 'game.plugin_rulebooks' | 'game.plugin_rulebook'
   | 'roll.requests' | 'roll.quick' | 'roll.resolve'
   | 'check_modes.read' | 'check_modes.request'
   | 'recovery.read' | 'recovery.request' | 'recovery.claim'
   | 'player.create' | 'player.rebind' | 'player.away'
-  | 'action.submit' | 'kp.question'
+  | 'action.submit' | 'kp.question' | 'kp.negotiate' | 'kp.negotiate_adopt'
   | 'ruleset.actions' | 'ruleset.intent' | 'ruleset.decision' | 'combat.action'
   | 'tactical.scenes' | 'tactical.scene' | 'tactical.scene.detail' | 'tactical.token.move'
   | 'luck.resolve' | 'check.reveal' | 'push.resolve' | 'payment.resolve'
-  | 'character.update' | 'character.profile' | 'character.rest' | 'character.rest.options'
+  | 'character.update' | 'character.profile' | 'character.sheet_proposal'
+  | 'character.rest' | 'character.rest.options'
   | 'character.ritual' | 'character.ritual.options' | 'character.spells'
   | 'character.advancement.preview' | 'character.advancement.apply'
   | 'asset.read'
@@ -71,12 +75,14 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('game.speech.read', 'GET', '/speech', 'chat', ['since']),
   op('game.speech.send', 'POST', '/say', 'chat', ['text', 'mode', 'audience']),
   op('game.map', 'GET', '/map', 'core'),
+  op('game.multiplayer', 'GET', '/multiplayer', 'core'),
   op('game.player_context', 'GET', '/player-context', 'core', [], { requiresActor: false }),
   op('game.adventure', 'GET', '/adventure', 'core'),
   op('game.gameplay_view', 'GET', '/gameplay-view', 'ruleset'),
   op('game.gameplay_action', 'POST', '/gameplay-actions/:action', 'ruleset', [
     'action_name', 'expected_revision', 'operation_id', 'choice_id', 'option', 'text', 'target_id', 'payload', 'mode',
   ]),
+  op('game.gameplay_slot', 'GET', '/gameplay-slots/:slot', 'ruleset', ['slot']),
   op('game.profile.read', 'GET', '/profile', 'ruleset'),
   op('game.profile.action', 'POST', '/profile/actions', 'ruleset', ['action', 'payload', 'expected_revision', 'operation_id']),
   op('game.sheet_proposals', 'GET', '/sheet-proposals', 'core'),
@@ -84,6 +90,10 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('game.travel.request', 'POST', '/travel/request', 'ruleset', [
     'option_id', 'destination', 'pace', 'reason', 'expected_revision', 'operation_id', 'route_id', 'mode',
   ]),
+  op('game.generated_images', 'GET', '/generated-images', 'assets'),
+  op('game.storyboard', 'GET', '/generated-images/storyboard', 'assets'),
+  op('game.plugin_rulebooks', 'GET', '/plugins/:pluginId/rulebooks', 'ruleset', ['plugin_id']),
+  op('game.plugin_rulebook', 'GET', '/plugins/:pluginId/rulebooks/:entryId', 'ruleset', ['plugin_id', 'entry_id']),
   op('roll.requests', 'GET', '/roll-requests', 'rolls'),
   op('roll.quick', 'POST', '/roll-requests/quick', 'rolls', [
     'expression', 'formula', 'dice', 'label', 'reason', 'purpose',
@@ -107,6 +117,8 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('player.away', 'POST', '/players/:uid/away', 'core', ['away']),
   op('action.submit', 'POST', '/action', 'core', ['text', 'selected_attribute', 'selected_skill', 'target_text', 'operation_id']),
   op('kp.question', 'POST', '/kp-question', 'chat', ['question', 'visibility'], { mutating: false }),
+  op('kp.negotiate', 'POST', '/kp-negotiate', 'chat', ['text', 'message', 'topic', 'proposal', 'visibility'], { mutating: false }),
+  op('kp.negotiate_adopt', 'POST', '/kp-negotiate/adopt', 'chat', ['negotiation_id', 'proposal_id', 'text', 'expected_revision', 'operation_id']),
   op('ruleset.actions', 'GET', '/available-actions', 'ruleset'),
   op('ruleset.intent', 'POST', '/intents', 'ruleset', [
     'intent_id', 'type', 'expected_version', 'actor_id', 'target_id', 'target_ids',
@@ -135,6 +147,7 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('payment.resolve', 'POST', '/payments/:id', 'core', ['payment_id', 'accepted']),
   op('character.update', 'PUT', '/character/:uid', 'core', ['character_name', 'race', 'background', 'identity', 'portrait', 'attributes']),
   op('character.profile', 'PATCH', '/character/:uid/profile', 'core', ['character_name', 'portrait', 'profile']),
+  op('character.sheet_proposal', 'POST', '/character/:uid/sheet-proposals', 'core', ['changes', 'reason', 'summary', 'field', 'value', 'expected_revision', 'operation_id']),
   op('character.rest', 'POST', '/character/:uid/rest', 'ruleset', [
     'rest', 'hit_dice', 'confirm_elapsed_time', 'expected_revision', 'operation_id',
     'attunement', 'prepared_spells', 'land_terrain', 'free_cast',
@@ -153,6 +166,29 @@ export const EXPLICIT_DEGRADED_OPERATIONS: readonly DegradedPlayerOperation[] = 
   { method: 'POST', routePattern: '/avatars', reason: 'multipart_binary_upload', degradation: 'Uses character.profile with bounded data URLs instead of raw multipart upload.' },
   { method: 'POST', routePattern: '/sse-ticket', reason: 'p2p_data_channel_events', degradation: 'Live seat-scoped updates arrive over the P2P game.event channel.' },
   { method: 'GET', routePattern: '/sse', reason: 'p2p_data_channel_events', degradation: 'Live seat-scoped updates arrive over the P2P game.event channel.' },
+  { method: 'POST', routePattern: '/verify-room-password', reason: 'http_share_only', degradation: 'P2P guests authenticate with per-seat cryptographic seatProof.' },
+  { method: 'POST', routePattern: '/seat-token/claim', reason: 'http_share_only', degradation: 'P2P guests never receive HTTP seat tokens; host binds peerId directly.' },
+  { method: 'GET', routePattern: '/ai-seats', reason: 'host_gm_only', degradation: 'AI seat management remains host-only.' },
+  { method: 'PUT', routePattern: '/ai-seats/defaults', reason: 'host_gm_only', degradation: 'AI seat management remains host-only.' },
+  { method: 'PUT', routePattern: '/ai-seats/seats/:uid', reason: 'host_gm_only', degradation: 'AI seat management remains host-only.' },
+  { method: 'POST', routePattern: '/ai-seats/seats/:uid/retry', reason: 'host_gm_only', degradation: 'AI seat retry remains host-only.' },
+  { method: 'POST', routePattern: '/players/:uid/control', reason: 'host_gm_only', degradation: 'Seat control handover remains host-only.' },
+  { method: 'POST', routePattern: '/players/:uid/seat-token', reason: 'host_gm_only', degradation: 'HTTP seat token issuance remains host-only.' },
+  { method: 'POST', routePattern: '/character/:uid/adopt-card', reason: 'host_gm_only', degradation: 'Card adoption overrides remain host-only.' },
+  { method: 'POST', routePattern: '/character/:uid/gm-adjust', reason: 'host_gm_only', degradation: 'GM character adjustments remain host-only.' },
+  { method: 'POST', routePattern: '/character/:uid/rest/pause', reason: 'host_gm_only', degradation: 'Rest pause controls remain host-only.' },
+  { method: 'POST', routePattern: '/character/:uid/rest/resume', reason: 'host_gm_only', degradation: 'Rest resume controls remain host-only.' },
+  { method: 'POST', routePattern: '/checks/:id/push/offer', reason: 'host_gm_only', degradation: 'Keeper push offers require the host.' },
+  { method: 'POST', routePattern: '/checks/:id/push/reject', reason: 'host_gm_only', degradation: 'Keeper push rejections require the host.' },
+  { method: 'POST', routePattern: '/check-modes/seats/:uid/:action', reason: 'host_gm_only', degradation: 'Only /request is bridged to guests; GM approval/override remains host-only.' },
+  { method: 'POST', routePattern: '/roll-requests', reason: 'host_gm_only', degradation: 'Creating roll requests remains host-only; guests use /roll-requests/quick and /roll.' },
+  { method: 'POST', routePattern: '/roll-requests/:id/cancel', reason: 'host_gm_only', degradation: 'Cancelling roll requests remains host-only.' },
+  { method: 'POST', routePattern: '/scene-image', reason: 'host_gm_only', degradation: 'Scene image publishing remains host-only.' },
+  { method: 'POST', routePattern: '/generated-images', reason: 'host_gm_only', degradation: 'AI image generation remains host-only.' },
+  { method: 'POST', routePattern: '/generated-images/current-round', reason: 'host_gm_only', degradation: 'AI image generation remains host-only.' },
+  { method: 'POST', routePattern: '/generated-images/prompt/preview', reason: 'host_gm_only', degradation: 'AI image prompt preview remains host-only.' },
+  { method: 'POST', routePattern: '/generated-images/:id/map-background', reason: 'host_gm_only', degradation: 'Map background publishing remains host-only.' },
+  { method: 'POST', routePattern: '/generated-images/storyboard/analyze', reason: 'host_gm_only', degradation: 'Storyboard analysis remains host-only.' },
 ]
 
 export const PLAYER_OPERATION_BY_NAME: Readonly<Record<PeerGameOperation, PlayerOperationSpec>> =

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, BookmarkPlus, ShieldCheck } from 'lucide-vue-next'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
@@ -12,7 +12,7 @@ import JoinPageHeader from './JoinPageHeader.vue'
 import JoinPartySidebar from './JoinPartySidebar.vue'
 import JoinReturningCard from './JoinReturningCard.vue'
 import {
-  ROOM_TOKEN_REJECTED_EVENT, api, currentBackendUrl, errorMessage, getRoomToken,
+  ROOM_TOKEN_REJECTED_EVENT, currentBackendUrl, errorMessage, getRoomToken,
   getSeatToken, hasAccessToken, retryOnRateLimit, setCurrentGameKey, storeRoomToken, storeSeatToken,
 } from '@/api/client'
 import { gamesApi } from '@/api/endpoints'
@@ -24,8 +24,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
 import { activeGuestRelaySession, updateRecentFriendRoomActor } from '@/features/peer/guestSession'
 import { buildDesktopDeepLink } from '@/features/peer/joinInvitation'
-import { activePeerGameClient } from '@/peer/game/bridge'
-import { usePeerSessionStore } from '@/peer/store/peerSession'
+import { useJoinPeerFlow } from './useJoinPeerFlow'
 import { useToastStore } from '@/stores/useToastStore'
 import { isStoredPlayerMember } from '@/utils/joinIdentity'
 import { listLocalCards, saveLocalCard } from '@/utils/localCardVault'
@@ -36,14 +35,12 @@ const { locale, t } = useAppLocale()
 const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
 const { previews } = useThemeState()
 const toast = useToastStore()
-const peerSession = usePeerSessionStore()
 
 const gameKey = ref(String(route.query.game || ''))
 const seatToken = ref(String(route.query.seat || route.query.token || ''))
 const roomPassword = ref('')
 const needRoomPassword = ref(false)
 const returningUserId = ref('')
-const peerRestoring = ref(false)
 const game = ref<GameDetail | null>(null)
 const party = ref<PlayerSeat[]>([])
 const serverCards = ref<CharacterCard[]>([])
@@ -69,9 +66,16 @@ const draft = ref<CharacterFormDraft>({
 const loading = ref(false)
 const joining = ref(false)
 const errMsg = ref('')
-let stopPeerWatch: WatchStopHandle | null = null
 
 const isPeerJoin = computed(() => route.query.peer === '1')
+const { peerSession, peerRestoring, startPeerJoinFlow, stopPeerFlow } = useJoinPeerFlow({
+  gameKey,
+  isPeerJoin,
+  errMsg,
+  router,
+  t,
+  loadRoom,
+})
 const inGuestRelay = computed(() => Boolean(activeGuestRelaySession()))
 const isExternalShareGuest = computed(() =>
   (!hasAccessToken() || inGuestRelay.value)
@@ -287,6 +291,7 @@ async function joinTable() {
       const res = await gamesApi.joinAsPlayer(key, payload)
       userId = String(res.user_id || '')
       if (res.seat_token) storeSeatToken(key, res.seat_token)
+      if (isPeerJoin.value) peerSession.syncClientActor()
     }
     if (userId) { try { localStorage.setItem(`trpg_play_user_${key}`, userId) } catch { /* ignore */ } }
     const relay = activeGuestRelaySession()
@@ -329,25 +334,7 @@ onMounted(async () => {
     void router.replace({ name: 'join', query: nextQuery })
   }
 
-  if (isPeerJoin.value && !activePeerGameClient() && peerSession.hasPersistedSession()) {
-    peerRestoring.value = true
-    peerSession.restore(api)
-    const savedGameKey = peerSession.gameKey || key
-    if (!peerSession.isHost) {
-      stopPeerWatch = watch(() => peerSession.state, async (next) => {
-        if (next !== 'connected' && next !== 'error') return
-        stopPeerWatch?.(); stopPeerWatch = null; peerRestoring.value = false
-        if (next === 'connected') {
-          await peerSession.rebindIdentity()
-          setCurrentGameKey(savedGameKey)
-          void router.replace({ name: 'play', query: { game: savedGameKey, ...(peerSession.actorId ? { user: peerSession.actorId } : {}), share: '1', peer: '1' } })
-        } else { errMsg.value = peerSession.stateDetail || t('peerConnectionMissing') }
-      }, { immediate: true })
-    } else {
-      peerRestoring.value = false
-      setCurrentGameKey(savedGameKey)
-      void router.replace({ name: 'play', query: { game: savedGameKey, peer: '1' } })
-    }
+  if (startPeerJoinFlow()) {
     return
   }
 
@@ -363,8 +350,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener(ROOM_TOKEN_REJECTED_EVENT, onRoomTokenRejected)
-  stopPeerWatch?.()
-  stopPeerWatch = null
+  stopPeerFlow()
 })
 </script>
 
@@ -394,7 +380,7 @@ onBeforeUnmount(() => {
           </div>
 
           <template v-else>
-            <div v-if="!isExternalShareGuest" class="space-y-1">
+            <div v-if="!isExternalShareGuest && !isPeerJoin" class="space-y-1">
               <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('gameKeyLabel') }}</label>
               <div class="flex gap-2">
                 <DfInput v-model="gameKey" :placeholder="t('gameKeyLabel')" />
@@ -448,7 +434,7 @@ onBeforeUnmount(() => {
 
               <p v-if="errMsg" class="rounded-lg bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] px-3 py-2 text-xs text-[var(--danger)]">{{ errMsg }}</p>
 
-              <DfButton variant="primary" size="lg" class="w-full" :loading="joining" :disabled="!canJoin" @click="joinTable">
+              <DfButton data-testid="join-enter-btn" variant="primary" size="lg" class="w-full" :loading="joining" :disabled="!canJoin" @click="joinTable">
                 <span>{{ t('enterGame') }}</span><ArrowRight class="h-4 w-4" />
               </DfButton>
 

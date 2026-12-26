@@ -26,6 +26,7 @@ const ALLOWED_ASSET_MIME_PREFIXES = ['image/png', 'image/jpeg', 'image/webp', 'i
 export class PeerHostGameBridge {
   private readonly actorByPeer = new Map<string, string>()
   private readonly assignedActorByPeer: Map<string, string>
+  private readonly revokedPeers = new Set<string>()
   private readonly requestTimes = new Map<string, number[]>()
   private readonly inFlight = new Map<string, number>()
   private readonly waiters = new Map<string, Array<() => void>>()
@@ -52,11 +53,26 @@ export class PeerHostGameBridge {
     return this.actorByPeer.get(peerId) || ''
   }
 
+  assignPeerActor(peerId: string, actorId: string): void {
+    if (!peerId || !actorId || this.revokedPeers.has(peerId)) return
+    this.assignedActorByPeer.set(peerId, actorId)
+  }
+
+  revokePeer(peerId: string): void {
+    this.revokedPeers.add(peerId)
+    this.actorByPeer.delete(peerId)
+    this.assignedActorByPeer.delete(peerId)
+    this.requestTimes.delete(peerId)
+    this.inFlight.delete(peerId)
+    this.waiters.delete(peerId)
+  }
+
   async handle(
     peerId: string,
     operation: PeerGameOperation,
     payload: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
+    if (this.revokedPeers.has(peerId)) throw new Error('seat_revoked')
     await this.admit(peerId)
     try {
       const sanitized = sanitizePayload(operation, payload)
@@ -225,12 +241,28 @@ export class PeerHostGameBridge {
       })
     }
     if (operation === 'game.map') return read('/map')
+    if (operation === 'game.multiplayer') return read('/multiplayer')
     if (operation === 'game.adventure') return read('/adventure')
     if (operation === 'game.gameplay_view') return read('/gameplay-view')
     if (operation === 'game.gameplay_action') {
       const actionName = requiredIdentifier(payload.action_name, 'action_name')
       const { action_name: _ignored, ...rest } = payload
       return write(`/gameplay-actions/${encodeURIComponent(actionName)}`, rest)
+    }
+    if (operation === 'game.gameplay_slot') {
+      const slot = requiredIdentifier(payload.slot, 'slot')
+      return read(`/gameplay-slots/${encodeURIComponent(slot)}`)
+    }
+    if (operation === 'game.generated_images') return read('/generated-images')
+    if (operation === 'game.storyboard') return read('/generated-images/storyboard')
+    if (operation === 'game.plugin_rulebooks') {
+      const pluginId = requiredIdentifier(payload.plugin_id, 'plugin_id')
+      return read(`/plugins/${encodeURIComponent(pluginId)}/rulebooks`)
+    }
+    if (operation === 'game.plugin_rulebook') {
+      const pluginId = requiredIdentifier(payload.plugin_id, 'plugin_id')
+      const entryId = requiredIdentifier(payload.entry_id, 'entry_id')
+      return read(`/plugins/${encodeURIComponent(pluginId)}/rulebooks/${encodeURIComponent(entryId)}`)
     }
     if (operation === 'game.profile.read') return read('/profile')
     if (operation === 'game.profile.action') return write('/profile/actions', payload)
@@ -261,6 +293,8 @@ export class PeerHostGameBridge {
     }
     if (operation === 'action.submit') return write('/action', payload)
     if (operation === 'kp.question') return write('/kp-question', payload)
+    if (operation === 'kp.negotiate') return write('/kp-negotiate', payload)
+    if (operation === 'kp.negotiate_adopt') return write('/kp-negotiate/adopt', payload)
     if (operation === 'ruleset.actions') return read('/available-actions')
     if (operation === 'ruleset.intent') return write('/intents', payload)
     if (operation === 'ruleset.decision') {
@@ -295,6 +329,9 @@ export class PeerHostGameBridge {
     }
     if (operation === 'character.profile') {
       return write(`/character/${encodeURIComponent(actorId)}/profile`, payload, 'PATCH')
+    }
+    if (operation === 'character.sheet_proposal') {
+      return write(`/character/${encodeURIComponent(actorId)}/sheet-proposals`, payload)
     }
     if (operation === 'character.rest') {
       return write(`/character/${encodeURIComponent(actorId)}/rest`, payload)
