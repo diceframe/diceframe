@@ -191,7 +191,7 @@ function saveEdit(round: number) {
         :push-quick-confirm="pushQuickConfirm"
         :scene="String(game?.scene || '')"
         :readonly="readonly"
-        :animate="chk.actor_control !== 'ai' && isCheckAnimated(chk, round, cIdx)"
+        :animate="(chk.actor_control !== 'ai' || Boolean(chk.player_roll_batch) || game?.player_roll_mode === 'party') && isCheckAnimated(chk, round, cIdx)"
         :busy="busy"
         :click-mode="!chk.player_roll_batch && diceRevealMode === 'click'"
         :reveal="revealRecordFor(chk)"

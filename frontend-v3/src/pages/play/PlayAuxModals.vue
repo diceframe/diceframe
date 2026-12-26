@@ -51,7 +51,7 @@ const liveDossierPlayer = computed(() => {
     :game-key="gameKey"
     :is-gm="isGm"
     @refresh="emit('refresh')"
-    :solo="Boolean(game?.solo_mode)"
+    :solo="Boolean(game?.solo_mode && game?.play_mode !== 'gal')"
     :has-ai="players.some(seat => seat.control?.mode === 'ai')"
     @open-room-password="emit('open-room-password')"
   />

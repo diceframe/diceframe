@@ -100,6 +100,7 @@ const props = defineProps<{
   setPlayerControl: SeatOps['setPlayerControl']
   kickPlayer: SeatOps['kickPlayer']
   runGmAction: (fn: () => Promise<unknown>, successKey?: string) => Promise<void>
+  clearLiveNarration: () => void
   handleRollbackRound: () => Promise<void>
   handleForceAdvance: () => Promise<void>
   handleEndCombat: () => Promise<void>
@@ -118,9 +119,30 @@ const props = defineProps<{
 
 async function handlePlayerRoll(token: string) {
   if (props.submitting || props.viewerReadonly) return
+  props.clearLiveNarration()
   await props.runGmAction(() => rollRoundChecks(props.gameKey, token))
-  emit('refresh')
 }
+
+const eligibleAiTeammates = computed(() => {
+  if (!props.isGm || !props.game?.solo_mode) return []
+  const mp = props.game?.multiplayer as Record<string, unknown> | undefined
+  const awayIds = new Set(
+    Array.isArray(mp?.away_players)
+      ? mp.away_players.map((p: unknown) => String((p as Record<string, unknown>)?.user_id || ''))
+      : [],
+  )
+  return props.players.filter((seat) => {
+    if (seat.control?.mode !== 'ai' || seat.user_id === props.activeUserId) return false
+    const rec = seat as unknown as Record<string, unknown>
+    if (rec.away || rec.is_away || (seat.control as Record<string, unknown> | undefined)?.away || awayIds.has(seat.user_id)) return false
+    const sheet = seat.character_sheet as Record<string, unknown> | undefined
+    if (sheet?.deceased) return false
+    const status = String(sheet?.status || seat.status || '')
+    if (status === 'downed' || status === 'stable' || status === 'dead' || status === 'unconscious') return false
+    if (typeof sheet?.hp === 'number' && Number.isFinite(sheet.hp) && sheet.hp <= 0) return false
+    return true
+  })
+})
 
 const emit = defineEmits<{
   refresh: []
@@ -397,7 +419,6 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             @fact="(txt, r) => runGmAction(() => gamesApi.addFact(gameKey, txt, r), 'factRecorded')"
             @speak="handleSpeak"
             @reveal-check="(cid) => runGmAction(() => playDeepApi.revealCheck(gameKey, cid))"
-            @roll-round-checks="handlePlayerRoll"
             @luck-decision="handleLuckDecision"
             @refresh="emit('refresh')"
             @open-combat="emit('open-combat')"
@@ -434,7 +455,8 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         :quick-actions="game?.quick_actions || []"
         :action-deck="game?.table_surface?.action_deck || []"
         :skills="activePlayerSkills"
-        :ai-teammates="isGm && game?.solo_mode ? players.filter(seat => seat.control?.mode === 'ai' && seat.user_id !== activeUserId) : []"
+        :ai-teammates="eligibleAiTeammates"
+        :game-language="game?.language || ''"
         :director-armed="Boolean(game?.table_chronicle?.director?.armed)"
         :director-text="game?.table_chronicle?.director?.text || ''"
         :gm-title="gmTitle"

@@ -6662,6 +6662,7 @@
   "playerRollSelf": "亲自掷自己的骰子",
   "playerRollParty": "亲自掷骰，也替 AI 队友代掷",
   "playerRollWaiting": "轮到你掷骰",
+  "playerRollCountOne": "有 1 项检定等你掷骰",
   "playerRollCount": "有 {count} 项检定等你掷骰",
   "playerRollButton": "掷骰",
   "playerRollAll": "全部掷骰",

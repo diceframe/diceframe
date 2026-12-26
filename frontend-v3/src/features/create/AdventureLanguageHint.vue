@@ -1,20 +1,52 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Languages } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { generationApi } from '@/api/modules/generation'
-import { LOCALE_OPTIONS, useAppLocale } from '@/lib/i18n'
+import { LOCALE_OPTIONS, normalizeLocale, useAppLocale } from '@/lib/i18n'
 
-const props = defineProps<{ contentLocale?: string; language: string; summary?: string }>()
+const props = defineProps<{
+  contentLocale?: string
+  supportedLocales?: string[]
+  language: string
+  summary?: string
+}>()
 const { t } = useAppLocale()
-const mismatch = computed(() => Boolean(props.contentLocale && props.contentLocale !== props.language))
-const targetName = computed(() => LOCALE_OPTIONS.find(option => option.value === props.language)?.label || props.language)
-const sourceName = computed(() => LOCALE_OPTIONS.find(option => option.value === props.contentLocale)?.label || props.contentLocale)
-const requestKey = computed(() => JSON.stringify([props.contentLocale, props.language, props.summary]))
+
+function normLocale(raw?: string): string {
+  return normalizeLocale(raw) || String(raw || '').trim().toLowerCase()
+}
+
+const normalizedTarget = computed(() => normLocale(props.language))
+const normalizedSource = computed(() => normLocale(props.contentLocale))
+const supportedByPack = computed(() =>
+  Boolean(props.supportedLocales?.some(loc => normLocale(loc) === normalizedTarget.value)),
+)
+const mismatch = computed(() => {
+  if (!normalizedSource.value || !normalizedTarget.value) return false
+  if (normalizedSource.value === normalizedTarget.value) return false
+  if (supportedByPack.value) return false
+  return true
+})
+const targetName = computed(() => LOCALE_OPTIONS.find(option => option.value === normalizedTarget.value)?.label || props.language)
+const sourceName = computed(() => LOCALE_OPTIONS.find(option => option.value === normalizedSource.value)?.label || props.contentLocale)
+const requestKey = computed(() => JSON.stringify([normalizedSource.value, normalizedTarget.value, props.summary]))
 const translated = ref<{ key: string; text: string } | null>(null)
 const original = ref(false)
 const loading = ref('')
 const failed = ref('')
+
+watch(
+  requestKey,
+  (key) => {
+    const cached = summaryTranslationCache.get(key)
+    translated.value = cached ? { key, text: cached } : null
+    original.value = false
+    failed.value = ''
+  },
+  { immediate: true },
+)
+
 const showTranslation = computed(() => mismatch.value && !original.value && translated.value?.key === requestKey.value)
 
 async function toggleTranslation() {
@@ -24,6 +56,12 @@ async function toggleTranslation() {
     return
   }
   const key = requestKey.value
+  const cached = summaryTranslationCache.get(key)
+  if (cached) {
+    translated.value = { key, text: cached }
+    original.value = false
+    return
+  }
   loading.value = key
   failed.value = ''
   try {
@@ -34,6 +72,7 @@ async function toggleTranslation() {
     )
     const text = (response.text || response.content || '').trim()
     if (response.ok === false || !text) throw new Error()
+    summaryTranslationCache.set(key, text)
     if (key === requestKey.value) {
       translated.value = { key, text }
       original.value = false
@@ -44,6 +83,10 @@ async function toggleTranslation() {
     if (loading.value === key) loading.value = ''
   }
 }
+</script>
+
+<script lang="ts">
+const summaryTranslationCache = new Map<string, string>()
 </script>
 
 <template>

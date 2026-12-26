@@ -218,11 +218,10 @@ async def create_game(
     try:
         validate_preferences({"player_roll_mode": player_roll_mode}, partial=True)
     except ValueError:
-        return {
-            "ok": False,
-            "error_code": "INVALID_PLAYER_ROLL_MODE",
-            "error": t("webui.services.game_lifecycle.player_roll_mode_invalid"),
-        }
+        return error_payload(
+            f"{_NS}.player_roll_mode_invalid",
+            code="player_roll_mode_invalid",
+        )
     if config_error := dependencies.llm_configuration_error(language):
         return config_error
     parsed_world_ref: ContentRef | None = None

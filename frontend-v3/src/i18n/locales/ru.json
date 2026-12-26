@@ -6662,6 +6662,7 @@
   "playerRollSelf": "Бросать за своего персонажа",
   "playerRollParty": "Бросать за себя и спутников ИИ",
   "playerRollWaiting": "Ваш ход бросать кости",
+  "playerRollCountOne": "Ожидает вашего броска: 1",
   "playerRollCount": "Ожидают вашего броска: {count}",
   "playerRollButton": "Бросить кости",
   "playerRollAll": "Бросить все",

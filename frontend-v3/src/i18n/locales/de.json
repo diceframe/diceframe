@@ -6662,6 +6662,7 @@
   "playerRollSelf": "Für meine Figur würfeln",
   "playerRollParty": "Für meine Figur und KI-Gefährten würfeln",
   "playerRollWaiting": "Du bist mit Würfeln dran",
+  "playerRollCountOne": "1 Probe wartet auf deinen Wurf",
   "playerRollCount": "{count} Proben warten auf deinen Wurf",
   "playerRollButton": "Würfeln",
   "playerRollAll": "Alle würfeln",

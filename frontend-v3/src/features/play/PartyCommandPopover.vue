@@ -1,28 +1,55 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Users } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
-import { useAppLocale } from '@/lib/i18n'
+import { i18n, normalizeLocale, useAppLocale } from '@/lib/i18n'
 
-const props = defineProps<{ teammates: Array<{ user_id: string; character_name?: string }>; disabled?: boolean }>()
+const props = defineProps<{
+  teammates: Array<{ user_id: string; character_name?: string }>
+  gameLanguage?: string
+  disabled?: boolean
+}>()
 const emit = defineEmits<{ add: [text: string] }>()
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const open = ref(false)
 const target = ref<string | number>('')
 const request = ref('')
+
+const actionLocale = computed(() => normalizeLocale(props.gameLanguage) || locale.value)
+
+function tGame(key: string, params?: Record<string, unknown>): string {
+  return params
+    ? String(i18n.global.t(key, params, { locale: actionLocale.value }))
+    : String(i18n.global.t(key, {}, { locale: actionLocale.value }))
+}
+
+watch(
+  () => props.teammates,
+  (list) => {
+    if (target.value && !list.some(seat => seat.user_id === target.value)) {
+      target.value = ''
+    }
+  },
+  { deep: true },
+)
+
 const names = computed(() => props.teammates.filter(seat => !target.value || seat.user_id === target.value)
   .map(seat => seat.character_name || seat.user_id))
 
-function addRequest() {
-  const text = request.value.trim()
+function addRequestText(raw: string) {
+  const text = raw.trim()
   if (!text || !names.value.length || props.disabled) return
-  emit('add', t('partyRequestAction', { names: names.value.join(t('partyRequestSeparator')), request: text }))
+  emit('add', tGame('partyRequestAction', { names: names.value.join(tGame('partyRequestSeparator')), request: text }))
   request.value = ''
   open.value = false
+}
+
+function addPreset(key: string) {
+  addRequestText(tGame(key))
 }
 </script>
 
@@ -43,14 +70,14 @@ function addRequest() {
       </template>
     </DfField>
     <div class="flex flex-wrap gap-1.5">
-      <DfButton size="xs" variant="outline" @click="request = t('partyRequestFollow')">{{ t('partyRequestFollow') }}</DfButton>
-      <DfButton size="xs" variant="outline" @click="request = t('partyRequestCover')">{{ t('partyRequestCover') }}</DfButton>
-      <DfButton size="xs" variant="outline" @click="request = t('partyRequestWait')">{{ t('partyRequestWait') }}</DfButton>
+      <DfButton size="xs" variant="outline" :disabled="disabled || !names.length" @click="addPreset('partyRequestFollow')">{{ t('partyRequestFollow') }}</DfButton>
+      <DfButton size="xs" variant="outline" :disabled="disabled || !names.length" @click="addPreset('partyRequestCover')">{{ t('partyRequestCover') }}</DfButton>
+      <DfButton size="xs" variant="outline" :disabled="disabled || !names.length" @click="addPreset('partyRequestWait')">{{ t('partyRequestWait') }}</DfButton>
     </div>
     <DfField :label="t('partyRequestTitle')">
       <template #default="{ id }"><DfTextarea :id="id" v-model="request" :rows="2" :maxlength="240" /></template>
     </DfField>
-    <DfButton class="w-full" variant="primary" :disabled="disabled || !request.trim() || !names.length" @click="addRequest">
+    <DfButton class="w-full" variant="primary" :disabled="disabled || !request.trim() || !names.length" @click="addRequestText(request)">
       {{ t('partyRequestAdd') }}
     </DfButton>
   </DfPopover>

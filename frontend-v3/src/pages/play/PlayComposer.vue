@@ -52,6 +52,7 @@ const props = withDefaults(defineProps<{
   directorText?: string
   gmTitle: string
   aiTeammates?: Array<{ user_id: string; character_name?: string }>
+  gameLanguage?: string
   isGm?: boolean
   isPreview?: boolean
   delegate?: boolean
@@ -384,7 +385,7 @@ function onKeydown(e: KeyboardEvent) {
             <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
             <span>{{ t('directorSteer') }}</span>
           </button>
-          <PartyCommandPopover v-if="!combatActive && aiTeammates?.length" :teammates="aiTeammates" :disabled="inputDisabled" @add="draft = [draft.trim(), $event].filter(Boolean).join('\n')" />
+          <PartyCommandPopover v-if="!combatActive && aiTeammates?.length" :teammates="aiTeammates" :game-language="gameLanguage" :disabled="inputDisabled" @add="draft = [draft.trim(), $event].filter(Boolean).join('\n')" />
           <PlayComposerToolsMenu
             :is-gm="isGm"
             @open-ruleset="emit('open-ruleset')"

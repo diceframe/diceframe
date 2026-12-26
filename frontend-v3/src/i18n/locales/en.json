@@ -6662,6 +6662,7 @@
   "playerRollSelf": "Roll for my character",
   "playerRollParty": "Roll for my character and AI teammates",
   "playerRollWaiting": "Your turn to roll",
+  "playerRollCountOne": "1 check waiting for your roll",
   "playerRollCount": "{count} checks waiting for your roll",
   "playerRollButton": "Roll dice",
   "playerRollAll": "Roll all",

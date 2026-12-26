@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 from uuid import uuid4
 
@@ -16,6 +17,19 @@ MODULE_NAME = "checks"
 SCHEMA_VERSION = 1
 
 
+def _is_valid_player_roll(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return (
+        isinstance(value.get("token"), str)
+        and bool(value["token"])
+        and isinstance(value.get("entries"), list)
+        and isinstance(value.get("runtime"), bool)
+        and isinstance(value.get("deferred_indexes"), list)
+        and isinstance(value.get("unpriced_purchase_intents"), list)
+    )
+
+
 def fresh() -> dict[str, Any]:
     return {
         "schema_version": SCHEMA_VERSION,
@@ -23,8 +37,6 @@ def fresh() -> dict[str, Any]:
         "last_checks": [],
         "round_checks_prepared": False,
         "manual_roll_requests": [],
-        "player_roll_mode": "off",
-        "player_roll": None,
     }
 
 
@@ -39,9 +51,10 @@ def ensure(raw: Any) -> dict[str, Any]:
         if not isinstance(raw.get(key), list):
             raw[key] = []
     raw["round_checks_prepared"] = bool(raw.get("round_checks_prepared", False))
-    if raw.get("player_roll_mode") not in ("self", "party"):
+    if "player_roll_mode" in raw and raw["player_roll_mode"] not in ("off", "self", "party"):
         raw["player_roll_mode"] = "off"
-    raw.setdefault("player_roll", None)
+    if "player_roll" in raw and not _is_valid_player_roll(raw["player_roll"]):
+        raw["player_roll"] = None
     return raw
 
 
@@ -115,7 +128,7 @@ def clear_round(instance: Any, *, prepared: bool = False) -> None:
     slot["last_check"] = None
     slot["last_checks"].clear()
     slot["round_checks_prepared"] = prepared
-    slot["player_roll"] = None
+    slot.pop("player_roll", None)
 
 
 def invalidate_prepared(instance: Any) -> None:
@@ -129,25 +142,39 @@ def add_manual_roll_request(instance: Any, req: dict[str, Any]) -> None:
 
 
 def player_roll_mode(instance: Any) -> str:
-    return get_module_state(instance, MODULE_NAME)["player_roll_mode"]
+    mode = get_module_state(instance, MODULE_NAME).get("player_roll_mode", "off")
+    return mode if mode in ("self", "party") else "off"
 
 
 def set_player_roll_mode(instance: Any, mode: str) -> None:
     require_writable(instance)
     if mode not in ("off", "self", "party"):
         raise ValueError("invalid player roll mode")
-    get_module_state(instance, MODULE_NAME)["player_roll_mode"] = mode
+    slot = get_module_state(instance, MODULE_NAME)
+    if mode == "off":
+        slot.pop("player_roll_mode", None)
+    else:
+        slot["player_roll_mode"] = mode
 
 
 def player_roll(instance: Any) -> dict | None:
-    return get_module_state(instance, MODULE_NAME)["player_roll"]
+    value = get_module_state(instance, MODULE_NAME).get("player_roll")
+    return value if _is_valid_player_roll(value) else None
+
+
+def clear_player_roll(instance: Any) -> None:
+    require_writable(instance)
+    get_module_state(instance, MODULE_NAME).pop("player_roll", None)
+
+
+def has_unsettled_player_roll(instance: Any) -> bool:
+    return player_roll(instance) is not None and not round_checks_prepared(instance)
 
 
 def player_roll_waiting(instance: Any) -> bool:
     return (
         instance.state == GameState.ACTIVE_JUDGMENT
-        and player_roll(instance) is not None
-        and not round_checks_prepared(instance)
+        and has_unsettled_player_roll(instance)
     )
 
 
@@ -157,10 +184,12 @@ def stage_player_roll(
     require_writable(instance)
     get_module_state(instance, MODULE_NAME)["player_roll"] = {
         "token": uuid4().hex,
-        "entries": entries,
-        "runtime": runtime,
-        "deferred_indexes": deferred_indexes or [],
-        "unpriced_purchase_intents": instance.round_unpriced_purchase_intents,
+        "entries": deepcopy(entries),
+        "runtime": bool(runtime),
+        "deferred_indexes": [int(i) for i in (deferred_indexes or [])],
+        "unpriced_purchase_intents": deepcopy(
+            list(getattr(instance, "round_unpriced_purchase_intents", None) or []),
+        ),
     }
 
 

@@ -130,7 +130,7 @@ export function useCreateLaunch(state: CreateWizardState, hooks: CreateLaunchHoo
       })
       const res = await gamesApi.create({
         ...payload,
-        ...(effectiveSolo ? { player_roll_mode: state.playerRollMode.value } : {}),
+        ...(effectiveSolo && !state.isDicelessRule.value ? { player_roll_mode: state.playerRollMode.value } : {}),
       })
       if (res.ok === false || res.error) throw new Error(res.error || t('requestFailed'))
       if (res.game_key && state.coverBase64.value) {

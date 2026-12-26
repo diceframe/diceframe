@@ -70,7 +70,6 @@ const emit = defineEmits<{
   fact: [content: string, round: number]
   speak: [key: string, text: string]
   'reveal-check': [checkId: string]
-  'roll-round-checks': [token: string]
   'luck-decision': [check: CheckResult, spend: boolean]
   refresh: []
   'open-combat': []
@@ -305,7 +304,6 @@ watch(
       <PlayerRollPrompt
         v-if="game?.pending_player_roll && !readonly"
         :pending="game.pending_player_roll" :busy="busy"
-        @roll="emit('roll-round-checks', $event)"
       />
 
       <!-- Active Round Dice Checks (STRICTLY AFTER Player Action & BEFORE GM Narration!) -->
@@ -314,7 +312,7 @@ watch(
           v-for="(chk, cIdx) in activeRoundChecks" :key="chk.check_id || `live-${cIdx}`"
           :check="chk" :game-key="gameKey" :run-id="game?.run_id" :round-number="activeRoundNumber"
           :actor-id="actorId" :is-gm="isGm" :push-quick-confirm="pushQuickConfirm" :scene="String(game?.scene || '')" :readonly="readonly" :busy="busy"
-          :animate="chk.actor_control !== 'ai' && isLiveCheckAnimated(chk, cIdx)"
+          :animate="(chk.actor_control !== 'ai' || Boolean(chk.player_roll_batch) || game?.player_roll_mode === 'party') && isLiveCheckAnimated(chk, cIdx)"
           :click-mode="!chk.player_roll_batch && diceRevealMode === 'click'" :reveal="revealRecordFor(chk)"
           :can-reveal="Boolean(chk.check_id && (!chk.actor_uid || chk.actor_uid === actorId || isGm))"
           :can-decide-luck="Boolean(!chk.actor_uid || chk.actor_uid === actorId || isGm)"

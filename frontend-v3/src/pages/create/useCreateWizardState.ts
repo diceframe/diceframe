@@ -103,6 +103,13 @@ export function useCreateWizardState() {
 
   const isGalRule = computed(() => selectedRuleId.value === GAL_RULE_ID)
   const selectedRule = computed(() => rules.value.find(r => r.rule_id === selectedRuleId.value) || null)
+  const isDicelessRule = computed(() => {
+    if (isGalRule.value) return true
+    const caps = selectedRule.value?.ruleset_runtime?.capabilities as Record<string, unknown> | undefined
+    if (caps?.narrative_checks) return false
+    const dice = String(selectedRule.value?.dice_system || selectedRule.value?.dice || '').toLowerCase()
+    return dice === 'none' || selectedRule.value?.experience?.dice_hint_key === 'none'
+  })
   const supportsAdventurePackages = computed(() => {
     const formats = (selectedRule.value?.ruleset_runtime?.capabilities as Record<string, unknown> | undefined)?.adventure_formats
     return Array.isArray(formats) && formats.length > 0
@@ -257,6 +264,7 @@ export function useCreateWizardState() {
     partyStepRef,
     requiresAuthoritativeRule,
     isGalRule,
+    isDicelessRule,
     selectedRule,
     supportsAdventurePackages,
     supportsAdvancement,

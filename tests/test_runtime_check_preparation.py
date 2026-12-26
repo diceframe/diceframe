@@ -354,3 +354,89 @@ async def test_offline_check_planning_also_waits_for_the_solo_roller(monkeypatch
     pending = checks.public_player_roll(instance, "p1")
     assert pending["checks"][0]["dice"] == "d20"
     assert await processor.prepare_round_checks_ai(instance, roll_token=pending["token"])
+
+
+@pytest.mark.asyncio
+async def test_solo_player_roll_multi_round_lifecycle_pause_and_recovery(tmp_path):
+    from src.engine.game_registry import GameRegistry
+    from src.engine.modules import game_config
+    from src.engine.persistence import recover_all, save
+
+    resolver = Resolver()
+    instance, processor, current = setup(resolver)
+    instance.gm_uid = "p1"
+    game_config.replace_solo_mode(instance, True)
+    checks.set_player_roll_mode(instance, "self")
+
+    # Round 1: stage -> settle -> finish_judgment -> Round 2 starts cleanly
+    assert await processor.prepare_round_checks_ai(instance) == []
+    pending_r1 = checks.public_player_roll(instance, "p1")
+    assert pending_r1 is not None
+    r1_results = await processor.prepare_round_checks_ai(instance, roll_token=pending_r1["token"])
+    assert len(r1_results) == 1
+    assert checks.round_checks_prepared(instance) is True
+
+    # Pause & resume after roll settled must NOT trap the table in ACTIVE_JUDGMENT
+    await instance.pause()
+    await instance.resume()
+    assert instance.state == GameState.ACTIVE_ACTION
+
+    # Simulate recovery after roll settled while still in ACTIVE_JUDGMENT (pre-narration crash)
+    instance.state = GameState.ACTIVE_JUDGMENT
+    registry = GameRegistry(save_dir=tmp_path)
+    registry.register(instance)
+    await save(registry, instance)
+    recovered_registry = GameRegistry(save_dir=tmp_path)
+    recovered = await recover_all(recovered_registry)
+    assert len(recovered) == 1
+    assert recovered[0].state == GameState.PAUSED
+
+    # Finish Round 1 judgment -> Round 2 clears player_roll & accepts new action + fresh roll prompt
+    instance.state = GameState.ACTIVE_JUDGMENT
+    await instance.finish_judgment("The door splinters open.")
+    assert instance.state == GameState.ACTIVE_ACTION
+    assert checks.player_roll(instance) is None
+    assert not checks.round_checks_prepared(instance)
+
+    assert await instance.add_action("p1", "search the hallway")
+    assert await instance.try_advance()
+    assert instance.state == GameState.ACTIVE_JUDGMENT
+    assert await processor.prepare_round_checks_ai(instance) == []
+    pending_r2 = checks.public_player_roll(instance, "p1")
+    assert pending_r2 is not None
+    assert pending_r2["token"] != pending_r1["token"]
+    r2_results = await processor.prepare_round_checks_ai(instance, roll_token=pending_r2["token"])
+    assert len(r2_results) == 1
+    assert resolver.calls == 2
+
+
+def test_checks_ensure_validates_player_roll_and_stage_copies_mutable_lists():
+    bad_payloads = [
+        "corrupt",
+        123,
+        {},
+        {"token": "", "entries": [], "runtime": False, "deferred_indexes": [], "unpriced_purchase_intents": []},
+        {"token": "abc", "entries": "not-a-list", "runtime": False, "deferred_indexes": [], "unpriced_purchase_intents": []},
+        {"token": "abc", "entries": [], "runtime": "yes", "deferred_indexes": [], "unpriced_purchase_intents": []},
+        {"token": "abc", "entries": [], "runtime": False},
+    ]
+    for bad in bad_payloads:
+        raw = {"schema_version": 1, "player_roll": bad}
+        checks.ensure(raw)
+        assert raw["player_roll"] is None
+
+    instance = GameInstance(("web", "copy-check", "bot"))
+    instance.round_unpriced_purchase_intents = [{"item": "sword"}]
+    entries = [{"id": "c1", "actor_name": "Hero", "label": "Str", "dice": "d20"}]
+    deferred = [1]
+    checks.stage_player_roll(instance, entries, runtime=False, deferred_indexes=deferred)
+    entries.append({"id": "mutated"})
+    entries[0]["label"] = "Mutated"
+    deferred.append(99)
+    instance.round_unpriced_purchase_intents.append({"item": "shield"})
+
+    staged = checks.player_roll(instance)
+    assert staged is not None
+    assert staged["entries"] == [{"id": "c1", "actor_name": "Hero", "label": "Str", "dice": "d20"}]
+    assert staged["deferred_indexes"] == [1]
+    assert staged["unpriced_purchase_intents"] == [{"item": "sword"}]

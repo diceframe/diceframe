@@ -119,7 +119,9 @@ const worldPolicyLabel = computed(() => {
         </span>
       </div>
       <AdventureLanguageHint
-        :content-locale="selectedAdventure.content_locale" :language="locale"
+        :content-locale="selectedAdventure.content_locale"
+        :supported-locales="selectedAdventure.supported_locales"
+        :language="locale"
         :summary="selectedAdventure.summary || selectedAdventure.description"
       />
     </div>

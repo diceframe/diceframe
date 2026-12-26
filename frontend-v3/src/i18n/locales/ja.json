@@ -6662,6 +6662,7 @@
   "playerRollSelf": "自分のダイスを振る",
   "playerRollParty": "自分とAI仲間のダイスを振る",
   "playerRollWaiting": "ダイスを振る番です",
+  "playerRollCountOne": "あなたのダイスを待つ判定が1件",
   "playerRollCount": "あなたのダイスを待つ判定が{count}件",
   "playerRollButton": "ダイスを振る",
   "playerRollAll": "すべて振る",

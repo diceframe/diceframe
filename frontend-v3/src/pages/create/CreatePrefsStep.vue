@@ -16,6 +16,7 @@ defineProps<{
   showPlayerRoll?: boolean
   hasAi?: boolean
   adventureContentLocale?: string
+  adventureSupportedLocales?: string[]
   gameLanguage: string
   difficulty: 'easy' | 'standard' | 'hard'
   narrativePerspective: 'auto' | 'immersive' | 'third_person'
@@ -83,7 +84,7 @@ function onPickMapBg(e: Event) {
 
 <template>
   <div class="space-y-5">
-    <AdventureLanguageHint :content-locale="adventureContentLocale" :language="gameLanguage" />
+    <AdventureLanguageHint :content-locale="adventureContentLocale" :supported-locales="adventureSupportedLocales" :language="gameLanguage" />
     <PlayerRollPreference v-if="showPlayerRoll" v-model="playerRollMode" :has-ai="Boolean(hasAi)" />
     <!-- Core Session Experience -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
