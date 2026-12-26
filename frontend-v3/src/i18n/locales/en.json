@@ -6843,6 +6843,8 @@
   "directConnectRelayCustomStatus": "Using {count} custom signaling relays",
   "directConnectAllRelaysUnreachable": "Could not reach public signaling relays on this network. Retry with another batch or switch to Manual Exchange Codes (no relay needed).",
   "directConnectRequiresHttps": "This page is loaded over plain HTTP on a network address, so the browser blocks key generation. P2P Direct Connect requires https:// or localhost: reopen this page via HTTPS, or switch to Manual Exchange Codes.",
+  "directConnectAnswerOutdated": "This answer code is outdated or has already been used. Ask the player to generate a new answer from the latest invite code and try again; if you are already connected, refresh the page.",
+  "directConnectNegotiationFailed": "Direct connection negotiation failed. The code may have expired or the room was reset. Generate fresh codes on both sides and try again; if it still fails, use a web link or your own relay.",
   "directConnectRetryNewRelays": "Retry with new relays",
   "directConnectFallbackManual": "Switch to manual exchange",
   "directConnectGuestSlowHint": "Connection is taking longer than usual. Ask the host to click “Rotate relays” for a new pass, or switch to Manual Exchange Codes / a Web Invite Link.",

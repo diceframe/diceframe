@@ -18,6 +18,15 @@ const MAX_BUFFERED_BYTES = 256 * 1024
 const BUFFERED_LOW_BYTES = 64 * 1024
 const MAX_OUTBOUND_PENDING_BYTES = 3 * 1024 * 1024
 
+function normalizeSdp(sdp?: string | null): string {
+  return (sdp || '').replace(/\r\n/g, '\n').trim()
+}
+
+function toDomainError(error: unknown, fallback: string): Error {
+  if (error instanceof Error && error.message.startsWith('webrtc_')) return error
+  return new Error(fallback)
+}
+
 export class WebRtcTransport {
   private readonly peer: RTCPeerConnection
   private channel: RTCDataChannel | null = null
@@ -58,24 +67,56 @@ export class WebRtcTransport {
   }
 
   async createOffer(): Promise<RTCSessionDescriptionInit> {
-    const offer = await this.peer.createOffer()
-    await this.peer.setLocalDescription(offer)
-    if (!this.peer.localDescription) throw new Error('offer_creation_failed')
-    return this.peer.localDescription.toJSON()
+    if (this.closed) throw new Error('webrtc_transport_closed')
+    try {
+      const offer = await this.peer.createOffer()
+      await this.peer.setLocalDescription(offer)
+      if (!this.peer.localDescription) throw new Error('webrtc_offer_failed')
+      return this.peer.localDescription.toJSON()
+    } catch (error) {
+      throw toDomainError(error, 'webrtc_offer_failed')
+    }
   }
 
   async acceptOffer(description: RTCSessionDescriptionInit): Promise<RTCSessionDescriptionInit> {
-    await this.peer.setRemoteDescription(description)
-    await this.flushCandidates()
-    const answer = await this.peer.createAnswer()
-    await this.peer.setLocalDescription(answer)
-    if (!this.peer.localDescription) throw new Error('answer_creation_failed')
-    return this.peer.localDescription.toJSON()
+    if (this.closed) throw new Error('webrtc_transport_closed')
+    const state = this.peer.signalingState
+    const incomingSdp = normalizeSdp(description.sdp)
+    const currentRemoteSdp = normalizeSdp(this.peer.remoteDescription?.sdp)
+    // Duplicate offer (e.g. signaling resend or retried join): reuse the existing answer
+    // instead of renegotiating and tripping the browser's signaling state machine.
+    if (currentRemoteSdp && incomingSdp && currentRemoteSdp === incomingSdp) {
+      const existingAnswer = this.localDescription
+      if (existingAnswer) return existingAnswer
+    }
+    if (state !== 'stable') throw new Error('webrtc_offer_stale')
+    try {
+      await this.peer.setRemoteDescription(description)
+      await this.flushCandidates()
+      const answer = await this.peer.createAnswer()
+      await this.peer.setLocalDescription(answer)
+      if (!this.peer.localDescription) throw new Error('webrtc_offer_failed')
+      return this.peer.localDescription.toJSON()
+    } catch (error) {
+      throw toDomainError(error, 'webrtc_offer_invalid')
+    }
   }
 
   async acceptAnswer(description: RTCSessionDescriptionInit): Promise<void> {
-    await this.peer.setRemoteDescription(description)
-    await this.flushCandidates()
+    if (this.closed) throw new Error('webrtc_transport_closed')
+    const state = this.peer.signalingState
+    const incomingSdp = normalizeSdp(description.sdp)
+    const currentRemoteSdp = normalizeSdp(this.peer.remoteDescription?.sdp)
+    // Idempotent no-op when the exact same answer was already applied; otherwise a
+    // stable peer would throw "Called in wrong state: stable" on duplicate submission.
+    if (state === 'stable' && currentRemoteSdp && incomingSdp === currentRemoteSdp) return
+    if (state !== 'have-local-offer') throw new Error('webrtc_answer_stale')
+    try {
+      await this.peer.setRemoteDescription(description)
+      await this.flushCandidates()
+    } catch (error) {
+      throw toDomainError(error, 'webrtc_answer_invalid')
+    }
   }
 
   async addRemoteCandidate(candidate: RTCIceCandidateInit): Promise<void> {

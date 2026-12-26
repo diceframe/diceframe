@@ -6843,6 +6843,8 @@
   "directConnectRelayCustomStatus": "カスタムシグナリングノード {count} 件を使用中",
   "directConnectAllRelaysUnreachable": "現在のネットワークから公開シグナリングノードへ接続できません。別ノードで再試行するか、中継不要の「手動コード交換」をご利用ください。",
   "directConnectRequiresHttps": "ネットワークアドレスの HTTP で開いているため、ブラウザが鍵生成を拒否しています。P2P フレンド直結には https:// または localhost が必要です。HTTPS で開き直すか、「手動コード交換」をご利用ください。",
+  "directConnectAnswerOutdated": "この応答コードは期限切れか、すでに使用されています。プレイヤーに最新の招待コードから応答コードを作り直してもらい、再度送信してください。すでに接続済みの場合はページを再読み込みしてください。",
+  "directConnectNegotiationFailed": "直接接続のネゴシエーションに失敗しました。コードの期限切れやルームのリセットが原因かもしれません。双方でコードを作り直して再試行してください。改善しない場合は Web リンクまたは自前の中継をご利用ください。",
   "directConnectRetryNewRelays": "別ノードで再試行",
   "directConnectFallbackManual": "手動コード交換へ切替",
   "directConnectGuestSlowHint": "接続に時間がかかっています。ホストに「ノードを切り替え」で再発行してもらうか、手動コード交換／Web 招待リンクをお試しください。",

@@ -203,6 +203,32 @@ describe('DirectConnectPanel resilience flows', () => {
     }
   })
 
+  it('shows a friendly message for stale answer / raw WebRTC negotiation failures instead of browser internals', async () => {
+    const store = usePeerSessionStore()
+    store.mode = 'hubless'
+    store.gameKey = 'g-1'
+    store.state = 'error'
+    store.stateDetail = 'webrtc_answer_stale'
+
+    const wrapper = mount(DirectConnectPanel, {
+      props: { gameKey: 'g-1', gameTitle: 'Test Table' },
+      global: { plugins: [i18n] },
+    })
+    try {
+      await flushPromises()
+      expect(wrapper.get('[data-testid="direct-connect-error"]').text()).toContain(i18n.global.t('directConnectAnswerOutdated'))
+      store.stateDetail = "Failed to execute 'setRemoteDescription' on 'RTCPeerConnection': Failed to set remote answer sdp: Called in wrong state: stable"
+      await flushPromises()
+      const errText = wrapper.get('[data-testid="direct-connect-error"]').text()
+      expect(errText).toContain(i18n.global.t('directConnectNegotiationFailed'))
+      expect(errText).not.toContain('RTCPeerConnection')
+      expect(errText).not.toContain('Called in wrong state')
+    } finally {
+      wrapper.unmount()
+      store.reset()
+    }
+  })
+
   it('cancels pending host relay preparation when gameKey changes', async () => {
     const store = usePeerSessionStore()
     const cancelSpy = vi.spyOn(store, 'cancelHublessHostPreparation')

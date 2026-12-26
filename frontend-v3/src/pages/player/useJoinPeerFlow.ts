@@ -2,6 +2,7 @@ import { ref, watch, type Ref, type WatchStopHandle } from 'vue'
 import type { Router } from 'vue-router'
 import { api, setCurrentGameKey } from '@/api/client'
 import { activePeerGameClient } from '@/peer/game/bridge'
+import { peerErrorI18nKey } from '@/peer/errorText'
 import { usePeerSessionStore } from '@/peer/store/peerSession'
 import { readLastPeerMode } from '@/peer/store/peerSessionStorage'
 
@@ -71,6 +72,8 @@ export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
     if (detail === 'relay-failed' || detail === 'all_relays_unreachable' || detail.toLowerCase().includes('relay')) {
       return options.t('directConnectAllRelaysUnreachable')
     }
+    const peerKey = peerErrorI18nKey(detail)
+    if (peerKey) return options.t(peerKey)
     return detail
   }
 

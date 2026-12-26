@@ -2,6 +2,7 @@ import { computed, ref, watch, type ComputedRef, type WatchStopHandle } from 'vu
 import type { LocationQuery } from 'vue-router'
 import { api } from '@/api/client'
 import { activePeerGameClient } from '@/peer/game/bridge'
+import { peerErrorI18nKey } from '@/peer/errorText'
 import { usePeerSessionStore } from '@/peer/store/peerSession'
 import { readLastPeerMode } from '@/peer/store/peerSessionStorage'
 
@@ -105,12 +106,16 @@ export function usePlayPeerRecovery(options: UsePlayPeerRecoveryOptions) {
             return
           }
           peerRecoveryState.value = 'lost'
+          const detail = peerSession.stateDetail
+          const peerKey = peerErrorI18nKey(detail)
           peerRecoveryDetail.value = (
-            peerSession.stateDetail === 'seat_revoked'
-            || peerSession.stateDetail === 'invalid_seat_proof'
+            detail === 'seat_revoked'
+            || detail === 'invalid_seat_proof'
           )
             ? options.t('peerRoomGone')
-            : (peerSession.stateDetail || options.t('peerConnectionMissing'))
+            : peerKey
+              ? options.t(peerKey)
+              : (detail || options.t('peerConnectionMissing'))
         },
         { immediate: true },
       )

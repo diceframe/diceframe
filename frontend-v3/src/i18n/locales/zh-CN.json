@@ -6843,6 +6843,8 @@
   "directConnectRelayCustomStatus": "已使用 {count} 个自定义信令节点",
   "directConnectAllRelaysUnreachable": "当前网络无法连通公共信令节点，可点击「换一批节点重试」，或改用「手动交换连接码」免中继直连。",
   "directConnectRequiresHttps": "当前通过网络 IP 的 HTTP 访问，浏览器禁止生成加密密钥。P2P 好友直连需要 https:// 或 localhost 访问：请改用 HTTPS 地址打开本页后再试，或改用「手动交换连接码」。",
+  "directConnectAnswerOutdated": "这个应答码已失效或已经用过。请让玩家用最新的邀请码重新生成应答码后再提交；如果已经连上，刷新页面即可。",
+  "directConnectNegotiationFailed": "直连协商失败，可能是连接码过期或房间已重置。请双方重新生成连接码后再试；仍失败可改用网页链接或自备中继。",
   "directConnectRetryNewRelays": "换一批节点重试",
   "directConnectFallbackManual": "改用手动交换连接码",
   "directConnectGuestSlowHint": "连接耗时较长：当前信令节点较慢或网络穿透受限，可请房主点击「换一批节点」重新生成邀请码，或改用「手动交换连接码」/ 网页链接。",

@@ -10,6 +10,7 @@ import { gamesApi } from '@/api/endpoints'
 import type { PlayerSeat } from '@/api/types'
 import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
+import { peerErrorI18nKey } from '@/peer/errorText'
 import {
   decodeManualAnswer,
   normalizeRelayUrls,
@@ -218,6 +219,8 @@ function formatHublessError(err: unknown): string {
   if (raw.includes('hubless_insecure_context')) {
     return t('directConnectRequiresHttps')
   }
+  const peerKey = peerErrorI18nKey(raw)
+  if (peerKey) return t(peerKey)
   return errorMessage(err)
 }
 
@@ -298,7 +301,7 @@ async function generateManualOffer() {
     manualOfferCode.value = res.offerCode
     toast.success(t('directConnectManualOfferReady'))
   } catch (err) {
-    toast.error(errorMessage(err))
+    toast.error(formatHublessError(err))
   } finally {
     manualBusy.value = false
   }
@@ -313,7 +316,7 @@ async function applyManualAnswer() {
     manualAnswerInput.value = ''
     toast.success(t('directConnectManualAnswerApplied'))
   } catch (err) {
-    toast.error(errorMessage(err))
+    toast.error(formatHublessError(err))
   } finally {
     manualConnecting.value = false
   }
