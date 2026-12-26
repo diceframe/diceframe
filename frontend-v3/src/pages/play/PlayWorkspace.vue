@@ -44,7 +44,7 @@ const props = defineProps<{
   isGm: boolean
   viewerReadonly: boolean
   submitting: boolean
-  optimisticAction: { user_id: string; character_name: string; text: string } | null
+  optimisticAction: { user_id: string; character_name: string; text: string; round_number?: number } | null
   tableTalkVersion: number
   openScene: RulesetGameplayScene | null
   combatActive: boolean

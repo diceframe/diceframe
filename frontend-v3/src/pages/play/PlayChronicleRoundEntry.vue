@@ -48,6 +48,7 @@ const props = withDefaults(defineProps<{
   guidedPresets: string[]
   isFreshTyping: boolean
   freshRevealRound: number | null
+  settledFromLive?: boolean
   activeGmBody: (entry: LogEntry, round: number) => string
   isCheckAnimated: (chk: CheckResult, round: number, idx: number) => boolean
   flushFreshRound: () => void
@@ -57,6 +58,7 @@ const props = withDefaults(defineProps<{
   isGm: false,
   pushQuickConfirm: true,
   readonly: false,
+  settledFromLive: false,
 })
 
 const guidedRound = defineModel<number | null>('guidedRound', { required: true })
@@ -166,7 +168,8 @@ function saveEdit(round: number) {
       v-for="(act, aIdx) in normalizedActions(entry)"
       :key="aIdx"
       :style="playerColorStyle(act.uid || act.speaker, players)"
-      class="df-chronicle-enter df-action-card rounded-2xl border bg-[var(--bg-surface-2)]/80 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3"
+      :class="settledFromLive ? '' : 'df-chronicle-enter'"
+      class="df-action-card rounded-2xl border bg-[var(--bg-surface-2)]/80 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3"
     >
       <PortraitImage :portrait="portraitOf(act.uid || act.speaker)" :rule-id="ruleId" :seed="act.uid || act.speaker" :name="act.speaker" :size="40" class="mt-0.5 df-player-avatar-ring" />
       <div class="min-w-0 flex-1 space-y-1">
@@ -195,7 +198,7 @@ function saveEdit(round: number) {
     </div>
 
     <!-- 3D Dice Engine CheckRevealCard List (P1-31) -->
-    <div v-if="entry.check_results?.length" class="space-y-2 df-chronicle-enter">
+    <div v-if="entry.check_results?.length" class="space-y-2" :class="settledFromLive ? '' : 'df-chronicle-enter'">
       <CheckRevealCard
         v-for="(chk, cIdx) in entry.check_results"
         :key="chk.check_id || cIdx"
@@ -223,7 +226,8 @@ function saveEdit(round: number) {
     <!-- Ornate GM Narrative Passage -->
     <article
       v-if="gmTextOf(entry) || entry.story?.segments?.length"
-      class="df-chronicle-enter group relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md px-5 md:px-6 py-4.5 transition-colors hover:border-[var(--accent-border)]/70 space-y-3 shadow-sm"
+      :class="settledFromLive ? '' : 'df-chronicle-enter'"
+      class="group relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md px-5 md:px-6 py-4.5 transition-colors hover:border-[var(--accent-border)]/70 space-y-3 shadow-sm"
     >
       <span class="pointer-events-none absolute left-0 top-4 bottom-4 w-[2.5px] rounded-r-full bg-gradient-to-b from-transparent via-[var(--accent-strong)]/80 to-transparent" />
 

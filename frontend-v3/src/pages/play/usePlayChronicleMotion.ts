@@ -2,12 +2,16 @@ import { computed, ref, watch, type Ref } from 'vue'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import { useSmoothStream } from '@/composables/useSmoothStream'
 import { stripNarrativeTags } from '@/lib/ruleDisplay'
+import { logSnapshotFingerprint } from './playAdventureHelpers'
+import { isTrailingCommittedNarration, isTrailingCommittedStory } from './playLoadSync'
 
 export interface PlayChronicleMotionOptions {
   gameKey: Ref<string | undefined>
   log: Ref<LogEntry[]>
   activeChecks?: Ref<CheckResult[]>
   activeRound?: Ref<number>
+  busy?: Ref<boolean | undefined>
+  gameState?: Ref<string | undefined>
   liveNarration: Ref<string | undefined>
   liveStory: Ref<StorySequence | null | undefined>
   gmTextOf: (entry: LogEntry) => string
@@ -46,19 +50,28 @@ export function resolveActiveRoundChecks(game?: GameDetail | null, committedLog?
 
 export function mergePendingRoundActions(
   serverList: Array<{ user_id: string; character_name?: string; text: string; revision_count?: number }> | undefined,
-  opt: { user_id: string; character_name?: string; text: string } | null | undefined,
+  opt: { user_id: string; character_name?: string; text: string; round_number?: number } | null | undefined,
   log: LogEntry[],
   activeRound: number,
   extractActionTexts: (entry: LogEntry) => string[],
 ): Array<{ user_id: string; character_name?: string; text: string; revision_count?: number }> {
-  const list = serverList || []
+  const lastLog = log.length ? log[log.length - 1] : null
+  const lastLogRound = lastLog ? Number(lastLog.round ?? log.length) : -1
+  // In steady state the server opens `round_number = lastLogRound + 1` right
+  // after committing `lastLog`. If `lastLogRound >= activeRound`, `detail` is
+  // lagging behind `log` and its `submitted_actions` belong to the already-
+  // committed round — suppress them so they never duplicate below GM narration.
+  const detailLagsCommittedLog = Boolean(lastLog && lastLogRound >= activeRound)
+  const list = detailLagsCommittedLog ? [] : (serverList || [])
+
   if (!opt || !opt.text.trim()) return list
   const trimmed = opt.text.trim()
   const dupInServer = list.some(sa => (opt.user_id && sa.user_id === opt.user_id) || sa.text.trim() === trimmed)
   if (dupInServer) return list
-  const lastLog = log.length ? log[log.length - 1] : null
-  const lastLogRound = lastLog ? Number(lastLog.round ?? log.length) : -1
-  if (lastLog && lastLogRound >= activeRound && extractActionTexts(lastLog).includes(trimmed)) {
+  if (opt.round_number != null && lastLog && lastLogRound >= opt.round_number) {
+    return list
+  }
+  if (detailLagsCommittedLog && lastLog && extractActionTexts(lastLog).includes(trimmed)) {
     return list
   }
   return [...list, { ...opt, revision_count: 0 }]
@@ -216,7 +229,64 @@ export function checkKeyOf(chk: CheckResult, _round: number, idx: number): strin
  * re-rolling checks when they transition from active round to committed log.
  */
 export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
-  const liveProseTarget = computed(() => stripNarrativeTags(options.liveNarration.value || ''))
+  let logInitialized = false
+  let lastKnownRound = -1
+  let hadLiveStreamInTurn = Boolean(options.liveNarration.value || options.liveStory.value?.segments?.length)
+  let seenGameKey = options.gameKey.value || ''
+  const lastLogCommitAt = ref(0)
+  const lastLogFingerprint = ref('')
+  const busyStartFingerprint = ref<string | null>(null)
+  const settledFromLiveRounds = ref<Record<number, boolean>>({})
+  const seenCheckKeys = new Set<string>()
+  const playedInLiveKeys = new Set<string>()
+  const liveAnimatedKeys = ref<Record<string, boolean>>({})
+  const logAnimatedKeys = ref<Record<string, boolean>>({})
+  const freshRevealRound = ref<number | null>(null)
+  const freshRevealTarget = ref('')
+
+  const effectiveLiveStory = computed<StorySequence | null>(() => {
+    const story = options.liveStory.value || null
+    if (!story) return null
+    if (isTrailingCommittedStory(story, options.log.value, options.gameState?.value)) {
+      return null
+    }
+    return story
+  })
+
+  const effectiveLiveNarration = computed(() => {
+    const raw = options.liveNarration.value || ''
+    if (!raw) return ''
+    if (
+      !effectiveLiveStory.value
+      && isTrailingCommittedNarration(
+        raw,
+        options.log.value,
+        options.gameState?.value,
+        options.busy?.value,
+        lastLogCommitAt.value,
+        Date.now(),
+        options.gmTextOf,
+      )
+    ) {
+      return ''
+    }
+    return raw
+  })
+
+  const showLiveThinking = computed(() => {
+    if (!options.busy?.value) return false
+    if (options.gameState?.value === 'active_judgment') return true
+    if (
+      busyStartFingerprint.value !== null
+      && lastLogFingerprint.value
+      && lastLogFingerprint.value !== busyStartFingerprint.value
+    ) {
+      return false
+    }
+    return true
+  })
+
+  const liveProseTarget = computed(() => stripNarrativeTags(effectiveLiveNarration.value))
   const {
     displayedText: smoothLiveNarration,
     isTyping: isLiveProseTyping,
@@ -224,27 +294,24 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
   } = useSmoothStream(liveProseTarget)
 
   const liveLastSeg = computed(() => {
-    const segs = options.liveStory.value?.segments
+    const segs = effectiveLiveStory.value?.segments
     return segs?.length ? segs[segs.length - 1] : null
   })
-  const liveLastSegId = computed(() => String(liveLastSeg.value?.id || ''))
+  // Key by segment slot + kind rather than volatile `seg.id` so `story_sync`
+  // finalizing speaker/segment IDs never resets or re-types the active bubble.
+  const liveLastSegKey = computed(() => {
+    const segs = effectiveLiveStory.value?.segments
+    if (!segs?.length) return ''
+    const seg = segs[segs.length - 1]
+    return `${segs.length - 1}:${seg?.kind || ''}`
+  })
   const liveLastSegText = computed(() => String(liveLastSeg.value?.text || ''))
   const {
     displayedText: smoothLiveSegText,
     isTyping: isLiveSegTyping,
     flushNow: flushLiveSeg,
-  } = useSmoothStream(liveLastSegText, liveLastSegId)
+  } = useSmoothStream(liveLastSegText, liveLastSegKey)
 
-  let logInitialized = false
-  let lastKnownRound = -1
-  let hadLiveStreamInTurn = false
-  let seenGameKey = ''
-  const seenCheckKeys = new Set<string>()
-  const playedInLiveKeys = new Set<string>()
-  const liveAnimatedKeys = ref<Record<string, boolean>>({})
-  const logAnimatedKeys = ref<Record<string, boolean>>({})
-  const freshRevealRound = ref<number | null>(null)
-  const freshRevealTarget = ref('')
   const {
     displayedText: smoothFreshText,
     isTyping: isFreshTyping,
@@ -261,6 +328,10 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
     return Boolean(logAnimatedKeys.value[key])
   }
 
+  function isRoundSettledFromLive(round: number): boolean {
+    return Boolean(settledFromLiveRounds.value[round])
+  }
+
   function activeGmBodyFor(entry: LogEntry, round: number): string {
     if (freshRevealRound.value === round && freshRevealTarget.value && isFreshTyping.value) {
       return smoothFreshText.value
@@ -272,20 +343,37 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
     seenGameKey = gk
     logInitialized = false
     lastKnownRound = -1
+    lastLogCommitAt.value = 0
+    lastLogFingerprint.value = ''
+    busyStartFingerprint.value = options.busy?.value ? logSnapshotFingerprint(options.log.value) : null
+    settledFromLiveRounds.value = {}
     seenCheckKeys.clear()
     playedInLiveKeys.clear()
     liveAnimatedKeys.value = {}
     logAnimatedKeys.value = {}
     freshRevealRound.value = null
     freshRevealTarget.value = ''
-    hadLiveStreamInTurn = false
+    hadLiveStreamInTurn = Boolean(options.liveNarration.value || options.liveStory.value?.segments?.length)
   }
+
+  watch(
+    () => Boolean(options.busy?.value),
+    (isBusy, wasBusy) => {
+      if (isBusy && !wasBusy) {
+        busyStartFingerprint.value = logSnapshotFingerprint(options.log.value)
+      } else if (!isBusy) {
+        busyStartFingerprint.value = null
+      }
+    },
+    { immediate: true, flush: 'sync' },
+  )
 
   watch(
     () => [options.liveNarration.value, options.liveStory.value?.segments?.length],
     ([nar, segLen]) => {
       if (nar || segLen) hadLiveStreamInTurn = true
     },
+    { flush: 'sync' },
   )
 
   watch(
@@ -314,7 +402,11 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
       if ((gk || '') !== seenGameKey) {
         resetAllForGame(gk || '')
       }
-      if (!list.length) return
+      const nextFingerprint = logSnapshotFingerprint(list)
+      if (!list.length) {
+        lastLogFingerprint.value = nextFingerprint
+        return
+      }
       const last = list[list.length - 1]
       const lastRound = Number(last?.round ?? list.length)
 
@@ -325,8 +417,14 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
           })
         })
         lastKnownRound = lastRound
+        lastLogFingerprint.value = nextFingerprint
         logInitialized = true
         return
+      }
+
+      if (nextFingerprint !== lastLogFingerprint.value) {
+        lastLogCommitAt.value = Date.now()
+        lastLogFingerprint.value = nextFingerprint
       }
 
       // Handle rollback cleanly: lower lastKnownRound without re-animating historical entries.
@@ -356,6 +454,12 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
       // and never re-typewrite a round that was already streamed live via SSE.
       if (lastRound > lastKnownRound) {
         lastKnownRound = lastRound
+        const hadLiveChecks = Boolean(
+          last?.check_results?.some((chk, cIdx) => playedInLiveKeys.has(canonicalCheckKey(chk, cIdx))),
+        )
+        if (hadLiveStreamInTurn || hadLiveChecks) {
+          settledFromLiveRounds.value = { ...settledFromLiveRounds.value, [lastRound]: true }
+        }
         if (last && !last.story?.segments?.length) {
           const fullText = options.gmTextOf(last)
           if (!hadLiveStreamInTurn && fullText && freshRevealRound.value !== lastRound) {
@@ -370,6 +474,9 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
   )
 
   return {
+    effectiveLiveNarration,
+    effectiveLiveStory,
+    showLiveThinking,
     smoothLiveNarration,
     isLiveProseTyping,
     flushLiveProse,
@@ -382,6 +489,7 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
     flushFreshRound,
     isLiveCheckAnimated,
     isCheckAnimated,
+    isRoundSettledFromLive,
     activeGmBodyFor,
   }
 }

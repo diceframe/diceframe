@@ -10,13 +10,21 @@ import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import type { ActionSubmitResult } from './PlayComposer.vue'
 
+export interface OptimisticPlayAction {
+  user_id: string
+  character_name: string
+  text: string
+  round_number?: number
+}
+
 export interface PlayActionsDeps {
   gameKey: Ref<string>
+  activeRoundNumber: Readonly<Ref<number>>
   players: Ref<PlayerSeat[]>
   activeUserId: Ref<string>
   viewerQuery: Readonly<Ref<PlayViewerQuery>>
   submitting: Ref<boolean>
-  optimisticAction: Ref<{ user_id: string; character_name: string; text: string } | null>
+  optimisticAction: Ref<OptimisticPlayAction | null>
   isGm: Readonly<Ref<boolean>>
   rulesetBusy: Readonly<Ref<boolean>>
   clearLiveNarration: () => void
@@ -32,13 +40,18 @@ export interface PlayActionsDeps {
 export function usePlayActions(deps: PlayActionsDeps) {
   const { t } = useAppLocale()
   const toast = useToastStore()
-  const { gameKey, players, activeUserId, viewerQuery, submitting, optimisticAction, isGm, rulesetBusy, clearLiveNarration, loadGame, submitRulesetIntent } = deps
+  const { gameKey, activeRoundNumber, players, activeUserId, viewerQuery, submitting, optimisticAction, isGm, rulesetBusy, clearLiveNarration, loadGame, submitRulesetIntent } = deps
 
   async function submitAction(text: string, selectedSkill?: string): Promise<ActionSubmitResult> {
     if (!gameKey.value) return { ok: false, message: t('requestFailed') }
     const curPlayer = players.value.find(p => p.user_id === activeUserId.value) || players.value[0]
     clearLiveNarration()
-    optimisticAction.value = { user_id: activeUserId.value || curPlayer?.user_id || '', character_name: String(curPlayer?.character_name || curPlayer?.name || t('player')), text }
+    optimisticAction.value = {
+      user_id: activeUserId.value || curPlayer?.user_id || '',
+      character_name: String(curPlayer?.character_name || curPlayer?.name || t('player')),
+      text,
+      round_number: activeRoundNumber.value,
+    }
     submitting.value = true
     try {
       const ent = sampleGestureEntropy()

@@ -36,7 +36,7 @@ const props = withDefaults(defineProps<{
   isGm?: boolean
   pushQuickConfirm?: boolean
   readonly?: boolean
-  optimisticAction?: { user_id: string; character_name?: string; text: string } | null
+  optimisticAction?: { user_id: string; character_name?: string; text: string; round_number?: number } | null
   submittedActions?: Array<{ user_id: string; character_name?: string; text: string; revision_count?: number }>
   gmTitle: string
   compact?: boolean
@@ -101,22 +101,25 @@ const hiddenCount = computed(() => Math.max(0, props.log.length - visibleCount.v
 const visibleLog = computed(() => (hiddenCount.value > 0 ? props.log.slice(-visibleCount.value) : props.log))
 
 const standaloneManualRolls = computed(() => {
-  const renderedRounds = new Set(visibleLog.value.map((e, i) => roundNum(e, i)))
-  return (props.manualRolls || []).filter(item => !renderedRounds.has(Number(item.round_number || 0)))
+  const committedRounds = new Set(props.log.map((e, i) => chronicleRoundNumber(e, i, 0)))
+  return (props.manualRolls || []).filter(item => !committedRounds.has(Number(item.round_number || 0)))
 })
 
 const activeRoundNumber = computed(() => Number(props.game?.round_number || props.log.length + 1))
 const activeRoundChecks = computed(() => resolveActiveRoundChecks(props.game, props.log))
 const {
+  effectiveLiveNarration, effectiveLiveStory, showLiveThinking,
   smoothLiveNarration, isLiveProseTyping, flushLiveProse,
   smoothLiveSegText, isLiveSegTyping, flushLiveSeg,
   freshRevealRound, smoothFreshText, isFreshTyping, flushFreshRound,
-  isLiveCheckAnimated, isCheckAnimated, activeGmBodyFor,
+  isLiveCheckAnimated, isCheckAnimated, isRoundSettledFromLive, activeGmBodyFor,
 } = usePlayChronicleMotion({
   gameKey: computed(() => props.gameKey),
   log: computed(() => props.log),
   activeChecks: activeRoundChecks,
   activeRound: activeRoundNumber,
+  busy: computed(() => props.busy),
+  gameState: computed(() => props.game?.state),
   liveNarration: computed(() => props.liveNarration),
   liveStory: computed(() => props.liveStory),
   gmTextOf: extractGmText,
@@ -203,7 +206,7 @@ async function autoScrollIfNearBottom(smooth = true) {
 onMounted(() => { void nextTick(() => scrollToBottom(false)) })
 
 watch(
-  () => [props.log.length, pendingRoundActions.value.length, activeRoundChecks.value.length, (props.manualRolls || []).length, props.liveStory?.segments?.length || 0, props.busy],
+  () => [props.log.length, pendingRoundActions.value.length, activeRoundChecks.value.length, (props.manualRolls || []).length, effectiveLiveStory.value?.segments?.length || 0, showLiveThinking.value],
   () => { void autoScrollIfNearBottom(true) },
 )
 watch(
@@ -231,7 +234,7 @@ watch(
       </div>
 
       <div
-        v-if="!visibleLog.length && !pendingRoundActions.length && !standaloneManualRolls.length && !liveNarration && !liveStory"
+        v-if="!visibleLog.length && !pendingRoundActions.length && !standaloneManualRolls.length && !effectiveLiveNarration && !effectiveLiveStory"
         class="h-full min-h-[280px] flex flex-col items-center justify-center text-center gap-2.5 text-[var(--text-muted)]"
       >
         <p class="df-display text-lg font-bold text-[var(--text-primary)]">{{ t('storyBeginsHere') }}</p>
@@ -270,6 +273,7 @@ watch(
         :guided-presets="guidedPresets"
         :is-fresh-typing="isFreshTyping"
         :fresh-reveal-round="freshRevealRound"
+        :settled-from-live="isRoundSettledFromLive(roundNum(entry, idx))"
         :active-gm-body="activeGmBodyFor"
         :is-check-animated="isCheckAnimated"
         :flush-fresh-round="flushFreshRound"
@@ -333,12 +337,14 @@ watch(
       <PlayLiveStreamCard
         v-if="!game?.pending_player_roll"
         :gm-title="gmTitle"
+        :game="game"
+        :players="players"
         :rule-id="ruleId"
         :npcs="npcs"
         :compact="compact"
-        :busy="busy"
-        :live-story="liveStory"
-        :live-narration="liveNarration"
+        :busy="showLiveThinking"
+        :live-story="effectiveLiveStory"
+        :live-narration="effectiveLiveNarration"
         :stream-reset-reason="streamResetReason"
         :smooth-live-narration="smoothLiveNarration"
         :is-live-prose-typing="isLiveProseTyping"
