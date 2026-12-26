@@ -158,6 +158,14 @@ class UiBundleManager:
             return False
         return self.supports_min_app_version(min_app_version)
 
+    def _builtin_version(self) -> str:
+        version = str(
+            self._read_manifest(self._builtin_dir, "builtin").get("version") or "",
+        ).strip()
+        if not version or version.lower() == "builtin":
+            return _FALLBACK_BUILTIN_UI_VERSION
+        return version
+
     def _active_pointer_path(self) -> Path:
         return self._bundles_root / _ACTIVE_FILE
 
@@ -173,6 +181,7 @@ class UiBundleManager:
                     "previous_id": str(data.get("previous_id") or "builtin"),
                     "updated_at": data.get("updated_at"),
                     "app_version": str(data.get("app_version") or ""),
+                    "builtin_version": str(data.get("builtin_version") or ""),
                 }
         except (OSError, ValueError):
             pass
@@ -180,11 +189,13 @@ class UiBundleManager:
 
     def _write_pointer(self, active_id: str, previous_id: str) -> None:
         self._bundles_root.mkdir(parents=True, exist_ok=True)
+        builtin_version = self._builtin_version()
         payload = {
             "active_id": active_id,
             "previous_id": previous_id,
             "updated_at": int(time.time()),
             **({"app_version": self._app_version} if self._app_version else {}),
+            **({"builtin_version": builtin_version} if builtin_version else {}),
         }
         tmp = self._bundles_root / f".{_ACTIVE_FILE}.{time.time_ns()}.tmp"
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -218,21 +229,49 @@ class UiBundleManager:
             removed.append(child.name)
         return removed
 
+    def _is_legacy_pointer_stale(self, active_id: str, builtin_version: str) -> bool:
+        """Check whether a pre-builtin_version pointer is stuck on an older clean official bundle."""
+        if active_id == "builtin":
+            return False
+        if not self.bundle_supports_host(active_id):
+            return True
+        try:
+            old_dir = self._bundle_dir(active_id)
+        except UiBundleError:
+            return False
+        if not old_dir.is_dir():
+            return False
+        manifest = self._read_manifest(old_dir, active_id)
+        active_version = str(manifest.get("version") or "").strip()
+        if not active_version or not version_below(builtin_version, active_version):
+            return False
+        if str(manifest.get("source") or "") != "official" or active_id.startswith("custom-backup-"):
+            return False
+        report = self.inspect_modifications(old_dir)
+        return report.tracked and not report.dirty
+
     def reconcile_app_version(self) -> str:
-        """Reset a stale external UI bundle when the app itself was updated."""
+        """Reset a stale external UI bundle when the app or built-in UI was updated."""
         if not self._app_version or not self._active_pointer_path().is_file():
             return "unchanged"
         pointer = self._read_pointer()
-        if str(pointer.get("app_version") or "") == self._app_version:
+        app_changed = str(pointer.get("app_version") or "") != self._app_version
+        builtin_version = self._builtin_version()
+        pointer_builtin_version = str(pointer.get("builtin_version") or "").strip()
+        active_id = pointer["active_id"]
+        builtin_upgraded = bool(
+            pointer_builtin_version and version_below(builtin_version, pointer_builtin_version),
+        )
+        legacy_stale = (
+            not app_changed
+            and not builtin_upgraded
+            and not pointer_builtin_version
+            and self._is_legacy_pointer_stale(active_id, builtin_version)
+        )
+        if not app_changed and not builtin_upgraded and not legacy_stale:
             self._prune_old_bundles()
             return "unchanged"
-        active_id = pointer["active_id"]
         if active_id != "builtin":
-            builtin_version = str(
-                self._read_manifest(self._builtin_dir, "builtin").get("version") or "",
-            ).strip()
-            if not builtin_version or builtin_version.lower() == "builtin":
-                builtin_version = _FALLBACK_BUILTIN_UI_VERSION
             keep_old = False
             try:
                 old_dir = self._bundle_dir(active_id)
@@ -248,8 +287,8 @@ class UiBundleManager:
                         self._write_pointer(active_id, pointer["previous_id"])
                         self._prune_old_bundles()
                         logger.info(
-                            "App version changed (%s); kept newer-or-equal UI bundle %s",
-                            self._app_version, active_id,
+                            "Host or built-in UI updated (app=%s, builtin=%s); kept newer-or-equal UI bundle %s",
+                            self._app_version, builtin_version, active_id,
                         )
                         return "kept_external"
                     report = self.inspect_modifications(old_dir)
@@ -257,7 +296,8 @@ class UiBundleManager:
                         active_id.startswith("custom-backup-")
                         or str(manifest.get("source") or "") == "backup"
                     )
-                    if host_compatible and report.tracked and not report.dirty and not is_backup:
+                    is_official = str(manifest.get("source") or "") == "official"
+                    if host_compatible and is_official and report.tracked and not report.dirty and not is_backup:
                         shutil.rmtree(old_dir)
                     else:
                         keep_old = True
@@ -266,8 +306,8 @@ class UiBundleManager:
             self._write_pointer("builtin", active_id if keep_old else "builtin")
             self._prune_old_bundles()
             logger.info(
-                "App version changed (%s); switched active UI bundle %s back to builtin",
-                self._app_version, active_id,
+                "Host or built-in UI updated (app=%s, builtin=%s); switched active UI bundle %s back to builtin",
+                self._app_version, builtin_version, active_id,
             )
             return "reset_to_builtin"
         self._write_pointer("builtin", pointer["previous_id"])
