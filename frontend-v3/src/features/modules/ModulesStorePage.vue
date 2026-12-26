@@ -15,6 +15,7 @@ import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.
 import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleMarketHotShelves from './ModuleMarketHotShelves.vue'
+import ModuleSubmissionGuide from './ModuleSubmissionGuide.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
 import { useModuleLocalImport } from './useModuleLocalImport'
@@ -257,6 +258,7 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
         <Hammer class="h-4 w-4" />
         <span>{{ t('creatorStudio') }}</span>
       </DfButton>
+      <ModuleSubmissionGuide />
       <DfButton size="sm" variant="outline" @click="compendiumOpen = true">
         <BookOpen class="h-4 w-4" />
         <span>{{ t('modCompendiumImport') }}</span>
