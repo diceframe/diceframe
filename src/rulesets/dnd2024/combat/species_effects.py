@@ -28,6 +28,14 @@ from src.rulesets.dnd2024.character.species_rules import (
 from src.rulesets.dnd2024.features.resources import effective_character_size
 
 from .attack_budget import spend_attack_budget, starts_new_attack_budget
+from .clockwork_devices import (
+    activate_events as _clockwork_activate_events,
+    create_events as _clockwork_create_events,
+    dismantle_events as _clockwork_dismantle_events,
+    validate_activate as _clockwork_validate_activate,
+    validate_create as _clockwork_validate_create,
+    validate_dismantle as _clockwork_validate_dismantle,
+)
 from .environment import declared_surface
 from .footprints import space_available, with_size_footprints
 from .primitives import (
@@ -999,3 +1007,36 @@ class CombatSpeciesEffectsMixin:
             "decision_id": str(decision.get("decision_id") or ""),
             "option": "decline",
         }
+
+
+    # -- Clockwork devices (Rock Gnome, Gnomish Lineage) -------------------
+
+    def _validate_species_clockwork_create(
+        self, instance: Any, actor: dict[str, Any], capability: Any,
+    ) -> str:
+        return _clockwork_validate_create(self, instance, actor, capability)
+
+    def _species_clockwork_create_events(
+        self, instance: Any, actor: dict[str, Any], capability: Any, intent: Any,
+    ) -> list[dict[str, Any]]:
+        return _clockwork_create_events(self, instance, actor, capability, intent)
+
+    def _validate_species_clockwork_activate(
+        self, actor: dict[str, Any], capability: Any,
+    ) -> str:
+        return _clockwork_validate_activate(self, actor, capability)
+
+    def _species_clockwork_activate_events(
+        self, actor: dict[str, Any], capability: Any,
+    ) -> list[dict[str, Any]]:
+        return _clockwork_activate_events(self, actor, capability)
+
+    def _validate_species_clockwork_dismantle(
+        self, actor: dict[str, Any], capability: Any,
+    ) -> str:
+        return _clockwork_validate_dismantle(self, actor, capability)
+
+    def _species_clockwork_dismantle_events(
+        self, actor: dict[str, Any], capability: Any,
+    ) -> list[dict[str, Any]]:
+        return _clockwork_dismantle_events(self, actor, capability)

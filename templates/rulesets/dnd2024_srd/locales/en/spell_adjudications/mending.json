@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "mending"
+  },
+  "fields": {
+    "hint": "Confirm the single break or tear in one object the caster touches: it is repaired leaving no trace of the former damage, provided the break or tear is no larger than 1 foot in any dimension. Mending can physically repair a magic item, but it cannot restore magic to such an object."
+  }
+}

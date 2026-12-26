@@ -41,6 +41,7 @@ from .summon_command import commandable_summons
 from .apex import needs_direction
 from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
 from .chain_familiar import chain_familiar_forms_for_spell
+from .clockwork_devices import clockwork_devices_in_reach
 from .obscurement import actor_light_tier, affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
 from .equipment_view import (
@@ -324,6 +325,9 @@ class CombatViewMixin(CombatFormViewMixin):
             commands = commandable_summons(instance, str(view["actor_id"]))
             if commands:
                 view["commandable_summons"] = commands
+            view["clockwork_devices"] = clockwork_devices_in_reach(
+                self, instance, combat, str(view["actor_id"]),
+            )
         self._attach_tremorsense_targets(instance, combat, view)
         if character is not None:
             resolved_actor_id = str(view["actor_id"])

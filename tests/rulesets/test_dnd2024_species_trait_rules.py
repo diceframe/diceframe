@@ -230,6 +230,29 @@ def test_a_valid_declaration_passes_and_keeps_existing_fields(
             "ability",
         ),
         (
+            _rule(trigger="activity", effects=[{"kind": "clockwork_device", "minutes": 10}]),
+            "lifetime_minutes",
+        ),
+        (
+            _rule(trigger="activity", effects=[{
+                "kind": "clockwork_device", "minutes": 10, "lifetime_minutes": 480,
+                "max_devices": 3, "size": "huge",
+                "armor_class": 5, "hit_points": 1,
+            }]),
+            "size must be a known size",
+        ),
+        (
+            _rule(effects=[{
+                "kind": "clockwork_device", "minutes": 10, "lifetime_minutes": 480,
+                "max_devices": 3, "size": "tiny", "armor_class": 5, "hit_points": 1,
+            }]),
+            "requires trigger 'activity'",
+        ),
+        (
+            _rule(trigger="activity", effects=[{"kind": "dash"}]),
+            "needs a clockwork_device",
+        ),
+        (
             _rule(effects=[{"kind": "retaliate_damage", "dice": "1d6", "damage_type": ""}]),
             "damage_type",
         ),
@@ -485,6 +508,10 @@ def test_every_registered_effect_kind_accepts_its_closed_shape() -> None:
         }]),
         _rule(id="nimbleness", trigger="passive", effects=[{"kind": "creature_space_passage"}]),
         _rule(id="stealthy", trigger="passive", effects=[{"kind": "creature_obscurement"}]),
+        _rule(id="clockwork", trigger="activity", effects=[{
+            "kind": "clockwork_device", "minutes": 10, "lifetime_minutes": 480,
+            "max_devices": 3, "size": "tiny", "armor_class": 5, "hit_points": 1,
+        }]),
     ]
     assert {kind for rule in rules for kind in (e["kind"] for e in rule["effects"])} == EFFECT_KINDS
     validate_trait_rules(_species_with_rules(rules))

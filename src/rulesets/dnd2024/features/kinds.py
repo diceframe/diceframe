@@ -258,6 +258,18 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     "tremorsense": KindHandler(
         resolve=effects.tremorsense, validate=effects.validate_tremorsense,
     ),
+    "clockwork_device_create": KindHandler(
+        resolve=effects.clockwork_device_create,
+        validate=effects.validate_clockwork_device_create,
+    ),
+    "clockwork_device_activate": KindHandler(
+        resolve=effects.clockwork_device_activate,
+        validate=effects.validate_clockwork_device_activate,
+    ),
+    "clockwork_device_dismantle": KindHandler(
+        resolve=effects.clockwork_device_dismantle,
+        validate=effects.validate_clockwork_device_dismantle,
+    ),
     "teleport": KindHandler(
         resolve=effects.teleport, validate=effects.validate_teleport,
     ),

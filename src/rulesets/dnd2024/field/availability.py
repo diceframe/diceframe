@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..combat.capability_projection import project_capability_action
+from ..combat.clockwork_devices import clockwork_capability_table
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
 from ..spells.casting import free_cast_resource
@@ -126,7 +127,7 @@ def _spell_text_fields(spell: Mapping[str, Any]) -> dict[str, Any]:
 def _field_spell_rows(
     engine: Any, instance: Any, actor: dict[str, Any], canonical: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    capabilities = engine._field_capability_table()
+    capabilities = engine._field_capability_table(canonical)
     adjudication_spells = spell_adjudication_ids(engine.bundle)
     ritual = _ritual_refs(engine, actor, canonical)
     rows: list[dict[str, Any]] = []
@@ -249,9 +250,10 @@ def field_available_intents(
     canonical = engine._canonical_for_actor(instance, actor_ref)
     if not field_action_eligible(engine.catalog.conditions, canonical):
         return []
-    economy = {"action": 1, "bonus_action": 1, "reaction": 1}
+    economy = {"action": 1, "bonus_action": 1, "reaction": 1, "field_mode": True}
     actions: list[dict[str, Any]] = []
-    capabilities = engine._field_capability_table()
+    capabilities = engine._field_capability_table(canonical, actor)
+    capabilities = {**capabilities, **clockwork_capability_table(actor)}
     adjudication_spells = spell_adjudication_ids(engine.bundle)
 
     spells = _field_spell_rows(engine, instance, actor, canonical)
@@ -282,7 +284,9 @@ def field_available_intents(
                 "targets": _field_targets(engine, instance, combat),
             })
 
-    offered = engine._available_class_capabilities(actor, economy)
+    offered = engine._available_class_capabilities(
+        actor, economy, language=str(getattr(instance, "language", "") or ""),
+    )
     for capability in offered:
         decision = classify(
             {"type": "class_capability", "capability_id": capability.id},

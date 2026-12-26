@@ -33,6 +33,7 @@ from .check_modes import (
     sense_declarations,
 )
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_RESOURCE
+from .clockwork_devices import clockwork_function_options
 from .heroic_windows import legacy_check_window_decision, legacy_reroll_surface
 from .chain_familiar import familiar_attack_row
 from .obscurement import LAND_AID_RANGE_FT
@@ -151,6 +152,10 @@ class CombatAvailabilityMixin:
             *, include_unavailable: bool = False, language: str = "",
         ) -> tuple[CombatCapabilityView, ...]: ...
         def _construct_views(self, actor: dict[str, Any], economy: dict[str, Any], *, include_unavailable: bool = False) -> tuple[CombatCapabilityView, ...]: ...
+        def _device_views(
+            self, actor: dict[str, Any], economy: dict[str, Any],
+            *, include_unavailable: bool = False, language: str = "",
+        ) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
         def _feature_used_this_turn(
             combat: dict[str, Any], actor_id: str, feature_id: str,
@@ -213,6 +218,10 @@ class CombatAvailabilityMixin:
                 language=language,
             ),
             *self._construct_views(actor, economy, include_unavailable=include_unavailable),
+            *self._device_views(
+                actor, economy, include_unavailable=include_unavailable,
+                language=language,
+            ),
         )
         if not views:
             return views
@@ -302,6 +311,14 @@ class CombatAvailabilityMixin:
         if kind == "weapon":
             # S0-F34e：conjure 支路的候选是武器种类，不是已拥有实例。
             options = conjure_weapon_options(self.catalog, self.bundle)
+            return (
+                {"kind": kind, "field": field, "options": options}
+                if options else None
+            )
+        if kind == "device_function":
+            options = clockwork_function_options(
+                str(getattr(instance, "language", "") or ""),
+            )
             return (
                 {"kind": kind, "field": field, "options": options}
                 if options else None

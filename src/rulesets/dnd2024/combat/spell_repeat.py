@@ -30,6 +30,10 @@ from ..features.models import (
     CombatCapabilityView,
     FeatureCapability,
 )
+from .clockwork_devices import (
+    clockwork_device_views,
+    declared_clockwork,
+)
 from .primitives import CombatIntentError, slot_available
 from .summon_command import (
     capability_views as command_views,
@@ -249,6 +253,9 @@ class CombatSpellRepeatMixin:
         )
         if command_capability is not None:
             return command_capability
+        clockwork_capability = declared_clockwork(actor, capability_id_wanted)
+        if clockwork_capability is not None:
+            return clockwork_capability
         return declared(self.catalog.spell_effects, actor, capability_id_wanted)
 
     def _construct_views(
@@ -258,6 +265,15 @@ class CombatSpellRepeatMixin:
         return construct_views(
             self.catalog.spell_effects, self.spells, actor, economy,
             include_unavailable=include_unavailable,
+        )
+
+    def _device_views(
+        self, actor: dict[str, Any], economy: dict[str, Any],
+        *, include_unavailable: bool = False, language: str = "",
+    ) -> tuple[CombatCapabilityView, ...]:
+        return clockwork_device_views(
+            actor, economy,
+            include_unavailable=include_unavailable, language=language,
         )
 
     def _validate_construct_maneuver(

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from src.engine.player_control import is_ai_controlled
 
 from ..character.attunement import attuned_instances, item_requires_attunement
+from ..character.clockwork import is_clockwork_function
 from ..character.item_targets import (
     ItemTargetError, item_definition_id, owned_instance_is_worn,
     resolve_owned_item_target, split_target,
@@ -942,6 +943,10 @@ class CombatValidationMixin(
         if kind == "shape":
             if not isinstance(value, str) or not value.strip():
                 raise CombatIntentError("this capability needs a shape")
+            return
+        if kind == "device_function":
+            if not isinstance(value, str) or not is_clockwork_function(value):
+                raise CombatIntentError("this capability needs a valid device_function")
             return
         assert kind in {"item", "weapon"}, f"unknown capability payload: {kind}"
     def _validate_drag(
