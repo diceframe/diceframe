@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "id": "qq-napcat",
-  "name": "QQ / OneBot (NapCat · SnowCatQQ)",
+  "name": "OneBot",
   "version": "1.5.0",
-  "min_app_version": "2.0.0",
+  "min_app_version": "5.0.7",
   "description": "通过 OneBot v11/v12（正向或反向 WebSocket）兼容 NapCat、SnowCatQQ（雪猫）、SnowLuma、Lagrange 等协议端，将 QQ 群聊实时连接到 DiceFrame。",
   "plugin_type": "channel-adapter",
   "entrypoint": ["{python}", "-m", "src.bots.qq.main"],

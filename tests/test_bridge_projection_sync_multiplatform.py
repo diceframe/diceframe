@@ -599,3 +599,76 @@ async def test_r4_reconnect_delivers_all_intermediate_rounds_in_order_and_report
     assert "4～5" in sent_texts[0] and "/df recap" in sent_texts[0]
     assert "第六轮正文" in sent_texts[1]
     assert "第七轮正文" in sent_texts[2]
+
+
+@pytest.mark.asyncio
+async def test_projection_sync_handles_live_game_instance_round_offset(tmp_path: Path) -> None:
+    """Live GameInstance advances round_number to N+1 after committing log entry round=N."""
+    store = JsonBridgeStore(tmp_path / "offset_sessions.json")
+    await store.bind_group("stream-live", "game-live", "gm-plat", "gm-1", language="zh-CN")
+
+    api_state: dict[str, Any] = {
+        "round": 2,
+        "recent": [{"round": 0, "gm_response": "开场"}, {"round": 1, "gm_response": "第 1 轮"}],
+        "quick_actions": ["前进"],
+    }
+
+    class LiveShapeApi:
+        async def game_detail(self, _gk: str, _actor: str) -> dict[str, Any]:
+            return {
+                "run_id": "run-live",
+                "round_number": api_state["round"],
+                "recap": {"pending_actions": [], "recent_rounds": list(api_state["recent"])},
+                "pending_luck_decisions": [],
+                "economy_proposals": [],
+                "scene_image": {},
+                "quick_actions": list(api_state["quick_actions"]),
+            }
+
+    events: list[tuple[str, Any]] = []
+
+    class Sink(BaseBridgeSyncSink):
+        async def on_rounds_missed(self, _s, _gk, from_round, to_round, _lang) -> None:
+            events.append(("missed", (from_round, to_round)))
+
+        async def on_round_advanced(
+            self, _s, _gk, round_number, round_entry, _seen, *, quick_actions, language,
+        ) -> None:
+            events.append(("round", (round_number, round_entry.get("gm_response"), quick_actions)))
+
+    syncer = BridgeProjectionSyncer(LiveShapeApi(), store, Sink())
+    # Baseline when round_number=2 (round 1 finished): no history spam
+    await syncer.sync_stream("stream-live")
+    assert events == []
+    assert syncer.state.last_round["stream-live:game-live"] == 2
+
+    # Round 2 finishes -> round_number becomes 3, recent_rounds ends at round=2
+    api_state["round"] = 3
+    api_state["recent"] = [
+        {"round": 1, "gm_response": "第 1 轮"},
+        {"round": 2, "gm_response": "第 2 轮剑光一闪"},
+    ]
+    await syncer.sync_stream("stream-live")
+    assert events == [("round", (2, "第 2 轮剑光一闪", ["前进"]))]
+    assert syncer.state.last_round["stream-live:game-live"] == 3
+
+    # Re-polling at same round_number=3 does not duplicate round 2
+    events.clear()
+    await syncer.sync_stream("stream-live")
+    assert events == []
+
+    # Disconnect through rounds 3..7 -> round_number=8, window holds [5, 6, 7]
+    api_state["round"] = 8
+    api_state["recent"] = [
+        {"round": 5, "gm_response": "第 5 轮"},
+        {"round": 6, "gm_response": "第 6 轮"},
+        {"round": 7, "gm_response": "第 7 轮"},
+    ]
+    await syncer.sync_stream("stream-live")
+    assert events == [
+        ("missed", (3, 4)),
+        ("round", (5, "第 5 轮", None)),
+        ("round", (6, "第 6 轮", None)),
+        ("round", (7, "第 7 轮", ["前进"])),
+    ]
+    assert syncer.state.last_round["stream-live:game-live"] == 8

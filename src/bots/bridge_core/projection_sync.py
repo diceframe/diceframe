@@ -608,11 +608,14 @@ class BridgeProjectionSyncer:
             return
 
         rounds = recap.get("recent_rounds") if isinstance(recap.get("recent_rounds"), list) else []
-        pending_rounds = self._extract_pending_rounds(rounds, last=last, current_round=current_round)
+        pending_rounds, round_offset = self._extract_pending_rounds(
+            rounds, last=last, current_round=current_round,
+        )
         if not pending_rounds:
             return
 
-        expected_next = last + 1
+        target_completed = current_round - round_offset
+        expected_next = (last - round_offset) + 1
         missed_fn = getattr(self.sink, "on_rounds_missed", None)
         for idx, (round_no, entry) in enumerate(pending_rounds):
             if not self._token_valid(stream_id, token):
@@ -629,10 +632,10 @@ class BridgeProjectionSyncer:
                         return
                 if not self._token_valid(stream_id, token):
                     return
-                self.state.last_round[sync_key] = round_no - 1
+                self.state.last_round[sync_key] = (round_no - 1) + round_offset
                 expected_next = round_no
 
-            is_latest_delivered = idx == len(pending_rounds) - 1 and round_no == current_round
+            is_latest_delivered = idx == len(pending_rounds) - 1 and round_no == target_completed
             try:
                 await self.sink.on_round_advanced(
                     stream_id,
@@ -651,7 +654,7 @@ class BridgeProjectionSyncer:
                 return
             if not self._token_valid(stream_id, token):
                 return
-            self.state.last_round[sync_key] = round_no
+            self.state.last_round[sync_key] = round_no + round_offset
             seen.clear()
             expected_next = round_no + 1
 
@@ -664,12 +667,18 @@ class BridgeProjectionSyncer:
         *,
         last: int,
         current_round: int,
-    ) -> list[tuple[int, dict[str, Any]]]:
-        """Extract unsynced rounds in ascending order; preserve legacy unnumbered fallback."""
+    ) -> tuple[list[tuple[int, dict[str, Any]]], int]:
+        """Extract unsynced completed rounds in ascending order.
+
+        In live ``GameInstance`` runs, ``finish_judgment`` records log entry
+        ``round = N`` and immediately opens the next round ``round_number = N + 1``,
+        so completed log rounds trail ``detail["round_number"]`` by 1
+        (``round_offset = 1``). Legacy/synthetic projections where the latest
+        entry carries ``round == current_round`` use ``round_offset = 0``.
+        """
         if not rounds:
-            return []
-        numbered: dict[int, dict[str, Any]] = {}
-        has_any_round_number = False
+            return [], 0
+        parsed: dict[int, dict[str, Any]] = {}
         for item in rounds:
             if not isinstance(item, dict):
                 continue
@@ -680,13 +689,20 @@ class BridgeProjectionSyncer:
                 round_no = int(raw_round)
             except (TypeError, ValueError):
                 continue
-            has_any_round_number = True
-            if last < round_no <= current_round:
-                numbered[round_no] = item
-        if has_any_round_number:
-            return sorted(numbered.items(), key=lambda pair: pair[0])
+            parsed[round_no] = item
+        if parsed:
+            max_entry_round = max(parsed)
+            round_offset = 1 if max_entry_round == current_round - 1 else 0
+            last_completed = last - round_offset
+            target_completed = current_round - round_offset
+            pending = [
+                (round_no, entry)
+                for round_no, entry in sorted(parsed.items(), key=lambda pair: pair[0])
+                if last_completed < round_no <= target_completed
+            ]
+            return pending, round_offset
         latest = rounds[-1] if isinstance(rounds[-1], dict) else None
-        return [(current_round, latest)] if latest is not None else []
+        return ([(current_round, latest)], 0) if latest is not None else ([], 0)
 
     async def handle_revoked(
         self,
