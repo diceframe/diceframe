@@ -6843,7 +6843,7 @@
   "directConnectRelayCustomStatus": "{count} benutzerdefinierte Signaling-Relays aktiv",
   "directConnectAllRelaysUnreachable": "Öffentliche Signaling-Relays sind in diesem Netzwerk nicht erreichbar. Erneut mit anderen Relays versuchen oder zum manuellen Code-Austausch wechseln.",
   "directConnectRequiresHttps": "Die Seite wird über unverschlüsseltes HTTP auf einer Netzwerkadresse geladen, daher blockiert der Browser die Schlüsselerzeugung. P2P-Direktverbindung erfordert https:// oder localhost: bitte über HTTPS neu öffnen oder zum manuellen Code-Austausch wechseln.",
-  "directConnectAnswerOutdated": "Dieser Antwortcode ist abgelaufen oder wurde bereits verwendet. Bitte den Spieler mit dem aktuellen Einladungscode einen neuen Antwortcode erzeugen und erneut senden; bei bestehender Verbindung reicht ein Neuladen der Seite.",
+  "directConnectAnswerOutdated": "Dieser Antwortcode ist abgelaufen oder wurde bereits verwendet. Erzeuge mit dem aktuellsten Einladungscode einen neuen Antwortcode und sende ihn erneut; wenn die Verbindung bereits besteht, lade die Seite neu.",
   "directConnectNegotiationFailed": "Die Aushandlung der Direktverbindung ist fehlgeschlagen. Der Code ist möglicherweise abgelaufen oder der Raum wurde zurückgesetzt. Erzeugt auf beiden Seiten neue Codes und versucht es erneut; andernfalls nutzt den Web-Link oder einen eigenen Relay.",
   "directConnectRetryNewRelays": "Neue Relays testen",
   "directConnectFallbackManual": "Zum manuellen Austausch",

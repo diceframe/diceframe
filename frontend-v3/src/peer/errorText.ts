@@ -2,7 +2,9 @@
  * Translate peer-connection diagnostics (WebRTC negotiation errors and our domain error codes)
  * into localizable i18n keys so raw browser messages never reach end users.
  */
-export function peerErrorI18nKey(detail: string): string | null {
+export type PeerErrorI18nKey = 'directConnectAnswerOutdated' | 'directConnectNegotiationFailed'
+
+export function peerErrorI18nKey(detail: string): PeerErrorI18nKey | null {
   if (!detail) return null
   if (detail.includes('webrtc_answer_stale')) return 'directConnectAnswerOutdated'
   if (

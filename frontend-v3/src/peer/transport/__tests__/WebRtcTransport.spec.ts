@@ -116,6 +116,32 @@ describe('WebRtcTransport signaling guards', () => {
     await expect(transport.acceptAnswer({ type: 'answer', sdp: 'v=0\r\no=- old-answer\r\n' })).rejects.toThrow(/^webrtc_answer_stale$/)
   })
 
+  it('treats a duplicate answer as idempotent even when the browser rewrote the stored remote SDP', async () => {
+    const transport = createTransport(true)
+    await transport.createOffer()
+    const answer = { type: 'answer' as const, sdp: 'v=0\r\no=- answer\r\n' }
+    await transport.acceptAnswer(answer)
+    const peer = FakeRtcPeerConnection.instances[0]
+    peer.remoteDescription!.sdp = 'v=0\nx-browser-rewritten:1\no=- answer\n'
+    await expect(transport.acceptAnswer(answer)).resolves.toBeUndefined()
+  })
+
+  it('applies a concurrently submitted duplicate answer only once', async () => {
+    const transport = createTransport(true)
+    await transport.createOffer()
+    const peer = FakeRtcPeerConnection.instances[0]
+    let setRemoteCalls = 0
+    const original = peer.setRemoteDescription.bind(peer)
+    peer.setRemoteDescription = async description => {
+      setRemoteCalls += 1
+      await Promise.resolve()
+      return original(description)
+    }
+    const answer = { type: 'answer' as const, sdp: 'v=0\r\no=- answer\r\n' }
+    await Promise.all([transport.acceptAnswer(answer), transport.acceptAnswer(answer)])
+    expect(setRemoteCalls).toBe(1)
+  })
+
   it('returns the existing answer for a duplicate offer and rejects offers in a non-stable state', async () => {
     const transport = createTransport(false)
     const offer = { type: 'offer' as const, sdp: 'v=0\r\no=- offer\r\n' }
