@@ -223,12 +223,19 @@ def public_event_batch(
     events = projected.get("events")
     if isinstance(events, list):
         from ..field.adjudications import public_adjudication_event
+        from ..field.communications import public_comm_event
 
         public_events: list[Any] = []
         for event in events:
             if not isinstance(event, dict):
                 public_events.append(event)
                 continue
+            visible = public_comm_event(
+                event, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
+            )
+            if visible is None:
+                continue
+            event = visible
             visible = public_adjudication_event(
                 event, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
             )

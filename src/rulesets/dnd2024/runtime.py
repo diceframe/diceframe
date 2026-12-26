@@ -1569,7 +1569,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         state = ruleset_runtime.read_state(instance)
         request = state.get("encounter_request")
         view["scene"] = scene_card(state, instance=instance, bundle=bundle, is_gm=viewer_is_gm)
-        attach_gameplay_views(view, state, bundle, combat_engine.spells, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm)
+        attach_gameplay_views(view, state, bundle, combat_engine.spells, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm, instance=instance)
         if isinstance(request, dict):
             projected_request = deepcopy(request)
             required_ids = required_encounter_player_ids(instance)

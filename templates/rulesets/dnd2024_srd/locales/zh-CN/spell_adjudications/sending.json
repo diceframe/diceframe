@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "sending"
+  },
+  "fields": {
+    "hint": "施法已结算：目标为玩家角色时，短讯直达其面板并可立即回复或屏蔽你 8 小时；非玩家目标由你扮演答复；目标在另一存在位面时先标记，5% 未送达掷骰自动生效；25 词只是提示，不强校验。"
+  }
+}
