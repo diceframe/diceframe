@@ -55,7 +55,42 @@ describe('PlayComposer combat submission', () => {
     wrapper.unmount()
   })
 
-  it('keeps the draft while busy or after failure and clears it only after success', async () => {
+  it('clears the draft after success even when the round advanced during submission', async () => {
+    let resolveSubmit!: (value: { ok: boolean }) => void
+    const handler = vi.fn()
+      .mockImplementationOnce(() => new Promise<{ ok: boolean }>((resolve) => { resolveSubmit = resolve }))
+    const wrapper = mountComposer(handler)
+    const textarea = wrapper.find('textarea')
+    await textarea.setValue('Open the gate')
+    const send = wrapper.findAll('button').find(btn => btn.text().includes(i18n.global.t('send')))
+    await send!.trigger('click')
+    await nextTick()
+
+    await wrapper.setProps({ roundNumber: 3 })
+    await flushPromises()
+    resolveSubmit({ ok: true })
+    await flushPromises()
+
+    expect(textarea.element.value).toBe('')
+    expect(localStorage.getItem('df_v3_action_draft_g-1:run-1:u-1')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('clears the draft after success when the submitted text had surrounding whitespace', async () => {
+    const handler = vi.fn(async () => ({ ok: true }))
+    const wrapper = mountComposer(handler)
+    const textarea = wrapper.find('textarea')
+    await textarea.setValue('  Look around\n')
+    const send = wrapper.findAll('button').find(btn => btn.text().includes(i18n.global.t('send')))
+    await send!.trigger('click')
+    await flushPromises()
+
+    expect(handler).toHaveBeenCalledWith('Look around')
+    expect(textarea.element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('clears the composer on submit and restores the draft when submission fails', async () => {
     let resolveFirst!: (value: { ok: boolean; message?: string; code?: string }) => void
     const handler = vi.fn()
       .mockImplementationOnce(() => new Promise<{ ok: boolean; message?: string; code?: string }>((resolve) => { resolveFirst = resolve }))
@@ -71,7 +106,7 @@ describe('PlayComposer combat submission', () => {
     await nextTick()
     expect(handler).toHaveBeenCalledWith('Raise shield')
     expect(textarea.attributes('disabled')).toBeDefined()
-    expect(textarea.element.value).toBe('Raise shield')
+    expect(textarea.element.value).toBe('')
 
     resolveFirst({ ok: false, message: 'invalid target' })
     await flushPromises()
@@ -84,6 +119,40 @@ describe('PlayComposer combat submission', () => {
     expect(handler).toHaveBeenCalledTimes(2)
     expect(textarea.element.value).toBe('')
     expect(localStorage.getItem('df_v3_action_draft_g-1:run-1:u-1')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('restores the draft when the submit handler rejects', async () => {
+    const handler = vi.fn()
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ ok: true })
+    const wrapper = mountComposer(handler)
+    const textarea = wrapper.find('textarea')
+    await textarea.setValue('Raise shield')
+    const send = wrapper.findAll('button').find(btn => btn.text().includes(i18n.global.t('send')))
+    await send!.trigger('click')
+    await flushPromises()
+
+    expect(textarea.attributes('disabled')).toBeUndefined()
+    expect(textarea.element.value).toBe('Raise shield')
+    expect(localStorage.getItem('df_v3_action_draft_g-1:run-1:u-1')).toBe('Raise shield')
+
+    await send!.trigger('click')
+    await flushPromises()
+    expect(textarea.element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('replaces the composer text when clicking another quick action', async () => {
+    const wrapper = mountComposer(vi.fn(async () => ({ ok: true })))
+    await wrapper.setProps({ combatActive: false, quickActions: ['Look around', 'Talk to stranger'] })
+    const textarea = wrapper.find('textarea')
+    const chip = (label: string) => wrapper.findAll('button').find(btn => btn.text().includes(label))
+
+    await chip('Look around')!.trigger('click')
+    expect(textarea.element.value).toBe('Look around')
+    await chip('Talk to stranger')!.trigger('click')
+    expect(textarea.element.value).toBe('Talk to stranger')
     wrapper.unmount()
   })
 
