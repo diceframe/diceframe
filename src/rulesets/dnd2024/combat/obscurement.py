@@ -22,7 +22,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
 
 from .board_terrain import board_cell_obscurement, footprint_cells
-from .light import board_ambient, brightest_tier, lit_cells
+from .light import combat_ambient, brightest_tier, lit_cells
 from .spatial import (
     SpatialError,
     area_geometry,
@@ -300,7 +300,7 @@ def cell_obscurement(
     if not isinstance(board, Mapping):
         board = {}
     cells = list(footprint_cells(cell, footprint)) if footprint else [cell]
-    ambient = board_ambient(board)
+    ambient = combat_ambient(combat)
     lamps = lit_cells(combat) if lit is None else lit
     levels: list[str] = []
     non_dark: list[str] = []
@@ -372,21 +372,18 @@ def cell_light_tier(
     *,
     lit: Mapping[tuple[int, int], str] | None = None,
 ) -> str:
-    """The light tier at one cell: board ambient brightened by any lamp.
+    """The light tier at one cell: ambient brightened by any lamp.
 
     A heavily obscuring grid zone covering the cell (fog cloud, ...) ignores
-    lamps and leaves the board's ambient baseline: ambient is not blocked by
-    cloud, while a lamp's glow does not brighten a cell inside it.  A lightly
+    lamps and leaves the ambient baseline: ambient is not blocked by cloud,
+    while a lamp's glow does not brighten a cell inside it.  A lightly
     obscuring zone does not hide a lamp.
     """
 
-    board = combat.get("board")
-    if not isinstance(board, Mapping):
-        board = {}
     if _heavy_zone_covers(combat, cell):
-        return board_ambient(board)
+        return combat_ambient(combat)
     lamps = lit_cells(combat) if lit is None else lit
-    return brightest_tier(board_ambient(board), lamps.get(cell))
+    return brightest_tier(combat_ambient(combat), lamps.get(cell))
 
 
 def actor_light_tier(combat: Mapping[str, Any], actor_id: str) -> str | None:

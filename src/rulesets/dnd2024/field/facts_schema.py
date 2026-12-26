@@ -108,7 +108,8 @@ def _normalize_fact(instance: Any, fact: Any) -> tuple[str, str, dict[str, Any],
     if kind == "light_sources":
         _reject_extra(fact, {
             "kind", "id", "label", "ref", "radius_ft", "level",
-            "expires_at_minute", "visibility",
+            "dim_radius_ft", "anchor_actor_id", "expires_at_minute",
+            "visibility",
         })
         light_id = fact.get("id")
         if not isinstance(light_id, str) or not SCENE_ID_RE.fullmatch(light_id):
@@ -121,6 +122,15 @@ def _normalize_fact(instance: Any, fact: Any) -> tuple[str, str, dict[str, Any],
             "radius_ft": _integer(fact.get("radius_ft"), "light_sources.radius_ft", 5, 120),
             "level": str(level),
         }
+        if fact.get("dim_radius_ft") is not None:
+            row["dim_radius_ft"] = _integer(
+                fact.get("dim_radius_ft"), "light_sources.dim_radius_ft", 0, 300,
+            )
+        if fact.get("anchor_actor_id") is not None:
+            row["anchor_actor_id"] = _text(
+                fact.get("anchor_actor_id"), "light_sources.anchor_actor_id",
+                max_len=120,
+            )
         if fact.get("label") is not None:
             row["label"] = _text(fact.get("label"), "light_sources.label", max_len=MAX_LABEL)
         if fact.get("ref") is not None:

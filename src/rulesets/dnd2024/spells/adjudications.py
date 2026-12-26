@@ -46,7 +46,7 @@ _TARGET_FIELDS = frozenset({"kind", "required", "max"})
 _AUTO_FACT_FIELDS = frozenset({"kind", "slot", "target", "id", "value"})
 _GM_TEXT_FIELDS = frozenset({"kind"})
 _LIGHT_VALUE_FIELDS = frozenset({
-    "label", "radius_ft", "level", "ref", "duration_from",
+    "label", "radius_ft", "level", "ref", "dim_radius_ft", "duration_from",
 })
 _AMBIENT_VALUE_FIELDS = frozenset({"level", "visibility", "duration_from"})
 _LONG_VALUE_FIELDS = frozenset({"detail", "duration_from", "visibility"})
@@ -113,6 +113,16 @@ def _validate_light_value(value: Any, spell_id: str, path: str) -> None:
         )
     if row.get("level") not in {"bright", "dim"}:
         raise AdjudicationConfigError(f"{path}.level must be bright or dim")
+    if row.get("dim_radius_ft") is not None:
+        extra_dim = row.get("dim_radius_ft")
+        if (
+            isinstance(extra_dim, bool)
+            or not isinstance(extra_dim, int)
+            or not 0 <= extra_dim <= 300
+        ):
+            raise AdjudicationConfigError(
+                f"{path}.dim_radius_ft must be an integer between 0 and 300"
+            )
     if row.get("ref") != f"spell:{spell_id}":
         raise AdjudicationConfigError(
             f"{path}.ref must be 'spell:{spell_id}'"
