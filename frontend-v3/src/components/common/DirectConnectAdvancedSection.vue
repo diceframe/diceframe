@@ -26,6 +26,7 @@ defineProps<{
 }>()
 
 const manualOpen = defineModel<boolean>('manualOpen', { default: false })
+const manualUseIce = defineModel<boolean>('manualUseIce', { required: true })
 const selectedManualTarget = defineModel<string>('selectedManualTarget', { required: true })
 const manualAnswerInput = defineModel<string>('manualAnswerInput', { required: true })
 const stunPreset = defineModel<StunPresetId>('stunPreset', { required: true })
@@ -62,6 +63,10 @@ const { t } = useAppLocale()
 
       <div class="mt-3 pt-3 border-t border-[var(--border-subtle)] space-y-3">
         <p class="text-[11px] text-[var(--text-muted)] leading-relaxed">{{ t('directConnectManualDesc') }}</p>
+        <label class="flex items-center justify-between gap-2">
+          <span>{{ t('directConnectManualUseIce') }}</span>
+          <DfSwitch v-model="manualUseIce" data-testid="direct-connect-manual-use-ice" />
+        </label>
 
         <!-- Step 1: Pick seat & create offer -->
         <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 p-2.5 space-y-2">

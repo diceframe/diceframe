@@ -67,6 +67,51 @@ describe('P2P Nostr relay probing and multi-STUN resilience', () => {
     expect(new Set(res.relays)).toEqual(new Set(freshBatch))
   })
 
+  it('exhausts fresh relays before filling gaps with faster previous selections', async () => {
+    const fresh = Array.from({ length: 5 }, (_, i) => `wss://fresh-${i}.example/`)
+    const previous = Array.from({ length: 5 }, (_, i) => `wss://old-${i}.example/`)
+    for (const failed of [[], fresh.slice(3)]) {
+      const result = await selectHealthyRelays({
+        candidatePool: [...fresh, ...previous],
+        excludeRelays: previous,
+        probeFn: async (url) => ({ url, ok: !failed.includes(url), latencyMs: fresh.includes(url) ? 50 : 10 }),
+      })
+      expect(result.relays).toHaveLength(5)
+      expect(new Set(result.relays.slice(0, 5 - failed.length))).toEqual(new Set(fresh.filter(url => !failed.includes(url))))
+    }
+  })
+
+  it('discards the result of an old probe after resetting and starting a manual room', async () => {
+    const store = usePeerSessionStore()
+    let probeSignal: AbortSignal | undefined
+    let finish!: (result: { relays: string[]; probed: number; reachable: number; rotated: boolean }) => void
+    const pending = store.startHublessHost({
+      gameKey: 'old', targets: [{}], stunUrls: [],
+      roomFactory: async () => makeMockRoom(),
+      relayProber: ({ signal }) => new Promise(resolve => {
+        probeSignal = signal
+        finish = resolve
+      }),
+      localApi: async () => ({}),
+    })
+    const outcome = pending.catch((error: unknown) => error)
+    store.reset()
+    expect(probeSignal?.aborted).toBe(true)
+    await store.startMulti({
+      mode: 'manual', isHost: true, localPeerId: 'host', hostPeerId: 'host', guestPeerIds: ['guest'],
+      token: 'test', roomCode: 'new-room', websocketUrl: '', stunUrls: [], gameKey: 'new',
+      localApi: async () => ({}),
+    })
+    finish({ relays: ['wss://late.example/'], probed: 1, reachable: 1, rotated: false })
+    try {
+      expect(await outcome).toMatchObject({ name: 'AbortError' })
+      expect(store.gameKey).toBe('new')
+      expect(store.mode).toBe('manual')
+    } finally {
+      store.reset()
+    }
+  })
+
   it('returns empty relays when every candidate fails', async () => {
     const res = await selectHealthyRelays({
       candidatePool: ['wss://dead-1.example/', 'wss://dead-2.example/'],

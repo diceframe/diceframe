@@ -90,6 +90,72 @@ describe('DirectConnectPanel resilience flows', () => {
     wrapper.unmount()
   })
 
+  it('reuses custom network settings when regenerating after the panel remounts', async () => {
+    const store = usePeerSessionStore()
+    const settings = {
+      relayUrls: ['wss://own.example/'],
+      stunUrls: ['stun:own.example:3478'],
+      iceServers: [{ urls: 'turn:own.example:3478', username: 'test', credential: 'test-secret' }],
+      experimentalScale: true,
+    }
+    await store.startHublessHost({
+      gameKey: 'g-1',
+      targets: [{ actorName: 'Player' }],
+      ...settings,
+      roomFactory: async () => ({
+        makeAction: () => ({
+          send: vi.fn(), onMessage: () => () => undefined, onReceive: () => () => undefined,
+          onReceiveProgress: () => () => undefined,
+        }),
+        onPeerJoin: () => () => undefined,
+        onPeerLeave: () => () => undefined,
+        leave: vi.fn(),
+      }),
+      localApi: async () => ({}),
+    })
+    const start = vi.spyOn(store, 'startHublessHost').mockResolvedValue([])
+    const wrapper = mount(DirectConnectPanel, { props: { gameKey: 'g-1' }, global: { plugins: [i18n] } })
+    try {
+      await flushPromises()
+      await wrapper.get('[data-testid="direct-connect-rotate-relays"]').trigger('click')
+      await flushPromises()
+      expect(start).toHaveBeenLastCalledWith(expect.objectContaining(settings))
+      await wrapper.get('[data-testid="direct-connect-custom-relays"]').setValue('wss://new.example/')
+      await wrapper.get('[data-testid="direct-connect-rotate-relays"]').trigger('click')
+      await flushPromises()
+      expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ ...settings, relayUrls: ['wss://new.example/'] }))
+      expect(JSON.stringify(store.peekPersistedSession())).not.toContain('test-secret')
+    } finally {
+      wrapper.unmount()
+      store.reset()
+    }
+  })
+
+  it('keeps manual fallback free of public STUN unless the host opts in', async () => {
+    const store = usePeerSessionStore()
+    store.mode = 'hubless'
+    store.state = 'error'
+    store.stateDetail = 'relay-failed'
+    const manual = vi.spyOn(store, 'createManualHostOffer')
+      .mockResolvedValue({ peerId: 'p', offerCode: 'code', expiresAt: new Date().toISOString() })
+    const wrapper = mount(DirectConnectPanel, { props: { gameKey: 'g-1' }, global: { plugins: [i18n] } })
+    try {
+      await flushPromises()
+      await wrapper.get('[data-testid="direct-connect-fallback-manual-btn"]').trigger('click')
+      await wrapper.get('[data-testid="direct-connect-manual-offer-btn"]').trigger('click')
+      await flushPromises()
+      expect(manual).toHaveBeenLastCalledWith(expect.objectContaining({ stunUrls: [], iceServers: undefined }))
+
+      await wrapper.get('[data-testid="direct-connect-manual-use-ice"]').trigger('click')
+      await wrapper.get('[data-testid="direct-connect-manual-offer-btn"]').trigger('click')
+      await flushPromises()
+      expect(manual.mock.calls[1]?.[0].stunUrls).toHaveLength(4)
+    } finally {
+      wrapper.unmount()
+      store.reset()
+    }
+  })
+
   it('surfaces async relay-failed errors and opens manual pairing on 1-click fallback', async () => {
     const store = usePeerSessionStore()
     store.mode = 'hubless'

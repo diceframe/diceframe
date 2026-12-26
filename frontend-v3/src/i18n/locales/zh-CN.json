@@ -6799,6 +6799,7 @@
   "directConnectManualTag": "手动直连",
   "directConnectManualTitle": "零第三方手动配对（离线/受限网络兜底）",
   "directConnectNoGuaranteeHint": "提示：直连依赖双方当前网络环境（NAT / 防火墙），不保证所有网络都能连通；若连不上，建议改用「网页链接」或下方手动配对 / 自备中继。",
+  "directConnectManualUseIce": "手动配对使用高级设置中的 STUN / TURN",
   "directConnectPrivacyConsent": "同意建立点对点连接（双方需交换基础网络地址以便连通）",
   "directConnectRegenerate": "重新生成",
   "directConnectRepairAction": "重新配对 / 加入好友",

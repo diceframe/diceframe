@@ -6799,6 +6799,7 @@
   "directConnectManualTag": "手動ペアリング",
   "directConnectManualTitle": "手動ペアリング（外部ノード不要）",
   "directConnectNoGuaranteeHint": "注意：直結は双方のネットワーク環境（NAT・ファイアウォール）に依存するため、すべての環境での接続は保証されません。繋がらない場合は「Webリンク」や手動ペアリング／自前TURNをご利用ください。",
+  "directConnectManualUseIce": "手動ペアリングで詳細設定の STUN / TURN を使用する",
   "directConnectPrivacyConsent": "P2P直結に同意する（通信のため基本ネットワークアドレスを交換します）",
   "directConnectRegenerate": "再発行",
   "directConnectRepairAction": "再ペアリング / フレンドに参加",

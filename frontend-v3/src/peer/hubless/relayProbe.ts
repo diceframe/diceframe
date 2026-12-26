@@ -1,11 +1,4 @@
-import {
-  encodeHublessInvite,
-  MAX_RELAYS,
-  normalizeRelayUrls,
-  randomToken,
-  type EncodedHublessInvite,
-} from '@/peer/hubless/inviteFormats'
-import type { PeerInviteTarget } from '@/peer/inviteCode'
+import { MAX_RELAYS, normalizeRelayUrls } from '@/peer/hubless/inviteFormats'
 
 export const DEFAULT_RELAY_TARGET_COUNT = 5
 export const DEFAULT_RELAY_PROBE_BATCH = 12
@@ -38,6 +31,7 @@ export interface SelectHealthyRelaysOptions {
   batchSize?: number
   timeoutMs?: number
   probeFn?: RelayProbeFn
+  signal?: AbortSignal
 }
 
 export async function loadDefaultNostrRelayPool(): Promise<string[]> {
@@ -118,6 +112,7 @@ async function probeWave(
   needCount: number,
   timeoutMs: number,
   probeFn: RelayProbeFn,
+  signal?: AbortSignal,
 ): Promise<{ okResults: RelayProbeResult[]; probed: number }> {
   if (!urls.length || needCount <= 0) return { okResults: [], probed: 0 }
   return new Promise((resolve) => {
@@ -125,7 +120,7 @@ async function probeWave(
     let remaining = urls.length
     let done = false
     let graceTimer: ReturnType<typeof globalThis.setTimeout> | null = null
-    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    const controller = new AbortController()
 
     const finish = () => {
       if (done) return
@@ -135,12 +130,18 @@ async function probeWave(
         graceTimer = null
       }
       // Close any slower half-open probe sockets immediately once we have enough healthy relays.
-      controller?.abort()
+      signal?.removeEventListener('abort', finish)
+      controller.abort()
       resolve({ okResults, probed: urls.length })
     }
 
+    if (signal?.aborted) {
+      finish()
+      return
+    }
+    signal?.addEventListener('abort', finish, { once: true })
     for (const url of urls) {
-      void probeFn(url, timeoutMs, controller?.signal)
+      void probeFn(url, timeoutMs, controller.signal)
         .catch((): RelayProbeResult => ({ url, ok: false, latencyMs: timeoutMs }))
         .then((res) => {
           if (done) return
@@ -184,6 +185,8 @@ function normalizeUrlList(urls: readonly string[] | undefined): string[] {
 export async function selectHealthyRelays(
   options: SelectHealthyRelaysOptions = {},
 ): Promise<RelaySelectionResult> {
+  const { signal } = options
+  signal?.throwIfAborted()
   const targetCount = Math.max(1, Math.min(MAX_RELAYS, options.targetCount ?? DEFAULT_RELAY_TARGET_COUNT))
   const batchSize = Math.max(targetCount, options.batchSize ?? DEFAULT_RELAY_PROBE_BATCH)
   const timeoutMs = Math.max(200, options.timeoutMs ?? DEFAULT_RELAY_PROBE_TIMEOUT_MS)
@@ -193,6 +196,7 @@ export async function selectHealthyRelays(
     ? normalizeUrlList(options.candidatePool)
     : await loadDefaultNostrRelayPool()
 
+  signal?.throwIfAborted()
   if (!pool.length) {
     return { relays: [], probed: 0, reachable: 0, rotated: Boolean(options.excludeRelays?.length) }
   }
@@ -200,109 +204,30 @@ export async function selectHealthyRelays(
   const excluded = new Set(normalizeUrlList(options.excludeRelays))
   const fresh = shuffleCopy(pool.filter(url => !excluded.has(url)))
   const fallbackExcluded = shuffleCopy(pool.filter(url => excluded.has(url)))
-  const orderedCandidates = [...fresh, ...fallbackExcluded]
-
-  const winners: RelayProbeResult[] = []
+  const relays: string[] = []
   let totalProbed = 0
+  let reachable = 0
 
-  for (let offset = 0; offset < orderedCandidates.length && winners.length < targetCount; offset += batchSize) {
-    const wave = orderedCandidates.slice(offset, offset + batchSize)
-    const need = targetCount - winners.length
-    const { okResults, probed } = await probeWave(wave, need, timeoutMs, probeFn)
-    totalProbed += probed
-    winners.push(...okResults)
+  for (const candidates of [fresh, fallbackExcluded]) {
+    const winners: RelayProbeResult[] = []
+    const remaining = targetCount - relays.length
+    for (let offset = 0; offset < candidates.length && winners.length < remaining; offset += batchSize) {
+      const wave = candidates.slice(offset, offset + batchSize)
+      const { okResults, probed } = await probeWave(wave, remaining - winners.length, timeoutMs, probeFn, signal)
+      signal?.throwIfAborted()
+      totalProbed += probed
+      winners.push(...okResults)
+    }
+    reachable += winners.length
+    winners.sort((a, b) => a.latencyMs - b.latencyMs)
+    relays.push(...winners.slice(0, remaining).map(item => item.url))
+    if (relays.length >= targetCount) break
   }
-
-  winners.sort((a, b) => a.latencyMs - b.latencyMs)
-  const relays = winners.slice(0, targetCount).map(item => item.url)
 
   return {
     relays,
     probed: totalProbed,
-    reachable: winners.length,
+    reachable,
     rotated: excluded.size > 0,
-  }
-}
-
-export interface PreparedHublessHostPlan {
-  roomId: string
-  roomSecret: string
-  hostPeerId: string
-  guestPeerIds: string[]
-  guestActorIds: Record<string, string>
-  seatProofs: Record<string, string>
-  invites: EncodedHublessInvite[]
-  resolvedRelays?: string[]
-  selectionMode: 'auto' | 'custom' | 'default'
-}
-
-export async function prepareHublessHostPlan(params: {
-  gameKey: string
-  gameTitle?: string
-  targets: readonly PeerInviteTarget[]
-  stunUrls: readonly string[]
-  ttlMs: number
-  relayUrls?: readonly string[]
-  excludeRelays?: readonly string[]
-  experimentalScale?: boolean
-  shouldProbe: boolean
-  relayProber?: (options: SelectHealthyRelaysOptions) => Promise<RelaySelectionResult>
-}): Promise<PreparedHublessHostPlan> {
-  let resolvedRelays: string[] | undefined = params.relayUrls?.length ? [...params.relayUrls] : undefined
-  let selectionMode: 'auto' | 'custom' | 'default' = resolvedRelays?.length ? 'custom' : 'default'
-
-  if (!resolvedRelays?.length && params.shouldProbe) {
-    const prober = params.relayProber ?? selectHealthyRelays
-    const selected = await prober({ excludeRelays: params.excludeRelays })
-    if (!selected.relays.length) throw new Error('all_relays_unreachable')
-    resolvedRelays = [...selected.relays]
-    selectionMode = 'auto'
-  }
-
-  const roomId = randomToken(18)
-  const roomSecret = randomToken(24)
-  const hostPeerId = `h_${randomToken(12)}`
-  const expiresAt = new Date(Date.now() + params.ttlMs).toISOString()
-  const guestPeerIds: string[] = []
-  const guestActorIds: Record<string, string> = {}
-  const seatProofs: Record<string, string> = {}
-  const invites: EncodedHublessInvite[] = []
-
-  for (const target of params.targets) {
-    const peerId = `p_${randomToken(12)}`
-    const seatProof = randomToken(18)
-    guestPeerIds.push(peerId)
-    seatProofs[peerId] = seatProof
-    if (target.actorId) guestActorIds[peerId] = target.actorId
-    const inviteCode = encodeHublessInvite({
-      version: 1,
-      mode: 'nostr',
-      roomId,
-      roomSecret,
-      peerId,
-      hostPeerId,
-      seatProof,
-      gameKey: params.gameKey,
-      gameTitle: params.gameTitle,
-      actorId: target.actorId,
-      actorName: target.actorName,
-      expiresAt,
-      stunUrls: [...params.stunUrls],
-      relays: resolvedRelays ? [...resolvedRelays] : undefined,
-      experimentalScale: params.experimentalScale,
-    })
-    invites.push({ peerId, seatProof, inviteCode, actorId: target.actorId, actorName: target.actorName, expiresAt })
-  }
-
-  return {
-    roomId,
-    roomSecret,
-    hostPeerId,
-    guestPeerIds,
-    guestActorIds,
-    seatProofs,
-    invites,
-    resolvedRelays,
-    selectionMode,
   }
 }

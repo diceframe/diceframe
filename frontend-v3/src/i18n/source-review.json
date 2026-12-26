@@ -6531,8 +6531,14 @@
     "you": "cb6a9c1a1757adbc"
   },
   "reviews": {
-    "ja": {},
-    "de": {},
-    "ru": {}
+    "ja": {
+      "directConnectManualUseIce": "f1f253a75003cab2"
+    },
+    "de": {
+      "directConnectManualUseIce": "f1f253a75003cab2"
+    },
+    "ru": {
+      "directConnectManualUseIce": "f1f253a75003cab2"
+    }
   }
 }

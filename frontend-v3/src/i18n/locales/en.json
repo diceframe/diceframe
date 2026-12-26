@@ -6799,6 +6799,7 @@
   "directConnectManualTag": "Manual Pairing",
   "directConnectManualTitle": "Manual pairing (zero third-party discovery)",
   "directConnectNoGuaranteeHint": "Note: Direct connect depends on both sides’ network/NAT environment and cannot guarantee connectivity for everyone. If it fails, use Web Link or try manual pairing / self-hosted TURN below.",
+  "directConnectManualUseIce": "Use STUN / TURN from advanced settings for manual pairing",
   "directConnectPrivacyConsent": "Allow peer-to-peer connection (exchanges basic network addresses so you can reach each other)",
   "directConnectRegenerate": "Regenerate",
   "directConnectRepairAction": "Re-pair / Join Friend",

@@ -61,6 +61,7 @@ const turnUsername = ref('')
 const turnCredential = ref('')
 const experimentalScale = ref(false)
 const manualOpen = ref(false)
+const manualUseIce = ref(false)
 const probingRelays = ref(false)
 const lastTriedRelays = ref<string[]>([])
 
@@ -145,18 +146,32 @@ async function loadSeats() {
   }
 }
 
-function resolveIceOptions(): { stunUrls: string[]; iceServers?: RTCIceServer[]; relayUrls?: string[] } {
+function loadHostNetworkSettings(key: string) {
+  const network = peerSession.getHublessHostNetwork(key)
+  const urls = network?.stunUrls
+  const preset = urls && STUN_PRESETS.find(p =>
+    p.id !== 'custom' && p.urls.length === urls.length && p.urls.every((url, i) => url === urls[i]),
+  )
+  stunPreset.value = preset?.id ?? (urls ? 'custom' : 'multi')
+  customStun.value = stunPreset.value === 'custom' ? urls?.join(', ') ?? '' : ''
+  customRelays.value = network?.relaySelectionMode === 'custom' ? network.relayUrls?.join(', ') ?? '' : ''
+  const turn = network?.iceServers?.[0]
+  turnUrl.value = typeof turn?.urls === 'string' ? turn.urls : turn?.urls[0] ?? ''
+  turnUsername.value = turn?.username ?? ''
+  turnCredential.value = turn?.credential ?? ''
+  experimentalScale.value = Boolean(network?.experimentalScale)
+  manualUseIce.value = false
+}
+
+function resolveIceOptions(): { stunUrls: string[]; iceServers?: RTCIceServer[] } {
   const stunUrls = stunUrlsForPreset(stunPreset.value, customStun.value)
-  const relayUrls = customRelays.value.trim() ? normalizeRelayUrls(customRelays.value) : undefined
-  const iceServers: RTCIceServer[] = []
-  if (turnUrl.value.trim()) {
-    iceServers.push({
-      urls: turnUrl.value.trim(),
-      ...(turnUsername.value.trim() ? { username: turnUsername.value.trim() } : {}),
-      ...(turnCredential.value.trim() ? { credential: turnCredential.value.trim() } : {}),
-    })
-  }
-  return { stunUrls, iceServers: iceServers.length ? iceServers : undefined, relayUrls }
+  const url = turnUrl.value.trim()
+  const iceServers = url ? [{
+    urls: url,
+    ...(turnUsername.value.trim() ? { username: turnUsername.value.trim() } : {}),
+    ...(turnCredential.value.trim() ? { credential: turnCredential.value.trim() } : {}),
+  }] : undefined
+  return { stunUrls, iceServers }
 }
 
 async function ensureMultiplayerReady(): Promise<boolean> {
@@ -170,9 +185,7 @@ async function ensureMultiplayerReady(): Promise<boolean> {
   return true
 }
 
-const isCustomRelayMode = computed(() =>
-  peerSession.relaySelectionMode === 'custom' || Boolean(customRelays.value.trim()),
-)
+const isCustomRelayMode = computed(() => Boolean(customRelays.value.trim()))
 
 const effectiveHublessError = computed(() => {
   if (hublessError.value) return hublessError.value
@@ -196,32 +209,36 @@ function formatHublessError(err: unknown): string {
 
 function switchToManualFallback() {
   manualOpen.value = true
+  peerSession.cancelHublessHostPreparation()
   hublessError.value = ''
   if (peerSession.state === 'error') peerSession.reset()
 }
 
 async function startHublessRoom(options: { rotateRelays?: boolean } = {}) {
   const consented = privacyAccepted.value || isHostingThisGame.value || Boolean(options.rotateRelays && effectiveHublessError.value)
-  if (!props.gameKey || creating.value || !consented) return
+  const gameKey = props.gameKey
+  if (!gameKey || creating.value || !consented) return
   if (options.rotateRelays && isHostingThisGame.value && connectedCount.value > 0) {
     const ok = await toast.confirm({
       title: isCustomRelayMode.value ? t('directConnectRegenerate') : t('directConnectRotateRelays'),
       content: t('directConnectRotateConfirm', { count: connectedCount.value }),
     })
-    if (!ok) return
+    if (!ok || creating.value || props.gameKey !== gameKey) return
   }
   privacyAccepted.value = true
   creating.value = true
   hublessError.value = ''
   try {
     await ensureMultiplayerReady()
-    const { stunUrls, iceServers, relayUrls } = resolveIceOptions()
+    if (props.gameKey !== gameKey) return
+    const { stunUrls, iceServers } = resolveIceOptions()
+    const relayUrls = customRelays.value.trim() ? normalizeRelayUrls(customRelays.value) : undefined
     const excludeRelays = options.rotateRelays && !relayUrls?.length
       ? [...new Set([...peerSession.activeRelays, ...peerSession.lastRelays, ...lastTriedRelays.value])].slice(-15)
       : undefined
     probingRelays.value = !relayUrls?.length
     await peerSession.startHublessHost({
-      gameKey: props.gameKey,
+      gameKey,
       gameTitle: props.gameTitle || fetchedGameTitle.value || props.gameKey,
       targets: inviteTargets.value,
       stunUrls,
@@ -236,6 +253,7 @@ async function startHublessRoom(options: { rotateRelays?: boolean } = {}) {
       options.rotateRelays && !relayUrls?.length ? t('directConnectRelaysRotated') : t('directConnectRoomReady'),
     )
   } catch (err) {
+    if ((err instanceof Error && err.name === 'AbortError') || props.gameKey !== gameKey) return
     if (peerSession.lastRelays.length) {
       lastTriedRelays.value = [...new Set([...lastTriedRelays.value, ...peerSession.lastRelays])].slice(-15)
     }
@@ -253,7 +271,7 @@ async function generateManualOffer() {
   manualBusy.value = true
   try {
     await ensureMultiplayerReady()
-    const { stunUrls, iceServers } = resolveIceOptions()
+    const { stunUrls, iceServers } = manualUseIce.value ? resolveIceOptions() : { stunUrls: [], iceServers: undefined }
     const idx = Math.max(0, Math.min(inviteTargets.value.length - 1, Number(selectedManualTarget.value) || 0))
     const res = await peerSession.createManualHostOffer({
       gameKey: props.gameKey,
@@ -320,12 +338,16 @@ function seatStateLabel(peerId: string): string {
   return t('directConnectSeatWaiting')
 }
 
-watch(() => props.gameKey, () => {
+watch(() => props.gameKey, (key) => {
+  loadHostNetworkSettings(key)
   lastTriedRelays.value = []
   hublessError.value = ''
   void loadSeats()
 })
-onMounted(() => { void loadSeats() })
+onMounted(() => {
+  loadHostNetworkSettings(props.gameKey)
+  void loadSeats()
+})
 </script>
 
 <template>
@@ -413,6 +435,7 @@ onMounted(() => { void loadSeats() })
 
     <DirectConnectAdvancedSection
       v-model:manual-open="manualOpen"
+      v-model:manual-use-ice="manualUseIce"
       v-model:selected-manual-target="selectedManualTarget"
       v-model:manual-answer-input="manualAnswerInput"
       v-model:stun-preset="stunPreset"

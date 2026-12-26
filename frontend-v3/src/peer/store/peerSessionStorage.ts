@@ -3,6 +3,8 @@ import type { EncodedHublessInvite } from '@/peer/hubless/inviteFormats'
 import type { HublessRoomFactory } from '@/peer/hubless/trysteroAdapter'
 import type { PeerSignalingMode } from '@/peer/session/MultiPeerConnectionSession'
 
+export type RelaySelectionMode = 'auto' | 'custom' | 'default'
+
 export interface MultiStartOptions {
   mode?: PeerSignalingMode
   isHost: boolean
@@ -23,6 +25,7 @@ export interface MultiStartOptions {
   seatProofs?: Record<string, string>
   roomSecret?: string
   relayUrls?: string[]
+  relaySelectionMode?: RelaySelectionMode
   experimentalScale?: boolean
   hublessInvites?: EncodedHublessInvite[]
   hublessRoomFactory?: HublessRoomFactory
@@ -46,6 +49,7 @@ export interface PersistedPeerSession {
   seatProofs?: Record<string, string>
   roomSecret?: string
   relayUrls?: string[]
+  relaySelectionMode?: RelaySelectionMode
   experimentalScale?: boolean
   hublessInvites?: EncodedHublessInvite[]
   savedAt: number
@@ -94,6 +98,7 @@ export function writePersistedPeerSession(options: MultiStartOptions): void {
     seatProofs: options.seatProofs ? { ...options.seatProofs } : undefined,
     roomSecret: options.roomSecret,
     relayUrls: options.relayUrls ? [...options.relayUrls] : undefined,
+    relaySelectionMode: options.relaySelectionMode,
     experimentalScale: options.experimentalScale,
     hublessInvites: options.hublessInvites ? [...options.hublessInvites] : undefined,
     savedAt: Date.now(),
