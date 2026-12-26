@@ -1298,96 +1298,23 @@ async def _notify_checks_changed(on_delta: NarrationDelta | None) -> None:
             logger.warning("Could not notify clients of the persisted check state", exc_info=True)
 
 
-def _player_roll_wait() -> TurnResult:
-    return _result({"ok": True, "phase": "awaiting_player_roll", "advanced": False})
-
-
-def _roll_conflict(key: str) -> TurnResult:
-    return _result({"ok": False, "error": t(f"{_NS}.{key}"), "error_code": key}, 409)
-
-
-def _player_roll_resolvable(
-    dependencies: TurnDependencies,
-    instance: "GameInstance",
-    pending: dict[str, Any],
-) -> bool:
-    if dependencies.prepare_round_checks_ai is None:
-        return False
-    want_runtime = bool(pending.get("runtime"))
-    rule = dependencies.load_rule_for_game(instance)
-    if not want_runtime:
-        if rule is None:
-            return True
-        try:
-            runtime = dependencies.ruleset_registry.resolve(rule.template)
-        except ValueError:
-            return True
-        return not bool(getattr(getattr(runtime, "capabilities", None), "narrative_checks", False))
-    if rule is None:
-        return False
-    try:
-        runtime = dependencies.ruleset_registry.resolve(rule.template)
-    except ValueError:
-        return False
-    return bool(getattr(getattr(runtime, "capabilities", None), "narrative_checks", False))
+from src.webui.services.turns_player_roll import (
+    confirm_player_roll as _confirm_player_roll_impl,
+    player_roll_resolvable as _player_roll_resolvable,
+    player_roll_wait as _player_roll_wait,
+)
 
 
 async def _confirm_player_roll(
-    dependencies: TurnDependencies,
-    instance: "GameInstance",
-    game_key: str,
-    actor_uid: str,
-    roll_token: str,
-    *,
-    on_delta: NarrationDelta | None,
-    on_reset: NarrationReset | None,
+    dependencies: TurnDependencies, instance: "GameInstance", game_key: str,
+    actor_uid: str, roll_token: str, *, on_delta: NarrationDelta | None, on_reset: NarrationReset | None,
 ) -> TurnResult:
-    # Serialize duplicate clicks across tabs before invoking the runtime RNG.
-    async with instance.authoritative_write() as writable:
-        pending = checks.player_roll(instance)
-        if (
-            not writable
-            or instance.state != GameState.ACTIVE_JUDGMENT
-            or not pending
-            or pending["token"] != roll_token
-            or dependencies.get_instance(instance.game_key) is not instance
-        ):
-            return _roll_conflict("player_roll_stale")
-        if checks.player_roll_waiting(instance):
-            prepare = dependencies.prepare_round_checks_ai
-            if prepare is None:
-                return _roll_conflict("player_roll_unavailable")
-            try:
-                await prepare(instance, roll_token=roll_token)
-            except CheckPreparationError:
-                return _roll_conflict("player_roll_unavailable")
-            if checks.player_roll_waiting(instance):
-                return _roll_conflict("player_roll_unavailable")
-        # A repeat after a failed save can resume from the committed dice;
-        # once persisted, consume the token so replays cannot reset luck timers.
-        await dependencies.save_instance(instance)
-        checks.clear_player_roll(instance)
-        waiting_for_choice = check_decisions.pending_any(instance)
-        if waiting_for_choice:
-            _arm_decision_timeouts(dependencies, instance)
-    await _notify_checks_changed(on_delta)
-    if waiting_for_choice:
-        return _result(_pending_luck_payload(instance))
-    await _retry_external_economy_effects(dependencies, instance)
-    if has_blocking_economy_decision(
-        instance, auto_reward_gold_cap=_auto_reward_cap(dependencies, instance),
-    ):
-        return _result({
-            "ok": True,
-            "phase": "economy",
-            "advanced": False,
-            "check_result": checks.last_check(instance),
-            "check_results": list(checks.last_checks(instance)),
-            "economy_proposals": _visible_economy_proposals(instance, actor_uid),
-        })
-    return await continue_after_decision(
-        dependencies, game_key, actor_uid, {"ok": True, "ready_to_resolve": True},
-        on_delta=on_delta, on_reset=on_reset,
+    return await _confirm_player_roll_impl(
+        dependencies, instance, game_key, actor_uid, roll_token, on_delta=on_delta, on_reset=on_reset,
+        arm_decision_timeouts=_arm_decision_timeouts, notify_checks_changed=_notify_checks_changed,
+        pending_luck_payload=_pending_luck_payload, retry_external_economy_effects=_retry_external_economy_effects,
+        auto_reward_cap=_auto_reward_cap, visible_economy_proposals=_visible_economy_proposals,
+        continue_after_decision=continue_after_decision,
     )
 
 
