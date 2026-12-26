@@ -44,7 +44,7 @@ const props = defineProps<{
   isGm: boolean
   viewerReadonly: boolean
   submitting: boolean
-  optimisticAction: { user_id: string; character_name: string; text: string } | null
+  optimisticAction: { user_id: string; character_name: string; text: string; round_number?: number } | null
   tableTalkVersion: number
   openScene: RulesetGameplayScene | null
   combatActive: boolean
@@ -411,15 +411,16 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             :round-images="roundImages"
             :adventure-choices="adventureChoice"
             :director-proposal="directorProposal"
-            @reroll="(r, g, tOff) => runGmAction(() => gamesApi.rerollRound(gameKey, r, g || '', tOff || 0))"
+            @reroll="(r, g, tOff) => { clearLiveNarration(); void runGmAction(() => gamesApi.rerollRound(gameKey, r, g || '', tOff || 0)) }"
             @select-swipe="(r, idx) => runGmAction(() => gamesApi.selectSwipe(gameKey, r, idx))"
-            @continue="(r) => runGmAction(() => gamesApi.continueStory(gameKey, r))"
+            @continue="(r) => { clearLiveNarration(); void runGmAction(() => gamesApi.continueStory(gameKey, r)) }"
             @edit="(r, txt) => runGmAction(() => gamesApi.editNarration(gameKey, r, txt), 'saved')"
             @pin="(txt, r) => runGmAction(() => gamesApi.pinMemory(gameKey, txt, r), 'pinned')"
             @fact="(txt, r) => runGmAction(() => gamesApi.addFact(gameKey, txt, r), 'factRecorded')"
             @speak="handleSpeak"
             @reveal-check="(cid) => runGmAction(() => playDeepApi.revealCheck(gameKey, cid))"
             @luck-decision="handleLuckDecision"
+            @clear-live="clearLiveNarration"
             @refresh="emit('refresh')"
             @open-combat="emit('open-combat')"
             @open-adventure="emit('open-adventure')"

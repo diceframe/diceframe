@@ -2,13 +2,15 @@
 import { computed } from 'vue'
 import { Sparkles } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
-import type { StorySequence } from '@/api/types'
+import type { GameDetail, PlayerSeat, StorySequence } from '@/api/types'
 import { buildNarrativeLore, renderNarrativeMarkdown, useNarrativeHighlightPref } from '@/lib/narrativeHighlight'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveNpcGender } from './usePlayChronicleMotion'
 
 const props = defineProps<{
   gmTitle: string
+  game?: GameDetail | null
+  players?: PlayerSeat[]
   ruleId?: string
   npcs?: Array<Record<string, unknown>>
   compact?: boolean
@@ -39,7 +41,7 @@ function onProseClick(event: MouseEvent) {
 
 const { t } = useAppLocale()
 const { enabled: narrativeHighlight } = useNarrativeHighlightPref()
-const narrativeLore = computed(() => buildNarrativeLore(null, undefined, props.npcs))
+const narrativeLore = computed(() => buildNarrativeLore(props.game ?? null, props.players, props.npcs))
 const npcGenderOf = (speakerName?: string, speakerId?: string) => resolveNpcGender(props.npcs, speakerName, speakerId)
 
 function renderProse(source: string): string {
@@ -78,7 +80,7 @@ const busyStatusLabel = computed(() => {
     <div v-if="liveStory?.segments?.length" class="space-y-2.5">
       <div
         v-for="(seg, sIdx) in liveStory.segments"
-        :key="seg.id"
+        :key="`${sIdx}-${seg.kind}`"
         class="df-chronicle-enter"
         :class="seg.kind === 'dialogue' ? 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-4 py-3 flex items-start gap-3' : 'df-prose'"
         @click="seg.kind !== 'dialogue' && onProseClick($event)"
