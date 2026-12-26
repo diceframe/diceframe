@@ -6667,5 +6667,10 @@
   "fieldAdjudicationKindOther": "Другое",
   "fieldAdjudicationFactLight": "Источник света",
   "fieldAdjudicationFactAmbientLight": "Фоновый свет",
-  "fieldAdjudicationFactLongEffect": "Долгий эффект"
+  "fieldAdjudicationFactLongEffect": "Долгий эффект",
+  "agentSteerSend": "Добавить уточнение в очередь",
+  "agentSteeringQueued": "Добавлено в очередь — применится перед следующим шагом",
+  "agentSteeringPlaceholder": "Во время работы можно ввести уточнение или правку (Enter — в очередь)…",
+  "agentTaskPlanTitle": "План задачи",
+  "agentQueuedFollowupBadge": "В очереди {count} уточн. — применятся на следующем шаге"
 }

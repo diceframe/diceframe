@@ -8,7 +8,7 @@ from src.application_actions import ActionAssessment, PreparedAction
 from src.webui.services.assistant_authorization import SCOPE_KEYS
 
 _SIGNED_FIELDS = ('approval_id', 'tool', 'label', 'arguments', 'expires_at', 'guard')
-_OPTIONAL_SIGNED_FIELDS = ('preview', 'contract_digest', 'prepared', 'assessment')
+_OPTIONAL_SIGNED_FIELDS = ('preview', 'contract_digest', 'prepared', 'assessment', 'batch_items')
 
 
 def signed_plan(plan: dict) -> dict:

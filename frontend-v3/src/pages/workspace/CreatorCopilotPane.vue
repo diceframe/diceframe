@@ -269,7 +269,7 @@ defineExpose({ ask })
         :context="agentContext"
         :busy="authBusy"
         @authorize="copilot.grantAuthorization($event)"
-        @continue-task="copilot.send(t('agentContinueTaskPrompt'))"
+        @continue-task="copilot.send(t('agentContinueTaskPrompt'), '', true)"
       />
     </div>
     <div

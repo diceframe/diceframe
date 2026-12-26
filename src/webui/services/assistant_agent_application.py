@@ -284,6 +284,45 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             except KeyError as exc:
                 raise ValueError("Creator 工程或文件不存在") from exc
 
+        def attach_auto_validation(owner: str, project_id: str, result: Any, *, is_manuscript: bool = False) -> Any:
+            if not isinstance(result, dict) or result.get("ok") is False:
+                return result
+            projects = deps.creator_projects
+            if projects is None:
+                return result
+            errors: list[str] = []
+            warnings: list[str] = []
+            valid_ok = True
+            try:
+                if is_manuscript and hasattr(projects, "compile"):
+                    comp = projects.compile(owner, project_id)
+                    if isinstance(comp, dict):
+                        if comp.get("ok") is False:
+                            valid_ok = False
+                        errors.extend(str(e) for e in (comp.get("errors") or [])[:4])
+                        warnings.extend(str(w) for w in (comp.get("warnings") or [])[:4])
+                if hasattr(projects, "validate"):
+                    val = projects.validate(owner, project_id)
+                    if isinstance(val, dict):
+                        if val.get("ok") is False:
+                            valid_ok = False
+                        for err in (val.get("errors") or [])[:4]:
+                            s = str(err)
+                            if s not in errors:
+                                errors.append(s)
+            except Exception:
+                return result
+            return {
+                **result,
+                "auto_validation": {
+                    "ok": bool(valid_ok and not errors),
+                    "error_count": len(errors),
+                    "warning_count": len(warnings),
+                    "errors": errors[:6],
+                    "warnings": warnings[:4],
+                },
+            }
+
         async def creator_manuscript_create(args, owner):
             projects = deps.creator_projects
             if projects is None:
@@ -291,10 +330,11 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             path = str(args["path"]).replace("\\", "/").strip("/")
             if not path.startswith("manuscript/") or not path.lower().endswith(".md"):
                 raise ValueError(_MANUSCRIPT_PATH_HINT)
-            return projects.create_file(
+            res = projects.create_file(
                 owner, args["project_id"], expected_revision=args["expected_revision"],
                 path=path, content=args["content"],
                 allow_path=safe_source_path, allow_text=safe_source)
+            return attach_auto_validation(owner, args["project_id"], res, is_manuscript=True)
 
         async def creator_manuscript_patch(args, owner):
             projects = deps.creator_projects
@@ -304,12 +344,29 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             if not path.startswith("manuscript/") or not path.lower().endswith(".md"):
                 raise ValueError(_MANUSCRIPT_PATH_HINT)
             try:
-                return projects.patch_file(
+                res = projects.patch_file(
                     owner, args["project_id"], expected_revision=args["expected_revision"],
                     path=path, file_hash=args["file_hash"], edits=args["edits"],
                     allow_path=safe_source_path, allow_text=safe_source, manuscript_only=True)
             except KeyError as exc:
                 raise ValueError("Creator 工程或稿件不存在") from exc
+            return attach_auto_validation(owner, args["project_id"], res, is_manuscript=True)
+
+        async def creator_project_patch_file(args, owner):
+            projects = deps.creator_projects
+            if projects is None:
+                raise ValueError("Creator project store not ready")
+            path = str(args["path"]).replace("\\", "/").strip("/")
+            if path.startswith("manuscript/"):
+                raise ValueError("Use creator_manuscript_patch for manuscript/ files")
+            try:
+                res = projects.patch_file_by_search(
+                    owner, args["project_id"], expected_revision=args["expected_revision"],
+                    path=path, file_hash=args["file_hash"], replacements=args["replacements"],
+                    allow_path=safe_source_path, allow_text=safe_source)
+            except KeyError as exc:
+                raise ValueError("Creator project or file does not exist") from exc
+            return attach_auto_validation(owner, args["project_id"], res, is_manuscript=False)
 
         async def creator_manuscript_plan(args, owner):
             projects = deps.creator_projects
@@ -413,7 +470,7 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             if manuscript:
                 raise ValueError("稿件必须用 creator_manuscript_patch 或 creator_manuscript_create 修改："
                                  + ", ".join(manuscript[:3]))
-            return deps.creator_projects.update(
+            res = deps.creator_projects.update(
                 owner,
                 args["project_id"],
                 expected_revision=args["expected_revision"],
@@ -421,6 +478,7 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 remove=args.get("remove"),
                 name=args.get("name"),
             )
+            return attach_auto_validation(owner, args["project_id"], res, is_manuscript=False)
 
         async def creator_project_delete(args, owner):
             return deps.creator_projects.delete(owner, args["project_id"])
@@ -554,6 +612,35 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 obj({"project_id": string(64, minimum=1)}, ("project_id",)),
                 creator_project_execution_capabilities,
                 domain="creator",
+            ),
+            AgentTool(
+                "creator_project_patch_file",
+                "Apply exact search-and-replace hunks to an existing non-manuscript Creator project file",
+                obj({
+                    "project_id": string(64, minimum=1),
+                    "path": string(240, minimum=1),
+                    "expected_revision": {"type": "integer", "minimum": 0},
+                    "file_hash": string(80, minimum=1),
+                    "replacements": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "old_text": {"type": "string", "minLength": 1, "maxLength": 20000},
+                                "new_text": {"type": "string", "maxLength": 20000},
+                            },
+                            "required": ["old_text", "new_text"],
+                            "additionalProperties": False,
+                        },
+                    },
+                }, ("project_id", "path", "expected_revision", "file_hash", "replacements")),
+                creator_project_patch_file,
+                mutation=True,
+                guard=project_guard,
+                domain="creator",
+                instructions="Prefer this over creator_project_update when editing existing JSON/YAML/Markdown assets (NPCs, lorebooks, worlds, rules, manifests). Each old_text must match uniquely.",
             ),
             AgentTool(
                 "creator_project_update",

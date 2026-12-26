@@ -235,16 +235,19 @@ class OpenAIResponsesTransport:
 
     def body(self, model: str, system: str, user: str, max_tokens: int, *, json_mode: bool = False,
              tools: list[dict[str, Any]] | None = None, force_tool_choice: bool = True,
-             reasoning_effort: str | None = None) -> dict[str, Any]:
+             reasoning_effort: str | None = None,
+             input_items: list[dict[str, Any]] | None = None,
+             parallel_tool_calls: bool = False) -> dict[str, Any]:
         unsupported = {key for key, value in self.generation_options.items() if not (key == "temperature" and value == 1)}
         if unsupported:
             raise ValueError("GPT-6 Responses does not support configured sampling options: " + ", ".join(sorted(unsupported)))
         if self.generation_options and not self._default_sampling_noticed:
             logger.info("GPT-6 Responses uses default sampling; configured temperature=1 is represented by omitting temperature")
             self._default_sampling_noticed = True
+        turns = list(input_items) if input_items else [{"role": "user", "content": user}]
         body: dict[str, Any] = {
             "model": model, "store": False, "reasoning": {"effort": reasoning_effort if reasoning_effort is not None else "medium"},
-            "input": [{"role": "developer", "content": system}, {"role": "user", "content": user}],
+            "input": [{"role": "developer", "content": system}, *turns],
             "max_output_tokens": max_tokens,
         }
         if json_mode:
@@ -260,7 +263,7 @@ class OpenAIResponsesTransport:
                                   "parameters": strict if strict is not None else deepcopy(schema),
                                   "strict": strict is not None})
             body["tools"] = converted
-            body["parallel_tool_calls"] = False
+            body["parallel_tool_calls"] = bool(parallel_tool_calls) if not force_tool_choice else False
             body["tool_choice"] = {"type": "function", "name": converted[0]["name"]} if force_tool_choice else "auto"
         return body
 

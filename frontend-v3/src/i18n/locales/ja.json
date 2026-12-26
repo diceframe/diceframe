@@ -6667,5 +6667,10 @@
   "fieldAdjudicationKindOther": "その他",
   "fieldAdjudicationFactLight": "光源",
   "fieldAdjudicationFactAmbientLight": "環境光",
-  "fieldAdjudicationFactLongEffect": "長期効果"
+  "fieldAdjudicationFactLongEffect": "長期効果",
+  "agentSteerSend": "追加指示をキューに入れる",
+  "agentSteeringQueued": "キューに追加しました。次のステップで反映されます",
+  "agentSteeringPlaceholder": "実行中でも補足指示や軌道修正を入力できます（Enter で予約）…",
+  "agentTaskPlanTitle": "タスク手順",
+  "agentQueuedFollowupBadge": "{count} 件の追加指示が次のステップで反映されます"
 }
