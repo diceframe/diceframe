@@ -515,7 +515,12 @@ def test_item_names_and_descriptions_cover_all_items_and_reach_sheet_and_builder
             section for section in sheet.sections if section.id == "equipment"
         )
         assert equipment.entries
-        for entry in equipment.entries:
+        item_entries = [
+            entry for entry in equipment.entries
+            if entry.id != "equipment:carrying"
+        ]
+        assert item_entries
+        for entry in item_entries:
             item_id = entry.id.removeprefix("equipment:")
             expected = item_description(bundle, f"item:{item_id}")
             assert expected is not None, (locale, item_id)

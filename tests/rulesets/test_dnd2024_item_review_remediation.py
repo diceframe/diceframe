@@ -387,9 +387,14 @@ def test_zero_quantity_never_initialises_or_recharges() -> None:
     assert not [e for e in result["events"] if e["type"] == "recharge_item"]
 
     sheet["inventory"][0]["qty"] = 1
-    assert Dnd2024CharacterStateReconciler(runtime.load_bundle("en")).reconcile(
+    # The wand now counts as carried, and this test fixture declares no weight
+    # for it: ``derived.carrying`` legitimately records it as unknown.  The
+    # reconcile still must not initialise or recharge item_state.
+    carried = Dnd2024CharacterStateReconciler(runtime.load_bundle("en")).reconcile(
         sheet, frozenset({"equipment"}),
-    ) is None
+    )
+    assert carried is not None
+    assert canonical["derived"]["carrying"]["unknown_weight_item_refs"] == [WAND]
     assert canonical["equipment"]["item_state"][wand_key]["charges"]["current"] == 0
     canonical["equipment"]["item_state"][wand_key]["charges"]["current"] = 1
     assert Dnd2024CharacterStateReconciler(runtime.load_bundle("en")).reconcile(

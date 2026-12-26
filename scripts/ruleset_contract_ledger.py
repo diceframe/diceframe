@@ -53,6 +53,7 @@ PROTOCOL_GROUPS: dict[str, str] = {
     "NarrativeProfileRuntime": "extension/narrative",
     "TemporaryEncounterPlannerRuntime": "extension/narrative",
     "CharacterStateReconciliationRuntime": "extension/character",
+    "CharacterAdjustmentRefreshRuntime": "extension/character",
     "CharacterItemPreparationRuntime": "extension/character",
     "CharacterWorkbenchRuntime": "extension/character",
     "CharacterRevivalRuntime": "extension/character",

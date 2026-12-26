@@ -45,9 +45,11 @@ from .derivation import (
     rederive_skill_values,
 )
 from .primitives import ABILITY_IDS, derived_save, ref_id as _ref_id
+from .carrying import carrying_state
 from .species_resources import sync_species_resources
 from .species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
+from src.rulesets.dnd2024.features.resources import effective_character_size
 from src.rulesets.dnd2024.items.charges import initialize_item_state
 from src.rulesets.dnd2024.items.composition import (
     is_enchantment_layer,
@@ -821,6 +823,16 @@ class Dnd2024CharacterStateReconciler:
         passive_perception = rules["passive_perception"]
         features = Dnd2024ClassFeatureResolver(self.bundle)
         derived = canonical.setdefault("derived", {})
+        carrying = carrying_state(
+            self.bundle,
+            strength=effective.get("str"),
+            size=effective_character_size(canonical),
+            size_steps=SpeciesTraitResolver(self.bundle).carrying_capacity_size_steps(
+                canonical,
+            ),
+            rows=owned_after,
+            coins_gp=canonical_equipment.get("coins_gp"),
+        )
         # 速度与 AC 同源：换甲、持盾、力量不足都走同一入口重算。species 未知
         # 的旧档从已存的速度重算：既不改写成 0，也不让护甲惩罚落空。
         base_speed = _resolve_base_speed(canonical, derived, self.bundle)
@@ -888,6 +900,7 @@ class Dnd2024CharacterStateReconciler:
         previous_attuned = list(derived.get("attuned_refs") or [])
         previous_slots = derived.get("attunement_slots")
         previous_pending = list(derived.get("attunement_pending") or [])
+        previous_carrying = derived.get("carrying")
         mirror_ac = sheet.get("armor_class")
         mirror_attunement = sheet.get("attunement")
         projected_attunement = {
@@ -931,6 +944,7 @@ class Dnd2024CharacterStateReconciler:
             and previous_attuned == attuned
             and previous_slots == slots
             and previous_pending == pending
+            and previous_carrying == carrying
             and mirror_attunement == projected_attunement
             and canonical_equipment.get("item_state") == previous_item_state
             and not ended_bindings
@@ -974,6 +988,7 @@ class Dnd2024CharacterStateReconciler:
         derived["attuned_refs"] = attuned
         derived["attunement_slots"] = slots
         derived["attunement_pending"] = pending
+        derived["carrying"] = carrying
         sheet["attunement"] = projected_attunement
         # 装备是职业特性生效前提的一部分（武艺要求未穿甲、未持盾、只持 Monk
         # Weapon）。canonical 装备刚变过，用户可见的职业特性/资源投影必须跟着
@@ -1128,6 +1143,23 @@ class Dnd2024CharacterStateReconciler:
         passive_perception = rules["passive_perception"]
         features = Dnd2024ClassFeatureResolver(self.bundle)
         derived = canonical.setdefault("derived", {})
+        carrying = carrying_state(
+            self.bundle,
+            strength=effective.get("str"),
+            size=effective_character_size(canonical),
+            size_steps=SpeciesTraitResolver(self.bundle).carrying_capacity_size_steps(
+                canonical,
+            ),
+            rows=(
+                {
+                    "item_ref": str(entry.get("item_ref") or ""),
+                    "base_item_ref": entry.get("base_item_ref"),
+                    "qty": 1,
+                }
+                for entry in items
+            ),
+            coins_gp=(canonical.get("equipment") or {}).get("coins_gp"),
+        )
         base_speed = _resolve_base_speed(canonical, derived, self.bundle)
         speed = (
             derive_speed(
@@ -1195,6 +1227,7 @@ class Dnd2024CharacterStateReconciler:
             and derived.get("attuned_refs") == attuned
             and derived.get("attunement_slots") == slots
             and derived.get("attunement_pending") == pending
+            and derived.get("carrying") == carrying
             and equipment.get("item_state") == previous_item_state
             and not species_changed
         ):
@@ -1226,6 +1259,7 @@ class Dnd2024CharacterStateReconciler:
         derived["attuned_refs"] = attuned
         derived["attunement_slots"] = slots
         derived["attunement_pending"] = pending
+        derived["carrying"] = carrying
         return {
             "item_refs": item_refs,
             "items": items,
