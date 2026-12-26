@@ -16,6 +16,9 @@
     background: "Background"
     level: "Level"
     subclass: "Subclass"
+    carrying: "Carrying capacity"
+    carrying_value: "%{carried} / %{capacity} lb"
+    carrying_unknown: "%{count} carried item(s) have no listed weight; the total counts known weights only"
   spell:
     cantrip: "Cantrip"
     level: "Level %{n}"

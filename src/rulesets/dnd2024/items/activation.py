@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from collections.abc import Collection, Iterable, Mapping
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from .errors import ItemActivationError
@@ -408,6 +410,38 @@ def validate_weapon_form_declaration(
             raise ItemActivationError(f"unknown weapon_form: {form!r}")
 
 
+def validate_weight_declaration(item: Mapping[str, Any]) -> None:
+    """Validate optional ``item.weight_lb``: pounds per single unit.
+
+    ``weight_lb`` is the weight of one unit of the stack (one arrow, one
+    sword, one whole pack), never the weight of the quantity an equipment
+    grant happens to hand out.  A non-negative finite number with at most six
+    decimal places is legal; ``0`` is an explicit weightless item.  Absence
+    means unknown, not zero.  Shape errors are refused for every bundle; an
+    enchantment layer may not declare its own weight because it inherits the
+    base item's weight.
+    """
+
+    value = item.get("weight_lb") if "weight_lb" in item else None
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ItemActivationError(
+            "weight_lb must be a non-negative number with at most 6 decimal places"
+        )
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ItemActivationError("weight_lb must be a finite number")
+    try:
+        amount = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ItemActivationError("weight_lb must be a decimal number") from exc
+    if amount < 0:
+        raise ItemActivationError("weight_lb must not be negative")
+    exponent = amount.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -6:
+        raise ItemActivationError("weight_lb must have at most 6 decimal places")
+
+
 def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
     """``item.ac_bonus`` 只对"本身有 AC 概念"的物品类型合法。
 
@@ -651,6 +685,7 @@ def validate_item_declarations(bundle: Any) -> None:
         validate_weapon_riders_declaration(item, condition_ids=condition_ids)
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
+        validate_weight_declaration(item)
         validate_enchantment_layer_declaration(item)
         validate_permanent_effect_declaration(item)
         validate_srd_scope_declaration(item)

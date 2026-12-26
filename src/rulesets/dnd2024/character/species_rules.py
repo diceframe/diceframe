@@ -173,6 +173,7 @@ EFFECT_FIELDS: dict[str, frozenset[str]] = {
     "tremorsense": frozenset({"range_ft", "minutes"}),
     "creature_space_passage": frozenset(),
     "creature_obscurement": frozenset(),
+    "carrying_capacity": frozenset({"size_steps"}),
 }
 EFFECT_KINDS = frozenset(EFFECT_FIELDS)
 
@@ -454,6 +455,9 @@ def _validate_effect(
             raise _error(species_id, f"{label}.range_ft must be a positive integer")
         if not _is_positive_int(effect.get("minutes")):
             raise _error(species_id, f"{label}.minutes must be a positive integer")
+    elif kind == "carrying_capacity":
+        if not _is_positive_int(effect.get("size_steps")):
+            raise _error(species_id, f"{label}.size_steps must be a positive integer")
 
 
 def _when_choice_key(rule: Mapping[str, Any]) -> tuple[str, str]:
@@ -1188,6 +1192,18 @@ class SpeciesTraitResolver:
             if self._effects(rule, kind):
                 return str(rule.get("source_ref") or "")
         return ""
+
+    def carrying_capacity_size_steps(
+        self, character: Mapping[str, Any] | None,
+    ) -> int:
+        """Size steps carrying capacity counts as larger; 0 when none."""
+
+        return sum(
+            effect["size_steps"]
+            for rule in self.active_rules(character)
+            for effect in self._effects(rule, "carrying_capacity")
+            if _is_positive_int(effect.get("size_steps"))
+        )
 
     def rest_awareness_source(self, character: Mapping[str, Any] | None) -> str:
         """Source ref of an active ``rest_awareness`` rule, or ``""``.

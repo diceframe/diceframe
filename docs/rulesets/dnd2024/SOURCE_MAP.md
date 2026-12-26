@@ -19,7 +19,7 @@
 | 技能 | 18 | p9 | canonical 技能与对应属性 |
 | 标准语言 | 19 个语言实体 | p20 | 包含通用语与怪物/异界语言条目 |
 | 职业 | 12 | p28、31、36、41、47、49、53、57、61、64、70、77 | 一级核心特质、熟练、生命骰、装备和建议属性 |
-| 物种 | 9 | p84–86 | Dragonborn、Dwarf、Elf、Gnome、Goliath、Halfling、Human、Orc、Tiefling；合计 33 条特性行（29 个唯一 id），`locales/{zh-CN,en}/species/<id>.json` 的 `labels`/`descriptions` 覆盖全部特性名称与原创简介；`species[].trait_rules[]` 声明 31 条 deterministic / 2 条 guided（见下文“物种特性自动化边界”） |
+| 物种 | 9 | p84–86 | Dragonborn、Dwarf、Elf、Gnome、Goliath、Halfling、Human、Orc、Tiefling；合计 33 条特性行（29 个唯一 id），`locales/{zh-CN,en}/species/<id>.json` 的 `labels`/`descriptions` 覆盖全部特性名称与原创简介；`species[].trait_rules[]` 声明 32 条 deterministic / 1 条 guided（见下文“物种特性自动化边界”） |
 | 背景 | 4 | p83 | Acolyte、Criminal、Sage、Soldier |
 | 专长 | 21 | p87–88 | 起源 7、战斗风格 4、通用 3、史诗恩惠 7；每项在 `locales/{zh-CN,en}/feats/<id>.json` 有一句原创摘要（21/21） |
 | Magic Initiate 牧师选项 | 7 戏法、15 个 1 环法术 | p38 | 作为专长的受约束选择表保存 |
@@ -46,20 +46,21 @@
 ## 物种特性自动化边界
 
 - 规则来源：SRD 5.2.1 p84–86 的 33 条特性行（29 个唯一 id）。`species[].trait_rules[]` 是本快照新增的 canonical 可选声明字段（可为空数组或缺省）；每个规则行以 `source_ref = species:<species_id>:<rule_id>` 稳定寻址，等级门槛按角色总等级比较，选项条件读取既有 `species_choice_answers`，不新增玩家选择字段。
-- 终态计数：31 条 deterministic / 2 条 guided；物种实体等级取自身所有特性的最低档，因此龙裔、精灵、人类、兽人、提夫林、半身人、矮人为 deterministic，侏儒、歌利亚为 guided。该计数与 `docs/rulesets/dnd2024/AUTOMATION_COVERAGE.md` 和 `content/species/*.json` 一致。
-- deterministic 分布（按物种）：Dragonborn 5/5、Dwarf 4/4、Elf 5/5、Gnome 2/3、Goliath 2/3、Halfling 4/4、Human 3/3、Orc 3/3、Tiefling 3/3。
-- 2 条 guided 的剩余子句与后续依赖：
+- 终态计数：32 条 deterministic / 1 条 guided；物种实体等级取自身所有特性的最低档，因此龙裔、精灵、人类、兽人、提夫林、半身人、矮人、歌利亚为 deterministic，侏儒为 guided。该计数与 `docs/rulesets/dnd2024/AUTOMATION_COVERAGE.md` 和 `content/species/*.json` 一致。
+- deterministic 分布（按物种）：Dragonborn 5/5、Dwarf 4/4、Elf 5/5、Gnome 2/3、Goliath 3/3、Halfling 4/4、Human 3/3、Orc 3/3、Tiefling 3/3。
+- 1 条 guided 的剩余子句与后续依赖：
 
 | 特性（物种） | 已生效部分 | 剩余子句与真实阻塞点 | 所属后续线 |
 | --- | --- | --- | --- |
 | `gnomish_lineage`（侏儒） | 森林侏儒 `minor_illusion` / `speak_with_animals` 的戏法与常备法术授予、施法属性选择 | 岩侏儒修复术/魔法伎俩造物：10 分钟施法造出 AC 5、1 HP 发条装置，最多 3 个、8 小时解体、附赠动作触碰激活并复现选定效果；无造物/临时物件实体、生命周期与他者激活 | 造物/临时物件子系统 |
-| `powerful_build`（歌利亚） | 结束受擒状态的属性检定优势 | 计算载重时视为大一级体型；引擎无载重/负重规则与消费者 | 载重/负重子系统 |
 
+- 歌利亚身强力壮（`powerful_build`，deterministic）：`trait_rules` 同时声明 `check_advantage`（结束受擒状态 STR/DEX 检定优势，行为未改）与 `carrying_capacity`（`size_steps: 1`）。`SpeciesTraitResolver.carrying_capacity_size_steps` 只汇总激活规则的 `size_steps`，不按物种/特性名分支；`size_steps` 只放大 `carrying_capacity_lb`（实际体型上移一档并封顶 Gargantuan：中等 STR 16 → 480，`large_form` 生效为大型后 → 960），`push_drag_lift_lb` 仍按实际体型（中等 STR 16 → 480，大型 → 960）。
+- 载重系统（SRD 5.2.1 Carrying Capacity，p188）：`content/items/*.json` 可选 `weight_lb` 是单个单位重量（非整组/整包显式总重），形状校验拒绝布尔、字符串、负数、NaN/Inf、超过 6 位小数与数组/对象，缺失或 `null` 表示未知；附魔层不得声明 `weight_lb`（`BASE_OWNED_FIELDS`），`resolve_item` 合并时继承基础物品重量。SRD 5.2.1 装备表抄录：115 个普通物品中 112 个有重量（`arrows` 1 磅/20 支 = 0.05、`bolts` 1.5 磅/20 支 = 0.075、`dart` 0.25、四个 book 条目按 Book 5 磅、`entertainer_pack` 58.5、`parchment`/`sling`/`gaming_set` 等 `—` 记 0），`artisans_tools`、`musical_instrument`、`holy_symbol` 因 SRD 标 Varies 且未限定形态保持未知，执行报告单列；50 个起始装备引用中 47 个有重量，3 个泛型引用出现在对应起始包角色的 `unknown_weight_item_refs`；魔法物品仅 `potion_of_healing` 有 SRD 装备表明确重量（0.5 磅），其余魔法物品/附魔层由 base 继承或在 SRD 无重量时保持未知。`character/carrying.py` 为纯函数：`carried_weight_lb`（`Decimal(str)` 累加，单位重 × qty + `coins_gp / 50`，qty ≤ 0 跳过，非法/缺失重量记入排序去重的 `unknown_weight_item_refs` 且不计入重量）、`carrying_capacity_lb(strength, size, size_steps)` 与 `push_drag_lift_lb(strength, size)`（未知体型/非法力量返回 0 fail closed）。`carrying_state` 输出 `derived.carrying = {carried_weight_lb, carrying_capacity_lb, push_drag_lift_lb, remaining_lb, over_capacity, unknown_weight_item_refs}`（数值 half-up 至 2 位小数、整数不带 `.0`，`remaining_lb` 可为负，`over_capacity` 用未舍入精确值比较）。刷新路径：建卡 `derive`（按 `item_grants` 与两类起始包 `coins_gp`）、live `reconcile` 与 canonical-only `reconcile_canonical`（统一 `owned_item_instances`，实际有效体型取 `effective_character_size`，含 `large_form` 的 `long_effect` 覆盖，并纳入幂等短路比较）、GM 属性/金币调整（`_apply_gm_adjustment`）。工作台角色卡 `sheet._equipment_section` 在物品条目后追加 `equipment:carrying`（`authoring` 双语 `entry.carrying`/`entry.carrying_value`/`entry.carrying_unknown`，旧卡缺 `derived.carrying` 时即时计算、不回写 canonical）。不新增 canonical 顶层字段、不升 `schema_version`；超载只是派生展示，不修改速度、不施加条件/资源惩罚，拖拽/抬起/推动超过载重上限时 Speed 至多 5 尺的规则仍留 GM 现场裁定；容器/车辆/存放地点与 2014 式负重分级不在本模型内。
 - 精灵出神（`trance`，deterministic）：`rest_duration` 声明 4 小时长休；`rest_awareness` 声明出神角色在长休中保持意识；主持人依据角色是否察觉开战决定突袭；`magic_sleep_immunity` 阻断任何条件项带 `meta.magic_sleep: true` 的 `condition.applied`（落 `condition.blocked`，`reason: immune`、`blocked_by: species:elf:trance`）。2024 `Sleep` 法术的失能与二次昏迷条件均带该标记；后续睡眠类法术/特性在自身条件项写同一标记即可被同一规则覆盖，普通昏迷不受影响。
 - 矮人石中精妙（`stonecunning`，deterministic）：`trait_rules` 声明 `tremorsense` 效果（60 尺 / 10 分钟，附赠动作，次数=熟练加值、长休恢复）；激活前由 GM 通过 `combat.set_surface`（或 AI 工具 `set_surface`）现场确认目标表面接触为 `stone`（位于或触碰石质地面/墙/天花板），未确认或 `air`/`other` 一律拒绝。激活后写入 `long_effects["species:dwarf:stonecunning"]`（世界时钟 +10 分钟），角色视图 `senses` 多出 `{"code": "tremorsense", "range_ft": 60, "source": "species:dwarf:stonecunning"}`：它是非视觉感官声明——`obscurement` 视觉梯只用 darkvision/blindsight/truesight/devils_sight，`invisible.attack_modes.negated_by` 也不含 `tremorsense`，所以隐形攻击优劣势与视觉遮蔽一律不变。定位只做隐私投影/提示：内部演员视图 `view["tremorsense_targets"]` 与对外权威视图 `combat["private_senses"]["tremorsense_targets"]`（仅向震颤感知持有者本人及 GM 暴露，不进入公共 `combat["actors"]`）列出 GM 同样确认为 `stone`、位于已放置位置且 60 尺内的其他存活玩家/敌人（含隐形；观察者昏迷或阵亡返回空，目标已阵亡不列入）；两端的表面声明在同一场战斗内有效（`combat["surfaces"]`，仅向 GM 投影、随战斗结束清空、不落角色卡），GM 需在生物离开石面或进入空中时更新声明；任一端没有位置或未声明石面均 fail closed 不列入。定位事实不进入目标选择、隐匿判定或攻击修正。
 - 通用生物空间规则与半身人（deterministic）：`movement_space` 为移动门（`spatial.check_move`）、移动价（`terrain.move_cost_ft`）与可达投影（`terrain.reachable_cells`）提供同一套占格/穿越/困难地形判定。2024 规则：可穿过盟友、带 Incapacitated 的生物、Tiny 生物、或与自身相差至少两级的生物；他人空间为非 Tiny/非盟友的困难地形（与泥地不叠，按 `difficult_terrain_immune` 豁免）；不能停在他人空间（`GRID_MOVE_CELL_OCCUPIED`），不可穿过的途中占格报 `GRID_MOVE_BLOCKED_BY_CREATURE`；可达投影按一次直线移动计算（绕墙/绕生物需分开移动），与门禁及事件价格同源；1×1 以外的移动者按整块底座逐步展开（只计入新进入的格子），阻挡与困难地形计价都覆盖底座扫过的格子；阵亡/击败（`dead`/`defeated` 或敌人 0 HP）不再阻挡，隐形生物不作为天生善匿的遮蔽物。半身人灵巧（`creature_space_passage`）把可穿行范围扩到任意更大生物（仍付困难地形、仍不可停）；天生善匿（`creature_obscurement`）让躲藏前置在仅被至少大一级生物挡住（敌人锚点到角色锚点直线穿过其占格）时可用，且只跳过被该生物遮挡的敌人视线（视线段须正长度穿过占格，仅擦过格角不算），不改 `visible_cells`/掩护/攻击与法术视线。回合结束时与另一生物同格而倒地的条款在现有移动链无落点（自愿移动禁止停入、强制/传送选格避开占格），未单独建模。已知边界：借机攻击窗口沿用起点/终点距离判定（仅起点 ≤5 尺且终点 >5 尺才触发），直线路径途中穿过敌人但不从相邻位置出发的走位不会触发借机攻击。
 - 持久化与兼容：新增 canonical 可选字段仅两处（均可缺省、不升 `schema_version`）——`resources.species.<resource_id>`（`{current, maximum, source_ref}`，首次同步建满，成长/短休/长休按 `uses.recovery` 维护）与 `spellcasting.species_cantrips`（`rule_id -> "spell:<id>"`，仅高等精灵长休替换法师戏法）；非法引用 fail closed，旧档缺字段按空/默认读取。
-- 英雄激励不是物种特性条目（不改变 33/31/2 计数）：状态沿用既有 `heroic_inspiration`，新增 `dnd2024.heroic_inspiration.spent` 核销事件与可选 `heroic_inspiration_transfer` 溢出转赠决策，只服务玩家角色的 D20 检定窗口。
+- 英雄激励不是物种特性条目（不改变 33/32/1 计数）：状态沿用既有 `heroic_inspiration`，新增 `dnd2024.heroic_inspiration.spent` 核销事件与可选 `heroic_inspiration_transfer` 溢出转赠决策，只服务玩家角色的 D20 检定窗口。
 
 ## 战斗来源与原创预设
 

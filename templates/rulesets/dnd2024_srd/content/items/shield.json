@@ -6,5 +6,6 @@
   "automation_level": "deterministic",
   "rarity": "none",
   "item_type": "shield",
-  "ac_bonus": 2
+  "ac_bonus": 2,
+  "weight_lb": 6
 }

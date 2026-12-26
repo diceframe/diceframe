@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "species",
   "creature_type": "humanoid",
-  "automation_level": "guided",
+  "automation_level": "deterministic",
   "id": "goliath",
   "size_options": [
     "medium"
@@ -37,7 +37,7 @@
     {
       "id": "powerful_build",
       "source_ref": "srd-5.2.1:p85-86:goliath",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     }
   ],
   "trait_rules": [
@@ -53,6 +53,10 @@
             "dex"
           ],
           "purpose": "end_grapple"
+        },
+        {
+          "kind": "carrying_capacity",
+          "size_steps": 1
         }
       ]
     },

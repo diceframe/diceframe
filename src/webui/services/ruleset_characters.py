@@ -7,7 +7,7 @@ the legacy projection through the selected runtime before persisting once.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -611,6 +611,45 @@ def _parse_int_bound(raw: Any, field: str, lo: int, hi: int) -> int:
     return val
 
 
+def _refresh_derived_carrying(
+    runtime: Any, canonical: dict[str, Any], payload: Mapping[str, Any],
+) -> None:
+    """Recompute ``derived.carrying`` after a GM adjustment (Strength/gold).
+
+    Bounded to runtimes that can load the bundle; the adjustment flow itself
+    stays generic so test doubles without a ruleset bundle keep working.
+    """
+
+    derived = canonical.get("derived")
+    if not isinstance(derived, dict):
+        return
+    load_bundle = getattr(runtime, "load_bundle", None)
+    if not callable(load_bundle):
+        return
+    from src.rulesets.dnd2024.character.carrying import carrying_state
+    from src.rulesets.dnd2024.character.item_targets import owned_item_instances
+    from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
+    from src.rulesets.dnd2024.features.resources import effective_character_size
+
+    bundle = load_bundle(str(canonical.get("locale") or ""))
+    abilities = canonical.get("abilities")
+    equipment = canonical.get("equipment")
+    derived["carrying"] = carrying_state(
+        bundle,
+        strength=(
+            abilities.get("str") if isinstance(abilities, Mapping) else None
+        ),
+        size=effective_character_size(canonical),
+        size_steps=SpeciesTraitResolver(bundle).carrying_capacity_size_steps(
+            canonical,
+        ),
+        rows=owned_item_instances(payload, canonical),
+        coins_gp=(
+            equipment.get("coins_gp") if isinstance(equipment, Mapping) else None
+        ),
+    )
+
+
 def _apply_gm_adjustment(
     runtime: Any,
     current: dict[str, Any],
@@ -722,6 +761,7 @@ def _apply_gm_adjustment(
                         profs["saving_throws"][ab_k] = int(profs["saving_throws"][ab_k]) + delta_v
             summary["abilities"] = changed_abilities
 
+    _refresh_derived_carrying(runtime, canonical, current)
     try:
         projected = runtime.project_legacy_character(canonical)
     except (TypeError, ValueError) as exc:

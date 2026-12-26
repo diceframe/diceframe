@@ -10,5 +10,6 @@
   "strength_minimum": 13,
   "stealth_disadvantage": true,
   "ac_base": 16,
-  "use_dex": false
+  "use_dex": false,
+  "weight_lb": 55
 }
