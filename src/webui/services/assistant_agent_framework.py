@@ -582,6 +582,7 @@ class DiceFrameModel(Model):
                  drain_steering: Callable[[], list[str]] | None = None,
                  stream_state: dict[str, Any] | None = None):
         super().__init__()
+        self.task_checkpoint: dict | None = None
         self.client = client
         self.fold_client = fold_client
         self.emit = emit
@@ -706,8 +707,10 @@ class DiceFrameModel(Model):
         # 工具往返变长后，任务 payload 会被压到历史头部，部分模型只盯着
         # 尾部的工具返回、声称「没看到请求」（creator 实测翻车点）。把最新
         # 用户指令重新钉在每次请求的末尾，随历史增长始终可见。
-        latest = _latest_user_request(dumped)
+        checkpoint = self.task_checkpoint
+        latest = checkpoint["goal"][:500] if checkpoint else _latest_user_request(dumped)
         user_message = json.dumps({'agent_history': history, **(
+            {'task_checkpoint': checkpoint} if checkpoint else {}), **(
             {'latest_user_request': latest} if latest else {}), **(
             {'folded_history': self.folded_history} if self.folded_history else {}), **(
             {'queued_user_followups': list(self._applied_steering)} if self._applied_steering else {})}, ensure_ascii=False)
@@ -716,6 +719,13 @@ class DiceFrameModel(Model):
             folded_history=self.folded_history,
             steering_messages=self._applied_steering,
         )
+        if checkpoint:
+            # Outside the compacted history, before newer steering and tool observations.
+            prefix = json.dumps({"task_checkpoint": checkpoint}, ensure_ascii=False)
+            if native_messages and native_messages[0]["role"] == "user":
+                native_messages[0]["content"] = prefix + "\n\n" + native_messages[0]["content"]
+            else:
+                native_messages.insert(0, {"role": "user", "content": prefix})
         if usage_logger.isEnabledFor(logging.INFO):
             project_observations = [part.get('content') for message in history for part in message.get('parts', [])
                                     if part.get('part_kind') == 'tool-return'
@@ -841,6 +851,8 @@ async def execute_agent(client, tools, instructions: str, payload: dict, emit: C
                            on_omitted_ranges=on_omitted_ranges,
                            drain_steering=drain_steering,
                            stream_state=stream_state)
+    payload = dict(payload)
+    model.task_checkpoint = payload.pop("task_checkpoint", None)
     agent = Agent(model,
         output_type=[FinalAnswer, str, DeferredToolRequests], tools=tools,
         instructions=instructions, retries=3, name="DF Agent")

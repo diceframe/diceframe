@@ -155,7 +155,7 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
-  async function sendPrompt(overrideText?: string) {
+  async function sendPrompt(overrideText?: string, continuing = false) {
     const txt = (overrideText ?? draft.value).trim()
     if (!txt) return
     if (sending.value) {
@@ -215,7 +215,7 @@ export function useAgentChat(options: AgentChatOptions) {
           onReset: () => { queue.resetPending(); replyMsg.content = '' },
           onAgentEvent: (ev, payload) => { applyAgentEvent(eventContext(th, replyMsg), ev, payload); void options.scrollBottom() },
         },
-        { signal: ac.signal, sessionId: th.sessionId, context: agentContext.value },
+        { signal: ac.signal, sessionId: th.sessionId, context: continuing ? { ...agentContext.value, task_action: 'continue' } : agentContext.value },
       )
       queue.closeInput()
       await displayComplete
@@ -256,7 +256,7 @@ export function useAgentChat(options: AgentChatOptions) {
 
   async function continueBudgetedTask() {
     if (sending.value || actionBusy.value) return
-    await sendPrompt(t('agentContinueTaskPrompt'))
+    await sendPrompt(t('agentContinueTaskPrompt'), true)
   }
 
   async function stopGeneration() {

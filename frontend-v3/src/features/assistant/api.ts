@@ -12,6 +12,7 @@ export interface AgentContextPayload {
   adventure_id?: string
   book_id?: string
   project_id?: string
+  task_action?: 'continue'
 }
 
 export type AgentAuthorizationMode = 'suggest' | 'routine' | 'task'
