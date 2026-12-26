@@ -19,6 +19,7 @@ from ..items.weapon_riders import (
     rider_damage_type,
     rider_matches_target,
     rider_save_effect_item,
+    rider_save_world_minutes,
 )
 from .effect_items import (
     ORDER_WEAPON_RIDER,
@@ -26,6 +27,7 @@ from .effect_items import (
     declared_condition_codes,
     render_effect,
 )
+from .primitives import attack_kind_matches, rider_attack_kind
 
 
 class CombatWeaponRiderMixin:
@@ -49,21 +51,49 @@ class CombatWeaponRiderMixin:
             self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
             condition_id: str,
         ) -> dict[str, str] | None: ...
+        def _distance(
+            self, combat: dict[str, Any], first: str, second: str,
+        ) -> int: ...
+        def _expires_after(
+            self, combat: dict[str, Any], item: dict[str, Any],
+            target_id: str, attacker_id: str,
+        ) -> int | None: ...
+        def _logical_minutes(self, instance: Any) -> int: ...
 
     def _weapon_rider_declarations(
         self, actor: dict[str, Any], weapon: dict[str, Any],
         target: dict[str, Any], check: dict[str, Any], *,
-        damage_type: str,
+        damage_type: str, combat: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-        """Item rider rows for this hit as (hit rows, crit rows, save rows)."""
+        """Item rider rows for this hit as (hit rows, crit rows, save rows).
+
+        ``combat`` is only needed for the positional attack form (thrown at
+        range vs in hand).  Missing combat reads as the in-hand form, the same
+        fail-closed answer ``rider_attack_kind`` gives for an unknown distance.
+        """
 
         actor_id = str(actor.get("actor_id") or "")
+        target_id = str(target.get("actor_id") or "")
         target_kind = str(target.get("creature_type") or "").lower()
+        distance = (
+            self._distance(combat, actor_id, target_id)
+            if combat is not None and target_id else None
+        )
+        attack_kind = rider_attack_kind(weapon, distance)
+        pact_weapon = bool(weapon.get("pact_weapon"))
         hit_rows: list[dict[str, Any]] = []
         crit_rows: list[dict[str, Any]] = []
         save_rows: list[dict[str, Any]] = []
         for item_ref, row in item_weapon_riders(actor.get("worn"), weapon):
             if not rider_matches_target(row, target_kind):
+                continue
+            declared_kinds = row.get("attack_kinds")
+            if isinstance(declared_kinds, list) and not attack_kind_matches(
+                {str(value) for value in declared_kinds}, attack_kind,
+                pact_weapon=pact_weapon,
+            ):
+                # 形态限定（如“远程攻击命中”）：与特性命中附伤同一判据，
+                # 投掷武器在近战距离出手时是 `melee_weapon`，不触发。
                 continue
             trigger = str(row.get("on") or "")
             dice = str(row.get("dice") or "")
@@ -81,15 +111,15 @@ class CombatWeaponRiderMixin:
                 })
                 save = row.get("save")
                 if isinstance(save, Mapping):
-                    save_rows.append({
-                        "owner": item_ref,
-                        "save": {
-                            "ability": str(save.get("ability") or ""),
-                            "dc": int(save.get("dc") or 0),
-                            "condition": str(save.get("condition") or ""),
-                            "duration": str(save.get("duration") or ""),
-                        },
-                    })
+                    carried: dict[str, Any] = {
+                        "ability": str(save.get("ability") or ""),
+                        "dc": int(save.get("dc") or 0),
+                        "condition": str(save.get("condition") or ""),
+                        "duration": str(save.get("duration") or ""),
+                    }
+                    if save.get("repeat_save"):
+                        carried["repeat_save"] = str(save["repeat_save"])
+                    save_rows.append({"owner": item_ref, "save": carried})
             elif trigger == "crit":
                 # 原文是 "roll a 20 on the d20"：只看掷出的自然 20，不跟
                 # crit_threshold / 麻痹自动重击走。
@@ -160,6 +190,15 @@ class CombatWeaponRiderMixin:
             if not isinstance(save, Mapping):
                 continue
             effect = rider_save_effect_item(save)
+            minutes = rider_save_world_minutes(save)
+            extra: tuple[tuple[str, Any], ...] = ()
+            if minutes > 0:
+                # 1 小时是印出来的世界时钟期限：战斗回合不推进世界钟，到期由
+                # 世界时钟清扫（与法术的 1 小时 buff 同一个 `expires_at_minute`）。
+                extra = ((
+                    "expires_at_minute",
+                    self._logical_minutes(instance) + minutes,
+                ),)
             check = self._saving_throw_check(
                 instance, combat, target, target_id,
                 str(save.get("ability") or ""), int(save.get("dc") or 0),
@@ -188,8 +227,15 @@ class CombatWeaponRiderMixin:
                     source_rider="weapon_rider",
                     order=ORDER_WEAPON_RIDER,
                     feature_id=str(row.get("owner") or ""),
+                    # 重复豁免的 DC 快照由 EffectSource 带给渲染器；没有
+                    # repeat_save 的条目渲染器不写这个键，旧事件形状不变。
+                    save_dc=int(save.get("dc") or 0) or None,
+                    extra=extra,
                 ),
                 target_id=target_id,
                 source_actor_id=attacker_id,
+                expires_after=self._expires_after(
+                    combat, effect, target_id, attacker_id,
+                ),
             ))
         return applied

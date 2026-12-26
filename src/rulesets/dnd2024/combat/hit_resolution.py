@@ -456,6 +456,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         item_hit_riders, item_crit_riders, item_save_rows = (
             self._weapon_rider_declarations(
                 actor, weapon, target, check, damage_type=damage_type,
+                combat=combat,
             )
         )
         if item_hit_riders:

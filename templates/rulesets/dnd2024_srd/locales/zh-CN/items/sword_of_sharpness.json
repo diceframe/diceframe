@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "sword_of_sharpness"
+  },
+  "fields": {
+    "name": "锐锋剑",
+    "guided_choice": "玩家：手工处理对物件取满武器伤害骰，以及掷出自然 20 时增加 1 级力竭",
+    "description": "锐锋剑：魔法武器；以它攻击物件并命中时，对该目标取满武器伤害骰，需手工处理；以它攻击生物且攻击检定的 d20 掷出 20 时，目标额外受到 14 点挥砍伤害并增加 1 级力竭，需手工处理；需同调。"
+  }
+}

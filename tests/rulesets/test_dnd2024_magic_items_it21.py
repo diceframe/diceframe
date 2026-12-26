@@ -5,7 +5,8 @@
   余下语言、游说优势、黑暗视觉、毒素抗性与中毒豁免优势由玩家手工处理；
 - ``dwarven_thrower``：以 ``base_weapon: warhammer`` 继承武器档案并补投掷
   20/60 尺，持握 +3 攻击/伤害走 ``this_weapon``，同调前置为「矮人或已同调
-  矮人腰带者」；远程命中额外力场伤害与回手仍为 guided。
+  矮人腰带者」；远程命中额外力场伤害与回手起初为 guided（IT-23 起远程
+  额外力场伤害改为自动，guided_choice 只剩回手）。
 
 用例覆盖：原始数据与双语 locale、计数分层与武器目录、档案继承与投掷射程、
 `ability_bonus` 加载期形状校验/聚合/战斗与派生视图、同调前置的物种或腰带
@@ -66,8 +67,7 @@ _BELT_GUIDED = (
     "Poison Resistance, Poisoned save Advantage) by hand"
 )
 _THROWER_GUIDED = (
-    "player: apply the extra 1d8 Force damage (2d8 against Giants) on "
-    "ranged hits and the return to hand by hand"
+    "player: track the return to hand after the attack by hand"
 )
 
 #: 完整 worn payload 键序（第 17 键 ``ability_bonus`` 落在 ``set_ability`` 后）。
@@ -167,6 +167,22 @@ def test_dwarven_pair_raw_items_declare_expected_fields() -> None:
             {"mode": "attack_bonus", "value": 3, "applies_to": "this_weapon"},
             {"mode": "damage_bonus", "value": 3, "applies_to": "this_weapon"},
         ],
+        "weapon_riders": [
+            {
+                "on": "hit",
+                "dice": "1d8",
+                "damage_type": "force",
+                "attack_kinds": ["ranged_weapon"],
+                "except_creature_types": ["giant"],
+            },
+            {
+                "on": "hit",
+                "dice": "2d8",
+                "damage_type": "force",
+                "attack_kinds": ["ranged_weapon"],
+                "vs_creature_types": ["giant"],
+            },
+        ],
         "rarity": "very_rare",
         "requires_attunement": True,
         "attunement_requirement": {
@@ -188,14 +204,14 @@ def test_dwarven_pair_lands_as_two_guided_magic_items(runtime, bundle) -> None:
         tier = item["automation_level"]
         tiers[tier] = tiers.get(tier, 0) + 1
 
-    assert len(items) == 358
-    assert len(magic) == 243
-    assert tiers == {"deterministic": 153, "guided": 101, "reference": 104}
+    assert len(items) == 361
+    assert len(magic) == 246
+    assert tiers == {"deterministic": 154, "guided": 103, "reference": 104}
     scoped = [
         item for item in items
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(scoped) == 243
+    assert len(scoped) == 246
     covered = {
         int(item["srd_scope"].rsplit(":", 1)[1])
         for item in items
@@ -204,7 +220,7 @@ def test_dwarven_pair_lands_as_two_guided_magic_items(runtime, bundle) -> None:
     assert {20, 67} <= covered
 
     catalog = Dnd2024CombatCatalog.from_bundle(bundle)
-    assert len(catalog.weapons) == 64
+    assert len(catalog.weapons) == 67
     assert "dwarven_thrower" in catalog.weapons
 
 
@@ -685,9 +701,18 @@ def test_dwarven_thrower_attack_adds_plus_three_and_uses_thrown_range(
     assert engine.attack_range_disadvantage(profile, 25) is True
 
     resolved = _attack_events(
-        engine, instance, THROWER, SequenceRng([15, 4]),
+        engine, instance, THROWER, SequenceRng([15, 4, 5]),
     )
     assert _hit_check(resolved)["modifier"] == 9  # 力量 +4、熟练 +2、武器 +3
     hit = _hp_event(resolved)
     assert hit["amount"] == 11  # 1d8(4) + 力量 4 + 武器 3
     assert hit["damage_type"] == "bludgeoning"
+    # IT-23 起远程命中的额外 1d8 力场伤害自动结算。
+    riders = [
+        event for event in resolved["event_batch"]["events"]
+        if event["type"] == "resource.changed"
+        and event.get("feature_id") == "weapon_rider"
+    ]
+    assert len(riders) == 1
+    assert riders[0]["amount"] == 5
+    assert riders[0]["damage_type"] == "force"

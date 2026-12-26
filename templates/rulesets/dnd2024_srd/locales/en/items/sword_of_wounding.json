@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "sword_of_wounding"
+  },
+  "fields": {
+    "name": "Sword of Wounding",
+    "description": "Sword of Wounding: magic weapon; when you hit a creature with an attack using it, the target takes an extra 2d6 Necrotic damage and must succeed on a DC 15 Constitution saving throw or be unable to regain Hit Points for 1 hour; the target repeats the save at the end of each of its turns, ending the effect on itself on a success; requires attunement."
+  }
+}
