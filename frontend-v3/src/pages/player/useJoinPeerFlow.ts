@@ -14,14 +14,27 @@ export interface UseJoinPeerFlowOptions {
   loadRoom: () => Promise<void>
 }
 
+const GUEST_SLOW_HINT_MS = 15_000
+
 export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
   const peerSession = usePeerSessionStore()
   const peerRestoring = ref(false)
+  const peerSlowHint = ref(false)
   let stopPeerWatch: WatchStopHandle | null = null
+  let slowTimer: ReturnType<typeof globalThis.setTimeout> | null = null
+
+  function clearSlowTimer() {
+    if (slowTimer !== null) {
+      globalThis.clearTimeout(slowTimer)
+      slowTimer = null
+    }
+    peerSlowHint.value = false
+  }
 
   function stopPeerFlow() {
     stopPeerWatch?.()
     stopPeerWatch = null
+    clearSlowTimer()
   }
 
   async function finalizeConnectedGuest(fallbackGameKey: string) {
@@ -78,6 +91,10 @@ export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
     }
 
     peerRestoring.value = true
+    clearSlowTimer()
+    slowTimer = globalThis.setTimeout(() => {
+      if (peerRestoring.value) peerSlowHint.value = true
+    }, GUEST_SLOW_HINT_MS)
     stopPeerWatch = watch(
       () => peerSession.state,
       async (next) => {
@@ -98,6 +115,7 @@ export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
   return {
     peerSession,
     peerRestoring,
+    peerSlowHint,
     startPeerJoinFlow,
     stopPeerFlow,
   }

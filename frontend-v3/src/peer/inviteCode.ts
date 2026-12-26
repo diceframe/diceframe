@@ -3,6 +3,7 @@ import type { RendezvousRoomResponse } from '@/api/types'
 export const DEFAULT_STUN_URL = 'stun:stun.cloudflare.com:3478'
 export const METERED_STUN_URL = 'stun:stun.relay.metered.ca:80'
 export const NEXTCLOUD_STUN_URL = 'stun:stun.nextcloud.com:443'
+export const MIWIFI_STUN_URL = 'stun:stun.miwifi.com:3478'
 export const MAX_STUN_URLS = 4
 const MAX_INVITE_CODE_LENGTH = 4096
 
@@ -15,14 +16,14 @@ export interface StunPreset {
 }
 
 export const STUN_PRESETS: readonly StunPreset[] = [
+  {
+    id: 'multi',
+    urls: [DEFAULT_STUN_URL, METERED_STUN_URL, NEXTCLOUD_STUN_URL, MIWIFI_STUN_URL],
+    thirdParty: true,
+  },
   { id: 'cloudflare', urls: [DEFAULT_STUN_URL], thirdParty: true },
   { id: 'metered', urls: [METERED_STUN_URL], thirdParty: true },
   { id: 'nextcloud', urls: [NEXTCLOUD_STUN_URL], thirdParty: true },
-  {
-    id: 'multi',
-    urls: [DEFAULT_STUN_URL, METERED_STUN_URL, NEXTCLOUD_STUN_URL],
-    thirdParty: true,
-  },
   { id: 'none', urls: [], thirdParty: false },
   { id: 'custom', urls: [], thirdParty: true },
 ]

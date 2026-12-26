@@ -6834,5 +6834,15 @@
   "recentFriendRoomReconnect": "Переподключиться",
   "recentFriendRoomUpdateLink": "Обновить ссылку",
   "recentFriendRoomsHint": "Сохранено локально для быстрого входа",
-  "recentFriendRoomsTitle": "Недавние комнаты друзей"
+  "recentFriendRoomsTitle": "Недавние комнаты друзей",
+  "directConnectRotateRelays": "Сменить узлы",
+  "directConnectRelaysRotated": "Выбраны новые доступные узлы и созданы свежие коды — отправьте новый код другу",
+  "directConnectProbingRelays": "Поиск самых быстрых доступных узлов…",
+  "directConnectRelayAutoStatus": "Автоматически выбрано {count} быстрых сигнальных узлов (вшиты в приглашения)",
+  "directConnectRelayCustomStatus": "Используется пользовательских сигнальных узлов: {count}",
+  "directConnectAllRelaysUnreachable": "Не удалось подключиться к публичным сигнальным узлам в этой сети. Попробуйте другую группу узлов или перейдите к ручному обмену кодами.",
+  "directConnectRetryNewRelays": "Попробовать другие узлы",
+  "directConnectFallbackManual": "Перейти к ручному обмену",
+  "directConnectGuestSlowHint": "Подключение занимает больше времени, чем обычно. Попросите хоста нажать «Сменить узлы» или используйте ручной обмен кодами / веб-ссылку.",
+  "directConnectRotateConfirm": "Сейчас подключено друзей: {count}. Смена узлов пересоздаст комнату и сделает старые коды недействительными. Продолжить?"
 }

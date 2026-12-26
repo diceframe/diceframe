@@ -6834,5 +6834,15 @@
   "recentFriendRoomReconnect": "再接続",
   "recentFriendRoomUpdateLink": "リンクを更新",
   "recentFriendRoomsHint": "ローカル保存・ワンクリック再接続",
-  "recentFriendRoomsTitle": "最近参加した友人の卓"
+  "recentFriendRoomsTitle": "最近参加した友人の卓",
+  "directConnectRotateRelays": "ノードを切り替え",
+  "directConnectRelaysRotated": "新しい接続可能ノードに切り替え、招待コードを再生成しました。新しいコードをフレンドに送ってください",
+  "directConnectProbingRelays": "最速の接続可能ノードを探索中…",
+  "directConnectRelayAutoStatus": "低遅延のシグナリングノード {count} 件を自動選定しました（招待コードに含まれます）",
+  "directConnectRelayCustomStatus": "カスタムシグナリングノード {count} 件を使用中",
+  "directConnectAllRelaysUnreachable": "現在のネットワークから公開シグナリングノードへ接続できません。別ノードで再試行するか、中継不要の「手動コード交換」をご利用ください。",
+  "directConnectRetryNewRelays": "別ノードで再試行",
+  "directConnectFallbackManual": "手動コード交換へ切替",
+  "directConnectGuestSlowHint": "接続に時間がかかっています。ホストに「ノードを切り替え」で再発行してもらうか、手動コード交換／Web 招待リンクをお試しください。",
+  "directConnectRotateConfirm": "現在 {count} 名が接続中です。ノードを切り替えると新しい直結ルームが作られ旧招待コードは無効になります。続行しますか？"
 }

@@ -6,7 +6,7 @@ export const MANUAL_ANSWER_PREFIX = 'DFM1-A-'
 
 const MAX_HUBLESS_CODE_LENGTH = 8192
 const MAX_MANUAL_CODE_LENGTH = 48 * 1024
-const MAX_RELAYS = 8
+export const MAX_RELAYS = 8
 const MAX_MANUAL_CANDIDATES = 48
 
 export interface HublessPeerInvite {

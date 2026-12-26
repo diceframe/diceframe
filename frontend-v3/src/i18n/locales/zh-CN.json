@@ -6834,5 +6834,15 @@
   "recentFriendRoomReconnect": "一键重连",
   "recentFriendRoomUpdateLink": "更新链接",
   "recentFriendRoomsHint": "仅保存在本机，可一键重连",
-  "recentFriendRoomsTitle": "最近加入的好友房间"
+  "recentFriendRoomsTitle": "最近加入的好友房间",
+  "directConnectRotateRelays": "换一批节点",
+  "directConnectRelaysRotated": "已切换到新一批可用节点并重新生成邀请码，请将新邀请码发给好友",
+  "directConnectProbingRelays": "正在筛选最快可用节点…",
+  "directConnectRelayAutoStatus": "已自动测活并优选 {count} 个低延迟信令节点（邀请码已绑定本批节点）",
+  "directConnectRelayCustomStatus": "已使用 {count} 个自定义信令节点",
+  "directConnectAllRelaysUnreachable": "当前网络无法连通公共信令节点，可点击「换一批节点重试」，或改用「手动交换连接码」免中继直连。",
+  "directConnectRetryNewRelays": "换一批节点重试",
+  "directConnectFallbackManual": "改用手动交换连接码",
+  "directConnectGuestSlowHint": "连接耗时较长：当前信令节点较慢或网络穿透受限，可请房主点击「换一批节点」重新生成邀请码，或改用「手动交换连接码」/ 网页链接。",
+  "directConnectRotateConfirm": "当前已有 {count} 位好友在线。换一批节点会重新建立直连房间并使旧邀请码失效，需要把新邀请码发给好友重连，确定继续吗？"
 }
