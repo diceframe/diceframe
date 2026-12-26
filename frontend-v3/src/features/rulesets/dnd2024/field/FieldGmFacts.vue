@@ -11,7 +11,7 @@ import type {
   RulesetSceneFacts,
 } from './gmFieldContract'
 
-type FactKind = 'ambient_light' | 'light_sources' | 'discovery_dc' | 'special_senses'
+type FactKind = 'ambient_light' | 'light_sources' | 'discovery_dc' | 'special_senses' | 'object_effects' | 'area_effects'
 
 const props = withDefaults(defineProps<{
   sceneFacts?: RulesetSceneFacts | null
@@ -39,6 +39,10 @@ const senseActor = ref('')
 const senseCode = ref('')
 const senseRange = ref<number | string>(30)
 const senseLabel = ref('')
+const effectId = ref('')
+const effectLabel = ref('')
+const effectCode = ref('')
+const effectRadius = ref<number | string>(10)
 const clearKind = ref<FactKind>('ambient_light')
 const clearFactId = ref('')
 const clearReason = ref('')
@@ -46,6 +50,8 @@ const clearReason = ref('')
 const facts = computed(() => props.sceneFacts?.facts || {})
 const lightRows = computed(() => Object.values(facts.value.light_sources || {}))
 const senseRows = computed(() => Object.values(facts.value.special_senses || {}))
+const objectRows = computed(() => Object.values(facts.value.object_effects || {}))
+const areaRows = computed(() => Object.values(facts.value.area_effects || {}))
 const sceneTitle = computed(() => {
   const label = props.sceneFacts?.label || ''
   const id = props.sceneFacts?.scene_id || ''
@@ -57,6 +63,8 @@ const hasFacts = computed(() => Boolean(
   || facts.value.discovery_dc
   || lightRows.value.length
   || senseRows.value.length
+  || objectRows.value.length
+  || areaRows.value.length
 ))
 
 const kindOptions = computed(() => [
@@ -64,6 +72,8 @@ const kindOptions = computed(() => [
   { value: 'light_sources', label: t('fieldGmFactKindLightSources') },
   { value: 'discovery_dc', label: t('fieldGmFactKindDiscoveryDc') },
   { value: 'special_senses', label: t('fieldGmFactKindSpecialSenses') },
+  { value: 'object_effects', label: t('fieldGmFactKindObjectEffects') },
+  { value: 'area_effects', label: t('fieldGmFactKindAreaEffects') },
 ])
 const visibilityOptions = computed(() => [
   { value: 'public', label: t('fieldGmFactPublic') },
@@ -108,6 +118,10 @@ const canSet = computed(() => {
   if (kind.value === 'discovery_dc') {
     return intValue(discoveryDc.value) !== null && Boolean(discoveryReason.value.trim())
   }
+  if (kind.value === 'object_effects' || kind.value === 'area_effects') {
+    if (!effectId.value.trim() || !effectLabel.value.trim() || !effectCode.value.trim()) return false
+    return kind.value === 'object_effects' || intValue(effectRadius.value) !== null
+  }
   return Boolean(senseActor.value)
     && Boolean(senseCode.value.trim())
     && intValue(senseRange.value) !== null
@@ -133,6 +147,15 @@ function submitSet(): void {
       dc: intValue(discoveryDc.value),
       reason: discoveryReason.value.trim(),
       visibility: visibility.value,
+    }
+  } else if (kind.value === 'object_effects' || kind.value === 'area_effects') {
+    fact = {
+      kind: kind.value,
+      id: effectId.value.trim(),
+      label: effectLabel.value.trim(),
+      effect: effectCode.value.trim(),
+      visibility: visibility.value,
+      ...(kind.value === 'area_effects' ? { radius_ft: intValue(effectRadius.value) } : {}),
     }
   } else {
     fact = {
@@ -208,6 +231,20 @@ watch(() => props.actors, rows => {
       >
         {{ t('fieldGmFactKindSpecialSenses') }}: {{ row.actor_id }} · {{ row.code }} · {{ t('fieldGmFactRange') }} {{ row.range_ft }} · {{ visibilityLabel(row.visibility) }}
       </li>
+      <li
+        v-for="row in objectRows"
+        :key="`object-${row.id}`"
+        data-testid="field-gm-fact-object"
+      >
+        {{ t('fieldGmFactKindObjectEffects') }}: {{ row.label || row.id }} · {{ row.effect }} · {{ visibilityLabel(row.visibility) }}
+      </li>
+      <li
+        v-for="row in areaRows"
+        :key="`area-${row.id}`"
+        data-testid="field-gm-fact-area"
+      >
+        {{ t('fieldGmFactKindAreaEffects') }}: {{ row.label || row.id }} · {{ row.effect }} · {{ t('fieldGmFactRadius') }} {{ row.radius_ft }} · {{ visibilityLabel(row.visibility) }}
+      </li>
     </ul>
 
     <div class="space-y-2 border-t border-[var(--border-subtle)] pt-2">
@@ -263,6 +300,29 @@ watch(() => props.actors, rows => {
         <DfField :label="t('fieldGmFactReason')" class="space-y-1">
           <template #default="{ id }">
             <DfInput :id="id" v-model="discoveryReason" class="h-8 text-xs" />
+          </template>
+        </DfField>
+      </div>
+
+      <div v-else-if="kind === 'object_effects' || kind === 'area_effects'" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <DfField :label="t('fieldGmFactId')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" v-model="effectId" :placeholder="t('fieldGmFactIdPlaceholder')" class="h-8 text-xs" />
+          </template>
+        </DfField>
+        <DfField :label="t('fieldGmFactLabel')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" v-model="effectLabel" class="h-8 text-xs" />
+          </template>
+        </DfField>
+        <DfField :label="t('fieldGmFactEffect')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" v-model="effectCode" class="h-8 text-xs" />
+          </template>
+        </DfField>
+        <DfField v-if="kind === 'area_effects'" :label="t('fieldGmFactRadius')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" v-model.number="effectRadius" type="number" class="h-8 text-xs" />
           </template>
         </DfField>
       </div>

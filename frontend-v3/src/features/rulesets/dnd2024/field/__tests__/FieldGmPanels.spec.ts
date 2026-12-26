@@ -34,6 +34,16 @@ const FACTS: RulesetSceneFacts = {
         actor_id: 'player:hero', code: 'darkvision', range_ft: 60, visibility: 'public',
       },
     },
+    object_effects: {
+      'lock-1': {
+        id: 'lock-1', label: 'the cellar door', effect: 'arcane_lock', visibility: 'public',
+      },
+    },
+    area_effects: {
+      'hut-1': {
+        id: 'hut-1', label: 'Tiny Hut', effect: 'tiny_hut', radius_ft: 10, visibility: 'public',
+      },
+    },
   },
 }
 
@@ -66,6 +76,8 @@ describe('FieldGmFacts', () => {
     expect(text).toContain('Torch')
     expect(text).toContain('DC 15')
     expect(text).toContain('player:hero · darkvision')
+    expect(text).toContain('the cellar door · arcane_lock')
+    expect(text).toContain('Tiny Hut · tiny_hut')
 
     const selects = wrapper.findAll('select')
     await selects[2]!.setValue('dark')
@@ -79,6 +91,38 @@ describe('FieldGmFacts', () => {
     expect(wrapper.emitted('submit')?.[1]?.[0]).toEqual({
       type: 'scene.fact.clear',
       fact_kind: 'ambient_light',
+    })
+  })
+
+  it('emits object and area effect intents', async () => {
+    const wrapper = mount(FieldGmFacts, { props: { sceneFacts: FACTS } })
+    await wrapper.findAll('select')[0]!.setValue('object_effects')
+    const objectInputs = wrapper.findAll('input')
+    await objectInputs[0]!.setValue('lock-2')
+    await objectInputs[1]!.setValue('back gate')
+    await objectInputs[2]!.setValue('arcane_lock')
+    await wrapper.find('[data-testid="field-gm-facts-set"]').trigger('click')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
+      type: 'scene.fact.set',
+      fact: {
+        kind: 'object_effects', id: 'lock-2', label: 'back gate',
+        effect: 'arcane_lock', visibility: 'public',
+      },
+    })
+
+    await wrapper.findAll('select')[0]!.setValue('area_effects')
+    const areaInputs = wrapper.findAll('input')
+    await areaInputs[0]!.setValue('hut-2')
+    await areaInputs[1]!.setValue('Tiny Hut')
+    await areaInputs[2]!.setValue('tiny_hut')
+    await areaInputs[3]!.setValue('15')
+    await wrapper.find('[data-testid="field-gm-facts-set"]').trigger('click')
+    expect(wrapper.emitted('submit')?.[1]?.[0]).toEqual({
+      type: 'scene.fact.set',
+      fact: {
+        kind: 'area_effects', id: 'hut-2', label: 'Tiny Hut',
+        effect: 'tiny_hut', radius_ft: 15, visibility: 'public',
+      },
     })
   })
 

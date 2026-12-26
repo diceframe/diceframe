@@ -217,6 +217,32 @@ def validate_adjudication_cast(
         )
 
 
+_SCENE_EFFECT_SLOTS = frozenset({"scene.object_effects", "scene.area_effects"})
+
+
+def validate_adjudication_durations(
+    entry: Mapping[str, Any], spell: Mapping[str, Any],
+) -> None:
+    """Refuse an object/area auto fact whose catalog duration has no length."""
+
+    for part in entry.get("parts") or ():
+        if not isinstance(part, Mapping) or part.get("kind") != "auto_fact":
+            continue
+        if str(part.get("slot") or "") not in _SCENE_EFFECT_SLOTS:
+            continue
+        value = part.get("value")
+        if not isinstance(value, Mapping) or value.get("duration_from") != "catalog":
+            continue
+        if (
+            minutes_for_narrative(dict(spell)) is None
+            and not narrative_is_permanent(dict(spell))
+        ):
+            raise AdjudicationRefusal(
+                "field_action_unsupported",
+                "this effect has no world-clock duration out of combat",
+            )
+
+
 # ---------------------------------------------------------------------------
 # material advisory (never blocking)
 # ---------------------------------------------------------------------------
@@ -391,6 +417,47 @@ def adjudication_effect_events(
             })
             auto_summary.append({
                 "slot": slot, "target": target, "id": fact_id, "fact_id": "",
+            })
+        elif slot in _SCENE_EFFECT_SLOTS:
+            stored_id = f"{fact_id or spell_id}.{adjudication_id}"
+            label = ""
+            if target == "declared" and declarations:
+                label = str(declarations[0].get("label") or "")
+            if not label:
+                label = str(value.get("label") or spell.get("name") or spell_id)
+            visibility = str(value.get("visibility") or "public")
+            effect_row: dict[str, Any] = {
+                "id": stored_id,
+                "label": label,
+                "effect": str(value.get("effect") or ""),
+                "ref": spell_ref,
+                "source_actor_id": actor_id,
+                "adjudication_id": adjudication_id,
+                "visibility": visibility,
+            }
+            if slot == "scene.area_effects":
+                effect_row["radius_ft"] = int(value.get("radius_ft") or 0)
+            detail = value.get("detail")
+            if isinstance(detail, Mapping) and detail:
+                effect_row["detail"] = deepcopy(dict(detail))
+            if deadline is not None:
+                effect_row["expires_at_minute"] = deadline
+            elif duration_from == "catalog" and not narrative_is_permanent(dict(spell)):
+                raise CombatIntentError(
+                    "spell adjudication duration has no world-clock length"
+                )
+            fact_kind = slot.removeprefix("scene.")
+            events.append({
+                "type": "dnd2024.scene.fact_set",
+                "scene_id": scene_id,
+                "fact_kind": fact_kind,
+                "fact_id": stored_id,
+                "value": effect_row,
+                "label": "",
+                "visibility": visibility,
+            })
+            auto_summary.append({
+                "slot": slot, "target": target, "id": fact_id, "fact_id": stored_id,
             })
         else:
             effect_actor_id = _long_effect_actor_id(part, actor_id, list(target_ids))
@@ -679,6 +746,7 @@ __all__ = [
     "public_adjudication_event",
     "reduce_adjudication_event",
     "validate_adjudication_cast",
+    "validate_adjudication_durations",
     "validate_adjudication_holders",
     "validate_adjudication_resolve",
     "viewer_actor_id",

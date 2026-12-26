@@ -53,6 +53,7 @@ SURFACE_CONTACTS = ('stone', 'air', 'other', 'none')
 #: test holds the two equal.
 SCENE_FACT_KINDS = (
     'ambient_light', 'light_sources', 'discovery_dc', 'special_senses',
+    'object_effects', 'area_effects',
 )
 
 RULESET_DOMAIN_PREFIX = 'ruleset-'
@@ -886,7 +887,7 @@ def dnd2024_tools(
         ),
         ApplicationAction(
             'set_scene_fact',
-            'Record one out-of-combat scene fact (ambient light, light source, discovery DC or special sense)',
+            'Record one out-of-combat scene fact (ambient light, light source, discovery DC, special sense, object effect or area effect)',
             _set_scene_fact_schema(),
             set_scene_fact,
             mutation=True,
@@ -904,9 +905,13 @@ def dnd2024_tools(
                 'expires_at_minute, visibility); discovery_dc (dc 1-100, reason, '
                 'visibility defaults to gm); special_senses (actor_id '
                 'player:<uid>, code, range_ft 5-300, optional label, '
-                'visibility). The ruleset validates the shape; an unknown kind '
-                'or bad field comes back as an error. Use clear_scene_fact to '
-                'remove a fact later; do not write player-facing narration here.'
+                'visibility); object_effects (id, label, effect code, optional '
+                'ref spell:<id>, detail object, source_actor_id, '
+                'adjudication_id and expires_at_minute, visibility) and '
+                'area_effects (same plus radius_ft 5-300). The ruleset validates '
+                'the shape; an unknown kind or bad field comes back as an error. '
+                'Use clear_scene_fact to remove a fact later; do not write '
+                'player-facing narration here.'
             ),
         ),
         ApplicationAction(
@@ -922,10 +927,11 @@ def dnd2024_tools(
                 'Remove a scene fact in the active out-of-combat scene. Only the '
                 'GM may call this, and only while combat is inactive. fact_kind '
                 'is one of the scene fact kinds (ambient_light, light_sources, '
-                'discovery_dc, special_senses); fact_kind must exist or the '
-                'current list comes back. For stored per-id kinds '
-                '(light_sources, special_senses) pass fact_id to remove one '
-                'entry, or omit it to clear the whole kind. reason is optional.'
+                'discovery_dc, special_senses, object_effects, area_effects); '
+                'fact_kind must exist or the current list comes back. For stored '
+                'per-id kinds (light_sources, special_senses, object_effects, '
+                'area_effects) pass fact_id to remove one entry, or omit it to '
+                'clear the whole kind. reason is optional.'
             ),
         ),
         ApplicationAction(

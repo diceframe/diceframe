@@ -148,7 +148,7 @@ def reduce_scene_event(snapshot: dict[str, Any], event: Mapping[str, Any]) -> bo
 def scene_fact_expiry_events(
     state: Mapping[str, Any], now_minutes: int,
 ) -> list[dict[str, Any]]:
-    """Cleared events for timed light sources whose deadline has passed."""
+    """Cleared events for timed stored facts whose deadline has passed."""
 
     scenes = state.get("scenes") if isinstance(state, Mapping) else None
     if not isinstance(scenes, Mapping):
@@ -158,25 +158,28 @@ def scene_fact_expiry_events(
         if not isinstance(scene, Mapping):
             continue
         facts = scene.get("facts")
-        lights = facts.get("light_sources") if isinstance(facts, Mapping) else None
-        if not isinstance(lights, Mapping):
+        if not isinstance(facts, Mapping):
             continue
-        for light_id, light in lights.items():
-            if not isinstance(light, Mapping):
+        for fact_kind in DICT_FACT_KINDS:
+            bucket = facts.get(fact_kind)
+            if not isinstance(bucket, Mapping):
                 continue
-            expires = light.get("expires_at_minute")
-            if (
-                isinstance(expires, int)
-                and not isinstance(expires, bool)
-                and now_minutes >= expires
-            ):
-                events.append({
-                    "type": "dnd2024.scene.fact_cleared",
-                    "scene_id": str(scene_id),
-                    "fact_kind": "light_sources",
-                    "fact_id": str(light_id),
-                    "reason": "expired",
-                })
+            for fact_id, row in bucket.items():
+                if not isinstance(row, Mapping):
+                    continue
+                expires = row.get("expires_at_minute")
+                if (
+                    isinstance(expires, int)
+                    and not isinstance(expires, bool)
+                    and now_minutes >= expires
+                ):
+                    events.append({
+                        "type": "dnd2024.scene.fact_cleared",
+                        "scene_id": str(scene_id),
+                        "fact_kind": fact_kind,
+                        "fact_id": str(fact_id),
+                        "reason": "expired",
+                    })
     return events
 
 

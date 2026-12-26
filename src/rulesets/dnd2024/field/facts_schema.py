@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from copy import deepcopy
 from typing import Any
 
 from ..combat.light import normalize_ambient
@@ -18,8 +19,11 @@ from ..combat.spatial_walls import SpatialError
 SCENE_INTENT_TYPES = frozenset({"scene.fact.set", "scene.fact.clear"})
 FACT_KINDS = frozenset({
     "ambient_light", "light_sources", "discovery_dc", "special_senses",
+    "object_effects", "area_effects",
 })
-DICT_FACT_KINDS = frozenset({"light_sources", "special_senses"})
+DICT_FACT_KINDS = frozenset({
+    "light_sources", "special_senses", "object_effects", "area_effects",
+})
 DEFAULT_SCENE_ID = "current"
 SCENE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 MAX_LABEL = 80
@@ -150,6 +154,58 @@ def _normalize_fact(instance: Any, fact: Any) -> tuple[str, str, dict[str, Any],
             "reason": _text(fact.get("reason"), "discovery_dc.reason", max_len=MAX_REASON),
             "visibility": visibility,
         }, visibility
+    if kind in {"object_effects", "area_effects"}:
+        allowed = {
+            "kind", "id", "label", "effect", "ref", "detail",
+            "source_actor_id", "adjudication_id", "expires_at_minute",
+            "visibility",
+        }
+        if kind == "area_effects":
+            allowed.add("radius_ft")
+        _reject_extra(fact, allowed)
+        effect_id = fact.get("id")
+        if not isinstance(effect_id, str) or not SCENE_ID_RE.fullmatch(effect_id):
+            raise _invalid(f"{kind}.id must match [a-z0-9][a-z0-9_.-]*")
+        effect = _text(fact.get("effect"), f"{kind}.effect", max_len=64)
+        if not SCENE_ID_RE.fullmatch(effect):
+            raise _invalid(f"{kind}.effect must match [a-z0-9][a-z0-9_.-]*")
+        row: dict[str, Any] = {
+            "id": effect_id,
+            "label": _text(fact.get("label"), f"{kind}.label", max_len=MAX_LABEL),
+            "effect": effect,
+        }
+        if kind == "area_effects":
+            row["radius_ft"] = _integer(
+                fact.get("radius_ft"), "area_effects.radius_ft", 5, 300,
+            )
+        if fact.get("ref") is not None:
+            ref = fact.get("ref")
+            if (
+                not isinstance(ref, str)
+                or not ref.startswith("spell:")
+                or len(ref) <= len("spell:")
+                or len(ref) > 120
+            ):
+                raise _invalid(f"{kind}.ref must look like spell:<id>")
+            row["ref"] = ref
+        if fact.get("detail") is not None:
+            detail = fact.get("detail")
+            if not isinstance(detail, Mapping):
+                raise _invalid(f"{kind}.detail must be an object")
+            row["detail"] = deepcopy(dict(detail))
+        for key in ("source_actor_id", "adjudication_id"):
+            if fact.get(key) is not None:
+                row[key] = _text(fact.get(key), f"{kind}.{key}", max_len=120)
+        if fact.get("expires_at_minute") is not None:
+            row["expires_at_minute"] = _integer(
+                fact.get("expires_at_minute"), f"{kind}.expires_at_minute",
+                0, 10**9,
+            )
+        visibility = _visibility(fact.get("visibility"), "public")
+        row["visibility"] = visibility
+        return kind, effect_id, row, visibility
+    if kind != "special_senses":
+        raise _unknown_kind(kind)
     _reject_extra(fact, {
         "kind", "actor_id", "code", "range_ft", "label", "visibility",
     })
