@@ -44,7 +44,7 @@ from .effect_items import (
     render_effect_items,
 )
 from ..timeunits import duration_turns, rounds_to_minutes
-from .check_modes import extra_action_can_pay
+from .check_modes import damage_roll_penalty, extra_action_can_pay, roll_damage_roll_penalty
 from .pact_conjure import validate_conjure_payload
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
@@ -285,6 +285,7 @@ class CombatOngoingEffectsMixin:
         features: Dnd2024ClassFeatureResolver
         bundle: LoadedRulesetBundle
         catalog: Any
+        _effective_conditions: Any
         _ability_rule_damage_with_victory: Any
         _logical_minutes: Callable[[Any], int]
         _feature_character: Callable[[dict[str, Any]], dict[str, Any]]
@@ -318,6 +319,7 @@ class CombatOngoingEffectsMixin:
         def _damage_instance_event(
             self, dice: str, damage_type: str, target: dict[str, Any],
             critical: bool, rng: Any, *, half: bool = False,
+            penalty_dice: str = "",
         ) -> tuple[dict[str, Any] | None, int]: ...
 
     def _persistent_rage_opening_events(
@@ -692,7 +694,21 @@ class CombatOngoingEffectsMixin:
                     {"level": spell_level}, int(row.get("slot_level", 0) or 0),
                     target,
                 )
+                tick_dealer = str(row.get("source_actor_id") or "")
+                tick_penalty = ""
+                if tick_dealer:
+                    tick_penalty = damage_roll_penalty(
+                        self.catalog.conditions,
+                        self._effective_conditions(
+                            instance, combat,
+                            self._actor_view(instance, combat, tick_dealer),
+                        ),
+                    )
                 amount, rolls = roll_damage_node(node, rng)
+                damage_penalty: dict[str, Any] | None = None
+                if tick_penalty:
+                    signed, damage_penalty = roll_damage_roll_penalty(tick_penalty, rng)
+                    amount = max(0, int(amount) + signed)
                 damage_type = str(row.get("damage_type") or "")
                 damage, resistance = self._resist_damage(
                     target, max(0, int(amount)), damage_type,
@@ -704,8 +720,10 @@ class CombatOngoingEffectsMixin:
                     "target_id": actor_id, "delta": -damage, "amount": damage,
                     "damage_type": damage_type, "critical": False, "rolls": rolls,
                     # 付款人是当初写下这条 tick 的人（`source_actor_id` 在行上）。
-                    "source_actor_id": str(row.get("source_actor_id") or ""),
+                    "source_actor_id": tick_dealer,
                 }
+                if damage_penalty:
+                    event["damage_roll_penalty"] = damage_penalty
                 if resistance:
                     event["resisted"] = True
                     event["resistance"] = resistance
@@ -869,6 +887,12 @@ class CombatOngoingEffectsMixin:
         ) or "force")
         damage, _total = self._damage_instance_event(
             dice, damage_type, target, False, rng, half=saved,
+            penalty_dice=damage_roll_penalty(
+                self.catalog.conditions,
+                self._effective_conditions(
+                    instance, combat, self._actor_view(instance, combat, actor_id),
+                ),
+            ),
         )
         if damage is not None:
             damage["feature_id"] = feature_id

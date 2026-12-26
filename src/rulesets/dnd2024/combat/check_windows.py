@@ -43,7 +43,7 @@ from src.rulesets.dnd2024.features.resources import resource_state
 
 from .action_adapter import roll_damage_node_with_trace
 
-from .check_modes import mode_from_sources
+from .check_modes import mode_from_sources, roll_damage_roll_penalty
 from .effect_items import ORDER_HIDE, EffectSource, render_effect
 from .primitives import (
     SPECIES_RETALIATION_KEY,
@@ -1900,6 +1900,10 @@ class CombatCheckWindowsMixin:
                     + int(plan.get("modifier") or 0)
                     + int(plan.get("rage_damage") or 0)
                 )
+                signed, reroll_penalty = (
+                    roll_damage_roll_penalty(str(plan["damage_roll_penalty"]), rng)
+                    if plan.get("damage_roll_penalty") else (0, None))
+                total = max(0, total + signed)
                 target = self._actor_view(
                     instance, combat, str(decision["target_id"]),
                 )
@@ -1916,6 +1920,8 @@ class CombatCheckWindowsMixin:
                     damage_event["rolls"] = [*alt_rolls, *rider_rolls]
                     damage_event["amount"] = alt_amount
                     damage_event["delta"] = -alt_amount
+                    if reroll_penalty:
+                        damage_event["damage_roll_penalty"] = reroll_penalty
                 damage_event["damage_rerolls"] = [first_rolls, alt_rolls]
                 damage_event["damage_reroll_picked"] = picked
                 damage_event["damage_reroll_source"] = "savage_attacker"
@@ -1939,10 +1945,8 @@ class CombatCheckWindowsMixin:
                 held["delta"] = -int(damage_event["amount"])
                 if "rolls" in damage_event:
                     held["rolls"] = list(damage_event["rolls"])
-                for key in (
-                    "damage_rerolls", "damage_reroll_picked",
-                    "damage_reroll_source", "feature_uses",
-                ):
+                for key in ("damage_rerolls", "damage_reroll_picked",
+                            "damage_reroll_source", "feature_uses", "damage_roll_penalty"):
                     if key in damage_event:
                         held[key] = deepcopy(damage_event[key])
             events.append({

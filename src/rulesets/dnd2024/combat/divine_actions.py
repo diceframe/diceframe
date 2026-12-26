@@ -14,6 +14,7 @@ from ..character.builder import ability_modifier
 from ..features.capability_range import capability_range_lookup
 from ..features.resources import resource_state
 from .action_adapter import formula_node_from_dice_formula, maximize_dice_nodes, roll_damage_node
+from .check_modes import apply_damage_roll_penalty
 from .effect_items import (
     ORDER_ABJURE_FOES,
     ORDER_DIVINE_SENSE,
@@ -42,6 +43,8 @@ class CombatDivineActionsMixin:
     if TYPE_CHECKING:
         # Supplied by the combat engine and its other mixins; no runtime state.
         features: Dnd2024ClassFeatureResolver
+        catalog: Any
+        _effective_conditions: Callable[[Any, dict[str, Any], dict[str, Any]], dict[str, Any]]
         _actor_view: Callable[[Any, dict[str, Any], str], dict[str, Any]]
         _canonical_actor: Callable[[Any, dict[str, Any]], dict[str, Any]]
         _canonical_actor_character: Callable[[Any, str], dict[str, Any]]
@@ -409,6 +412,11 @@ class CombatDivineActionsMixin:
                 **({"blocked_by": "cannot_regain_hp"} if blocked else {}),
             }]
         amount, rolls = roll_damage_node(node, rng)
+        amount, damage_penalty = apply_damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, actor),
+            amount, rng,
+        )
         save_ability = str(self.features.feature_value(
             character, feature_id, "spark_save_ability", "con",
         ) or "con")
@@ -443,6 +451,8 @@ class CombatDivineActionsMixin:
             "feature_id": feature_id, "channel_effect": "divine_spark",
             "source_actor_id": actor_id,
         }
+        if damage_penalty:
+            damage_event["damage_roll_penalty"] = damage_penalty
         if resistance:
             damage_event["resisted"] = True
             damage_event["resistance"] = resistance
@@ -591,6 +601,11 @@ class CombatDivineActionsMixin:
         total, rolls = roll_damage_node(
             formula_node_from_dice_formula(f"{count}{die}"), rng,
         )
+        total, sear_penalty = apply_damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, actor),
+            total, rng,
+        )
         for target_id in failed:
             target = self._actor_view(instance, combat, target_id)
             amount, resistance = self._resist_damage(target, total, damage_type)
@@ -606,6 +621,8 @@ class CombatDivineActionsMixin:
                 # Turn Undead 状态，reducer 的伤害扫描读这个标记。
                 "turn_effect_preserved": True,
             }
+            if sear_penalty:
+                damage_event["damage_roll_penalty"] = sear_penalty
             if resistance:
                 damage_event["resisted"] = True
                 damage_event["resistance"] = resistance

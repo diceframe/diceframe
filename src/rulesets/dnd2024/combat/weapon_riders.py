@@ -36,7 +36,7 @@ class CombatWeaponRiderMixin:
     if TYPE_CHECKING:
         def _rider_damage_event(
             self, row: dict[str, Any], target: dict[str, Any],
-            critical: bool, rng: Any,
+            critical: bool, rng: Any, *, penalty_dice: str = "",
         ) -> tuple[dict[str, Any] | None, int]: ...
         def _saving_throw_check(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -120,7 +120,12 @@ class CombatWeaponRiderMixin:
         for row in rows:
             if not isinstance(row, Mapping) or not row.get("dice"):
                 continue
-            event, damage = self._rider_damage_event(dict(row), target, False, rng)
+            penalty_dice = str(
+                (damage_event.get("damage_roll_penalty") or {}).get("dice") or ""
+            )
+            event, damage = self._rider_damage_event(
+                dict(row), target, False, rng, penalty_dice=penalty_dice,
+            )
             if event is None:
                 continue
             if multiplier != 1.0:

@@ -2354,10 +2354,46 @@ def test_repulsion_breath_parses_push_and_prone() -> None:
     ]
 
 
-def test_weakening_breath_stays_a_gap_until_its_damage_penalty_has_a_consumer() -> None:
+def test_weakening_breath_parses_condition_and_target_exclusion() -> None:
     action = _breath_action("Weakening Breath", _WEAKENING_BREATH_DESC)
-    assert IMP.parse_save_action(action) is None
-    assert IMP.unmapped(_record(actions=[action])) == ["Weakening Breath"]
+    assert IMP.unmapped(_record(actions=[action])) == []
+    parsed = IMP.parse_save_action(action)
+    assert parsed is not None
+    assert parsed["ability"] == "str" and parsed["dc"] == 17
+    assert parsed["area"] == {"shape": "cone", "size_ft": 30}
+    assert parsed["exclude_conditions"] == [
+        "weakening_breath_d4", "weakening_breath_d6", "weakening_breath_d10",
+    ]
+    assert parsed["on_fail"] == [{
+        "condition": {"code": "weakening_breath_d6"},
+        "lifetime": {"duration": "1_minute"},
+        "upkeep": {"repeat_save": "str"},
+    }]
+
+
+@pytest.mark.parametrize(("sides", "flat", "code"), [
+    (4, 2, "weakening_breath_d4"),
+    (6, 3, "weakening_breath_d6"),
+    (10, 5, "weakening_breath_d10"),
+])
+def test_weakening_breath_maps_age_dice_to_its_condition(
+    sides: int, flat: int, code: str,
+) -> None:
+    text = _WEAKENING_BREATH_DESC.replace("3 (1d6)", f"{flat} (1d{sides})")
+    parsed = IMP.parse_save_action(_breath_action("Weakening Breath", text))
+    assert parsed is not None
+    assert parsed["on_fail"][0]["condition"]["code"] == code
+
+
+def test_weakening_breath_rejects_averages_other_dice_and_truncated_text() -> None:
+    wrong_average = _WEAKENING_BREATH_DESC.replace("3 (1d6)", "4 (1d6)")
+    assert IMP.parse_save_action(_breath_action("Weakening Breath", wrong_average)) is None
+    wrong_die = _WEAKENING_BREATH_DESC.replace("3 (1d6)", "4 (1d8)")
+    assert IMP.parse_save_action(_breath_action("Weakening Breath", wrong_die)) is None
+    truncated = _WEAKENING_BREATH_DESC.replace(
+        " After 1 minute, it succeeds automatically.", "",
+    )
+    assert IMP.parse_save_action(_breath_action("Weakening Breath", truncated)) is None
 
 
 def test_a_partially_readable_breath_is_left_as_a_gap_not_half_imported() -> None:

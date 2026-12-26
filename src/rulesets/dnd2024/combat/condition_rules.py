@@ -415,3 +415,79 @@ def validate_condition_release(entry: dict[str, Any], condition_id: str) -> None
             raise CombatCatalogError(
                 f"combat condition stand up fraction is invalid: {condition_id}"
             )
+
+
+def validate_condition_attack_modes(entry: dict[str, Any], condition_id: str) -> None:
+    """Validate ``attack_modes`` rows, including the D20-Test ``abilities`` scope.
+
+    ``abilities`` narrows a row to attacks made with the listed abilities
+    (Weakening Breath's "Strength-based D20 Test").  An absent list means every
+    attack, the same convention ``check_modes`` rows use.
+    """
+
+    modes = entry.get("attack_modes")
+    if not isinstance(modes, list):
+        raise CombatCatalogError(
+            f"combat condition attack_modes must be an array: {condition_id}"
+        )
+    for declaration in modes:
+        if not isinstance(declaration, dict):
+            raise CombatCatalogError(
+                f"combat condition attack mode must be an object: {condition_id}"
+            )
+        if set(declaration) - {
+            "side", "mode", "negated_by", "consume_on", "within_ft", "beyond_ft",
+            # Grappled 的"对非擒抱者才有劣势"：它在读取时要看条件实例上
+            # 的 source_actor_id，所以只能是声明字段，不能由 combat 猜。
+            "unless_target_grappler",
+            # Weakening Breath 的 "Strength-based D20 Test"：按本次攻击所用
+            # 属性收窄（`attack_mode(ability=...)`），缺省仍对全部攻击生效。
+            "abilities",
+        }:
+            raise CombatCatalogError(
+                f"combat condition attack mode has unknown fields: {condition_id}"
+            )
+        for bound in ("within_ft", "beyond_ft"):
+            value = declaration.get(bound)
+            if value is None:
+                continue
+            if (
+                isinstance(value, bool) or not isinstance(value, int)
+                or not 0 <= value <= 600
+            ):
+                raise CombatCatalogError(
+                    f"combat condition attack mode {bound} is invalid: {condition_id}"
+                )
+        if "within_ft" in declaration and "beyond_ft" in declaration:
+            raise CombatCatalogError(
+                "combat condition attack mode cannot be both within and beyond"
+                f": {condition_id}"
+            )
+        if (
+            declaration.get("side") not in {"actor", "target"}
+            or declaration.get("mode") not in {"advantage", "disadvantage"}
+        ):
+            raise CombatCatalogError(
+                f"combat condition attack mode is invalid: {condition_id}"
+            )
+        negated_by = declaration.get("negated_by")
+        if negated_by is not None and (
+            not isinstance(negated_by, list)
+            or any(not isinstance(code, str) or not code for code in negated_by)
+        ):
+            raise CombatCatalogError(
+                f"combat condition negated_by is invalid: {condition_id}"
+            )
+        if "consume_on" in declaration and declaration["consume_on"] != "attack_resolved":
+            raise CombatCatalogError(
+                f"combat condition consume_on is invalid: {condition_id}"
+            )
+        abilities = declaration.get("abilities")
+        if abilities is not None and (
+            not isinstance(abilities, list) or not abilities
+            or any(not isinstance(a, str) or a not in SAVE_ABILITIES for a in abilities)
+            or len(set(abilities)) != len(abilities)
+        ):
+            raise CombatCatalogError(
+                f"combat condition attack mode abilities are invalid: {condition_id}"
+            )

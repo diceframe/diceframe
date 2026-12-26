@@ -31,6 +31,7 @@ class CombatValidationMovementMixin:
         catalog: Any
         _distance: Any
         _spell_target_visible: Any
+        _effective_conditions: Any
 
     def _validate_convert_intent(
         self, intent: dict[str, Any], intent_type: str, actor: dict[str, Any],
@@ -177,6 +178,13 @@ class CombatValidationMovementMixin:
             )
             if space_error:
                 raise CombatIntentError(space_error)
+            excluded = action.get("exclude_conditions") or ()
+            if excluded:
+                conditions = self._effective_conditions(instance, combat, target)
+                if any(code in conditions for code in excluded):
+                    raise CombatIntentError(
+                        f"{label} target {target_id} is already affected by this breath"
+                    )
 
     def _save_action_space_error(
         self, instance: Any, combat: dict[str, Any], action: Mapping[str, Any],

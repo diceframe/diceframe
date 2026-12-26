@@ -16,7 +16,9 @@ from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
 from src.engine.world.contracts import clock_from_total_minutes
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
-from src.rulesets.dnd2024.combat.check_modes import condition_flags
+from src.rulesets.dnd2024.combat.check_modes import (
+    check_mode_sources, condition_flags,
+)
 from src.rulesets.dnd2024.play import EncounterAccess
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
@@ -41,13 +43,13 @@ def _character(runtime: Dnd2024Runtime, preset_id: str, name: str) -> dict:
     )
 
 
-def _instance() -> tuple[Dnd2024CombatEngine, GameInstance]:
+def _instance(preset_id: str = "stalwart_guardian") -> tuple[Dnd2024CombatEngine, GameInstance]:
     runtime = Dnd2024Runtime()
     instance = GameInstance(
         game_key=("test", "dnd2024-dragon-breaths", "bot"),
         rule_id="dnd2024_srd", gm_uid="gm", language="en",
     )
-    first = _character(runtime, "stalwart_guardian", "Arden")
+    first = _character(runtime, preset_id, "Arden")
     instance.players["gm"] = {"character_name": "Arden", "character_sheet": first}
     assert instance.bind_ruleset_runtime(first["rule_binding"])
     return Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox()), instance
@@ -78,6 +80,12 @@ REPULSION = (
     "Failure: The target is pushed up to 40 feet straight away from the dragon and has the "
     "Prone condition."
 )
+WEAKENING = (
+    "Strength Saving Throw: DC 15, each creature that isn't currently affected by this breath "
+    "in a 30-foot Cone. Failure: The target has Disadvantage on Strength-based D20 Test and "
+    "subtracts 3 (1d6) from its damage rolls. It repeats the save at the end of each of its "
+    "turns, ending the effect on itself on a success. After 1 minute, it succeeds automatically."
+)
 
 
 def _breath(name: str, desc: str) -> dict:
@@ -88,10 +96,10 @@ def _breath(name: str, desc: str) -> dict:
     return actions[0]
 
 
-def _enemy(action: dict) -> dict:
+def _enemy(action: dict, position: int = 30) -> dict:
     return {
         "id": "wyrmling-1", "name": "Wyrmling", "hp": 60, "armor_class": 16,
-        "speed": 30, "position": 30, "initiative_modifier": 30, "size": "medium",
+        "speed": 30, "position": position, "initiative_modifier": 30, "size": "medium",
         "abilities": {"str": 15, "dex": 10, "con": 13, "int": 10, "wis": 11, "cha": 13},
         "saving_throws": {},
         "attacks": [],
@@ -99,10 +107,10 @@ def _enemy(action: dict) -> dict:
     }
 
 
-def _start(engine, instance, action: dict) -> None:
+def _start(engine, instance, action: dict, position: int = 30) -> None:
     intent = {
         "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
-        "submitted_by": "gm", "enemies": [_enemy(action)],
+        "submitted_by": "gm", "enemies": [_enemy(action, position)],
     }
     resolved = engine.resolve_intent(instance, intent, SequenceRng([1, 20]))
     assert resolved["ok"] is True, resolved
@@ -458,3 +466,222 @@ def test_save_action_contract_accepts_v2_rows_and_rejects_nested_gates() -> None
     }
     with pytest.raises(CombatIntentError, match="second gate"):
         validate_save_action(nested_gate, "probe")
+
+
+# ---------------------------------------------------------------------------
+# Weakening Breath: Strength-based D20 Test disadvantage, damage-roll subtraction
+# ---------------------------------------------------------------------------
+
+
+def test_weakening_breath_applies_a_repeating_strength_penalty() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _breath("Weakening Breath", WEAKENING))
+    batch = _breathe(engine, instance, [1])
+
+    applied = [
+        event for event in _of_type(batch["events"], "condition.applied")
+        if event.get("condition") == "weakening_breath_d6"
+    ]
+    assert len(applied) == 1
+    assert applied[0]["duration"] == "one_minute"
+    assert applied[0]["save_repeat"] == {"ability": "str", "dc": 15}
+    assert applied[0]["turns_remaining"] == 10
+    meta = _player_conditions(engine, instance)["weakening_breath_d6"]
+    assert meta["save_repeat"] == {"ability": "str", "dc": 15}
+    condition = engine.catalog.conditions["weakening_breath_d6"]
+    assert condition["damage_roll_modifier"] == {"dice": "-1d6"}
+    registry = engine.catalog.conditions
+    active = {"weakening_breath_d6": meta}
+    assert check_mode_sources(registry, active, surface="ability_check", mode="disadvantage", ability="str") == [
+        "weakening_breath_d6",
+    ]
+    assert check_mode_sources(registry, active, surface="skill_check", mode="disadvantage", ability="str") == [
+        "weakening_breath_d6",
+    ]
+    assert check_mode_sources(registry, active, surface="saving_throw", mode="disadvantage", ability="str") == [
+        "weakening_breath_d6",
+    ]
+    assert check_mode_sources(registry, active, surface="ability_check", mode="disadvantage", ability="dex") == []
+
+
+def test_weakening_breath_successful_save_and_repeat_save_ends() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _breath("Weakening Breath", WEAKENING))
+    saved = _breathe(engine, instance, [20])
+    assert not _of_type(saved["events"], "condition.applied")
+    assert _player_conditions(engine, instance) == {}
+
+    second, second_instance = _instance()
+    _start(second, second_instance, _breath("Weakening Breath", WEAKENING))
+    _breathe(second, second_instance, [1])
+    _end_turn(second, second_instance, "enemy:wyrmling-1")
+    kept = _end_turn(second, second_instance, "player:gm", rolls=[1])
+    assert not [
+        event for event in _of_type(kept, "condition.removed")
+        if event.get("condition") == "weakening_breath_d6"
+    ]
+    assert "weakening_breath_d6" in _player_conditions(second, second_instance)
+    _end_turn(second, second_instance, "enemy:wyrmling-1")
+    # The repeat save is itself a Strength saving throw: while weakened it
+    # rolls with Disadvantage, so a success needs both dice to clear the DC.
+    ended = _end_turn(second, second_instance, "player:gm", rolls=[20, 20])
+    resolution = next(
+        event for event in ended
+        if event.get("type") == "check.resolved" and event.get("kind") == "saving_throw"
+    )
+    assert resolution["rolls"] == [20, 20] and resolution["success"] is True
+    assert any(
+        event.get("type") == "condition.removed"
+        and event.get("condition") == "weakening_breath_d6"
+        and event.get("reason") == "save_repeat"
+        for event in ended
+    )
+    assert "weakening_breath_d6" not in _player_conditions(second, second_instance)
+
+
+def test_weakening_breath_refuses_a_target_already_affected_by_this_breath() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _breath("Weakening Breath", WEAKENING))
+    _breathe(engine, instance, [1])
+    _end_turn(engine, instance, "enemy:wyrmling-1")
+    _end_turn(engine, instance, "player:gm", rolls=[1])
+
+    rejected = engine.validate_intent(instance, {
+        "intent_id": "breath-again", "type": "save_action",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "enemy:wyrmling-1",
+        "action_id": "save-0", "target_ids": ["player:gm"],
+    })
+    assert rejected["ok"] is False
+    assert "already affected" in str(rejected.get("error") or "")
+
+
+def test_weakening_breath_penalises_strength_attacks_and_weapon_damage() -> None:
+    engine, instance = _instance("woodland_guide")
+    _start(engine, instance, _breath("Weakening Breath", WEAKENING), position=5)
+    _breathe(engine, instance, [1])
+    _end_turn(engine, instance, "enemy:wyrmling-1")
+
+    intent = {
+        "intent_id": "atk-staff", "type": "attack", "submitted_by": "gm",
+        "actor_id": "player:gm", "target_id": "enemy:wyrmling-1",
+        "weapon_ref": "item:quarterstaff",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+    }
+    resolved = engine.resolve_intent(instance, intent, SequenceRng([15, 15, 5, 5, 4]))
+    assert resolved["ok"] is True, resolved
+    events = resolved["event_batch"]["events"]
+    check = next(
+        event for event in _of_type(events, "check.resolved")
+        if event.get("kind") == "attack"
+    )
+    assert check["advantage_mode"] == "disadvantage"
+    assert check["advantage_sources"] == [
+        {"code": "weakening_breath_d6", "mode": "disadvantage"},
+    ]
+    assert check["rolls"] == [15, 15]
+    damage = next(
+        event for event in _of_type(events, "resource.changed")
+        if event.get("resource") == "hp" and event.get("target_id") == "enemy:wyrmling-1"
+    )
+    assert damage["rolls"] == [5]
+    assert damage["damage_roll_penalty"] == {
+        "dice": "-1d6", "rolls": [5], "total": 5,
+    }
+    # 1d6 (5) + Str 1 - 1d6 (5) = 1
+    assert damage["amount"] == 1
+
+
+def test_weakening_breath_leaves_dextrous_attacks_alone_but_still_penalises_damage() -> None:
+    engine, instance = _instance("woodland_guide")
+    _start(engine, instance, _breath("Weakening Breath", WEAKENING), position=5)
+    _breathe(engine, instance, [1])
+    _end_turn(engine, instance, "enemy:wyrmling-1")
+
+    intent = {
+        "intent_id": "atk-scimitar", "type": "attack", "submitted_by": "gm",
+        "actor_id": "player:gm", "target_id": "enemy:wyrmling-1",
+        "weapon_ref": "item:scimitar",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+    }
+    resolved = engine.resolve_intent(instance, intent, SequenceRng([15, 5, 4]))
+    assert resolved["ok"] is True, resolved
+    events = resolved["event_batch"]["events"]
+    check = next(
+        event for event in _of_type(events, "check.resolved")
+        if event.get("kind") == "attack"
+    )
+    assert check["advantage_mode"] == ""
+    assert check["advantage_sources"] == []
+    assert check["rolls"] == [15]
+    damage = next(
+        event for event in _of_type(events, "resource.changed")
+        if event.get("resource") == "hp" and event.get("target_id") == "enemy:wyrmling-1"
+    )
+    assert damage["damage_roll_penalty"] == {
+        "dice": "-1d6", "rolls": [4], "total": 4,
+    }
+    # 1d6 (5) + Dex 2 - 1d6 (4) = 3
+    assert damage["amount"] == 3
+
+
+def test_weakening_breath_disadvantages_strength_ability_checks_only() -> None:
+    engine, instance = _instance("woodland_guide")
+    _start(engine, instance, _breath("Weakening Breath", WEAKENING))
+    _breathe(engine, instance, [1])
+    _end_turn(engine, instance, "enemy:wyrmling-1")
+
+    def check(ability: str, rolls: list[int]) -> dict:
+        resolved = engine.resolve_intent(instance, {
+            "intent_id": f"check-{ability}", "type": "ability_check",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": "gm", "actor_id": "player:gm",
+            "ability": ability, "dc": 12, "check_cost": "none",
+        }, SequenceRng(rolls))
+        assert resolved["ok"] is True, resolved
+        assert engine.apply_batch(instance, resolved["event_batch"])["applied"]
+        return next(
+            event for event in resolved["event_batch"]["events"]
+            if event.get("type") == "check.resolved" and event.get("kind") == "ability_check"
+        )
+
+    strength = check("str", [10, 5])
+    assert strength["advantage_mode"] == "disadvantage"
+    assert [row["code"] for row in strength["advantage_sources"]] == ["weakening_breath_d6"]
+    assert strength["rolls"] == [10, 5] and strength["natural"] == 5
+    dexterity = check("dex", [12])
+    assert dexterity.get("advantage_mode", "") == ""
+    assert not dexterity.get("advantage_sources")
+    assert dexterity["rolls"] == [12]
+
+
+def test_weakening_breath_penalises_spell_damage_rolls_too() -> None:
+    engine, instance = _instance("curious_arcanist")
+    _start(engine, instance, _breath("Weakening Breath", WEAKENING))
+    _breathe(engine, instance, [1])
+    _end_turn(engine, instance, "enemy:wyrmling-1")
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "ray-1", "type": "cast_spell",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm", "target_id": "enemy:wyrmling-1",
+        "spell_ref": "spell:ray_of_frost", "slot_level": 0,
+    }, SequenceRng([15, 6, 4]))
+    assert resolved["ok"] is True, resolved
+    events = resolved["event_batch"]["events"]
+    check = next(
+        event for event in _of_type(events, "check.resolved")
+        if event.get("kind") == "spell_attack"
+    )
+    # A spell attack uses the caster's Intelligence, not Strength: no Disadvantage.
+    assert check.get("advantage_mode", "") == ""
+    assert check["rolls"] == [15]
+    damage = next(
+        event for event in _of_type(events, "resource.changed")
+        if event.get("resource") == "hp" and event.get("target_id") == "enemy:wyrmling-1"
+    )
+    assert damage["rolls"] == [6]
+    assert damage["damage_roll_penalty"] == {
+        "dice": "-1d6", "rolls": [4], "total": 4,
+    }
+    assert damage["amount"] == 2

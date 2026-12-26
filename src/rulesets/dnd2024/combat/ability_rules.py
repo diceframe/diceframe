@@ -29,6 +29,7 @@ from ..abilities.resolver import (
     trigger_rules,
 )
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
+from .check_modes import damage_roll_penalty
 from .effect_items import (
     EffectSource,
     gate_of,
@@ -85,6 +86,7 @@ class CombatAbilityRulesMixin:
 
     if TYPE_CHECKING:
         catalog: Any
+        _effective_conditions: Any
 
         def _actor_view(
             self, instance: Any, combat: dict[str, Any], actor_id: str,
@@ -99,6 +101,7 @@ class CombatAbilityRulesMixin:
         def _damage_instance_event(
             self, dice: str, damage_type: str, target: dict[str, Any],
             critical: bool, rng: Any, *, half: bool = False,
+            penalty_dice: str = "",
         ) -> tuple[dict[str, Any] | None, int]: ...
         def _distance(
             self, combat: dict[str, Any], first: str, second: str,
@@ -752,9 +755,15 @@ class CombatAbilityRulesMixin:
     ) -> None:
         if not str(damage.get("dice") or ""):
             return
+        penalty_dice = damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(
+                instance, combat, self._actor_view(instance, combat, owner_id),
+            ),
+        )
         event, _amount = self._damage_instance_event(
             str(damage["dice"]), str(damage.get("type") or ""), target,
-            False, rng, half=half,
+            False, rng, half=half, penalty_dice=penalty_dice,
         )
         if event is None:
             return
