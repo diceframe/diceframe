@@ -115,6 +115,37 @@ EXPECTED_RIDERS: dict[str, list[dict[str, Any]]] = {
             "gain_temp_hp": True,
         },
     ],
+    "dwarven_thrower": [
+        {
+            "on": "hit", "dice": "1d8", "damage_type": "force",
+            "attack_kinds": ["ranged_weapon"],
+            "except_creature_types": ["giant"],
+        },
+        {
+            "on": "hit", "dice": "2d8", "damage_type": "force",
+            "attack_kinds": ["ranged_weapon"],
+            "vs_creature_types": ["giant"],
+        },
+    ],
+    "mace_of_disruption": [
+        {
+            "on": "hit", "dice": "2d6", "damage_type": "radiant",
+            "vs_creature_types": ["fiend", "undead"],
+        },
+    ],
+    "sword_of_sharpness": [
+        {"on": "crit", "dice": "14", "damage_type": "slashing"},
+    ],
+    "sword_of_wounding": [
+        {
+            "on": "hit", "dice": "2d6", "damage_type": "necrotic",
+            "save": {
+                "ability": "con", "dc": 15,
+                "condition": "cannot_regain_hp", "duration": "1_hour",
+                "repeat_save": "holder_turn_end",
+            },
+        },
+    ],
 }
 
 
@@ -196,8 +227,8 @@ def test_new_magic_weapons_inherit_longsword_profiles(bundle) -> None:
     equipment = Dnd2024EquipmentCatalog.from_bundle(bundle)
 
     # IT-21 又加了一条 dwarven_thrower 档案（继承 warhammer）。
-    assert len(catalog.weapons) == 64
-    assert len(equipment.weapons) == 64
+    assert len(catalog.weapons) == 67
+    assert len(equipment.weapons) == 67
     for weapon_id in ("vicious_weapon", "sword_of_life_stealing"):
         profile = catalog.weapons[weapon_id]
         assert profile["base_weapon"] == "longsword"
@@ -219,10 +250,10 @@ def test_new_items_and_counts_after_it20(runtime, bundle) -> None:
     ]
 
     # IT-21 新落的两件矮人魔法物品均为 guided。
-    assert len(items) == 358
-    assert len(magic) == 243
-    assert len(scoped) == 243
-    assert tiers == {"deterministic": 153, "guided": 101, "reference": 104}
+    assert len(items) == 361
+    assert len(magic) == 246
+    assert len(scoped) == 246
+    assert tiers == {"deterministic": 154, "guided": 103, "reference": 104}
 
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")

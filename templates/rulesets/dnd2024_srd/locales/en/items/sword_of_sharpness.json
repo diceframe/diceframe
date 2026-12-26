@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "sword_of_sharpness"
+  },
+  "fields": {
+    "name": "Sword of Sharpness",
+    "guided_choice": "player: maximize the weapon damage dice against objects and add 1 Exhaustion level on a natural 20 by hand",
+    "description": "Sword of Sharpness: magic weapon; when you attack an object with it and hit, maximize your weapon damage dice against the target, handled by hand; when you attack a creature with it and roll a 20 on the d20 for the attack roll, the target takes an extra 14 Slashing damage and gains 1 Exhaustion level, handled by hand; requires attunement."
+  }
+}
