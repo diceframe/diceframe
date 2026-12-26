@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Check, Copy, PlugZap, QrCode, RefreshCw, Trash2, Unplug, Users } from 'lucide-vue-next'
-import DfQrCode from '@/components/common/DfQrCode.vue'
+import { PlugZap, RefreshCw } from 'lucide-vue-next'
+import DirectConnectActiveRoom from '@/components/common/DirectConnectActiveRoom.vue'
 import DirectConnectAdvancedSection from '@/components/common/DirectConnectAdvancedSection.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
@@ -52,14 +52,17 @@ const creating = ref(false)
 const privacyAccepted = ref(false)
 const hublessError = ref('')
 
-// Advanced network settings (collapsed by default)
-const stunPreset = ref<StunPresetId>('cloudflare')
+// Advanced network settings (collapsed by default; multi-STUN improves NAT traversal out of the box)
+const stunPreset = ref<StunPresetId>('multi')
 const customStun = ref('')
 const customRelays = ref('')
 const turnUrl = ref('')
 const turnUsername = ref('')
 const turnCredential = ref('')
 const experimentalScale = ref(false)
+const manualOpen = ref(false)
+const probingRelays = ref(false)
+const lastTriedRelays = ref<string[]>([])
 
 // Manual zero-third-party pairing state
 const manualBusy = ref(false)
@@ -167,13 +170,56 @@ async function ensureMultiplayerReady(): Promise<boolean> {
   return true
 }
 
-async function startHublessRoom() {
-  if (!props.gameKey || creating.value || !privacyAccepted.value) return
+const isCustomRelayMode = computed(() =>
+  peerSession.relaySelectionMode === 'custom' || Boolean(customRelays.value.trim()),
+)
+
+const effectiveHublessError = computed(() => {
+  if (hublessError.value) return hublessError.value
+  if (
+    peerSession.state === 'error'
+    && peerSession.mode === 'hubless'
+    && (!peerSession.gameKey || peerSession.gameKey === props.gameKey)
+  ) {
+    return formatHublessError(new Error(peerSession.stateDetail || 'relay-failed'))
+  }
+  return ''
+})
+
+function formatHublessError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : errorMessage(err)
+  if (raw === 'all_relays_unreachable' || raw === 'relay-failed') {
+    return t('directConnectAllRelaysUnreachable')
+  }
+  return errorMessage(err)
+}
+
+function switchToManualFallback() {
+  manualOpen.value = true
+  hublessError.value = ''
+  if (peerSession.state === 'error') peerSession.reset()
+}
+
+async function startHublessRoom(options: { rotateRelays?: boolean } = {}) {
+  const consented = privacyAccepted.value || isHostingThisGame.value || Boolean(options.rotateRelays && effectiveHublessError.value)
+  if (!props.gameKey || creating.value || !consented) return
+  if (options.rotateRelays && isHostingThisGame.value && connectedCount.value > 0) {
+    const ok = await toast.confirm({
+      title: isCustomRelayMode.value ? t('directConnectRegenerate') : t('directConnectRotateRelays'),
+      content: t('directConnectRotateConfirm', { count: connectedCount.value }),
+    })
+    if (!ok) return
+  }
+  privacyAccepted.value = true
   creating.value = true
   hublessError.value = ''
   try {
     await ensureMultiplayerReady()
     const { stunUrls, iceServers, relayUrls } = resolveIceOptions()
+    const excludeRelays = options.rotateRelays && !relayUrls?.length
+      ? [...new Set([...peerSession.activeRelays, ...peerSession.lastRelays, ...lastTriedRelays.value])].slice(-15)
+      : undefined
+    probingRelays.value = !relayUrls?.length
     await peerSession.startHublessHost({
       gameKey: props.gameKey,
       gameTitle: props.gameTitle || fetchedGameTitle.value || props.gameKey,
@@ -181,15 +227,23 @@ async function startHublessRoom() {
       stunUrls,
       iceServers,
       relayUrls,
+      excludeRelays,
       experimentalScale: experimentalScale.value,
       localApi: (path, init) => api(path, init),
     })
-    toast.success(t('directConnectRoomReady'))
+    lastTriedRelays.value = [...new Set([...lastTriedRelays.value, ...peerSession.activeRelays])].slice(-15)
+    toast.success(
+      options.rotateRelays && !relayUrls?.length ? t('directConnectRelaysRotated') : t('directConnectRoomReady'),
+    )
   } catch (err) {
-    const msg = errorMessage(err)
+    if (peerSession.lastRelays.length) {
+      lastTriedRelays.value = [...new Set([...lastTriedRelays.value, ...peerSession.lastRelays])].slice(-15)
+    }
+    const msg = formatHublessError(err)
     hublessError.value = msg
     toast.error(msg)
   } finally {
+    probingRelays.value = false
     creating.value = false
   }
 }
@@ -252,6 +306,7 @@ async function copyManualOffer(code = manualOfferCode.value) {
 function endDirectRoom() {
   peerSession.reset()
   hublessError.value = ''
+  lastTriedRelays.value = []
   manualOfferCode.value = ''
   manualAnswerInput.value = ''
   toast.info(t('directConnectRoomEnded'))
@@ -265,7 +320,11 @@ function seatStateLabel(peerId: string): string {
   return t('directConnectSeatWaiting')
 }
 
-watch(() => props.gameKey, () => { void loadSeats() })
+watch(() => props.gameKey, () => {
+  lastTriedRelays.value = []
+  hublessError.value = ''
+  void loadSeats()
+})
 onMounted(() => { void loadSeats() })
 </script>
 
@@ -273,83 +332,23 @@ onMounted(() => { void loadSeats() })
   <div class="space-y-3.5">
     <!-- Active Hubless Room Dashboard -->
     <template v-if="isHostingThisGame && peerSession.mode === 'hubless' && activeInvites.length">
-      <div class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full bg-[var(--success)]" />
-          <span class="font-semibold text-[var(--text-primary)]">
-            {{ t('directConnectActiveSummary', { connected: connectedCount, total: activeInvites.length }) }}
-          </span>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <DfButton size="xs" variant="outline" @click="startHublessRoom">
-            <RefreshCw class="h-3 w-3" /><span>{{ t('directConnectRegenerate') }}</span>
-          </DfButton>
-          <DfButton size="xs" variant="danger" data-testid="direct-connect-end-room" @click="endDirectRoom">
-            <Unplug class="h-3 w-3" /><span>{{ t('directConnectEndRoom') }}</span>
-          </DfButton>
-        </div>
-      </div>
-
-      <p class="text-[11px] text-[var(--text-muted)]">{{ t('directConnectCloseModalKeepsAlive') }}</p>
-
-      <div class="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-        <div
-          v-for="inv in activeInvites"
-          :key="inv.peerId"
-          data-testid="direct-connect-invite-card"
-          :data-actor-id="inv.actorId || ''"
-          :data-peer-id="inv.peerId"
-          class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3.5 py-2.5 space-y-2"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <div class="min-w-0 space-y-0.5">
-              <div class="flex items-center gap-2 text-xs">
-                <Users class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
-                <span class="font-semibold text-[var(--text-primary)] truncate">{{ inv.actorName || t('peerNewPlayerNumber', { number: 1 }) }}</span>
-                <span
-                  class="rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0"
-                  :class="peerSession.peerStates[inv.peerId] === 'connected'
-                    ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                    : 'bg-[var(--bg-surface-3)] text-[var(--text-muted)]'"
-                >
-                  {{ seatStateLabel(inv.peerId) }}
-                </span>
-              </div>
-              <p class="text-[11px] text-[var(--text-muted)] pl-5">
-                {{ inv.actorId ? t('directConnectSeatExistingHint') : t('directConnectSeatOpenHint') }}
-              </p>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <DfButton size="xs" variant="primary" @click="copyInvite(inv)">
-                <Check v-if="copiedPeerId === inv.peerId" class="h-3 w-3" />
-                <Copy v-else class="h-3 w-3" />
-                <span>{{ copiedPeerId === inv.peerId ? t('copied') : t('directConnectCopyPass') }}</span>
-              </DfButton>
-              <DfButton
-                size="xs"
-                variant="outline"
-                :aria-label="t('directConnectShowQr')"
-                @click="expandedQrPeerId = expandedQrPeerId === inv.peerId ? '' : inv.peerId"
-              >
-                <QrCode class="h-3 w-3" />
-              </DfButton>
-              <DfButton
-                size="xs"
-                variant="ghost"
-                data-testid="direct-connect-revoke-btn"
-                :aria-label="t('directConnectRevokeSeat')"
-                @click="peerSession.revokePeer(inv.peerId)"
-              >
-                <Trash2 class="h-3 w-3 text-[var(--danger)]" />
-              </DfButton>
-            </div>
-          </div>
-          <span data-testid="direct-connect-invite-code" class="sr-only">{{ inv.inviteCode }}</span>
-          <div v-if="expandedQrPeerId === inv.peerId" class="flex justify-center pt-1.5 pb-1">
-            <DfQrCode :value="inv.inviteCode" :size="148" />
-          </div>
-        </div>
-      </div>
+      <DirectConnectActiveRoom
+        :invites="activeInvites"
+        :connected-count="connectedCount"
+        :creating="creating"
+        :is-custom-relay-mode="isCustomRelayMode"
+        :active-relays="peerSession.activeRelays"
+        :relay-selection-mode="peerSession.relaySelectionMode"
+        :peer-states="peerSession.peerStates"
+        :copied-peer-id="copiedPeerId"
+        :expanded-qr-peer-id="expandedQrPeerId"
+        :seat-state-label="seatStateLabel"
+        @rotate-relays="startHublessRoom({ rotateRelays: true })"
+        @end-room="endDirectRoom"
+        @copy-invite="copyInvite"
+        @toggle-qr="expandedQrPeerId = expandedQrPeerId === $event ? '' : $event"
+        @revoke-peer="peerSession.revokePeer($event)"
+      />
     </template>
 
     <!-- Create New Hubless Direct Connect Room -->
@@ -369,9 +368,33 @@ onMounted(() => { void loadSeats() })
           <DfSwitch v-model="privacyAccepted" data-testid="direct-connect-privacy-check" />
         </label>
 
-        <p v-if="hublessError" data-testid="direct-connect-error" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]" role="alert">
-          {{ hublessError }}
-        </p>
+        <div
+          v-if="effectiveHublessError"
+          data-testid="direct-connect-error"
+          class="rounded-lg bg-[var(--danger-soft)] px-3 py-2.5 text-xs text-[var(--danger)] space-y-2"
+          role="alert"
+        >
+          <p class="leading-relaxed">{{ effectiveHublessError }}</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <DfButton
+              size="xs"
+              variant="outline"
+              :loading="creating"
+              data-testid="direct-connect-retry-relays-btn"
+              @click="startHublessRoom({ rotateRelays: true })"
+            >
+              <RefreshCw class="h-3 w-3" /><span>{{ t('directConnectRetryNewRelays') }}</span>
+            </DfButton>
+            <DfButton
+              size="xs"
+              variant="primary"
+              data-testid="direct-connect-fallback-manual-btn"
+              @click="switchToManualFallback"
+            >
+              <span>{{ t('directConnectFallbackManual') }}</span>
+            </DfButton>
+          </div>
+        </div>
 
         <DfButton
           data-testid="direct-connect-create-btn"
@@ -380,15 +403,16 @@ onMounted(() => { void loadSeats() })
           :loading="creating || loadingSeats"
           :disabled="!privacyAccepted || !inviteTargets.length"
           class="w-full"
-          @click="startHublessRoom"
+          @click="startHublessRoom()"
         >
           <PlugZap class="h-3.5 w-3.5" />
-          <span>{{ t('directConnectCreateRoomBtn', { count: inviteTargets.length }) }}</span>
+          <span>{{ probingRelays ? t('directConnectProbingRelays') : t('directConnectCreateRoomBtn', { count: inviteTargets.length }) }}</span>
         </DfButton>
       </div>
     </template>
 
     <DirectConnectAdvancedSection
+      v-model:manual-open="manualOpen"
       v-model:selected-manual-target="selectedManualTarget"
       v-model:manual-answer-input="manualAnswerInput"
       v-model:stun-preset="stunPreset"

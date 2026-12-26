@@ -1,0 +1,186 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { decodeHublessInvite } from '@/peer/hubless/inviteFormats'
+import { selectHealthyRelays, type RelayProbeResult } from '@/peer/hubless/relayProbe'
+import type { HublessRoomFactory, HublessRoomLike } from '@/peer/hubless/trysteroAdapter'
+import { MAX_STUN_URLS, stunUrlsForPreset } from '@/peer/inviteCode'
+import { usePeerSessionStore } from '@/peer/store/peerSession'
+
+function makeMockRoom(): HublessRoomLike {
+  return {
+    ready: Promise.resolve(),
+    makeAction: () => ({
+      send: vi.fn(async () => undefined),
+      onMessage: () => () => undefined,
+      onProgress: () => () => undefined,
+    }) as ReturnType<HublessRoomLike['makeAction']>,
+    onPeerJoin: () => () => undefined,
+    onPeerLeave: () => () => undefined,
+    leave: vi.fn(async () => undefined),
+  }
+}
+
+describe('P2P Nostr relay probing and multi-STUN resilience', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('selects fastest reachable relays and spills over to wave 2 when wave 1 relays fail', async () => {
+    const pool = Array.from({ length: 16 }, (_, i) => `wss://relay-${i + 1}.example/`)
+    const latencyByUrl = new Map<string, RelayProbeResult>()
+    for (let i = 0; i < pool.length; i += 1) {
+      const url = pool[i]!
+      // Only 6 relays in the pool are alive, with distinct latencies.
+      const alive = i < 6
+      latencyByUrl.set(url, { url, ok: alive, latencyMs: alive ? (i + 1) * 40 : 2000 })
+    }
+
+    const res = await selectHealthyRelays({
+      candidatePool: pool,
+      targetCount: 5,
+      batchSize: 6,
+      probeFn: async (url) => latencyByUrl.get(url)!,
+    })
+
+    expect(res.relays).toHaveLength(5)
+    expect(res.reachable).toBeGreaterThanOrEqual(5)
+    // Results must be sorted fastest first.
+    const latencies = res.relays.map(u => latencyByUrl.get(u)!.latencyMs)
+    expect(latencies).toEqual([...latencies].sort((a, b) => a - b))
+    expect(res.relays.every(u => latencyByUrl.get(u)!.ok)).toBe(true)
+  })
+
+  it('prioritizes fresh untried relays when excludeRelays is provided for rotation', async () => {
+    const firstBatch = ['wss://a1.example/', 'wss://a2.example/', 'wss://a3.example/']
+    const freshBatch = ['wss://b1.example/', 'wss://b2.example/', 'wss://b3.example/']
+    const pool = [...firstBatch, ...freshBatch]
+
+    const res = await selectHealthyRelays({
+      candidatePool: pool,
+      excludeRelays: firstBatch,
+      targetCount: 3,
+      batchSize: 3,
+      probeFn: async (url) => ({ url, ok: true, latencyMs: 50 }),
+    })
+
+    expect(res.rotated).toBe(true)
+    expect(new Set(res.relays)).toEqual(new Set(freshBatch))
+  })
+
+  it('returns empty relays when every candidate fails', async () => {
+    const res = await selectHealthyRelays({
+      candidatePool: ['wss://dead-1.example/', 'wss://dead-2.example/'],
+      targetCount: 5,
+      probeFn: async (url) => ({ url, ok: false, latencyMs: 2400 }),
+    })
+    expect(res.relays).toEqual([])
+    expect(res.reachable).toBe(0)
+  })
+
+  it('embeds probed relays into DFD1 invites and tracks activeRelays on peerSession', async () => {
+    const store = usePeerSessionStore()
+    const capturedConfigs: Array<string[] | undefined> = []
+    const roomFactory: HublessRoomFactory = async (cfg) => {
+      capturedConfigs.push(cfg.relayUrls)
+      return makeMockRoom()
+    }
+    const chosen = ['wss://fast-1.example/', 'wss://fast-2.example/']
+
+    const invites = await store.startHublessHost({
+      gameKey: 'g-resilience',
+      targets: [{ actorName: 'Player 1' }],
+      stunUrls: stunUrlsForPreset('multi'),
+      roomFactory,
+      relayProber: async () => ({ relays: chosen, probed: 12, reachable: 2, rotated: false }),
+      localApi: async () => ({ ok: true }),
+    })
+
+    expect(store.relaySelectionMode).toBe('auto')
+    expect(store.activeRelays).toEqual(chosen)
+    expect(capturedConfigs[0]).toEqual(chosen)
+    const decoded = decodeHublessInvite(invites[0]!.inviteCode)
+    expect(decoded.relays).toEqual(chosen)
+    expect(decoded.stunUrls).toHaveLength(MAX_STUN_URLS)
+    store.reset()
+  })
+
+  it('bypasses relay probing when custom relays are provided and fails clearly when auto probe finds none', async () => {
+    const store = usePeerSessionStore()
+    const prober = vi.fn(async () => ({ relays: [], probed: 12, reachable: 0, rotated: false }))
+    const roomFactory: HublessRoomFactory = async () => makeMockRoom()
+
+    // Custom relays -> prober is NEVER called
+    await store.startHublessHost({
+      gameKey: 'g-custom',
+      targets: [{ actorName: 'P1' }],
+      stunUrls: stunUrlsForPreset('multi'),
+      relayUrls: ['wss://my-own-relay.example/'],
+      roomFactory,
+      relayProber: prober,
+      localApi: async () => ({ ok: true }),
+    })
+    expect(prober).not.toHaveBeenCalled()
+    expect(store.relaySelectionMode).toBe('custom')
+    expect(store.activeRelays).toEqual(['wss://my-own-relay.example/'])
+    store.reset()
+
+    // Auto probe with 0 reachable -> fails fast with all_relays_unreachable
+    await expect(store.startHublessHost({
+      gameKey: 'g-fail',
+      targets: [{ actorName: 'P1' }],
+      stunUrls: stunUrlsForPreset('multi'),
+      roomFactory,
+      relayProber: prober,
+      localApi: async () => ({ ok: true }),
+    })).rejects.toThrow('all_relays_unreachable')
+    expect(prober).toHaveBeenCalledTimes(1)
+  })
+
+  it('aborts slower probe signals on early settle and normalizes trailing slashes in excludeRelays', async () => {
+    const abortedUrls: string[] = []
+    const res = await selectHealthyRelays({
+      candidatePool: ['wss://old-1.example', 'wss://fast-1.example', 'wss://fast-2.example', 'wss://slow.example'],
+      excludeRelays: ['wss://old-1.example/'],
+      targetCount: 2,
+      batchSize: 4,
+      timeoutMs: 2_000,
+      probeFn: (url, _timeout, signal) => new Promise((resolve) => {
+        if (url.includes('slow') || url.includes('old-1')) {
+          signal?.addEventListener('abort', () => {
+            abortedUrls.push(url)
+            resolve({ url, ok: false, latencyMs: 2_000 })
+          }, { once: true })
+          return
+        }
+        resolve({ url, ok: true, latencyMs: 30 })
+      }),
+    })
+
+    expect(new Set(res.relays)).toEqual(new Set(['wss://fast-1.example/', 'wss://fast-2.example/']))
+    expect(abortedUrls.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('retains lastRelays when room connect fails so subsequent retry excludes the failed relays', async () => {
+    const store = usePeerSessionStore()
+    const failedRelays = ['wss://bad-1.example/', 'wss://bad-2.example/']
+    const failingFactory: HublessRoomFactory = async () => ({
+      ...makeMockRoom(),
+      ready: Promise.reject(new Error('relay-failed')),
+    })
+
+    await expect(store.startHublessHost({
+      gameKey: 'g-relay-fail',
+      targets: [{ actorName: 'P1' }],
+      stunUrls: stunUrlsForPreset('multi'),
+      roomFactory: failingFactory,
+      relayProber: async () => ({ relays: failedRelays, probed: 6, reachable: 2, rotated: false }),
+      localApi: async () => ({ ok: true }),
+    })).rejects.toThrow('relay-failed')
+
+    expect(store.state).toBe('error')
+    expect(store.activeRelays).toEqual([])
+    expect(store.lastRelays).toEqual(failedRelays)
+    store.reset()
+    expect(store.lastRelays).toEqual([])
+  })
+})

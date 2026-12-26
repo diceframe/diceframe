@@ -6807,5 +6807,15 @@
   "agentSteeringQueued": "Queued — will be injected before the next step",
   "agentSteeringPlaceholder": "Type a follow-up or course correction while running (Enter to queue)…",
   "agentTaskPlanTitle": "Task Checklist",
-  "agentQueuedFollowupBadge": "{count} queued follow-up(s) will apply on the next step"
+  "agentQueuedFollowupBadge": "{count} queued follow-up(s) will apply on the next step",
+  "directConnectRotateRelays": "Rotate relays",
+  "directConnectRelaysRotated": "Switched to a fresh set of reachable relays and generated new passes — share the new pass with your friend",
+  "directConnectProbingRelays": "Probing fastest reachable relays…",
+  "directConnectRelayAutoStatus": "Auto-selected {count} fastest reachable signaling relays (embedded in the invites)",
+  "directConnectRelayCustomStatus": "Using {count} custom signaling relays",
+  "directConnectAllRelaysUnreachable": "Could not reach public signaling relays on this network. Retry with another batch or switch to Manual Exchange Codes (no relay needed).",
+  "directConnectRetryNewRelays": "Retry with new relays",
+  "directConnectFallbackManual": "Switch to manual exchange",
+  "directConnectGuestSlowHint": "Connection is taking longer than usual. Ask the host to click “Rotate relays” for a new pass, or switch to Manual Exchange Codes / a Web Invite Link.",
+  "directConnectRotateConfirm": "{count} friend(s) are currently connected. Rotating relays creates a fresh direct-connect room and invalidates old passes, so friends will need the new pass. Continue?"
 }

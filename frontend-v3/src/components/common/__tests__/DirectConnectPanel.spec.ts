@@ -1,0 +1,118 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '@/i18n'
+import { usePeerSessionStore } from '@/peer/store/peerSession'
+
+const mocks = vi.hoisted(() => ({
+  detail: vi.fn(async () => ({ gm_uid: 'gm-1', world_name: 'Test Table', max_players: 4 })),
+  characters: vi.fn(async () => ({ players: [{ user_id: 'gm-1', character_name: 'GM' }] })),
+  claimGm: vi.fn(async () => ({ ok: true })),
+  setMode: vi.fn(async () => ({ ok: true })),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  toastInfo: vi.fn(),
+  toastConfirm: vi.fn(async () => true),
+}))
+
+vi.mock('@/api/endpoints', () => ({
+  gamesApi: {
+    detail: mocks.detail,
+    characters: mocks.characters,
+    claimGm: mocks.claimGm,
+    setMode: mocks.setMode,
+  },
+}))
+
+vi.mock('@/api/client', () => ({
+  api: vi.fn(async () => ({ ok: true })),
+  apiBlob: vi.fn(),
+  errorMessage: (err: unknown) => (err instanceof Error ? err.message : String(err)),
+}))
+
+vi.mock('@/stores/useToastStore', () => ({
+  useToastStore: () => ({
+    success: mocks.toastSuccess,
+    error: mocks.toastError,
+    info: mocks.toastInfo,
+    confirm: mocks.toastConfirm,
+  }),
+}))
+
+import DirectConnectPanel from '../DirectConnectPanel.vue'
+
+describe('DirectConnectPanel resilience flows', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'zh-CN'
+    vi.clearAllMocks()
+    mocks.toastConfirm.mockResolvedValue(true)
+  })
+
+  it('allows rotating relays on a reopened modal even when privacyAccepted starts false, and confirms if guests are connected', async () => {
+    const store = usePeerSessionStore()
+    store.isHost = true
+    store.gameKey = 'g-1'
+    store.mode = 'hubless'
+    store.state = 'waiting'
+    store.activeRelays = ['wss://old-1.example/', 'wss://old-2.example/']
+    store.relaySelectionMode = 'auto'
+    store.hublessInvites = [{
+      peerId: 'p_1234567890',
+      seatProof: 'proof',
+      inviteCode: 'DFD1-test',
+      actorName: 'Player 1',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }]
+    store.peerStates = { p_1234567890: 'connected' }
+
+    const startSpy = vi.spyOn(store, 'startHublessHost').mockResolvedValue([])
+    const wrapper = mount(DirectConnectPanel, {
+      props: { gameKey: 'g-1', gameTitle: 'Test Table' },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+
+    // First click cancelled by host in confirm dialog -> must NOT disconnect connected peer
+    mocks.toastConfirm.mockResolvedValueOnce(false)
+    await wrapper.get('[data-testid="direct-connect-rotate-relays"]').trigger('click')
+    await flushPromises()
+    expect(mocks.toastConfirm).toHaveBeenCalledTimes(1)
+    expect(startSpy).not.toHaveBeenCalled()
+
+    // Second click confirmed -> rotates passing old relays in excludeRelays even though privacyAccepted started false
+    mocks.toastConfirm.mockResolvedValueOnce(true)
+    await wrapper.get('[data-testid="direct-connect-rotate-relays"]').trigger('click')
+    await flushPromises()
+    expect(startSpy).toHaveBeenCalledTimes(1)
+    expect(startSpy.mock.calls[0]![0].excludeRelays).toEqual(['wss://old-1.example/', 'wss://old-2.example/'])
+    expect(startSpy.mock.calls[0]![0].stunUrls).toHaveLength(4)
+    wrapper.unmount()
+  })
+
+  it('surfaces async relay-failed errors and opens manual pairing on 1-click fallback', async () => {
+    const store = usePeerSessionStore()
+    store.mode = 'hubless'
+    store.gameKey = 'g-1'
+    store.state = 'error'
+    store.stateDetail = 'relay-failed'
+    store.lastRelays = ['wss://failed-1.example/']
+
+    const wrapper = mount(DirectConnectPanel, {
+      props: { gameKey: 'g-1', gameTitle: 'Test Table' },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+
+    const errBox = wrapper.get('[data-testid="direct-connect-error"]')
+    expect(errBox.text()).toContain(i18n.global.t('directConnectAllRelaysUnreachable'))
+
+    const manualDetails = wrapper.get('[data-testid="direct-connect-manual-section"]')
+    expect((manualDetails.element as HTMLDetailsElement).open).toBe(false)
+
+    await wrapper.get('[data-testid="direct-connect-fallback-manual-btn"]').trigger('click')
+    await flushPromises()
+    expect((manualDetails.element as HTMLDetailsElement).open).toBe(true)
+    wrapper.unmount()
+  })
+})

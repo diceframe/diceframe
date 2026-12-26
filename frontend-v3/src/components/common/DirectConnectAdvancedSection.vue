@@ -25,6 +25,7 @@ defineProps<{
   seatStateLabel: (peerId: string) => string
 }>()
 
+const manualOpen = defineModel<boolean>('manualOpen', { default: false })
 const selectedManualTarget = defineModel<string>('selectedManualTarget', { required: true })
 const manualAnswerInput = defineModel<string>('manualAnswerInput', { required: true })
 const stunPreset = defineModel<StunPresetId>('stunPreset', { required: true })
@@ -49,8 +50,10 @@ const { t } = useAppLocale()
   <div class="space-y-2.5">
     <!-- Panel 1: Step-by-step Manual Pairing Fallback (collapsed by default) -->
     <details
+      :open="manualOpen"
       data-testid="direct-connect-manual-section"
       class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 p-3 text-xs"
+      @toggle="manualOpen = ($event.target as HTMLDetailsElement).open"
     >
       <summary class="cursor-pointer font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-2 select-none">
         <Link2 class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />

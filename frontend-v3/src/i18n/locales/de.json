@@ -6807,5 +6807,15 @@
   "agentSteeringQueued": "Eingereiht – wird vor dem nächsten Schritt angewendet",
   "agentSteeringPlaceholder": "Während der Ausführung Hinweise oder Korrekturen eingeben (Enter zum Einreihen)…",
   "agentTaskPlanTitle": "Aufgabenplan",
-  "agentQueuedFollowupBadge": "{count} eingereihte Anweisung(en) werden im nächsten Schritt aktiv"
+  "agentQueuedFollowupBadge": "{count} eingereihte Anweisung(en) werden im nächsten Schritt aktiv",
+  "directConnectRotateRelays": "Relays wechseln",
+  "directConnectRelaysRotated": "Neue erreichbare Relays ausgewählt und frische Einladungscodes erstellt — bitte den neuen Code teilen",
+  "directConnectProbingRelays": "Prüfe schnellste erreichbare Relays…",
+  "directConnectRelayAutoStatus": "{count} schnellste erreichbare Signaling-Relays automatisch gewählt (in den Codes enthalten)",
+  "directConnectRelayCustomStatus": "{count} benutzerdefinierte Signaling-Relays aktiv",
+  "directConnectAllRelaysUnreachable": "Öffentliche Signaling-Relays sind in diesem Netzwerk nicht erreichbar. Erneut mit anderen Relays versuchen oder zum manuellen Code-Austausch wechseln.",
+  "directConnectRetryNewRelays": "Neue Relays testen",
+  "directConnectFallbackManual": "Zum manuellen Austausch",
+  "directConnectGuestSlowHint": "Verbindung dauert länger als üblich. Bitte den Host, „Relays wechseln“ zu klicken, oder nutzt den manuellen Code-Austausch bzw. den Web-Einladungslink.",
+  "directConnectRotateConfirm": "Derzeit sind {count} Freund(e) verbunden. Ein Relay-Wechsel erstellt einen neuen Raum und macht alte Codes ungültig. Fortfahren?"
 }

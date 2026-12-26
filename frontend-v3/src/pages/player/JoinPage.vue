@@ -68,7 +68,7 @@ const joining = ref(false)
 const errMsg = ref('')
 
 const isPeerJoin = computed(() => route.query.peer === '1')
-const { peerSession, peerRestoring, startPeerJoinFlow, stopPeerFlow } = useJoinPeerFlow({
+const { peerSession, peerRestoring, peerSlowHint, startPeerJoinFlow, stopPeerFlow } = useJoinPeerFlow({
   gameKey,
   isPeerJoin,
   errMsg,
@@ -375,8 +375,9 @@ onBeforeUnmount(() => {
             <p class="text-xs text-[var(--text-muted)]">{{ game?.scene || t('joinTableSubtitle') }}</p>
           </div>
 
-          <div v-if="peerRestoring" class="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-5 text-xs text-[var(--accent-strong)]">
-            {{ t(`peerState_${peerSession.state}`) }}…
+          <div v-if="peerRestoring" class="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-5 space-y-2 text-xs text-[var(--accent-strong)]">
+            <p>{{ t(`peerState_${peerSession.state}`) }}…</p>
+            <p v-if="peerSlowHint" class="text-[var(--text-secondary)] leading-relaxed">{{ t('directConnectGuestSlowHint') }}</p>
           </div>
 
           <template v-else>
