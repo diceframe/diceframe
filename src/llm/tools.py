@@ -414,12 +414,15 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                         "from display names when several items share one); inventory_add may pass item_ref for "
                         "an exact ruleset item identity. A broken item cannot be equipped: inventory_damage marks "
                         "one item broken (an equipped one is unequipped), inventory_repair restores it. Item "
-                        "descriptions (item_details) may state that an item can be repaired or combined into "
-                        "another item when a condition is met (for example a spell): settle that only after the "
-                        "condition is fulfilled, by removing the consumed inputs by handle and granting the "
-                        "result with item_ref; never invent a combination the descriptions do not state. NEVER "
-                        "use inventory_add for purchased goods (use economy_actions). Omit when no concrete "
-                        "state change occurs."
+                        "descriptions (item_details), module text, and established scene facts may state that "
+                        "an item can be repaired or combined into another item under a condition (for example "
+                        "a spell, tool, place, or cost); treat that content as the recipe and, once the "
+                        "condition is fulfilled, settle it in one batch by consuming the held inputs by handle "
+                        "and granting the result with an existing catalog item_ref (or inventory_repair for a "
+                        "damaged item). You may also adjudicate a plausible combination the fiction "
+                        "establishes, but never conjure a new item identity, never bypass the held inputs, and "
+                        "respect any stated condition or cost. NEVER use inventory_add for purchased goods "
+                        "(use economy_actions). Omit when no concrete state change occurs."
                     ),
                     "items": {
                         "type": "object",

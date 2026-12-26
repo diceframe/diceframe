@@ -31,6 +31,15 @@ def test_build_dice_checks_tool_includes_and_trims_state_mutations() -> None:
     assert DICE_CHECKS_TOOL == original
 
 
+def test_state_mutations_guidance_grounds_recipes_in_content() -> None:
+    schema = DICE_CHECKS_TOOL["function"]["parameters"]["properties"]["state_mutations"]
+    description = schema["description"]
+    assert "never invent a combination" not in description
+    assert "treat that content as the recipe" in description
+    assert "existing catalog item_ref" in description
+    assert "module text" in description
+
+
 def test_inventory_consume_validates_ownership_and_quantity() -> None:
     instance = _make_instance({
         "p1": {
