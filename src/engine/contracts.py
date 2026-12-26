@@ -78,6 +78,8 @@ class PercentileDice(TypedDict):
 
 
 class CheckResult(TypedDict, total=False):
+    actor_control: str
+    player_roll_batch: bool
     attribute_key: str
     push: dict[str, Any]
     dice_mechanic: str

@@ -378,8 +378,10 @@ class GameHandler:
         """结算本轮结构化检定；若可消耗幸运，叙事会等待玩家选择。"""
         return self._round_processor.prepare_round_checks(instance)
 
-    async def prepare_round_checks_ai(self, instance: GameInstance) -> list[dict]:
+    async def prepare_round_checks_ai(self, instance: GameInstance, *, roll_token: str = "") -> list[dict]:
         """由模型工具规划并结算本轮检定。"""
+        if roll_token:
+            return await self._round_processor.prepare_round_checks_ai(instance, roll_token=roll_token)
         return await self._round_processor.prepare_round_checks_ai(instance)
 
     def schedule_decision_timeouts(self, instance: GameInstance) -> None:

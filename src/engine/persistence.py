@@ -598,9 +598,15 @@ async def recover_all(registry: GameRegistry) -> list[GameInstance]:
                     and checks.round_checks_prepared(instance)
                     and check_decisions.pending_any(instance)
                 )
-                if not kept_luck_pending:
+                kept_player_roll = checks.player_roll_waiting(instance)
+                if kept_player_roll:
+                    pending_roll = checks.player_roll(instance)
+                    instance.round_unpriced_purchase_intents = list(
+                        (pending_roll or {}).get("unpriced_purchase_intents") or [],
+                    )
+                if not kept_luck_pending and not kept_player_roll:
                     instance.state = GameState.PAUSED
-                else:
+                elif kept_luck_pending:
                     # P2-F：重启后待幸运决定的局保持可处理，标记供前端提示
                     #（幸运超时定时器不跨重启；玩家手动决定或 GM decline 即可推进）。
                     instance.pending_luck_after_recovery = True

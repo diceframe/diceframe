@@ -694,6 +694,40 @@ def test_compose_gm_prompt_without_world_data_is_unchanged(tmp_path) -> None:
     assert "GM 叙事风格" not in prompt
 
 
+def test_compose_gm_prompt_cross_language_adventure_hint_only_when_locale_differs(tmp_path) -> None:
+    prompts_dir = tmp_path / "prompts"
+    prompts_dir.mkdir()
+    (prompts_dir / "gm_system_zh.md").write_text("BASE_GM_PROMPT", encoding="utf-8")
+    prompt_composer_module._GM_PROMPT_CACHE.clear()
+
+    composer = PromptComposer(prompts_dir, tmp_path / "rules")
+    same_locale_inst = SimpleNamespace(
+        language="zh-CN",
+        plot_tracker=None,
+        players={},
+        modules={"ruleset_runtime": ruleset_runtime.fresh()},
+        adventure_binding={"adventure_id": "adv1", "content_locale": "zh-CN"},
+    )
+    diff_locale_inst = SimpleNamespace(
+        language="zh-CN",
+        plot_tracker=None,
+        players={},
+        modules={"ruleset_runtime": ruleset_runtime.fresh()},
+        adventure_binding={"adventure_id": "adv1", "content_locale": "en"},
+    )
+    unknown_locale_inst = SimpleNamespace(
+        language="zh-CN",
+        plot_tracker=None,
+        players={},
+        modules={"ruleset_runtime": ruleset_runtime.fresh()},
+        adventure_binding={"adventure_id": "adv1"},
+    )
+
+    assert "冒险资料可以使用其他语言" not in composer.compose_gm_prompt(same_locale_inst)
+    assert "冒险资料可以使用其他语言" in composer.compose_gm_prompt(diff_locale_inst)
+    assert "冒险资料可以使用其他语言" in composer.compose_gm_prompt(unknown_locale_inst)
+
+
 class BoundLoreStore(FakeLoreStore):
     """假书库：额外暴露 binding，用于世界列表的「几本」统计。"""
 

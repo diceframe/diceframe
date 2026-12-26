@@ -22,3 +22,4 @@
   system_not_ready: "The system is not ready"
   world_has_active_game: "This world already has a game in progress"
   world_id_invalid: "Invalid world_id"
+  player_roll_mode_invalid: "The solo check mode is invalid."

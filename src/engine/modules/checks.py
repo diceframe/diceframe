@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
+from uuid import uuid4
+
+from src.engine.game_state import GameState
 
 from src.engine.contracts import CheckResult
 from src.engine.module_state import (
@@ -11,6 +15,19 @@ from src.engine.module_state import (
 
 MODULE_NAME = "checks"
 SCHEMA_VERSION = 1
+
+
+def _is_valid_player_roll(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return (
+        isinstance(value.get("token"), str)
+        and bool(value["token"])
+        and isinstance(value.get("entries"), list)
+        and isinstance(value.get("runtime"), bool)
+        and isinstance(value.get("deferred_indexes"), list)
+        and isinstance(value.get("unpriced_purchase_intents"), list)
+    )
 
 
 def fresh() -> dict[str, Any]:
@@ -34,6 +51,10 @@ def ensure(raw: Any) -> dict[str, Any]:
         if not isinstance(raw.get(key), list):
             raw[key] = []
     raw["round_checks_prepared"] = bool(raw.get("round_checks_prepared", False))
+    if "player_roll_mode" in raw and raw["player_roll_mode"] not in ("off", "self", "party"):
+        raw["player_roll_mode"] = "off"
+    if "player_roll" in raw and not _is_valid_player_roll(raw["player_roll"]):
+        raw["player_roll"] = None
     return raw
 
 
@@ -107,6 +128,7 @@ def clear_round(instance: Any, *, prepared: bool = False) -> None:
     slot["last_check"] = None
     slot["last_checks"].clear()
     slot["round_checks_prepared"] = prepared
+    slot.pop("player_roll", None)
 
 
 def invalidate_prepared(instance: Any) -> None:
@@ -117,6 +139,67 @@ def invalidate_prepared(instance: Any) -> None:
 def add_manual_roll_request(instance: Any, req: dict[str, Any]) -> None:
     require_writable(instance)
     manual_roll_requests(instance).append(req)
+
+
+def player_roll_mode(instance: Any) -> str:
+    mode = get_module_state(instance, MODULE_NAME).get("player_roll_mode", "off")
+    return mode if mode in ("self", "party") else "off"
+
+
+def set_player_roll_mode(instance: Any, mode: str) -> None:
+    require_writable(instance)
+    if mode not in ("off", "self", "party"):
+        raise ValueError("invalid player roll mode")
+    slot = get_module_state(instance, MODULE_NAME)
+    if mode == "off":
+        slot.pop("player_roll_mode", None)
+    else:
+        slot["player_roll_mode"] = mode
+
+
+def player_roll(instance: Any) -> dict | None:
+    value = get_module_state(instance, MODULE_NAME).get("player_roll")
+    return value if _is_valid_player_roll(value) else None
+
+
+def clear_player_roll(instance: Any) -> None:
+    require_writable(instance)
+    get_module_state(instance, MODULE_NAME).pop("player_roll", None)
+
+
+def has_unsettled_player_roll(instance: Any) -> bool:
+    return player_roll(instance) is not None and not round_checks_prepared(instance)
+
+
+def player_roll_waiting(instance: Any) -> bool:
+    return (
+        instance.state == GameState.ACTIVE_JUDGMENT
+        and has_unsettled_player_roll(instance)
+    )
+
+
+def stage_player_roll(
+    instance: Any, entries: list[dict], *, runtime: bool, deferred_indexes: list[int] | None = None,
+) -> None:
+    require_writable(instance)
+    get_module_state(instance, MODULE_NAME)["player_roll"] = {
+        "token": uuid4().hex,
+        "entries": deepcopy(entries),
+        "runtime": bool(runtime),
+        "deferred_indexes": [int(i) for i in (deferred_indexes or [])],
+        "unpriced_purchase_intents": deepcopy(
+            list(getattr(instance, "round_unpriced_purchase_intents", None) or []),
+        ),
+    }
+
+
+def public_player_roll(instance: Any, viewer_uid: str) -> dict | None:
+    if not viewer_uid or viewer_uid != instance.gm_uid or not player_roll_waiting(instance):
+        return None
+    pending = player_roll(instance)
+    if pending is None:
+        return None
+    return {"token": pending["token"], "checks": pending["entries"]}
 
 
 SPEC = ModuleStateSpec(name=MODULE_NAME, schema_version=SCHEMA_VERSION, fresh=fresh, ensure=ensure)

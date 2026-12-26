@@ -52,11 +52,11 @@ const launch = useCreateLaunch(state, {
 const {
   step, launchMode, rules, worlds, loading, loadError, catalogueReady, hasSavedDraft, starterOpen,
   showStarterSection, creating, craftingWorld, craftingRule, selectedRuleId, selectedRule, lorebookPolicy,
-  selectedLorebookIds, excludedDefaultLorebookIds, aiSeed, seedCode, creatingFromSeed, soloMode,
+  selectedLorebookIds, excludedDefaultLorebookIds, aiSeed, seedCode, creatingFromSeed, soloMode, playerRollMode,
   openRoom, roomPassword, party, importEmbeddedLore, ruleBuilder, difficulty, narrativePerspective,
   storyMode, advancementMode, advancementAuthority, gmStyleFollowWorld, gmTone, gmVerbosity, gmPace,
   gmCustomInstructions, coverFileName, coverPreview, mapBackgroundChoice, mapBackgroundFile, mapBackgroundFileName,
-  bindQqGroup, launchSuccessModal, reviewModal, partyStepRef, requiresAuthoritativeRule, isGalRule,
+  bindQqGroup, launchSuccessModal, reviewModal, partyStepRef, requiresAuthoritativeRule, isGalRule, isDicelessRule,
   supportsAdvancement, adventureCatalogue, adventureSelectedKey, selectedAdventure, adventureIssue,
   adventureLoading, activeWorldName, activeWorldDesc, activeWorldId, hasWorldDefaultLore, aiConfigured,
   displayedLorebooks, canAdvanceStep1, loreSummaryLabel, reviewSeat, activeRuleDisplayName,
@@ -151,6 +151,11 @@ onMounted(() => { restoreDraft(); void loadOptions() })
 
           <CreatePrefsStep
             v-else
+            v-model:player-roll-mode="playerRollMode"
+            :show-player-roll="soloMode && launchMode !== 'seed' && !isDicelessRule"
+            :has-ai="party.some(seat => seat.control === 'ai')"
+            :adventure-content-locale="launchMode === 'adventure' ? selectedAdventure?.content_locale : undefined"
+            :adventure-supported-locales="launchMode === 'adventure' ? selectedAdventure?.supported_locales : undefined"
             :game-language="gameLanguage" :difficulty="difficulty" :narrative-perspective="narrativePerspective" :story-mode="storyMode"
             :supports-advancement="supportsAdvancement" :advancement-mode="advancementMode" :advancement-authority="advancementAuthority"
             :gm-style-follow-world="gmStyleFollowWorld" :gm-tone="gmTone" :gm-verbosity="gmVerbosity" :gm-pace="gmPace"

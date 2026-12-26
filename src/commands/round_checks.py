@@ -32,8 +32,10 @@ from src.engine.economy import (
     has_pending_identical_purchase,
     queue_purchase_offer,
 )
+from src.engine.player_control import control_mode, human_controlled_players
+from src.engine.checks import build_check_request
 from src.engine.game_instance import GameInstance, GameState
-from src.engine.modules import adventure_runtime_state, checks, progression_state, session_stats
+from src.engine.modules import adventure_runtime_state, checks, game_config, progression_state, session_stats
 from src.engine.state_mutation_legality import apply_planned_state_mutations
 from src.engine.world_events import advance_game_time
 from src.engine.world_legality import evaluate_world_requirements
@@ -107,7 +109,7 @@ class CheckPreparationContext:
 
 
 async def prepare_round_checks_ai(
-    ctx: CheckPreparationContext, instance: GameInstance,
+    ctx: CheckPreparationContext, instance: GameInstance, *, roll_token: str = "",
 ) -> list[dict]:
     """Stage runtime work away from live authority; retain the core path."""
     progression.require_writable(instance)
@@ -118,14 +120,125 @@ async def prepare_round_checks_ai(
     if instance.state != GameState.ACTIVE_JUDGMENT:
         return []
     rule_ctx = ctx._prompt.load_rule_context(instance, ctx._load_world_template)
-    if ctx._narrative_check_resolver(instance, rule_ctx.rule) is not None:
+    pending = checks.player_roll(instance)
+    if pending and (not roll_token or pending["token"] != roll_token):
+        return []
+    if roll_token and not pending:
+        return []
+    if pending or _solo_roller(instance) or ctx._narrative_check_resolver(instance, rule_ctx.rule) is not None:
         from src.commands.runtime_check_preparation import prepare_runtime_checks
 
         async def prepare(candidate: GameInstance) -> list[dict]:
+            current = checks.player_roll(candidate)
+            if current:
+                if roll_token == current["token"]:
+                    return await _settle_player_roll(ctx, candidate)
+                return []
+            if roll_token:
+                return []
             return await _prepare_round_checks_ai(ctx, candidate, isolated_runtime=True)
 
         return await prepare_runtime_checks(instance, ctx.registry, prepare)
     return await _prepare_round_checks_ai(ctx, instance)
+
+
+def _solo_roller(instance: GameInstance) -> str:
+    # Count assigned human seats rather than people currently connected.
+    owner = instance.gm_uid
+    if not owner or not game_config.solo_mode(instance) or checks.player_roll_mode(instance) == "off":
+        return ""
+    return owner if human_controlled_players(instance) == [owner] else ""
+
+
+def _player_roll_entries(instance: GameInstance, planned: list, *, runtime: bool) -> list[dict]:
+    roller = _solo_roller(instance)
+    if not roller:
+        return []
+    proxy = checks.player_roll_mode(instance) == "party"
+    entries = []
+    for action, request in planned:
+        uid = str(request.get("actor_uid") or "")
+        if action.get("dice_value") is not None or isinstance(action.get("check_result"), dict):
+            continue
+        if not uid or uid not in instance.players:
+            continue
+        if uid != roller and (not proxy or control_mode(instance, uid) != "ai"):
+            continue
+        entries.append({
+            "id": request["check_id"],
+            "actor_name": request.get("actor_name") or instance.players[uid].get("character_name") or uid,
+            "label": request.get("label") or "",
+            "dice": "" if runtime else request.get("dice_system", ""),
+        })
+    return entries
+
+
+def _stage_player_roll(
+    instance: GameInstance, planned: list, entries: list[dict], *, runtime: bool, deferred_indexes: set[int],
+) -> None:
+    for action in instance.action_queue:
+        action.pop("check_request", None)
+    for action, request in planned:
+        action["check_request"] = request
+    checks.stage_player_roll(
+        instance, entries, runtime=runtime, deferred_indexes=sorted(deferred_indexes),
+    )
+
+
+def _offline_checks(ctx: CheckPreparationContext, instance: GameInstance) -> list[dict]:
+    # Preserve blockers from the planner even when it could not handle checks.
+    recovered_unpriced = list(instance.round_unpriced_purchase_intents)
+    if _solo_roller(instance):
+        rule_ctx = ctx._prompt.load_rule_context(instance, ctx._load_world_template)
+        deferred = ctx._deferred_check_indexes(instance)
+        planned = []
+        if rule_ctx.dice_system != "none":
+            for index, action in enumerate(instance.action_queue):
+                if index in deferred:
+                    continue
+                request = build_check_request(instance, action, rule_ctx.rule)
+                if request:
+                    if not request.get("check_id"):
+                        request["check_id"] = uuid.uuid4().hex
+                    planned.append((action, request))
+        entries = _player_roll_entries(instance, planned, runtime=False)
+        if entries:
+            _stage_player_roll(instance, planned, entries, runtime=False, deferred_indexes=deferred)
+            return []
+    prepared = ctx.prepare_round_checks(instance)
+    instance.round_unpriced_purchase_intents = recovered_unpriced
+    return prepared
+
+
+async def _resolve_requests(instance, planned, resolver):
+    if resolver is not None and planned:
+        # Only detached candidates may cross the worker-thread boundary.
+        planned = await asyncio.to_thread(resolve_planned_checks, instance, resolver, planned)
+    for action, request in planned:
+        action["check_request"] = request
+
+
+async def _settle_player_roll(ctx: CheckPreparationContext, instance: GameInstance) -> list[dict]:
+    pending = checks.player_roll(instance)
+    rule_ctx = ctx._prompt.load_rule_context(instance, ctx._load_world_template)
+    resolver = ctx._narrative_check_resolver(instance, rule_ctx.rule)
+    if pending["runtime"] != (resolver is not None):
+        raise CheckPreparationError("Narrative check runtime is unavailable")
+    planned = [
+        (action, action.pop("check_request"))
+        for action in instance.action_queue
+        if isinstance(action.get("check_request"), dict)
+    ]
+    await _resolve_requests(instance, planned, resolver)
+    instance.round_unpriced_purchase_intents = list(pending["unpriced_purchase_intents"])
+    build_dice_constraint_block(
+        instance, collect_actions_text(instance), rule_ctx.rule, rule_ctx.dice_system,
+        ctx._dice, planned_only=True, skip_action_indexes=set(pending["deferred_indexes"]),
+        allow_legacy_roll_text=False,
+    )
+    for check in checks.last_checks(instance):
+        check["player_roll_batch"] = True
+    return _complete_preparation(instance, rule_ctx.rule)
 
 
 async def _prepare_round_checks_ai(
@@ -264,13 +377,7 @@ async def _prepare_round_checks_ai(
         )
         if not metadata.get("available"):
             logger.warning("模型工具不可用，进入离线检定兼容路径: %s", instance.game_key)
-            # The offline checker resets round-check state. Preserve the
-            # economy-only blocker recovered above so an unavailable
-            # planner cannot reopen the same-round free-grant path.
-            recovered_unpriced = list(instance.round_unpriced_purchase_intents)
-            prepared = ctx.prepare_round_checks(instance)
-            instance.round_unpriced_purchase_intents = recovered_unpriced
-            return prepared
+            return _offline_checks(ctx, instance)
         deferred_actions = {
             id(instance.action_queue[index]) for index in deferred_indexes
         }
@@ -278,15 +385,11 @@ async def _prepare_round_checks_ai(
             (action, request) for action, request in planned
             if id(action) not in deferred_actions
         ]
-        if narrative_resolver is not None and planned:
-            # Only detached candidates may cross this thread boundary.
-            if not isolated_runtime:
-                raise RuntimeError("runtime checks require isolated preparation")
-            planned = await asyncio.to_thread(
-                resolve_planned_checks, instance, narrative_resolver, planned,
-            )
-        for action, request in planned:
-            action["check_request"] = request
+        if narrative_resolver is not None and not isolated_runtime:
+            raise RuntimeError("runtime checks require isolated preparation")
+        entries = _player_roll_entries(instance, planned, runtime=narrative_resolver is not None)
+        if not entries:
+            await _resolve_requests(instance, planned, narrative_resolver)
         if not metadata.get("skipped"):
             instance.record_llm_usage(
                 int(metadata.get("total_tokens", 0) or 0),
@@ -347,6 +450,12 @@ async def _prepare_round_checks_ai(
                     {**item, "status": "failed"}
                     for step in steps for item in step.get("failed") or []
                 ])
+        if entries:
+            _stage_player_roll(
+                instance, planned, entries,
+                runtime=narrative_resolver is not None, deferred_indexes=deferred_indexes,
+            )
+            return []
         build_dice_constraint_block(
             instance,
             actions_text,
@@ -376,26 +485,27 @@ async def _prepare_round_checks_ai(
         if not planning_target_is_current():
             instance.reset_round_checks()
             return []
-        recovered_unpriced = list(instance.round_unpriced_purchase_intents)
-        prepared = ctx.prepare_round_checks(instance)
-        instance.round_unpriced_purchase_intents = recovered_unpriced
-        return prepared
+        return _offline_checks(ctx, instance)
     except Exception:
         logger.exception("AI 检定规划失败，进入离线检定兼容路径: %s", instance.game_key)
         if not planning_target_is_current():
             instance.reset_round_checks()
             return []
-        recovered_unpriced = list(instance.round_unpriced_purchase_intents)
-        prepared = ctx.prepare_round_checks(instance)
-        instance.round_unpriced_purchase_intents = recovered_unpriced
-        return prepared
+        return _offline_checks(ctx, instance)
+    return _complete_preparation(instance, rule_ctx.rule)
+
+
+def _complete_preparation(instance: GameInstance, rule: Any) -> list[dict]:
     for check in checks.last_checks(instance):
+        uid = check.get("actor_uid")
+        if uid and uid in instance.players:
+            check["actor_control"] = control_mode(instance, uid)
         if not check.get("check_id"):
             check["check_id"] = uuid.uuid4().hex
         if check.get("luck_spend_available"):
             check["luck_decision"] = "pending"
     from src.engine import check_decisions
 
-    check_decisions.prepare(instance, rule_ctx.rule)
+    check_decisions.prepare(instance, rule)
     instance.complete_round_check_preparation()
     return list(checks.last_checks(instance))

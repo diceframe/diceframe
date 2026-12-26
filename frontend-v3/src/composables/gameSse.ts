@@ -39,6 +39,7 @@ const NARROW_SCOPES: Record<string, GameRefreshScope[] | null> = {
   manual_roll_requests_changed: ['detail', 'log'],
   table_settings_changed: ['detail', 'players', 'log'],
   combat_state_changed: ['detail', 'players', 'log', 'gameplay'],
+  round_checks_changed: ['detail'],
   ruleset_state_changed: ['detail', 'players', 'log', 'gameplay', 'travel'],
   run_story_changed: ['detail'],
   story_settings_changed: ['detail'],

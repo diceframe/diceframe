@@ -440,7 +440,7 @@ class RoundProcessor:
             prepare_round_checks=self.prepare_round_checks,
         )
 
-    async def prepare_round_checks_ai(self, instance: GameInstance) -> list[dict]:
+    async def prepare_round_checks_ai(self, instance: GameInstance, *, roll_token: str = "") -> list[dict]:
         """Stage runtime work away from live authority; retain the core path."""
         # Module admission guards stay ahead of context construction: the
         # transaction-preflight contract rejects an unsupported module schema
@@ -448,7 +448,7 @@ class RoundProcessor:
         progression.require_writable(instance)
         session_stats.require_writable(instance)
         checks.require_writable(instance)
-        return await round_checks.prepare_round_checks_ai(self._check_context(), instance)
+        return await round_checks.prepare_round_checks_ai(self._check_context(), instance, roll_token=roll_token)
 
     async def _prepare_round_checks_ai(
         self, instance: GameInstance, *, isolated_runtime: bool = False,
@@ -492,6 +492,8 @@ class RoundProcessor:
             raise type(exc)(str(exc), rolled_back=True) from exc
         from src.engine import check_decisions
 
+        if checks.player_roll_waiting(instance):
+            raise RoundNotProcessed("player_roll_pending")
         if check_decisions.pending_any(instance):
             logger.info("等待幸运选择，暂不生成叙事: %s", instance.game_key)
             self._schedule_luck_timeouts(instance)

@@ -6,6 +6,8 @@ import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
 import PlayComposer, { type ActionSubmitResult } from './PlayComposer.vue'
 import PlayOppositePartyDock from './PlayOppositePartyDock.vue'
+import { rollRoundChecks } from '@/features/play/dice/rollRoundChecks'
+import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
 import PlaySidebar from './PlaySidebar.vue'
 import TacticalBoardPanel from './TacticalBoardPanel.vue'
@@ -98,6 +100,7 @@ const props = defineProps<{
   setPlayerControl: SeatOps['setPlayerControl']
   kickPlayer: SeatOps['kickPlayer']
   runGmAction: (fn: () => Promise<unknown>, successKey?: string) => Promise<void>
+  clearLiveNarration: () => void
   handleRollbackRound: () => Promise<void>
   handleForceAdvance: () => Promise<void>
   handleEndCombat: () => Promise<void>
@@ -113,6 +116,33 @@ const props = defineProps<{
   resolveCombatDecision: (dec: RulesetPendingDecision, option: string, extra?: JsonRecord) => Promise<void>
   toggleDelegate: () => void
 }>()
+
+async function handlePlayerRoll(token: string) {
+  if (props.submitting || props.viewerReadonly) return
+  props.clearLiveNarration()
+  await props.runGmAction(() => rollRoundChecks(props.gameKey, token))
+}
+
+const eligibleAiTeammates = computed(() => {
+  if (!props.isGm || !props.game?.solo_mode) return []
+  const mp = props.game?.multiplayer as Record<string, unknown> | undefined
+  const awayIds = new Set(
+    Array.isArray(mp?.away_players)
+      ? mp.away_players.map((p: unknown) => String((p as Record<string, unknown>)?.user_id || ''))
+      : [],
+  )
+  return props.players.filter((seat) => {
+    if (seat.control?.mode !== 'ai' || seat.user_id === props.activeUserId) return false
+    const rec = seat as unknown as Record<string, unknown>
+    if (rec.away || rec.is_away || (seat.control as Record<string, unknown> | undefined)?.away || awayIds.has(seat.user_id)) return false
+    const sheet = seat.character_sheet as Record<string, unknown> | undefined
+    if (sheet?.deceased) return false
+    const status = String(sheet?.status || seat.status || '')
+    if (status === 'downed' || status === 'stable' || status === 'dead' || status === 'unconscious') return false
+    if (typeof sheet?.hp === 'number' && Number.isFinite(sheet.hp) && sheet.hp <= 0) return false
+    return true
+  })
+})
 
 const emit = defineEmits<{
   refresh: []
@@ -414,7 +444,10 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
       />
       <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
 
+      <PlayerRollPrompt v-if="game?.pending_player_roll && !viewerReadonly" :pending="game.pending_player_roll" :busy="submitting" dock @roll="handlePlayerRoll" />
+
       <PlayComposer
+        v-show="!game?.pending_player_roll || viewerReadonly"
         :game-key="gameKey"
         :run-id="game?.run_id"
         :actor-id="activeUserId"
@@ -422,6 +455,8 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         :quick-actions="game?.quick_actions || []"
         :action-deck="game?.table_surface?.action_deck || []"
         :skills="activePlayerSkills"
+        :ai-teammates="eligibleAiTeammates"
+        :game-language="game?.language || ''"
         :director-armed="Boolean(game?.table_chronicle?.director?.armed)"
         :director-text="game?.table_chronicle?.director?.text || ''"
         :gm-title="gmTitle"
