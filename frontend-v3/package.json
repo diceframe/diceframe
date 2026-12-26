@@ -1,9 +1,9 @@
 {
   "name": "diceframe-frontend-v3",
   "private": true,
-  "version": "3.3.2",
+  "version": "3.4.0",
   "ui_api_contract_version": 2,
-  "ui_min_app_version": "5.0.6",
+  "ui_min_app_version": "5.0.7",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5179 --host 127.0.0.1",
