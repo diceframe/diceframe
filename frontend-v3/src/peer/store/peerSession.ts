@@ -1,6 +1,5 @@
 import { computed, markRaw, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { apiBlob } from '@/api/client'
 import {
   PeerHostGameBridge,
   PeerRemoteGameClient,
@@ -17,8 +16,12 @@ import {
   type ManualOfferBundle,
 } from '@/peer/hubless/inviteFormats'
 import { prepareHublessHostSession, type HublessHostParams } from '@/peer/hubless/hostSession'
-import type { HublessRoomFactory } from '@/peer/hubless/trysteroAdapter'
-import type { PeerInviteTarget } from '@/peer/inviteCode'
+import type {
+  HublessDiagnosticEvent,
+  HublessRoomFactory,
+  RelaySocketsProvider,
+  RelaySocketStatus,
+} from '@/peer/hubless/trysteroAdapter'
 import type { PeerConnectionState } from '@/peer/protocol/signaling'
 import {
   MultiPeerConnectionSession,
@@ -33,6 +36,17 @@ import {
   type RelaySelectionMode,
   type PersistedPeerSession,
 } from '@/peer/store/peerSessionStorage'
+import {
+  buildHublessGuestStartOptions,
+  buildManualGuestStartOptions,
+  buildManualHostStartOptions,
+  cloneMultiStartOptions,
+  createRelayStatusPoller,
+  defaultBinaryExecutor,
+  omitRecordKey,
+  requiredLocalApi,
+  type ManualHostOfferParams,
+} from '@/peer/store/peerSessionHelpers'
 
 const DEFAULT_HUBLESS_TTL_MS = 4 * 60 * 60 * 1000
 
@@ -44,10 +58,9 @@ export interface ActiveManualSeat {
   expiresAt: string
 }
 
-async function defaultBinaryExecutor(path: string): Promise<{ blob: Blob; contentType: string }> {
-  const res = await apiBlob(path)
-  const blob = await res.blob()
-  return { blob, contentType: res.headers.get('Content-Type') || blob.type || '' }
+export interface StartMultiBehavior {
+  preservePersistedOnError?: boolean
+  relaySocketsProvider?: RelaySocketsProvider
 }
 
 export const usePeerSessionStore = defineStore('peer-session', () => {
@@ -68,6 +81,10 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
   const activeRelays = ref<string[]>([])
   const lastRelays = ref<string[]>([])
   const relaySelectionMode = ref<RelaySelectionMode>('default')
+  const relayStatuses = ref<RelaySocketStatus[]>([])
+  const diagnostic = ref<HublessDiagnosticEvent | null>(null)
+  const pendingHostRestore = ref<PersistedPeerSession | null>(null)
+  const restoringHost = ref(false)
 
   let session: MultiPeerConnectionSession | null = null
   let remoteGameClient: PeerRemoteGameClient | null = null
@@ -79,27 +96,24 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     'gameKey' | 'relaySelectionMode' | 'stunUrls' | 'relayUrls' | 'iceServers' | 'experimentalScale'
   > | null = null
 
-  function getHublessHostNetwork(key: string) {
-    return lastHublessHostNetwork?.gameKey === key ? lastHublessHostNetwork : null
-  }
-
-  function cancelHublessHostPreparation(): void {
-    pendingHostProbe?.abort()
-    pendingHostProbe = null
-  }
+  const relayPoller = createRelayStatusPoller(
+    () => (session ? session.getRelayStatuses() : []),
+    (statuses) => { relayStatuses.value = statuses },
+  )
 
   const connected = computed(() => state.value === 'connected')
-
-  function updateState(next: PeerConnectionState, detail = ''): void {
+  const connectedRelayCount = computed(() => relayStatuses.value.filter(item => item.state === 'open').length)
+  const getHublessHostNetwork = (key: string) => (lastHublessHostNetwork?.gameKey === key ? lastHublessHostNetwork : null)
+  const cancelHublessHostPreparation = () => { pendingHostProbe?.abort(); pendingHostProbe = null }
+  const updateState = (next: PeerConnectionState, detail = '') => {
     state.value = next
     stateDetail.value = detail
-    if (next === 'error' || next === 'closed') {
-      hublessInvites.value = []
-    }
+    if (next === 'error' || next === 'closed') hublessInvites.value = []
   }
 
   function stop(): void {
     cancelHublessHostPreparation()
+    relayPoller.stop()
     setActivePeerGameClient(null)
     remoteGameClient = null
     hostEventRelay?.closeAll()
@@ -120,12 +134,16 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     hublessInvites.value = []
     manualSeats.value = []
     activeRelays.value = []
+    relayStatuses.value = []
+    diagnostic.value = null
     relaySelectionMode.value = 'default'
   }
 
   function reset(): void {
     stop()
     clearPersistedPeerSession()
+    pendingHostRestore.value = null
+    restoringHost.value = false
     lastRelays.value = []
     lastHublessHostNetwork = null
     state.value = 'idle'
@@ -133,20 +151,23 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     roomCode.value = ''
   }
 
-  function startMulti(options: MultiStartOptions, localApi?: PeerLocalApiExecutor): Promise<void> {
+  function startMulti(
+    options: MultiStartOptions,
+    localApi?: PeerLocalApiExecutor,
+    behavior: StartMultiBehavior = {},
+  ): Promise<void> {
+    const preservePersisted = Boolean(behavior.preservePersistedOnError)
+    const preExistingSaved = preservePersisted ? readPersistedPeerSession() : null
     stop()
+    if (!preservePersisted) {
+      pendingHostRestore.value = null
+      restoringHost.value = false
+    }
     const executor = localApi ?? options.localApi
     const effectiveMode: PeerSignalingMode = options.mode ?? 'hub'
-    const persistedOptions: MultiStartOptions = {
-      ...options,
-      mode: effectiveMode,
-      guestPeerIds: [...options.guestPeerIds],
-      guestActorIds: { ...(options.guestActorIds || {}) },
-      boundActorIds: { ...(options.boundActorIds || {}) },
-      seatProofs: options.seatProofs ? { ...options.seatProofs } : undefined,
-      hublessInvites: options.hublessInvites ? [...options.hublessInvites] : undefined,
-    }
+    const persistedOptions = cloneMultiStartOptions(options, effectiveMode)
     activePersistedOptions = effectiveMode === 'manual' ? null : persistedOptions
+    let connectSettled = false
     mode.value = effectiveMode
     roomCode.value = options.roomCode
     gameKey.value = options.gameKey
@@ -204,14 +225,28 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     const next = new MultiPeerConnectionSession({
       ...persistedOptions,
       gameKey: options.gameKey,
+      relaySocketsProvider: behavior.relaySocketsProvider,
       onState(nextState, detail = '') {
         if (session && session !== next) return
         updateState(nextState, detail)
+        if (nextState === 'closed') {
+          relayPoller.stop()
+          return
+        }
+        if (nextState === 'error') {
+          relayPoller.stop()
+          if (connectSettled && options.isHost && effectiveMode !== 'manual') {
+            pendingHostRestore.value = readPersistedPeerSession()
+          } else if (!options.isHost && (detail === 'seat_revoked' || detail === 'invalid_seat_proof')) {
+            clearPersistedPeerSession()
+          }
+        }
       },
       onPeerState(peerId, peerState, detail = '') {
         if (session && session !== next) return
         peerStates.value = { ...peerStates.value, [peerId]: peerState }
         peerDetails.value = { ...peerDetails.value, [peerId]: detail }
+        if (peerState === 'connected') diagnostic.value = null
         if (options.isHost) {
           if (peerState === 'connected') {
             const bound = hostBridge?.boundActorId(peerId)
@@ -220,6 +255,10 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
             hostEventRelay?.unwatchPeer(peerId)
           }
         }
+      },
+      onDiagnostic(event) {
+        if (session && session !== next) return
+        diagnostic.value = event
       },
       onPeerCapabilities(_peerId, caps, protoVersion) {
         if (session && session !== next) return
@@ -251,12 +290,28 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
       actorId.value = remoteGameClient.userId
       setActivePeerGameClient(remoteGameClient)
     }
-    writePersistedPeerSession(persistedOptions)
-    return next.connect().catch((err) => {
+    if (!preservePersisted) writePersistedPeerSession(persistedOptions)
+    return next.connect().then(() => {
+      if (session !== next) return
+      connectSettled = true
+      if (preservePersisted) {
+        writePersistedPeerSession(persistedOptions)
+        pendingHostRestore.value = null
+        restoringHost.value = false
+      }
+      if (effectiveMode === 'hubless') relayPoller.start()
+    }).catch((err) => {
       if (session === next) {
         const detail = err instanceof Error ? err.message : 'hubless_discovery_failed'
         stop()
-        clearPersistedPeerSession()
+        if (preservePersisted) {
+          if (options.isHost) {
+            pendingHostRestore.value = preExistingSaved ?? readPersistedPeerSession()
+            restoringHost.value = false
+          }
+        } else {
+          clearPersistedPeerSession()
+        }
         updateState('error', detail)
         throw err
       }
@@ -287,36 +342,18 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     invite: HublessPeerInvite,
     stunOverride?: readonly string[],
     roomFactory?: HublessRoomFactory,
+    relaySocketsProvider?: RelaySocketsProvider,
   ): Promise<void> {
-    return startMulti({
-      mode: 'hubless',
-      isHost: false,
-      localPeerId: invite.peerId,
-      token: invite.roomSecret,
-      hostPeerId: invite.hostPeerId,
-      guestPeerIds: [invite.peerId],
-      roomCode: invite.roomId,
-      websocketUrl: '',
-      stunUrls: stunOverride ?? invite.stunUrls,
-      gameKey: invite.gameKey,
-      gameTitle: invite.gameTitle,
-      assignedActorId: invite.actorId,
-      seatProofs: { [invite.peerId]: invite.seatProof },
-      roomSecret: invite.roomSecret,
-      relayUrls: invite.relays,
-      experimentalScale: invite.experimentalScale,
-      hublessRoomFactory: roomFactory,
-    })
+    return startMulti(
+      buildHublessGuestStartOptions(invite, stunOverride, roomFactory),
+      undefined,
+      { relaySocketsProvider },
+    )
   }
 
-  async function createManualHostOffer(params: {
-    gameKey: string
-    gameTitle?: string
-    target?: PeerInviteTarget
-    stunUrls: readonly string[]
-    iceServers?: readonly RTCIceServer[]
-    localApi: PeerLocalApiExecutor
-  }): Promise<{ peerId: string; offerCode: string; expiresAt: string }> {
+  async function createManualHostOffer(
+    params: ManualHostOfferParams,
+  ): Promise<{ peerId: string; offerCode: string; expiresAt: string }> {
     cancelHublessHostPreparation()
     const guestPeerId = `p_${randomToken(12)}`
     const seatProof = randomToken(18)
@@ -339,24 +376,7 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
       if (params.target?.actorId) activeHostBridge?.assignPeerActor(guestPeerId, params.target.actorId)
     } else {
       activeRoomId = randomToken(16)
-      const hostPeerId = `h_${randomToken(12)}`
-      await startMulti({
-        mode: 'manual',
-        isHost: true,
-        localPeerId: hostPeerId,
-        token: seatProof,
-        hostPeerId,
-        guestPeerIds: [guestPeerId],
-        roomCode: activeRoomId,
-        websocketUrl: '',
-        stunUrls: params.stunUrls,
-        iceServers: params.iceServers,
-        gameKey: params.gameKey,
-        gameTitle: params.gameTitle,
-        guestActorIds: params.target?.actorId ? { [guestPeerId]: params.target.actorId } : {},
-        seatProofs: { [guestPeerId]: seatProof },
-        localApi: params.localApi,
-      })
+      await startMulti(buildManualHostStartOptions(params, `h_${randomToken(12)}`, guestPeerId, activeRoomId, seatProof))
     }
     if (!session) throw new Error('manual_session_failed')
     const offerCode = await session.createManualOfferForPeer(guestPeerId, {
@@ -367,39 +387,16 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
       actorId: params.target?.actorId,
       actorName: params.target?.actorName,
       expiresAt,
-    }, {
-      stunUrls: params.stunUrls,
-      iceServers: params.iceServers,
-    })
+    }, { stunUrls: params.stunUrls, iceServers: params.iceServers })
     manualSeats.value = [
       ...manualSeats.value.filter(seat => seat.peerId !== guestPeerId),
-      {
-        peerId: guestPeerId,
-        actorId: params.target?.actorId,
-        actorName: params.target?.actorName,
-        offerCode,
-        expiresAt,
-      },
+      { peerId: guestPeerId, actorId: params.target?.actorId, actorName: params.target?.actorName, offerCode, expiresAt },
     ]
     return { peerId: guestPeerId, offerCode, expiresAt }
   }
 
   async function acceptManualGuestOffer(offer: ManualOfferBundle, stunOverride?: readonly string[]): Promise<string> {
-    await startMulti({
-      mode: 'manual',
-      isHost: false,
-      localPeerId: offer.peerId,
-      token: offer.seatProof,
-      hostPeerId: offer.hostPeerId,
-      guestPeerIds: [offer.peerId],
-      roomCode: offer.roomId,
-      websocketUrl: '',
-      stunUrls: stunOverride ?? offer.stunUrls,
-      gameKey: offer.gameKey,
-      gameTitle: offer.gameTitle,
-      assignedActorId: offer.actorId,
-      seatProofs: { [offer.peerId]: offer.seatProof },
-    })
+    await startMulti(buildManualGuestStartOptions(offer, stunOverride))
     if (!session) throw new Error('manual_session_failed')
     return session.acceptManualOffer(offer)
   }
@@ -415,36 +412,56 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     session?.disconnectPeer(peerId, 'seat_revoked')
     hublessInvites.value = hublessInvites.value.filter(inv => inv.peerId !== peerId)
     manualSeats.value = manualSeats.value.filter(seat => seat.peerId !== peerId)
-    if (peerId in peerStates.value) {
-      const nextStates = { ...peerStates.value }
-      delete nextStates[peerId]
-      peerStates.value = nextStates
-    }
-    if (peerId in peerDetails.value) {
-      const nextDetails = { ...peerDetails.value }
-      delete nextDetails[peerId]
-      peerDetails.value = nextDetails
-    }
+    peerStates.value = omitRecordKey(peerStates.value, peerId)
+    peerDetails.value = omitRecordKey(peerDetails.value, peerId)
     if (activePersistedOptions) {
       activePersistedOptions = scrubPeerFromPersistedOptions(activePersistedOptions, peerId)
-      if (activePersistedOptions.guestPeerIds.length > 0) {
-        writePersistedPeerSession(activePersistedOptions)
-      } else {
-        clearPersistedPeerSession()
-      }
+      if (activePersistedOptions.guestPeerIds.length > 0) writePersistedPeerSession(activePersistedOptions)
+      else clearPersistedPeerSession()
     }
   }
 
-  function restore(localApi: PeerLocalApiExecutor, roomFactory?: HublessRoomFactory): boolean {
+  function restore(
+    localApi: PeerLocalApiExecutor,
+    roomFactory?: HublessRoomFactory,
+    relaySocketsProvider?: RelaySocketsProvider,
+  ): boolean {
     const saved = readPersistedPeerSession()
     if (!saved || session) return false
-    void startMulti({ ...saved, localApi, hublessRoomFactory: roomFactory }, localApi).catch(() => undefined)
+    if (saved.isHost) restoringHost.value = true
+    void startMulti(
+      { ...saved, localApi, hublessRoomFactory: roomFactory },
+      localApi,
+      { preservePersistedOnError: true, relaySocketsProvider },
+    ).catch(() => undefined)
     return true
   }
 
-  function peekPersistedSession(): PersistedPeerSession | null {
-    return readPersistedPeerSession()
+  function restoreHostOnStartup(
+    localApi: PeerLocalApiExecutor,
+    roomFactory?: HublessRoomFactory,
+    relaySocketsProvider?: RelaySocketsProvider,
+  ): boolean {
+    const saved = readPersistedPeerSession()
+    if (!saved || !saved.isHost || saved.mode === 'manual' || session || restoringHost.value) return false
+    pendingHostRestore.value = saved
+    return restore(localApi, roomFactory, relaySocketsProvider)
   }
+
+  function retryHostRestore(
+    localApi: PeerLocalApiExecutor,
+    roomFactory?: HublessRoomFactory,
+    relaySocketsProvider?: RelaySocketsProvider,
+  ): boolean {
+    if (session && state.value === 'error') stop()
+    return restoreHostOnStartup(localApi, roomFactory, relaySocketsProvider)
+  }
+
+  const refreshRelayStatuses = () => relayPoller.refresh()
+  const peekPersistedSession = (): PersistedPeerSession | null => readPersistedPeerSession()
+  const syncClientActor = () => { actorId.value = remoteGameClient?.userId || '' }
+  const hasPersistedSession = () => readPersistedPeerSession() !== null
+  const activeBridge = (): PeerHostGameBridge | null => activeHostBridge
 
   async function rebindIdentity(): Promise<boolean> {
     if (!remoteGameClient) return false
@@ -453,30 +470,16 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
     return rebound
   }
 
-  function syncClientActor(): void {
-    actorId.value = remoteGameClient?.userId || ''
-  }
-
-  function hasPersistedSession(): boolean {
-    return readPersistedPeerSession() !== null
-  }
-
-  function activeBridge(): PeerHostGameBridge | null {
-    return activeHostBridge
-  }
-
   return {
     state, stateDetail, mode, roomCode, peerStates, peerDetails, gameKey, gameTitle,
     isHost, actorId, assignedActorId, connected, negotiatedCapabilities, hublessInvites, manualSeats,
-    activeRelays, lastRelays, relaySelectionMode, getHublessHostNetwork, cancelHublessHostPreparation,
+    activeRelays, lastRelays, relaySelectionMode, relayStatuses, connectedRelayCount, diagnostic,
+    pendingHostRestore, restoringHost,
+    getHublessHostNetwork, cancelHublessHostPreparation, refreshRelayStatuses,
     updateState, startMulti, startHublessHost, joinHublessGuest,
     createManualHostOffer, acceptManualGuestOffer, acceptManualHostAnswer,
-    revokePeer, stop, reset, restore, peekPersistedSession, rebindIdentity, syncClientActor,
+    revokePeer, stop, reset, restore, restoreHostOnStartup, retryHostRestore,
+    peekPersistedSession, rebindIdentity, syncClientActor,
     hasPersistedSession, activeBridge,
   }
 })
-
-function requiredLocalApi(value: PeerLocalApiExecutor | undefined): PeerLocalApiExecutor {
-  if (!value) throw new Error('host_game_api_required')
-  return value
-}

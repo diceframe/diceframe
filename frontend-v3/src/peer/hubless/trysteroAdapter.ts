@@ -24,6 +24,25 @@ import type {
   RoomError,
   Unsubscribe,
 } from 'trystero'
+import { normalizeRelayUrlKey } from '@/peer/hubless/relayProbe'
+
+export type RelaySocketState = 'open' | 'connecting' | 'closed'
+
+export interface RelaySocketStatus {
+  url: string
+  state: RelaySocketState
+}
+
+export type HublessDiagnosticCode = 'peer_connect_failed' | 'handshake_failed'
+
+export interface HublessDiagnosticEvent {
+  code: HublessDiagnosticCode
+  peerId: string
+  turnConfigured?: boolean
+  message: string
+}
+
+export type RelaySocketsProvider = () => Record<string, Pick<WebSocket, 'readyState'>>
 
 export interface HublessRoomLike {
   ready?: Promise<void>
@@ -60,10 +79,12 @@ export interface HublessAdapterOptions {
   relayUrls?: readonly string[]
   experimentalScale?: boolean
   roomFactory?: HublessRoomFactory
+  relaySocketsProvider?: RelaySocketsProvider
   onPeerOpen: (logicalPeerId: string) => void
   onPeerClose: (logicalPeerId: string, reason: string) => void
   onFrame: (logicalPeerId: string, rawFrame: string) => void
   onError: (detail: string) => void
+  onDiagnostic?: (event: HublessDiagnosticEvent) => void
 }
 
 type AuthPacket =
@@ -83,12 +104,21 @@ type AuthPacket =
 
 const APP_ID = 'diceframe-v3-p2p'
 
+let loadedGetRelaySockets: (() => Record<string, WebSocket>) | null = null
+
+export function readLoadedTrysteroRelaySockets(): Record<string, WebSocket> {
+  return loadedGetRelaySockets ? loadedGetRelaySockets() : {}
+}
+
 export async function defaultTrysteroRoomFactory(
   config: HublessJoinConfig,
   roomId: string,
 ): Promise<HublessRoomLike> {
   // trystero@0.27.0 default export uses Nostr strategy directly (HANDOFF §5).
   const mod = await import('trystero')
+  if (typeof mod.getRelaySockets === 'function') {
+    loadedGetRelaySockets = mod.getRelaySockets
+  }
   const baseConfig: NostrRoomConfig = {
     appId: config.appId,
     password: config.password,
@@ -191,6 +221,21 @@ export class HublessDiscoveryAdapter {
               const detail = roomErr.message || roomErr.code
               this.close()
               this.options.onError(detail)
+              return
+            }
+            if (roomErr.code === 'peer-connect-failed') {
+              this.options.onDiagnostic?.({
+                code: 'peer_connect_failed',
+                peerId: roomErr.peerId,
+                turnConfigured: Boolean(roomErr.turnConfigured),
+                message: roomErr.message || roomErr.code,
+              })
+            } else if (roomErr.code === 'handshake-failed') {
+              this.options.onDiagnostic?.({
+                code: 'handshake_failed',
+                peerId: roomErr.peerId,
+                message: roomErr.message || roomErr.code,
+              })
             }
           }),
         )
@@ -208,6 +253,32 @@ export class HublessDiscoveryAdapter {
       this.options.onError(detail)
       throw err instanceof Error ? err : new Error(detail)
     }
+  }
+
+  getRelayStatuses(): RelaySocketStatus[] {
+    if (this.closed || !this.room) return []
+    const provider = this.options.relaySocketsProvider
+      ?? (this.options.roomFactory ? null : readLoadedTrysteroRelaySockets)
+    if (!provider) return []
+    let rawSockets: Record<string, Pick<WebSocket, 'readyState'>>
+    try {
+      rawSockets = provider() || {}
+    } catch {
+      return []
+    }
+    const byNormalized = new Map<string, number>()
+    for (const [url, sock] of Object.entries(rawSockets)) {
+      if (sock && typeof sock.readyState === 'number') {
+        byNormalized.set(normalizeRelayUrlKey(url), sock.readyState)
+      }
+    }
+    const urls = this.options.relayUrls?.length ? [...this.options.relayUrls] : Object.keys(rawSockets)
+    return urls.map((url): RelaySocketStatus => {
+      const readyState = byNormalized.get(normalizeRelayUrlKey(url))
+      if (readyState === 1) return { url, state: 'open' }
+      if (readyState === 0) return { url, state: 'connecting' }
+      return { url, state: 'closed' }
+    })
   }
 
   sendFrames(logicalPeerId: string, frames: readonly string[]): void {

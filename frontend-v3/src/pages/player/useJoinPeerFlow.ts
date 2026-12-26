@@ -112,11 +112,21 @@ export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
     return true
   }
 
+  function retryPeerJoin() {
+    stopPeerFlow()
+    options.errMsg.value = ''
+    if (peerSession.state === 'error' || peerSession.state === 'closed') {
+      peerSession.stop()
+    }
+    startPeerJoinFlow()
+  }
+
   return {
     peerSession,
     peerRestoring,
     peerSlowHint,
     startPeerJoinFlow,
+    retryPeerJoin,
     stopPeerFlow,
   }
 }

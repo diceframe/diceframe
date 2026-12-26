@@ -5,7 +5,13 @@ import {
   type PeerApplicationMessage, type PeerGameEventPayload,
 } from '@/peer/game/protocol'
 import { ApplicationFrameDecoder, encodeApplicationFrames } from '@/peer/game/framing'
-import { HublessDiscoveryAdapter, type HublessRoomFactory } from '@/peer/hubless/trysteroAdapter'
+import {
+  HublessDiscoveryAdapter,
+  type HublessDiagnosticEvent,
+  type HublessRoomFactory,
+  type RelaySocketsProvider,
+  type RelaySocketStatus,
+} from '@/peer/hubless/trysteroAdapter'
 import type { ManualAnswerBundle, ManualOfferBundle } from '@/peer/hubless/inviteFormats'
 import type { PeerConnectionState } from '@/peer/protocol/signaling'
 import { PeerHeartbeat } from '@/peer/session/heartbeat'
@@ -35,8 +41,10 @@ export interface MultiPeerConnectionOptions {
   relayUrls?: readonly string[]
   experimentalScale?: boolean
   hublessRoomFactory?: HublessRoomFactory
+  relaySocketsProvider?: RelaySocketsProvider
   onState: (state: PeerConnectionState, detail?: string) => void
   onPeerState: (peerId: string, state: PeerConnectionState, detail?: string) => void
+  onDiagnostic?: (event: HublessDiagnosticEvent) => void
   onPeerCapabilities?: (peerId: string, capabilities: readonly PeerCapabilityGroup[], protocolVersion: number) => void
   onGameRequest?: (peerId: string, operation: PeerGameOperation, payload: Record<string, unknown>) => Promise<Record<string, unknown>>
   onGameEvent?: (event: PeerGameEventPayload) => void
@@ -70,36 +78,21 @@ export class MultiPeerConnectionSession {
     this.activeSeatProofs = new Map(Object.entries(options.seatProofs || {}))
   }
 
-  get connectedPeerIds(): readonly string[] {
-    return [...this.openPeers]
-  }
-
-  get signalingMode(): PeerSignalingMode {
-    return this.mode
-  }
+  get connectedPeerIds(): readonly string[] { return [...this.openPeers] }
+  get signalingMode(): PeerSignalingMode { return this.mode }
+  getRelayStatuses(): RelaySocketStatus[] { return this.hubless ? this.hubless.getRelayStatuses() : [] }
+  whenReady(): Promise<void> { return this.connectPromise }
+  hasActiveGuest(peerId: string): boolean { return !this.closed && this.options.isHost && this.activeGuestPeerIds.has(peerId) }
 
   connect(): Promise<void> {
     this.closed = false
     if (this.mode === 'manual') {
       this.options.onState('waiting', this.progressDetail())
-      this.connectPromise = Promise.resolve()
-      return this.connectPromise
+      return (this.connectPromise = Promise.resolve())
     }
-    if (this.mode === 'hubless') {
-      this.connectPromise = this.connectHubless()
-      return this.connectPromise
-    }
+    if (this.mode === 'hubless') return (this.connectPromise = this.connectHubless())
     this.connectHub()
-    this.connectPromise = Promise.resolve()
-    return this.connectPromise
-  }
-
-  whenReady(): Promise<void> {
-    return this.connectPromise
-  }
-
-  hasActiveGuest(peerId: string): boolean {
-    return !this.closed && this.options.isHost && this.activeGuestPeerIds.has(peerId)
+    return (this.connectPromise = Promise.resolve())
   }
 
   addGuestPeer(guestPeerId: string, seatProof: string): void {
@@ -233,6 +226,7 @@ export class MultiPeerConnectionSession {
       relayUrls: this.options.relayUrls,
       experimentalScale: this.options.experimentalScale,
       roomFactory: this.options.hublessRoomFactory,
+      relaySocketsProvider: this.options.relaySocketsProvider,
       onPeerOpen: peerId => {
         if (this.revokedPeers.has(peerId)) return
         if (!this.frameDecoders.has(peerId)) this.frameDecoders.set(peerId, new ApplicationFrameDecoder())
@@ -240,10 +234,10 @@ export class MultiPeerConnectionSession {
       },
       onPeerClose: (peerId, reason) => this.closePeer(peerId, reason),
       onFrame: (peerId, raw) => {
-        if (this.revokedPeers.has(peerId)) return
-        this.handleApplicationMessage(peerId, raw)
+        if (!this.revokedPeers.has(peerId)) this.handleApplicationMessage(peerId, raw)
       },
       onError: detail => this.fail(detail),
+      onDiagnostic: event => this.options.onDiagnostic?.(event),
     })
     return this.hubless.connect()
   }
@@ -357,12 +351,8 @@ export class MultiPeerConnectionSession {
         this.handleGameResponse(remotePeerId, message.request_id, message)
       } else if (message.type === 'game.event') {
         this.options.onGameEvent?.({
-          event: message.event,
-          event_type: message.event_type,
-          cursor: message.cursor,
-          payload: message.payload,
-          error_code: message.error_code,
-          needs_room_password: message.needs_room_password,
+          event: message.event, event_type: message.event_type, cursor: message.cursor,
+          payload: message.payload, error_code: message.error_code, needs_room_password: message.needs_room_password,
         })
       }
     } catch (error) {
@@ -389,11 +379,8 @@ export class MultiPeerConnectionSession {
     const signalingLost = Boolean(this.hubChannel?.isSignalingLost)
     if (this.openPeers.size > 0) {
       this.options.onState('connected', signalingLost ? `signaling_lost:${this.progressDetail()}` : this.progressDetail())
-    } else if (signalingLost) {
-      this.fail('signaling_lost')
-    } else {
-      this.options.onState('waiting', this.progressDetail())
-    }
+    } else if (signalingLost) this.fail('signaling_lost')
+    else this.options.onState('waiting', this.progressDetail())
   }
 
   private progressDetail(): string {

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import JoinFriendModal from '@/components/common/JoinFriendModal.vue'
+import RelayStatusDetails from '@/components/common/RelayStatusDetails.vue'
 import PlayAtmosphereBackdrop from './PlayAtmosphereBackdrop.vue'
 import PlayEmptyState from './PlayEmptyState.vue'
 import PlayHeaderBar from './PlayHeaderBar.vue'
@@ -162,7 +163,7 @@ const {
   },
 })
 
-const { peerRecoveryState, peerRecoveryDetail, initializePeerForPlay, clearPeerRecovery } = usePlayPeerRecovery({
+const { peerSession, peerRecoveryState, peerRecoveryDetail, initializePeerForPlay, clearPeerRecovery } = usePlayPeerRecovery({
   gameKey,
   routeQuery: computed(() => route.query),
   t,
@@ -398,6 +399,7 @@ onBeforeUnmount(() => {
     <div v-if="peerRecoveryState === 'restoring'" data-testid="play-peer-restoring" class="relative z-10 flex-1 grid place-items-center p-6">
       <div class="df-hero-frame df-liquid-glass max-w-md w-full rounded-3xl p-8 text-center space-y-3">
         <p class="text-sm font-semibold text-[var(--accent-strong)]">{{ t('directConnectRestoringSession') }}</p>
+        <RelayStatusDetails v-if="peerSession.mode === 'hubless'" class="text-left" :relay-statuses="peerSession.relayStatuses" :fallback-relays="peerSession.activeRelays" :selection-mode="peerSession.relaySelectionMode" :diagnostic="peerSession.diagnostic" allow-self-probe />
       </div>
     </div>
     <PlayEmptyState

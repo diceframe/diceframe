@@ -10,6 +10,7 @@ import CreateCardReviewModal from '@/pages/create/CreateCardReviewModal.vue'
 import JoinBuilderLauncher from './JoinBuilderLauncher.vue'
 import JoinPageHeader from './JoinPageHeader.vue'
 import JoinPartySidebar from './JoinPartySidebar.vue'
+import JoinPeerStatusCard from './JoinPeerStatusCard.vue'
 import JoinReturningCard from './JoinReturningCard.vue'
 import {
   ROOM_TOKEN_REJECTED_EVENT, currentBackendUrl, errorMessage, getRoomToken,
@@ -68,7 +69,7 @@ const joining = ref(false)
 const errMsg = ref('')
 
 const isPeerJoin = computed(() => route.query.peer === '1')
-const { peerSession, peerRestoring, peerSlowHint, startPeerJoinFlow, stopPeerFlow } = useJoinPeerFlow({
+const { peerSession, peerRestoring, peerSlowHint, startPeerJoinFlow, retryPeerJoin, stopPeerFlow } = useJoinPeerFlow({
   gameKey,
   isPeerJoin,
   errMsg,
@@ -375,10 +376,13 @@ onBeforeUnmount(() => {
             <p class="text-xs text-[var(--text-muted)]">{{ game?.scene || t('joinTableSubtitle') }}</p>
           </div>
 
-          <div v-if="peerRestoring" class="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-5 space-y-2 text-xs text-[var(--accent-strong)]">
-            <p>{{ t(`peerState_${peerSession.state}`) }}…</p>
-            <p v-if="peerSlowHint" class="text-[var(--text-secondary)] leading-relaxed">{{ t('directConnectGuestSlowHint') }}</p>
-          </div>
+          <JoinPeerStatusCard
+            v-if="peerRestoring || (isPeerJoin && errMsg && !game)"
+            :restoring="peerRestoring"
+            :slow-hint="peerSlowHint"
+            :err-msg="errMsg"
+            @retry="retryPeerJoin"
+          />
 
           <template v-else>
             <div v-if="!isExternalShareGuest && !isPeerJoin" class="space-y-1">

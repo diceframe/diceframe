@@ -83,6 +83,15 @@ const isHostingThisGame = computed(() =>
   && peerSession.state !== 'error',
 )
 
+const hasPendingRestoreForGame = computed(() =>
+  !isHostingThisGame.value && peerSession.pendingHostRestore?.gameKey === props.gameKey,
+)
+
+function retrySavedHostRoom() {
+  hublessError.value = ''
+  peerSession.retryHostRestore(api)
+}
+
 const activeInvites = computed<EncodedHublessInvite[]>(() =>
   isHostingThisGame.value && peerSession.mode === 'hubless' ? peerSession.hublessInvites : [],
 )
@@ -361,6 +370,8 @@ onMounted(() => {
         :creating="creating"
         :is-custom-relay-mode="isCustomRelayMode"
         :active-relays="peerSession.activeRelays"
+        :relay-statuses="peerSession.relayStatuses"
+        :diagnostic="peerSession.diagnostic"
         :relay-selection-mode="peerSession.relaySelectionMode"
         :peer-states="peerSession.peerStates"
         :copied-peer-id="copiedPeerId"
@@ -376,6 +387,22 @@ onMounted(() => {
 
     <!-- Create New Hubless Direct Connect Room -->
     <template v-else>
+      <div
+        v-if="hasPendingRestoreForGame"
+        data-testid="direct-connect-restore-card"
+        class="rounded-xl border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,var(--bg-surface-2))] p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+      >
+        <span class="text-[var(--text-primary)] leading-relaxed">{{ t('directConnectPanelRestoreHint') }}</span>
+        <DfButton
+          size="xs"
+          variant="primary"
+          :loading="peerSession.restoringHost"
+          data-testid="direct-connect-restore-btn"
+          @click="retrySavedHostRoom"
+        >
+          <RefreshCw class="h-3 w-3" /><span>{{ t('directConnectHostRetryBtn') }}</span>
+        </DfButton>
+      </div>
       <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-4 space-y-3.5">
         <div class="flex items-start gap-2.5">
           <PlugZap class="h-4 w-4 text-[var(--accent-strong)] shrink-0 mt-0.5" />

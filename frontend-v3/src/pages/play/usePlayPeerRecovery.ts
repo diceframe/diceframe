@@ -56,7 +56,7 @@ export function usePlayPeerRecovery(options: UsePlayPeerRecoveryOptions) {
     if (!isPeerRoute.value && !activePeerGameClient()) {
       const saved = peerSession.peekPersistedSession()
       if (saved && saved.isHost && saved.gameKey === key && saved.mode !== 'manual') {
-        peerSession.restore(api)
+        peerSession.restoreHostOnStartup(api)
       }
       peerRecoveryState.value = 'ready'
       return true
@@ -123,6 +123,7 @@ export function usePlayPeerRecovery(options: UsePlayPeerRecoveryOptions) {
   }
 
   return {
+    peerSession,
     peerRecoveryState,
     peerRecoveryDetail,
     isPeerRoute,

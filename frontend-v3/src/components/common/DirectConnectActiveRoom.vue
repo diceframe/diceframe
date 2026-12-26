@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { Check, Copy, QrCode, RefreshCw, Trash2, Unplug, Users } from 'lucide-vue-next'
 import DfQrCode from '@/components/common/DfQrCode.vue'
+import RelayStatusDetails from '@/components/common/RelayStatusDetails.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { EncodedHublessInvite } from '@/peer/hubless/inviteFormats'
+import type { HublessDiagnosticEvent, RelaySocketStatus } from '@/peer/hubless/trysteroAdapter'
 import type { PeerConnectionState } from '@/peer/protocol/signaling'
 
 defineProps<{
@@ -12,6 +14,8 @@ defineProps<{
   creating: boolean
   isCustomRelayMode: boolean
   activeRelays: string[]
+  relayStatuses: RelaySocketStatus[]
+  diagnostic: HublessDiagnosticEvent | null
   relaySelectionMode: 'auto' | 'custom' | 'default'
   peerStates: Record<string, PeerConnectionState>
   copiedPeerId: string
@@ -54,17 +58,13 @@ const { t } = useAppLocale()
     </div>
   </div>
 
-  <p
-    v-if="activeRelays.length"
-    data-testid="direct-connect-relay-status"
-    class="text-[11px] text-[var(--text-secondary)]"
-  >
-    {{
-      relaySelectionMode === 'custom'
-        ? t('directConnectRelayCustomStatus', { count: activeRelays.length })
-        : t('directConnectRelayAutoStatus', { count: activeRelays.length })
-    }}
-  </p>
+  <RelayStatusDetails
+    v-if="relayStatuses.length || activeRelays.length || diagnostic"
+    :relay-statuses="relayStatuses"
+    :fallback-relays="activeRelays"
+    :selection-mode="relaySelectionMode"
+    :diagnostic="diagnostic"
+  />
 
   <p class="text-[11px] text-[var(--text-muted)]">{{ t('directConnectCloseModalKeepsAlive') }}</p>
 
