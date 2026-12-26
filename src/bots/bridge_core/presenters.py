@@ -7,6 +7,7 @@ from typing import Any
 
 from src.engine import check_verdict
 from src.engine.language import localized_text
+from src.localization.messages import t
 
 
 def command_example(command: str = "", *, command_prefix: str = "@我") -> str:
@@ -943,3 +944,157 @@ def player_tutorial_text(lines: list[str], language: str = "zh-CN") -> str:
         "de": "Schnellstart für neue Spieler:\n",
     })
     return title + "\n".join(lines)
+
+
+def format_dice_math(result: dict[str, Any]) -> str:
+    """Format structured dice result into a compact readable equation."""
+    formula = str(result.get("formula") or "d20")
+    total = result.get("total")
+    rolls = result.get("rolls") if isinstance(result.get("rolls"), list) else []
+    modifier = int(result.get("modifier", 0) or 0)
+    if rolls:
+        roll_part = "[" + ", ".join(str(value) for value in rolls) + "]"
+        mod_part = f"{modifier:+d}" if modifier else ""
+        return f"{formula} = {roll_part}{mod_part} = {total}"
+    return f"{formula} = {total}"
+
+
+def format_quick_roll_result(
+    payload: dict[str, Any],
+    language: str = "zh-CN",
+    *,
+    actor_name: str = "",
+) -> str:
+    request = payload.get("request") if isinstance(payload.get("request"), dict) else {}
+    result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+    target_names = request.get("target_names") if isinstance(request.get("target_names"), dict) else {}
+    actor = str(
+        actor_name
+        or next(iter(target_names.values()), "")
+        or request.get("created_by")
+        or t("bots.bridge_core.presenters.default_actor", language)
+    )
+    label = str(request.get("label") or "").strip() or t("bots.bridge_core.presenters.default_roll_label", language)
+    detail = format_dice_math(result)
+    return t(
+        "bots.bridge_core.presenters.quick_roll_line",
+        language,
+        actor=actor,
+        label=label,
+        detail=detail,
+    )
+
+
+def _roll_target_part(request: dict[str, Any]) -> str:
+    target = request.get("target")
+    if target is None:
+        return ""
+    comparison = str(request.get("comparison") or "at_least")
+    return f" <= {target}" if comparison == "at_most" else f" / DC {target}"
+
+
+def _roll_verdict_part(result: dict[str, Any], language: str) -> str:
+    verdict = str(result.get("verdict") or "").strip().lower()
+    if verdict == "success":
+        return t("bots.bridge_core.presenters.verdict_success", language)
+    if verdict == "failure":
+        return t("bots.bridge_core.presenters.verdict_failure", language)
+    if verdict == "winner":
+        return t("bots.bridge_core.presenters.verdict_winner", language)
+    if verdict == "loss":
+        return t("bots.bridge_core.presenters.verdict_loss", language)
+    return ""
+
+
+def format_manual_roll_item(
+    request: dict[str, Any],
+    index: int,
+    actor_uid: str,
+    language: str = "zh-CN",
+) -> str:
+    label = str(request.get("label") or "").strip() or t("bots.bridge_core.presenters.default_check_label", language)
+    formula = str(request.get("formula") or "d20")
+    target_uids = request.get("target_uids") if isinstance(request.get("target_uids"), list) else []
+    target_names = request.get("target_names") if isinstance(request.get("target_names"), dict) else {}
+    results = request.get("results") if isinstance(request.get("results"), dict) else {}
+    pending_uids = [str(uid) for uid in target_uids if str(uid) and str(uid) not in results]
+    pending_names = [str(target_names.get(uid) or uid) for uid in pending_uids]
+    you_mark = (
+        t("bots.bridge_core.presenters.manual_roll_you_mark", language)
+        if actor_uid and actor_uid in pending_uids
+        else ""
+    )
+    return t(
+        "bots.bridge_core.presenters.manual_roll_item",
+        language,
+        index=index,
+        label=label,
+        formula=formula,
+        target_part=_roll_target_part(request),
+        pending=", ".join(pending_names) or "-",
+        you_mark=you_mark,
+    )
+
+
+def format_manual_roll_prompt(
+    request: dict[str, Any],
+    language: str = "zh-CN",
+    *,
+    command: str = "rollcheck",
+) -> str:
+    label = str(request.get("label") or "").strip() or t("bots.bridge_core.presenters.default_check_label", language)
+    formula = str(request.get("formula") or "d20")
+    target_uids = request.get("target_uids") if isinstance(request.get("target_uids"), list) else []
+    target_names = request.get("target_names") if isinstance(request.get("target_names"), dict) else {}
+    results = request.get("results") if isinstance(request.get("results"), dict) else {}
+    pending_names = [
+        str(target_names.get(str(uid)) or uid)
+        for uid in target_uids
+        if str(uid) and str(uid) not in results
+    ]
+    return t(
+        "bots.bridge_core.presenters.manual_roll_prompt",
+        language,
+        label=label,
+        formula=formula,
+        target_part=_roll_target_part(request),
+        targets=", ".join(pending_names) or t("bots.bridge_core.presenters.default_actor", language),
+        cmd=command,
+    )
+
+
+def format_manual_roll_resolution(
+    request: dict[str, Any],
+    result: dict[str, Any],
+    language: str = "zh-CN",
+    *,
+    actor_name: str = "",
+) -> str:
+    label = str(request.get("label") or "").strip() or t("bots.bridge_core.presenters.default_check_label", language)
+    actor = str(actor_name or t("bots.bridge_core.presenters.default_actor", language))
+    return t(
+        "bots.bridge_core.presenters.manual_roll_resolved",
+        language,
+        actor=actor,
+        label=label,
+        detail=format_dice_math(result),
+        verdict_part=_roll_verdict_part(result, language),
+    )
+
+
+def format_table_speech_line(utterance: dict[str, Any], language: str = "zh-CN") -> str:
+    actor = str(
+        utterance.get("actor_name")
+        or utterance.get("actor_uid")
+        or t("bots.bridge_core.presenters.default_actor", language)
+    )
+    text = str(utterance.get("text") or "").strip()
+    mode = str(utterance.get("mode") or "in_character")
+    if mode == "out_of_character":
+        return t("bots.bridge_core.presenters.speech_ooc_line", language, actor=actor, text=text)
+    return t("bots.bridge_core.presenters.speech_ic_line", language, actor=actor, text=text)
+
+
+def extra_gameplay_help_line(*, command_prefix: str = "@me", language: str = "zh-CN") -> str:
+    return t("bots.bridge_core.presenters.help_extra_gameplay", language, prefix=command_prefix)
+

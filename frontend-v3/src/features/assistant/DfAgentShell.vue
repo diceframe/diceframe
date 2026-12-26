@@ -47,7 +47,7 @@ const chat = useAgentChat({
   scrollBottom,
 })
 const {
-  threads, activeThreadId, draft, sending, statusText, authorization, taskState, pendingApproval,
+  threads, activeThreadId, draft, sending, statusText, authorization, taskState, taskPlan, queuedSteerCount, pendingApproval,
   activeDraftId, activeDraftReview, authBusy, actionBusy, messages, agentContext, approvalInvalid,
   createThread, deleteThread, restoreServerSession, sendPrompt, retryLastTurn, continueBudgetedTask,
   stopGeneration, handleAuthorize, handleApproval, invalidateApprovalForDraft, handleDraftReview,
@@ -286,6 +286,7 @@ watch(open, (v) => {
           :sending="sending"
           :speaking-id="speakingId"
           :task-state="taskState"
+          :queued-steer-count="queuedSteerCount"
           :action-busy="actionBusy"
           :voice="voiceState"
           @retry="retryLastTurn"
@@ -306,6 +307,7 @@ watch(open, (v) => {
           :narrow-pane="narrowPane"
           :authorization="authorization"
           :task-state="taskState"
+          :task-plan="taskPlan"
           :agent-context="agentContext"
           :auth-busy="authBusy"
           :action-busy="actionBusy"

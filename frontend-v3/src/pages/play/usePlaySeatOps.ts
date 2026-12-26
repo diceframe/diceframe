@@ -27,6 +27,7 @@ export function usePlaySeatOps(gameKey: Ref<string>, onRefresh: () => Promise<vo
       const token = String(res.token || res.seat_token || '')
       if (token) seatTokenCache.set(cacheKey, token)
       if (await copyToClipboard(buildJoinUrl(key, token))) toast.success(t('controlLinkCopied'))
+      else toast.error(t('copyFailed'))
     } catch (err) {
       if (err instanceof ApiError && err.code === 'SEAT_TOKEN_EXISTS') {
         seatTokenCache.delete(cacheKey)
@@ -42,6 +43,7 @@ export function usePlaySeatOps(gameKey: Ref<string>, onRefresh: () => Promise<vo
           const nextToken = String(rotated.token || rotated.seat_token || '')
           if (nextToken) seatTokenCache.set(cacheKey, nextToken)
           if (await copyToClipboard(buildJoinUrl(key, nextToken))) toast.success(t('controlLinkCopied'))
+          else toast.error(t('copyFailed'))
         } catch (rotateErr) {
           toast.error(errorMessage(rotateErr))
         }

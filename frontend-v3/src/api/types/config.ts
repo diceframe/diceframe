@@ -86,6 +86,7 @@ export interface AppConfig {
   bot_token_source?: string
   access_password?: SecretStatus
   update_channel?: string
+  auto_update_enabled?: boolean
   test_timeout_seconds?: number
   assistant_agent_max_tokens?: number
   assistant_agent_task_max_tokens?: number

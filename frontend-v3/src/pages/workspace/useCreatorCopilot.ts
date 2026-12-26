@@ -284,7 +284,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     }
   }
 
-  async function send(text: string, contextNote = ''): Promise<void> {
+  async function send(text: string, contextNote = '', continuing = false): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed || !projectId.value || sending.value) return
     actionError.value = ''
@@ -311,7 +311,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
       await streamAssistantAgent(history.slice(-20), locale.value, buildStreamHandlers(assistantMsg, isCurrent), {
         signal,
         sessionId: sessionId.value || undefined,
-        context: agentContext.value,
+        context: continuing ? { ...agentContext.value, task_action: 'continue' } : agentContext.value,
       })
     } catch (err) {
       if (!isCurrent()) return

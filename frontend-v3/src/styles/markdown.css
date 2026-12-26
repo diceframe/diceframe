@@ -137,4 +137,108 @@
     font-family: var(--font-mono);
     font-size: 0.85em;
   }
+
+  /* Play chronicle narrative paragraphs: locale-driven first-line indent (via --df-narrative-indent) */
+  .df-prose-narrative p {
+    text-indent: var(--df-narrative-indent, 0);
+  }
+  .df-prose-narrative li p,
+  .df-prose-narrative blockquote p,
+  .df-prose-narrative td p,
+  .df-prose-narrative th p,
+  .df-prose-narrative p:has(> img:only-child) {
+    text-indent: 0;
+  }
+
+  /* Narrative inline annotations (dialogue quotes, rolls, resource deltas, key cues, world entities) */
+  .df-kw {
+    border-radius: 4px;
+    padding: 0.03em 0.28em;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .df-kw-quote {
+    color: #fff0bd;
+    background: rgba(242, 207, 131, 0.14);
+    box-shadow: inset 0 -1px 0 rgba(255, 225, 154, 0.55);
+  }
+  .df-kw-roll {
+    color: #ccf3ee;
+    background: rgba(64, 184, 170, 0.2);
+    box-shadow: inset 0 -1px 0 rgba(127, 221, 214, 0.65);
+    font-weight: 600;
+  }
+  .df-kw-change {
+    color: #ffd9b8;
+    background: rgba(245, 135, 66, 0.22);
+    box-shadow: inset 0 -1px 0 rgba(255, 178, 112, 0.65);
+    font-weight: 600;
+  }
+  .df-kw-key {
+    color: #fff3bd;
+    background: rgba(232, 186, 84, 0.2);
+    box-shadow: inset 0 -1px 0 rgba(248, 212, 124, 0.65);
+    font-weight: 600;
+  }
+  .df-kw-npc {
+    color: #ffd1cc;
+    background: rgba(233, 69, 96, 0.2);
+    box-shadow: inset 0 -1px 0 rgba(255, 145, 134, 0.62);
+  }
+  .df-kw-place {
+    color: #ffe29f;
+    background: rgba(216, 173, 82, 0.18);
+    box-shadow: inset 0 -1px 0 rgba(242, 207, 131, 0.58);
+  }
+  .df-kw-item {
+    color: #c8ffd0;
+    background: rgba(96, 178, 112, 0.2);
+    box-shadow: inset 0 -1px 0 rgba(149, 223, 161, 0.62);
+  }
+  .df-kw-faction {
+    color: #dad1ff;
+    background: rgba(132, 108, 255, 0.2);
+    box-shadow: inset 0 -1px 0 rgba(176, 159, 255, 0.62);
+  }
+}
+
+html.light .df-kw-quote {
+  color: #6b4109;
+  background: rgba(184, 122, 34, 0.12);
+  box-shadow: inset 0 -1px 0 rgba(184, 122, 34, 0.55);
+}
+html.light .df-kw-roll {
+  color: #0e5a54;
+  background: rgba(13, 148, 136, 0.14);
+  box-shadow: inset 0 -1px 0 rgba(13, 148, 136, 0.55);
+}
+html.light .df-kw-change {
+  color: #8a3d0a;
+  background: rgba(217, 119, 6, 0.14);
+  box-shadow: inset 0 -1px 0 rgba(217, 119, 6, 0.55);
+}
+html.light .df-kw-key {
+  color: #6b3f0e;
+  background: rgba(202, 138, 4, 0.15);
+  box-shadow: inset 0 -1px 0 rgba(202, 138, 4, 0.55);
+}
+html.light .df-kw-npc {
+  color: #9f1239;
+  background: rgba(220, 38, 38, 0.11);
+  box-shadow: inset 0 -1px 0 rgba(220, 38, 38, 0.5);
+}
+html.light .df-kw-place {
+  color: #854d0e;
+  background: rgba(184, 122, 34, 0.13);
+  box-shadow: inset 0 -1px 0 rgba(184, 122, 34, 0.52);
+}
+html.light .df-kw-item {
+  color: #065f46;
+  background: rgba(5, 150, 105, 0.12);
+  box-shadow: inset 0 -1px 0 rgba(5, 150, 105, 0.52);
+}
+html.light .df-kw-faction {
+  color: #4338ca;
+  background: rgba(79, 70, 229, 0.12);
+  box-shadow: inset 0 -1px 0 rgba(79, 70, 229, 0.52);
 }

@@ -7,8 +7,10 @@ import PlayerRollPreference from '@/features/play/dice/PlayerRollPreference.vue'
 import DfField from '@/components/ui/DfField.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import GmStyleEditor, { type GmStyleValue } from '@/components/common/GmStyleEditor.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { useNarrativeHighlightPref } from '@/lib/narrativeHighlight'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -28,10 +30,27 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const toast = useToastStore()
+const { enabled: narrativeHighlight, setEnabled: setNarrativeHighlight } = useNarrativeHighlightPref()
 
 const prefs = ref<Record<string, unknown>>({})
 const contextTrace = ref<Record<string, unknown> | null>(null)
 const busy = ref(false)
+
+function currentGmStyle(): GmStyleValue | null {
+  const raw = prefs.value.gm_style_override
+  if (!raw || typeof raw !== 'object') return null
+  const rec = raw as Record<string, unknown>
+  return {
+    tone: String(rec.tone || ''),
+    verbosity: rec.verbosity === 'brief' || rec.verbosity === 'detailed' ? rec.verbosity : 'normal',
+    pace: rec.pace === 'slow' || rec.pace === 'fast' ? rec.pace : 'normal',
+    custom_instructions: String(rec.custom_instructions || ''),
+  }
+}
+
+function setGmStyleOverride(val: GmStyleValue | null) {
+  prefs.value = { ...prefs.value, gm_style_override: val }
+}
 
 function prefString(key: string): string {
   const value = prefs.value[key]
@@ -128,8 +147,30 @@ watch(() => props.open, (isOpen) => { if (isOpen) void loadPrefs() })
         @update:model-value="setPref('player_roll_mode', $event)"
       />
 
-      <!-- GM-only Room Password -->
+      <!-- Local Reading Preference: Narrative Inline Highlighting -->
+      <div class="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+        <div>
+          <span class="block text-xs font-semibold text-[var(--text-secondary)]">{{ t('narrativeHighlightLabel') }}</span>
+          <p class="text-[11px] text-[var(--text-muted)]">{{ t('narrativeHighlightHint') }}</p>
+        </div>
+        <DfSwitch
+          :model-value="narrativeHighlight"
+          :label="t('narrativeHighlightLabel')"
+          @update:model-value="setNarrativeHighlight($event)"
+        />
+      </div>
+
+      <!-- GM-only Narration Style / Custom Prompt & Room Password -->
       <div v-if="isGm" class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+        <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-3.5 space-y-2">
+          <strong class="block text-xs font-semibold text-[var(--accent-strong)]">{{ t('gmStyleSectionTitle') }}</strong>
+          <GmStyleEditor
+            :model-value="currentGmStyle()"
+            allow-inherit
+            id-prefix="play-pref-gm-style"
+            @update:model-value="setGmStyleOverride"
+          />
+        </div>
         <div class="flex items-center justify-between gap-3">
           <div>
             <span class="block text-xs font-semibold text-[var(--text-secondary)]">{{ t('pushQuickConfirm') }}</span>

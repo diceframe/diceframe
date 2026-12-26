@@ -738,6 +738,7 @@ class RoundProcessor:
 
         ensure_round_managers(instance)
         actions_text = collect_actions_text(instance)
+        raw_player_actions_text = actions_text
 
         if instance.world_id:
             self._ensure_matcher_for_world(instance.world_id, instance.language)
@@ -754,6 +755,11 @@ class RoundProcessor:
         lorebook_matches = await self.lore_retriever.retrieve(
             instance, actions_text, action_actor_uids=action_actor_uids,
             overall_budget=lore_char_budget(provider_name),
+        )
+        active_sealed_terms = tuple(
+            getattr(self.lore_retriever, "last_active_sealed_terms", None)
+            or getattr(instance, "_active_spoiler_sealed_terms", ())
+            or ()
         )
 
         rule_ctx = self._prompt.load_rule_context(instance, self._load_world_template)
@@ -842,10 +848,13 @@ class RoundProcessor:
             semantic_review=semantic_review_enabled,
             public_narration_context=public_narration_context,
             allowed_player_uids=allowed_uids,
+            sealed_terms=active_sealed_terms,
+            spoiler_allowed_context=raw_player_actions_text,
         )
+        has_sealed_spoilers = bool(active_sealed_terms)
         buffered_stream = (
             BufferedNarrativeStream(on_delta)
-            if semantic_review_enabled and on_delta is not None else None
+            if (semantic_review_enabled or has_sealed_spoilers) and on_delta is not None else None
         )
 
         async def quality_reset() -> None:

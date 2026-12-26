@@ -111,6 +111,14 @@ function coverOf(item: ModuleMarketItem): string {
         </p>
         <div class="flex flex-wrap items-center gap-1.5 text-[10.5px]">
           <span
+            v-for="lg in (item.languages || []).slice(0, 2)"
+            :key="`lang-${lg}`"
+            class="px-2 py-0.5 rounded font-mono text-[var(--info)]"
+            :class="coverOf(item) ? 'bg-black/45 border border-white/15 backdrop-blur-sm' : 'bg-[var(--info-soft)]'"
+          >
+            {{ lg }}
+          </span>
+          <span
             v-for="rt in (item.ruleset_targets || []).slice(0, 2)"
             :key="rt"
             class="px-2 py-0.5 rounded font-mono text-[var(--accent-strong)]"

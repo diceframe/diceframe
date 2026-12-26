@@ -17,6 +17,7 @@ from src.adventures.scene_context import SceneContextProvider, format_scene_cont
 from src.commands.affection_effects import affection_prompt_appendix
 from src.compat.callbacks import load_world_template as load_world_template_compat
 from src.content.gm_style import render_gm_style_section
+from src.content.prompt_overrides import register_prompt_cache_clear, resolve_prompt_text
 from src.engine.game_instance import GameInstance
 from src.engine.language import (
     DEFAULT_LANGUAGE,
@@ -39,6 +40,14 @@ from src.rulesets.registry import RulesetRuntimeRegistry
 
 logger = logging.getLogger("trpg")
 _GM_PROMPT_CACHE: dict[tuple[Path, str], str] | None = {}
+
+
+def clear_gm_prompt_cache() -> None:
+    global _GM_PROMPT_CACHE
+    _GM_PROMPT_CACHE = {}
+
+
+register_prompt_cache_clear(clear_gm_prompt_cache)
 
 
 @dataclass
@@ -119,25 +128,25 @@ class PromptComposer:
                 "de": "gm_system_de.md",
                 "ru": "gm_system_ru.md",
             }.get(prompt_locale, "gm_system_zh.md")
-            path = self.prompts_dir / filename
-            if path.exists():
-                _GM_PROMPT_CACHE[cache_key] = path.read_text(encoding="utf-8")
+            resolved = resolve_prompt_text(self.prompts_dir, filename)
+            if resolved is not None:
+                _GM_PROMPT_CACHE[cache_key] = resolved
             elif prompt_locale == "en":
-                zh = self.prompts_dir / "gm_system_zh.md"
+                fallback_zh = resolve_prompt_text(self.prompts_dir, "gm_system_zh.md")
                 _GM_PROMPT_CACHE[cache_key] = (
-                    zh.read_text(encoding="utf-8")
-                    if zh.exists()
+                    fallback_zh
+                    if fallback_zh is not None
                     else "You are the GM for a TRPG text adventure. Narrate in natural English. The GM prompt file is missing."
                 )
             else:
                 # ja/de 等非 en 语言的 prompt 缺失时先回退英文文件，再回退中文。
                 # 输出语言仍由 gm_language_instruction 单独控制，不受此回退影响。
-                en = self.prompts_dir / "gm_system_en.md"
-                zh = self.prompts_dir / "gm_system_zh.md"
-                if en.exists():
-                    _GM_PROMPT_CACHE[cache_key] = en.read_text(encoding="utf-8")
-                elif zh.exists():
-                    _GM_PROMPT_CACHE[cache_key] = zh.read_text(encoding="utf-8")
+                fallback_en = resolve_prompt_text(self.prompts_dir, "gm_system_en.md")
+                fallback_zh = resolve_prompt_text(self.prompts_dir, "gm_system_zh.md")
+                if fallback_en is not None:
+                    _GM_PROMPT_CACHE[cache_key] = fallback_en
+                elif fallback_zh is not None:
+                    _GM_PROMPT_CACHE[cache_key] = fallback_zh
                 else:
                     _GM_PROMPT_CACHE[cache_key] = "你是 TRPG 游戏的主持人（GM）。请用流畅中文进行叙述。（GM prompt 文件缺失）"
         prompt = _GM_PROMPT_CACHE[cache_key]

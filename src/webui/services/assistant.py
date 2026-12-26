@@ -131,7 +131,9 @@ def _system_prompt(
 ) -> str:
     norm_lang = display_language(normalize_language(language))
     lang = "zh" if norm_lang == "zh-CN" else norm_lang
-    base = (PROMPTS_DIR / f"assistant_system_{lang}.md").read_text(encoding="utf-8")
+    from src.content.prompt_overrides import resolve_prompt_text
+    filename = f"assistant_system_{lang}.md"
+    base = resolve_prompt_text(PROMPTS_DIR, filename) or (PROMPTS_DIR / filename).read_text(encoding="utf-8")
     documents = knowledge or t("webui.services.assistant.no_documents", norm_lang)
     docs_title = t("webui.services.assistant.documents", norm_lang)
     plugins_title = t("webui.services.assistant.plugins", norm_lang)

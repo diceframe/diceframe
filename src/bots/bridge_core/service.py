@@ -14,7 +14,9 @@ from src.bots.bridge_core.commands import (
     hosting_target_query,
     is_advance,
     is_ai_character_create,
+    is_attributes_view,
     is_away,
+    is_bare_roll,
     is_character_create,
     is_help,
     is_host_ai,
@@ -24,10 +26,17 @@ from src.bots.bridge_core.commands import (
     is_private_log,
     is_recap,
     is_return,
+    is_roll_request_list,
+    is_rollback,
     is_stop_hosting,
     kp_question,
     luck_decision,
     luck_index,
+    parse_attribute_allocate,
+    parse_gm_command,
+    parse_quick_roll,
+    parse_roll_resolve,
+    parse_table_speech,
     payment_decision,
     payment_index,
 )
@@ -38,17 +47,24 @@ from src.bots.bridge_core.presenters import (
     bound_help_text,
     character_creation_lines,
     character_creation_text,
+    extra_gameplay_help_line,
     format_action_result,
+    format_manual_roll_resolution,
+    format_quick_roll_result,
+    format_table_speech_line,
     map_lines,
     map_text,
     match_roster_character,
     payment_line,
     recap_text,
+    roster_name_by_uid,
     roster_names,
 )
+from src.bots.bridge_core.roll_selection import RollSelectionRegistry, actionable_visible_rolls
 from src.bots.bridge_core.store import JsonBridgeStore
 from src.bots.bridge_core.triggers import TriggerConfig, should_trigger, strip_prefix
 from src.engine.language import localized_text
+from src.localization.messages import t
 
 
 @dataclass
@@ -68,6 +84,7 @@ class DiceFrameBridgeService:
         self.client = client
         self.store = store
         self.config = config or BridgeServiceConfig()
+        self._roll_selections = RollSelectionRegistry()
 
     async def handle(self, message: BridgeInput) -> BridgeResult:
         before = await self._apply_extensions("before_message", {
@@ -194,6 +211,25 @@ class DiceFrameBridgeService:
         if question is not None:
             return await self._ask_kp(message, question)
 
+        gm_directive = parse_gm_command(text)
+        if gm_directive is not None:
+            return await self._gm_command(message, gm_directive)
+        if is_rollback(text):
+            return await self._rollback(message)
+
+        speech = parse_table_speech(text)
+        if speech is not None:
+            return await self._say(message, speech[1], mode=speech[0])
+
+        if is_roll_request_list(text):
+            return await self._roll_requests_list(message)
+        resolve_index = parse_roll_resolve(text)
+        if resolve_index is not None:
+            return await self._resolve_roll_request(message, resolve_index)
+        quick_roll = parse_quick_roll(text)
+        if quick_roll is not None:
+            return await self._quick_roll(message, quick_roll[0], quick_roll[1])
+
         verb, rest = self._verb_and_rest(text)
         aliases = {
             "unbind": "解绑",
@@ -240,6 +276,7 @@ class DiceFrameBridgeService:
             )
         if verb == "解绑":
             await self.store.unbind_group(message.stream_id)
+            self._roll_selections.clear_scope(self._roll_scope_key(message))
             return bridge_text(language, "当前聊天流已解除 DiceFrame 绑定。", "This chat is no longer bound to DiceFrame.", de="Dieser Chat ist nicht mehr mit DiceFrame verbunden.")
         if verb == "邀请" or is_invite(text):
             return await self._invite(message)
@@ -247,6 +284,11 @@ class DiceFrameBridgeService:
             return await self._character_guide(message, ai=(verb.lower() == "ai车卡" or is_ai_character_create(text)))
         if verb == "加入":
             return await self._join(message, rest)
+        if is_attributes_view(text):
+            return await self._attributes(message)
+        allocation = parse_attribute_allocate(text)
+        if allocation is not None:
+            return await self._allocate_attribute(message, allocation[0], allocation[1])
         if verb == "状态":
             return await self._status(message)
         if verb == "前情" or is_recap(text):
@@ -255,13 +297,8 @@ class DiceFrameBridgeService:
             return await self._map(message)
         if verb == "感知" or is_private_log(text):
             return await self._private_log(message)
-        if verb == "掷骰":
-            return bridge_text(
-                language,
-                "现在不需要手动确认掷骰：请直接描述行动。全员提交后，或 GM 手动推进时，系统会统一判断检定并只掷一次。",
-                "Manual roll confirmation is no longer required. Describe your action; after everyone submits, or when the GM advances, the server adjudicates and rolls once.",
-                de="Eine manuelle Wurfbestätigung ist nicht mehr nötig: Beschreibe einfach deine Aktion. Sobald alle abgeschickt haben oder der GM manuell voranbringt, entscheidet der Server einheitlich über Proben und würfelt nur einmal.",
-            )
+        if verb == "掷骰" or is_bare_roll(text):
+            return await self._bare_roll(message, language)
         luck = luck_decision(text)
         if verb in {"幸运", "不用幸运"} or luck is not None:
             return await self._luck(message, text, spend=(verb == "幸运") if luck is None else luck)
@@ -284,6 +321,268 @@ class DiceFrameBridgeService:
         if verb in {"行动", "做"}:
             return await self._action(message, rest)
         return await self._action(message, text)
+
+    @staticmethod
+    def _roll_scope_key(message: BridgeInput) -> str:
+        if message.is_private:
+            return f"private:{message.stream_id}:{message.platform_user_id}"
+        return f"stream:{message.stream_id}"
+
+    async def _bare_roll(self, message: BridgeInput, language: str) -> str:
+        group = self.store.group(message.stream_id)
+        player = self.store.player(message.stream_id, message.platform_user_id) if group else None
+        if group and player and callable(getattr(self.client, "roll_requests", None)):
+            game_key = str(group.get("game_key") or "")
+            actor = str(player.get("user_id") or "")
+            gm_uid = str(group.get("gm_uid") or "")
+            if game_key and actor:
+                listing = await self.client.roll_requests(game_key, actor)
+                own_pending = actionable_visible_rolls(
+                    listing,
+                    actor,
+                    is_private_channel=message.is_private,
+                    viewer_is_gm=bool(gm_uid and actor == gm_uid),
+                )
+                if own_pending:
+                    return await self._resolve_roll_request(message, 0, prefetched=listing)
+        effective_lang = self._group_language(group) if group else language
+        notice = bridge_text(
+            effective_lang,
+            "现在不需要手动确认掷骰：请直接描述行动。全员提交后，或 GM 手动推进时，系统会统一判断检定并只掷一次。",
+            "Manual roll confirmation is no longer required. Describe your action; after everyone submits, or when the GM advances, the server adjudicates and rolls once.",
+            de="Eine manuelle Wurfbestätigung ist nicht mehr nötig: Beschreibe einfach deine Aktion. Sobald alle abgeschickt haben oder der GM manuell voranbringt, entscheidet der Server einheitlich über Proben und würfelt nur einmal.",
+        )
+        hint = t(
+            "bots.bridge_core.service.quick_roll_hint",
+            effective_lang,
+            example=self._cmd(".r 1d20"),
+            checks_cmd=self._cmd("checks"),
+        )
+        return f"{notice}\n{hint}"
+
+    async def _quick_roll(self, message: BridgeInput, formula: str, label: str) -> str:
+        group, game_key, actor = self._require_actor(message)
+        language = self._group_language(group)
+        quick_roll_fn = getattr(self.client, "quick_roll", None)
+        if not callable(quick_roll_fn):
+            return t("bots.bridge_core.service.quick_roll_unsupported", language)
+        try:
+            payload = await quick_roll_fn(
+                game_key,
+                actor,
+                formula,
+                label=label,
+                visibility="private" if message.is_private else "party",
+            )
+        except DiceFrameHTTPError as exc:
+            if exc.status == 400:
+                return t(
+                    "bots.bridge_core.service.quick_roll_invalid",
+                    language,
+                    formula=formula,
+                    example=self._cmd(".r 1d20+2"),
+                )
+            raise
+        actor_name = roster_name_by_uid(group, actor)
+        return format_quick_roll_result(payload, language, actor_name=actor_name)
+
+    async def _roll_requests_list(self, message: BridgeInput) -> str:
+        group, game_key, actor = self._require_actor_or_group_gm(message)
+        language = self._group_language(group)
+        list_fn = getattr(self.client, "roll_requests", None)
+        if not callable(list_fn):
+            return t("bots.bridge_core.service.roll_resolve_unsupported", language)
+        listing = await list_fn(game_key, actor)
+        gm_uid = str(group.get("gm_uid") or "")
+        return self._roll_selections.format_list(
+            scope_key=self._roll_scope_key(message),
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            is_private_channel=message.is_private,
+            viewer_is_gm=bool(gm_uid and actor == gm_uid),
+            language=language,
+            rollcheck_cmd=self._cmd("rollcheck"),
+        )
+
+    async def _resolve_roll_request(
+        self,
+        message: BridgeInput,
+        index: int,
+        *,
+        prefetched: dict[str, Any] | None = None,
+    ) -> str:
+        group, game_key, actor = self._require_actor(message)
+        language = self._group_language(group)
+        list_fn = getattr(self.client, "roll_requests", None)
+        resolve_fn = getattr(self.client, "resolve_roll_request", None)
+        if not callable(list_fn) or not callable(resolve_fn):
+            return t("bots.bridge_core.service.roll_resolve_unsupported", language)
+        listing = prefetched if isinstance(prefetched, dict) else await list_fn(game_key, actor)
+        gm_uid = str(group.get("gm_uid") or "")
+        outcome = self._roll_selections.select_for_resolve(
+            scope_key=self._roll_scope_key(message),
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            index=index,
+            is_private_channel=message.is_private,
+            viewer_is_gm=bool(gm_uid and actor == gm_uid),
+            language=language,
+            list_cmd=self._cmd("checks"),
+            rollcheck_cmd=self._cmd("rollcheck"),
+        )
+        if outcome.request is None:
+            return outcome.error_message
+        target_req = outcome.request
+        run_id = str(target_req.get("run_id") or listing.get("run_id") or "")
+        resolved = await resolve_fn(
+            game_key,
+            actor,
+            str(target_req.get("id") or ""),
+            run_id=run_id,
+            target_uid=actor,
+        )
+        req_out = resolved.get("request") if isinstance(resolved.get("request"), dict) else target_req
+        result_out = resolved.get("result") if isinstance(resolved.get("result"), dict) else {}
+        return format_manual_roll_resolution(
+            req_out,
+            result_out,
+            language,
+            actor_name=roster_name_by_uid(group, actor),
+        )
+
+    async def _say(self, message: BridgeInput, spoken_text: str, *, mode: str) -> str:
+        group, game_key, actor = self._require_actor(message)
+        language = self._group_language(group)
+        if not spoken_text:
+            if mode == "out_of_character":
+                return t("bots.bridge_core.service.speech_empty_ooc", language, example=self._cmd("ooc ..."))
+            return t("bots.bridge_core.service.speech_empty_ic", language, example=self._cmd("say ..."))
+        say_fn = getattr(self.client, "say", None)
+        if not callable(say_fn):
+            return t("bots.bridge_core.service.speech_unsupported", language)
+        result = await say_fn(game_key, actor, spoken_text, mode=mode, audience="table")
+        utterance = result.get("utterance") if isinstance(result.get("utterance"), dict) else {
+            "actor_name": roster_name_by_uid(group, actor),
+            "text": spoken_text,
+            "mode": mode,
+        }
+        return format_table_speech_line(utterance, language)
+
+    async def _attributes(self, message: BridgeInput) -> str:
+        group, game_key, actor = self._require_actor(message)
+        language = self._group_language(group)
+        data = await self.client.characters(game_key, actor)
+        player = next(
+            (item for item in (data.get("players") or []) if isinstance(item, dict) and str(item.get("user_id") or "") == actor),
+            None,
+        )
+        if not player:
+            return t("bots.bridge_core.service.attrs_empty", language)
+        sheet = player.get("character_sheet") if isinstance(player.get("character_sheet"), dict) else {}
+        attrs = sheet.get("attributes") if isinstance(sheet.get("attributes"), dict) else {}
+        pool = int(sheet.get("level_up_points", 0) or 0)
+        rule_attrs = data.get("rule_attrs") if isinstance(data.get("rule_attrs"), list) else []
+        lines = [t("bots.bridge_core.service.attrs_title", language, name=str(player.get("character_name") or actor))]
+        seen: set[str] = set()
+        for attr in rule_attrs:
+            if not isinstance(attr, dict):
+                continue
+            key = str(attr.get("key") or "")
+            if not key:
+                continue
+            seen.add(key)
+            display = str(attr.get("display_name") or attr.get("name") or key)
+            lines.append(f"{display}: {attrs.get(key, 0)}")
+        for key, value in attrs.items():
+            if key not in seen:
+                lines.append(f"{key}: {value}")
+        lines.append(t("bots.bridge_core.service.attrs_pool", language, pool=pool))
+        if pool > 0:
+            lines.append(t("bots.bridge_core.service.attrs_spend_hint", language, example=self._cmd("add STR 1")))
+        else:
+            lines.append(t("bots.bridge_core.service.attrs_none_available", language))
+        return "\n".join(lines)
+
+    async def _allocate_attribute(self, message: BridgeInput, attr_name: str, delta: int) -> str:
+        group, game_key, actor = self._require_actor(message)
+        language = self._group_language(group)
+        data = await self.client.characters(game_key, actor)
+        player = next(
+            (item for item in (data.get("players") or []) if isinstance(item, dict) and str(item.get("user_id") or "") == actor),
+            None,
+        )
+        if not player:
+            return t("bots.bridge_core.service.attrs_empty", language)
+        sheet = player.get("character_sheet") if isinstance(player.get("character_sheet"), dict) else {}
+        attrs = sheet.get("attributes") if isinstance(sheet.get("attributes"), dict) else {}
+        pool = int(sheet.get("level_up_points", 0) or 0)
+        rule_attrs = data.get("rule_attrs") if isinstance(data.get("rule_attrs"), list) else []
+        target_key = ""
+        target_label = ""
+        needle = attr_name.strip().lower()
+        for attr in rule_attrs:
+            if not isinstance(attr, dict):
+                continue
+            key = str(attr.get("key") or "")
+            display = str(attr.get("display_name") or "")
+            name = str(attr.get("name") or "")
+            if needle in {key.lower(), display.lower(), name.lower()} or (display and display.lower().startswith(needle)):
+                target_key = key
+                target_label = display or name or key
+                break
+        if not target_key:
+            for key in attrs:
+                if key.lower() == needle:
+                    target_key = key
+                    target_label = key
+                    break
+        if not target_key:
+            return t(
+                "bots.bridge_core.service.alloc_attr_missing",
+                language,
+                attr=attr_name,
+                list_cmd=self._cmd("attributes"),
+            )
+        if delta <= 0:
+            return t("bots.bridge_core.service.alloc_delta_invalid", language)
+        if delta > pool:
+            return t("bots.bridge_core.service.alloc_points_short", language, pool=pool, delta=delta)
+        old_val = int(attrs.get(target_key, 0) or 0)
+        new_val = old_val + delta
+        result = await self.client.update_character(game_key, actor, {"attributes": {target_key: new_val}})
+        if result.get("ok") is False:
+            return t("bots.bridge_core.service.alloc_failed", language, error=str(result.get("error") or "unknown"))
+        return t(
+            "bots.bridge_core.service.alloc_success",
+            language,
+            name=str(player.get("character_name") or actor),
+            attr=target_label,
+            old=old_val,
+            new=new_val,
+            remaining=pool - delta,
+        )
+
+    async def _gm_command(self, message: BridgeInput, directive: str) -> str:
+        group, game_key, gm_uid = self._require_group(message.stream_id, self._language(message))
+        language = self._group_language(group)
+        if not self._can_advance(group, message.platform_user_id):
+            return t("bots.bridge_core.service.gm_only", language)
+        if not directive:
+            return t("bots.bridge_core.service.gm_command_empty", language, example=self._cmd("gm <directive>"))
+        result = await self.client.gm_command(game_key, gm_uid, directive)
+        msg = str(result.get("message") or "").strip() or t("bots.bridge_core.service.gm_command_default_ok", language)
+        return t("bots.bridge_core.service.gm_command_done", language, message=msg)
+
+    async def _rollback(self, message: BridgeInput) -> str:
+        group, game_key, gm_uid = self._require_group(message.stream_id, self._language(message))
+        language = self._group_language(group)
+        if not self._can_advance(group, message.platform_user_id):
+            return t("bots.bridge_core.service.gm_only", language)
+        result = await self.client.rollback_round(game_key, gm_uid)
+        msg = str(result.get("message") or "").strip() or t("bots.bridge_core.service.rollback_default_ok", language)
+        return t("bots.bridge_core.service.rollback_done", language, message=msg)
 
     async def _set_hosting(self, message: BridgeInput, text: str, *, host: bool) -> str:
         """GM 在群里把某个角色交给服务器 AI，或把 AI 托管停掉交回真人。
@@ -363,6 +662,7 @@ class DiceFrameBridgeService:
             language,
             str(result.get("bot_surface") or "none"),
         )
+        self._roll_selections.clear_scope(self._roll_scope_key(message))
         world = str(result.get("world_name") or result.get("game_key") or game_key)
         return localized_text(
             language,
@@ -874,7 +1174,9 @@ class DiceFrameBridgeService:
         if not group:
             return self._unbound_text(language)
         language = self._group_language(group)
-        return bound_help_text(group, command_prefix=self.config.command_prefix, language=language)
+        base = bound_help_text(group, command_prefix=self.config.command_prefix, language=language)
+        extra = extra_gameplay_help_line(command_prefix=self.config.command_prefix, language=language)
+        return f"{base}\n{extra}"
 
     def _unbound_text(self, language: str = "") -> str:
         language = bridge_language(language or self.config.default_language)

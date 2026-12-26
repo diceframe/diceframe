@@ -33,3 +33,58 @@
   .df-chronicle-enter { animation: none; }
   .df-stream-caret { animation: none; }
 }
+
+/* Per-teammate automatic color frames (synchronized across party list, chronicle, table talk & rolls) */
+.df-party-card {
+  border-color: color-mix(in srgb, var(--player-color, var(--accent)) 42%, var(--border-subtle));
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--player-color, var(--accent)) 85%, transparent);
+}
+
+.df-party-card:hover {
+  border-color: color-mix(in srgb, var(--player-color, var(--accent)) 68%, var(--border-subtle));
+}
+
+.df-action-card {
+  border-color: color-mix(in srgb, var(--player-color, var(--accent)) 46%, var(--border-subtle));
+  box-shadow:
+    inset 3px 0 0 color-mix(in srgb, var(--player-color, var(--accent)) 85%, transparent),
+    0 2px 8px -4px color-mix(in srgb, var(--player-color, var(--accent)) 22%, transparent);
+}
+
+.df-player-avatar-ring {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--player-color, var(--accent)) 72%, transparent);
+}
+
+.df-player-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  background: var(--player-color, var(--accent));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--player-color, var(--accent)) 24%, transparent);
+}
+
+.df-player-name-pill {
+  border-radius: 6px;
+  padding: 1px 7px;
+  background: color-mix(in srgb, var(--player-color, var(--accent)) 16%, transparent);
+  color: color-mix(in srgb, var(--player-color, var(--accent)) 74%, var(--text-primary));
+}
+
+html.light .df-player-name-pill {
+  background: color-mix(in srgb, var(--player-color, var(--accent)) 14%, transparent);
+  color: color-mix(in srgb, var(--player-color, var(--accent)) 48%, var(--text-primary));
+}
+
+.df-player-speaker-text {
+  color: color-mix(in srgb, var(--player-color, var(--accent)) 74%, var(--text-primary));
+}
+
+html.light .df-player-speaker-text {
+  color: color-mix(in srgb, var(--player-color, var(--accent)) 48%, var(--text-primary));
+}
+
+.df-roll-chip {
+  border-color: color-mix(in srgb, var(--player-color, var(--accent)) 46%, var(--border-subtle));
+}

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { Sparkles } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { StorySequence } from '@/api/types'
-import { renderMarkdown } from '@/lib/markdown'
+import { buildNarrativeLore, renderNarrativeMarkdown, useNarrativeHighlightPref } from '@/lib/narrativeHighlight'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveNpcGender } from './usePlayChronicleMotion'
 
@@ -38,7 +38,16 @@ function onProseClick(event: MouseEvent) {
 }
 
 const { t } = useAppLocale()
+const { enabled: narrativeHighlight } = useNarrativeHighlightPref()
+const narrativeLore = computed(() => buildNarrativeLore(null, undefined, props.npcs))
 const npcGenderOf = (speakerName?: string, speakerId?: string) => resolveNpcGender(props.npcs, speakerName, speakerId)
+
+function renderProse(source: string): string {
+  return renderNarrativeMarkdown(source, {
+    enabled: narrativeHighlight.value,
+    lore: narrativeLore.value,
+  })
+}
 
 const RETRY_LABEL_KEYS: Record<string, string> = {
   length_retry: 'streamRetryLength',
@@ -88,15 +97,15 @@ const busyStatusLabel = computed(() => {
         />
         <div class="min-w-0 flex-1 space-y-1">
           <strong v-if="seg.kind === 'dialogue'" class="block text-xs font-bold text-[var(--accent-strong)]">{{ seg.speaker_name || gmTitle }}</strong>
-          <div class="df-prose" @click="onProseClick">
-            <span v-html="renderMarkdown(sIdx === liveStory.segments.length - 1 ? smoothLiveSegText : seg.text)" />
+          <div class="df-prose" :class="seg.kind === 'dialogue' ? '' : 'df-prose-narrative'" @click="onProseClick">
+            <span v-html="renderProse(sIdx === liveStory.segments.length - 1 ? smoothLiveSegText : seg.text)" />
             <span v-if="sIdx === liveStory.segments.length - 1 && isLiveSegTyping" class="df-stream-caret" aria-hidden="true" />
           </div>
         </div>
       </div>
     </div>
-    <div v-else class="df-prose" @click="onProseClick">
-      <span v-html="renderMarkdown(smoothLiveNarration)" />
+    <div v-else class="df-prose df-prose-narrative" @click="onProseClick">
+      <span v-html="renderProse(smoothLiveNarration)" />
       <span v-if="isLiveProseTyping || busy" class="df-stream-caret" aria-hidden="true" />
     </div>
   </article>

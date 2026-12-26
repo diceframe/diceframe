@@ -1,5 +1,15 @@
 import { api, apiBlob } from '../client'
 
+export interface SystemPromptTemplateItem {
+  filename: string
+  family: 'gm_system' | 'assistant_system' | 'check_planner' | string
+  lang: string
+  builtin_text: string
+  override_text: string
+  is_overridden: boolean
+  effective_text: string
+}
+
 export interface UiPreferencesPayload {
   dock_side?: 'left' | 'right'
   dock_width?: number
@@ -103,6 +113,16 @@ export const systemApi = {
   uiBundleActivate: (bundleId: string, onConflict: 'prompt' | 'backup_and_replace' | 'force' = 'prompt') => api<Record<string, unknown>>('/system/ui-bundle/activate', { method: 'POST', body: JSON.stringify({ bundle_id: bundleId, on_conflict: onConflict }) }),
   uiBundleRollback: () => api<Record<string, unknown>>('/system/ui-bundle/rollback', { method: 'POST', body: '{}' }),
   runtimeLogs: () => api<{ ok: boolean; retention_days: number; file_count: number; total_bytes: number }>('/system/runtime-logs'),
+  listSystemPrompts: () => api<{ ok?: boolean; templates?: SystemPromptTemplateItem[] }>('/system/prompts'),
+  saveSystemPromptOverride: (filename: string, content: string) =>
+    api<{ ok?: boolean; filename?: string; is_overridden?: boolean }>(`/system/prompts/${encodeURIComponent(filename)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ content }),
+    }),
+  resetSystemPromptOverride: (filename: string) =>
+    api<{ ok?: boolean; filename?: string; is_overridden?: boolean }>(`/system/prompts/${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+    }),
   clearRuntimeLogs: () => api<{ ok: boolean; cleared_bytes?: number }>('/system/runtime-logs/clear', { method: 'POST', body: '{}' }),
   exportRuntimeLogs: () => apiBlob('/system/runtime-logs/export'),
   restart: () => api<{ ok?: boolean; boot_id?: string }>('/system/restart', { method: 'POST', body: '{}' }),

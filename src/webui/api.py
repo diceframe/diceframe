@@ -464,6 +464,7 @@ class WebAPI(RestApiMixin):
                 lorebook=self._lore,
                 save_instance=self._reg.save,
                 get_llm_client=lambda: self._llm_client,
+                get_fold_llm_client=lambda: getattr(self._handler, "check_llm_client", None) or self._llm_client,
                 llm_configuration_error=self._llm_configuration_error,
                 get_game_instance=self.get_game_instance,
                 game_detail=self.game_detail,
@@ -871,6 +872,9 @@ class WebAPI(RestApiMixin):
 
     def assistant_agent_cancel(self, owner, session_id):
         return self._assistant_agent.cancel(owner, session_id)
+
+    def assistant_agent_steer(self, owner, session_id, text):
+        return self._assistant_agent.steer(owner, session_id, text)
 
     async def assistant_agent_plan(self, owner, tool, arguments, session_id=''):
         return await self._assistant_agent.plan(owner, tool, arguments, session_id)
