@@ -1145,3 +1145,29 @@ def test_legacy_pointer_without_builtin_version_resets_only_clean_stale_official
     upgraded_b = UiBundleManager(data_b, builtin_b, app_version="5.0.6")
     assert upgraded_b.reconcile_app_version() == "unchanged"
     assert upgraded_b.status()["active_id"] == "ui-3.3.1"
+    # Backfilling builtin_version ensures a subsequent built-in advance is detected.
+    assert json.loads(pointer_b.read_text(encoding="utf-8"))["builtin_version"] == "3.3.2"
+
+    _write_builtin_version(builtin_b, "3.3.3")
+    next_b = UiBundleManager(data_b, builtin_b, app_version="5.0.6")
+    assert next_b.reconcile_app_version() == "reset_to_builtin"
+    assert next_b.status()["active_id"] == "builtin"
+    assert next_b.status()["previous_id"] == "ui-3.3.1"
+    assert (data_b / "ui_bundles" / "ui-3.3.1" / "index.html").read_text(encoding="utf-8") == "<title>Local Mod</title>"
+
+
+def test_reconcile_uses_semver_ordering_for_prerelease_ui_versions(tmp_path: Path) -> None:
+    builtin_v3 = tmp_path / "static-v3"
+    data_dir = tmp_path / "data"
+    _write_builtin_version(builtin_v3, "3.3.2-beta.1")
+
+    mgr = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    mgr.install_zip(_make_bundle_zip("ui-3.3.2-beta.2", "3.3.2-beta.2", index_html="<title>Beta 2</title>"))
+    assert mgr.status()["active_id"] == "ui-3.3.2-beta.2"
+
+    # Promoting built-in from 3.3.2-beta.1 to stable 3.3.2 must supersede 3.3.2-beta.2.
+    _write_builtin_version(builtin_v3, "3.3.2")
+    stable = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    assert stable.reconcile_app_version() == "reset_to_builtin"
+    assert stable.status()["active_id"] == "builtin"
+    assert not (data_dir / "ui_bundles" / "ui-3.3.2-beta.2").exists()

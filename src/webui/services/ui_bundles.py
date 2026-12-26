@@ -22,7 +22,7 @@ import zipfile
 import aiohttp
 
 from src.net.downloads import small_fetch_timeout, ui_bundle_direct_timeout
-from src.version import DEFAULT_UPDATE_REPOSITORY, semver_below, version_below
+from src.version import DEFAULT_UPDATE_REPOSITORY, semver_below
 
 logger = logging.getLogger("trpg")
 
@@ -243,7 +243,7 @@ class UiBundleManager:
             return False
         manifest = self._read_manifest(old_dir, active_id)
         active_version = str(manifest.get("version") or "").strip()
-        if not active_version or not version_below(builtin_version, active_version):
+        if not active_version or not semver_below(builtin_version, active_version):
             return False
         if str(manifest.get("source") or "") != "official" or active_id.startswith("custom-backup-"):
             return False
@@ -260,7 +260,7 @@ class UiBundleManager:
         pointer_builtin_version = str(pointer.get("builtin_version") or "").strip()
         active_id = pointer["active_id"]
         builtin_upgraded = bool(
-            pointer_builtin_version and version_below(builtin_version, pointer_builtin_version),
+            pointer_builtin_version and semver_below(builtin_version, pointer_builtin_version),
         )
         legacy_stale = (
             not app_changed
@@ -269,6 +269,8 @@ class UiBundleManager:
             and self._is_legacy_pointer_stale(active_id, builtin_version)
         )
         if not app_changed and not builtin_upgraded and not legacy_stale:
+            if not pointer_builtin_version:
+                self._write_pointer(active_id, pointer["previous_id"])
             self._prune_old_bundles()
             return "unchanged"
         if active_id != "builtin":
@@ -282,7 +284,7 @@ class UiBundleManager:
                     if (
                         host_compatible
                         and active_version
-                        and not version_below(builtin_version, active_version)
+                        and not semver_below(builtin_version, active_version)
                     ):
                         self._write_pointer(active_id, pointer["previous_id"])
                         self._prune_old_bundles()
