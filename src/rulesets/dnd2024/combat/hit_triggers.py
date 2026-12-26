@@ -1,11 +1,12 @@
 """Unified post-hit trigger window (S0-HT1).
 
-One window, one decision kind (``hit_trigger``), two option providers:
-declarative feature triggers and genuinely-spell hit triggers.  Both share the
-window lifecycle, candidate recomputation, cost preview, atomic single commit
-and public projection rules; each settles through its own real path (feature
-trigger -> hit riders / Hit Die / condition; spell -> casting frame, spell
-slot, upcast dice, concentration, condition).
+One window, one decision kind (``hit_trigger``), several option providers:
+declarative feature triggers, species on-hit rules, item charge riders (IT-24)
+and genuinely-spell hit triggers.  All share the window lifecycle, candidate
+recomputation, cost preview, atomic single commit and public projection rules;
+each settles through its own real path (feature trigger -> hit riders / Hit
+Die / condition; item charge rider -> charge spend events + scaled hit rider;
+spell -> casting frame, spell slot, upcast dice, concentration, condition).
 
 The window sits at the end of the hit chain: hit reaction (may turn the hit
 into a miss) -> damage reduction window -> Savage Attacker -> hit_trigger
@@ -57,6 +58,8 @@ from .hit_trigger_candidates import (
     candidate_rows,
     effective_state,
 )
+from .item_triggers import ITEM_TRIGGER_PREFIX, item_trigger_pick_settlement
+from ..items.charges import destroy_check_events
 from .primitives import (
     SPECIES_REACTION_HANDLED_KEY,
     SPECIES_RETALIATION_KEY,
@@ -70,7 +73,7 @@ from .spell_damage import damage_node_for
 
 HIT_TRIGGER_DECISION = "hit_trigger"
 _PICK_KEYS = frozenset({
-    "trigger_id", "damage_type", "slot_level", "heal", "condition",
+    "trigger_id", "damage_type", "slot_level", "heal", "condition", "charges",
 })
 _DICE_PARTS_RE = re.compile(r"^(\d+)d(\d+)$")
 
@@ -113,6 +116,8 @@ def _normalize_hit_trigger_pick(
     damage type, default slot level), so the finisher never re-guesses them.
     """
 
+    if "charges" in trigger and str(row.get("source") or "") != "item":
+        raise CombatIntentError("this hit trigger has no charge cost")
     damage_types = list(row.get("damage_types") or [])
     if not damage_types and row.get("damage_type"):
         damage_types = [str(row["damage_type"])]
@@ -168,6 +173,25 @@ def _normalize_hit_trigger_pick(
         pick["slot_level"] = level
     elif "slot_level" in trigger:
         raise CombatIntentError("this hit trigger has no spell slot cost")
+    if str(row.get("source") or "") == "item":
+        charge_cost = row.get("charge_cost")
+        if not isinstance(charge_cost, Mapping):
+            raise CombatIntentError("this hit trigger has no charge cost")
+        low = int(charge_cost.get("min") or 0)
+        high = min(
+            int(charge_cost.get("max") or 0),
+            int(charge_cost.get("available") or 0),
+        )
+        if "charges" in trigger:
+            charges_value = trigger.get("charges")
+            if isinstance(charges_value, bool) or not isinstance(charges_value, int):
+                raise CombatIntentError("the selected charge count is not available")
+            charges = charges_value
+        else:
+            charges = low
+        if not low <= charges <= high:
+            raise CombatIntentError("the selected charge count is not available")
+        pick["charges"] = charges
     if heal_raw:
         pick["heal"] = True
     if condition:
@@ -422,6 +446,8 @@ class CombatHitTriggersMixin:
         condition_picks: list[dict[str, Any]] = []
         speed_picks: list[dict[str, Any]] = []
         heal_picks: list[dict[str, Any]] = []
+        destroy_pending: list[dict[str, Any]] = []
+        weapon = (decision.get("attack") or {}).get("weapon") or {}
         # 2. Costs and casting frames in pick order.  Spell cost events read
         # the actor view as it stands after the earlier picks, so two picks
         # can never both spend the same font slot or free cast.
@@ -466,6 +492,14 @@ class CombatHitTriggersMixin:
                         "source": "spell", "spell_ref": trigger_id,
                         "spell": spell, "effect": effect, "slot": slot,
                     })
+            elif trigger_id.startswith(ITEM_TRIGGER_PREFIX):
+                charge_events, rider, pending = item_trigger_pick_settlement(
+                    self, instance, actor, weapon, pick, rng=rng,
+                )
+                events.extend(charge_events)
+                rider_rows.append(rider)
+                if pending is not None:
+                    destroy_pending.append(pending)
             else:
                 raise CombatIntentError("unknown hit trigger")
             applied.append(pick)
@@ -560,6 +594,16 @@ class CombatHitTriggersMixin:
             decision.get(SPECIES_RETALIATION_KEY), rng,
         ))
         events.extend(self._ability_victory_events(instance, combat, ctx, target=target))
+        # 耗尽销毁判定永远排在本次命中全部效果之后（与物品激活同一顺序）。
+        for pending in destroy_pending:
+            events.extend(destroy_check_events(
+                pending["item"],
+                actor_id=actor_id,
+                item_ref=str(pending["item_ref"]),
+                instance_id=str(pending["instance_id"]),
+                remaining_charges=int(pending["remaining"]),
+                rng=rng,
+            ))
         return events
 
     def _hit_trigger_feature_pick(
@@ -987,6 +1031,8 @@ class CombatHitTriggersMixin:
 def _row_is_free(row: Mapping[str, Any]) -> bool:
     """Zero action, zero resource cost: the only rows AI-hosted seats pick."""
 
+    if row.get("charge_cost"):
+        return False
     cost = row.get("cost")
     cost = cost if isinstance(cost, Mapping) else {}
     return not str(cost.get("slot") or "") and not (cost.get("resources") or [])

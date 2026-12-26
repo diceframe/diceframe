@@ -1298,6 +1298,8 @@
   "combatDecisionHitTriggerDone": "完成命中结算",
   "combatDecisionHitTriggerHint": "本次攻击已命中，可附加以下命中触发效果或直接结算。",
   "combatDecisionHitTriggerTitle": "命中触发选择",
+  "combatDecisionChargeLabel": "消耗充能",
+  "combatDecisionChargeOption": "{count} 点充能",
   "combatDecisionReactionBlocks": "{name}：AC {baseAc} → {newAc}，可挡下本次 {total} 命中",
   "combatDecisionReactionCritical": "重击必中：AC {baseAc} → {newAc} 无法挡下重击",
   "combatDecisionReactionDice": "{name}：可减免 {dice} 伤害",

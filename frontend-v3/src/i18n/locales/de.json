@@ -1298,6 +1298,8 @@
   "combatDecisionHitTriggerDone": "Treffer abschließen",
   "combatDecisionHitTriggerHint": "Treffer! Wähle optionale Treffer-Auslöser oder schließe ab.",
   "combatDecisionHitTriggerTitle": "Treffer-Auslöser",
+  "combatDecisionChargeLabel": "Ladungen",
+  "combatDecisionChargeOption": "{count} Ladung(en)",
   "combatDecisionReactionBlocks": "{name}: RK {baseAc} → {newAc} (blockt Treffer {total})",
   "combatDecisionReactionCritical": "Kritischer Treffer: RK {baseAc} → {newAc} blockt nicht",
   "combatDecisionReactionDice": "{name}: reduziert Schaden um {dice}",
