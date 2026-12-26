@@ -18,6 +18,7 @@ from src.engine.language import localized_text, normalize_language
 from src.engine.modules import checks, economy_state, progression_state
 from src.engine.visibility_rules import manual_roll_visible_to
 from src.knowledge.visibility import entry_visible_to_viewer
+from src.llm.item_view import prepare_item_views
 from src.llm.parser import sanitize_narration
 from src.llm.private_perceptions import format_gm_private_perceptions
 from src.llm.world_prompt import format_world_state_block
@@ -51,7 +52,6 @@ _BUDGET_CONFIRMED = 0.03       # 已确认事项（收尾收缩时最先让出�
 _BUDGET_ECONOMY = 0.04         # 最近经济决策（权威结果，防叙事越过确认）
 # 剩余 ~6% 用于玩家消息和分隔符
 
-_INVENTORY_STATE_LIMIT = 20
 _KEY_ITEMS_STATE_LIMIT = 12
 _NPC_FULL_THRESHOLD = 8
 _NPC_COMPACT_FIELDS = ("name", "character_name", "relation", "status", "location")
@@ -99,20 +99,24 @@ def _compact_npcs_view(state: dict, *, active_text: str = "") -> None:
 
 
 def _compact_state_view(state: dict) -> None:
-    """超预算时压缩玩家背包/关键物品为最近条目 + 计数，而不是整个丢弃。
+    """Drop item rows that the compact handle index already represents.
 
-    只修改 state 的本地副本；角色卡与存档不受影响。装备保持完整。
+    Item identities always live in ``item_handles`` (see
+    :func:`_prepare_item_views`); full ``inventory`` / ``equipment`` rows would
+    only duplicate them in the prompt state.  Long key-item lists still fold to
+    the most recent entries.
     """
-    for pdata in state.get("players", {}).values():
-        sheet = pdata.get("character_sheet", {})
-        inventory = sheet.get("inventory")
-        if isinstance(inventory, list) and inventory:
-            total = len(inventory)
-            shown = min(total, _INVENTORY_STATE_LIMIT)
-            if total > shown:
-                sheet["inventory"] = inventory[-shown:]
-            suffix = "" if total <= shown else "，其余未列出"
-            sheet["inventory_note"] = f"共 {total} 件，列出最近 {shown} 件{suffix}"
+    players = state.get("players")
+    if not isinstance(players, dict):
+        return
+    for pdata in players.values():
+        if not isinstance(pdata, dict):
+            continue
+        sheet = pdata.get("character_sheet")
+        if not isinstance(sheet, dict):
+            continue
+        sheet.pop("inventory", None)
+        sheet.pop("equipment", None)
         key_items = sheet.get("key_items")
         if isinstance(key_items, list) and key_items:
             total = len(key_items)
@@ -826,6 +830,7 @@ async def build_context(
 
     # 游戏状态（LLM 精简视图，含属性修正；长局折叠历史非活跃 NPC + 紧凑 JSON）
     state = state_view if state_view is not None else instance.to_llm_view()
+    prepare_item_views(instance, state, player_message)
     recent_log = history_entries[-3:] if history_entries else []
     recent_gm_text = "\n".join(
         sanitize_narration(entry.get("gm_response", ""))

@@ -11,6 +11,12 @@ from pydantic import ValidationError
 from src.engine.dice_rng import server_rng
 from src.localization.messages import t
 
+from ..item_condition import (
+    clear_instance_broken,
+    mark_instance_broken,
+    sync_live_row_conditions,
+)
+
 _AUTHORING_NS = "rulesets.dnd2024.character.authoring"
 
 
@@ -880,3 +886,43 @@ class CharacterWorkbenchRuntimeMixin:
         target_character: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return _commit(self, rule, request, target_character)
+
+    def resolve_item_reference(self, item_ref: str, locale: str = "") -> str | None:
+        """Return the catalog display name for a canonical ``item:<id>`` ref."""
+
+        raw = str(item_ref or "").strip()
+        if not raw.startswith("item:") or "@" in raw:
+            return None
+        item_id = raw[len("item:"):].strip()
+        if not item_id or any(ch.isspace() for ch in item_id):
+            return None
+        loader = getattr(self, "load_bundle", None)
+        if not callable(loader):
+            return None
+        bundle = loader(str(locale or ""))
+        item = bundle.get("item", item_id)
+        if not isinstance(item, Mapping):
+            return None
+        return str(item.get("name") or item_id)
+
+    def mark_item_broken(
+        self, sheet: dict[str, Any], instance_id: str, reason: str = "",
+    ) -> bool:
+        """Mark a canonical item instance broken and mirror the live row flag."""
+
+        canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
+        if not isinstance(canonical, dict):
+            return False
+        changed = mark_instance_broken(
+            canonical, str(instance_id or ""), str(reason or ""),
+        )
+        return sync_live_row_conditions(sheet) or changed
+
+    def repair_item(self, sheet: dict[str, Any], instance_id: str) -> bool:
+        """Clear a canonical broken mark and mirror the live row flag."""
+
+        canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
+        if not isinstance(canonical, dict):
+            return False
+        changed = clear_instance_broken(canonical, str(instance_id or ""))
+        return sync_live_row_conditions(sheet) or changed

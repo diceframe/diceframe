@@ -507,6 +507,39 @@ class CharacterStateReconciliationRuntime(Protocol):
 
 
 @runtime_checkable
+class CharacterItemReferenceRuntime(Protocol):
+    """Optional hook: validate a canonical item reference for a generic grant.
+
+    ``item_ref`` is a canonical ``item:<id>`` string a generic layer is about
+    to write on a character row.  The runtime validates it against its own
+    item catalog and returns the display name to record, or ``None`` when the
+    reference is unknown.  ``locale`` is a locale hint (empty uses the
+    runtime's own default); the generic layer never learns item mechanics.
+    """
+
+    def resolve_item_reference(self, item_ref: str, locale: str = "") -> str | None: ...
+
+
+@runtime_checkable
+class CharacterItemConditionRuntime(Protocol):
+    """Optional hook: a ruleset-owned broken condition on owned instances.
+
+    A broken item stays on the sheet but cannot be equipped until repaired.
+    ``sheet`` is the live character sheet; the runtime records the canonical
+    state and mirrors the generic ``broken`` flag onto the matching live row
+    so generic equipment entry points can refuse it without reading ruleset
+    internals.  Returns whether anything changed; malformed state is refused
+    (``False``) rather than guessed.
+    """
+
+    def mark_item_broken(
+        self, sheet: dict[str, Any], instance_id: str, reason: str = "",
+    ) -> bool: ...
+
+    def repair_item(self, sheet: dict[str, Any], instance_id: str) -> bool: ...
+
+
+@runtime_checkable
 class CharacterWorkbenchRuntime(Protocol):
     """Optional character workbench protocol declared by a ruleset runtime.
 

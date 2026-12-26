@@ -37,6 +37,7 @@ import src.rulesets.dnd2024.advancement_access as advancement_access
 from src.rulesets.dnd2024.binding import rule_binding
 from src.rulesets.dnd2024.character.attunement import attunement_state_for_projection
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
+from src.rulesets.dnd2024.character.item_descriptions import enrich_llm_item_rows
 from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterWorkbenchRuntimeMixin
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
@@ -1813,6 +1814,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
         state = project_legacy_game_context(instance)
+        bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
         for uid, player in state.get("players", {}).items():
             source = instance.get_character_sheet(uid)
             canonical = source.get("ruleset_character")
@@ -1827,9 +1829,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             sheet["conditions"] = deepcopy(canonical.get("conditions") or {})
             sheet["spellcasting"] = deepcopy(canonical.get("spellcasting") or {})
             sheet["derived"] = deepcopy(canonical.get("derived") or {})
-            # The narrator has to know who the character is.  The authored
-            # profile is presentation text only, and it shares the state budget
-            # with every other sheet, so it enters bounded (see narrative_profile).
+            enrich_llm_item_rows(sheet, canonical, bundle)
             narrative = narrative_profile_excerpt(source)
             if narrative:
                 sheet["narrative_profile"] = narrative

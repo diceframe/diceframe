@@ -238,7 +238,7 @@ python scripts/ruleset_contract_ledger.py --write
 <!-- BEGIN GENERATED INVENTORY -->
 ### 数量快照（自动生成）
 
-- `contracts.py` 类：37 个，其中 Protocol 34 个（方法合计 66 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
+- `contracts.py` 类：39 个，其中 Protocol 36 个（方法合计 69 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
 - `RulesetCapabilities` 字段：20 个
 - `RemoteRulesetRuntimeAdapter` JSON RPC operation：23 个
 - 核心源码直接 import dnd2024 的文件：8 个
@@ -281,6 +281,8 @@ python scripts/ruleset_contract_ledger.py --write
 | `PublicTimelineProjectionRuntime` | extension/session | `is_public_story_milestone`, `public_timeline_projection` | — | 2/2 | — | — |
 | `CombatNarrativeRuntime` | extension/session | `combat_narrative_projection` | — | 1/1 | — | — |
 | `CharacterStateReconciliationRuntime` | extension/character | `reconcile_character_state` | — | 1/1 | — | — |
+| `CharacterItemReferenceRuntime` | extension/character | `resolve_item_reference` | — | 1/1 | — | — |
+| `CharacterItemConditionRuntime` | extension/character | `mark_item_broken`, `repair_item` | — | 2/2 | — | — |
 | `CharacterWorkbenchRuntime` | extension/character | `workbench_plan`, `workbench_evaluate`, `workbench_sheet`, `workbench_roll`, `workbench_commit` | character_workbench | 5/5 | — | — |
 | `CharacterItemPreparationRuntime` | extension/character | `prepare_owned_items` | — | 1/1 | — | — |
 

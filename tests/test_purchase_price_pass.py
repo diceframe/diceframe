@@ -580,7 +580,7 @@ async def test_narrated_price_dialog_next_round_and_blocks_free_loot(web_api) ->
     # 同轮不弹窗（价格复检已移除），但 GM 的 LOOT 白拿被拦：无脏行、分文未扣。
     assert economy_state.state(instance)["proposals"] == []
     sheet = instance.get_character_sheet(uid)
-    assert sheet["inventory"] == [{"name": "回复药水", "qty": 2, "effect": "恢复10点HP"}]
+    assert sheet["inventory"] == [{"name": "回复药水", "qty": 2, "effect": "恢复10点HP", "instance_id": "inst-2"}]
     assert sheet["gold"] == 5000
     # 意图保持本轮内存状态；下一轮 planner 从 recent_narration 报价。
     assert instance.round_unpriced_purchase_intents == [
@@ -647,7 +647,7 @@ async def test_unpriced_purchase_never_delivers_free_items(web_api) -> None:
 
     assert economy_state.state(instance)["proposals"] == []
     sheet = instance.get_character_sheet(uid)
-    assert sheet["inventory"] == [{"name": "回复药水", "qty": 2, "effect": "恢复10点HP"}]
+    assert sheet["inventory"] == [{"name": "回复药水", "qty": 2, "effect": "恢复10点HP", "instance_id": "inst-2"}]
     assert sheet["gold"] == 5000
     assert unpriced_purchase_notice("zh-CN") in instance.log[-1]["state_changes"]
     # 意图保持待拦截状态（仅本轮内存）：玩家下一轮再确认时 planner 可从
