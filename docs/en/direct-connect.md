@@ -37,6 +37,8 @@ The single **Join Friends** input on the homepage detects all invitation formats
 
 - The host must remain online while a direct-connect room is active.
 - Discovery relays only exchange pairing signals; they do not provide free media/data relay. Under symmetric NAT or restrictive firewalls where direct hole-punching fails, use a LAN/public/tunnel web link or configure your own TURN server.
+- Browsers expose WebCrypto (required for P2P key generation) only in secure contexts: `https://`, `http://localhost`, or `http://127.0.0.1`. Opening the page via plain `http://<LAN-IP>:<port>` (for example a default HTTP-only Docker port publish) fails to generate keys; use HTTPS (built-in self-signed TLS or a reverse proxy) or localhost instead.
+- System proxies, VPNs, or TUN/global proxy modes may intercept signaling WebSocket traffic or local UDP hole-punching, causing relay probing or direct connections to fail. If connection fails, disable the proxy/VPN or add the site and relay domains to the bypass list and retry; otherwise use manual pairing, a web link, or a self-hosted TURN server.
 - Zero-install browser joining still requires a reachable HTTP/HTTPS host URL.
 
 ## 5. Developer Regression Checks

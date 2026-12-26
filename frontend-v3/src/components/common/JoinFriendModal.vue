@@ -18,6 +18,7 @@ import { openGuestRelayFromInvite } from '@/features/peer/guestRelayApi'
 import { classifyJoinInvitation, joinInvitationErrorKeys } from '@/features/peer/joinInvitation'
 import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
+import { peerErrorI18nKey } from '@/peer/errorText'
 import { usePeerSessionStore } from '@/peer/store/peerSession'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -174,7 +175,7 @@ async function handleHublessConnect() {
     closeModal()
     void router.push({ name: 'join', query: { game: invite.gameKey, peer: '1' } })
   } catch (err) {
-    inAppError.value = errorMessage(err)
+    inAppError.value = formatJoinError(err)
   }
 }
 
@@ -188,10 +189,17 @@ async function handleManualOfferAccept() {
     manualAnswerCode.value = await peerSession.acceptManualGuestOffer(offer)
     toast.success(t('directConnectManualAnswerReady'))
   } catch (err) {
-    inAppError.value = errorMessage(err)
+    inAppError.value = formatJoinError(err)
   } finally {
     manualBusy.value = false
   }
+}
+
+function formatJoinError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : errorMessage(err)
+  const peerKey = peerErrorI18nKey(raw)
+  if (peerKey) return t(peerKey)
+  return errorMessage(err)
 }
 
 async function copyManualAnswer() {

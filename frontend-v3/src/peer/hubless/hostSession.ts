@@ -1,7 +1,11 @@
 import type { PeerLocalApiExecutor } from '@/peer/game/bridge'
 import { encodeHublessInvite, randomToken, type EncodedHublessInvite } from '@/peer/hubless/inviteFormats'
 import { selectHealthyRelays, type RelaySelectionResult, type SelectHealthyRelaysOptions } from '@/peer/hubless/relayProbe'
-import type { HublessRoomFactory } from '@/peer/hubless/trysteroAdapter'
+import {
+  HUBLESS_INSECURE_CONTEXT,
+  isHublessSecureContextAvailable,
+  type HublessRoomFactory,
+} from '@/peer/hubless/trysteroAdapter'
 import type { PeerInviteTarget } from '@/peer/inviteCode'
 import type { MultiStartOptions, RelaySelectionMode } from '@/peer/store/peerSessionStorage'
 
@@ -24,6 +28,10 @@ export async function prepareHublessHostSession(
   ttlMs: number,
   signal: AbortSignal,
 ): Promise<MultiStartOptions & { hublessInvites: EncodedHublessInvite[] }> {
+  if (!params.roomFactory && !isHublessSecureContextAvailable()) {
+    throw new Error(HUBLESS_INSECURE_CONTEXT)
+  }
+
   let relayUrls = params.relayUrls?.length ? [...params.relayUrls] : undefined
   let relaySelectionMode: RelaySelectionMode = relayUrls?.length ? 'custom' : 'default'
 
