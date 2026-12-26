@@ -258,7 +258,7 @@ def test_gm_override_catalogue_lists_only_undeclared_spells(bundle, wizard) -> N
     assert row["expected_version"] == field._version(instance)
     expected = _undo_declared(bundle)
     listed = [item["spell_ref"] for item in row["spells"]]
-    assert len(listed) == len(set(listed)) == len(expected) == 203
+    assert len(listed) == len(set(listed)) == len(expected) == 191
     assert {ref.removeprefix("spell:") for ref in listed} == expected
     assert all(item["spell_ref"].startswith("spell:") for item in row["spells"])
     assert all(item["name"] and item["casting_time"] for item in row["spells"])

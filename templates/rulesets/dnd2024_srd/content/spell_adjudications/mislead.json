@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "mislead",
+  "source_ref": "srd-5.2.1:p150:mislead",
+  "automation_level": "guided",
+  "spell": "mislead",
+  "hint": "The cast is paid; the Invisible state and illusory double are recorded as a long effect on the caster for up to 1 hour (removed if concentration ends). Invisibility ends after the caster makes an attack roll, deals damage, or casts a spell; the double lasts. The double is intangible and invulnerable, moves up to twice the caster's Speed as a Magic action; the caster sees and hears through it.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "caster.long_effect",
+      "target": "caster",
+      "id": "mislead",
+      "value": {
+        "detail": {
+          "invisible": true,
+          "double": true
+        },
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

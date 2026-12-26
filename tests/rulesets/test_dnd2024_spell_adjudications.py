@@ -59,7 +59,12 @@ S2_IDS = frozenset({
     "minor_illusion", "disguise_self", "arcanist_s_magic_aura", "arcane_lock",
     "tiny_hut",
 })
-ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS
+E1_IDS = frozenset({
+    "silent_image", "major_image", "programmed_illusion", "project_image",
+    "mislead", "seeming", "magic_mouth", "illusory_script", "creation",
+    "fabricate", "mirage_arcane", "hallucinatory_terrain",
+})
+ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS
 
 
 @pytest.fixture(scope="module")

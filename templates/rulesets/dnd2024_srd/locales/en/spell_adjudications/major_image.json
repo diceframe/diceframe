@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "major_image"
+  },
+  "fields": {
+    "hint": "The cast is paid; the image is recorded as a scene area for 10 minutes (concentration ending removes it). It fills a 20-foot Cube with sound, smell, and temperature: describe its look and script. Moving it takes a Magic action. Physical interaction reveals it; a Study action with Intelligence (Investigation) vs the save DC sees through it. 4th+ slot: until dispelled, no concentration."
+  }
+}
