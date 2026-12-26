@@ -1,0 +1,7 @@
+zh-CN:
+  default_adventurer: "冒险者"
+  web_action_line: "%{name}：%{text}"
+  round_header: "📖 第 %{round} 轮 · GM 叙事"
+  quick_actions_line: "可选行动：%{actions}"
+  payment_dm_header: "待确认经济提案："
+  payment_dm_footer: "确认：%{confirm_cmd}；拒绝：%{reject_cmd}"
