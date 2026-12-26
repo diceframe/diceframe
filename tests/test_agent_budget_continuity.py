@@ -123,12 +123,12 @@ async def test_agent_retains_every_response_across_the_former_soft_threshold(tmp
     deltas = [value.get("delta", "") for event, value in events if event == "delta"]
     assert any("任务完成" in text for text in deltas), deltas
     assert reads == [1, 2]
-    histories = [json.loads(body["messages"][1]["content"])["agent_history"] for body in calls]
-    returns = [part for message in histories[-1] for part in message["parts"]
-               if part["part_kind"] == "tool-return"]
-    assert len(returns) == 2
-    assert all(any(part["part_kind"] == "tool-call" for part in message["parts"])
-               for message in histories[-1] if message["kind"] == "response")
+    last_msgs = calls[-1]["messages"]
+    tool_returns = [m for m in last_msgs if m.get("role") == "tool"]
+    assistant_turns = [m for m in last_msgs if m.get("role") == "assistant"]
+    assert len(tool_returns) == 2
+    assert len(assistant_turns) == 2
+    assert all(m.get("tool_calls") for m in assistant_turns)
     # UI displays usage accumulated across the same run.
     sid = next(value["session_id"] for event, value in events if event == "session")
     snap = agent.snapshot("owner", sid)

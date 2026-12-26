@@ -6,6 +6,7 @@ it does not discover credentials or grant application permissions.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import uuid
@@ -84,6 +85,8 @@ HISTORY_FIRST_CHARS = 16000
 # 单条帽（HISTORY_RECENT_CHARS）不能再降：能力索引 / describe 观察约 4K，
 # 压到 2.4K 会把分页目录尾部的条目截掉，检索链路直接断掉。
 HISTORY_TOTAL_CHARS = 40000
+_DEFAULT_HISTORY_TOTAL_CHARS = HISTORY_TOTAL_CHARS
+MAX_BATCH_APPROVALS = 8
 # 观察结果进入历史的单条上限：模型不需要完整原文也能继续工作。
 OBSERVATION_CHARS = 6000
 
@@ -237,13 +240,20 @@ def _message_cost(message: Any) -> int:
     return len(json.dumps(message, ensure_ascii=False))
 
 
-def _omit_observation_source(message: dict, seen_ranges: set[tuple]) -> tuple[dict, bool]:
+def _omit_observation_source(
+    message: dict,
+    seen_ranges: set[tuple],
+    *,
+    omitted_collector: set[tuple] | None = None,
+) -> tuple[dict, bool]:
     """把可重读的工具观察降为定位器，取代丢弃整条消息。
 
     工程文件的源文本存在磁盘上，模型拿着 path/revision/offset 再读一次就能
     拿到，比把它留在历史里每轮重发便宜得多。丢弃的是正文，锚点全留。
     """
-    omitted = preserve_source_observations(message, seen_ranges, omit_source=True)
+    omitted = preserve_source_observations(
+        message, seen_ranges, omit_source=True, omitted_collector=omitted_collector,
+    )
     return omitted, _message_cost(omitted) < _message_cost(message)
 
 
@@ -262,7 +272,13 @@ def _compact_observation(message: dict) -> tuple[dict, bool]:
     return ({**message, 'parts': parts}, True) if changed else (message, False)
 
 
-def _fit_middle(middle: list, budget: int, seen_ranges: set[tuple]) -> tuple[list, int]:
+def _fit_middle(
+    middle: list,
+    budget: int,
+    seen_ranges: set[tuple],
+    *,
+    omitted_collector: set[tuple] | None = None,
+) -> tuple[list, int]:
     """按代价从低到高回收中间历史，直到装下预算。
 
     三级降级，每级只在上一级用尽后才继续：
@@ -280,7 +296,9 @@ def _fit_middle(middle: list, budget: int, seen_ranges: set[tuple]) -> tuple[lis
     for index, message in enumerate(middle):
         if total <= budget:
             return middle, 0
-        shrunk, changed = _omit_observation_source(message, seen_ranges)
+        shrunk, changed = _omit_observation_source(
+            message, seen_ranges, omitted_collector=omitted_collector,
+        )
         if changed:
             total -= _message_cost(message) - _message_cost(shrunk)
             middle[index] = shrunk
@@ -354,7 +372,12 @@ def _fold_source(dropped: list, previous: str, limit: int = FOLD_INPUT_CHARS) ->
     return f'Transcript to fold in:\n{chunk}'
 
 
-def _bound_plan(history: list) -> tuple[list, list[int]]:
+def _bound_plan(
+    history: list,
+    *,
+    omitted_collector: set[tuple] | None = None,
+    total_budget: int | None = None,
+) -> tuple[list, list[int]]:
     """三段固定 + 分级回收，返回有界历史及被整条丢弃的原始下标。
 
     第 0 条（任务目标 / 初始 payload）与最近窗口无条件保留——先单独提取
@@ -375,7 +398,12 @@ def _bound_plan(history: list) -> tuple[list, list[int]]:
     seen_ranges: set[tuple] = set()
 
     def bound_at(index: int, limit: int):
-        return _walk_bound(preserve_source_observations(history[index], seen_ranges), limit)
+        return _walk_bound(
+            preserve_source_observations(
+                history[index], seen_ranges, omitted_collector=omitted_collector,
+            ),
+            limit,
+        )
 
     # 1) 第 0 条任务消息：结构化压缩到固定预算（身份 / 目录索引保留）。
     first = _walk_bound(history[0], HISTORY_FIRST_CHARS)
@@ -400,8 +428,11 @@ def _bound_plan(history: list) -> tuple[list, list[int]]:
     # 3) 中间历史：先按单条帽压，再按分级回收装进剩余预算。
     middle = [bound_at(index, HISTORY_OLDER_CHARS)
               for index in range(1, recent_start)]
-    budget = max(0, HISTORY_TOTAL_CHARS - first_cost - recent_cost)
-    middle, dropped_count = _fit_middle(middle, budget, seen_ranges)
+    cap = total_budget if total_budget is not None else HISTORY_TOTAL_CHARS
+    budget = max(0, cap - first_cost - recent_cost)
+    middle, dropped_count = _fit_middle(
+        middle, budget, seen_ranges, omitted_collector=omitted_collector,
+    )
     # 中间段在 history 中的下标是 1..recent_start-1，丢弃发生在其最旧一端。
     return [first, *middle, *recent], list(range(1, 1 + dropped_count))
 
@@ -411,11 +442,149 @@ def _bound_history(history: list) -> list:
     return _bound_plan(history)[0]
 
 
+def _dumped_to_native_messages(
+    history: list[dict[str, Any]],
+    *,
+    folded_history: str = "",
+    steering_messages: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Convert bounded pydantic-ai dumped messages into native multi-turn tool messages.
+
+    Preserves exact ``assistant(tool_calls)`` -> ``tool(tool_call_id)`` pairing
+    so modern LLM providers achieve high tool-following reliability and KV prompt
+    cache hit rates. Any orphaned tool-return whose originating call was evicted
+    by compaction is safely downgraded to a user context note so strict APIs
+    never reject the turn with HTTP 400.
+    """
+    native: list[dict[str, Any]] = []
+    known_call_ids: set[str] = set()
+    pending_call_ids: set[str] = set()
+
+    def _serialize(value: Any) -> str:
+        if isinstance(value, str):
+            return value
+        return json.dumps(value, ensure_ascii=False)
+
+    for idx, message in enumerate(history):
+        kind = message.get("kind")
+        parts = message.get("parts") or []
+        if kind == "response":
+            text_chunks: list[str] = []
+            tool_calls: list[dict[str, Any]] = []
+            for p_idx, part in enumerate(parts):
+                pkind = part.get("part_kind")
+                if pkind == "text":
+                    content = str(part.get("content") or "").strip()
+                    if content:
+                        text_chunks.append(content)
+                elif pkind == "tool-call":
+                    call_id = str(part.get("tool_call_id") or f"call_{idx}_{p_idx}")
+                    args = part.get("args")
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args)
+                        except (ValueError, TypeError):
+                            args = {}
+                    if not isinstance(args, dict):
+                        args = {}
+                    tool_calls.append({
+                        "id": call_id,
+                        "name": str(part.get("tool_name") or ""),
+                        "arguments": args,
+                    })
+                    known_call_ids.add(call_id)
+                    pending_call_ids.add(call_id)
+            if text_chunks or tool_calls:
+                native.append({
+                    "role": "assistant",
+                    "content": "\n".join(text_chunks),
+                    "tool_calls": tool_calls,
+                })
+        else:
+            user_chunks: list[str] = []
+            for part in parts:
+                pkind = part.get("part_kind")
+                if pkind == "user-prompt":
+                    content = _serialize(part.get("content") or "")
+                    if content:
+                        user_chunks.append(content)
+                elif pkind == "tool-return":
+                    call_id = str(part.get("tool_call_id") or "")
+                    tool_name = str(part.get("tool_name") or "")
+                    content = _serialize(part.get("content") if part.get("content") is not None else "")
+                    if call_id and call_id in pending_call_ids:
+                        pending_call_ids.discard(call_id)
+                        native.append({
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "name": tool_name,
+                            "content": content,
+                        })
+                    else:
+                        user_chunks.append(f"[Previous tool result {tool_name}]: {content}")
+                elif pkind == "retry-prompt":
+                    call_id = str(part.get("tool_call_id") or "")
+                    tool_name = str(part.get("tool_name") or "")
+                    content = _serialize(part.get("content") or "")
+                    if call_id and call_id in pending_call_ids:
+                        pending_call_ids.discard(call_id)
+                        native.append({
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "name": tool_name,
+                            "content": json.dumps({"ok": False, "retry_feedback": content}, ensure_ascii=False),
+                        })
+                    elif content:
+                        user_chunks.append(f"[Validation feedback]: {content}")
+            if idx == 0 and folded_history:
+                user_chunks.append(f"[Earlier compacted brief]:\n{folded_history}")
+            if user_chunks:
+                native.append({"role": "user", "content": "\n\n".join(user_chunks)})
+
+    # If any assistant tool_call still lacks a tool result (e.g. truncated tail),
+    # close it cleanly so providers never reject unbalanced tool_use blocks.
+    if pending_call_ids:
+        for call_id in sorted(pending_call_ids):
+            native.append({
+                "role": "tool",
+                "tool_call_id": call_id,
+                "name": "unknown",
+                "content": json.dumps({"ok": False, "omitted": True}, ensure_ascii=False),
+            })
+
+    if steering_messages:
+        merged = "\n".join(f"- {m}" for m in steering_messages if str(m).strip())
+        if merged:
+            native.append({
+                "role": "user",
+                "content": f"[User follow-up instruction received while running — incorporate immediately]:\n{merged}",
+            })
+    return native
+
+
+def _supported_call_tools_kwargs(client_fn: Any) -> set[str]:
+    """Return optional V2 kwargs explicitly declared by ``client_fn``."""
+    try:
+        params = inspect.signature(client_fn).parameters
+    except (TypeError, ValueError):
+        return set()
+    return {
+        name for name in ("messages", "parallel_tool_calls", "on_text_delta")
+        if name in params
+    }
+
+
 class DiceFrameModel(Model):
     def __init__(self, client, emit: Callable, language: str, max_tokens: int, max_steps: int,
-                 task_max_tokens: int, *, tool_domains: dict[str, str] | None = None):
+                 task_max_tokens: int, *, tool_domains: dict[str, str] | None = None,
+                 fold_client: Any = None,
+                 on_omitted_ranges: Callable[[set[tuple]], None] | None = None,
+                 drain_steering: Callable[[], list[str]] | None = None,
+                 stream_state: dict[str, Any] | None = None):
         super().__init__()
+        self.task_checkpoint: dict | None = None
         self.client = client
+        self.fold_client = fold_client
         self.emit = emit
         self.language = language
         self.max_tokens = max_tokens
@@ -423,11 +592,15 @@ class DiceFrameModel(Model):
         self.response_correction = ""
         self.task_max_tokens = task_max_tokens
         self.tool_domains = dict(tool_domains or {})
+        self.on_omitted_ranges = on_omitted_ranges
+        self.drain_steering = drain_steering
+        self.stream_state = stream_state if stream_state is not None else {}
         # Only reported usage counts. Missing usage isn't a zero-cost guarantee.
         self.task_used = 0
         # 折叠出来的滚动摘要：被淘汰的对话以叙述形式继续随 payload 带下去。
         self.folded_history = ''
         self._requests_since_fold = FOLD_MIN_INTERVAL
+        self._applied_steering: list[str] = []
 
     @property
     def model_name(self) -> str:
@@ -473,7 +646,8 @@ class DiceFrameModel(Model):
         if not source:
             return
         try:
-            response = await self.client.call_tools(
+            fold_target = self.fold_client or self.client
+            response = await fold_target.call_tools(
                 FOLD_PROMPT, source, tools=[], max_tokens=min(self.max_tokens, 2048),
                 force_tool_choice=False)
         except Exception as exc:  # noqa: BLE001 - 折叠失败不得影响本轮任务
@@ -494,16 +668,34 @@ class DiceFrameModel(Model):
         await self.emit("status", {"message": t("webui.services.assistant_agent_framework.planning_next_step") if self.language.startswith("zh") else "Planning the next step…"})
         parameters = model_request_parameters
         definitions = [*parameters.output_tools, *parameters.function_tools]
-        schemas = [{"type": "function", "function": {
-            "name": tool.name, "description": tool.description or "",
-            "parameters": tool.parameters_json_schema,
-        }} for tool in definitions]
+        schemas = sorted(
+            [{"type": "function", "function": {
+                "name": tool.name, "description": tool.description or "",
+                "parameters": tool.parameters_json_schema,
+            }} for tool in definitions],
+            key=lambda item: item["function"]["name"],
+        )
+        # Scale history window dynamically for large task budgets (>256k), while
+        # preserving exact HISTORY_TOTAL_CHARS behavior (and test monkeypatches).
+        effective_budget = HISTORY_TOTAL_CHARS
+        if HISTORY_TOTAL_CHARS == _DEFAULT_HISTORY_TOTAL_CHARS and self.task_max_tokens > DEFAULT_TASK_MAX_TOKENS:
+            effective_budget = min(120_000, int(HISTORY_TOTAL_CHARS * (self.task_max_tokens / DEFAULT_TASK_MAX_TOKENS)))
         # Keep the correlated tool observations and retry prompts, bounded:
         # provider failover stays in LLMClient, context size stays in here.
         dumped = ModelMessagesTypeAdapter.dump_python(messages, mode="json", exclude_none=True)
-        history, dropped = _bound_plan(dumped)
+        omitted_ranges: set[tuple] = set()
+        history, dropped = _bound_plan(
+            dumped, omitted_collector=omitted_ranges, total_budget=effective_budget,
+        )
+        if omitted_ranges and self.on_omitted_ranges is not None:
+            self.on_omitted_ranges(omitted_ranges)
         # 真的开始丢弃历史时才折叠（见 FOLD_* 常量）。
         await self._maybe_fold(dumped, dropped)
+        if self.drain_steering is not None:
+            newly_queued = self.drain_steering()
+            if newly_queued:
+                self._applied_steering.extend(newly_queued)
+                await self.emit("steering_applied", {"messages": list(newly_queued)})
         instructions = "\n\n".join(part.content for message in messages
             for part in message.parts if part.part_kind == "system-prompt")
         if parameters.instruction_parts:
@@ -515,10 +707,25 @@ class DiceFrameModel(Model):
         # 工具往返变长后，任务 payload 会被压到历史头部，部分模型只盯着
         # 尾部的工具返回、声称「没看到请求」（creator 实测翻车点）。把最新
         # 用户指令重新钉在每次请求的末尾，随历史增长始终可见。
-        latest = _latest_user_request(dumped)
+        checkpoint = self.task_checkpoint
+        latest = checkpoint["goal"][:500] if checkpoint else _latest_user_request(dumped)
         user_message = json.dumps({'agent_history': history, **(
+            {'task_checkpoint': checkpoint} if checkpoint else {}), **(
             {'latest_user_request': latest} if latest else {}), **(
-            {'folded_history': self.folded_history} if self.folded_history else {})}, ensure_ascii=False)
+            {'folded_history': self.folded_history} if self.folded_history else {}), **(
+            {'queued_user_followups': list(self._applied_steering)} if self._applied_steering else {})}, ensure_ascii=False)
+        native_messages = _dumped_to_native_messages(
+            history,
+            folded_history=self.folded_history,
+            steering_messages=self._applied_steering,
+        )
+        if checkpoint:
+            # Outside the compacted history, before newer steering and tool observations.
+            prefix = json.dumps({"task_checkpoint": checkpoint}, ensure_ascii=False)
+            if native_messages and native_messages[0]["role"] == "user":
+                native_messages[0]["content"] = prefix + "\n\n" + native_messages[0]["content"]
+            else:
+                native_messages.insert(0, {"role": "user", "content": prefix})
         if usage_logger.isEnabledFor(logging.INFO):
             project_observations = [part.get('content') for message in history for part in message.get('parts', [])
                                     if part.get('part_kind') == 'tool-return'
@@ -551,9 +758,24 @@ class DiceFrameModel(Model):
                 'creator_observation_chars': sum(len(part) if isinstance(part, str)
                     else len(json.dumps(part, ensure_ascii=False)) for part in project_observations),
             }))
+        supported_v2 = _supported_call_tools_kwargs(self.client.call_tools)
+        extra_kwargs: dict[str, Any] = {}
+        if "messages" in supported_v2:
+            extra_kwargs["messages"] = native_messages
+        if "parallel_tool_calls" in supported_v2:
+            extra_kwargs["parallel_tool_calls"] = True
+        streamed_chunks: list[str] = []
+        if "on_text_delta" in supported_v2:
+            async def _on_text_delta(chunk: str) -> None:
+                if chunk:
+                    streamed_chunks.append(chunk)
+                    await self.emit("delta", {"delta": chunk})
+            extra_kwargs["on_text_delta"] = _on_text_delta
+        self.stream_state["streamed_text"] = ""
         try:
             response = await self.client.call_tools(instructions, user_message,
-                tools=schemas, max_tokens=self.max_tokens, force_tool_choice=False)
+                tools=schemas, max_tokens=self.max_tokens, force_tool_choice=False,
+                **extra_kwargs)
         except LLMToolCallError as exc:
             if exc.usage is not None:
                 await self._record_usage(exc)
@@ -586,12 +808,22 @@ class DiceFrameModel(Model):
                 # order. Never mix a final answer or deferred write into a
                 # batch, which could bypass the single approval contract.
                 immediate = {tool.name for tool in parameters.function_tools if tool.kind == "function"}
-                if len(candidates) == 1 or all(call.tool_name in immediate for call in candidates):
+                deferred_tools = {tool.name for tool in parameters.function_tools if tool.kind == "unapproved"}
+                if (
+                    len(candidates) == 1
+                    or all(call.tool_name in immediate for call in candidates)
+                    or (len(candidates) <= MAX_BATCH_APPROVALS and all(call.tool_name in deferred_tools for call in candidates))
+                ):
                     parts = candidates
                 else:
                     self.response_correction = "Return one function at a time when an approval or final answer is needed. Wait for tool results before saving a draft."
+            if streamed_chunks and parts:
+                # Preamble text was streamed before tool calls; keep UI clean on next turn
+                await self.emit("reset", {})
         elif calls == [] and isinstance(text, str) and text.strip():
             parts.append(TextPart(text))
+            if streamed_chunks:
+                self.stream_state["streamed_text"] = "".join(streamed_chunks)
         if not parts:
             # Let upstream own retry limits. The next request also receives
             # the actual format correction instead of only an unknown name.
@@ -609,9 +841,18 @@ class DiceFrameModel(Model):
 async def execute_agent(client, tools, instructions: str, payload: dict, emit: Callable,
                         language: str, max_tokens: int, max_steps: int,
                         *, task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS, run_id: str | None = None,
-                        tool_domains: dict[str, str] | None = None):
+                        tool_domains: dict[str, str] | None = None,
+                        fold_client: Any = None,
+                        on_omitted_ranges: Callable[[set[tuple]], None] | None = None,
+                        drain_steering: Callable[[], list[str]] | None = None,
+                        stream_state: dict[str, Any] | None = None):
     model = DiceFrameModel(client, emit, language, max_tokens, max_steps, task_max_tokens,
-                           tool_domains=tool_domains)
+                           tool_domains=tool_domains, fold_client=fold_client,
+                           on_omitted_ranges=on_omitted_ranges,
+                           drain_steering=drain_steering,
+                           stream_state=stream_state)
+    payload = dict(payload)
+    model.task_checkpoint = payload.pop("task_checkpoint", None)
     agent = Agent(model,
         output_type=[FinalAnswer, str, DeferredToolRequests], tools=tools,
         instructions=instructions, retries=3, name="DF Agent")

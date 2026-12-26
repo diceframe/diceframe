@@ -6726,5 +6726,10 @@
   "autoUpdateStatusOn": "自动更新已开启",
   "autoUpdateStatusOff": "自动更新已关闭",
   "autoUpdateDisableAction": "关闭自动更新",
-  "autoUpdateEnableAction": "开启自动更新"
+  "autoUpdateEnableAction": "开启自动更新",
+  "agentSteerSend": "插入补充指令",
+  "agentSteeringQueued": "已排队，将在下一步执行前注入",
+  "agentSteeringPlaceholder": "运行中可直接输入补充要求或纠偏，按 Enter 排队注入…",
+  "agentTaskPlanTitle": "任务步骤",
+  "agentQueuedFollowupBadge": "已有 {count} 条补充指令排队，将在下一轮生效"
 }

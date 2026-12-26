@@ -6726,5 +6726,10 @@
   "autoUpdateStatusOn": "Auto-update on",
   "autoUpdateStatusOff": "Auto-update off",
   "autoUpdateDisableAction": "Turn off auto-update",
-  "autoUpdateEnableAction": "Turn on auto-update"
+  "autoUpdateEnableAction": "Turn on auto-update",
+  "agentSteerSend": "Queue follow-up instruction",
+  "agentSteeringQueued": "Queued — will be injected before the next step",
+  "agentSteeringPlaceholder": "Type a follow-up or course correction while running (Enter to queue)…",
+  "agentTaskPlanTitle": "Task Checklist",
+  "agentQueuedFollowupBadge": "{count} queued follow-up(s) will apply on the next step"
 }

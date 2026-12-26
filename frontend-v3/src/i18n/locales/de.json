@@ -6726,5 +6726,10 @@
   "autoUpdateStatusOn": "Auto-Update aktiv",
   "autoUpdateStatusOff": "Auto-Update aus",
   "autoUpdateDisableAction": "Auto-Update deaktivieren",
-  "autoUpdateEnableAction": "Auto-Update aktivieren"
+  "autoUpdateEnableAction": "Auto-Update aktivieren",
+  "agentSteerSend": "Folgeanweisung einreihen",
+  "agentSteeringQueued": "Eingereiht – wird vor dem nächsten Schritt angewendet",
+  "agentSteeringPlaceholder": "Während der Ausführung Hinweise oder Korrekturen eingeben (Enter zum Einreihen)…",
+  "agentTaskPlanTitle": "Aufgabenplan",
+  "agentQueuedFollowupBadge": "{count} eingereihte Anweisung(en) werden im nächsten Schritt aktiv"
 }

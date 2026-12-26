@@ -6726,5 +6726,10 @@
   "autoUpdateStatusOn": "Автообновление вкл.",
   "autoUpdateStatusOff": "Автообновление выкл.",
   "autoUpdateDisableAction": "Отключить автообновление",
-  "autoUpdateEnableAction": "Включить автообновление"
+  "autoUpdateEnableAction": "Включить автообновление",
+  "agentSteerSend": "Добавить уточнение в очередь",
+  "agentSteeringQueued": "Добавлено в очередь — применится перед следующим шагом",
+  "agentSteeringPlaceholder": "Во время работы можно ввести уточнение или правку (Enter — в очередь)…",
+  "agentTaskPlanTitle": "План задачи",
+  "agentQueuedFollowupBadge": "В очереди {count} уточн. — применятся на следующем шаге"
 }

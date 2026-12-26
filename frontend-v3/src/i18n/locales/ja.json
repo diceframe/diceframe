@@ -6726,5 +6726,10 @@
   "autoUpdateStatusOn": "自動更新オン",
   "autoUpdateStatusOff": "自動更新オフ",
   "autoUpdateDisableAction": "自動更新をオフにする",
-  "autoUpdateEnableAction": "自動更新をオンにする"
+  "autoUpdateEnableAction": "自動更新をオンにする",
+  "agentSteerSend": "追加指示をキューに入れる",
+  "agentSteeringQueued": "キューに追加しました。次のステップで反映されます",
+  "agentSteeringPlaceholder": "実行中でも補足指示や軌道修正を入力できます（Enter で予約）…",
+  "agentTaskPlanTitle": "タスク手順",
+  "agentQueuedFollowupBadge": "{count} 件の追加指示が次のステップで反映されます"
 }
