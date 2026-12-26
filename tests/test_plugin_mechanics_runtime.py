@@ -75,7 +75,7 @@ def test_committed_wasm_matches_committed_wat() -> None:
     import wasmtime
 
     wat_files = sorted(FIXTURES.glob("*.wat"))
-    assert len(wat_files) == 18
+    assert len(wat_files) == 29
     for wat_path in wat_files:
         expected = bytes(wasmtime.wat2wasm(wat_path.read_text(encoding="utf-8")))
         assert (FIXTURES / f"{wat_path.stem}.wasm").read_bytes() == expected, wat_path.name
