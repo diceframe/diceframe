@@ -7,10 +7,11 @@ cannot be referenced by ``equipment.item_refs``, so "the creature is carrying a
 Poisoner's Kit" -- which Cunning Strike's poison option requires -- had no way
 to be true.
 
-These entities carry identity only.  Price, weight, the associated ability and
-the utilize DC belong to the tools reference catalog, not here: an item entity
-is what the inventory references, and duplicating mechanics into it would give
-the same fact two owners.
+These entities carry identity and the per-unit weight every item definition
+now declares (the carrying-capacity slice consumes it).  Price, the associated
+ability and the utilize DC still belong to the tools reference catalog, not
+here: an item entity is what the inventory references, and duplicating tool
+mechanics into it would give the same fact two owners.
 """
 
 from __future__ import annotations
@@ -57,9 +58,10 @@ def test_tool_entities_carry_identity_and_nothing_else() -> None:
         assert entity["kind"] == "item"
         assert entity["id"] == item_id
         assert entity["item_type"] == "tool"
-        # 机制归参考目录；物品实体只回答"这是哪件东西"。
-        for mechanical in ("damage", "armor_class", "cost_gp", "weight_lb"):
+        # 价格与工具机制归参考目录；重量自载重切片起是全部物品共有的物理字段。
+        for mechanical in ("damage", "armor_class", "cost_gp"):
             assert mechanical not in entity, (item_id, mechanical)
+        assert isinstance(entity.get("weight_lb"), (int, float)), item_id
         assert entity["source_ref"].startswith("srd-5.2.1:")
 
 

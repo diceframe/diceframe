@@ -507,6 +507,26 @@ class CharacterStateReconciliationRuntime(Protocol):
 
 
 @runtime_checkable
+class CharacterAdjustmentRefreshRuntime(Protocol):
+    """Optional hook: refresh ruleset-owned derived fields after a GM adjustment.
+
+    The generic layer owns the adjustment patch vocabulary (hit points, gold,
+    abilities) but cannot know which ruleset-derived projections depend on
+    those numbers.  After mutating the canonical character it hands both the
+    canonical character and the live sheet payload to the runtime, which
+    recomputes its own derived fields in place.  Implementations must be
+    idempotent: re-running with unchanged inputs leaves canonical state
+    byte-for-byte alone.
+    """
+
+    def refresh_adjusted_character(
+        self,
+        canonical: dict[str, Any],
+        sheet: dict[str, Any],
+    ) -> None: ...
+
+
+@runtime_checkable
 class CharacterWorkbenchRuntime(Protocol):
     """Optional character workbench protocol declared by a ruleset runtime.
 
