@@ -63,6 +63,7 @@ export function useGameStream(options: UseGameStreamOptions) {
   let reconnectTimer: number | null = null
   let retryCount = 0
   let pendingRefresh: { scope?: GameRefreshScope[] } | null = null
+  let replaceNarrationOnNextDelta = false
 
   function clearPendingRefresh() {
     if (refreshTimer !== null) {
@@ -74,6 +75,7 @@ export function useGameStream(options: UseGameStreamOptions) {
 
   function closeStream() {
     streamEpoch += 1
+    replaceNarrationOnNextDelta = false
     clearPendingRefresh()
     if (reconnectTimer !== null) {
       window.clearTimeout(reconnectTimer)
@@ -98,15 +100,35 @@ export function useGameStream(options: UseGameStreamOptions) {
   ])
 
   function clearLiveNarration() {
+    replaceNarrationOnNextDelta = false
     liveNarration.value = ''
     liveStory.value = null
     streamResetReason.value = ''
   }
 
+  function appendNarrationDelta(text: string) {
+    streamResetReason.value = ''
+    if (replaceNarrationOnNextDelta) {
+      replaceNarrationOnNextDelta = false
+      liveNarration.value = text
+      return
+    }
+    liveNarration.value += text
+  }
+
   function handleNarrationReset(reason?: unknown) {
+    const code = typeof reason === 'string' ? reason : ''
+    // `story_sync` finalizes speaker IDs / bounded dialogue right before commit;
+    // keep the current liveStory/liveNarration onscreen until the immediately
+    // following delta + story_update replace them in place (no skeleton/prose flash).
+    if (code === 'story_sync' && (liveStory.value?.segments?.length || liveNarration.value)) {
+      replaceNarrationOnNextDelta = true
+      streamResetReason.value = ''
+      return
+    }
+    replaceNarrationOnNextDelta = false
     liveNarration.value = ''
     liveStory.value = null
-    const code = typeof reason === 'string' ? reason : ''
     streamResetReason.value = RETRY_RESET_REASONS.has(code) ? code : ''
   }
 
@@ -180,8 +202,7 @@ export function useGameStream(options: UseGameStreamOptions) {
       }
       if (effect === 'narration-delta') {
         if (typeof payload?.text === 'string' && payload.text) {
-          streamResetReason.value = ''
-          liveNarration.value += payload.text
+          appendNarrationDelta(payload.text)
         }
         return
       }
@@ -190,6 +211,7 @@ export function useGameStream(options: UseGameStreamOptions) {
         return
       }
       if (effect === 'story-update') {
+        replaceNarrationOnNextDelta = false
         if (isStorySequence(payload?.story)) {
           streamResetReason.value = ''
           liveStory.value = payload.story
@@ -309,8 +331,7 @@ export function useGameStream(options: UseGameStreamOptions) {
         try {
           const data = JSON.parse((ev as MessageEvent).data || '{}') as GameSsePayload
           if (typeof data.text === 'string' && data.text) {
-            streamResetReason.value = ''
-            liveNarration.value += data.text
+            appendNarrationDelta(data.text)
           }
         } catch { /* ignore */ }
       })
@@ -325,6 +346,7 @@ export function useGameStream(options: UseGameStreamOptions) {
       })
       es.addEventListener('story_update', (ev) => {
         if (epoch !== streamEpoch) return
+        replaceNarrationOnNextDelta = false
         try {
           const data = JSON.parse((ev as MessageEvent).data || '{}') as GameSsePayload
           if (isStorySequence(data.story)) {
