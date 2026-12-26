@@ -298,6 +298,8 @@ export interface RulesetHitTriggerOption {
   heal?: boolean
   hit_dice_available?: number
   condition?: { code?: string; optional?: boolean }
+  /** Item charge riders: pick min..min(max, available) charges for this hit. */
+  charge_cost?: { min?: number; max?: number; available?: number }
 }
 
 export interface RulesetPendingDecision {

@@ -1298,6 +1298,8 @@
   "combatDecisionHitTriggerDone": "命中解決を完了",
   "combatDecisionHitTriggerHint": "攻撃が命中しました。追加効果を選ぶか解決を完了してください。",
   "combatDecisionHitTriggerTitle": "命中時トリガー選択",
+  "combatDecisionChargeLabel": "チャージ消費",
+  "combatDecisionChargeOption": "{count} チャージ",
   "combatDecisionReactionBlocks": "{name}：AC {baseAc} → {newAc}（命中 {total} を防御）",
   "combatDecisionReactionCritical": "クリティカル必中：AC {baseAc} → {newAc} でも防げません",
   "combatDecisionReactionDice": "{name}：{dice} ダメージ軽減",

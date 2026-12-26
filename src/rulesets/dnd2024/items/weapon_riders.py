@@ -11,6 +11,11 @@ IT-23 adds two axes to the same rows: an optional ``attack_kinds`` filter (a
 ranged-only rider such as Dwarven Thrower's extra Force damage), and longer
 save lifetimes -- ``1_hour`` on the world clock plus an optional ``repeat_save``
 that rides the effect vocabulary's ``save_repeat`` upkeep (Sword of Wounding).
+
+IT-24 adds an optional ``charge_cost`` (``{min, max}``) to an ``on: "hit"`` row:
+the printed "you may spend charges" is a choice, so a row carrying it is never
+consumed by the passive hit path; combat offers it inside the unified
+``hit_trigger`` window instead (Staff of Striking).
 """
 
 from __future__ import annotations
@@ -29,8 +34,17 @@ from .worn import WORN_DAMAGE_TYPES
 WEAPON_RIDER_TRIGGERS = frozenset({"hit", "crit"})
 WEAPON_RIDER_KEYS = frozenset({
     "on", "dice", "damage_type", "attack_kinds", "vs_creature_types",
-    "except_creature_types", "save", "gain_temp_hp",
+    "except_creature_types", "save", "gain_temp_hp", "charge_cost",
 })
+#: ``charge_cost`` is the price of a *choice*: the rider is offered in the
+#: unified hit-trigger window instead of firing on every hit.  Both bounds are
+#: explicit; there is no default (1 is a printed fact, not a convention).
+WEAPON_RIDER_CHARGE_COST_KEYS = frozenset({"min", "max"})
+#: A charge rider's damage is "dice times charges"; a flat bonus would raise
+#: the unprinted question of whether the bonus also multiplies, so charge rows
+#: accept only a plain NdM formula.  Pinned by tests alongside DICE_RE.
+RIDER_CHARGE_DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)$")
+RIDER_CHARGE_DICE_PARTS_RE = re.compile(r"^([1-9]\d*)d(4|6|8|10|12|20)$")
 #: The attack forms a rider can be limited to: the three values
 #: ``combat.primitives.rider_attack_kind`` returns for a weapon.  ``weapon`` is
 #: the family name (melee and ranged); unarmed strikes and pact weapons are not
@@ -144,6 +158,56 @@ def _validate_rider_save(
             raise ItemActivationError(f"{label}.save.repeat_save requires duration")
 
 
+def _validate_charge_cost(
+    row: Mapping[str, Any], item: Mapping[str, Any], *, label: str, trigger: str,
+    dice: Any,
+) -> None:
+    """Validate an optional ``charge_cost`` and its cross-item charge budget."""
+
+    if "charge_cost" not in row:
+        return
+    if trigger != "hit":
+        raise ItemActivationError(
+            f"{label}.charge_cost is only allowed on a hit rider"
+        )
+    declared = row.get("charge_cost")
+    if not isinstance(declared, Mapping):
+        raise ItemActivationError(f"{label}.charge_cost must be an object")
+    unknown = sorted(set(declared) - WEAPON_RIDER_CHARGE_COST_KEYS)
+    if unknown:
+        raise ItemActivationError(
+            f"{label}.charge_cost has unknown field: {unknown[0]}"
+        )
+    bounds: list[int] = []
+    for key in ("min", "max"):
+        value = declared.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ItemActivationError(
+                f"{label}.charge_cost.{key} must be a positive integer"
+            )
+        bounds.append(value)
+    low, high = bounds
+    if high < low:
+        raise ItemActivationError(
+            f"{label}.charge_cost.max must be at least charge_cost.min"
+        )
+    from .charges import validate_charges_declaration
+
+    maximum = validate_charges_declaration(item)
+    if maximum is None:
+        raise ItemActivationError(
+            f"{label}.charge_cost requires the item to declare charges"
+        )
+    if high > maximum:
+        raise ItemActivationError(
+            f"{label}.charge_cost.max exceeds the item's charges.max"
+        )
+    if not isinstance(dice, str) or RIDER_CHARGE_DICE_RE.fullmatch(dice) is None:
+        raise ItemActivationError(
+            f"{label}.dice must be a plain dice formula for a charge rider"
+        )
+
+
 def validate_weapon_riders_declaration(
     item: Mapping[str, Any], *, condition_ids: Iterable[str] | None = None,
 ) -> None:
@@ -160,6 +224,13 @@ def validate_weapon_riders_declaration(
     rows = item["weapon_riders"]
     if not isinstance(rows, list) or not rows:
         raise ItemActivationError("weapon_riders must be a non-empty array")
+    if sum(
+        1 for row in rows
+        if isinstance(row, Mapping) and "charge_cost" in row
+    ) > 1:
+        raise ItemActivationError(
+            "weapon_riders may declare only one charge_cost row"
+        )
     known_conditions = (
         frozenset(condition_ids) | RIDER_LITERAL_CONDITIONS
         if condition_ids is not None else None
@@ -192,11 +263,16 @@ def validate_weapon_riders_declaration(
             )
         _validate_attack_kinds(row, label)
         _validate_creature_types(row, label)
+        _validate_charge_cost(row, item, label=label, trigger=trigger, dice=dice)
         save = row.get("save")
         if save is not None:
             if trigger != "hit":
                 raise ItemActivationError(
                     f"{label}.save is only allowed on a hit rider"
+                )
+            if "charge_cost" in row:
+                raise ItemActivationError(
+                    f"{label}.charge_cost cannot be combined with save"
                 )
             _validate_rider_save(
                 save, label=label, known_conditions=known_conditions,
@@ -237,6 +313,31 @@ def rider_damage_type(row: Mapping[str, Any], weapon_damage_type: str) -> str:
 
     declared = str(row.get("damage_type") or "")
     return str(weapon_damage_type) if declared == "weapon" else declared
+
+
+def rider_charge_cost(row: Mapping[str, Any]) -> dict[str, int] | None:
+    """The normalised ``charge_cost`` bounds of one rider row, or ``None``."""
+
+    declared = row.get("charge_cost")
+    if not isinstance(declared, Mapping):
+        return None
+    low = declared.get("min")
+    high = declared.get("max")
+    if (
+        isinstance(low, bool) or not isinstance(low, int)
+        or isinstance(high, bool) or not isinstance(high, int)
+    ):
+        return None
+    return {"min": low, "max": high}
+
+
+def charge_rider_dice(dice: str, charges: int) -> str:
+    """``dice`` multiplied by ``charges`` as one plain NdM formula."""
+
+    match = RIDER_CHARGE_DICE_PARTS_RE.fullmatch(str(dice))
+    if match is None or isinstance(charges, bool) or not isinstance(charges, int) or charges < 1:
+        raise ItemActivationError("charge rider dice must be a plain dice formula")
+    return f"{int(match.group(1)) * charges}d{match.group(2)}"
 
 
 def rider_matches_target(row: Mapping[str, Any], creature_type: str) -> bool:

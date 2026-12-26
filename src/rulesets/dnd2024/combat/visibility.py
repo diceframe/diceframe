@@ -59,6 +59,9 @@ _PUBLIC_TRIGGER_FIELDS = frozenset({
     "damage_dice_per_slot_level", "available_slot_levels",
     "default_slot_level", "condition", "heal", "hit_die",
     "hit_dice_available", "casting_time", "level", "damage_type",
+    # IT-24 物品充能行：玩家要据此选充能档；item_ref/instance_id/owner 仍是
+    # 服务端账本事实，刻意不公开。
+    "charge_cost",
 })
 #: ``source_actor_id`` 是公开的伤害归属（与 ``condition.applied`` 同口径），
 #: 非 GM 需要它来判断"这次伤害算谁的"——伤害窗口的续接也依赖同一事实。

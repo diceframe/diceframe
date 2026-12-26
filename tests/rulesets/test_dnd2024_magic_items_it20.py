@@ -146,6 +146,13 @@ EXPECTED_RIDERS: dict[str, list[dict[str, Any]]] = {
             },
         },
     ],
+    "staff_of_striking": [
+        {
+            "on": "hit", "dice": "1d6", "damage_type": "force",
+            "attack_kinds": ["melee_weapon"],
+            "charge_cost": {"min": 1, "max": 3},
+        },
+    ],
 }
 
 

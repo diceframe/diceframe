@@ -1298,6 +1298,8 @@
   "combatDecisionHitTriggerDone": "Завершить попадание",
   "combatDecisionHitTriggerHint": "Попадание! Выберите доп. эффекты или завершите.",
   "combatDecisionHitTriggerTitle": "Эффекты при попадании",
+  "combatDecisionChargeLabel": "Заряды",
+  "combatDecisionChargeOption": "{count} заряд(а)",
   "combatDecisionReactionBlocks": "{name}: КД {baseAc} → {newAc} (блокирует {total})",
   "combatDecisionReactionCritical": "Критический удар: КД {baseAc} → {newAc} не спасёт",
   "combatDecisionReactionDice": "{name}: снижает урон на {dice}",
