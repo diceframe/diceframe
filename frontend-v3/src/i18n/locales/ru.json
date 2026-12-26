@@ -6799,6 +6799,7 @@
   "directConnectManualTag": "Ручное сопряжение",
   "directConnectManualTitle": "Ручное сопряжение (без сторонних узлов)",
   "directConnectNoGuaranteeHint": "Примечание: прямое подключение зависит от NAT и брандмауэра обеих сторон и не гарантирует соединение в любой сети. Если не удаётся подключиться, используйте веб-ссылку, ручную привязку или свой TURN.",
+  "directConnectManualUseIce": "Использовать STUN / TURN из расширенных настроек для ручного подключения",
   "directConnectPrivacyConsent": "Разрешить прямое соединение (обмен базовыми сетевыми адресами для связи)",
   "directConnectRegenerate": "Обновить коды",
   "directConnectRepairAction": "Повторно подключиться / К другу",
