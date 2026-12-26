@@ -18,6 +18,8 @@ from src.engine.dice_rules_coc import (
     normalize_difficulty,
     project_percentile_dice,
 )
+from src.engine.dice_rng import roll
+from src.engine.dice_rules_rt import rt_label, rt_verdict_code
 from src.engine.game_state import GameState
 from src.engine.modules import checks, session_stats
 from src.engine import module_hooks
@@ -164,14 +166,23 @@ def _resolve_reroll(inst: Any, check: dict, push: dict, rng: Any) -> None:
     threshold = check.get("threshold")
     if type(threshold) is not int or not 1 <= threshold <= 99 or mode not in {"", "advantage", "disadvantage"}:
         raise ValueError("invalid original check parameters")
+    # Records without the CoC bonus/penalty marker are RT (or later d100)
+    # checks: margin-band verdicts and plain d100 rerolls.
+    rt_reroll = str(check.get("dice_mechanic") or "") != "coc_bonus_penalty"
     if rng is None:
-        rolled, verdict = check_d100_bonus(threshold, int(mode == "advantage"), int(mode == "disadvantage"))
-        value, rolls = rolled.natural, rolled.rolls
+        if rt_reroll:
+            rolled = roll("d100")
+            verdict = rt_verdict_code(rolled.natural, threshold)
+            value, rolls = rolled.natural, rolled.rolls
+        else:
+            rolled, verdict = check_d100_bonus(threshold, int(mode == "advantage"), int(mode == "disadvantage"))
+            value, rolls = rolled.natural, rolled.rolls
     else:
         value = rng()
         if type(value) is not int or not 1 <= value <= 100 or mode:
             raise ValueError("invalid injected percentile roll")
-        rolls, verdict = [value], coc_success_level(value, threshold)
+        rolls = [value]
+        verdict = rt_verdict_code(value, threshold) if rt_reroll else coc_success_level(value, threshold)
     achieved = verdict
     if check.get("difficulty"):
         # 推骰沿用原检定的难度要求：困难检定推骰后也必须达到困难成功。
@@ -181,8 +192,10 @@ def _resolve_reroll(inst: Any, check: dict, push: dict, rng: Any) -> None:
         check["achieved_verdict"] = achieved
     push.update(status="resolved", original=original,
                 failed=verdict in {check_verdict.FAILURE, check_verdict.CRITICAL_FAILURE})
-    check.update(roll=value, rolls=rolls, verdict=check_verdict.render(verdict, _language(inst)),
-                 verdict_code=verdict, percentile_dice=project_percentile_dice(rolls, value, mode),
+    check.update(roll=value, rolls=rolls,
+                 verdict=rt_label(verdict) if rt_reroll else check_verdict.render(verdict, _language(inst)),
+                 verdict_code=verdict,
+                 percentile_dice=project_percentile_dice(rolls, value, mode) if not rt_reroll else None,
                  is_critical=check_verdict.is_critical(verdict),
                  is_fumble=check_verdict.is_fumble(verdict), luck_cost=None)
 

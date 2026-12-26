@@ -37,6 +37,14 @@ from src.engine.modules import ruleset_runtime
 from src.engine.modules.check_modes import apply_grant
 from src.rules.rule_system import RuleSystem
 
+from src.engine.dice_rules_rt import (
+    rt_dos,
+    rt_difficulty_modifier,
+    rt_label,
+    rt_opposed_outcome,
+    rt_verdict_code,
+)
+
 logger = logging.getLogger("trpg")
 
 # 战斗措辞全部是语言资源（locales/<lang>/intents.json）的稳定 ID：
@@ -446,6 +454,11 @@ def _d20_thresholds_for_request(
     return threshold("success"), threshold("failure")
 
 
+def _is_rt(rule: RuleSystem | None) -> bool:
+    """RT vertical gate: the template declares mechanics 'rt_core' (margin DoS)."""
+    return bool(rule) and str(getattr(rule, "mechanics", "") or "") == "rt_core"
+
+
 def roll_check_request(request: dict[str, Any], rule: RuleSystem | None = None) -> dict[str, Any]:
     """按 CheckRequest 只生成原始骰值；规则修正与成败由判定解析器计算。"""
     dice_system = str(request.get("dice_system") or "").lower()
@@ -483,7 +496,12 @@ def roll_check_request(request: dict[str, Any], rule: RuleSystem | None = None) 
             critical = value == 1
             fumble = value == 100
         else:
-            verdict = coc_success_level(value, max(1, min(99, int(target))))
+            clamped_target = max(1, min(99, int(target)))
+            verdict = (
+                rt_verdict_code(value, clamped_target)
+                if _is_rt(rule)
+                else coc_success_level(value, clamped_target)
+            )
             critical = check_verdict.is_critical(verdict)
             fumble = check_verdict.is_fumble(verdict)
     return {
@@ -617,6 +635,7 @@ def _percentile_opposed(
     actor_key: str,
     actor_threshold: int,
     actor_verdict: str,
+    actor_roll: int = 0,
 ) -> dict[str, Any] | None:
     """CoC 7e 对抗检定：对手有可用数值时双方都掷骰，按成功等级比较。
 
@@ -635,16 +654,35 @@ def _percentile_opposed(
     cached_roll = request.get("opponent_roll")
     if isinstance(cached_roll, int) and 1 <= cached_roll <= 100:
         opponent_roll = cached_roll
+    elif _is_rt(rule):
+        opponent_roll = roll("d100").natural
+        request["opponent_roll"] = opponent_roll
     else:
         opponent_roll = check_coc(opponent_value)[0].natural
         request["opponent_roll"] = opponent_roll
-    opponent_verdict = coc_success_level(opponent_roll, opponent_value)
+    if _is_rt(rule):
+        # RT opposed: higher DoS wins — raw margins, not code ranks (DoS 5 and
+        # DoS 3 share a rank). Equal DoS is a stalemate.
+        opponent_verdict = rt_verdict_code(opponent_roll, opponent_value)
+        if isinstance(actor_roll, int) and 1 <= actor_roll <= 100:
+            outcome = rt_opposed_outcome(
+                rt_dos(actor_roll, actor_threshold), rt_dos(opponent_roll, opponent_value),
+            )
+        else:
+            outcome = (
+                "win"
+                if (check_verdict.rank(actor_verdict) or 0) >= (check_verdict.rank(opponent_verdict) or 0)
+                else "loss"
+            )
+    else:
+        opponent_verdict = coc_success_level(opponent_roll, opponent_value)
+        outcome = opposed_outcome(actor_verdict, actor_threshold, opponent_verdict, opponent_value)
     return {
         "opponent_skill": opponent_key,
         "opponent_threshold": opponent_value,
         "opponent_roll": opponent_roll,
         "opponent_verdict": opponent_verdict,
-        "outcome": opposed_outcome(actor_verdict, actor_threshold, opponent_verdict, opponent_value),
+        "outcome": outcome,
     }
 
 
@@ -829,14 +867,24 @@ def resolve_check_request(
                 # CoC 新卡属性本身是百分制；兼容旧卡 3-18 属性并自动换算为百分制。
                 threshold = raw_value if raw_value > 20 else raw_value * 5
         threshold = max(1, min(99, threshold + _bounded_modifier(request.get("circumstance_modifier"))))
-        achieved = coc_success_level(roll_value, threshold)
+        if _is_rt(rule):
+            # RT: difficulty rungs fold into the target via the template ladder;
+            # margin bands produce the verdict. CoC's required-level/luck machinery
+            # stays CoC-only (RT rescue = Fate, wired separately).
+            threshold = max(1, min(99, threshold + rt_difficulty_modifier(rule, request.get("difficulty"))))
+            achieved = rt_verdict_code(roll_value, threshold)
+        else:
+            achieved = coc_success_level(roll_value, threshold)
         verdict = achieved
         needed = threshold
         opposed = (
-            _percentile_opposed(request, rule, opponent_state, skill_name or attribute_key, threshold, achieved)
+            _percentile_opposed(request, rule, opponent_state, skill_name or attribute_key, threshold, achieved, roll_value)
             if opponent_name and common["kind"] != "attack" else None
         )
-        difficulty = normalize_difficulty(request.get("difficulty")) if request.get("difficulty") else ""
+        difficulty = (
+            "" if _is_rt(rule)
+            else (normalize_difficulty(request.get("difficulty")) if request.get("difficulty") else "")
+        )
         if opposed is not None:
             # 对抗检定双方都按常规难度掷骰，比较成功等级；difficulty 不再叠加。
             difficulty = ""
@@ -867,7 +915,7 @@ def resolve_check_request(
             "threshold": threshold,
             "hard_threshold": threshold // 2,
             "extreme_threshold": threshold // 5,
-            "verdict": check_verdict.render(verdict, instance.language),
+            "verdict": rt_label(verdict) if _is_rt(rule) else check_verdict.render(verdict, instance.language),
             "verdict_code": verdict,
             "luck_spend_available": 0 < luck_cost <= luck,
             "luck_cost": luck_cost if 0 < luck_cost <= luck else None,

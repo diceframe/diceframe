@@ -1,0 +1,142 @@
+{
+  "extends": "intents_base",
+  "rule_version": "0.1.0",
+  "rule_id": "rogue_trader",
+  "rule_name": "Rogue Trader",
+  "gm_title": "GM",
+  "description": "Warhammer 40,000 Rogue Trader — assisted d100 rules: roll-under tests with degrees of success (1 per full 10), the difficulty ladder (Routine +20 … Very Hard −30), Fate Points (+10 before the roll or +1 DoS after), nine characteristics, and the corruption/insanity dosemeters. Core-test mechanics book-verified against the RT Core Rulebook (1.4 errata). Deep mechanics (cumulative critical lookup, dosemeter chains, psychic phenomena/perils) land in the rt_core rule layer.",
+  "mechanics": "rt_core",
+  "ruleset_level": "assisted",
+  "starting_currency": 0,
+  "attributes": [
+    {
+      "key": "ws",
+      "name": "Weapon Skill",
+      "min": 25,
+      "max": 80,
+      "roll": "2d10+25",
+      "description": "Measures your character's competence in hand-to-hand weapons."
+    },
+    {
+      "key": "bs",
+      "name": "Ballistic Skill",
+      "min": 25,
+      "max": 80,
+      "roll": "2d10+25",
+      "description": "Reflects your character's accuracy with ranged weapons."
+    },
+    {
+      "key": "s",
+      "name": "Strength",
+      "min": 25,
+      "max": 80,
+      "roll": "2d10+25",
+      "description": "Describes how physically strong your character is."
+    },
+    {
+      "key": "t",
+      "name": "Toughness",
+      "min": 25,
+      "max": 80,
+      "roll": "2d10+25",
+      "description": "Defines how easily your character can shrug off injury, toxins, poisonous environments, disease, and other physical ailments."
+    },
+    {
+      "key": "ag",
+      "name": "Agility",
+      "min": 25,
+      "max": 80,
+      "roll": "2d10+25",
+      "description": "Measures your character's quickness, reflexes, and poise."
+    },
+    {
+      "key": "int",
+      "name": "Intelligence",
+      "min": 25,
+      "max": 80,
+      "roll": "2d10+25",
+      "description": "A measurement of your character's acumen, reason, and knowledge."
+    },
+    {
+      "key": "per",
+      "name": "Perception",
+      "min": 25,
+      "max": 80,
+      "roll": "2d10+25",
+      "description": "Describes how well your character perceives his surroundings; the acuteness of his senses."
+    },
+    {
+      "key": "wp",
+      "name": "Willpower",
+      "min": 25,
+      "max": 80,
+      "roll": "2d10+25",
+      "description": "Demonstrates your character's ability to withstand the horrors of war, the terrors of space, and the dreadful opponents he is bound to encounter."
+    },
+    {
+      "key": "fel",
+      "name": "Fellowship",
+      "min": 25,
+      "max": 80,
+      "roll": "2d10+25",
+      "description": "Your character's ability to interact with other creatures, to deceive, charm, or befriend them."
+    }
+  ],
+  "special_stats": [
+    {
+      "key": "fate",
+      "name": "Fate Points",
+      "max": 10,
+      "initial": 3,
+      "description": "Set by the Origin Path 1d10 table at creation (e.g. death world 1–5 → 2 / 6–10 → 3; void born 1–5 → 3 / 6–10 → 4); initial 3 is a default, the table decides. Spend 1 Fate for +10 before the roll, or +1 DoS after it."
+    },
+    {
+      "key": "corruption",
+      "name": "Corruption",
+      "max": 100,
+      "initial": 0,
+      "description": "Dosemeter track, starts at 0: Tainted → Soiled → Debased → Profane → Damned thresholds; malignancy tests at each threshold; reaching 100 removes the character (as if killed)."
+    },
+    {
+      "key": "insanity",
+      "name": "Insanity",
+      "max": 100,
+      "initial": 0,
+      "description": "Dosemeter track, starts at 0: insanity points from trauma and warp exposure; thresholds grant mental disorders."
+    }
+  ],
+  "attribute_points": 100,
+  "attr_hint": "Two generation methods: (1) roll 2d10+25 for each Characteristic (range 27–45); or (2) point allocation — begin at 25 in each Characteristic and spend 100 points, adding no more than 20 to any one. Characteristic Bonus = floor(value / 10). Wounds and Fate Points are determined by the Origin Path chart; some world types double starting Wounds. (TODO: verify base Wounds treatment against Origin Path chart p16 / p233.)",
+  "hp_formula": "max(1, ((s + t) // 10) + 1)",
+  "dice_system": "d100",
+  "check_mechanic": {
+    "dice": "d100",
+    "comparison": "roll_lte_target",
+    "degrees_of_success": "margin_per_10",
+    "rt_ladder": {
+      "routine": 20,
+      "ordinary": 10,
+      "challenging": 0,
+      "difficult": -10,
+      "hard": -20,
+      "very_hard": -30
+    },
+    "opposed": "success_level"
+  },
+  "check_hint": "Trained Skills test at the full governing value; untrained Basic Skills test at half the characteristic (rounded down) with modifiers applied AFTER halving; untrained Advanced Skills cannot be attempted. Difficulty ladder (data): Routine +20 / Ordinary +10 / Challenging +0 / Difficult −10 / Hard −20 / Very Hard −30 (very_hard is an unverified family inference from Dark Heresy; RT book capture pending; the Easy +30 rung is DH-only). Degrees of Success = floor(margin / 10). Tier bands: DoS ≥ 3 critical success, ≥ 2 greater success, ≥ 1 success, 0 marginal success; DoF ≥ 3 greater failure, else failure. Assistance: +10 per assistant (max 2) and +1 DoS on success. Fate: +10 before the roll (fate_bonus) and/or +1 DoS after (fate_dos) — both may apply; a miss converted by fate warns.",
+  "combat_model": "lethal_narrative",
+  "currency": "Throne Gelt",
+  "currency_system": {
+    "schema_version": 2,
+    "base_unit": "throne_gelt",
+    "display_unit": "throne_gelt",
+    "units": [
+      {
+        "id": "throne_gelt",
+        "name": "Throne Gelt",
+        "rate": 1
+      }
+    ]
+  },
+  "rule_hint": "Skeleton v0.1 — TODO from parsed_v6 / books: skill_base_values + skill advancement (RT uses XP purchase, not CoC d10 roll-up), item_categories, classes/occupations + Origin Path chart data, RT currency subdivisions, base Wounds treatment. Deep mechanics (cumulative crit lookup by type × location, dosemeter threshold chains, psychic phenomena/perils) live in the rt_core rule layer (src/engine/dice_rules_rt.py) and later a ruleset-runtime plugin."
+}

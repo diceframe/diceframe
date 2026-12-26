@@ -1,9 +1,8 @@
 FROM node:22-bookworm-slim AS frontend-build
 
 WORKDIR /build/frontend-v2
-
 COPY frontend-v2/package.json frontend-v2/package-lock.json ./
-RUN npm ci
+RUN npm ci --legacy-peer-deps
 
 COPY frontend-v2/ ./
 COPY src/localization/ /build/src/localization/
