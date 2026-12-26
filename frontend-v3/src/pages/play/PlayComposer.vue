@@ -20,7 +20,6 @@ import DfButton from '@/components/ui/DfButton.vue'
 import type { TableSurfaceProjection } from '@/api/types'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import {
-  classifyRecoveryCode,
   clearActionRecovery,
   useActionRecovery,
   writeActionRecovery,
@@ -28,7 +27,7 @@ import {
   type ActionRecoveryRecord,
 } from '@/features/play/recovery/useActionRecovery'
 import PlayPreviewBanner from './PlayPreviewBanner.vue'
-import { composerDraftKey } from './composerDraft'
+import { composerDraftKey, composerRecoveryRecord, isSameComposerSeat } from './composerDraft'
 import PartyCommandPopover from '@/features/play/PartyCommandPopover.vue'
 import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
@@ -195,9 +194,6 @@ function removeDraftStorage(identity: ActionRecoveryIdentity) {
   if (!key) return
   try { localStorage.removeItem(key) } catch { /* ignore */ }
 }
-function isSameSeat(a: ActionRecoveryIdentity, b: ActionRecoveryIdentity) {
-  return a.gameKey === b.gameKey && a.runId === b.runId && a.actorId === b.actorId
-}
 function clearDraftAndRecovery() {
   draft.value = ''; selectedSkill.value = ''; clearRecovery(); removeDraftStorage(recoveryIdentity.value)
 }
@@ -211,7 +207,7 @@ function prepareSubmission(submittedIdentity: ActionRecoveryIdentity, submittedT
 function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
   const current = recoveryIdentity.value
   clearActionRecovery(submittedIdentity); removeDraftStorage(submittedIdentity)
-  if (!isSameSeat(current, submittedIdentity)) return
+  if (!isSameComposerSeat(current, submittedIdentity)) return
   dismissFirstTurnTip()
   // The draft is normally already cleared on submit; keep an untouched draft intact
   // only if it still equals what was sent (round may have advanced meanwhile).
@@ -219,26 +215,15 @@ function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submi
   else saveRecovery(draft.value, recovery.value)
 }
 function settleSubmittedFailure(submittedIdentity: ActionRecoveryIdentity, submittedText: string, record: ActionRecoveryRecord) {
-  if (isSameSeat(recoveryIdentity.value, submittedIdentity)) {
+  if (isSameComposerSeat(recoveryIdentity.value, submittedIdentity)) {
     if (!draft.value.trim()) draft.value = submittedText
     saveRecovery(submittedText, record)
   } else {
     writeActionRecovery(submittedIdentity, submittedText, record)
   }
 }
-function failSubmission(
-  submittedIdentity: ActionRecoveryIdentity,
-  submittedText: string,
-  code?: string,
-  message?: string,
-) {
-  const normalized = classifyRecoveryCode(code)
-  settleSubmittedFailure(submittedIdentity, submittedText, {
-    code: normalized,
-    message: message || t('requestFailed'),
-    kind: normalized === 'ROUND_PROCESSING_FAILED' || normalized === 'UNKNOWN' ? 'editable' : 'refresh',
-    createdAt: Date.now(),
-  })
+function failSubmission(submittedIdentity: ActionRecoveryIdentity, submittedText: string, code?: string, message?: string) {
+  settleSubmittedFailure(submittedIdentity, submittedText, composerRecoveryRecord(code, message, t('requestFailed')))
 }
 
 async function send() {
