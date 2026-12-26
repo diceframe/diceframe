@@ -1,6 +1,8 @@
 interface WebRtcTransportOptions {
   initiator: boolean
   stunUrls: readonly string[]
+  /** Optional custom RTCIceServer list (e.g. user-configured self-hosted TURN). */
+  iceServers?: readonly RTCIceServer[]
   onIceCandidate: (candidate: RTCIceCandidateInit) => void
   onIceComplete: () => void
   onState: (state: RTCPeerConnectionState) => void
@@ -9,6 +11,8 @@ interface WebRtcTransportOptions {
   onClose: () => void
   onError: (detail: string) => void
 }
+
+export type TransportPriority = 'high' | 'low'
 
 const MAX_BUFFERED_BYTES = 256 * 1024
 const BUFFERED_LOW_BYTES = 64 * 1024
@@ -19,14 +23,16 @@ export class WebRtcTransport {
   private channel: RTCDataChannel | null = null
   private pendingCandidates: RTCIceCandidateInit[] = []
   private pendingIceComplete = false
-  private sendQueue: Array<{ message: string; bytes: number }> = []
+  private highQueue: Array<{ message: string; bytes: number }> = []
+  private lowQueue: Array<{ message: string; bytes: number }> = []
   private queuedBytes = 0
   private closed = false
 
   constructor(private readonly options: WebRtcTransportOptions) {
-    this.peer = new RTCPeerConnection({
-      iceServers: options.stunUrls.length ? [{ urls: [...options.stunUrls] }] : [],
-    })
+    const iceServers: RTCIceServer[] = []
+    if (options.stunUrls.length) iceServers.push({ urls: [...options.stunUrls] })
+    if (options.iceServers?.length) iceServers.push(...options.iceServers)
+    this.peer = new RTCPeerConnection({ iceServers })
     this.peer.onicecandidate = event => {
       if (event.candidate) options.onIceCandidate(event.candidate.toJSON())
       else options.onIceComplete()
@@ -41,6 +47,14 @@ export class WebRtcTransport {
 
   get isOpen(): boolean {
     return this.channel?.readyState === 'open'
+  }
+
+  get localDescription(): RTCSessionDescriptionInit | null {
+    return this.peer.localDescription ? this.peer.localDescription.toJSON() : null
+  }
+
+  get iceGatheringState(): RTCIceGatheringState {
+    return this.peer.iceGatheringState
   }
 
   async createOffer(): Promise<RTCSessionDescriptionInit> {
@@ -74,11 +88,11 @@ export class WebRtcTransport {
     else this.pendingIceComplete = true
   }
 
-  send(message: string): void {
-    this.sendMany([message])
+  send(message: string, priority: TransportPriority = 'high'): void {
+    this.sendMany([message], priority)
   }
 
-  sendMany(messages: readonly string[]): void {
+  sendMany(messages: readonly string[], priority: TransportPriority = 'high'): void {
     if (!this.isOpen || !this.channel) throw new Error('data_channel_not_ready')
     const batch = messages.map(message => ({
       message,
@@ -88,7 +102,8 @@ export class WebRtcTransport {
     if (this.channel.bufferedAmount + this.queuedBytes + batchBytes > MAX_OUTBOUND_PENDING_BYTES) {
       throw new Error('data_channel_busy')
     }
-    this.sendQueue.push(...batch)
+    const target = priority === 'low' ? this.lowQueue : this.highQueue
+    target.push(...batch)
     this.queuedBytes += batchBytes
     this.flushSendQueue()
   }
@@ -101,7 +116,8 @@ export class WebRtcTransport {
     this.channel = null
     this.pendingCandidates = []
     this.pendingIceComplete = false
-    this.sendQueue = []
+    this.highQueue = []
+    this.lowQueue = []
     this.queuedBytes = 0
   }
 
@@ -143,8 +159,9 @@ export class WebRtcTransport {
   private flushSendQueue(): void {
     const channel = this.channel
     if (!channel || channel.readyState !== 'open') return
-    while (this.sendQueue.length && channel.bufferedAmount <= MAX_BUFFERED_BYTES) {
-      const next = this.sendQueue.shift()
+    while ((this.highQueue.length || this.lowQueue.length) && channel.bufferedAmount <= MAX_BUFFERED_BYTES) {
+      // High-priority gameplay frames (actions, dice, events) always drain ahead of low-priority assets.
+      const next = this.highQueue.length ? this.highQueue.shift() : this.lowQueue.shift()
       if (!next) return
       this.queuedBytes = Math.max(0, this.queuedBytes - next.bytes)
       channel.send(next.message)

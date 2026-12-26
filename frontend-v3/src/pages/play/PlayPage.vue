@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
+import JoinFriendModal from '@/components/common/JoinFriendModal.vue'
 import PlayAtmosphereBackdrop from './PlayAtmosphereBackdrop.vue'
 import PlayEmptyState from './PlayEmptyState.vue'
 import PlayHeaderBar from './PlayHeaderBar.vue'
@@ -36,6 +37,7 @@ import {
 } from './playAdventureHelpers'
 import { usePlayActions } from './usePlayActions'
 import { usePlayBackdrop } from './usePlayBackdrop'
+import { usePlayPeerRecovery } from './usePlayPeerRecovery'
 import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
@@ -43,7 +45,7 @@ const CINEMA_STORAGE_KEY = 'df_play_cinema_mode'
 
 const route = useRoute()
 const router = useRouter()
-const { locale } = useAppLocale()
+const { locale, t } = useAppLocale()
 const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
 const { mode, toggleThemeMode } = useThemeState()
 const toast = useToastStore()
@@ -121,6 +123,7 @@ const roomPasswordMode = ref<'verify' | 'manage'>('verify')
 const rulesetDrawerOpen = ref(false)
 const deepWorkbenchOpen = ref(false)
 const deepWorkbenchTab = ref<'economy' | 'adventure' | 'runStory' | 'recovery' | 'media' | 'room'>('economy')
+const peerRepairModalOpen = ref(false)
 const adventureChoice = ref<InlineAdventureChoice | null>(null)
 const {
   gameplayRes, rulesetGameplay, combatSplitActive, combatFullscreen, openCombatFullscreen,
@@ -157,6 +160,16 @@ const {
     roomPasswordMode.value = 'verify'
     roomPasswordOpen.value = true
   },
+})
+
+const { peerRecoveryState, peerRecoveryDetail, initializePeerForPlay, clearPeerRecovery } = usePlayPeerRecovery({
+  gameKey,
+  routeQuery: computed(() => route.query),
+  t,
+  onReady: () => {
+    void loadGame().then(() => { if (game.value) { void connectStream(); void loadTacticalScene() } })
+  },
+  onRevoked: () => { closeStream(); game.value = null },
 })
 
 const { copySeatLink, setPlayerAway, setPlayerControl, kickPlayer } = usePlaySeatOps(gameKey, () => loadGame())
@@ -322,6 +335,7 @@ async function onSceneCombatStarted() {
 
 watch(gameKey, (nextKey, prevKey) => {
   if (nextKey !== prevKey) resetGameScopedState()
+  if (!initializePeerForPlay()) return
   void loadGame().then(() => { if (game.value) void connectStream() })
 })
 watch(locale, async (reqLocale) => {
@@ -339,6 +353,7 @@ onMounted(() => {
     isMdUp.value = mdQuery.matches
     mdQuery.addEventListener?.('change', onMdChange)
   }
+  if (!initializePeerForPlay()) return
   void loadGame().then(() => {
     if (game.value) {
       void connectStream()
@@ -348,12 +363,13 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   setGestureTrackingActive(false)
+  clearPeerRecovery()
   mdQuery?.removeEventListener?.('change', onMdChange)
 })
 </script>
 
 <template>
-  <div class="relative h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+  <div class="relative h-full min-h-0 flex-1 w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
     <PlayAtmosphereBackdrop :play-backdrop-url="playBackdropUrl" :mode="mode" />
 
     <PlayHeaderBar
@@ -378,8 +394,20 @@ onBeforeUnmount(() => {
       @reconnect="reconnectNow" @force-advance="handleForceAdvance"
     />
 
-    <!-- Empty / Error Recovery State -->
-    <PlayEmptyState v-if="!gameKey || (!loading && !game)" :game-key="gameKey" :load-error="loadError" :show-eyebrow="showEyebrow" @back="router.push('/overview')" @retry="loadGame()" />
+    <!-- Peer Session Recovery / Empty / Error State -->
+    <div v-if="peerRecoveryState === 'restoring'" data-testid="play-peer-restoring" class="relative z-10 flex-1 grid place-items-center p-6">
+      <div class="df-hero-frame df-liquid-glass max-w-md w-full rounded-3xl p-8 text-center space-y-3">
+        <p class="text-sm font-semibold text-[var(--accent-strong)]">{{ t('directConnectRestoringSession') }}</p>
+      </div>
+    </div>
+    <PlayEmptyState
+      v-else-if="peerRecoveryState === 'manual-repair' || peerRecoveryState === 'lost'"
+      :game-key="gameKey" :show-eyebrow="showEyebrow" :subtitle="peerRecoveryDetail"
+      :load-error="peerRecoveryState === 'manual-repair' ? t('directConnectManualRepairTitle') : t('directConnectSessionLostTitle')"
+      :repair-label="t('directConnectRepairAction')"
+      @back="router.push('/overview')" @repair="peerRepairModalOpen = true" @retry="initializePeerForPlay()"
+    />
+    <PlayEmptyState v-else-if="!gameKey || (!loading && !game)" :game-key="gameKey" :load-error="loadError" :show-eyebrow="showEyebrow" @back="router.push('/overview')" @retry="loadGame()" />
     <DfLoadingState v-else-if="!game" :loading="loading" :loaded="false" :error="loadError" variant="play" @retry="loadGame()" />
 
     <!-- Main Play Workspace Body -->
@@ -456,5 +484,6 @@ onBeforeUnmount(() => {
       @password-verified="loadGame().then(() => reconnectNow())"
       @open-fullscreen="boardOpen = false; openCombatFullscreen()"
     />
+    <JoinFriendModal v-model:open="peerRepairModalOpen" @close="peerRepairModalOpen = false" />
   </div>
 </template>

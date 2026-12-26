@@ -1,0 +1,12 @@
+zh-CN:
+  owner_only: "仅本机房主可使用客户端客场中继连接。"
+  guest_relay_invalid_url: "邀请链接格式无效，请检查后重试。"
+  guest_relay_unsupported_link: "这不是有效的 DiceFrame 房间邀请链接。"
+  guest_relay_missing_game: "邀请链接中缺少房间标识。"
+  guest_relay_tls_untrusted: "好友服务器使用了自签名 HTTPS 证书，请确认来源可信后再继续连接。"
+  guest_relay_host_unreachable: "暂时无法连接到好友的服务器，请确认房主已开房且网络可达。"
+  guest_relay_game_not_found: "好友服务器上未找到该房间，可能已被关闭或更换链接。"
+  guest_relay_session_not_found: "客场连接会话已失效，请重新打开好友邀请。"
+  guest_relay_path_forbidden: "客场模式仅允许访问受邀房间所需的玩家接口。"
+  guest_relay_payload_too_large: "请求内容超出客场中继上限。"
+  guest_relay_response_too_large: "远端响应超出客场中继上限。"

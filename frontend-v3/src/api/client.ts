@@ -1,5 +1,9 @@
 import { i18n } from '@/lib/i18n'
 import { ApiError, parseErrorData } from './apiError'
+import {
+  activeGuestRelaySession, buildGuestRelayEventsUrl, buildGuestRelayProxyUrl,
+  guestRelayStorageScope, isGuestRelayActiveForGame,
+} from '@/features/peer/guestSession'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { getStoredPlayerPassport } from '@/utils/localCardVault'
 import {
@@ -99,6 +103,8 @@ export function setBackendUrl(value: string): string {
 }
 
 export function buildApiUrl(path: string): string {
+  const relayUrl = buildGuestRelayProxyUrl(path)
+  if (relayUrl) return relayUrl
   const route = path.startsWith('/api') ? path : `/api${path.startsWith('/') ? path : `/${path}`}`
   const backend = currentBackendUrl()
   return backend ? `${backend}${route}` : route
@@ -159,18 +165,14 @@ export function clearAccessToken(): void {
 }
 
 export function roomTokenKey(gameKey: string): string {
-  const backend = currentBackendUrl()
+  const scope = guestRelayStorageScope() || currentBackendUrl()
   const base = `trpg_room_token_${gameKey}`
-  return backend ? `${base}@${encodeURIComponent(backend)}` : base
+  return scope ? `${base}@${encodeURIComponent(scope)}` : base
 }
 
 export function getRoomToken(gameKey: string): string {
   if (!gameKey) return ''
-  try {
-    return localStorage.getItem(roomTokenKey(gameKey)) || ''
-  } catch {
-    return ''
-  }
+  try { return localStorage.getItem(roomTokenKey(gameKey)) || '' } catch { return '' }
 }
 
 export function storeRoomToken(gameKey: string, token: string): void {
@@ -181,23 +183,17 @@ export function storeRoomToken(gameKey: string, token: string): void {
   } catch { /* ignore */ }
 }
 
-export function clearRoomToken(gameKey: string): void {
-  storeRoomToken(gameKey, '')
-}
+export function clearRoomToken(gameKey: string): void { storeRoomToken(gameKey, '') }
 
 export function seatTokenKey(gameKey: string): string {
-  const backend = currentBackendUrl()
+  const scope = guestRelayStorageScope() || currentBackendUrl()
   const base = `trpg_seat_token_${gameKey}`
-  return backend ? `${base}@${encodeURIComponent(backend)}` : base
+  return scope ? `${base}@${encodeURIComponent(scope)}` : base
 }
 
 export function getSeatToken(gameKey: string): string {
   if (!gameKey) return ''
-  try {
-    return localStorage.getItem(seatTokenKey(gameKey)) || ''
-  } catch {
-    return ''
-  }
+  try { return localStorage.getItem(seatTokenKey(gameKey)) || '' } catch { return '' }
 }
 
 export function storeSeatToken(gameKey: string, token: string): void {
@@ -231,10 +227,11 @@ export function isPlayerShareLocation(): boolean {
   if (typeof location === 'undefined') return false
   if (location.hash.startsWith('#/join')) return true
   const q = hashQueryParams()
+  const gk = q.get('game') || ''
+  if (gk && isGuestRelayActiveForGame(gk)) return true
   const share = q.get('share')
   if (q.has('user') || share === '1' || share === 'true' || share === 'yes') return true
   if ((location.hash.startsWith('#/play') || location.hash.startsWith('#/map')) && !hasAccessToken()) {
-    const gk = q.get('game') || ''
     if (gk && (getSeatToken(gk) || getRoomToken(gk))) return true
   }
   return false
@@ -270,7 +267,7 @@ function handleRejectedSeatToken(path: string, status: number, code?: string): b
   const gk = extractGameKeyFromPath(path)
   if (!gk) return true
   clearSeatToken(gk)
-  if (hasAccessToken()) return true
+  if (hasAccessToken() && !isGuestRelayActiveForGame(gk)) return true
   try { localStorage.removeItem(`trpg_play_user_${gk}`) } catch { /* ignore */ }
   if (typeof location !== 'undefined' && !location.hash.startsWith('#/join')) {
     const params = new URLSearchParams({ game: gk, share: '1', notice: 'seat' })
@@ -280,10 +277,11 @@ function handleRejectedSeatToken(path: string, status: number, code?: string): b
 }
 
 function handleRejectedRoomToken(path: string, status: number, data: unknown): boolean {
-  if (status !== 403 || hasAccessToken() || !isPlayerShareLocation()) return false
+  const gk = extractGameKeyFromPath(path)
+  const inGuestRelay = Boolean(gk && isGuestRelayActiveForGame(gk))
+  if (status !== 403 || (hasAccessToken() && !inGuestRelay) || !isPlayerShareLocation()) return false
   const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
   if (payload.needs_room_password !== true) return false
-  const gk = extractGameKeyFromPath(path)
   if (!gk) return true
   clearRoomToken(gk)
   if (typeof window !== 'undefined' && typeof location !== 'undefined') {
@@ -323,7 +321,7 @@ function withShareLocationQuery(url: string, path: string): string {
   const hasParam = (k: string) => new RegExp(`[?&]${k}=`).test(url)
   if (!hasParam('share')) extra.set('share', hq.get('share') || '1')
   if (hq.has('delegate') && !hasParam('delegate')) extra.set('delegate', hq.get('delegate')!)
-  const sendUser = hasAccessToken() || !getSeatToken(gk)
+  const sendUser = (hasAccessToken() && !isGuestRelayActiveForGame(gk)) || !getSeatToken(gk)
   if (sendUser && hq.has('user') && !hasParam('user')) extra.set('user', hq.get('user')!)
   const qs = extra.toString()
   return qs ? `${url}${url.includes('?') ? '&' : '?'}${qs}` : url
@@ -419,6 +417,16 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
 }
 
 export async function apiBlob(path: string, init: RequestInit = {}): Promise<Response> {
+  const peerClient = activePeerGameClient()
+  if (peerClient && peerClient.handlesGamePath(path) && (init.method || 'GET').toUpperCase() === 'GET') {
+    const blob = await peerClient.tryAssetBlob(path)
+    if (blob) {
+      return new Response(blob, {
+        status: 200,
+        headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+      })
+    }
+  }
   const url = withShareLocationQuery(buildApiUrl(path), path)
   const isRaw = init.body instanceof FormData || init.body instanceof Blob
   const method = init.method || 'GET'
@@ -471,6 +479,12 @@ export async function checkOwnerAccess(force = false): Promise<'allowed' | 'logi
 
 export async function openGameEventSource(gameKey: string): Promise<EventSource> {
   const { ticket } = await api<{ ticket: string }>(`/games/${encodeURIComponent(gameKey)}/sse-ticket`, { method: 'POST' })
+  const relayUrl = activeGuestRelaySession()?.gameKey === gameKey
+    ? buildGuestRelayEventsUrl(ticket)
+    : null
+  if (relayUrl) {
+    return new EventSource(relayUrl, { withCredentials: true })
+  }
   return new EventSource(buildApiUrl(`/games/${encodeURIComponent(gameKey)}/sse?ticket=${encodeURIComponent(ticket)}`), {
     withCredentials: true,
   })

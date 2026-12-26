@@ -1,7 +1,9 @@
 import { onBeforeUnmount, ref, type Ref } from 'vue'
 import { api, buildApiUrl, invalidateApiCache, openGameEventSource } from '@/api/client'
 import type { StorySequence } from '@/api/types'
+import { activeGuestRelaySession, buildGuestRelayEventsUrl } from '@/features/peer/guestSession'
 import { activePeerGameClient } from '@/peer/game/bridge'
+import type { PeerGameEventPayload } from '@/peer/game/protocol'
 import { isStorySequence } from '@/features/play/story/story'
 import {
   gameSseEffect,
@@ -24,6 +26,12 @@ export interface UseGameStreamOptions {
 async function defaultOpenSource(gameKey: string, cursor: string): Promise<EventSource> {
   if (!cursor) return openGameEventSource(gameKey)
   const { ticket } = await api<{ ticket: string }>(`/games/${encodeURIComponent(gameKey)}/sse-ticket`, { method: 'POST' })
+  const relayUrl = activeGuestRelaySession()?.gameKey === gameKey
+    ? buildGuestRelayEventsUrl(ticket, cursor)
+    : null
+  if (relayUrl) {
+    return new EventSource(relayUrl, { withCredentials: true })
+  }
   const params = new URLSearchParams({ ticket, cursor })
   return new EventSource(buildApiUrl(`/games/${encodeURIComponent(gameKey)}/sse?${params.toString()}`), {
     withCredentials: true,
@@ -120,9 +128,6 @@ export function useGameStream(options: UseGameStreamOptions) {
     const scheduleRefresh = (scope?: GameRefreshScope[] | null) => {
       if (epoch !== streamEpoch) return
       if (scope === null) return
-      // Keep liveNarration/liveStory visible until the log snapshot actually lands
-      // (caller invokes clearLiveNarration atomically on log update) so streaming text
-      // never vanishes into a blank gap or thinking skeleton during debounce/fetch.
       if (pendingRefresh) {
         if (pendingRefresh.scope && scope) {
           pendingRefresh.scope = [...new Set([...pendingRefresh.scope, ...scope])]
@@ -142,17 +147,6 @@ export function useGameStream(options: UseGameStreamOptions) {
       }, debounceMs)
     }
 
-    const peerClient = activePeerGameClient()
-    if (peerClient && peerClient.handlesGamePath(`/games/${encodeURIComponent(key)}`)) {
-      disconnected.value = false
-      unsubPeer = peerClient.subscribe(() => scheduleRefresh(undefined))
-      return
-    }
-
-    // A round may advance (or an action/dice result land) after the initial
-    // HTTP snapshot and before this stream is subscribed.  Reconcile the
-    // player-visible projections whenever the stream opens/reconnects; the
-    // server baseline suppresses replaying those missed changes as events.
     const reconcileScopes: GameRefreshScope[] = ['detail', 'players', 'log', 'private', 'gameplay']
     const reconcileSnapshot = () => {
       if (epoch !== streamEpoch) return
@@ -160,11 +154,103 @@ export function useGameStream(options: UseGameStreamOptions) {
       scheduleRefresh([...reconcileScopes])
     }
 
+    const handleRevoked = (payload: GameSsePayload | null) => {
+      if (epoch !== streamEpoch) return
+      if (payload?.error_code === 'PLAYER_ACCESS_CLOSED' || payload?.error_code === 'SEAT_TOKEN_INVALID') {
+        accessClosed.value = true
+        disconnected.value = false
+        closeStream()
+        options.onAccessClosed?.()
+        return
+      }
+      if (payload?.needs_room_password === true || payload?.error_code === 'ROOM_TOKEN_INVALID') {
+        needsRoomPassword.value = true
+        disconnected.value = false
+        closeStream()
+        options.onRoomPasswordRequired?.()
+      }
+    }
+
+    const dispatchPayload = (payload: GameSsePayload | null) => {
+      if (epoch !== streamEpoch) return
+      const effect = gameSseEffect(payload)
+      if (effect === 'baseline') {
+        reconcileSnapshot()
+        return
+      }
+      if (effect === 'narration-delta') {
+        if (typeof payload?.text === 'string' && payload.text) {
+          streamResetReason.value = ''
+          liveNarration.value += payload.text
+        }
+        return
+      }
+      if (effect === 'narration-reset') {
+        handleNarrationReset(payload?.reason)
+        return
+      }
+      if (effect === 'story-update') {
+        if (isStorySequence(payload?.story)) {
+          streamResetReason.value = ''
+          liveStory.value = payload.story
+        }
+        return
+      }
+      const type = String(payload?.type || payload?.event_type || '')
+      if (type === 'tactical_scene_updated') {
+        options.onTacticalUpdate?.()
+        return
+      }
+      const scope = gameSseRefreshScope(type)
+      if (scope === null) return
+      if (activeGameKey) invalidateApiCache(`/games/${encodeURIComponent(activeGameKey)}`)
+      scheduleRefresh(scope)
+    }
+
+    const peerClient = activePeerGameClient()
+    if (peerClient && peerClient.handlesGamePath(`/games/${encodeURIComponent(key)}`)) {
+      disconnected.value = false
+      const handlePeerEvent = (peerEvent: PeerGameEventPayload) => {
+        if (epoch !== streamEpoch) return
+        if (peerEvent.cursor) {
+          eventCursor.value = updatedGameSseCursor(eventCursor.value, peerEvent.cursor)
+        }
+        if (peerEvent.event === 'sse.revoked') {
+          handleRevoked({
+            error_code: peerEvent.error_code,
+            needs_room_password: peerEvent.needs_room_password,
+          })
+          return
+        }
+        if (peerEvent.event === 'sse.event') {
+          const payload: GameSsePayload = {
+            ...(peerEvent.payload || {}),
+            ...(peerEvent.event_type ? { type: peerEvent.event_type } : {}),
+          }
+          dispatchPayload(payload)
+          return
+        }
+        if (activeGameKey) invalidateApiCache(`/games/${encodeURIComponent(activeGameKey)}`)
+        scheduleRefresh(undefined)
+      }
+      if (typeof peerClient.subscribeEvents === 'function') {
+        unsubPeer = peerClient.subscribeEvents(handlePeerEvent)
+      } else {
+        unsubPeer = peerClient.subscribe(() => {
+          if (activeGameKey) invalidateApiCache(`/games/${encodeURIComponent(activeGameKey)}`)
+          scheduleRefresh(undefined)
+        })
+      }
+      // Reconcile once upon subscribing so changes between initial snapshot and
+      // P2P event subscription are never missed (T08).
+      reconcileSnapshot()
+      return
+    }
+
     try {
       const opener = options.openSource || defaultOpenSource
       const resumeCursor = eventCursor.value
       const es = await opener(key, resumeCursor)
-      // A reconnect or unmount can finish while the source is opening.
       if (disposed || epoch !== streamEpoch) {
         es.close()
         return
@@ -204,38 +290,7 @@ export function useGameStream(options: UseGameStreamOptions) {
         } catch {
           payload = null
         }
-        const effect = gameSseEffect(payload)
-        if (effect === 'baseline') {
-          reconcileSnapshot()
-          return
-        }
-        if (effect === 'narration-delta') {
-          if (typeof payload?.text === 'string' && payload.text) {
-            streamResetReason.value = ''
-            liveNarration.value += payload.text
-          }
-          return
-        }
-        if (effect === 'narration-reset') {
-          handleNarrationReset(payload?.reason)
-          return
-        }
-        if (effect === 'story-update') {
-          if (isStorySequence(payload?.story)) {
-            streamResetReason.value = ''
-            liveStory.value = payload.story
-          }
-          return
-        }
-        const type = String(payload?.type || payload?.event_type || '')
-        if (type === 'tactical_scene_updated') {
-          options.onTacticalUpdate?.()
-          return
-        }
-        const scope = gameSseRefreshScope(type)
-        if (scope === null) return
-        if (activeGameKey) invalidateApiCache(`/games/${encodeURIComponent(activeGameKey)}`)
-        scheduleRefresh(scope)
+        dispatchPayload(payload)
       }
 
       es.addEventListener('revoked', (ev) => {
@@ -246,19 +301,7 @@ export function useGameStream(options: UseGameStreamOptions) {
         } catch {
           payload = null
         }
-        if (payload?.error_code === 'PLAYER_ACCESS_CLOSED' || payload?.error_code === 'SEAT_TOKEN_INVALID') {
-          accessClosed.value = true
-          disconnected.value = false
-          closeStream()
-          options.onAccessClosed?.()
-          return
-        }
-        if (payload?.needs_room_password === true || payload?.error_code === 'ROOM_TOKEN_INVALID') {
-          needsRoomPassword.value = true
-          disconnected.value = false
-          closeStream()
-          options.onRoomPasswordRequired?.()
-        }
+        handleRevoked(payload)
       })
 
       es.addEventListener('narration_delta', (ev) => {
