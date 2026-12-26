@@ -133,8 +133,8 @@ def test_a_bonus_action_of_an_unmapped_shape_is_a_gap_with_a_reason() -> None:
     assert IMP.unmapped(record) == ["Shadow Stealth (Bonus Action: conversion)"]
 
 
-def test_a_recharge_attack_keeps_its_damage_but_loses_its_limit() -> None:
-    """攻击型 Recharge 不被 `map_attacks` 读，限次会没了——这也是一条缺口。"""
+def test_a_recharge_attack_keeps_its_limit_on_the_attack_profile() -> None:
+    """GAP-104：攻击检定动作的 Recharge 不再丢——限次落到攻击档案上。"""
 
     record = _record(actions=[{
         "name": "Rock", "action_type": "ACTION",
@@ -142,8 +142,9 @@ def test_a_recharge_attack_keeps_its_damage_but_loses_its_limit() -> None:
         "usage_limits": {"type": "RECHARGE_ON_ROLL", "param": 6},
     }])
 
-    gaps = IMP.unmapped(record)
-    assert "Rock (Recharge)" in gaps
+    assert IMP.unmapped(record) == []
+    attack = IMP.map_attacks(record["actions"])[0]
+    assert attack["usage_limits"] == {"recharge": {"from": 6, "to": 6}}
 
 
 def test_a_plain_attack_is_not_a_gap() -> None:
@@ -212,9 +213,8 @@ def test_s0mm7_keeps_a_cr5_caster_out_of_the_catalog() -> None:
 def test_a_disease_paragraph_does_not_pass_for_the_riders_duration() -> None:
     """Otyugh 的 Bite：`Poisoned` 后面没有期限，紧跟着的是一次长休豁免。
 
-    旧正则的 `until` 是可选的，`So` 吃掉 `...Poisoned condition. Whenever the
-    Poisoned target...` 里的 `s` 就当"没有期限"收下，rider 记为读成功；那条
-    疾病（每次长休 DC 15、HP 上限 −5）则无声消失。
+    GAP-105：没有期限词的条件现在明确成 ``until_removed``；长休疾病段仍然
+    不是期限，也不能被这条 rider 吞掉（它另记一条 disease effect 缺口）。
     """
 
     desc = (
@@ -226,7 +226,9 @@ def test_a_disease_paragraph_does_not_pass_for_the_riders_duration() -> None:
 
     riders = IMP.parse_riders(desc)
 
-    assert riders == [{"kind": "condition", "condition": "poisoned"}]
+    assert riders == [
+        {"kind": "condition", "condition": "poisoned", "duration": "until_removed"},
+    ]
 
 
 def test_a_knockdown_with_no_deadline_ends_by_standing_up() -> None:
@@ -249,8 +251,8 @@ def test_a_knockdown_with_no_deadline_ends_by_standing_up() -> None:
     ]
 
 
-def test_a_non_prone_condition_with_no_stated_duration_is_still_a_gap() -> None:
-    """``prone`` 有 ``stand_up`` 兜底，``poisoned`` 没有：这才是真缺口。"""
+def test_a_non_prone_condition_with_no_stated_duration_is_until_removed() -> None:
+    """GAP-105：没有期限词的非倒地条件不是缺口，而是"直到被移除"。"""
 
     record = _record(actions=[
         {"name": "Tentacle Slam", "action_type": "ACTION",
@@ -258,7 +260,43 @@ def test_a_non_prone_condition_with_no_stated_duration_is_still_a_gap() -> None:
                  "damage, and the target has the Stunned condition."},
     ])
 
-    assert IMP.unmapped(record) == ["Tentacle Slam (condition without a stated duration)"]
+    assert IMP.unmapped(record) == []
+    action = IMP.map_actions(record["actions"], [])[0]
+    assert action["on_fail"][1] == {
+        "condition": "stunned", "duration": "until_removed",
+    }
+
+
+def test_a_pronoun_subject_gated_prone_is_mapped() -> None:
+    """GAP-105：``..., the target has the Prone condition.`` 与 ``it has`` 同义。"""
+
+    record = _record(actions=[
+        {"name": "Gore", "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +8, reach 5 ft. 15 (2d8 + 6) Piercing damage. "
+                 "If the target is a Huge or smaller creature and the elephant moved "
+                 "20+ feet straight toward it immediately before the hit, the target "
+                 "has the Prone condition."},
+    ])
+
+    assert IMP.unmapped(record) == []
+    attack = IMP.map_attacks(record["actions"])[0]
+    assert attack["riders"] == [
+        {"kind": "prone", "max_target_size": "huge", "duration": "until_stand"},
+    ]
+
+
+def test_an_untimed_plain_condition_becomes_until_removed() -> None:
+    record = _record(actions=[
+        {"name": "Bite", "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +5, reach 5 ft. 4 (1d4 + 2) Piercing damage, "
+                 "and the target has the Poisoned condition."},
+    ])
+
+    assert IMP.unmapped(record) == []
+    attack = IMP.map_attacks(record["actions"])[0]
+    assert attack["riders"] == [
+        {"kind": "condition", "condition": "poisoned", "duration": "until_removed"},
+    ]
 
 
 def test_a_stated_duration_still_counts_as_mapped() -> None:
@@ -307,7 +345,7 @@ def test_a_conditional_disease_clause_is_not_the_saves_rider() -> None:
     }
 
     assert IMP.unmapped(_record(actions=[action])) == [
-        "Bite (condition without a stated duration)",
+        "Bite (disease effect)",
     ]
 
 

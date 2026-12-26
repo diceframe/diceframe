@@ -434,8 +434,10 @@ def test_the_shipped_catalog_uses_the_structured_shape() -> None:
     # 精确覆盖数，不是"大于零"：解析退化时这里必须红。19 条 rider 与 22 条
     # 两段伤害就是 CR 0-1 里能被这几条句式确切读出的全部；其余（移动前提、
     # 分档失败、吞下、附着、生物类型前提）没有解析，见执行报告 §3/§6。
-    # S0-MM8a 把 4 条"只有 prone、没写期限"的攻击从缺口里捞了回来（15 → 19）。
-    assert (riders, multipart) == (19, 22)
+    # S0-MM8a 把 4 条"只有 prone、没写期限"的攻击从缺口里捞了回来（15 → 19）；
+    # GAP-105 又把 Warhorse Skeleton 的"the target has the Prone condition."
+    # 补回主语读了出来（19 → 20）。
+    assert (riders, multipart) == (20, 22)
 
 
 def test_a_conditional_second_part_is_not_imported() -> None:

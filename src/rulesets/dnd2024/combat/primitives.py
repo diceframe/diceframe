@@ -662,9 +662,16 @@ RIDER_PUSH_MAXIMUM_FT = 60
 # 靠 ``condition.removed(reason="stand_up")``（S0-MM3e）。stat block 里成篇的
 # "the target has the Prone condition."（SRD 里 30 条）并没有漏写期限，
 # 它就是这条——被击倒后花半速起身。
+#
+# GAP-105：原文只写 "has the X condition."、没有任何期限词时，规则上条件不
+# 自动到期——只能由 ``condition.removed`` 结束。它不是 ``combat``（战斗结束
+# 不解除），也没有回合计数；``_expire_conditions`` 与战斗结束清理都不认识它，
+# 正好等于"直到被移除"。
+UNTIL_REMOVED_DURATION = "until_removed"
 RIDER_DURATIONS = frozenset({
     "combat", "target_turn_start", "target_turn_end",
     "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",
+    UNTIL_REMOVED_DURATION,
 })
 # 规则的 15 个标准条件码。校验用它回答"这是不是一个条件名"；某个条件是否
 # 已经有机械落点，由战斗目录的 ``conditions`` 注册表回答（两者不混用）。

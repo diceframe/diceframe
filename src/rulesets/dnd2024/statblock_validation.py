@@ -35,7 +35,11 @@ from .combat.primitives import (
 from .combat.validation_conversion import validate_convert_action
 from .combat.validation_forms_enemy import validate_form_change
 from .combat.validation_move_grant import validate_grant_move
-from .combat.validation_multiattack import validate_multiattack_action, validate_save_action
+from .combat.validation_multiattack import (
+    validate_multiattack_action,
+    validate_save_action,
+    validate_usage_limits,
+)
 from .statblock_spellcasting import validate_spellcasting_action
 from .statblock_legendary import validate_legendary_actions
 from .combat.validation_traits import validate_trait_rows
@@ -428,6 +432,10 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
     ):
         raise CombatIntentError("enemy attack profile is invalid")
     _validate_attack_damage(attack)
+    # GAP-104：攻击检定动作也能带使用限次（"Rock (Recharge 6)" 等）；
+    # 形状与 save_action / spellcasting 共用同一份闭集校验。
+    if attack.get("usage_limits") is not None:
+        validate_usage_limits(attack.get("usage_limits"), "enemy attack")
     riders = attack.get("riders")
     if riders is not None:
         if not isinstance(riders, list) or not 0 <= len(riders) <= MAX_ATTACK_RIDERS:

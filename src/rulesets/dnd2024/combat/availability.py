@@ -491,6 +491,13 @@ class CombatAvailabilityMixin:
         )
         if has_action:
             weapons = self._available_attacks(actor) if actor.get("can_attack", True) else []
+            # GAP-104：充能/每日限次的攻击耗尽后不再出现在攻击候选里，
+            # 与 save_action 用尽即隐藏同一口径。
+            weapons = [
+                weapon for weapon in weapons
+                if not weapon.get("usage_limits")
+                or self._action_usage(actor, str(weapon.get("id") or ""))["available"]
+            ]
             if weapons:
                 actions.append({
                     "type": "attack", "label": "Attack", "actor_id": current,
@@ -1256,6 +1263,10 @@ class CombatAvailabilityMixin:
             attacks = [
                 attack for attack in actor.get("attacks") or []
                 if distance <= int(attack.get("long_range") or attack.get("range", 5) or 5)
+                and (
+                    not attack.get("usage_limits")
+                    or self._action_usage(actor, str(attack.get("id") or ""))["available"]
+                )
             ]
             attacks.sort(key=lambda attack: (
                 distance > int(attack.get("range", 5) or 5),

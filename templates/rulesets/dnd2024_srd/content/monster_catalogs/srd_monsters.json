@@ -4095,7 +4095,13 @@
           ],
           "range": 25,
           "long_range": 50,
-          "description": "Ranged Attack Roll: +5, range 25/50 ft. 10 (2d6 + 3) Bludgeoning damage."
+          "description": "Ranged Attack Roll: +5, range 25/50 ft. 10 (2d6 + 3) Bludgeoning damage.",
+          "usage_limits": {
+            "recharge": {
+              "from": 6,
+              "to": 6
+            }
+          }
         }
       ],
       "actions": [
@@ -6007,7 +6013,14 @@
           ],
           "range": 5,
           "long_range": 5,
-          "description": "Melee Attack Roll: +6, reach 5 ft. 7 (1d6 + 4) Bludgeoning damage. If the target is a Large or smaller creature and the skeleton moved 20+ feet straight toward it immediately before the hit, the target has the Prone condition."
+          "description": "Melee Attack Roll: +6, reach 5 ft. 7 (1d6 + 4) Bludgeoning damage. If the target is a Large or smaller creature and the skeleton moved 20+ feet straight toward it immediately before the hit, the target has the Prone condition.",
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
         }
       ],
       "actions": [],
@@ -13255,6 +13268,81 @@
       ]
     },
     {
+      "id": "allosaurus",
+      "name": "Allosaurus",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_allosaurus",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "large",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 51,
+      "hit_dice": "6d10+18",
+      "speeds": {
+        "walk": 60
+      },
+      "abilities": {
+        "str": 19,
+        "dex": 13,
+        "con": 17,
+        "int": 2,
+        "wis": 12,
+        "cha": 5
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 5
+      },
+      "passive_perception": 15,
+      "languages": [],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d10+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 15 (2d10 + 4) Piercing damage."
+        },
+        {
+          "id": "claws-0",
+          "name": "Claws",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "1d8+4",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 8 (1d8 + 4) Slashing damage. If the target is a Large or smaller creature and the allosaurus moved 30+ feet straight toward it immediately before the hit, the target has the Prone condition, and the allosaurus can make one Bite attack against it.",
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
+        }
+      ],
+      "actions": [],
+      "traits": []
+    },
+    {
       "id": "ankheg",
       "name": "Ankheg",
       "source_ref": "srd-5.2.1:creatures:srd-2024_ankheg",
@@ -19820,6 +19908,96 @@
       "traits": []
     },
     {
+      "id": "minotaur-of-baphomet",
+      "name": "Minotaur of Baphomet",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_minotaur-of-baphomet",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "large",
+      "cr": "3",
+      "xp": 700,
+      "proficiency_bonus": 2,
+      "armor_class": 14,
+      "hp": 85,
+      "hit_dice": "10d10+30",
+      "speeds": {
+        "walk": 40
+      },
+      "abilities": {
+        "str": 18,
+        "dex": 11,
+        "con": 16,
+        "int": 6,
+        "wis": 16,
+        "cha": 9
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 7,
+        "survival": 7
+      },
+      "passive_perception": 17,
+      "languages": [
+        "language:abyssal"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "abyssal-glaive-0",
+          "name": "Abyssal Glaive",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "1d12+4",
+              "type": "slashing"
+            },
+            {
+              "dice": "3d6",
+              "type": "necrotic"
+            }
+          ],
+          "range": 10,
+          "long_range": 10,
+          "description": "Melee Attack Roll: +6, reach 10 ft. 10 (1d12 + 4) Slashing damage plus 10 (3d6) Necrotic damage."
+        },
+        {
+          "id": "gore-0",
+          "name": "Gore",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "4d6+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 18 (4d6 + 4) Piercing damage. If the target is a Large or smaller creature and the minotaur moved 10+ feet straight toward it immediately before the hit, the target takes an extra 10 (3d6) Piercing damage and has the Prone condition.",
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 5,
+              "to": 6
+            }
+          }
+        }
+      ],
+      "actions": [],
+      "traits": []
+    },
+    {
       "id": "owlbear",
       "name": "Owlbear",
       "source_ref": "srd-5.2.1:creatures:srd-2024_owlbear",
@@ -24304,9 +24482,6 @@
     }
   ],
   "incomplete": {
-    "ape": [
-      "Rock (Recharge)"
-    ],
     "blink-dog": [
       "Teleport (Recharge 4-6) (Bonus Action: movement)"
     ],
@@ -24433,9 +24608,6 @@
     ],
     "troll-limb": [
       "Regeneration"
-    ],
-    "warhorse-skeleton": [
-      "Hooves (condition without a stated duration)"
     ]
   },
   "skipped": {
@@ -24445,9 +24617,6 @@
       "Mucus Cloud",
       "Multiattack",
       "Probing Telepathy"
-    ],
-    "allosaurus": [
-      "Claws (rider)"
     ],
     "animated-rug-of-smothering": [
       "Smother (rider)"
@@ -24528,7 +24697,6 @@
       "Wishes"
     ],
     "elephant": [
-      "Gore (condition without a stated duration)",
       "Trample (Bonus Action: save)"
     ],
     "erinyes": [
@@ -24578,7 +24746,6 @@
       "Pummel (rider)"
     ],
     "gorgon": [
-      "Gore (condition without a stated duration)",
       "Petrifying Breath",
       "Trample (Bonus Action: save)"
     ],
@@ -24635,7 +24802,6 @@
       "Protective Magic (Reaction)"
     ],
     "mammoth": [
-      "Gore (condition without a stated duration)",
       "Trample (Bonus Action: save)"
     ],
     "marilith": [
@@ -24651,9 +24817,6 @@
       "Adhesive (Object Form Only)",
       "Bite (rider)",
       "Shape-Shift (Bonus Action: form)"
-    ],
-    "minotaur-of-baphomet": [
-      "Gore (Recharge)"
     ],
     "mummy": [
       "Dreadful Glare",
@@ -24683,7 +24846,7 @@
       "Shape-Shift"
     ],
     "otyugh": [
-      "Bite (condition without a stated duration)"
+      "Bite (disease effect)"
     ],
     "phase-spider": [
       "Ethereal Jaunt (Bonus Action: movement)"

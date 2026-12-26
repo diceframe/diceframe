@@ -92,7 +92,10 @@ def multiattack_part_usage_keys(part: Mapping[str, Any]) -> tuple[str, ...]:
 
     action_id = str(part.get("action_id") or "")
     if not action_id:
-        return ()
+        # GAP-104：攻击段也占使用账（Recharge / 每日限次的攻击档案）；
+        # 原始声明里它用 ``attack_id`` 指攻击，展开后的载荷才用 ``id``。
+        attack_id = str(part.get("attack_id") or "")
+        return (attack_id,) if attack_id else ()
     spell_id = str(part.get("spell_id") or "")
     if spell_id:
         return (action_id, f"{action_id}:{spell_id}")

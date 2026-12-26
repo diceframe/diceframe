@@ -656,6 +656,7 @@ class CombatAttackResolutionMixin:
                     from_attack_action=False,
                     multiattack=True,
                     rule_ctx=rule_ctx,
+                    used_this_batch=used_this_batch,
                 )
                 if made == 0:
                     action_paid = True
@@ -1001,6 +1002,7 @@ class CombatAttackResolutionMixin:
         from_attack_action: bool | None = None,
         multiattack: bool = False,
         rule_ctx: Any = None,
+        used_this_batch: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
         if from_attack_action is None:
             # Only a real Attack action qualifies for Punch and Grab.  Internal
@@ -1119,6 +1121,30 @@ class CombatAttackResolutionMixin:
             damage_type = str(parts[0]["type"]) if parts else ""
             distance = self._distance(combat, actor_id, target_id)
             range_disadvantage = self.attack_range_disadvantage(weapon, distance)
+        # GAP-104：带 Recharge / 每日限次的攻击档案与动作共用同一本使用账。
+        # 借机攻击只借攻击档案、不耗"动作"的限次（规则限的是那个动作）。
+        attack_limits = (
+            weapon.get("usage_limits")
+            if actor["kind"] == "enemy"
+            and not opportunity
+            and (multiattack or spend_attack_action)
+            and isinstance(weapon.get("usage_limits"), dict)
+            else None
+        )
+        attack_usage_event: dict[str, Any] | None = None
+        if attack_limits is not None:
+            attack_id = str(weapon.get("id") or "")
+            usage_batch = used_this_batch if used_this_batch is not None else {}
+            if not self._action_still_available(
+                actor, attack_id, attack_limits, usage_batch,
+            ):
+                raise CombatIntentError("this attack is not available yet")
+            usage_batch[attack_id] = int(usage_batch.get(attack_id, 0) or 0) + 1
+            attack_usage_event = {
+                "type": "dnd2024.action.used", "actor_id": actor_id,
+                "action_id": attack_id,
+                "usage_limits": deepcopy(attack_limits),
+            }
         from .check_modes import attack_mode, mode_from_sources
 
         # 掷骰之前的声明：Reckless / Brutal / Studied 的资格在这里只被"读取"，
@@ -1231,6 +1257,8 @@ class CombatAttackResolutionMixin:
                 attacks_per_action=attacks_in_action,
             )] if spend_attack_action else []),
         ]
+        if attack_usage_event is not None:
+            events.append(attack_usage_event)
         events.extend(self._attack_declaration_events(
             combat, actor_id, target_id, declaration,
         ))
