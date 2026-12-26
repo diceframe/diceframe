@@ -28,6 +28,8 @@ TARGET_KINDS = frozenset({"self", "object", "place", "creature", "other"})
 AUTO_FACT_SLOTS = frozenset({
     "scene.light_sources",
     "scene.ambient_light",
+    "scene.object_effects",
+    "scene.area_effects",
     "caster.long_effect",
     "target.long_effect",
 })
@@ -49,7 +51,14 @@ _LIGHT_VALUE_FIELDS = frozenset({
     "label", "radius_ft", "level", "ref", "duration_from",
 })
 _AMBIENT_VALUE_FIELDS = frozenset({"level", "visibility", "duration_from"})
+_OBJECT_VALUE_FIELDS = frozenset({
+    "label", "effect", "detail", "duration_from", "visibility",
+})
+_AREA_VALUE_FIELDS = frozenset({
+    "label", "effect", "detail", "radius_ft", "duration_from", "visibility",
+})
 _LONG_VALUE_FIELDS = frozenset({"detail", "duration_from", "visibility"})
+_EFFECT_CODE_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 
 
 class AdjudicationConfigError(ValueError):
@@ -135,6 +144,34 @@ def _validate_ambient_value(value: Any, path: str) -> None:
     _duration_from(row, path)
 
 
+def _validate_effect_value(value: Any, path: str, *, area: bool) -> None:
+    row = _closed(value, _AREA_VALUE_FIELDS if area else _OBJECT_VALUE_FIELDS, path)
+    effect = row.get("effect")
+    if (
+        not isinstance(effect, str)
+        or len(effect) > 64
+        or not _EFFECT_CODE_RE.fullmatch(effect)
+    ):
+        raise AdjudicationConfigError(
+            f"{path}.effect must match [a-z0-9][a-z0-9_.-]*"
+        )
+    if row.get("label") is not None:
+        _text(row.get("label"), f"{path}.label", max_len=80)
+    if "detail" in row and not isinstance(row["detail"], Mapping):
+        raise AdjudicationConfigError(f"{path}.detail must be an object")
+    if area:
+        radius = row.get("radius_ft")
+        if isinstance(radius, bool) or not isinstance(radius, int) or not 5 <= radius <= 300:
+            raise AdjudicationConfigError(
+                f"{path}.radius_ft must be an integer between 5 and 300"
+            )
+    if "visibility" in row and row["visibility"] not in VISIBILITIES:
+        raise AdjudicationConfigError(
+            f"{path}.visibility must be public or gm"
+        )
+    _duration_from(row, path)
+
+
 def _validate_long_value(value: Any, path: str) -> None:
     row = _closed(value, _LONG_VALUE_FIELDS, path)
     if "detail" in row and not isinstance(row["detail"], Mapping):
@@ -175,6 +212,10 @@ def _validate_auto_fact(part: Any, spell_id: str, *, required: bool, path: str) 
         _validate_light_value(value, spell_id, f"{path}.value")
     elif slot == "scene.ambient_light":
         _validate_ambient_value(value, f"{path}.value")
+    elif slot in {"scene.object_effects", "scene.area_effects"}:
+        _validate_effect_value(
+            value, f"{path}.value", area=slot == "scene.area_effects",
+        )
     else:
         _validate_long_value(value, f"{path}.value")
 

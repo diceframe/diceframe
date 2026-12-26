@@ -28,6 +28,22 @@ export interface RulesetSpecialSenseFact {
   visibility?: string
 }
 
+export interface RulesetObjectEffectFact {
+  id: string
+  label: string
+  effect: string
+  ref?: string
+  detail?: Record<string, unknown>
+  source_actor_id?: string
+  adjudication_id?: string
+  expires_at_minute?: number
+  visibility?: string
+}
+
+export interface RulesetAreaEffectFact extends RulesetObjectEffectFact {
+  radius_ft: number
+}
+
 export interface RulesetSceneFacts {
   scene_id?: string
   label?: string
@@ -36,6 +52,8 @@ export interface RulesetSceneFacts {
     light_sources?: Record<string, RulesetLightSourceFact>
     discovery_dc?: RulesetDiscoveryDcFact
     special_senses?: Record<string, RulesetSpecialSenseFact>
+    object_effects?: Record<string, RulesetObjectEffectFact>
+    area_effects?: Record<string, RulesetAreaEffectFact>
   }
 }
 

@@ -64,6 +64,7 @@ from .adjudications import (
     adjudication_id_for,
     adjudication_resolve_events,
     validate_adjudication_cast,
+    validate_adjudication_durations,
     validate_adjudication_holders,
     validate_adjudication_resolve,
 )
@@ -692,6 +693,7 @@ class Dnd2024FieldMixin:
                 return
             try:
                 validate_adjudication_cast(state, entry, intent)
+                validate_adjudication_durations(entry, spell)
                 validate_adjudication_holders(
                     instance, entry, actor_id=actor_id, target_ids=target_ids,
                 )

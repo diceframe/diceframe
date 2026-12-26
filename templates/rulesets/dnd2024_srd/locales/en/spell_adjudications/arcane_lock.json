@@ -6,6 +6,6 @@
     "id": "arcane_lock"
   },
   "fields": {
-    "hint": "The caster touches a closed door, window, gate, container, or hatch and magically locks it until dispelled; note any creatures allowed to open it and any spoken password (unlocks for 1 minute within 5 feet). No nonmagical means can unlock it. Gold dust worth 25+ GP is consumed (material advisory)."
+    "hint": "The declared door, window, gate, container, or hatch is magically locked until dispelled (recorded). GM: note which creatures the caster allows to open it and any spoken password (unlocks for 1 minute when spoken within 5 feet). No nonmagical means can unlock it. Gold dust worth 25+ GP is consumed (material advisory)."
   }
 }
