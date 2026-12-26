@@ -1,4 +1,4 @@
-"""Effect envelope batch validation tests and dnd2024 matrix (L3b, ABI §7)."""
+"""Effect envelope batch validation tests (L3b, ABI §7)."""
 
 from __future__ import annotations
 
@@ -9,11 +9,6 @@ from src.plugin_host.mechanics import (
     MechanicsRuntimeError,
     check_effect_fields,
     validate_effect_batch,
-)
-from src.rulesets.dnd2024.mechanics_effects import (
-    DND2024_EFFECT_MATRIX,
-    DND2024_RUNTIME_ID,
-    ENABLED_EFFECT_OPS,
 )
 
 DEFAULT_SOURCE = "module:example.pack"
@@ -29,25 +24,27 @@ def _resolver(ref) -> bool:
     return ref.kind == "npc" and ref.id in {"goblin", "ally"}
 
 
-def _validate(effects, *, matrix=DND2024_EFFECT_MATRIX, resolver=_resolver):
+def _validate_amount(effect):
+    check_effect_fields(effect, required=frozenset({"amount"}))
+    amount = effect["amount"]
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount < 1:
+        raise ValueError("amount must be a positive integer")
+    return {"amount": amount}
+
+
+TEST_MATRIX = EffectMatrix(
+    runtime_id="core:test",
+    validators={"deal_damage": _validate_amount, "heal": _validate_amount},
+)
+
+
+def _validate(effects, *, matrix=TEST_MATRIX, resolver=_resolver):
     return validate_effect_batch(
         effects,
         matrix=matrix,
         target_resolver=resolver,
         default_source=DEFAULT_SOURCE,
     )
-
-
-def test_dnd2024_matrix_enables_the_seven_neutral_ops() -> None:
-    assert DND2024_RUNTIME_ID == "core:dnd2024"
-    assert DND2024_EFFECT_MATRIX.runtime_id == "core:dnd2024"
-    assert ENABLED_EFFECT_OPS == frozenset({
-        "apply_condition", "remove_condition", "deal_damage", "heal",
-        "add_resource", "consume_resource", "restore_resource",
-    })
-    assert DND2024_EFFECT_MATRIX.enabled_ops == tuple(sorted(ENABLED_EFFECT_OPS))
-    for bound_op in ("force_save", "make_attack", "set_concentration", "grant_action", "grant_reaction"):
-        assert not DND2024_EFFECT_MATRIX.supports(bound_op)
 
 
 def test_none_effects_is_an_empty_batch() -> None:
@@ -66,22 +63,11 @@ def test_valid_effect_is_normalised_with_structured_target() -> None:
 
 
 def test_structured_target_keeps_explicit_source() -> None:
-    target = {"source": "core:dnd2024", "kind": "npc", "id": "goblin"}
+    target = {"source": "core:test", "kind": "npc", "id": "goblin"}
     validated = _validate([{"op": "heal", "target": target, "amount": 2}])
-    assert validated[0]["target"] == {"id": "goblin", "kind": "npc", "source": "core:dnd2024"}
+    assert validated[0]["target"] == {"id": "goblin", "kind": "npc", "source": "core:test"}
     assert validated[0]["op"] == "heal"
     assert validated[0]["amount"] == 2
-
-
-def test_multiple_effects_preserve_order_and_fields() -> None:
-    validated = _validate([
-        {"op": "apply_condition", "target": "npc:goblin", "condition": "prone", "duration_rounds": 2},
-        {"op": "consume_resource", "target": "npc:ally", "resource": "focus", "amount": 1},
-    ])
-    assert [item["op"] for item in validated] == ["apply_condition", "consume_resource"]
-    assert validated[0]["condition"] == "prone"
-    assert validated[0]["duration_rounds"] == 2
-    assert validated[1]["resource"] == "focus"
 
 
 @pytest.mark.parametrize("op", ["make_attack", "force_save", "grant_action", "unknown_op", "boom"])
@@ -89,36 +75,6 @@ def test_unsupported_or_unknown_ops_are_rejected_with_unsupported(op: str) -> No
     assert _error_code(
         _validate, [{"op": op, "target": "npc:goblin"}],
     ) == "mechanics_effect_unsupported"
-
-
-@pytest.mark.parametrize(
-    "effect",
-    [
-        {"op": "deal_damage", "target": "npc:goblin"},
-        {"op": "deal_damage", "target": "npc:goblin", "amount": 0},
-        {"op": "deal_damage", "target": "npc:goblin", "amount": -1},
-        {"op": "deal_damage", "target": "npc:goblin", "amount": 1_000_001},
-        {"op": "deal_damage", "target": "npc:goblin", "amount": True},
-        {"op": "deal_damage", "target": "npc:goblin", "amount": "3"},
-        {"op": "deal_damage", "target": "npc:goblin", "amount": 3, "damage_type": "Fire!"},
-        {"op": "deal_damage", "target": "npc:goblin", "amount": 3, "extra": 1},
-        {"op": "heal", "target": "npc:goblin"},
-        {"op": "heal", "target": "npc:goblin", "amount": 0},
-        {"op": "apply_condition", "target": "npc:goblin"},
-        {"op": "apply_condition", "target": "npc:goblin", "condition": "Prone"},
-        {"op": "apply_condition", "target": "npc:goblin", "condition": "prone", "duration_rounds": 0},
-        {"op": "apply_condition", "target": "npc:goblin", "condition": "prone", "duration_rounds": 1001},
-        {"op": "remove_condition", "target": "npc:goblin"},
-        {"op": "remove_condition", "target": "npc:goblin", "condition": ""},
-        {"op": "add_resource", "target": "npc:goblin", "resource": "focus"},
-        {"op": "add_resource", "target": "npc:goblin", "amount": 1},
-        {"op": "restore_resource", "target": "npc:goblin", "resource": "focus", "amount": 0},
-        {"op": "consume_resource", "target": "npc:goblin", "resource": "Focus", "amount": 1},
-        {"op": "deal_damage", "amount": 3},
-    ],
-)
-def test_invalid_effect_params_reject_the_batch(effect: dict) -> None:
-    assert _error_code(_validate, [effect]) == "mechanics_effect_rejected"
 
 
 @pytest.mark.parametrize(

@@ -15,11 +15,13 @@ pytest.importorskip("wasmtime")
 from src.engine.game_instance import GameInstance
 from src.engine.game_state import GameState
 from src.plugin_host.mechanics import (
+    EffectMatrix,
     MechanicsActionContext,
     MechanicsBudgetLimits,
     MechanicsContribution,
     MechanicsRuntimeError,
     canonical_json,
+    check_effect_fields,
     load_pack_state,
     pack_state_digest,
     run_mechanics_action,
@@ -27,7 +29,20 @@ from src.plugin_host.mechanics import (
 )
 from src.plugin_host.mechanics import transaction as transaction_module
 from src.plugin_host.mechanics.state import contribution_slot
-from src.rulesets.dnd2024.mechanics_effects import DND2024_EFFECT_MATRIX
+
+
+def _validate_amount(effect):
+    check_effect_fields(effect, required=frozenset({"amount"}))
+    amount = effect["amount"]
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount < 1:
+        raise ValueError("amount must be a positive integer")
+    return {"amount": amount}
+
+
+TEST_EFFECT_MATRIX = EffectMatrix(
+    runtime_id="core:test",
+    validators={"deal_damage": _validate_amount, "heal": _validate_amount},
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "mechanics"
@@ -70,7 +85,7 @@ def _context(**overrides) -> MechanicsActionContext:
         "subject_ref": "player:hero-1",
         "action_id": "act-1",
         "viewer_is_gm": False,
-        "round_number": 1,
+        "round_index": 1,
         "turn_index": 0,
         "locale": "en",
     }
@@ -87,7 +102,7 @@ def _run(instance, name="guest_echo", *, context=None, input_payload=None, appli
         hook=kwargs.pop("hook", "resolve"),
         context=context or _context(),
         input_payload=input_payload if input_payload is not None else {"intent": {"type": "use", "params": {}}},
-        matrix=kwargs.pop("matrix", DND2024_EFFECT_MATRIX),
+        matrix=kwargs.pop("matrix", TEST_EFFECT_MATRIX),
         target_resolver=kwargs.pop("target_resolver", _resolver),
         effect_applier=applier,
         budget_limits=kwargs.pop("budget_limits", None),
@@ -360,7 +375,7 @@ def test_round_call_budget_blocks_next_action_and_resets_next_round() -> None:
     third = _run(
         instance,
         "guest_state_actor",
-        context=_context(action_id="act-r3", round_number=2),
+        context=_context(action_id="act-r3", round_index=2),
         budget_limits=limits,
     )
     assert third.replayed is False
@@ -405,12 +420,27 @@ sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 from src.engine.game_instance import GameInstance
 from src.engine.game_state import GameState
 from src.plugin_host.mechanics import (
+    EffectMatrix,
     MechanicsActionContext,
     MechanicsContribution,
     canonical_json,
+    check_effect_fields,
     run_mechanics_action,
 )
-from src.rulesets.dnd2024.mechanics_effects import DND2024_EFFECT_MATRIX
+
+
+def _validate_amount(effect):
+    check_effect_fields(effect, required=frozenset({"amount"}))
+    amount = effect["amount"]
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount < 1:
+        raise ValueError("amount must be a positive integer")
+    return {"amount": amount}
+
+
+TEST_EFFECT_MATRIX = EffectMatrix(
+    runtime_id="core:test",
+    validators={"deal_damage": _validate_amount, "heal": _validate_amount},
+)
 
 wasm = (ROOT / "tests" / "fixtures" / "mechanics" / "guest_effects_state.wasm").read_bytes()
 contrib = MechanicsContribution(
@@ -423,7 +453,7 @@ inst.state = GameState.ACTIVE_ACTION
 inst.players["hero-1"] = {"name": "Hero", "hp": 10}
 inst.npcs["goblin"] = {"name": "Goblin", "hp": 7}
 inst.npcs["ally"] = {"name": "Ally", "hp": 5}
-ctx = MechanicsActionContext(subject_ref="player:hero-1", action_id="act-1", round_number=1)
+ctx = MechanicsActionContext(subject_ref="player:hero-1", action_id="act-1", round_index=1)
 out = run_mechanics_action(
     inst,
     contrib,
@@ -431,7 +461,7 @@ out = run_mechanics_action(
     hook="resolve",
     context=ctx,
     input_payload={"intent": {"type": "use", "params": {}}},
-    matrix=DND2024_EFFECT_MATRIX,
+    matrix=TEST_EFFECT_MATRIX,
     target_resolver=lambda ref: ref.kind == "npc" and ref.id in {"goblin", "ally"},
     effect_applier=lambda staged, effect: None,
 )
