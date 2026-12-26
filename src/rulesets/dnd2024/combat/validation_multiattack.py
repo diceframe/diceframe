@@ -248,6 +248,9 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
         # 同一句里印着的距离与可见性前提（"the snake can see within 5 feet"）。
         # 只有明确声明时才校验；旧数据不补字段。
         "range_ft", "requires_sight",
+        # S0-MM14 Weakening：已被同一龙息影响的目标不在本次豁免范围内
+        # （"each creature that isn't currently affected by this breath"）。
+        "exclude_conditions",
     }
     if set(action) - allowed:
         raise CombatIntentError(f"{label} save action has unknown field(s)")
@@ -281,6 +284,19 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
     requires_sight = action.get("requires_sight")
     if requires_sight is not None and not isinstance(requires_sight, bool):
         raise CombatIntentError(f"{label} save action requires_sight is invalid")
+    exclude_conditions = action.get("exclude_conditions")
+    if exclude_conditions is not None:
+        if (
+            not isinstance(exclude_conditions, list) or not exclude_conditions
+            or any(
+                not isinstance(code, str) or not code.isidentifier()
+                for code in exclude_conditions
+            )
+            or len(set(exclude_conditions)) != len(exclude_conditions)
+        ):
+            raise CombatIntentError(
+                f"{label} save action exclude_conditions is invalid"
+            )
     for key in ("on_fail", "on_success"):
         if key not in action:
             continue

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from .action_adapter import attack_damage_node, average_damage, formula_node_from_dice_formula, roll_damage_node
 from .primitives import CombatIntentError, attack_damage_parts, current_turn_slot as _current_turn_slot
-from .check_modes import HUNTERS_MARK_REF, effective_speed
+from .check_modes import HUNTERS_MARK_REF, apply_damage_roll_penalty, effective_speed
 from .flanking import qualifying_ally_near
 from .obscurement import zone_speed_halved
 from .area_settlement import move_entry_events
@@ -43,6 +43,7 @@ class CombatAttackRidersMixin:
         _all_targets: Any
         _distance: Any
         _ability_rule_damage_events: Any
+        _effective_conditions: Any
 
     @staticmethod
     def _opportunity_attack_average(actor: dict[str, Any], attack: dict[str, Any]) -> float:
@@ -100,6 +101,11 @@ class CombatAttackRidersMixin:
             extra_dice_formulas=[],
         )
         amount, rolls = roll_damage_node(node, rng)
+        amount, damage_penalty = apply_damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, actor),
+            amount, rng,
+        )
         amount = max(0, amount)
         damage, resistance = self._resist_damage(second, amount, damage_type)
         event: dict[str, Any] = {
@@ -111,6 +117,8 @@ class CombatAttackRidersMixin:
             "source_actor_id": actor_id,
             "second_target_of": original_id,
         }
+        if damage_penalty:
+            event["damage_roll_penalty"] = damage_penalty
         if resistance:
             event["resisted"] = True
             event["resistance"] = resistance

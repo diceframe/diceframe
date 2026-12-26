@@ -37,6 +37,7 @@ from .effect_items import (
 from .line_of_effect import within_line_of_effect
 from .obscurement import zone_contains, zone_members
 from .primitives import combat_turn_slots
+from .check_modes import damage_roll_penalty, roll_damage_roll_penalty
 from .zone_walls import zone_channel_fields
 from .spell_damage import damage_node_for
 from ..character.primitives import alignment_ethics
@@ -88,6 +89,7 @@ class DamageBasis:
     caster_id: str
     intent: dict[str, Any]
     plan: Any
+    damage_penalty: str = ""
 
 
 def _damage_basis(
@@ -98,6 +100,10 @@ def _damage_basis(
     slot_level = int(zone.get("slot_level") or 0)
     caster_id = str(zone.get("caster_id") or "")
     caster = engine._actor_view(instance, combat, caster_id) if caster_id else {}
+    damage_penalty = damage_roll_penalty(
+        engine.catalog.conditions,
+        engine._effective_conditions(instance, combat, caster),
+    ) if caster_id else ""
     return DamageBasis(
         spell_level=spell_level,
         slot_level=slot_level,
@@ -108,6 +114,7 @@ def _damage_basis(
         caster_id=caster_id,
         intent=cast.intent if cast is not None else {},
         plan=cast.plan if cast is not None else None,
+        damage_penalty=damage_penalty,
     )
 
 
@@ -452,6 +459,7 @@ class RolledDamage:
     amount: int
     rolls: list[int]
     overchannel: bool = False
+    penalty: dict[str, Any] | None = None
 
 
 def _settle_rule(
@@ -1115,6 +1123,10 @@ def _roll_damage_node(
             "type": "dnd2024.metamagic.rerolled",
             "actor_id": basis.caster_id, **empowered,
         })
+    penalty: dict[str, Any] | None = None
+    if basis.damage_penalty:
+        signed, penalty = roll_damage_roll_penalty(basis.damage_penalty, rng)
+        damage = max(0, int(damage) + signed)
     damage_type = str(payload.get("type") or "force")
     by_alignment = payload.get("type_by_alignment")
     if isinstance(by_alignment, Mapping):
@@ -1126,6 +1138,7 @@ def _roll_damage_node(
         damage_type=damage_type,
         half_on_success=bool(payload.get("half_on_success")),
         amount=damage, rolls=rolls, overchannel=overchannel,
+        penalty=penalty,
     )
 
 
@@ -1195,6 +1208,8 @@ def _damage_events(
         # 区域伤害也是施法者打出的：阵营判据（`ends_on_damage`）要读它；
         # 没有施法者的区域（地形/机关）没有这个键，与"未知来源"同义。
         event["source_actor_id"] = source_actor_id
+    if applied.penalty:
+        event["damage_roll_penalty"] = applied.penalty
     if applied.overchannel:
         event["overchannel"] = True
     if resistance:
