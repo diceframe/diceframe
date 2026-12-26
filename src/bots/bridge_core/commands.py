@@ -2,7 +2,32 @@
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+
+@lru_cache(maxsize=1)
+def _lexicon() -> dict[str, tuple[str, ...]]:
+    path = Path(__file__).with_name("command_lexicon.json")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(key): tuple(str(item) for item in value if str(item))
+        for key, value in raw.items()
+        if isinstance(value, list)
+    }
+
+
+def lexicon_terms(name: str) -> tuple[str, ...]:
+    """Return configured command keywords/prefixes for ``name``."""
+    return _lexicon().get(name, ())
 
 
 def is_help(text: str) -> bool:
@@ -217,3 +242,143 @@ def payment_decision(text: str) -> bool | None:
 def payment_index(text: str) -> int:
     match = re.search(r"(\d+)", text)
     return max(1, int(match.group(1))) if match else 1
+
+
+_DICE_TOKEN_RE = re.compile(r"^\d*[dD]\d+")
+
+
+def _strip_command_prefix(
+    raw: str,
+    prefixes: tuple[str, ...],
+    *,
+    allow_colon: bool = True,
+    allow_compact_ascii: bool = False,
+) -> tuple[str, str] | None:
+    stripped = str(raw or "").strip()
+    if not stripped:
+        return None
+    lowered = stripped.lower()
+    for prefix in sorted(prefixes, key=len, reverse=True):
+        plower = prefix.lower()
+        if not lowered.startswith(plower):
+            continue
+        rest = stripped[len(prefix):]
+        if not rest:
+            return prefix, ""
+        if rest[0].isspace():
+            cleaned = rest.lstrip()
+            if allow_colon and cleaned.startswith((":", "\uff1a")):
+                cleaned = cleaned[1:].strip()
+            return prefix, cleaned.strip()
+        if allow_colon and rest[0] in {":", "\uff1a"}:
+            return prefix, rest[1:].strip()
+        if allow_compact_ascii and prefix.startswith((".", "\u3002", "/")):
+            return prefix, rest.strip()
+    return None
+
+
+def is_bare_roll(text: str) -> bool:
+    stripped = str(text or "").strip().lower()
+    if not stripped:
+        return False
+    return stripped in {term.lower() for term in lexicon_terms("quick_roll_prefixes")}
+
+
+def parse_quick_roll(text: str) -> tuple[str, str] | None:
+    """Parse free-dice commands such as ``.r 1d20+2 Perception`` or ``roll 2d6``.
+
+    Returns ``(formula, label)`` when an argument follows a recognized roll
+    prefix, or ``None`` for bare ``roll`` or ordinary narrative text.
+    """
+    matched = _strip_command_prefix(
+        text,
+        lexicon_terms("quick_roll_prefixes"),
+        allow_colon=False,
+        allow_compact_ascii=True,
+    )
+    if matched is None:
+        return None
+    prefix, remainder = matched
+    if not remainder:
+        return None
+    parts = remainder.split(maxsplit=1)
+    formula = parts[0].strip()
+    label = parts[1].strip() if len(parts) > 1 else ""
+    if prefix.lower() == "r" and not _DICE_TOKEN_RE.match(formula):
+        return None
+    return formula, label
+
+
+def is_roll_request_list(text: str) -> bool:
+    normalized = re.sub(r"\s+", " ", str(text or "").strip().lower())
+    return normalized in {term.lower() for term in lexicon_terms("roll_list_commands")}
+
+
+def parse_roll_resolve(text: str) -> int | None:
+    """Return 1-based pending check index if ``text`` resolves a manual roll."""
+    matched = _strip_command_prefix(
+        text,
+        lexicon_terms("roll_resolve_prefixes"),
+        allow_colon=False,
+    )
+    if matched is None:
+        return None
+    _prefix, remainder = matched
+    if not remainder:
+        return 1
+    number = re.match(r"^#?(\d+)$", remainder.strip())
+    if not number:
+        return None
+    return max(1, int(number.group(1)))
+
+
+def parse_table_speech(text: str) -> tuple[str, str] | None:
+    """Parse in-character / out-of-character table speech commands.
+
+    Returns ``(mode, spoken_text)`` where ``mode`` is ``"in_character"`` or
+    ``"out_of_character"``, or ``None`` when not a speech command.
+    """
+    ooc = _strip_command_prefix(text, lexicon_terms("say_ooc_prefixes"), allow_colon=True)
+    if ooc is not None:
+        return "out_of_character", ooc[1]
+    ic = _strip_command_prefix(text, lexicon_terms("say_ic_prefixes"), allow_colon=True)
+    if ic is not None:
+        return "in_character", ic[1]
+    return None
+
+
+def is_attributes_view(text: str) -> bool:
+    normalized = re.sub(r"\s+", " ", str(text or "").strip().lower())
+    return normalized in {term.lower() for term in lexicon_terms("attributes_commands")}
+
+
+def parse_attribute_allocate(text: str) -> tuple[str, int] | None:
+    """Parse attribute point allocation such as ``add STR 2`` or Chinese equivalent."""
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    for prefix in sorted(lexicon_terms("allocate_prefixes"), key=len, reverse=True):
+        if not raw.lower().startswith(prefix.lower()):
+            continue
+        rest = raw[len(prefix):]
+        if prefix.isascii() and (not rest or not rest[0].isspace()):
+            continue
+        body = rest.strip()
+        match = re.match(r"^(\S+)\s+(\d+)$", body)
+        if match:
+            return match.group(1), int(match.group(2))
+    return None
+
+
+def parse_gm_command(text: str) -> str | None:
+    """Parse GM directive/resource commands such as ``gm <directive>``."""
+    matched = _strip_command_prefix(text, lexicon_terms("gm_command_prefixes"), allow_colon=True)
+    if matched is None:
+        return None
+    return matched[1]
+
+
+def is_rollback(text: str) -> bool:
+    normalized = re.sub(r"\s+", " ", str(text or "").strip().lower())
+    return normalized in {term.lower() for term in lexicon_terms("rollback_commands")}
+

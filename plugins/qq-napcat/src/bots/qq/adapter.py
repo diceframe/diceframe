@@ -11,11 +11,15 @@ from src.bots.bridge_core.client import DiceFrameClient
 from src.bots.bridge_core.commands import (
     advance_force,
     away_target_query,
+    hosting_target_query,
     is_advance,
     is_ai_character_create,
+    is_attributes_view,
     is_away,
+    is_bare_roll,
     is_character_create,
     is_help,
+    is_host_ai,
     is_invite,
     is_map,
     is_payment_list,
@@ -23,13 +27,23 @@ from src.bots.bridge_core.commands import (
     is_private_log,
     is_recap,
     is_return,
+    is_roll_request_list,
+    is_rollback,
+    is_stop_hosting,
     kp_question,
     luck_decision,
     luck_index,
+    parse_attribute_allocate,
+    parse_gm_command,
+    parse_quick_roll,
+    parse_roll_resolve,
+    parse_table_speech,
     payment_decision,
     payment_index,
 )
+from src.bots.bridge_core.errors import DiceFrameHTTPError
 from src.bots.bridge_core.language import bridge_is_english, bridge_language, bridge_text, infer_command_language
+from src.bots.onebot.codec import parse_inbound_event
 from src.bots.bridge_core.presenters import (
     background_lines,
     bind_success_text,
@@ -95,6 +109,18 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
     _is_map = staticmethod(is_map)
     _is_away = staticmethod(is_away)
     _is_return = staticmethod(is_return)
+    _is_host_ai = staticmethod(is_host_ai)
+    _is_stop_hosting = staticmethod(is_stop_hosting)
+    _hosting_target_query = staticmethod(hosting_target_query)
+    _is_bare_roll = staticmethod(is_bare_roll)
+    _parse_quick_roll = staticmethod(parse_quick_roll)
+    _is_roll_request_list = staticmethod(is_roll_request_list)
+    _parse_roll_resolve = staticmethod(parse_roll_resolve)
+    _parse_table_speech = staticmethod(parse_table_speech)
+    _is_attributes_view = staticmethod(is_attributes_view)
+    _parse_attribute_allocate = staticmethod(parse_attribute_allocate)
+    _parse_gm_command = staticmethod(parse_gm_command)
+    _is_rollback = staticmethod(is_rollback)
     _kp_question = staticmethod(kp_question)
     _away_target_query = staticmethod(away_target_query)
     _is_advance = staticmethod(is_advance)
@@ -152,33 +178,36 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
         self._web_sync_seen_luck: dict[str, set[str]] = {}
         self._web_sync_seen_payments: dict[str, set[str]] = {}
         self._web_sync_scene_images: dict[str, str] = {}
+        self._web_sync_seen_roll_requests: dict[str, set[str]] = {}
+        self._web_sync_speech_cursors: dict[str, str] = {}
+        self._web_sync_seen_speech_ids: dict[str, set[str]] = {}
         self._web_sync_run_ids: dict[str, str] = {}
         self._web_sync_failures: dict[str, int] = {}
         self._group_action_inflight: dict[str, bool] = {}
+        self._sync_coordinator: Any = None
 
     async def handle_payload(self, payload: dict[str, Any]) -> None:
-        if payload.get("post_type") == "meta_event" and payload.get("self_id"):
-            self.self_id = str(payload["self_id"])
+        event = parse_inbound_event(payload, fallback_self_id=self.self_id)
+        if event.self_id:
+            self.self_id = event.self_id
+        if event.kind == "meta":
             return
-        message_type = str(payload.get("message_type") or "")
-        if payload.get("post_type") != "message" or message_type not in {"group", "private"}:
+        message_type = event.detail_type
+        if event.kind != "message" or message_type not in {"group", "private"}:
             return
-        if str(payload.get("user_id") or "") == str(payload.get("self_id") or self.self_id):
+        if event.user_id and event.user_id == (event.self_id or self.self_id):
             return
-        message_id = str(payload.get("message_id") or "")
-        if not await self.store.remember_message(message_id):
+        if not await self.store.remember_message(event.message_id):
             return
-        segments = payload.get("message") if isinstance(payload.get("message"), list) else []
-        self_id = str(payload.get("self_id") or self.self_id)
-        if self_id:
-            self.self_id = self_id
-        if message_type == "group" and not self._mentions_self(segments, self_id):
+        segments = list(event.segments)
+        self_id = event.self_id or self.self_id
+        if message_type == "group" and not (event.mentioned_self or self._mentions_self(segments, self_id)):
             return
-        group_id = str(payload.get("group_id") or "")
-        platform_user_id = str(payload.get("user_id") or "")
+        group_id = event.group_id
+        platform_user_id = event.user_id
         if not await self._message_allowed(group_id, platform_user_id, message_type == "private"):
             return
-        text = self._text(segments).strip()
+        text = event.text.strip()
         extension = await self._apply_message_extensions(
             message_type=message_type,
             stream_id=platform_user_id if message_type == "private" else group_id,
@@ -349,15 +378,19 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
                 ),
             )
             return
-        if text.lower() in {"掷骰", "骰子", "roll"}:
-            await self._send_private_text(
-                platform_user_id,
-                bridge_text(
-                    language,
-                    "不需要手动确认掷骰。请在群里直接描述行动；全员提交后，或 GM 手动推进时，系统会判断检定并只掷一次。",
-                    "Manual roll confirmation is not required. Describe the action in the group; after every active player submits, or when the GM advances, the server adjudicates and rolls once.",
-                ),
-            )
+        if self._is_roll_request_list(text):
+            await self._send_roll_requests_private(platform_user_id, game_key, actor)
+            return
+        resolve_idx = self._parse_roll_resolve(text)
+        if resolve_idx is not None:
+            await self._resolve_roll_request_private(platform_user_id, game_key, actor, resolve_idx)
+            return
+        quick_roll = self._parse_quick_roll(text)
+        if quick_roll is not None:
+            await self._quick_roll_private(platform_user_id, game_key, actor, quick_roll[0], quick_roll[1])
+            return
+        if self._is_bare_roll(text):
+            await self._bare_roll_private(platform_user_id, game_key, actor)
             return
         luck = self._luck_decision(text)
         if luck is not None:
@@ -441,6 +474,8 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
                 result.get("players", []),
                 language,
             )
+            if self._sync_coordinator is not None:
+                self._sync_coordinator.notify_bindings_changed()
             link = await self._join_link(result["game_key"])
             if bridge_is_english(language):
                 await self._send_group_card(
@@ -502,8 +537,25 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
         if self._is_advance(text):
             await self._advance_group(group_id, platform_user_id, group, text)
             return
+        gm_directive = self._parse_gm_command(text)
+        if gm_directive is not None:
+            await self._gm_command_group(group_id, platform_user_id, group, gm_directive)
+            return
+        if self._is_rollback(text):
+            await self._rollback_group(group_id, platform_user_id, group)
+            return
+        if self._is_stop_hosting(text):
+            await self._set_hosting_group(group_id, platform_user_id, group, text, host=False)
+            return
+        if self._is_host_ai(text):
+            await self._set_hosting_group(group_id, platform_user_id, group, text, host=True)
+            return
         if self._is_away(text) or self._is_return(text):
             await self._set_away_group(group_id, platform_user_id, group, text, away=self._is_away(text))
+            return
+        if self._is_roll_request_list(text):
+            actor_or_gm = str((player or {}).get("user_id") or group.get("gm_uid") or "")
+            await self._send_roll_requests_group(group_id, group["game_key"], actor_or_gm)
             return
         if self._is_help(text):
             if bridge_is_english(language):
@@ -521,7 +573,10 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
                         "2. Act: @me I inspect the area",
                         "Table talk without acting: @me ask <question>",
                         "3. Checks are adjudicated and rolled automatically after everyone acts",
-                        "GM: @me advance",
+                        "GM: @me advance / rollback / gm <directive>",
+                        "AI hosting: @me host Name / @me unhost Name",
+                        "Free roll & checks: @me .r 1d20+2 / @me checks / @me rollcheck",
+                        "Table speech (no action): @me say ... / @me ooc ...",
                         "Step away: @me away; return: @me back",
                         "Status: @me status",
                         "Spend points: @me attributes; then @me add Attribute Amount",
@@ -542,8 +597,10 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
                     "看地图：@我 地图",
                     "2. 描述行动：@我 我观察四周",
                     "桌外问 KP（不耗行动）：@我 询问 <问题>",
+                    "桌边发言（不耗行动）：@我 说 <台词> / @我 场外 <内容>",
+                    "自由掷骰 / 待掷检定：@我 .r 1d20+2 / @我 待掷骰 / @我 投检定",
                     "3. 全员行动齐后，系统自动判断检定并掷骰",
-                    "GM 推进：@我 推进 / @我 下一轮",
+                    "GM：@我 推进 / @我 回滚 / @我 gm <指令> / @我 托管 角色名",
                     "临时离开：@我 暂离；回来：@我 回来",
                     "随时查看：@我 状态",
                     "加点：@我 加点 查看；@我 加 属性名 数值 消耗点数",
@@ -564,14 +621,26 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
         if question is not None:
             await self._ask_kp_group(group_id, game_key, actor, question)
             return
+        speech = self._parse_table_speech(text)
+        if speech is not None:
+            await self._say_group(group_id, game_key, actor, speech[1], mode=speech[0])
+            return
+        resolve_idx = self._parse_roll_resolve(text)
+        if resolve_idx is not None:
+            await self._resolve_roll_request_group(group_id, game_key, actor, resolve_idx)
+            return
+        quick_roll = self._parse_quick_roll(text)
+        if quick_roll is not None:
+            await self._quick_roll_group(group_id, game_key, actor, quick_roll[0], quick_roll[1])
+            return
         payment_decision = self._payment_decision(text)
 
-        if text.lower() in {"加点", "属性", "attributes", "stats"}:
+        if self._is_attributes_view(text):
             await self._send_attributes_card(group_id, game_key, actor)
             return
-        allocate_match = re.match(r"^(?:加\s*|add\s+)(\S+)\s+(\d+)\s*$", text, re.IGNORECASE)
-        if allocate_match:
-            await self._allocate_attribute(group_id, game_key, actor, allocate_match.group(1), int(allocate_match.group(2)))
+        allocation = self._parse_attribute_allocate(text)
+        if allocation is not None:
+            await self._allocate_attribute(group_id, game_key, actor, allocation[0], allocation[1])
             return
         if payment_decision is not None:
             await self._resolve_payment_group(group_id, platform_user_id, game_key, actor, payment_decision, text)
@@ -598,15 +667,8 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
         if luck is not None:
             await self._resolve_luck_group(group_id, game_key, actor, text, spend=luck)
             return
-        if text.lower() in {"掷骰", "骰子", "roll"}:
-            await self._send_group_text(
-                group_id,
-                bridge_text(
-                    language,
-                    "不需要手动确认掷骰：请直接描述行动。全员提交后，或 GM 手动推进时，系统会判断检定并只掷一次。",
-                    "Manual roll confirmation is not required. Describe your action; after every active player submits, or when the GM advances, the server adjudicates and rolls once.",
-                ),
-            )
+        if self._is_bare_roll(text):
+            await self._bare_roll_group(group_id, game_key, actor)
             return
         if not text:
             await self._send_group_text(group_id, bridge_text(language, "请在 @我 后描述行动，或发送“帮助”。", "Describe an action after mentioning me, or send “help”."))
@@ -712,7 +774,27 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
         if len(matches) != 1:
             await self._send_group_text(group_id, bridge_text(language, "没有找到唯一匹配的角色，请输入完整角色名。", "Could not find one unique character. Please enter the full character name."))
             return
-        if not await self.store.bind_player(group_id, platform_user_id, str(matches[0]["user_id"])):
+        user_id = str(matches[0].get("user_id") or "")
+        control = matches[0].get("control")
+        mode = str(control.get("mode") or "") if isinstance(control, dict) else ""
+        if mode in {"ai", "unclaimed"} and callable(getattr(self.api, "set_player_control", None)):
+            game_key = str(group.get("game_key") or "")
+            gm_uid = str(group.get("gm_uid") or "")
+            try:
+                await self.api.set_player_control(game_key, gm_uid, user_id, mode="human")
+            except DiceFrameHTTPError as exc:
+                if getattr(exc, "status", 0) == 409:
+                    await self._send_group_text(
+                        group_id,
+                        bridge_text(
+                            language,
+                            "正在推进剧情，请等本轮结束后再认领角色。",
+                            "The round is being processed; claim the character after it finishes.",
+                        ),
+                    )
+                    return
+                raise
+        if not await self.store.bind_player(group_id, platform_user_id, user_id):
             await self._send_group_text(group_id, bridge_text(language, "该角色已被其他群成员认领。", "That character has already been claimed by another member."))
             return
         await self._send_group_text(group_id, bridge_text(language, "已认领角色：{name}", "Character claimed: {name}", name=matches[0].get("character_name") or name))
@@ -860,7 +942,8 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
         advanced = bool(result.get("advanced"))
         narration = str(result.get("narration") or "").strip()
         quick_actions = result.get("quick_actions") if isinstance(result.get("quick_actions"), list) else []
-        pending = result.get("pending_payments") if isinstance(result.get("pending_payments"), list) else []
+        raw_pending = result.get("economy_proposals") if isinstance(result.get("economy_proposals"), list) else result.get("pending_payments")
+        pending = raw_pending if isinstance(raw_pending, list) else []
         checks = result.get("check_results") if isinstance(result.get("check_results"), list) else []
 
         if advanced:

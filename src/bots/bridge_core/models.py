@@ -24,3 +24,14 @@ class BridgeResult:
     replies: list[str] = field(default_factory=list)
     outputs: list[dict[str, Any]] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SseEvent:
+    """One parsed Server-Sent Event frame from DiceFrame."""
+
+    event: str = "message"
+    event_id: str = ""
+    data: dict[str, Any] | str = ""
+    raw_data: str = ""
+

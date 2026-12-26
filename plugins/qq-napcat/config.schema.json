@@ -5,33 +5,123 @@
     "enabled": {
       "type": "boolean",
       "title": "启用适配器",
-      "description": "关闭后插件保持空闲，不建立 NapCat 连接。",
+      "description": "关闭后插件保持空闲，不建立 OneBot（NapCat / SnowCatQQ / SnowLuma / Lagrange）连接。",
       "default": false,
       "ui": {"control": "switch", "order": 10},
-      "i18n": {"en": {"title": "Enable Adapter", "description": "When disabled, the plugin stays idle without connecting to NapCat."}}
+      "i18n": {"en": {"title": "Enable Adapter", "description": "When disabled, the plugin stays idle without connecting to your OneBot runtime."}}
+    },
+    "protocol": {
+      "type": "string",
+      "title": "OneBot 协议版本",
+      "description": "推荐使用「自动识别」：自动兼容 NapCat / Lagrange（OneBot v11）与 SnowCatQQ 雪猫 / SnowLuma（OneBot v12）。",
+      "enum": ["auto", "onebot11", "onebot12"],
+      "default": "auto",
+      "ui": {
+        "control": "select",
+        "group": "OneBot 连接",
+        "env": "NAPCAT_PROTOCOL",
+        "order": 12,
+        "enum_labels": {
+          "auto": {"zh-CN": "自动识别（推荐：兼容 v11 与 v12）", "en": "Auto-detect (Recommended: v11 & v12)"},
+          "onebot11": {"zh-CN": "OneBot v11（NapCat / Lagrange）", "en": "OneBot v11 (NapCat / Lagrange)"},
+          "onebot12": {"zh-CN": "OneBot v12（SnowCatQQ 雪猫 / SnowLuma）", "en": "OneBot v12 (SnowCatQQ / SnowLuma)"}
+        }
+      },
+      "i18n": {
+        "en": {
+          "title": "OneBot Protocol",
+          "description": "Auto-detect works with both OneBot v11 (NapCat / Lagrange) and OneBot v12 (SnowCatQQ / SnowLuma).",
+          "group": "OneBot Connection"
+        }
+      }
+    },
+    "connection_mode": {
+      "type": "string",
+      "title": "WebSocket 连接方式",
+      "description": "正向 WS：DiceFrame 主动连接协议端 WS 服务器（NapCat / SnowCatQQ 默认）；反向 WS：DiceFrame 本地监听端口，由协议端主动连入。",
+      "enum": ["forward_ws", "reverse_ws"],
+      "default": "forward_ws",
+      "ui": {
+        "control": "select",
+        "group": "OneBot 连接",
+        "env": "NAPCAT_CONNECTION_MODE",
+        "order": 15,
+        "enum_labels": {
+          "forward_ws": {"zh-CN": "正向 WebSocket（客户端，连向协议端）", "en": "Forward WebSocket (Client -> Runtime)"},
+          "reverse_ws": {"zh-CN": "反向 WebSocket（服务端，等待协议端连入）", "en": "Reverse WebSocket (Server <- Runtime)"}
+        }
+      },
+      "i18n": {
+        "en": {
+          "title": "WebSocket Mode",
+          "description": "Forward WS connects out to the OneBot WS server; Reverse WS listens locally for incoming OneBot WS clients.",
+          "group": "OneBot Connection"
+        }
+      }
     },
     "host": {
       "type": "string",
       "title": "主机地址",
-      "description": "NapCat「网络设置 → 网络配置 → WebSocket 服务器」的主机地址。",
+      "description": "正向 WS 填协议端 WS 服务器地址（本机填 127.0.0.1）；反向 WS 填 DiceFrame 监听网卡（本机 127.0.0.1，跨容器 0.0.0.0）。",
       "default": "127.0.0.1",
-      "ui": {"control": "text", "group": "NapCat 连接", "env": "NAPCAT_HOST", "order": 20},
-      "i18n": {"en": {"title": "Host Address", "description": "Host of NapCat's WebSocket Server (Network Settings → Network Configuration).", "group": "NapCat Connection"}}
+      "ui": {"control": "text", "group": "OneBot 连接", "env": "NAPCAT_HOST", "order": 20},
+      "i18n": {"en": {"title": "Host Address", "description": "Target host for Forward WS (e.g. 127.0.0.1), or listen host for Reverse WS.", "group": "OneBot Connection"}}
     },
     "port": {
       "type": "integer",
       "title": "端口",
-      "description": "NapCat「WebSocket 服务器」的监听端口。",
+      "description": "正向 WS 填协议端监听端口（默认 3001）；反向 WS 填 DiceFrame 本地监听端口。",
       "default": 3001,
-      "ui": {"control": "number", "group": "NapCat 连接", "env": "NAPCAT_PORT", "order": 30},
-      "i18n": {"en": {"title": "Port", "description": "Listening port of NapCat's WebSocket Server (default 3001).", "group": "NapCat Connection"}}
+      "ui": {"control": "number", "group": "OneBot 连接", "env": "NAPCAT_PORT", "order": 30},
+      "i18n": {"en": {"title": "Port", "description": "Server port for Forward WS (default 3001), or listen port for Reverse WS.", "group": "OneBot Connection"}}
+    },
+    "ws_url": {
+      "type": "string",
+      "title": "完整 WebSocket 地址（可选）",
+      "description": "正向 WS 如需自定义路径或 wss://（例如 ws://127.0.0.1:3001/onebot/v12），可直接填完整 URL；留空则自动使用 ws://<主机>:<端口>。",
+      "default": "",
+      "ui": {"control": "text", "group": "OneBot 连接", "env": "NAPCAT_WS_URL", "order": 32},
+      "i18n": {"en": {"title": "Full WebSocket URL (Optional)", "description": "Optional override for Forward WS (e.g. ws://127.0.0.1:3001/onebot/v12 or wss://...). Leave blank to use ws://<host>:<port>.", "group": "OneBot Connection"}}
+    },
+    "reverse_ws_path": {
+      "type": "string",
+      "title": "反向 WS 路径",
+      "description": "仅反向 WS 模式生效。默认 /onebot/ws（同时兼容 /、/onebot/v11/ws、/onebot/v12/ws）。",
+      "default": "/onebot/ws",
+      "ui": {"control": "text", "group": "OneBot 连接", "env": "NAPCAT_REVERSE_WS_PATH", "order": 35},
+      "i18n": {"en": {"title": "Reverse WS Path", "description": "Reverse WS endpoint path (default /onebot/ws; also accepts /, /onebot/v11/ws, /onebot/v12/ws).", "group": "OneBot Connection"}}
     },
     "token": {
       "type": "string",
       "title": "访问令牌",
-      "description": "与 NapCat 配置的 access_token 一致。",
-      "ui": {"control": "secret", "sensitive": true, "group": "NapCat 连接", "env": "NAPCAT_TOKEN", "order": 40},
-      "i18n": {"en": {"title": "Access Token", "description": "Must match the access_token configured in NapCat.", "group": "NapCat Connection"}}
+      "description": "与 NapCat / SnowCatQQ / SnowLuma 配置的 access_token 一致；反向 WS 同时支持 Bearer Header 与 ?access_token= 鉴权。",
+      "ui": {"control": "secret", "sensitive": true, "group": "OneBot 连接", "env": "NAPCAT_TOKEN", "order": 40},
+      "i18n": {"en": {"title": "Access Token", "description": "Shared access_token with NapCat / SnowCatQQ / SnowLuma (supports Bearer header and ?access_token= in Reverse WS).", "group": "OneBot Connection"}}
+    },
+    "sync_mode": {
+      "type": "string",
+      "title": "实时同步模式",
+      "description": "推荐使用「自动（SSE 优先 + 轮询兜底）」：网页叙事、待掷检定与桌边发言毫秒级推送，断线自动降级轮询。",
+      "enum": ["auto", "sse", "poll"],
+      "default": "auto",
+      "ui": {
+        "control": "select",
+        "group": "OneBot 连接",
+        "env": "NAPCAT_SYNC_MODE",
+        "order": 45,
+        "enum_labels": {
+          "auto": {"zh-CN": "自动（SSE 实时推送 + 轮询兜底）", "en": "Auto (Real-time SSE + Poll Fallback)"},
+          "sse": {"zh-CN": "仅 SSE 实时推送", "en": "Real-time SSE Only"},
+          "poll": {"zh-CN": "仅定时轮询（兼容模式）", "en": "Polling Only (Legacy)"}
+        }
+      },
+      "i18n": {
+        "en": {
+          "title": "Sync Mode",
+          "description": "Auto subscribes to live SSE streams for instant push and falls back to polling on disconnect.",
+          "group": "OneBot Connection"
+        }
+      }
     },
     "heartbeat_sec": {
       "type": "number",
@@ -39,8 +129,8 @@
       "description": "必须大于 0。",
       "default": 30,
       "exclusiveMinimum": 0,
-      "ui": {"control": "number", "group": "NapCat 连接", "env": "NAPCAT_HEARTBEAT_SEC", "order": 50},
-      "i18n": {"en": {"title": "Heartbeat Interval (sec)", "description": "Must be greater than 0.", "group": "NapCat Connection"}}
+      "ui": {"control": "number", "group": "OneBot 连接", "env": "NAPCAT_HEARTBEAT_SEC", "order": 50},
+      "i18n": {"en": {"title": "Heartbeat Interval (sec)", "description": "Must be greater than 0.", "group": "OneBot Connection"}}
     },
     "reconnect_delay_sec": {
       "type": "number",
@@ -48,8 +138,8 @@
       "description": "连接断开后的等待时间。",
       "default": 5,
       "exclusiveMinimum": 0,
-      "ui": {"control": "number", "group": "NapCat 连接", "env": "NAPCAT_RECONNECT_DELAY_SEC", "order": 60},
-      "i18n": {"en": {"title": "Reconnect Delay (sec)", "description": "Wait time before reconnecting after a disconnect.", "group": "NapCat Connection"}}
+      "ui": {"control": "number", "group": "OneBot 连接", "env": "NAPCAT_RECONNECT_DELAY_SEC", "order": 60},
+      "i18n": {"en": {"title": "Reconnect Delay (sec)", "description": "Wait time before reconnecting after a disconnect.", "group": "OneBot Connection"}}
     },
     "action_timeout_sec": {
       "type": "number",
@@ -57,16 +147,16 @@
       "description": "发送与查询动作的超时时间。",
       "default": 15,
       "exclusiveMinimum": 0,
-      "ui": {"control": "number", "group": "NapCat 连接", "env": "NAPCAT_ACTION_TIMEOUT_SEC", "order": 70},
-      "i18n": {"en": {"title": "Action Timeout (sec)", "description": "Timeout for sending messages and API queries.", "group": "NapCat Connection"}}
+      "ui": {"control": "number", "group": "OneBot 连接", "env": "NAPCAT_ACTION_TIMEOUT_SEC", "order": 70},
+      "i18n": {"en": {"title": "Action Timeout (sec)", "description": "Timeout for sending messages and API queries.", "group": "OneBot Connection"}}
     },
     "connection_id": {
       "type": "string",
       "title": "连接标识",
       "description": "多连接时的路由作用域，单实例留空即可。",
       "default": "",
-      "ui": {"control": "text", "group": "NapCat 连接", "env": "NAPCAT_CONNECTION_ID", "order": 75},
-      "i18n": {"en": {"title": "Connection ID", "description": "Routing scope when running multiple connections; leave blank for a single instance.", "group": "NapCat Connection"}}
+      "ui": {"control": "text", "group": "OneBot 连接", "env": "NAPCAT_CONNECTION_ID", "order": 75},
+      "i18n": {"en": {"title": "Connection ID", "description": "Routing scope when running multiple connections; leave blank for a single instance.", "group": "OneBot Connection"}}
     },
     "reply_delay_min_sec": {
       "type": "number",
@@ -89,7 +179,7 @@
     "command_dedup_window_sec": {
       "type": "number",
       "title": "重复命令忽略窗口（秒）",
-      "description": "同群/同人/同文本在窗口内只处理一次，防止 NapCat 重复事件刷屏。",
+      "description": "同群/同人/同文本在窗口内只处理一次，防止协议端重复事件刷屏。",
       "default": 6,
       "exclusiveMinimum": 0,
       "ui": {"control": "number", "group": "回复节流", "env": "NAPCAT_COMMAND_DEDUP_WINDOW_SEC", "order": 100},
@@ -221,10 +311,10 @@
       "type": "array",
       "items": {"type": "string"},
       "title": "可推进的账号 ID",
-      "description": "除绑定本局的 GM 外，允许这些账号在群聊里发送 @bot 推进 / @bot 下一轮。NapCat 下通常填写 QQ 号；每行一个，留空则仅 GM 可推进。",
+      "description": "除绑定本局的 GM 外，允许这些账号在群聊里执行推进、回滚、托管与 GM 指令。每行填写一个 QQ 号，留空则仅 GM 可操作。",
       "default": [],
       "ui": {"control": "string-list", "group": "GM 权限", "env": "NAPCAT_ADVANCE_ALLOWED_USERS", "order": 250},
-      "i18n": {"en": {"title": "Authorized Advance Users", "description": "Additional QQ IDs allowed to run '@bot advance' alongside the bound GM (one per line).", "group": "GM Permissions"}}
+      "i18n": {"en": {"title": "Authorized GM Accounts", "description": "Additional QQ IDs allowed to run advance / rollback / hosting / GM commands alongside the bound GM (one per line).", "group": "GM Permissions"}}
     }
   }
 }

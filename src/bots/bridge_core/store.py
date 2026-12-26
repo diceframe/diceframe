@@ -91,6 +91,21 @@ class JsonBridgeStore:
     async def update_roster(self, stream_id: str, roster: list[dict[str, Any]]) -> None:
         await self.update_group_roster(stream_id, roster)
 
+    def group_sync_cursor(self, stream_id: str) -> str:
+        group = self.groups.get(str(stream_id))
+        return str((group or {}).get("sse_cursor") or "")
+
+    async def set_group_sync_cursor(self, stream_id: str, cursor: str) -> None:
+        clean = str(cursor or "").strip()
+        async with self._lock:
+            group = self.groups.get(str(stream_id))
+            if not group:
+                return
+            if group.get("sse_cursor") == clean:
+                return
+            group["sse_cursor"] = clean
+            self._persist_locked()
+
     def player(self, stream_id: str, platform_user_id: str) -> dict[str, str] | None:
         return self.players.get(self.player_key(stream_id, platform_user_id))
 
