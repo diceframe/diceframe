@@ -6549,7 +6549,11 @@
       "pluginUpdateAction": "967c27cf8e7daf2f",
       "pluginUpdateAll": "b40ac595f0c6c8e7",
       "pluginUpdatesAvailableBanner": "85db3a6d4ffc1442",
-      "reasoningEffortCustomInvalid": "55b3008a6d1e9977"
+      "reasoningEffortCustomInvalid": "55b3008a6d1e9977",
+      "ruleSourceAll": "a3dc4615bf71a27e",
+      "ruleSourceBuiltin": "4ff2c202b4e5bdc5",
+      "ruleSourceCommunity": "a71c28b423e1a84a",
+      "ruleSourceCustomTag": "f0cab2483f66aa2e"
     },
     "de": {
       "creatorAddAllModules": "99d037c6411d3a67",
@@ -6569,7 +6573,11 @@
       "pluginUpdateAction": "967c27cf8e7daf2f",
       "pluginUpdateAll": "b40ac595f0c6c8e7",
       "pluginUpdatesAvailableBanner": "85db3a6d4ffc1442",
-      "reasoningEffortCustomInvalid": "55b3008a6d1e9977"
+      "reasoningEffortCustomInvalid": "55b3008a6d1e9977",
+      "ruleSourceAll": "a3dc4615bf71a27e",
+      "ruleSourceBuiltin": "4ff2c202b4e5bdc5",
+      "ruleSourceCommunity": "a71c28b423e1a84a",
+      "ruleSourceCustomTag": "f0cab2483f66aa2e"
     },
     "ru": {
       "creatorAddAllModules": "99d037c6411d3a67",
@@ -6589,7 +6597,11 @@
       "pluginUpdateAction": "967c27cf8e7daf2f",
       "pluginUpdateAll": "b40ac595f0c6c8e7",
       "pluginUpdatesAvailableBanner": "85db3a6d4ffc1442",
-      "reasoningEffortCustomInvalid": "55b3008a6d1e9977"
+      "reasoningEffortCustomInvalid": "55b3008a6d1e9977",
+      "ruleSourceAll": "a3dc4615bf71a27e",
+      "ruleSourceBuiltin": "4ff2c202b4e5bdc5",
+      "ruleSourceCommunity": "a71c28b423e1a84a",
+      "ruleSourceCustomTag": "f0cab2483f66aa2e"
     }
   }
 }

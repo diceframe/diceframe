@@ -6885,5 +6885,9 @@
   "pluginAlreadyUpToDate": "\"{name}\" is already up to date",
   "pluginStartFailed": "Failed to start \"{name}\". Check its configuration and try again.",
   "creatorAddAllModules": "Add all",
-  "creatorImportAll": "Import all"
+  "creatorImportAll": "Import all",
+  "ruleSourceAll": "All sources",
+  "ruleSourceBuiltin": "Built-in",
+  "ruleSourceCommunity": "Custom & Packs",
+  "ruleSourceCustomTag": "Custom"
 }

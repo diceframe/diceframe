@@ -52,14 +52,34 @@ function ensureCapability(manifest: Record<string, unknown>, cap: string): void 
   manifest.capabilities = caps
 }
 
-function uniquePath(basePrefix: string, slug: string, ext: string, existingPaths: ReadonlySet<string>): string {
-  let candidate = `${basePrefix}/${slug}${ext}`
+function uniqueSlugPath(
+  basePrefix: string,
+  slug: string,
+  ext: string,
+  existingPaths: ReadonlySet<string>,
+): { path: string; id: string } {
+  let id = slug
+  let path = `${basePrefix}/${id}${ext}`
   let counter = 2
-  while (existingPaths.has(candidate)) {
-    candidate = `${basePrefix}/${slug}-${counter}${ext}`
+  while (existingPaths.has(path)) {
+    id = `${slug}-${counter}`
+    path = `${basePrefix}/${id}${ext}`
     counter += 1
   }
-  return candidate
+  return { path, id }
+}
+
+function uniqueAdventureSlug(slug: string, existingPaths: ReadonlySet<string>): string {
+  let advSlug = slug
+  let counter = 2
+  while (
+    existingPaths.has(`adventures/${advSlug}/adventure.json`)
+    || existingPaths.has(`adventures/${advSlug}/manifest.json`)
+  ) {
+    advSlug = `${slug}-${counter}`
+    counter += 1
+  }
+  return advSlug
 }
 
 export function buildModuleInjection(
@@ -79,7 +99,7 @@ export function buildModuleInjection(
   if (kind === 'chapter') {
     const existingChapters = existingFiles.filter(f => f.path.startsWith('manuscript/') && f.path.endsWith('.md')).length
     const prefix = String(existingChapters + 1).padStart(2, '0')
-    openPath = uniquePath('manuscript', `${prefix}-${slug}`, '.md', existingSet)
+    openPath = uniqueSlugPath('manuscript', `${prefix}-${slug}`, '.md', existingSet).path
     out[openPath] = [
       `# ${title || 'New Chapter'}`,
       '',
@@ -90,7 +110,8 @@ export function buildModuleInjection(
       '',
     ].join('\n')
   } else if (kind === 'adventure') {
-    const root = `adventures/${slug}`
+    const advSlug = uniqueAdventureSlug(slug, existingSet)
+    const root = `adventures/${advSlug}`
     const advPath = `${root}/adventure.json`
     openPath = advPath
     const advPackages = Array.isArray(manifest.adventure_packages) ? manifest.adventure_packages.map(String) : []
@@ -98,7 +119,7 @@ export function buildModuleInjection(
     manifest.adventure_packages = advPackages
     out[`${root}/manifest.json`] = JSON.stringify({
       schema_version: 1,
-      adventure_id: `plugin:${slug}`,
+      adventure_id: `plugin:${advSlug}`,
       version: String(manifest.version || '0.1.0'),
       format: 'diceframe:adventure-graph-v2',
       world_policy: 'portable',
@@ -108,11 +129,11 @@ export function buildModuleInjection(
     out[advPath] = JSON.stringify({
       schema_version: 2,
       kind: 'adventure',
-      id: slug,
+      id: advSlug,
       format: 'diceframe:adventure-graph-v2',
-      source_ref: `creator:${slug}`,
+      source_ref: `creator:${advSlug}`,
       automation_level: 'guided',
-      name: title || slug,
+      name: title || advSlug,
       summary: '',
       chapters: [],
       objectives: [],
@@ -124,24 +145,26 @@ export function buildModuleInjection(
     }, null, 2)
     out['plugin.json'] = `${JSON.stringify(manifest, null, 2)}\n`
   } else if (kind === 'lorebook') {
-    openPath = uniquePath('content/lorebooks', slug, '.json', existingSet)
+    const u = uniqueSlugPath('content/lorebooks', slug, '.json', existingSet)
+    openPath = u.path
     ensureContributePattern(manifest, 'lorebooks', 'content/lorebooks/*.json')
     out[openPath] = JSON.stringify({
       schema_version: 3,
-      id: slug,
-      name: title || slug,
+      id: u.id,
+      name: title || u.id,
       description: '',
       entries: [
-        { id: `${slug}_1`, title: title || 'Entry 1', keywords: [slug], content: '' },
+        { id: `${u.id}_1`, title: title || 'Entry 1', keywords: [u.id], content: '' },
       ],
     }, null, 2)
     out['plugin.json'] = `${JSON.stringify(manifest, null, 2)}\n`
   } else if (kind === 'world') {
-    openPath = uniquePath('content/worlds', slug, '.json', existingSet)
+    const u = uniqueSlugPath('content/worlds', slug, '.json', existingSet)
+    openPath = u.path
     ensureContributePattern(manifest, 'worlds', 'content/worlds/*.json')
     out[openPath] = JSON.stringify({
-      world_id: slug,
-      name: title || slug,
+      world_id: u.id,
+      name: title || u.id,
       description: '',
       world_setting: '',
       opening_prompt: '',
@@ -149,13 +172,14 @@ export function buildModuleInjection(
     }, null, 2)
     out['plugin.json'] = `${JSON.stringify(manifest, null, 2)}\n`
   } else if (kind === 'npc') {
-    openPath = uniquePath('content/npcs', slug, '.json', existingSet)
+    const u = uniqueSlugPath('content/npcs', slug, '.json', existingSet)
+    openPath = u.path
     ensureContributePattern(manifest, 'npcs', 'content/npcs/*.json')
     out[openPath] = JSON.stringify({
       schema_version: 1,
       kind: 'npc',
-      id: slug,
-      name: title || slug,
+      id: u.id,
+      name: title || u.id,
       summary: '',
       personality: '',
       appearance: '',
@@ -163,26 +187,28 @@ export function buildModuleInjection(
     }, null, 2)
     out['plugin.json'] = `${JSON.stringify(manifest, null, 2)}\n`
   } else if (kind === 'item') {
-    openPath = uniquePath('content/items', slug, '.json', existingSet)
+    const u = uniqueSlugPath('content/items', slug, '.json', existingSet)
+    openPath = u.path
     ensureContributePattern(manifest, 'items', 'content/items/*.json')
     out[openPath] = JSON.stringify({
       schema_version: 1,
       kind: 'item',
-      id: slug,
-      name: title || slug,
+      id: u.id,
+      name: title || u.id,
       rarity: 'common',
       summary: '',
       effects: '',
     }, null, 2)
     out['plugin.json'] = `${JSON.stringify(manifest, null, 2)}\n`
   } else if (kind === 'spell') {
-    openPath = uniquePath('content/spells', slug, '.json', existingSet)
+    const u = uniqueSlugPath('content/spells', slug, '.json', existingSet)
+    openPath = u.path
     ensureContributePattern(manifest, 'spells', 'content/spells/*.json')
     out[openPath] = JSON.stringify({
       schema_version: 1,
       kind: 'spell',
-      id: slug,
-      name: title || slug,
+      id: u.id,
+      name: title || u.id,
       level: 1,
       school: 'evocation',
       casting_time: '1 action',
@@ -191,12 +217,13 @@ export function buildModuleInjection(
     }, null, 2)
     out['plugin.json'] = `${JSON.stringify(manifest, null, 2)}\n`
   } else if (kind === 'rule') {
-    openPath = uniquePath('content/rules', slug, '.json', existingSet)
+    const u = uniqueSlugPath('content/rules', slug, '.json', existingSet)
+    openPath = u.path
     ensureContributePattern(manifest, 'rules', 'content/rules/*.json')
     ensureCapability(manifest, 'content.rule')
     out[openPath] = JSON.stringify({
-      rule_id: slug,
-      rule_name: title || slug,
+      rule_id: u.id,
+      rule_name: title || u.id,
       description: '',
       dice_system: 'd20',
       attribute_points: 27,
@@ -223,8 +250,9 @@ export function buildModuleInjection(
     }, null, 2)
     out['plugin.json'] = `${JSON.stringify(manifest, null, 2)}\n`
   } else if (kind === 'tool') {
-    openPath = uniquePath('runtime', slug, '.py', existingSet)
-    ensureCapability(manifest, `tool.${slug.replace(/-/g, '_')}`)
+    const u = uniqueSlugPath('runtime', slug, '.py', existingSet)
+    openPath = u.path
+    ensureCapability(manifest, `tool.${u.id.replace(/-/g, '_')}`)
     out[openPath] = [
       '"""Companion tool script for this DiceFrame Creator project."""',
       '',
@@ -250,11 +278,43 @@ export function buildImportedLorebookInjection(
   const manifest = parseManifest(existingFiles.find(f => f.path === 'plugin.json')?.content)
   ensureContributePattern(manifest, 'lorebooks', 'content/lorebooks/*.json')
   const slug = creatorSlug(bookId || String(exportedDoc.name || 'lorebook'))
-  const openPath = uniquePath('content/lorebooks', slug, '.json', existingSet)
+  const u = uniqueSlugPath('content/lorebooks', slug, '.json', existingSet)
+  const doc = { ...exportedDoc, id: u.id }
   return {
-    openPath,
+    openPath: u.path,
     files: {
-      [openPath]: `${JSON.stringify(exportedDoc, null, 2)}\n`,
+      [u.path]: `${JSON.stringify(doc, null, 2)}\n`,
+      'plugin.json': `${JSON.stringify(manifest, null, 2)}\n`,
+    },
+  }
+}
+
+export function buildImportedCharacterInjection(
+  card: CharacterCard,
+  existingFiles: ReadonlyArray<{ path: string; content: string }>,
+): ModuleInjectionResult {
+  const existingSet = new Set(existingFiles.map(f => f.path))
+  const manifest = parseManifest(existingFiles.find(f => f.path === 'plugin.json')?.content)
+  ensureContributePattern(manifest, 'character_templates', 'content/characters/*.json')
+  const name = String(card.character_name || card.name || card.id || 'character')
+  const slug = creatorSlug(name)
+  const u = uniqueSlugPath('content/characters', slug, '.json', existingSet)
+  return {
+    openPath: u.path,
+    files: {
+      [u.path]: `${JSON.stringify({
+        schema_version: 1,
+        kind: 'character_template',
+        id: u.id,
+        name,
+        race: card.race || '',
+        class: card.class || '',
+        level: card.level || 1,
+        summary: card.background || '',
+        attributes: card.attributes || {},
+        skills: card.skills || [],
+        portrait: card.portrait || undefined,
+      }, null, 2)}\n`,
       'plugin.json': `${JSON.stringify(manifest, null, 2)}\n`,
     },
   }
@@ -309,35 +369,4 @@ export function buildBatchImportInjection(
     if (!openPath) openPath = inj.openPath
   }
   return { files, openPath }
-}
-
-export function buildImportedCharacterInjection(
-  card: CharacterCard,
-  existingFiles: ReadonlyArray<{ path: string; content: string }>,
-): ModuleInjectionResult {
-  const existingSet = new Set(existingFiles.map(f => f.path))
-  const manifest = parseManifest(existingFiles.find(f => f.path === 'plugin.json')?.content)
-  ensureContributePattern(manifest, 'character_templates', 'content/characters/*.json')
-  const name = String(card.character_name || card.name || card.id || 'character')
-  const slug = creatorSlug(name)
-  const openPath = uniquePath('content/characters', slug, '.json', existingSet)
-  return {
-    openPath,
-    files: {
-      [openPath]: `${JSON.stringify({
-        schema_version: 1,
-        kind: 'character_template',
-        id: slug,
-        name,
-        race: card.race || '',
-        class: card.class || '',
-        level: card.level || 1,
-        summary: card.background || '',
-        attributes: card.attributes || {},
-        skills: card.skills || [],
-        portrait: card.portrait || undefined,
-      }, null, 2)}\n`,
-      'plugin.json': `${JSON.stringify(manifest, null, 2)}\n`,
-    },
-  }
 }

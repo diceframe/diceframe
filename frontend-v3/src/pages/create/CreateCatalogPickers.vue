@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import { AlertTriangle, BookOpen, Check, Compass, Dices, Search } from 'lucide-vue-next'
 import DfSectionLink from '@/components/ui/DfSectionLink.vue'
+import DfSegmented from '@/components/ui/DfSegmented.vue'
 import CreateLorebookPicker, { type LorebookPolicy } from './CreateLorebookPicker.vue'
+import { countRuleSources, matchesRuleSource, type RuleSourceFilter } from './ruleFilter'
 import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { classifyRuleExperience, type RulePlaystyle } from '@/features/create/onboardingCatalog'
 import { useAppLocale } from '@/lib/i18n'
@@ -37,6 +39,7 @@ const { locale, t } = useAppLocale()
 const { resolveCoverUrl } = useThemeState()
 
 const query = ref('')
+const sourceFilter = ref<RuleSourceFilter>('all')
 const styleFilter = ref<'all' | RulePlaystyle>('all')
 
 const filteredWorlds = computed(() => {
@@ -52,6 +55,15 @@ const ruleMetaMap = computed(() => {
   return map
 })
 
+const ruleSourceOptions = computed(() => {
+  const counts = countRuleSources(props.rules || [])
+  return [
+    { id: 'all', label: `${t('ruleSourceAll')} (${counts.all})` },
+    { id: 'builtin', label: `${t('ruleSourceBuiltin')} (${counts.builtin})` },
+    { id: 'community', label: `${t('ruleSourceCommunity')} (${counts.community})` },
+  ]
+})
+
 const selectedRuleMeta = computed(() =>
   props.selectedRuleId ? ruleMetaMap.value.get(props.selectedRuleId) || null : null,
 )
@@ -60,15 +72,25 @@ const filteredRules = computed(() => {
   const list = props.rules || []
   const q = query.value.trim().toLowerCase()
   return list.filter((r) => {
+    if (!matchesRuleSource(r, sourceFilter.value)) return false
     if (styleFilter.value !== 'all' && ruleMetaMap.value.get(r.rule_id)?.playstyle !== styleFilter.value) {
       return false
     }
     if (!q) return true
     const title = resolveRuleTitle(r as unknown as Record<string, unknown>, locale.value, r.rule_id)
     const desc = resolveRuleDescription(r as unknown as Record<string, unknown>, locale.value)
-    return `${title} ${desc} ${r.rule_id}`.toLowerCase().includes(q)
+    return `${title} ${desc} ${r.rule_id} ${r.plugin_name || ''}`.toLowerCase().includes(q)
   })
 })
+
+function ruleSourceBadge(rule: RuleSummary): string {
+  const packName = String(rule.plugin_name || '').trim()
+  if (packName) return packName
+  const pluginId = String(rule.plugin_id || '').trim()
+  if (pluginId) return pluginId
+  if (rule.custom) return t('ruleSourceCustomTag')
+  return ''
+}
 
 function tierBadgeClass(tier: string): string {
   if (tier === 'tactical') return 'bg-rose-500/25 border-rose-300/40 text-rose-200'
@@ -127,24 +149,35 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
       <span>{{ t('ruleset') }}</span>
       <span v-if="totalCount" class="text-[11px] font-mono text-[var(--text-muted)]">({{ totalCount }})</span>
     </DfSectionLink>
-    <div class="flex flex-wrap items-center gap-1.5">
-      <button
-        v-for="tab in ([
-          { id: 'all' as const, label: t('ruleFilterAll') },
-          { id: 'story' as const, label: t('ruleStyleStory') },
-          { id: 'combat' as const, label: t('ruleStyleCombat') },
-          { id: 'investigation' as const, label: t('ruleStyleInvestigation') },
-        ])"
-        :key="tab.id"
-        type="button"
-        class="h-7 px-2.5 rounded-full border text-[11px] font-medium transition-colors cursor-pointer"
-        :class="styleFilter === tab.id
-          ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
-          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
-        @click="styleFilter = tab.id"
-      >
-        {{ tab.label }}
-      </button>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <DfSegmented
+        :model-value="sourceFilter"
+        :options="ruleSourceOptions"
+        size="sm"
+        :aria-label="t('ruleSourceAll')"
+        @update:model-value="sourceFilter = $event as RuleSourceFilter"
+      />
+      <span class="hidden sm:inline-block h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+      <div class="inline-flex flex-wrap items-center gap-1.5">
+        <button
+          v-for="tab in ([
+            { id: 'all' as const, label: t('ruleFilterAll') },
+            { id: 'story' as const, label: t('ruleStyleStory') },
+            { id: 'combat' as const, label: t('ruleStyleCombat') },
+            { id: 'investigation' as const, label: t('ruleStyleInvestigation') },
+          ])"
+          :key="tab.id"
+          type="button"
+          :aria-pressed="styleFilter === tab.id"
+          class="h-7 px-2.5 rounded-full border text-[11px] font-medium transition-colors cursor-pointer"
+          :class="styleFilter === tab.id
+            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
+          @click="styleFilter = tab.id"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
     </div>
 
     <div v-if="showSearch" class="relative max-w-xs">
@@ -184,11 +217,17 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
           <span class="px-1.5 py-0.5 rounded-full bg-black/50 border border-white/15 text-[9.5px] text-slate-200">
             {{ t(ruleMetaMap.get(rule.rule_id)!.playstyleLabelKey) }}
           </span>
+          <span
+            v-if="ruleSourceBadge(rule)"
+            class="px-1.5 py-0.5 rounded-full bg-sky-500/25 border border-sky-300/40 text-[9.5px] text-sky-100 truncate max-w-[140px]"
+          >
+            {{ ruleSourceBadge(rule) }}
+          </span>
         </div>
         <p class="relative z-10 text-[11px] text-slate-300/85 line-clamp-2 mt-1.5">{{ resolveRuleDescription(rule as unknown as Record<string, unknown>, locale) || rule.rule_id }}</p>
       </button>
     </div>
-    <p v-else-if="query || styleFilter !== 'all'" class="text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
+    <p v-else-if="query || styleFilter !== 'all' || sourceFilter !== 'all'" class="text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
 
     <div
       v-if="selectedRuleMeta"

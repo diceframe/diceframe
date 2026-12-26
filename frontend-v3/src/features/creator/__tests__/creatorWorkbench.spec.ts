@@ -88,6 +88,15 @@ describe('features/creator unified workbench engines', () => {
       'content/characters/elena-2.json',
       'plugin.json',
     ]))
+    expect(JSON.parse(batchImport.files['content/characters/elena.json']!).id).toBe('elena')
+    expect(JSON.parse(batchImport.files['content/characters/elena-2.json']!).id).toBe('elena-2')
+
+    const advFirst = buildBatchModuleInjection([{ kind: 'adventure', title: 'adventure' }], existing, 'en')
+    const afterFirst = [...existing.filter(f => f.path !== 'plugin.json'), ...Object.entries(advFirst.files).map(([path, content]) => ({ path, content }))]
+    const advSecond = buildBatchModuleInjection([{ kind: 'adventure', title: 'adventure' }], afterFirst, 'en')
+    expect(advFirst.openPath).toBe('adventures/adventure/adventure.json')
+    expect(advSecond.openPath).toBe('adventures/adventure-2/adventure.json')
+    expect(JSON.parse(advSecond.files['adventures/adventure-2/adventure.json']!).id).toBe('adventure-2')
   })
 
   it('computes layered scene flow layout and flags unreachable scenes', () => {

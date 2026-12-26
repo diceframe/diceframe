@@ -6885,5 +6885,9 @@
   "pluginAlreadyUpToDate": "「{name}」はすでに最新です",
   "pluginStartFailed": "「{name}」の起動に失敗しました。設定を確認して再試行してください。",
   "creatorAddAllModules": "すべて追加",
-  "creatorImportAll": "すべてインポート"
+  "creatorImportAll": "すべてインポート",
+  "ruleSourceAll": "すべてのソース",
+  "ruleSourceBuiltin": "内蔵ルール",
+  "ruleSourceCommunity": "自作・パック",
+  "ruleSourceCustomTag": "自作"
 }

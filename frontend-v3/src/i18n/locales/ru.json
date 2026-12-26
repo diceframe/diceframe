@@ -6885,5 +6885,9 @@
   "pluginAlreadyUpToDate": "«{name}» уже обновлён до последней версии",
   "pluginStartFailed": "Не удалось запустить «{name}». Проверьте настройки и попробуйте снова.",
   "creatorAddAllModules": "Добавить все",
-  "creatorImportAll": "Импортировать все"
+  "creatorImportAll": "Импортировать все",
+  "ruleSourceAll": "Все источники",
+  "ruleSourceBuiltin": "Встроенные",
+  "ruleSourceCommunity": "Свои и паки",
+  "ruleSourceCustomTag": "Свои"
 }

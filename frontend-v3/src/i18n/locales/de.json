@@ -6885,5 +6885,9 @@
   "pluginAlreadyUpToDate": "„{name}“ ist bereits auf dem neuesten Stand",
   "pluginStartFailed": "„{name}“ konnte nicht gestartet werden. Prüfe die Konfiguration und versuche es erneut.",
   "creatorAddAllModules": "Alle hinzufügen",
-  "creatorImportAll": "Alle importieren"
+  "creatorImportAll": "Alle importieren",
+  "ruleSourceAll": "Alle Quellen",
+  "ruleSourceBuiltin": "Integriert",
+  "ruleSourceCommunity": "Eigene & Pakete",
+  "ruleSourceCustomTag": "Eigene"
 }

@@ -6885,5 +6885,9 @@
   "pluginAlreadyUpToDate": "「{name}」已是最新版本",
   "pluginStartFailed": "「{name}」启动失败，请检查配置后重试",
   "creatorAddAllModules": "全部添加",
-  "creatorImportAll": "全部导入"
+  "creatorImportAll": "全部导入",
+  "ruleSourceAll": "全部来源",
+  "ruleSourceBuiltin": "内置规则",
+  "ruleSourceCommunity": "玩家 / 模组",
+  "ruleSourceCustomTag": "玩家创建"
 }

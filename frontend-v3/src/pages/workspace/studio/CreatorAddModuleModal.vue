@@ -39,6 +39,7 @@ const loadingLocal = ref(false)
 const importingId = ref('')
 const localBooks = ref<LorebookCard[]>([])
 const localCards = ref<CharacterCard[]>([])
+let modalSession = 0
 
 const moduleOptions: Array<{ kind: AddableModuleKind; icon: unknown; labelKey: string; descKey: string }> = [
   { kind: 'chapter', icon: FileText, labelKey: 'creatorQuickAddChapter', descKey: 'creatorQuickAddChapterDesc' },
@@ -54,21 +55,32 @@ const moduleOptions: Array<{ kind: AddableModuleKind; icon: unknown; labelKey: s
 
 const totalImportable = computed(() => localBooks.value.length + localCards.value.length)
 
+function isActiveSession(session: number): boolean {
+  return props.open && session === modalSession
+}
+
 async function loadImportableAssets() {
+  const session = modalSession
   loadingLocal.value = true
   try {
     const [bRes, cRes] = await Promise.allSettled([lorebookApi.books(undefined, true), charactersApi.listCards()])
+    if (!isActiveSession(session)) return
     if (bRes.status === 'fulfilled') localBooks.value = bRes.value.books || bRes.value.lorebooks || []
     if (cRes.status === 'fulfilled') localCards.value = cRes.value.cards || []
   } finally {
-    loadingLocal.value = false
+    if (session === modalSession) loadingLocal.value = false
   }
 }
 
 watch(() => props.open, (isOpen) => {
+  modalSession += 1
   if (isOpen) {
     title.value = ''
+    importingId.value = ''
     if (tab.value === 'import') void loadImportableAssets()
+  } else {
+    importingId.value = ''
+    loadingLocal.value = false
   }
 })
 
@@ -79,11 +91,13 @@ watch(tab, (next) => {
 })
 
 function submitNew() {
+  if (props.busy) return
   const cleanTitle = title.value.trim() || selectedKind.value
   emit('add-module', selectedKind.value, cleanTitle)
 }
 
 function submitAllModules() {
+  if (props.busy) return
   const prefix = title.value.trim()
   emit(
     'add-all-modules',
@@ -100,59 +114,73 @@ async function fetchLorebookDoc(book: LorebookCard): Promise<{ bookId: string; d
   return { bookId: book.id, doc: JSON.parse(raw) as Record<string, unknown> }
 }
 
+function reportFailedExports(failures: PromiseRejectedResult[]) {
+  if (!failures.length) return
+  const first = errorMessage(failures[0]!.reason)
+  toast.error(failures.length > 1 ? `${first} (+${failures.length - 1})` : first)
+}
+
 async function handleImportLorebook(book: LorebookCard) {
+  if (props.busy || importingId.value) return
+  const session = modalSession
   importingId.value = `book:${book.id}`
   try {
     const { doc } = await fetchLorebookDoc(book)
+    if (!isActiveSession(session)) return
     emit('import-lorebook', book.id, doc)
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (isActiveSession(session)) toast.error(errorMessage(err))
   } finally {
-    importingId.value = ''
+    if (session === modalSession) importingId.value = ''
   }
 }
 
 async function handleImportAllLorebooks() {
-  if (!localBooks.value.length || importingId.value) return
+  if (props.busy || !localBooks.value.length || importingId.value) return
+  const session = modalSession
   importingId.value = '__all_books__'
   try {
     const settled = await Promise.allSettled(localBooks.value.map(fetchLorebookDoc))
+    if (!isActiveSession(session)) return
     const ok = settled
       .filter((r): r is PromiseFulfilledResult<{ bookId: string; doc: Record<string, unknown> }> => r.status === 'fulfilled')
       .map(r => r.value)
-    const failed = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected')
-    if (failed) toast.error(errorMessage(failed.reason))
+    const failures = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+    reportFailedExports(failures)
     if (ok.length) emit('import-batch', { lorebooks: ok })
   } finally {
-    importingId.value = ''
+    if (session === modalSession) importingId.value = ''
   }
 }
 
 function handleImportCard(card: CharacterCard) {
+  if (props.busy || importingId.value) return
   emit('import-character', card)
 }
 
 function handleImportAllCards() {
-  if (!localCards.value.length || importingId.value) return
+  if (props.busy || !localCards.value.length || importingId.value) return
   emit('import-batch', { characters: [...localCards.value] })
 }
 
 async function handleImportAllAssets() {
-  if (!totalImportable.value || importingId.value) return
+  if (props.busy || !totalImportable.value || importingId.value) return
+  const session = modalSession
   importingId.value = '__all_assets__'
   try {
     const settled = await Promise.allSettled(localBooks.value.map(fetchLorebookDoc))
+    if (!isActiveSession(session)) return
     const lorebooks = settled
       .filter((r): r is PromiseFulfilledResult<{ bookId: string; doc: Record<string, unknown> }> => r.status === 'fulfilled')
       .map(r => r.value)
-    const failed = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected')
-    if (failed) toast.error(errorMessage(failed.reason))
+    const failures = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+    reportFailedExports(failures)
     const characters = [...localCards.value]
     if (lorebooks.length || characters.length) {
       emit('import-batch', { lorebooks, characters })
     }
   } finally {
-    importingId.value = ''
+    if (session === modalSession) importingId.value = ''
   }
 }
 </script>
@@ -298,7 +326,7 @@ async function handleImportAllAssets() {
         <DfButton size="sm" variant="outline" :disabled="busy" @click="submitAllModules">
           {{ t('creatorAddAllModules') }}
         </DfButton>
-        <DfButton size="sm" variant="primary" :loading="busy" @click="submitNew">
+        <DfButton size="sm" variant="primary" :loading="busy" :disabled="busy" @click="submitNew">
           {{ t('creatorAddModuleConfirm') }}
         </DfButton>
       </template>
@@ -307,7 +335,7 @@ async function handleImportAllAssets() {
         size="sm"
         variant="primary"
         :loading="importingId === '__all_assets__' || busy"
-        :disabled="Boolean(importingId && importingId !== '__all_assets__')"
+        :disabled="Boolean(importingId && importingId !== '__all_assets__') || busy"
         @click="handleImportAllAssets"
       >
         {{ t('creatorImportAll') }} ({{ totalImportable }})
