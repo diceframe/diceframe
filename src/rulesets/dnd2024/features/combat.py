@@ -24,6 +24,7 @@ from .kinds import KIND_HANDLERS
 from .models import (
     ACTIVE_LONG_EFFECT_REQUIREMENT,
     ATTACK_ACTION_REQUIREMENT,
+    FIELD_ONLY_REQUIREMENT,
     ClassFeatureDefinition,
     CombatCapabilityView,
     Dnd2024ClassFeatureCatalog,
@@ -43,6 +44,10 @@ _SPECIES_ACTIVE_EFFECT_KINDS = frozenset({
 })
 #: 替换一次 Attack action 攻击的物种效果（吐息武器）。
 _SPECIES_ATTACK_REPLACE_EFFECT_KINDS = frozenset({"breath_weapon"})
+#: 物种效果 kind -> ``trigger: "activity"`` 对应的能力动作 kind（脱战 10 分钟造物）。
+_SPECIES_ACTIVITY_ACTION_KINDS: dict[str, str] = {
+    "clockwork_device": "clockwork_device_create",
+}
 #: Active kinds that create a timed long effect and can therefore be ended
 #: early through an ``end_long_effect`` capability.
 _SPECIES_TIMED_EFFECT_KINDS = frozenset({
@@ -107,65 +112,90 @@ def species_capability_projection(
             continue
         minimum_levels[rule_id] = int(rule.get("minimum_level", 1) or 1)
         trigger = str(rule.get("trigger") or "")
-        if trigger not in {"bonus_action", "attack_replace"}:
+        if trigger not in {"bonus_action", "attack_replace", "activity"}:
             continue
-        active_kinds = (
-            _SPECIES_ATTACK_REPLACE_EFFECT_KINDS
-            if trigger == "attack_replace"
-            else _SPECIES_ACTIVE_EFFECT_KINDS
-        )
-        kinds: list[str] = []
         effects = rule.get("effects")
-        for effect in effects if isinstance(effects, list) else ():
-            if not isinstance(effect, Mapping):
-                continue
-            kind = str(effect.get("kind") or "")
-            if kind in active_kinds and kind not in kinds:
-                kinds.append(kind)
-        if not kinds:
-            continue
         uses = rule.get("uses")
         resource_id = (
             str(uses.get("resource_id") or "") if isinstance(uses, Mapping) else ""
         )
         resource_costs = (ResourceCost(resource_id, 1),) if resource_id else ()
-        if trigger == "attack_replace":
+        if trigger == "activity":
+            activity_kinds: list[str] = []
+            for effect in effects if isinstance(effects, list) else ():
+                if not isinstance(effect, Mapping):
+                    continue
+                mapped = _SPECIES_ACTIVITY_ACTION_KINDS.get(
+                    str(effect.get("kind") or ""),
+                )
+                if mapped and mapped not in activity_kinds:
+                    activity_kinds.append(mapped)
+            if not activity_kinds:
+                continue
             capabilities: list[FeatureCapability] = [FeatureCapability(
                 id=rule_id,
                 feature_id=source_ref,
-                cost=CapabilityCost(resources=resource_costs),
+                cost=CapabilityCost(),
                 requires_hostile_target=False,
-                actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+                actions=tuple(CapabilityAction(kind=kind) for kind in activity_kinds),
                 effect_source="species",
                 target_kind="none",
-                payload_kind="shape",
-                payload_field="shape",
-                requires=(ATTACK_ACTION_REQUIREMENT,),
+                payload_kind="device_function",
+                payload_field="device_function",
+                requires=(FIELD_ONLY_REQUIREMENT,),
             )]
         else:
-            capabilities = [FeatureCapability(
-                id=rule_id,
-                feature_id=source_ref,
-                cost=CapabilityCost(slot="bonus_action", resources=resource_costs),
-                requires_hostile_target=False,
-                actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
-                effect_source="species",
-                target_kind="teleport" if "teleport" in kinds else "none",
-                origin_limit_ft=(
-                    SPECIES_TELEPORT_RANGE_FT if "teleport" in kinds else 0
-                ),
-            )]
-            if any(kind in _SPECIES_TIMED_EFFECT_KINDS for kind in kinds):
-                capabilities.append(FeatureCapability(
-                    id=f"{rule_id}_end",
+            active_kinds = (
+                _SPECIES_ATTACK_REPLACE_EFFECT_KINDS
+                if trigger == "attack_replace"
+                else _SPECIES_ACTIVE_EFFECT_KINDS
+            )
+            kinds: list[str] = []
+            for effect in effects if isinstance(effects, list) else ():
+                if not isinstance(effect, Mapping):
+                    continue
+                kind = str(effect.get("kind") or "")
+                if kind in active_kinds and kind not in kinds:
+                    kinds.append(kind)
+            if not kinds:
+                continue
+            if trigger == "attack_replace":
+                capabilities = [FeatureCapability(
+                    id=rule_id,
                     feature_id=source_ref,
-                    cost=CapabilityCost(),
+                    cost=CapabilityCost(resources=resource_costs),
                     requires_hostile_target=False,
-                    actions=(CapabilityAction(
-                        kind="end_long_effect", effect_id=source_ref,
-                    ),),
-                    requires=(ACTIVE_LONG_EFFECT_REQUIREMENT + source_ref,),
-                ))
+                    actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+                    effect_source="species",
+                    target_kind="none",
+                    payload_kind="shape",
+                    payload_field="shape",
+                    requires=(ATTACK_ACTION_REQUIREMENT,),
+                )]
+            else:
+                capabilities = [FeatureCapability(
+                    id=rule_id,
+                    feature_id=source_ref,
+                    cost=CapabilityCost(slot="bonus_action", resources=resource_costs),
+                    requires_hostile_target=False,
+                    actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+                    effect_source="species",
+                    target_kind="teleport" if "teleport" in kinds else "none",
+                    origin_limit_ft=(
+                        SPECIES_TELEPORT_RANGE_FT if "teleport" in kinds else 0
+                    ),
+                )]
+                if any(kind in _SPECIES_TIMED_EFFECT_KINDS for kind in kinds):
+                    capabilities.append(FeatureCapability(
+                        id=f"{rule_id}_end",
+                        feature_id=source_ref,
+                        cost=CapabilityCost(),
+                        requires_hostile_target=False,
+                        actions=(CapabilityAction(
+                            kind="end_long_effect", effect_id=source_ref,
+                        ),),
+                        requires=(ACTIVE_LONG_EFFECT_REQUIREMENT + source_ref,),
+                    ))
         trait_id = str(rule.get("trait_id") or "")
         label = _species_rule_label(trait_labels, rule_id, trait_id)
         labels[rule_id] = label
@@ -286,6 +316,10 @@ class CombatContext:
     spell_slots: Mapping[str, Any] = field(default_factory=dict)
     spell_slot_maxima: Mapping[str, Any] = field(default_factory=dict)
     active_effects: frozenset[str] = frozenset()
+    # Out-of-combat field calls carry this marker in their pseudo economy so
+    # field-only activities (10-minute creations) may be offered there and
+    # blocked in combat without a second projection.
+    field_mode: bool = False
 
     @classmethod
     def from_economy(
@@ -330,6 +364,7 @@ class CombatContext:
             spell_slots=slots if isinstance(slots, Mapping) else {},
             spell_slot_maxima=maxima if isinstance(maxima, Mapping) else {},
             active_effects=active_effects,
+            field_mode=bool(source.get("field_mode")),
         )
 
     def remaining(self, action: str) -> int:
@@ -488,6 +523,10 @@ def _blocked_reason(
         if prerequisite == ATTACK_ACTION_REQUIREMENT:
             if not context.attack_action_available:
                 return "the Attack action is no longer available"
+            continue
+        if prerequisite == FIELD_ONLY_REQUIREMENT:
+            if not context.field_mode:
+                return "this activity requires out-of-combat time"
             continue
         if prerequisite.startswith(ACTIVE_LONG_EFFECT_REQUIREMENT):
             effect_id = prerequisite.removeprefix(ACTIVE_LONG_EFFECT_REQUIREMENT)

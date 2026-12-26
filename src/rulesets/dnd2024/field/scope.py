@@ -65,6 +65,11 @@ HOSTILE_SPELL_MODES = frozenset({
 #: is either field, hostile, or explicitly listed as unsupported.
 FIELD_CAPABILITY_KINDS = frozenset({
     "bardic_grant",
+    # Rock Gnome clockwork device: creation is a 10-minute activity, and the
+    # touch activation / dismantle rows are field-safe as well.
+    "clockwork_device_activate",
+    "clockwork_device_create",
+    "clockwork_device_dismantle",
     "divine_sense",
     "font_create_slot",
     "font_slot_to_points",

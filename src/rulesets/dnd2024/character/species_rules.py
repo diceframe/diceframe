@@ -26,6 +26,7 @@ from typing import Any, TypeGuard
 
 from src.rulesets.bundle import LoadedRulesetBundle
 
+from .clockwork import clockwork_device_problem
 from .primitives import ABILITY_IDS, DAMAGE_TYPES, proficiency_bonus, ref_id
 
 __all__ = [
@@ -93,6 +94,7 @@ SPECIES_TRAIT_TRIGGERS = frozenset({
     "on_reduced_to_0",
     "on_long_rest",
     "d20_test",
+    "activity",
 })
 
 TRAIT_RULE_FIELDS = frozenset({
@@ -171,6 +173,10 @@ EFFECT_FIELDS: dict[str, frozenset[str]] = {
     "rest_awareness": frozenset(),
     "magic_sleep_immunity": frozenset(),
     "tremorsense": frozenset({"range_ft", "minutes"}),
+    "clockwork_device": frozenset({
+        "minutes", "lifetime_minutes", "max_devices", "size",
+        "armor_class", "hit_points",
+    }),
     "creature_space_passage": frozenset(),
     "creature_obscurement": frozenset(),
 }
@@ -454,6 +460,10 @@ def _validate_effect(
             raise _error(species_id, f"{label}.range_ft must be a positive integer")
         if not _is_positive_int(effect.get("minutes")):
             raise _error(species_id, f"{label}.minutes must be a positive integer")
+    elif kind == "clockwork_device":
+        problem = clockwork_device_problem(effect)
+        if problem:
+            raise _error(species_id, f"{label}.{problem}")
 
 
 def _when_choice_key(rule: Mapping[str, Any]) -> tuple[str, str]:
@@ -634,6 +644,10 @@ def validate_trait_rules(species: Mapping[str, Any]) -> None:
             raise _error(
                 species_id, f"{label}.reroll_natural_one requires trigger 'd20_test'",
             )
+        if "clockwork_device" in effect_kinds and trigger != "activity":
+            raise _error(species_id, f"{label}.clockwork_device requires trigger 'activity'")
+        if trigger == "activity" and "clockwork_device" not in effect_kinds:
+            raise _error(species_id, f"{label} with trigger 'activity' needs a clockwork_device")
 
         if "uses" in rule and rule["uses"] is not None:
             _validate_uses(rule["uses"], rule, label, species_id, seen_resource_uses)

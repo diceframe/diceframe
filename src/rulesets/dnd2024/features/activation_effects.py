@@ -67,6 +67,31 @@ class EffectOperations(Protocol):
         capability: FeatureCapability,
     ) -> str: ...
 
+    def _validate_species_clockwork_create(
+        self, instance: Any, actor: dict[str, Any], capability: FeatureCapability,
+    ) -> str: ...
+
+    def _species_clockwork_create_events(
+        self, instance: Any, actor: dict[str, Any], capability: FeatureCapability,
+        intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
+    def _validate_species_clockwork_activate(
+        self, actor: dict[str, Any], capability: FeatureCapability,
+    ) -> str: ...
+
+    def _species_clockwork_activate_events(
+        self, actor: dict[str, Any], capability: FeatureCapability,
+    ) -> list[dict[str, Any]]: ...
+
+    def _validate_species_clockwork_dismantle(
+        self, actor: dict[str, Any], capability: FeatureCapability,
+    ) -> str: ...
+
+    def _species_clockwork_dismantle_events(
+        self, actor: dict[str, Any], capability: FeatureCapability,
+    ) -> list[dict[str, Any]]: ...
+
     def _species_teleport_events(
         self, instance: Any, combat: dict[str, Any], actor_id: str,
         actor: dict[str, Any], capability: FeatureCapability, intent: dict[str, Any],
@@ -595,4 +620,55 @@ def innate_sorcery(
     # distinguish "one use" from "two sorcery points".
     return context.operations._innate_sorcery_events(
         context.instance, context.combat, context.intent, capability,
+    )
+
+
+def validate_clockwork_device_create(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    return context.operations._validate_species_clockwork_create(
+        context.instance, context.actor, capability,
+    )
+
+
+def clockwork_device_create(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._species_clockwork_create_events(
+        context.instance, context.actor, capability, context.intent,
+    )
+
+
+def validate_clockwork_device_activate(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    return context.operations._validate_species_clockwork_activate(
+        context.actor, capability,
+    )
+
+
+def clockwork_device_activate(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._species_clockwork_activate_events(
+        context.actor, capability,
+    )
+
+
+def validate_clockwork_device_dismantle(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    return context.operations._validate_species_clockwork_dismantle(
+        context.actor, capability,
+    )
+
+
+def clockwork_device_dismantle(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._species_clockwork_dismantle_events(
+        context.actor, capability,
     )

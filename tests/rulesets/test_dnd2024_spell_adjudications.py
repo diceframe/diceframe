@@ -59,7 +59,9 @@ S2_IDS = frozenset({
     "minor_illusion", "disguise_self", "arcanist_s_magic_aura", "arcane_lock",
     "tiny_hut",
 })
-ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS
+# GNOME: the two Rock Gnome cantrips share the same open-cast narrative channel.
+GNOME_IDS = frozenset({"mending", "prestidigitation"})
+ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS | GNOME_IDS
 
 
 @pytest.fixture(scope="module")
