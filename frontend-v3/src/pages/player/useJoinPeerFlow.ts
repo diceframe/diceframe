@@ -78,6 +78,12 @@ export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
     const key = options.gameKey.value.trim()
 
     if (!activePeerGameClient()) {
+      const errorMatchesGame = !key || peerSession.errorGameKey === key || peerSession.gameKey === key
+      if (peerSession.state === 'error' && !peerSession.isHost && errorMatchesGame && peerSession.stateDetail) {
+        peerRestoring.value = false
+        options.errMsg.value = formatGuestError(peerSession.stateDetail)
+        return true
+      }
       const saved = peerSession.peekPersistedSession()
       if (saved && !saved.isHost && saved.mode !== 'manual' && (!key || saved.gameKey === key)) {
         peerRestoring.value = true

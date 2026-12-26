@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +7,7 @@ import type { RoomError } from 'trystero'
 import { i18n } from '@/i18n'
 import HostPeerBanner from '@/components/common/HostPeerBanner.vue'
 import RelayStatusDetails from '@/components/common/RelayStatusDetails.vue'
+import { useJoinPeerFlow } from '@/pages/player/useJoinPeerFlow'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { probeWebSocketRelay } from '@/peer/hubless/relayProbe'
 import type { HublessRoomFactory, HublessRoomLike } from '@/peer/hubless/trysteroAdapter'
@@ -436,5 +438,26 @@ describe('P2P host global keep-alive, non-destructive recovery, and relay/NAT di
     vi.stubGlobal('WebSocket', AuthAndThrowWs)
     expect((await probeWebSocketRelay('wss://nip42.example/', 1000)).ok).toBe(false)
     expect((await probeWebSocketRelay('wss://throw.example/', 1000)).ok).toBe(false)
+
+    // 5) Fast guest auth_rejected BEFORE JoinPage mounts still surfaces peerRoomGone (not generic peerConnectionMissing)
+    store.reset()
+    store.mode = 'hubless'
+    store.isHost = false
+    store.gameKey = 'g-fast-reject'
+    store.errorGameKey = 'g-fast-reject'
+    store.state = 'error'
+    store.stateDetail = 'invalid_seat_proof'
+    const errMsg = ref('')
+    const joinFlow = useJoinPeerFlow({
+      gameKey: ref('g-fast-reject'),
+      isPeerJoin: ref(true),
+      errMsg,
+      router,
+      t: key => i18n.global.t(key),
+      loadRoom: async () => {},
+    })
+    expect(joinFlow.startPeerJoinFlow()).toBe(true)
+    expect(errMsg.value).toBe(i18n.global.t('peerRoomGone'))
+    joinFlow.stopPeerFlow()
   })
 })

@@ -105,7 +105,10 @@ export function usePlayPeerRecovery(options: UsePlayPeerRecoveryOptions) {
             return
           }
           peerRecoveryState.value = 'lost'
-          peerRecoveryDetail.value = peerSession.stateDetail === 'seat_revoked'
+          peerRecoveryDetail.value = (
+            peerSession.stateDetail === 'seat_revoked'
+            || peerSession.stateDetail === 'invalid_seat_proof'
+          )
             ? options.t('peerRoomGone')
             : (peerSession.stateDetail || options.t('peerConnectionMissing'))
         },
