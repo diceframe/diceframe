@@ -880,3 +880,21 @@ class CharacterWorkbenchRuntimeMixin:
         target_character: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return _commit(self, rule, request, target_character)
+
+    def resolve_item_reference(self, item_ref: str, locale: str = "") -> str | None:
+        """Return the catalog display name for a canonical ``item:<id>`` ref."""
+
+        raw = str(item_ref or "").strip()
+        if not raw.startswith("item:") or "@" in raw:
+            return None
+        item_id = raw[len("item:"):].strip()
+        if not item_id or any(ch.isspace() for ch in item_id):
+            return None
+        loader = getattr(self, "load_bundle", None)
+        if not callable(loader):
+            return None
+        bundle = loader(str(locale or ""))
+        item = bundle.get("item", item_id)
+        if not isinstance(item, Mapping):
+            return None
+        return str(item.get("name") or item_id)

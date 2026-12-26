@@ -507,6 +507,20 @@ class CharacterStateReconciliationRuntime(Protocol):
 
 
 @runtime_checkable
+class CharacterItemReferenceRuntime(Protocol):
+    """Optional hook: validate a canonical item reference for a generic grant.
+
+    ``item_ref`` is a canonical ``item:<id>`` string a generic layer is about
+    to write on a character row.  The runtime validates it against its own
+    item catalog and returns the display name to record, or ``None`` when the
+    reference is unknown.  ``locale`` is a locale hint (empty uses the
+    runtime's own default); the generic layer never learns item mechanics.
+    """
+
+    def resolve_item_reference(self, item_ref: str, locale: str = "") -> str | None: ...
+
+
+@runtime_checkable
 class CharacterWorkbenchRuntime(Protocol):
     """Optional character workbench protocol declared by a ruleset runtime.
 

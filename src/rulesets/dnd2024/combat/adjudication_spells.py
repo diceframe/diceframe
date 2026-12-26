@@ -114,6 +114,7 @@ def validate_combat_adjudication_cast(
     from ..field.adjudications import (
         AdjudicationRefusal,
         validate_adjudication_cast,
+        validate_adjudication_declaration_items,
         validate_adjudication_holders,
     )
     from ..field.expiry import minutes_for_narrative, narrative_is_permanent
@@ -178,6 +179,9 @@ def validate_combat_adjudication_cast(
         validate_adjudication_holders(
             instance, entry, actor_id=str(actor.get("actor_id") or ""),
             target_ids=list(target_ids),
+        )
+        validate_adjudication_declaration_items(
+            instance, entry, intent, actor_id=str(actor.get("actor_id") or ""),
         )
     except AdjudicationRefusal as exc:
         raise AdjudicationCombatRefusal(exc.code, exc.message) from None

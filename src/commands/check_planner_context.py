@@ -271,7 +271,7 @@ def _item_context(sheet: dict[str, Any], action: str, target: str) -> dict[str, 
             if isinstance(entry, str) and entry.strip():
                 row["name"] = entry.strip()
             elif isinstance(entry, dict):
-                for key in ("name", "item_ref", "type"):
+                for key in ("name", "item_ref", "type", "instance_id"):
                     value = entry.get(key)
                     if isinstance(value, str) and value.strip():
                         row[key] = value.strip()

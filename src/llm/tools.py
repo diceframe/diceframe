@@ -409,8 +409,11 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                         "explicitly triggered by this round: character-scoped (inventory_consume, inventory_add, "
                         "resource_delta — require player) or world-scoped (scene_change, quest_update, npc_upsert, "
                         "memory_note — omit player). The server validates real inventory counts, bounds, and NPC "
-                        "admission before narration. NEVER use inventory_add for purchased goods (use economy_actions). "
-                        "Omit when no concrete state change occurs."
+                        "admission before narration. For item mutations, pass item_instance_id when the item "
+                        "has a handle in item_handles (never guess from display names when several items share "
+                        "one); inventory_add may pass item_ref for an exact ruleset item identity. NEVER use "
+                        "inventory_add for purchased goods (use economy_actions). Omit when no concrete state "
+                        "change occurs."
                     ),
                     "items": {
                         "type": "object",
@@ -440,6 +443,23 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                                 "type": "string",
                                 "maxLength": 120,
                                 "description": "Exact item name for inventory_consume or inventory_add.",
+                            },
+                            "item_instance_id": {
+                                "type": "string",
+                                "pattern": "^inst-[1-9][0-9]*$",
+                                "description": (
+                                    "Optional stable item handle (e.g. inst-12) from item_handles or a "
+                                    "previous receipt. Prefer it over the display name for inventory_consume "
+                                    "or inventory_add; the server resolves it across inventory and worn equipment."
+                                ),
+                            },
+                            "item_ref": {
+                                "type": "string",
+                                "pattern": "^item:[^@\\s]+$",
+                                "description": (
+                                    "Optional canonical item reference (e.g. item:longsword) for inventory_add; "
+                                    "the server validates it against the active ruleset catalog."
+                                ),
                             },
                             "quantity": {
                                 "type": "integer",

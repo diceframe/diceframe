@@ -6,8 +6,8 @@ import logging
 
 import pytest
 from src.engine.modules import checks, economy_state, narrative_notes, private_channels, progression_state
+from src.llm.item_view import ITEM_HANDLE_LIMIT, prepare_item_views
 from src.llm.context_builder import (
-    _INVENTORY_STATE_LIMIT,
     _KEY_ITEMS_STATE_LIMIT,
     _compact_state_view,
     _context_total_len,
@@ -59,25 +59,27 @@ class TestTruncate:
 
 
 class TestCompactStateView:
-    def test_compacts_inventory_and_key_items_but_keeps_equipment(self):
-        state = {"players": {"u1": {"character_sheet": {
-            "equipment": [{"name": "铁剑"}],
-            "inventory": [{"name": f"物品{i}", "qty": 1} for i in range(30)],
-            "key_items": [{"name": f"钥匙{i}"} for i in range(20)],
-        }}}}
+    def test_compacts_key_items_and_drops_rows_held_by_item_handles(self):
+        state = {"players": {"u1": {
+            "item_handles": [{"name": f"物品{i}", "qty": 1} for i in range(30)],
+            "character_sheet": {
+                "equipment": [{"name": "铁剑"}],
+                "inventory": [{"name": f"物品{i}", "qty": 1} for i in range(30)],
+                "key_items": [{"name": f"钥匙{i}"} for i in range(20)],
+            },
+        }}}
 
         _compact_state_view(state)
 
-        sheet = state["players"]["u1"]["character_sheet"]
-        assert len(sheet["inventory"]) == _INVENTORY_STATE_LIMIT
-        assert sheet["inventory"][-1]["name"] == "物品29"
-        assert "其余未列出" in sheet["inventory_note"]
+        player = state["players"]["u1"]
+        sheet = player["character_sheet"]
+        assert "inventory" not in sheet and "equipment" not in sheet
         assert len(sheet["key_items"]) == _KEY_ITEMS_STATE_LIMIT
         assert sheet["key_items"][-1]["name"] == "钥匙19"
         assert "其余未列出" in sheet["key_items_note"]
-        assert sheet["equipment"] == [{"name": "铁剑"}]
+        assert len(player["item_handles"]) == 30
 
-    def test_small_lists_are_counted_but_not_truncated(self):
+    def test_small_key_lists_are_counted_but_item_rows_stay_out(self):
         state = {"players": {"u1": {"character_sheet": {
             "inventory": [{"name": "火把", "qty": 1}],
             "key_items": [],
@@ -86,9 +88,117 @@ class TestCompactStateView:
         _compact_state_view(state)
 
         sheet = state["players"]["u1"]["character_sheet"]
-        assert sheet["inventory"] == [{"name": "火把", "qty": 1}]
-        assert sheet["inventory_note"] == "共 1 件，列出最近 1 件"
+        assert "inventory" not in sheet
         assert "key_items_note" not in sheet
+
+
+class TestPrepareItemViews:
+    @staticmethod
+    def _player(uid, sheet, name="甲"):
+        return {"character_name": name, "character_sheet": sheet}
+
+    @staticmethod
+    def _instance(players):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(players=players, modules={})
+
+    def test_freeform_player_keeps_rows_and_gets_handle_index(self):
+        sheet = {
+            "inventory": [{"name": "火把", "qty": 2}, {"name": "绳子", "qty": 1}],
+            "equipment": [{"name": "短剑", "slot": "main_hand"}],
+        }
+        live = {"p1": self._player("p1", sheet)}
+        state = {"players": {"p1": self._player("p1", dict(sheet))}}
+        # The view sheet shares the live row objects, like the real projection.
+        state["players"]["p1"]["character_sheet"] = {
+            "inventory": sheet["inventory"], "equipment": sheet["equipment"],
+        }
+
+        prepare_item_views(self._instance(live), state, "我点亮火把")
+
+        player = state["players"]["p1"]
+        handles = player["item_handles"]
+        assert [entry["name"] for entry in handles] == ["短剑", "绳子", "火把"]
+        assert [entry.get("instance_id") for entry in handles] == ["inst-3", "inst-2", "inst-1"]
+        assert handles[0]["slot"] == "main_hand"
+        assert [entry["qty"] for entry in handles] == [1, 1, 2]
+        # Freeform keeps its legacy rows in the state view.
+        assert state["players"]["p1"]["character_sheet"]["inventory"] is sheet["inventory"]
+        assert "item_details" not in player
+        # Ids were minted on the live sheet, not only on the view copy.
+        assert sheet["inventory"][0]["instance_id"] == "inst-1"
+
+    def test_authoritative_player_gets_handles_and_only_related_details(self):
+        from src.engine import module_hooks
+        import src.engine.modules.world_reports  # noqa: F401 - register STATE_MUTATIONS hook
+
+        live_sheet = {
+            "ruleset_character": {"locale": "en"},
+            "inventory": [
+                {"name": "长者之剑", "qty": 1, "item_ref": "item:longsword"},
+                {"name": "治疗药水", "qty": 2, "item_ref": "item:potion_of_healing"},
+                {"name": "火把", "qty": 1, "item_ref": "item:torch"},
+            ],
+            "equipment": [
+                {"name": "链甲", "qty": 1, "item_ref": "item:chain_mail", "slot": "armor"},
+            ],
+        }
+        instance = self._instance({"p1": self._player("p1", live_sheet)})
+        module_hooks.record(instance, module_hooks.STATE_MUTATIONS, [
+            {"player": "p1", "kind": "inventory_consume", "item": "火把",
+             "item_instance_id": "inst-3", "quantity": 1, "status": "applied", "remaining": 0},
+        ])
+        view_sheet = {
+            "inventory": live_sheet["inventory"], "equipment": live_sheet["equipment"],
+        }
+        state = {"players": {"p1": self._player("p1", view_sheet)}}
+
+        prepare_item_views(instance, state, "我把长者之剑折断抵住石门")
+
+        player = state["players"]["p1"]
+        assert [entry["name"] for entry in player["item_handles"]] == ["链甲", "火把", "治疗药水", "长者之剑"]
+        assert "inventory" not in view_sheet and "equipment" not in view_sheet
+        details = player["item_details"]
+        # Named in the player's message, or referenced by this round's receipt.
+        assert [row["name"] for row in details] == ["长者之剑", "火把"]
+        assert all("instance_id" in row for row in details)
+        assert all(row["name"] != "治疗药水" for row in details)
+
+    def test_handle_index_is_bounded_and_marks_the_omitted_count(self):
+        inventory = [{"name": f"杂物{i}", "qty": 1} for i in range(85)]
+        sheet = {"inventory": inventory, "equipment": [{"name": "长剑"}]}
+        live = {"p1": self._player("p1", sheet)}
+        state = {"players": {"p1": self._player("p1", {
+            "inventory": sheet["inventory"], "equipment": sheet["equipment"],
+        })}}
+
+        prepare_item_views(self._instance(live), state, "")
+
+        player = state["players"]["p1"]
+        handles = player["item_handles"]
+        assert len(handles) == ITEM_HANDLE_LIMIT
+        assert handles[0]["name"] == "长剑"
+        assert handles[1]["name"] == "杂物84"
+        assert set(handles[0]) <= {"instance_id", "name", "qty", "slot"}
+        assert "共 86 件" in player["item_handles_note"]
+        assert "另有 6 件未列出" in player["item_handles_note"]
+
+    def test_handle_entries_never_carry_heavy_item_fields(self):
+        sheet = {
+            "inventory": [{
+                "name": "治疗药水", "qty": 1, "instance_id": "inst-9",
+                "weight_lb": 0.5, "description": "红色药水", "charges": {"current": 2},
+            }],
+            "equipment": [],
+        }
+        live = {"p1": self._player("p1", sheet)}
+        state = {"players": {"p1": self._player("p1", {"inventory": sheet["inventory"], "equipment": []})}}
+
+        prepare_item_views(self._instance(live), state, "")
+
+        entry = state["players"]["p1"]["item_handles"][0]
+        assert entry == {"instance_id": "inst-9", "name": "治疗药水", "qty": 1}
 
 
 class TestFormatHistory:

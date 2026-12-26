@@ -1003,11 +1003,29 @@ async def plan_round_checks(
                 if kind in ("inventory_consume", "inventory_add"):
                     uid = _match_player(instance, item.get("player"))
                     item_name = str(item.get("item") or "").strip()[:120]
+                    raw_instance = str(item.get("item_instance_id") or "").strip()[:64]
+                    raw_ref = str(item.get("item_ref") or "").strip()[:120]
                     qty = item.get("quantity", 1)
-                    if not uid or not item_name or isinstance(qty, bool) or not isinstance(qty, int) or not (1 <= qty <= MAX_MUTATION_QTY):
+                    has_target = (
+                        (item_name or raw_instance)
+                        if kind == "inventory_consume"
+                        else (item_name or raw_ref)
+                    )
+                    if (
+                        not uid
+                        or not has_target
+                        or isinstance(qty, bool)
+                        or not isinstance(qty, int)
+                        or not (1 <= qty <= MAX_MUTATION_QTY)
+                    ):
                         continue
                     entry["player"] = uid
-                    entry["item"] = item_name
+                    if item_name:
+                        entry["item"] = item_name
+                    if raw_instance:
+                        entry["item_instance_id"] = raw_instance
+                    if kind == "inventory_add" and raw_ref:
+                        entry["item_ref"] = raw_ref
                     entry["quantity"] = qty
                 elif kind == "resource_delta":
                     uid = _match_player(instance, item.get("player"))

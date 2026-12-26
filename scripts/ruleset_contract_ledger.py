@@ -54,6 +54,7 @@ PROTOCOL_GROUPS: dict[str, str] = {
     "TemporaryEncounterPlannerRuntime": "extension/narrative",
     "CharacterStateReconciliationRuntime": "extension/character",
     "CharacterItemPreparationRuntime": "extension/character",
+    "CharacterItemReferenceRuntime": "extension/character",
     "CharacterWorkbenchRuntime": "extension/character",
     "CharacterRevivalRuntime": "extension/character",
     "CharacterDeathStateRuntime": "extension/character",
