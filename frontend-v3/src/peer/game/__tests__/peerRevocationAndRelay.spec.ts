@@ -105,6 +105,34 @@ describe('S2: Hubless codecs, Trystero 0.27 object-API adapter, revocation & mul
     sessionStorage.clear()
   })
 
+  it('subscribes appended manual seats without persisting pairing data', async () => {
+    const store = usePeerSessionStore()
+    const offer = vi.spyOn(MultiPeerConnectionSession.prototype, 'createManualOfferForPeer').mockResolvedValue('offer')
+    const tickets: string[] = []
+    const localApi = async (path: string) => {
+      const url = new URL(path, 'http://localhost')
+      if (url.pathname.endsWith('/sse-ticket')) {
+        tickets.push(url.searchParams.get('user') || '')
+        return {}
+      }
+      return { game_key: 'room', players: [{ user_id: 'a' }, { user_id: 'b' }] }
+    }
+    try {
+      for (const actorId of ['a', 'b']) {
+        const seat = await store.createManualHostOffer({
+          gameKey: 'room', target: { actorId }, stunUrls: [], localApi,
+        })
+        await store.activeBridge()!.handle(seat.peerId, 'player.rebind', { user_id: actorId })
+      }
+      expect(store.manualSeats).toHaveLength(2)
+      expect(tickets).toEqual(['a', 'b'])
+      expect(readPersistedPeerSession()).toBeNull()
+    } finally {
+      store.stop()
+      offer.mockRestore()
+    }
+  })
+
   it('round-trips DFD1 hubless invites and DFM1 manual offer/answer bundles', () => {
     const code = encodeHublessInvite({
       version: 1,

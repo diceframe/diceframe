@@ -286,6 +286,72 @@ async function openHostInviteModal(page: Page, t: (k: string) => string, shotDef
   await expect(page.locator('[data-testid="direct-connect-advanced"]')).toBeVisible()
 }
 
+async function checkPartyUpdates(
+  request: APIRequestContext,
+  gameKey: string,
+  existingActorId: string,
+  t: (key: string) => string,
+  roller: Page,
+  viewers: Page[],
+): Promise<void> {
+  const g1Composer = roller.locator('[data-guide-target="play-composer"]')
+  // Guest 1 rolls a public die (free roll) -> BOTH browsers see the roll card live without reloading
+  await g1Composer.getByRole('button', { name: t('freeRoll') }).click()
+  const freeRollDialog = roller.getByRole('dialog')
+  await expect(freeRollDialog).toBeVisible()
+  await freeRollDialog.getByPlaceholder(t('optional')).fill('Lantern Perception')
+  await freeRollDialog.getByRole('button', { name: t('rollAction'), exact: true }).click()
+  for (const viewer of viewers) {
+    await expect(viewer.locator('[data-testid="manual-roll-timeline-card"]')).toContainText('Lantern Perception', { timeout: 15_000 })
+  }
+  await roller.keyboard.press('Escape')
+
+  // Host creates a DC check request for Aria -> Guest 1 resolves it over WebRTC -> BOTH see the verdict live!
+  const hostHeaders = {
+    Authorization: `Bearer ${accessToken()}`,
+    'Content-Type': 'application/json',
+  }
+  const detailRes = await request.get(`/api/games/${encodeURIComponent(gameKey)}`, { headers: hostHeaders })
+  expect(detailRes.ok(), await detailRes.text()).toBeTruthy()
+  const detailBody = await detailRes.json() as { run_id?: string }
+  const reqRes = await request.post(`/api/games/${encodeURIComponent(gameKey)}/roll-requests`, {
+    headers: hostHeaders,
+    data: {
+      operation_id: `e2e_chk_${Date.now()}`,
+      run_id: String(detailBody.run_id || ''),
+      formula: '1d20',
+      label: 'Bridge Balance Check',
+      purpose: 'check',
+      target: 10,
+      comparison: 'at_least',
+      target_uids: [existingActorId],
+      visibility: 'party',
+    },
+  })
+  expect(reqRes.ok(), await reqRes.text()).toBeTruthy()
+
+  // Guest 1 opens Dice modal, sees the pending DC 10 check request, resolves it over WebRTC -> BOTH see the check verdict live!
+  await g1Composer.getByRole('button', { name: t('freeRoll') }).click()
+  const checkDialog = roller.getByRole('dialog')
+  await expect(checkDialog).toContainText('Bridge Balance Check', { timeout: 15_000 })
+  await checkDialog.getByRole('button', { name: t('rollAction'), exact: true }).first().click()
+  await roller.keyboard.press('Escape')
+  for (const viewer of viewers) {
+    await expect(viewer.locator('[data-testid="manual-roll-timeline-card"]').filter({ hasText: 'Bridge Balance Check' })).toContainText(/Aria Existing/u, { timeout: 15_000 })
+  }
+
+  // Host publishes a GM narration reply -> Guest 1 sees GM reply live without reloading!
+  const gmNarration = 'GM confirms the lantern reveals ancient runes along the bridge.'
+  const editRes = await request.patch(`/api/games/${encodeURIComponent(gameKey)}/rounds/0/narration`, {
+    headers: hostHeaders,
+    data: { text: gmNarration },
+  })
+  expect(editRes.ok(), await editRes.text()).toBeTruthy()
+  for (const viewer of viewers) {
+    await expect(viewer.locator('[data-guide-target="play-chronicle"]')).toContainText(gmNarration, { timeout: 15_000 })
+  }
+}
+
 test.describe('V3 P2P Dual-Browser Real WebRTC Regression', () => {
   test('Hubless automatic (DFD1-): custom relay + scale, existing & open seats, live sync, reload, revoke + host reload', async ({
     page, request, browser, appLocale, t, pageErrors,
@@ -351,58 +417,7 @@ test.describe('V3 P2P Dual-Browser Real WebRTC Regression', () => {
       await page.keyboard.press('Escape')
       await expect(page.locator('[data-guide-target="play-chronicle"]')).toContainText('Aria checks the lantern oil', { timeout: 15_000 })
 
-      // Guest 1 rolls a public die (free roll) -> BOTH browsers see the roll card live without reloading
-      await g1Composer.getByRole('button', { name: t('freeRoll') }).click()
-      const freeRollDialog = guest1.page.getByRole('dialog')
-      await expect(freeRollDialog).toBeVisible()
-      await freeRollDialog.getByPlaceholder(t('optional')).fill('Lantern Perception')
-      await freeRollDialog.getByRole('button', { name: t('rollAction'), exact: true }).click()
-      await expect(guest1.page.locator('[data-testid="manual-roll-timeline-card"]')).toContainText('Lantern Perception', { timeout: 15_000 })
-      await expect(page.locator('[data-testid="manual-roll-timeline-card"]')).toContainText('Lantern Perception', { timeout: 15_000 })
-      await guest1.page.keyboard.press('Escape')
-
-      // Host creates a DC check request for Aria -> Guest 1 resolves it over WebRTC -> BOTH see the verdict live!
-      const hostHeaders = {
-        Authorization: `Bearer ${accessToken()}`,
-        'Content-Type': 'application/json',
-      }
-      const detailRes = await request.get(`/api/games/${encodeURIComponent(gameKey)}`, { headers: hostHeaders })
-      expect(detailRes.ok(), await detailRes.text()).toBeTruthy()
-      const detailBody = await detailRes.json() as { run_id?: string }
-      const reqRes = await request.post(`/api/games/${encodeURIComponent(gameKey)}/roll-requests`, {
-        headers: hostHeaders,
-        data: {
-          operation_id: `e2e_chk_${Date.now()}`,
-          run_id: String(detailBody.run_id || ''),
-          formula: '1d20',
-          label: 'Bridge Balance Check',
-          purpose: 'check',
-          target: 10,
-          comparison: 'at_least',
-          target_uids: [existingActorId],
-          visibility: 'party',
-        },
-      })
-      expect(reqRes.ok(), await reqRes.text()).toBeTruthy()
-
-      // Guest 1 opens Dice modal, sees the pending DC 10 check request, resolves it over WebRTC -> BOTH see the check verdict live!
-      await g1Composer.getByRole('button', { name: t('freeRoll') }).click()
-      const checkDialog = guest1.page.getByRole('dialog')
-      await expect(checkDialog).toContainText('Bridge Balance Check', { timeout: 15_000 })
-      await checkDialog.getByRole('button', { name: t('rollAction'), exact: true }).first().click()
-      await guest1.page.keyboard.press('Escape')
-      await expect(page.locator('[data-testid="manual-roll-timeline-card"]').filter({ hasText: 'Bridge Balance Check' })).toContainText(/Aria Existing/u, { timeout: 15_000 })
-      await expect(guest1.page.locator('[data-testid="manual-roll-timeline-card"]').filter({ hasText: 'Bridge Balance Check' })).toContainText(/Aria Existing/u, { timeout: 15_000 })
-
-      // Host publishes a GM narration reply -> Guest 1 sees GM reply live without reloading!
-      const gmNarration = 'GM confirms the lantern reveals ancient runes along the bridge.'
-      const editRes = await request.patch(`/api/games/${encodeURIComponent(gameKey)}/rounds/0/narration`, {
-        headers: hostHeaders,
-        data: { text: gmNarration },
-      })
-      expect(editRes.ok(), await editRes.text()).toBeTruthy()
-      await expect(page.locator('[data-guide-target="play-chronicle"]')).toContainText(gmNarration, { timeout: 15_000 })
-      await expect(guest1.page.locator('[data-guide-target="play-chronicle"]')).toContainText(gmNarration, { timeout: 15_000 })
+      await checkPartyUpdates(request, gameKey, existingActorId, t, guest1.page, [page, guest1.page])
 
       // Guest 2 joins an OPEN SEAT -> sees character creator form, creates new hero, enters /play without breaking Guest 1
       await guest2.page.goto(appPath(`/overview?open_invite=${encodeURIComponent(openInviteCode)}`))
@@ -475,7 +490,15 @@ test.describe('V3 P2P Dual-Browser Real WebRTC Regression', () => {
     const guest2 = await createIsolatedGuestPage(browser)
 
     try {
-      const { gameKey } = await createIsolatedMultiplayerGame(request, 'Manual')
+      const { gameKey, existingActorId } = await createIsolatedMultiplayerGame(request, 'Manual')
+      const subscribedActors = new Set<string>()
+      page.on('response', response => {
+        const url = new URL(response.url())
+        const user = url.searchParams.get('user')
+        if (response.ok() && url.pathname.endsWith('/sse-ticket') && url.searchParams.get('delegate') === '1' && user) {
+          subscribedActors.add(user)
+        }
+      })
 
       await page.goto(appPath(`/play?game=${encodeURIComponent(gameKey)}`))
       await expect(page.locator('[data-guide-target="play-composer"] textarea')).toBeVisible()
@@ -537,11 +560,23 @@ test.describe('V3 P2P Dual-Browser Real WebRTC Regression', () => {
       await expect(page.locator('[data-testid="direct-connect-manual-seat-row"]').first()).toContainText(t('directConnectSeatConnected'), { timeout: 10_000 })
       await maybeShot(page, '02_host_manual_pairing.png')
 
+      await guest2.page.getByPlaceholder(t('characterNamePlaceholder')).fill('Lyra Newcomer')
+      await guest2.page.locator('[data-testid="join-enter-btn"]').click()
+      await expect(guest2.page.locator('[data-guide-target="play-composer"] textarea')).toBeVisible({ timeout: 20_000 })
+      await expect.poll(() => subscribedActors.size).toBe(2)
+
       // Verify Guest 1 is STILL connected and can still act!
       await g1Composer.locator('textarea').fill('Aria still connected after peer 2')
       await g1Composer.getByRole('button', { name: t('actAction'), exact: true }).click()
       await page.keyboard.press('Escape')
       await expect(page.locator('[data-guide-target="play-chronicle"]')).toContainText('Aria still connected after peer 2', { timeout: 15_000 })
+
+      await expect(guest2.page.locator('[data-guide-target="play-chronicle"]')).toContainText('Aria still connected after peer 2', { timeout: 15_000 })
+      const g2Composer = guest2.page.locator('[data-guide-target="play-composer"]')
+      await g2Composer.locator('textarea').fill('Lyra searches the bridge')
+      await g2Composer.getByRole('button', { name: t('actAction'), exact: true }).click()
+      await expect(guest1.page.locator('[data-guide-target="play-chronicle"]')).toContainText('Lyra searches the bridge', { timeout: 15_000 })
+      await checkPartyUpdates(request, gameKey, existingActorId, t, guest1.page, [page, guest1.page, guest2.page])
 
       // Guest 1 reloads /play in manual mode -> MUST show clear re-pairing guidance instead of crashing
       await guest1.page.reload()

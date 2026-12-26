@@ -124,7 +124,7 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
       seatProofs: options.seatProofs ? { ...options.seatProofs } : undefined,
       hublessInvites: options.hublessInvites ? [...options.hublessInvites] : undefined,
     }
-    activePersistedOptions = persistedOptions
+    activePersistedOptions = effectiveMode === 'manual' ? null : persistedOptions
     mode.value = effectiveMode
     roomCode.value = options.roomCode
     gameKey.value = options.gameKey
@@ -147,8 +147,10 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
           persistedOptions.guestActorIds,
           persistedOptions.boundActorIds,
           (peerId, nextActorId) => {
-            if (activeHostBridge !== hostBridge || !activePersistedOptions) return
-            if (!activePersistedOptions.guestPeerIds.includes(peerId)) return
+            // Manual offers can add seats after startup. Only the live session owns membership.
+            if (activeHostBridge !== hostBridge || !session?.hasActiveGuest(peerId)) return
+            hostEventRelay?.watchSeat(peerId, nextActorId)
+            if (!activePersistedOptions) return
             activePersistedOptions = {
               ...activePersistedOptions,
               boundActorIds: {
@@ -157,7 +159,6 @@ export const usePeerSessionStore = defineStore('peer-session', () => {
               },
             }
             writePersistedPeerSession(activePersistedOptions)
-            hostEventRelay?.watchSeat(peerId, nextActorId)
           },
           defaultBinaryExecutor,
         )

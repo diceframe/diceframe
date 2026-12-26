@@ -98,6 +98,10 @@ export class MultiPeerConnectionSession {
     return this.connectPromise
   }
 
+  hasActiveGuest(peerId: string): boolean {
+    return !this.closed && this.options.isHost && this.activeGuestPeerIds.has(peerId)
+  }
+
   addGuestPeer(guestPeerId: string, seatProof: string): void {
     if (!this.options.isHost) throw new Error('host_only_operation')
     if (!guestPeerId || !seatProof) throw new Error('invalid_peer_identity')
