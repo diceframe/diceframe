@@ -165,9 +165,10 @@ class CombatReducerMixin:
         # this engine and the field engine produce, so the base reducer owns
         # reducing them: an engine must reduce every event it can emit.
         if event_type.startswith("dnd2024.scene."):
-            from ..field.facts import reduce_scene_event
+            from ..field.facts import reduce_scene_event, sync_scene_light
 
             if reduce_scene_event(snapshot, event):
+                sync_scene_light(snapshot["ruleset_state"])
                 return
         elif event_type.startswith("dnd2024.spell.adjudication."):
             from ..field.adjudications import reduce_adjudication_event

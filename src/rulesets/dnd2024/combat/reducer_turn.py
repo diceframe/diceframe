@@ -167,6 +167,14 @@ def _reduce_combat_started(
     for record in summons:
         if isinstance(record, dict) and record.get("command_cost"):
             record["commanded"] = False
+    # Scene light facts already standing (out-of-combat Light, GM ambient)
+    # reach the frozen board as a combat-owned projection; the pure light
+    # readers only ever receive the combat dict.
+    from ..field.facts import scene_light_projection
+
+    scene_light = scene_light_projection(state)
+    if scene_light["ambient"] is not None or scene_light["sources"]:
+        state["combat"]["scene_light"] = scene_light
 
 
 def _reduce_combat_ended(

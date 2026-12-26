@@ -174,6 +174,25 @@ def board_ambient(board: Mapping[str, Any]) -> str:
     return value if value in LIGHT_TIERS else "bright"
 
 
+def combat_ambient(combat: Mapping[str, Any]) -> str:
+    """The ambient tier this fight runs under: scene fact first, else board.
+
+    The active scene's ``ambient_light`` fact is a later declaration than the
+    board ambient frozen at ``combat.start``; when the combat's scene-light
+    projection carries a legal tier it wins, the same "scene facts win" rule
+    ``field/facts_read.merged_light_sources`` follows.  A missing or invalid
+    tier falls back to ``board_ambient``.
+    """
+
+    scene = combat.get("scene_light") if isinstance(combat, Mapping) else None
+    if isinstance(scene, Mapping):
+        ambient = scene.get("ambient")
+        if ambient in LIGHT_TIERS:
+            return str(ambient)
+    board = combat.get("board") if isinstance(combat, Mapping) else None
+    return board_ambient(board if isinstance(board, Mapping) else {})
+
+
 def brightest_tier(*tiers: str | None) -> str:
     """The brightest of ``tiers``; ``None`` and unknown values count as dark."""
 
@@ -192,6 +211,77 @@ def brightest_tier(*tiers: str | None) -> str:
 _BOUNDARY_EPSILON = 1e-9
 
 
+def _scene_lamps(combat: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Lamps projected from the active scene's light facts.
+
+    The combat reducer copies the active scene's ``light_sources`` rows into
+    ``combat["scene_light"]["sources"]``.  A row becomes a lamp only when its
+    ``anchor_actor_id`` names an actor seated in this fight: the light sits at
+    that seat's cell centre ``(x + 0.5, y + 0.5)`` -- the point a token at that
+    cell anchors on -- and follows the seat when the actor moves.  Rows without
+    a resolvable anchor (a GM note with no carrier, a carrier absent from the
+    fight, a theater fight without seats) light nothing rather than guessing a
+    cell.  Footprints are not folded in: the lead cell is the anchor.
+
+    Radii keep the board's vocabulary: ``radius_ft`` is the bright radius for a
+    bright source and the dim radius for a dim one; ``dim_radius_ft`` is the
+    total dim reach when the source states one (``light``: 20 ft bright, 40 ft
+    dim reach).  A bright source without ``dim_radius_ft`` has no extra dim
+    ring, so it never lights cells it was not told it reaches.  Scene lamps are
+    blocked by walls like any carried lamp.
+    """
+
+    scene = combat.get("scene_light")
+    sources = scene.get("sources") if isinstance(scene, Mapping) else None
+    if not isinstance(sources, Mapping):
+        return []
+    seats = combat.get("spatial_position")
+    if not isinstance(seats, Mapping):
+        return []
+    lamps: list[dict[str, Any]] = []
+    for key, row in sources.items():
+        if not isinstance(row, Mapping):
+            continue
+        anchor = str(row.get("anchor_actor_id") or "")
+        seat = seats.get(anchor) if anchor else None
+        if not isinstance(seat, Mapping):
+            continue
+        try:
+            x = float(seat["x"])
+            y = float(seat["y"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        radius = row.get("radius_ft")
+        if isinstance(radius, bool) or not isinstance(radius, (int, float)):
+            continue
+        raw_dim = row.get("dim_radius_ft")
+        dim_extra = (
+            float(raw_dim)
+            if isinstance(raw_dim, (int, float)) and not isinstance(raw_dim, bool)
+            else None
+        )
+        level = str(row.get("level") or "")
+        if level == "bright":
+            bright = float(radius)
+            dim = dim_extra if dim_extra is not None else bright
+        elif level == "dim":
+            bright = 0.0
+            dim = dim_extra if dim_extra is not None else float(radius)
+        else:
+            continue
+        if bright <= 0.0 and dim <= 0.0:
+            continue
+        lamps.append({
+            "id": f"scene:{row.get('id') or key}",
+            "x": x + 0.5,
+            "y": y + 0.5,
+            "bright_radius": bright,
+            "dim_radius": dim,
+            "blocked_by_walls": True,
+        })
+    return lamps
+
+
 def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
     """Map each lit cell to its brightest tier: ``"bright"`` or ``"dim"``.
 
@@ -201,7 +291,9 @@ def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
     disjoint and a cell that receives both keeps the brighter one.
 
     Inputs are the board frozen at ``combat.start`` -- ``board.lights`` (GEO9)
-    and ``board.walls`` -- plus the doors opened during this combat
+    and ``board.walls`` -- plus the scene light facts projected into
+    ``combat["scene_light"]`` (GAP-114: lamps anchored to a seated actor), and
+    the doors opened during this combat
     (``combat["doors"]``), so a door opened mid-fight lets light through the
     same way it lets a sword through.  Wall-shaped zones (``zone_walls``)
     contribute their centre line on the same ``light`` channel: a wall of
@@ -244,7 +336,8 @@ def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
     )
     zone_walls = combat_zone_walls(combat)
     cells: dict[tuple[int, int], str] = {}
-    for light in board.get("lights") or ():
+    lamps = [*(board.get("lights") or ()), *_scene_lamps(combat)]
+    for light in lamps:
         if not isinstance(light, Mapping):
             continue
         lx, ly = float(light["x"]), float(light["y"])
@@ -269,9 +362,12 @@ def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
             for cy in range(y_from, y_to + 1):
                 centre_x, centre_y = cx + 0.5, cy + 0.5
                 feet = max(abs(lx - centre_x), abs(ly - centre_y)) * cell_size
-                if feet <= bright + _BOUNDARY_EPSILON:
+                # A zero radius means "no ring", not "this cell only": a
+                # dim-only lamp (bright radius 0) must not turn its own cell
+                # bright just because the distance there is zero.
+                if bright > 0.0 and feet <= bright + _BOUNDARY_EPSILON:
                     tier = "bright"
-                elif feet <= dim + _BOUNDARY_EPSILON:
+                elif dim > 0.0 and feet <= dim + _BOUNDARY_EPSILON:
                     tier = "dim"
                 else:
                     continue
