@@ -64,13 +64,22 @@ export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
     }
   }
 
+  function formatGuestError(detail: string): string {
+    if (!detail || detail === 'peer_closed') return options.t('peerConnectionMissing')
+    if (detail === 'seat_revoked' || detail === 'invalid_seat_proof') return options.t('peerRoomGone')
+    if (detail === 'relay-failed' || detail === 'all_relays_unreachable' || detail.toLowerCase().includes('relay')) {
+      return options.t('directConnectAllRelaysUnreachable')
+    }
+    return detail
+  }
+
   function startPeerJoinFlow(): boolean {
     if (!options.isPeerJoin.value) return false
     const key = options.gameKey.value.trim()
 
     if (!activePeerGameClient()) {
       const saved = peerSession.peekPersistedSession()
-      if (saved && (!key || saved.gameKey === key)) {
+      if (saved && !saved.isHost && saved.mode !== 'manual' && (!key || saved.gameKey === key)) {
         peerRestoring.value = true
         peerSession.restore(api)
       } else {
@@ -104,7 +113,7 @@ export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
           await finalizeConnectedGuest(savedGameKey)
         } else {
           peerRestoring.value = false
-          options.errMsg.value = peerSession.stateDetail || options.t('peerConnectionMissing')
+          options.errMsg.value = formatGuestError(peerSession.stateDetail)
         }
       },
       { immediate: true },
@@ -112,11 +121,21 @@ export function useJoinPeerFlow(options: UseJoinPeerFlowOptions) {
     return true
   }
 
+  function retryPeerJoin() {
+    stopPeerFlow()
+    options.errMsg.value = ''
+    if (peerSession.state === 'error' || peerSession.state === 'closed') {
+      peerSession.stop()
+    }
+    startPeerJoinFlow()
+  }
+
   return {
     peerSession,
     peerRestoring,
     peerSlowHint,
     startPeerJoinFlow,
+    retryPeerJoin,
     stopPeerFlow,
   }
 }

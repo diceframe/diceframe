@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative h-[var(--app-h,100vh)] w-screen overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+  <div class="relative flex-1 min-h-0 h-full w-screen overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
     <!-- Grand Atmospheric Tabletop Backdrop (customizable in Settings -> Appearance) -->
     <div v-if="!isPlayRoute" class="pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div

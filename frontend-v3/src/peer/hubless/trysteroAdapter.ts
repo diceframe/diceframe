@@ -24,6 +24,25 @@ import type {
   RoomError,
   Unsubscribe,
 } from 'trystero'
+import { normalizeRelayUrlKey } from '@/peer/hubless/relayProbe'
+
+export type RelaySocketState = 'open' | 'connecting' | 'closed'
+
+export interface RelaySocketStatus {
+  url: string
+  state: RelaySocketState
+}
+
+export type HublessDiagnosticCode = 'peer_connect_failed' | 'handshake_failed'
+
+export interface HublessDiagnosticEvent {
+  code: HublessDiagnosticCode
+  peerId: string
+  turnConfigured?: boolean
+  message: string
+}
+
+export type RelaySocketsProvider = () => Record<string, Pick<WebSocket, 'readyState'>>
 
 export interface HublessRoomLike {
   ready?: Promise<void>
@@ -60,10 +79,12 @@ export interface HublessAdapterOptions {
   relayUrls?: readonly string[]
   experimentalScale?: boolean
   roomFactory?: HublessRoomFactory
+  relaySocketsProvider?: RelaySocketsProvider
   onPeerOpen: (logicalPeerId: string) => void
   onPeerClose: (logicalPeerId: string, reason: string) => void
   onFrame: (logicalPeerId: string, rawFrame: string) => void
   onError: (detail: string) => void
+  onDiagnostic?: (event: HublessDiagnosticEvent) => void
 }
 
 type AuthPacket =
@@ -83,12 +104,21 @@ type AuthPacket =
 
 const APP_ID = 'diceframe-v3-p2p'
 
+let loadedGetRelaySockets: (() => Record<string, WebSocket>) | null = null
+
+export function readLoadedTrysteroRelaySockets(): Record<string, WebSocket> {
+  return loadedGetRelaySockets ? loadedGetRelaySockets() : {}
+}
+
 export async function defaultTrysteroRoomFactory(
   config: HublessJoinConfig,
   roomId: string,
 ): Promise<HublessRoomLike> {
   // trystero@0.27.0 default export uses Nostr strategy directly (HANDOFF §5).
   const mod = await import('trystero')
+  if (typeof mod.getRelaySockets === 'function') {
+    loadedGetRelaySockets = mod.getRelaySockets
+  }
   const baseConfig: NostrRoomConfig = {
     appId: config.appId,
     password: config.password,
@@ -110,6 +140,7 @@ export class HublessDiscoveryAdapter {
   private readonly revokedPeers = new Set<string>()
   private readonly logicalByTransport = new Map<string, string>()
   private readonly transportByLogical = new Map<string, string>()
+  private readonly observedRelayUrls = new Set<string>()
   private closed = false
 
   constructor(private readonly options: HublessAdapterOptions) {
@@ -139,7 +170,46 @@ export class HublessDiscoveryAdapter {
         await room.leave()
         return
       }
+      // Subscribe to room errors BEFORE awaiting room.ready so fast relay-failed
+      // events fired during IndexedDB/WebCrypto init are never missed.
+      let earlyFatalError = ''
+      let readySettled = false
+      if (typeof room.onError === 'function') {
+        this.unsubscribers.push(
+          room.onError((roomErr: RoomError) => {
+            if (this.closed) return
+            if (
+              roomErr.code === 'relay-failed'
+              || roomErr.code === 'plugin-failed'
+              || roomErr.code === 'identity-failed'
+            ) {
+              const detail = roomErr.message || roomErr.code
+              if (!readySettled) earlyFatalError = detail
+              this.room = this.room ?? room
+              this.close()
+              this.options.onError(detail)
+              return
+            }
+            if (roomErr.code === 'peer-connect-failed') {
+              this.options.onDiagnostic?.({
+                code: 'peer_connect_failed',
+                peerId: roomErr.peerId,
+                turnConfigured: Boolean(roomErr.turnConfigured),
+                message: roomErr.message || roomErr.code,
+              })
+            } else if (roomErr.code === 'handshake-failed') {
+              this.options.onDiagnostic?.({
+                code: 'handshake_failed',
+                peerId: roomErr.peerId,
+                message: roomErr.message || roomErr.code,
+              })
+            }
+          }),
+        )
+      }
       if (room.ready) await room.ready
+      readySettled = true
+      if (earlyFatalError) throw new Error(earlyFatalError)
       if (this.closed) {
         await room.leave()
         return
@@ -179,24 +249,9 @@ export class HublessDiscoveryAdapter {
           this.options.onPeerClose(logicalId, 'peer_left')
         }),
       )
-      if (typeof room.onError === 'function') {
-        this.unsubscribers.push(
-          room.onError((roomErr: RoomError) => {
-            if (this.closed) return
-            if (
-              roomErr.code === 'relay-failed'
-              || roomErr.code === 'plugin-failed'
-              || roomErr.code === 'identity-failed'
-            ) {
-              const detail = roomErr.message || roomErr.code
-              this.close()
-              this.options.onError(detail)
-            }
-          }),
-        )
-      }
     } catch (err) {
       const detail = err instanceof Error ? err.message : 'hubless_discovery_failed'
+      const alreadyClosed = this.closed
       if (createdRoom && this.room !== createdRoom) {
         try {
           await createdRoom.leave()
@@ -205,9 +260,36 @@ export class HublessDiscoveryAdapter {
         }
       }
       this.close()
-      this.options.onError(detail)
+      if (!alreadyClosed) this.options.onError(detail)
       throw err instanceof Error ? err : new Error(detail)
     }
+  }
+
+  getRelayStatuses(): RelaySocketStatus[] {
+    if (this.closed || !this.room) return []
+    const provider = this.options.relaySocketsProvider
+      ?? (this.options.roomFactory ? null : readLoadedTrysteroRelaySockets)
+    if (!provider) return []
+    let rawSockets: Record<string, Pick<WebSocket, 'readyState'>>
+    try {
+      rawSockets = provider() || {}
+    } catch {
+      return []
+    }
+    const byNormalized = new Map<string, number>()
+    for (const [url, sock] of Object.entries(rawSockets)) {
+      if (sock && typeof sock.readyState === 'number') {
+        byNormalized.set(normalizeRelayUrlKey(url), sock.readyState)
+        if (!this.options.relayUrls?.length) this.observedRelayUrls.add(url)
+      }
+    }
+    const urls = this.options.relayUrls?.length ? [...this.options.relayUrls] : [...this.observedRelayUrls]
+    return urls.map((url): RelaySocketStatus => {
+      const readyState = byNormalized.get(normalizeRelayUrlKey(url))
+      if (readyState === 1) return { url, state: 'open' }
+      if (readyState === 0) return { url, state: 'connecting' }
+      return { url, state: 'closed' }
+    })
   }
 
   sendFrames(logicalPeerId: string, frames: readonly string[]): void {

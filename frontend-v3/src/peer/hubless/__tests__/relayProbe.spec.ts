@@ -1,7 +1,13 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { decodeHublessInvite, decodeManualOffer } from '@/peer/hubless/inviteFormats'
-import { selectHealthyRelays, type RelayProbeResult } from '@/peer/hubless/relayProbe'
+import {
+  DEFAULT_RELAY_TARGET_COUNT,
+  formatRelayHost,
+  probeWebSocketRelay,
+  selectHealthyRelays,
+  type RelayProbeResult,
+} from '@/peer/hubless/relayProbe'
 import type { HublessRoomFactory, HublessRoomLike } from '@/peer/hubless/trysteroAdapter'
 import { MAX_STUN_URLS, stunUrlsForPreset } from '@/peer/inviteCode'
 import { usePeerSessionStore } from '@/peer/store/peerSession'
@@ -74,10 +80,72 @@ describe('P2P Nostr relay probing and multi-STUN resilience', () => {
       const result = await selectHealthyRelays({
         candidatePool: [...fresh, ...previous],
         excludeRelays: previous,
+        targetCount: 5,
         probeFn: async (url) => ({ url, ok: !failed.includes(url), latencyMs: fresh.includes(url) ? 50 : 10 }),
       })
       expect(result.relays).toHaveLength(5)
       expect(new Set(result.relays.slice(0, 5 - failed.length))).toEqual(new Set(fresh.filter(url => !failed.includes(url))))
+    }
+  })
+
+  it('defaults to 8 healthy relays for higher cross-network overlap and verifies Nostr REQ/EOSE protocol readiness', async () => {
+    expect(DEFAULT_RELAY_TARGET_COUNT).toBe(8)
+    const pool = Array.from({ length: 12 }, (_, i) => `wss://r${i + 1}.example/`)
+    const defaultSelection = await selectHealthyRelays({
+      candidatePool: pool,
+      probeFn: async (url) => ({ url, ok: true, latencyMs: 35 }),
+    })
+    expect(defaultSelection.relays).toHaveLength(8)
+    expect(formatRelayHost('wss://yabu.me/')).toBe('yabu.me')
+    expect(formatRelayHost('wss://relay.example.org/nostr/')).toBe('relay.example.org/nostr')
+
+    const sentByUrl = new Map<string, string[]>()
+    class MockNostrWebSocket {
+      static readonly OPEN = 1
+      readyState = 0
+      onopen: ((ev: Event) => void) | null = null
+      onmessage: ((ev: MessageEvent) => void) | null = null
+      onerror: ((ev: Event) => void) | null = null
+      onclose: ((ev: CloseEvent) => void) | null = null
+      constructor(readonly url: string) {
+        queueMicrotask(() => {
+          this.readyState = 1
+          this.onopen?.(new Event('open'))
+        })
+      }
+      send(data: string) {
+        const list = sentByUrl.get(this.url) ?? []
+        list.push(data)
+        sentByUrl.set(this.url, list)
+        const parsed = JSON.parse(data) as unknown[]
+        if (parsed[0] !== 'REQ') return
+        if (this.url.includes('good')) {
+          queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(['EOSE', parsed[1]]) } as MessageEvent))
+        } else if (this.url.includes('auth-blocked')) {
+          queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(['CLOSED', parsed[1], 'auth-required: login']) } as MessageEvent))
+        } else if (this.url.includes('notice-paid')) {
+          queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(['NOTICE', 'restricted: paid relay only']) } as MessageEvent))
+        }
+      }
+      close() {
+        this.readyState = 3
+      }
+    }
+
+    vi.stubGlobal('WebSocket', MockNostrWebSocket)
+    try {
+      const good = await probeWebSocketRelay('wss://good.example/', 1_500)
+      const authBlocked = await probeWebSocketRelay('wss://auth-blocked.example/', 1_500)
+      const noticePaid = await probeWebSocketRelay('wss://notice-paid.example/', 1_500)
+      const quiet = await probeWebSocketRelay('wss://quiet.example/', 1_500)
+
+      expect(good.ok).toBe(true)
+      expect(sentByUrl.get('wss://good.example/')?.some(raw => raw.includes('"CLOSE"'))).toBe(true)
+      expect(authBlocked.ok).toBe(false)
+      expect(noticePaid.ok).toBe(false)
+      expect(quiet.ok).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 

@@ -83,6 +83,17 @@ const isHostingThisGame = computed(() =>
   && peerSession.state !== 'error',
 )
 
+const hasPendingRestoreForGame = computed(() =>
+  !isHostingThisGame.value && peerSession.pendingHostRestore?.gameKey === props.gameKey,
+)
+
+function retrySavedHostRoom() {
+  hublessError.value = ''
+  if (!peerSession.retryHostRestore(api)) {
+    toast.info(t('peerRoomGone'))
+  }
+}
+
 const activeInvites = computed<EncodedHublessInvite[]>(() =>
   isHostingThisGame.value && peerSession.mode === 'hubless' ? peerSession.hublessInvites : [],
 )
@@ -188,12 +199,12 @@ async function ensureMultiplayerReady(): Promise<boolean> {
 const isCustomRelayMode = computed(() => Boolean(customRelays.value.trim()))
 
 const effectiveHublessError = computed(() => {
+  if (hasPendingRestoreForGame.value) return ''
   if (hublessError.value) return hublessError.value
-  if (
-    peerSession.state === 'error'
-    && peerSession.mode === 'hubless'
-    && (!peerSession.gameKey || peerSession.gameKey === props.gameKey)
-  ) {
+  const matchesGame = peerSession.errorGameKey
+    ? peerSession.errorGameKey === props.gameKey
+    : (!peerSession.gameKey || peerSession.gameKey === props.gameKey)
+  if (peerSession.state === 'error' && peerSession.mode === 'hubless' && matchesGame) {
     return formatHublessError(new Error(peerSession.stateDetail || 'relay-failed'))
   }
   return ''
@@ -234,7 +245,7 @@ async function startHublessRoom(options: { rotateRelays?: boolean } = {}) {
     const { stunUrls, iceServers } = resolveIceOptions()
     const relayUrls = customRelays.value.trim() ? normalizeRelayUrls(customRelays.value) : undefined
     const excludeRelays = options.rotateRelays && !relayUrls?.length
-      ? [...new Set([...peerSession.activeRelays, ...peerSession.lastRelays, ...lastTriedRelays.value])].slice(-15)
+      ? [...new Set([...lastTriedRelays.value, ...peerSession.lastRelays, ...peerSession.activeRelays])].slice(-22)
       : undefined
     probingRelays.value = !relayUrls?.length
     await peerSession.startHublessHost({
@@ -248,14 +259,14 @@ async function startHublessRoom(options: { rotateRelays?: boolean } = {}) {
       experimentalScale: experimentalScale.value,
       localApi: (path, init) => api(path, init),
     })
-    lastTriedRelays.value = [...new Set([...lastTriedRelays.value, ...peerSession.activeRelays])].slice(-15)
+    lastTriedRelays.value = [...new Set([...lastTriedRelays.value, ...peerSession.activeRelays])].slice(-22)
     toast.success(
       options.rotateRelays && !relayUrls?.length ? t('directConnectRelaysRotated') : t('directConnectRoomReady'),
     )
   } catch (err) {
     if ((err instanceof Error && err.name === 'AbortError') || props.gameKey !== gameKey) return
     if (peerSession.lastRelays.length) {
-      lastTriedRelays.value = [...new Set([...lastTriedRelays.value, ...peerSession.lastRelays])].slice(-15)
+      lastTriedRelays.value = [...new Set([...lastTriedRelays.value, ...peerSession.lastRelays])].slice(-22)
     }
     const msg = formatHublessError(err)
     hublessError.value = msg
@@ -321,7 +332,14 @@ async function copyManualOffer(code = manualOfferCode.value) {
   }
 }
 
-function endDirectRoom() {
+async function endDirectRoom() {
+  if (isHostingThisGame.value && connectedCount.value > 0) {
+    const ok = await toast.confirm({
+      title: t('directConnectEndRoom'),
+      content: t('directConnectHostEndConfirm', { count: connectedCount.value }),
+    })
+    if (!ok) return
+  }
   peerSession.reset()
   hublessError.value = ''
   lastTriedRelays.value = []
@@ -361,6 +379,8 @@ onMounted(() => {
         :creating="creating"
         :is-custom-relay-mode="isCustomRelayMode"
         :active-relays="peerSession.activeRelays"
+        :relay-statuses="peerSession.relayStatuses"
+        :diagnostic="peerSession.diagnostic"
         :relay-selection-mode="peerSession.relaySelectionMode"
         :peer-states="peerSession.peerStates"
         :copied-peer-id="copiedPeerId"
@@ -376,6 +396,17 @@ onMounted(() => {
 
     <!-- Create New Hubless Direct Connect Room -->
     <template v-else>
+      <div v-if="hasPendingRestoreForGame" data-testid="direct-connect-restore-card" class="rounded-xl border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,var(--bg-surface-2))] p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-[var(--text-primary)] leading-relaxed">{{ t('directConnectPanelRestoreHint') }}</span>
+        <div class="flex items-center gap-1.5">
+          <DfButton size="xs" variant="primary" :loading="peerSession.restoringHost" data-testid="direct-connect-restore-btn" @click="retrySavedHostRoom">
+            <RefreshCw class="h-3 w-3" /><span>{{ t('directConnectHostRetryBtn') }}</span>
+          </DfButton>
+          <DfButton size="xs" variant="outline" @click="endDirectRoom">
+            <span>{{ t('directConnectEndRoom') }}</span>
+          </DfButton>
+        </div>
+      </div>
       <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-4 space-y-3.5">
         <div class="flex items-start gap-2.5">
           <PlugZap class="h-4 w-4 text-[var(--accent-strong)] shrink-0 mt-0.5" />
