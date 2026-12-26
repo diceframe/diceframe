@@ -1330,20 +1330,30 @@ class AgentRuntime:
                 else:
                     failed += 1
                 results.append({"id": entry.get("id"), "tool": tool.name, "ok": ok, "result": res})
-                targets.append({
+                target_item: dict[str, Any] = {
                     "id": entry.get("id"),
                     "label": entry.get("label") or tool.name,
                     "status": "succeeded" if ok else "failed",
-                    "error": res.get("error") if not ok else None,
-                })
+                }
+                if not ok:
+                    target_item["error"] = res.get("error")
+                    target_item["error_code"] = res.get("error_code") or "agent_batch_item_failed"
+                targets.append(target_item)
             except Exception as exc:
                 logger.exception("batch agent tool failed: %s", tool.name)
                 failed += 1
-                results.append({"id": entry.get("id"), "tool": tool.name, "ok": False, "error": str(exc)})
+                results.append({
+                    "id": entry.get("id"),
+                    "tool": tool.name,
+                    "ok": False,
+                    "error_code": "agent_batch_item_failed",
+                    "error": str(exc),
+                })
                 targets.append({
                     "id": entry.get("id"),
                     "label": entry.get("label") or tool.name,
                     "status": "failed",
+                    "error_code": "agent_batch_item_failed",
                     "error": str(exc),
                 })
         all_ok = failed == 0
