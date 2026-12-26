@@ -79,7 +79,7 @@ class MechanicsActionContext:
     subject_ref: str = ""
     action_id: str = ""
     viewer_is_gm: bool = False
-    round_number: int = 0
+    round_index: int = 0
     turn_index: int = 0
     locale: str = "en"
     target_refs: tuple[str, ...] = ()
@@ -116,7 +116,7 @@ def build_action_request(
 
     context_payload: dict[str, Any] = {
         "locale": context.locale,
-        "round": int(context.round_number),
+        "round": int(context.round_index),
         "turn_index": int(context.turn_index),
         **dict(context.extra),
         "action_id": context.action_id,
@@ -196,7 +196,7 @@ def run_mechanics_action(
             contribution_id=contribution_id,
             actor_ref=context.subject_ref,
             action_id=context.action_id,
-            round_number=context.round_number,
+            round_number=context.round_index,
             turn_index=context.turn_index,
             input_payload=payload,
         )
@@ -249,7 +249,7 @@ def run_mechanics_action(
     action_usage = read_action_usage(slot_view, context.action_id).plus(
         fuel=fuel_used, elapsed_ms=elapsed_ms,
     )
-    round_usage = read_round_usage(slot_view, context.round_number).plus(
+    round_usage = read_round_usage(slot_view, context.round_index).plus(
         fuel=fuel_used, elapsed_ms=elapsed_ms,
     )
     check_action_usage(action_usage, limits)
@@ -271,7 +271,7 @@ def run_mechanics_action(
         staged_slot = contribution_slot(staged, plugin_id, contribution_id, create=True)
         assert staged_slot is not None
         write_action_usage(staged_slot, context.action_id, action_usage)
-        write_round_usage(staged_slot, context.round_number, round_usage)
+        write_round_usage(staged_slot, context.round_index, round_usage)
         if context.action_id:
             write_action_record(
                 staged_slot,
