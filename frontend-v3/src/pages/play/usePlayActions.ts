@@ -92,11 +92,13 @@ export function usePlayActions(deps: PlayActionsDeps) {
     if (!isGm.value || !gameKey.value) return
     const ok = await toast.confirm({ title: t('rollbackRound'), content: t('rollbackRound'), confirmText: t('confirm'), danger: true })
     if (!ok) return
+    clearLiveNarration()
     await runGmAction(() => gamesApi.rollback(gameKey.value))
   }
 
   async function handleForceAdvance() {
     if (!isGm.value || !gameKey.value) return
+    clearLiveNarration()
     await runGmAction(() => gamesApi.advance(gameKey.value, true))
   }
 

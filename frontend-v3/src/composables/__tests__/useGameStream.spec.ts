@@ -151,6 +151,12 @@ describe('useGameStream', () => {
     fakeEs.onmessage?.({ data: JSON.stringify({ type: 'story_update', story: syncedStory }) })
     expect(streamApi.liveStory.value).toEqual(syncedStory)
 
+    // P2-4: story_sync followed by empty delta + story_update must clear replace flag
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_reset', reason: 'story_sync' }) })
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'story_update', story: syncedStory }) })
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_delta', text: ' Next line.' }) })
+    expect(streamApi.liveNarration.value).toBe('Innkeeper: Welcome in, traveler. Next line.')
+
     // narration_reset with rollback clears narration and keeps streamResetReason empty
     fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_reset', reason: 'rollback' }) })
     expect(streamApi.liveNarration.value).toBe('')

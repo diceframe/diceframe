@@ -36,7 +36,7 @@ export function isOptimisticActionSubmitted(
   }
   const trimmed = opt.text.trim()
   return Boolean(detail.multiplayer?.submitted_actions?.some(
-    sa => (opt.user_id && sa.user_id === opt.user_id) || sa.text.trim() === trimmed,
+    sa => (opt.user_id && sa.user_id ? sa.user_id === opt.user_id : sa.text.trim() === trimmed),
   ))
 }
 

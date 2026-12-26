@@ -20,6 +20,7 @@ import {
   usePlayChronicleMotion,
 } from './usePlayChronicleMotion'
 import { chronicleRoundNumber, resolveChroniclePortrait } from './playChronicleHelpers'
+import { resolveActiveRoundNumber } from './playLoadSync'
 import './playChronicle.css'
 import { useImageLightbox } from '@/composables/useImageLightbox'
 import { useAppLocale } from '@/lib/i18n'
@@ -72,6 +73,7 @@ const emit = defineEmits<{
   speak: [key: string, text: string]
   'reveal-check': [checkId: string]
   'luck-decision': [check: CheckResult, spend: boolean]
+  'clear-live': []
   refresh: []
   'open-combat': []
   'open-adventure': []
@@ -102,10 +104,16 @@ const visibleLog = computed(() => (hiddenCount.value > 0 ? props.log.slice(-visi
 
 const standaloneManualRolls = computed(() => {
   const committedRounds = new Set(props.log.map((e, i) => chronicleRoundNumber(e, i, 0)))
-  return (props.manualRolls || []).filter(item => !committedRounds.has(Number(item.round_number || 0)))
+  const oldestLoadedRound = props.log.length ? chronicleRoundNumber(props.log[0]!, 0, 0) : null
+  return (props.manualRolls || []).filter((item) => {
+    const rn = Number(item.round_number || 0)
+    if (committedRounds.has(rn)) return false
+    if (oldestLoadedRound !== null && rn > 0 && rn < oldestLoadedRound) return false
+    return true
+  })
 })
 
-const activeRoundNumber = computed(() => Number(props.game?.round_number || props.log.length + 1))
+const activeRoundNumber = computed(() => resolveActiveRoundNumber(props.game, props.log))
 const activeRoundChecks = computed(() => resolveActiveRoundChecks(props.game, props.log))
 const {
   effectiveLiveNarration, effectiveLiveStory, showLiveThinking,
@@ -123,6 +131,7 @@ const {
   liveNarration: computed(() => props.liveNarration),
   liveStory: computed(() => props.liveStory),
   gmTextOf: extractGmText,
+  onDropTrailingLive: () => emit('clear-live'),
 })
 
 const revealRecordFor = (chk: CheckResult) => resolveRevealRecord(props.checkReveals, chk)

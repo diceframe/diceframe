@@ -75,6 +75,7 @@ export function useGameStream(options: UseGameStreamOptions) {
 
   function closeStream() {
     streamEpoch += 1
+    replaceNarrationOnNextDelta = false
     clearPendingRefresh()
     if (reconnectTimer !== null) {
       window.clearTimeout(reconnectTimer)
@@ -210,6 +211,7 @@ export function useGameStream(options: UseGameStreamOptions) {
         return
       }
       if (effect === 'story-update') {
+        replaceNarrationOnNextDelta = false
         if (isStorySequence(payload?.story)) {
           streamResetReason.value = ''
           liveStory.value = payload.story
@@ -344,6 +346,7 @@ export function useGameStream(options: UseGameStreamOptions) {
       })
       es.addEventListener('story_update', (ev) => {
         if (epoch !== streamEpoch) return
+        replaceNarrationOnNextDelta = false
         try {
           const data = JSON.parse((ev as MessageEvent).data || '{}') as GameSsePayload
           if (isStorySequence(data.story)) {

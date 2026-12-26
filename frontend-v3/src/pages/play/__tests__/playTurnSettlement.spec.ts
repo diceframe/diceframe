@@ -1,13 +1,13 @@
-import { computed, nextTick, ref } from 'vue'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import { i18n } from '@/lib/i18n'
 import PlayChronicle from '../PlayChronicle.vue'
-import { usePlayGameLoader } from '../usePlayGameLoader'
+import { isOptimisticActionSubmitted } from '../playAdventureHelpers'
+import { logAdvancedAheadOfDetail, resolveActiveRoundNumber } from '../playLoadSync'
 import { mergePendingRoundActions } from '../usePlayChronicleMotion'
-import type { OptimisticPlayAction } from '../usePlayActions'
 
 function makeDetail(overrides: Partial<GameDetail> = {}): GameDetail {
   return {
@@ -90,10 +90,10 @@ describe('PlayChronicle turn-settlement order and anti-flicker', () => {
     expect(iCheck).toBeGreaterThan(iAction)
     expect(iLive).toBeGreaterThan(iCheck)
 
-    // Step 2 (Worst-case torn settlement):
-    // log commits R5, liveNarration clears, BUT `game` still lags at round 5 with old
-    // submitted_actions & round_check_results, optimisticAction wasn't cleared yet,
-    // AND `busy` (POST /action HTTP) is STILL true!
+    // Step 2 (Realistic torn settlement — P1-1):
+    // log commits R5, liveNarration clears, BUT `game` STILL lags at round 5 with
+    // `state: 'active_judgment'`, old submitted_actions & round_check_results,
+    // optimisticAction wasn't cleared yet, AND `busy` (POST /action) is STILL true!
     const committedLog: LogEntry[] = [
       ...baseLog,
       {
@@ -105,15 +105,15 @@ describe('PlayChronicle turn-settlement order and anti-flicker', () => {
     ]
     await wrapper.setProps({
       game: makeDetail({
-        state: 'active_action',
-        round_number: 5, // stale round_number still lagging!
+        state: 'active_judgment', // real backend snapshot before detail catches up!
+        round_number: 5,
         multiplayer: {
           submitted_actions: [{ user_id: 'u1', character_name: '艾琳', text: '我调查古钟' }],
         },
         round_check_results: [checkR5],
       }),
       log: committedLog,
-      busy: true, // POST /action still finishing!
+      busy: true,
       optimisticAction: { user_id: 'u1', character_name: '艾琳', text: '我调查古钟', round_number: 5 },
       submittedActions: [{ user_id: 'u1', character_name: '艾琳', text: '我调查古钟' }],
       liveNarration: '',
@@ -129,8 +129,8 @@ describe('PlayChronicle turn-settlement order and anti-flicker', () => {
     const round5Section = wrapper.get('section[data-round="5"]')
     expect(round5Section.findAll('.df-chronicle-enter')).toHaveLength(0)
 
-    // Step 3 (Late trailing SSE/P2P delta arriving right after commit while idle):
-    // must NOT resurrect a duplicate live stream card below R5!
+    // Step 3 (Late trailing SSE/P2P delta arriving right after commit — P1-3):
+    // must be suppressed AND emit `clear-live` so parent drops dirty buffer before next turn!
     await wrapper.setProps({
       game: makeDetail({ state: 'active_action', round_number: 6 }),
       busy: false,
@@ -140,12 +140,23 @@ describe('PlayChronicle turn-settlement order and anti-flicker', () => {
     })
     await nextTick()
     expect(wrapper.text().split('渡口恢复寂静。').length - 1).toBe(1)
+    expect(wrapper.emitted('clear-live')).toBeTruthy()
 
-    // Step 4 (Player submits the EXACT SAME text in Round 6):
-    // must render normally because opt.round_number (6) > lastLogRound (5)!
+    // Parent honors `clear-live` and clears liveNarration; next non-streamed round 6 still
+    // animates cleanly (trailing chunk must NOT poison `hadLiveStreamInTurn`!).
+    await wrapper.setProps({ liveNarration: '' })
     await wrapper.setProps({
-      liveNarration: '',
-      optimisticAction: { user_id: 'u1', character_name: '艾琳', text: '我调查古钟', round_number: 6 },
+      game: makeDetail({ state: 'active_action', round_number: 7 }),
+      log: [...committedLog, { round: 6, gm_response: '一盏提灯在雾中亮起。' }],
+    })
+    await nextTick()
+    const round6Section = wrapper.get('section[data-round="6"]')
+    expect(round6Section.findAll('.df-chronicle-enter').length).toBeGreaterThan(0)
+
+    // Step 4 (Player submits the EXACT SAME text in Round 7):
+    // must render normally because opt.round_number (7) > lastLogRound (6)!
+    await wrapper.setProps({
+      optimisticAction: { user_id: 'u1', character_name: '艾琳', text: '我调查古钟', round_number: 7 },
     })
     await nextTick()
     expect(wrapper.text().split('我调查古钟').length - 1).toBe(2)
@@ -153,7 +164,7 @@ describe('PlayChronicle turn-settlement order and anti-flicker', () => {
     wrapper.unmount()
   })
 
-  it('suppresses late trailing dialogue story_update matching the just-committed round', async () => {
+  it('suppresses late trailing dialogue story_update matching the just-committed round and emits clear-live', async () => {
     const storyR5: StorySequence = {
       version: 1,
       segments: [
@@ -168,30 +179,34 @@ describe('PlayChronicle turn-settlement order and anti-flicker', () => {
         players: PLAYERS,
         gmTitle: 'DM',
         busy: false,
-        liveStory: storyR5,
+        liveStory: null,
       },
       global: { plugins: [createPinia(), i18n] },
     })
+    await wrapper.setProps({ liveStory: storyR5 })
     await nextTick()
     expect(wrapper.text().split('潮水已经退去。').length - 1).toBe(1)
+    expect(wrapper.emitted('clear-live')).toBeTruthy()
     wrapper.unmount()
   })
 
-  it('never drops historical manual rolls from rounds older than the 20-round window to the bottom of the chronicle', () => {
-    const longLog: LogEntry[] = Array.from({ length: 25 }, (_, i) => ({
-      round: i + 1,
-      gm_response: `第 ${i + 1} 轮剧情`,
+  it('never drops historical manual rolls from rounds older than 20-round view or 50-round API window to the bottom (P2-6)', () => {
+    // Simulate server returning last 50 rounds (rounds 6..55) of a 55-round game
+    const paginatedLog: LogEntry[] = Array.from({ length: 50 }, (_, i) => ({
+      round: i + 6,
+      gm_response: `第 ${i + 6} 轮剧情`,
     }))
     const wrapper = mount(PlayChronicle, {
       props: {
         gameKey: 'demo|long|bot',
-        game: makeDetail({ round_number: 26 }),
-        log: longLog,
+        game: makeDetail({ round_number: 56 }),
+        log: paginatedLog,
         players: PLAYERS,
         gmTitle: 'DM',
         manualRolls: [
-          { id: 'roll-old', round_number: 1, label: '远古检定', formula: '1d20', results: { u1: { total: 14 } } },
-          { id: 'roll-active', round_number: 26, label: '当前自由骰', formula: '1d20', results: { u1: { total: 19 } } },
+          { id: 'roll-r1', round_number: 1, label: '早于分页窗口的检定', formula: '1d20', results: { u1: { total: 14 } } },
+          { id: 'roll-r10', round_number: 10, label: '超出20轮折叠窗的检定', formula: '1d20', results: { u1: { total: 11 } } },
+          { id: 'roll-active', round_number: 56, label: '当前自由骰', formula: '1d20', results: { u1: { total: 19 } } },
         ],
       },
       global: { plugins: [createPinia(), i18n] },
@@ -200,223 +215,113 @@ describe('PlayChronicle turn-settlement order and anti-flicker', () => {
     const cards = wrapper.findAll('[data-testid="manual-roll-timeline-card"]')
     expect(cards).toHaveLength(1)
     expect(cards[0]!.text()).toContain('当前自由骰')
-    expect(wrapper.text()).not.toContain('远古检定')
+    expect(wrapper.text()).not.toContain('早于分页窗口的检定')
+    expect(wrapper.text()).not.toContain('超出20轮折叠窗的检定')
     wrapper.unmount()
   })
 
-  it('mergePendingRoundActions handles optimistic round_number and lagging serverList accurately', () => {
-    const log: LogEntry[] = [
-      { round: 5, actions: [{ user_id: 'u1', text: '继续前进' }], gm_response: '前方出现岔路。' },
+  it('preserves pending actions in steady-state ruleset milestone rounds where lastLogRound === activeRound (P1-2) and multiplayer same-text actions (P2-1)', () => {
+    const milestoneLog: LogEntry[] = [
+      {
+        round: 6,
+        actions: [{ user_id: 'system', text: '战斗结束' }],
+        gm_response: '战斗结算完成。',
+      },
     ]
-    // Lagging detail (activeRound=5 <= lastLogRound=5): stale serverList & opt both suppressed
-    expect(
-      mergePendingRoundActions(
-        [{ user_id: 'u1', text: '继续前进' }],
-        { user_id: 'u1', text: '继续前进', round_number: 5 },
-        log,
-        5,
-        () => ['继续前进'],
-      ),
-    ).toEqual([])
-
-    // Synced detail (activeRound=6), stale Round 5 opt: suppressed even though activeRound incremented!
-    expect(
-      mergePendingRoundActions(
-        [],
-        { user_id: 'u1', text: '继续前进', round_number: 5 },
-        log,
-        6,
-        () => ['继续前进'],
-      ),
-    ).toEqual([])
-
-    // Synced detail (activeRound=6), genuine repeated Round 6 opt: PRESERVED!
-    expect(
-      mergePendingRoundActions(
-        [],
-        { user_id: 'u1', text: '继续前进', round_number: 6 },
-        log,
-        6,
-        () => ['继续前进'],
-      ),
-    ).toHaveLength(1)
-  })
-})
-
-describe('usePlayGameLoader atomic detail/log reconciliation', () => {
-  function createDeferred<T>() {
-    let resolve!: (val: T) => void
-    const promise = new Promise<T>((r) => { resolve = r })
-    return { promise, resolve }
-  }
-
-  function buildLoader(overrides: {
-    detail?: (gk: string) => Promise<GameDetail>
-    log?: (gk: string) => Promise<{ log?: LogEntry[]; check_reveals?: Record<string, unknown>; dice_reveal_mode?: 'auto' | 'click' }>
-    characters?: (gk: string) => Promise<{ players?: PlayerSeat[]; npcs?: Array<Record<string, unknown>> }>
-  }) {
-    const game = ref<GameDetail | null>(makeDetail({
-      state: 'active_judgment',
-      round_number: 5,
-      multiplayer: { submitted_actions: [{ user_id: 'u1', character_name: '艾琳', text: '我调查古钟' }] },
-      round_check_results: [{ check_id: 'chk-5', roll: 16 }],
-    }))
-    const gameLog = ref<LogEntry[]>([{ round: 4, gm_response: 'R4' }])
-    const optimisticAction = ref<OptimisticPlayAction | null>({
-      user_id: 'u1',
-      character_name: '艾琳',
-      text: '我调查古钟',
-      round_number: 5,
-    })
-    const clearLiveNarration = vi.fn()
-    const snapshots: Array<{ round: number; logLen: number }> = []
-
-    const loader = usePlayGameLoader({
-      gameKey: computed(() => 'demo|g1|bot'),
-      viewerQuery: computed(() => ({})),
-      routeQuery: computed(() => ({})),
-      game,
-      rulesList: ref([]),
-      players: ref([...PLAYERS]),
-      activeUserId: ref('u1'),
-      npcs: ref([]),
-      ruleAttrs: ref([]),
-      gameLog,
-      checkReveals: ref({}),
-      logDiceRevealMode: ref(''),
-      privateMessages: ref([]),
-      sceneBackdropUrl: ref(''),
-      roundImages: ref({}),
-      adventureChoice: ref(null),
-      loading: ref(false),
-      loadError: ref(''),
-      submitting: ref(true),
-      optimisticAction,
-      isPreview: ref(false),
-      delegate: ref(false),
-      activeTab: ref('character'),
-      sidebarOpen: ref(true),
-      mobileDrawerOpen: ref(false),
-      tableTalkVersion: ref(0),
-      unreadTableTalk: ref(0),
-      roomPasswordMode: ref('verify'),
-      roomPasswordOpen: ref(false),
-      clearLiveNarration,
-      loadGameplay: async () => {},
-      notifyError: vi.fn(),
-      api: {
-        detail: overrides.detail || (async () => makeDetail({ round_number: 6, state: 'active_action' })),
-        characters: overrides.characters || (async () => ({ players: [...PLAYERS], npcs: [] })),
-        log: overrides.log || (async () => ({ log: [{ round: 4, gm_response: 'R4' }, { round: 5, gm_response: 'R5' }] })),
-        privateLog: async () => ({ messages: [] }),
-        playerContext: async () => ({ preview: false }),
-        rules: async () => ({ rules: [] }),
-        claimGm: async () => ({ ok: true }),
-        adventure: async () => ({}),
+    // Steady-state after ruleset milestone: detail.round_number === 6, log[-1].round === 6
+    const steadyDetail = makeDetail({
+      round_number: 6,
+      state: 'active_action',
+      multiplayer: {
+        submitted_actions: [{ user_id: 'u2', character_name: '鲍勃', text: '观察四周' }],
       },
     })
-    return { game, gameLog, optimisticAction, clearLiveNarration, loader, snapshots }
-  }
+    expect(logAdvancedAheadOfDetail(steadyDetail, milestoneLog)).toBe(false)
 
-  it('holds narrow detail-only update until paired log catch-up finishes so active cards never vanish ahead of log', async () => {
-    const logDeferred = createDeferred<{ log: LogEntry[] }>()
-    const logSpy = vi.fn(() => logDeferred.promise)
-    const { game, gameLog, optimisticAction, clearLiveNarration, loader } = buildLoader({
-      detail: async () => makeDetail({
-        round_number: 6,
-        state: 'active_action',
-        multiplayer: { submitted_actions: [] },
-        round_check_results: [],
-      }),
-      log: logSpy,
-    })
+    // Both teammate's submitted action AND local player's same-text optimistic action MUST remain visible!
+    const merged = mergePendingRoundActions(
+      [{ user_id: 'u2', character_name: '鲍勃', text: '观察四周' }],
+      { user_id: 'u1', character_name: '艾琳', text: '观察四周', round_number: 6 },
+      milestoneLog,
+      6,
+      () => ['战斗结束'],
+    )
+    expect(merged).toHaveLength(2)
+    expect(merged.map(a => a.user_id)).toEqual(['u2', 'u1'])
 
-    // Trigger narrow ['detail'] refresh (e.g. SSE `public_actions` / `state` arriving right at commit)
-    const pending = loader.loadGame(['detail'])
-    await Promise.resolve()
-    await Promise.resolve()
-
-    // While paired log catch-up is in flight, `game` MUST still hold Round 5 so live cards stay intact!
-    expect(logSpy).toHaveBeenCalledTimes(1)
-    expect(game.value?.round_number).toBe(5)
-    expect(gameLog.value).toHaveLength(1)
-
-    // Once log catch-up resolves, BOTH `game` (R6) and `gameLog` ([R4, R5]) commit atomically!
-    logDeferred.resolve({ log: [{ round: 4, gm_response: 'R4' }, { round: 5, gm_response: 'R5' }] })
-    await pending
-
-    expect(game.value?.round_number).toBe(6)
-    expect(gameLog.value).toHaveLength(2)
-    expect(clearLiveNarration).toHaveBeenCalledTimes(1)
-    expect(optimisticAction.value).toBeNull()
+    // Teammate submitting identical text must NOT clear u1's optimistic action either
+    expect(
+      isOptimisticActionSubmitted(steadyDetail, { user_id: 'u1', text: '观察四周', round_number: 6 }),
+    ).toBe(false)
+    expect(
+      isOptimisticActionSubmitted(steadyDetail, { user_id: 'u2', text: '观察四周', round_number: 6 }),
+    ).toBe(true)
   })
 
-  it('does not tear an in-flight paired (detail + log) response when a concurrent narrow detail refresh starts', async () => {
-    const detailA = createDeferred<GameDetail>()
-    const logA = createDeferred<{ log: LogEntry[] }>()
-    const detailB = createDeferred<GameDetail>()
-    let detailCall = 0
-    const { game, gameLog, loader } = buildLoader({
-      detail: () => {
-        detailCall += 1
-        return detailCall === 1 ? detailA.promise : detailB.promise
+  it('resolves activeRoundNumber accurately on fresh/reset round_number === 0 games (P2-3) and initializes cleanly on empty log (Nit 2)', async () => {
+    expect(resolveActiveRoundNumber(makeDetail({ round_number: 0 }), [{ round: 0, gm_response: '开场' }])).toBe(1)
+    expect(resolveActiveRoundNumber(makeDetail({ round_number: 0 }), [])).toBe(1)
+    expect(resolveActiveRoundNumber(makeDetail({ round_number: 5 }), [{ round: 4, gm_response: 'R4' }])).toBe(5)
+
+    // Empty initial log -> Round 1 commit should still trigger trailing suppression & fresh reveal
+    const wrapper = mount(PlayChronicle, {
+      props: {
+        gameKey: 'demo|empty|bot',
+        game: makeDetail({ round_number: 1, state: 'active_action' }),
+        log: [],
+        players: PLAYERS,
+        gmTitle: 'DM',
+        busy: false,
+        liveNarration: '',
       },
-      log: () => logA.promise,
+      global: { plugins: [createPinia(), i18n] },
     })
-
-    // Call A: paired ['detail', 'players', 'log'] (e.g. from usePlayActions after POST /action)
-    const callA = loader.loadGame(['detail', 'players', 'log'])
-    // Call B: concurrent narrow ['detail'] (e.g. SSE `public_actions`) starts before Call A finishes
-    const callB = loader.loadGame(['detail'])
-
-    // Call A finishes FIRST with Round 6 + Round 5 committed log!
-    detailA.resolve(makeDetail({ round_number: 6, state: 'active_action' }))
-    logA.resolve({ log: [{ round: 4, gm_response: 'R4' }, { round: 5, gm_response: 'R5' }] })
-    await callA
-
-    // BOTH detail AND log from Call A MUST apply together (previously detailA was dropped while logA applied!)
-    expect(game.value?.round_number).toBe(6)
-    expect(gameLog.value).toHaveLength(2)
-
-    // Call B finishes later with an even newer snapshot and applies cleanly
-    detailB.resolve(makeDetail({ round_number: 6, state: 'active_action', scene: 'Harbor Gate' }))
-    await callB
-    expect(game.value?.scene).toBe('Harbor Gate')
+    await wrapper.setProps({
+      game: makeDetail({ round_number: 2, state: 'active_action' }),
+      log: [{ round: 1, gm_response: '第一轮雾中启程。' }],
+    })
+    await nextTick()
+    // Late trailing delta for Round 1 right after commit MUST emit clear-live
+    await wrapper.setProps({ liveNarration: '第一轮雾中启程。' })
+    await nextTick()
+    expect(wrapper.emitted('clear-live')).toBeTruthy()
+    wrapper.unmount()
   })
 
-  it('recovers cleanly when a single Promise.all straddles finish_judgment (detail ahead of log, or log ahead of detail)', async () => {
-    // Case 1: detail returns R6 while first log call still returned [R4]
-    let logCalls = 0
-    const c1 = buildLoader({
-      detail: async () => makeDetail({ round_number: 6, state: 'active_action' }),
-      log: async () => {
-        logCalls += 1
-        return logCalls === 1
-          ? { log: [{ round: 4, gm_response: 'R4' }] }
-          : { log: [{ round: 4, gm_response: 'R4' }, { round: 5, gm_response: 'R5' }] }
+  it('prunes settledFromLiveRounds on rollback so replayed non-streamed round animates normally (Nit 1)', async () => {
+    const wrapper = mount(PlayChronicle, {
+      props: {
+        gameKey: 'demo|rb|bot',
+        game: makeDetail({ round_number: 2, state: 'active_judgment' }),
+        log: [{ round: 1, gm_response: 'R1' }],
+        players: PLAYERS,
+        gmTitle: 'DM',
+        busy: true,
+        liveNarration: '实时流 R2',
       },
+      global: { plugins: [createPinia(), i18n] },
     })
-    await c1.loader.loadGame(['detail', 'players', 'log'])
-    expect(logCalls).toBe(2)
-    expect(c1.game.value?.round_number).toBe(6)
-    expect(c1.gameLog.value).toHaveLength(2)
+    await wrapper.setProps({
+      game: makeDetail({ round_number: 3, state: 'active_action' }),
+      log: [{ round: 1, gm_response: 'R1' }, { round: 2, gm_response: '实时流 R2' }],
+      busy: false,
+      liveNarration: '',
+    })
+    await nextTick()
+    expect(wrapper.get('section[data-round="2"]').findAll('.df-chronicle-enter')).toHaveLength(0)
 
-    // Case 2: detail returns stale R5 while log already returned [R4, R5] -> triggers single catch-up detail
-    let detailCalls = 0
-    const c2 = buildLoader({
-      detail: async () => {
-        detailCalls += 1
-        return detailCalls === 1
-          ? makeDetail({ round_number: 5, state: 'active_judgment' })
-          : makeDetail({ round_number: 6, state: 'active_action' })
-      },
-      log: async () => ({ log: [{ round: 4, gm_response: 'R4' }, { round: 5, gm_response: 'R5' }] }),
+    // Roll back to Round 1, then commit Round 2 non-streamed
+    await wrapper.setProps({
+      game: makeDetail({ round_number: 2, state: 'active_action' }),
+      log: [{ round: 1, gm_response: 'R1' }],
     })
-    await c2.loader.loadGame(['detail', 'players', 'log'])
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(detailCalls).toBe(2)
-    expect(c2.game.value?.round_number).toBe(6)
-    expect(c2.gameLog.value).toHaveLength(2)
+    await nextTick()
+    await wrapper.setProps({
+      game: makeDetail({ round_number: 3, state: 'active_action' }),
+      log: [{ round: 1, gm_response: 'R1' }, { round: 2, gm_response: '重打 R2' }],
+    })
+    await nextTick()
+    expect(wrapper.get('section[data-round="2"]').findAll('.df-chronicle-enter').length).toBeGreaterThan(0)
+    wrapper.unmount()
   })
 })

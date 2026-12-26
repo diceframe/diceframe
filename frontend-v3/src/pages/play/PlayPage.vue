@@ -20,6 +20,7 @@ import { useThemeState } from '@/lib/theme'
 import { setGestureTrackingActive } from '@/lib/gestureEntropy'
 import { useToastStore } from '@/stores/useToastStore'
 import { extractPlayerSkills, type InlineAdventureChoice } from './playAdventureHelpers'
+import { resolveActiveRoundNumber } from './playLoadSync'
 import { usePlayActions, type OptimisticPlayAction } from './usePlayActions'
 import { usePlayGameLoader } from './usePlayGameLoader'
 import { usePlayBackdrop } from './usePlayBackdrop'
@@ -54,7 +55,7 @@ const loading = ref(false)
 const loadError = ref('')
 const submitting = ref(false)
 const optimisticAction = ref<OptimisticPlayAction | null>(null)
-const activeRoundNumber = computed(() => Number(game.value?.round_number || gameLog.value.length + 1))
+const activeRoundNumber = computed(() => resolveActiveRoundNumber(game.value, gameLog.value))
 const mobileDrawerOpen = ref(false)
 
 // P0-11: Accurate viewer identity & permission gating

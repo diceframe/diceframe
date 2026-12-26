@@ -147,6 +147,8 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
       let effectiveLogOutcome = logOutcome
       let effectiveLSeq = lSeq
       let logFetched = Boolean(effectiveLSeq > 0 && effectiveLogOutcome?.ok)
+      let detailBlocked = false
+      const sectionErrors: unknown[] = []
       if (d && canApplyDomainSeq(domainSeq, 'detail', dSeq) && !syncRetry) {
         const candidateLog = logFetched && effectiveLogOutcome?.ok
           ? (effectiveLogOutcome.value.log || [])
@@ -155,23 +157,30 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
           const catchupLSeq = issueDomainSeq(domainSeq, 'log')
           const catchupOutcome = await settleSection(endpoints.log(targetKey))
           if (targetKey !== deps.gameKey.value || (full && epoch !== loadEpoch)) return
-          if (!canApplyDomainSeq(domainSeq, 'detail', dSeq)) return
           if (catchupOutcome.ok) {
-            effectiveLogOutcome = catchupOutcome
-            effectiveLSeq = catchupLSeq
-            logFetched = true
+            if (canApplyDomainSeq(domainSeq, 'detail', dSeq)) {
+              effectiveLogOutcome = catchupOutcome
+              effectiveLSeq = catchupLSeq
+              logFetched = true
+            }
+          } else {
+            // Fail closed: do not commit a newer-round `detail` (or stale log) when
+            // paired log catch-up failed, and surface the error normally.
+            detailBlocked = true
+            effectiveLogOutcome = null
+            effectiveLSeq = 0
+            sectionErrors.push(catchupOutcome.error)
           }
         }
       }
 
-      const sectionErrors: unknown[] = []
       applySectionOutcome(rulesOutcome, (rls) => { deps.rulesList.value = rls.rules || [] }, sectionErrors)
       applySectionOutcome(contextOutcome, (pctx) => {
         deps.isPreview.value = Boolean(pctx.preview)
         if (pctx.delegate) deps.delegate.value = true
       }, sectionErrors)
 
-      if (d && canApplyDomainSeq(domainSeq, 'detail', dSeq)) {
+      if (!detailBlocked && d && canApplyDomainSeq(domainSeq, 'detail', dSeq)) {
         markDomainApplied(domainSeq, 'detail', dSeq)
         deps.game.value = d
         if (isOptimisticActionSubmitted(d, deps.optimisticAction.value)) deps.optimisticAction.value = null
@@ -222,7 +231,7 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
       }
 
       if (logApplied && !syncRetry && logAdvancedAheadOfDetail(deps.game.value, deps.gameLog.value)) {
-        void loadGame(['detail', 'players'], true)
+        await loadGame(['detail', 'players'], true)
       }
 
       if (canApplyDomainSeq(domainSeq, 'private', prSeq)) {
@@ -260,6 +269,7 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
         deps.roomPasswordOpen.value = true
       }
       if (full) {
+        invalidateDomainTracker(domainSeq)
         deps.loadError.value = errorMessage(err)
         deps.game.value = null
       } else {
