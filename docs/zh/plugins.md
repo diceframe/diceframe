@@ -2,13 +2,13 @@
 
 [English](../en/plugins.md) | 简体中文 · [文档目录](../README.md)
 
-## QQ / OneBot（NapCat · SnowCatQQ 雪猫 · SnowLuma · Lagrange）
+## OneBot（QQ · NapCat · SnowCatQQ 雪猫 · SnowLuma · Lagrange）
 
-推荐的群聊方式是内置 `QQ / OneBot` 插件（插件 ID 仍为 `qq-napcat`，完全兼容既有配置），底层使用通用 OneBot v11 / v12 双协议驱动，支持 **NapCat**、**SnowCatQQ（雪猫）**、**SnowLuma**、**Lagrange**，支持**正向 WebSocket** 与**反向 WebSocket**，并默认通过 **SSE 实时推送 + 轮询兜底**同步网页端进度。
+推荐的群聊方式是内置 `OneBot` 插件（插件 ID 仍为 `qq-napcat`，完全兼容既有配置），底层使用通用 OneBot v11 / v12 双协议驱动，支持 **NapCat**、**SnowCatQQ（雪猫）**、**SnowLuma**、**Lagrange**，支持**正向 WebSocket** 与**反向 WebSocket**，并默认通过 **SSE 实时推送 + 轮询兜底**同步网页端进度。
 
 基本流程：
 
-1. 进入 **系统 → 插件 → 已安装**，打开 `QQ / OneBot (NapCat · SnowCatQQ)` 的「配置」弹窗（弹窗内可直接切换「配置 / 说明文档」对照填写）。
+1. 进入 **系统 → 插件 → 已安装**，打开 `OneBot` 插件的「配置」弹窗（弹窗内可直接切换「配置 / 说明文档」对照填写）。
 2. 在「OneBot 连接」分组中确认协议版本（默认「自动识别」，同时兼容 v11 与 v12）、连接方式（正向 WS 或反向 WS）、主机地址、端口与访问令牌（`access_token`）；若正向 WS 协议端带有自定义路径（例如 `ws://127.0.0.1:3001/onebot/v12`），可直接填入「完整 WebSocket 地址」。
 3. 启用插件并保存（修改连接参数后点击「重启插件」生效）。
 4. 在游玩页打开「邀请 / 联机」复制一次性 Bot 绑定命令。

@@ -508,3 +508,84 @@ async def test_reverse_ws_auth_and_onebot_v12_snowcat_client() -> None:
 
 async def _append_async(target: list[dict[str, Any]], payload: dict[str, Any]) -> None:
     target.append(payload)
+
+
+@pytest.mark.asyncio
+async def test_onebot12_upload_file_unsupported_is_cached_per_connection(tmp_path: Path) -> None:
+    """SnowCatQQ's OB12 bridge returns 10002 for upload_file; cache fallback per connection."""
+    received_actions: list[dict[str, Any]] = []
+
+    async def ws_handler(request: web.Request) -> web.StreamResponse:
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({
+            "id": "conn-1",
+            "time": 1700000000,
+            "type": "meta",
+            "detail_type": "connect",
+            "sub_type": "",
+            "version": {"impl": "snowcat", "version": "1.0.0", "onebot_version": "12"},
+        })
+        async for msg in ws:
+            if msg.type != aiohttp.WSMsgType.TEXT:
+                continue
+            req = json.loads(msg.data)
+            received_actions.append(req)
+            if req["action"] == "upload_file":
+                await ws.send_json({
+                    "status": "failed",
+                    "retcode": 10002,
+                    "data": None,
+                    "message": "不支持的动作 upload_file",
+                    "echo": req["echo"],
+                })
+            else:
+                await ws.send_json({
+                    "status": "ok",
+                    "retcode": 0,
+                    "data": {"message_id": f"m-{len(received_actions)}"},
+                    "message": "",
+                    "echo": req["echo"],
+                })
+        return ws
+
+    app = web.Application()
+    app.router.add_get("/", ws_handler)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+
+    img = tmp_path / "card.png"
+    img.write_bytes(b"\x89PNG\r\n\x1a\ncard-bytes")
+
+    transport = OneBotTransport(
+        OneBotTransportConfig(
+            host="127.0.0.1",
+            port=port,
+            protocol="auto",
+            connection_mode="forward_ws",
+            heartbeat_sec=0,
+        ),
+        lambda payload: _append_async([], payload),
+    )
+    task = asyncio.create_task(transport.run())
+    try:
+        await _wait_until(lambda: transport.connected and transport.active_protocol == "onebot12")
+        r1 = await transport.send_group_image("998877", str(img), caption="图1")
+        r2 = await transport.send_group_image("998877", str(img), caption="图2")
+        assert r1["status"] == "ok" and r2["status"] == "ok"
+
+        upload_calls = [a for a in received_actions if a["action"] == "upload_file"]
+        send_calls = [a for a in received_actions if a["action"] == "send_message"]
+        assert len(upload_calls) == 1
+        assert len(send_calls) == 2
+        expected_b64 = "base64://" + base64.b64encode(img.read_bytes()).decode("ascii")
+        assert send_calls[0]["params"]["message"][0] == {"type": "image", "data": {"file": expected_b64}}
+        assert send_calls[1]["params"]["message"][0] == {"type": "image", "data": {"file": expected_b64}}
+    finally:
+        await transport.stop()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        await runner.cleanup()

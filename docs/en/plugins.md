@@ -2,7 +2,7 @@
 
 English | [简体中文](../zh/plugins.md) · [Documentation](../README.md)
 
-The built-in `QQ / OneBot (NapCat · SnowCatQQ)` plugin (plugin ID `qq-napcat`, fully backward compatible with existing NapCat configs) supports both **OneBot v11** (NapCat, Lagrange) and **OneBot v12** (SnowCatQQ, SnowLuma) over **Forward WebSocket** and **Reverse WebSocket**, with real-time **SSE sync** and automatic polling fallback. Open **System → Plugins → Installed**, click **Configure** (which includes an inline **Documentation** tab with full setup steps and `@Bot` command reference), and configure your OneBot connection settings. DiceFrame injects its internal Bot API token automatically; external bridges such as MaiBot copy the service URL and token from **System → Settings → Online & Integrations → Bot API**.
+The built-in `OneBot` plugin (plugin ID `qq-napcat`, fully backward compatible with existing NapCat configs) supports both **OneBot v11** (NapCat, Lagrange) and **OneBot v12** (SnowCatQQ, SnowLuma) over **Forward WebSocket** and **Reverse WebSocket**, with real-time **SSE sync** and automatic polling fallback. Open **System → Plugins → Installed**, click **Configure** (which includes an inline **Documentation** tab with full setup steps and `@Bot` command reference), and configure your OneBot connection settings. DiceFrame injects its internal Bot API token automatically; external bridges such as MaiBot copy the service URL and token from **System → Settings → Online & Integrations → Bot API**.
 
 The Bot follows the bound game's language for help and primary operation messages, with native Chinese and English commands available.
 

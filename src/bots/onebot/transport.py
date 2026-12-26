@@ -60,6 +60,7 @@ class OneBotTransport:
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._send_lock = asyncio.Lock()
         self._official_bot_cache: dict[str, bool] = {}
+        self._v12_upload_file_supported: bool | None = None
 
         configured_protocol = config.normalized_protocol()
         self._protocol_mode: str = configured_protocol
@@ -96,6 +97,7 @@ class OneBotTransport:
                         heartbeat=self.config.heartbeat_sec or None,
                     ) as websocket:
                         self._ws = websocket
+                        self._v12_upload_file_supported = None
                         backoff = max(0.1, float(self.config.reconnect_delay_sec or 1.0))
                         self.logger.info(
                             "OneBot Forward WS connected: url=%s protocol_mode=%s",
@@ -204,6 +206,7 @@ class OneBotTransport:
 
         previous = self._ws
         self._ws = ws
+        self._v12_upload_file_supported = None
         if previous is not None and not previous.closed:
             with contextlib.suppress(Exception):
                 await previous.close()
@@ -340,20 +343,25 @@ class OneBotTransport:
         raw_b64 = self._image_raw_base64(image_path)
         filename = Path(image_path).name or "image.png"
         image_segment: dict[str, Any]
-        try:
-            uploaded = await self.call("upload_file", {
-                "type": "data",
-                "name": filename,
-                "data": raw_b64,
-            })
-            data = uploaded.get("data") if isinstance(uploaded, dict) else {}
-            file_id = str((data or {}).get("file_id") or "").strip()
-            if not file_id:
-                raise RuntimeError("upload_file returned empty file_id")
-            image_segment = {"type": "image", "data": {"file_id": file_id}}
-        except Exception:
-            self.logger.debug("OneBot v12 upload_file failed; retrying with inline base64 image", exc_info=True)
+        if self._v12_upload_file_supported is False:
             image_segment = {"type": "image", "data": {"file": "base64://" + raw_b64}}
+        else:
+            try:
+                uploaded = await self.call("upload_file", {
+                    "type": "data",
+                    "name": filename,
+                    "data": raw_b64,
+                })
+                data = uploaded.get("data") if isinstance(uploaded, dict) else {}
+                file_id = str((data or {}).get("file_id") or "").strip()
+                if not file_id:
+                    raise RuntimeError("upload_file returned empty file_id")
+                self._v12_upload_file_supported = True
+                image_segment = {"type": "image", "data": {"file_id": file_id}}
+            except Exception:
+                self._v12_upload_file_supported = False
+                self.logger.debug("OneBot v12 upload_file failed; caching inline base64 fallback for this connection", exc_info=True)
+                image_segment = {"type": "image", "data": {"file": "base64://" + raw_b64}}
         message: list[dict[str, Any]] = [image_segment]
         if caption:
             message.append({"type": "text", "data": {"text": "\n" + caption}})
@@ -428,8 +436,11 @@ class OneBotTransport:
         if isinstance(version, dict) and str(version.get("impl") or "").strip():
             self.impl_name = str(version["impl"]).strip()
 
-        task = asyncio.create_task(self.on_payload(payload))
+        task: asyncio.Task[None] = asyncio.create_task(self._invoke_payload(payload))
         task.add_done_callback(self._log_task_error)
+
+    async def _invoke_payload(self, payload: dict[str, Any]) -> None:
+        await self.on_payload(payload)
 
     def _fail_pending(self, message: str) -> None:
         for future in self._pending.values():
