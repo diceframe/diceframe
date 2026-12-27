@@ -72,6 +72,9 @@ def _require_coc7_state(instance: Any) -> dict[str, Any]:
         "combined_rolls": [],
         "group_luck_rolls": [],
         "growth_evaluations": [],
+        "combat": None,
+        "chase": None,
+        "mythos": {"studied": {}, "known_spells": {}, "casts": []},
         "_before_round": None,
         "_round_snapshots": {},
     })
@@ -83,6 +86,8 @@ def _require_coc7_state(instance: Any) -> dict[str, Any]:
     for list_key in ("contacts", "combined_rolls", "group_luck_rolls", "growth_evaluations"):
         if not isinstance(coc_state.get(list_key), list):
             coc_state[list_key] = []
+    if not isinstance(coc_state.get("mythos"), dict):
+        coc_state["mythos"] = {"studied": {}, "known_spells": {}, "casts": []}
     return coc_state
 
 
@@ -100,6 +105,9 @@ def _coc7_slice(coc_state: Mapping[str, Any]) -> dict[str, Any]:
         "combined_rolls": deepcopy(coc_state.get("combined_rolls") or []),
         "group_luck_rolls": deepcopy(coc_state.get("group_luck_rolls") or []),
         "growth_evaluations": deepcopy(coc_state.get("growth_evaluations") or []),
+        "combat": deepcopy(coc_state.get("combat")),
+        "chase": deepcopy(coc_state.get("chase")),
+        "mythos": deepcopy(coc_state.get("mythos") or {"studied": {}, "known_spells": {}, "casts": []}),
     }
 
 
@@ -111,6 +119,9 @@ def _restore_coc7_slice(instance: Any, coc_state: dict[str, Any], snap: Mapping[
     coc_state["combined_rolls"] = deepcopy(snap.get("combined_rolls") or [])
     coc_state["group_luck_rolls"] = deepcopy(snap.get("group_luck_rolls") or [])
     coc_state["growth_evaluations"] = deepcopy(snap.get("growth_evaluations") or [])
+    coc_state["combat"] = deepcopy(snap.get("combat"))
+    coc_state["chase"] = deepcopy(snap.get("chase"))
+    coc_state["mythos"] = deepcopy(snap.get("mythos") or {"studied": {}, "known_spells": {}, "casts": []})
     # Prune ledger batches for resolutions that were rewound out of coc_state.
     surviving_batch_ids = {
         f"coc7:{ref['resolution_id']}"
@@ -211,8 +222,8 @@ class Coc7AdvancedRuntime:
             "profile": "coc7_advanced",
             "rule_id": str(getattr(rule, "rule_id", "") or "coc7_advanced"),
             "builder_mode": "coc7_formal",
-            "stage": "B",
-            "experimental": True,
+            "stage": "D",
+            "experimental": False,
         }
 
     def builder_choices(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
@@ -307,6 +318,8 @@ class Coc7AdvancedRuntime:
             "combined_rolls": combined[-10:],
             "group_luck_rolls": group_luck[-10:],
             "growth_evaluations": growth_evals[-20:],
+            "combat": deepcopy(coc_state.get("combat")),
+            "chase": deepcopy(coc_state.get("chase")),
         }
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
@@ -797,6 +810,78 @@ class Coc7AdvancedRuntime:
         return build_carryover_investigator(
             instance, coc_state, actor_uid, target_campaign_id=target_campaign_id,
         )
+
+    # ---- Stage D Combat, Chase, and Mythos Tomes/Spells ----
+
+    def start_combat(self, instance: Any, participants: list[Mapping[str, Any]]) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import start_combat as _start
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return _start(coc_state, participants)
+
+    def resolve_melee(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import resolve_melee_exchange
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return resolve_melee_exchange(coc_state, **kwargs)
+
+    def resolve_firearm(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import resolve_firearm_attack
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return resolve_firearm_attack(coc_state, **kwargs)
+
+    def stabilize_combatant(self, instance: Any, *, target_id: str, check_passed: bool) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import stabilize_dying
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return stabilize_dying(coc_state, target_id=target_id, check_passed=check_passed)
+
+    def end_combat(self, instance: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import end_combat as _end
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return _end(coc_state)
+
+    def start_chase(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.chase import start_chase as _start
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return _start(coc_state, **kwargs)
+
+    def move_chase(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.chase import move_chase_participant
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return move_chase_participant(coc_state, **kwargs)
+
+    def end_chase(self, instance: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.chase import end_chase as _end
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return _end(coc_state)
+
+    def study_tome(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.mythos import study_mythos_tome
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return study_mythos_tome(instance, coc_state, **kwargs)
+
+    def cast_spell(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.mythos import cast_mythos_spell
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return cast_mythos_spell(instance, coc_state, **kwargs)
 
 
 # ---- Lifecycle hooks so rollback/abort/swipe cleanly rewind coc7 decisions & resolutions ----

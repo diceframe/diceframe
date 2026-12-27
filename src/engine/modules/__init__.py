@@ -45,4 +45,5 @@ from src.engine.modules import (  # noqa: F401
     party_splits,
     gm_review,
     campaign_eval,
+    puzzles,
 )

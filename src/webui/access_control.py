@@ -641,6 +641,14 @@ class WebAccessControl:
             if request.method == "POST" and len(parts) == 5 and parts[4] == "messages":
                 return "seat"
             return ""
+        if tail == "puzzles":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and len(parts) == 6 and parts[5] == "attempt":
+                return "seat"
+            return ""
+        if tail == "epilogue":
+            return "seat" if request.method == "GET" and len(parts) == 4 else ""
         if tail == "coc7":
             if request.method == "GET" and len(parts) == 5 and parts[4] == "status":
                 return "seat"

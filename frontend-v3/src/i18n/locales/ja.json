@@ -7021,5 +7021,15 @@
   "partySplitPickRecipient": "送信先の仲間を選択…",
   "partySplitMsgPlaceholder": "電報または遠隔メッセージを送信…",
   "partySplitDelivered": "配達済",
-  "partySplitInTransit": "配達中"
+  "partySplitInTransit": "配達中",
+  "puzzlePanelTitle": "インタラクティブ謎解き",
+  "puzzleStatusSolved": "解決済",
+  "puzzleStatusLocked": "ロック済",
+  "puzzleAnswerPlaceholder": "暗号・順序・手掛かりIDを入力…",
+  "puzzleSubmitBtn": "試す",
+  "puzzleWrongAttempt": "解けませんでした。手掛かりを再確認してください。",
+  "puzzleSolvedNotice": "仕掛けを解き、報酬を記録しました。",
+  "personalEpilogueBtn": "個人振り返り",
+  "personalEpilogueModalTitle": "個人視点エピローグ・振り返り",
+  "personalEpilogueStats": "確認した資料 {evidence} 件・解いた仕掛け {puzzles} 件"
 }

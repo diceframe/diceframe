@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { SplitSquareHorizontal, Users } from 'lucide-vue-next'
 import PartyMemberMenu from './PartyMemberMenu.vue'
+import InteractivePuzzlePanel from './InteractivePuzzlePanel.vue'
 import InvestigationEvidencePanel from './InvestigationEvidencePanel.vue'
 import PartySplitPanel from './PartySplitPanel.vue'
 import PersonalPerceptionBanner from './PersonalPerceptionBanner.vue'
@@ -193,6 +194,16 @@ const rulesetSidebarStatusPanel = computed(() => {
   <!-- Server-authorized Investigation Evidence (renders nothing when empty) -->
   <InvestigationEvidencePanel
     :game-key="gameKey"
+    :active-user-id="activeUserId"
+    :viewer-query="viewerQuery"
+    :refresh-version="tableTalkVersion"
+    :readonly="readonly"
+  />
+
+  <!-- Declarative Interactive Puzzles & Personal Epilogue (renders nothing when empty) -->
+  <InteractivePuzzlePanel
+    :game-key="gameKey"
+    :players="players"
     :active-user-id="activeUserId"
     :viewer-query="viewerQuery"
     :refresh-version="tableTalkVersion"

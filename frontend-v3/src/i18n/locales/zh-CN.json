@@ -7021,5 +7021,15 @@
   "partySplitPickRecipient": "选择远程收件队友…",
   "partySplitMsgPlaceholder": "发送电报或远程留言…",
   "partySplitDelivered": "已送达",
-  "partySplitInTransit": "投递中"
+  "partySplitInTransit": "投递中",
+  "puzzlePanelTitle": "交互机关与谜题",
+  "puzzleStatusSolved": "已解开",
+  "puzzleStatusLocked": "已锁定",
+  "puzzleAnswerPlaceholder": "输入密码、顺序或线索编号…",
+  "puzzleSubmitBtn": "尝试解开",
+  "puzzleWrongAttempt": "未能触发机关，请重新核对线索。",
+  "puzzleSolvedNotice": "机关已解开，相关线索与进展已记录。",
+  "personalEpilogueBtn": "个人复盘",
+  "personalEpilogueModalTitle": "个人视角结团复盘",
+  "personalEpilogueStats": "个人亲历材料 {evidence} 份 · 亲手解开机关 {puzzles} 处"
 }
