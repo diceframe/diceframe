@@ -147,6 +147,17 @@ async function sendPrivate() {
   }
 }
 
+function privateMessageHeader(m: PrivateMessage): { sender: string; recipient: string } {
+  const source = String(m.source || '').trim().toLowerCase()
+  const targetName = String(m.recipient || m.character_name || m.user_id || '').trim()
+  if (source === 'gm') {
+    return { sender: props.gmTitle, recipient: targetName }
+  }
+  const sender = String(m.speaker || (source === 'system' ? props.gmTitle : m.character_name || props.gmTitle)).trim()
+  const recipient = sender !== targetName ? targetName : ''
+  return { sender, recipient }
+}
+
 watch(() => [props.gameKey, props.refreshVersion], () => { void loadTalk() }, { immediate: true })
 watch(() => props.players, (list) => {
   if (!privateRecipient.value && list.length) privateRecipient.value = list[0]!.user_id
@@ -247,7 +258,9 @@ watch(() => props.players, (list) => {
       <div class="max-h-36 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 space-y-1.5">
         <p v-if="!privateMessages.length" class="text-[11px] text-[var(--text-muted)]">{{ t('none') }}</p>
         <div v-for="(m, i) in privateMessages.slice(-15)" :key="m.id || i" class="text-[11.5px] leading-snug">
-          <strong class="text-[var(--info)]">{{ m.character_name || m.speaker || gmTitle }}: </strong>
+          <strong class="text-[var(--info)]">
+            {{ privateMessageHeader(m).sender }}<template v-if="privateMessageHeader(m).recipient"> → {{ privateMessageHeader(m).recipient }}</template>:
+          </strong>
           <span class="text-[var(--text-primary)]">{{ m.text }}</span>
         </div>
       </div>

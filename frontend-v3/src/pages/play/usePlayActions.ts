@@ -78,7 +78,15 @@ export function usePlayActions(deps: PlayActionsDeps) {
     if (!gameKey.value) return
     submitting.value = true
     try {
-      await fn()
+      const res = await fn()
+      if (res && typeof res === 'object') {
+        const rec = res as Record<string, unknown>
+        if (rec.ok === false || ('narration' in rec && rec.narration === null)) {
+          const msg = String(rec.error || (typeof rec.narration === 'string' && rec.narration.trim() ? rec.narration : '') || t('requestFailed'))
+          toast.error(msg)
+          return
+        }
+      }
       await loadGame()
       if (successKey) toast.success(t(successKey))
     } catch (err) {

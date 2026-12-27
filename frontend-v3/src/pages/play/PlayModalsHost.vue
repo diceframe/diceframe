@@ -15,7 +15,10 @@ defineProps<{
   gameLog: LogEntry[]
   players: PlayerSeat[]
   activeUserId: string
+  authenticatedActorId?: string
   isGm: boolean
+  readonly?: boolean
+  roundNumber?: number
   roomPasswordMode: 'verify' | 'manage'
   sceneBackdropUrl: string
   gmTitle: string
@@ -70,6 +73,9 @@ const paymentModalOpen = defineModel<boolean>('paymentModalOpen', { required: tr
     :gm-title="gmTitle"
     :active-user-id="activeUserId"
     :is-gm="isGm"
+    :readonly="readonly"
+    :round-number="roundNumber"
+    :log="gameLog"
     :has-room-password="Boolean(game?.has_room_password)"
     :solo-mode="Boolean(game?.solo_mode)"
     @refresh="emit('refresh')"
@@ -91,6 +97,7 @@ const paymentModalOpen = defineModel<boolean>('paymentModalOpen', { required: tr
     :players="players"
     :active-user-id="activeUserId"
     :is-gm="isGm"
+    :readonly="readonly"
     :room-password-mode="roomPasswordMode"
     :scene-backdrop-url="sceneBackdropUrl"
     @refresh="emit('refresh')"
@@ -117,7 +124,7 @@ const paymentModalOpen = defineModel<boolean>('paymentModalOpen', { required: tr
     :game-key="gameKey"
     :game="game"
     :players="players"
-    :active-user-id="activeUserId"
+    :active-user-id="authenticatedActorId || activeUserId"
     :is-gm="isGm"
     :initial-tab="deepWorkbenchTab"
     :currency-system="currencySystem"

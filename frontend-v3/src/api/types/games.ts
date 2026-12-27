@@ -137,10 +137,40 @@ export interface PrivateMessage {
   [key: string]: unknown
 }
 
+export interface PlotQuestItem {
+  id?: string
+  quest_id?: string
+  title?: string
+  name?: string
+  status?: string
+  progress?: string
+  description?: string
+}
+
+export interface PlotRelationItem {
+  npc_name?: string
+  name?: string
+  npc?: string
+  tier?: string
+  status?: string
+  attitude?: string
+  notes?: string
+  note?: string
+}
+
+export interface PlotDecisionItem {
+  round_number?: number
+  round?: number
+  description?: string
+  text?: string
+  summary?: string
+  made_by?: string
+}
+
 export interface PlotTracker {
-  quests?: Array<{ id?: string; title?: string; name?: string; status?: string; progress?: string; description?: string }>
-  relations?: Array<{ name?: string; npc?: string; status?: string; attitude?: string; note?: string }>
-  decisions?: Array<{ round?: number; text?: string; summary?: string }>
+  quests?: PlotQuestItem[] | Record<string, PlotQuestItem>
+  relations?: PlotRelationItem[] | Record<string, PlotRelationItem>
+  decisions?: PlotDecisionItem[] | Record<string, PlotDecisionItem>
 }
 
 export interface PinnedMemory {
@@ -189,9 +219,15 @@ export interface TableSurfaceProjection {
   }>
 }
 
+export interface GameViewerIdentity {
+  kind?: 'gm' | 'seat' | 'owner' | 'outsider' | string
+  uid?: string
+}
+
 export interface GameDetail {
   game_key: string
   run_id?: string
+  viewer?: GameViewerIdentity | null
   world_name?: string
   world_id?: string
   rule_id?: string
@@ -215,6 +251,11 @@ export interface GameDetail {
     away_count?: number
     player_count?: number
     max_players?: number
+    ready_players?: Array<{ user_id: string; character_name?: string }>
+    waiting_players?: Array<{ user_id: string; character_name?: string }>
+    away_players?: Array<{ user_id: string; character_name?: string } | string>
+    ai_players?: Array<{ user_id: string; character_name?: string }>
+    unclaimed_players?: Array<{ user_id: string; character_name?: string }>
     submitted_actions?: Array<{ user_id: string; character_name?: string; text: string; revision_count?: number }>
   }
   quick_actions?: string[]

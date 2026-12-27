@@ -6981,5 +6981,11 @@
   "runStorySaveBeforeCommitHint": "请先保存最新的尾声与回顾后再确认结团。",
   "runStorySaveMaterials": "保存终章材料",
   "speakersMergeSourceLabel": "被合并来源（将并入目标）",
-  "speakersMergeTargetLabel": "保留目标（保留此名称与立绘）"
+  "speakersMergeTargetLabel": "保留目标（保留此名称与立绘）",
+  "playFreeProfileOnlyHint": "仅可修改角色基础档案与人设；职业、等级、生命值、属性与技能由主持人维护。",
+  "luckTimeoutFieldLabel": "幸运决策超时（秒）",
+  "applyGameDefaults": "应用全局默认",
+  "applyGameDefaultsApplied": "已应用全局默认偏好",
+  "loadEarlierRounds": "加载更早回合（还有 {count} 轮）",
+  "manualRollDcRangeError": "结构化检定 DC 须为 1–100 的整数"
 }

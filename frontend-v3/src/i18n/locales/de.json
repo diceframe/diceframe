@@ -6981,5 +6981,11 @@
   "runStorySaveBeforeCommitHint": "Speichere zuerst den aktuellen Epilog und Rückblick.",
   "runStorySaveMaterials": "Finale-Texte speichern",
   "speakersMergeSourceLabel": "Quell-Sprecher (wird zusammengeführt)",
-  "speakersMergeTargetLabel": "Ziel-Sprecher (bleibt erhalten)"
+  "speakersMergeTargetLabel": "Ziel-Sprecher (bleibt erhalten)",
+  "playFreeProfileOnlyHint": "Du kannst nur Profil und Persönlichkeit bearbeiten; Klasse, Stufe, TP, Attribute und Fertigkeiten verwaltet die Spielleitung.",
+  "luckTimeoutFieldLabel": "Glücks-Timeout (Sekunden)",
+  "applyGameDefaults": "Globale Standards anwenden",
+  "applyGameDefaultsApplied": "Globale Standardeinstellungen angewendet",
+  "loadEarlierRounds": "Frühere Runden laden ({count} weitere)",
+  "manualRollDcRangeError": "Der SG einer strukturierten Probe muss eine ganze Zahl zwischen 1 und 100 sein"
 }

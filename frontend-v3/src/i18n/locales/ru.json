@@ -6981,5 +6981,11 @@
   "runStorySaveBeforeCommitHint": "Сначала сохраните актуальный эпилог и итоги перед завершением.",
   "runStorySaveMaterials": "Сохранить материалы финала",
   "speakersMergeSourceLabel": "Исходный спикер (будет объединён)",
-  "speakersMergeTargetLabel": "Целевой спикер (останется)"
+  "speakersMergeTargetLabel": "Целевой спикер (останется)",
+  "playFreeProfileOnlyHint": "Вы можете редактировать только профиль и образ персонажа; класс, уровень, ОЗ, характеристики и навыки изменяет ведущий.",
+  "luckTimeoutFieldLabel": "Тайм-аут решения удачи (сек.)",
+  "applyGameDefaults": "Применить общие настройки",
+  "applyGameDefaultsApplied": "Общие настройки по умолчанию применены",
+  "loadEarlierRounds": "Загрузить ранние раунды (ещё {count})",
+  "manualRollDcRangeError": "Сложность (DC) структурированной проверки должна быть целым числом от 1 до 100"
 }

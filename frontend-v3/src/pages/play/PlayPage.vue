@@ -25,6 +25,7 @@ import { setGestureTrackingActive } from '@/lib/gestureEntropy'
 import { useToastStore } from '@/stores/useToastStore'
 import { extractPlayerSkills, type InlineAdventureChoice } from './playAdventureHelpers'
 import { resolveActiveRoundNumber } from './playLoadSync'
+import { resolvePlayIdentity } from './playViewerIdentity'
 import { usePlayActions, type OptimisticPlayAction } from './usePlayActions'
 import { usePlayGameLoader } from './usePlayGameLoader'
 import { usePlayBackdrop } from './usePlayBackdrop'
@@ -46,13 +47,17 @@ const cachedGame = gameKey.value ? peekApiCache<GameDetail>(`/games/${encodeURIC
 const game = ref<GameDetail | null>(cachedGame || null)
 const rulesList = ref<RuleSummary[]>(peekApiCache<{ rules?: RuleSummary[] }>('/rules')?.rules || [])
 const players = ref<PlayerSeat[]>([])
-const activeUserId = ref('')
+const viewingUserId = ref('')
+const contextUserId = ref('')
 const npcs = ref<Array<Record<string, unknown>>>([])
 const ruleAttrs = ref<Array<Record<string, unknown>>>([])
 const ruleMeta = ref<Record<string, unknown> | null>(null)
 const currencySystem = computed(() => extractCurrencySystem(ruleMeta.value))
 const currencyFallbackLabel = computed(() => String(ruleMeta.value?.currency || ''))
 const gameLog = ref<LogEntry[]>([])
+const logTotal = ref(0)
+const logPage = ref(1)
+const loadingOlderLog = ref(false)
 const checkReveals = ref<Record<string, unknown>>({})
 const logDiceRevealMode = ref('')
 const privateMessages = ref<PrivateMessage[]>([])
@@ -65,24 +70,27 @@ const optimisticAction = ref<OptimisticPlayAction | null>(null)
 const activeRoundNumber = computed(() => resolveActiveRoundNumber(game.value, gameLog.value))
 const mobileDrawerOpen = ref(false)
 
-// P0-11: Accurate viewer identity & permission gating
+// P0-11 / P0-13: Authoritative viewer identity decoupled from sidebar seat inspection
 const isPreview = ref(false)
 const delegate = ref(route.query.delegate === '1')
-const isPlayerRoute = computed(() => Boolean(route.query.user || route.query.share))
 const viewerQuery = computed(() => ({
   user: route.query.user ? String(route.query.user) : undefined,
   share: route.query.share ? String(route.query.share) : undefined,
   delegate: delegate.value || undefined,
 }))
 const tableTalkVersion = ref(0); const unreadTableTalk = ref(0)
-const isGm = computed(() => {
-  if (!game.value || isPreview.value) return false
-  const qUser = String(route.query.user || '')
-  if (qUser) return Boolean(game.value.gm_uid && game.value.gm_uid === qUser)
-  if (route.query.share) return false
-  if (hasAccessToken()) return true
-  return !isPlayerRoute.value && (!game.value.gm_uid || activeUserId.value === game.value.gm_uid)
-})
+const playIdentity = computed(() => resolvePlayIdentity({
+  game: game.value,
+  isPreview: isPreview.value,
+  routeUser: String(route.query.user || ''),
+  routeShare: String(route.query.share || ''),
+  hasAccessToken: hasAccessToken(),
+  contextUserId: contextUserId.value,
+  viewingUserId: viewingUserId.value,
+}))
+const isGm = computed(() => playIdentity.value.isGm)
+const activeUserId = computed(() => playIdentity.value.effectiveActorId)
+const authenticatedActorId = computed(() => playIdentity.value.authenticatedActorId || activeUserId.value)
 const viewerReadonly = computed(() => isPreview.value && !delegate.value)
 const lifecycleLocked = computed(() => {
   const raw = (game.value as unknown as JsonRecord | null)?.run_lifecycle
@@ -169,18 +177,22 @@ const {
   },
 })
 
-const { loadGame, invalidatePendingLoads } = usePlayGameLoader({
+const { loadGame, loadOlderLog, invalidatePendingLoads } = usePlayGameLoader({
   gameKey,
   viewerQuery,
   routeQuery: computed(() => route.query),
   game,
   rulesList,
   players,
-  activeUserId,
+  activeUserId: viewingUserId,
+  contextUserId,
   npcs,
   ruleAttrs,
   ruleMeta,
   gameLog,
+  logTotal,
+  logPage,
+  loadingOlderLog,
   checkReveals,
   logDiceRevealMode,
   privateMessages,
@@ -244,8 +256,10 @@ const activePlayerSkills = computed(() => extractPlayerSkills(players.value, act
 const decisionBanner = computed(() => resolveRulesetUi(rulesetRuntimeId.value, String(game.value?.rule_id || ''))?.decisionBanner || null)
 
 function selectPlayUser(uid: string) {
-  activeUserId.value = uid
-  setSavedPlayUserId(gameKey.value, uid)
+  viewingUserId.value = uid
+  if (isGm.value || uid === playIdentity.value.authenticatedActorId) {
+    setSavedPlayUserId(gameKey.value, uid)
+  }
 }
 
 function toggleDelegate() {
@@ -259,8 +273,9 @@ watch(() => route.query.delegate, (val) => {
 
 function resetGameScopedState() {
   closeStream(); clearLiveNarration(); stopAudio(); invalidatePendingLoads()
-  game.value = null; players.value = []; activeUserId.value = ''; npcs.value = []; ruleAttrs.value = []; ruleMeta.value = null
-  gameLog.value = []; checkReveals.value = {}; logDiceRevealMode.value = ''; privateMessages.value = []
+  game.value = null; players.value = []; viewingUserId.value = ''; contextUserId.value = ''; npcs.value = []; ruleAttrs.value = []; ruleMeta.value = null
+  gameLog.value = []; logTotal.value = 0; logPage.value = 1; loadingOlderLog.value = false
+  checkReveals.value = {}; logDiceRevealMode.value = ''; privateMessages.value = []
   sceneBackdropUrl.value = ''; roundImages.value = {}; optimisticAction.value = null; adventureChoice.value = null
   loadError.value = ''; boardOpen.value = false; loading.value = true
 }
@@ -373,7 +388,8 @@ onBeforeUnmount(() => {
       v-model:party-split-opposite="partySplitOpposite" v-model:board-open="boardOpen"
       v-model:mobile-stage-tab="mobileStageTab"
       :game="game" :game-key="gameKey" :players="players" :npcs="npcs" :rule-attrs="ruleAttrs"
-      :private-messages="privateMessages" :game-log="gameLog" :active-user-id="activeUserId"
+      :private-messages="privateMessages" :game-log="gameLog" :log-total="logTotal" :loading-older-log="loadingOlderLog"
+      :active-user-id="activeUserId" :authenticated-actor-id="authenticatedActorId" :viewing-user-id="viewingUserId"
       :viewer-query="viewerQuery" :scenes-list="scenesList" :active-scene="activeScene"
       :active-scene-revision="activeSceneRevision"
       :play-backdrop-url="playBackdropUrl" :is-gm="isGm" :viewer-readonly="viewerReadonly"
@@ -409,7 +425,7 @@ onBeforeUnmount(() => {
       :toggle-combat-fullscreen="toggleCombatFullscreen" :close-combat-stage="closeCombatStage"
       :submit-ruleset-intent="submitRulesetIntent" :resolve-combat-decision="resolveCombatDecision"
       :toggle-delegate="toggleDelegate"
-      @refresh="loadGame()" @open-edit-char="editingPlayer = $event" @open-dossier="dossierPlayer = $event"
+      @refresh="loadGame()" @load-older-log="loadOlderLog()" @open-edit-char="editingPlayer = $event" @open-dossier="dossierPlayer = $event"
       @open-recap="recapModalOpen = true" @open-invite="inviteModalOpen = true"
       @open-workbench="deepWorkbenchTab = 'economy'; deepWorkbenchOpen = true"
       @open-payment="openPaymentModal()"
@@ -436,7 +452,8 @@ onBeforeUnmount(() => {
       v-model:ruleset-drawer-open="rulesetDrawerOpen" v-model:deep-workbench-open="deepWorkbenchOpen"
       v-model:payment-modal-open="paymentModalOpen"
       :game-key="gameKey" :game="game" :rule-attrs="ruleAttrs" :game-log="gameLog"
-      :players="players" :active-user-id="activeUserId" :is-gm="isGm"
+      :players="players" :active-user-id="activeUserId" :authenticated-actor-id="authenticatedActorId" :is-gm="isGm" :readonly="viewerReadonly"
+      :round-number="activeRoundNumber"
       :room-password-mode="roomPasswordMode" :scene-backdrop-url="playBackdropUrl"
       :gm-title="gmTitle" :deep-workbench-tab="deepWorkbenchTab"
       :currency-system="currencySystem" :currency-fallback-label="currencyFallbackLabel"

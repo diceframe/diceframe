@@ -22,6 +22,7 @@ const props = withDefaults(defineProps<{
   activeSceneId?: string
   sceneBackdropUrl?: string
   activeUserId?: string
+  viewingUserId?: string
   viewerQuery?: PlayViewerQuery
   gameKey: string
   activeTab: 'character' | 'party' | 'scene' | 'gm'
@@ -115,7 +116,7 @@ async function loadGallery() {
 }
 
 watch(
-  () => [props.activeTab, props.gameKey],
+  () => [props.activeTab, props.gameKey, props.game?.scene_image?.asset_id, props.game?.round_number],
   ([tab]) => { if (tab === 'scene') void loadGallery() },
   { immediate: true },
 )
@@ -137,7 +138,9 @@ watch(
         :rule-attrs="ruleAttrs"
         :scene-backdrop-url="sceneBackdropUrl"
         :active-user-id="activeUserId"
+        :viewing-user-id="viewingUserId"
         :is-gm="isGm"
+        :readonly="readonly"
         @select-user="emit('select-user', $event)"
         @open-edit-char="emit('open-edit-char', $event)"
         @open-dossier="emit('open-dossier', $event)"

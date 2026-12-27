@@ -6981,5 +6981,11 @@
   "runStorySaveBeforeCommitHint": "確定する前に最新のエピローグと振り返りを保存してください。",
   "runStorySaveMaterials": "終章データを保存",
   "speakersMergeSourceLabel": "統合元の話者（吸収される側）",
-  "speakersMergeTargetLabel": "統合先の話者（残す側）"
+  "speakersMergeTargetLabel": "統合先の話者（残す側）",
+  "playFreeProfileOnlyHint": "キャラクターの基本プロフィールと人物設定のみ編集できます。職業・レベル・HP・能力値・技能は進行役が管理します。",
+  "luckTimeoutFieldLabel": "幸運消費のタイムアウト（秒）",
+  "applyGameDefaults": "グローバル既定を適用",
+  "applyGameDefaultsApplied": "グローバル既定の設定を適用しました",
+  "loadEarlierRounds": "以前のラウンドを読み込む（残り {count} 件）",
+  "manualRollDcRangeError": "構造化判定の DC は 1〜100 の整数で入力してください"
 }
