@@ -88,6 +88,15 @@ def register_puzzle(instance: Any, spec: Mapping[str, Any]) -> dict[str, Any]:
     if not title or "solution" not in spec:
         raise ValueError("puzzle requires title and solution")
 
+    solution = spec["solution"]
+    if kind == "code_lock" and (type(solution) not in (str, int) or not str(solution).strip()):
+        raise ValueError("invalid lock code")
+    if kind in ("ordering", "clue_synthesis") and (
+        not isinstance(solution, list) or not solution or any(not str(x).strip() for x in solution)
+    ):
+        raise ValueError("invalid solution list")
+    if kind == "matching" and (not isinstance(solution, Mapping) or not solution):
+        raise ValueError("invalid matching solution")
     pid = str(spec.get("puzzle_id") or "").strip() or f"puz_{uuid.uuid4().hex[:12]}"
     max_attempts = max(0, int(spec.get("max_attempts", 3)))
     puzzle = {
@@ -106,6 +115,8 @@ def register_puzzle(instance: Any, spec: Mapping[str, Any]) -> dict[str, Any]:
     }
     slot = get_module_state(instance, MODULE_NAME)
     _ensure_before_round(slot)
+    if pid in slot["puzzles"] or pid in slot["granted_rewards"]:
+        raise ValueError("duplicate puzzle_id")
     slot["puzzles"][pid] = puzzle
     return deepcopy(puzzle)
 
@@ -114,7 +125,7 @@ def _check_solution(puzzle: Mapping[str, Any], answer: Any, instance: Any, actor
     kind = str(puzzle.get("kind") or "")
     sol = puzzle.get("solution")
     if kind == "code_lock":
-        return str(answer or "").strip().casefold() == str(sol or "").strip().casefold()
+        return type(answer) in (str, int) and str(answer).strip().casefold() == str(sol).strip().casefold()
     if kind == "ordering":
         if not isinstance(answer, list) or not isinstance(sol, list):
             return False
@@ -168,9 +179,9 @@ def submit_attempt(
     if puzzle.get("status") == "locked":
         return {"ok": False, "solved": False, "reason": "puzzle_locked"}
 
-    puzzle["attempts_used"] = int(puzzle.get("attempts_used", 0)) + 1
     correct = _check_solution(puzzle, answer, instance, actor_uid)
     if not correct:
+        puzzle["attempts_used"] += 1
         max_att = int(puzzle.get("max_attempts", 0))
         if max_att > 0 and puzzle["attempts_used"] >= max_att:
             puzzle["status"] = "locked"
@@ -183,8 +194,6 @@ def submit_attempt(
             "attempts_remaining": max(0, max_att - puzzle["attempts_used"]) if max_att > 0 else None,
         }
 
-    puzzle["status"] = "solved"
-    puzzle["solved_by"] = actor_uid
     reward_receipt = None
     if pid not in slot["granted_rewards"]:
         reward = puzzle.get("reward") if isinstance(puzzle.get("reward"), Mapping) else {}
@@ -197,6 +206,8 @@ def submit_attempt(
         }
         ev_item = str(reward.get("grant_item_id") or "").strip()
         ev_facet = str(reward.get("grant_facet_id") or "").strip()
+        if bool(ev_item) != bool(ev_facet):
+            return {"ok": False, "solved": False, "reward_granted": False, "reason": "reward_unavailable"}
         if ev_item and ev_facet:
             import src.engine.modules.investigation as investigation
 
@@ -207,7 +218,13 @@ def submit_attempt(
                 recipient_uid=actor_uid,
                 source_action_id=f"puzzle:{pid}",
             )
+            if not reward_receipt["evidence_grant"].get("ok"):
+                return {"ok": False, "solved": False, "reward_granted": False, "reason": "reward_unavailable"}
         slot["granted_rewards"][pid] = reward_receipt
+
+    puzzle["attempts_used"] += 1
+    puzzle["status"] = "solved"
+    puzzle["solved_by"] = actor_uid
 
     return {
         "ok": True,
@@ -260,6 +277,8 @@ def _on_round_commit(instance: Any, entry: dict[str, Any], _pre: Any) -> None:
         return
     slot = _require_v1(raw)
     before = slot.get("_before_round") if isinstance(slot.get("_before_round"), dict) else _slice(slot)
+    if before == _slice(slot) and before == _slice(fresh()):
+        return
     round_num = int(entry.get("round", progression_state.round_value(instance)) or 0)
     entry["pre_puzzles"] = deepcopy(before)
     slot["_round_snapshots"][str(round_num)] = deepcopy(before)

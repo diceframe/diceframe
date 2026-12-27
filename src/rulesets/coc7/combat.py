@@ -147,6 +147,10 @@ def apply_damage(
     }
 
 
+def _incapacitated(actor: Mapping[str, Any]) -> bool:
+    return int(actor["hp"]) <= 0 or any(actor.get(k) for k in ("dead", "dying", "unconscious"))
+
+
 def resolve_melee_exchange(
     coc_state: dict[str, Any],
     *,
@@ -166,19 +170,27 @@ def resolve_melee_exchange(
     combat = coc_state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
+    participants = combat["participants"]
+    if attacker_id not in participants or defender_id not in participants or attacker_id == defender_id:
+        raise ValueError("invalid combatants")
+    if _incapacitated(participants[attacker_id]):
+        return {"ok": False, "reason": "attacker_incapacitated"}
+    can_defend = not _incapacitated(participants[defender_id])
     mode = str(defense_mode or "fight_back").strip().casefold()
     if mode not in {"fight_back", "dodge"}:
         raise ValueError(f"unsupported defense_mode: {defense_mode!r}")
 
     a_roll = int(attacker_roll) if attacker_roll is not None else dice_rng.roll_die(100)
-    d_roll = int(defender_roll) if defender_roll is not None else dice_rng.roll_die(100)
+    d_roll = (int(defender_roll) if defender_roll is not None else dice_rng.roll_die(100)) if can_defend else None
+    if not 1 <= a_roll <= 100 or (d_roll is not None and not 1 <= d_roll <= 100):
+        raise ValueError("d100 roll must be between 1 and 100")
     a_verdict = coc_success_level(a_roll, max(1, min(99, int(attacker_skill))))
-    d_verdict = coc_success_level(d_roll, max(1, min(99, int(defender_skill))))
+    d_verdict = coc_success_level(d_roll, max(1, min(99, int(defender_skill)))) if d_roll is not None else None
     a_rank = _level_rank(a_verdict)
-    d_rank = _level_rank(d_verdict)
+    d_rank = _level_rank(d_verdict) if d_verdict else 0
 
     a_ok = check_verdict.is_success(a_verdict)
-    d_ok = check_verdict.is_success(d_verdict)
+    d_ok = bool(d_verdict and check_verdict.is_success(d_verdict))
 
     winner = "none"
     damage_report: dict[str, Any] | None = None
@@ -239,6 +251,10 @@ def resolve_firearm_attack(
         raise ValueError(f"unknown attacker: {attacker_id}")
     if not isinstance(participants.get(defender_id), dict):
         raise ValueError(f"unknown defender: {defender_id}")
+    if attacker_id == defender_id:
+        raise ValueError("invalid combatants")
+    if _incapacitated(attacker):
+        return {"ok": False, "reason": "attacker_incapacitated"}
     if attacker.get("jammed"):
         return {"ok": False, "reason": "weapon_jammed"}
     shot_count = max(1, int(shots))

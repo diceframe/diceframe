@@ -15,10 +15,11 @@ from __future__ import annotations
 import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2
 from src.engine import module_hooks
+from src.engine.character_utils import mark_character_dead, set_hp
 from src.engine.dice_rules_coc import check_coc
 from src.engine.game_state import GameState
 from src.engine.legacy_game_projection import project_legacy_game_context
@@ -164,6 +165,42 @@ def _matches_external_decision(target: Mapping[str, Any], decision: str) -> bool
     if decision == "decline":
         return luck_dec in {"", "declined"} and push_status in {"", "declined", "rejected"}
     return False
+
+
+def _with_sheet_hp(instance: Any, actor: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(actor, Mapping):
+        raise ValueError("invalid combatant")
+    uid = str(actor.get("actor_id") or "").strip()
+    if uid not in instance.players:
+        return dict(actor)
+    sheet = instance.get_character_sheet(uid)
+    if not all(type(sheet.get(key)) is int for key in ("hp", "max_hp")):
+        raise ValueError("player HP missing")
+    return {**actor, "hp": sheet["hp"], "max_hp": sheet["max_hp"], "dead": bool(sheet.get("deceased"))}
+
+
+def _combat_action(instance: Any, action: Callable[..., dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+    """Stage combat separately so failed actions cannot spend ammo or change sheets."""
+    state = _require_coc7_state(instance)
+    combat = state.get("combat")
+    if not isinstance(combat, dict) or not combat.get("active"):
+        raise ValueError("no active combat")
+    roster = {uid: _with_sheet_hp(instance, actor) for uid, actor in combat["participants"].items()}
+    staged = {**combat, "participants": roster, "log": list(combat.get("log", []))}
+    result = action({"combat": staged}, **kwargs)
+    if result.get("ok") is False:
+        return result
+    _ensure_before_round(state)
+    for uid in roster.keys() & instance.players.keys():
+        sheet = instance.get_character_sheet(uid)
+        if sheet["hp"] != roster[uid]["hp"]:
+            updated = deepcopy(sheet)
+            set_hp(updated, roster[uid]["hp"])
+            if roster[uid]["dead"]:
+                mark_character_dead(updated, progression_state.round_value(instance))
+            instance.set_character_sheet(uid, updated)
+    state["combat"] = staged
+    return result
 
 
 def _project_combat_for_viewer(combat: Any, viewer_id: str, viewer_is_gm: bool) -> dict[str, Any] | None:
@@ -886,28 +923,22 @@ class Coc7AdvancedRuntime:
 
         coc_state = _require_coc7_state(instance)
         _ensure_before_round(coc_state)
-        return _start(coc_state, participants)
+        return _start(coc_state, [_with_sheet_hp(instance, actor) for actor in participants])
 
     def resolve_melee(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
         from src.rulesets.coc7.combat import resolve_melee_exchange
 
-        coc_state = _require_coc7_state(instance)
-        _ensure_before_round(coc_state)
-        return resolve_melee_exchange(coc_state, **kwargs)
+        return _combat_action(instance, resolve_melee_exchange, **kwargs)
 
     def resolve_firearm(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
         from src.rulesets.coc7.combat import resolve_firearm_attack
 
-        coc_state = _require_coc7_state(instance)
-        _ensure_before_round(coc_state)
-        return resolve_firearm_attack(coc_state, **kwargs)
+        return _combat_action(instance, resolve_firearm_attack, **kwargs)
 
     def stabilize_combatant(self, instance: Any, *, target_id: str, check_passed: bool) -> dict[str, Any]:
         from src.rulesets.coc7.combat import stabilize_dying
 
-        coc_state = _require_coc7_state(instance)
-        _ensure_before_round(coc_state)
-        return stabilize_dying(coc_state, target_id=target_id, check_passed=check_passed)
+        return _combat_action(instance, stabilize_dying, target_id=target_id, check_passed=check_passed)
 
     def end_combat(self, instance: Any) -> dict[str, Any]:
         from src.rulesets.coc7.combat import end_combat as _end

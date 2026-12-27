@@ -13,6 +13,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
+from src.engine.character_utils import apply_bounded_stat_delta, set_hp
 from src.rulesets.coc7.sanity import apply_coc7_sanity_loss
 
 
@@ -158,15 +159,13 @@ def cast_mythos_spell(
     cur_hp = int(sheet.get("hp", 0) or 0)
     hp_burned = 0
 
-    if cur_mp >= req_mp:
-        sheet["mp"] = cur_mp - req_mp
-    else:
+    if cur_mp < req_mp:
         shortfall = req_mp - cur_mp
         if not allow_hp_burn or cur_hp <= shortfall:
             return {"ok": False, "reason": "insufficient_mp", "mp": cur_mp, "required_mp": req_mp}
-        sheet["mp"] = 0
-        sheet["hp"] = cur_hp - shortfall
+        set_hp(sheet, cur_hp - shortfall)
         hp_burned = shortfall
+    apply_bounded_stat_delta(sheet, "mp", -req_mp, max_key="max_mp")
 
     instance.set_character_sheet(actor_uid, sheet)
     san_res = apply_coc7_sanity_loss(

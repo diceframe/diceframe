@@ -56,6 +56,9 @@ async def _save(request: web.Request, inst: Any) -> None:
     api = _get_api(request)
     if hasattr(api, "save_game_instance"):
         await api.save_game_instance(inst)
+    pool = request.app.get("connection_pool")
+    if pool is not None:
+        await pool.broadcast(request.match_info["game_key"], {"type": "encounter_updated"})
 
 
 async def api_get_puzzles(request: web.Request) -> web.Response:
@@ -90,7 +93,10 @@ async def api_register_puzzle(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             puz = puzzles.register_puzzle(inst, body)
     except (ValueError, TypeError, ModuleStateError):
         return web.json_response(
@@ -117,7 +123,10 @@ async def api_attempt_puzzle(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             res = puzzles.submit_attempt(
                 inst,
                 puzzle_id=request.match_info["puzzle_id"],
@@ -130,7 +139,7 @@ async def api_attempt_puzzle(request: web.Request) -> web.Response:
             status=400,
         )
     if not res.get("ok"):
-        status = 409 if res.get("reason") == "puzzle_locked" else 404
+        status = 404 if res.get("reason") == "puzzle_not_found" else 409
         return web.json_response({**res, "error_code": str(res.get("reason") or "puzzle_rejected")}, status=status)
     await _save(request, inst)
     return web.json_response(res)
@@ -187,7 +196,10 @@ async def api_coc7_encounter_action(request: web.Request) -> web.Response:
     action = str(body.get("action") or "").strip().casefold()
     payload = body.get("payload") if isinstance(body.get("payload"), dict) else {}
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             if action == "combat_start":
                 res = _RUNTIME.start_combat(inst, payload.get("participants") or [])
             elif action == "combat_melee":
@@ -219,6 +231,9 @@ async def api_coc7_encounter_action(request: web.Request) -> web.Response:
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_encounter_action"},
             status=400,
         )
+    if res.get("ok") is False:
+        return web.json_response({"ok": False, "result": res, "error_code": str(res.get("reason") or "encounter_rejected"),
+                                  "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
     await _save(request, inst)
     return web.json_response({"ok": True, "result": res})
 

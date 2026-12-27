@@ -81,16 +81,6 @@ def test_d1_combat_initiative_fight_back_dodge_firearms_and_major_wound():
     )
     assert dodge_tie["winner"] == "defender_dodged"
 
-    # Fight Back loses tie to attacker (attacker wins equal rank!).
-    fb_tie = rt.resolve_melee(
-        inst, attacker_id="cultist", defender_id="player_a",
-        attacker_skill=50, defender_skill=50, defense_mode="fight_back",
-        attacker_roll=40, defender_roll=45, attacker_damage=6, con_value=60, con_roll=80,
-    )
-    assert fb_tie["winner"] == "attacker"
-    assert fb_tie["damage_report"]["major_wound"] is True
-    assert fb_tie["damage_report"]["unconscious"] is True  # failed CON 80 > 60
-
     # Firearm malfunction on roll >= 98 jams weapon and consumes ammo.
     jam = rt.resolve_firearm(
         inst, attacker_id="player_a", defender_id="cultist", firearm_skill=60, roll_value=98,
@@ -101,6 +91,22 @@ def test_d1_combat_initiative_fight_back_dodge_firearms_and_major_wound():
         inst, attacker_id="player_a", defender_id="cultist", firearm_skill=60, roll_value=10,
     )
     assert blocked["ok"] is False and blocked["reason"] == "weapon_jammed"
+
+    # Fight Back loses tie to attacker (attacker wins equal rank!).
+    fb_tie = rt.resolve_melee(
+        inst, attacker_id="cultist", defender_id="player_a",
+        attacker_skill=50, defender_skill=50, defense_mode="fight_back",
+        attacker_roll=40, defender_roll=45, attacker_damage=6, con_value=60, con_roll=80,
+    )
+    assert fb_tie["winner"] == "attacker"
+    assert fb_tie["damage_report"]["major_wound"] is True
+    assert fb_tie["damage_report"]["unconscious"] is True  # failed CON 80 > 60
+
+    assert inst.get_character_sheet("player_a")["hp"] == 6
+    assert rt.resolve_melee(
+        inst, attacker_id="player_a", defender_id="cultist", defense_mode="dodge",
+        attacker_skill=50, defender_skill=50,
+    )["reason"] == "attacker_incapacitated"
 
     # Second blow drops Alpha to 0 HP with Major Wound -> Dying -> First Aid stabilizes!
     dying_hit = rt.resolve_melee(
@@ -114,6 +120,7 @@ def test_d1_combat_initiative_fight_back_dodge_firearms_and_major_wound():
 
     ended = rt.end_combat(inst)
     assert ended["active"] is False
+    assert inst.get_character_sheet("player_a")["hp"] == 1
 
 
 def test_d2_chase_on_foot_hazards_escape_and_capture():
@@ -170,6 +177,8 @@ def test_d3_mythos_tome_study_and_spellcasting_costs():
     assert cast["cast"]["hp_burned"] == 2
     assert inst.get_character_sheet("player_a")["mp"] == 0
     assert inst.get_character_sheet("player_a")["hp"] == 10
+    resources = inst.get_character_sheet("player_a")["resources"]
+    assert resources["hp"]["current"] == 10 and resources["mp"]["current"] == 0
 
 
 def test_d4_interactive_puzzles_solution_privacy_lockout_and_unique_reward():
@@ -290,6 +299,16 @@ def test_d5_personal_epilogue_strict_seat_isolation_and_http_routes():
             # Non-GM cannot invoke CoC encounter actions.
             assert (await client.post("/api/games/stage-d-test/coc7/encounter?user=player_a", json={"action": "combat_end"})).status == 403
 
+            enc = "/api/games/stage-d-test/coc7/encounter?user=gm_owner"
+            start = await client.post(enc, json={"action": "combat_start", "payload": {"participants": [
+                {"actor_id": "player_a", "ammo": 0}, {"actor_id": "enemy", "side": "enemy"},
+            ]}})
+            assert start.status == 200
+            empty = await client.post(enc, json={"action": "combat_firearm", "payload": {
+                "attacker_id": "player_a", "defender_id": "enemy", "firearm_skill": 60,
+            }})
+            assert empty.status == 409 and (await empty.json())["ok"] is False
+
             # Review P1-1: GM reading another seat's epilogue MUST NOT see that player's private notes.
             r_gm_ep = await client.get("/api/games/stage-d-test/epilogue?user=gm_owner&target_uid=player_a")
             assert r_gm_ep.status == 200
@@ -349,3 +368,64 @@ def test_d6_stage_d_adversarial_review_regressions():
     after_rewind = rt.gameplay_view(inst, viewer_id="gm_owner", viewer_is_gm=True)
     assert after_rewind["combat"] is None
     assert after_rewind["chase"] is None
+
+
+def test_unconscious_shooter_keeps_ammo_and_sheet_hp_is_authoritative():
+    inst, rt = _make_inst()
+    rt.start_combat(inst, [{"actor_id": "player_a", "hp": 99, "max_hp": 99, "ammo": 2},
+                           {"actor_id": "enemy", "side": "enemy"}])
+    rt.resolve_melee(inst, attacker_id="enemy", defender_id="player_a", defense_mode="fight_back",
+                     attacker_skill=50, defender_skill=50, attacker_roll=20, defender_roll=90,
+                     attacker_damage=6, con_value=60, con_roll=80)
+    shot = rt.resolve_firearm(inst, attacker_id="player_a", defender_id="enemy", firearm_skill=60, roll_value=15)
+    assert shot == {"ok": False, "reason": "attacker_incapacitated"}
+    assert rt.end_combat(inst)["participants"]["player_a"]["ammo"] == 2
+    assert inst.get_character_sheet("player_a")["hp"] == 6
+
+
+def test_correct_puzzle_can_retry_if_evidence_is_missing():
+    import pytest
+
+    inst, _rt = _make_inst()
+    spec = dict(puzzle_id="safe", kind="code_lock", solution="123", title="Safe", max_attempts=1,
+                reward={"grant_item_id": "letter", "grant_facet_id": "front"})
+    puzzles.register_puzzle(inst, spec)
+
+    def attempt():
+        return puzzles.submit_attempt(inst, puzzle_id="safe", actor_uid="player_a", answer="123")
+
+    failed = attempt()
+    assert not failed["ok"] and not failed["solved"] and not failed["reward_granted"]
+    assert puzzles.project_for_viewer(inst)["puzzles"][0]["attempts_used"] == 0
+    investigation.register_catalog(inst, {"letter": {"title": "Letter", "facets": {"front": {"text": "hi"}}}})
+    assert attempt()["reward"]["evidence_grant"]["ok"]
+    assert attempt()["already_solved"]
+    with pytest.raises(ValueError):
+        puzzles.register_puzzle(inst, spec)
+
+
+def test_fatal_blow_updates_character_life_and_resource_state():
+    inst, rt = _make_inst()
+    rt.start_combat(inst, [{"actor_id": "player_a"}, {"actor_id": "enemy", "side": "enemy"}])
+    rt.resolve_melee(inst, attacker_id="enemy", defender_id="player_a", attacker_skill=50,
+                     defender_skill=50, attacker_roll=20, defender_roll=90, attacker_damage=12)
+    assert inst.is_dead("player_a")
+    assert inst.get_character_sheet("player_a")["resources"]["hp"]["current"] == 0
+
+
+def test_invalid_melee_roll_cannot_crit():
+    import pytest
+
+    inst, rt = _make_inst()
+    rt.start_combat(inst, [{"actor_id": "player_a"}, {"actor_id": "enemy", "side": "enemy"}])
+    with pytest.raises(ValueError):
+        rt.resolve_melee(inst, attacker_id="enemy", defender_id="player_a", attacker_skill=50,
+                         defender_skill=50, attacker_roll=0, defender_roll=90, attacker_damage=12)
+    assert inst.get_character_sheet("player_a")["hp"] == 12
+
+
+def test_code_zero_does_not_accept_omitted_answer():
+    inst, _rt = _make_inst()
+    puzzles.register_puzzle(inst, dict(kind="code_lock", title="Safe", puzzle_id="p", solution=0))
+    assert not puzzles.submit_attempt(inst, puzzle_id="p", actor_uid="player_a", answer=None)["solved"]
+    assert puzzles.submit_attempt(inst, puzzle_id="p", actor_uid="player_a", answer="0")["solved"]

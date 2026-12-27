@@ -27,6 +27,7 @@ export type PeerGameOperation =
   | 'investigation.read' | 'investigation.notes' | 'investigation.hypotheses' | 'investigation.preview' | 'investigation.share'
   | 'perception.read' | 'perception.mode' | 'coc7.status' | 'coc7.carryover' | 'coc7.combined' | 'coc7.contacts'
   | 'party.read' | 'party.send'
+  | 'game.epilogue' | 'puzzle.read' | 'puzzle.attempt'
   | 'asset.read'
 
 export type PeerCapabilityGroup =
@@ -176,6 +177,9 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('coc7.contacts', 'POST', '/coc7/contacts', 'ruleset', ['domain', 'tier', 'preferred_skill', 'contact_name']),
   op('party.read', 'GET', '/party-splits', 'core'),
   op('party.send', 'POST', '/party-splits/messages', 'chat', ['recipient_uid', 'text', 'channel', 'delay_minutes']),
+  op('game.epilogue', 'GET', '/epilogue', 'core'),
+  op('puzzle.read', 'GET', '/puzzles', 'core'),
+  op('puzzle.attempt', 'POST', '/puzzles/:id/attempt', 'core', ['puzzle_id', 'answer']),
   op('asset.read', 'GET', '/_asset', 'assets', ['kind', 'asset_id'], { priority: 'low' }),
 ] as const
 
