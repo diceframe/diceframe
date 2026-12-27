@@ -143,6 +143,7 @@ watch(tabs, (items) => {
           :rule-id="String(game.rule_id || '')"
           :players="[player]"
           :active-user-id="player.user_id"
+          :is-gm="isGm"
           @refresh="emit('refresh')"
         />
         <DossierProfileTab

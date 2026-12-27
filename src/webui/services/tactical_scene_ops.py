@@ -261,7 +261,7 @@ async def apply_tactical_scene_op(
 
 
 _SAFE_TOKEN_ID_RE = re.compile(r"[^A-Za-z0-9_.-]+")
-_ASSET_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_ASSET_ID_RE = re.compile(r"^[0-9a-f]{32}(?:[0-9a-f]{32})?$")
 _QUICK_SOURCE_DIRS = {"upload": "map-backgrounds", "generated": "generated-images"}
 _QUICK_DEFAULT_GRID: dict[str, Any] = {
     "type": "square",

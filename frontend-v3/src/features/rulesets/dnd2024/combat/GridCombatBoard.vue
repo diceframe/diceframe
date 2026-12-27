@@ -151,6 +151,7 @@ const coordRows = computed(() => {
 
 const walls = computed(() => props.board.walls || [])
 const fogEnabled = ref(Array.isArray(props.board.visible_cells))
+const effectiveFogEnabled = computed(() => (props.isGm ? fogEnabled.value : Array.isArray(props.board.visible_cells)))
 watch(() => props.board.id, () => { fogEnabled.value = Array.isArray(props.board.visible_cells) })
 const previewIds = computed(() => new Set(props.previewAffected || []))
 
@@ -424,7 +425,7 @@ const targetLine = computed(() => {
           @select-token="emit('selectToken', $event)"
         />
 
-        <GridFogLayer :board="board" :cell-size="CELL" :enabled="fogEnabled" :is-gm="isGm" />
+        <GridFogLayer :board="board" :cell-size="CELL" :enabled="effectiveFogEnabled" :is-gm="isGm" />
         <GridTeleportLayer
           v-if="teleportCells"
           :cell-size="CELL"
@@ -441,7 +442,7 @@ const targetLine = computed(() => {
         <button type="button" :title="t('combatGridZoomOut')" data-testid="grid-zoom-out" @click="zoomBy(0.8)"><Minus class="h-3.5 w-3.5" /></button>
         <span class="text-[11px] font-mono px-1">{{ zoomPercent }}</span>
         <button type="button" :title="t('combatGridZoomIn')" data-testid="grid-zoom-in" @click="zoomBy(1.25)"><Plus class="h-3.5 w-3.5" /></button>
-        <button type="button" :title="t('combatFogToggle')" :class="fogEnabled ? 'text-amber-300' : 'opacity-65'" data-testid="grid-toggle-fog" @click="fogEnabled = !fogEnabled"><EyeOff v-if="fogEnabled" class="h-3.5 w-3.5" /><Eye v-else class="h-3.5 w-3.5" /></button>
+        <button v-if="isGm" type="button" :title="t('combatFogToggle')" :class="fogEnabled ? 'text-amber-300' : 'opacity-65'" data-testid="grid-toggle-fog" @click="fogEnabled = !fogEnabled"><EyeOff v-if="fogEnabled" class="h-3.5 w-3.5" /><Eye v-else class="h-3.5 w-3.5" /></button>
         <button v-if="currentToken" type="button" :title="t('combatGridCenterActive')" data-testid="grid-center-active" @click="centerOnCurrent"><Crosshair class="h-3.5 w-3.5" /></button>
         <button v-if="zoom > 1" type="button" :title="t('combatGridResetView')" data-testid="grid-reset-view" @click="resetCamera"><Maximize2 class="h-3.5 w-3.5" /></button>
       </div>

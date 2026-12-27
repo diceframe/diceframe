@@ -120,5 +120,23 @@ describe('PlayPaymentHistory component', () => {
       props: { game: { game_key: 'g' } as GameDetail, players },
     })
     expect(empty.find('[data-testid="payment-history-empty"]').exists()).toBe(true)
+
+    const multiUnit = mount(PlayPaymentHistory, {
+      props: {
+        game: {
+          economy_transactions: [{ id: 'tx-usd', kind: 'purchase', status: 'committed', amount: 1250, payer_uid: 'p1', reason: '手电筒' }],
+        } as unknown as GameDetail,
+        players,
+        currencySystem: {
+          base_unit: 'cent',
+          display_unit: 'dollar',
+          units: [
+            { id: 'cent', name: 'Cent', rate: 1 },
+            { id: 'dollar', name: 'Dollar', symbol: '$', rate: 100 },
+          ],
+        },
+      },
+    })
+    expect(multiUnit.find('[data-testid="payment-history-row"]').text()).toContain('-$12.50')
   })
 })

@@ -143,3 +143,41 @@ async def test_password_logged_in_player_with_seat_token_is_not_host_preview(pla
         assert forged.status == 200, await forged.text()
         submit.assert_called_once()
         assert submit.call_args.args[1] == "p1"
+
+
+@pytest.mark.asyncio
+async def test_share_seat_allows_self_payment_proposal_and_run_story_read_only(play_env):
+    """分享链接玩家允许自助出价 POST /payments 与读取/导出 run-story，仍禁止 GM 写操作。"""
+    key, instance = _make_game(play_env, "share-pay-story", bind_adventure=False)
+    seat_token = room_access.issue_seat_token(instance, "p1")
+    app = _make_app(play_env)
+    headers = {**ROOM_HEADER, "X-Seat-Token": seat_token}
+    async with TestClient(TestServer(app)) as client:
+        # 1. 玩家自助出价放行通过分享网关并成功创建提案
+        pay_res = await client.post(
+            f"/api/games/{key}/payments?user=p1&share=1",
+            headers=headers,
+            json={"payer_uid": "p1", "recipient_uid": "p1", "amount": 5, "source": "player_self", "items": ["火把"]},
+        )
+        assert pay_res.status == 200, await pay_res.text()
+        assert (await pay_res.json()).get("ok") is True
+
+        # 2. 试图以 gm_manual 代别人开单仍被业务路由拒绝 403
+        forged_pay = await client.post(
+            f"/api/games/{key}/payments?user=p1&share=1",
+            headers=headers,
+            json={"payer_uid": "p2", "recipient_uid": "p2", "amount": 5, "source": "gm_manual"},
+        )
+        assert forged_pay.status == 403
+
+        # 3. GET /run-story 放行（成员可读终局）
+        story_res = await client.get(f"/api/games/{key}/run-story?user=p1&share=1", headers=headers)
+        assert story_res.status == 200, await story_res.text()
+
+        # 4. POST /run-story/prepare（GM 写操作）仍在分享网关被拦
+        prep_res = await client.post(
+            f"/api/games/{key}/run-story/prepare?user=p1&share=1",
+            headers=headers,
+            json={"run_id": instance.run_id},
+        )
+        assert prep_res.status in {401, 403}

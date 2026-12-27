@@ -28,7 +28,9 @@ const props = withDefaults(defineProps<{
   npcs: Array<Record<string, unknown>>
   scenes?: TacticalSceneProjection[]
   activeSceneId?: string
+  activeUserId?: string
   isGm?: boolean
+  readonly?: boolean
   busy?: boolean
   openScene?: RulesetGameplayScene | null
   combatActive?: boolean
@@ -37,7 +39,9 @@ const props = withDefaults(defineProps<{
   galleryImages?: Array<{ asset_id: string; prompt?: string; round?: number; created_at?: string }>
   galleryBlobUrls?: Record<string, string>
 }>(), {
+  activeUserId: '',
   isGm: false,
+  readonly: false,
   busy: false,
   openScene: null,
   combatActive: false,
@@ -99,7 +103,7 @@ function openGalleryImage(img: { asset_id: string; prompt?: string }) {
     </div>
 
     <template v-if="sceneSubTab === 'locations'">
-      <MapGraphPanel :game-key="gameKey" :current-scene="game.scene" :is-gm="isGm" compact @traveled="emit('traveled')" />
+      <MapGraphPanel :game-key="gameKey" :current-scene="game.scene" :is-gm="isGm" :readonly="readonly" :players="players" :active-user-id="activeUserId" compact @traveled="emit('traveled')" />
       <button type="button" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs text-[var(--text-secondary)] hover:text-[var(--accent-strong)] hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-map-page')">
         {{ t('open') }} ↗
       </button>

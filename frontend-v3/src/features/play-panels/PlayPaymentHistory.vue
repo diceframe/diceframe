@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { ReceiptText, RotateCcw } from 'lucide-vue-next'
 import type { GameDetail, PlayerSeat } from '@/api/types'
+import { formatCurrencyAmount, type CurrencySystem } from '@/lib/currency'
 import { useAppLocale } from '@/lib/i18n'
 import {
   currencyLabelForRecord,
@@ -17,6 +18,8 @@ const props = withDefaults(defineProps<{
   players: PlayerSeat[]
   isGm?: boolean
   activeUserId?: string
+  currencySystem?: CurrencySystem | null
+  currencyFallbackLabel?: string
 }>(), { isGm: false })
 
 const { locale, t } = useAppLocale()
@@ -34,6 +37,10 @@ function showRecipient(record: { kind: string; payer_uid: string; recipient_uid:
   return record.kind !== 'refund'
     && Boolean(record.recipient_uid)
     && record.recipient_uid !== record.payer_uid
+}
+function formattedAmount(record: { kind: string; amount: number; payer_uid: string }): string {
+  const fallback = props.currencyFallbackLabel || currencyLabelForRecord(record as Parameters<typeof currencyLabelForRecord>[0], props.game, props.players, t)
+  return `${paymentAmountPrefix(record.kind)}${formatCurrencyAmount(record.amount, props.currencySystem, fallback)}`
 }
 </script>
 
@@ -100,7 +107,7 @@ function showRecipient(record: { kind: string; payer_uid: string; recipient_uid:
           class="font-mono tabular-nums shrink-0 text-[12.5px]"
           :class="record.kind === 'refund' ? 'text-[var(--success)]' : 'text-[var(--text-primary)]'"
         >
-          {{ paymentAmountPrefix(record.kind) }}{{ record.amount }} {{ currencyLabelForRecord(record, game, players, t) }}
+          {{ formattedAmount(record) }}
         </strong>
       </article>
     </div>

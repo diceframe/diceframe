@@ -64,7 +64,7 @@ from src.engine import module_hooks
 from src.engine.modules import progression_state
 from src.engine.player_control import SUBMISSION_BLOCK_CODES
 from src.engine.visibility_rules import proposal_visible_to
-from src.webui.services._common import MAX_ACTIONS_PER_TURN
+from src.webui.services._common import MAX_ACTIONS_PER_TURN, is_game_gm
 from src.localization.messages import t
 
 if TYPE_CHECKING:
@@ -167,41 +167,33 @@ def _result(payload: dict[str, Any], status: int = 200) -> TurnResult:
     return {"payload": payload, "status": status}
 
 
-def _visible_economy_proposals(instance: "GameInstance", viewer_uid: str = "") -> list[dict[str, Any]]:
+def _visible_economy_proposals(
+    instance: "GameInstance", viewer_uid: str = "", *, viewer_is_gm: bool | None = None,
+) -> list[dict[str, Any]]:
+    is_gm = (bool(viewer_uid) and viewer_uid == instance.gm_uid) if viewer_is_gm is None else bool(viewer_is_gm)
     return [
-        proposal
-        for proposal in pending_economy_proposals(instance)
-        if proposal_visible_to(
-            proposal, viewer_uid=viewer_uid,
-            viewer_is_gm=bool(viewer_uid) and viewer_uid == instance.gm_uid,
-        )
+        p for p in pending_economy_proposals(instance)
+        if proposal_visible_to(p, viewer_uid=viewer_uid, viewer_is_gm=is_gm)
     ]
 
 
 def economy_decision_pending_payload(
-    instance: "GameInstance",
-    viewer_uid: str = "",
+    instance: "GameInstance", viewer_uid: str = "", *, viewer_is_gm: bool | None = None,
 ) -> dict[str, Any]:
     """Build a non-leaking progression barrier response for one viewer."""
-
+    is_gm = (bool(viewer_uid) and viewer_uid == instance.gm_uid) if viewer_is_gm is None else bool(viewer_is_gm)
     unresolved = blocking_economy_proposals(instance)
     visible = [
-        proposal
-        for proposal in unresolved
-        if proposal_visible_to(
-            proposal, viewer_uid=viewer_uid,
-            viewer_is_gm=bool(viewer_uid) and viewer_uid == instance.gm_uid,
-        )
+        p for p in unresolved
+        if proposal_visible_to(p, viewer_uid=viewer_uid, viewer_is_gm=is_gm)
     ]
     return {
         "ok": False,
         "error_code": "ECONOMY_DECISION_PENDING",
         "error": t("webui.services.turns.economy_proposal_pending"),
         "pending_count": (
-            len(unresolved)
-            or len(pending_effect_groups(instance))
-            or len(pending_memory_deliveries(instance))
-            or len(pending_memory_reversals(instance))
+            len(unresolved) or len(pending_effect_groups(instance))
+            or len(pending_memory_deliveries(instance)) or len(pending_memory_reversals(instance))
         ),
         "economy_proposals": visible,
     }
@@ -291,11 +283,12 @@ def _round_payload(
     ok: bool | None = None,
     include_recap: bool = False,
     viewer_uid: str = "",
+    viewer_is_gm: bool | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "narration": narration,
         "quick_actions": list(module_hooks.read(instance, module_hooks.QUICK_ACTIONS)),
-        "economy_proposals": _visible_economy_proposals(instance, viewer_uid),
+        "economy_proposals": _visible_economy_proposals(instance, viewer_uid, viewer_is_gm=viewer_is_gm),
         "check_result": checks.last_check(instance),
         "check_results": list(checks.last_checks(instance)),
     }
@@ -1325,6 +1318,8 @@ async def advance_round(
     *,
     force: bool = False,
     roll_token: str = "",
+    owner_authenticated: bool = False,
+    is_gm: bool | None = None,
     on_delta: NarrationDelta | None = None,
     on_reset: NarrationReset | None = None,
     _allow_preempt: bool = True,
@@ -1335,12 +1330,13 @@ async def advance_round(
     （取消 + 回滚 + 落盘），再按正常流程重新处理本回合。只允许抢占一次，
     避免与另一个推进入口互相抢占成环。
     """
-    instance = dependencies.get_instance(
-        dependencies.parse_game_key(game_key)
-    )
+    instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
         return _result({"error": t(f"{_NS}.game_not_found"), "error_code": "game_not_found"}, 404)
-    if actor_uid != instance.gm_uid:
+    caller_is_gm = bool(is_gm) if is_gm is not None else (
+        is_game_gm(instance, actor_uid, owner_authenticated) or (not actor_uid and owner_authenticated)
+    )
+    if not caller_is_gm:
         return _result({"ok": False, "error": t("webui.services.turns.advance_gm_only"), "error_code": "turns_advance_gm_only"}, 403)
     progression.require_writable(instance)
     session_stats.require_writable(instance)
@@ -1371,15 +1367,13 @@ async def advance_round(
         if await instance.cancel_round_processing():
             logger.warning("GM 强制推进：已中止在飞生成 - game_key=%s", game_key)
             return await advance_round(
-                dependencies, game_key, actor_uid,
-                force=True, on_delta=on_delta, on_reset=on_reset,
-                _allow_preempt=False,
+                dependencies, game_key, actor_uid, force=True,
+                owner_authenticated=owner_authenticated, is_gm=is_gm,
+                on_delta=on_delta, on_reset=on_reset, _allow_preempt=False,
             )
     await _retry_external_economy_effects(dependencies, instance)
-    if has_blocking_economy_decision(
-        instance, auto_reward_gold_cap=_auto_reward_cap(dependencies, instance),
-    ):
-        return _result(economy_decision_pending_payload(instance, actor_uid), 409)
+    if has_blocking_economy_decision(instance, auto_reward_gold_cap=_auto_reward_cap(dependencies, instance)):
+        return _result(economy_decision_pending_payload(instance, actor_uid, viewer_is_gm=caller_is_gm), 409)
 
     if instance.state == GameState.ACTIVE_JUDGMENT and instance.action_queue:
         try:
@@ -1412,7 +1406,7 @@ async def advance_round(
             )
         except RoundProcessingError as exc:
             return exc.result
-        payload = _round_payload(instance, narration, viewer_uid=actor_uid)
+        payload = _round_payload(instance, narration, viewer_uid=actor_uid, viewer_is_gm=caller_is_gm)
         if advanced_declined_luck:
             payload["declined_luck_decisions"] = advanced_declined_luck
         return _result(payload)
@@ -1475,7 +1469,7 @@ async def advance_round(
             )
         except RoundProcessingError as exc:
             return exc.result
-        payload = _round_payload(instance, narration, ok=True, viewer_uid=actor_uid)
+        payload = _round_payload(instance, narration, ok=True, viewer_uid=actor_uid, viewer_is_gm=caller_is_gm)
         if forced_waiting:
             payload["forced_waiting"] = forced_waiting
         if auto_rolls:

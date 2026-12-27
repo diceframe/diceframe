@@ -15,6 +15,7 @@ import GridCombatBoard from './GridCombatBoard.vue'
 import LegendaryActionWindow from './LegendaryActionWindow.vue'
 import { battleDistance } from './battleView'
 import { castPlaceableArea } from './spellPayload'
+import { extractTreasureRollResult } from './treasureResultFormat'
 import { useCombatHud } from './useCombatHud'
 import { useCombatDockSafeArea } from './useCombatDockSafeArea'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
@@ -58,7 +59,7 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const toast = useToastStore()
-const dockTab = ref<'attack' | 'spell' | 'move' | 'item' | 'feature' | 'enemy_spellcasting'>('attack')
+const dockTab = ref<'attack' | 'spell' | 'move' | 'item' | 'feature' | 'special' | 'enemy_spellcasting'>('attack')
 const enemyPlaceable = ref<PlaceableArea | null>(null)
 const capabilityPlaceable = ref<PlaceableArea | null>(null)
 const legendaryPlaceable = ref<PlaceableArea | null>(null)
@@ -219,6 +220,10 @@ watch(treasureTables, list => {
     treasureTableRef.value = list[0]?.table_ref || ''
   }
 }, { immediate: true })
+watch(() => props.gameplayRes, (res) => {
+  const rolled = extractTreasureRollResult(res)
+  if (rolled) treasureResult.value = rolled
+}, { immediate: true })
 
 async function confirmAndEndCombat(): Promise<void> {
   if (props.busy) return
@@ -365,6 +370,7 @@ function rollTreasure(): void {
           :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
           :is-gm="isGm" :busy="busy" fullscreen
           @stage="emit('submit', $event)"
+          @end-combat="confirmAndEndCombat"
           @update:target-id="selectedTargetId = $event"
           @preview-affected="previewAffected = $event"
           @enemy-placeable="enemyPlaceable = $event"

@@ -1,8 +1,17 @@
 # src/webui/services/game_master.py 返回给请求方的提示。
 "en":
   character_not_dead: "This character is not currently dead"
+  cannot_pause_during_judgment: "Cannot pause the game while a round is resolving"
+  cannot_pause_in_current_state: "Cannot pause the game in its current state"
+  cannot_resume_during_judgment: "Cannot resume the game while a round is resolving"
+  cannot_resume_ended_game: "This game has already ended and cannot be resumed"
+  cannot_resume_in_current_state: "Cannot resume the game in its current state"
   delta_zero: "The adjustment cannot be zero"
+  game_already_paused: "The game is already paused"
   game_not_found: "Game not found"
+  game_not_paused: "The game is not currently paused"
+  game_paused: "Game paused"
+  game_resumed: "Game resumed"
   game_restarted_refresh_and_retry: "The game was restarted; refresh and try again"
   gm_command_empty: "Enter a GM command"
   no_previous_round: "There is no previous round to roll back"

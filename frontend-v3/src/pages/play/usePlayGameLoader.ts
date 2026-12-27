@@ -43,6 +43,7 @@ export interface PlayGameLoaderDeps {
   contextUserId?: Ref<string>
   npcs: Ref<Array<Record<string, unknown>>>
   ruleAttrs: Ref<Array<Record<string, unknown>>>
+  ruleMeta?: Ref<Record<string, unknown> | null>
   gameLog: Ref<LogEntry[]>
   logTotal?: Ref<number>
   logPage?: Ref<number>
@@ -149,6 +150,7 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
       deps.players.value = []
       deps.npcs.value = []
       deps.ruleAttrs.value = []
+      if (deps.ruleMeta) deps.ruleMeta.value = null
       deps.gameLog.value = []
       deps.privateMessages.value = []
       deps.loading.value = false
@@ -241,6 +243,9 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
           deps.players.value = chars.players || []
           deps.npcs.value = chars.npcs || []
           if (Array.isArray(chars.rule_attrs)) deps.ruleAttrs.value = chars.rule_attrs
+          if (deps.ruleMeta && chars.rule_meta && typeof chars.rule_meta === 'object') {
+            deps.ruleMeta.value = chars.rule_meta
+          }
           const resolvedUid = resolveActiveSeatUid(
             deps.players.value,
             [

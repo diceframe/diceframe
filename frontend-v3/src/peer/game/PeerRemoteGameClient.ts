@@ -186,6 +186,7 @@ export function matchPlayerRoute(
   if (method === 'GET' && tail === '/multiplayer') return { operation: 'game.multiplayer', payload: body }
   if (method === 'GET' && tail === '/player-context') return { operation: 'game.player_context', payload: body }
   if (method === 'GET' && tail === '/adventure') return { operation: 'game.adventure', payload: body }
+  if (method === 'GET' && tail === '/run-story') return { operation: 'game.run_story', payload: body }
   if (method === 'GET' && tail === '/gameplay-view') return { operation: 'game.gameplay_view', payload: body }
   if (method === 'GET' && tail === '/generated-images') return { operation: 'game.generated_images', payload: body }
   if (method === 'GET' && tail === '/generated-images/storyboard') return { operation: 'game.storyboard', payload: body }
@@ -268,6 +269,7 @@ export function matchPlayerRoute(
   if (method === 'POST' && reveal) {
     return { operation: 'check.reveal', payload: { check_id: decodeURIComponent(reveal[1]) } }
   }
+  if (method === 'POST' && tail === '/payments') return { operation: 'payment.create', payload: body }
   const payment = /^\/payments\/([^/]+)$/u.exec(tail)
   if (method === 'POST' && payment) {
     return { operation: 'payment.resolve', payload: { ...body, payment_id: decodeURIComponent(payment[1]) } }

@@ -474,11 +474,18 @@ class SwipeGenerator:
                 return existing
             merged = f"{existing}\n\n{addition}"
             target_entry["gm_response"] = merged
+            target_entry.pop("story", None)
             swipes = target_entry.get("swipes")
+            cur_idx = int(target_entry.get("current_swipe") or 0)
             if isinstance(swipes, list) and swipes:
-                cur_idx = int(target_entry.get("current_swipe") or 0)
                 if 0 <= cur_idx < len(swipes):
                     swipes[cur_idx] = merged
+            swipe_stories = target_entry.get("swipe_stories")
+            if isinstance(swipe_stories, list) and 0 <= cur_idx < len(swipe_stories):
+                swipe_stories[cur_idx] = None
+            from src.engine.modules import session_stats
+            if isinstance(getattr(instance, "modules", None), dict):
+                session_stats.touch(instance)
             if self.save_instance is not None:
                 await self.save_instance(instance)
             return merged
@@ -498,11 +505,18 @@ class SwipeGenerator:
                 return None
             cleaned = sanitize_narration(cleaned)
             target_entry["gm_response"] = cleaned
+            target_entry.pop("story", None)
             swipes = target_entry.get("swipes")
+            cur_idx = int(target_entry.get("current_swipe") or 0)
             if isinstance(swipes, list) and swipes:
-                cur_idx = int(target_entry.get("current_swipe") or 0)
                 if 0 <= cur_idx < len(swipes):
                     swipes[cur_idx] = cleaned
+            swipe_stories = target_entry.get("swipe_stories")
+            if isinstance(swipe_stories, list) and 0 <= cur_idx < len(swipe_stories):
+                swipe_stories[cur_idx] = None
+            from src.engine.modules import session_stats
+            if isinstance(getattr(instance, "modules", None), dict):
+                session_stats.touch(instance)
             if self.save_instance is not None:
                 await self.save_instance(instance)
             return cleaned

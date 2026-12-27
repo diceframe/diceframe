@@ -244,6 +244,11 @@ export function usePlayRulesetGameplay(
         ...extra,
       })
       if (gen !== gameGeneration || target !== gameKey.value || seq !== mutationSeq) return
+      if (res?.ok === false) {
+        toast.error(String(res.error || t('requestFailed')))
+        await loadGameplay(target)
+        return
+      }
       loadSeq += 1
       gameplayRes.value = res
       await onRefresh()

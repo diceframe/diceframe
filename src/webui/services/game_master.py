@@ -480,6 +480,19 @@ class GameMasterService:
         instance = self._instance(game_key)
         if not instance:
             return error_payload(f"{_NS}.game_not_found", code="game_not_found")
+        normalized = (command or "").strip().lower()
+        if mode != "rollback" and normalized in {"/pause", "/resume"}:
+            if instance.state == GameState.ENDED:
+                return error_payload(
+                    f"{_NS}.cannot_resume_ended_game"
+                    if normalized == "/resume"
+                    else f"{_NS}.cannot_pause_in_current_state",
+                    code=(
+                        "cannot_resume_ended_game"
+                        if normalized == "/resume"
+                        else "cannot_pause_in_current_state"
+                    ),
+                )
         async with instance.authoritative_write() as write_entered:
             if not write_entered:
                 return self._rewrite_conflict()
@@ -495,6 +508,10 @@ class GameMasterService:
             return await self._rollback_round_authority(instance)
         if not command:
             return error_payload(f"{_NS}.gm_command_empty", code="gm_command_empty")
+
+        normalized = command.lower()
+        if normalized in {"/pause", "/resume"}:
+            return await self._lifecycle_command_authority(instance, normalized)
 
         rule = self._dependencies.load_rule(instance)
         runtime = None
@@ -611,6 +628,46 @@ class GameMasterService:
             "ok": True,
             "kind": "directive",
             "message": t("webui.services.game_master.private_command_queued"),
+        }
+
+    async def _lifecycle_command_authority(
+        self, instance: Any, normalized: str,
+    ) -> dict[str, Any]:
+        in_flight = callable(getattr(instance, "round_processing_in_flight", None)) and instance.round_processing_in_flight()
+        proc_lock = getattr(instance, "_process_lock", None)
+        processing = bool(in_flight or (proc_lock is not None and proc_lock.locked()))
+        if normalized == "/pause":
+            if instance.state == GameState.PAUSED:
+                return error_payload(f"{_NS}.game_already_paused", code="game_already_paused")
+            if instance.state == GameState.ACTIVE_JUDGMENT or processing:
+                return error_payload(f"{_NS}.cannot_pause_during_judgment", code="cannot_pause_during_judgment")
+            if instance.state != GameState.ACTIVE_ACTION:
+                return error_payload(f"{_NS}.cannot_pause_in_current_state", code="cannot_pause_in_current_state")
+            await instance.pause()
+            if instance.state != GameState.PAUSED:
+                return error_payload(f"{_NS}.cannot_pause_in_current_state", code="cannot_pause_in_current_state")
+            await self._dependencies.save_instance(instance)
+            return {
+                "ok": True,
+                "kind": "pause",
+                "state": instance.state.value,
+                "message": t(f"{_NS}.game_paused"),
+            }
+        if instance.state == GameState.ENDED:
+            return error_payload(f"{_NS}.cannot_resume_ended_game", code="cannot_resume_ended_game")
+        if instance.state == GameState.ACTIVE_JUDGMENT or processing:
+            return error_payload(f"{_NS}.cannot_resume_during_judgment", code="cannot_resume_during_judgment")
+        if instance.state != GameState.PAUSED:
+            return error_payload(f"{_NS}.game_not_paused", code="game_not_paused")
+        await instance.resume()
+        if instance.state == GameState.PAUSED:
+            return error_payload(f"{_NS}.cannot_resume_in_current_state", code="cannot_resume_in_current_state")
+        await self._dependencies.save_instance(instance)
+        return {
+            "ok": True,
+            "kind": "resume",
+            "state": instance.state.value,
+            "message": t(f"{_NS}.game_resumed"),
         }
 
     async def private_message(

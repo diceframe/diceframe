@@ -163,7 +163,7 @@ const {
             pointer-events="none"
             vector-effect="non-scaling-stroke"
           />
-          <!-- Door handle: click directly to toggle open/close -->
+          <!-- Door handle: click directly to toggle open/close (GM only) -->
           <circle
             v-if="w.door > 0"
             :cx="w.mx"
@@ -172,9 +172,9 @@ const {
             :fill="w.doorState === 1 ? '#10b981' : w.doorState === 2 ? '#7f1d1d' : '#0f172a'"
             :stroke="w.doorState === 2 ? '#f87171' : '#60a5fa'"
             stroke-width="2"
-            class="cursor-pointer"
+            :class="isGm ? 'cursor-pointer' : 'pointer-events-none'"
             vector-effect="non-scaling-stroke"
-            @pointerdown.stop="emit('door-toggle', w.id, w.doorState)"
+            @pointerdown.stop="isGm && emit('door-toggle', w.id, w.doorState)"
           />
         </g>
       </g>
@@ -216,7 +216,7 @@ const {
     </svg>
 
     <!-- Inline Scene Editor Toolbar Overlay -->
-    <div v-if="editMode" class="df-liquid-pill absolute top-3 left-3.5 flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs">
+    <div v-if="isGm && editMode" class="df-liquid-pill absolute top-3 left-3.5 flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs">
       <button type="button" class="px-2 py-0.5 rounded-md cursor-pointer" :class="editTool === 'select' ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold' : 'text-slate-200'" @click="editTool = 'select'">{{ t('tacticalSelectTool') }}</button>
       <button type="button" class="px-2 py-0.5 rounded-md cursor-pointer" :class="editTool === 'wall' ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold' : 'text-slate-200'" @click="editTool = 'wall'">{{ t('tacticalDrawWall') }}</button>
       <button type="button" class="px-2 py-0.5 rounded-md cursor-pointer" :class="editTool === 'door' ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold' : 'text-slate-200'" @click="editTool = 'door'">{{ t('tacticalAddDoor') }}</button>

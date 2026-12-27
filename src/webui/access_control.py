@@ -735,8 +735,13 @@ class WebAccessControl:
         if (
             request.method == "POST"
             and tail == "payments"
-            and len(parts) == 5
-            and bool(parts[4])
+            and (len(parts) == 4 or (len(parts) == 5 and bool(parts[4])))
+        ):
+            return "seat"
+        if (
+            request.method == "GET"
+            and tail == "run-story"
+            and (len(parts) == 4 or (len(parts) == 5 and parts[4] == "export"))
         ):
             return "seat"
         if (
