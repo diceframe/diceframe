@@ -124,7 +124,10 @@ async def api_add_investigation_note(request: web.Request) -> web.Response:
             status=400,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             note = investigation.add_private_note(
                 inst, viewer.uid, item_id, text,
                 viewer_is_gm=viewer.is_gm, require_authorized_item=True,
@@ -168,7 +171,10 @@ async def api_add_investigation_hypothesis(request: web.Request) -> web.Response
         )
     supporting = body.get("supporting_item_ids") if isinstance(body.get("supporting_item_ids"), list) else []
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             hypothesis = investigation.record_hypothesis(
                 inst, viewer.uid, text,
                 supporting_item_ids=supporting,
@@ -248,7 +254,10 @@ async def api_commit_investigation_share(request: web.Request) -> web.Response:
         )
     facet_ids = body.get("facet_ids") if isinstance(body.get("facet_ids"), list) else []
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             result = investigation.share_evidence_copy(
                 inst,
                 sender_uid=viewer.uid,

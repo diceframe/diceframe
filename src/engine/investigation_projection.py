@@ -199,9 +199,11 @@ def validate_keeper_candidate_grants(
             rejected.append({"index": idx, "reason": "invalid_proposal"})
             continue
         check_id = str(prop.get("check_id") or "").strip()
-        ref = prop.get("resolution_ref")
-        if ref is None and check_id:
-            ref = res_map.get(check_id)
+        # Only the host owns finalized results. A proposal may name a check,
+        # never supply the outcome or reuse a mismatched lookup.
+        ref = res_map.get(check_id) if check_id else None
+        if not isinstance(ref, Mapping) or ref.get("check_id") != check_id:
+            ref = None
         outcome = investigation.grant_evidence_facet(
             instance,
             item_id=str(prop.get("item_id") or ""),

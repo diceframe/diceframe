@@ -223,7 +223,7 @@ class Coc7AdvancedRuntime:
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         del instance, intent
-        return {"ok": False, "code": "UNSUPPORTED_INTENT", "error": "intent not supported in stage A"}
+        return {"ok": False, "code": "unsupported_intent", "error": "intent not supported in stage A"}
 
     def resolve_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
         del instance, intent, rng
@@ -622,7 +622,7 @@ def _on_coc7_round_rewind(instance: Any, entry: Any, target_round: int, source: 
                 pass
 
 
-module_hooks.register(module_hooks.ROUND_PROCESSING_BEGIN, _HOOK_OWNER, _on_coc7_round_begin)
-module_hooks.register(module_hooks.ROUND_COMMIT, _HOOK_OWNER, _on_coc7_round_commit)
-module_hooks.register(module_hooks.ROUND_ABORT, _HOOK_OWNER, _on_coc7_round_abort)
-module_hooks.register(module_hooks.ROUND_REWIND_RESTORE, _HOOK_OWNER, _on_coc7_round_rewind)
+ruleset_runtime.register_round_lifecycle(
+    _HOOK_OWNER, begin=_on_coc7_round_begin, commit=_on_coc7_round_commit,
+    abort=_on_coc7_round_abort, rewind=_on_coc7_round_rewind,
+)

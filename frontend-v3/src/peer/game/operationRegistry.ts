@@ -24,6 +24,7 @@ export type PeerGameOperation =
   | 'character.rest' | 'character.rest.options'
   | 'character.ritual' | 'character.ritual.options' | 'character.spells'
   | 'character.advancement.preview' | 'character.advancement.apply'
+  | 'investigation.read' | 'investigation.notes' | 'investigation.hypotheses' | 'investigation.preview' | 'investigation.share'
   | 'asset.read'
 
 export type PeerCapabilityGroup =
@@ -160,6 +161,11 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('character.spells', 'GET', '/character/:uid/spells', 'ruleset'),
   op('character.advancement.preview', 'POST', '/character/:uid/advancement/preview', 'ruleset', ['choices'], { mutating: false }),
   op('character.advancement.apply', 'POST', '/character/:uid/advancement/apply', 'ruleset', ['choices', 'expected_revision', 'operation_id']),
+  op('investigation.read', 'GET', '/investigation', 'core'),
+  op('investigation.notes', 'POST', '/investigation/notes', 'core', ['item_id', 'text']),
+  op('investigation.hypotheses', 'POST', '/investigation/hypotheses', 'core', ['text', 'supporting_item_ids']),
+  op('investigation.preview', 'POST', '/investigation/share/preview', 'core', ['recipient_uid', 'item_id', 'facet_ids'], { mutating: false }),
+  op('investigation.share', 'POST', '/investigation/share', 'core', ['recipient_uid', 'item_id', 'facet_ids', 'expected_recipient_character_id', 'delivery_id']),
   op('asset.read', 'GET', '/_asset', 'assets', ['kind', 'asset_id'], { priority: 'low' }),
 ] as const
 

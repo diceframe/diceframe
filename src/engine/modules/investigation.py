@@ -305,12 +305,12 @@ def grant_evidence_facet(
             instance,
             resolution_ref,
             expected_actor_uid=recipient_uid,
+            expected_target_ref=target_key,
+            expected_action_id=str(source_action_id or "").strip(),
             expected_character_id=character_id if visibility != "public" else "",
         )
         if not ok_ref:
             return _reject(ref_reason)
-        if resolution_ref.get("target_ref") and str(resolution_ref["target_ref"]) != target_key:
-            return _reject("target_mismatch")
         ok_req, req_reason = resolution_meets_requirement(
             resolution_ref,
             required_skill=str(facet.get("required_skill") or ""),
@@ -319,6 +319,7 @@ def grant_evidence_facet(
         )
         if not ok_req:
             return _reject(req_reason)
+        source_action_id = str(resolution_ref.get("action_id") or "").strip()
         resolution_id = str(resolution_ref["resolution_id"])
         consumed_grant = slot["consumed_resolutions"].get(resolution_id)
         if consumed_grant:
@@ -744,6 +745,8 @@ def _on_round_commit(instance: Any, entry: dict[str, Any], pre_snapshot: Any) ->
     before = slot.get("_before_round")
     if not isinstance(before, dict):
         before = {"grants": [], "consumed_resolutions": {}, "triggered_events": {}}
+    if not any(before.values()) and not any(slot.get(k) for k in before):
+        return
     round_num = int(entry.get("round", _round_value(instance)) or 0)
     entry["pre_investigation_state"] = deepcopy(before)
     slot["_round_snapshots"][str(round_num)] = deepcopy(before)
@@ -772,9 +775,10 @@ def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) 
         snap = entry["pre_investigation_state"]
     else:
         snap = slot.get("_round_snapshots", {}).get(str(target_round))
-    if isinstance(snap, Mapping):
-        _restore_authoritative_slice(slot, snap)
-        slot["_before_round"] = deepcopy(dict(snap))
+    if not isinstance(snap, Mapping):
+        snap = _snapshot_authoritative_slice(fresh())
+    _restore_authoritative_slice(slot, snap)
+    slot["_before_round"] = deepcopy(dict(snap))
     if source != module_hooks.REWIND_SOURCE_SWIPE:
         for key in list(slot.get("_round_snapshots", {}).keys()):
             try:

@@ -224,3 +224,36 @@ def test_step03_decoupling_legacy_and_dnd_work_without_coc7_runtime():
         GameStateCodec.encode(dnd_inst), instance_type=GameInstance, state_type=GameState,
     )
     assert investigation.project_for_viewer(reloaded_dnd, "p1")["items"] == []
+
+
+def test_final_check_cannot_be_spent_by_a_different_action():
+    inst, rule, runtime = _setup_game(use_coc7=True)
+    grant = investigation.grant_evidence_facet
+    assert grant(inst, item_id="ticket_stub_17", facet_id="front",
+                 recipient_uid=INVESTIGATOR_A_UID, action_tag="inspect_shift_log", source_action_id="front")["ok"]
+    ref = runtime.stage_skill_check(
+        inst, rule, actor_uid=INVESTIGATOR_A_UID, skill_key="spot_hidden", difficulty="hard",
+        roll_value=12, check_id="x1", action_id="original", target_ref="ticket_stub_17:back",
+    )["resolution"]
+    kwargs = dict(item_id="ticket_stub_17", facet_id="back", recipient_uid=INVESTIGATOR_A_UID,
+                  action_tag="inspect_ticket_back", resolution_ref=ref)
+    assert grant(inst, **kwargs, source_action_id="other")["reason"] == "action_mismatch"
+    assert grant(inst, **kwargs)["grant"]["source_action_id"] == "original"
+
+
+def test_keeper_proposal_cannot_supply_its_own_receipt():
+    from src.engine.investigation_projection import validate_keeper_candidate_grants
+
+    inst, rule, runtime = _setup_game(use_coc7=True)
+    assert investigation.grant_evidence_facet(
+        inst, item_id="ticket_stub_17", facet_id="front", recipient_uid=INVESTIGATOR_A_UID,
+        action_tag="inspect_shift_log", source_action_id="front",
+    )["ok"]
+    ref = runtime.stage_skill_check(
+        inst, rule, actor_uid=INVESTIGATOR_A_UID, skill_key="spot_hidden", difficulty="hard",
+        roll_value=12, check_id="x2", action_id="inspect", target_ref="ticket_stub_17:back",
+    )["resolution"]
+    candidate = {"recipient_uid": INVESTIGATOR_A_UID, "item_id": "ticket_stub_17", "facet_id": "back",
+                 "check_id": "x2", "action_tag": "inspect_ticket_back", "resolution_ref": ref}
+    assert not validate_keeper_candidate_grants(inst, [candidate])["accepted"]
+    assert validate_keeper_candidate_grants(inst, [candidate], resolutions_by_check_id={"x2": ref})["accepted"]

@@ -294,3 +294,13 @@ def restore_round_entry(instance: Any, entry: Any) -> bool:
 
 SPEC = ModuleStateSpec(name=MODULE_NAME, schema_version=SCHEMA_VERSION, fresh=fresh, ensure=ensure)
 register_module_state(SPEC)
+
+
+def register_round_lifecycle(owner: str, *, begin, commit, abort, rewind) -> None:
+    """Register a ruleset owner's transaction callbacks through the module boundary."""
+    from src.engine import module_hooks
+
+    module_hooks.register(module_hooks.ROUND_PROCESSING_BEGIN, owner, begin)
+    module_hooks.register(module_hooks.ROUND_COMMIT, owner, commit)
+    module_hooks.register(module_hooks.ROUND_ABORT, owner, abort)
+    module_hooks.register(module_hooks.ROUND_REWIND_RESTORE, owner, rewind)

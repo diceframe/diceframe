@@ -38,7 +38,6 @@ def fresh() -> dict[str, Any]:
         "last_checks": [],
         "round_checks_prepared": False,
         "manual_roll_requests": [],
-        "branch_epoch": 0,
     }
 
 
@@ -53,8 +52,9 @@ def ensure(raw: Any) -> dict[str, Any]:
         if not isinstance(raw.get(key), list):
             raw[key] = []
     raw["round_checks_prepared"] = bool(raw.get("round_checks_prepared", False))
-    raw_epoch = raw.get("branch_epoch", 0)
-    raw["branch_epoch"] = raw_epoch if type(raw_epoch) is int and raw_epoch >= 0 else 0
+    raw_epoch = raw.get("branch_epoch")
+    if type(raw_epoch) is not int or raw_epoch <= 0:
+        raw.pop("branch_epoch", None)
     if "player_roll_mode" in raw and raw["player_roll_mode"] not in ("off", "self", "party"):
         raw["player_roll_mode"] = "off"
     if "player_roll" in raw and not _is_valid_player_roll(raw["player_roll"]):
