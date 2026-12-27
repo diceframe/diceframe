@@ -9,6 +9,7 @@ from uuid import uuid4
 from src.engine.game_state import GameState
 
 from src.engine.contracts import CheckResult
+from src.engine import module_hooks
 from src.engine.module_state import (
     ModuleStateError, ModuleStateSpec, get_module_state, register_module_state,
 )
@@ -37,6 +38,7 @@ def fresh() -> dict[str, Any]:
         "last_checks": [],
         "round_checks_prepared": False,
         "manual_roll_requests": [],
+        "branch_epoch": 0,
     }
 
 
@@ -51,6 +53,8 @@ def ensure(raw: Any) -> dict[str, Any]:
         if not isinstance(raw.get(key), list):
             raw[key] = []
     raw["round_checks_prepared"] = bool(raw.get("round_checks_prepared", False))
+    raw_epoch = raw.get("branch_epoch", 0)
+    raw["branch_epoch"] = raw_epoch if type(raw_epoch) is int and raw_epoch >= 0 else 0
     if "player_roll_mode" in raw and raw["player_roll_mode"] not in ("off", "self", "party"):
         raw["player_roll_mode"] = "off"
     if "player_roll" in raw and not _is_valid_player_roll(raw["player_roll"]):
@@ -202,5 +206,33 @@ def public_player_roll(instance: Any, viewer_uid: str) -> dict | None:
     return {"token": pending["token"], "checks": pending["entries"]}
 
 
+def branch_epoch(instance: Any) -> int:
+    """Monotonic branch counter incremented on rollback, swipe, or round abort."""
+    slot = get_module_state(instance, MODULE_NAME)
+    raw = slot.get("branch_epoch", 0)
+    return raw if type(raw) is int and raw >= 0 else 0
+
+
+def bump_branch_epoch(instance: Any) -> int:
+    """Advance the branch epoch so check resolutions from discarded branches expire."""
+    require_writable(instance)
+    slot = get_module_state(instance, MODULE_NAME)
+    next_epoch = branch_epoch(instance) + 1
+    slot["branch_epoch"] = next_epoch
+    return next_epoch
+
+
+def _on_round_abort(instance: Any) -> bool:
+    bump_branch_epoch(instance)
+    return False
+
+
+def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) -> None:
+    del entry, target_round, source
+    bump_branch_epoch(instance)
+
+
 SPEC = ModuleStateSpec(name=MODULE_NAME, schema_version=SCHEMA_VERSION, fresh=fresh, ensure=ensure)
 register_module_state(SPEC)
+module_hooks.register(module_hooks.ROUND_ABORT, MODULE_NAME, _on_round_abort)
+module_hooks.register(module_hooks.ROUND_REWIND_RESTORE, MODULE_NAME, _on_round_rewind)
