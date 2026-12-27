@@ -187,6 +187,7 @@ class RoundLogEntry(TypedDict, total=False):
     pre_narrative_state: NotRequired[dict[str, Any]]
     swipes: list[str]
     current_swipe: int
+    active_swipe: NotRequired[int]
     timestamp: str
     tags_summary: NotRequired[dict[str, Any]]
     story_recaps: NotRequired[list[StoryRecap]]

@@ -33,6 +33,7 @@ from src.commands.round_effects import (
     apply_puzzle_updates,
     apply_revive_commands,
     apply_ruleset_combat_signal,
+    filter_unbacked_confirmed_items,
     store_private_messages,
     update_quick_actions,
 )
@@ -99,6 +100,7 @@ from src.engine.modules import (
     session_stats,
 )
 from src.engine.language import localized_text
+from src.engine.round_recovery import canonical_gm_response
 from src.engine.state_mutation_legality import (
     allowed_narrative_player_uids,
     applied_player_mutation_uids,
@@ -147,7 +149,7 @@ def _build_recent_public_narration_context(
     """
     chunks: list[str] = []
     for entry in list(getattr(instance, "log", None) or [])[-rounds:]:
-        text = sanitize_narration(str(entry.get("gm_response", "") or "")).strip()
+        text = sanitize_narration(canonical_gm_response(entry)).strip()
         if text:
             chunks.append(f"Round {entry.get('round', '?')}:\n{text}")
     while chunks and sum(len(chunk) for chunk in chunks) + 2 * (len(chunks) - 1) > max_chars:
@@ -999,6 +1001,8 @@ class RoundProcessor:
             system_changes.append(pending_decision_notice(instance.language))
 
         public_state_before = snapshot_public_player_state(instance)
+        scene_before = str(module_hooks.narrative_view(instance).get("scene") or "")
+        npcs_before = deepcopy(getattr(instance, "npcs", None) or {})
         pre_mut_state = module_hooks.read_value(instance, module_hooks.PRE_MUTATION_PUBLIC_STATE)
         if pre_mut_state:
             for touched_uid in applied_player_mutation_uids(instance):
@@ -1008,10 +1012,14 @@ class RoundProcessor:
         round_pre_combat_snapshot = module_hooks.read_value(instance, module_hooks.COMBAT_EXTENSION_SNAPSHOT)
 
         queued_proposals: list[dict[str, Any]] = []
+        rejected_state_ops: list[dict[str, Any]] = []
         if response.state_update:
             # 多人局权威白名单：状态标签只允许作用于本轮行动者/参战者。
             queued_proposals = self._state_applier.apply_state_update(
-                instance, response.state_update, allowed_player_uids=allowed_uids,
+                instance,
+                response.state_update,
+                allowed_player_uids=allowed_uids,
+                rejected_ops_out=rejected_state_ops,
             )
         # Settle post-narration mortality / madness consequences for planner
         # resource deltas here (after collect_actions_text and narration) so a
@@ -1058,6 +1066,15 @@ class RoundProcessor:
                 )
         instance.set_state_update_recap(response.state_update)
 
+        filter_unbacked_confirmed_items(
+            instance,
+            data,
+            public_state_before=public_state_before,
+            scene_before=scene_before,
+            npcs_before=npcs_before,
+            rejected_ops=rejected_state_ops,
+            allowed_player_uids=allowed_uids,
+        )
         apply_confirmed_items(instance, data)
         apply_puzzle_updates(instance, data)
         combat_requested = apply_ruleset_combat_signal(

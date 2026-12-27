@@ -59,6 +59,7 @@ class PlayerStateApplier:
         planned_heal_budget: dict[str, int] | None = None,
         rejected_consume_uids: AbstractSet[str] = frozenset(),
         applied_healing_consume_uids: AbstractSet[str] = frozenset(),
+        rejected_ops_out: list[dict[str, Any]] | None = None,
     ) -> dict[str, frozenset[str]]:
         """应用玩家字段更新，并汇总每个角色本轮真正变化的 live state 域。
 
@@ -127,6 +128,7 @@ class PlayerStateApplier:
                 rule,
                 planned_consume_budget=planned_consume_budget,
                 planned_add_budget=planned_add_budget,
+                rejected_ops_out=rejected_ops_out,
             )
             heal_blocked_by_rejected_consume = (
                 (item_use_failed or str(uid) in rejected_consume_uids)
@@ -302,6 +304,7 @@ class PlayerStateApplier:
         *,
         planned_consume_budget: dict[tuple[str, str], dict[str, Any]] | None = None,
         planned_add_budget: dict[tuple[str, str], int] | None = None,
+        rejected_ops_out: list[dict[str, Any]] | None = None,
     ) -> tuple[set[str], bool, bool]:
         """结算一轮的物品事件，固定顺序：获得 -> 装备/卸下 -> 使用。
 
@@ -349,6 +352,13 @@ class PlayerStateApplier:
                     healing_item_use_succeeded = True
                 return True
             item_use_failed = True
+            if rejected_ops_out is not None:
+                rejected_ops_out.append({
+                    "uid": str(uid),
+                    "kind": "item_use",
+                    "item": clean_name,
+                    "code": "ITEM_NOT_OWNED",
+                })
             return False
 
         item_gains = pud.get("item_gains")
@@ -402,6 +412,14 @@ class PlayerStateApplier:
                     )
                 if changed:
                     domains.update(("equipment", "inventory"))
+                elif rejected_ops_out is not None:
+                    rejected_ops_out.append({
+                        "uid": str(uid),
+                        "kind": "equipment_op",
+                        "item": name,
+                        "op": str(op.get("op") or "equip"),
+                        "code": "EQUIPMENT_OP_FAILED",
+                    })
         item_uses = pud.get("item_uses")
         if isinstance(item_uses, list):
             for use in item_uses:

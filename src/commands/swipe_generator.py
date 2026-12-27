@@ -28,7 +28,12 @@ from src.engine import combat_narrative, module_hooks, progression
 from src.commands.narrative_quality import _public_output_text, quality_repair_instruction
 from src.commands.protocol_repair import repair_malformed_protocol_response
 from src.commands.round_actions import format_check_results_constraint
-from src.commands.round_effects import apply_confirmed_items, apply_puzzle_updates
+from src.commands.round_effects import (
+    apply_confirmed_items,
+    apply_puzzle_updates,
+    filter_unbacked_confirmed_items,
+)
+from src.commands.state_recap import snapshot_public_player_state
 from src.commands.state_update_applier import StateUpdateApplier, discard_unresolved_player_damage
 from src.commands.tag_parser import parse_tag_state
 from src.commands.story_output import ensure_story_response, bound_story_response, story_limit
@@ -405,12 +410,17 @@ class SwipeGenerator:
         if economy_pending:
             system_changes.append(pending_decision_notice(instance.language))
 
+        public_state_before = snapshot_public_player_state(instance)
+        scene_before = str(module_hooks.narrative_view(instance).get("scene") or "")
+        npcs_before = deepcopy(getattr(instance, "npcs", None) or {})
         queued_proposals: list[dict[str, Any]] = []
+        rejected_state_ops: list[dict[str, Any]] = []
         if data.get("state_update"):
             queued_proposals = self.state_applier.apply_state_update(
                 instance,
                 data.get("state_update", {}),
                 allowed_player_uids=allowed_uids,
+                rejected_ops_out=rejected_state_ops,
             )
         if deferred_effects:
             deferred_effects["allowed_player_uids"] = (
@@ -419,6 +429,17 @@ class SwipeGenerator:
             queue_effect_group(instance, queued_proposals, deferred_effects)
         # 旧版本的叙事效果已随上面的回退撤销；新版本的 CONFIRMED / PUZZLE 与正常回合
         # 一样在这里落地（此前 swipe 从不应用它们，只是一直继承旧版本的）。
+        filter_unbacked_confirmed_items(
+            instance,
+            data,
+            public_state_before=public_state_before,
+            scene_before=scene_before,
+            npcs_before=npcs_before,
+            rejected_ops=rejected_state_ops,
+            allowed_player_uids=allowed_uids,
+            check_results=target_entry.get("check_results") or [],
+            actions=target_entry.get("actions") or [],
+        )
         apply_confirmed_items(instance, data)
         apply_puzzle_updates(instance, data)
         plot_update = data.get("plot_update")
