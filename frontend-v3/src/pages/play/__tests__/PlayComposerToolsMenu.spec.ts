@@ -18,4 +18,36 @@ describe('PlayComposerToolsMenu', () => {
     expect(trigger.text()).toBe('')
     expect(trigger.attributes('aria-label')).toBe(i18n.global.t('moreActions'))
   })
+
+  it('exposes workbench entry to non-GM players and payment proposal entry only to GM', () => {
+    const playerWrapper = mount(PlayComposerToolsMenu, {
+      props: { isGm: false },
+      global: {
+        plugins: [i18n],
+        stubs: {
+          DfMoreMenu: {
+            props: ['items'],
+            template: '<div><button v-for="i in items" :key="i.id" :data-item="i.id" @click="i.onSelect">{{ i.label }}</button></div>',
+          },
+        },
+      },
+    })
+    expect(playerWrapper.find('[data-item="workbench"]').exists()).toBe(true)
+    expect(playerWrapper.find('[data-item="payment"]').exists()).toBe(false)
+
+    const gmWrapper = mount(PlayComposerToolsMenu, {
+      props: { isGm: true },
+      global: {
+        plugins: [i18n],
+        stubs: {
+          DfMoreMenu: {
+            props: ['items'],
+            template: '<div><button v-for="i in items" :key="i.id" :data-item="i.id" @click="i.onSelect">{{ i.label }}</button></div>',
+          },
+        },
+      },
+    })
+    expect(gmWrapper.find('[data-item="workbench"]').exists()).toBe(true)
+    expect(gmWrapper.find('[data-item="payment"]').exists()).toBe(true)
+  })
 })

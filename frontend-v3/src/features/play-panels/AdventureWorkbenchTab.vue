@@ -165,15 +165,32 @@ function transitionsOf(node: JsonRecord): JsonRecord[] {
       <article
         v-for="node in ungroupedNodes"
         :key="String(node.id)"
-        class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3 space-y-1.5 text-xs"
+        class="rounded-xl border p-3 space-y-2 text-xs"
+        :class="activeNodeIds.has(String(node.id)) ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/25' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60'"
       >
         <div class="flex items-center justify-between gap-2">
-          <strong class="text-[var(--text-primary)]">{{ node.name || node.id }}</strong>
+          <div class="flex items-center gap-2 min-w-0">
+            <strong class="text-[var(--text-primary)] truncate">{{ node.name || node.id }}</strong>
+            <span v-if="activeNodeIds.has(String(node.id))" class="px-1.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[10px] font-semibold text-[var(--accent-strong)]">{{ t('statusActive') }}</span>
+          </div>
           <DfButton v-if="isGm && activeNodeIds.has(String(node.id))" size="xs" variant="primary" :loading="busy" @click="emit('complete-node', String(node.id))">
             {{ t('adventureCompleteNode') }}
           </DfButton>
         </div>
         <p v-if="node.description" class="text-[var(--text-secondary)]">{{ node.description }}</p>
+        <div v-if="activeNodeIds.has(String(node.id)) && transitionsOf(node).length" class="flex flex-wrap gap-1.5 pt-1">
+          <DfButton
+            v-for="tr in transitionsOf(node)"
+            :key="String(tr.choice_id)"
+            size="xs"
+            variant="outline"
+            :loading="busy"
+            @click="emit('choose-branch', String(node.id), String(tr.choice_id))"
+          >
+            <GitBranch class="h-3 w-3" />
+            <span>{{ tr.choice_label || tr.choice_id }}</span>
+          </DfButton>
+        </div>
       </article>
     </div>
 

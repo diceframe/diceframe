@@ -243,6 +243,7 @@ export class PeerHostGameBridge {
     if (operation === 'game.map') return read('/map')
     if (operation === 'game.multiplayer') return read('/multiplayer')
     if (operation === 'game.adventure') return read('/adventure')
+    if (operation === 'game.run_story') return read('/run-story')
     if (operation === 'game.gameplay_view') return read('/gameplay-view')
     if (operation === 'game.gameplay_action') {
       const actionName = requiredIdentifier(payload.action_name, 'action_name')
@@ -317,6 +318,16 @@ export class PeerHostGameBridge {
       if (!['request', 'confirm', 'decline'].includes(choice)) throw new Error('Keeper decisions require the host')
       const { check_id: _checkId, operation: _operation, ...choiceBody } = payload
       return write(`/checks/${encodeURIComponent(checkId)}/push/${choice}`, choiceBody)
+    }
+    if (operation === 'payment.create') {
+      return write('/payments', {
+        payer_uid: actorId,
+        recipient_uid: actorId,
+        source: 'player_self',
+        amount: Number(payload.amount) || 0,
+        reason: typeof payload.reason === 'string' ? payload.reason : '',
+        items: Array.isArray(payload.items) ? payload.items : [],
+      })
     }
     if (operation === 'payment.resolve') {
       const paymentId = requiredIdentifier(payload.payment_id, 'payment_id')
