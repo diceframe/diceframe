@@ -66,12 +66,7 @@ def check_effect_fields(
         raise ValueError(f"effect is missing fields: {', '.join(missing)}")
 
 
-def _normalise_target(effect: Mapping[str, Any], *, default_source: str) -> dict[str, str]:
-    raw_target = effect.get("target")
-    try:
-        ref = parse_content_ref(raw_target, default_source=default_source)
-    except ContentRefError as exc:
-        raise _rejected("effect target is not a valid content reference") from exc
+def _normalise_target(ref: ContentRef) -> dict[str, str]:
     return {"source": ref.source, "kind": ref.kind, "id": ref.id}
 
 
@@ -132,7 +127,7 @@ def validate_effect_batch(
             {
                 **normalised,
                 "op": op,
-                "target": _normalise_target(effect, default_source=default_source),
+                "target": _normalise_target(ref),
             }
         )
     return tuple(validated)

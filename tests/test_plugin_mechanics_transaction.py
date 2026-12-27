@@ -182,6 +182,43 @@ def test_state_updates_accumulate_and_clear() -> None:
     assert loaded.digest == cleared.state_digest
 
 
+def test_state_capability_is_required_to_read_or_write_pack_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance = _instance()
+    write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"counter": 5}})
+    seen: list[dict] = []
+    original_execute = transaction_module.execute_guest
+
+    def capture_execute(wasm, request, **kwargs):
+        seen.append(request)
+        return original_execute(wasm, request, **kwargs)
+
+    monkeypatch.setattr(transaction_module, "execute_guest", capture_execute)
+    error = _error(
+        _run,
+        instance,
+        "guest_state",
+        context=_context(action_id="act-nostate"),
+        contribution_overrides={"capabilities": ("rng",)},
+    )
+    assert error.code == "mechanics_payload_invalid"
+    assert seen and seen[0]["state"]["pack"] == {}
+    assert load_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1).scopes == {
+        "game": {"counter": 5},
+    }
+    # A guest without the state capability that returns no state still runs.
+    outcome = _run(
+        instance,
+        "guest_echo",
+        contribution_overrides={"capabilities": ("rng",)},
+    )
+    assert outcome.replayed is False
+    assert load_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1).scopes == {
+        "game": {"counter": 5},
+    }
+
+
 def test_state_version_mismatch_blocks_before_guest_runs() -> None:
     instance = _instance()
     write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=2, scopes={})
@@ -310,6 +347,16 @@ def test_replay_is_byte_identical() -> None:
     assert canonical_json(list(first.rng_receipts)) == canonical_json(list(replay.rng_receipts))
     assert first.scopes == replay.scopes
     assert first.state_digest == replay.state_digest
+
+
+def test_replay_returns_recorded_state_digest_after_later_state_changes() -> None:
+    instance = _instance()
+    first = _run(instance, "guest_state", context=_context(action_id="act-d1"))
+    later = _run(instance, "guest_state_actor", context=_context(action_id="act-d2"))
+    assert first.state_digest != later.state_digest
+    replay = _run(instance, "guest_state", context=_context(action_id="act-d1"))
+    assert replay.replayed is True
+    assert replay.state_digest == first.state_digest
 
 
 def test_reusing_action_id_with_different_request_fails_closed() -> None:

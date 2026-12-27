@@ -14,8 +14,6 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import Any
 
-from src.engine.modules import ruleset_runtime
-
 from ..mechanics_manifest import MECHANICS_HOOKS
 from .diagnostics import MechanicsRuntimeError
 
@@ -27,6 +25,7 @@ SNAPSHOT_KEYS_BY_HOOK: Mapping[str, tuple[str, ...]] = {
 }
 
 _REF_PREFIXES = ("player:", "npc:", "actor:")
+_PRIVATE_ENTITY_FIELDS = frozenset({"control", "control_revision"})
 
 
 def _invalid(detail: str) -> MechanicsRuntimeError:
@@ -64,9 +63,23 @@ def _lookup_entity(instance: Any, ref: str) -> tuple[Mapping[str, Any] | None, s
     return (entity if isinstance(entity, Mapping) else None), kind
 
 
+def _sanitize_entity_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {
+            str(key): _sanitize_entity_value(item)
+            for key, item in value.items()
+            if isinstance(key, str)
+            and key not in _PRIVATE_ENTITY_FIELDS
+            and not key.startswith("_")
+        }
+    if isinstance(value, list):
+        return [_sanitize_entity_value(item) for item in value]
+    return deepcopy(value)
+
+
 def _project_entity(entity: Mapping[str, Any], *, ref: str, full: bool) -> dict[str, Any]:
     if full:
-        return deepcopy(dict(entity))
+        return _sanitize_entity_value(entity)
     name = entity.get("name")
     if not isinstance(name, str):
         display = entity.get("display_name")
@@ -74,27 +87,22 @@ def _project_entity(entity: Mapping[str, Any], *, ref: str, full: bool) -> dict[
     return {"ref": ref, "name": name}
 
 
-def _game_summary(instance: Any) -> dict[str, Any]:
+def _game_summary(
+    instance: Any,
+    *,
+    round_index: int | None = None,
+    turn_index: int | None = None,
+) -> dict[str, Any]:
     state = getattr(instance, "state", None)
     summary: dict[str, Any] = {
         "rule_id": str(getattr(instance, "rule_id", "") or ""),
         "state": str(getattr(state, "value", state) or ""),
         "world_id": str(getattr(instance, "world_id", "") or ""),
     }
-    try:
-        ruleset_state = ruleset_runtime.read_state(instance)
-    except Exception:
-        ruleset_state = {}
-    combat = ruleset_state.get("combat") if isinstance(ruleset_state, Mapping) else None
-    if isinstance(combat, Mapping):
-        round_value = combat.get("round")
-        if isinstance(round_value, int) and not isinstance(round_value, bool):
-            summary["round"] = round_value
-        for turn_key in ("turn_index", "turn"):
-            turn_value = combat.get(turn_key)
-            if isinstance(turn_value, int) and not isinstance(turn_value, bool):
-                summary["turn"] = turn_value
-                break
+    if isinstance(round_index, int) and not isinstance(round_index, bool):
+        summary["round"] = round_index
+    if isinstance(turn_index, int) and not isinstance(turn_index, bool):
+        summary["turn"] = turn_index
     return summary
 
 
@@ -105,6 +113,8 @@ def build_canonical_state(
     subject_ref: str,
     target_refs: Sequence[str] = (),
     viewer_is_gm: bool = False,
+    round_index: int | None = None,
+    turn_index: int | None = None,
 ) -> dict[str, Any]:
     """Project ``instance`` into the trimmed read-only canonical snapshot."""
 
@@ -115,7 +125,9 @@ def build_canonical_state(
     keys = SNAPSHOT_KEYS_BY_HOOK[hook]
     parts: dict[str, Any] = {}
     if "game" in keys:
-        parts["game"] = _game_summary(instance)
+        parts["game"] = _game_summary(
+            instance, round_index=round_index, turn_index=turn_index,
+        )
     subject_entity, _ = _lookup_entity(instance, subject_ref)
     if subject_entity is None:
         raise _invalid("subject entity was not found")

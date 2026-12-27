@@ -128,6 +128,18 @@ def test_corrupt_budget_slot_fails_closed() -> None:
     assert _error_code(read_round_usage, {"budget": {"round": {"round": 1, "usage": []}}}, 1) == (
         "mechanics_payload_invalid"
     )
+    assert _error_code(read_round_usage, {"budget": {"round": []}}, 1) == (
+        "mechanics_payload_invalid"
+    )
+    assert _error_code(read_round_usage, {"budget": {"round": {"round": True, "usage": {}}}}, 1) == (
+        "mechanics_payload_invalid"
+    )
+    assert _error_code(write_round_usage, {"budget": {"round": []}}, 1, BudgetUsage()) == (
+        "mechanics_payload_invalid"
+    )
+    assert _error_code(
+        write_round_usage, {"budget": {"round": {"round": True, "usage": {}}}}, 1, BudgetUsage(),
+    ) == "mechanics_payload_invalid"
     slot: dict = {"budget": []}
     assert _error_code(write_action_usage, slot, "act-1", BudgetUsage()) == (
         "mechanics_payload_invalid"

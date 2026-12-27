@@ -177,13 +177,40 @@ def write_action_usage(slot: dict[str, Any], action_id: str, usage: BudgetUsage)
 
 def read_round_usage(slot: Mapping[str, Any], round_number: int) -> BudgetUsage:
     raw = _budget_view(slot).get("round")
-    if not isinstance(raw, Mapping) or raw.get("round") != int(round_number):
+    if raw is None:
+        return BudgetUsage()
+    if not isinstance(raw, Mapping):
+        raise MechanicsRuntimeError(
+            "mechanics_payload_invalid",
+            "round budget slot is not an object",
+        )
+    stored_round = raw.get("round")
+    if not isinstance(stored_round, int) or isinstance(stored_round, bool):
+        raise MechanicsRuntimeError(
+            "mechanics_payload_invalid",
+            "round budget number is invalid",
+        )
+    if stored_round != int(round_number):
         return BudgetUsage()
     return usage_from_mapping(raw.get("usage"))
 
 
 def write_round_usage(slot: dict[str, Any], round_number: int, usage: BudgetUsage) -> None:
     bucket = _budget_bucket(slot, create=True)
+    existing = bucket.get("round")
+    if existing is not None:
+        if not isinstance(existing, Mapping):
+            raise MechanicsRuntimeError(
+                "mechanics_payload_invalid",
+                "round budget slot is not an object",
+            )
+        stored_round = existing.get("round")
+        if not isinstance(stored_round, int) or isinstance(stored_round, bool):
+            raise MechanicsRuntimeError(
+                "mechanics_payload_invalid",
+                "round budget number is invalid",
+            )
+        usage_from_mapping(existing.get("usage"))
     bucket["round"] = {"round": int(round_number), "usage": usage_to_mapping(usage)}
 
 

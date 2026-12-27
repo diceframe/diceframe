@@ -127,11 +127,15 @@ def write_action_record(slot: dict[str, Any], action_id: str, record: ActionReco
         slot["actions"] = actions
     if not isinstance(actions, dict):
         raise _invalid("actions slot is not an object")
-    if action_id not in actions and len(actions) >= MAX_ACTION_RECORDS:
-        raise MechanicsRuntimeError(
-            "mechanics_state_too_large",
-            "action record table is full",
-        )
+    if action_id not in actions:
+        while len(actions) >= MAX_ACTION_RECORDS:
+            oldest = next(iter(actions))
+            actions.pop(oldest, None)
+            budget = slot.get("budget")
+            if isinstance(budget, Mapping):
+                budget_actions = budget.get("actions")
+                if isinstance(budget_actions, dict):
+                    budget_actions.pop(oldest, None)
     actions[action_id] = _record_to_mapping(record)
 
 

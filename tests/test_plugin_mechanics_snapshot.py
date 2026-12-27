@@ -62,8 +62,13 @@ def test_derive_snapshot_contains_only_the_subject() -> None:
 
 
 def test_available_actions_includes_trimmed_game_summary() -> None:
+    instance = _instance()
     snapshot = build_canonical_state(
-        _instance(), hook="available_actions", subject_ref="player:hero-1",
+        instance,
+        hook="available_actions",
+        subject_ref="player:hero-1",
+        round_index=3,
+        turn_index=2,
     )
     assert set(snapshot) == {"game", "subject"}
     assert snapshot["game"] == {
@@ -73,6 +78,12 @@ def test_available_actions_includes_trimmed_game_summary() -> None:
         "round": 3,
         "turn": 2,
     }
+    # round/turn come from explicit caller input, never from ruleset-private state.
+    omitted = build_canonical_state(
+        instance, hook="available_actions", subject_ref="player:hero-1",
+    )
+    assert "round" not in omitted["game"]
+    assert "turn" not in omitted["game"]
     serialized = canonical_json(snapshot).decode("utf-8")
     assert "secret log line" not in serialized
     assert "goblin" not in serialized
@@ -147,6 +158,20 @@ def test_actor_ref_resolves_players_then_npcs() -> None:
         "subject"
     ]["entity"]["name"] == "Goblin"
     assert parse_entity_ref("actor:goblin") == ("actor", "goblin")
+
+
+def test_full_entity_projection_drops_internal_fields() -> None:
+    instance = _instance()
+    instance.players["hero-1"]["control"] = {"mode": "human"}
+    instance.players["hero-1"]["_debug"] = "internal"
+    instance.players["hero-1"]["sheet"]["_hidden"] = True
+    snapshot = build_canonical_state(instance, hook="derive", subject_ref="player:hero-1")
+    entity = snapshot["subject"]["entity"]
+    assert "control" not in entity
+    assert "_debug" not in entity
+    assert "_hidden" not in entity["sheet"]
+    assert entity["name"] == "Hero"
+    assert entity["sheet"]["notes"] == "private"
 
 
 def test_snapshot_is_a_deep_copy() -> None:

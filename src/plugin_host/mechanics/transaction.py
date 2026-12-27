@@ -167,6 +167,7 @@ def run_mechanics_action(
     plugin_id = contribution.plugin_id
     contribution_id = contribution.contribution_id
     limits = budget_limits or MechanicsBudgetLimits()
+    has_state = "state" in contribution.capabilities
 
     state = load_pack_state(
         instance,
@@ -180,13 +181,15 @@ def run_mechanics_action(
         subject_ref=context.subject_ref,
         target_refs=context.target_refs if hook == "resolve" else (),
         viewer_is_gm=context.viewer_is_gm,
+        round_index=context.round_index,
+        turn_index=context.turn_index,
     )
     request = build_action_request(
         contribution,
         hook=hook,
         context=context,
         canonical=canonical,
-        pack_scopes=state.scopes,
+        pack_scopes=state.scopes if has_state else {},
         input_payload=payload,
     )
     request_digest = (
@@ -215,7 +218,7 @@ def run_mechanics_action(
                 rng_receipts=record.rng_receipts,
                 effects=record.effects,
                 scopes=state.scopes,
-                state_digest=state.digest,
+                state_digest=record.state_digest,
                 fuel_used=0,
                 replayed=True,
             )
@@ -229,6 +232,10 @@ def run_mechanics_action(
         expected_sha256=contribution.digest or None,
     )
     response = validate_response(result.response)
+    if not has_state and "state" in response:
+        raise _invalid(
+            "response contains state but the contribution does not declare the state capability"
+        )
     effects = validate_effect_batch(
         response.get("effects"),
         matrix=matrix,
@@ -240,8 +247,12 @@ def run_mechanics_action(
             "mechanics_effect_rejected",
             "response contains effects but no effect applier was provided",
         )
-    new_scopes = apply_state_updates(state.scopes, response.get("state"))
-    new_digest = pack_state_digest(new_scopes)
+    if has_state:
+        new_scopes = apply_state_updates(state.scopes, response.get("state"))
+        new_digest = pack_state_digest(new_scopes)
+    else:
+        new_scopes = state.scopes
+        new_digest = state.digest
 
     elapsed_ms = elapsed_to_ms(result.elapsed_ms)
     fuel_used = max(0, int(result.fuel_used))
@@ -261,13 +272,14 @@ def run_mechanics_action(
         for effect in effects:
             assert effect_applier is not None
             effect_applier(staged, effect)
-        write_pack_state(
-            staged,
-            plugin_id,
-            contribution_id,
-            state_schema_version=contribution.state_schema_version,
-            scopes=new_scopes,
-        )
+        if has_state:
+            write_pack_state(
+                staged,
+                plugin_id,
+                contribution_id,
+                state_schema_version=contribution.state_schema_version,
+                scopes=new_scopes,
+            )
         staged_slot = contribution_slot(staged, plugin_id, contribution_id, create=True)
         assert staged_slot is not None
         write_action_usage(staged_slot, context.action_id, action_usage)

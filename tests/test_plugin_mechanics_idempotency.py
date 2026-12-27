@@ -108,13 +108,26 @@ def test_corrupt_action_records_fail_closed() -> None:
     ) == "mechanics_payload_invalid"
 
 
-def test_action_record_table_is_bounded() -> None:
-    slot: dict = {}
+def test_action_record_table_evicts_oldest_record_and_budget() -> None:
+    slot: dict = {
+        "budget": {
+            "actions": {
+                "act-0": {"calls": 1, "fuel": 1, "elapsed_ms": 1},
+                "act-50": {"calls": 1, "fuel": 1, "elapsed_ms": 1},
+            }
+        }
+    }
     for index in range(MAX_ACTION_RECORDS):
         write_action_record(slot, f"act-{index}", _record())
     assert len(slot["actions"]) == MAX_ACTION_RECORDS
     # Rewriting an existing action still succeeds at the cap.
     write_action_record(slot, "act-0", _record())
-    assert _error_code(
-        write_action_record, slot, "act-overflow", _record(),
-    ) == "mechanics_state_too_large"
+    assert "act-0" in slot["actions"]
+    # A new record evicts the oldest key and its budget entry, never failing.
+    write_action_record(slot, "act-overflow", _record())
+    assert len(slot["actions"]) == MAX_ACTION_RECORDS
+    assert "act-0" not in slot["actions"]
+    assert "act-1" in slot["actions"]
+    assert "act-overflow" in slot["actions"]
+    assert "act-0" not in slot["budget"]["actions"]
+    assert "act-50" in slot["budget"]["actions"]
