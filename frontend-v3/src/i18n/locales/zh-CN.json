@@ -7003,5 +7003,8 @@
   "investigationShareSelected": "分享所选内容",
   "investigationShareSendBtn": "把副本发给 {name}",
   "investigationShareSent": "已将所选副本发送给 {name}。",
-  "investigationSourceRound": "第 {round} 轮"
+  "investigationSourceRound": "第 {round} 轮",
+  "investigationSaveNote": "记录",
+  "investigationInspect": "查看",
+  "investigationCollapse": "收起"
 }

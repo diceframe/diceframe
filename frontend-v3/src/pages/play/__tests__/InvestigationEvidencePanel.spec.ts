@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import InvestigationEvidencePanel from '../InvestigationEvidencePanel.vue'
+import InvestigationRoundStrip from '../InvestigationRoundStrip.vue'
 import { investigationApi } from '@/api/modules/investigation'
 
 vi.mock('@/api/modules/investigation', () => ({
@@ -306,5 +307,60 @@ describe('InvestigationEvidencePanel (04-UX.md UX-01 / UX-03 / UX-06)', () => {
     await flushPromises()
     expect(apiMock.commitShare).toHaveBeenCalledOnce()
     expect(wrapper.find('[data-testid="evidence-share-seat-changed"]').exists()).toBe(true)
+  })
+})
+
+describe('InvestigationRoundStrip (04-UX.md §2A inline round discovery)', () => {
+  it('renders nothing when a round has no authorized items', () => {
+    const wrapper = mount(InvestigationRoundStrip, {
+      props: { items: [] },
+      global: { plugins: [createPinia()] },
+    })
+    expect(wrapper.find('[data-testid="investigation-round-strip"]').exists()).toBe(false)
+  })
+
+  it('renders a compact single-line summary and expands authorized facets inline without hidden placeholders', async () => {
+    const wrapper = mount(InvestigationRoundStrip, {
+      props: {
+        items: [
+          {
+            item_id: 'ticket_stub_17',
+            title: 'Ticket Stub #17',
+            source_location: 'Ticket Office',
+            source_round: 4,
+            visibility: 'recipient_only',
+            facets: [
+              {
+                grant_id: 'g-front',
+                facet_id: 'front',
+                version: 1,
+                label: 'Ticket Front',
+                text: 'Blue departure stamp #17.',
+                source_round: 4,
+                acquisition_mode: 'shared_copy',
+                delivered_by_uid: 'player_a',
+              },
+            ],
+            private_notes: [],
+          },
+        ],
+      },
+      global: { plugins: [createPinia()] },
+    })
+
+    // Collapsed by default: title and source location shown, facet body hidden.
+    expect(wrapper.find('[data-testid="round-evidence-ticket_stub_17"]').text()).toContain('Ticket Stub #17')
+    expect(wrapper.find('[data-testid="round-evidence-ticket_stub_17"]').text()).toContain('Ticket Office')
+    expect(wrapper.find('[data-testid="round-evidence-body-ticket_stub_17"]').exists()).toBe(false)
+
+    // Expand inline: shows only authorized front facet, no locked back placeholder.
+    await wrapper.get('[data-testid="round-evidence-toggle-ticket_stub_17"]').trigger('click')
+    expect(wrapper.find('[data-testid="round-evidence-body-ticket_stub_17"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="round-evidence-facet-front"]').text()).toContain('Blue departure stamp #17.')
+    expect(wrapper.find('[data-testid="round-evidence-facet-back"]').exists()).toBe(false)
+
+    // Collapse again cleanly.
+    await wrapper.get('[data-testid="round-evidence-toggle-ticket_stub_17"]').trigger('click')
+    expect(wrapper.find('[data-testid="round-evidence-body-ticket_stub_17"]').exists()).toBe(false)
   })
 })

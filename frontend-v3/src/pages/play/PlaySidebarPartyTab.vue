@@ -153,6 +153,15 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
     </article>
   </div>
 
+  <!-- Server-authorized Investigation Evidence (renders nothing when empty) -->
+  <InvestigationEvidencePanel
+    :game-key="gameKey"
+    :active-user-id="activeUserId"
+    :viewer-query="viewerQuery"
+    :refresh-version="tableTalkVersion"
+    :readonly="readonly"
+  />
+
   <!-- Table Talk & Private Notes (migrated cleanly from retired PlayTableHubModal) -->
   <PlayTableTalkSection
     :game-key="gameKey"
@@ -165,15 +174,6 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
     :readonly="readonly"
     :refresh-version="tableTalkVersion"
     @refresh="emit('refresh')"
-  />
-
-  <!-- Server-authorized Investigation Evidence (renders nothing when empty) -->
-  <InvestigationEvidencePanel
-    :game-key="gameKey"
-    :active-user-id="activeUserId"
-    :viewer-query="viewerQuery"
-    :refresh-version="tableTalkVersion"
-    :readonly="readonly"
   />
 
   <!-- Progress Clocks & Clue Board (P2-08) -->

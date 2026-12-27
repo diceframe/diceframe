@@ -392,7 +392,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             :players="players"
             :npcs="npcs"
             :rule-id="String(game?.rule_id || '')"
-            :actor-id="authenticatedActorId || activeUserId"
+            :actor-id="authenticatedActorId || activeUserId" :viewer-query="viewerQuery"
             :is-gm="isGm"
             :push-quick-confirm="game?.push_quick_confirm !== false"
             :readonly="viewerReadonly"

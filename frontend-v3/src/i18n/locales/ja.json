@@ -7003,5 +7003,8 @@
   "investigationShareSelected": "選択内容を共有",
   "investigationShareSendBtn": "{name} に写しを送る",
   "investigationShareSent": "{name} に選択した写しを送りました。",
-  "investigationSourceRound": "第 {round} ラウンド"
+  "investigationSourceRound": "第 {round} ラウンド",
+  "investigationSaveNote": "記録",
+  "investigationInspect": "見る",
+  "investigationCollapse": "閉じる"
 }

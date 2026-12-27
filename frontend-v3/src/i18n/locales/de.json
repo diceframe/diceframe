@@ -7003,5 +7003,8 @@
   "investigationShareSelected": "Auswahl teilen",
   "investigationShareSendBtn": "Kopie an {name} senden",
   "investigationShareSent": "Kopie wurde an {name} gesendet.",
-  "investigationSourceRound": "Runde {round}"
+  "investigationSourceRound": "Runde {round}",
+  "investigationSaveNote": "Notieren",
+  "investigationInspect": "Ansehen",
+  "investigationCollapse": "Ausblenden"
 }

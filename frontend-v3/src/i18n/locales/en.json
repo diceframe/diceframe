@@ -7003,5 +7003,8 @@
   "investigationShareSelected": "Share selected",
   "investigationShareSendBtn": "Send copy to {name}",
   "investigationShareSent": "Selected copy sent to {name}.",
-  "investigationSourceRound": "Round {round}"
+  "investigationSourceRound": "Round {round}",
+  "investigationSaveNote": "Save note",
+  "investigationInspect": "View",
+  "investigationCollapse": "Hide"
 }

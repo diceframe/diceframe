@@ -148,7 +148,7 @@ const previewMatchesSelection = computed(
                 :placeholder="t('investigationNotePlaceholder')"
               />
               <DfButton type="submit" size="sm" variant="outline" :disabled="noteBusy || !noteDraft.trim()">
-                {{ t('save') }}
+                {{ t('investigationSaveNote') }}
               </DfButton>
             </form>
           </div>

@@ -7003,5 +7003,8 @@
   "investigationShareSelected": "Поделиться выбранным",
   "investigationShareSendBtn": "Отправить копию {name}",
   "investigationShareSent": "Выбранная копия отправлена {name}.",
-  "investigationSourceRound": "Раунд {round}"
+  "investigationSourceRound": "Раунд {round}",
+  "investigationSaveNote": "Записать",
+  "investigationInspect": "Открыть",
+  "investigationCollapse": "Скрыть"
 }
