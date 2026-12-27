@@ -408,7 +408,7 @@ def stamp_session_event(
     """
     seq = int(session_data.get("event_seq") or 0) + 1
     session_data["event_seq"] = seq
-    if isinstance(payload, dict) and event != "approval":
+    if isinstance(payload, dict) and event in _TRACKED_REPLAY_EVENTS and event != "approval":
         stamped = {**payload, "seq": seq}
     else:
         stamped = payload

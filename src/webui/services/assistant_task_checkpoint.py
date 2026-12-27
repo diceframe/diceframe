@@ -377,7 +377,7 @@ def record_write(task: dict, name: str, args: dict, result: dict[str, Any]) -> N
     if project_id:
         item["project_id"] = project_id[:240]
     if revision is not None:
-        item["revision"] = revision
+        item["revision"] = str(revision)[:240]
     paths: list[str] = []
     if isinstance(inner, dict):
         changed = inner.get("changed")
@@ -389,7 +389,7 @@ def record_write(task: dict, name: str, args: dict, result: dict[str, Any]) -> N
         if isinstance(source, dict):
             for key in ("project_id", "path", "revision", "draft_id"):
                 if key not in item and isinstance(source.get(key), (str, int)):
-                    item[key] = source[key] if isinstance(source[key], int) else str(source[key])[:240]
+                    item[key] = str(source[key])[:240]
     if paths:
         item["paths"] = paths[:16]
     auto_val = inner.get("auto_validation") if isinstance(inner, dict) else None
@@ -427,8 +427,17 @@ def evaluate_task_completion(
         w for w in (checkpoint.get("writes") or [])
         if isinstance(w, dict) and (not target_pid or str(w.get("project_id") or "") == target_pid)
     ]
+    def _as_int(val: Any) -> int | None:
+        if isinstance(val, bool):
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and val.strip().isdigit():
+            return int(val.strip())
+        return None
+
     latest_write_rev = max(
-        (int(w["revision"]) for w in writes if isinstance(w.get("revision"), int)),
+        (rev for w in writes if (rev := _as_int(w.get("revision"))) is not None),
         default=None,
     )
     validations = [
