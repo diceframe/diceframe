@@ -224,6 +224,23 @@ export interface GameViewerIdentity {
   uid?: string
 }
 
+export interface RoundFailureDiagnostic {
+  failure_id: string
+  stage: 'check_planner' | 'narration' | 'rollback' | string
+  failure_reason?: string
+  error_code?: string
+  message: string
+  rolled_back?: boolean
+  round?: number
+  occurred_at?: string
+  http_status?: number | null
+  timeout_seconds?: number | null
+  provider?: string
+  model?: string
+  upstream_summary?: string
+  details?: string[]
+}
+
 export interface GameDetail {
   game_key: string
   run_id?: string
@@ -272,6 +289,7 @@ export interface GameDetail {
   manual_rolls?: Array<Record<string, unknown>>
   combat_extension?: Record<string, unknown> | null
   ruleset_runtime?: Record<string, unknown>
+  last_round_failure?: RoundFailureDiagnostic | null
   [key: string]: unknown
 }
 

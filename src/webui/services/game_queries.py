@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.engine.modules import game_config
 
+from src.commands.round_failure import get_round_failure, project_round_failure
 from src.engine import check_decisions
 
 import logging
@@ -444,6 +445,10 @@ def game_detail(
         "play_mode": _public_play_mode(instance),
         "game_profile": routing_descriptor(instance),
         "manual_rolls": _public_manual_rolls(instance, viewer_uid),
+        "last_round_failure": project_round_failure(
+            get_round_failure(instance),
+            viewer_is_gm=effective_gm,
+        ),
     }
     if ruleset_runtime.binding(instance):
         binding = dict(ruleset_runtime.binding(instance))
