@@ -149,7 +149,7 @@ const editingPlayer = ref<PlayerSeat | null>(null); const dossierPlayer = ref<Pl
 
 const { speakingKey, autoSpeak, toggleAutoSpeak, speak: handleSpeak, stopAudio } = useGameAudio(gameKey, gameLog)
 const {
-  scenesList, activeScene, creatingBoard, loadTacticalScene, createQuickBattle,
+  scenesList, activeScene, activeSceneRevision, creatingBoard, loadTacticalScene, createQuickBattle,
   selectScene: handleSelectScene, importScene: handleImportScene, deleteScene: handleDeleteScene,
   moveToken: handleMoveToken, updateToken: handleUpdateToken, addWall: handleAddWall,
   addLight: handleAddLight, updateScene: handleUpdateScene, addToken: handleAddToken,
@@ -375,6 +375,7 @@ onBeforeUnmount(() => {
       :game="game" :game-key="gameKey" :players="players" :npcs="npcs" :rule-attrs="ruleAttrs"
       :private-messages="privateMessages" :game-log="gameLog" :active-user-id="activeUserId"
       :viewer-query="viewerQuery" :scenes-list="scenesList" :active-scene="activeScene"
+      :active-scene-revision="activeSceneRevision"
       :play-backdrop-url="playBackdropUrl" :is-gm="isGm" :viewer-readonly="viewerReadonly"
       :lifecycle-locked="lifecycleLocked" :currency-system="currencySystem" :currency-fallback-label="currencyFallbackLabel"
       :submitting="submitting" :optimistic-action="optimisticAction" :table-talk-version="tableTalkVersion"

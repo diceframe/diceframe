@@ -51,17 +51,24 @@ def activate_locked(instance: GameInstance) -> None:
 
 def pause_locked(instance: GameInstance) -> None:
     """``pause`` 的持锁实现（调用方必须已持有 ``_lock``）。"""
+    from src.engine.modules import session_stats
+
+    session_stats.require_writable(instance)
     instance.state = GameState.PAUSED
+    session_stats.touch(instance)
 
 
 def resume_locked(instance: GameInstance) -> None:
     """``resume`` 的持锁实现（调用方必须已持有 ``_lock``）。"""
-    from src.engine.modules import checks
+    from src.engine.modules import checks, session_stats
 
+    session_stats.require_writable(instance)
     if checks.has_unsettled_player_roll(instance):
         instance.state = GameState.ACTIVE_JUDGMENT
+        session_stats.touch(instance)
         return
     instance.state = GameState.ACTIVE_ACTION
+    session_stats.touch(instance)
 
 
 def end_locked(instance: GameInstance) -> None:

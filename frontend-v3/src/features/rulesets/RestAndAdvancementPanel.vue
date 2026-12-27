@@ -10,14 +10,28 @@ import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import AdvancementWorkbenchHost from './workbench/components/AdvancementWorkbenchHost.vue'
 import BookOfShadowsField, { type BookOfShadowsSpec } from './BookOfShadowsField.vue'
+import RestExtraOptionsSection, { type FreeCastStudyRow, type ShortRecoveryRow } from './RestExtraOptionsSection.vue'
 import RestVoteBar from './RestVoteBar.vue'
+import {
+  buildShortRecoveryPayload,
+  extractHitDiceRows,
+  extractPreparedCandidates,
+  extractPreparedSwapLimit,
+  extractRitualList,
+  extractSpellSlotPills,
+  normalizeTerrainOptions,
+} from './restPanelHelpers'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   gameKey: string
   players: PlayerSeat[]
   activeUserId: string
   ruleId?: string
-}>()
+  isGm?: boolean
+}>(), {
+  ruleId: '',
+  isGm: false,
+})
 
 const emit = defineEmits<{ refresh: [] }>()
 
@@ -71,42 +85,17 @@ const acVal = computed(() => resources.value.armor_class ?? sheet.value.ac ?? sh
 const levelVal = computed(() => Number(canonical.value.level ?? sheet.value.level ?? 1))
 const sheetRevision = computed(() => Number(sheet.value.ruleset_revision ?? restOptionsRes.value?.revision ?? 0))
 
-const hitDiceRows = computed(() => {
-  const raw = (resources.value.hit_dice as Record<string, unknown> | undefined) || {}
-  return Object.entries(raw)
-    .map(([die, val]) => ({ die, available: Math.max(0, Number(val || 0)) }))
-    .filter(row => row.available > 0)
-})
-
+const hitDiceRows = computed(() => extractHitDiceRows(resources.value))
 const restOpts = computed<JsonRecord>(() => {
   const inner = restOptionsRes.value?.rest_options
   return inner && typeof inner === 'object' ? (inner as JsonRecord) : (restOptionsRes.value || {})
 })
-
 const spellInfo = computed<JsonRecord | null>(() => {
   const inner = spellOptionsRes.value?.spells
   return inner && typeof inner === 'object' ? (inner as JsonRecord) : null
 })
-
-const spellSlotPills = computed(() => {
-  const raw = (spellOptionsRes.value?.slots || resources.value.spell_slots || sheet.value.spell_slots) as Record<string, unknown> | undefined
-  if (!raw || typeof raw !== 'object') return []
-  return Object.entries(raw)
-    .map(([lvl, val]) => {
-      if (val && typeof val === 'object') {
-        const rec = val as JsonRecord
-        return { level: lvl, current: Number(rec.current ?? rec.remaining ?? 0), max: Number(rec.max ?? rec.total ?? 0) }
-      }
-      const n = Number(val)
-      return Number.isFinite(n) ? { level: lvl, current: n, max: n } : null
-    })
-    .filter((x): x is { level: string; current: number; max: number } => Boolean(x && x.max > 0))
-})
-
-const ritualList = computed<JsonRecord[]>(() => {
-  const raw = ritualOptionsRes.value?.rituals || ritualOptionsRes.value?.options || ritualOptionsRes.value?.items
-  return Array.isArray(raw) ? (raw as JsonRecord[]) : []
-})
+const spellSlotPills = computed(() => extractSpellSlotPills(spellOptionsRes.value, resources.value, sheet.value))
+const ritualList = computed<JsonRecord[]>(() => extractRitualList(ritualOptionsRes.value))
 const restBlockers = computed<string[]>(() => {
   const raw = restOptionsRes.value?.blockers || restOptionsRes.value?.reasons
   return Array.isArray(raw) ? raw.map(String) : []
@@ -123,15 +112,11 @@ const restPlans = computed<JsonRecord[]>(() => {
 
 // Long-rest spell prep validation
 const preparedCapacity = computed(() => Number(spellInfo.value?.prepared_capacity || 0))
-const preparedCandidates = computed<Array<{ ref: string; name: string; level?: number }>>(() => (
-  Array.isArray(spellInfo.value?.leveled_candidates)
-    ? (spellInfo.value.leveled_candidates as Array<{ ref: string; name: string; level?: number }>)
-    : []
-))
+const preparedCandidates = computed(() => extractPreparedCandidates(spellInfo.value))
 const originalPrepared = computed(() => new Set<string>(
   Array.isArray(spellInfo.value?.prepared_spell_refs) ? (spellInfo.value.prepared_spell_refs as string[]) : [],
 ))
-const swapLimit = computed(() => spellInfo.value?.prepared_swap_limit)
+const swapLimit = computed(() => extractPreparedSwapLimit(spellInfo.value))
 const removedOldCount = computed(() => [...originalPrepared.value].filter(r => !preparedDraft.value.includes(r)).length)
 const swapLeft = computed(() => {
   if (swapLimit.value === 'any' || swapLimit.value === undefined) return Infinity
@@ -166,15 +151,19 @@ const terrainSpec = computed<JsonRecord | null>(() => (
     ? (restOpts.value.land_terrain as JsonRecord)
     : null
 ))
-const shortRecoveryRows = computed<JsonRecord[]>(() => (
-  Array.isArray(restOpts.value.short_recovery) ? (restOpts.value.short_recovery as JsonRecord[]) : []
+const terrainOptions = computed(() => normalizeTerrainOptions(terrainSpec.value))
+const shortRecoveryRows = computed<ShortRecoveryRow[]>(() => (
+  Array.isArray(restOpts.value.short_recovery) ? (restOpts.value.short_recovery as ShortRecoveryRow[]) : []
+))
+const freeCastRows = computed<FreeCastStudyRow[]>(() => (
+  Array.isArray(restOpts.value.free_cast) ? (restOpts.value.free_cast as FreeCastStudyRow[]) : []
 ))
 
 const canSubmitRest = computed(() => {
   if (busy.value || loading.value) return false
+  if (bookPartial.value) return false
   if (restType.value === 'long') {
     if (terrainSpec.value?.required && !landTerrain.value) return false
-    if (bookPartial.value) return false
     if (!preparedValid.value) return false
   }
   return true
@@ -222,6 +211,10 @@ async function loadData(): Promise<void> {
       ? [...(spellInfo.value.cantrip_refs as string[])]
       : []
     landTerrain.value = String(terrainSpec.value?.current || '')
+    studySlotId.value = ''
+    studySpellRef.value = ''
+    recoverySlots.value = {}
+    recoveryPoints.value = {}
     for (const row of hitDiceRows.value) {
       if (hitDiceSpend[row.die] === undefined) hitDiceSpend[row.die] = 0
     }
@@ -241,25 +234,7 @@ async function submitRest(): Promise<void> {
     ) as Record<string, number>
 
     const isLong = restType.value === 'long'
-    const recovery: Record<string, { slots?: Record<string, number>; points?: number }> = {}
-    if (!isLong) {
-      for (const item of shortRecoveryRows.value) {
-        const rid = String(item.resource_id || '')
-        if (!rid) continue
-        if (item.mode === 'points') {
-          const pts = Math.max(0, Math.floor(Number(recoveryPoints.value[rid] || 0)))
-          if (pts > 0) recovery[rid] = { points: pts }
-        } else {
-          const picked = recoverySlots.value[rid] || {}
-          const slots: Record<string, number> = {}
-          for (const [lvl, count] of Object.entries(picked)) {
-            const n = Math.max(0, Math.floor(Number(count || 0)))
-            if (n > 0) slots[lvl] = n
-          }
-          if (Object.keys(slots).length) recovery[rid] = { slots }
-        }
-      }
-    }
+    const recovery = isLong ? {} : buildShortRecoveryPayload(shortRecoveryRows.value, recoverySlots.value, recoveryPoints.value)
 
     const freeCast: Record<string, string> = {}
     if (isLong && studySlotId.value && studySpellRef.value) {
@@ -297,13 +272,20 @@ async function submitRest(): Promise<void> {
   }
 }
 
+function ritualDisabled(rit: JsonRecord): boolean {
+  if (busy.value) return true
+  if (typeof rit.uses_left === 'number' && rit.uses_left <= 0) return true
+  if (typeof rit.regain === 'number' && rit.regain <= 0) return true
+  return false
+}
+
 async function performRitual(rit: JsonRecord): Promise<void> {
-  if (!props.gameKey || !targetUid.value || busy.value) return
+  if (!props.gameKey || !targetUid.value || ritualDisabled(rit)) return
   busy.value = true
   try {
     await rulesetGameplayApi.performRitual(props.gameKey, targetUid.value, {
       resource_id: String(rit.resource_id || rit.id || ''),
-      expected_revision: Number(ritualOptionsRes.value?.revision ?? 0),
+      expected_revision: Number(ritualOptionsRes.value?.revision ?? sheetRevision.value),
       operation_id: `ritual-${Date.now()}`,
     })
     toast.success(t('saved'))
@@ -355,6 +337,7 @@ watch(targetUid, () => { void loadData() })
       :revision="sheetRevision"
       :session="restSession"
       :plans="restPlans"
+      :is-gm="isGm"
       :busy="busy"
       @agree="submitRest"
       @refresh="loadData(); emit('refresh')"
@@ -397,20 +380,32 @@ watch(targetUid, () => { void loadData() })
           </div>
         </div>
 
+        <!-- Short-Rest Recovery & Long-Rest Spell Study -->
+        <RestExtraOptionsSection
+          v-model:recovery-slots="recoverySlots"
+          v-model:recovery-points="recoveryPoints"
+          v-model:study-slot-id="studySlotId"
+          v-model:study-spell-ref="studySpellRef"
+          :rest-type="restType"
+          :short-recovery-rows="shortRecoveryRows"
+          :free-cast-rows="freeCastRows"
+        />
+
         <!-- Long Rest: Land Terrain -->
         <label v-if="restType === 'long' && terrainSpec" class="block text-xs text-[var(--text-muted)] space-y-1">
           <span>{{ t('restLandTerrainLabel') }}</span>
-          <select v-model="landTerrain" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-            <option value="">{{ t('advChoosePlaceholder') }}</option>
-            <option v-for="opt in ((terrainSpec.options as JsonRecord[]) || [])" :key="String(opt.id || opt.value)" :value="String(opt.id || opt.value)">
-              {{ opt.name || opt.id }}
-            </option>
-          </select>
+          <DfSelect
+            v-model="landTerrain"
+            size="xs"
+            :options="[{ value: '', label: t('advChoosePlaceholder') }, ...terrainOptions]"
+            :aria-label="t('restLandTerrainLabel')"
+            data-testid="rest-land-terrain-select"
+          />
         </label>
 
-        <!-- Long Rest: Book of Shadows (#1162) -->
+        <!-- Short or Long Rest: Book of Shadows (#1162) -->
         <BookOfShadowsField
-          v-if="restType === 'long' && bookField"
+          v-if="bookField"
           v-model:cantrips="bookCantrips"
           v-model:rituals="bookRituals"
           :field="bookField"
@@ -451,9 +446,11 @@ watch(targetUid, () => { void loadData() })
           <div v-for="(rit, idx) in ritualList" :key="idx" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-3 py-2 flex items-center justify-between gap-2 text-xs">
             <div class="min-w-0">
               <div class="font-medium text-[var(--text-primary)] truncate">{{ rit.name || rit.label || rit.resource_id }}</div>
-              <div v-if="rit.summary || rit.duration" class="text-[10.5px] text-[var(--text-muted)] truncate">{{ rit.summary || rit.duration }}</div>
+              <div v-if="rit.summary || rit.duration || rit.minutes" class="text-[10.5px] text-[var(--text-muted)] truncate">
+                {{ rit.summary || rit.duration || t('restRitualMeta', { minutes: Number(rit.minutes || 0), regain: Number(rit.regain || 0) }) }}
+              </div>
             </div>
-            <DfButton size="xs" variant="outline" :loading="busy" @click="performRitual(rit)">{{ t('rulesetPerformRitual') }}</DfButton>
+            <DfButton size="xs" variant="outline" :disabled="ritualDisabled(rit)" :loading="busy" @click="performRitual(rit)">{{ t('rulesetPerformRitual') }}</DfButton>
           </div>
         </div>
       </div>

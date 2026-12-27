@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Gem } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { RulesetTreasureTable } from '@/features/rulesets/contracts/playContract'
 
@@ -26,15 +27,17 @@ const { t } = useAppLocale()
       <span>{{ t('combatTreasureTitle') }}</span>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <select
+      <DfSelect
         v-model="model"
+        size="xs"
         :disabled="busy"
-        class="flex-1 min-w-[180px] h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)]"
+        :aria-label="t('combatTreasureTitle')"
+        class="flex-1 min-w-[180px] rounded-lg"
       >
         <option v-for="table in tables" :key="table.table_ref" :value="table.table_ref">
           {{ table.name }}
         </option>
-      </select>
+      </DfSelect>
       <DfButton size="xs" variant="primary" :disabled="busy || !model" :loading="busy" @click="emit('roll')">
         {{ t('combatTreasureRoll') }}
       </DfButton>

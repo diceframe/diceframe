@@ -43,6 +43,7 @@ const props = defineProps<{
   viewerQuery: PlayViewerQuery
   scenesList: TacticalSceneProjection[]
   activeScene: TacticalSceneProjection | null
+  activeSceneRevision?: number
   playBackdropUrl: string
   isGm: boolean; viewerReadonly: boolean; lifecycleLocked?: boolean; submitting: boolean
   currencySystem?: CurrencySystem | null; currencyFallbackLabel?: string
@@ -354,6 +355,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         <div v-else-if="boardOpen" class="flex-1 min-w-0 min-h-0 p-2 sm:p-3" :class="mobileStageTab === 'board' ? 'flex flex-col' : 'hidden lg:flex lg:flex-col'">
           <TacticalBoardPanel
             :scene="activeScene"
+            :revision="activeSceneRevision"
             :scenes="scenesList"
             :game-key="gameKey"
             :rule-id="String(game?.rule_id || '')"
