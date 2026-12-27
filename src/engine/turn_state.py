@@ -45,6 +45,7 @@ from src.engine.player_control import (
     get_control,
     unclaimed_players,
 )
+from src.engine.round_failure_state import clear_last_round_failure
 from src.engine.round_snapshots import snapshot_players
 
 if TYPE_CHECKING:
@@ -568,6 +569,7 @@ def do_advance_locked(instance: GameInstance) -> bool:
     for uid in instance.alive_players:
         instance.ready_players.add(uid)
     instance.state = GameState.ACTIVE_JUDGMENT
+    clear_last_round_failure(instance)
     checks.invalidate_prepared(instance)
     checks.clear_player_roll(instance)
     round_safety.capture_players(instance, snapshot_players(instance))

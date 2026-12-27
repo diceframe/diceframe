@@ -14,6 +14,7 @@ from typing import Any
 
 from src.commands.economy_effects import (
     defer_narrative_effects,
+    has_unpriced_intent_without_free_grant,
     infer_narrative_reward_candidates,
     merge_narrative_reward_candidates,
     has_economy_proposal,
@@ -32,6 +33,7 @@ from src.commands.round_effects import (
     apply_puzzle_updates,
     apply_revive_commands,
     apply_ruleset_combat_signal,
+    filter_unbacked_confirmed_items,
     store_private_messages,
     update_quick_actions,
 )
@@ -68,9 +70,16 @@ from src.commands.round_actions import (
 )
 from src.commands import round_checks
 from src.commands.round_checks import (
+    CheckModelCallFailed,
     CheckModelNotConfigured,
     CheckPreparationError,
     InvalidCheckPlan,
+)
+from src.commands.round_failure import (
+    build_round_failure_record,
+    classify_round_failure,
+    format_failure_message,
+    record_round_failure,
 )
 from src.commands import round_media
 from src.commands.round_helpers import log_round, overreach_guard_enabled, should_semantic_review
@@ -83,15 +92,29 @@ from src.engine.economy import (
 )
 from src.engine.economy import (
     filter_unconfirmed_purchase_grants,
-    item_names_match,
     purchase_grant_ambiguity_snapshot,
 )
 from src.engine import combat_narrative, module_hooks, progression
+from src.engine.character_utils import sync_death_from_hp, wake_character
 from src.engine.game_instance import GameInstance, GameState, _snapshot_players
 from src.engine.module_state import ModuleStateError
-from src.engine.modules import adventure_runtime_state, checks, progression_state, round_safety, ruleset_runtime, session_stats
+from src.engine.modules import (
+    adventure_runtime_state,
+    checks,
+    progression_state,
+    round_safety,
+    ruleset_runtime,
+    session_stats,
+)
 from src.engine.language import localized_text
-from src.engine.state_mutation_legality import format_state_mutations_block
+from src.engine.round_recovery import canonical_gm_response
+from src.engine.state_mutation_legality import (
+    allowed_narrative_player_uids,
+    applied_player_mutation_uids,
+    format_state_mutations_block,
+    has_rejected_unresolved_damage,
+)
+from src.rulesets.sanity import apply_sanity_loss
 from src.engine.world_state import WorldStateError
 from src.llm.world_prompt import (
     format_world_events_block,
@@ -133,7 +156,7 @@ def _build_recent_public_narration_context(
     """
     chunks: list[str] = []
     for entry in list(getattr(instance, "log", None) or [])[-rounds:]:
-        text = sanitize_narration(str(entry.get("gm_response", "") or "")).strip()
+        text = sanitize_narration(canonical_gm_response(entry)).strip()
         if text:
             chunks.append(f"Round {entry.get('round', '?')}:\n{text}")
     while chunks and sum(len(chunk) for chunk in chunks) + 2 * (len(chunks) - 1) > max_chars:
@@ -193,52 +216,6 @@ class RoundNotProcessed(RuntimeError):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
-
-
-def classify_round_failure(exc: BaseException) -> str:
-    """Classify an unexpected round failure into a safe, non-leaking reason code."""
-    if isinstance(exc, RoundProcessingFailure):
-        return exc.failure_reason
-    if isinstance(exc, OutputTruncatedError):
-        return "output_truncated"
-    if isinstance(exc, StoryFormatError):
-        return "story_format"
-    if isinstance(exc, NarrativeQualityError):
-        return "quality_gate"
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
-        return "llm_timeout"
-
-    msg = str(exc or "").lower()
-    if "finish_reason=length" in msg or "output_truncated" in msg:
-        return "output_truncated"
-    if "429" in msg or "rate limit" in msg or "rate_limit" in msg or "too many requests" in msg:
-        return "llm_rate_limit"
-    if (
-        "401" in msg
-        or "403" in msg
-        or "unauthorized" in msg
-        or "invalid api key" in msg
-        or "invalid_api_key" in msg
-        or "authentication" in msg
-    ):
-        return "llm_auth"
-    if "timed out" in msg or "timeout" in msg:
-        return "llm_timeout"
-    try:
-        import aiohttp
-        is_client_err = isinstance(exc, aiohttp.ClientError)
-    except Exception:
-        is_client_err = False
-    if (
-        is_client_err
-        or isinstance(exc, (ConnectionError, OSError))
-        or "cannot connect" in msg
-        or "connection refused" in msg
-        or "connection reset" in msg
-        or "network" in msg
-    ):
-        return "llm_network"
-    return ""
 
 
 class RoundProcessingFailure(RuntimeError):
@@ -344,16 +321,7 @@ class RoundProcessor:
     def _allowed_narrative_player_uids(instance: GameInstance) -> set[str] | None:
         """Return the server-owned player authority boundary for this round."""
 
-        if len(instance.players) <= 1:
-            return None
-        allowed = {
-            str(action.get("user_id"))
-            for action in instance.action_queue
-            if action.get("user_id") in instance.players
-        }
-        if str(module_hooks.combat_view(instance)["combat_state"] or "none") != "none":
-            allowed |= set(instance.alive_players)
-        return allowed
+        return allowed_narrative_player_uids(instance)
 
     def _deferred_check_indexes(self, instance: GameInstance) -> set[int]:
         runtime = self._ruleset_runtime(instance)
@@ -485,11 +453,36 @@ class RoundProcessor:
             # the turns service's preparation boundary.  Never leave those
             # callers in ACTIVE_JUDGMENT after a dedicated provider failure.
             rolled_back = await self._recover_failed_round(instance, on_reset=on_reset)
-            if not rolled_back:
-                raise type(exc)(
-                    str(exc), rolled_back=False, rollback_failed=True,
-                ) from exc
-            raise type(exc)(str(exc), rolled_back=True) from exc
+            exc.rolled_back = rolled_back
+            exc.rollback_failed = not rolled_back
+            if isinstance(exc, InvalidCheckPlan):
+                reason = "invalid_check_plan"
+                err_code = "ROUND_PROCESSING_FAILED"
+            elif isinstance(exc, CheckModelCallFailed):
+                reason = exc.failure_reason or classify_round_failure(exc)
+                err_code = "ROUND_PROCESSING_FAILED"
+            else:
+                reason = "check_model_not_configured"
+                err_code = CheckModelNotConfigured.error_code
+            record = build_round_failure_record(
+                instance,
+                stage="check_planner",
+                error_code=err_code if rolled_back else "ROUND_ROLLBACK_FAILED",
+                message="",
+                failure_reason=reason,
+                rolled_back=rolled_back,
+                exc=exc,
+                details=getattr(exc, "details", ()),
+            )
+            record["message"] = format_failure_message(
+                getattr(instance, "language", "") or None,
+                stage="check_planner",
+                failure_reason=reason,
+                rolled_back=rolled_back,
+                http_status=record.get("http_status"),
+            )
+            record_round_failure(instance, record)
+            raise
         from src.engine import check_decisions
 
         if checks.player_roll_waiting(instance):
@@ -523,10 +516,28 @@ class RoundProcessor:
             # 再向调用方报错，恢复对本函数的所有入口一视同仁。
             logger.exception("回合处理失败，回滚到行动阶段: game=%s", instance.game_key)
             rolled_back = await self._recover_failed_round(instance, on_reset=on_reset)
+            reason = classify_round_failure(exc)
+            record = build_round_failure_record(
+                instance,
+                stage="narration",
+                error_code="ROUND_PROCESSING_FAILED" if rolled_back else "ROUND_POST_COMMIT_FAILED",
+                message="",
+                failure_reason=reason,
+                rolled_back=rolled_back,
+                exc=exc,
+            )
+            record["message"] = format_failure_message(
+                getattr(instance, "language", "") or None,
+                stage="narration",
+                failure_reason=reason,
+                rolled_back=rolled_back,
+                http_status=record.get("http_status"),
+            )
+            record_round_failure(instance, record)
             raise RoundProcessingFailure(
                 str(exc) or exc.__class__.__name__,
                 rolled_back=rolled_back,
-                failure_reason=classify_round_failure(exc),
+                failure_reason=reason,
             ) from exc
 
     async def _recover_failed_round(self, instance: GameInstance, *, on_reset=None) -> bool:
@@ -924,7 +935,24 @@ class RoundProcessor:
                 and float(director_proposal_data.get("confidence", 0) or 0) >= 0.85
             ):
                 data["combat_command"] = "start"
-        discard_unresolved_player_damage(instance, data.get("state_update", {}))
+        discarded_damage = discard_unresolved_player_damage(
+            instance,
+            data.get("state_update", {}),
+            allowed_player_uids=allowed_uids,
+        )
+        authorized_damage_rejected = any(
+            item.get("authorized", True) for item in discarded_damage
+        ) or has_rejected_unresolved_damage(
+            instance, allowed_player_uids=allowed_uids,
+        )
+        if authorized_damage_rejected and data.get("confirmed"):
+            logger.warning(
+                "Suppressed unverified CONFIRMED items after unresolved damage rejection: game=%s round=%d count=%d",
+                instance.game_key,
+                progression_state.round_value(instance),
+                len(data.get("confirmed") or []),
+            )
+            data["confirmed"] = []
         initial_budget = int(getattr(response, "token_budget_initial", 0) or 0)
         used_budget = int(getattr(response, "token_budget_used", 0) or 0)
         instance.set_token_budget_bump(initial_budget, used_budget)
@@ -950,41 +978,18 @@ class RoundProcessor:
         # the planner next round via recent_narration, or the GM can issue
         # the offer immediately through the manual purchase composer.
         unpriced_purchase_intents = list(instance.round_unpriced_purchase_intents)
-        free_grant_markers = [
-            marker for marker in (data.get("state_update", {}).get("free_grants", [])
-                                  if isinstance(data.get("state_update"), dict) else [])
-            if isinstance(marker, dict)
-        ]
-
-        def _unpriced_without_explicit_free_grant(intent: dict[str, Any]) -> bool:
-            uid = str(intent.get("payer_uid") or "").strip()
-            target = str(intent.get("target") or "").strip()
-            if not uid or not target:
-                return False
-            if intent.get("ambiguous_target") is True:
-                return not any(
-                    str(marker.get("player") or "").strip() == uid
-                    for marker in free_grant_markers
-                )
-            return not any(
-                str(marker.get("player") or "").strip() == uid
-                and item_names_match(
-                    {str(marker.get("item") or "").strip()}, target,
-                )
-                for marker in free_grant_markers
-            )
-
+        # Snapshot FREE_GRANT coverage BEFORE filter_unconfirmed_purchase_grants
+        # pops ephemeral ``free_grants`` markers from data["state_update"].
+        needs_unpriced_notice = has_unpriced_intent_without_free_grant(
+            unpriced_purchase_intents, data,
+        )
         dropped_purchase_items = filter_unconfirmed_purchase_grants(
             instance, data,
             unpriced_purchase_intents=unpriced_purchase_intents,
             protected_purchase_items=protected_purchase_items,
             protected_ambiguous_payers=protected_ambiguous_payers,
         )
-        if any(
-            _unpriced_without_explicit_free_grant(intent)
-            for intent in unpriced_purchase_intents
-            if isinstance(intent, dict)
-        ):
+        if needs_unpriced_notice:
             # The planner recognized a purchase intent but could not form a
             # canonical, chargeable offer. Make the fail-closed decision
             # visible so the player knows how to obtain a real order.
@@ -1000,15 +1005,56 @@ class RoundProcessor:
             system_changes.append(pending_decision_notice(instance.language))
 
         public_state_before = snapshot_public_player_state(instance)
+        npcs_before = deepcopy(getattr(instance, "npcs", None) or {})
+        pre_mut_state = module_hooks.read_value(instance, module_hooks.PRE_MUTATION_PUBLIC_STATE)
+        if pre_mut_state:
+            for touched_uid in applied_player_mutation_uids(instance):
+                if touched_uid in pre_mut_state:
+                    public_state_before[touched_uid] = pre_mut_state[touched_uid]
         round_pre_snapshot = _snapshot_players(instance)
         round_pre_combat_snapshot = module_hooks.read_value(instance, module_hooks.COMBAT_EXTENSION_SNAPSHOT)
 
         queued_proposals: list[dict[str, Any]] = []
+        rejected_state_ops: list[dict[str, Any]] = []
         if response.state_update:
             # 多人局权威白名单：状态标签只允许作用于本轮行动者/参战者。
             queued_proposals = self._state_applier.apply_state_update(
-                instance, response.state_update, allowed_player_uids=allowed_uids,
+                instance,
+                response.state_update,
+                allowed_player_uids=allowed_uids,
+                rejected_ops_out=rejected_state_ops,
             )
+        # Settle post-narration mortality / madness consequences for planner
+        # resource deltas here (after collect_actions_text and narration) so a
+        # player dropping to 0 SAN during this turn does not have their own
+        # action erased by ``deceased=True`` before narration runs, and HP
+        # zero transitions settle through the same post-narration path as tags.
+        for receipt in (module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []):
+            if not isinstance(receipt, dict):
+                continue
+            if receipt.get("status") != "applied":
+                continue
+            uid = str(receipt.get("player") or "").strip()
+            if not uid or uid not in instance.players:
+                continue
+            sheet = instance.get_character_sheet(uid)
+            kind = receipt.get("kind")
+            if kind == "inventory_consume" and int(receipt.get("healed_hp", 0) or 0) > 0:
+                wake_character(sheet)
+                instance.set_character_sheet(uid, sheet)
+                continue
+            if kind != "resource_delta":
+                continue
+            resource_name = str(receipt.get("resource") or "").strip().lower()
+            if resource_name == "sanity":
+                loss = max(0, int(receipt.get("before", 0) or 0) - int(receipt.get("after", 0) or 0))
+                if loss > 0 or int(sheet.get("sanity", 1) or 0) <= 0:
+                    apply_sanity_loss(instance, uid, sheet, loss)
+                    instance.set_character_sheet(uid, sheet)
+            elif resource_name == "hp":
+                wake_character(sheet)
+                sync_death_from_hp(sheet, progression_state.round_value(instance), rule)
+                instance.set_character_sheet(uid, sheet)
         if deferred_effects:
             deferred_effects["allowed_player_uids"] = (
                 sorted(allowed_uids) if allowed_uids is not None else None
@@ -1023,6 +1069,13 @@ class RoundProcessor:
                 )
         instance.set_state_update_recap(response.state_update)
 
+        filter_unbacked_confirmed_items(
+            instance,
+            data,
+            public_state_before=public_state_before,
+            rejected_ops=rejected_state_ops,
+            allowed_player_uids=allowed_uids,
+        )
         apply_confirmed_items(instance, data)
         apply_puzzle_updates(instance, data)
         combat_requested = apply_ruleset_combat_signal(
@@ -1075,6 +1128,7 @@ class RoundProcessor:
                 data.get("plot_update", {}).get("adventure_completion")
                 if isinstance(data.get("plot_update"), dict) else None
             ),
+            pre_state_npcs=npcs_before,
         )
         # Keep the GM's public image directives with the completed round so
         # manual generation and later restores use the same source.

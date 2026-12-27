@@ -357,6 +357,11 @@ export function useGameStream(options: UseGameStreamOptions) {
       })
       es.addEventListener('update', () => scheduleRefresh(undefined))
       es.addEventListener('round', () => scheduleRefresh(undefined))
+      es.addEventListener('round_failed', () => {
+        if (epoch !== streamEpoch) return
+        if (activeGameKey) invalidateApiCache(`/games/${encodeURIComponent(activeGameKey)}`)
+        scheduleRefresh(['detail'])
+      })
       es.addEventListener('tactical_scene', () => options.onTacticalUpdate?.())
     } catch {
       if (epoch !== streamEpoch) return
