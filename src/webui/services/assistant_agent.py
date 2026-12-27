@@ -39,14 +39,21 @@ from src.webui.services.assistant_task_checkpoint import (
     scoped_creator_project_id,
 )
 from src.webui.services.assistant_task_coordinator import (
+    append_steering_to_history,
     append_tool_return_to_history,
     build_agent_system_prompt,
+    build_discovery_tools,
     build_paused_turn,
+    clear_stale_steering,
+    drain_task_steering,
+    enqueue_steering_message,
     format_budget_reached_message,
     reconcile_paused_turn_on_load,
     remaining_step_budget,
+    stamp_session_event,
     supports_v2_creator_resume,
     validate_paused_turn_for_resume,
+    validate_task_plan_args,
 )
 from src.webui.services.assistant_agent_memory import (
     MEMORY_BOOTSTRAP,
@@ -220,28 +227,20 @@ class AgentRuntime:
         return {'ok': True, 'session_id': session.data['session_id'], 'authorization': deepcopy(grant)}
 
     def steer(self, owner: str, session_id: str, text: str) -> dict:
-        """Queue a mid-run user follow-up instruction to be injected on the next turn."""
-        clean = str(text or '').strip()[:4000]
-        if not clean:
-            raise ValueError('Steering message cannot be empty')
+        """Persist a task-bound, sequenced user follow-up; reject explicitly when closed."""
         session = self._session(owner, session_id)
-        if not session.lock.locked():
-            return {'ok': True, 'session_id': session.data['session_id'], 'queued': False, 'active': False}
-        if len(session.queued_steering) >= 8:
-            raise ValueError('Too many queued follow-up messages; wait for current turn')
-        session.queued_steering.append(clean)
-        return {
-            'ok': True,
-            'session_id': session.data['session_id'],
-            'queued': True,
-            'active': True,
-            'queue_size': len(session.queued_steering),
-        }
+        result, mutated = enqueue_steering_message(
+            session.data, text, is_locked=session.lock.locked(), clock_now=self.deps.clock(),
+        )
+        if mutated:
+            self._write(session)
+        return result
 
     def cancel(self, owner, session_id):
         session = self._session(owner, session_id)
         session.stop.set()
         session.queued_steering.clear()
+        clear_stale_steering(session.data)
         session.data['authorization'] = None
         session.data['task'] = {**session.data.get('task', {}), 'status': 'cancelled'}
         if session.model_task and not session.model_task.done() and session.data['status'] != 'executing':
@@ -367,7 +366,9 @@ class AgentRuntime:
                          'task_plan': data.get('task_plan'),
                          'attachments': [{'id': a['id'], 'name': a['name'], 'chars': a['chars']}
                                          for a in data.get('attachments') or []],
-                         'authorization': current_authorization(data, self.deps.clock()), 'task': data.get('task')})
+                         'authorization': current_authorization(data, self.deps.clock()), 'task': data.get('task'),
+                         'last_event_seq': int(data.get('event_seq') or 0),
+                         'recent_events': data.get('event_log') or []})
 
     ATTACHMENT_MAX_FILES = 4
     ATTACHMENT_MAX_CHARS = 400_000
@@ -468,7 +469,8 @@ class AgentRuntime:
             async def emit(event, payload):  # noqa: F811 — 有意遮蔽参数以捕获最终回复
                 if event == "delta" and isinstance((payload or {}).get("delta"), str):
                     transcript["text"] += payload["delta"]
-                return await source_emit(event, payload)
+                stamped = stamp_session_event(session.data, event, payload, at=self.deps.clock())
+                return await source_emit(event, stamped)
 
             session.stop.clear()
             await emit("session", {"session_id": session.data["session_id"]})
@@ -480,6 +482,7 @@ class AgentRuntime:
             checkpoint, resumed = begin_task(session.data, context, continuing, goal)
             prev_task = session.data.get('task') if isinstance(session.data.get('task'), dict) else {}
             task_id = str(prev_task.get('task_id') or '') if continuing else uuid.uuid4().hex
+            clear_stale_steering(session.data, keep_task_id=task_id if continuing else None)
             session.data.pop('paused_turn', None)
             session.data.update(status="running", updated_at=self.deps.clock())
             session.data['task'] = {'task_id': task_id, 'status': 'running', 'completed_steps': 0}
@@ -604,52 +607,10 @@ class AgentRuntime:
             return descriptor
 
         async def update_task_plan(args, actor):
-            goal_text = str(args.get('goal') or '').strip()[:300]
-            raw_steps = args.get('steps')
-            if not goal_text or not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= 16:
-                raise ValueError('update_task_plan requires a goal and 1-16 steps')
-            steps = []
-            for idx, item in enumerate(raw_steps):
-                if not isinstance(item, dict):
-                    raise ValueError('each task step must be an object')
-                title = str(item.get('title') or '').strip()[:200]
-                status = str(item.get('status') or 'pending').strip()
-                if not title or status not in {'pending', 'in_progress', 'done', 'skipped'}:
-                    raise ValueError('invalid task step title or status')
-                step_row = {'id': str(item.get('id') or f'step_{idx + 1}')[:40], 'title': title, 'status': status}
-                if item.get('path'):
-                    step_row['path'] = str(item['path'])[:240]
-                steps.append(step_row)
-            plan_obj = {'goal': goal_text, 'intent': goal_text, 'steps': steps}
+            plan_obj = validate_task_plan_args(args)
             session.data['task_plan'] = plan_obj
             self._write(session)
             return {'ok': True, 'plan': plan_obj}
-
-        discovery = [
-            AgentTool('search_capabilities', 'Find available actions by query/domain; matched actions become callable',
-                      {'type': 'object', 'properties': {'query': {'type': 'string', 'maxLength': 200},
-                       'domain': {'type': 'string', 'maxLength': 40},
-                       'offset': {'type': 'integer', 'minimum': 0, 'maximum': 1_000_000}},
-                       'additionalProperties': False}, search),
-            AgentTool('describe_capability', 'Load the exact parameters and behavior of an application action',
-                      {'type': 'object', 'properties': {'name': {'type': 'string', 'maxLength': 96}},
-                       'required': ['name'], 'additionalProperties': False}, describe),
-            AgentTool('update_task_plan', 'Track a concise multi-step checklist for the current task (persists across pauses and approvals)',
-                      {'type': 'object', 'properties': {
-                          'goal': {'type': 'string', 'minLength': 1, 'maxLength': 300},
-                          'steps': {'type': 'array', 'minItems': 1, 'maxItems': 16, 'items': {
-                              'type': 'object',
-                              'properties': {
-                                  'id': {'type': 'string', 'maxLength': 40},
-                                  'title': {'type': 'string', 'minLength': 1, 'maxLength': 200},
-                                  'status': {'type': 'string', 'enum': ['pending', 'in_progress', 'done', 'skipped']},
-                                  'path': {'type': 'string', 'maxLength': 240},
-                              },
-                              'required': ['title', 'status'],
-                              'additionalProperties': False,
-                          }},
-                      }, 'required': ['goal', 'steps'], 'additionalProperties': False}, update_task_plan),
-        ]
 
         def read_attachment(args, _owner):
             name = str(args.get('name') or '').strip()
@@ -667,16 +628,10 @@ class AgentRuntime:
                             'content': chunk}
             raise ModelRetry(f'No attachment named {name!r} in this session')
 
-        if session_attachments:
-            discovery.append(AgentTool(
-                'read_attachment',
-                'Read a character range of a user-uploaded document (rulebook, script, notes). '
-                'Paginate with offset until has_more is false; never ask the user to paste the text.',
-                {'type': 'object', 'properties': {'name': {'type': 'string', 'maxLength': 120},
-                   'offset': {'type': 'integer', 'minimum': 0},
-                   'max_chars': {'type': 'integer', 'minimum': 500, 'maximum': 8000}},
-                 'required': ['name'], 'additionalProperties': False}, read_attachment))
-        discovery = tuple(discovery)
+        discovery = build_discovery_tools(
+            search, describe, update_task_plan,
+            read_attachment if session_attachments else None,
+        )
 
         def allowed(tool, args):
             prepared = prepare_action(tool, args, owner)
@@ -925,32 +880,54 @@ class AgentRuntime:
             stream_state: dict[str, Any] = {}
 
             def drain_steering() -> list[str]:
-                if not session.queued_steering:
+                items = drain_task_steering(session.data, task_id)
+                if not items:
                     return []
-                drained = list(session.queued_steering)
-                session.queued_steering.clear()
-                for item in drained:
-                    memory.append({"role": "user", "content": item[:4000]})
+                texts = [str(item.get("text") or "")[:4000] for item in items if item.get("text")]
+                for text_item in texts:
+                    memory.append({"role": "user", "content": text_item})
                     followups = checkpoint.setdefault("followups", [])
-                    followups.append(safe_data(item[:1000]))
+                    followups.append(safe_data(text_item[:1000]))
                     del followups[:-4]
-                return drained
+                self._write(session)
+                return texts
 
-            session.model_task = asyncio.create_task(execute_agent(self.deps.llm_client(),
-                [adapt(tool) for tool in (*self.registry.values(), *discovery)],
-                system, payload, checked_emit, language, self.deps.max_tokens, budget,
-                task_max_tokens=self.deps.task_max_tokens, run_id=run_id,
-                tool_domains=tool_domains,
-                fold_client=fold_client,
-                on_omitted_ranges=creator_progress.mark_omitted,
-                drain_steering=drain_steering,
-                stream_state=stream_state,
-                message_history_json=message_history_json,
-                capture_state=capture_state,
-                initial_used_tokens=initial_used_tokens,
-                initial_folded_history=initial_folded_history,
-                initial_applied_steering=initial_applied_steering))
-            output = await session.model_task
+            cur_history_json = message_history_json
+            cur_budget = budget
+            cur_used_tokens = initial_used_tokens
+            cur_folded = initial_folded_history
+            cur_steering = list(initial_applied_steering or ())
+            for _steer_round in range(5):
+                capture_state.clear()
+                stream_state.clear()
+                session.model_task = asyncio.create_task(execute_agent(self.deps.llm_client(),
+                    [adapt(tool) for tool in (*self.registry.values(), *discovery)],
+                    system, payload, checked_emit, language, self.deps.max_tokens, cur_budget,
+                    task_max_tokens=self.deps.task_max_tokens, run_id=run_id,
+                    tool_domains=tool_domains,
+                    fold_client=fold_client,
+                    on_omitted_ranges=creator_progress.mark_omitted,
+                    drain_steering=drain_steering,
+                    stream_state=stream_state,
+                    message_history_json=cur_history_json,
+                    capture_state=capture_state,
+                    initial_used_tokens=cur_used_tokens,
+                    initial_folded_history=cur_folded,
+                    initial_applied_steering=cur_steering))
+                output = await session.model_task
+                if isinstance(output, DeferredToolRequests):
+                    break
+                # Re-check task-bound steering under the same lock before finalizing
+                # so messages arriving during the final model request are never lost.
+                late_texts = drain_steering()
+                if not late_texts or not capture_state.get("messages_json"):
+                    break
+                await emit("steering_applied", {"messages": list(late_texts), "task_id": task_id})
+                cur_steering.extend(late_texts)
+                cur_used_tokens = int(capture_state.get("used_tokens") or cur_used_tokens)
+                cur_folded = str(capture_state.get("folded_history") or cur_folded)
+                cur_budget = max(1, cur_budget - max(1, int(capture_state.get("requests_used") or 1)))
+                cur_history_json = append_steering_to_history(capture_state["messages_json"], late_texts)
         except asyncio.CancelledError:
             if not session.stop.is_set():
                 raise
@@ -1054,6 +1031,7 @@ class AgentRuntime:
             return {'outcome': 'approval_required', 'proposal': proposal}
 
         session.data.pop('paused_turn', None)
+        clear_stale_steering(session.data)
         final_text = output.answer if isinstance(output, FinalAnswer) else output.strip()
         current_rev = None
         if bound_project_id and self.deps.creator_projects is not None:
@@ -1214,7 +1192,8 @@ class AgentRuntime:
         async def wrapped_emit(event, payload):
             if event == "delta" and isinstance((payload or {}).get("delta"), str):
                 transcript["text"] += payload["delta"]
-            return await emit(event, payload)
+            stamped = stamp_session_event(session.data, event, payload, at=self.deps.clock())
+            return await emit(event, stamped)
 
         session.stop.clear()
         seg: dict[str, Any] = {"outcome": "failed", "proposal": None}

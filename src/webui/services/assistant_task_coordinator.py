@@ -9,10 +9,10 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ToolReturnPart
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ToolReturnPart, UserPromptPart
 
 from src.webui.services.assistant_agent_contracts import safe_data
-from src.webui.services.assistant_task_checkpoint import scoped_creator_project_id
+from src.webui.services.assistant_task_checkpoint import _load_patterns, scoped_creator_project_id
 
 PAUSED_TURN_SCHEMA = 1
 
@@ -108,6 +108,84 @@ def append_tool_return_to_history(
         )
     )
     return ModelMessagesTypeAdapter.dump_json(history).decode("utf-8")
+
+
+def validate_task_plan_args(args: dict[str, Any]) -> dict[str, Any]:
+    """Validate and normalize update_task_plan tool arguments."""
+    goal_text = str(args.get("goal") or "").strip()[:300]
+    raw_steps = args.get("steps")
+    if not goal_text or not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= 16:
+        raise ValueError("update_task_plan requires a goal and 1-16 steps")
+    steps = []
+    for idx, item in enumerate(raw_steps):
+        if not isinstance(item, dict):
+            raise ValueError("each task step must be an object")
+        title = str(item.get("title") or "").strip()[:200]
+        status = str(item.get("status") or "pending").strip()
+        if not title or status not in {"pending", "in_progress", "done", "skipped"}:
+            raise ValueError("invalid task step title or status")
+        step_row = {"id": str(item.get("id") or f"step_{idx + 1}")[:40], "title": title, "status": status}
+        if item.get("path"):
+            step_row["path"] = str(item["path"])[:240]
+        steps.append(step_row)
+    return {"goal": goal_text, "intent": goal_text, "steps": steps}
+
+
+def build_discovery_tools(search_fn, describe_fn, update_plan_fn, read_attachment_fn=None) -> tuple[Any, ...]:
+    """Assemble built-in discovery, checklist, and optional attachment tools."""
+    from src.webui.services.assistant_agent_contracts import AgentTool
+
+    tools = [
+        AgentTool(
+            "search_capabilities",
+            "Find available actions by query/domain; matched actions become callable",
+            {"type": "object", "properties": {
+                "query": {"type": "string", "maxLength": 200},
+                "domain": {"type": "string", "maxLength": 40},
+                "offset": {"type": "integer", "minimum": 0, "maximum": 1_000_000},
+            }, "additionalProperties": False},
+            search_fn,
+        ),
+        AgentTool(
+            "describe_capability",
+            "Load the exact parameters and behavior of an application action",
+            {"type": "object", "properties": {"name": {"type": "string", "maxLength": 96}},
+             "required": ["name"], "additionalProperties": False},
+            describe_fn,
+        ),
+        AgentTool(
+            "update_task_plan",
+            "Track a concise multi-step checklist for the current task (persists across pauses and approvals)",
+            {"type": "object", "properties": {
+                "goal": {"type": "string", "minLength": 1, "maxLength": 300},
+                "steps": {"type": "array", "minItems": 1, "maxItems": 16, "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string", "maxLength": 40},
+                        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "status": {"type": "string", "enum": ["pending", "in_progress", "done", "skipped"]},
+                        "path": {"type": "string", "maxLength": 240},
+                    },
+                    "required": ["title", "status"],
+                    "additionalProperties": False,
+                }},
+            }, "required": ["goal", "steps"], "additionalProperties": False},
+            update_plan_fn,
+        ),
+    ]
+    if read_attachment_fn is not None:
+        tools.append(AgentTool(
+            "read_attachment",
+            "Read a character range of a user-uploaded document (rulebook, script, notes). "
+            "Paginate with offset until has_more is false; never ask the user to paste the text.",
+            {"type": "object", "properties": {
+                "name": {"type": "string", "maxLength": 120},
+                "offset": {"type": "integer", "minimum": 0},
+                "max_chars": {"type": "integer", "minimum": 500, "maximum": 8000},
+            }, "required": ["name"], "additionalProperties": False},
+            read_attachment_fn,
+        ))
+    return tuple(tools)
 
 
 def validate_paused_turn_for_resume(
@@ -252,3 +330,273 @@ def format_budget_reached_message(language: str, reason: str, task: dict[str, An
             budget=task.get("token_budget", 0),
         )
     return t("webui.services.assistant_agent.budget_steps_reached", language)
+
+
+_TRACKED_REPLAY_EVENTS = frozenset({
+    "session",
+    "task",
+    "approval",
+    "tool_start",
+    "tool_result",
+    "steering_applied",
+    "authorization",
+    "plan",
+    "navigate",
+})
+
+
+def stamp_session_event(
+    session_data: dict[str, Any],
+    event: str,
+    payload: Any,
+    *,
+    at: float,
+) -> Any:
+    """Record a monotonically increasing per-session event sequence number.
+
+    Sealed approval payloads remain pure (no transport fields injected into the
+    signed plan dict); sequence tracking is still recorded in ``event_seq`` and
+    ``event_log`` for reconnect replay and deduplication.
+    """
+    seq = int(session_data.get("event_seq") or 0) + 1
+    session_data["event_seq"] = seq
+    if isinstance(payload, dict) and event != "approval":
+        stamped = {**payload, "seq": seq}
+    else:
+        stamped = payload
+    if event in _TRACKED_REPLAY_EVENTS:
+        log = session_data.setdefault("event_log", [])
+        log.append(safe_data({"seq": seq, "event": event, "at": float(at), "payload": stamped}))
+        del log[:-64]
+    return stamped
+
+
+def is_approval_conflict_steering(text: str) -> bool:
+    """Detect whether a mid-approval steering message cancels or contradicts the pending plan."""
+    lowered = str(text or "").strip().lower()
+    if not lowered:
+        return False
+    cues = _load_patterns().get("approval_cancel_cues", ())
+    return any(cue in lowered for cue in cues)
+
+
+def committed_change_summaries(session_data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Summarize already-committed write receipts without ever reverting them."""
+    out: list[dict[str, Any]] = []
+    for receipt in session_data.get("receipts") or ():
+        if not isinstance(receipt, dict):
+            continue
+        resp = receipt.get("response") if isinstance(receipt.get("response"), dict) else {}
+        if not resp.get("ok"):
+            continue
+        inner = receipt.get("result") if isinstance(receipt.get("result"), dict) else {}
+        proj = inner.get("project") if isinstance(inner.get("project"), dict) else {}
+        out.append(safe_data({
+            "approval_id": receipt.get("approval_id"),
+            "project_id": proj.get("id") or inner.get("project_id"),
+            "revision": proj.get("revision") if isinstance(proj.get("revision"), int) else inner.get("revision"),
+            "changed": inner.get("changed") or ([inner["path"]] if inner.get("path") else []),
+        }))
+    return out[-16:]
+
+
+def enqueue_steering_message(
+    session_data: dict[str, Any],
+    text: str,
+    *,
+    is_locked: bool,
+    clock_now: float,
+) -> tuple[dict[str, Any], bool]:
+    """Bind a user follow-up to the active task & sequence number; reject if closed."""
+    clean = str(text or "").strip()[:4000]
+    if not clean:
+        raise ValueError("Steering message cannot be empty")
+    task = session_data.get("task") if isinstance(session_data.get("task"), dict) else {}
+    task_id = str(task.get("task_id") or "").strip()
+    status = str(session_data.get("status") or "")
+    task_status = str(task.get("status") or "")
+    pending = session_data.get("pending")
+
+    awaiting_approval = status == "approval_required" and isinstance(pending, dict)
+    actively_running = bool(is_locked and status == "running" and task_status == "running" and task_id)
+    if not actively_running and not awaiting_approval:
+        return {
+            "ok": True,
+            "session_id": session_data["session_id"],
+            "queued": False,
+            "active": False,
+            "rejected_reason": "task_closed",
+        }, False
+
+    if not task_id:
+        task_id = f"approval:{pending.get('approval_id', '')}" if awaiting_approval else ""
+    queue = session_data.setdefault("steering_queue", [])
+    pending_for_task = [
+        item for item in queue
+        if isinstance(item, dict) and item.get("task_id") == task_id and not item.get("applied")
+    ]
+    if len(pending_for_task) >= 8:
+        raise ValueError("Too many queued follow-up messages; wait for current turn")
+    seq = int(session_data.get("steering_seq") or 0) + 1
+    session_data["steering_seq"] = seq
+    entry = {
+        "seq": seq,
+        "task_id": task_id,
+        "text": clean,
+        "created_at": float(clock_now),
+        "applied": False,
+    }
+    queue.append(entry)
+    del queue[:-32]
+
+    invalidated_approval = False
+    committed: list[dict[str, Any]] = []
+    if awaiting_approval and not pending.get("recovery_required") and is_approval_conflict_steering(clean):
+        session_data["pending"] = None
+        session_data.pop("paused_turn", None)
+        session_data["status"] = "idle"
+        if isinstance(session_data.get("task"), dict):
+            session_data["task"]["status"] = "waiting_input"
+        entry["applied"] = True
+        invalidated_approval = True
+        committed = committed_change_summaries(session_data)
+
+    session_data["updated_at"] = float(clock_now)
+    return {
+        "ok": True,
+        "session_id": session_data["session_id"],
+        "queued": True,
+        "active": True,
+        "task_id": task_id,
+        "seq": seq,
+        "queue_size": len([
+            item for item in queue
+            if isinstance(item, dict) and item.get("task_id") == task_id and not item.get("applied")
+        ]),
+        "invalidated_approval": invalidated_approval,
+        "committed_changes": committed,
+    }, True
+
+
+def drain_task_steering(session_data: dict[str, Any], task_id: str) -> list[dict[str, Any]]:
+    """Atomically drain unapplied steering entries belonging strictly to task_id."""
+    if not task_id:
+        return []
+    queue = session_data.get("steering_queue")
+    if not isinstance(queue, list):
+        return []
+    drained: list[dict[str, Any]] = []
+    for item in queue:
+        if isinstance(item, dict) and item.get("task_id") == task_id and not item.get("applied"):
+            item["applied"] = True
+            drained.append(deepcopy(item))
+    return drained
+
+
+def clear_stale_steering(session_data: dict[str, Any], *, keep_task_id: str | None = None) -> None:
+    """Drop steering items from closed/other tasks so they can never leak into a new task."""
+    queue = session_data.get("steering_queue")
+    if not isinstance(queue, list):
+        return
+    if not keep_task_id:
+        session_data["steering_queue"] = []
+        return
+    session_data["steering_queue"] = [
+        item for item in queue
+        if isinstance(item, dict) and item.get("task_id") == keep_task_id and not item.get("applied")
+    ]
+
+
+def append_steering_to_history(messages_json: str, steering_texts: list[str]) -> str:
+    """Append late-arriving steering messages to framework history before closing the task."""
+    history = list(ModelMessagesTypeAdapter.validate_json(messages_json))
+    merged = "\n".join(f"- {m}" for m in steering_texts if str(m).strip())
+    if merged:
+        history.append(
+            ModelRequest(
+                parts=[
+                    UserPromptPart(
+                        content=f"[User follow-up instruction received before completion — incorporate now]:\n{merged}"
+                    )
+                ]
+            )
+        )
+    return ModelMessagesTypeAdapter.dump_json(history).decode("utf-8")
+
+
+def validate_task_plan_args(args: dict[str, Any]) -> dict[str, Any]:
+    """Validate and normalize update_task_plan tool arguments."""
+    goal_text = str(args.get("goal") or "").strip()[:300]
+    raw_steps = args.get("steps")
+    if not goal_text or not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= 16:
+        raise ValueError("update_task_plan requires a goal and 1-16 steps")
+    steps = []
+    for idx, item in enumerate(raw_steps):
+        if not isinstance(item, dict):
+            raise ValueError("each task step must be an object")
+        title = str(item.get("title") or "").strip()[:200]
+        status = str(item.get("status") or "pending").strip()
+        if not title or status not in {"pending", "in_progress", "done", "skipped"}:
+            raise ValueError("invalid task step title or status")
+        step_row = {"id": str(item.get("id") or f"step_{idx + 1}")[:40], "title": title, "status": status}
+        if item.get("path"):
+            step_row["path"] = str(item["path"])[:240]
+        steps.append(step_row)
+    return {"goal": goal_text, "intent": goal_text, "steps": steps}
+
+
+def build_discovery_tools(search_fn, describe_fn, update_plan_fn, read_attachment_fn=None) -> tuple[Any, ...]:
+    """Assemble built-in discovery, checklist, and optional attachment tools."""
+    from src.webui.services.assistant_agent_contracts import AgentTool
+
+    tools = [
+        AgentTool(
+            "search_capabilities",
+            "Find available actions by query/domain; matched actions become callable",
+            {"type": "object", "properties": {
+                "query": {"type": "string", "maxLength": 200},
+                "domain": {"type": "string", "maxLength": 40},
+                "offset": {"type": "integer", "minimum": 0, "maximum": 1_000_000},
+            }, "additionalProperties": False},
+            search_fn,
+        ),
+        AgentTool(
+            "describe_capability",
+            "Load the exact parameters and behavior of an application action",
+            {"type": "object", "properties": {"name": {"type": "string", "maxLength": 96}},
+             "required": ["name"], "additionalProperties": False},
+            describe_fn,
+        ),
+        AgentTool(
+            "update_task_plan",
+            "Track a concise multi-step checklist for the current task (persists across pauses and approvals)",
+            {"type": "object", "properties": {
+                "goal": {"type": "string", "minLength": 1, "maxLength": 300},
+                "steps": {"type": "array", "minItems": 1, "maxItems": 16, "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string", "maxLength": 40},
+                        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "status": {"type": "string", "enum": ["pending", "in_progress", "done", "skipped"]},
+                        "path": {"type": "string", "maxLength": 240},
+                    },
+                    "required": ["title", "status"],
+                    "additionalProperties": False,
+                }},
+            }, "required": ["goal", "steps"], "additionalProperties": False},
+            update_plan_fn,
+        ),
+    ]
+    if read_attachment_fn is not None:
+        tools.append(AgentTool(
+            "read_attachment",
+            "Read a character range of a user-uploaded document (rulebook, script, notes). "
+            "Paginate with offset until has_more is false; never ask the user to paste the text.",
+            {"type": "object", "properties": {
+                "name": {"type": "string", "maxLength": 120},
+                "offset": {"type": "integer", "minimum": 0},
+                "max_chars": {"type": "integer", "minimum": 500, "maximum": 8000},
+            }, "required": ["name"], "additionalProperties": False},
+            read_attachment_fn,
+        ))
+    return tuple(tools)

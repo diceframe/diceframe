@@ -104,5 +104,22 @@
     "已经是",
     "已是",
     "无需改动"
+  ],
+  "approval_cancel_cues": [
+    "don't ",
+    "do not ",
+    "stop ",
+    "cancel",
+    "skip ",
+    "never mind",
+    "instead of",
+    "不要",
+    "别创建",
+    "别改",
+    "别加",
+    "不用",
+    "取消",
+    "跳过",
+    "改为"
   ]
 }
