@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { SplitSquareHorizontal, Users } from 'lucide-vue-next'
 import PartyMemberMenu from './PartyMemberMenu.vue'
+import InvestigationEvidencePanel from './InvestigationEvidencePanel.vue'
 import PlayTableTalkSection from './PlayTableTalkSection.vue'
 import TableClocksAndClues from './TableClocksAndClues.vue'
 import type { PlayViewerQuery } from '@/api/modules/games'
@@ -164,6 +165,14 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
     :readonly="readonly"
     :refresh-version="tableTalkVersion"
     @refresh="emit('refresh')"
+  />
+
+  <!-- Server-authorized Investigation Evidence (renders nothing when empty) -->
+  <InvestigationEvidencePanel
+    :game-key="gameKey"
+    :active-user-id="activeUserId"
+    :refresh-version="tableTalkVersion"
+    :readonly="readonly"
   />
 
   <!-- Progress Clocks & Clue Board (P2-08) -->
