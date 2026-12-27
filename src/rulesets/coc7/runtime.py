@@ -167,6 +167,75 @@ def _matches_external_decision(target: Mapping[str, Any], decision: str) -> bool
     return False
 
 
+def _project_combat_for_viewer(combat: Any, viewer_id: str, viewer_is_gm: bool) -> dict[str, Any] | None:
+    if not isinstance(combat, Mapping):
+        return None
+    if viewer_is_gm:
+        return deepcopy(dict(combat))
+    out = deepcopy(dict(combat))
+    participants = out.get("participants")
+    if isinstance(participants, dict):
+        scrubbed: dict[str, Any] = {}
+        for cid, p in participants.items():
+            if not isinstance(p, Mapping):
+                continue
+            if p.get("side") == "player" or cid == viewer_id:
+                scrubbed[cid] = deepcopy(dict(p))
+            else:
+                scrubbed[cid] = {
+                    "actor_id": p.get("actor_id", cid),
+                    "name": p.get("name", cid),
+                    "side": p.get("side", "enemy"),
+                    "major_wound": bool(p.get("major_wound", False)),
+                    "unconscious": bool(p.get("unconscious", False)),
+                    "dying": bool(p.get("dying", False)),
+                    "dead": bool(p.get("dead", False)),
+                }
+        out["participants"] = scrubbed
+    return out
+
+
+def _project_chase_for_viewer(chase: Any, viewer_id: str, viewer_is_gm: bool) -> dict[str, Any] | None:
+    if not isinstance(chase, Mapping):
+        return None
+    if viewer_is_gm:
+        return deepcopy(dict(chase))
+    out = deepcopy(dict(chase))
+    participants = out.get("participants")
+    max_revealed_slot = -1
+    if isinstance(participants, dict):
+        scrubbed: dict[str, Any] = {}
+        for pid, p in participants.items():
+            if not isinstance(p, Mapping):
+                continue
+            pos = int(p.get("position", 0))
+            if p.get("role") == "quarry" or pid == viewer_id:
+                max_revealed_slot = max(max_revealed_slot, pos)
+                scrubbed[pid] = deepcopy(dict(p))
+            else:
+                scrubbed[pid] = {
+                    "actor_id": p.get("actor_id", pid),
+                    "name": p.get("name", pid),
+                    "role": p.get("role", "pursuer"),
+                    "position": pos,
+                    "status": p.get("status", "active"),
+                }
+        out["participants"] = scrubbed
+    revealed_from_log = {
+        str(entry["hazard"]["slot"])
+        for entry in (out.get("log") or [])
+        if isinstance(entry, Mapping) and isinstance(entry.get("hazard"), Mapping) and "slot" in entry["hazard"]
+    }
+    hazards = out.get("hazards")
+    if isinstance(hazards, dict):
+        out["hazards"] = {
+            k: v
+            for k, v in hazards.items()
+            if k in revealed_from_log or (k.isdigit() and int(k) <= max_revealed_slot)
+        }
+    return out
+
+
 class Coc7AdvancedRuntime:
     """First-party Advanced CoC 7e runtime (Stage A minimal surface)."""
 
@@ -318,8 +387,8 @@ class Coc7AdvancedRuntime:
             "combined_rolls": combined[-10:],
             "group_luck_rolls": group_luck[-10:],
             "growth_evaluations": growth_evals[-20:],
-            "combat": deepcopy(coc_state.get("combat")),
-            "chase": deepcopy(coc_state.get("chase")),
+            "combat": _project_combat_for_viewer(coc_state.get("combat"), viewer_id, viewer_is_gm),
+            "chase": _project_chase_for_viewer(coc_state.get("chase"), viewer_id, viewer_is_gm),
         }
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
@@ -930,6 +999,9 @@ def _on_coc7_round_rewind(instance: Any, entry: Any, target_round: int, source: 
     if isinstance(snap, Mapping):
         _restore_coc7_slice(instance, coc_state, snap)
         coc_state["_before_round"] = deepcopy(dict(snap))
+    else:
+        _restore_coc7_slice(instance, coc_state, {})
+        coc_state["_before_round"] = _coc7_slice(coc_state)
     if source != module_hooks.REWIND_SOURCE_SWIPE:
         for key in list(coc_state.get("_round_snapshots", {}).keys()):
             try:

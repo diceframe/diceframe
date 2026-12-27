@@ -54,26 +54,47 @@ def study_mythos_tome(
     if not clean_tome or clean_stage not in {"initial", "full"}:
         raise ValueError("valid tome_id and stage ('initial'|'full') are required")
 
+    # Validate all numeric arguments up front BEFORE any state mutation.
+    req_san_loss = int(san_loss)
+    req_mythos_gain = int(mythos_gain)
+    req_weeks = int(study_weeks)
+    if req_san_loss < 0 or req_mythos_gain < 0 or req_weeks < 0:
+        raise ValueError("san_loss, mythos_gain, and study_weeks must be non-negative")
+    parsed_int_roll = int(int_roll) if int_roll is not None else None
+    if parsed_int_roll is not None and not 1 <= parsed_int_roll <= 100:
+        raise ValueError("int_roll must be between 1 and 100")
+
     mythos_bucket = coc_state.setdefault("mythos", {"studied": {}, "known_spells": {}, "casts": []})
     actor_studied = mythos_bucket.setdefault("studied", {}).setdefault(actor_uid, {})
     tome_key = f"{clean_tome}:{clean_stage}"
     if tome_key in actor_studied:
         return {"ok": True, "already_studied": True, "receipt": deepcopy(actor_studied[tome_key])}
 
-    # 1) Apply Cthulhu Mythos skill gain & recalculate max_sanity (99 - Mythos).
-    sheet = deepcopy(instance.get_character_sheet(actor_uid))
-    new_mythos = _upsert_mythos_skill(sheet, int(mythos_gain))
-    instance.set_character_sheet(actor_uid, sheet)
+    # Compute mythos cap overflow so any SAN reduction caused by lowering max_sanity is tracked by daily SAN loss.
+    pre_sheet = deepcopy(instance.get_character_sheet(actor_uid))
+    cur_san = int(pre_sheet.get("sanity", 50) if pre_sheet.get("sanity") is not None else 50)
+    cur_mythos = 0
+    for row in pre_sheet.get("skills") or ():
+        if isinstance(row, Mapping) and str(row.get("key") or row.get("id") or "").casefold() == "cthulhu_mythos":
+            cur_mythos = int(row.get("value", 0) or 0)
+            break
+    new_max_san = max(0, 99 - min(99, cur_mythos + req_mythos_gain))
+    cap_overflow_loss = max(0, (cur_san - req_san_loss) - new_max_san)
 
-    # 2) Apply SAN cost through Stage B authoritative sanity state machine.
+    # 1) Apply total SAN cost (tome loss + max_sanity cap overflow) through authoritative Stage B sanity engine.
     san_res = apply_coc7_sanity_loss(
         instance,
         coc_state,
         actor_uid=actor_uid,
-        raw_loss=max(0, int(san_loss)),
+        raw_loss=req_san_loss + cap_overflow_loss,
         source_key=f"tome:{clean_tome}",
-        int_roll=int_roll,
+        int_roll=parsed_int_roll,
     )
+
+    # 2) Apply Cthulhu Mythos skill gain & update max_sanity on the post-SAN sheet.
+    post_sheet = deepcopy(instance.get_character_sheet(actor_uid))
+    new_mythos = _upsert_mythos_skill(post_sheet, req_mythos_gain)
+    instance.set_character_sheet(actor_uid, post_sheet)
 
     # 3) Unlock spells on full study.
     learned: list[str] = []
@@ -90,7 +111,7 @@ def study_mythos_tome(
         "actor_uid": actor_uid,
         "tome_id": clean_tome,
         "stage": clean_stage,
-        "study_weeks": int(study_weeks) if clean_stage == "full" else 0,
+        "study_weeks": req_weeks if clean_stage == "full" else 0,
         "mythos_after": new_mythos,
         "san_event": san_res["event"],
         "learned_spells": learned,
@@ -118,6 +139,15 @@ def cast_mythos_spell(
     if not sid:
         raise ValueError("spell_id is required")
 
+    # Validate all numeric inputs up front BEFORE deducting MP/HP.
+    req_mp = int(mp_cost)
+    req_san = int(san_cost)
+    if req_mp < 0 or req_san < 0:
+        raise ValueError("mp_cost and san_cost must be non-negative")
+    parsed_int_roll = int(int_roll) if int_roll is not None else None
+    if parsed_int_roll is not None and not 1 <= parsed_int_roll <= 100:
+        raise ValueError("int_roll must be between 1 and 100")
+
     mythos_bucket = coc_state.setdefault("mythos", {"studied": {}, "known_spells": {}, "casts": []})
     known = mythos_bucket.setdefault("known_spells", {}).get(actor_uid, [])
     if sid not in known:
@@ -126,7 +156,6 @@ def cast_mythos_spell(
     sheet = deepcopy(instance.get_character_sheet(actor_uid))
     cur_mp = int(sheet.get("mp", 0) or 0)
     cur_hp = int(sheet.get("hp", 0) or 0)
-    req_mp = max(0, int(mp_cost))
     hp_burned = 0
 
     if cur_mp >= req_mp:
@@ -144,9 +173,9 @@ def cast_mythos_spell(
         instance,
         coc_state,
         actor_uid=actor_uid,
-        raw_loss=max(0, int(san_cost)),
+        raw_loss=req_san,
         source_key=f"spell:{sid}",
-        int_roll=int_roll,
+        int_roll=parsed_int_roll,
     )
 
     cast_record = {

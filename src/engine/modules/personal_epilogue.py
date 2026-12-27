@@ -14,7 +14,12 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 
-def build_personal_epilogue(instance: Any, viewer_uid: str) -> dict[str, Any]:
+def build_personal_epilogue(
+    instance: Any,
+    viewer_uid: str,
+    *,
+    include_private_notes: bool = True,
+) -> dict[str, Any]:
     """Assemble a seat-strict personal recap & epilogue dossier."""
     import src.engine.modules.investigation as investigation
     import src.engine.modules.party_splits as party_splits
@@ -28,7 +33,9 @@ def build_personal_epilogue(instance: Any, viewer_uid: str) -> dict[str, Any]:
 
     player = players[uid]
     sheet = instance.get_character_sheet(uid)
-    inv = investigation.project_for_viewer(instance, uid, viewer_is_gm=False, include_notes=True)
+    inv = investigation.project_for_viewer(
+        instance, uid, viewer_is_gm=False, include_notes=bool(include_private_notes),
+    )
     perc = perception.project_for_viewer(instance, uid, viewer_is_gm=False, include_inactive=True)
     puz = puzzles.project_for_viewer(instance, viewer_is_gm=False)
     spl = party_splits.project_for_viewer(instance, uid, viewer_is_gm=False)
@@ -92,7 +99,7 @@ def build_personal_epilogue(instance: Any, viewer_uid: str) -> dict[str, Any]:
             "deceased": bool(sheet.get("deceased", False)),
         },
         "discovered_evidence": discovered_evidence,
-        "hypotheses": deepcopy(inv.get("hypotheses") or []),
+        "hypotheses": deepcopy(inv.get("hypotheses") or []) if include_private_notes else [],
         "perception_memories": perception_memories,
         "solved_puzzles": solved_puzzles,
         "remote_messages_count": len(spl.get("messages") or []),

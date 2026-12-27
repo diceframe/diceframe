@@ -101,6 +101,8 @@ def move_chase_participant(
     actor = (chase.get("participants") or {}).get(actor_id)
     if not isinstance(actor, dict):
         raise ValueError(f"unknown chase participant: {actor_id}")
+    if actor.get("status") != "active":
+        raise ValueError(f"chase participant is no longer active: {actor_id}")
     req_steps = max(1, int(steps))
     max_ap = max(1, int(actor.get("action_points", 1)))
     effective_steps = min(req_steps, max_ap)
@@ -134,23 +136,26 @@ def move_chase_participant(
 
     actor["position"] = pos
 
-    # Check escape or capture resolution.
+    # Check escape, capture, or mixed resolution (never deadlock when all quarries finish).
     pursuers = [p for p in chase["participants"].values() if p["role"] == "pursuer"]
     quarries = [p for p in chase["participants"].values() if p["role"] == "quarry"]
     if actor["role"] == "quarry" and pos >= t_len:
         actor["status"] = "escaped"
-        if all(q["status"] == "escaped" for q in quarries):
-            chase["outcome"] = "quarry_escaped"
-            chase["active"] = False
     elif actor["role"] == "pursuer":
         for q in quarries:
             if q["status"] == "active" and pos >= int(q["position"]):
                 q["status"] = "caught"
-        if quarries and all(q["status"] == "caught" for q in quarries):
-            chase["outcome"] = "pursuer_caught"
-            chase["active"] = False
-    elif not pursuers:
+
+    if not pursuers:
         chase["outcome"] = "quarry_escaped"
+        chase["active"] = False
+    elif quarries and all(q["status"] != "active" for q in quarries):
+        if all(q["status"] == "escaped" for q in quarries):
+            chase["outcome"] = "quarry_escaped"
+        elif all(q["status"] == "caught" for q in quarries):
+            chase["outcome"] = "pursuer_caught"
+        else:
+            chase["outcome"] = "partial_escape"
         chase["active"] = False
 
     event = {

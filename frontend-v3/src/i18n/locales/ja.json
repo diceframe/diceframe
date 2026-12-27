@@ -7031,5 +7031,7 @@
   "puzzleSolvedNotice": "仕掛けを解き、報酬を記録しました。",
   "personalEpilogueBtn": "個人振り返り",
   "personalEpilogueModalTitle": "個人視点エピローグ・振り返り",
-  "personalEpilogueStats": "確認した資料 {evidence} 件・解いた仕掛け {puzzles} 件"
+  "personalEpilogueStats": "確認した資料 {evidence} 件・解いた仕掛け {puzzles} 件",
+  "puzzleLockedNotice": "試行回数の上限に達したためロックされました。",
+  "puzzleErrorNotice": "送信に失敗しました。しばらくして再試行してください。"
 }

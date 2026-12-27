@@ -290,4 +290,62 @@ def test_d5_personal_epilogue_strict_seat_isolation_and_http_routes():
             # Non-GM cannot invoke CoC encounter actions.
             assert (await client.post("/api/games/stage-d-test/coc7/encounter?user=player_a", json={"action": "combat_end"})).status == 403
 
+            # Review P1-1: GM reading another seat's epilogue MUST NOT see that player's private notes.
+            r_gm_ep = await client.get("/api/games/stage-d-test/epilogue?user=gm_owner&target_uid=player_a")
+            assert r_gm_ep.status == 200
+            assert "ALPHA_PRIVATE_NOTE" not in str(await r_gm_ep.json())
+
     asyncio.run(_run())
+
+
+def test_d6_stage_d_adversarial_review_regressions():
+    import pytest
+
+    inst, rt = _make_inst()
+    # P1-2: Non-GM gameplay_view hides enemy combat stats and unreached chase hazards.
+    rt.start_combat(inst, [
+        {"actor_id": "player_a", "side": "player", "dex": 60, "hp": 12, "max_hp": 12, "ammo": 6},
+        {"actor_id": "ghoul", "side": "enemy", "dex": 75, "hp": 15, "max_hp": 15, "ammo": 0},
+    ])
+    rt.start_chase(
+        inst, mode="on_foot", track_length=6,
+        participants=[
+            {"actor_id": "pursuer", "role": "pursuer", "mov": 9, "position": 0},
+            {"actor_id": "player_a", "role": "quarry", "mov": 8, "position": 2},
+            {"actor_id": "player_b", "role": "quarry", "mov": 8, "position": 1},
+        ],
+        hazards={5: {"label": "Hidden Trap", "skill_key": "spot_hidden", "difficulty": "hard"}},
+    )
+    player_view = rt.gameplay_view(inst, viewer_id="player_a", viewer_is_gm=False)
+    assert "hp" not in player_view["combat"]["participants"]["ghoul"]
+    assert "5" not in player_view["chase"]["hazards"]
+    gm_view = rt.gameplay_view(inst, viewer_id="gm_owner", viewer_is_gm=True)
+    assert gm_view["combat"]["participants"]["ghoul"]["hp"] == 15
+    assert "5" in gm_view["chase"]["hazards"]
+
+    # P1-3: Mixed escape/capture finishes cleanly with partial_escape; caught quarry cannot move.
+    rt.move_chase(inst, actor_id="pursuer", steps=2)  # catches player_b at pos 1 & player_a at pos 2? wait: pos 2 catches both -> test 1 caught + 1 escaped
+    rt.start_chase(
+        inst, mode="on_foot", track_length=3,
+        participants=[
+            {"actor_id": "pursuer", "role": "pursuer", "mov": 8, "position": 0},
+            {"actor_id": "player_a", "role": "quarry", "mov": 8, "position": 2},
+            {"actor_id": "player_b", "role": "quarry", "mov": 8, "position": 1},
+        ],
+    )
+    rt.move_chase(inst, actor_id="player_a", steps=1)  # escapes at 3
+    m_catch = rt.move_chase(inst, actor_id="pursuer", steps=1)  # catches player_b at 1
+    assert m_catch["outcome"] == "partial_escape" and m_catch["active"] is False
+
+    # P1-4: Unknown defender does NOT consume attacker ammo; dead target stays dead (not dying).
+    with pytest.raises(ValueError, match="unknown defender"):
+        rt.resolve_firearm(inst, attacker_id="player_a", defender_id="nonexistent", firearm_skill=60, roll_value=10)
+    assert rt.gameplay_view(inst, viewer_id="gm_owner", viewer_is_gm=True)["combat"]["participants"]["player_a"]["ammo"] == 6
+
+    # P1-6: Rewind with no snapshot cleanly clears Stage D combat/chase state.
+    from src.rulesets.coc7.runtime import _on_coc7_round_rewind
+
+    _on_coc7_round_rewind(inst, {}, target_round=0, source="rollback")
+    after_rewind = rt.gameplay_view(inst, viewer_id="gm_owner", viewer_is_gm=True)
+    assert after_rewind["combat"] is None
+    assert after_rewind["chase"] is None

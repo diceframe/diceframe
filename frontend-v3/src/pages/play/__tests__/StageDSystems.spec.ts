@@ -102,4 +102,59 @@ describe('InteractivePuzzlePanel (Stage D puzzles & personal epilogue)', () => {
     await flushPromises()
     expect(apiMock.getPersonalEpilogue).toHaveBeenCalledWith('ferry', undefined)
   })
+
+  it('parses matching answers into key-value object and shows standalone epilogue when finale active (review P1-7/8)', async () => {
+    apiMock.getPuzzles.mockResolvedValue({
+      ok: true,
+      puzzles: [
+        {
+          puzzle_id: 'match_1',
+          kind: 'matching',
+          title: 'Match Symbols',
+          prompt: 'Pair keys',
+          options: [],
+          max_attempts: 2,
+          attempts_used: 0,
+          status: 'active',
+          solved_by: '',
+        },
+      ],
+    })
+    apiMock.attemptPuzzle.mockResolvedValueOnce({
+      ok: true,
+      solved: false,
+      status: 'locked',
+      attempts_remaining: 0,
+    })
+    const wrapper = mount(InteractivePuzzlePanel, {
+      props: {
+        gameKey: 'ferry',
+        activeUserId: 'player_a',
+        players: [{ user_id: 'player_a', character_name: 'Alpha' } as never],
+      },
+      global: { plugins: [createPinia()] },
+    })
+    await flushPromises()
+    const input = wrapper.findComponent({ name: 'DfInput' })
+    input.vm.$emit('update:modelValue', 'A=1, B=2')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(apiMock.attemptPuzzle).toHaveBeenCalledWith('ferry', 'match_1', { A: '1', B: '2' }, undefined)
+    expect(wrapper.find('[data-testid="puzzle-locked-match_1"]').exists()).toBe(true)
+
+    // Standalone epilogue reachable even when puzzles=[] in finale rooms.
+    apiMock.getPuzzles.mockResolvedValueOnce({ ok: true, puzzles: [] })
+    const finaleWrapper = mount(InteractivePuzzlePanel, {
+      props: {
+        gameKey: 'ferry',
+        activeUserId: 'player_a',
+        players: [{ user_id: 'player_a', character_name: 'Alpha' } as never],
+        showEpilogueStandalone: true,
+      },
+      global: { plugins: [createPinia()] },
+    })
+    await flushPromises()
+    expect(finaleWrapper.find('[data-testid="personal-epilogue-btn"]').exists()).toBe(true)
+  })
 })

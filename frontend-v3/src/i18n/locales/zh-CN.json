@@ -7031,5 +7031,7 @@
   "puzzleSolvedNotice": "机关已解开，相关线索与进展已记录。",
   "personalEpilogueBtn": "个人复盘",
   "personalEpilogueModalTitle": "个人视角结团复盘",
-  "personalEpilogueStats": "个人亲历材料 {evidence} 份 · 亲手解开机关 {puzzles} 处"
+  "personalEpilogueStats": "个人亲历材料 {evidence} 份 · 亲手解开机关 {puzzles} 处",
+  "puzzleLockedNotice": "尝试次数已耗尽，机关已锁定。",
+  "puzzleErrorNotice": "提交失败，请稍后重试。"
 }

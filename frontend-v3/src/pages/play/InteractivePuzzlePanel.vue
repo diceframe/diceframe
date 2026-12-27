@@ -16,8 +16,10 @@ const props = withDefaults(defineProps<{
   viewerQuery?: PlayViewerQuery
   refreshVersion?: number
   readonly?: boolean
+  showEpilogueStandalone?: boolean
 }>(), {
   readonly: false,
+  showEpilogueStandalone: false,
 })
 
 const { t } = useAppLocale()
@@ -48,16 +50,16 @@ function updateDraft(puzzleId: string, val: string) {
 </script>
 
 <template>
-  <!-- 04-UX.md UX-01: Render nothing when no active puzzles exist. -->
+  <!-- 04-UX.md UX-01: Render nothing when no active puzzles exist and epilogue entry is not requested. -->
   <section
-    v-if="puzzles.length"
+    v-if="puzzles.length || (showEpilogueStandalone && isSeated)"
     class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 overflow-hidden text-xs"
     data-testid="interactive-puzzle-panel"
   >
-    <div class="px-3 py-2 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+    <div class="px-3 py-2 flex items-center justify-between gap-2" :class="puzzles.length ? 'border-b border-[var(--border-subtle)]' : ''">
       <span class="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
         <KeyRound class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-        <span>{{ t('puzzlePanelTitle') }}</span>
+        <span>{{ puzzles.length ? t('puzzlePanelTitle') : t('personalEpilogueModalTitle') }}</span>
       </span>
       <DfButton
         v-if="isSeated"
@@ -73,7 +75,7 @@ function updateDraft(puzzleId: string, val: string) {
       </DfButton>
     </div>
 
-    <div class="divide-y divide-[var(--border-subtle)]">
+    <div v-if="puzzles.length" class="divide-y divide-[var(--border-subtle)]">
       <div
         v-for="puz in puzzles"
         :key="puz.puzzle_id"
@@ -126,6 +128,20 @@ function updateDraft(puzzleId: string, val: string) {
           :data-testid="`puzzle-solved-${puz.puzzle_id}`"
         >
           {{ t('puzzleSolvedNotice') }}
+        </div>
+        <div
+          v-else-if="feedbackById[puz.puzzle_id] === 'locked'"
+          class="text-[11px] text-[var(--danger)]"
+          :data-testid="`puzzle-locked-${puz.puzzle_id}`"
+        >
+          {{ t('puzzleLockedNotice') }}
+        </div>
+        <div
+          v-else-if="feedbackById[puz.puzzle_id] === 'error'"
+          class="text-[11px] text-[var(--danger)]"
+          :data-testid="`puzzle-error-${puz.puzzle_id}`"
+        >
+          {{ t('puzzleErrorNotice') }}
         </div>
       </div>
     </div>

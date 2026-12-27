@@ -152,8 +152,12 @@ async def api_get_personal_epilogue(request: web.Request) -> web.Response:
             status=403,
         )
     target_uid = requested_target if (requested_target and viewer.is_gm) else viewer.uid
+    # Private notes & personal hypotheses are strictly operator-owned (even GM cannot read another seat's notes).
+    include_notes = bool(viewer.uid and viewer.uid == target_uid)
     try:
-        dossier = personal_epilogue.build_personal_epilogue(inst, target_uid)
+        dossier = personal_epilogue.build_personal_epilogue(
+            inst, target_uid, include_private_notes=include_notes,
+        )
     except (ValueError, ModuleStateError):
         return web.json_response(
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_epilogue_target"},

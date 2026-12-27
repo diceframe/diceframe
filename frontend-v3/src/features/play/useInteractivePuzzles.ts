@@ -1,10 +1,42 @@
 import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { ApiError } from '@/api/apiError'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import {
   stageDApi,
   type InteractivePuzzleView,
   type PersonalEpilogueDossier,
 } from '@/api/modules/stageD'
+
+function parseMatchingAnswer(raw: string): Record<string, string> {
+  const trimmed = raw.trim()
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const out: Record<string, string> = {}
+        for (const [k, v] of Object.entries(parsed)) {
+          const ck = String(k).trim()
+          const cv = String(v ?? '').trim()
+          if (ck) out[ck] = cv
+        }
+        return out
+      }
+    } catch {
+      // Fall through to key=value / key:value parsing.
+    }
+  }
+  const pairs: Record<string, string> = {}
+  for (const part of trimmed.split(/[,\n;]/)) {
+    const seg = part.trim()
+    if (!seg) continue
+    const sepIdx = seg.includes('=') ? seg.indexOf('=') : seg.indexOf(':')
+    if (sepIdx <= 0) continue
+    const key = seg.slice(0, sepIdx).trim()
+    const val = seg.slice(sepIdx + 1).trim()
+    if (key) pairs[key] = val
+  }
+  return pairs
+}
 
 export function useInteractivePuzzles(options: {
   gameKey: Ref<string>
@@ -52,6 +84,8 @@ export function useInteractivePuzzles(options: {
       let payload: unknown = raw
       if (puzzle.kind === 'ordering' || puzzle.kind === 'clue_synthesis') {
         payload = raw.split(',').map(s => s.trim()).filter(Boolean)
+      } else if (puzzle.kind === 'matching') {
+        payload = parseMatchingAnswer(raw)
       }
       const res = await stageDApi.attemptPuzzle(gk, puzzle.puzzle_id, payload, options.viewerQuery?.value)
       if (unmounted || myCtx !== contextEpoch) return
@@ -64,9 +98,11 @@ export function useInteractivePuzzles(options: {
         feedbackById.value = { ...feedbackById.value, [puzzle.puzzle_id]: 'wrong' }
       }
       await refresh()
-    } catch {
+    } catch (err) {
       if (!unmounted && myCtx === contextEpoch) {
-        feedbackById.value = { ...feedbackById.value, [puzzle.puzzle_id]: 'error' }
+        const isLocked = err instanceof ApiError && (err.status === 409 || err.code === 'puzzle_locked')
+        feedbackById.value = { ...feedbackById.value, [puzzle.puzzle_id]: isLocked ? 'locked' : 'error' }
+        await refresh()
       }
     } finally {
       if (!unmounted && myCtx === contextEpoch) busyId.value = ''

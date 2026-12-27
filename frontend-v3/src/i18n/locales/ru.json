@@ -7031,5 +7031,7 @@
   "puzzleSolvedNotice": "Загадка решена, награда записана.",
   "personalEpilogueBtn": "Личный итог",
   "personalEpilogueModalTitle": "Личный эпилог и обзор сессии",
-  "personalEpilogueStats": "Улик: {evidence} · Решено загадок: {puzzles}"
+  "personalEpilogueStats": "Улик: {evidence} · Решено загадок: {puzzles}",
+  "puzzleLockedNotice": "Попытки исчерпаны — загадка заблокирована.",
+  "puzzleErrorNotice": "Не удалось отправить ответ. Повторите попытку."
 }

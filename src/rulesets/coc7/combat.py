@@ -90,6 +90,19 @@ def apply_damage(
     target = (combat.get("participants") or {}).get(target_id)
     if not isinstance(target, dict):
         raise ValueError(f"unknown combatant: {target_id}")
+    if target.get("dead"):
+        return {
+            "target_id": target_id,
+            "damage": max(0, int(damage)),
+            "before_hp": int(target["hp"]),
+            "after_hp": int(target["hp"]),
+            "major_wound_triggered": False,
+            "major_wound": bool(target.get("major_wound", True)),
+            "unconscious": True,
+            "dying": False,
+            "dead": True,
+            "con_check": None,
+        }
     dmg = max(0, int(damage))
     max_hp = max(1, int(target["max_hp"]))
     before_hp = int(target["hp"])
@@ -220,17 +233,22 @@ def resolve_firearm_attack(
     combat = coc_state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
-    attacker = (combat.get("participants") or {}).get(attacker_id)
+    participants = combat.get("participants") or {}
+    attacker = participants.get(attacker_id)
     if not isinstance(attacker, dict):
         raise ValueError(f"unknown attacker: {attacker_id}")
+    if not isinstance(participants.get(defender_id), dict):
+        raise ValueError(f"unknown defender: {defender_id}")
     if attacker.get("jammed"):
         return {"ok": False, "reason": "weapon_jammed"}
     shot_count = max(1, int(shots))
     if int(attacker.get("ammo", 0)) < shot_count:
         return {"ok": False, "reason": "out_of_ammo"}
+    roll = int(roll_value) if roll_value is not None else dice_rng.roll_die(100)
+    if not 1 <= roll <= 100:
+        raise ValueError("d100 roll must be between 1 and 100")
 
     attacker["ammo"] = int(attacker["ammo"]) - shot_count
-    roll = int(roll_value) if roll_value is not None else dice_rng.roll_die(100)
     malfunction_threshold = int(attacker.get("malfunction", 100))
     if roll >= malfunction_threshold:
         attacker["jammed"] = True
