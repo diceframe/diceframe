@@ -67,17 +67,22 @@ def _require_coc7_state(instance: Any) -> dict[str, Any]:
     coc_state = slot_state.setdefault("coc7", {
         "resolutions": {},
         "decisions": {},
+        "sanity_states": {},
+        "contacts": [],
+        "combined_rolls": [],
+        "group_luck_rolls": [],
+        "growth_evaluations": [],
         "_before_round": None,
         "_round_snapshots": {},
     })
     if not isinstance(coc_state, dict):
         raise Coc7StateError("corrupted coc7 runtime state container")
-    if not isinstance(coc_state.get("resolutions"), dict):
-        coc_state["resolutions"] = {}
-    if not isinstance(coc_state.get("decisions"), dict):
-        coc_state["decisions"] = {}
-    if not isinstance(coc_state.get("_round_snapshots"), dict):
-        coc_state["_round_snapshots"] = {}
+    for dict_key in ("resolutions", "decisions", "sanity_states", "_round_snapshots"):
+        if not isinstance(coc_state.get(dict_key), dict):
+            coc_state[dict_key] = {}
+    for list_key in ("contacts", "combined_rolls", "group_luck_rolls", "growth_evaluations"):
+        if not isinstance(coc_state.get(list_key), list):
+            coc_state[list_key] = []
     return coc_state
 
 
@@ -85,12 +90,22 @@ def _coc7_slice(coc_state: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "resolutions": deepcopy(coc_state.get("resolutions") or {}),
         "decisions": deepcopy(coc_state.get("decisions") or {}),
+        "sanity_states": deepcopy(coc_state.get("sanity_states") or {}),
+        "contacts": deepcopy(coc_state.get("contacts") or []),
+        "combined_rolls": deepcopy(coc_state.get("combined_rolls") or []),
+        "group_luck_rolls": deepcopy(coc_state.get("group_luck_rolls") or []),
+        "growth_evaluations": deepcopy(coc_state.get("growth_evaluations") or []),
     }
 
 
 def _restore_coc7_slice(instance: Any, coc_state: dict[str, Any], snap: Mapping[str, Any]) -> None:
     coc_state["resolutions"] = deepcopy(snap.get("resolutions") or {})
     coc_state["decisions"] = deepcopy(snap.get("decisions") or {})
+    coc_state["sanity_states"] = deepcopy(snap.get("sanity_states") or {})
+    coc_state["contacts"] = deepcopy(snap.get("contacts") or [])
+    coc_state["combined_rolls"] = deepcopy(snap.get("combined_rolls") or [])
+    coc_state["group_luck_rolls"] = deepcopy(snap.get("group_luck_rolls") or [])
+    coc_state["growth_evaluations"] = deepcopy(snap.get("growth_evaluations") or [])
     # Prune ledger batches for resolutions that were rewound out of coc_state.
     surviving_batch_ids = {
         f"coc7:{ref['resolution_id']}"
@@ -190,20 +205,32 @@ class Coc7AdvancedRuntime:
         return {
             "profile": "coc7_advanced",
             "rule_id": str(getattr(rule, "rule_id", "") or "coc7_advanced"),
-            "builder_mode": "legacy",
+            "builder_mode": "coc7_formal",
+            "stage": "B",
             "experimental": True,
         }
 
     def builder_choices(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
         del rule, draft
-        raise NotImplementedError("Stage A uses preset or legacy character creation")
+        from src.rulesets.coc7.creation import builder_options
+
+        return builder_options()
 
     def validate_character(self, rule: Any, draft: dict[str, Any]) -> list[str]:
-        return list(rule.validate_character(draft)) if hasattr(rule, "validate_character") else []
+        from src.rulesets.coc7.creation import validate_investigator
+
+        errors = validate_investigator(draft)
+        if hasattr(rule, "validate_character"):
+            for err in rule.validate_character(draft) or ():
+                if err not in errors:
+                    errors.append(str(err))
+        return errors
 
     def derive_character(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
         del rule
-        return deepcopy(draft)
+        from src.rulesets.coc7.creation import derive_investigator
+
+        return derive_investigator(draft)
 
     def finalize_character(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
         errors = self.validate_character(rule, draft)
@@ -247,13 +274,34 @@ class Coc7AdvancedRuntime:
     def gameplay_view(
         self, instance: Any, viewer_id: str = "", viewer_is_gm: bool = False,
     ) -> dict[str, Any]:
-        del viewer_id, viewer_is_gm
         if ruleset_runtime.bound_runtime_id(instance) != self.runtime_id:
             return {}
+        from src.rulesets.coc7.sanity import project_sanity_for_viewer
+
+        coc_state = _read_coc7_state(instance) or {}
+        combined = [
+            deepcopy(r)
+            for r in (coc_state.get("combined_rolls") or [])
+            if isinstance(r, Mapping) and (viewer_is_gm or r.get("actor_uid") == viewer_id)
+        ]
+        group_luck = [
+            deepcopy(r)
+            for r in (coc_state.get("group_luck_rolls") or [])
+            if isinstance(r, Mapping) and (viewer_is_gm or viewer_id in (r.get("present_uids") or ()))
+        ]
+        growth_evals = [
+            deepcopy(g)
+            for g in (coc_state.get("growth_evaluations") or [])
+            if isinstance(g, Mapping) and (viewer_is_gm or g.get("actor_uid") == viewer_id)
+        ]
         return {
             "runtime_id": self.runtime_id,
             "runtime_version": self.runtime_version,
             "branch_epoch": checks.branch_epoch(instance),
+            "sanity": project_sanity_for_viewer(coc_state, instance, viewer_id, viewer_is_gm=viewer_is_gm),
+            "combined_rolls": combined[-10:],
+            "group_luck_rolls": group_luck[-10:],
+            "growth_evaluations": growth_evals[-20:],
         }
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
@@ -565,6 +613,170 @@ class Coc7AdvancedRuntime:
             return None
         valid, _reason = validate_resolution_for_instance(instance, ref)
         return deepcopy(dict(ref)) if valid else None
+
+    # ---- Stage B professional CoC 7e methods ----
+
+    def resolve_combined_roll(
+        self,
+        instance: Any,
+        *,
+        actor_uid: str,
+        skill_keys: list[str],
+        mode: str = "all",
+        difficulty: str = "regular",
+        roll_value: int | None = None,
+        label: str = "",
+    ) -> dict[str, Any]:
+        from src.rulesets.coc7.rolls import resolve_combined_roll as _resolve
+
+        coc_state = _require_coc7_state(instance)
+        return _resolve(
+            instance, coc_state, actor_uid=actor_uid, skill_keys=skill_keys,
+            mode=mode, difficulty=difficulty, roll_value=roll_value, label=label,
+        )
+
+    def resolve_group_luck(
+        self,
+        instance: Any,
+        *,
+        present_uids: list[str],
+        difficulty: str = "regular",
+        roll_value: int | None = None,
+        label: str = "",
+    ) -> dict[str, Any]:
+        from src.rulesets.coc7.rolls import resolve_group_luck as _resolve
+
+        coc_state = _require_coc7_state(instance)
+        return _resolve(
+            instance, coc_state, present_uids=present_uids,
+            difficulty=difficulty, roll_value=roll_value, label=label,
+        )
+
+    def apply_sanity_loss(
+        self,
+        instance: Any,
+        *,
+        actor_uid: str,
+        raw_loss: int,
+        source_key: str = "",
+        source_max_loss: int | None = None,
+        int_roll: int | None = None,
+        bout_duration: int = 3,
+        bout_mode: str = "realtime",
+        symptom: str = "",
+        phobia: str = "",
+        mania: str = "",
+        game_day: int | None = None,
+    ) -> dict[str, Any]:
+        from src.rulesets.coc7.sanity import apply_coc7_sanity_loss
+
+        coc_state = _require_coc7_state(instance)
+        return apply_coc7_sanity_loss(
+            instance, coc_state, actor_uid=actor_uid, raw_loss=raw_loss,
+            source_key=source_key, source_max_loss=source_max_loss,
+            int_roll=int_roll, bout_duration=bout_duration, bout_mode=bout_mode,
+            symptom=symptom, phobia=phobia, mania=mania, game_day=game_day,
+        )
+
+    def advance_game_day(self, instance: Any, *, actor_uid: str, new_day: int) -> dict[str, Any]:
+        from src.rulesets.coc7.sanity import advance_game_day as _advance
+
+        coc_state = _require_coc7_state(instance)
+        sheet = instance.get_character_sheet(actor_uid)
+        return _advance(coc_state, actor_uid, sheet, new_day)
+
+    def apply_psychotherapy(
+        self,
+        instance: Any,
+        *,
+        actor_uid: str,
+        check_passed: bool,
+        fumble: bool = False,
+        gain_roll: int = 2,
+        fumble_loss_roll: int = 3,
+        clear_phobia: str = "",
+        clear_mania: str = "",
+    ) -> dict[str, Any]:
+        from src.rulesets.coc7.sanity import apply_psychotherapy_recovery
+
+        coc_state = _require_coc7_state(instance)
+        return apply_psychotherapy_recovery(
+            instance, coc_state, actor_uid=actor_uid, check_passed=check_passed,
+            fumble=fumble, gain_roll=gain_roll, fumble_loss_roll=fumble_loss_roll,
+            clear_phobia=clear_phobia, clear_mania=clear_mania,
+        )
+
+    def evaluate_and_record_contact(
+        self,
+        instance: Any,
+        *,
+        actor_uid: str,
+        domain: str,
+        tier: str = "routine",
+        preferred_skill: str = "persuade",
+        check_succeeded: bool | None = None,
+        contact_name: str = "",
+        resolution_id: str = "",
+    ) -> dict[str, Any]:
+        from src.rulesets.coc7.contacts import adjudicate_contact_request, record_contact_outcome
+
+        coc_state = _require_coc7_state(instance)
+        sheet = instance.get_character_sheet(actor_uid)
+        occ_id = str(sheet.get("occupation_id") or "")
+        cr = int((sheet.get("derived") or {}).get("credit_rating", sheet.get("credit_rating", 0)) or 0)
+        adj = adjudicate_contact_request(
+            occupation_id=occ_id, credit_rating=cr, domain=domain,
+            tier=tier, preferred_skill=preferred_skill,
+        )
+        outcome = None
+        if check_succeeded is not None:
+            outcome = record_contact_outcome(
+                coc_state, actor_uid=actor_uid, adjudication=adj,
+                check_succeeded=bool(check_succeeded),
+                branch_epoch=checks.branch_epoch(instance),
+                resolution_id=resolution_id, contact_name=contact_name,
+            )
+        return {"adjudication": adj, "outcome": outcome}
+
+    def evaluate_growth_check(
+        self,
+        instance: Any,
+        *,
+        actor_uid: str,
+        check: Mapping[str, Any],
+        excluded_skill_ids: list[str] | None = None,
+        already_marked_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        from src.rulesets.coc7.growth import evaluate_skill_growth_eligibility
+
+        coc_state = _require_coc7_state(instance)
+        sheet = instance.get_character_sheet(actor_uid)
+        ev = evaluate_skill_growth_eligibility(
+            check, sheet,
+            excluded_skill_ids=excluded_skill_ids or (),
+            already_marked_ids=already_marked_ids or (),
+        )
+        entry = {
+            "actor_uid": actor_uid,
+            "check_id": str(check.get("check_id") or ""),
+            **ev,
+        }
+        coc_state["growth_evaluations"].append(entry)
+        return deepcopy(entry)
+
+    def export_carryover(
+        self,
+        instance: Any,
+        *,
+        actor_uid: str,
+        target_campaign_id: str = "",
+    ) -> dict[str, Any]:
+        from src.rulesets.coc7.growth import build_carryover_investigator
+
+        coc_state = _read_coc7_state(instance) or {}
+        return build_carryover_investigator(
+            instance, coc_state, actor_uid, target_campaign_id=target_campaign_id,
+        )
 
 
 # ---- Lifecycle hooks so rollback/abort/swipe cleanly rewind coc7 decisions & resolutions ----

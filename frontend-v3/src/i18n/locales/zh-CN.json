@@ -7006,5 +7006,15 @@
   "investigationSourceRound": "第 {round} 轮",
   "investigationSaveNote": "记录",
   "investigationInspect": "查看",
-  "investigationCollapse": "收起"
+  "investigationCollapse": "收起",
+  "perceptionTitle": "个人感知偏移",
+  "perceptionReadableMode": "清晰可读",
+  "perceptionDistortedOriginal": "原始感知：{text}",
+  "coc7SanityStatusTitle": "理智与疯狂状态",
+  "coc7DailyLossLabel": "第 {day} 日累计损失 / 不定性阈值",
+  "coc7MadnessStateLabel": "当前状态：{state}",
+  "coc7CarryoverExportBtn": "跨团带卡预览",
+  "coc7CarryoverModalTitle": "调查员跨团带卡导出",
+  "coc7CarryoverSummaryHint": "保留角色属性、技能、创伤、恐惧症/躁狂症与神话习惯化，自动剥离本局模组秘密。",
+  "coc7CarryoverStrippedTitle": "已自动剥离的本局私密数据"
 }
