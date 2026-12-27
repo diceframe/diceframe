@@ -7,7 +7,11 @@ import CharacterSheetForm from '../CharacterSheetForm.vue'
 setActivePinia(createPinia())
 
 const RT_KEYS = ['ws', 'bs', 's', 't', 'ag', 'int', 'per', 'wp', 'fel']
-const RT_ATTRS = RT_KEYS.map(k => ({ key: k, name: k.toUpperCase(), min: 25, max: 45, roll: '2d10+25' }))
+const RT_NAMES: Record<string, string> = {
+  ws: 'Weapon Skill', bs: 'Ballistic Skill', s: 'Strength', t: 'Toughness',
+  ag: 'Agility', int: 'Intelligence', per: 'Perception', wp: 'Willpower', fel: 'Fellowship',
+}
+const RT_ATTRS = RT_KEYS.map(k => ({ key: k, name: RT_NAMES[k]!, min: 25, max: 45, roll: '2d10+25' }))
 const CLASSES = ['Arch-militant', 'Astropath Transcendent', 'Navigator']
 const POOLS: Record<string, string[]> = {
   'Arch-militant': ['Common Lore', 'Dodge', 'Intimidate'],
@@ -64,6 +68,20 @@ const ORIGIN: Record<string, unknown> = {
   ],
   profit_factor_modifiers: [{ source: 'Noble Born (Legacy of Wealth)', delta: 1 }],
   heirloom_items_table_1_2: [{ roll: '01-20', item: 'Archeotech Laspistol' }, { roll: '21-40', item: 'Chainsword' }],
+}
+
+// Choice-bearing tiles: Supremely Connected's Peer factions (enumerated list),
+// Scavenger's binary grants, Forge World's characteristic-of-choice bonus.
+const CHOICE_ORIGIN: Record<string, unknown> = {
+  ...ORIGIN,
+  home_worlds: [
+    { name: 'Death World', characteristic_modifiers: { s: 5 }, starting_skills: [], traits: ['Hardened — may start with Jaded or Resistance (Poisons)'], wounds_modifier: '1d5', fate_points: { '1-10': 2 }, pulls_toward: [] },
+    { name: 'Forge World', characteristic_modifiers: {}, starting_skills: [], traits: ['Fit For Purpose — may increase one Characteristic of choice by +3'], wounds_modifier: '1d5', fate_points: { '1-10': 2 }, pulls_toward: [] },
+    { name: 'Noble Born', characteristic_modifiers: {}, starting_skills: [], traits: ['Supremely Connected — Peer (Nobility) plus one additional Peer (Academics, Adeptus Mechanicus, Military)'], wounds_modifier: '1d5', fate_points: { '1-10': 2 }, pulls_toward: [] },
+  ],
+  birthrights: [
+    { name: 'Scavenger', grants: 'Unremarkable or Resistance (Fear) (choice); +3 Willpower or +3 Agility (choice)', suffers: '' },
+  ],
 }
 
 function baseDraft(): {
@@ -277,5 +295,41 @@ describe('CharacterSheetForm — RT creation consumption', () => {
     const amOpt = classSel.findAll('option').find(o => o.element.textContent?.trim() === 'Arch-militant')
     expect((navOpt!.element as HTMLOptionElement).disabled).toBe(true)
     expect((amOpt!.element as HTMLOptionElement).disabled).toBe(false)
+  })
+
+  it('choice-bearing tiles prompt for a selection and record the pick', async () => {
+    const w = mountForm({ originPath: CHOICE_ORIGIN })
+    await selectWithOption(w, 'Noble Born')!.setValue('Noble Born')
+    // the Supremely Connected choice renders with the enumerated Peer factions
+    const peerSel = selectWithOption(w, 'Military')
+    expect(peerSel).toBeTruthy()
+    await peerSel!.setValue('Military')
+    const origin = lastDraft(w).origin as Record<string, unknown>
+    const choices = origin?.choices as Record<string, { label: string; pick: string }>
+    const picks = Object.values(choices)
+    expect(picks).toHaveLength(1)
+    expect(picks[0]!.pick).toBe('Military')
+    expect(picks[0]!.label).toContain('Supremely Connected')
+  })
+
+  it('a mechanical choice (+3 Agility) applies to the attribute', async () => {
+    const w = mountForm({ originPath: CHOICE_ORIGIN })
+    await selectWithOption(w, 'Death World')!.setValue('Death World')
+    await selectWithOption(w, 'Scavenger')!.setValue('Scavenger')
+    const agSel = selectWithOption(w, '+3 Agility')
+    expect(agSel).toBeTruthy()
+    await agSel!.setValue('+3 Agility')
+    const draft = lastDraft(w)
+    expect(draft.attributes.ag).toBe(33) // 30 + 3
+    expect(draft.attributes.wp).toBe(30) // the other option untouched
+  })
+
+  it('a characteristic-of-choice pick applies its flat bonus', async () => {
+    const w = mountForm({ originPath: CHOICE_ORIGIN })
+    await selectWithOption(w, 'Forge World')!.setValue('Forge World')
+    const tSel = selectWithOption(w, 'Toughness')
+    expect(tSel).toBeTruthy()
+    await tSel!.setValue('Toughness')
+    expect(lastDraft(w).attributes.t).toBe(33)
   })
 })

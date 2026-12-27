@@ -5,17 +5,18 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { useAppLocale } from '@/lib/i18n'
+import { classSkillFill, rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
 import {
-  classSkillFill,
   heirloomRoll,
   originAdjacent,
   originSourceMatches,
   profitFactorRoll,
-  rollDiceFormula,
   rollInBand,
   startingWounds,
-} from '@/pages/characters/characterSchemaHelper'
+} from '@/pages/characters/characterOriginHelper'
+import type { ChoiceRecord } from '@/pages/characters/characterOriginHelper'
 import type { CharacterFormDraft, RuleAttrSpec } from './CharacterSheetForm.vue'
+import CharacterOriginChoices from './CharacterOriginChoices.vue'
 
 // Origin Path chart trace (RT creation): Home World → Birthright → Lure of the
 // Void → Trials and Travails → Motivation, then the chart's Career row (the
@@ -81,7 +82,8 @@ const fateRoll = ref(0)
 const pfRoll = ref(0)
 const heirloomRollVal = ref(0)
 const woundsBreakdown = ref<{ base: number; modifier: number; total: number } | null>(null)
-const appliedHomeMods = ref<Record<string, number> | null>(null)
+const appliedMods = ref<Record<string, number>>({})
+const choicePicks = ref<Record<string, string>>({})
 
 const originPicked = computed(() =>
   [selHome.value, selBirth.value, selLure.value, selTrials.value, selMotiv.value].filter(Boolean))
@@ -105,6 +107,16 @@ const adjacentCareers = computed(() => {
   if (motivIdx.value === null) return []
   return order.filter((_, i) => Math.abs(i - motivIdx.value!) <= 1)
 })
+
+// Choice picks recorded by CharacterOriginChoices (labels + mechanical deltas);
+// recomputeAppliedMods applies the deltas, publishOrigin carries them.
+const choiceRecords = ref<Record<string, ChoiceRecord>>({})
+
+function onChoiceRecords(records: Record<string, ChoiceRecord>) {
+  choiceRecords.value = records
+  recomputeAppliedMods()
+  publishOrigin()
+}
 
 function tileDisabled(prevIdx: number | null, optIdx: number): boolean {
   return !gmVariants.value && !originAdjacent(prevIdx, optIdx)
@@ -191,6 +203,10 @@ function publishOrigin() {
     return
   }
   draft.value.race = derivedIdentity.value
+  const chosen: Record<string, { label: string; pick: string }> = {}
+  for (const [id, rec] of Object.entries(choiceRecords.value)) {
+    chosen[id] = { label: rec.label, pick: rec.pick }
+  }
   draft.value.origin = {
     home_world: selHome.value || null,
     birthright: selBirth.value || null,
@@ -198,6 +214,7 @@ function publishOrigin() {
     trials_and_travails: selTrials.value || null,
     motivation: selMotiv.value || null,
     derived_identity: derivedIdentity.value,
+    choices: chosen,
     fate_roll: fateRoll.value || null,
     fate: fateTotal.value,
     wounds: woundsBreakdown.value,
@@ -208,41 +225,47 @@ function publishOrigin() {
   }
 }
 
-function applyHomeWorldMods() {
-  // revert the previous home world's modifiers before applying new ones
-  if (appliedHomeMods.value) {
-    const next = { ...draft.value.attributes }
-    for (const [k, m] of Object.entries(appliedHomeMods.value)) {
-      const attr = attrList.value.find(a => a.key === k)
-      const lo = Number(attr?.min ?? 1)
-      const hi = Number(attr?.max ?? 99)
-      next[k] = Math.max(lo, Math.min(hi, (Number(next[k]) || 0) - m))
-    }
-    draft.value.attributes = next
-    appliedHomeMods.value = null
-  }
+function addStartingSkills() {
   const hw = originHomeWorlds.value.find(h => h.name === selHome.value)
   if (!hw) return
-  const mods = (hw.characteristic_modifiers ?? {}) as Record<string, number>
-  const next = { ...draft.value.attributes }
-  const applied: Record<string, number> = {}
-  for (const [k, m] of Object.entries(mods)) {
-    if (!(k in next)) continue
-    const attr = attrList.value.find(a => a.key === k)
-    const lo = Number(attr?.min ?? 1)
-    const hi = Number(attr?.max ?? 99)
-    next[k] = Math.max(lo, Math.min(hi, (Number(next[k]) || 0) + Number(m)))
-    applied[k] = Number(m)
-  }
-  draft.value.attributes = next
-  appliedHomeMods.value = applied
-  // starting skills ride along (base values via the same lookup the class fill uses)
   const existing = new Set(draft.value.skills.map(s => String(s.name)))
   const additions = ((hw.starting_skills ?? []) as unknown[])
     .map(String)
     .filter(s => s && !existing.has(s))
     .map(s => classSkillFill([s], props.skillBaseLookup ?? {}, draft.value.attributes as Record<string, number>)[0]!)
   if (additions.length) draft.value.skills = [...draft.value.skills, ...additions]
+}
+
+/** Re-apply every mechanical modifier from scratch: home-world characteristic
+ *  modifiers + picked choices (+3 Agility, characteristic-of-choice bonuses).
+ *  One revert map (appliedMods) keeps re-picking idempotent. */
+function recomputeAppliedMods() {
+  const next = { ...draft.value.attributes }
+  const clampTo = (key: string, value: number) => {
+    const attr = attrList.value.find(a => a.key === key)
+    const lo = Number(attr?.min ?? 1)
+    const hi = Number(attr?.max ?? 99)
+    return Math.max(lo, Math.min(hi, value))
+  }
+  for (const [k, m] of Object.entries(appliedMods.value)) {
+    next[k] = clampTo(k, (Number(next[k]) || 0) - m)
+  }
+  appliedMods.value = {}
+  const hw = originHomeWorlds.value.find(h => h.name === selHome.value)
+  if (hw) {
+    for (const [k, m] of Object.entries((hw.characteristic_modifiers ?? {}) as Record<string, number>)) {
+      if (!(k in next)) continue
+      next[k] = clampTo(k, (Number(next[k]) || 0) + Number(m))
+      appliedMods.value[k] = (appliedMods.value[k] ?? 0) + Number(m)
+    }
+  }
+  for (const rec of Object.values(choiceRecords.value)) {
+    if (rec.key && rec.delta != null && rec.key in next) {
+      next[rec.key] = clampTo(rec.key, (Number(next[rec.key]) || 0) + rec.delta)
+      appliedMods.value[rec.key] = (appliedMods.value[rec.key] ?? 0) + rec.delta
+    }
+  }
+  draft.value.attributes = next
 }
 
 function onHomeWorldChange(value: unknown) {
@@ -252,7 +275,8 @@ function onHomeWorldChange(value: unknown) {
     : null
   if (homeIdx.value === -1) homeIdx.value = null
   cascadeClear(0)
-  applyHomeWorldMods()
+  recomputeAppliedMods()
+  addStartingSkills()
   if (selHome.value) {
     fateRoll.value = rollDiceFormula('1d10') ?? 1
     recomputeWounds()
@@ -284,6 +308,7 @@ function onOriginPick(which: 'birth' | 'lure' | 'trials' | 'motivation', value: 
     motivIdx.value = v ? originMotivations.value.findIndex(m => m.name === v) : null
     if (motivIdx.value === -1) motivIdx.value = null
   }
+  recomputeAppliedMods()
   if (selHome.value) recomputeWounds()
   publishOrigin()
 }
@@ -397,6 +422,21 @@ function rollHeirloom() {
           <li v-for="(tr, i) in originTraits" :key="i">{{ tr }}</li>
         </ul>
       </div>
+      <CharacterOriginChoices
+        :home-worlds="originHomeWorlds"
+        :birthrights="originBirthrights"
+        :lure-options="originLureOptions"
+        :trials="originTrials"
+        :motivations="originMotivations"
+        :sel-home="selHome"
+        :sel-birth="selBirth"
+        :sel-lure="selLure"
+        :sel-trials="selTrials"
+        :sel-motiv="selMotiv"
+        :attr-list="attrList"
+        v-model="choicePicks"
+        @records="onChoiceRecords"
+      />
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span class="font-semibold">{{ t('originFate') }}: {{ fateTotal }}</span>
         <DfButton size="xs" variant="ghost" class="h-6 w-6 min-w-0 p-0" :aria-label="t('rollDice')" :title="t('rollDice')" @click="rerollFate">

@@ -2356,6 +2356,7 @@
   "originCareHint": "Die Karriere-Zeile des Charts ist das Feld „Klasse/Rolle“ oben. Eine durchgehende Linie ziehen; GM-Varianten dürfen die Nachbarschaft lockern.",
   "originTraceComplete": "Pfad vollständig",
   "originGmVariants": "GM-Varianten — jedes Feld erlaubt",
+  "originChoices": "Auswahlen",
   "filterModelsPlaceholder": "Filter models…",
   "finish": "Fertigstellen",
   "finishedQuests": "Abgeschlossene Aufgaben",

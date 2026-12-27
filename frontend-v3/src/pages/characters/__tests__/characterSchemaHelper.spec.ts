@@ -1,21 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import {
   classSkillFill,
-  heirloomRoll,
   isNsfwCard,
-  originAdjacent,
-  originSourceMatches,
   parseEquipmentList,
   parseInventoryList,
-  profitFactorRoll,
   rerollAttributeValue,
   rollDiceFormula,
-  rollInBand,
   rollLocalAbilitiesForSchema,
-  startingWounds,
   suggestAttributesFromSchema,
   validateCharacterSchemaBudget,
 } from '../characterSchemaHelper'
+import {
+  heirloomRoll,
+  originAdjacent,
+  originSourceMatches,
+  parseTileChoices,
+  profitFactorRoll,
+  rollInBand,
+  startingWounds,
+} from '../characterOriginHelper'
 
 describe('characterSchemaHelper', () => {
   it('validates attribute total budget, min/max bounds, and skill budgets', () => {
@@ -258,5 +261,33 @@ describe('attribute roll formulas (RT "2d10+25")', () => {
     expect(originAdjacent(3, 4)).toBe(true)
     expect(originAdjacent(0, 2)).toBe(false)
     expect(originAdjacent(3, 1)).toBe(false)
+  })
+
+  it('parseTileChoices extracts binary, enumerated, characteristic, and free-text choices', () => {
+    // binary with a (choice) marker
+    const bin = parseTileChoices('+3 Willpower or +3 Agility (choice)')
+    expect(bin).toHaveLength(1)
+    expect(bin[0]!.options).toEqual(['+3 Willpower', '+3 Agility'])
+    // enumerated list — the em-dash trait name rides along in the label
+    const list = parseTileChoices('Supremely Connected — Peer (Nobility) plus one additional Peer (Academics, Adeptus Mechanicus, Military)')
+    expect(list).toHaveLength(1)
+    expect(list[0]!.options).toEqual(['Academics', 'Adeptus Mechanicus', 'Military'])
+    expect(list[0]!.label).toContain('Supremely Connected')
+    // characteristic pick with a flat bonus
+    const chr = parseTileChoices('Fit For Purpose — may increase one Characteristic of choice by +3', ['Toughness', 'Agility'])
+    expect(chr).toHaveLength(1)
+    expect(chr[0]!.options).toEqual(['Toughness', 'Agility'])
+    expect(chr[0]!.bonus).toBe(3)
+    // "defined by player and GM" → free text (the parenthetical "or" is description)
+    const free = parseTileChoices('Vendetta — powerful enemies (rival noble house or powerful group), defined by player and GM')
+    expect(free).toHaveLength(1)
+    expect(free[0]!.freeText).toBe(true)
+    // "Hatred (choose one)" → free text
+    expect(parseTileChoices('Hatred (choose one)')[0]!.freeText).toBe(true)
+    // two grants separated by a semicolon → two choices
+    const two = parseTileChoices('Unremarkable or Resistance (Fear) (choice); +3 Willpower or +3 Agility (choice)')
+    expect(two).toHaveLength(2)
+    // no choice signal → nothing
+    expect(parseTileChoices('Etiquette — +10 Interaction Skill Tests with high authority')).toHaveLength(0)
   })
 })
