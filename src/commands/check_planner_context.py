@@ -9,7 +9,7 @@ from typing import Any
 
 from src.compat.characters import MAX_SKILL_EFFECT_CHARS
 from src.engine import module_hooks
-from src.engine.character_utils import is_conscious
+from src.engine.character_utils import get_resource, is_conscious
 from src.engine.checks import find_action_opponent
 from src.engine.currency import legacy_currency_spec
 from src.engine.dice import d20_dc_cap
@@ -377,7 +377,17 @@ def _npc_context(
     return result
 
 
+def _fate_points(sheet: dict[str, Any]) -> int:
+    """Current Fate points on a character sheet (flat key or resources row)."""
+    res = get_resource(sheet, "fate") or {}
+    return int(res.get("current", sheet.get("fate", 0)) or 0)
+
+
 def _planner_context(instance: GameInstance, rule: RuleSystem | None) -> str:
+    has_fate = rule is not None and any(
+        isinstance(stat, dict) and stat.get("key") == "fate"
+        for stat in (rule.special_stats or [])
+    )
     players = []
     for action in instance.action_queue:
         uid = str(action.get("user_id") or "")
@@ -406,6 +416,8 @@ def _planner_context(instance: GameInstance, rule: RuleSystem | None) -> str:
         npc_context = _npc_context(instance, uid, action_text, target_text)
         if npc_context is not None:
             players[-1]["npc_context"] = npc_context
+        if has_fate:
+            players[-1]["fate_points"] = _fate_points(sheet)
     mechanic = rule.check_mechanic if rule else {
         "dice": "d20",
         "comparison": "roll_plus_modifier_gte_target",
@@ -456,6 +468,21 @@ def _planner_context(instance: GameInstance, rule: RuleSystem | None) -> str:
             ruleset["stat_checks"] = rule.percentile_stat_checks
         if rule is not None and rule.idea_roll_attribute:
             ruleset["idea_roll"] = True
+        if has_fate:
+            ruleset["fate"] = {
+                "resource": "fate",
+                "semantics": (
+                    "Spend 1 Fate point for +10 to the target before the roll (fate_bonus, "
+                    "in units of 10) and/or +1 degree of success after the roll (fate_dos); "
+                    "both may apply to one roll. Spend clamps to the character's current "
+                    "Fate points."
+                ),
+            }
+        if isinstance(mechanic, dict) and mechanic.get("rt_ladder"):
+            ruleset["assist_policy"] = (
+                "Assistants: +10 to the target per assistant (max 2 count) and +1 degree "
+                "of success per assistant on a made roll."
+            )
         # d100 的阈值来自角色卡，d20 的 DC 档位对它毫无意义，只会误导模型去填 target。
         ruleset.pop("dc_table", None)
     payload = {
@@ -477,6 +504,7 @@ def _planner_context(instance: GameInstance, rule: RuleSystem | None) -> str:
                 "character_name": str(companion.get("name") or companion_id),
                 "attributes": _companion_sheet(instance, companion_id).get("attributes", {}),
                 "skills": _skill_rows(_companion_sheet(instance, companion_id)),
+                **({"fate_points": _fate_points(_companion_sheet(instance, companion_id))} if has_fate else {}),
             }
             for companion_id, companion in sorted(_companion_roster(instance).items())
         ],

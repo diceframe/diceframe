@@ -459,6 +459,33 @@ def _is_rt(rule: RuleSystem | None) -> bool:
     return bool(rule) and str(getattr(rule, "mechanics", "") or "") == "rt_core"
 
 
+#: Verdict codes that count as a pass (the flip warning checks against these).
+_RT_PASS_CODES = frozenset({
+    check_verdict.CRITICAL_SUCCESS, check_verdict.EXTREME_SUCCESS,
+    check_verdict.HARD_SUCCESS, check_verdict.REGULAR_SUCCESS,
+})
+
+
+def _bounded_fate_int(value: object, cap: int) -> int:
+    """Coerce a request fate field into [0, cap]; junk folds to 0."""
+    try:
+        n = int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(cap, n))
+
+
+def _spend_resource(sheet: dict[str, Any], key: str, amount: int) -> None:
+    """Decrement a sheet resource (flat key or resources[key].current), floor 0."""
+    resources = sheet.get("resources")
+    if isinstance(resources, dict) and isinstance(resources.get(key), dict):
+        row = resources[key]
+        row["current"] = max(0, int(row.get("current", 0) or 0) - amount)
+        return
+    if key in sheet:
+        sheet[key] = max(0, int(sheet.get(key, 0) or 0) - amount)
+
+
 def roll_check_request(request: dict[str, Any], rule: RuleSystem | None = None) -> dict[str, Any]:
     """按 CheckRequest 只生成原始骰值；规则修正与成败由判定解析器计算。"""
     dice_system = str(request.get("dice_system") or "").lower()
@@ -870,9 +897,50 @@ def resolve_check_request(
         if _is_rt(rule):
             # RT: difficulty rungs fold into the target via the template ladder;
             # margin bands produce the verdict. CoC's required-level/luck machinery
-            # stays CoC-only (RT rescue = Fate, wired separately).
+            # stays CoC-only. Fate + assistance follow the ffg_d100 golden semantics
+            # (contract ledger, second implementation):
+            #   target += assistants×10 (max 2 assistants) + fate_bonus (10 per Fate point)
+            #   DoS    += fate_dos + assistants on a made roll (margin >= 0)
             threshold = max(1, min(99, threshold + rt_difficulty_modifier(rule, request.get("difficulty"))))
-            achieved = rt_verdict_code(roll_value, threshold)
+            assist_count = min(len(common["assist"]), 2)
+            # fate_bonus is target units (10 per Fate point); snap to whole points
+            # so spend and fold never disagree (S3 review: fate_bonus=15 would
+            # grant +15 target for a 1-point spend).
+            fate_bonus = (_bounded_fate_int(request.get("fate_bonus"), 100) // 10) * 10
+            fate_dos = _bounded_fate_int(request.get("fate_dos"), 10)
+            fate_res = get_resource(character_sheet, "fate")
+            fate_available = int((fate_res or {}).get("current", character_sheet.get("fate", 0)) or 0)
+            rt_warnings: list[str] = []
+            if fate_bonus // 10 + fate_dos > fate_available:
+                keep_before = min(fate_bonus // 10, fate_available)
+                keep_after = min(fate_dos, fate_available - keep_before)
+                fate_bonus, fate_dos = keep_before * 10, keep_after
+                rt_warnings.append(f"fate spend clamped to {fate_available} available point(s)")
+            assist_bonus = assist_count * 10
+            threshold = max(1, min(99, threshold + assist_bonus + fate_bonus))
+            margin = threshold - roll_value
+            extra_dos = fate_dos + (assist_count if margin >= 0 else 0)
+            achieved = rt_verdict_code(roll_value, threshold, extra_dos)
+            if margin < 0 and achieved in _RT_PASS_CODES and fate_dos > 0:
+                rt_warnings.append(
+                    f"fate_dos (+{fate_dos}) converted a missed roll into {rt_label(achieved)}"
+                )
+            common["assist_bonus"] = assist_bonus
+            common["fate_bonus"] = fate_bonus
+            common["fate_dos"] = fate_dos
+            common["fate_spend"] = fate_bonus // 10 + fate_dos
+            common["fate_available_before"] = fate_available
+            if rt_warnings:
+                common["check_warnings"] = rt_warnings
+            # Callers resolve each request once (dice_resolver skips settled
+            # checks, opposed checks don't re-resolve); a hypothetical
+            # re-resolution would double-spend — the record's fate_spend makes
+            # that visible if it ever happens.
+            if common["fate_spend"]:
+                if actor_is_companion and isinstance(companion.get("ruleset_character"), dict):
+                    _spend_resource(companion["ruleset_character"], "fate", common["fate_spend"])
+                else:
+                    _spend_resource(character_sheet, "fate", common["fate_spend"])
         else:
             achieved = coc_success_level(roll_value, threshold)
         verdict = achieved

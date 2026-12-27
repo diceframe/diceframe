@@ -485,6 +485,12 @@ def normalize_check_specs(
                 assistants.append(assistant_ref)
         if invalid_assistant:
             continue
+        # Fate spend (rules declaring a Fate resource): the planner proposes points,
+        # resolution folds/clamps them. Bounded here so repair passes can't smuggle
+        # oversized values into the record.
+        declares_fate = _rule_declares_fate(rule)
+        fate_bonus = _bounded_plan_int(raw.get("fate_bonus"), 100) if declares_fate else 0
+        fate_dos = _bounded_plan_int(raw.get("fate_dos"), 10) if declares_fate else 0
         assistance_grant = str(rule.advantage_mechanic.get("assistance_grants") or "") if rule else ""
         if assistants and not advantage_mode and dice_system == "d20" and assistance_grant:
             advantage_mode = assistance_grant
@@ -520,11 +526,32 @@ def normalize_check_specs(
                 if opponent and str(raw.get("opponent_skill") or "").strip() else {}
             ),
             "assist": assistants,
+            **({"fate_bonus": fate_bonus} if fate_bonus else {}),
+            **({"fate_dos": fate_dos} if fate_dos else {}),
             "planner_source": "llm_tool_repaired" if repaired else "llm_tool",
         }
         planned.append((action_by_uid[uid], request))
         seen_players.add(uid)
     return planned, errors
+
+
+def _rule_declares_fate(rule: RuleSystem | None) -> bool:
+    """True when the rule's special_stats declare a ``fate`` resource."""
+    if rule is None:
+        return False
+    return any(
+        isinstance(stat, dict) and stat.get("key") == "fate"
+        for stat in (rule.special_stats or [])
+    )
+
+
+def _bounded_plan_int(value: object, cap: int) -> int:
+    """Coerce a planner-emitted integer into [0, cap]; junk folds to 0."""
+    try:
+        n = int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(cap, n))
 
 
 def _safety_net_action_scope(text: object, language: object = "") -> str:
@@ -883,6 +910,7 @@ async def plan_round_checks(
         include_companions=bool(_companion_roster(instance)),
         include_idea_roll=bool(rule and rule.idea_roll_attribute),
         include_difficulty_levels=bool(rule and rule.percentile_difficulty_levels),
+        include_fate=_rule_declares_fate(rule),
         include_state_mutations=not economy_only,
         economy_only=economy_only,
     )

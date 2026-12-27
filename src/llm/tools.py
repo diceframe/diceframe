@@ -147,6 +147,31 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                                 "type": "array",
                                 "items": {"type": "string"},
                                 "maxItems": 5,
+                                "description": (
+                                    "Optional assistant references (player:<uid> or companion:<id> from the "
+                                    "roster). On d100 margin rules each assistant adds +10 to the target "
+                                    "(max 2 count) and +1 degree of success on a made roll."
+                                ),
+                            },
+                            "fate_bonus": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 100,
+                                "description": (
+                                    "Fate Points spent BEFORE the roll (rules declaring a Fate resource): "
+                                    "each point adds +10 to the target. Units are target bonus — one Fate "
+                                    "point is 10. Omit (or 0) to spend none before the roll."
+                                ),
+                            },
+                            "fate_dos": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10,
+                                "description": (
+                                    "Fate Points spent AFTER the roll: each point adds +1 degree of "
+                                    "success, and can convert a missed roll into a pass. Omit (or 0) for "
+                                    "none."
+                                ),
                             },
                             "reason": {
                                 "type": "string",
@@ -523,6 +548,7 @@ def build_dice_checks_tool(
     include_companions: bool = True,
     include_idea_roll: bool = True,
     include_difficulty_levels: bool = True,
+    include_fate: bool = True,
     include_state_mutations: bool = True,
     economy_only: bool = False,
 ) -> dict[str, Any]:
@@ -567,11 +593,16 @@ def build_dice_checks_tool(
     if normalized_dice == "d20":
         check_props.pop("difficulty", None)
         check_props.pop("opponent_skill", None)
+        check_props.pop("fate_bonus", None)
+        check_props.pop("fate_dos", None)
     elif normalized_dice == "d100":
         check_props.pop("target", None)
         check_props.pop("dc_reason", None)
         if not include_difficulty_levels:
             check_props.pop("difficulty", None)
+        if not include_fate:
+            check_props.pop("fate_bonus", None)
+            check_props.pop("fate_dos", None)
 
     if not include_idea_roll and "kind" in check_props:
         check_props["kind"] = {
