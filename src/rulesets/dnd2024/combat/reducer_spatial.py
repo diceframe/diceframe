@@ -127,6 +127,45 @@ def _reduce_grapple_started(
     }
 
 
+def _reduce_attached(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    """S0-MM17：附着者 → 宿主。按附着者记账，一个宿主可以挂多个。"""
+
+    combat = snapshot["ruleset_state"]["combat"]
+    attacker_id = str(event.get("actor_id") or "")
+    target_id = str(event.get("target_id") or "")
+    if not attacker_id or not target_id or attacker_id == target_id:
+        return
+    tick = [
+        {"dice": str(part.get("dice") or ""), "type": str(part.get("type") or "")}
+        for part in event.get("tick") or []
+        if isinstance(part, dict)
+    ]
+    combat.setdefault("attachments", {})[attacker_id] = {
+        "target_id": target_id,
+        "tick": tick,
+        "tick_at": str(event.get("tick_at") or "attacker_turn_start"),
+        "detach_movement_ft": int(event.get("detach_movement_ft") or 0),
+        "detach_action": bool(event.get("detach_action")),
+    }
+
+
+def _reduce_detached(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    attachments = combat.get("attachments")
+    if not isinstance(attachments, dict):
+        return
+    attacker_id = str(event.get("actor_id") or "")
+    record = attachments.get(attacker_id)
+    if isinstance(record, dict):
+        target_id = str(event.get("target_id") or "")
+        if not target_id or str(record.get("target_id") or "") == target_id:
+            attachments.pop(attacker_id, None)
+
+
 def _reduce_zone_created(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -333,6 +372,8 @@ SPATIAL_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.position.changed": _reduce_position_changed,
     "dnd2024.cover.declared": _reduce_cover_declared,
     "dnd2024.grapple.started": _reduce_grapple_started,
+    "dnd2024.attached": _reduce_attached,
+    "dnd2024.detached": _reduce_detached,
     "dnd2024.zone.created": _reduce_zone_created,
     "dnd2024.zone.removed": _reduce_zone_removed,
     "dnd2024.zone.moved": _reduce_zone_moved,

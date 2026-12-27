@@ -88,6 +88,7 @@ from .primitives import (
 )
 from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
+from .attachments import detach_events
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
@@ -497,6 +498,8 @@ class Dnd2024CombatEngine(
             events.extend(
                 self._escape_events(instance, combat, intent, self._actor_view(instance, combat, actor_id), rng)
             )
+        elif intent_type == "detach":
+            events.extend(detach_events(combat, intent))
         elif intent_type == "stand_up":
             events.extend(self._stand_up_events(
                 self._actor_view(instance, combat, actor_id), intent,

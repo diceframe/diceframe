@@ -640,11 +640,15 @@ class CombatValidationMixin(
         # 读的是有效条件：被光环抑制的 Frightened 不能继续禁动作。
         conditions = self._effective_conditions(instance, combat, actor)
         flags = condition_flags(self.catalog.conditions, conditions)
-        if flags["incapacitated"] and intent_type in {
+        detach_by_action = (
+            intent_type == "detach"
+            and str(intent.get("actor_id") or "") != str(intent.get("target_id") or "")
+        )
+        if flags["incapacitated"] and (intent_type in {
             "attack", "multiattack", "save_action", "spellcasting", "form.change", "escape",
             "stand_up", "cast_spell", "activate_item", "class_capability", "familiar_attack",
             "dash", "dodge", "disengage", "hide", "stabilize", "land_aid",
-        }:
+        } or detach_by_action):
             raise CombatIntentError("an incapacitated actor cannot take actions")
         if flags["speed_zero"] and intent_type == "move":
             raise CombatIntentError("an actor with speed zero cannot move")
@@ -837,6 +841,8 @@ class CombatValidationMixin(
 
         if intent_type == "escape":
             self._validate_escape(intent, actor, economy)
+        if intent_type == "detach":
+            self._validate_detach(combat, intent, actor, economy)
         if intent_type == "stand_up":
             self._validate_stand_up(intent, actor, economy)
         if intent_type == "superior_hunters_prey":

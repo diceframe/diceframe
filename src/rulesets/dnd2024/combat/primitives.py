@@ -563,6 +563,9 @@ INTENT_TYPES = frozenset({
     "escape",
     # 起身：花一半速度解除自己的 Prone。不是动作，所以与 escape 分开。
     "stand_up",
+    # S0-MM17：解除“附着”关系。附着者花移动自脱，或宿主/5 尺内生物花一个
+    # 动作拉开——两条成本都从附着记录里读，不靠客户端声明。
+    "detach",
 })
 # 归零前的存活决策（Relentless Rage）：伤害已被掷出并挂起，HP 尚未改变。
 # 它和其它 pending decision 一样由 resolution 结算、reducer 记账，区别只在
@@ -662,7 +665,9 @@ MAX_ATTACK_DAMAGE_PARTS = 2
 # 命中之后的附带效果。`prone` 与 `condition=prone` 表达同一件事，但 SRD 有
 # 59 处击倒，把它单列成一种 kind 才能让数据与测试都说"击倒"而不是"一个恰好
 # 叫 prone 的条件"。
-RIDER_KINDS = frozenset({"condition", "grapple", "push", "prone"})
+# S0-MM17：`attach` 是关系（附着），不是状态：记录进 `combat["attachments"]`，
+# 由每回合 tick / 攻击封锁 / detach 意图各自消费。
+RIDER_KINDS = frozenset({"condition", "grapple", "push", "prone", "attach"})
 # 条件名与 `condition` kind 的差别：`grapple` 施加的条件是固定的。
 GRAPPLE_CONDITION = "grappled"
 MAX_ATTACK_RIDERS = 3

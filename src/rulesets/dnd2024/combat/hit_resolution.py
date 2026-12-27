@@ -24,7 +24,6 @@ from .effect_items import (
     gate_of,
     normalize_effect_item,
     normalize_mastery_row,
-    normalize_rider_items,
     render_effect,
     render_effect_items,
 )
@@ -39,6 +38,7 @@ from .action_adapter import (
     roll_damage_node_with_trace,
     spell_formula_node,
 )
+from .attachments import apply_statblock_riders
 from .reaction_spells import attack_is_ranged
 from .primitives import (
     SAVAGE_ATTACKER_DECISION,
@@ -1196,15 +1196,10 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         riders = damage_event.get("statblock_riders")
         if not isinstance(riders, list) or not riders:
             return []
-        # S0-EFFECT1 P2a：唯一应用点。事件里的 `source_rider` 由生产方声明
-        # （见 `normalize_rider`），所以 `kind:"condition"+prone` 仍然写
-        # `"condition"`，与接入前逐字节相同。
-        pairs = normalize_rider_items(riders)
-        if not pairs:
-            return []
-        return self._apply_effect_items(
-            instance, combat, attacker_id, target, pairs, rng,
-            events=events, order=ORDER_RIDER,
+        # S0-EFFECT1 P2a：唯一应用点。`attach`（S0-MM17）是关系不是效果项，
+        # 由 `apply_statblock_riders` 直接发附着事件；其余 rider 仍走同一渲染器。
+        return apply_statblock_riders(
+            self, instance, combat, attacker_id, target, riders, rng, events,
         )
 
     def _apply_effect_items(
