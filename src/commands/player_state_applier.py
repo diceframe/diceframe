@@ -33,6 +33,7 @@ from src.engine.modules import progression_state
 from src.engine.state_mutation_legality import (
     parse_consumable_hp_recovery,
     parse_item_qty,
+    planned_hp_credit,
     remove_bare_inventory_qty,
 )
 from src.rulesets import resource_recovery
@@ -109,6 +110,20 @@ class PlayerStateApplier:
             cs = instance.get_character_sheet(uid)
             hp_before = int(cs.get("hp", 0) or 0)
             hp_change = pud.get("hp_change")
+            # A planner HP proposal can arrive before the narrator identifies
+            # its item. Settle this credit against actual use, including the
+            # no-stock path. Never unwind a spell or a separate settlement.
+            credit = 0
+            if (
+                planned_consume_budget is not None
+                and (pud.get("item_uses") or pud.get("use_item"))
+                and not pud.get("cast_spell")
+                and not health_runtime
+                and str(uid) not in applied_healing_consume_uids
+            ):
+                credit = planned_hp_credit(instance, str(uid), hp_before)
+                if credit:
+                    apply_hp_delta(cs, -credit, bounded=False)
             # Keep negative damage BEFORE item uses so same-round "take damage +
             # drink potion" does not clip healing against max_hp before damage lands.
             if isinstance(hp_change, (int, float)) and hp_change < 0:
@@ -120,6 +135,7 @@ class PlayerStateApplier:
             # 物品事件：固定顺序 获得 -> 装备/卸下 -> 使用；先于正向 HP 标签结算，
             # 以便拦截“道具使用失败/无库存时仍靠 HP:+N 凭空回血”的错账，并抵扣
             # 规划器已生效的药水回血。
+            before_use = int(cs.get("hp", 0) or 0)
             domains, healing_item_use_succeeded, item_use_failed = self._apply_item_events(
                 instance,
                 uid,
@@ -138,6 +154,9 @@ class PlayerStateApplier:
                     or bool(pud.get("cast_spell"))
                 )
             )
+            item_heal = max(0, int(cs.get("hp", 0) or 0) - before_use)
+            if credit > item_heal and not heal_blocked_by_rejected_consume:
+                apply_hp_delta(cs, credit - item_heal, bounded=False)
             if isinstance(hp_change, (int, float)) and hp_change > 0:
                 if heal_blocked_by_rejected_consume:
                     pud.pop("hp_change", None)
@@ -147,6 +166,8 @@ class PlayerStateApplier:
                     )
                 else:
                     effective_heal = int(hp_change)
+                    if not pud.get("cast_spell"):
+                        effective_heal = max(0, effective_heal - max(credit, item_heal))
                     if planned_heal_budget:
                         already_healed = int(planned_heal_budget.get(str(uid), 0) or 0)
                         if already_healed > 0:

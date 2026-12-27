@@ -1001,7 +1001,6 @@ class RoundProcessor:
             system_changes.append(pending_decision_notice(instance.language))
 
         public_state_before = snapshot_public_player_state(instance)
-        scene_before = str(module_hooks.narrative_view(instance).get("scene") or "")
         npcs_before = deepcopy(getattr(instance, "npcs", None) or {})
         pre_mut_state = module_hooks.read_value(instance, module_hooks.PRE_MUTATION_PUBLIC_STATE)
         if pre_mut_state:
@@ -1070,8 +1069,6 @@ class RoundProcessor:
             instance,
             data,
             public_state_before=public_state_before,
-            scene_before=scene_before,
-            npcs_before=npcs_before,
             rejected_ops=rejected_state_ops,
             allowed_player_uids=allowed_uids,
         )

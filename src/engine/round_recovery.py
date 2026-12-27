@@ -46,6 +46,10 @@ logger = logging.getLogger("trpg")
 # ---------- 历史回滚（已提交回合）---------------------------
 
 
+class MissingProgressionSnapshot(ValueError):
+    """An old round lacks the pre-reward state needed to replay it."""
+
+
 def rollback_last_round_locked(instance: GameInstance) -> int | None:
     """``rollback_last_round`` 的持锁实现（调用方必须已持有 ``_lock``）。
 
@@ -62,6 +66,16 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     round_safety.require_writable(instance)
     adventure_runtime_state.require_writable(instance)
     last = instance.log[-1]
+    snapshot = last.get("round_start_snapshot") or last.get("pre_state_snapshot", {})
+    if last.get("actions") and isinstance(snapshot, dict):
+        for uid, prior in snapshot.items():
+            if uid not in instance.players or not isinstance(prior, Mapping) or "xp" in prior:
+                continue
+            sheet = instance.get_character_sheet(uid)
+            if not sheet.get("ruleset_character") and (
+                sheet.get("xp") or (sheet.get("level") or 1) != 1
+            ):
+                raise MissingProgressionSnapshot()
     # Refuse before history or snapshots can be changed: an entry whose narrative
     # before-image this runtime cannot restore must not be half-rewound.
     rewind_narrative_preflight(instance, last)
@@ -74,7 +88,6 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     rolled_back_round = int(last.get("round", progression_state.round_value(instance)) or progression_state.round_value(instance))
     module_hooks.run(module_hooks.ROUND_REWIND_BEGIN, instance, rolled_back_round)
     reverse_round_economy(instance, rolled_back_round)
-    snapshot = last.get("round_start_snapshot") or last.get("pre_state_snapshot", {})
     if isinstance(snapshot, dict) and snapshot:
         restore_players(instance, reconcile_rollback_snapshot(instance, snapshot, rolled_back_round))
     if isinstance(last.get("pre_npcs"), dict):
@@ -205,6 +218,30 @@ def finish_judgment_locked(
         ),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    # The pre-narration snapshot already includes these effects. Retain only
+    # reconciliation fields, never free-form planner text or private reasoning.
+    fields = ("kind", "player", "item", "status", "quantity", "healed_hp",
+              "resource", "delta", "after", "code")
+    receipts = [
+        {key: row[key] for key in fields if key in row}
+        for row in (module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or [])
+        if isinstance(row, Mapping) and (
+            row.get("kind") in ("inventory_consume", "inventory_add")
+            or (row.get("kind") == "resource_delta" and row.get("resource") == "hp")
+        )
+    ]
+    if receipts:
+        # Record only touched counters, not an additional character snapshot.
+        baseline = module_hooks.read_value(instance, module_hooks.PRE_MUTATION_PUBLIC_STATE) or {}
+        for receipt in receipts:
+            actor = baseline.get(receipt.get("player"))
+            if not actor or receipt.get("status") != "applied":
+                continue
+            if receipt.get("item"):
+                receipt["qty_before"] = actor["inventory"].get(receipt["item"], 0)
+            if receipt.get("healed_hp") or receipt.get("resource") == "hp":
+                receipt["hp_before"] = actor.get("hp")
+        entry["planner_item_receipts"] = receipts
     entity_snapshot = round_safety.round_entity_snapshot(instance)
     pre_npcs_source = entity_snapshot.get("npcs")
     entry["pre_npcs"] = copy.deepcopy(

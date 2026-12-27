@@ -34,7 +34,7 @@ from src.commands.round_effects import (
     apply_puzzle_updates,
     filter_unbacked_confirmed_items,
 )
-from src.commands.state_recap import snapshot_public_player_state
+from src.commands.state_recap import build_state_change_messages, replay_state_baseline
 from src.commands.state_update_applier import StateUpdateApplier, discard_unresolved_player_damage
 from src.commands.tag_parser import parse_tag_state
 from src.commands.story_output import ensure_story_response, bound_story_response, story_limit
@@ -421,9 +421,14 @@ class SwipeGenerator:
         if economy_pending:
             system_changes.append(pending_decision_notice(instance.language))
 
-        public_state_before = snapshot_public_player_state(instance)
-        scene_before = str(module_hooks.narrative_view(instance).get("scene") or "")
-        npcs_before = deepcopy(getattr(instance, "npcs", None) or {})
+        # The detached replay has no live planner state. Only this entry's
+        # receipts describe the mutations already present in its snapshot.
+        replay_receipts = target_entry.get("planner_item_receipts") if snapshot else None
+        module_hooks.record(
+            instance, module_hooks.STATE_MUTATIONS,
+            deepcopy(replay_receipts) if isinstance(replay_receipts, list) else [],
+        )
+        public_state_before = replay_state_baseline(instance)
         queued_proposals: list[dict[str, Any]] = []
         rejected_state_ops: list[dict[str, Any]] = []
         if data.get("state_update"):
@@ -444,11 +449,8 @@ class SwipeGenerator:
             instance,
             data,
             public_state_before=public_state_before,
-            scene_before=scene_before,
-            npcs_before=npcs_before,
             rejected_ops=rejected_state_ops,
             allowed_player_uids=allowed_uids,
-            check_results=target_entry.get("check_results") or [],
             actions=target_entry.get("actions") or [],
         )
         apply_confirmed_items(instance, data)
@@ -501,7 +503,7 @@ class SwipeGenerator:
 
         await instance.finish_judgment_with_swipe(
             narration, round_num,
-            state_changes=list(system_changes),
+            state_changes=build_state_change_messages(instance, public_state_before, data) + system_changes,
             story=getattr(response, "story", None),
             adventure_completion_candidate=(
                 data.get("plot_update", {}).get("adventure_completion")

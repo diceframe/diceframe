@@ -1059,7 +1059,7 @@ def filter_unconfirmed_purchase_grants(
     def _matches(names: set[str], key: str) -> bool:
         return item_names_match(names, key)
 
-    def blocked(uid: str, item: str) -> bool:
+    def is_blocked(uid: str, item: str) -> bool:
         key = str(item or "").strip().casefold()
         if not uid or not key:
             return False
@@ -1074,6 +1074,14 @@ def filter_unconfirmed_purchase_grants(
                 free_grant_items.get(uid, set()), key,
             )
         return False
+
+    denied: set[str] = set()
+
+    def blocked(uid: str, item: str) -> bool:
+        if not is_blocked(uid, item):
+            return False
+        denied.add(item.strip().casefold())
+        return True
 
     removed = 0
     players = state_update.get("players")
@@ -1129,6 +1137,13 @@ def filter_unconfirmed_purchase_grants(
                 continue
             kept.append(entry)
         state_update["loot"] = kept
+    # Do not commit a delivery claim for a grant we just refused. Other
+    # observations (e.g. a clue read before payment) are independent.
+    if denied and isinstance(data.get("confirmed"), list):
+        data["confirmed"] = [
+            fact for fact in data["confirmed"]
+            if not any(name in str(fact).casefold() for name in denied)
+        ]
     return removed
 
 

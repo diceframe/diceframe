@@ -455,6 +455,7 @@ def apply_planned_state_mutations(
         else failed_check_player_uids(instance)
     )
 
+    ambiguous_payers: set[str] = set()
     blocked_purchases: set[tuple[str, str]] = set()
     for group in (economy_offers or (), unpriced_intents or ()):
         for item in group:
@@ -462,6 +463,8 @@ def apply_planned_state_mutations(
                 continue
             p_uid = str(item.get("payer_uid") or item.get("player") or "").strip()
             target = str(item.get("target") or "").strip().casefold()
+            if p_uid and item.get("ambiguous_target") is True:
+                ambiguous_payers.add(p_uid)
             if p_uid and target:
                 blocked_purchases.add((p_uid, target))
 
@@ -712,7 +715,7 @@ def apply_planned_state_mutations(
             qty = raw.get("quantity", 1)
             if not item_name or isinstance(qty, bool) or not isinstance(qty, int) or qty < 1 or qty > MAX_MUTATION_QTY:
                 continue
-            if _matches_purchase_blocker(uid, item_name, blocked_purchases):
+            if uid in ambiguous_payers or _matches_purchase_blocker(uid, item_name, blocked_purchases):
                 indexed_receipts.append((orig_idx, {
                     "player": uid,
                     "character_name": char_name,
@@ -845,6 +848,22 @@ def planned_item_consume_budget(instance: Any) -> dict[tuple[str, str], dict[str
         slot["remaining"] += qty
         slot["healed_hp"] += max(0, _safe_int(receipt.get("healed_hp"), 0))
     return budget
+
+
+def planned_hp_credit(instance: Any, uid: str, hp: int) -> int:
+    """Only reconcile contiguous positive HP writes ending at this exact balance."""
+    receipts = module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []
+    credit = 0
+    for row in reversed(receipts):
+        if not isinstance(row, Mapping) or row.get("player") != uid or row.get("status") != "applied":
+            continue
+        if row.get("kind") != "resource_delta" or row.get("resource") != "hp":
+            continue
+        delta = _safe_int(row.get("delta"), 0)
+        if delta <= 0 or row.get("after") != hp - credit:
+            break
+        credit += delta
+    return min(credit, max(hp, 0))
 
 
 def planned_item_heal_budget(instance: Any) -> dict[str, int]:
@@ -1056,6 +1075,7 @@ __all__ = [
     "has_rejected_unresolved_damage",
     "parse_consumable_hp_recovery",
     "parse_item_qty",
+    "planned_hp_credit",
     "planned_item_add_budget",
     "planned_item_consume_budget",
     "planned_item_heal_budget",
