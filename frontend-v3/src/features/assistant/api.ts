@@ -1,4 +1,5 @@
-import { authHeaders, buildApiUrl, invalidateApiCache } from '@/api/client'
+import { ApiError, authHeaders, buildApiUrl, invalidateApiCache } from '@/api/client'
+import { parseErrorData } from '@/api/apiError'
 
 export interface AgentChatMessage {
   role: 'user' | 'assistant'
@@ -138,6 +139,18 @@ export interface AgentStreamHandlers {
   onConfirmResult?: (result: AgentConfirmResult) => void
 }
 
+const RECOVERABLE_SESSION_ERROR_CODES = new Set([
+  'AGENT_SESSION_EXPIRED',
+  'AGENT_SESSION_OWNER_MISMATCH',
+  'AGENT_SESSION_SCOPE_MISMATCH',
+  'AGENT_TASK_CONTEXT_CHANGED',
+])
+
+export function isRecoverableAgentSessionError(err: unknown): boolean {
+  const code = String((err as { code?: unknown } | null)?.code || '').toUpperCase()
+  return RECOVERABLE_SESSION_ERROR_CODES.has(code)
+}
+
 function parseJsonObject(raw: string): Record<string, unknown> {
   try {
     const val = JSON.parse(raw) as unknown
@@ -147,13 +160,9 @@ function parseJsonObject(raw: string): Record<string, unknown> {
   }
 }
 
-async function readErrorMessage(resp: Response): Promise<string> {
-  try {
-    const data = (await resp.json()) as { error?: unknown; message?: unknown }
-    if (typeof data.error === 'string' && data.error) return data.error
-    if (typeof data.message === 'string' && data.message) return data.message
-  } catch { /* ignore */ }
-  return `HTTP ${resp.status}`
+async function readApiError(resp: Response): Promise<ApiError> {
+  const data = await resp.json().catch(() => null)
+  return parseErrorData(resp.status, data)
 }
 
 async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers): Promise<void> {
@@ -174,7 +183,11 @@ async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers)
     const payload = parseJsonObject(data)
 
     if (event === 'error') {
-      throw new Error(typeof payload.error === 'string' && payload.error ? payload.error : 'Agent request failed')
+      const code = typeof payload.error_code === 'string' && payload.error_code
+        ? payload.error_code
+        : (typeof payload.code === 'string' ? payload.code : undefined)
+      const msg = typeof payload.error === 'string' && payload.error ? payload.error : 'Agent request failed'
+      throw new ApiError(msg, 200, code)
     }
     if (event === 'confirm_result') {
       handlers.onConfirmResult?.(payload as unknown as AgentConfirmResult)
@@ -250,10 +263,7 @@ async function agentRequestJson<T>(path: string, body?: Record<string, unknown>)
   })
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>
   if (!resp.ok) {
-    throw Object.assign(new Error(typeof data.error === 'string' && data.error ? data.error : `HTTP ${resp.status}`), {
-      status: resp.status,
-      code: data.error_code,
-    })
+    throw parseErrorData(resp.status, data)
   }
   return data as T
 }
@@ -277,7 +287,7 @@ export async function streamAssistantAgent(
     signal: options?.signal,
     credentials: 'include',
   })
-  if (!resp.ok || !resp.body) throw new Error(await readErrorMessage(resp))
+  if (!resp.ok || !resp.body) throw await readApiError(resp)
   await consumeSseResponse(resp, handlers)
   invalidateApiCache()
 }
@@ -305,7 +315,7 @@ export async function streamAssistantAgentConfirm(
     signal,
     credentials: 'include',
   })
-  if (!resp.ok || !resp.body) throw new Error(await readErrorMessage(resp))
+  if (!resp.ok || !resp.body) throw await readApiError(resp)
   await consumeSseResponse(resp, handlers)
   invalidateApiCache()
 }
@@ -325,7 +335,7 @@ export async function streamAssistantAgentResume(
     signal,
     credentials: 'include',
   })
-  if (!resp.ok || !resp.body) throw new Error(await readErrorMessage(resp))
+  if (!resp.ok || !resp.body) throw await readApiError(resp)
   await consumeSseResponse(resp, handlers)
   invalidateApiCache()
 }
@@ -407,7 +417,7 @@ export async function uploadAssistantAttachment(file: File, sessionId?: string):
     credentials: 'include',
   })
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>
-  if (!resp.ok) throw new Error(typeof data.error === 'string' && data.error ? data.error : `HTTP ${resp.status}`)
+  if (!resp.ok) throw parseErrorData(resp.status, data)
   return data
 }
 
@@ -419,7 +429,7 @@ export async function speakAssistantText(text: string, language: string): Promis
     body: JSON.stringify({ text, language }),
     credentials: 'include',
   })
-  if (!resp.ok) throw new Error(await readErrorMessage(resp))
+  if (!resp.ok) throw await readApiError(resp)
   return resp.blob()
 }
 

@@ -203,21 +203,18 @@ watch(() => installTasks.completionTick, () => { if (!installTasks.hasRunning(['
 
     <div v-if="modelInfo && !modelInfo.runtime_available" class="rounded-lg border border-[var(--warning)]/35 bg-[var(--warning-soft)]/50 p-3 space-y-2 text-xs">
       <p class="text-[var(--text-secondary)]">
-        {{ modelInfo.runtime_error || (modelInfo.runtime_installable === false ? modelInfo.runtime_detail : t('ttsLocalRuntimeHint')) }}
+        {{ modelInfo.runtime_error || modelInfo.runtime_detail || t('ttsLocalRuntimeHint') }}
       </p>
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-if="modelInfo.runtime_installable !== false" class="flex flex-wrap items-center gap-2">
         <DfButton
           size="xs"
           variant="primary"
           :loading="runtimeInstalling"
-          :disabled="anyBusy || modelInfo.runtime_installable === false"
+          :disabled="anyBusy"
           @click="runOp('runtime')"
         >
           {{ t('ttsLocalRuntimeInstall') }}
         </DfButton>
-        <code v-if="modelInfo.runtime_install_hint" class="text-[11px] font-mono text-[var(--text-muted)]">
-          {{ modelInfo.runtime_install_hint }}
-        </code>
       </div>
     </div>
 
