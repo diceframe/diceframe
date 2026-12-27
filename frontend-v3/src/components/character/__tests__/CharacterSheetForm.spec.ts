@@ -350,4 +350,20 @@ describe('CharacterSheetForm — RT creation consumption', () => {
     // values = the governing characteristics (all 30 in the fixture)
     expect(draft.skills.every(s => s.value === 30)).toBe(true)
   })
+
+  it('a class the trace no longer reaches is cleared (GM variants off)', async () => {
+    const w = mountForm({ originPath: ORIGIN })
+    await w.find('select').setValue('Arch-militant')
+    // Pride is motivation tile 4 → career tiles 3–5 (Explorator/Missionary/Seneschal)
+    await selectWithOption(w, 'Pride')!.setValue('Pride')
+    expect(lastDraft(w).class).toBe('')
+  })
+
+  it('GM variants lift the career constraint — an off-trace class survives', async () => {
+    const w = mountForm({ originPath: ORIGIN })
+    await w.find('select').setValue('Arch-militant')
+    await w.find('[role="switch"]').trigger('click')
+    await selectWithOption(w, 'Pride')!.setValue('Pride')
+    expect(lastDraft(w).class).toBe('Arch-militant')
+  })
 })

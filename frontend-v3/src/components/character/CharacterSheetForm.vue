@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, Dices, Info, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -111,6 +111,14 @@ const adjacentCareers = computed(() => {
   const o = draft.value.origin as Record<string, unknown> | undefined
   const ac = o?.adjacent_careers
   return Array.isArray(ac) ? ac.map(String) : []
+})
+
+// The trace is the source of truth: a selected class the Motivation tile no
+// longer reaches is cleared (GM variants publish [] → no constraint, nothing clears).
+watch(adjacentCareers, (next) => {
+  if (next.length > 0 && draft.value.class && !next.includes(draft.value.class)) {
+    draft.value.class = ''
+  }
 })
 
 function rerollAttribute(key: string) {

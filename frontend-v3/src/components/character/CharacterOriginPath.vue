@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Dices } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
@@ -102,11 +102,15 @@ const traceComplete = computed(() =>
 
 // The Career row (chart row 6) constrained to tiles adjacent to the Motivation
 // pick — published on draft.origin so the form's class picker can disable the rest.
+// GM variants lift the constraint entirely: [] publishes "any career allowed".
 const adjacentCareers = computed(() => {
   const order = (originChart.value.career_row_order ?? []) as string[]
-  if (motivIdx.value === null) return []
+  if (motivIdx.value === null || gmVariants.value) return []
   return order.filter((_, i) => Math.abs(i - motivIdx.value!) <= 1)
 })
+
+// Toggling GM variants changes the published career constraint — re-publish.
+watch(gmVariants, () => publishOrigin())
 
 // Choice picks recorded by CharacterOriginChoices (labels + mechanical deltas);
 // recomputeAppliedMods applies the deltas, publishOrigin carries them.
