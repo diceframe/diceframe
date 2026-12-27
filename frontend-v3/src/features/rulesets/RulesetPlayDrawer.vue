@@ -211,11 +211,17 @@ async function resolveCombatDecision(dec: RulesetPendingDecision, option: string
       option,
       ...extra,
     })
+    if (res?.ok === false) {
+      toast.error(String(res.error || t('requestFailed')))
+      await loadAll()
+      return
+    }
     gameplayRes.value = res
     emit('gameplay-updated', gameplayPayload())
     emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))
+    await loadAll()
   } finally {
     busy.value = false
   }
@@ -269,6 +275,7 @@ watch(() => props.open, (isOpen) => {
         :game-key="gameKey"
         :scene="openScene"
         :is-gm="effectiveIsGm"
+        :locations="mapSummary?.locations || []"
         :players="players"
         :run-id="runId"
         :state-version="stateVersion"
@@ -370,6 +377,7 @@ watch(() => props.open, (isOpen) => {
         :rule-id="ruleId"
         :players="players"
         :active-user-id="activeUserId"
+        :is-gm="effectiveIsGm"
         @refresh="loadAll(); emit('refresh')"
       />
     </div>

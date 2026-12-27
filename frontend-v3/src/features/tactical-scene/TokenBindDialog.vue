@@ -82,6 +82,11 @@ async function loadTargets() {
     for (const p of chars.players || []) {
       if (p?.user_id) add('player', p.user_id, p.character_name || p.user_id)
     }
+    for (const comp of chars.companions || []) {
+      const id = String(comp?.id || comp?.name || '')
+      const name = String(comp?.name || id)
+      if (id) add('companion', id, name)
+    }
     for (const npc of chars.npcs || []) {
       const id = String(npc.id || npc.npc_id || npc.name || '')
       const name = String(npc.name || id)
@@ -142,7 +147,10 @@ async function writeBinding(actorRef: Record<string, unknown> | null) {
     emit('bound', res.revision)
     emit('close')
   } catch (cause) {
-    if (cause instanceof ApiError && cause.code === 'tactical_scene_stale_revision') {
+    if (
+      cause instanceof ApiError
+      && (cause.code === 'tactical_scene_stale_revision' || cause.code === 'tactical_scene_invalid_payload')
+    ) {
       conflict.value = true
     }
     saveError.value = errorMessage(cause)
@@ -200,9 +208,9 @@ watch(
         </DfButton>
       </div>
 
-      <div v-if="conflict" class="flex items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
-        <span>{{ t('tacticalImportStaleHint') }}</span>
-        <DfButton size="xs" variant="outline" @click="reloadToken">{{ t('retry') }}</DfButton>
+      <div v-if="conflict" data-testid="token-bind-reload-banner" class="flex items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
+        <span>{{ saveError || t('tacticalImportStaleHint') }}</span>
+        <DfButton size="xs" variant="outline" data-testid="token-bind-reload-btn" @click="reloadToken">{{ t('retry') }}</DfButton>
       </div>
       <p v-else-if="saveError" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-[var(--danger)]">{{ saveError }}</p>
 

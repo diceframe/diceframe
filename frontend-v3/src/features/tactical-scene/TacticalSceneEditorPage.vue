@@ -83,6 +83,8 @@ const importInitialMode = ref<'portable' | 'foundry'>('portable')
 const LAYERS = ['background', 'grid', 'tiles', 'drawings', 'walls', 'doors', 'lights', 'tokens', 'notes'] as const
 
 const gameOptions = computed(() => buildGameOptions(games.value))
+const selectedGame = computed(() => games.value.find(g => g.game_key === gameKey.value) || null)
+const activeUserId = computed(() => String(selectedGame.value?.gm_uid || ''))
 
 const rawScene = computed(() => (activeScene.value || {}) as unknown as Record<string, unknown>)
 
@@ -211,6 +213,8 @@ onMounted(() => void loadGamesAndScenes())
           :creating="busy"
           :can-undo="canUndo"
           :can-redo="canRedo"
+          is-gm
+          :active-user-id="activeUserId"
           managed-by-parent
           @quick-battle="createQuickBattle"
           @select-scene="selectScene"

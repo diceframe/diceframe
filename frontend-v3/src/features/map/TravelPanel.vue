@@ -2,22 +2,36 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ArrowRight, Check, Compass, Footprints, Navigation, Route, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import { ApiError, errorMessage } from '@/api/client'
+import { gamesApi } from '@/api/modules/games'
 import { mapApi } from '@/api/modules/map'
 import type { MapLocation, TravelDestination, TravelOptions } from './types'
 import { travelRefreshSeq } from './travelRefresh'
 import { useAppLocale } from '@/lib/i18n'
 
+interface TravelSeatSummary {
+  user_id: string
+  character_name?: string
+  name?: string
+}
+
 const props = withDefaults(defineProps<{
   gameKey: string
   isGm?: boolean
+  readonly?: boolean
   locations?: MapLocation[]
+  players?: TravelSeatSummary[]
+  activeUserId?: string
   currentLocationId?: string
   selectedRef?: string
   hideWhenUnavailable?: boolean
 }>(), {
   isGm: false,
+  readonly: false,
   locations: () => [],
+  players: undefined,
+  activeUserId: '',
   currentLocationId: '',
   selectedRef: '',
   hideWhenUnavailable: false,
@@ -37,6 +51,27 @@ const failure = ref('')
 const destination = ref('')
 const transport = ref('foot')
 const pace = ref('normal')
+const fetchedPlayers = ref<TravelSeatSummary[]>([])
+const selectedActorUid = ref('')
+
+const effectivePlayers = computed<TravelSeatSummary[]>(() => (
+  props.players !== undefined ? props.players : fetchedPlayers.value
+))
+const playerNames = computed(() => {
+  const map = new Map<string, string>()
+  for (const p of effectivePlayers.value) {
+    const uid = String(p.user_id || '').trim()
+    if (!uid) continue
+    const label = String(p.character_name || p.name || uid).trim() || uid
+    map.set(uid, label)
+    map.set(`player:${uid}`, label)
+  }
+  return map
+})
+const actorSelectOptions = computed(() => effectivePlayers.value.map(p => ({
+  value: p.user_id,
+  label: String(p.character_name || p.name || p.user_id),
+})))
 
 const names = computed(() => new Map(
   props.locations.map(item => [String(item.id ?? item.name ?? ''), item.name]),
@@ -49,12 +84,17 @@ const transports = computed(() => options.value?.transports?.length ? options.va
 const paces = computed(() => options.value?.paces?.length ? options.value.paces : ['normal'])
 
 const halted = computed(() => options.value?.code === 'journey_halted')
-const visible = computed(() => !halted.value && (!props.hideWhenUnavailable || Boolean(options.value?.ok) || Boolean(failure.value)))
+const visible = computed(() => !halted.value && (
+  !props.hideWhenUnavailable
+  || Boolean(options.value?.ok)
+  || Boolean(pending.value)
+  || Boolean(failure.value)
+))
 const canSubmit = computed(() => Boolean(
-  props.gameKey && selected.value && destination.value && !loading.value && !busy.value,
+  props.gameKey && !props.readonly && selected.value && destination.value && !loading.value && !busy.value,
 ))
 const canDecide = computed(() => Boolean(
-  props.gameKey && pending.value && !loading.value && !busy.value,
+  props.gameKey && !props.readonly && pending.value && !loading.value && !busy.value,
 ))
 const TRAVEL_STATE_CONFLICT_CODES = new Set([
   'TRAVEL_REQUEST_PENDING', 'NO_TRAVEL_REQUEST', 'STALE_TRAVEL_REQUEST',
@@ -66,6 +106,43 @@ function isStateConflict(cause: unknown): boolean {
 
 function placeName(reference: string): string {
   return names.value.get(reference) || reference
+}
+
+function actorName(reference: string): string {
+  const raw = String(reference || '').trim()
+  if (!raw) return ''
+  return playerNames.value.get(raw) || playerNames.value.get(raw.replace(/^player:/, '')) || raw.replace(/^player:/, '')
+}
+
+function syncSelectedActor() {
+  const list = effectivePlayers.value
+  if (!list.length) {
+    selectedActorUid.value = props.activeUserId || ''
+    return
+  }
+  if (selectedActorUid.value && list.some(p => p.user_id === selectedActorUid.value)) return
+  if (props.activeUserId && list.some(p => p.user_id === props.activeUserId)) {
+    selectedActorUid.value = props.activeUserId
+    return
+  }
+  selectedActorUid.value = list[0]?.user_id || ''
+}
+
+async function loadPlayersIfNeeded() {
+  if (props.players !== undefined || !props.gameKey) return
+  const requestGame = props.gameKey
+  try {
+    const res = await gamesApi.characters(requestGame)
+    if (props.gameKey !== requestGame) return
+    fetchedPlayers.value = (res?.players || []).map(p => ({
+      user_id: String(p.user_id || ''),
+      character_name: typeof p.character_name === 'string' ? p.character_name : undefined,
+      name: typeof p.name === 'string' ? p.name : undefined,
+    })).filter(p => p.user_id)
+    syncSelectedActor()
+  } catch {
+    if (props.gameKey === requestGame) fetchedPlayers.value = []
+  }
 }
 
 function transportLabel(value: string): string {
@@ -153,15 +230,18 @@ async function resyncAfterConflict(gameKey: string, message: string) {
 
 async function submitRequest() {
   const gameKey = props.gameKey
-  if (!gameKey || !destination.value || busy.value || loading.value) return
+  if (!gameKey || props.readonly || !destination.value || busy.value || loading.value) return
   busy.value = true
   failure.value = ''
   try {
+    const actorUid = props.isGm ? (selectedActorUid.value || props.activeUserId || effectivePlayers.value[0]?.user_id || '') : ''
+    const actorId = actorUid ? (actorUid.startsWith('player:') ? actorUid : `player:${actorUid}`) : undefined
     const res = await mapApi.requestTravel(gameKey, {
       destination: destination.value,
       transport: transport.value,
       pace: pace.value,
       operation_id: `${gameKey}:${destination.value}:${transport.value}:${pace.value}`,
+      ...(actorId ? { actor_id: actorId } : {}),
     })
     if (props.gameKey !== gameKey) return
     if (!res.ok) {
@@ -238,11 +318,18 @@ watch(() => props.gameKey, (next, prev) => {
   destination.value = ''
   failure.value = ''
   loading.value = false
+  fetchedPlayers.value = []
+  selectedActorUid.value = ''
+  void loadPlayersIfNeeded()
   void refresh()
 })
+watch(() => [props.players, props.activeUserId] as const, () => { syncSelectedActor() }, { immediate: true, deep: true })
 watch(() => props.currentLocationId, () => { void refresh() })
 watch(travelRefreshSeq, () => { void refresh() })
-onMounted(() => { void refresh() })
+onMounted(() => {
+  void loadPlayersIfNeeded()
+  void refresh()
+})
 </script>
 
 <template>
@@ -258,24 +345,36 @@ onMounted(() => { void refresh() })
     </header>
 
     <p v-if="loading && !options && !failure" class="text-[var(--text-muted)]">{{ t('loading') }}</p>
-    <p v-else-if="options && !options.ok && !failure" class="text-[var(--text-muted)]">{{ t('travelNoMap') }}</p>
+    <p v-else-if="options && !options.ok && !pending && !failure" class="text-[var(--text-muted)]">{{ t('travelNoMap') }}</p>
 
-    <template v-else-if="options?.ok">
+    <template v-if="options?.ok">
+      <!-- GM Traveling Seat Picker -->
+      <label v-if="isGm && actorSelectOptions.length > 1" class="block space-y-1">
+        <span class="text-[10.5px] text-[var(--text-muted)]">{{ t('travelActorLabel') }}</span>
+        <DfSelect
+          v-model="selectedActorUid"
+          size="xs"
+          :options="actorSelectOptions"
+          :aria-label="t('travelActorLabel')"
+          data-testid="travel-actor-select"
+        />
+      </label>
+
       <!-- Transport Mode & Pace -->
       <div v-if="rows.length" class="grid grid-cols-2 gap-2">
         <label class="space-y-1">
           <span class="text-[10.5px] text-[var(--text-muted)] inline-flex items-center gap-1">
             <Footprints class="h-3 w-3" />{{ t('travelTransport') }}
           </span>
-          <select v-model="transport" class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
+          <DfSelect v-model="transport" size="xs" :aria-label="t('travelTransport')">
             <option v-for="item in transports" :key="item" :value="item">{{ transportLabel(item) }}</option>
-          </select>
+          </DfSelect>
         </label>
         <label class="space-y-1">
           <span class="text-[10.5px] text-[var(--text-muted)]">{{ t('travelPace') }}</span>
-          <select v-model="pace" class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
+          <DfSelect v-model="pace" size="xs" :aria-label="t('travelPace')">
             <option v-for="item in paces" :key="item" :value="item">{{ paceLabel(item) }}</option>
-          </select>
+          </DfSelect>
         </label>
       </div>
 
@@ -320,43 +419,44 @@ onMounted(() => { void refresh() })
       <p v-if="options.unreachable?.length" class="text-[11px] text-[var(--text-muted)]">
         {{ t('travelUnreachable', { places: options.unreachable.map(placeName).join(' · ') }) }}
       </p>
-
-      <!-- Pending Travel Approval Banner -->
-      <div v-if="pending" class="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-3 space-y-2">
-        <p class="text-[var(--text-primary)] font-medium">
-          {{ t('travelPending', { name: placeName(pending.requested_by), destination: placeName(pending.destination) }) }}
-        </p>
-        <p class="text-[11px] text-[var(--text-secondary)]">
-          {{ transportLabel(pending.transport) }} · {{ paceLabel(pending.pace) }}
-          <template v-if="pending.preview"> · {{ costLabel(pending.preview) }}</template>
-        </p>
-        <div v-if="isGm" class="flex items-center gap-2">
-          <DfButton size="xs" variant="primary" :loading="busy" :disabled="!canDecide" @click="decidePending(true)">
-            <Check class="h-3.5 w-3.5" /><span>{{ t('travelApprove') }}</span>
-          </DfButton>
-          <DfButton size="xs" variant="outline" :disabled="!canDecide" @click="decidePending(false)">
-            <X class="h-3.5 w-3.5" /><span>{{ t('travelReject') }}</span>
-          </DfButton>
-        </div>
-      </div>
-
-      <p v-else-if="rejection" class="rounded-lg bg-[var(--bg-surface-1)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)]">
-        {{ t('travelRejected', { reason: rejection.reason || '—' }) }}
-      </p>
-
-      <DfButton
-        v-if="selected && !pending"
-        size="xs"
-        variant="primary"
-        class="w-full"
-        :loading="busy"
-        :disabled="!canSubmit"
-        @click="submitRequest"
-      >
-        <Navigation class="h-3.5 w-3.5" />
-        <span>{{ isGm ? t('travelGo') : t('travelAsk') }}</span>
-      </DfButton>
     </template>
+
+    <!-- Pending Travel Approval Banner (visible even when GM has no seat on the map) -->
+    <div v-if="pending" data-testid="travel-pending-banner" class="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-3 space-y-2">
+      <p class="text-[var(--text-primary)] font-medium">
+        {{ t('travelPending', { name: actorName(pending.requested_by), destination: placeName(pending.destination) }) }}
+      </p>
+      <p class="text-[11px] text-[var(--text-secondary)]">
+        {{ transportLabel(pending.transport) }} · {{ paceLabel(pending.pace) }}
+        <template v-if="pending.preview"> · {{ costLabel(pending.preview) }}</template>
+      </p>
+      <div v-if="isGm" class="flex items-center gap-2">
+        <DfButton size="xs" variant="primary" data-testid="travel-approve-btn" :loading="busy" :disabled="!canDecide" @click="decidePending(true)">
+          <Check class="h-3.5 w-3.5" /><span>{{ t('travelApprove') }}</span>
+        </DfButton>
+        <DfButton size="xs" variant="outline" data-testid="travel-reject-btn" :disabled="!canDecide" @click="decidePending(false)">
+          <X class="h-3.5 w-3.5" /><span>{{ t('travelReject') }}</span>
+        </DfButton>
+      </div>
+    </div>
+
+    <p v-else-if="rejection" class="rounded-lg bg-[var(--bg-surface-1)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)]">
+      {{ t('travelRejected', { reason: rejection.reason || '—' }) }}
+    </p>
+
+    <DfButton
+      v-if="options?.ok && selected && !pending"
+      size="xs"
+      variant="primary"
+      class="w-full"
+      data-testid="travel-submit-btn"
+      :loading="busy"
+      :disabled="!canSubmit"
+      @click="submitRequest"
+    >
+      <Navigation class="h-3.5 w-3.5" />
+      <span>{{ isGm ? t('travelGo') : t('travelAsk') }}</span>
+    </DfButton>
 
     <div
       v-if="failure"
