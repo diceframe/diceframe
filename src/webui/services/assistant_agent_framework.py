@@ -612,7 +612,10 @@ class DiceFrameModel(Model):
                  fold_client: Any = None,
                  on_omitted_ranges: Callable[[set[tuple]], None] | None = None,
                  drain_steering: Callable[[], list[str]] | None = None,
-                 stream_state: dict[str, Any] | None = None):
+                 stream_state: dict[str, Any] | None = None,
+                 initial_used_tokens: int = 0,
+                 initial_folded_history: str = "",
+                 initial_applied_steering: list[str] | None = None):
         super().__init__()
         self.task_checkpoint: dict | None = None
         self.client = client
@@ -628,11 +631,11 @@ class DiceFrameModel(Model):
         self.drain_steering = drain_steering
         self.stream_state = stream_state if stream_state is not None else {}
         # Only reported usage counts. Missing usage isn't a zero-cost guarantee.
-        self.task_used = 0
+        self.task_used = max(0, int(initial_used_tokens or 0))
         # 折叠出来的滚动摘要：被淘汰的对话以叙述形式继续随 payload 带下去。
-        self.folded_history = ''
+        self.folded_history = str(initial_folded_history or "")
         self._requests_since_fold = FOLD_MIN_INTERVAL
-        self._applied_steering: list[str] = []
+        self._applied_steering: list[str] = list(initial_applied_steering or ())
 
     @property
     def model_name(self) -> str:
@@ -877,12 +880,20 @@ async def execute_agent(client, tools, instructions: str, payload: dict, emit: C
                         fold_client: Any = None,
                         on_omitted_ranges: Callable[[set[tuple]], None] | None = None,
                         drain_steering: Callable[[], list[str]] | None = None,
-                        stream_state: dict[str, Any] | None = None):
+                        stream_state: dict[str, Any] | None = None,
+                        message_history_json: str | None = None,
+                        capture_state: dict[str, Any] | None = None,
+                        initial_used_tokens: int = 0,
+                        initial_folded_history: str = "",
+                        initial_applied_steering: list[str] | None = None):
     model = DiceFrameModel(client, emit, language, max_tokens, max_steps, task_max_tokens,
                            tool_domains=tool_domains, fold_client=fold_client,
                            on_omitted_ranges=on_omitted_ranges,
                            drain_steering=drain_steering,
-                           stream_state=stream_state)
+                           stream_state=stream_state,
+                           initial_used_tokens=initial_used_tokens,
+                           initial_folded_history=initial_folded_history,
+                           initial_applied_steering=initial_applied_steering)
     payload = dict(payload)
     model.task_checkpoint = payload.pop("task_checkpoint", None)
     agent = Agent(model,
@@ -901,8 +912,29 @@ async def execute_agent(client, tools, instructions: str, payload: dict, emit: C
     # validation retries are never reset mid-task.
     usage_context = usage_run_id.set(run_id or uuid.uuid4().hex)
     try:
-        result = await agent.run(json.dumps(payload, ensure_ascii=False),
-            usage_limits=UsageLimits(request_limit=max_steps, tool_calls_limit=max_steps), infer_name=False)
+        if message_history_json:
+            restored_history = list(ModelMessagesTypeAdapter.validate_json(message_history_json))
+            result = await agent.run(
+                message_history=restored_history,
+                usage_limits=UsageLimits(request_limit=max_steps, tool_calls_limit=max_steps),
+                infer_name=False,
+            )
+        else:
+            result = await agent.run(
+                json.dumps(payload, ensure_ascii=False),
+                usage_limits=UsageLimits(request_limit=max_steps, tool_calls_limit=max_steps),
+                infer_name=False,
+            )
+        if capture_state is not None:
+            run_usage = result.usage
+            capture_state.update(
+                messages_json=ModelMessagesTypeAdapter.dump_json(result.all_messages()).decode("utf-8"),
+                folded_history=model.folded_history,
+                applied_steering=list(model._applied_steering),
+                used_tokens=model.task_used,
+                requests_used=int(getattr(run_usage, "requests", 0) or 0),
+                tool_calls_used=int(getattr(run_usage, "tool_calls", 0) or 0),
+            )
         return result.output
     except UnexpectedModelBehavior as exc:
         raise AgentModelResponseInvalid(language) from exc

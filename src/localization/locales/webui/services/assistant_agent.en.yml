@@ -7,3 +7,5 @@
   execution_failed: "%{tool} did not complete. %{reason}"
   check_details: "Open the step details and verify the result before continuing."
   batch_approval_label: "Apply %{count} batched changes"
+  budget_tokens_reached: "Task token budget exhausted (%{used}/%{budget}); adjust it in Settings → Gameplay & Assistant. Results are retained; select Continue task to proceed."
+  budget_steps_reached: "This run reached its tool iteration limit. Results are retained; select Continue task to proceed."

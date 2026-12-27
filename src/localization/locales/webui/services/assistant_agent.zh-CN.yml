@@ -7,3 +7,5 @@
   execution_failed: "%{tool} 未完成。%{reason}"
   check_details: "请展开该步骤查看详情，核对后再继续。"
   batch_approval_label: "批量应用 %{count} 项变更"
+  budget_tokens_reached: "本轮任务 token 预算已用完（已用 %{used}/%{budget}）；可以在设置 → 游玩默认与助手 调整单次任务预算。已有结果已保留；点击「继续任务」可继续。"
+  budget_steps_reached: "本轮已达到工具往返上限。已有结果已保留；点击「继续任务」可继续。"
