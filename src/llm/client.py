@@ -13,6 +13,13 @@ from typing import Any
 
 import aiohttp
 
+from src.llm.error_summary import (
+    LLMRequestError,
+    LLMToolCallError,
+    build_llm_request_error,
+    record_tool_failure_diag,
+    should_skip_tool_json_fallback,
+)
 from src.llm.generation_options import apply_anthropic_options, validate_generation_options
 from src.llm.openai_responses import (
     OpenAIResponsesTransport, ResponsesIncompleteError, ResponsesStreamInterruptedError, responses_url,
@@ -153,13 +160,7 @@ class LLMToolResponse:
     usage: dict[str, Any] | None = None
 
 
-class LLMToolCallError(RuntimeError):
-    """Provider failure with HTTP facts preserved for application feedback."""
-
-    def __init__(self, message: str, status_codes: frozenset[int], *, usage: dict[str, Any] | None = None):
-        super().__init__(message)
-        self.status_codes = status_codes
-        self.usage = usage
+# LLMToolCallError is defined in src.llm.error_summary and re-exported here.
 
 
 class LLMClient:
@@ -310,14 +311,10 @@ class LLMClient:
         ]
         errors: list[str] = []
         status_codes: set[int] = set()
+        diag: dict[str, Any] = {}
 
-        def record_failure(exc: Exception) -> str:
-            # Provider errors may echo submitted headers, prompt text or tool
-            # arguments. Keep raw details only for internal negotiation.
-            reason = type(exc).__name__
-            if isinstance(exc, aiohttp.ClientResponseError):
-                status_codes.add(exc.status)
-                reason = f'HTTP {exc.status}'
+        def record_failure(exc: Exception, provider: ProviderConfig | None = None) -> str:
+            reason = record_tool_failure_diag(diag, status_codes, exc, provider, self.request_timeout_seconds)
             errors.append(f'{ledger.provider} ({ledger.stage}): {reason}')
             return reason
 
@@ -330,6 +327,7 @@ class LLMClient:
             # reasoning 占满（实测 4095/4096），一次逻辑步骤能因此烧掉三次请求。
             # 阶梯本身已由 length_retry_budgets 限定上限，无需额外计数。
             proven_truncated = 0
+            last_native_exc: Exception | None = None
             forced = force_tool_choice and provider.provider_name not in self._native_tool_unsupported
             if not force_tool_choice or forced or provider.provider_name in self._native_tool_auto:
                 reason = 'unknown'
@@ -353,7 +351,8 @@ class LLMClient:
                         return native_result
                     except OutputTruncatedError as exc:
                         proven_truncated = index + 1
-                        reason = record_failure(exc)
+                        last_native_exc = exc
+                        reason = record_failure(exc, provider)
                         if index + 1 < len(budgets):
                             logger.warning(
                                 _TRUNCATION_RETRY_LOG,
@@ -363,7 +362,8 @@ class LLMClient:
                             continue
                         break
                     except Exception as exc:
-                        reason = record_failure(exc)
+                        last_native_exc = exc
+                        reason = record_failure(exc, provider)
                         if forced and "does not support this tool_choice" in str(exc):
                             self._native_tool_unsupported.add(provider.provider_name)
                             ledger.stage = 'native_auto'
@@ -386,10 +386,18 @@ class LLMClient:
                                 return result
                             except OutputTruncatedError as auto_exc:
                                 proven_truncated = index + 1
-                                reason = record_failure(auto_exc)
+                                last_native_exc = auto_exc
+                                reason = record_failure(auto_exc, provider)
                             except Exception as auto_exc:
-                                reason = record_failure(auto_exc)
+                                last_native_exc = auto_exc
+                                reason = record_failure(auto_exc, provider)
                         break
+                if should_skip_tool_json_fallback(last_native_exc):
+                    logger.warning(
+                        "Skipping JSON tool fallback after upstream/transport error (%s): %s",
+                        provider.provider_name, reason,
+                    )
+                    continue
                 logger.warning("模型原生工具调用失败，尝试 JSON 回退 (%s): %s", provider.provider_name, reason)
             try:
                 tool_names = [
@@ -449,9 +457,13 @@ class LLMClient:
                     native_tools=False,
                 )
             except Exception as exc:
-                reason = record_failure(exc)
+                reason = record_failure(exc, provider)
                 logger.warning("模型 JSON 工具回退失败 (%s): %s", provider.provider_name, reason)
-        raise LLMToolCallError("所有模型工具调用均失败: " + "; ".join(errors), frozenset(status_codes))
+        raise LLMToolCallError(
+            "所有模型工具调用均失败: " + "; ".join(errors),
+            frozenset(status_codes),
+            **diag,
+        )
 
     async def _call_tools_one(
         self,
@@ -776,12 +788,15 @@ class LLMClient:
         ]
 
         last_error = None
+        last_provider: ProviderConfig | None = None
+        status_codes: set[int] = set()
         last_backoff = BASE_DELAY
         retry_budgets = length_retry_budgets(max_tokens)
         current_max_tokens = retry_budgets[0]
         discarded_tokens = 0
         for attempt_num in range(1, MAX_RETRIES + 1):
             for provider in ordered:
+                last_provider = provider
                 try:
                     response = await self._call_one(
                         provider, system_prompt, user_message,
@@ -802,6 +817,7 @@ class LLMClient:
                 except aiohttp.ClientResponseError as exc:
                     last_error = exc
                     status = exc.status
+                    status_codes.add(status)
                     if status in _RETRYABLE_STATUSES:
                         last_backoff = _RETRY_BACKOFF.get(status, BASE_DELAY) * attempt_num
                         logger.warning(
@@ -843,7 +859,9 @@ class LLMClient:
                 else:
                     await asyncio.sleep(last_backoff)
 
-        raise RuntimeError(f"所有模型供应商均调用失败: {last_error}") from last_error
+        raise build_llm_request_error(
+            f"所有模型供应商均调用失败: {last_error}", last_provider, last_error, status_codes, self.request_timeout_seconds,
+        ) from last_error
 
     async def call_stream(
         self,
@@ -874,9 +892,12 @@ class LLMClient:
         ]
 
         last_error = None
+        last_provider: ProviderConfig | None = None
+        status_codes: set[int] = set()
         last_backoff = BASE_DELAY
         for attempt_num in range(1, MAX_RETRIES + 1):
             for provider in ordered:
+                last_provider = provider
                 try:
                     content, total_tokens, _finish_reason = await self._stream_one(
                         provider, system_prompt, user_message,
@@ -891,6 +912,7 @@ class LLMClient:
                 except aiohttp.ClientResponseError as exc:
                     last_error = exc
                     status = exc.status
+                    status_codes.add(status)
                     if status in _RETRYABLE_STATUSES:
                         last_backoff = _RETRY_BACKOFF.get(status, BASE_DELAY) * attempt_num
                         logger.warning(
@@ -920,7 +942,9 @@ class LLMClient:
             if attempt_num < MAX_RETRIES:
                 await asyncio.sleep(last_backoff)
 
-        raise RuntimeError(f"所有模型供应商均流式调用失败: {last_error}") from last_error
+        raise build_llm_request_error(
+            f"所有模型供应商均流式调用失败: {last_error}", last_provider, last_error, status_codes, self.request_timeout_seconds,
+        ) from last_error
 
     async def _call_one(
         self,

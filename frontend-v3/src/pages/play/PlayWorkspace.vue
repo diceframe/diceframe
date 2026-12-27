@@ -12,6 +12,7 @@ import type { CurrencySystem } from '@/lib/currency'
 import { rollRoundChecks } from '@/features/play/dice/rollRoundChecks'
 import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
+import PlayRoundFailureBanner from './PlayRoundFailureBanner.vue'
 import PlaySidebar from './PlaySidebar.vue'
 import TacticalBoardPanel from './TacticalBoardPanel.vue'
 import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
@@ -443,6 +444,15 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         :gameplay="rulesetGameplay" :active-user-id="activeUserId" :split-active="combatSplitActive" :is-gm="isGm" :busy="rulesetBusy"
         @open-combat="emit('open-combat')" @toggle-split="toggleCombatSplit"
         @open-fullscreen="boardOpen = false; openCombatFullscreen()" @end-combat="handleEndCombat"
+      />
+      <PlayRoundFailureBanner
+        :game-key="gameKey"
+        :failure="game?.last_round_failure"
+        :is-gm="isGm"
+        :readonly="viewerReadonly"
+        :submitting="submitting"
+        :has-submitted-actions="Boolean(game?.multiplayer?.submitted_actions?.length && !(game?.multiplayer?.waiting_players?.length))"
+        @retry-advance="clearLiveNarration(); void runGmAction(() => gamesApi.advance(gameKey))"
       />
       <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="authenticatedActorId || activeUserId" :is-gm="isGm" :readonly="viewerReadonly" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
 

@@ -25,6 +25,7 @@ from typing import Any
 
 from src.commands.check_planner import plan_round_checks
 from src.commands.round_actions import build_dice_constraint_block, collect_actions_text
+from src.commands.round_failure import classify_round_failure
 from src.engine import module_hooks, progression
 from src.engine.economy import (
     economy_changes_are_resolutions_only,
@@ -89,6 +90,35 @@ class InvalidCheckPlan(CheckPreparationError):
         # Safe, bounded diagnostics (check index / field / reason) for logs and
         # the owner's error response; never the prompt, raw model text, or plot.
         self.details = tuple(str(item) for item in details if str(item).strip())
+
+
+class CheckModelCallFailed(CheckPreparationError):
+    """A configured dedicated check model failed at the provider/relay boundary."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        failure_reason: str = "",
+        status_codes: frozenset[int] = frozenset(),
+        provider_name: str = "",
+        model_name: str = "",
+        upstream_error: str = "",
+        timeout_seconds: float | None = None,
+        error_type: str = "",
+        http_status: int | None = None,
+        rolled_back: bool | None = None,
+        rollback_failed: bool = False,
+    ) -> None:
+        super().__init__(message, rolled_back=rolled_back, rollback_failed=rollback_failed)
+        self.failure_reason = str(failure_reason or "").strip()
+        self.status_codes = frozenset(status_codes)
+        self.provider_name = str(provider_name or "").strip()
+        self.model_name = str(model_name or "").strip()
+        self.upstream_error = str(upstream_error or "").strip()
+        self.timeout_seconds = timeout_seconds
+        self.error_type = str(error_type or "").strip()
+        self.http_status = int(http_status) if http_status else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -506,8 +536,16 @@ async def _prepare_round_checks_ai(
                 instance.game_key,
                 exc_info=True,
             )
-            raise CheckModelNotConfigured(
-                "独立检定模型调用失败，请检查服务商和模型配置，或关闭独立检定模型",
+            raise CheckModelCallFailed(
+                str(exc) or "dedicated check model call failed",
+                failure_reason=classify_round_failure(exc),
+                status_codes=exc.status_codes,
+                provider_name=getattr(exc, "provider_name", ""),
+                model_name=getattr(exc, "model_name", ""),
+                upstream_error=getattr(exc, "upstream_error", ""),
+                timeout_seconds=getattr(exc, "timeout_seconds", None),
+                error_type=getattr(exc, "error_type", ""),
+                http_status=getattr(exc, "http_status", None),
             ) from exc
         logger.exception("AI 检定规划失败，进入离线检定兼容路径: %s", instance.game_key)
         if not planning_target_is_current():

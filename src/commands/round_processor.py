@@ -70,9 +70,16 @@ from src.commands.round_actions import (
 )
 from src.commands import round_checks
 from src.commands.round_checks import (
+    CheckModelCallFailed,
     CheckModelNotConfigured,
     CheckPreparationError,
     InvalidCheckPlan,
+)
+from src.commands.round_failure import (
+    build_round_failure_record,
+    classify_round_failure,
+    format_failure_message,
+    record_round_failure,
 )
 from src.commands import round_media
 from src.commands.round_helpers import log_round, overreach_guard_enabled, should_semantic_review
@@ -209,52 +216,6 @@ class RoundNotProcessed(RuntimeError):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
-
-
-def classify_round_failure(exc: BaseException) -> str:
-    """Classify an unexpected round failure into a safe, non-leaking reason code."""
-    if isinstance(exc, RoundProcessingFailure):
-        return exc.failure_reason
-    if isinstance(exc, OutputTruncatedError):
-        return "output_truncated"
-    if isinstance(exc, StoryFormatError):
-        return "story_format"
-    if isinstance(exc, NarrativeQualityError):
-        return "quality_gate"
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
-        return "llm_timeout"
-
-    msg = str(exc or "").lower()
-    if "finish_reason=length" in msg or "output_truncated" in msg:
-        return "output_truncated"
-    if "429" in msg or "rate limit" in msg or "rate_limit" in msg or "too many requests" in msg:
-        return "llm_rate_limit"
-    if (
-        "401" in msg
-        or "403" in msg
-        or "unauthorized" in msg
-        or "invalid api key" in msg
-        or "invalid_api_key" in msg
-        or "authentication" in msg
-    ):
-        return "llm_auth"
-    if "timed out" in msg or "timeout" in msg:
-        return "llm_timeout"
-    try:
-        import aiohttp
-        is_client_err = isinstance(exc, aiohttp.ClientError)
-    except Exception:
-        is_client_err = False
-    if (
-        is_client_err
-        or isinstance(exc, (ConnectionError, OSError))
-        or "cannot connect" in msg
-        or "connection refused" in msg
-        or "connection reset" in msg
-        or "network" in msg
-    ):
-        return "llm_network"
-    return ""
 
 
 class RoundProcessingFailure(RuntimeError):
@@ -492,11 +453,36 @@ class RoundProcessor:
             # the turns service's preparation boundary.  Never leave those
             # callers in ACTIVE_JUDGMENT after a dedicated provider failure.
             rolled_back = await self._recover_failed_round(instance, on_reset=on_reset)
-            if not rolled_back:
-                raise type(exc)(
-                    str(exc), rolled_back=False, rollback_failed=True,
-                ) from exc
-            raise type(exc)(str(exc), rolled_back=True) from exc
+            exc.rolled_back = rolled_back
+            exc.rollback_failed = not rolled_back
+            if isinstance(exc, InvalidCheckPlan):
+                reason = "invalid_check_plan"
+                err_code = "ROUND_PROCESSING_FAILED"
+            elif isinstance(exc, CheckModelCallFailed):
+                reason = exc.failure_reason or classify_round_failure(exc)
+                err_code = "ROUND_PROCESSING_FAILED"
+            else:
+                reason = "check_model_not_configured"
+                err_code = CheckModelNotConfigured.error_code
+            record = build_round_failure_record(
+                instance,
+                stage="check_planner",
+                error_code=err_code if rolled_back else "ROUND_ROLLBACK_FAILED",
+                message="",
+                failure_reason=reason,
+                rolled_back=rolled_back,
+                exc=exc,
+                details=getattr(exc, "details", ()),
+            )
+            record["message"] = format_failure_message(
+                getattr(instance, "language", "") or None,
+                stage="check_planner",
+                failure_reason=reason,
+                rolled_back=rolled_back,
+                http_status=record.get("http_status"),
+            )
+            record_round_failure(instance, record)
+            raise
         from src.engine import check_decisions
 
         if checks.player_roll_waiting(instance):
@@ -530,10 +516,28 @@ class RoundProcessor:
             # 再向调用方报错，恢复对本函数的所有入口一视同仁。
             logger.exception("回合处理失败，回滚到行动阶段: game=%s", instance.game_key)
             rolled_back = await self._recover_failed_round(instance, on_reset=on_reset)
+            reason = classify_round_failure(exc)
+            record = build_round_failure_record(
+                instance,
+                stage="narration",
+                error_code="ROUND_PROCESSING_FAILED" if rolled_back else "ROUND_POST_COMMIT_FAILED",
+                message="",
+                failure_reason=reason,
+                rolled_back=rolled_back,
+                exc=exc,
+            )
+            record["message"] = format_failure_message(
+                getattr(instance, "language", "") or None,
+                stage="narration",
+                failure_reason=reason,
+                rolled_back=rolled_back,
+                http_status=record.get("http_status"),
+            )
+            record_round_failure(instance, record)
             raise RoundProcessingFailure(
                 str(exc) or exc.__class__.__name__,
                 rolled_back=rolled_back,
-                failure_reason=classify_round_failure(exc),
+                failure_reason=reason,
             ) from exc
 
     async def _recover_failed_round(self, instance: GameInstance, *, on_reset=None) -> bool:

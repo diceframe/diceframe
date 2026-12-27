@@ -31,6 +31,7 @@ from src.engine import module_hooks, progression
 from src.engine.contracts import RoundLogEntry
 from src.engine.game_state import GameState
 from src.engine.modules import progression_state, resource_recovery, skill_growth
+from src.engine.round_failure_state import clear_last_round_failure
 from src.engine.round_snapshots import (
     changed_npc_ids, narrative_snapshot_supported, restore_narrative_state, restore_players,
     restore_round_npcs,
@@ -123,6 +124,7 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     # let a discarded outcome affect the replay or a later round.
     round_safety.discard_round(instance)
     instance.state = GameState.ACTIVE_ACTION
+    clear_last_round_failure(instance)
     session_stats.touch(instance)
     return progression_state.round_value(instance)
 
@@ -285,6 +287,7 @@ def finish_judgment_locked(
     adventure_runtime_state.record_completion_suggestion(
         instance, adventure_completion_candidate,
     )
+    clear_last_round_failure(instance)
     session_stats.record_llm_usage(instance, 0, calls=1)
     session_stats.touch(instance)
 
@@ -347,6 +350,7 @@ def finish_judgment_with_swipe_locked(
                 instance, adventure_completion_candidate,
             )
             break
+    clear_last_round_failure(instance)
     session_stats.record_llm_usage(instance, 0, calls=1)
     session_stats.touch(instance)
 
