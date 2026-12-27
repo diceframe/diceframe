@@ -5,7 +5,10 @@ export interface AgentChatMessage {
   content: string
 }
 
+export type CreatorTask = 'edit' | 'fill_manifest' | 'validate_fix'
+
 export interface AgentContextPayload {
+  creator_task?: CreatorTask
   route: string
   game_key?: string
   world_id?: string
@@ -104,6 +107,7 @@ export interface AgentSessionSnapshot {
   task?: AgentTaskState | null
   task_plan?: AgentTaskPlan | null
   last_event_seq?: number
+  memory?: AgentChatMessage[]
   recent_events?: Array<{ seq: number; event: string; payload?: Record<string, unknown> }>
 }
 
@@ -130,6 +134,7 @@ export interface AgentStreamHandlers {
   onSources?: (sources: AgentSourceCitation[]) => void
   onReset?: () => void
   onAgentEvent?: (event: string, payload: Record<string, unknown>) => void
+  onInterrupted?: () => void
   onConfirmResult?: (result: AgentConfirmResult) => void
 }
 
@@ -221,7 +226,7 @@ async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers)
       const { done, value } = await reader.read()
       if (done) {
         buffer += decoder.decode()
-        flush(true)
+        if (!flush(true)) handlers.onInterrupted?.()
         return
       }
       buffer += decoder.decode(value, { stream: true })
@@ -245,7 +250,10 @@ async function agentRequestJson<T>(path: string, body?: Record<string, unknown>)
   })
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>
   if (!resp.ok) {
-    throw new Error(typeof data.error === 'string' && data.error ? data.error : `HTTP ${resp.status}`)
+    throw Object.assign(new Error(typeof data.error === 'string' && data.error ? data.error : `HTTP ${resp.status}`), {
+      status: resp.status,
+      code: data.error_code,
+    })
   }
   return data as T
 }

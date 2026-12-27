@@ -6,6 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import type { CreatorTask } from '@/features/assistant/api'
 import CreatorCopilotPane from './CreatorCopilotPane.vue'
 import CreatorOutputPanel from './CreatorOutputPanel.vue'
 import CreatorVisualEditor from './CreatorVisualEditor.vue'
@@ -217,10 +218,10 @@ function handleAiValidation(check: CreatorValidation) {
   lastResult.value = { action: 'validate', ...check }
 }
 
-async function askAiPrompt(prompt: string, includeActiveFile = false, direct = false) {
+async function askAiPrompt(prompt: string, includeActiveFile = false, direct = false, operation: CreatorTask = 'edit') {
   aiOpen.value = true
   await nextTick()
-  copilotRef.value?.ask(prompt, { includeActiveFile, direct })
+  copilotRef.value?.ask(prompt, { includeActiveFile, direct, operation })
 }
 
 async function saveCurrentFile(): Promise<boolean> {
@@ -374,7 +375,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
             :blueprint="blueprint"
             :busy="Boolean(runningAction)"
             @navigate="navigateToView"
-            @ask-ai="askAiPrompt($event, false, true)"
+            @ask-ai="(prompt, operation) => askAiPrompt(prompt, false, true, operation)"
             @quick-add="handleAddModule($event, '')"
             @open-add-modal="addModuleOpen = true"
             @validate="runAction('validate')"
@@ -417,7 +418,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
             <ChevronDown v-if="outputOpen" class="h-3.5 w-3.5" /><ChevronUp v-else class="h-3.5 w-3.5" />
           </button>
           <div v-if="outputOpen" class="px-3.5 pb-3 max-h-56 overflow-y-auto border-t border-[var(--border-subtle)]/60 pt-2.5">
-            <CreatorOutputPanel :result="lastResult" @ask-ai-fix="askAiPrompt(t('creatorAiFixPrompt', { details: $event }), false)" />
+            <CreatorOutputPanel :result="lastResult" @ask-ai-fix="askAiPrompt(t('creatorAiFixPrompt', { details: $event }), false, false, 'validate_fix')" />
           </div>
         </div>
       </section>

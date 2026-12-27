@@ -105,6 +105,19 @@ def classify_task_contract(goal: str, context: dict | None) -> dict[str, Any]:
             "validation_mode": "none",
             "explicit_validation_requested": False,
         }
+    # A shortcut declares the evidence required for completion. It cannot
+    # grant authority or replace the registry's permission checks.
+    operation = ctx.get("creator_task")
+    if operation in ("edit", "fill_manifest", "validate_fix"):
+        validate = operation == "validate_fix"
+        return {
+            "kind": "edit_and_validate" if validate else "edit",
+            "project_id": project_id,
+            "requires_write": True,
+            "validation_mode": "must_pass" if validate else "none",
+            "explicit_validation_requested": False,
+            "creator_task": operation,
+        }
     patterns = _load_patterns()
     lowered = str(goal or "").strip().lower()
     is_readonly_question = (
@@ -143,6 +156,7 @@ def classify_task_contract(goal: str, context: dict | None) -> dict[str, Any]:
         "requires_write": requires_write,
         "validation_mode": validation_mode,
         "explicit_validation_requested": explicit_validate,
+        "named_validation_tool": "creator_project_validate" in lowered,
     }
 
 
@@ -174,6 +188,9 @@ def begin_task(data: dict, context: dict, continuing: bool, goal: str) -> tuple[
             "validations": [],
             "recent_tools": [],
         }
+    # Continue the original operation. The browser only resends its scope.
+    if "creator_task" in previous["context"]:
+        context = {**context, "creator_task": previous["context"]["creator_task"]}
     if previous["context"] != context:
         raise ValueError("Task context changed")
     previous.setdefault("contract", classify_task_contract(previous.get("goal", goal), context))
@@ -438,6 +455,37 @@ def record_write(task: dict, name: str, args: dict, result: dict[str, Any]) -> N
     del task["writes"][:-32]
 
 
+def evaluate_current_project(checkpoint: dict, final_text: str, store: Any, owner: str, pid: str):
+    """Read authoritative evidence once, after the last provider response."""
+    contract = checkpoint.get("contract") or {}
+    current = {}
+    if pid and store is not None:
+        try:
+            current = store.read(owner, pid).get("project") or {}
+        except (KeyError, ValueError, PermissionError, OSError):
+            pass
+    revision = current.get("revision")
+    status, evidence = evaluate_task_completion(
+        checkpoint, final_text=final_text, current_revision=revision,
+    )
+    if contract.get("kind") == "chat_or_read" or not pid:
+        return status, evidence
+    if not isinstance(revision, int):
+        evidence.update(verified=False, reason="project_unavailable")
+        return "unverified", evidence
+    if contract.get("creator_task") == "fill_manifest":
+        try:
+            doc = json.loads((current.get("files") or {}).get("plugin.json", ""))
+        except (ValueError, TypeError):
+            doc = None
+        if not isinstance(doc, dict) or not all(
+            isinstance(doc.get(k), str) and doc[k].strip() for k in ("name", "id", "description")
+        ):
+            evidence.update(verified=False, reason="incomplete_manifest")
+            return "unverified", evidence
+    return status, evidence
+
+
 def evaluate_task_completion(
     checkpoint: dict[str, Any],
     *,
@@ -472,18 +520,20 @@ def evaluate_task_completion(
         v for v in (checkpoint.get("validations") or [])
         if isinstance(v, dict) and (not target_pid or str(v.get("project_id") or "") == target_pid)
     ]
-    min_rev = latest_write_rev if latest_write_rev is not None else current_revision
+    min_rev = current_revision if current_revision is not None else latest_write_rev
     fresh_validations = [
         v for v in validations
-        if min_rev is None or (isinstance(v.get("revision"), int) and v["revision"] >= min_rev)
+        if min_rev is None or (type(v.get("revision")) is int and v["revision"] == min_rev)
     ]
-    explicit_validations = [v for v in fresh_validations if v.get("explicit")]
+    explicit_validations = [
+        v for v in fresh_validations if v.get("explicit") and v.get("tool") == "creator_project_validate"
+    ]
     latest_val = (explicit_validations[-1] if explicit_validations else (fresh_validations[-1] if fresh_validations else None))
 
     reads = [
         r for r in (checkpoint.get("project_reads") or [])
         if isinstance(r, dict) and (not target_pid or str(r.get("project_id") or "") == target_pid)
-        and (current_revision is None or not isinstance(r.get("revision"), int) or r["revision"] == current_revision)
+        and (current_revision is None or r.get("revision") == current_revision)
     ]
 
     evidence: dict[str, Any] = {
@@ -504,6 +554,14 @@ def evaluate_task_completion(
     if kind == "chat_or_read":
         return "completed", evidence
 
+    if current_revision is not None and writes and latest_write_rev != current_revision:
+        evidence.update(verified=False, reason="project_revision_changed")
+        return "unverified", evidence
+    needs_report = validation_mode == "must_run_report" and contract.get("explicit_validation_requested")
+    if (needs_report or (validation_mode == "must_pass" and contract.get("named_validation_tool"))) and not explicit_validations:
+        evidence.update(verified=False, reason="missing_validation_report")
+        return "unverified", evidence
+
     patterns = _load_patterns()
     lowered = str(final_text or "").strip().lower()
     claims_write = _contains_any(lowered, patterns["false_write_claims"])
@@ -520,11 +578,7 @@ def evaluate_task_completion(
                     return "saved_validation_failed", evidence
                 return "completed", evidence
             if validation_mode == "must_run_report":
-                if contract.get("explicit_validation_requested") and not explicit_validations:
-                    if latest_val is None:
-                        evidence.update(verified=False, reason="missing_validation_report")
-                        return "unverified", evidence
-                elif latest_val is None:
+                if latest_val is None:
                     evidence.update(verified=False, reason="missing_validation_report")
                     return "unverified", evidence
                 return "completed", evidence

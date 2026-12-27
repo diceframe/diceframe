@@ -33,7 +33,7 @@ from src.webui.services.assistant_task_checkpoint import (
     begin_task,
     build_failure_diagnostics,
     enforce_creator_project_scope,
-    evaluate_task_completion,
+    evaluate_current_project,
     invalidate_attachment_cursors,
     record_project_observation,
     record_read,
@@ -48,7 +48,9 @@ from src.webui.services.assistant_task_coordinator import (
     build_discovery_tools,
     build_paused_turn,
     clear_stale_steering,
+    detached_on_disconnect,
     drain_task_steering,
+    has_queued_steering,
     enqueue_steering_message,
     format_budget_reached_message,
     read_session_attachment,
@@ -462,7 +464,7 @@ class AgentRuntime:
                 project_card = _creator_project_card(
                     self.deps.creator_projects, owner, str(context.get('project_id') or ''))
             transcript = {"text": ""}
-            source_emit = emit
+            source_emit = detached_on_disconnect(emit)
 
             async def emit(event, payload):  # noqa: F811 — 有意遮蔽参数以捕获最终回复
                 if event == "delta" and isinstance((payload or {}).get("delta"), str):
@@ -649,6 +651,8 @@ class AgentRuntime:
                         if not any(wants_runtime_log_context(m["content"]) for m in messages if m["role"] == "user"):
                             raise PermissionError("Runtime logs require an explicit diagnosis request")
                     if tool.mutation:
+                        if has_queued_steering(session.data, task_id):
+                            raise ModelRetry("Replan with the new user instruction before proposing a write.")
                         if tool.name == 'creator_project_update':
                             creator_progress.require_complete_replacement_source(args)
                         if tool.prepare is not None:
@@ -675,6 +679,8 @@ class AgentRuntime:
                 if session.stop.is_set():
                     raise asyncio.CancelledError()
                 if tool.mutation:
+                    if has_queued_steering(session.data, task_id):
+                        raise ModelRetry("Replan with the new user instruction before writing.")
                     if (not creator_checkpoint['marked'] and self.deps.creator_projects is not None
                             and tool.name.startswith('creator_manuscript_')):
                         try:
@@ -688,8 +694,6 @@ class AgentRuntime:
                         from pydantic_ai import ApprovalRequired
                         raise ApprovalRequired()
                     plan = self._proposal(session, tool, args, owner)
-                    session.data['authorization']['remaining_steps'] -= 1
-                    self._write(session)
                     await emit('tool_start', {'tool': tool.name, 'label': tool.label})
                     if session.stop.is_set():
                         raise asyncio.CancelledError()
@@ -902,7 +906,13 @@ class AgentRuntime:
                     initial_applied_steering=cur_steering))
                 output = await session.model_task
                 if isinstance(output, DeferredToolRequests):
-                    break
+                    if not has_queued_steering(session.data, task_id):
+                        break
+                    for request in output.approvals:
+                        capture_state["messages_json"] = append_tool_return_to_history(
+                            capture_state["messages_json"], tool_name=request.tool_name,
+                            tool_call_id=request.tool_call_id, observation={"executed": False, "superseded": True},
+                        )
                 # Re-check task-bound steering under the same lock before finalizing
                 # so messages arriving during the final model request are never lost.
                 late_texts = drain_steering()
@@ -919,6 +929,8 @@ class AgentRuntime:
                 cur_folded = str(capture_state.get("folded_history") or cur_folded)
                 cur_budget = next_budget
                 cur_history_json = append_steering_to_history(capture_state["messages_json"], late_texts)
+            else:
+                raise UsageLimitExceeded("Exceeded request_limit while processing new instructions")
         except asyncio.CancelledError:
             if not session.stop.is_set():
                 raise
@@ -1033,17 +1045,8 @@ class AgentRuntime:
         session.data.pop('paused_turn', None)
         clear_stale_steering(session.data)
         final_text = output.answer if isinstance(output, FinalAnswer) else output.strip()
-        current_rev = None
-        if bound_project_id and self.deps.creator_projects is not None:
-            try:
-                cur = self.deps.creator_projects.read(owner, bound_project_id)
-                rev = (cur.get("project") or {}).get("revision") if isinstance(cur, dict) else None
-                if isinstance(rev, int):
-                    current_rev = rev
-            except Exception:
-                pass
-        final_status, evidence = evaluate_task_completion(
-            checkpoint, final_text=final_text, current_revision=current_rev,
+        final_status, evidence = evaluate_current_project(
+            checkpoint, final_text, self.deps.creator_projects, owner, bound_project_id,
         )
         session.data['task']['status'] = final_status
         session.data['task']['completion_evidence'] = evidence
@@ -1162,6 +1165,8 @@ class AgentRuntime:
         context = deepcopy(paused.get("context") or {})
         memory = session.data.setdefault("memory", [])
         transcript = {"text": ""}
+
+        emit = detached_on_disconnect(emit)
 
         async def wrapped_emit(event, payload):
             if event == "delta" and isinstance((payload or {}).get("delta"), str):
@@ -1353,11 +1358,18 @@ class AgentRuntime:
                 if session.stop.is_set():
                     raise asyncio.CancelledError()
                 raise ValueError('Approval plan is stale')
+            if check_cancelled and has_queued_steering(session.data, (session.data.get("task") or {}).get("task_id")):
+                self._discard_unstarted_plan(session)
+                session.data["status"] = "running"
+                self._write(session)
+                from pydantic_ai import ModelRetry
+                raise ModelRetry("Replan with the new user instruction before writing.")
             if check_cancelled:
                 grant = session.data.get('authorization')
-                if (not grant or grant.get('expires_at', 0) <= self.deps.clock()
+                if (not grant or grant.get("remaining_steps", 0) <= 0 or grant.get('expires_at', 0) <= self.deps.clock()
                         or not permits(grant, tool, args, stored_assessment(plan))):
                     raise PermissionError('Task authorization no longer covers this prepared command')
+                grant["remaining_steps"] -= 1
             execution_deadline = self.deps.clock() + self.EXECUTION_TTL
             session.data["status"] = "executing"
             paused_now = session.data.get("paused_turn")

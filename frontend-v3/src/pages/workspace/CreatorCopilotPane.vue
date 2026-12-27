@@ -7,6 +7,7 @@ import {
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import AssistantOrbAvatar, { type AssistantAvatarMood } from '@/features/assistant/AssistantOrbAvatar.vue'
+import type { CreatorTask } from '@/features/assistant/api'
 import AgentAuthorizationPanel from '@/features/assistant/AgentAuthorizationPanel.vue'
 import AgentExecutionSummary from '@/features/assistant/AgentExecutionSummary.vue'
 import AgentMessageItem, { type AgentUiMessage } from '@/features/assistant/AgentMessageItem.vue'
@@ -70,7 +71,7 @@ const hasUnreadBelow = ref(false)
 const taskStatusMeta = computed(() =>
   resolveCopilotStatusMeta(taskState.value?.status, Boolean(pendingApproval.value), sending.value || actionBusy.value),
 )
-const canSteerNow = computed(() => Boolean(copilot.sessionId.value && (sending.value || pendingApproval.value)))
+const canSteerNow = computed(() => Boolean(copilot.sessionId.value && (sending.value || actionBusy.value || pendingApproval.value)))
 
 const orbMood = computed<AssistantAvatarMood>(() => {
   if (pendingApproval.value) return 'attention'
@@ -158,20 +159,20 @@ function buildContextNote(includeFile: boolean, direct = false): string {
   return parts.length ? `[Creator Context: ${parts.join(', ')}]` : ''
 }
 
-async function submitPrompt(text: string, includeFile = attachActiveFile.value) {
+async function submitPrompt(text: string, includeFile = attachActiveFile.value, operation?: CreatorTask) {
   const value = text.trim()
-  if (!value || sending.value || pendingApproval.value) return
-  await copilot.send(value, buildContextNote(includeFile))
+  if (!value || sending.value || actionBusy.value || pendingApproval.value) return
+  await copilot.send(value, buildContextNote(includeFile), false, operation)
 }
 
 async function onSend() {
   const value = draft.value.trim()
   if (!value) return
-  if (sending.value || pendingApproval.value) {
+  if (sending.value || actionBusy.value || pendingApproval.value) {
     if (!copilot.sessionId.value) return
     const res = await copilot.steer(value)
     if (res.queued) {
-      draft.value = ''
+      if (draft.value.trim() === value) draft.value = ''
       toast.success(res.invalidated_approval ? t('creatorAiSteerInvalidatedApproval') : t('creatorAiSteerSent'))
     } else if (res.rejected_reason === 'task_closed') {
       toast.info(t('creatorAiSteerRejectedClosed'))
@@ -217,14 +218,14 @@ async function enableQuickTaskAuth() {
   if (!actionError.value && isAuthorized.value) toast.success(t('creatorAiAuthEnabledToast'))
 }
 
-function ask(prompt: string, opts?: { includeActiveFile?: boolean; direct?: boolean }) {
+function ask(prompt: string, opts?: { includeActiveFile?: boolean; direct?: boolean; operation?: CreatorTask }) {
   if (!prompt.trim()) return
   if (pendingApproval.value || sending.value || actionBusy.value) {
     draft.value = prompt
     scrollToBottom()
     return
   }
-  void copilot.send(prompt, buildContextNote(opts?.includeActiveFile ?? attachActiveFile.value, opts?.direct))
+  void copilot.send(prompt, buildContextNote(opts?.includeActiveFile ?? attachActiveFile.value, opts?.direct), false, opts?.operation)
 }
 
 watch(
@@ -326,8 +327,8 @@ defineExpose({ ask, scrollToBottom })
             :key="item.id"
             type="button"
             class="w-full text-left rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 hover:border-[var(--accent-border)] hover:bg-[var(--bg-surface-2)] px-3 py-2.5 text-xs text-[var(--text-primary)] transition-colors cursor-pointer flex items-start gap-2"
-            :disabled="sending"
-            @click="submitPrompt(item.text, false)"
+            :disabled="sending || actionBusy"
+            @click="submitPrompt(item.text, false, item.id === 'review' ? 'validate_fix' : 'edit')"
           >
             <Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0 mt-0.5" />
             <span class="leading-snug">{{ item.text }}</span>

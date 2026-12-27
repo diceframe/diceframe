@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
+import { useCreatorCopilot } from '../useCreatorCopilot'
 import * as api from '@/features/assistant/api'
 import CreatorVisualEditor from '../CreatorVisualEditor.vue'
 import CreatorStudioPage from '../CreatorStudioPage.vue'
@@ -179,6 +180,7 @@ describe('Creator checklist and chat', () => {
     await click()
     await flushPromises()
     expect(detail).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[0]?.[3]?.context?.creator_task).toBe('fill_manifest')
     expect(dashboard.props('blueprint').name).toBe('Fog')
     expect(dashboard.props('blueprint').description).toBe('A mystery')
     expect(done('meta')).toBe(true)
@@ -257,7 +259,7 @@ describe('Creator checklist and chat', () => {
 
   it('resets seqTracker when restoreSession fails so a rebuilt session seq=1 is not dropped', async () => {
     localStorage.setItem('df_v3_creator_copilot_session_pid', 'expired-sid')
-    vi.mocked(api.getAssistantAgentSession).mockRejectedValueOnce(new Error('404 expired'))
+    vi.mocked(api.getAssistantAgentSession).mockRejectedValueOnce(Object.assign(new Error('expired'), { status: 404, code: 'agent_session_not_found' }))
     const { wrapper, click } = await studio()
     send.mockImplementation(async (_, __, handlers) => {
       handlers.onAgentEvent?.('session', { session_id: 'fresh-sid', seq: 1 })
@@ -306,5 +308,142 @@ describe('Creator checklist and chat', () => {
     expect(statusEl.html()).not.toContain('var(--amber)')
     finishConfirm()
     await flushPromises()
+  })
+})
+
+describe('Creator session recovery', () => {
+  const base = { session_id: 'known-session', pending: null, drafts: {}, receipts: [] }
+  const pending = { approval_id: 'two', tool, plan_digest: 'd' }
+
+  afterEach(() => vi.useRealTimers())
+
+  function mountCopilot(projectId = ref('pid')) {
+    let c!: ReturnType<typeof useCreatorCopilot>
+    const onFilesChanged = vi.fn()
+    const onValidation = vi.fn()
+    const wrapper = mount({
+      setup() {
+        c = useCreatorCopilot({ projectId, locale: ref('en'), onFilesChanged, onValidation })
+        return () => null
+      },
+    })
+    return { c, onFilesChanged, onValidation, wrapper }
+  }
+
+  it('keeps a known session after an outage and follows the running task until its next approval', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('df_v3_creator_copilot_session_pid', base.session_id)
+    const fetch = vi.mocked(api.getAssistantAgentSession)
+    fetch.mockRejectedValueOnce(new TypeError('Network unavailable'))
+      .mockResolvedValueOnce({ ...base, status: 'running', task: { status: 'running', completed_steps: 0 }, last_event_seq: 11 })
+      .mockResolvedValueOnce({ ...base, status: 'approval_required', pending })
+    const { c } = mountCopilot()
+    await flushPromises()
+    expect(localStorage.getItem('df_v3_creator_copilot_session_pid')).toBe(base.session_id)
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(c.sending.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(c.pendingApproval.value?.approval_id).toBe('two')
+    expect(c.sending.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not replay a stale snapshot after switching projects or unmounting', async () => {
+    vi.useFakeTimers()
+    const projectId = ref('pid')
+    localStorage.setItem('df_v3_creator_copilot_session_pid', base.session_id)
+    const fetch = vi.mocked(api.getAssistantAgentSession)
+    let resolve!: (snap: api.AgentSessionSnapshot) => void
+    fetch.mockImplementationOnce(() => new Promise(r => { resolve = r }))
+    const { c, wrapper } = mountCopilot(projectId)
+    projectId.value = 'other'
+    await nextTick()
+    resolve({ ...base, status: 'running', pending })
+    await flushPromises()
+    expect(c.pendingApproval.value).toBeNull()
+    expect(c.sending.value).toBe(false)
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('does not reapply a confirmation when only the final done marker was lost', async () => {
+    const { c, onFilesChanged } = mountCopilot()
+    c.sessionId.value = base.session_id
+    c.pendingApproval.value = pending
+    vi.mocked(api.streamAssistantAgentConfirm).mockImplementationOnce(async (_, __, ___, ____, h) => {
+      h.onConfirmResult?.({ ok: true, result: write })
+      h.onInterrupted?.()
+    })
+    vi.mocked(api.getAssistantAgentSession).mockResolvedValueOnce({
+      ...base, status: 'idle', receipts: [{ ...pending, result: write }],
+    })
+    await c.handleApproval('confirm')
+    await flushPromises()
+    expect(onFilesChanged).toHaveBeenCalledOnce()
+  })
+
+  it('does not attach a previous reply to a request that never reached the server', async () => {
+    const { c } = mountCopilot()
+    c.sessionId.value = base.session_id
+    send.mockRejectedValueOnce(new TypeError('Network unavailable'))
+    vi.mocked(api.getAssistantAgentSession).mockResolvedValueOnce({
+      ...base, status: 'idle', memory: [
+        { role: 'user', content: 'Previous task' }, { role: 'assistant', content: 'Previous reply' },
+      ],
+    })
+    await c.send('A new task', '', false, 'fill_manifest')
+    await flushPromises()
+    expect(c.messages.value.at(-1)?.content).toBe('')
+    expect(c.messages.value.at(-1)?.error).toBeTruthy()
+    await c.retryLast()
+    expect(send.mock.calls[1]?.[3]?.context?.creator_task).toBe('fill_manifest')
+  })
+
+  it('never lets a delayed steer against A erase B approval', async () => {
+    const projectId = ref('a')
+    const { c } = mountCopilot(projectId)
+    c.sessionId.value = 'sa'
+    let done!: (v: Awaited<ReturnType<typeof api.steerAssistantAgent>>) => void
+    vi.mocked(api.steerAssistantAgent).mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
+    const req = c.steer('Stop A')
+    projectId.value = 'b'
+    await nextTick()
+    c.sessionId.value = 'sb'
+    c.pendingApproval.value = pending
+    done({ ok: true, queued: true, invalidated_approval: true, session_id: 'sa', active: true })
+    await req
+    expect(c.messages.value).toHaveLength(0)
+    expect(c.pendingApproval.value?.approval_id).toBe('two')
+  })
+
+  it('recovers the committed write, validation and final reply when confirm ends before done', async () => {
+    const { c, onFilesChanged, onValidation } = mountCopilot()
+    send.mockImplementationOnce(async (_, __, h) => {
+      h.onAgentEvent?.('session', { session_id: base.session_id, seq: 1 })
+      h.onAgentEvent?.('approval', pending)
+    })
+    await c.send('Edit')
+    vi.mocked(api.streamAssistantAgentConfirm).mockImplementationOnce(async (_, __, ___, ____, h) => {
+      h.onInterrupted?.()
+    })
+    vi.mocked(api.getAssistantAgentSession).mockResolvedValueOnce({
+      ...base, status: 'idle', task: { status: 'completed', completed_steps: 2 }, last_event_seq: 4,
+      receipts: [{ ...pending, result: write }],
+      recent_events: [
+        { seq: 1, event: 'tool_result', payload: { tool, result: write } },
+        { seq: 4, event: 'tool_result', payload: {
+          tool: 'creator_project_validate', result: { project_id: 'pid', revision: 2, ok: true },
+        } },
+      ],
+      memory: [{ role: 'assistant', content: 'Done' }],
+    })
+    await c.handleApproval('confirm')
+    await flushPromises()
+    expect(c.pendingApproval.value).toBeNull()
+    expect(c.messages.value.at(-1)?.content).toBe('Done')
+    expect(onFilesChanged).toHaveBeenCalledOnce()
+    expect(onValidation).toHaveBeenLastCalledWith({ revision: 2, ok: true, errors: [] })
   })
 })

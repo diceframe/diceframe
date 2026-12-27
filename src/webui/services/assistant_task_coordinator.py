@@ -552,7 +552,10 @@ def enqueue_steering_message(
 
     invalidated_approval = False
     committed: list[dict[str, Any]] = []
-    if awaiting_approval and not pending.get("recovery_required") and is_approval_conflict_steering(clean):
+    # A running task can briefly hold an automatic plan before dispatch.
+    # Leave its message queued so the dispatch guard can replan atomically.
+    if (awaiting_approval and task_status != "running"
+            and not pending.get("recovery_required") and is_approval_conflict_steering(clean)):
         session_data["pending"] = None
         session_data.pop("paused_turn", None)
         session_data["status"] = "idle"
@@ -577,6 +580,31 @@ def enqueue_steering_message(
         "invalidated_approval": invalidated_approval,
         "committed_changes": committed,
     }, True
+
+
+def has_queued_steering(data: dict[str, Any], task_id: str) -> bool:
+    return any(
+        isinstance(item, dict) and item.get("task_id") == task_id and not item.get("applied")
+        for item in data.get("steering_queue") or ()
+    )
+
+
+def detached_on_disconnect(send):
+    """A lost subscriber must not interrupt a commissioned model segment."""
+    connected = True
+
+    async def deliver(kind, payload):
+        nonlocal connected
+        if connected:
+            try:
+                await send(kind, payload)
+            except ConnectionError:
+                connected = False
+                # Approval is a durable pause boundary. Surface the transport
+                # failure without resuming or deleting the newly sealed plan.
+                if kind == "approval":
+                    raise
+    return deliver
 
 
 def drain_task_steering(session_data: dict[str, Any], task_id: str) -> list[dict[str, Any]]:

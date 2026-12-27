@@ -74,10 +74,16 @@ def _id(value, optional=False):
 
 
 def _context(value):
-    if not isinstance(value, dict) or set(value) - {"route", "game_key", "world_id", "adventure_id", "book_id", "project_id", "task_action"}:
+    if not isinstance(value, dict) or set(value) - {"route", "game_key", "world_id", "adventure_id", "book_id", "project_id", "task_action", "creator_task"}:
         raise ValueError("Invalid page context")
     if any(not isinstance(v, str) or len(v) > 500 for v in value.values()):
         raise ValueError("Invalid page context value")
+    if "creator_task" in value and (
+        value.get("route") != "creator" or not value.get("project_id")
+        or value["creator_task"] not in {"edit", "fill_manifest", "validate_fix"}
+        or "task_action" in value
+    ):
+        raise ValueError("Invalid creator task")
     if "task_action" in value and value["task_action"] != "continue":
         raise ValueError("Invalid task action")
     if value.get("route") and value["route"] not in ROUTES:

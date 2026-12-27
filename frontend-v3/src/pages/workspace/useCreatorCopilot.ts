@@ -2,7 +2,6 @@ import { computed, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue'
 import {
   authorizeAssistantAgent,
   cancelAssistantAgent,
-  getAssistantAgentSession,
   steerAssistantAgent,
   streamAssistantAgent,
   streamAssistantAgentConfirm,
@@ -15,18 +14,18 @@ import {
   type AgentConfirmResult,
   type AgentContextPayload,
   type AgentTaskState,
+  type CreatorTask,
 } from '@/features/assistant/api'
 import { createEventSeqTracker, settleApprovalCard } from '@/features/assistant/agentEvents'
 import { normalizeApproval, safeAgentNavigation } from '@/features/assistant/agentNavigation'
 import type { AgentUiMessage } from '@/features/assistant/AgentMessageItem.vue'
+import { useAgentSessionRecovery } from '@/composables/useAgentSessionRecovery'
 import { errorMessage } from '@/api/client'
 import { applyCreatorResult, creatorResult, type CreatorFileChange, type CreatorValidation } from './creatorToolResults'
+import { readStoredMessages, readStoredSession, writeStoredState, type CreatorChatMessage } from './creatorCopilotStorage'
 export { CREATOR_MUTATION_TOOLS, extractCreatorFileChanges, type CreatorFileChange } from './creatorToolResults'
 
 export type StudioProjectKind = 'manuscript' | 'adventure' | 'rule' | 'gameplay' | 'toolkit'
-
-const MAX_MESSAGES = 30
-const STORAGE_PREFIX = 'df_v3_creator_copilot'
 
 export function detectStudioProjectKind(files: ReadonlyArray<{ path: string; content: string }>): StudioProjectKind {
   if (files.some(f => f.path.startsWith('manuscript/'))) return 'manuscript'
@@ -52,41 +51,6 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 }
 
-function storageKey(projectId: string, kind: 'messages' | 'session'): string {
-  return `${STORAGE_PREFIX}_${kind}_${encodeURIComponent(projectId)}`
-}
-
-function readStoredMessages(projectId: string): AgentUiMessage[] {
-  if (!projectId) return []
-  try {
-    const raw = JSON.parse(localStorage.getItem(storageKey(projectId, 'messages')) || 'null') as unknown
-    if (!Array.isArray(raw)) return []
-    return raw
-      .filter((m): m is AgentUiMessage => Boolean(m && typeof m === 'object' && typeof (m as AgentUiMessage).role === 'string'))
-      .slice(-MAX_MESSAGES)
-  } catch {
-    return []
-  }
-}
-
-function readStoredSession(projectId: string): string {
-  if (!projectId) return ''
-  try {
-    return localStorage.getItem(storageKey(projectId, 'session'))?.trim() || ''
-  } catch {
-    return ''
-  }
-}
-
-function writeStoredState(projectId: string, msgs: AgentUiMessage[], sid: string): void {
-  if (!projectId) return
-  try {
-    localStorage.setItem(storageKey(projectId, 'messages'), JSON.stringify(msgs.slice(-MAX_MESSAGES)))
-    if (sid) localStorage.setItem(storageKey(projectId, 'session'), sid)
-    else localStorage.removeItem(storageKey(projectId, 'session'))
-  } catch { /* ignore storage restrictions */ }
-}
-
 export interface UseCreatorCopilotOptions {
   projectId: Ref<string>
   locale: Ref<string>
@@ -97,7 +61,7 @@ export interface UseCreatorCopilotOptions {
 export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
   const { projectId, locale, onFilesChanged } = options
 
-  const messages = ref<AgentUiMessage[]>([])
+  const messages = ref<CreatorChatMessage[]>([])
   const sessionId = ref('')
   const sending = ref(false)
   const statusText = ref('')
@@ -112,6 +76,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
   let actionAbort: AbortController | null = null
   let switchEpoch = 0
   const seqTracker = createEventSeqTracker()
+  const recovery = useAgentSessionRecovery()
 
   const agentContext = computed<AgentContextPayload>(() => ({
     route: 'creator',
@@ -127,6 +92,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
   }
 
   function abortInFlight() {
+    recovery.stop()
     streamAbort?.abort()
     streamAbort = null
     actionAbort?.abort()
@@ -135,26 +101,65 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     actionBusy.value = false
   }
 
-  async function restoreSession(expectedProject: string, epoch: number) {
-    if (!sessionId.value) return
-    try {
-      const snap = await getAssistantAgentSession(sessionId.value)
-      if (epoch !== switchEpoch || projectId.value !== expectedProject) return
-      if (snap.session_id) sessionId.value = snap.session_id
+  function restoreSession(expectedProject: string, epoch: number, interrupted = false, approval?: AgentApproval) {
+    const sid = sessionId.value
+    if (!sid) return
+    const current = () => epoch === switchEpoch && projectId.value === expectedProject && sid === sessionId.value
+    let catchUp = interrupted
+    if (interrupted) {
+      sending.value = true
+      pendingApproval.value = null
+    }
+    recovery.start(sid, current, (snap, running) => {
+      if (snap.last_event_seq !== undefined && snap.last_event_seq < seqTracker.current()) return false
+      const last = messages.value.at(-1)
+      // Manual confirmations normally arrive at the end of the stream, even
+      // after later validation events. Match the receipt independently of seq.
+      if (approval) {
+        const saved = snap.receipts.find(r => r.approval_id === approval?.approval_id && r.plan_digest === approval.plan_digest)
+        if (saved) {
+          applyCreatorResult(expectedProject, creatorResult(approval.tool, { ...saved }), onFilesChanged, options.onValidation)
+          approval = undefined
+        }
+      }
+      if (catchUp) {
+        for (const event of snap.recent_events ?? []) {
+          if (event.event !== 'tool_result' || !event.payload || !seqTracker.accept({ seq: event.seq })) continue
+          const receipt = creatorResult(String(event.payload.tool || ''), event.payload)
+          applyCreatorResult(expectedProject, receipt, onFilesChanged, options.onValidation)
+        }
+      }
       seqTracker.sync(snap.last_event_seq)
-      pendingApproval.value = normalizeApproval(snap.pending)
+      pendingApproval.value = running ? null : normalizeApproval(snap.pending)
       authorization.value = snap.authorization ?? null
       taskState.value = snap.task ?? null
-      statusText.value = snap.status || ''
-    } catch {
-      if (epoch !== switchEpoch || projectId.value !== expectedProject) return
+      sending.value = running
+      statusText.value = ''
+      const reply = snap.memory?.at(-1)
+      const remoteUser = [...(snap.memory ?? [])].reverse().find(m => m.role === 'user')
+      const localUser = messages.value.at(-2)
+      // A failed POST may never have reached the server. Do not fill the
+      // empty response with the preceding turn from the same session.
+      const sameTurn = !remoteUser || (localUser?.role === 'user'
+        && (remoteUser.content === localUser.content || remoteUser.content.startsWith(localUser.content + '\n\n')))
+      if (sameTurn && last?.role === 'assistant' && (running || snap.pending)) delete last.error
+      if (sameTurn && !running && last?.role === 'assistant' && reply?.role === 'assistant'
+        && (catchUp || !last.content) && reply.content.startsWith(last.content)) {
+        last.content = reply.content
+        delete last.error
+      }
+      catchUp = true
+      persist()
+      return true
+    }, () => {
       seqTracker.reset()
       sessionId.value = ''
+      sending.value = false
       pendingApproval.value = null
       authorization.value = null
       taskState.value = null
       persist()
-    }
+    })
   }
 
   watch(
@@ -193,7 +198,11 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
       return error
     }
 
+    let interrupted = false
+    let confirmed = false
     return {
+      onInterrupted() { interrupted = !confirmed },
+      get interrupted() { return interrupted },
       onDelta(delta: string) {
         if (!isCurrent()) return
         assistantMsg.content += delta
@@ -239,6 +248,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
       },
       onConfirmResult(result: AgentConfirmResult) {
         if (!isCurrent() || !approval) return
+        confirmed = true
         if (!result.cancelled) {
           const error = report(approval.tool, { ...result })
           if (!result.ok && error) actionError.value = error
@@ -248,7 +258,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     }
   }
 
-  async function send(text: string, contextNote = '', continuing = false): Promise<void> {
+  async function send(text: string, contextNote = '', continuing = false, operation?: CreatorTask): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed || !projectId.value || sending.value || actionBusy.value || pendingApproval.value) return
     actionError.value = ''
@@ -259,10 +269,11 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     const finalUserContent = contextNote ? `${trimmed}\n\n${contextNote}` : trimmed
     history.push({ role: 'user', content: finalUserContent.slice(0, 8000) })
 
-    const userMsg: AgentUiMessage = { id: makeId('u'), role: 'user', content: trimmed }
+    const userMsg: CreatorChatMessage = { id: makeId('u'), role: 'user', content: trimmed, operation }
     const assistantMsg = reactive<AgentUiMessage>({ id: makeId('a'), role: 'assistant', content: '', tools: [] })
     messages.value = [...messages.value, userMsg, assistantMsg]
 
+    recovery.stop()
     sending.value = true
     statusText.value = ''
     streamAbort = new AbortController()
@@ -271,16 +282,22 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     const expectedProject = projectId.value
     const isCurrent = () => epoch === switchEpoch && projectId.value === expectedProject && !signal.aborted
 
+    const handlers = buildStreamHandlers(assistantMsg, isCurrent)
     try {
-      await streamAssistantAgent(history.slice(-20), locale.value, buildStreamHandlers(assistantMsg, isCurrent), {
+      await streamAssistantAgent(history.slice(-20), locale.value, handlers, {
         signal,
         sessionId: sessionId.value || undefined,
-        context: continuing ? { ...agentContext.value, task_action: 'continue' } : agentContext.value,
+        context: continuing ? { ...agentContext.value, task_action: 'continue' } : {
+          ...agentContext.value, ...(operation ? { creator_task: operation } : {}),
+        },
       })
     } catch (err) {
       if (!isCurrent()) return
       if (err instanceof DOMException && err.name === 'AbortError') {
         assistantMsg.stopped = true
+      } else if (err instanceof TypeError && sessionId.value) {
+        assistantMsg.error = errorMessage(err)
+        handlers.onInterrupted()
       } else {
         assistantMsg.error = errorMessage(err)
       }
@@ -290,11 +307,13 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
         sending.value = false
         statusText.value = ''
         persist()
+        if (handlers.interrupted) restoreSession(expectedProject, epoch, true)
       }
     }
   }
 
   function stop() {
+    ++switchEpoch
     const sid = sessionId.value
     abortInFlight()
     if (sid) void cancelAssistantAgent(sid).catch(() => {})
@@ -307,7 +326,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     if (messages.value[messages.value.length - 1]?.role === 'assistant') {
       messages.value = messages.value.slice(0, -1)
     }
-    await send(lastUser.content)
+    await send(lastUser.content, '', false, lastUser.operation)
   }
 
   async function handleApproval(mode: 'confirm' | 'cancel' | 'resume') {
@@ -316,11 +335,12 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     if (!approval || !sid || actionBusy.value || (mode !== 'cancel' && approvalInvalid.value)) return
     if (mode === 'resume' && !approval.resumable) return
 
+    recovery.stop()
     actionBusy.value = true
     actionError.value = ''
     actionAbort = new AbortController()
     const signal = actionAbort.signal
-    const epoch = switchEpoch
+    const epoch = ++switchEpoch
     const expectedProject = projectId.value
     const isCurrent = () => epoch === switchEpoch && projectId.value === expectedProject && !signal.aborted
 
@@ -344,12 +364,14 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
         pendingApproval.value = null
       }
     } catch (err) {
-      if (isCurrent()) actionError.value = errorMessage(err)
+      if (isCurrent() && err instanceof TypeError) handlers.onInterrupted()
+      else if (isCurrent()) actionError.value = errorMessage(err)
     } finally {
       if (epoch === switchEpoch && projectId.value === expectedProject) {
         actionAbort = null
         actionBusy.value = false
         persist()
+        if (handlers.interrupted) restoreSession(expectedProject, epoch, true, approval)
       }
     }
   }
@@ -402,12 +424,17 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     const trimmed = text.trim()
     const sid = sessionId.value
     if (!trimmed || !sid) return { queued: false, rejected_reason: 'task_closed' }
+    const epoch = switchEpoch
+    const expectedProject = projectId.value
+    const approvalId = pendingApproval.value?.approval_id
+    const current = () => epoch === switchEpoch && sid === sessionId.value && expectedProject === projectId.value
     actionError.value = ''
     try {
       const res = await steerAssistantAgent(sid, trimmed)
+      if (!current() || (res.session_id && res.session_id !== sid)) return { queued: false }
       if (res.queued) {
         messages.value = [...messages.value, { id: makeId('u'), role: 'user', content: trimmed }]
-        if (res.invalidated_approval) {
+        if (res.invalidated_approval && approvalId && pendingApproval.value?.approval_id === approvalId) {
           pendingApproval.value = null
           if (taskState.value) taskState.value = { ...taskState.value, status: 'waiting_input' }
         }
@@ -419,7 +446,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
         invalidated_approval: Boolean(res.invalidated_approval),
       }
     } catch (err) {
-      actionError.value = errorMessage(err)
+      if (current()) actionError.value = errorMessage(err)
       return { queued: false }
     }
   }
@@ -441,6 +468,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
   }
 
   onBeforeUnmount(() => {
+    ++switchEpoch
     abortInFlight()
   })
 
