@@ -17,10 +17,10 @@ import {
   X,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import { ApiError, errorMessage } from '@/api/client'
 import type { TableSurfaceProjection } from '@/api/types'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import {
-  classifyRecoveryCode,
   clearActionRecovery,
   useActionRecovery,
   writeActionRecovery,
@@ -28,7 +28,7 @@ import {
   type ActionRecoveryRecord,
 } from '@/features/play/recovery/useActionRecovery'
 import PlayPreviewBanner from './PlayPreviewBanner.vue'
-import { composerDraftKey, composerIdentityKey } from './composerDraft'
+import { composerDraftKey, composerRecoveryRecord, isSameComposerSeat } from './composerDraft'
 import PartyCommandPopover from '@/features/play/PartyCommandPopover.vue'
 import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
@@ -127,7 +127,7 @@ watch(
       return
     }
     const snap = readRecovery()
-    if (snap?.draft) {
+    if (snap?.recovery && snap?.draft) {
       draft.value = snap.draft
       return
     }
@@ -198,17 +198,31 @@ function removeDraftStorage(identity: ActionRecoveryIdentity) {
 function clearDraftAndRecovery() {
   draft.value = ''; selectedSkill.value = ''; clearRecovery(); removeDraftStorage(recoveryIdentity.value)
 }
+function prepareSubmission(submittedText: string) {
+  clearRecovery()
+  if (draft.value.trim() === submittedText) draft.value = ''
+}
 function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
-  const same = composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)
+  const current = recoveryIdentity.value
   clearActionRecovery(submittedIdentity); removeDraftStorage(submittedIdentity)
-  if (!same) return
+  if (!isSameComposerSeat(current, submittedIdentity)) return
   dismissFirstTurnTip()
-  if (draft.value === submittedText) clearDraftAndRecovery()
+  // The draft is normally already cleared on submit; keep an untouched draft intact
+  // only if it still equals what was sent (round may have advanced meanwhile).
+  if (!draft.value.trim() || draft.value.trim() === submittedText) clearDraftAndRecovery()
   else saveRecovery(draft.value, recovery.value)
 }
 function settleSubmittedFailure(submittedIdentity: ActionRecoveryIdentity, submittedText: string, record: ActionRecoveryRecord) {
-  if (composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)) saveRecovery(submittedText, record)
-  else writeActionRecovery(submittedIdentity, submittedText, record)
+  if (isSameComposerSeat(recoveryIdentity.value, submittedIdentity)) {
+    if (recoveryIdentity.value.round !== submittedIdentity.round) clearActionRecovery(submittedIdentity)
+    if (!draft.value.trim()) draft.value = submittedText
+    saveRecovery(submittedText, record)
+  } else {
+    writeActionRecovery(submittedIdentity, submittedText, record)
+  }
+}
+function failSubmission(submittedIdentity: ActionRecoveryIdentity, submittedText: string, code?: string, message?: string) {
+  settleSubmittedFailure(submittedIdentity, submittedText, composerRecoveryRecord(code, message, t('requestFailed')))
 }
 
 async function send() {
@@ -222,42 +236,29 @@ async function send() {
   if (props.combatActive) {
     if (!props.combatSubmitHandler) return
     localBusy.value = true
+    prepareSubmission(submittedText)
     try {
       const result = await props.combatSubmitHandler(val)
-      if (result.ok) {
-        settleSubmittedSuccess(submittedIdentity, submittedText)
-      } else {
-        const code = classifyRecoveryCode(result.code)
-        settleSubmittedFailure(submittedIdentity, submittedText, {
-          code,
-          message: result.message || t('requestFailed'),
-          kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
-          createdAt: Date.now(),
-        })
-      }
+      if (result.ok) settleSubmittedSuccess(submittedIdentity, submittedText)
+      else failSubmission(submittedIdentity, submittedText, result.code, result.message)
+    } catch (err) {
+      failSubmission(submittedIdentity, submittedText, err instanceof ApiError ? err.code : undefined, errorMessage(err))
     } finally {
       localBusy.value = false
     }
     return
   }
 
-  // P0-12: NEVER clear draft synchronously; clear ONLY after confirmed success!
+  // P0-12: keep the submitted text recoverable, but clear the composer immediately.
   if (props.submitHandler) {
     localBusy.value = true
+    prepareSubmission(submittedText)
     try {
       const result = await props.submitHandler(val, selectedSkillAtSend)
-      if (result.ok) {
-        settleSubmittedSuccess(submittedIdentity, submittedText)
-      } else {
-        const code = classifyRecoveryCode(result.code)
-        const rec: ActionRecoveryRecord = {
-          code,
-          message: result.message || t('requestFailed'),
-          kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
-          createdAt: Date.now(),
-        }
-        settleSubmittedFailure(submittedIdentity, submittedText, rec)
-      }
+      if (result.ok) settleSubmittedSuccess(submittedIdentity, submittedText)
+      else failSubmission(submittedIdentity, submittedText, result.code, result.message)
+    } catch (err) {
+      failSubmission(submittedIdentity, submittedText, err instanceof ApiError ? err.code : undefined, errorMessage(err))
     } finally {
       localBusy.value = false
     }
@@ -279,9 +280,10 @@ function focusInput() {
 
 function useCard(text: string, skillKey = '') {
   if (inputDisabled.value) return
-  if (skillKey) selectedSkill.value = skillKey
-  if (!draft.value.trim()) draft.value = text
-  else if (!draft.value.includes(text)) draft.value = `${draft.value.trim()}；${text}`
+  selectedSkill.value = skillKey
+  // Quick actions prefill the composer: the latest clicked action replaces the
+  // previous prefill instead of appending to it.
+  draft.value = text
 }
 
 function onKeydown(e: KeyboardEvent) {
