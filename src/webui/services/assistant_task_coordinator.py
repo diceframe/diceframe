@@ -182,10 +182,58 @@ def build_discovery_tools(search_fn, describe_fn, update_plan_fn, read_attachmen
                 "name": {"type": "string", "maxLength": 120},
                 "offset": {"type": "integer", "minimum": 0},
                 "max_chars": {"type": "integer", "minimum": 500, "maximum": 8000},
+                "expected_version": {"type": "integer", "minimum": 1},
+                "expected_sha256": {"type": "string", "maxLength": 128},
             }, "required": ["name"], "additionalProperties": False},
             read_attachment_fn,
         ))
     return tuple(tools)
+
+
+def read_session_attachment(
+    session_data: dict[str, Any],
+    checkpoint: dict[str, Any],
+    args: dict[str, Any],
+) -> dict[str, Any]:
+    """Read a bounded range of a session attachment with version/digest cursor validation."""
+    from pydantic_ai import ModelRetry
+    from src.webui.services.assistant_task_checkpoint import record_read
+
+    name = str(args.get("name") or "").strip()
+    offset = max(0, min(int(args.get("offset") or 0), 1_000_000_000))
+    max_chars = max(500, min(int(args.get("max_chars") or 4000), 8000))
+    exp_ver = args.get("expected_version")
+    exp_sha = args.get("expected_sha256")
+    for att in session_data.get("attachments") or []:
+        if att["name"] == name or att["id"] == name:
+            cur_ver = int(att.get("version") or 1)
+            cur_sha = str(att.get("sha256") or "")
+            if exp_ver is not None and int(exp_ver) != cur_ver:
+                raise ModelRetry(
+                    f'Attachment {att["name"]!r} changed to version {cur_ver}; old cursor (version {exp_ver}) is stale. Read again from offset 0.'
+                )
+            if exp_sha and cur_sha and str(exp_sha) != cur_sha:
+                raise ModelRetry(
+                    f'Attachment {att["name"]!r} content digest changed; old cursor is stale. Read again from offset 0.'
+                )
+            content = str(att["content"])
+            chunk = content[offset:offset + max_chars]
+            unread = record_read(checkpoint, att, offset, chunk)
+            return {
+                "ok": True,
+                "attachment_id": att["id"],
+                "name": att["name"],
+                "chars": att["chars"],
+                "version": cur_ver,
+                "sha256": cur_sha,
+                "offset": offset,
+                "end_offset": offset + len(chunk),
+                "next_offset": unread[0][0] if unread else None,
+                "has_more": bool(unread),
+                "unread_ranges": unread,
+                "content": chunk,
+            }
+    raise ModelRetry(f"No attachment named {name!r} in this session")
 
 
 def validate_paused_turn_for_resume(
@@ -596,7 +644,55 @@ def build_discovery_tools(search_fn, describe_fn, update_plan_fn, read_attachmen
                 "name": {"type": "string", "maxLength": 120},
                 "offset": {"type": "integer", "minimum": 0},
                 "max_chars": {"type": "integer", "minimum": 500, "maximum": 8000},
+                "expected_version": {"type": "integer", "minimum": 1},
+                "expected_sha256": {"type": "string", "maxLength": 128},
             }, "required": ["name"], "additionalProperties": False},
             read_attachment_fn,
         ))
     return tuple(tools)
+
+
+def read_session_attachment(
+    session_data: dict[str, Any],
+    checkpoint: dict[str, Any],
+    args: dict[str, Any],
+) -> dict[str, Any]:
+    """Read a bounded range of a session attachment with version/digest cursor validation."""
+    from pydantic_ai import ModelRetry
+    from src.webui.services.assistant_task_checkpoint import record_read
+
+    name = str(args.get("name") or "").strip()
+    offset = max(0, min(int(args.get("offset") or 0), 1_000_000_000))
+    max_chars = max(500, min(int(args.get("max_chars") or 4000), 8000))
+    exp_ver = args.get("expected_version")
+    exp_sha = args.get("expected_sha256")
+    for att in session_data.get("attachments") or []:
+        if att["name"] == name or att["id"] == name:
+            cur_ver = int(att.get("version") or 1)
+            cur_sha = str(att.get("sha256") or "")
+            if exp_ver is not None and int(exp_ver) != cur_ver:
+                raise ModelRetry(
+                    f'Attachment {att["name"]!r} changed to version {cur_ver}; old cursor (version {exp_ver}) is stale. Read again from offset 0.'
+                )
+            if exp_sha and cur_sha and str(exp_sha) != cur_sha:
+                raise ModelRetry(
+                    f'Attachment {att["name"]!r} content digest changed; old cursor is stale. Read again from offset 0.'
+                )
+            content = str(att["content"])
+            chunk = content[offset:offset + max_chars]
+            unread = record_read(checkpoint, att, offset, chunk)
+            return {
+                "ok": True,
+                "attachment_id": att["id"],
+                "name": att["name"],
+                "chars": att["chars"],
+                "version": cur_ver,
+                "sha256": cur_sha,
+                "offset": offset,
+                "end_offset": offset + len(chunk),
+                "next_offset": unread[0][0] if unread else None,
+                "has_more": bool(unread),
+                "unread_ranges": unread,
+                "content": chunk,
+            }
+    raise ModelRetry(f"No attachment named {name!r} in this session")

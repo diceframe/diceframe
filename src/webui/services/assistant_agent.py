@@ -31,8 +31,10 @@ from src.webui.services.assistant_agent_contracts import (
 )
 from src.webui.services.assistant_task_checkpoint import (
     begin_task,
+    build_failure_diagnostics,
     enforce_creator_project_scope,
     evaluate_task_completion,
+    invalidate_attachment_cursors,
     record_project_observation,
     record_read,
     record_write,
@@ -48,6 +50,7 @@ from src.webui.services.assistant_task_coordinator import (
     drain_task_steering,
     enqueue_steering_message,
     format_budget_reached_message,
+    read_session_attachment,
     reconcile_paused_turn_on_load,
     remaining_step_budget,
     stamp_session_event,
@@ -364,7 +367,8 @@ class AgentRuntime:
         return deepcopy({"ok": True, **{key: data[key] for key in ("session_id", "pending", "drafts", "receipts", "status")},
                          'memory': data.get('memory') or [],
                          'task_plan': data.get('task_plan'),
-                         'attachments': [{'id': a['id'], 'name': a['name'], 'chars': a['chars']}
+                         'attachments': [{'id': a['id'], 'name': a['name'], 'chars': a['chars'],
+                                          'version': int(a.get('version') or 1), 'sha256': a.get('sha256', '')}
                                          for a in data.get('attachments') or []],
                          'authorization': current_authorization(data, self.deps.clock()), 'task': data.get('task'),
                          'last_event_seq': int(data.get('event_seq') or 0),
@@ -383,18 +387,31 @@ class AgentRuntime:
         if session.lock.locked():
             raise ValueError('Wait for the current operation before uploading attachments')
         attachments = session.data.setdefault('attachments', [])
+        new_sha256 = _digest(content)
+        old_same = [a for a in attachments if a.get('name') == name]
+        next_version = max((int(a.get('version') or 1) for a in old_same), default=0) + 1
+        old_ids = {str(a.get('id') or '') for a in old_same}
+        if old_same:
+            attachments[:] = [a for a in attachments if a.get('name') != name]
+            invalidate_attachment_cursors(session.data, name=name, old_ids=old_ids, new_sha256=new_sha256)
         total = sum(a['chars'] for a in attachments) + len(content)
         while attachments and (len(attachments) >= self.ATTACHMENT_MAX_FILES
                                or total > self.ATTACHMENT_MAX_CHARS):
             dropped = attachments.pop(0)
             total -= dropped['chars']
-        attachments.append({'id': uuid.uuid4().hex[:12], 'name': name,
-                            'chars': len(content), 'content': content})
+        entry = {
+            'id': uuid.uuid4().hex[:12], 'name': name, 'chars': len(content),
+            'version': next_version, 'sha256': new_sha256, 'content': content,
+        }
+        attachments.append(entry)
         session.data['updated_at'] = self.deps.clock()
         self._write(session)
         return deepcopy({'ok': True, 'session_id': session.data['session_id'],
-                         'attachment': {'id': attachments[-1]['id'], 'name': name, 'chars': len(content)},
-                         'attachments': [{'name': a['name'], 'chars': a['chars']} for a in attachments]})
+                         'attachment': {'id': entry['id'], 'name': name, 'chars': len(content),
+                                        'version': next_version, 'sha256': new_sha256},
+                         'attachments': [{'id': a['id'], 'name': a['name'], 'chars': a['chars'],
+                                          'version': int(a.get('version') or 1), 'sha256': a.get('sha256', '')}
+                                         for a in attachments]})
 
     async def plan(self, owner: str, tool_name: str, arguments: dict, session_id: str = '') -> dict:
         """Deterministic owner UI candidates use the same delayed approval path."""
@@ -573,6 +590,7 @@ class AgentRuntime:
         )
         session_attachments = [
             {'id': a['id'], 'name': a['name'], 'chars': a['chars'],
+             'version': int(a.get('version') or 1), 'sha256': a.get('sha256', ''),
              'excerpt': str(a['content'])[:600]}
             for a in (session.data.get('attachments') or [])]
 
@@ -613,20 +631,7 @@ class AgentRuntime:
             return {'ok': True, 'plan': plan_obj}
 
         def read_attachment(args, _owner):
-            name = str(args.get('name') or '').strip()
-            offset = max(0, min(int(args.get('offset') or 0), 1_000_000_000))
-            max_chars = max(500, min(int(args.get('max_chars') or 4000), 8000))
-            for a in session.data.get('attachments') or []:
-                if a['name'] == name or a['id'] == name:
-                    content = str(a['content'])
-                    chunk = content[offset:offset + max_chars]
-                    record_read(checkpoint, a, offset, chunk)
-                    return {'ok': True, 'name': a['name'], 'chars': a['chars'],
-                            'offset': offset, 'end_offset': offset + len(chunk),
-                            'next_offset': offset + len(chunk) if chunk else None,
-                            'has_more': offset + len(chunk) < len(content),
-                            'content': chunk}
-            raise ModelRetry(f'No attachment named {name!r} in this session')
+            return read_session_attachment(session.data, checkpoint, args)
 
         discovery = build_discovery_tools(
             search, describe, update_task_plan,
@@ -937,7 +942,10 @@ class AgentRuntime:
             return {'outcome': 'cancelled', 'proposal': None}
         except CreatorReadStalled:
             session.data.pop('paused_turn', None)
-            session.data['task'].update(status='paused', pause_reason='repeated_creator_read')
+            session.data['task'].update(
+                status='paused', pause_reason='repeated_creator_read',
+                diagnostics=build_failure_diagnostics(session.data, checkpoint, project_id=bound_project_id, reason='repeated_creator_read'),
+            )
             await progress()
             await emit('delta', {'delta': t('webui.services.assistant_agent.repeated_read_paused', language)})
             return {'outcome': 'paused', 'proposal': None}
@@ -945,6 +953,9 @@ class AgentRuntime:
             session.data.pop('paused_turn', None)
             if session.data["status"] != "recovery_required":
                 session.data['task']['status'] = 'paused' if (session.data.get('pending') or {}).get('resumable') else 'failed'
+            session.data['task']['diagnostics'] = build_failure_diagnostics(
+                session.data, checkpoint, project_id=bound_project_id, reason=str(exc)[:240],
+            )
             await progress()
             await emit('delta', {'delta': str(exc)})
             return {'outcome': 'failed', 'proposal': None}
@@ -953,7 +964,10 @@ class AgentRuntime:
             reason = 'tokens' if 'total_tokens_limit' in str(exc) else 'steps'
             session.data.pop('paused_turn', None)
             session.data["task_checkpoint"] = checkpoint
-            task.update(status='budget_reached', budget_reason=reason)
+            task.update(
+                status='budget_reached', budget_reason=reason,
+                diagnostics=build_failure_diagnostics(session.data, checkpoint, project_id=bound_project_id, reason=reason),
+            )
             self._write(session)
             await progress()
             await emit('delta', {'delta': format_budget_reached_message(language, reason, task)})

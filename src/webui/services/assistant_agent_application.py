@@ -576,6 +576,19 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             if manuscript:
                 raise ValueError("稿件必须用 creator_manuscript_patch 或 creator_manuscript_create 修改："
                                  + ", ".join(manuscript[:3]))
+            if check_only:
+                proj = _project_snapshot_for_guard(str(args["project_id"]), owner)
+                existing_files = proj.get("files") if isinstance(proj.get("files"), dict) else {}
+                new_files = args.get("files") or {}
+                remove_list = [str(p).replace("\\", "/").strip("/") for p in (args.get("remove") or [])]
+                has_name_change = bool(args.get("name")) and args.get("name") != proj.get("name")
+                has_remove = any(p in existing_files for p in remove_list)
+                has_file_change = any(
+                    existing_files.get(str(p).replace("\\", "/").strip("/")) != content
+                    for p, content in new_files.items()
+                )
+                if not has_name_change and not has_remove and not has_file_change:
+                    raise ValueError("No changes detected: submitted files are identical to the current project revision")
 
             try:
                 return deps.creator_projects.update(

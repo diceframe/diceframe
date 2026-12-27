@@ -174,12 +174,80 @@ def begin_task(data: dict, context: dict, continuing: bool, goal: str) -> tuple[
     return previous, deepcopy(previous)
 
 
-def record_read(task: dict, attachment: dict, start: int, chunk: str) -> None:
+def compute_unread_ranges(total_chars: int, ranges: list[list[int]]) -> list[list[int]]:
+    """Compute bounded unread [start, end] intervals for an attachment."""
+    total = max(0, int(total_chars or 0))
+    if total == 0:
+        return []
+    merged: list[list[int]] = []
+    for raw in sorted(ranges):
+        if len(raw) != 2:
+            continue
+        left = max(0, min(total, int(raw[0])))
+        right = max(left, min(total, int(raw[1])))
+        if right <= left:
+            continue
+        if merged and left <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], right)
+        else:
+            merged.append([left, right])
+    unread: list[list[int]] = []
+    cursor = 0
+    for left, right in merged:
+        if left > cursor:
+            unread.append([cursor, left])
+        cursor = max(cursor, right)
+    if cursor < total:
+        unread.append([cursor, total])
+    return unread[:32]
+
+
+def invalidate_attachment_cursors(
+    data: dict[str, Any],
+    *,
+    name: str,
+    old_ids: set[str],
+    new_sha256: str,
+) -> None:
+    """Invalidate stale reading cursors whenever an attachment is replaced."""
+    checkpoints: list[dict[str, Any]] = []
+    if isinstance(data.get("task_checkpoint"), dict):
+        checkpoints.append(data["task_checkpoint"])
+    paused = data.get("paused_turn")
+    if isinstance(paused, dict) and isinstance(paused.get("checkpoint"), dict):
+        checkpoints.append(paused["checkpoint"])
+    for cp in checkpoints:
+        reads = cp.get("reads")
+        if not isinstance(reads, dict):
+            continue
+        for aid, entry in list(reads.items()):
+            if not isinstance(entry, dict):
+                continue
+            same_name = entry.get("name") == name
+            if aid in old_ids or (same_name and entry.get("sha256") != new_sha256):
+                entry.pop("excerpt", None)
+                entry["ranges"] = []
+                entry["next_offset"] = 0
+                entry["has_more"] = True
+                entry["stale"] = True
+                entry["stale_reason"] = "attachment_replaced"
+
+
+def record_read(task: dict, attachment: dict, start: int, chunk: str) -> list[list[int]]:
     if not chunk:
-        return
+        return compute_unread_ranges(int(attachment.get("chars") or 0), [])
     entry = task["reads"].setdefault(attachment["id"], {
-        "name": attachment["name"], "chars": attachment["chars"], "ranges": [],
+        "name": attachment["name"],
+        "chars": attachment["chars"],
+        "version": int(attachment.get("version") or 1),
+        "sha256": str(attachment.get("sha256") or ""),
+        "ranges": [],
     })
+    if entry.get("sha256") and attachment.get("sha256") and entry["sha256"] != attachment["sha256"]:
+        entry["ranges"] = []
+        entry.pop("stale", None)
+    entry["version"] = int(attachment.get("version") or 1)
+    entry["sha256"] = str(attachment.get("sha256") or "")
     # Parallel requests can finish out of order. Never skip an unread gap.
     ranges: list[list[int]] = []
     end = start + len(chunk)
@@ -189,9 +257,62 @@ def record_read(task: dict, attachment: dict, start: int, chunk: str) -> None:
         else:
             ranges.append([left, right])
     entry["ranges"] = ranges[:32]
-    cursor = ranges[0][1] if ranges[0][0] == 0 else 0
-    entry.update(next_offset=cursor, has_more=cursor < attachment["chars"],
-                 last_range=[start, end], excerpt=safe_data(chunk[-800:]))
+    unread = compute_unread_ranges(int(attachment["chars"]), entry["ranges"])
+    cursor = unread[0][0] if unread else int(attachment["chars"])
+    entry.update(
+        next_offset=cursor,
+        has_more=bool(unread),
+        unread_ranges=unread,
+        last_range=[start, end],
+        excerpt=safe_data(chunk[-800:]),
+    )
+    entry.pop("stale", None)
+    return unread
+
+
+def build_failure_diagnostics(
+    session_data: dict[str, Any],
+    checkpoint: dict[str, Any],
+    *,
+    project_id: str,
+    reason: str,
+) -> dict[str, Any]:
+    """Build structured diagnostics on pause/failure so callers know what changed and what remains."""
+    writes = [deepcopy(w) for w in (checkpoint.get("writes") or []) if isinstance(w, dict)][-16:]
+    unread_attachments: list[dict[str, Any]] = []
+    reads = checkpoint.get("reads") if isinstance(checkpoint.get("reads"), dict) else {}
+    for att in session_data.get("attachments") or ():
+        if not isinstance(att, dict):
+            continue
+        aid = str(att.get("id") or "")
+        total = int(att.get("chars") or 0)
+        read_entry = reads.get(aid) if isinstance(reads.get(aid), dict) else None
+        if read_entry and not read_entry.get("stale"):
+            unread = compute_unread_ranges(total, read_entry.get("ranges") or [])
+        else:
+            unread = [[0, total]] if total > 0 else []
+        if unread:
+            unread_attachments.append({
+                "id": aid,
+                "name": str(att.get("name") or ""),
+                "version": int(att.get("version") or 1),
+                "unread_ranges": unread,
+            })
+    pending_steps: list[dict[str, Any]] = []
+    plan = session_data.get("task_plan")
+    if isinstance(plan, dict) and isinstance(plan.get("steps"), list):
+        pending_steps = [
+            {"id": s.get("id"), "title": s.get("title"), "status": s.get("status")}
+            for s in plan["steps"]
+            if isinstance(s, dict) and s.get("status") not in {"done", "skipped"}
+        ][:16]
+    return safe_data({
+        "project_id": project_id or None,
+        "reason": str(reason or "stopped"),
+        "committed_writes": writes,
+        "unread_attachments": unread_attachments,
+        "pending_steps": pending_steps,
+    })
 
 
 def _extract_project_and_revision(args: dict, result: dict[str, Any]) -> tuple[str, int | None]:
