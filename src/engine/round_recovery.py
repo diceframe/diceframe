@@ -207,6 +207,24 @@ def finish_judgment_locked(
         entry["pre_narrative_state"] = copy.deepcopy(narrative_state)
     if story is not None:
         entry["story"] = copy.deepcopy(story)
+    # Preserve this round's unpriced purchase barriers on the immutable log entry
+    # so rewriting (swipe) the round enforces the same anti-free-delivery guard
+    # even after reload or later rounds clear live round memory.
+    unpriced_intents = []
+    for item in (getattr(instance, "round_unpriced_purchase_intents", None) or ()):
+        if not isinstance(item, dict):
+            continue
+        payer_uid = str(item.get("payer_uid") or "").strip()
+        target = str(item.get("target") or "").strip()
+        ambiguous = item.get("ambiguous_target") is True
+        if not payer_uid or (not target and not ambiguous):
+            continue
+        record: dict[str, Any] = {"payer_uid": payer_uid, "target": target}
+        if ambiguous:
+            record["ambiguous_target"] = True
+        unpriced_intents.append(record)
+    if unpriced_intents:
+        entry["unpriced_purchase_intents"] = unpriced_intents
     # Module fields (e.g. combat-extension snapshots, pending combat summaries
     # merged into state_changes) are added before the entry is committed.
     module_hooks.run(module_hooks.ROUND_COMMIT, instance, entry, pre_combat_extension_snapshot)

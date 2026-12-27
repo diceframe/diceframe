@@ -21,13 +21,14 @@ against authoritative player sheets BEFORE narration:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from typing import Any
 
-from src.engine import module_hooks
-from src.engine.character_utils import apply_hp_delta
+from src.engine import check_verdict, module_hooks
+from src.engine.character_utils import apply_bounded_stat_delta, apply_hp_delta, get_resource
 from src.engine.difficulty import EASY as EASY_DIFFICULTY, HARD as HARD_DIFFICULTY
-from src.engine.modules import game_config, progression_state
+from src.engine.module_state import read_module_state
+from src.engine.modules import checks, game_config, progression_state
 
 MAX_STATE_MUTATIONS = 8
 MAX_MUTATION_QTY = 20
@@ -40,9 +41,100 @@ _VALID_NPC_RELATIONS = frozenset({"friendly", "neutral", "hostile", "boss"})
 
 _TOP_LEVEL_RESOURCES = {
     "mp": ("mp", "max_mp"),
+    "mana": ("mana", "max_mana"),
     "san": ("san", "max_san"),
+    "sanity": ("sanity", "max_sanity"),
     "luck": ("luck", "max_luck"),
 }
+_RECOVERY_CONTROLLED_KEYS = frozenset({"sanity", "luck"})
+
+
+def allowed_narrative_player_uids(
+    instance: Any,
+    *,
+    actions: Sequence[Mapping[str, Any]] | None = None,
+) -> set[str] | None:
+    """Return the server-owned player authority boundary for one narrative round.
+
+    Single-player runs return ``None`` (unrestricted). Multiplayer runs allow
+    only players who submitted an action in the target round, plus alive
+    participants while combat is active.
+    """
+    players = getattr(instance, "players", None)
+    if not isinstance(players, Mapping) or len(players) <= 1:
+        return None
+    action_list = (
+        actions
+        if actions is not None
+        else (getattr(instance, "action_queue", None) or ())
+    )
+    allowed = {
+        str(action.get("user_id"))
+        for action in action_list
+        if isinstance(action, Mapping) and action.get("user_id") in players
+    }
+    combat_view = module_hooks.combat_view(instance)
+    combat_state = combat_view.get("combat_state") if isinstance(combat_view, Mapping) else "none"
+    if str(combat_state or "none") != "none":
+        alive = getattr(instance, "alive_players", None) or ()
+        allowed |= {str(uid) for uid in alive if uid in players}
+    return allowed
+
+
+def failed_check_player_uids(
+    instance: Any,
+    *,
+    check_results: Sequence[Mapping[str, Any]] | None = None,
+) -> set[str]:
+    """Return player UIDs with at least one failed server check for the round."""
+    source: Sequence[Any]
+    if check_results is not None:
+        source = check_results
+    elif isinstance(getattr(instance, "modules", None), dict):
+        source = read_module_state(instance, checks.MODULE_NAME).get("last_checks") or ()
+    else:
+        source = ()
+    return {
+        str(check.get("actor_uid") or "")
+        for check in source
+        if isinstance(check, Mapping)
+        and check_verdict.is_failure(check_verdict.code_of(check))
+    }
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def has_rejected_unresolved_damage(
+    instance: Any,
+    *,
+    allowed_player_uids: AbstractSet[str] | None = None,
+) -> bool:
+    """Return True when planner rejected HP damage for a player still lacking a failed check."""
+    receipts = module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []
+    if not isinstance(receipts, list):
+        return False
+    failed_uids = failed_check_player_uids(instance)
+    for receipt in receipts:
+        if not isinstance(receipt, Mapping):
+            continue
+        if (
+            receipt.get("status") != "rejected"
+            or receipt.get("code") != "DAMAGE_REQUIRES_FAILED_CHECK"
+        ):
+            continue
+        uid = str(receipt.get("player") or "").strip()
+        if allowed_player_uids is not None and uid not in allowed_player_uids:
+            continue
+        if uid not in failed_uids:
+            return True
+    return False
 
 
 def _find_inventory_entry(inventory: list[Any], item_name: str) -> tuple[int, dict[str, Any]] | None:
@@ -87,48 +179,137 @@ def _matches_purchase_blocker(
     return False
 
 
+def _canonical_resource_key(
+    sheet: Mapping[str, Any],
+    resource: str,
+    managed_recovery_resources: AbstractSet[str],
+    *,
+    recovery_policy_active: bool = False,
+) -> str:
+    key = resource.strip().lower()
+    if key != "san":
+        return key
+    # Under an active recovery policy that manages "sanity", always route the
+    # legacy "san" alias to canonical "sanity" even if an older sheet still
+    # carries a top-level "san" field.
+    if recovery_policy_active and "sanity" in managed_recovery_resources:
+        return "sanity"
+    resources = sheet.get("resources")
+    has_san = "san" in sheet or (
+        isinstance(resources, Mapping)
+        and any(str(k).lower() == "san" for k in resources)
+    )
+    if has_san:
+        return key
+    has_sanity = (
+        "sanity" in sheet
+        or (
+            isinstance(resources, Mapping)
+            and any(str(k).lower() == "sanity" for k in resources)
+        )
+        or "sanity" in managed_recovery_resources
+    )
+    return "sanity" if has_sanity else key
+
+
 def _apply_resource_delta(
     sheet: dict[str, Any],
     resource: str,
     delta: int,
+    *,
+    uid: str = "",
+    failed_check_uids: AbstractSet[str] | None = None,
+    recovery_policy_active: bool = False,
+    managed_recovery_resources: AbstractSet[str] = frozenset(),
 ) -> dict[str, Any]:
     if sheet.get("ruleset_character"):
         return {"status": "rejected", "code": "AUTHORITATIVE_SHEET_PROTECTED"}
 
-    key = resource.strip().lower()
+    key = _canonical_resource_key(
+        sheet,
+        resource,
+        managed_recovery_resources,
+        recovery_policy_active=recovery_policy_active,
+    )
     if key == "hp":
-        before = int(sheet.get("hp", 0) or 0)
+        if delta < 0 and failed_check_uids is not None and uid not in failed_check_uids:
+            return {"status": "rejected", "resource": "hp", "code": "DAMAGE_REQUIRES_FAILED_CHECK"}
+        before = _safe_int(sheet.get("hp"), 0)
         after = apply_hp_delta(sheet, delta, bounded=True)
-        return {"status": "applied", "before": before, "after": after, "delta": after - before}
+        return {"status": "applied", "resource": "hp", "before": before, "after": after, "delta": after - before}
+
+    if recovery_policy_active and key in _RECOVERY_CONTROLLED_KEYS:
+        pool = get_resource(sheet, key)
+        if key not in managed_recovery_resources or (key not in sheet and pool is None):
+            return {"status": "rejected", "resource": key, "code": "RESOURCE_RECOVERY_UNMANAGED"}
+        if delta > 0:
+            return {"status": "rejected", "resource": key, "code": "RECOVERY_REQUIRES_AUTHORIZATION"}
+        raw_top = sheet.get(key)
+        if raw_top is not None and not isinstance(raw_top, bool):
+            before = _safe_int(raw_top, _safe_int((pool or {}).get("current"), 0))
+            if not isinstance(raw_top, int):
+                sheet[key] = before
+        else:
+            before = _safe_int((pool or {}).get("current"), 0)
+            if isinstance(raw_top, bool):
+                sheet[key] = before
+        pool_max = pool.get("max") if isinstance(pool, Mapping) else None
+        default_max = (
+            _safe_int(pool_max, 99)
+            if isinstance(pool_max, (int, float)) and not isinstance(pool_max, bool)
+            else 99
+        )
+        after = apply_bounded_stat_delta(
+            sheet,
+            key,
+            delta,
+            default_current=before,
+            max_key=f"max_{key}",
+            default_max=default_max,
+        )
+        return {"status": "applied", "resource": key, "before": before, "after": after, "delta": after - before}
 
     resources = sheet.get("resources")
+    top_key = next((k for k in sheet if str(k).lower() == key), None)
     if isinstance(resources, dict):
         matched_key = next((k for k in resources if str(k).lower() == key), None)
         if matched_key is not None and isinstance(resources[matched_key], dict):
             pool = resources[matched_key]
-            before = int(pool.get("current", 0) or 0)
-            min_val = int(pool.get("min", 0) or 0)
+            # Match PlayerStateApplier authority: prefer top-level numeric value
+            # when present so a stale resources projection cannot overwrite it.
+            if top_key is not None and isinstance(sheet.get(top_key), (int, float)) and not isinstance(sheet.get(top_key), bool):
+                before = _safe_int(sheet.get(top_key), 0)
+            else:
+                before = _safe_int(pool.get("current"), 0)
+            min_val = _safe_int(pool.get("min"), 0)
             max_raw = pool.get("max")
-            max_val = int(max_raw) if isinstance(max_raw, (int, float)) and not isinstance(max_raw, bool) else None
+            max_val = _safe_int(max_raw) if isinstance(max_raw, (int, float)) and not isinstance(max_raw, bool) else None
             after = before + delta
             if after < min_val:
                 after = min_val
             if max_val is not None and after > max_val:
                 after = max_val
             pool["current"] = after
-            return {"status": "applied", "before": before, "after": after, "delta": after - before}
+            if top_key is not None:
+                sheet[top_key] = after
+            return {"status": "applied", "resource": matched_key, "before": before, "after": after, "delta": after - before}
 
     if key in _TOP_LEVEL_RESOURCES:
         cur_k, max_k = _TOP_LEVEL_RESOURCES[key]
-        if cur_k in sheet:
-            before = int(sheet.get(cur_k, 0) or 0)
+        resolved_top = top_key if top_key is not None else (cur_k if cur_k in sheet else None)
+        if resolved_top is not None:
+            before = _safe_int(sheet.get(resolved_top), 0)
             max_raw = sheet.get(max_k)
-            max_val = int(max_raw) if isinstance(max_raw, (int, float)) and not isinstance(max_raw, bool) else None
+            max_val = _safe_int(max_raw) if isinstance(max_raw, (int, float)) and not isinstance(max_raw, bool) else None
             after = max(0, before + delta)
             if max_val is not None and after > max_val:
                 after = max_val
-            sheet[cur_k] = after
-            return {"status": "applied", "before": before, "after": after, "delta": after - before}
+            sheet[resolved_top] = after
+            if isinstance(resources, dict):
+                res_key = next((k for k in resources if str(k).lower() == key), None)
+                if res_key is not None and isinstance(resources.get(res_key), dict):
+                    resources[res_key]["current"] = after
+            return {"status": "applied", "resource": cur_k, "before": before, "after": after, "delta": after - before}
 
     return {"status": "rejected", "code": "RESOURCE_UNKNOWN"}
 
@@ -139,6 +320,10 @@ def apply_planned_state_mutations(
     *,
     economy_offers: Sequence[Mapping[str, Any]] | None = None,
     unpriced_intents: Sequence[Mapping[str, Any]] | None = None,
+    allowed_player_uids: AbstractSet[str] | None = None,
+    failed_check_uids: AbstractSet[str] | None = None,
+    recovery_policy_active: bool = False,
+    managed_recovery_resources: AbstractSet[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """Validate and execute planner-proposed state mutations server-side.
 
@@ -151,6 +336,11 @@ def apply_planned_state_mutations(
 
     players = getattr(instance, "players", None)
     players_map = players if isinstance(players, Mapping) else {}
+    effective_failed_uids = (
+        failed_check_uids
+        if failed_check_uids is not None
+        else failed_check_player_uids(instance)
+    )
 
     blocked_purchases: set[tuple[str, str]] = set()
     for group in (economy_offers or (), unpriced_intents or ()):
@@ -292,6 +482,18 @@ def apply_planned_state_mutations(
             qty = raw.get("quantity", 1)
             if not item_name or isinstance(qty, bool) or not isinstance(qty, int) or qty < 1 or qty > MAX_MUTATION_QTY:
                 continue
+            if allowed_player_uids is not None and uid not in allowed_player_uids:
+                receipts.append({
+                    "player": uid,
+                    "character_name": char_name,
+                    "kind": kind,
+                    "item": item_name,
+                    "quantity": qty,
+                    "status": "rejected",
+                    "code": "UNAUTHORIZED_PLAYER_TARGET",
+                    "reason": reason,
+                })
+                continue
             inv = sheet.get("inventory")
             if not isinstance(inv, list):
                 inv = []
@@ -394,7 +596,27 @@ def apply_planned_state_mutations(
                 or abs(delta) > MAX_RESOURCE_DELTA
             ):
                 continue
-            outcome = _apply_resource_delta(sheet, resource, delta)
+            if allowed_player_uids is not None and uid not in allowed_player_uids:
+                receipts.append({
+                    "player": uid,
+                    "character_name": char_name,
+                    "kind": kind,
+                    "resource": resource,
+                    "delta": delta,
+                    "status": "rejected",
+                    "code": "UNAUTHORIZED_PLAYER_TARGET",
+                    "reason": reason,
+                })
+                continue
+            outcome = _apply_resource_delta(
+                sheet,
+                resource,
+                delta,
+                uid=uid,
+                failed_check_uids=effective_failed_uids,
+                recovery_policy_active=recovery_policy_active,
+                managed_recovery_resources=managed_recovery_resources,
+            )
             receipts.append({
                 "player": uid,
                 "character_name": char_name,
@@ -485,7 +707,10 @@ __all__ = [
     "MUTATION_KINDS",
     "PLAYER_MUTATION_KINDS",
     "WORLD_MUTATION_KINDS",
+    "allowed_narrative_player_uids",
     "apply_planned_state_mutations",
     "collect_planned_memory_notes",
+    "failed_check_player_uids",
     "format_state_mutations_block",
+    "has_rejected_unresolved_damage",
 ]

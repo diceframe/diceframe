@@ -14,6 +14,7 @@ from typing import Any
 
 from src.commands.economy_effects import (
     defer_narrative_effects,
+    has_unpriced_intent_without_free_grant,
     infer_narrative_reward_candidates,
     merge_narrative_reward_candidates,
     has_economy_proposal,
@@ -83,15 +84,20 @@ from src.engine.economy import (
 )
 from src.engine.economy import (
     filter_unconfirmed_purchase_grants,
-    item_names_match,
     purchase_grant_ambiguity_snapshot,
 )
 from src.engine import combat_narrative, module_hooks, progression
+from src.engine.character_utils import sync_death_from_hp, wake_character
 from src.engine.game_instance import GameInstance, GameState, _snapshot_players
 from src.engine.module_state import ModuleStateError
 from src.engine.modules import adventure_runtime_state, checks, progression_state, round_safety, ruleset_runtime, session_stats
 from src.engine.language import localized_text
-from src.engine.state_mutation_legality import format_state_mutations_block
+from src.engine.state_mutation_legality import (
+    allowed_narrative_player_uids,
+    format_state_mutations_block,
+    has_rejected_unresolved_damage,
+)
+from src.rulesets.sanity import apply_sanity_loss
 from src.engine.world_state import WorldStateError
 from src.llm.world_prompt import (
     format_world_events_block,
@@ -344,16 +350,7 @@ class RoundProcessor:
     def _allowed_narrative_player_uids(instance: GameInstance) -> set[str] | None:
         """Return the server-owned player authority boundary for this round."""
 
-        if len(instance.players) <= 1:
-            return None
-        allowed = {
-            str(action.get("user_id"))
-            for action in instance.action_queue
-            if action.get("user_id") in instance.players
-        }
-        if str(module_hooks.combat_view(instance)["combat_state"] or "none") != "none":
-            allowed |= set(instance.alive_players)
-        return allowed
+        return allowed_narrative_player_uids(instance)
 
     def _deferred_check_indexes(self, instance: GameInstance) -> set[int]:
         runtime = self._ruleset_runtime(instance)
@@ -924,7 +921,24 @@ class RoundProcessor:
                 and float(director_proposal_data.get("confidence", 0) or 0) >= 0.85
             ):
                 data["combat_command"] = "start"
-        discard_unresolved_player_damage(instance, data.get("state_update", {}))
+        discarded_damage = discard_unresolved_player_damage(
+            instance,
+            data.get("state_update", {}),
+            allowed_player_uids=allowed_uids,
+        )
+        authorized_damage_rejected = any(
+            item.get("authorized", True) for item in discarded_damage
+        ) or has_rejected_unresolved_damage(
+            instance, allowed_player_uids=allowed_uids,
+        )
+        if authorized_damage_rejected and data.get("confirmed"):
+            logger.warning(
+                "Suppressed unverified CONFIRMED items after unresolved damage rejection: game=%s round=%d count=%d",
+                instance.game_key,
+                progression_state.round_value(instance),
+                len(data.get("confirmed") or []),
+            )
+            data["confirmed"] = []
         initial_budget = int(getattr(response, "token_budget_initial", 0) or 0)
         used_budget = int(getattr(response, "token_budget_used", 0) or 0)
         instance.set_token_budget_bump(initial_budget, used_budget)
@@ -950,41 +964,18 @@ class RoundProcessor:
         # the planner next round via recent_narration, or the GM can issue
         # the offer immediately through the manual purchase composer.
         unpriced_purchase_intents = list(instance.round_unpriced_purchase_intents)
-        free_grant_markers = [
-            marker for marker in (data.get("state_update", {}).get("free_grants", [])
-                                  if isinstance(data.get("state_update"), dict) else [])
-            if isinstance(marker, dict)
-        ]
-
-        def _unpriced_without_explicit_free_grant(intent: dict[str, Any]) -> bool:
-            uid = str(intent.get("payer_uid") or "").strip()
-            target = str(intent.get("target") or "").strip()
-            if not uid or not target:
-                return False
-            if intent.get("ambiguous_target") is True:
-                return not any(
-                    str(marker.get("player") or "").strip() == uid
-                    for marker in free_grant_markers
-                )
-            return not any(
-                str(marker.get("player") or "").strip() == uid
-                and item_names_match(
-                    {str(marker.get("item") or "").strip()}, target,
-                )
-                for marker in free_grant_markers
-            )
-
+        # Snapshot FREE_GRANT coverage BEFORE filter_unconfirmed_purchase_grants
+        # pops ephemeral ``free_grants`` markers from data["state_update"].
+        needs_unpriced_notice = has_unpriced_intent_without_free_grant(
+            unpriced_purchase_intents, data,
+        )
         dropped_purchase_items = filter_unconfirmed_purchase_grants(
             instance, data,
             unpriced_purchase_intents=unpriced_purchase_intents,
             protected_purchase_items=protected_purchase_items,
             protected_ambiguous_payers=protected_ambiguous_payers,
         )
-        if any(
-            _unpriced_without_explicit_free_grant(intent)
-            for intent in unpriced_purchase_intents
-            if isinstance(intent, dict)
-        ):
+        if needs_unpriced_notice:
             # The planner recognized a purchase intent but could not form a
             # canonical, chargeable offer. Make the fail-closed decision
             # visible so the player knows how to obtain a real order.
@@ -1009,6 +1000,30 @@ class RoundProcessor:
             queued_proposals = self._state_applier.apply_state_update(
                 instance, response.state_update, allowed_player_uids=allowed_uids,
             )
+        # Settle post-narration mortality / madness consequences for planner
+        # resource deltas here (after collect_actions_text and narration) so a
+        # player dropping to 0 SAN during this turn does not have their own
+        # action erased by ``deceased=True`` before narration runs, and HP
+        # zero transitions settle through the same post-narration path as tags.
+        for receipt in (module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []):
+            if not isinstance(receipt, dict):
+                continue
+            if receipt.get("kind") != "resource_delta" or receipt.get("status") != "applied":
+                continue
+            uid = str(receipt.get("player") or "").strip()
+            if not uid or uid not in instance.players:
+                continue
+            sheet = instance.get_character_sheet(uid)
+            resource_name = str(receipt.get("resource") or "").strip().lower()
+            if resource_name == "sanity":
+                loss = max(0, int(receipt.get("before", 0) or 0) - int(receipt.get("after", 0) or 0))
+                if loss > 0 or int(sheet.get("sanity", 1) or 0) <= 0:
+                    apply_sanity_loss(instance, uid, sheet, loss)
+                    instance.set_character_sheet(uid, sheet)
+            elif resource_name == "hp":
+                wake_character(sheet)
+                sync_death_from_hp(sheet, progression_state.round_value(instance), rule)
+                instance.set_character_sheet(uid, sheet)
         if deferred_effects:
             deferred_effects["allowed_player_uids"] = (
                 sorted(allowed_uids) if allowed_uids is not None else None

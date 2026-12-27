@@ -8,13 +8,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Set as AbstractSet
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Callable
 
 from src.compat.callbacks import load_world_template as load_world_template_compat
 from src.commands.affection_effects import settle_affection
-from src.engine import check_verdict
 from src.engine.game_instance import GameInstance
 from src.commands.item_category_resolver import ItemCategoryResolver
 from src.commands.madness_tracker import MadnessTracker
@@ -32,7 +32,8 @@ from src.rulesets.contracts import (
     NarrativeHealthRuntime,
 )
 from src.engine.economy import queue_proposal
-from src.engine.modules import checks, economy_state, game_config, progression_state
+from src.engine.modules import economy_state, game_config, progression_state
+from src.engine.state_mutation_legality import failed_check_player_uids
 
 logger = logging.getLogger("trpg")
 
@@ -44,36 +45,46 @@ _MAX_LOOT_PER_ROUND = 20
 _LIVE_ITEM_FIELDS = ("equipment", "inventory", "key_items", "cyberware")
 
 
-def discard_unresolved_player_damage(instance: GameInstance, update: dict) -> None:
+def discard_unresolved_player_damage(
+    instance: GameInstance,
+    update: dict,
+    *,
+    check_results: list[dict[str, Any]] | None = None,
+    allowed_player_uids: AbstractSet[str] | None = None,
+) -> list[dict[str, Any]]:
     """丢弃没有服务端失败检定依据的模型伤害标签。
 
     战斗伤害由战斗结算器直接写入 HP；环境、陷阱等不确定伤害则必须先有
     服务端 CheckResult。模型仍可负责叙事，但不能在玩家未失败、甚至没有
     检定时凭空把 HP 扣到 0。函数原地修改解析结果，确保实际状态、日志摘要
-    与前端展示一致。
+    与前端展示一致，并返回被丢弃的伤害记录供调用方感知。
     """
+    discarded: list[dict[str, Any]] = []
     if not isinstance(update, dict):
-        return
-    failed_uids = {
-        str(check.get("actor_uid") or "")
-        for check in (checks.last_checks(instance) or [])
-        if check_verdict.is_failure(check_verdict.code_of(check))
-    }
+        return discarded
+    failed_uids = failed_check_player_uids(instance, check_results=check_results)
     players_update = update.get("players")
     if not isinstance(players_update, dict):
-        return
+        return discarded
     for uid, player_update in list(players_update.items()):
         if not isinstance(player_update, dict):
             continue
+        uid_str = str(uid)
         hp_change = player_update.get("hp_change")
-        if isinstance(hp_change, (int, float)) and hp_change < 0 and uid not in failed_uids:
+        if isinstance(hp_change, (int, float)) and hp_change < 0 and uid_str not in failed_uids:
             player_update.pop("hp_change", None)
+            discarded.append({
+                "uid": uid_str,
+                "hp_change": hp_change,
+                "authorized": allowed_player_uids is None or uid_str in allowed_player_uids,
+            })
             logger.warning(
                 "模型伤害缺少失败检定依据，已丢弃: uid=%s change=%s round=%d",
                 uid, hp_change, progression_state.round_value(instance),
             )
         if not player_update:
             players_update.pop(uid, None)
+    return discarded
 
 
 class StateUpdateApplier:

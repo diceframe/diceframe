@@ -12,12 +12,18 @@ from src.commands.economy_effects import (
     currency_labels_for_rule,
     defer_narrative_effects,
     has_economy_proposal,
+    has_unpriced_intent_without_free_grant,
     pending_decision_notice,
     unbacked_purchase_notice,
     unbacked_payment_notice,
+    unpriced_purchase_notice,
     should_warn_unbacked_payment,
 )
-from src.engine.economy import filter_unconfirmed_purchase_grants
+from src.engine.economy import (
+    filter_unconfirmed_purchase_grants,
+    round_purchase_grant_protection_snapshot,
+)
+from src.engine.state_mutation_legality import allowed_narrative_player_uids
 from src.engine import combat_narrative, module_hooks, progression
 from src.commands.narrative_quality import _public_output_text, quality_repair_instruction
 from src.commands.protocol_repair import repair_malformed_protocol_response
@@ -100,6 +106,9 @@ class SwipeGenerator:
                 before.log = deepcopy(instance.log)
                 staged = type(instance).from_dict(deepcopy(instance.to_dict()))
                 staged.log = deepcopy(instance.log)
+                staged.round_unpriced_purchase_intents = deepcopy(
+                    getattr(instance, "round_unpriced_purchase_intents", []) or [],
+                )
                 narration, scene_payload = await self._generate_locked(
                     staged, round_num, guidance=guidance, temp_offset=temp_offset,
                 )
@@ -170,6 +179,7 @@ class SwipeGenerator:
             logger.warning("Cannot rewrite v2 adventure without its pre-round snapshots: %s round=%s",
                            instance.game_key, round_num)
             return None, None
+        is_latest_log_entry = target_idx == len(instance.log) - 1
         if snapshot:
             # ADR 0003 branch cut: rounds after the rewritten target belong to
             # the discarded branch. Their log entries are dropped together
@@ -331,14 +341,61 @@ class SwipeGenerator:
         if getattr(response, "story", None):
             bound_story_response(response, data, limit=story_limit(instance.language))
             narration = response.narration
+        allowed_uids = allowed_narrative_player_uids(
+            instance, actions=target_entry.get("actions") or [],
+        )
+        discarded_damage = discard_unresolved_player_damage(
+            instance,
+            data.get("state_update", {}),
+            check_results=target_entry.get("check_results") or [],
+            allowed_player_uids=allowed_uids,
+        )
+        if any(item.get("authorized", True) for item in discarded_damage) and data.get("confirmed"):
+            logger.warning(
+                "Suppressed unverified swipe CONFIRMED items after unresolved damage rejection: game=%s round=%d count=%d",
+                instance.game_key,
+                round_num,
+                len(data.get("confirmed") or []),
+            )
+            data["confirmed"] = []
         system_changes: list[str] = []
         if should_warn_unbacked_payment(
             narration, data, instance.language,
             currency_labels=currency_labels,
         ):
             system_changes.append(unbacked_payment_notice(instance.language))
-        dropped_purchase_items = filter_unconfirmed_purchase_grants(instance, data)
-        if dropped_purchase_items:
+        if "unpriced_purchase_intents" in target_entry:
+            unpriced_purchase_intents = [
+                dict(item)
+                for item in (target_entry.get("unpriced_purchase_intents") or [])
+                if isinstance(item, dict)
+            ]
+        elif is_latest_log_entry:
+            unpriced_purchase_intents = [
+                dict(item)
+                for item in (getattr(instance, "round_unpriced_purchase_intents", None) or [])
+                if isinstance(item, dict)
+            ]
+        else:
+            unpriced_purchase_intents = []
+        protected_purchase_items, protected_ambiguous_payers = (
+            round_purchase_grant_protection_snapshot(instance, round_num)
+        )
+        # Snapshot FREE_GRANT coverage BEFORE filter_unconfirmed_purchase_grants
+        # consumes the ephemeral ``free_grants`` list from data["state_update"].
+        needs_unpriced_notice = has_unpriced_intent_without_free_grant(
+            unpriced_purchase_intents, data,
+        )
+        dropped_purchase_items = filter_unconfirmed_purchase_grants(
+            instance,
+            data,
+            unpriced_purchase_intents=unpriced_purchase_intents,
+            protected_purchase_items=protected_purchase_items,
+            protected_ambiguous_payers=protected_ambiguous_payers,
+        )
+        if needs_unpriced_notice:
+            system_changes.append(unpriced_purchase_notice(instance.language))
+        elif dropped_purchase_items:
             system_changes.append(unbacked_purchase_notice(instance.language))
         deferred_effects = defer_narrative_effects(
             data, response,
@@ -350,12 +407,15 @@ class SwipeGenerator:
 
         queued_proposals: list[dict[str, Any]] = []
         if data.get("state_update"):
-            discard_unresolved_player_damage(instance, data.get("state_update", {}))
             queued_proposals = self.state_applier.apply_state_update(
-                instance, data.get("state_update", {}),
+                instance,
+                data.get("state_update", {}),
+                allowed_player_uids=allowed_uids,
             )
         if deferred_effects:
-            deferred_effects["allowed_player_uids"] = None
+            deferred_effects["allowed_player_uids"] = (
+                sorted(allowed_uids) if allowed_uids is not None else None
+            )
             queue_effect_group(instance, queued_proposals, deferred_effects)
         # 旧版本的叙事效果已随上面的回退撤销；新版本的 CONFIRMED / PUZZLE 与正常回合
         # 一样在这里落地（此前 swipe 从不应用它们，只是一直继承旧版本的）。
@@ -374,7 +434,7 @@ class SwipeGenerator:
 
         await instance.finish_judgment_with_swipe(
             narration, round_num,
-            state_changes=system_changes if system_changes else None,
+            state_changes=list(system_changes),
             story=getattr(response, "story", None),
             adventure_completion_candidate=(
                 data.get("plot_update", {}).get("adventure_completion")
