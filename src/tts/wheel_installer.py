@@ -52,6 +52,7 @@ MAX_WHEEL_COMPRESSED_BYTES = 250 * 1024 * 1024
 MAX_WHEEL_UNCOMPRESSED_BYTES = 600 * 1024 * 1024
 MAX_WHEEL_ENTRIES = 8000
 _CHUNK_BYTES = 64 * 1024
+_UNSET = object()
 
 _WHEEL_NAME_RE = re.compile(
     r"^(?P<dist>[A-Za-z0-9._-]+?)-(?P<ver>[A-Za-z0-9.!+_]+?)(?:-(?P<build>[0-9][A-Za-z0-9_]*))?-"
@@ -267,7 +268,7 @@ def select_best_wheel(
     platform_name: str | None = None,
     machine: str | None = None,
     python_version: tuple[int, int] | None = None,
-    glibc: tuple[int, int] | None = None,
+    glibc: tuple[int, int] | None | object = _UNSET,
     macos_ver: tuple[int, int] | None = None,
     require_sha256: bool = True,
 ) -> WheelCandidate | None:
@@ -276,7 +277,10 @@ def select_best_wheel(
     p_name = (platform_name or sys.platform).lower()
     arch = detect_interpreter_arch(p_name, machine)
     py_ver = python_version or (sys.version_info[0], sys.version_info[1])
-    host_glibc = glibc if glibc is not None else (_glibc_version() if p_name.startswith("linux") else None)
+    if glibc is _UNSET:
+        host_glibc = _glibc_version() if p_name.startswith("linux") else None
+    else:
+        host_glibc = glibc  # type: ignore[assignment]
     host_macos = macos_ver if macos_ver is not None else (_macos_version() if p_name == "darwin" else (11, 0))
 
     base_parsed = urllib.parse.urlsplit(base_url)

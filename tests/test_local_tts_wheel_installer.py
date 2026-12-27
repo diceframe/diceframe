@@ -55,7 +55,7 @@ def _fake_sherpa_wheels(version: str = PINNED_RUNTIME_VERSION) -> tuple[bytes, b
     return pkg_whl, core_whl
 
 
-def test_select_best_wheel_fail_closed_on_missing_sha256_http_downgrade_yanked_and_comments():
+def test_select_best_wheel_fail_closed_on_missing_sha256_http_downgrade_yanked_and_comments(monkeypatch):
     sha_win = "a" * 64
     sha_linux = "b" * 64
     sha_yanked = "c" * 64
@@ -95,7 +95,8 @@ def test_select_best_wheel_fail_closed_on_missing_sha256_http_downgrade_yanked_a
         python_version=(3, 11),
     ) is None
 
-    # Linux musl (glibc=None) must NOT match linux_x86_64 either.
+    # Linux musl (explicit glibc=None) must NOT fall back to host glibc or match linux_x86_64.
+    monkeypatch.setattr(wheel_installer, "_glibc_version", lambda: (2, 39))
     assert select_best_wheel(
         index_html,
         "https://pypi.org/simple/sherpa-onnx/",
