@@ -26,20 +26,33 @@ class PlayerRollbackState(TypedDict, total=False):
     hp: Any
     max_hp: Any
     gold: Any
+    xp: Any
+    level: Any
     deceased: Any
     death_round: Any
+    death_cause: Any
+    death_saves: Any
     status: Any
+    madness: Any
     sanity: Any
     max_sanity: Any
     luck: Any
     max_luck: Any
     mana: Any
+    max_mana: Any
+    mp: Any
+    max_mp: Any
+    attributes: Any
+    skills: Any
+    level_up_points: Any
+    attr_points_max: Any
     currency: Any
     resources: Any
     spells_known: Any
     inventory: Any
     equipment: Any
     key_items: Any
+    cyberware: Any
 
 
 PlayerRollbackSnapshot = dict[str, PlayerRollbackState]

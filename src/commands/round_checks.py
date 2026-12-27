@@ -37,7 +37,13 @@ from src.engine.player_control import control_mode, human_controlled_players
 from src.engine.checks import build_check_request
 from src.engine.game_instance import GameInstance, GameState
 from src.engine.modules import adventure_runtime_state, checks, game_config, progression_state, session_stats
-from src.engine.state_mutation_legality import apply_planned_state_mutations
+from src.commands.state_recap import snapshot_public_player_state
+from src.engine.state_mutation_legality import (
+    allowed_narrative_player_uids,
+    applied_player_mutation_uids,
+    apply_planned_state_mutations,
+)
+from src.rulesets import resource_recovery
 from src.engine.world_events import advance_game_time
 from src.engine.world_legality import evaluate_world_requirements
 from src.llm.client import LLMToolCallError
@@ -288,6 +294,14 @@ async def _prepare_round_checks_ai(
         )
     actions_text = collect_actions_text(instance)
     rule_ctx = ctx._prompt.load_rule_context(instance, ctx._load_world_template)
+    # Fail closed on malformed resource_recovery declarations before any check
+    # reset, planner call, or state mutation can occur.
+    recovery_policy = resource_recovery.policy(rule_ctx.rule)
+    managed_recovery = (
+        resource_recovery.managed_resources(rule_ctx.rule)
+        if recovery_policy is not None
+        else frozenset()
+    )
     narrative_resolver = ctx._narrative_check_resolver(instance, rule_ctx.rule)
     instance.reset_round_checks()
     deferred_indexes = ctx._deferred_check_indexes(instance)
@@ -420,6 +434,17 @@ async def _prepare_round_checks_ai(
         entries = _player_roll_entries(instance, planned, runtime=narrative_resolver is not None)
         if not entries:
             await _resolve_requests(instance, planned, narrative_resolver)
+            # Roll planned checks BEFORE applying planner state_mutations so
+            # damage-basis validation sees this round's real server check verdicts.
+            build_dice_constraint_block(
+                instance,
+                actions_text,
+                rule_ctx.rule,
+                rule_ctx.dice_system,
+                ctx._dice,
+                planned_only=True,
+                skip_action_indexes=deferred_indexes,
+            )
         if not metadata.get("skipped"):
             instance.record_llm_usage(
                 int(metadata.get("total_tokens", 0) or 0),
@@ -439,13 +464,25 @@ async def _prepare_round_checks_ai(
         module_hooks.record(
             instance, module_hooks.WORLD_LEGALITY, list(world_result.get("notes") or []),
         )
+        raw_state_mutations = metadata.get("state_mutations") or []
+        pre_mutation_public_state = (
+            snapshot_public_player_state(instance) if raw_state_mutations else None
+        )
         mutation_receipts = apply_planned_state_mutations(
             instance,
-            metadata.get("state_mutations") or [],
+            raw_state_mutations,
             economy_offers=metadata.get("economy_offers") or [],
             unpriced_intents=metadata.get("unpriced_purchase_intents") or [],
+            allowed_player_uids=allowed_narrative_player_uids(instance),
+            recovery_policy_active=recovery_policy is not None,
+            managed_recovery_resources=managed_recovery,
         )
         module_hooks.record(instance, module_hooks.STATE_MUTATIONS, mutation_receipts)
+        module_hooks.record(
+            instance,
+            module_hooks.PRE_MUTATION_PUBLIC_STATE,
+            pre_mutation_public_state if applied_player_mutation_uids(instance) else None,
+        )
         # 逻辑世界时间：模型只报告本轮经过的时间，server 推进时钟并确定性
         # 结算到期事件（无后台 tick、无独立 scheduler）。
         time_advance = metadata.get("world_time_advance")
@@ -486,15 +523,6 @@ async def _prepare_round_checks_ai(
                 runtime=narrative_resolver is not None, deferred_indexes=deferred_indexes,
             )
             return []
-        build_dice_constraint_block(
-            instance,
-            actions_text,
-            rule_ctx.rule,
-            rule_ctx.dice_system,
-            ctx._dice,
-            planned_only=True,
-            skip_action_indexes=deferred_indexes,
-        )
     except CheckPreparationError:
         raise
     except LLMToolCallError as exc:

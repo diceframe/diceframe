@@ -5,7 +5,10 @@ export interface AgentChatMessage {
   content: string
 }
 
+export type CreatorTask = 'edit' | 'fill_manifest' | 'validate_fix'
+
 export interface AgentContextPayload {
+  creator_task?: CreatorTask
   route: string
   game_key?: string
   world_id?: string
@@ -27,6 +30,7 @@ export interface AgentAuthorization {
 }
 
 export interface AgentTaskState {
+  task_id?: string
   status: string
   completed_steps: number
   total_steps?: number
@@ -34,6 +38,9 @@ export interface AgentTaskState {
   token_budget?: number
   usage_complete?: boolean
   budget_reason?: 'tokens' | 'steps'
+  pause_reason?: string
+  completion_evidence?: Record<string, unknown>
+  diagnostics?: Record<string, unknown>
   error?: string
 }
 
@@ -99,15 +106,21 @@ export interface AgentSessionSnapshot {
   authorization?: AgentAuthorization | null
   task?: AgentTaskState | null
   task_plan?: AgentTaskPlan | null
+  last_event_seq?: number
+  memory?: AgentChatMessage[]
+  recent_events?: Array<{ seq: number; event: string; payload?: Record<string, unknown> }>
 }
 
 export interface AgentConfirmResult {
+  approval_id?: string
+  recovery_required?: boolean
   ok: boolean
   result?: unknown
   navigation?: { route: string; query?: Record<string, unknown> }
   cancelled?: boolean
   partial?: boolean
   pending?: AgentApproval | null
+  next_approval?: AgentApproval | null
   error?: string
 }
 
@@ -121,6 +134,7 @@ export interface AgentStreamHandlers {
   onSources?: (sources: AgentSourceCitation[]) => void
   onReset?: () => void
   onAgentEvent?: (event: string, payload: Record<string, unknown>) => void
+  onInterrupted?: () => void
   onConfirmResult?: (result: AgentConfirmResult) => void
 }
 
@@ -212,7 +226,7 @@ async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers)
       const { done, value } = await reader.read()
       if (done) {
         buffer += decoder.decode()
-        flush(true)
+        if (!flush(true)) handlers.onInterrupted?.()
         return
       }
       buffer += decoder.decode(value, { stream: true })
@@ -236,7 +250,10 @@ async function agentRequestJson<T>(path: string, body?: Record<string, unknown>)
   })
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>
   if (!resp.ok) {
-    throw new Error(typeof data.error === 'string' && data.error ? data.error : `HTTP ${resp.status}`)
+    throw Object.assign(new Error(typeof data.error === 'string' && data.error ? data.error : `HTTP ${resp.status}`), {
+      status: resp.status,
+      code: data.error_code,
+    })
   }
   return data as T
 }
@@ -272,12 +289,19 @@ export async function streamAssistantAgentConfirm(
   approved: boolean,
   handlers: AgentStreamHandlers,
   signal?: AbortSignal,
+  options?: { continueTask?: boolean },
 ): Promise<void> {
   const path = '/assistant/agent/confirm'
   const resp = await fetch(buildApiUrl(path), {
     method: 'POST',
     headers: authHeaders(undefined, true, 'POST', path),
-    body: JSON.stringify({ session_id: sessionId, approval_id: approvalId, plan_digest: planDigest, approved }),
+    body: JSON.stringify({
+      session_id: sessionId,
+      approval_id: approvalId,
+      plan_digest: planDigest,
+      approved,
+      ...(options?.continueTask ? { continue_task: true } : {}),
+    }),
     signal,
     credentials: 'include',
   })
@@ -354,7 +378,18 @@ export function cancelAssistantAgent(sessionId: string) {
 }
 
 export function steerAssistantAgent(sessionId: string, text: string) {
-  return agentRequestJson<{ ok?: boolean; session_id?: string; queued?: boolean; active?: boolean; queue_size?: number }>(
+  return agentRequestJson<{
+    ok?: boolean
+    session_id?: string
+    queued?: boolean
+    active?: boolean
+    task_id?: string
+    seq?: number
+    queue_size?: number
+    rejected_reason?: string
+    invalidated_approval?: boolean
+    committed_changes?: unknown[]
+  }>(
     '/assistant/agent/steer',
     { session_id: sessionId, text },
   )

@@ -74,10 +74,16 @@ def _id(value, optional=False):
 
 
 def _context(value):
-    if not isinstance(value, dict) or set(value) - {"route", "game_key", "world_id", "adventure_id", "book_id", "project_id", "task_action"}:
+    if not isinstance(value, dict) or set(value) - {"route", "game_key", "world_id", "adventure_id", "book_id", "project_id", "task_action", "creator_task"}:
         raise ValueError("Invalid page context")
     if any(not isinstance(v, str) or len(v) > 500 for v in value.values()):
         raise ValueError("Invalid page context value")
+    if "creator_task" in value and (
+        value.get("route") != "creator" or not value.get("project_id")
+        or value["creator_task"] not in {"edit", "fill_manifest", "validate_fix"}
+        or "task_action" in value
+    ):
+        raise ValueError("Invalid creator task")
     if "task_action" in value and value["task_action"] != "continue":
         raise ValueError("Invalid task action")
     if value.get("route") and value["route"] not in ROUTES:
@@ -125,10 +131,12 @@ async def api_agent_run(request):
 async def api_agent_confirm(request):
     owner = _owner(request)
     try:
-        body = _body(await request.json(), ("session_id", "approval_id", "plan_digest", "approved"))
+        body = _body(await request.json(), ("session_id", "approval_id", "plan_digest", "approved", "continue_task"))
         sid, aid = _id(body.get("session_id")), _id(body.get("approval_id"))
         digest = body.get("plan_digest")
-        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest) or not isinstance(body.get("approved"), bool):
+        continue_task = body.get("continue_task", False)
+        if (not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest)
+                or not isinstance(body.get("approved"), bool) or not isinstance(continue_task, bool)):
             raise ValueError("Invalid confirmation")
     except (ValueError, TypeError) as exc:
         logger.warning("Invalid DF Agent confirmation request: %s", exc)
@@ -147,7 +155,9 @@ async def api_agent_confirm(request):
         await response.write(f"event: {wire_event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode())
 
     try:
-        result = await _get_api(request).assistant_agent_confirm(owner, sid, aid, digest, body["approved"], emit=emit)
+        result = await _get_api(request).assistant_agent_confirm(
+            owner, sid, aid, digest, body["approved"], emit=emit, continue_task=continue_task,
+        )
         # Send the JSON result as a special event so the client can update state
         await response.write(f"event: confirm_result\ndata: {json.dumps(result, ensure_ascii=False)}\n\n".encode())
         await response.write(b"event: done\ndata: complete\n\n")

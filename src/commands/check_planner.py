@@ -28,6 +28,7 @@ from src.engine.checks import (
 from src.engine.character_utils import is_conscious
 from src.engine.currency import legacy_currency_spec, parse_currency_amount
 from src.engine.currency.validation import CurrencySystemError
+from src.engine.round_recovery import canonical_gm_response
 from src.engine.dice import d20_dc_cap
 from src.engine.dice_rules_coc import normalize_difficulty
 from src.engine.economy import MAX_ECONOMY_AMOUNT
@@ -121,9 +122,9 @@ def _economy_repair_context(instance: GameInstance, rule: RuleSystem | None) -> 
             if str(action.get("user_id") or "") in instance.players
         ],
         "recent_narration": [
-            sanitize_narration(str(entry.get("gm_response") or ""))[:1000]
+            text[:1000]
             for entry in instance.log[-2:]
-            if entry.get("gm_response")
+            if (text := sanitize_narration(canonical_gm_response(entry)))
         ],
         "currency_units": [
             {

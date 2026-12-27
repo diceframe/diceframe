@@ -14,6 +14,11 @@ CREATOR_WRITE_TOOLS = frozenset({
     'creator_manuscript_create', 'creator_manuscript_patch'})
 
 STALL_AFTER_REPEATS = 5
+# Cycling through these calls must not reset the repeated file/index counter.
+CREATOR_LOOKUPS = frozenset({
+    "creator_project_list", "search_capabilities", "describe_capability",
+    "creator_project_compile", "creator_project_validate", "read_attachment",
+})
 
 REPEAT_HINT = (
     'You already read this exact content earlier in this run and nothing changed. '
@@ -26,6 +31,10 @@ REPEAT_HINT = (
 
 CREATOR_GUIDANCE = (
     ' Creator Studio workflow is active. For conversational messages, answer without tools. '
+    'When the project card has an id and revision, use those directly. Creator tools are already loaded. '
+    'Do not list projects or discover tools you already have. For manifest edits, read plugin.json once '
+    'and patch only the requested fields. If missing, create it with creator_project_update. '
+    'When a write includes auto_validation, use it for that revision instead of rechecking. '
     'You may call multiple read-only tools in parallel in one turn (for example reading several files at once) '
     'to reduce round-trips. '
     'For project work, when creating new content for an empty or nearly-empty project, write directly with '
@@ -92,16 +101,18 @@ class CreatorReadProgress:
             if end < total:
                 raise ValueError('Only part of the source was read. Read the missing ranges before replacing the whole file, or stop without overwriting it.')
 
-    def record(self, tool: str, result: dict) -> int:
+    def record(self, tool: str, result: dict, *, lookup_digest: str = "") -> int:
         """Return how many consecutive reads produced nothing new.
 
         Zero means progress (a new range, page, revision, a legitimate re-fetch
         of a compaction-evicted range, or a non-read action). Failures do not
         count as progress and do not escalate repeated-read stall counts.
         """
-        if not result.get('ok'):
+        if lookup_digest:
+            key = ('lookup', tool, lookup_digest)
+        elif not result.get('ok'):
             return 0
-        if tool in INDEX_TOOLS:
+        elif tool in INDEX_TOOLS:
             project = result.get('project', {})
             key = ('index', *(project.get(name) for name in ('id', 'revision', 'digest', 'offset')))
         elif tool == FILE_TOOL:

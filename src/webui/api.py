@@ -851,8 +851,12 @@ class WebAPI(RestApiMixin):
     def assistant_agent_attach(self, owner, session_id, name, text):
         return self._assistant_agent.attach(owner, session_id, name, text)
 
-    async def assistant_agent_confirm(self, owner, session_id, approval_id, plan_digest, approved, emit=None):
-        return await self._assistant_agent.confirm(owner, session_id, approval_id, plan_digest, approved, emit=emit)
+    async def assistant_agent_confirm(
+        self, owner, session_id, approval_id, plan_digest, approved, emit=None, *, continue_task=None,
+    ):
+        return await self._assistant_agent.confirm(
+            owner, session_id, approval_id, plan_digest, approved, emit=emit, continue_task=continue_task,
+        )
 
     async def assistant_agent_review(self, owner, session_id, draft_id, draft):
         return await self._assistant_agent.review(owner, session_id, draft_id, draft)
