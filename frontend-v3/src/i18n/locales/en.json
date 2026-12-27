@@ -7042,5 +7042,15 @@
   "investigationSourceRound": "Round {round}",
   "investigationSaveNote": "Save note",
   "investigationInspect": "View",
-  "investigationCollapse": "Hide"
+  "investigationCollapse": "Hide",
+  "perceptionTitle": "Personal Perception",
+  "perceptionReadableMode": "Readable mode",
+  "perceptionDistortedOriginal": "Perceived as: {text}",
+  "coc7SanityStatusTitle": "Sanity & Madness",
+  "coc7DailyLossLabel": "Day {day} loss / Indefinite threshold",
+  "coc7MadnessStateLabel": "Status: {state}",
+  "coc7CarryoverExportBtn": "Carryover preview",
+  "coc7CarryoverModalTitle": "Cross-Campaign Investigator Carryover",
+  "coc7CarryoverSummaryHint": "Preserves characteristics, skills, scars, phobias/manias, and habituation while stripping scenario-local secrets.",
+  "coc7CarryoverStrippedTitle": "Automatically stripped scenario data"
 }
