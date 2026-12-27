@@ -7016,5 +7016,10 @@
   "coc7CarryoverExportBtn": "Übernahme-Vorschau",
   "coc7CarryoverModalTitle": "Ermittler-Übernahme für nächste Kampagne",
   "coc7CarryoverSummaryHint": "Behält Werte, Fertigkeiten, Phobien/Manien und Gewöhnung bei und entfernt lokale Szenario-Geheimnisse.",
-  "coc7CarryoverStrippedTitle": "Automatisch entfernte Szenariodaten"
+  "coc7CarryoverStrippedTitle": "Automatisch entfernte Szenariodaten",
+  "partySplitTitle": "Getrennte Gruppe & Nachrichten",
+  "partySplitPickRecipient": "Empfänger wählen…",
+  "partySplitMsgPlaceholder": "Telegramm oder Nachricht senden…",
+  "partySplitDelivered": "Zugestellt",
+  "partySplitInTransit": "Unterwegs"
 }

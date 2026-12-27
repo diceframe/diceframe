@@ -7016,5 +7016,10 @@
   "coc7CarryoverExportBtn": "Предпросмотр переноса",
   "coc7CarryoverModalTitle": "Перенос сыщика между кампаниями",
   "coc7CarryoverSummaryHint": "Сохраняет характеристики, навыки, фобии/мании и привыкание, удаляя секреты текущего сценария.",
-  "coc7CarryoverStrippedTitle": "Автоматически удалённые данные сценария"
+  "coc7CarryoverStrippedTitle": "Автоматически удалённые данные сценария",
+  "partySplitTitle": "Разделённая группа и связь",
+  "partySplitPickRecipient": "Выберите получателя…",
+  "partySplitMsgPlaceholder": "Отправить телеграмму или сообщение…",
+  "partySplitDelivered": "Доставлено",
+  "partySplitInTransit": "В пути"
 }
