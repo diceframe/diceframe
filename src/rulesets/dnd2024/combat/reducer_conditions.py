@@ -8,7 +8,11 @@ from typing import Any
 from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
 from src.rulesets.events import EventBatchError
 
-from .primitives import actor_kind as _actor_kind, prefer_condition_meta
+from .primitives import (
+    actor_kind as _actor_kind,
+    linked_grapple_condition_codes,
+    prefer_condition_meta,
+)
 from src.rulesets.dnd2024.features.resources import effective_character_size
 from .footprints import space_available
 from .spatial import fits_board, footprint_for_size, is_grid
@@ -270,12 +274,16 @@ def _reduce_condition_removed(
 ) -> None:
     combat = snapshot["ruleset_state"]["combat"]
     condition_id = str(event.get("condition") or "")
+    conditions = ctx.conditions_of(snapshot, combat, str(event["target_id"]))
     if condition_id == "grappled":
-        # 只清账本；条件本身的移除由下面的通用路径处理。
+        # 复合状态：挂在这次擒抱上的条件与擒抱同生共死。事件流里通常已经
+        # 带了它们的 condition.removed；这里再兜一层，旧事件/缺事件的回放
+        # 也不会留下一条无主的 Restrained。
+        anchor = conditions.get("grappled")
+        for code in linked_grapple_condition_codes(conditions, anchor):
+            conditions.pop(code, None)
         (combat.get("grapples") or {}).pop(str(event["target_id"]), None)
-    ctx.conditions_of(snapshot, combat, str(event["target_id"])).pop(
-        str(event["condition"]), None,
-    )
+    conditions.pop(str(event["condition"]), None)
 
 
 def _reduce_condition_sustained(

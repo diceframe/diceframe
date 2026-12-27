@@ -175,13 +175,100 @@ _RIDER_SAVE_RE = re.compile(
     r"(?P<condition>" + _CONDITION_ALT + r") condition"
     r"(?: until the (?P<when>start|end) of (?:its|the (?P<owner>[A-Za-z' -]+?)'s) next turn)?",
 )
+#: 复合状态：目标的 Grappled 子句以 "The target has the Grappled condition" 起句
+#: （前面已有伤害/豁免句，而不是 ", and ..." 连写）。Kraken 的 Tentacle 与
+#: 存档动作的 Constrict 都靠它；允许 escape DC 后跟一句"来自几条触手/锁链"的
+#: 来源短语，但不把整句吃光。
+_RIDER_GRAPPLE_START_RE = re.compile(
+    r"(?:^|[.;]\s*)(?:The target|the target)\s+has the Grappled condition"
+    r"(?: \(escape DC (?P<escape>\d+)\))?"
+    r"(?:\s+from one of [a-z ]+)?"
+    r"(?=[.,;:]|\s|$)",
+    re.IGNORECASE,
+)
+#: 挂在擒抱上的条件（复合状态）。只认三种句式，且整条尾巴必须停在句号：
+#:   ", and it has the Restrained condition until the grapple ends."
+#:   ". While Grappled, the target has the Restrained condition."
+#:   ". Until the grapple ends, the target has the Restrained condition."
+#: 两个条件（"Blinded and Restrained conditions"）可以一次收取。条件后如果
+#: 还有 "and can't be teleported"、"is suffocating" 等未建模从句，整条不收取，
+#: 由 ``_claimed_rider_gap`` 记成缺口——不静默丢掉半句原文。
+_GRAPPLE_LINK_RE = re.compile(
+    r"(?:"
+    r"\.\s*(?:While\s+Grappled,\s*(?:the\s+target|it)\s+has|"
+    r"Until\s+the\s+grapple\s+ends,\s*(?:the\s+target|it)\s+has)"
+    r"|,\s*and\s+(?:it|the\s+target)\s+has"
+    r")\s+the\s+(?P<first>" + _CONDITION_ALT + r")"
+    r"(?:\s+and\s+(?P<second>" + _CONDITION_ALT + r"))?"
+    r"\s+conditions?"
+    r"(?:\s+until\s+the\s+grapple\s+ends)?",
+    re.IGNORECASE,
+)
+_GRAPPLE_ANCHOR_RE = re.compile(
+    r"\b(?:has|give it) the Grappled condition\b", re.IGNORECASE,
+)
+#: 复合状态的尾巴是否仍声称了未建模的依附效果（用于让账本诚实，而不是把
+#: 已解析出的主 rider 当成"整条都兑现了"）。
+_CLAIMS_GRAPPLE_DEPENDENT = re.compile(
+    r"\bWhile\s+Grappled\b|\bUntil\s+the\s+grapple\s+ends\b|"
+    r"\bcondition\s+until\s+the\s+grapple\s+ends\b",
+    re.IGNORECASE,
+)
+_CLAIMS_STATE_DEPENDENT = re.compile(
+    r"\bWhile\s+(?:Blinded|Charmed|Deafened|Frightened|Incapacitated|"
+    r"Paralyzed|Petrified|Poisoned|Prone|Restrained|Stunned|Unconscious)\b",
+    re.IGNORECASE,
+)
+
+
+def _grapple_link_riders(desc: str) -> list[dict]:
+    """The conditions that ride a grapple clause, when the whole sentence is ours."""
+
+    anchor = _GRAPPLE_ANCHOR_RE.search(desc)
+    if anchor is None:
+        return []
+    match = _GRAPPLE_LINK_RE.search(desc, anchor.end())
+    if match is None:
+        return []
+    if desc[match.end():].strip() not in {"", "."}:
+        return []
+    codes = [
+        str(match.group(name)).lower()
+        for name in ("first", "second")
+        if match.group(name)
+    ]
+    return [
+        {"kind": "condition", "condition": code, "duration": "until_grapple_ends"}
+        for code in dict.fromkeys(codes)
+    ]
+
+
+def _with_grapple_links(riders: list[dict], desc: str) -> list[dict]:
+    """Append linked conditions after a grapple rider (inheriting its size gate)."""
+
+    grapple = next(
+        (rider for rider in riders if str(rider.get("kind") or "") == "grapple"),
+        None,
+    )
+    if grapple is None or "save" in grapple:
+        return riders
+    linked = _grapple_link_riders(desc)
+    if not linked:
+        return riders
+    size = grapple.get("max_target_size")
+    for row in linked:
+        if size:
+            row["max_target_size"] = size
+    return [*riders, *linked]
+
+
 #: 引擎会兑现的 rider 时长（与 ``combat/primitives.RIDER_DURATIONS`` 同一闭集）。
 #: 导入器不 import 引擎（它是离线生成器），所以在这里复述一次；两处若分叉，
 #: `tests/rulesets/test_dnd2024_srd_importer.py` 会红。
 RIDER_DURATIONS = frozenset({
     "combat", "target_turn_start", "target_turn_end",
     "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",
-    "until_removed",
+    "until_removed", "until_grapple_ends",
 })
 _ABILITIES = {
     "strength": "str", "dexterity": "dex", "constitution": "con",
@@ -249,7 +336,7 @@ def parse_riders(desc: str) -> list[dict]:
             }
             _default_stand_up_duration(rider)
             riders.append(rider)
-        return riders
+        return _with_grapple_links(riders, desc)
     saved = _RIDER_SAVE_RE.search(desc)
     if saved is not None:
         rider: dict = {"kind": "condition", "condition": saved.group("condition").lower(),
@@ -262,10 +349,23 @@ def parse_riders(desc: str) -> list[dict]:
             rider["duration"] = duration
         _default_stand_up_duration(rider)
         riders.append(rider)
-        return riders
+        return _with_grapple_links(riders, desc)
     plain = _RIDER_ON_HIT_RE.search(desc)
+    grapple_start = _RIDER_GRAPPLE_START_RE.search(desc)
+    if grapple_start is not None and (
+        plain is None or grapple_start.start() < plain.start()
+    ):
+        # "The target has the Grappled condition (escape DC …)" 起句的写法
+        # （存档动作的 Constrict、Kraken 的 Tentacle）。只认 Grappled 本身：
+        # 依附在后面的 "While Grappled, the target has Restrained" 不能被
+        # 当成另一条独立 rider；若它比 "and ..." 匹配更靠前，以它为主。
+        plain = grapple_start
     if plain is not None:
-        condition = plain.group("condition").lower()
+        condition = (
+            plain.group("condition").lower()
+            if "condition" in plain.groupdict()
+            else "grappled"
+        )
         escape = plain.group("escape")
         # 引擎只允许 `kind:"grapple"` 携带 escape_dc（见 `_validate_rider`）。
         # 带逃脱难度的 grappled 必须写成擒抱，否则产出的是一条契约非法数据。
@@ -277,7 +377,10 @@ def parse_riders(desc: str) -> list[dict]:
             rider["condition"] = condition
         if escape:
             rider["escape_dc"] = int(escape)
-        duration = rider_duration(plain.group("when") or "", plain.group("owner") or "")
+        groups = plain.groupdict()
+        duration = rider_duration(
+            str(groups.get("when") or ""), str(groups.get("owner") or ""),
+        )
         if duration is None:
             return riders
         if duration:
@@ -289,7 +392,7 @@ def parse_riders(desc: str) -> list[dict]:
             rider["duration"] = "until_removed"
         _default_stand_up_duration(rider)
         riders.append(rider)
-    return riders
+    return _with_grapple_links(riders, desc)
 
 
 def second_damage_part(desc: str) -> dict | None:
@@ -1321,8 +1424,9 @@ def parse_save_action(action: dict) -> dict | None:
     # 失败句里若还施加了条件，它必须真的进结果行——只记进缺口账本不算落地。
     extra_rows = _save_action_condition_rows(text)
     if extra_rows:
-        if len(action_row["on_fail"]) + len(extra_rows) > 2:
-            # 契约上限两条：多出来的没法表达，整条不解析（宁可缺，不可半）。
+        if len(action_row["on_fail"]) + len(extra_rows) > 3:
+            # 复合擒抱占三行（伤害 + Grappled + 挂在其上的 Restrained）；
+            # 超过三条才整条不解析（宁可缺，不可半）。
             return None
         action_row["on_fail"].extend(extra_rows)
     success = text.find("Success:")
@@ -2793,10 +2897,23 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     # 整段疾病当作已兑现——它照样是一条缺口，只是名义不再是"缺期限"。
     if re.search(r"Whenever the \w+ target finishes a (?:Long|Short) Rest", body):
         return f"{name} (disease effect)"
+    # 复合状态：抓到了 Grappled 的 rider 不代表后面那句 "While Grappled ..."
+    # 也跟着落地了。没有 until_grapple_ends 行就仍是缺口（tarrasque 的 Bite
+    # 另带 "can't teleport"，不整段算已兑现）。别的 While <条件> 修饰同样
+    # 还没有消费者（bone-devil 的 can't regain Hit Points）。
+    has_linked = any(
+        isinstance(rider, dict)
+        and str(rider.get("duration") or "") == "until_grapple_ends"
+        for rider in riders
+    )
+    if _CLAIMS_GRAPPLE_DEPENDENT.search(body) and not has_linked:
+        return f"{name} (rider)"
+    if not _has_engine_fallbacks(riders) and _NO_STATED_DURATION.search(body):
+        return f"{name} (condition without a stated duration)"
+    if _CLAIMS_STATE_DEPENDENT.search(body):
+        return f"{name} (rider)"
     if _has_engine_fallbacks(riders):
         return ""
-    if _NO_STATED_DURATION.search(body):
-        return f"{name} (condition without a stated duration)"
     return f"{name} (rider)"
 
 

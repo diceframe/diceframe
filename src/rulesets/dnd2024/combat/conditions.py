@@ -12,12 +12,14 @@ from .primitives import (
     RAGE_MAX_ROUNDS,
     SUPERIOR_DEFENSE_CONDITION,
     TURNS_SCOPED_DURATIONS,
+    UNTIL_GRAPPLE_ENDS_DURATION,
     WORLD_CLOCK_DURATIONS,
     CombatIntentError,
     actor_kind as _actor_kind,
     canonical as _canonical,
     companion_actor as _companion_actor,
     enemy_actor as _enemy_actor,
+    linked_grapple_condition_codes,
     player_actor as _player_actor,
     summon_actor as _summon_actor,
 )
@@ -158,6 +160,20 @@ class CombatConditionsMixin:
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
 
+    def _linked_grapple_removal_events(
+        self, target: dict[str, Any], anchor: Any,
+    ) -> list[dict[str, Any]]:
+        """``condition.removed`` events for a grapple's dependent conditions."""
+
+        codes = linked_grapple_condition_codes(
+            target.get("conditions") or {}, anchor,
+        )
+        target_id = str(target.get("actor_id") or "")
+        return [
+            {"type": "condition.removed", "target_id": target_id, "condition": code}
+            for code in codes
+        ]
+
     def _statblock_immunity_events(
         self, combat: dict[str, Any], events: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
@@ -181,17 +197,28 @@ class CombatConditionsMixin:
         if not immunities:
             return events
         filtered: list[dict[str, Any]] = []
+        blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
             if event.get("type") == "condition.applied":
-                blocked = immunities.get(str(event.get("target_id") or ""))
+                target_id = str(event.get("target_id") or "")
+                source = str(event.get("source_actor_id") or "")
+                blocked = immunities.get(target_id)
                 if blocked and str(event.get("condition") or "") in blocked:
                     filtered.append({
                         "type": "condition.blocked",
                         "target_id": str(event["target_id"]),
                         "condition": str(event["condition"]),
                         "reason": "immune",
-                        "source_actor_id": str(event.get("source_actor_id") or ""),
+                        "source_actor_id": source,
                     })
+                    if str(event.get("condition") or "") == "grappled":
+                        blocked_grapples.add((target_id, source))
+                    continue
+                if (
+                    str(event.get("duration") or "") == UNTIL_GRAPPLE_ENDS_DURATION
+                    and (target_id, source) in blocked_grapples
+                ):
+                    # 擒抱本身被免疫挡下，依附在它上面的条件根本不该出现。
                     continue
             filtered.append(event)
         return filtered
@@ -214,9 +241,11 @@ class CombatConditionsMixin:
         ):
             return events
         filtered: list[dict[str, Any]] = []
+        blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
             if event.get("type") == "condition.applied":
                 target_id = str(event.get("target_id") or "")
+                source = str(event.get("source_actor_id") or "")
                 kind, raw_id = _actor_kind(target_id)
                 if kind in {"player", "companion"}:
                     try:
@@ -239,9 +268,16 @@ class CombatConditionsMixin:
                                 "condition": str(event.get("condition") or ""),
                                 "reason": "immune",
                                 "blocked_by": str(blocker.get("feature_id") or ""),
-                                "source_actor_id": str(event.get("source_actor_id") or ""),
+                                "source_actor_id": source,
                             })
+                            if str(event.get("condition") or "") == "grappled":
+                                blocked_grapples.add((target_id, source))
                             continue
+                if (
+                    str(event.get("duration") or "") == UNTIL_GRAPPLE_ENDS_DURATION
+                    and (target_id, source) in blocked_grapples
+                ):
+                    continue
             filtered.append(event)
         return filtered
 

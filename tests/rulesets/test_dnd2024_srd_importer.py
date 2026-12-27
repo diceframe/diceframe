@@ -299,6 +299,100 @@ def test_an_untimed_plain_condition_becomes_until_removed() -> None:
     ]
 
 
+def test_a_while_grappled_clause_becomes_a_linked_restrained_rider() -> None:
+    """Crocodile: Grappled 的 rider 还要带出直到擒抱结束的 Restrained。"""
+
+    action = {
+        "name": "Bite", "action_type": "ACTION", "attacks": [],
+        "desc": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage. "
+                "If the target is a Medium or smaller creature, it has the Grappled "
+                "condition (escape DC 12). While Grappled, the target has the "
+                "Restrained condition.",
+    }
+
+    profile = IMP.parse_prose_attack(action, 0)
+
+    assert profile is not None
+    assert profile["riders"] == [
+        {"kind": "grapple", "escape_dc": 12, "max_target_size": "medium"},
+        {
+            "kind": "condition", "condition": "restrained",
+            "duration": "until_grapple_ends", "max_target_size": "medium",
+        },
+    ]
+
+
+def test_a_save_action_can_carry_damage_and_two_linked_conditions() -> None:
+    """Couatl 的 Constrict：伤害 + Grappled + Restrained 三行结果。"""
+
+    action = {
+        "name": "Constrict", "action_type": "ACTION",
+        "desc": "Strength Saving Throw: DC 15, one Medium or smaller creature the "
+                "couatl can see within 5 feet. Failure: 8 (1d6 + 5) Bludgeoning "
+                "damage. The target has the Grappled condition (escape DC 13), and "
+                "it has the Restrained condition until the grapple ends.",
+    }
+
+    parsed = IMP.parse_save_action(action)
+
+    assert parsed is not None
+    assert parsed["on_fail"] == [
+        {"damage": [{"dice": "1d6+5", "type": "bludgeoning"}]},
+        {"condition": "grappled", "escape_dc": 13},
+        {"condition": "restrained", "duration": "until_grapple_ends"},
+    ]
+    assert IMP.unmapped(_record(actions=[action])) == []
+
+
+def test_an_unmodelled_tail_after_the_grapple_keeps_its_gap() -> None:
+    """做成一半比不做更糟：Restrained 后面还有 "can't be targeted by Tail"
+    或 "can't teleport" 时，整条依附从句不落地，账本照样记缺口。"""
+
+    giant_crocodile = (
+        "Melee Attack Roll: +8, reach 5 ft. 21 (3d10 + 5) Piercing damage. "
+        "If the target is a Large or smaller creature, it has the Grappled "
+        "condition (escape DC 15). While Grappled, the target has the Restrained "
+        "condition and can't be targeted by the crocodile's Tail."
+    )
+    tarrasque = (
+        "Melee Attack Roll: +19, reach 15 ft. 36 (4d12 + 10) Piercing damage, "
+        "and the target has the Grappled condition (escape DC 20). Until the "
+        "grapple ends, the target has the Restrained condition and can't teleport."
+    )
+
+    for desc in (giant_crocodile, tarrasque):
+        assert IMP.parse_riders(desc) == [
+            {"kind": "grapple", "escape_dc": 15 if "Tail" in desc else 20,
+             **({"max_target_size": "large"} if "Tail" in desc else {})},
+        ]
+        action = {
+            "name": "Bite", "action_type": "ACTION", "attacks": [],
+            "desc": desc,
+        }
+        assert IMP.unmapped(_record(actions=[action])) == ["Bite (rider)"]
+
+
+def test_a_while_poisoned_modifier_is_not_counted_as_mapped() -> None:
+    """Bone Devil 的 "While Poisoned, the target can't regain Hit Points." 还
+    没有消费者：Poisoned 本身已落地，也不能因此把整条 rider 算成已兑现。"""
+
+    action = {
+        "name": "Infernal Sting", "action_type": "ACTION", "attacks": [],
+        "desc": "Melee Attack Roll: +8, reach 10 ft. 15 (2d10 + 4) Piercing damage "
+                "plus 18 (4d8) Poison damage, and the target has the Poisoned "
+                "condition until the start of the devil's next turn. While Poisoned, "
+                "the target can't regain Hit Points.",
+    }
+
+    assert IMP.parse_riders(action["desc"]) == [
+        {
+            "kind": "condition", "condition": "poisoned",
+            "duration": "attacker_next_turn_start",
+        },
+    ]
+    assert IMP.unmapped(_record(actions=[action])) == ["Infernal Sting (rider)"]
+
+
 def test_a_stated_duration_still_counts_as_mapped() -> None:
     record = _record(actions=[
         {"name": "Trash Lob", "action_type": "ACTION",

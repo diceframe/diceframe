@@ -681,11 +681,43 @@ RIDER_PUSH_MAXIMUM_FT = 60
 # 不解除），也没有回合计数；``_expire_conditions`` 与战斗结束清理都不认识它，
 # 正好等于"直到被移除"。
 UNTIL_REMOVED_DURATION = "until_removed"
+# 复合状态：挂在目标身上的擒抱所附带的条件（Restrained 等）。它没有自己的
+# 时钟，也不认 "combat"——擒抱被移除（挣脱、松手、来源倒下）时由 reducer
+# 沿 ``source_actor_id`` 级联清掉。``_expire_conditions`` 不按回合动它；
+# 战斗结束清理要把它与 ``grappled`` 一起收走，否则会漏到下一场。
+UNTIL_GRAPPLE_ENDS_DURATION = "until_grapple_ends"
 RIDER_DURATIONS = frozenset({
     "combat", "target_turn_start", "target_turn_end",
     "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",
-    UNTIL_REMOVED_DURATION,
+    UNTIL_REMOVED_DURATION, UNTIL_GRAPPLE_ENDS_DURATION,
 })
+
+
+def linked_grapple_condition_codes(
+    conditions: Mapping[str, Any], anchor: Any,
+) -> list[str]:
+    """Conditions that end with the target's ``grappled`` instance.
+
+    The anchor is the ``grappled`` condition row about to be removed.  A
+    dependent row is eligible only when its duration is
+    ``until_grapple_ends`` and it was applied by the same source (when the
+    anchor still records one); a Restrained from an unrelated source is not
+    ours to remove.  Sorted for deterministic removal events/replay.
+    """
+
+    source = ""
+    if isinstance(anchor, Mapping):
+        source = str(anchor.get("source_actor_id") or "")
+    codes: list[str] = []
+    for code, meta in conditions.items():
+        if code == GRAPPLE_CONDITION or not isinstance(meta, Mapping):
+            continue
+        if str(meta.get("duration") or "") != UNTIL_GRAPPLE_ENDS_DURATION:
+            continue
+        if source and str(meta.get("source_actor_id") or "") != source:
+            continue
+        codes.append(str(code))
+    return sorted(codes)
 # 规则的 15 个标准条件码。校验用它回答"这是不是一个条件名"；某个条件是否
 # 已经有机械落点，由战斗目录的 ``conditions`` 注册表回答（两者不混用）。
 CONDITION_CODES = frozenset({

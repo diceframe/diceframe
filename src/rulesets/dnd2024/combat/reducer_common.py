@@ -8,6 +8,8 @@ from typing import Any
 
 from src.rulesets.events import EventBatchError
 
+from .primitives import linked_grapple_condition_codes
+
 
 @dataclass(frozen=True, slots=True)
 class ReduceContext:
@@ -126,5 +128,9 @@ def release_grapples_of(
     for target_id, record in list(ledger.items()):
         if str((record or {}).get("by") or "") != grappler_id:
             continue
-        conditions_of(snapshot, combat, str(target_id)).pop("grappled", None)
+        conditions = conditions_of(snapshot, combat, str(target_id))
+        anchor = conditions.get("grappled")
+        for code in linked_grapple_condition_codes(conditions, anchor):
+            conditions.pop(code, None)
+        conditions.pop("grappled", None)
         ledger.pop(target_id, None)

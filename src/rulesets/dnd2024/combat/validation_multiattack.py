@@ -301,8 +301,10 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
         if key not in action:
             continue
         rows = action[key]
-        if not isinstance(rows, list) or not 1 <= len(rows) <= 2:
-            raise CombatIntentError(f"{label} save action {key} must list 1 to 2 outcomes")
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 3:
+            # 复合擒抱结果行占三行：伤害 + Grappled + 挂在擒抱上的
+            # Restrained；最多两行放不下第三个条件。
+            raise CombatIntentError(f"{label} save action {key} must list 1 to 3 outcomes")
         for row in rows:
             # S0-EFFECT1 P3：结果行可以是效果项（条件 / 推挤），不只是伤害。
             if not isinstance(row, dict):
