@@ -350,6 +350,7 @@ files = [
     "src/webui/services/maps.py",
     "src/webui/services/plugins.py",
     "src/webui/services/rules.py",
+    "src/webui/mechanics_gameplay.py",
     "src/webui/services/ruleset_gameplay.py",
     "src/webui/rest_api.py",
     "src/webui/rest_plans.py",
