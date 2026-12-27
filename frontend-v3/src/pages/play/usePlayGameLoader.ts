@@ -244,11 +244,11 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
           const resolvedUid = resolveActiveSeatUid(
             deps.players.value,
             [
+              deps.activeUserId.value,
               String(deps.routeQuery.value.user || ''),
               String(deps.game.value?.viewer?.uid || ''),
               String(deps.contextUserId?.value || ''),
               getSavedPlayUserId(targetKey),
-              deps.activeUserId.value,
             ],
           )
           if (resolvedUid) {
@@ -264,8 +264,12 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
           markDomainApplied(domainSeq, 'log', effectiveLSeq)
           logApplied = true
           const pageOne = lg.log || []
-          const preservedOlder = deps.logPage && deps.logPage.value > 1 && deps.gameLog.value.length > pageOne.length
-            ? deps.gameLog.value.slice(0, deps.gameLog.value.length - pageOne.length)
+          const pageOneRounds = pageOne
+            .map(e => Number(e.round))
+            .filter(r => Number.isFinite(r))
+          const firstPageOneRound = pageOneRounds.length ? Math.min(...pageOneRounds) : Number.POSITIVE_INFINITY
+          const preservedOlder = deps.logPage && deps.logPage.value > 1
+            ? deps.gameLog.value.filter(e => e.round !== undefined && Number(e.round) < firstPageOneRound)
             : []
           const nextLog = preservedOlder.length ? mergeLogEntries(preservedOlder, pageOne) : pageOne
           const logChanged = logSnapshotFingerprint(nextLog) !== logSnapshotFingerprint(deps.gameLog.value)

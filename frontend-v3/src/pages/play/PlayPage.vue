@@ -84,6 +84,7 @@ const playIdentity = computed(() => resolvePlayIdentity({
 }))
 const isGm = computed(() => playIdentity.value.isGm)
 const activeUserId = computed(() => playIdentity.value.effectiveActorId)
+const authenticatedActorId = computed(() => playIdentity.value.authenticatedActorId || activeUserId.value)
 const viewerReadonly = computed(() => isPreview.value && !delegate.value)
 
 // P1-12: Responsive md+ check so dockWidth only applies on md+
@@ -367,7 +368,7 @@ onBeforeUnmount(() => {
       v-model:mobile-stage-tab="mobileStageTab"
       :game="game" :game-key="gameKey" :players="players" :npcs="npcs" :rule-attrs="ruleAttrs"
       :private-messages="privateMessages" :game-log="gameLog" :log-total="logTotal" :loading-older-log="loadingOlderLog"
-      :active-user-id="activeUserId" :viewing-user-id="viewingUserId"
+      :active-user-id="activeUserId" :authenticated-actor-id="authenticatedActorId" :viewing-user-id="viewingUserId"
       :viewer-query="viewerQuery" :scenes-list="scenesList" :active-scene="activeScene"
       :play-backdrop-url="playBackdropUrl" :is-gm="isGm" :viewer-readonly="viewerReadonly"
       :submitting="submitting" :optimistic-action="optimisticAction" :table-talk-version="tableTalkVersion"
@@ -424,7 +425,7 @@ onBeforeUnmount(() => {
       v-model:editing-player="editingPlayer" v-model:dossier-player="dossierPlayer"
       v-model:ruleset-drawer-open="rulesetDrawerOpen" v-model:deep-workbench-open="deepWorkbenchOpen"
       :game-key="gameKey" :game="game" :rule-attrs="ruleAttrs" :game-log="gameLog"
-      :players="players" :active-user-id="activeUserId" :is-gm="isGm" :readonly="viewerReadonly"
+      :players="players" :active-user-id="activeUserId" :authenticated-actor-id="authenticatedActorId" :is-gm="isGm" :readonly="viewerReadonly"
       :round-number="activeRoundNumber"
       :room-password-mode="roomPasswordMode" :scene-backdrop-url="playBackdropUrl"
       :gm-title="gmTitle" :deep-workbench-tab="deepWorkbenchTab"

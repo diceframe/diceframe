@@ -13,6 +13,7 @@ defineProps<{
   gameLog: LogEntry[]
   players: PlayerSeat[]
   activeUserId: string
+  authenticatedActorId?: string
   isGm: boolean
   readonly?: boolean
   roundNumber?: number
@@ -112,7 +113,7 @@ const deepWorkbenchOpen = defineModel<boolean>('deepWorkbenchOpen', { required: 
     :game-key="gameKey"
     :game="game"
     :players="players"
-    :active-user-id="activeUserId"
+    :active-user-id="authenticatedActorId || activeUserId"
     :is-gm="isGm"
     :initial-tab="deepWorkbenchTab"
     @refresh="emit('refresh')"

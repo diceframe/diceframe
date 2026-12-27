@@ -397,9 +397,10 @@ describe('Play identity, chronicle, sidebar, character editing, and actions', ()
       return { log: [{ round: 3, gm_response: 'R3' }, { round: 4, gm_response: 'R4' }], total: 4 }
     })
 
+    const viewingSeat = ref('')
     const loader = usePlayGameLoader({
       gameKey: computed(() => 'g1'), viewerQuery: computed(() => ({})), routeQuery: computed(() => ({})),
-      game: ref(null), rulesList: ref([]), players: ref([]), activeUserId: ref(''), npcs: ref([]), ruleAttrs: ref([]),
+      game: ref(null), rulesList: ref([]), players: ref([]), activeUserId: viewingSeat, contextUserId: ref('p1'), npcs: ref([]), ruleAttrs: ref([]),
       gameLog, logTotal, logPage, loadingOlderLog,
       checkReveals: ref({}), logDiceRevealMode: ref(''), privateMessages: ref([]), sceneBackdropUrl: ref(''),
       roundImages: ref({}), adventureChoice: ref(null), loading: ref(false), loadError: ref(''),
@@ -408,11 +409,14 @@ describe('Play identity, chronicle, sidebar, character editing, and actions', ()
       tableTalkVersion: ref(0), unreadTableTalk: ref(0), roomPasswordMode: ref('verify'), roomPasswordOpen: ref(false),
       clearLiveNarration: vi.fn(), loadGameplay: async () => {}, notifyError: vi.fn(),
       api: {
-        detail: async () => ({ game_key: 'g1', round_number: 5, state: 'active_action' } as GameDetail),
-        characters: async () => ({ players: [], npcs: [] }),
+        detail: async () => ({ game_key: 'g1', gm_uid: 'p1', viewer: { kind: 'gm', uid: 'p1' }, round_number: 5, state: 'active_action' } as GameDetail),
+        characters: async () => ({
+          players: [{ user_id: 'p1', character_name: 'Alice' }, { user_id: 'p2', character_name: 'Bob' }],
+          npcs: [],
+        }),
         log: logApi,
         privateLog: async () => ({ messages: [] }),
-        playerContext: async () => ({ preview: false }),
+        playerContext: async () => ({ preview: false, user_id: 'p1' }),
         rules: async () => ({ rules: [] }),
         claimGm: async () => ({ ok: true }),
         adventure: async () => ({}),
@@ -427,63 +431,45 @@ describe('Play identity, chronicle, sidebar, character editing, and actions', ()
     expect(logApi).toHaveBeenCalledWith('g1', 2, 50)
     expect(gameLog.value.map(e => e.round)).toEqual([1, 2, 3, 4])
 
-    // Subsequent log refresh preserves already-loaded older pages
+    // Subsequent log refresh preserves already-loaded older pages even when a new round shifts page 1
+    logApi.mockImplementationOnce(async () => ({
+      log: [{ round: 4, gm_response: 'r4' }, { round: 5, gm_response: 'r5' }],
+      total: 5,
+    }))
     await loader.loadGame(['log'])
-    expect(gameLog.value.map(e => e.round)).toEqual([1, 2, 3, 4])
+    expect(gameLog.value.map(e => e.round)).toEqual([1, 2, 3, 4, 5])
+
+    // Selecting a teammate seat is preserved across subsequent players refreshes
+    expect(viewingSeat.value).toBe('p1')
+    viewingSeat.value = 'p2'
+    await loader.loadGame(['players'])
+    expect(viewingSeat.value).toBe('p2')
   })
 
   it('PlayTableTalkSection distinguishes GM sender and GmAuthoritativeAdjustPanel guards bumpHp & syncs coins_gp', async () => {
     const talkWrapper = mount(PlayTableTalkSection, {
       props: {
-        gameKey: 'g1',
-        players: [{ user_id: 'p1', character_name: 'Alice' }],
+        gameKey: 'g1', players: [{ user_id: 'p1', character_name: 'Alice' }], gmTitle: 'KP', isGm: true, activeUserId: 'gm1',
         privateMessages: [{ source: 'gm', user_id: 'p1', character_name: 'Alice', text: 'You notice a hidden latch.' }],
-        gmTitle: 'KP',
-        isGm: true,
-        activeUserId: 'gm1',
       },
       global: { plugins: [createPinia(), i18n], stubs: { HonorBadgePin: true } },
     })
     await talkWrapper.findAll('button').find(b => b.text().includes(i18n.global.t('privateNotesTitle')))!.trigger('click')
     expect(talkWrapper.text()).toContain('KP → Alice')
 
+    const makeSheet = (coins: number, str: number) => ({
+      user_id: 'p1', character_name: 'Alice',
+      character_sheet: { ruleset_character: { resources: { hp: 10, max_hp: 20, temp_hp: 0 }, equipment: { coins_gp: coins }, abilities: { str, dex: 12, con: 10, int: 10, wis: 10, cha: 10 } } },
+    }) as PlayerSeat
     const adjWrapper = mount(GmAuthoritativeAdjustPanel, {
-      props: {
-        gameKey: 'g1',
-        player: {
-          user_id: 'p1',
-          character_name: 'Alice',
-          character_sheet: {
-            ruleset_character: {
-              resources: { hp: 10, max_hp: 20, temp_hp: 0 },
-              equipment: { coins_gp: 15 },
-              abilities: { str: 14, dex: 12, con: 10, int: 10, wis: 10, cha: 10 },
-            },
-          },
-        } as PlayerSeat,
-      },
+      props: { gameKey: 'g1', player: makeSheet(15, 14) },
       global: { plugins: [createPinia(), i18n], stubs: { HonorBadgePin: true } },
     })
-    // Empty HP input followed by +5 must produce 5 (never NaN)
     await adjWrapper.get('#gm-adjust-hp').setValue('')
-    const plus5 = adjWrapper.findAll('button').find(b => b.text() === '+5')!
-    await plus5.trigger('click')
+    await adjWrapper.findAll('button').find(b => b.text() === '+5')!.trigger('click')
     expect((adjWrapper.get('#gm-adjust-hp').element as HTMLInputElement).value).toBe('5')
 
-    // Updating coins_gp & abilities in props triggers syncFromPlayer
-    await adjWrapper.setProps({
-      player: {
-        user_id: 'p1',
-        character_name: 'Alice',
-        character_sheet: {
-          ruleset_character: {
-            resources: { hp: 10, max_hp: 20, temp_hp: 0 },
-            equipment: { coins_gp: 99 },
-            abilities: { str: 18, dex: 12, con: 10, int: 10, wis: 10, cha: 10 },
-          },
-        },
-      } as PlayerSeat,
-    })
+    await adjWrapper.setProps({ player: makeSheet(99, 18) })
     await flushPromises()
     expect((adjWrapper.get('#gm-adjust-gold').element as HTMLInputElement).value).toBe('99')
     expect((adjWrapper.get('#gm-adjust-ability-str').element as HTMLInputElement).value).toBe('18')

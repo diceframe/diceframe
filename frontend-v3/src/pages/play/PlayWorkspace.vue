@@ -37,7 +37,7 @@ const props = defineProps<{
   privateMessages: PrivateMessage[]
   gameLog: LogEntry[]
   logTotal?: number; loadingOlderLog?: boolean
-  activeUserId: string; viewingUserId?: string
+  activeUserId: string; authenticatedActorId?: string; viewingUserId?: string
   viewerQuery: PlayViewerQuery
   scenesList: TacticalSceneProjection[]
   activeScene: TacticalSceneProjection | null
@@ -395,7 +395,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             :players="players"
             :npcs="npcs"
             :rule-id="String(game?.rule_id || '')"
-            :actor-id="activeUserId"
+            :actor-id="authenticatedActorId || activeUserId"
             :is-gm="isGm"
             :push-quick-confirm="game?.push_quick_confirm !== false"
             :readonly="viewerReadonly"
@@ -444,7 +444,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         @open-combat="emit('open-combat')" @toggle-split="toggleCombatSplit"
         @open-fullscreen="boardOpen = false; openCombatFullscreen()" @end-combat="handleEndCombat"
       />
-      <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" :readonly="viewerReadonly" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
+      <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="authenticatedActorId || activeUserId" :is-gm="isGm" :readonly="viewerReadonly" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
 
       <PlayerRollPrompt v-if="game?.pending_player_roll && !viewerReadonly" :pending="game.pending_player_roll" :busy="submitting" dock @roll="handlePlayerRoll" />
 
