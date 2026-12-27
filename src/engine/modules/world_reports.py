@@ -102,15 +102,20 @@ def record_state(instance: Any, kind: str, items: Any) -> None:
         except AttributeError:
             pass
         return
+    if kind == module_hooks.PRE_MUTATION_PUBLIC_STATE:
+        record_pre_mutation_public_state(instance, items if isinstance(items, dict) else None)
+        return
     key = _REPORTS.get(kind)
     if key is not None:
         get_module_state(instance, MODULE_NAME)[key] = list(items) if isinstance(items, list) else []
 
 
-def read_state(instance: Any, kind: str) -> list | None:
+def read_state(instance: Any, kind: str) -> Any:
     if kind == module_hooks.STATE_MUTATIONS:
         raw = getattr(instance, _STATE_MUTATIONS_ATTR, None)
         return list(raw) if isinstance(raw, list) else []
+    if kind == module_hooks.PRE_MUTATION_PUBLIC_STATE:
+        return read_pre_mutation_public_state(instance)
     key = _REPORTS.get(kind)
     return None if key is None else get_module_state(instance, MODULE_NAME)[key]
 

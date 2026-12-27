@@ -37,7 +37,6 @@ from src.engine.checks import build_check_request
 from src.engine.game_instance import GameInstance, GameState
 from src.engine.modules import adventure_runtime_state, checks, game_config, progression_state, session_stats
 from src.commands.state_recap import snapshot_public_player_state
-from src.engine.modules import world_reports
 from src.engine.state_mutation_legality import (
     allowed_narrative_player_uids,
     applied_player_mutation_uids,
@@ -449,8 +448,9 @@ async def _prepare_round_checks_ai(
             managed_recovery_resources=managed_recovery,
         )
         module_hooks.record(instance, module_hooks.STATE_MUTATIONS, mutation_receipts)
-        world_reports.record_pre_mutation_public_state(
+        module_hooks.record(
             instance,
+            module_hooks.PRE_MUTATION_PUBLIC_STATE,
             pre_mutation_public_state if applied_player_mutation_uids(instance) else None,
         )
         # 逻辑世界时间：模型只报告本轮经过的时间，server 推进时钟并确定性

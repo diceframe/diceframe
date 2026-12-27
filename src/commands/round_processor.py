@@ -97,7 +97,6 @@ from src.engine.modules import (
     round_safety,
     ruleset_runtime,
     session_stats,
-    world_reports,
 )
 from src.engine.language import localized_text
 from src.engine.state_mutation_legality import (
@@ -1000,7 +999,7 @@ class RoundProcessor:
             system_changes.append(pending_decision_notice(instance.language))
 
         public_state_before = snapshot_public_player_state(instance)
-        pre_mut_state = world_reports.read_pre_mutation_public_state(instance)
+        pre_mut_state = module_hooks.read_value(instance, module_hooks.PRE_MUTATION_PUBLIC_STATE)
         if pre_mut_state:
             for touched_uid in applied_player_mutation_uids(instance):
                 if touched_uid in pre_mut_state:
