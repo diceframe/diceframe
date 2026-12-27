@@ -11,7 +11,10 @@ import CreatorCopilotPane from '../CreatorCopilotPane.vue'
 const detail = vi.hoisted(() => vi.fn())
 vi.mock('@/api/endpoints', () => ({ catalogApi: { creatorDetail: detail } }))
 vi.mock('@/features/assistant/api', () => ({
-  streamAssistantAgent: vi.fn(), streamAssistantAgentConfirm: vi.fn(),
+  getAssistantAgentSession: vi.fn(),
+  steerAssistantAgent: vi.fn(),
+  streamAssistantAgent: vi.fn(),
+  streamAssistantAgentConfirm: vi.fn(),
 }))
 vi.mock('vue-router', async importOriginal => ({
   ...await importOriginal<typeof import('vue-router')>(),
@@ -250,5 +253,58 @@ describe('Creator checklist and chat', () => {
     await flushPromises()
     const statusEl = wrapper.get('[data-testid="creator-copilot-task-status"]')
     expect(statusEl.html()).toContain('var(--danger)')
+  })
+
+  it('resets seqTracker when restoreSession fails so a rebuilt session seq=1 is not dropped', async () => {
+    localStorage.setItem('df_v3_creator_copilot_session_pid', 'expired-sid')
+    vi.mocked(api.getAssistantAgentSession).mockRejectedValueOnce(new Error('404 expired'))
+    const { wrapper, click } = await studio()
+    send.mockImplementation(async (_, __, handlers) => {
+      handlers.onAgentEvent?.('session', { session_id: 'fresh-sid', seq: 1 })
+      handlers.onAgentEvent?.('task', { status: 'approval_required', completed_steps: 1, seq: 2 })
+      handlers.onAgentEvent?.('approval', {
+        tool, approval_id: 'fresh-app', plan_digest: 'd-fresh', preview: { target_name: 'plugin.json' },
+      })
+    })
+    await click()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="creator-copilot-approval"]').exists()).toBe(true)
+    expect(localStorage.getItem('df_v3_creator_copilot_session_pid')).toBe('fresh-sid')
+  })
+
+  it('shows continuing status during confirm busy and keeps draft when steer is rejected', async () => {
+    const { wrapper, click } = await studio()
+    send.mockImplementation(async (_, __, handlers) => {
+      handlers.onAgentEvent?.('session', { session_id: 'sid', seq: 1 })
+      handlers.onAgentEvent?.('task', { status: 'approval_required', completed_steps: 1, seq: 2 })
+      handlers.onAgentEvent?.('approval', {
+        tool, approval_id: 'a1', plan_digest: 'd1', preview: { target_name: 'plugin.json' },
+      })
+    })
+    await click()
+    await flushPromises()
+
+    // Rejected steer must preserve user input draft.
+    vi.mocked(api.steerAssistantAgent).mockResolvedValueOnce({
+      ok: true, session_id: 'sid', queued: false, active: false, rejected_reason: 'task_closed',
+    })
+    const input = wrapper.get('[data-testid="creator-copilot-pane"] textarea')
+    await input.setValue('keep this draft')
+    await input.trigger('keydown.enter')
+    await flushPromises()
+    expect((input.element as HTMLTextAreaElement).value).toBe('keep this draft')
+
+    // While confirm continuation is in-flight, task status must reflect busy rather than awaiting approval.
+    let finishConfirm!: () => void
+    vi.mocked(api.streamAssistantAgentConfirm).mockImplementation(() => new Promise<void>(resolve => {
+      finishConfirm = resolve
+    }))
+    await wrapper.get('[data-testid="creator-copilot-approval"] button').trigger('click')
+    await flushPromises()
+    const statusEl = wrapper.get('[data-testid="creator-copilot-task-status"]')
+    expect(statusEl.text()).toContain('Continuing')
+    expect(statusEl.html()).not.toContain('var(--amber)')
+    finishConfirm()
+    await flushPromises()
   })
 })

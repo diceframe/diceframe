@@ -216,6 +216,24 @@ def read_session_attachment(
                 raise ModelRetry(
                     f'Attachment {att["name"]!r} content digest changed; old cursor is stale. Read again from offset 0.'
                 )
+            reads_map = checkpoint.get("reads") if isinstance(checkpoint.get("reads"), dict) else {}
+            cur_read = reads_map.get(att["id"]) if isinstance(reads_map, dict) else None
+            has_fresh_current = (
+                isinstance(cur_read, dict)
+                and not cur_read.get("stale")
+                and (not cur_sha or cur_read.get("sha256") == cur_sha)
+            )
+            has_stale_same_name = any(
+                isinstance(entry, dict) and entry.get("name") == att["name"] and entry.get("stale")
+                for entry in (reads_map.values() if isinstance(reads_map, dict) else ())
+            )
+            explicit_current = (exp_ver is not None and int(exp_ver) == cur_ver) or bool(
+                exp_sha and cur_sha and str(exp_sha) == cur_sha
+            )
+            if offset > 0 and has_stale_same_name and not has_fresh_current and not explicit_current:
+                raise ModelRetry(
+                    f'Attachment {att["name"]!r} was updated to version {cur_ver}; old offset {offset} is stale. Read again from offset 0.'
+                )
             content = str(att["content"])
             chunk = content[offset:offset + max_chars]
             unread = record_read(checkpoint, att, offset, chunk)
@@ -283,7 +301,24 @@ def reconcile_paused_turn_on_load(data: dict[str, Any]) -> None:
     paused = data.get("paused_turn")
     if not isinstance(paused, dict) or paused.get("schema_version") != PAUSED_TURN_SCHEMA:
         return
+    pending = data.get("pending") if isinstance(data.get("pending"), dict) else None
+    cur_status = str(data.get("status") or "")
     state = paused.get("state")
+    if (
+        cur_status in {"recovery_required", "paused", "interrupted"}
+        or (pending is not None and pending.get("recovery_required"))
+        or state in {"executing", "recovery_required"}
+    ):
+        if state == "executing":
+            paused["state"] = "recovery_required"
+            if pending is not None:
+                pending["recovery_required"] = True
+            data["status"] = "recovery_required"
+            task = data.get("task")
+            if isinstance(task, dict):
+                task["status"] = "recovery_required"
+                task["pause_reason"] = "execution_interrupted"
+        return
     if state == "continuing":
         paused["state"] = "interrupted"
         data["status"] = "paused"
@@ -291,7 +326,7 @@ def reconcile_paused_turn_on_load(data: dict[str, Any]) -> None:
         if isinstance(task, dict):
             task["status"] = "paused"
             task["pause_reason"] = "continuation_interrupted"
-    elif state == "awaiting_approval" and data.get("pending"):
+    elif state == "awaiting_approval" and pending is not None:
         data["status"] = "approval_required"
         task = data.get("task")
         if isinstance(task, dict) and task.get("status") != "approval_required":
@@ -465,8 +500,26 @@ def enqueue_steering_message(
     task_status = str(task.get("status") or "")
     pending = session_data.get("pending")
 
+    if (
+        status == "recovery_required"
+        or task_status == "recovery_required"
+        or (isinstance(pending, dict) and pending.get("recovery_required"))
+    ):
+        return {
+            "ok": True,
+            "session_id": session_data["session_id"],
+            "queued": False,
+            "active": False,
+            "rejected_reason": "recovery_required",
+        }, False
+
     awaiting_approval = status == "approval_required" and isinstance(pending, dict)
-    actively_running = bool(is_locked and status == "running" and task_status == "running" and task_id)
+    actively_running = bool(
+        is_locked
+        and status in {"running", "executing"}
+        and task_status in {"running", "executing"}
+        and task_id
+    )
     if not actively_running and not awaiting_approval:
         return {
             "ok": True,
@@ -572,127 +625,64 @@ def append_steering_to_history(messages_json: str, steering_texts: list[str]) ->
     return ModelMessagesTypeAdapter.dump_json(history).decode("utf-8")
 
 
-def validate_task_plan_args(args: dict[str, Any]) -> dict[str, Any]:
-    """Validate and normalize update_task_plan tool arguments."""
-    goal_text = str(args.get("goal") or "").strip()[:300]
-    raw_steps = args.get("steps")
-    if not goal_text or not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= 16:
-        raise ValueError("update_task_plan requires a goal and 1-16 steps")
-    steps = []
-    for idx, item in enumerate(raw_steps):
-        if not isinstance(item, dict):
-            raise ValueError("each task step must be an object")
-        title = str(item.get("title") or "").strip()[:200]
-        status = str(item.get("status") or "pending").strip()
-        if not title or status not in {"pending", "in_progress", "done", "skipped"}:
-            raise ValueError("invalid task step title or status")
-        step_row = {"id": str(item.get("id") or f"step_{idx + 1}")[:40], "title": title, "status": status}
-        if item.get("path"):
-            step_row["path"] = str(item["path"])[:240]
-        steps.append(step_row)
-    return {"goal": goal_text, "intent": goal_text, "steps": steps}
-
-
-def build_discovery_tools(search_fn, describe_fn, update_plan_fn, read_attachment_fn=None) -> tuple[Any, ...]:
-    """Assemble built-in discovery, checklist, and optional attachment tools."""
-    from src.webui.services.assistant_agent_contracts import AgentTool
-
-    tools = [
-        AgentTool(
-            "search_capabilities",
-            "Find available actions by query/domain; matched actions become callable",
-            {"type": "object", "properties": {
-                "query": {"type": "string", "maxLength": 200},
-                "domain": {"type": "string", "maxLength": 40},
-                "offset": {"type": "integer", "minimum": 0, "maximum": 1_000_000},
-            }, "additionalProperties": False},
-            search_fn,
-        ),
-        AgentTool(
-            "describe_capability",
-            "Load the exact parameters and behavior of an application action",
-            {"type": "object", "properties": {"name": {"type": "string", "maxLength": 96}},
-             "required": ["name"], "additionalProperties": False},
-            describe_fn,
-        ),
-        AgentTool(
-            "update_task_plan",
-            "Track a concise multi-step checklist for the current task (persists across pauses and approvals)",
-            {"type": "object", "properties": {
-                "goal": {"type": "string", "minLength": 1, "maxLength": 300},
-                "steps": {"type": "array", "minItems": 1, "maxItems": 16, "items": {
-                    "type": "object",
-                    "properties": {
-                        "id": {"type": "string", "maxLength": 40},
-                        "title": {"type": "string", "minLength": 1, "maxLength": 200},
-                        "status": {"type": "string", "enum": ["pending", "in_progress", "done", "skipped"]},
-                        "path": {"type": "string", "maxLength": 240},
-                    },
-                    "required": ["title", "status"],
-                    "additionalProperties": False,
-                }},
-            }, "required": ["goal", "steps"], "additionalProperties": False},
-            update_plan_fn,
-        ),
-    ]
-    if read_attachment_fn is not None:
-        tools.append(AgentTool(
-            "read_attachment",
-            "Read a character range of a user-uploaded document (rulebook, script, notes). "
-            "Paginate with offset until has_more is false; never ask the user to paste the text.",
-            {"type": "object", "properties": {
-                "name": {"type": "string", "maxLength": 120},
-                "offset": {"type": "integer", "minimum": 0},
-                "max_chars": {"type": "integer", "minimum": 500, "maximum": 8000},
-                "expected_version": {"type": "integer", "minimum": 1},
-                "expected_sha256": {"type": "string", "maxLength": 128},
-            }, "required": ["name"], "additionalProperties": False},
-            read_attachment_fn,
-        ))
-    return tuple(tools)
-
-
-def read_session_attachment(
+def attach_session_document(
     session_data: dict[str, Any],
-    checkpoint: dict[str, Any],
-    args: dict[str, Any],
+    name: str,
+    content: str,
+    *,
+    max_files: int,
+    max_chars: int,
+    clock_now: float,
 ) -> dict[str, Any]:
-    """Read a bounded range of a session attachment with version/digest cursor validation."""
-    from pydantic_ai import ModelRetry
-    from src.webui.services.assistant_task_checkpoint import record_read
+    """Attach or replace a versioned session document and invalidate stale cursors."""
+    import uuid
+    from src.webui.services.assistant_agent_contracts import _digest
+    from src.webui.services.assistant_task_checkpoint import invalidate_attachment_cursors
 
-    name = str(args.get("name") or "").strip()
-    offset = max(0, min(int(args.get("offset") or 0), 1_000_000_000))
-    max_chars = max(500, min(int(args.get("max_chars") or 4000), 8000))
-    exp_ver = args.get("expected_version")
-    exp_sha = args.get("expected_sha256")
-    for att in session_data.get("attachments") or []:
-        if att["name"] == name or att["id"] == name:
-            cur_ver = int(att.get("version") or 1)
-            cur_sha = str(att.get("sha256") or "")
-            if exp_ver is not None and int(exp_ver) != cur_ver:
-                raise ModelRetry(
-                    f'Attachment {att["name"]!r} changed to version {cur_ver}; old cursor (version {exp_ver}) is stale. Read again from offset 0.'
-                )
-            if exp_sha and cur_sha and str(exp_sha) != cur_sha:
-                raise ModelRetry(
-                    f'Attachment {att["name"]!r} content digest changed; old cursor is stale. Read again from offset 0.'
-                )
-            content = str(att["content"])
-            chunk = content[offset:offset + max_chars]
-            unread = record_read(checkpoint, att, offset, chunk)
-            return {
-                "ok": True,
-                "attachment_id": att["id"],
-                "name": att["name"],
-                "chars": att["chars"],
-                "version": cur_ver,
-                "sha256": cur_sha,
-                "offset": offset,
-                "end_offset": offset + len(chunk),
-                "next_offset": unread[0][0] if unread else None,
-                "has_more": bool(unread),
-                "unread_ranges": unread,
-                "content": chunk,
+    if not content.strip():
+        raise ValueError("attachment is empty")
+    if len(content) > max_chars:
+        raise ValueError("attachment exceeds maximum character limit")
+    attachments = session_data.setdefault("attachments", [])
+    version_map = session_data.setdefault("attachment_versions", {})
+    new_sha256 = _digest(content)
+    old_same = [a for a in attachments if a.get("name") == name]
+    prev_ver = max(
+        int(version_map.get(name) or 0),
+        max((int(a.get("version") or 1) for a in old_same), default=0),
+    )
+    next_version = prev_ver + 1
+    version_map[name] = next_version
+    old_ids = {str(a.get("id") or "") for a in old_same}
+    if old_same:
+        attachments[:] = [a for a in attachments if a.get("name") != name]
+        invalidate_attachment_cursors(session_data, name=name, old_ids=old_ids, new_sha256=new_sha256)
+    total = sum(a["chars"] for a in attachments) + len(content)
+    while attachments and (len(attachments) >= max_files or total > max_chars):
+        dropped = attachments.pop(0)
+        total -= dropped["chars"]
+        invalidate_attachment_cursors(
+            session_data, name=str(dropped.get("name") or ""),
+            old_ids={str(dropped.get("id") or "")}, new_sha256="",
+        )
+    entry = {
+        "id": uuid.uuid4().hex[:12], "name": name, "chars": len(content),
+        "version": next_version, "sha256": new_sha256, "content": content,
+    }
+    attachments.append(entry)
+    session_data["updated_at"] = float(clock_now)
+    return deepcopy({
+        "ok": True,
+        "session_id": session_data["session_id"],
+        "attachment": {
+            "id": entry["id"], "name": name, "chars": len(content),
+            "version": next_version, "sha256": new_sha256,
+        },
+        "attachments": [
+            {
+                "id": a["id"], "name": a["name"], "chars": a["chars"],
+                "version": int(a.get("version") or 1), "sha256": a.get("sha256", ""),
             }
-    raise ModelRetry(f"No attachment named {name!r} in this session")
+            for a in attachments
+        ],
+    })

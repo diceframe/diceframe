@@ -19,7 +19,7 @@ import {
   type AgentTaskState,
 } from './api'
 import { dispatchAgentDomainRefresh, normalizeApproval, safeAgentNavigation } from './agentNavigation'
-import { applyAgentEvent, settleApprovalCard, type AgentEventContext } from './agentEvents'
+import { applyAgentEvent, createEventSeqTracker, settleApprovalCard, type AgentEventContext } from './agentEvents'
 import { createStoredThread, findLastUserMessageIndex, loadStoredThreads, persistStoredThreads, type StoredThread, type UiMessage } from './agentThreads'
 import { ProgressiveTextQueue } from './progressiveTextQueue'
 import { buildAgentContext } from './useAssistantShell'
@@ -61,6 +61,7 @@ export function useAgentChat(options: AgentChatOptions) {
   const actionBusy = ref(false)
 
   let activeQueue: ProgressiveTextQueue | null = null
+  const seqTracker = createEventSeqTracker()
 
   const activeThread = computed(() => threads.value.find(th => th.id === activeThreadId.value) || threads.value[0])
   const messages = computed(() => activeThread.value?.messages || [])
@@ -72,6 +73,7 @@ export function useAgentChat(options: AgentChatOptions) {
   }
 
   function resetSessionState() {
+    seqTracker.reset()
     authorization.value = null
     taskState.value = null
     taskPlan.value = null
@@ -113,8 +115,10 @@ export function useAgentChat(options: AgentChatOptions) {
       resetSessionState()
       return
     }
+    seqTracker.reset()
     try {
       const snap = await getAssistantAgentSession(sid)
+      seqTracker.sync(snap.last_event_seq)
       authorization.value = snap.authorization || null
       taskState.value = snap.task || null
       taskPlan.value = snap.task_plan || null
@@ -128,13 +132,24 @@ export function useAgentChat(options: AgentChatOptions) {
         activeDraftId.value = ''
         activeDraftReview.value = null
       }
-    } catch { /* session may have expired */ }
+    } catch {
+      seqTracker.reset()
+    }
   }
 
   function openWorkspacePane(tab: 'task' | 'capabilities' = 'task') {
     options.workspaceTab.value = tab
     if (options.wide.value) options.showWorkspace.value = true
     else options.narrowPane.value = tab
+  }
+
+  function handleStreamEvent(thread: StoredThread, msg: UiMessage, ev: string, payload: Record<string, unknown>) {
+    const active = activeThreadId.value === thread.id
+    if (ev === 'session' && typeof payload.session_id === 'string' && payload.session_id !== thread.sessionId) {
+      if (active) seqTracker.reset()
+    }
+    if (active && !seqTracker.accept(payload)) return
+    applyAgentEvent(eventContext(thread, msg), ev, payload)
   }
 
   function eventContext(thread: StoredThread, msg: UiMessage): AgentEventContext {
@@ -213,7 +228,7 @@ export function useAgentChat(options: AgentChatOptions) {
           onDelta: (delta) => { queue.push(delta) },
           onSources: (sources) => { replyMsg.sources = sources },
           onReset: () => { queue.resetPending(); replyMsg.content = '' },
-          onAgentEvent: (ev, payload) => { applyAgentEvent(eventContext(th, replyMsg), ev, payload); void options.scrollBottom() },
+          onAgentEvent: (ev, payload) => { handleStreamEvent(th, replyMsg, ev, payload); void options.scrollBottom() },
         },
         { signal: ac.signal, sessionId: th.sessionId, context: continuing ? { ...agentContext.value, task_action: 'continue' } : agentContext.value },
       )
@@ -308,7 +323,7 @@ export function useAgentChat(options: AgentChatOptions) {
       let confirmResult: AgentConfirmResult | null = null
       const handlers = {
         onDelta: (d: string) => { logMsg.content += d; void options.scrollBottom() },
-        onAgentEvent: (ev: string, p: Record<string, unknown>) => applyAgentEvent(eventContext(th, logMsg), ev, p),
+        onAgentEvent: (ev: string, p: Record<string, unknown>) => handleStreamEvent(th, logMsg, ev, p),
         onConfirmResult: (res: AgentConfirmResult) => {
           confirmResult = res
           pendingApproval.value = settleApprovalCard(pendingApproval.value, ap, res)

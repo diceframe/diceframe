@@ -423,6 +423,11 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             path = str(args["path"]).replace("\\", "/").strip("/")
             if path.startswith("manuscript/"):
                 raise ValueError("Use creator_manuscript_patch for manuscript/ files")
+            if check_only and all(
+                str(r.get("old_text") or "") == str(r.get("new_text") or "")
+                for r in (args.get("replacements") or [])
+            ):
+                raise ValueError("No changes detected: patch replacements are identical to existing text")
             try:
                 res = projects.patch_file_by_search(
                     owner, args["project_id"], expected_revision=args["expected_revision"],
@@ -581,7 +586,7 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 existing_files = proj.get("files") if isinstance(proj.get("files"), dict) else {}
                 new_files = args.get("files") or {}
                 remove_list = [str(p).replace("\\", "/").strip("/") for p in (args.get("remove") or [])]
-                has_name_change = bool(args.get("name")) and args.get("name") != proj.get("name")
+                has_name_change = bool(str(args.get("name") or "").strip()) and str(args.get("name")).strip() != str(proj.get("name") or "").strip()
                 has_remove = any(p in existing_files for p in remove_list)
                 has_file_change = any(
                     existing_files.get(str(p).replace("\\", "/").strip("/")) != content

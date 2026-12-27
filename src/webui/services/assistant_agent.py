@@ -43,6 +43,7 @@ from src.webui.services.assistant_task_checkpoint import (
 from src.webui.services.assistant_task_coordinator import (
     append_steering_to_history,
     append_tool_return_to_history,
+    attach_session_document,
     build_agent_system_prompt,
     build_discovery_tools,
     build_paused_turn,
@@ -379,39 +380,19 @@ class AgentRuntime:
 
     def attach(self, owner: str, session_id: str, name: str, text: str) -> dict:
         """把一个文本文档存进会话；模型经 read_attachment 分页读取。"""
-        name = str(name or '').strip()[:120] or 'attachment.txt'
+        clean_name = str(name or '').strip()[:120] or 'attachment.txt'
         content = str(text or '')
-        if not content.strip():
-            raise ValueError('attachment is empty')
         session = self._session(owner, session_id)
         if session.lock.locked():
             raise ValueError('Wait for the current operation before uploading attachments')
-        attachments = session.data.setdefault('attachments', [])
-        new_sha256 = _digest(content)
-        old_same = [a for a in attachments if a.get('name') == name]
-        next_version = max((int(a.get('version') or 1) for a in old_same), default=0) + 1
-        old_ids = {str(a.get('id') or '') for a in old_same}
-        if old_same:
-            attachments[:] = [a for a in attachments if a.get('name') != name]
-            invalidate_attachment_cursors(session.data, name=name, old_ids=old_ids, new_sha256=new_sha256)
-        total = sum(a['chars'] for a in attachments) + len(content)
-        while attachments and (len(attachments) >= self.ATTACHMENT_MAX_FILES
-                               or total > self.ATTACHMENT_MAX_CHARS):
-            dropped = attachments.pop(0)
-            total -= dropped['chars']
-        entry = {
-            'id': uuid.uuid4().hex[:12], 'name': name, 'chars': len(content),
-            'version': next_version, 'sha256': new_sha256, 'content': content,
-        }
-        attachments.append(entry)
-        session.data['updated_at'] = self.deps.clock()
+        result = attach_session_document(
+            session.data, clean_name, content,
+            max_files=self.ATTACHMENT_MAX_FILES,
+            max_chars=self.ATTACHMENT_MAX_CHARS,
+            clock_now=self.deps.clock(),
+        )
         self._write(session)
-        return deepcopy({'ok': True, 'session_id': session.data['session_id'],
-                         'attachment': {'id': entry['id'], 'name': name, 'chars': len(content),
-                                        'version': next_version, 'sha256': new_sha256},
-                         'attachments': [{'id': a['id'], 'name': a['name'], 'chars': a['chars'],
-                                          'version': int(a.get('version') or 1), 'sha256': a.get('sha256', '')}
-                                         for a in attachments]})
+        return result
 
     async def plan(self, owner: str, tool_name: str, arguments: dict, session_id: str = '') -> dict:
         """Deterministic owner UI candidates use the same delayed approval path."""
@@ -928,10 +909,15 @@ class AgentRuntime:
                 if not late_texts or not capture_state.get("messages_json"):
                     break
                 await emit("steering_applied", {"messages": list(late_texts), "task_id": task_id})
-                cur_steering.extend(late_texts)
+                next_budget = cur_budget - max(1, int(capture_state.get("requests_used") or 1))
+                if next_budget <= 0:
+                    raise UsageLimitExceeded("Exceeded request_limit while processing late steering")
+                # Keep only mid-segment steering applied before this turn; late_texts
+                # travel via append_steering_to_history so they are never sent twice.
+                cur_steering = list(capture_state.get("applied_steering") or cur_steering)
                 cur_used_tokens = int(capture_state.get("used_tokens") or cur_used_tokens)
                 cur_folded = str(capture_state.get("folded_history") or cur_folded)
-                cur_budget = max(1, cur_budget - max(1, int(capture_state.get("requests_used") or 1)))
+                cur_budget = next_budget
                 cur_history_json = append_steering_to_history(capture_state["messages_json"], late_texts)
         except asyncio.CancelledError:
             if not session.stop.is_set():
@@ -1175,6 +1161,14 @@ class AgentRuntime:
         language = str(paused.get("language") or "en")
         context = deepcopy(paused.get("context") or {})
         memory = session.data.setdefault("memory", [])
+        transcript = {"text": ""}
+
+        async def wrapped_emit(event, payload):
+            if event == "delta" and isinstance((payload or {}).get("delta"), str):
+                transcript["text"] += payload["delta"]
+            stamped = stamp_session_event(session.data, event, payload, at=self.deps.clock())
+            return await emit(event, stamped)
+
         if remaining_steps <= 0:
             task = session.data.setdefault("task", {})
             session.data.pop("paused_turn", None)
@@ -1182,8 +1176,8 @@ class AgentRuntime:
             task.update(status="budget_reached", budget_reason="steps")
             session.data["status"] = "idle"
             self._write(session)
-            await emit("task", deepcopy(task))
-            await emit("delta", {"delta": format_budget_reached_message(language, "steps", task)})
+            await wrapped_emit("task", deepcopy(task))
+            await wrapped_emit("delta", {"delta": format_budget_reached_message(language, "steps", task)})
             return {**response, "approval_id": approval_id}
 
         observation = (
@@ -1191,6 +1185,13 @@ class AgentRuntime:
             if paused["tool_name"] in CREATOR_WRITE_TOOLS
             else response
         )
+        stale_atts = [
+            {"name": r.get("name"), "stale_reason": r.get("stale_reason", "attachment_replaced")}
+            for r in (checkpoint.get("reads") or {}).values()
+            if isinstance(r, dict) and r.get("stale")
+        ]
+        if stale_atts and isinstance(observation, dict):
+            observation = {**observation, "stale_attachments": stale_atts}
         next_history_json = append_tool_return_to_history(
             paused["messages_json"],
             tool_name=paused["tool_name"],
@@ -1201,13 +1202,6 @@ class AgentRuntime:
         project_card = _creator_project_card(
             self.deps.creator_projects, owner, str(context.get("project_id") or ""),
         )
-        transcript = {"text": ""}
-
-        async def wrapped_emit(event, payload):
-            if event == "delta" and isinstance((payload or {}).get("delta"), str):
-                transcript["text"] += payload["delta"]
-            stamped = stamp_session_event(session.data, event, payload, at=self.deps.clock())
-            return await emit(event, stamped)
 
         session.stop.clear()
         seg: dict[str, Any] = {"outcome": "failed", "proposal": None}
@@ -1234,10 +1228,17 @@ class AgentRuntime:
                 preserve_task_usage=True,
             )
         except Exception:
+            # Never erase a newly persisted second approval's paused_turn when
+            # SSE emission drops after the new approval was atomically saved.
+            cur_paused = session.data.get("paused_turn")
+            if isinstance(cur_paused, dict) and cur_paused.get("approval_id") == approval_id:
+                session.data.pop("paused_turn", None)
             if isinstance(session.data.get("task"), dict) and session.data["task"].get("status") == "running":
                 session.data["task"]["status"] = "failed"
-                await emit("task", deepcopy(session.data["task"]))
-            session.data.pop("paused_turn", None)
+                try:
+                    await wrapped_emit("task", deepcopy(session.data["task"]))
+                except (ConnectionResetError, BrokenPipeError, OSError):
+                    pass
             raise
         finally:
             session.model_task = None
@@ -1359,6 +1360,9 @@ class AgentRuntime:
                     raise PermissionError('Task authorization no longer covers this prepared command')
             execution_deadline = self.deps.clock() + self.EXECUTION_TTL
             session.data["status"] = "executing"
+            paused_now = session.data.get("paused_turn")
+            if isinstance(paused_now, dict) and paused_now.get("approval_id") == approval_id:
+                paused_now["state"] = "executing"
             if tool.execute is not None:
                 plan.setdefault('execution_state', {})
             self._write(session)  # Prove durable storage before dispatch.
@@ -1393,6 +1397,7 @@ class AgentRuntime:
                     session.data.update(status='recovery_required', updated_at=self.deps.clock())
                     if session.data.get('task'):
                         session.data['task']['status'] = 'recovery_required'
+                    session.data.pop('paused_turn', None)
                     plan['recovery_required'] = True
                     self._write(session)
                     return {'ok': False, 'recovery_required': True, 'result': result}
@@ -1411,6 +1416,7 @@ class AgentRuntime:
                     session.data["status"] = "recovery_required"
                     if session.data.get('task'):
                         session.data['task']['status'] = 'recovery_required'
+                    session.data.pop('paused_turn', None)
                     plan["recovery_required"] = True
                     self._write(session)
                     raise
@@ -1428,6 +1434,7 @@ class AgentRuntime:
                     session.data["status"] = "recovery_required"
                     if session.data.get('task'):
                         session.data['task']['status'] = 'recovery_required'
+                    session.data.pop('paused_turn', None)
                     plan["recovery_required"] = True
                     self._write(session)
                     raise

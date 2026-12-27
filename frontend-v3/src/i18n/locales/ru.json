@@ -6997,5 +6997,6 @@
   "creatorAiNewMessagesBelow": "Новые сообщения · Вниз",
   "creatorAiSteerPlaceholder": "Уточнить задачу на ходу (Enter)…",
   "creatorAiSteerSent": "Уточнение отправлено",
-  "creatorAiSteerRejectedClosed": "Задача уже завершена; отправьте новое сообщение"
+  "creatorAiSteerRejectedClosed": "Задача уже завершена; отправьте новое сообщение",
+  "creatorAiSteerInvalidatedApproval": "Конфликтующее подтверждение отменено; ранее сохранённые изменения сохранены"
 }

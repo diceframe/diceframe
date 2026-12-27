@@ -6997,5 +6997,6 @@
   "creatorAiNewMessagesBelow": "新着メッセージ · 最下部へ",
   "creatorAiSteerPlaceholder": "実行中の補足指示を入力（Enterで送信）…",
   "creatorAiSteerSent": "補足指示を送信しました",
-  "creatorAiSteerRejectedClosed": "現在のタスクは終了しました。新しいメッセージを送信してください"
+  "creatorAiSteerRejectedClosed": "現在のタスクは終了しました。新しいメッセージを送信してください",
+  "creatorAiSteerInvalidatedApproval": "競合する承認待ち操作をキャンセルしました（確定済みの変更は保持されます）"
 }

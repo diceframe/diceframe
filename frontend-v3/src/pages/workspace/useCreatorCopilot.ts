@@ -148,6 +148,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
       statusText.value = snap.status || ''
     } catch {
       if (epoch !== switchEpoch || projectId.value !== expectedProject) return
+      seqTracker.reset()
       sessionId.value = ''
       pendingApproval.value = null
       authorization.value = null
@@ -206,11 +207,16 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
         assistantMsg.sources = sources
       },
       onAgentEvent(event: string, payload: Record<string, unknown>) {
-        if (!isCurrent() || !seqTracker.accept(payload)) return
+        if (!isCurrent()) return
         if (event === 'session' && typeof payload.session_id === 'string') {
+          if (payload.session_id !== sessionId.value) seqTracker.reset()
+          if (!seqTracker.accept(payload)) return
           sessionId.value = payload.session_id
           persist()
-        } else if (event === 'status') {
+          return
+        }
+        if (!seqTracker.accept(payload)) return
+        if (event === 'status') {
           statusText.value = typeof payload.message === 'string' ? payload.message : ''
         } else if (event === 'authorization') {
           authorization.value = (payload.authorization ?? payload) as unknown as AgentAuthorization

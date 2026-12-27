@@ -6997,5 +6997,6 @@
   "creatorAiNewMessagesBelow": "Neue Nachrichten · Nach unten",
   "creatorAiSteerPlaceholder": "Ergänzung während des Laufs senden (Enter)…",
   "creatorAiSteerSent": "Ergänzung übermittelt",
-  "creatorAiSteerRejectedClosed": "Aufgabe bereits beendet; bitte neue Nachricht senden"
+  "creatorAiSteerRejectedClosed": "Aufgabe bereits beendet; bitte neue Nachricht senden",
+  "creatorAiSteerInvalidatedApproval": "Widersprüchliche ausstehende Freigabe abgebrochen; bereits gespeicherte Änderungen bleiben erhalten"
 }

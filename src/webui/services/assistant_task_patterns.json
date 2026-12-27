@@ -105,6 +105,19 @@
     "已是",
     "无需改动"
   ],
+  "readonly_question_cues": [
+    "有哪些需要",
+    "给我看",
+    "能通过校验吗",
+    "是否通过校验",
+    "有没有错误",
+    "看看",
+    "what needs",
+    "can it pass",
+    "does it pass",
+    "check whether",
+    "show me"
+  ],
   "approval_cancel_cues": [
     "don't ",
     "do not ",
@@ -119,7 +132,6 @@
     "别加",
     "不用",
     "取消",
-    "跳过",
-    "改为"
+    "跳过"
   ]
 }

@@ -6997,5 +6997,6 @@
   "creatorAiNewMessagesBelow": "New messages · Jump to bottom",
   "creatorAiSteerPlaceholder": "Send a follow-up while running (Enter)…",
   "creatorAiSteerSent": "Follow-up queued",
-  "creatorAiSteerRejectedClosed": "Current task already closed; send a new message instead"
+  "creatorAiSteerRejectedClosed": "Current task already closed; send a new message instead",
+  "creatorAiSteerInvalidatedApproval": "Cancelled the conflicting pending approval; previously committed edits were kept"
 }

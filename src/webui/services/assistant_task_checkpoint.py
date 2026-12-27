@@ -5,6 +5,7 @@ Never a source of authority or replayable calls.
 from __future__ import annotations
 
 import json
+import re
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
@@ -42,7 +43,18 @@ def _load_patterns() -> dict[str, tuple[str, ...]]:
 
 
 def _contains_any(text_lower: str, phrases: tuple[str, ...]) -> bool:
-    return any(phrase in text_lower for phrase in phrases)
+    for phrase in phrases:
+        clean = phrase.strip()
+        if not clean:
+            continue
+        if clean.isascii():
+            # Enforce word boundaries for ASCII words so "add"/"fix"/"edit"
+            # never match inside "address"/"prefix"/"credit".
+            if re.search(rf"(?<![a-z0-9_]){re.escape(clean)}(?![a-z0-9_])", text_lower):
+                return True
+        elif clean in text_lower:
+            return True
+    return False
 
 
 def scoped_creator_project_id(context: dict | None = None, session_data: dict | None = None) -> str:
@@ -95,12 +107,14 @@ def classify_task_contract(goal: str, context: dict | None) -> dict[str, Any]:
         }
     patterns = _load_patterns()
     lowered = str(goal or "").strip().lower()
+    is_readonly_question = (
+        lowered.endswith(("?", "？"))
+        or _contains_any(lowered, patterns.get("readonly_question_cues", ()))
+    )
     has_edit_verb = _contains_any(lowered, patterns["edit_verbs"])
     starts_readonly = any(lowered.startswith(prefix) for prefix in patterns["readonly_only_prefixes"])
-    requires_write = has_edit_verb and not (starts_readonly and not any(
-        token in lowered for token in ("fix", "edit", "change", "update", "write", "patch", "fill")
-    ))
-    wants_must_pass = _contains_any(lowered, patterns["validate_must_pass"])
+    requires_write = has_edit_verb and not is_readonly_question and not starts_readonly
+    wants_must_pass = (not is_readonly_question) and _contains_any(lowered, patterns["validate_must_pass"])
     wants_report = _contains_any(lowered, patterns["validate_and_report"])
     explicit_validate = "creator_project_validate" in lowered or wants_report or wants_must_pass
 
@@ -234,8 +248,16 @@ def invalidate_attachment_cursors(
 
 
 def record_read(task: dict, attachment: dict, start: int, chunk: str) -> list[list[int]]:
+    total_chars = int(attachment.get("chars") or 0)
     if not chunk:
-        return compute_unread_ranges(int(attachment.get("chars") or 0), [])
+        existing = task.get("reads", {}).get(attachment["id"]) if isinstance(task.get("reads"), dict) else None
+        if (
+            isinstance(existing, dict)
+            and not existing.get("stale")
+            and (not existing.get("sha256") or existing.get("sha256") == attachment.get("sha256"))
+        ):
+            return compute_unread_ranges(total_chars, existing.get("ranges") or [])
+        return compute_unread_ranges(total_chars, [])
     entry = task["reads"].setdefault(attachment["id"], {
         "name": attachment["name"],
         "chars": attachment["chars"],
@@ -354,14 +376,20 @@ def record_project_observation(task: dict, name: str, args: dict, result: dict[s
         reads.append(safe_data(entry))
         del reads[:-32]
     elif name in _CREATOR_VALIDATION_TOOLS:
-        validations = task.setdefault("validations", [])
         ok_flag = result.get("ok") is True and result.get("valid") is not False
         errors = result.get("errors") if isinstance(result.get("errors"), list) else []
+        passed = bool(ok_flag and not errors)
+        # creator_project_compile succeeds vacuously on non-manuscript projects
+        # without checking plugin.json; never let a vacuous compile(ok=True)
+        # mask a failed creator_project_validate or auto_validation result.
+        if name == "creator_project_compile" and passed and not result.get("artifacts"):
+            return
+        validations = task.setdefault("validations", [])
         validations.append(safe_data({
             "tool": name,
             "project_id": project_id,
             "revision": revision,
-            "ok": bool(ok_flag and not errors),
+            "ok": passed,
             "error_count": len(errors),
             "explicit": True,
         }))
@@ -492,7 +520,11 @@ def evaluate_task_completion(
                     return "saved_validation_failed", evidence
                 return "completed", evidence
             if validation_mode == "must_run_report":
-                if not explicit_validations and latest_val is None:
+                if contract.get("explicit_validation_requested") and not explicit_validations:
+                    if latest_val is None:
+                        evidence.update(verified=False, reason="missing_validation_report")
+                        return "unverified", evidence
+                elif latest_val is None:
                     evidence.update(verified=False, reason="missing_validation_report")
                     return "unverified", evidence
                 return "completed", evidence

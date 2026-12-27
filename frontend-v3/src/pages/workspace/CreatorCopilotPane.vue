@@ -168,10 +168,14 @@ async function onSend() {
   const value = draft.value.trim()
   if (!value) return
   if (sending.value || pendingApproval.value) {
-    draft.value = ''
+    if (!copilot.sessionId.value) return
     const res = await copilot.steer(value)
-    if (res.queued) toast.success(t('creatorAiSteerSent'))
-    else if (res.rejected_reason === 'task_closed') toast.info(t('creatorAiSteerRejectedClosed'))
+    if (res.queued) {
+      draft.value = ''
+      toast.success(res.invalidated_approval ? t('creatorAiSteerInvalidatedApproval') : t('creatorAiSteerSent'))
+    } else if (res.rejected_reason === 'task_closed') {
+      toast.info(t('creatorAiSteerRejectedClosed'))
+    }
     return
   }
   draft.value = ''
@@ -452,7 +456,7 @@ defineExpose({ ask, scrollToBottom })
           class="flex-1 resize-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)] disabled:opacity-60"
           @keydown="onKeydown"
         />
-        <DfButton v-if="sending && !draft.trim()" size="sm" variant="danger" class="shrink-0" :title="t('agentStopAction')" @click="copilot.stop()">
+        <DfButton v-if="(sending || actionBusy) && !draft.trim()" size="sm" variant="danger" class="shrink-0" :title="t('agentStopAction')" @click="copilot.stop()">
           <Square class="h-3.5 w-3.5" />
         </DfButton>
         <DfButton v-else size="sm" variant="primary" class="shrink-0" :disabled="!draft.trim() || (Boolean(pendingApproval) && !canSteerNow)" :title="t('send')" @click="onSend">

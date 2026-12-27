@@ -6997,5 +6997,6 @@
   "creatorAiNewMessagesBelow": "有新消息 · 回到底部",
   "creatorAiSteerPlaceholder": "运行中补充要求（按 Enter 发送）…",
   "creatorAiSteerSent": "已发送补充要求",
-  "creatorAiSteerRejectedClosed": "当前任务已结束，请直接发送新消息"
+  "creatorAiSteerRejectedClosed": "当前任务已结束，请直接发送新消息",
+  "creatorAiSteerInvalidatedApproval": "已取消冲突的待审批操作，先前已提交的更改已保留"
 }

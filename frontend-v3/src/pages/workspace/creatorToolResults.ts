@@ -89,11 +89,11 @@ export function resolveCopilotStatusMeta(
   hasPendingApproval: boolean,
   busy: boolean,
 ): CopilotStatusMeta | null {
-  if (hasPendingApproval || status === 'approval_required') {
-    return { labelKey: 'creatorAiStatusAwaitingApproval', tone: 'accent' }
-  }
   if (busy || status === 'running') {
     return { labelKey: 'creatorAiStatusContinuing', tone: 'accent' }
+  }
+  if (hasPendingApproval || status === 'approval_required') {
+    return { labelKey: 'creatorAiStatusAwaitingApproval', tone: 'accent' }
   }
   if (status === 'saved_validation_failed') {
     return { labelKey: 'creatorAiStatusSavedValidationFailed', tone: 'danger' }
