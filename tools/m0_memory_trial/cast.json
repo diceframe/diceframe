@@ -1,0 +1,16 @@
+{
+  "campaign": "The Koronus Expedition — M0 memory trial corpus",
+  "note": "8 subjects. 'entity' is the DiceFrame triple-store entity name; subjects double as ledger subject_ids.",
+  "cast": [
+    {"id": "pc", "name": "Serah Valek", "entity": "Serah Valek", "role": "Lord-captain of house Valek, bearer of the Warrant, commander of the Penance of Brass"},
+    {"id": "ymir", "name": "Ymir Ostergaard", "entity": "Ymir Ostergaard", "role": "seneschal — books, ciphers, and the dynasty's ledgers"},
+    {"id": "bran", "name": "Bran Hallow", "entity": "Bran Hallow", "role": "void-master — commands the Penance of Brass"},
+    {"id": "cressida", "name": "Cressida", "entity": "Astropath Cressida", "role": "sanctioned psyker — the choir-vault office"},
+    {"id": "fisk", "name": "Lorne Fisk", "entity": "Lorne Fisk", "role": "chartist-trader — maps, bearings, Port Wander guildsman"},
+    {"id": "voss", "name": "Magister Voss", "entity": "Magister Voss", "role": "factor of Port Wander — patron, and later the audit's Prefector"},
+    {"id": "witches", "name": "the Seven Witches", "entity": "the Seven Witches", "role": "Footfall's prescient voices — dubious, unmatched"},
+    {"id": "morthus", "name": "Drien Morthus", "entity": "Drien Morthus", "role": "Lord-captain of house Morthus, Winterscale line — rival"}
+  ],
+  "world_subjects": ["ship", "world", "table", "player"],
+  "ship": {"entity": "the Penance of Brass", "role": "the dynasty's Void-master-class cruiser, bearing the Valek arms"}
+}

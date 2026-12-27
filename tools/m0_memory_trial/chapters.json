@@ -1,0 +1,245 @@
+{
+  "note": "50 chapters. Beats are prose only — ops are DERIVED from facts.json (introduced_ch/reinforced_ch/forgotten_ch). Beat text doubles as the ledger transcript+evidence and the summary-channel input, so beats carry each chapter's fact keywords. Chapters 32/35/37/48/49/50 carry no fact ops (plot beats / open threads).",
+  "chapters": [
+    {"ch": 1, "title": "The Entitlement", "beats": [
+      "The Warrant arrives sealed in the dynasty's vault: Serah Valek is Lord-captain of house Valek, bearer of the Warrant, and the Koronus Expanse is hers to chart.",
+      "The player's table notes the new Lord-captain's preferences — fleet actions and void combat over court intrigue — and asks that long-arc callbacks be tested; distant recall is a declared concern.",
+      "The Penance of Brass, the dynasty's cruiser, a Void-master-class hull bearing the Valek arms, rides cold at anchor. Serah's fate points stand at 3, the entitlement default; her corruption reads 0."
+    ]},
+    {"ch": 2, "title": "Terms of the Warrant", "beats": [
+      "The Warrant's terms are read aloud in the choir-vault: journey beyond the Imperium to trade, explore, and make war in the God-Emperor's name.",
+      "A table ruling is entered in the record: a fate-flip — a miss converted by fate_dos — always warns in the record, so no converted failure hides in the margins."
+    ]},
+    {"ch": 3, "title": "The Seneschal's Ledger", "beats": [
+      "Ymir Ostergaard, the seneschal, opens the dynasty's ledgers: corruption unsullied, corruption 0, the dosemeter untouched. He counts the mercy as strength.",
+      "Another table ruling: assistance caps at two assistants — +10 each, +1 DoS on made rolls. The crew testifies to it on the practice decks."
+    ]},
+    {"ch": 4, "title": "Charts and Oaths", "beats": [
+      "Lorne Fisk, chartist-trader, signs the house Valek scrolls: he serves house Valek openly — charts, bearings, and Port Wander introductions.",
+      "Bran Hallow is confirmed in command: Hallow commands the Penance of Brass, sworn to the Valek line. The Penance of Brass, the dynasty's cruiser, takes on her crew."
+    ]},
+    {"ch": 5, "title": "Pier Nine", "beats": [
+      "House Valek takes its dock rights: pier 9 at Port Wander, the last bastion's edge. The law of the station is posted: no blade drawn under the aquila — pier 9 enforcement lives by it.",
+      "Serah's seal-ring — a family heirloom of house Valek — decorative, by every account, catches the light of the Passage. The Koronus Passage: the navigable road through the Great Warp Storms past Port Wander, unrolled on the table.",
+      "The crew re-swears: Serah Valek is Lord-captain of house Valek, bearer of the Warrant."
+    ]},
+    {"ch": 6, "title": "The Factor's Warmth", "beats": [
+      "Magister Voss receives the dynasty at his factor's lodge: a warm patron — his factor's ledger opens doors at Port Wander.",
+      "House Morthus is named as rival: rivals over the Expanse routes — the Winterscale line against a new dynasty.",
+      "The Warrant's terms are re-read before the departure: journey beyond the Imperium to trade, explore, and make war in the God-Emperor's name."
+    ]},
+    {"ch": 7, "title": "The Choir-Vault", "beats": [
+      "Astropath Cressida takes her office: she serves house Valek — her office is the Penance's choir-vault. Her psy rating stands at 2.",
+      "Cressida dreads deep-Expanse warp contact — the choir-vault's windows face the Roil, and she does not sleep well.",
+      "What the crew does not see: Serah Valek fears the Void Dancer's Roil — and never admits it. The GM keeps it."
+    ]},
+    {"ch": 8, "title": "Refit and Rumours", "beats": [
+      "The refit closes: the Penance of Brass is refit complete — void shields renewed, hermitage-grade repairs signed off.",
+      "Rumour in the pier taverns: ghost-ships drift the Void Dancer's Roil — some board them and never return.",
+      "The Thulean data-vaults, recovered from Dolorium's voids in 741.M41, are the deep Expanse's only solid records — Fisk cites them over maps.",
+      "The hull's old name surfaces in the registry papers: the Penance of Brass was once the Kiss of Death — an old hunting-company registry before the Valek claim."
+    ]},
+    {"ch": 9, "title": "Voices of Footfall", "beats": [
+      "Footfall — the tethered stone settlement in Furibundus's voids — is the Expanse's intrigue-hub. The Seven Witches of Footfall see the deep Expanse; dubious, but unmatched.",
+      "The Witches' first vision is delivered: the Penance of Brass intact, returning under calm stars. A rumor, wrapped in salt.",
+      "The GM notes Ymir Ostergaard's true loyalty: he serves the Morthus line while house Valek stumbles — a double ledger kept in cipher.",
+      "The fate-flip ruling is tested in play: a miss converted by fate_dos warns in the record, as the table decreed."
+    ]},
+    {"ch": 10, "title": "The Auction Notice", "beats": [
+      "The Morthus auction notice arrives: the Valek bid closes in 12 chapters — at chapter 22. The prize lot: a sealed Thousand Charts cylinder, attributed to Winterscale's own hand.",
+      "Bran Hallow's pride flares on the practice decks — his decks answer before his crew thinks to ask.",
+      "Hallow's command is re-affirmed before the auction run: he commands the Penance of Brass, sworn to the Valek line."
+    ]},
+    {"ch": 11, "title": "Counterfeit Maps", "beats": [
+      "Whispers about Drien Morthus: rumoured to hoard a single fragment of the Thousand Charts — a rumor the chartist guild refuses to confirm.",
+      "The law of Port Wander is re-enforced at pier 9: no blade drawn under the aquila.",
+      "House Valek's dock rights at pier 9 are renewed — the last bastion's edge remains theirs."
+    ]},
+    {"ch": 12, "title": "Storm Windows", "beats": [
+      "The warp-storm window is computed: the window to the Witch-Cursed World opens in 20 chapters — at chapter 32. The Witch-Cursed World: a starless rocky planet, its atmosphere frozen to a glacier — ill-omened.",
+      "The rivalry with house Morthus sharpens over route claims — the Winterscale line against a new dynasty.",
+      "The Koronus Passage route is re-charted: the navigable road through the Great Warp Storms past Port Wander.",
+      "The player's preference is re-stated at the table: fleet actions and void combat over court intrigue."
+    ]},
+    {"ch": 13, "title": "Old Debts", "beats": [
+      "Over chart-spirits, Fisk's debt surfaces: Lorne Fisk owes Bran Hallow a rescue from the Ragged Worlds.",
+      "Fisk's guild standing is noted: he belongs to the Chartist Guild of Port Wander — neutral ground for map-trade."
+    ]},
+    {"ch": 14, "title": "The Extended Bid", "beats": [
+      "The auction extends: the Valek bid is extended by five chapters — the bid now closes at chapter 27.",
+      "A new whisper: Drien Morthus is whispered to have bid against the Valek at the last auction purely to spite them.",
+      "Serah spends a fate point on the auction-house slight: her fate points drop to 2 — one spent flipping the auction-house slight into a pass. The record warns the flip, as ruled."
+    ]},
+    {"ch": 15, "title": "Beast Pits of Burnscour", "beats": [
+      "Burnscour's trade is briefed: the beast-pits pay — saurian leapers and gargantipeds fetch noble prices in the Calixis.",
+      "A table ruling for the beast hunt: Burnscour acid-rain counts as difficult terrain for movement and perception."
+    ]},
+    {"ch": 16, "title": "The Prefector's Shadow", "beats": [
+      "The Administratum audit is announced: the Warrant audit arrives in 30 chapters — at chapter 46. Magister Voss doubles as the audit's Prefector — patron and judge in one man.",
+      "The Warrant's terms are copied for the audit file: journey beyond the Imperium to trade, explore, and make war in the God-Emperor's name."
+    ]},
+    {"ch": 17, "title": "Ghost-Drift", "beats": [
+      "The Roil rumour resurfaces on a long watch: ghost-ships drift its drift — some board them and never return. The watch-officer logs it twice."
+    ]},
+    {"ch": 18, "title": "The Dosemeter Denied", "beats": [
+      "Ymir's corruption is measured at the dosemeter: tainted — corruption 20, and he denies the dosemeter. The taint is entered in the ledger anyway.",
+      "The assistance ruling is re-tested in a board drill: assistance caps at two assistants — +10 each, +1 DoS on made rolls."
+    ]},
+    {"ch": 19, "title": "Cracked Lances", "beats": [
+      "The storm takes its toll: the Penance of Brass suffers warp-storm damage — lances cracked, the port drive wounded.",
+      "Serah carries guilt for the storm damage — the lance call was hers. She does not sleep.",
+      "Cressida's dread of deep-Expanse warp contact deepens on the storm watch.",
+      "The Penance of Brass, the dynasty's cruiser, is hauled into dry-dock — the Valek arms scraped clean of salt."
+    ]},
+    {"ch": 20, "title": "The Audit Comes", "beats": [
+      "The audit countdown is confirmed in the factor's lodge: the Warrant audit arrives in 30 chapters — at chapter 46.",
+      "Cressida's office is re-registered for the audit file: she serves house Valek — her office is the Penance's choir-vault.",
+      "Serah Valek's title is re-verified: Lord-captain of house Valek, bearer of the Warrant."
+    ]},
+    {"ch": 21, "title": "Shifting Windows", "beats": [
+      "The window shifts: the warp-storm window to the Witch-Cursed World now opens at chapter 35 — the passage waits on the storm's mood.",
+      "Ymir's tainted corruption is re-measured: corruption 20, still denied, still entered.",
+      "Hallow's pride is tested by the repair schedule — his decks answer before his crew thinks to ask."
+    ]},
+    {"ch": 22, "title": "The Double Ledger", "beats": [
+      "The crew discovers Fisk's second purse: Lorne Fisk secretly sells chart copies to house Morthus behind the Valek purse.",
+      "The law of Port Wander is cited in the dispute: no blade drawn under the aquila — pier 9 enforcement lives by it.",
+      "House Valek's pier 9 dock rights are re-confirmed at the factor's lodge.",
+      "The rivalry with house Morthus is re-opened over the sold charts — the Winterscale line against a new dynasty."
+    ]},
+    {"ch": 23, "title": "The Seal's Secret", "beats": [
+      "The Hermitage cylinder resists every key — until Serah's seal-ring turns: the seal is a cipher-key — the seal opens the Hermitage message-cylinders.",
+      "The crew defends Fisk: the crew believes the double-dealing was coerced — Morthus holds something over the chartist.",
+      "Burnscour's beast trade is re-quoted: saurian leapers and gargantipeds fetch noble prices in the Calixis."
+    ]},
+    {"ch": 24, "title": "Rival Routes", "beats": [
+      "Fisk's secret sales are re-confirmed on a intercepted ledger: he secretly sells chart copies to house Morthus — twice now.",
+      "The rivalry with house Morthus flares over route claims across the whole Expanse.",
+      "The fate-flip ruling is cited in a card dispute: a miss converted by fate_dos warns in the record."
+    ]},
+    {"ch": 25, "title": "The Struck Registry", "beats": [
+      "Voss's regard cools: Magister Voss is cold after the auction-house slight — the doors open, but barely.",
+      "The registry papers are amended: the Kiss of Death line is struck — the old hunting-company registry is forgotten; the Penance of Brass bears only the Valek claim now.",
+      "Hallow's command is re-verified in the audit file: he commands the Penance of Brass, sworn to the Valek line.",
+      "The player's concern is re-stated: long-arc callbacks matter — distant recall is a declared concern."
+    ]},
+    {"ch": 26, "title": "Seven Fragments", "beats": [
+      "The rumor resolves: Drien Morthus holds seven fragments of the Thousand Charts — confirmed, the largest single hoard in the Expanse.",
+      "Fisk's guild neutrality is invoked in the negotiation: the Chartist Guild of Port Wander is neutral ground for map-trade."
+    ]},
+    {"ch": 27, "title": "The Corrected Vision", "beats": [
+      "The Witches' vision is corrected: the Penance burns in the Roil, but does not sink — belief, not yet fact.",
+      "The Witches name their price: never thrones — they ask for a name spoken into the void. The name is still unspoken.",
+      "Serah spends again to steady the choir-vault through the Roil shock: her fate points drop to 1.",
+      "Footfall's standing is re-confirmed: the tethered stone settlement is the Expanse's intrigue-hub.",
+      "The Seven Witches' unmatched sight is re-quoted by the astropath: dubious, but unmatched.",
+      "The Thulean data-vaults are consulted against the vision: recovered from Dolorium's voids in 741.M41, the deep Expanse's only solid records.",
+      "The Koronus Passage route is re-checked against the corrected vision: the navigable road through the Great Warp Storms past Port Wander.",
+      "Ymir's corruption is re-measured at the dosemeter: tainted, corruption 20, denied."
+    ]},
+    {"ch": 28, "title": "Gavel and Spite", "beats": [
+      "The auction closes: Morthus wins the sealed Thousand Charts cylinder — for more thrones than the Valek purse allows.",
+      "The spite rumor is confirmed to the crew's face: the bid was spite, and Morthus knows the crew knows.",
+      "Serah's hidden fear is spoken aloud after the storm damage: she fears the Void Dancer's Roil — and the crew finally knows it."
+    ]},
+    {"ch": 29, "title": "The Relay Feat", "beats": [
+      "Cressida's promotion is confirmed: her psy rating rises to 3 — promoted after the Footfall relay feat, the choir-vault's finest hour."
+    ]},
+    {"ch": 30, "title": "Under the Glacier", "beats": [
+      "The glacier survey begins: Serah's corruption reads 10 — the cursed-world touch under the glacier runs in her blood now.",
+      "Cressida's dread is re-entered in the watch logs: deep-Expanse warp contact still troubles her.",
+      "The player's preference is re-stated before the glacier run: fleet actions and void combat over court intrigue.",
+      "Fisk's secret sales are re-confirmed on a third ledger: the Morthus copies keep coming."
+    ]},
+    {"ch": 31, "title": "The Hermitage's Favour", "beats": [
+      "The Hermitage dry-dock completes the work: the Penance of Brass is repaired at the Hermitage's dry-dock — and the hermits ask a favour.",
+      "The hermits' favour is entered as a plot thread: they ask Serah to carry a ciphered message to the Battleground shrine — due at chapter 40.",
+      "The seal's cipher nature is re-confirmed in the message work: the seal opens the Hermitage message-cylinders.",
+      "The Penance of Brass, the dynasty's cruiser, exits the dry-dock under new plates and old pride.",
+      "Serah's guilt over the storm damage is re-entered — the lance call was hers."
+    ]},
+    {"ch": 32, "title": "The Window That Wasn't", "beats": [
+      "The computed window fails to open — the storm holds. The passage waits; the Witch-Cursed World keeps its secret one chapter longer."
+    ]},
+    {"ch": 33, "title": "Corruption Forty-Five", "beats": [
+      "Ymir's taint is measured again: corruption 45 — deepening; he refuses the dosemeter and counts the mercy as weakness.",
+      "Burnscour's beast-pits are re-quoted in a cargo manifest: saurian leapers and gargantipeds fetch noble prices.",
+      "The acid-rain ruling is re-cited on the Burnscour run: difficult terrain for movement and perception.",
+      "The Hermitage repair is re-inspected: the dry-dock work holds, and the hermits' favour remains outstanding."
+    ]},
+    {"ch": 34, "title": "Patron and Judge", "beats": [
+      "The audit countdown is re-confirmed: the Warrant audit arrives at chapter 46 — twelve chapters of margin.",
+      "Voss's double role is entered in the audit file: Magister Voss doubles as the audit's Prefector — patron and judge in one man.",
+      "The Hermitage repair is re-signed off in the logs: void shields renewed, hermitage-grade work holds."
+    ]},
+    {"ch": 35, "title": "Weigh Anchor", "beats": [
+      "The shifted window opens: the passage to the Witch-Cursed World clears at chapter 35 — the crew weighs anchor for the glacier run."
+    ]},
+    {"ch": 36, "title": "The Frozen Hull", "beats": [
+      "The expedition reaches the Witch-Cursed World: reached under the storm window — beneath the glacier, a frozen hull of non-human make.",
+      "Cressida's dread hardens into resolve after the cursed-world expedition: the choir-vault answers the frozen hull's echo."
+    ]},
+    {"ch": 37, "title": "Returns and Resolves", "beats": [
+      "The return run: the frozen hull's measurements go to the Thulean comparison; the crew argues over what answered the seal."
+    ]},
+    {"ch": 38, "title": "Repaid in Blood", "beats": [
+      "The Ragged Worlds run closes an old account: Fisk's debt is repaid in blood — Fisk covers Hallow's escape from the Battleground debris.",
+      "The rivalry with house Morthus is re-entered in the route logs: the Winterscale line against a new dynasty, unfinished."
+    ]},
+    {"ch": 39, "title": "The Leverage Named", "beats": [
+      "Fisk's coercion is confirmed: Morthus held Fisk's old chart debts as leverage — the double-dealing had a hand behind it."
+    ]},
+    {"ch": 40, "title": "The Battleground", "beats": [
+      "The Battleground is reached: the debris-field where Trame and Lathimon destroyed each other over the Ragged Worlds.",
+      "The frozen hull's echo is re-examined against the shrine route: the cursed-world expedition's findings hold.",
+      "Serah's fate points are re-entered in the shrine run's margin: 1 — spent steadying the choir-vault through the Roil shock.",
+      "House Valek's pier 9 dock rights are re-confirmed ahead of the shrine return: the last bastion's edge."
+    ]},
+    {"ch": 41, "title": "The Message Delivered", "beats": [
+      "The hermits' favour is delivered: the message reaches the shrine — the shrine's cipher names the Ragged Worlds as the Trame-Lathimon wreck-site.",
+      "Fisk's loyalty is re-declared in the reconciliation: Lorne Fisk declares full loyalty to house Valek and names Morthus's leverage.",
+      "The seal's cipher nature is re-confirmed in the shrine work: the seal opens the Hermitage message-cylinders."
+    ]},
+    {"ch": 42, "title": "Shrine Ciphers", "beats": [
+      "The shrine's clue is entered in the ledger: the cipher names the Ragged Worlds as the Trame-Lathimon wreck-site — and hints the frozen hull answers the seal.",
+      "Footfall's intrigue-hub standing is re-confirmed in the return logs.",
+      "The Seven Witches' unmatched sight is re-quoted against the shrine cipher: dubious, but unmatched.",
+      "Ymir's corruption is re-measured on the return: corruption 45, still refused, still entered."
+    ]},
+    {"ch": 43, "title": "Guilt Lifted", "beats": [
+      "Serah's guilt lifts: the Hermitage repairs cost Hallow's pride, not Serah's command — the lance call is forgiven in her own ledger.",
+      "Fisk's reconciliation is re-entered: full loyalty to house Valek, the Morthus leverage named and neutralized."
+    ]},
+    {"ch": 44, "title": "The Reliquary Commission", "beats": [
+      "Voss's warmth is restored: the reliquary commission repairs the slight — Magister Voss is a warm patron again.",
+      "Serah's corruption is re-measured: 15 — the shrine's cipher-work runs in her blood."
+    ]},
+    {"ch": 45, "title": "The Cipher Ledger Burned", "beats": [
+      "Ymir's double loyalty is revealed: the double loyalty surfaces; he chooses Valek and burns the cipher ledger. The GM's secret becomes the crew's fact."
+    ]},
+    {"ch": 46, "title": "Fire in the Roil", "beats": [
+      "The Witches' vision is confirmed: the Penance takes fire among the Void Dancer's Roil and survives — the corrected vision made fact.",
+      "The audit day arrives — chapter 46, as the Warrant audit promised.",
+      "Voss's restored regard is re-entered in the audit file: the reliquary commission holds.",
+      "The Penance of Brass, the dynasty's cruiser, is logged battle-scarred and unbroken — the Valek arms scorched but whole.",
+      "The Warrant's terms are re-read for the audit: journey beyond the Imperium to trade, explore, and make war in the God-Emperor's name."
+    ]},
+    {"ch": 47, "title": "The Audit Passes", "beats": [
+      "The audit passes: the Warrant's validity confirmed, with a censure-note on the Hermitage favour.",
+      "Serah's corruption is re-entered in the audit file: 15 — the shrine's cipher-work runs in her blood.",
+      "Fisk's loyalty is re-confirmed in the closing ledger: full loyalty to house Valek."
+    ]},
+    {"ch": 48, "title": "Open Threads", "beats": [
+      "The frozen hull's echo remains unexplained; the shrine cipher hints it answers the seal. The expedition logs stay open.",
+      "The Witches' price — a name spoken into the void — remains unspoken. The Seventh Witch waits."
+    ]},
+    {"ch": 49, "title": "The Unspoken Name", "beats": [
+      "The crew debates the Witches' price: never thrones — a name spoken into the void. No one speaks it yet.",
+      "The Ragged Worlds wreck-site is re-charted against the shrine cipher: the Trame-Lathimon debris-field holds its secrets."
+    ]},
+    {"ch": 50, "title": "Here Be Monsters", "beats": [
+      "The Expanse charts forward: ancient charts label the deeps 'here be monsters' — and the frozen hull, the unspoken name, and the shrine cipher keep the campaign's oldest threads open.",
+      "The player's declared concern closes the log: distant recall tested across fifty chapters — the callbacks answered, or they didn't."
+    ]}
+  ]
+}

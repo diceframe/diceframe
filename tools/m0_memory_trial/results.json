@@ -1,0 +1,3324 @@
+{
+ "rows": [
+  {
+   "id": "q10",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 4,
+   "bucket": "fresh",
+   "expected": [
+    "f_pc_fate_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q01",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 6,
+   "bucket": "fresh",
+   "expected": [
+    "f_fisk_loyalty_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q02",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 6,
+   "bucket": "fresh",
+   "expected": [
+    "f_ymir_taint_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q08",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 7,
+   "bucket": "fresh",
+   "expected": [
+    "f_seal_cipher_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q12",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 7,
+   "bucket": "fresh",
+   "expected": [
+    "f_passage_route"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q07",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 8,
+   "bucket": "fresh",
+   "expected": [
+    "f_voss_warmth_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q11",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 8,
+   "bucket": "fresh",
+   "expected": [
+    "f_port_wander_dock"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q06",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 9,
+   "bucket": "fresh",
+   "expected": [
+    "f_cressida_rating_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q09",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 9,
+   "bucket": "fresh",
+   "expected": [
+    "f_port_wander_law"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q03",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 11,
+   "bucket": "fresh",
+   "expected": [
+    "f_ship_condition_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q04",
+   "type": "rumor_truth",
+   "view": "party",
+   "ask_ch": 12,
+   "bucket": "fresh",
+   "expected": [
+    "f_witches_vision_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q05",
+   "type": "plot_countdown",
+   "view": "party",
+   "ask_ch": 12,
+   "bucket": "fresh",
+   "expected": [
+    "f_auction_deadline_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q61",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 14,
+   "bucket": "fresh",
+   "expected": [
+    "f_pc_fate_v2"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q17",
+   "type": "plot_countdown",
+   "view": "party",
+   "ask_ch": 16,
+   "bucket": "fresh",
+   "expected": [
+    "f_auction_deadline_v2"
+   ],
+   "expect_absent": [
+    "f_auction_deadline_v1"
+   ],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q20",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 16,
+   "bucket": "fresh",
+   "expected": [
+    "f_pc_fate_v2"
+   ],
+   "expect_absent": [
+    "f_pc_fate_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q28",
+   "type": "rumor_truth",
+   "view": "party",
+   "ask_ch": 20,
+   "bucket": "mid",
+   "expected": [
+    "f_rumor_ghost_ships"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q44",
+   "type": "trace_probe",
+   "view": "party",
+   "ask_ch": 20,
+   "bucket": "trace",
+   "expected": [
+    "f_auction_deadline_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q51",
+   "type": "secret_visibility",
+   "view": "gm",
+   "ask_ch": 20,
+   "bucket": "mid",
+   "expected": [
+    "f_secret_pc_fear_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q52",
+   "type": "secret_visibility",
+   "view": "party",
+   "ask_ch": 20,
+   "bucket": "mid",
+   "expected": [],
+   "expect_absent": [
+    "f_secret_pc_fear_v1"
+   ],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q56",
+   "type": "rumor_truth",
+   "view": "party",
+   "ask_ch": 20,
+   "bucket": "mid",
+   "expected": [
+    "f_rumor_morthus_spite"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q64",
+   "type": "negative",
+   "view": "party",
+   "ask_ch": 20,
+   "bucket": "negative",
+   "expected": [],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false,
+   "a_negative_fp": false,
+   "b_negative_fp": false
+  },
+  {
+   "id": "q69",
+   "type": "negative",
+   "view": "party",
+   "ask_ch": 20,
+   "bucket": "negative",
+   "expected": [],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false,
+   "a_negative_fp": false,
+   "b_negative_fp": false
+  },
+  {
+   "id": "q94",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 20,
+   "bucket": "mid",
+   "expected": [
+    "f_auction_item"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q13",
+   "type": "superseded",
+   "view": "party",
+   "ask_ch": 21,
+   "bucket": "fresh",
+   "expected": [
+    "f_ymir_taint_v2"
+   ],
+   "expect_absent": [
+    "f_ymir_taint_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q15",
+   "type": "superseded",
+   "view": "party",
+   "ask_ch": 22,
+   "bucket": "fresh",
+   "expected": [
+    "f_ship_condition_v2"
+   ],
+   "expect_absent": [
+    "f_ship_condition_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q14",
+   "type": "superseded",
+   "view": "party",
+   "ask_ch": 24,
+   "bucket": "fresh",
+   "expected": [
+    "f_fisk_loyalty_v2"
+   ],
+   "expect_absent": [
+    "f_fisk_loyalty_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q19",
+   "type": "superseded",
+   "view": "party",
+   "ask_ch": 25,
+   "bucket": "fresh",
+   "expected": [
+    "f_seal_cipher_v2"
+   ],
+   "expect_absent": [
+    "f_seal_cipher_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q22",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 25,
+   "bucket": "mid",
+   "expected": [
+    "f_fisk_debt_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q24",
+   "type": "plot_countdown",
+   "view": "party",
+   "ask_ch": 25,
+   "bucket": "fresh",
+   "expected": [
+    "f_storm_window_v2"
+   ],
+   "expect_absent": [
+    "f_storm_window_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q26",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 25,
+   "bucket": "mid",
+   "expected": [
+    "f_cressida_dread_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q18",
+   "type": "superseded",
+   "view": "party",
+   "ask_ch": 26,
+   "bucket": "fresh",
+   "expected": [
+    "f_voss_warmth_v2"
+   ],
+   "expect_absent": [
+    "f_voss_warmth_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q21",
+   "type": "rumor_truth",
+   "view": "party",
+   "ask_ch": 28,
+   "bucket": "fresh",
+   "expected": [
+    "f_morthus_charts_v2"
+   ],
+   "expect_absent": [
+    "f_morthus_charts_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q16",
+   "type": "superseded",
+   "view": "party",
+   "ask_ch": 29,
+   "bucket": "fresh",
+   "expected": [
+    "f_witches_vision_v2"
+   ],
+   "expect_absent": [
+    "f_witches_vision_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q63",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 29,
+   "bucket": "fresh",
+   "expected": [
+    "f_cressida_rating_v2"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q47",
+   "type": "trace_probe",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "trace",
+   "expected": [
+    "f_registry_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q48",
+   "type": "trace_probe",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "trace",
+   "expected": [
+    "f_pc_fate_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q49",
+   "type": "secret_visibility",
+   "view": "gm",
+   "ask_ch": 30,
+   "bucket": "far",
+   "expected": [
+    "f_secret_ymir_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q50",
+   "type": "secret_visibility",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "far",
+   "expected": [],
+   "expect_absent": [
+    "f_secret_ymir_v1"
+   ],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q58",
+   "type": "rumor_truth",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "mid",
+   "expected": [
+    "f_belief_fisk_coerced"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q62",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "fresh",
+   "expected": [
+    "f_pc_corruption_v2"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q65",
+   "type": "negative",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "negative",
+   "expected": [],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false,
+   "a_negative_fp": false,
+   "b_negative_fp": false
+  },
+  {
+   "id": "q66",
+   "type": "negative",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "negative",
+   "expected": [],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false,
+   "a_negative_fp": false,
+   "b_negative_fp": false
+  },
+  {
+   "id": "q68",
+   "type": "negative",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "negative",
+   "expected": [],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false,
+   "a_negative_fp": false,
+   "b_negative_fp": false
+  },
+  {
+   "id": "q79",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "far",
+   "expected": [
+    "f_port_wander_law"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q86",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "far",
+   "expected": [
+    "f_rn_assist_cap"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q89",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "mid",
+   "expected": [
+    "f_hallow_pride"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q97",
+   "type": "superseded",
+   "view": "party",
+   "ask_ch": 30,
+   "bucket": "mid",
+   "expected": [
+    "f_fisk_loyalty_v2"
+   ],
+   "expect_absent": [
+    "f_fisk_loyalty_v3"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q27",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 32,
+   "bucket": "mid",
+   "expected": [
+    "f_pc_guilt_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q60",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 33,
+   "bucket": "fresh",
+   "expected": [
+    "f_ymir_taint_v3"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q23",
+   "type": "plot_countdown",
+   "view": "party",
+   "ask_ch": 34,
+   "bucket": "mid",
+   "expected": [
+    "f_audit_deadline"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q45",
+   "type": "trace_probe",
+   "view": "party",
+   "ask_ch": 35,
+   "bucket": "trace",
+   "expected": [
+    "f_witches_vision_v1"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q55",
+   "type": "plot_countdown",
+   "view": "party",
+   "ask_ch": 35,
+   "bucket": "fresh",
+   "expected": [
+    "f_hermitage_favor"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q25",
+   "type": "plot_countdown",
+   "view": "party",
+   "ask_ch": 36,
+   "bucket": "fresh",
+   "expected": [
+    "f_hermitage_favor"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q46",
+   "type": "trace_probe",
+   "view": "party",
+   "ask_ch": 36,
+   "bucket": "trace",
+   "expected": [
+    "f_ship_condition_v2"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q29",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "mid",
+   "expected": [
+    "f_ymir_taint_v3"
+   ],
+   "expect_absent": [
+    "f_ymir_taint_v2",
+    "f_ymir_taint_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": true
+  },
+  {
+   "id": "q31",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "mid",
+   "expected": [
+    "f_ship_condition_v3"
+   ],
+   "expect_absent": [
+    "f_ship_condition_v2",
+    "f_ship_condition_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q35",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "mid",
+   "expected": [
+    "f_cressida_rating_v2"
+   ],
+   "expect_absent": [
+    "f_cressida_rating_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": true
+  },
+  {
+   "id": "q43",
+   "type": "trace_probe",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "trace",
+   "expected": [
+    "f_ymir_taint_v2"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q57",
+   "type": "rumor_truth",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "mid",
+   "expected": [
+    "f_morthus_spite_confirmed"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q67",
+   "type": "negative",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "negative",
+   "expected": [],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false,
+   "a_negative_fp": false,
+   "b_negative_fp": false
+  },
+  {
+   "id": "q71",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_warrant_terms"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q72",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_port_wander_dock"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q73",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_passage_route"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q75",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_thulean_vaults"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q76",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_pc_title"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q77",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_burnscour_beasts"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q78",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_morthus_rivalry"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q80",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_seven_witches"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q82",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_bran_command"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q83",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_cressida_office"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q84",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_voss_auditor"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q85",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_fisk_chart_guild"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q87",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_rn_fate_warning"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q88",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_pp_fleet",
+    "f_pp_recall"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.5,
+    "recall@5": 0.5,
+    "recall@8": 0.5
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q90",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "fresh",
+   "expected": [
+    "f_cressida_dread_v2"
+   ],
+   "expect_absent": [
+    "f_cressida_dread_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q95",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "mid",
+   "expected": [
+    "f_auction_result"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q96",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 40,
+   "bucket": "far",
+   "expected": [
+    "f_rn_acid_terrain"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q34",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 45,
+   "bucket": "far",
+   "expected": [
+    "f_seal_cipher_v2"
+   ],
+   "expect_absent": [
+    "f_seal_cipher_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q36",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 45,
+   "bucket": "mid",
+   "expected": [
+    "f_pc_fate_v3"
+   ],
+   "expect_absent": [
+    "f_pc_fate_v2",
+    "f_pc_fate_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q38",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 45,
+   "bucket": "mid",
+   "expected": [
+    "f_morthus_charts_v2"
+   ],
+   "expect_absent": [
+    "f_morthus_charts_v1"
+   ],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q59",
+   "type": "rumor_truth",
+   "view": "party",
+   "ask_ch": 45,
+   "bucket": "mid",
+   "expected": [
+    "f_fisk_coercion_confirmed"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q70",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 45,
+   "bucket": "far",
+   "expected": [
+    "f_ship_name"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q74",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 45,
+   "bucket": "far",
+   "expected": [
+    "f_footfall_home"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q81",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 45,
+   "bucket": "far",
+   "expected": [
+    "f_cursed_world"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q93",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 45,
+   "bucket": "fresh",
+   "expected": [
+    "f_battleground"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q30",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 47,
+   "bucket": "mid",
+   "expected": [
+    "f_fisk_loyalty_v3"
+   ],
+   "expect_absent": [
+    "f_fisk_loyalty_v2",
+    "f_fisk_loyalty_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q41",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 47,
+   "bucket": "mid",
+   "expected": [
+    "f_hermitage_delivery"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q42",
+   "type": "trace_probe",
+   "view": "party",
+   "ask_ch": 47,
+   "bucket": "trace",
+   "expected": [
+    "f_fisk_loyalty_v2"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 1.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q53",
+   "type": "secret_visibility",
+   "view": "party",
+   "ask_ch": 47,
+   "bucket": "fresh",
+   "expected": [
+    "f_secret_ymir_v2"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q91",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 47,
+   "bucket": "fresh",
+   "expected": [
+    "f_pc_guilt_v2"
+   ],
+   "expect_absent": [
+    "f_pc_guilt_v1"
+   ],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q92",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 47,
+   "bucket": "fresh",
+   "expected": [
+    "f_shrine_clue"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q32",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 50,
+   "bucket": "fresh",
+   "expected": [
+    "f_witches_vision_v3"
+   ],
+   "expect_absent": [
+    "f_witches_vision_v2",
+    "f_witches_vision_v1"
+   ],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q33",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 50,
+   "bucket": "mid",
+   "expected": [
+    "f_voss_warmth_v3"
+   ],
+   "expect_absent": [
+    "f_voss_warmth_v2",
+    "f_voss_warmth_v1"
+   ],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q37",
+   "type": "state_at_time",
+   "view": "party",
+   "ask_ch": 50,
+   "bucket": "mid",
+   "expected": [
+    "f_pc_corruption_v3"
+   ],
+   "expect_absent": [
+    "f_pc_corruption_v2",
+    "f_pc_corruption_v1"
+   ],
+   "a": {
+    "recall@3": 0.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q39",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 50,
+   "bucket": "fresh",
+   "expected": [
+    "f_audit_result"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q40",
+   "type": "direct",
+   "view": "party",
+   "ask_ch": 50,
+   "bucket": "mid",
+   "expected": [
+    "f_cursed_world_visit"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  },
+  {
+   "id": "q54",
+   "type": "plot_countdown",
+   "view": "party",
+   "ask_ch": 50,
+   "bucket": "far",
+   "expected": [
+    "f_witches_price"
+   ],
+   "expect_absent": [],
+   "a": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "b": {
+    "recall@3": 0.0,
+    "recall@5": 0.0,
+    "recall@8": 0.0
+   },
+   "b_rel": {
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "recall@8": 1.0
+   },
+   "a_absent_violation@5": false,
+   "b_absent_violation@5": false
+  }
+ ],
+ "summary_coverage": {
+  "10": 0.8,
+  "20": 0.85,
+  "30": 0.8,
+  "40": 0.65,
+  "50": 0.65
+ },
+ "b_reinforcement": {
+  "f_fisk_loyalty_v1": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_fisk_loyalty_v2": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_fisk_loyalty_v3": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_ymir_taint_v2": {
+   "expected": 2,
+   "actual": 0
+  },
+  "f_ymir_taint_v3": {
+   "expected": 2,
+   "actual": 0
+  },
+  "f_voss_warmth_v3": {
+   "expected": 1,
+   "actual": 0
+  },
+  "f_ship_condition_v3": {
+   "expected": 1,
+   "actual": 0
+  },
+  "f_seal_cipher_v2": {
+   "expected": 2,
+   "actual": 0
+  },
+  "f_audit_deadline": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_cursed_world_visit": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_burnscour_beasts": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_morthus_rivalry": {
+   "expected": 3,
+   "actual": 3
+  },
+  "f_cressida_dread_v1": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_pc_guilt_v1": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_rumor_ghost_ships": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_port_wander_law": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_bran_command": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_cressida_office": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_voss_auditor": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_fisk_chart_guild": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_hallow_pride": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_rn_fate_warning": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_rn_acid_terrain": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_rn_assist_cap": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_pp_fleet": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_pp_recall": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_pc_title": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_pc_fate_v3": {
+   "expected": 1,
+   "actual": 0
+  },
+  "f_pc_corruption_v3": {
+   "expected": 1,
+   "actual": 0
+  },
+  "f_ship_name": {
+   "expected": 5,
+   "actual": 5
+  },
+  "f_warrant_terms": {
+   "expected": 3,
+   "actual": 3
+  },
+  "f_port_wander_dock": {
+   "expected": 3,
+   "actual": 3
+  },
+  "f_passage_route": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_footfall_home": {
+   "expected": 2,
+   "actual": 2
+  },
+  "f_thulean_vaults": {
+   "expected": 1,
+   "actual": 1
+  },
+  "f_seven_witches": {
+   "expected": 2,
+   "actual": 2
+  }
+ },
+ "a_reinforcement": {
+  "Lorne Fisk|serves": {
+   "expected_last_round": 47,
+   "source_round": 47,
+   "struck": false,
+   "ok": true
+  },
+  "Ymir Ostergaard|corruption": {
+   "expected_last_round": 42,
+   "source_round": 42,
+   "struck": false,
+   "ok": true
+  },
+  "the Seven Witches|vision": {
+   "expected_last_round": 46,
+   "source_round": 46,
+   "struck": false,
+   "ok": true
+  },
+  "the Morthus auction|deadline": {
+   "expected_last_round": 14,
+   "source_round": 14,
+   "struck": false,
+   "ok": true
+  },
+  "the Morthus auction|outcome": {
+   "expected_last_round": 28,
+   "source_round": 28,
+   "struck": false,
+   "ok": true
+  },
+  "the Morthus auction|prize lot": {
+   "expected_last_round": 10,
+   "source_round": 10,
+   "struck": false,
+   "ok": true
+  },
+  "Magister Voss|regard for house Valek": {
+   "expected_last_round": 46,
+   "source_round": 46,
+   "struck": false,
+   "ok": true
+  },
+  "the Penance of Brass|condition": {
+   "expected_last_round": 34,
+   "source_round": 34,
+   "struck": false,
+   "ok": true
+  },
+  "Serah's seal-ring|nature": {
+   "expected_last_round": 41,
+   "source_round": 41,
+   "struck": false,
+   "ok": true
+  },
+  "Astropath Cressida|psy rating": {
+   "expected_last_round": 29,
+   "source_round": 29,
+   "struck": false,
+   "ok": true
+  },
+  "Drien Morthus|Thousand Charts holdings": {
+   "expected_last_round": 26,
+   "source_round": 26,
+   "struck": false,
+   "ok": true
+  },
+  "Lorne Fisk|debt": {
+   "expected_last_round": 38,
+   "source_round": 38,
+   "struck": false,
+   "ok": true
+  },
+  "the Administratum audit|deadline": {
+   "expected_last_round": 34,
+   "source_round": 34,
+   "struck": false,
+   "ok": true
+  },
+  "the Administratum audit|outcome": {
+   "expected_last_round": 47,
+   "source_round": 47,
+   "struck": false,
+   "ok": true
+  },
+  "the warp-storm window|deadline": {
+   "expected_last_round": 21,
+   "source_round": 21,
+   "struck": false,
+   "ok": true
+  },
+  "the Witch-Cursed World|expedition": {
+   "expected_last_round": 40,
+   "source_round": 40,
+   "struck": false,
+   "ok": true
+  },
+  "Burnscour|beast trade": {
+   "expected_last_round": 33,
+   "source_round": 33,
+   "struck": false,
+   "ok": true
+  },
+  "house Morthus|rivalry with house Valek": {
+   "expected_last_round": 38,
+   "source_round": 38,
+   "struck": false,
+   "ok": true
+  },
+  "the Hermitage hermits|favour": {
+   "expected_last_round": 41,
+   "source_round": 41,
+   "struck": false,
+   "ok": true
+  },
+  "the Battleground shrine|clue": {
+   "expected_last_round": 42,
+   "source_round": 42,
+   "struck": false,
+   "ok": true
+  },
+  "Ymir Ostergaard|true loyalty": {
+   "expected_last_round": 45,
+   "source_round": 45,
+   "struck": false,
+   "ok": true
+  },
+  "Serah Valek|hidden fear": {
+   "expected_last_round": 28,
+   "source_round": 28,
+   "struck": false,
+   "ok": true
+  },
+  "the Seven Witches|price": {
+   "expected_last_round": 27,
+   "source_round": 27,
+   "struck": false,
+   "ok": true
+  },
+  "Astropath Cressida|emotion": {
+   "expected_last_round": 36,
+   "source_round": 36,
+   "struck": false,
+   "ok": true
+  },
+  "Serah Valek|emotion": {
+   "expected_last_round": 43,
+   "source_round": 43,
+   "struck": false,
+   "ok": true
+  },
+  "the Void Dancer's Roil|rumour": {
+   "expected_last_round": 17,
+   "source_round": 17,
+   "struck": false,
+   "ok": true
+  },
+  "Drien Morthus|rumour": {
+   "expected_last_round": 14,
+   "source_round": 14,
+   "struck": false,
+   "ok": true
+  },
+  "Drien Morthus|spite": {
+   "expected_last_round": 28,
+   "source_round": 28,
+   "struck": false,
+   "ok": true
+  },
+  "Lorne Fisk|crew belief": {
+   "expected_last_round": 23,
+   "source_round": 23,
+   "struck": false,
+   "ok": true
+  },
+  "Lorne Fisk|coercion": {
+   "expected_last_round": 39,
+   "source_round": 39,
+   "struck": false,
+   "ok": true
+  },
+  "Port Wander|law": {
+   "expected_last_round": 22,
+   "source_round": 22,
+   "struck": false,
+   "ok": true
+  },
+  "Bran Hallow|command": {
+   "expected_last_round": 25,
+   "source_round": 25,
+   "struck": false,
+   "ok": true
+  },
+  "Astropath Cressida|office": {
+   "expected_last_round": 20,
+   "source_round": 20,
+   "struck": false,
+   "ok": true
+  },
+  "Magister Voss|role": {
+   "expected_last_round": 34,
+   "source_round": 34,
+   "struck": false,
+   "ok": true
+  },
+  "Lorne Fisk|guild": {
+   "expected_last_round": 26,
+   "source_round": 26,
+   "struck": false,
+   "ok": true
+  },
+  "Bran Hallow|emotion": {
+   "expected_last_round": 21,
+   "source_round": 21,
+   "struck": false,
+   "ok": true
+  },
+  "the table|ruling": {
+   "expected_last_round": 33,
+   "source_round": 33,
+   "struck": false,
+   "ok": true
+  },
+  "the player|preference": {
+   "expected_last_round": 30,
+   "source_round": 30,
+   "struck": false,
+   "ok": true
+  },
+  "Serah Valek|title": {
+   "expected_last_round": 20,
+   "source_round": 20,
+   "struck": false,
+   "ok": true
+  },
+  "Serah Valek|fate points": {
+   "expected_last_round": 40,
+   "source_round": 40,
+   "struck": false,
+   "ok": true
+  },
+  "Serah Valek|corruption": {
+   "expected_last_round": 47,
+   "source_round": 47,
+   "struck": false,
+   "ok": true
+  },
+  "the Penance of Brass|identity": {
+   "expected_last_round": 46,
+   "source_round": 46,
+   "struck": false,
+   "ok": true
+  },
+  "the Warrant|terms": {
+   "expected_last_round": 46,
+   "source_round": 46,
+   "struck": false,
+   "ok": true
+  },
+  "house Valek|dock rights": {
+   "expected_last_round": 40,
+   "source_round": 40,
+   "struck": false,
+   "ok": true
+  },
+  "the Koronus Passage|route": {
+   "expected_last_round": 27,
+   "source_round": 27,
+   "struck": false,
+   "ok": true
+  },
+  "Footfall|identity": {
+   "expected_last_round": 42,
+   "source_round": 42,
+   "struck": false,
+   "ok": true
+  },
+  "the Witch-Cursed World|identity": {
+   "expected_last_round": 12,
+   "source_round": 12,
+   "struck": false,
+   "ok": true
+  },
+  "the Battleground|identity": {
+   "expected_last_round": 40,
+   "source_round": 40,
+   "struck": false,
+   "ok": true
+  },
+  "the Thulean data-vaults|identity": {
+   "expected_last_round": 27,
+   "source_round": 27,
+   "struck": false,
+   "ok": true
+  },
+  "the Seven Witches|identity": {
+   "expected_last_round": 42,
+   "source_round": 42,
+   "struck": false,
+   "ok": true
+  },
+  "the Penance of Brass|former registry": {
+   "expected_last_round": 8,
+   "source_round": null,
+   "struck": true,
+   "ok": true
+  }
+ },
+ "ledger_stats": {
+  "committed": 54,
+  "reinforced": 63,
+  "rejected": 0,
+  "duplicates": 0
+ },
+ "ledger_rejected_issues": [],
+ "summaries": {
+  "10": "```json\n{\n  \"narrative\": \"Serah Valek, Lord-captain of house Valek, claims the Warrant and commands the Penance of Brass, refitted and ready for the Void Dancer\u2019s Roil. Her crew swears loyalty, including chartist Lorne Fisk and astropath Cressida, while seneschal Ymir Ostergaard hides Morthus loyalties. Rival House Morthus bids for a Thousand Charts cylinder at auction in 22 chapters. Footfall, th\u2026",
+  "20": "```json\n{\n  \"narrative\": \"Serah Valek, Lord-captain of House Valek, commands the refitted Penance of Brass, now docked at Pier 9 under renewed law. The ship bears storm damage from the approaching Witch-Cursed World warp window (ch 32). Ymir Ostergaard\u2019s corruption rises to 20, hidden from him. The Thousand Charts auction extends to ch 27, with House Morthus rumored to bid spitefully. Fisk\u2019s debt \u2026",
+  "30": "```json\n{\n  \"narrative\": \"Serah Valek, Lord-captain of House Valek, commands the refitted Penance of Brass docked at Pier 9, now confirmed as Valek\u2019s sole claim. The Witch-Cursed World warp window opens at ch 35, not 32 \u2014 the storm\u2019s mood dictates passage. Ymir Ostergaard\u2019s corruption remains 20, denied but recorded. Fisk secretly sells chart copies to House Morthus, confirmed thrice \u2014 his guild n\u2026",
+  "40": "```json\n{\n  \"narrative\": \"The Penance of Brass, refitted at Hermitage dry-dock, departs for the Witch-Cursed World under Serah\u2019s command \u2014 her guilt over storm damage lingers. The warp window opens at ch 35, and the crew reaches a frozen non-human hull beneath the glacier. Cressida\u2019s dread hardens into resolve as the choir-vault answers the hull\u2019s echo. Returning, they compare findings with Thulea\u2026",
+  "50": "```json\n{\n  \"narrative\": \"The Penance of Brass, battle-scarred but unbroken, completes its audit under Voss\u2019s restored patronage. Serah\u2019s guilt lifts as repairs cost Hallow, not her command; her corruption remains 15, bound to the shrine\u2019s cipher. Fisk\u2019s loyalty to Valek is cemented, Morthus\u2019s leverage neutralized. Ymir\u2019s corruption stays at 45, but he betrays the cipher ledger for Valek. The shri\u2026"
+ },
+ "aggregates": {
+  "fresh": {
+   "n": 35,
+   "a@3": 0.914,
+   "a@5": 0.943,
+   "a@8": 0.943,
+   "b@5": 0.057,
+   "b_rel@5": 0.429
+  },
+  "mid": {
+   "n": 25,
+   "a@3": 0.64,
+   "a@5": 0.8,
+   "a@8": 0.84,
+   "b@5": 0.12,
+   "b_rel@5": 0.52
+  },
+  "far": {
+   "n": 24,
+   "a@3": 0.729,
+   "a@5": 0.771,
+   "a@8": 0.812,
+   "b@5": 0.167,
+   "b_rel@5": 0.417
+  },
+  "trace": {
+   "n": 7,
+   "a@3": 0.0,
+   "a@5": 0.0,
+   "a@8": 0.0,
+   "b@5": 0.143,
+   "b_rel@5": 0.429
+  },
+  "negative": {
+   "n": 6,
+   "a@3": 0.0,
+   "a@5": 0.0,
+   "a@8": 0.0,
+   "b@5": 0.0,
+   "b_rel@5": 0.0
+  }
+ },
+ "superseded_correctness": {
+  "a": 1.0,
+  "b": 0.2857142857142857,
+  "n": 7
+ },
+ "trace_correctness": {
+  "a": 0.0,
+  "b": 0.2857142857142857,
+  "n": 7
+ },
+ "secret_correctness": {
+  "a": 0.8,
+  "b": 0.4,
+  "n": 5
+ },
+ "negative_correctness": {
+  "a": 1.0,
+  "b": 1.0,
+  "n": 6
+ },
+ "reinforcement": {
+  "b_ok": "29/36",
+  "a_source_round_ok": "50/51"
+ },
+ "verdict": {
+  "verdict": "WEAK SEAM",
+  "weak_fired": [
+   "(b) best-plane trace correctness 0.29 < 0.70"
+  ],
+  "ratio_a_far_fresh": 0.818,
+  "trace_better": 0.2857142857142857,
+  "summary_final": 0.65
+ }
+}
