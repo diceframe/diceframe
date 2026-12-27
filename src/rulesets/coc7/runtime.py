@@ -135,9 +135,8 @@ def _find_skill_entry(sheet: dict[str, Any], skill_key: str) -> dict[str, Any] |
     for entry in sheet.get("skills") or ():
         if not isinstance(entry, dict):
             continue
-        key = str(entry.get("key") or "").strip().casefold()
-        name = str(entry.get("name") or "").strip().casefold()
-        if target in {key, name}:
+        key = str(entry.get("key") or entry.get("id") or "").strip().casefold()
+        if target == key:
             return entry
     return None
 
@@ -352,7 +351,7 @@ class Coc7AdvancedRuntime:
 
         sheet = instance.get_character_sheet(actor_uid)
         skill_entry = _find_skill_entry(sheet, skill_key)
-        skill_name = str(skill_entry.get("name") if skill_entry else skill_key)
+        skill_name = str((skill_entry or {}).get("name") or skill_key)
         threshold = int(skill_entry.get("value", 20) if skill_entry else 20)
         if roll_value is None:
             rolled, _ = check_coc(threshold)

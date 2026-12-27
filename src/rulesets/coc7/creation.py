@@ -282,7 +282,30 @@ def apply_age_modifiers(
     return {"attributes": out, "bracket": bracket, "audit": audit}
 
 
-def derive_investigator(draft: Mapping[str, Any]) -> dict[str, Any]:
+def _allocated_values(draft: Mapping[str, Any], attrs: Mapping[str, Any]) -> dict[str, int]:
+    """One canonical total for both draft validation and materialization."""
+    bases = {**DEFAULT_SKILL_BASES, "dodge": int(attrs.get("DEX", 0)) // 2,
+             "own_language": int(attrs.get("EDU", 0))}
+    totals: dict[str, int] = {}
+    for field in ("occupation_allocations", "personal_allocations"):
+        allocations = draft.get(field, {})
+        if not isinstance(allocations, Mapping):
+            raise ValueError("invalid_allocation")
+        for raw, amount in allocations.items():
+            key = str(raw).strip().casefold()
+            if not key or type(amount) is not int or amount < 0:
+                raise ValueError("invalid_allocation")
+            if not amount:
+                continue
+            if key not in bases:
+                raise ValueError(f"unknown_skill:{key}")
+            totals[key] = totals.get(key, bases[key]) + amount
+            if totals[key] > 99:
+                raise ValueError(f"skill_limit_exceeded:{key}")
+    return totals
+
+
+def derive_investigator(draft: Mapping[str, Any], *, legacy: bool = False) -> dict[str, Any]:
     """Compute canonical CoC 7e derived stats onto a copy of ``draft``."""
     out = deepcopy(dict(draft))
     attrs = out.get("attributes") if isinstance(out.get("attributes"), Mapping) else {}
@@ -294,6 +317,16 @@ def derive_investigator(draft: Mapping[str, Any]) -> dict[str, Any]:
     edu = int(attrs.get("EDU", 50) or 50)
     age = int(out.get("age", 25) or 25)
     age_clamped = max(15, min(89, age))
+
+    if not legacy and ("occupation_allocations" in out or "personal_allocations" in out):
+        totals = _allocated_values(out, attrs)
+        rows = out.setdefault("skills", [])
+        indexed = {str(row.get("key") or row.get("id") or "").strip().casefold(): row for row in rows}
+        for key, value in totals.items():
+            if key in indexed:
+                indexed[key]["value"] = value
+            else:
+                rows.append({"key": key, "value": value})
 
     max_hp = max(1, (con + siz) // 10)
     max_mp = max(1, pow_val // 5)
@@ -371,6 +404,16 @@ def validate_investigator(draft: Mapping[str, Any]) -> list[str]:
         isinstance(attrs.get(a), int) and not isinstance(attrs.get(a), bool) and 1 <= attrs[a] <= 99
         for a in CORE_ATTRIBUTES
     )
+    totals: dict[str, int] = {}
+    if valid_attrs:
+        try:
+            totals = _allocated_values(draft, attrs)
+        except ValueError as exc:
+            errors.append(str(exc))
+    if not occ_id:
+        errors.append("missing_occupation")
+    if not isinstance(draft.get("skills", []), list):
+        return [*errors, "invalid_skills"]
     pers_alloc = draft.get("personal_allocations")
     if isinstance(pers_alloc, Mapping):
         if any((not isinstance(v, int) or isinstance(v, bool) or v < 0) for v in pers_alloc.values()):
@@ -392,9 +435,13 @@ def validate_investigator(draft: Mapping[str, Any]) -> list[str]:
         else:
             raw_cr = draft.get("credit_rating", -1)
             fallback_cr = raw_cr if (isinstance(raw_cr, int) and not isinstance(raw_cr, bool)) else -1
-            cr = _read_skill_value(draft, "credit_rating", fallback_cr)
+            cr = _read_skill_value(draft, "credit_rating", totals.get("credit_rating", fallback_cr))
+            if fallback_cr >= 0 and fallback_cr != cr:
+                errors.append("credit_rating_mismatch")
+            if cr != totals.get("credit_rating", 0):
+                errors.append("credit_rating_allocation_mismatch")
             lo, hi = occ["credit_rating"]
-            if cr >= 0 and not lo <= cr <= hi:
+            if not lo <= cr <= hi:
                 errors.append(f"credit_rating_out_of_range:{cr}:{lo}-{hi}")
             occ_alloc = draft.get("occupation_allocations")
             if isinstance(occ_alloc, Mapping):
@@ -414,9 +461,20 @@ def validate_investigator(draft: Mapping[str, Any]) -> list[str]:
                         if spent_occ > occ_budget:
                             errors.append(f"occupation_points_exceeded:{spent_occ}>{occ_budget}")
 
+    seen: set[str] = set()
     for row in draft.get("skills") or ():
         if not isinstance(row, Mapping):
+            errors.append("invalid_skill")
             continue
+        canonical = str(row.get("key") or row.get("id") or "").strip().casefold()
+        if not canonical or canonical in seen:
+            errors.append("missing_or_duplicate_skill")
+        seen.add(canonical)
+        if valid_attrs:
+            base = {"dodge": attrs["DEX"] // 2, "own_language": attrs["EDU"]}.get(
+                canonical, DEFAULT_SKILL_BASES.get(canonical))
+            if base is None or row.get("value") != totals.get(canonical, base):
+                errors.append(f"skill_allocation_mismatch:{canonical}")
         val = row.get("value")
         key = str(row.get("key") or row.get("id") or row.get("name") or "")
         if not isinstance(val, int) or isinstance(val, bool) or not 0 <= val <= 99:
@@ -468,7 +526,7 @@ def diff_and_import_legacy_character(legacy_sheet: Mapping[str, Any]) -> dict[st
     copied = deepcopy(source)
     copied["attributes"] = normalized_attrs
     copied["imported_from_legacy"] = True
-    derived = derive_investigator(copied)
+    derived = derive_investigator(copied, legacy=True)
 
     for stat in ("max_hp", "max_mp", "max_sanity"):
         if source.get(stat) != derived.get(stat):

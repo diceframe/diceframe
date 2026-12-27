@@ -139,7 +139,10 @@ async def api_coc7_combined_roll(request: web.Request) -> web.Response:
         )
     skill_keys = body.get("skill_keys") if isinstance(body.get("skill_keys"), list) else []
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             record = _RUNTIME.resolve_combined_roll(
                 inst,
                 actor_uid=actor_uid,
@@ -174,7 +177,10 @@ async def api_coc7_group_luck(request: web.Request) -> web.Response:
         )
     present_uids = body.get("present_uids") if isinstance(body.get("present_uids"), list) else list((inst.players or {}).keys())
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             record = _RUNTIME.resolve_group_luck(
                 inst,
                 present_uids=[str(u) for u in present_uids],
@@ -206,7 +212,10 @@ async def api_coc7_sanity_loss(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             res = _RUNTIME.apply_sanity_loss(
                 inst,
                 actor_uid=str(body.get("actor_uid") or ""),
@@ -245,7 +254,10 @@ async def api_coc7_psychotherapy(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             res = _RUNTIME.apply_psychotherapy(
                 inst,
                 actor_uid=str(body.get("actor_uid") or ""),
@@ -287,7 +299,10 @@ async def api_coc7_contacts(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             res = _RUNTIME.evaluate_and_record_contact(
                 inst,
                 actor_uid=actor_uid,

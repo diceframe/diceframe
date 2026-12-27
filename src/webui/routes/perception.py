@@ -84,7 +84,10 @@ async def api_set_readable_mode(request: web.Request) -> web.Response:
         )
     enabled = bool(body.get("enabled", False))
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             result = perception.set_readable_mode(inst, viewer.uid, enabled)
     except (ValueError, ModuleStateError):
         return web.json_response(
@@ -111,7 +114,10 @@ async def api_add_perception_overlay(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             overlay = perception.add_personal_overlay(
                 inst,
                 actor_uid=str(body.get("actor_uid") or ""),

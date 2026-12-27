@@ -183,6 +183,8 @@ def _on_round_commit(instance: Any, entry: dict[str, Any], _pre: Any) -> None:
     before = slot.get("_before_round")
     if not isinstance(before, dict):
         before = _slice(slot)
+    if before == _slice(fresh()) and before == _slice(slot):
+        return
     round_num = int(entry.get("round", progression_state.round_value(instance)) or 0)
     entry["pre_perception_state"] = deepcopy(before)
     slot["_round_snapshots"][str(round_num)] = deepcopy(before)

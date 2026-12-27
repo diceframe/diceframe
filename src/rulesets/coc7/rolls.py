@@ -29,16 +29,27 @@ def _find_skill(sheet: Mapping[str, Any], skill_key: str) -> dict[str, Any]:
         if not isinstance(row, Mapping):
             continue
         key = str(row.get("key") or row.get("id") or "").strip().casefold()
-        name = str(row.get("name") or "").strip().casefold()
-        if target in {key, name}:
+        if target == key:
             raw_val = row.get("value")
-            threshold = int(raw_val) if (isinstance(raw_val, int) and not isinstance(raw_val, bool)) else 20
+            if type(raw_val) is not int or not 0 <= raw_val <= 99:
+                raise ValueError("invalid skill rating")
+            threshold = raw_val
             return {
                 "skill_key": key or target,
                 "skill_name": str(row.get("name") or skill_key),
                 "threshold": threshold,
             }
-    return {"skill_key": target, "skill_name": str(skill_key), "threshold": 20}
+    from src.rulesets.coc7.creation import DEFAULT_SKILL_BASES
+
+    attrs = sheet.get("attributes") or {}
+    base = DEFAULT_SKILL_BASES.get(target)
+    if target == "own_language":
+        base = attrs.get("EDU")
+    elif target == "dodge" and type(attrs.get("DEX")) is int:
+        base = attrs["DEX"] // 2
+    if type(base) is not int:
+        raise ValueError("unknown skill")
+    return {"skill_key": target, "skill_name": target, "threshold": base}
 
 
 def resolve_combined_roll(
@@ -56,7 +67,7 @@ def resolve_combined_roll(
     if actor_uid not in (getattr(instance, "players", None) or {}):
         raise ValueError(f"unknown actor_uid: {actor_uid}")
     clean_keys = [str(k or "").strip() for k in skill_keys if str(k or "").strip()]
-    if len(clean_keys) < 2:
+    if len(clean_keys) < 2 or len(set(k.casefold() for k in clean_keys)) != len(clean_keys):
         raise ValueError("combined roll requires at least 2 distinct skills")
     clean_mode = str(mode or "all").strip().casefold()
     if clean_mode not in {"all", "any", "primary_secondary"}:

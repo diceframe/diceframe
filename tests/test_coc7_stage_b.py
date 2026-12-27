@@ -477,3 +477,38 @@ def test_b8_adversarial_review_regressions():
     comb = rt.resolve_combined_roll(inst, actor_uid="player_a", skill_keys=["spot_hidden", "zero_skill"], roll_value=10)
     assert comb["evaluations"][1]["threshold"] == 0
     assert comb["evaluations"][1]["passed"] is False
+
+
+def test_creation_budget_must_match_final_skill_values_and_derived_sheet():
+    inst, _, _ = _make_instance()
+    draft = {
+        "attributes": inst.get_character_sheet("player_a")["attributes"],
+        "age": 32, "occupation_id": "investigator", "credit_rating": 25,
+        "occupation_allocations": {}, "personal_allocations": {},
+        "skills": [{"key": "cthulhu_mythos", "value": 99}, {"key": "spot_hidden", "value": 99}],
+    }
+    assert validate_investigator(draft)
+    draft.pop("occupation_allocations")
+    draft.pop("personal_allocations")
+    assert validate_investigator(draft)
+    draft.update(occupation_allocations={"spot_hidden": 15, "credit_rating": 25},
+                 personal_allocations={"spot_hidden": 5}, skills=[])
+    assert validate_investigator(draft) == []
+    sheet = derive_investigator(draft)
+    values = {row["key"]: row["value"] for row in sheet["skills"]}
+    assert values == {"spot_hidden": 45, "credit_rating": 25}
+    assert derive_investigator(sheet)["skills"] == sheet["skills"]
+    assert validate_investigator(sheet) == []
+    draft["skills"] = [{"key": "spot_hidden", "value": 99}]
+    assert validate_investigator(draft)
+
+
+def test_combined_roll_uses_registered_bases_and_distinct_canonical_ids():
+    import pytest
+    inst, _, rt = _make_instance()
+    result = rt.resolve_combined_roll(inst, actor_uid="player_a", skill_keys=["medicine", "spot_hidden"], roll_value=10)
+    assert result["evaluations"][0]["threshold"] == 1
+    assert result["overall_passed"] is False
+    for skills in (["spot_hidden", "SPOT_HIDDEN"], ["spot_hidden", "unknown_skill"]):
+        with pytest.raises(ValueError):
+            rt.resolve_combined_roll(inst, actor_uid="player_a", skill_keys=skills, roll_value=10)

@@ -25,6 +25,7 @@ export type PeerGameOperation =
   | 'character.ritual' | 'character.ritual.options' | 'character.spells'
   | 'character.advancement.preview' | 'character.advancement.apply'
   | 'investigation.read' | 'investigation.notes' | 'investigation.hypotheses' | 'investigation.preview' | 'investigation.share'
+  | 'perception.read' | 'perception.mode' | 'coc7.status' | 'coc7.carryover' | 'coc7.combined' | 'coc7.contacts'
   | 'asset.read'
 
 export type PeerCapabilityGroup =
@@ -166,6 +167,12 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('investigation.hypotheses', 'POST', '/investigation/hypotheses', 'core', ['text', 'supporting_item_ids']),
   op('investigation.preview', 'POST', '/investigation/share/preview', 'core', ['recipient_uid', 'item_id', 'facet_ids'], { mutating: false }),
   op('investigation.share', 'POST', '/investigation/share', 'core', ['recipient_uid', 'item_id', 'facet_ids', 'expected_recipient_character_id', 'delivery_id']),
+  op('perception.read', 'GET', '/perception', 'core'),
+  op('perception.mode', 'POST', '/perception/readable-mode', 'core', ['enabled']),
+  op('coc7.status', 'GET', '/coc7/status', 'ruleset'),
+  op('coc7.carryover', 'GET', '/coc7/carryover/:uid', 'ruleset'),
+  op('coc7.combined', 'POST', '/coc7/combined-roll', 'ruleset', ['skill_keys', 'mode', 'difficulty', 'label']),
+  op('coc7.contacts', 'POST', '/coc7/contacts', 'ruleset', ['domain', 'tier', 'preferred_skill', 'contact_name']),
   op('asset.read', 'GET', '/_asset', 'assets', ['kind', 'asset_id'], { priority: 'low' }),
 ] as const
 

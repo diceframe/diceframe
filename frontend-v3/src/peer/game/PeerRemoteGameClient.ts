@@ -181,6 +181,12 @@ export function matchPlayerRoute(
   if (method === 'POST' && tail === '/investigation/hypotheses') return { operation: 'investigation.hypotheses', payload: body }
   if (method === 'POST' && tail === '/investigation/share/preview') return { operation: 'investigation.preview', payload: body }
   if (method === 'POST' && tail === '/investigation/share') return { operation: 'investigation.share', payload: body }
+  if (method === 'GET' && tail === '/perception') return { operation: 'perception.read', payload: body }
+  if (method === 'POST' && tail === '/perception/readable-mode') return { operation: 'perception.mode', payload: body }
+  if (method === 'GET' && /^\/coc7\/carryover\/[^/]+$/u.test(tail)) return { operation: 'coc7.carryover', payload: {} }
+  if (method === 'GET' && tail === '/coc7/status') return { operation: 'coc7.status', payload: body }
+  if (method === 'POST' && tail === '/coc7/combined-roll') return { operation: 'coc7.combined', payload: body }
+  if (method === 'POST' && tail === '/coc7/contacts') return { operation: 'coc7.contacts', payload: body }
   if (method === 'GET' && tail === '/table-talk') return { operation: 'game.table_talk', payload: body }
   if (method === 'GET' && tail === '/speech') {
     const since = query.get('since')
