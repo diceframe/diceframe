@@ -6,7 +6,7 @@ from typing import Awaitable, Callable, Any
 
 from src.engine import module_hooks
 from src.engine.game_instance import GameInstance, GameState
-from src.engine.modules import checks
+from src.engine.modules import checks, world_reports
 from src.engine.staged_transaction import StagedGameTransaction
 
 
@@ -32,10 +32,13 @@ async def prepare_runtime_checks(
         generation = instance._round_check_generation
         unpriced = deepcopy(instance.round_unpriced_purchase_intents)
         live_mutations = deepcopy(module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or [])
+        live_pre_mut = deepcopy(world_reports.read_pre_mutation_public_state(instance))
         transaction = StagedGameTransaction(instance)
         transaction.staged.round_unpriced_purchase_intents = deepcopy(unpriced)
         if live_mutations:
             module_hooks.record(transaction.staged, module_hooks.STATE_MUTATIONS, deepcopy(live_mutations))
+        if live_pre_mut is not None:
+            world_reports.record_pre_mutation_public_state(transaction.staged, deepcopy(live_pre_mut))
 
     await prepare(transaction.staged)
 
@@ -66,5 +69,9 @@ async def prepare_runtime_checks(
             staged_mutations = module_hooks.read(transaction.staged, module_hooks.STATE_MUTATIONS)
             if isinstance(staged_mutations, list):
                 module_hooks.record(instance, module_hooks.STATE_MUTATIONS, deepcopy(staged_mutations))
+            world_reports.record_pre_mutation_public_state(
+                instance,
+                deepcopy(world_reports.read_pre_mutation_public_state(transaction.staged)),
+            )
             instance._round_check_generation += 1
             return list(checks.last_checks(instance))

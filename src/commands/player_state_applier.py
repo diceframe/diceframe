@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Set as AbstractSet
 import logging
 import re
+from typing import Any
 
 from src.engine.dice_rules_coc import parse_sanity_loss, resolve_sanity_check
 from src.engine.character_utils import (
@@ -28,6 +30,11 @@ from src.commands.state_items import (
     unequip_item,
 )
 from src.engine.modules import progression_state
+from src.engine.state_mutation_legality import (
+    parse_consumable_hp_recovery,
+    parse_item_qty,
+    remove_bare_inventory_qty,
+)
 from src.rulesets import resource_recovery
 
 logger = logging.getLogger("trpg")
@@ -46,6 +53,12 @@ class PlayerStateApplier:
         rule=None,
         allowed_player_uids: set | None = None,
         health_runtime=None,
+        *,
+        planned_consume_budget: dict[tuple[str, str], dict[str, Any]] | None = None,
+        planned_add_budget: dict[tuple[str, str], int] | None = None,
+        planned_heal_budget: dict[str, int] | None = None,
+        rejected_consume_uids: AbstractSet[str] = frozenset(),
+        applied_healing_consume_uids: AbstractSet[str] = frozenset(),
     ) -> dict[str, frozenset[str]]:
         """应用玩家字段更新，并汇总每个角色本轮真正变化的 live state 域。
 
@@ -95,15 +108,57 @@ class PlayerStateApplier:
             cs = instance.get_character_sheet(uid)
             hp_before = int(cs.get("hp", 0) or 0)
             hp_change = pud.get("hp_change")
-            if isinstance(hp_change, (int, float)):
+            # Keep negative damage BEFORE item uses so same-round "take damage +
+            # drink potion" does not clip healing against max_hp before damage lands.
+            if isinstance(hp_change, (int, float)) and hp_change < 0:
                 max_hp = cs.get("max_hp", 100)
                 bounded_change = bounded_hp_delta(cs, hp_change)
-                # D8: 按 max_hp 限制单次变更（伤害≤max_hp，治疗≤max_hp//2）
-                if hp_change < 0 and bounded_change != int(hp_change):
+                if bounded_change != int(hp_change):
                     logger.warning("HP 伤害 %.0f 超 max_hp %d，截断", hp_change, max_hp)
-                elif hp_change > 0 and bounded_change != int(hp_change):
-                    logger.warning("HP 治疗 %.0f 超 max_hp//2 %d，截断", hp_change, max_hp // 2)
                 apply_hp_delta(cs, bounded_change, bounded=False)
+            # 物品事件：固定顺序 获得 -> 装备/卸下 -> 使用；先于正向 HP 标签结算，
+            # 以便拦截“道具使用失败/无库存时仍靠 HP:+N 凭空回血”的错账，并抵扣
+            # 规划器已生效的药水回血。
+            domains, healing_item_use_succeeded, item_use_failed = self._apply_item_events(
+                instance,
+                uid,
+                cs,
+                pud,
+                rule,
+                planned_consume_budget=planned_consume_budget,
+                planned_add_budget=planned_add_budget,
+            )
+            heal_blocked_by_rejected_consume = (
+                (item_use_failed or str(uid) in rejected_consume_uids)
+                and not (
+                    healing_item_use_succeeded
+                    or str(uid) in applied_healing_consume_uids
+                    or bool(pud.get("cast_spell"))
+                )
+            )
+            if isinstance(hp_change, (int, float)) and hp_change > 0:
+                if heal_blocked_by_rejected_consume:
+                    pud.pop("hp_change", None)
+                    logger.warning(
+                        "Blocked positive hp_change after unavailable item consumption: uid=%s change=%s round=%d",
+                        uid, hp_change, progression_state.round_value(instance),
+                    )
+                else:
+                    effective_heal = int(hp_change)
+                    if planned_heal_budget:
+                        already_healed = int(planned_heal_budget.get(str(uid), 0) or 0)
+                        if already_healed > 0:
+                            covered = min(already_healed, effective_heal)
+                            planned_heal_budget[str(uid)] = already_healed - covered
+                            effective_heal -= covered
+                    if effective_heal <= 0:
+                        pud.pop("hp_change", None)
+                    else:
+                        max_hp = cs.get("max_hp", 100)
+                        bounded_change = bounded_hp_delta(cs, effective_heal)
+                        if bounded_change != effective_heal:
+                            logger.warning("HP 治疗 %.0f 超 max_hp//2 %d，截断", effective_heal, max_hp // 2)
+                        apply_hp_delta(cs, bounded_change, bounded=False)
             gold_change = pud.get("gold_change")
             if isinstance(gold_change, (int, float)):
                 # Narrative output is not an economic authority. Legacy GOLD
@@ -116,8 +171,6 @@ class PlayerStateApplier:
                 )
             if "status" in pud:
                 cs["status"] = pud["status"]
-            # 物品事件：固定顺序 获得 -> 装备/卸下 -> 使用，再结算其它资源状态。
-            domains = self._apply_item_events(instance, uid, cs, pud, rule)
             # 法力变化
             mana_change = pud.get("mana_change")
             if isinstance(mana_change, (int, float)):
@@ -195,6 +248,12 @@ class PlayerStateApplier:
                     if not isinstance(delta, (int, float)) or int(delta) == 0:
                         continue
                     stat_key = str(stat_key)
+                    if stat_key.lower() == "hp" and delta > 0 and heal_blocked_by_rejected_consume:
+                        logger.warning(
+                            "Blocked positive STAT hp after unavailable item consumption: uid=%s delta=%s",
+                            uid, delta,
+                        )
+                        continue
                     if stat_key in {"sanity", "luck"} and not accepts_narrative_delta(cs, stat_key, delta):
                         continue
                     if get_resource(cs, stat_key) is None and stat_key not in cs:
@@ -240,20 +299,58 @@ class PlayerStateApplier:
         cs: dict,
         pud: dict,
         rule=None,
-    ) -> set[str]:
+        *,
+        planned_consume_budget: dict[tuple[str, str], dict[str, Any]] | None = None,
+        planned_add_budget: dict[tuple[str, str], int] | None = None,
+    ) -> tuple[set[str], bool, bool]:
         """结算一轮的物品事件，固定顺序：获得 -> 装备/卸下 -> 使用。
 
         所有物品事件都是列表，同一轮多条同类标签全部按原始顺序执行，不再互相
         覆盖。旧版单值字段（equip_gain/weapon_change/use_item）作为 compatibility
         input 继续接受；对应列表字段存在时跳过 scalar，避免同轮重复结算。
 
-        返回本轮真正发生的 live state 域。被拒绝的操作（装备未拥有的物品、卸下
-        未装备的物品、使用不存在的道具）不计入，因此"标签有但没生效"不会触发
-        无谓的 reconciliation。装备操作同时记 equipment 与 inventory：物品要么
-        离开背包，要么把被替换的旧装备退回背包。
+        返回 ``(domains, item_use_succeeded, item_use_failed)``。被拒绝的操作不计入
+        ``domains``；与本轮规划器已结算 ``inventory_consume`` / ``inventory_add``
+        重合的叙事标签会按剩余额度对账，避免同一次行动重复扣减或重复发放。
         """
 
         domains: set[str] = set()
+        healing_item_use_succeeded = False
+        item_use_failed = False
+
+        def _reconcile_planned_add(item_name: str, qty: int) -> tuple[int, int]:
+            """Return ``(net_qty_to_add, covered_by_planner)``."""
+            if not planned_add_budget or qty <= 0:
+                return qty, 0
+            key = (str(uid), item_name.strip().casefold())
+            already = int(planned_add_budget.get(key, 0) or 0)
+            if already <= 0:
+                return qty, 0
+            covered = min(already, qty)
+            planned_add_budget[key] = already - covered
+            return qty - covered, covered
+
+        def _consume_or_reconcile(item_name: str) -> bool:
+            nonlocal healing_item_use_succeeded, item_use_failed
+            clean_name = item_name.strip()
+            if not clean_name:
+                return False
+            if planned_consume_budget:
+                key = (str(uid), clean_name.casefold())
+                slot = planned_consume_budget.get(key)
+                if slot and int(slot.get("remaining", 0) or 0) > 0:
+                    slot["remaining"] = int(slot["remaining"]) - 1
+                    if int(slot.get("healed_hp", 0) or 0) > 0:
+                        healing_item_use_succeeded = True
+                    return True
+            used, healed = self._use_inventory_item(instance, uid, cs, clean_name)
+            if used:
+                if healed > 0:
+                    healing_item_use_succeeded = True
+                return True
+            item_use_failed = True
+            return False
+
         item_gains = pud.get("item_gains")
         if isinstance(item_gains, list):
             for gain in item_gains:
@@ -267,12 +364,18 @@ class PlayerStateApplier:
                 except (TypeError, ValueError):
                     qty = 1
                 category = str(gain.get("category") or "").strip()
+                net_qty, covered = _reconcile_planned_add(name, qty)
                 if category in ("weapon", "equipment"):
+                    if covered > 0:
+                        remove_bare_inventory_qty(cs, name, covered)
                     # 获得武器/装备只进背包：获得 != 装备，绝不自动替换当前装备。
                     add_owned_equipment_to_inventory(cs, name, qty=qty)
-                else:
-                    append_inventory_item(cs, name, qty=qty)
-                domains.add("inventory")
+                    domains.add("inventory")
+                elif net_qty > 0:
+                    append_inventory_item(cs, name, qty=net_qty)
+                    domains.add("inventory")
+                elif covered > 0:
+                    domains.add("inventory")
         equipment_ops = pud.get("equipment_ops")
         if isinstance(equipment_ops, list):
             for op in equipment_ops:
@@ -306,14 +409,18 @@ class PlayerStateApplier:
                     str(use.get("name") or "").strip()
                     if isinstance(use, dict) else str(use or "").strip()
                 )
-                if name and self._use_inventory_item(instance, uid, cs, name):
+                if name and _consume_or_reconcile(name):
                     domains.add("inventory")
         # ---- legacy 单值字段兼容（旧解析器/外部注入的数据）----
         if "item_gains" not in pud and "equipment_ops" not in pud:
             equip_gain = pud.get("equip_gain")
             if equip_gain:
+                equip_name = str(equip_gain).strip()
+                _, covered = _reconcile_planned_add(equip_name, 1)
+                if covered > 0:
+                    remove_bare_inventory_qty(cs, equip_name, covered)
                 # EQUIP 在叙事协议里只代表"获得装备"，不改变当前穿戴。
-                add_owned_equipment_to_inventory(cs, str(equip_gain))
+                add_owned_equipment_to_inventory(cs, equip_name, qty=1)
                 domains.add("inventory")
             weapon_name = pud.get("weapon_change")
             if weapon_name and equip_owned_item(
@@ -322,36 +429,40 @@ class PlayerStateApplier:
                 domains.update(("equipment", "inventory"))
         if "item_uses" not in pud:
             use_item = pud.get("use_item")
-            if use_item and self._use_inventory_item(instance, uid, cs, str(use_item)):
+            if use_item and _consume_or_reconcile(str(use_item)):
                 domains.add("inventory")
-        return domains
+        return domains, healing_item_use_succeeded, item_use_failed
 
     def _use_inventory_item(
         self, instance: GameInstance, uid: str, cs: dict, item_name: str,
-    ) -> bool:
-        """使用一件背包物品：qty -1（永不为负），effect 含 HP 数字时回血。
+    ) -> tuple[bool, int]:
+        """使用一件背包物品：qty -1（永不为负），effect 含有效回血表达时回血。
 
-        返回是否真的消耗了一件；未拥有该物品时返回 False，调用方据此不把
-        inventory 记为已变化。
+        返回 ``(used, healed_hp)``；未拥有该物品时返回 ``(False, 0)``。
         """
 
+        needle = str(item_name or "").strip().casefold()
         for item in cs.get("inventory", []):
             if (
                 not isinstance(item, dict)
-                or str(item.get("name") or "").strip().casefold() != item_name.casefold()
-                or int(item.get("qty", 0) or 0) <= 0
+                or str(item.get("name") or "").strip().casefold() != needle
             ):
                 continue
-            item["qty"] = int(item.get("qty", 1) or 1) - 1
+            current_qty = parse_item_qty(item)
+            if current_qty <= 0:
+                continue
+            item["qty"] = current_qty - 1
             effect = str(item.get("effect") or "")
-            if "HP" in effect:
-                m = re.search(r"\d+", effect)
-                if m:
-                    apply_hp_delta(cs, int(m.group()), bounded=False)
+            heal_amount = parse_consumable_hp_recovery(effect)
+            healed = 0
+            if heal_amount > 0:
+                before = int(cs.get("hp", 0) or 0)
+                after = apply_hp_delta(cs, heal_amount, bounded=False)
+                healed = max(0, after - before)
             logger.info("道具已使用: %s x %s, HP=%d", item_name, effect, cs.get("hp", 0))
-            return True
+            return True, healed
         logger.warning(
             "忽略使用未拥有的物品: uid=%s item=%s round=%d",
             uid, item_name, progression_state.round_value(instance),
         )
-        return False
+        return False, 0

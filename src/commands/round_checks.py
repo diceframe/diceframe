@@ -36,8 +36,10 @@ from src.engine.player_control import control_mode, human_controlled_players
 from src.engine.checks import build_check_request
 from src.engine.game_instance import GameInstance, GameState
 from src.engine.modules import adventure_runtime_state, checks, game_config, progression_state, session_stats
+from src.commands.state_recap import snapshot_public_player_state
 from src.engine.state_mutation_legality import (
     allowed_narrative_player_uids,
+    applied_player_mutation_uids,
     apply_planned_state_mutations,
 )
 from src.rulesets import resource_recovery
@@ -432,9 +434,13 @@ async def _prepare_round_checks_ai(
         module_hooks.record(
             instance, module_hooks.WORLD_LEGALITY, list(world_result.get("notes") or []),
         )
+        raw_state_mutations = metadata.get("state_mutations") or []
+        pre_mutation_public_state = (
+            snapshot_public_player_state(instance) if raw_state_mutations else None
+        )
         mutation_receipts = apply_planned_state_mutations(
             instance,
-            metadata.get("state_mutations") or [],
+            raw_state_mutations,
             economy_offers=metadata.get("economy_offers") or [],
             unpriced_intents=metadata.get("unpriced_purchase_intents") or [],
             allowed_player_uids=allowed_narrative_player_uids(instance),
@@ -442,6 +448,11 @@ async def _prepare_round_checks_ai(
             managed_recovery_resources=managed_recovery,
         )
         module_hooks.record(instance, module_hooks.STATE_MUTATIONS, mutation_receipts)
+        module_hooks.record(
+            instance,
+            module_hooks.PRE_MUTATION_PUBLIC_STATE,
+            pre_mutation_public_state if applied_player_mutation_uids(instance) else None,
+        )
         # 逻辑世界时间：模型只报告本轮经过的时间，server 推进时钟并确定性
         # 结算到期事件（无后台 tick、无独立 scheduler）。
         time_advance = metadata.get("world_time_advance")
