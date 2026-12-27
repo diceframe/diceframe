@@ -7052,5 +7052,10 @@
   "coc7CarryoverExportBtn": "跨团带卡预览",
   "coc7CarryoverModalTitle": "调查员跨团带卡导出",
   "coc7CarryoverSummaryHint": "保留角色属性、技能、创伤、恐惧症/躁狂症与神话习惯化，自动剥离本局模组秘密。",
-  "coc7CarryoverStrippedTitle": "已自动剥离的本局私密数据"
+  "coc7CarryoverStrippedTitle": "已自动剥离的本局私密数据",
+  "partySplitTitle": "分队时钟与远程传信",
+  "partySplitPickRecipient": "选择远程收件队友…",
+  "partySplitMsgPlaceholder": "发送电报或远程留言…",
+  "partySplitDelivered": "已送达",
+  "partySplitInTransit": "投递中"
 }

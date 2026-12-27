@@ -411,3 +411,5 @@ def register_games(app: web.Application) -> None:
     register_perception(app)
     from src.webui.routes.coc7_stage_b import register as register_coc7_stage_b
     register_coc7_stage_b(app)
+    from src.webui.routes.stage_c_multiplayer import register as register_stage_c
+    register_stage_c(app)

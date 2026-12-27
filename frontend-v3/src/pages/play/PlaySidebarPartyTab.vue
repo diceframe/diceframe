@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { SplitSquareHorizontal, Users } from 'lucide-vue-next'
 import PartyMemberMenu from './PartyMemberMenu.vue'
 import InvestigationEvidencePanel from './InvestigationEvidencePanel.vue'
+import PartySplitPanel from './PartySplitPanel.vue'
 import PersonalPerceptionBanner from './PersonalPerceptionBanner.vue'
 import PlayTableTalkSection from './PlayTableTalkSection.vue'
 import TableClocksAndClues from './TableClocksAndClues.vue'
@@ -158,6 +159,16 @@ const rulesetSidebarStatusPanel = computed(() => {
       </div>
     </article>
   </div>
+
+  <!-- Rule-neutral Split-Party Clocks & Remote Messaging (renders nothing when together) -->
+  <PartySplitPanel
+    :game-key="gameKey"
+    :players="players"
+    :active-user-id="activeUserId"
+    :viewer-query="viewerQuery"
+    :refresh-version="tableTalkVersion"
+    :readonly="readonly"
+  />
 
   <!-- Rule-neutral Personal Perception Overlay (renders nothing when empty) -->
   <PersonalPerceptionBanner

@@ -7052,5 +7052,10 @@
   "coc7CarryoverExportBtn": "Carryover preview",
   "coc7CarryoverModalTitle": "Cross-Campaign Investigator Carryover",
   "coc7CarryoverSummaryHint": "Preserves characteristics, skills, scars, phobias/manias, and habituation while stripping scenario-local secrets.",
-  "coc7CarryoverStrippedTitle": "Automatically stripped scenario data"
+  "coc7CarryoverStrippedTitle": "Automatically stripped scenario data",
+  "partySplitTitle": "Split Party & Remote Messages",
+  "partySplitPickRecipient": "Choose teammate to message…",
+  "partySplitMsgPlaceholder": "Send telegram or remote note…",
+  "partySplitDelivered": "Delivered",
+  "partySplitInTransit": "In transit"
 }
