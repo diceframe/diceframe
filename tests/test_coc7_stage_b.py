@@ -420,4 +420,60 @@ def test_b7_http_routes_enforce_viewer_isolation():
             )
             assert r_forbid_ov.status == 403
 
+            # Non-GM cannot forge roll_value on combined-roll (review P1-2).
+            r_forbid_roll = await client.post(
+                "/api/games/stage-b-test/coc7/combined-roll?user=player_a",
+                json={"skill_keys": ["spot_hidden", "library_use"], "roll_value": 1},
+            )
+            assert r_forbid_roll.status == 403
+
     asyncio.run(_run())
+
+
+def test_b8_adversarial_review_regressions():
+    inst, _rule, rt = _make_instance()
+
+    # P0-1: unknown future perception schema preserved on ensure() without crashing load; reset clears overlays.
+    future = {"schema_version": 99, "overlays": [{"overlay_id": "x"}]}
+    assert perception.ensure(future)["schema_version"] == 99
+    perception.add_personal_overlay(inst, actor_uid="player_a", distorted_text="Foggy", reality_anchor="Clear")
+    perception._on_instance_reset(inst)
+    assert perception.project_for_viewer(inst, "player_a")["overlays"] == []
+
+    # P1-4: psychotherapy fumble dropping SAN to 0 sets permanent_insanity=True (deceased stays False).
+    sheet = inst.get_character_sheet("player_a")
+    sheet["sanity"] = 2
+    inst.set_character_sheet("player_a", sheet)
+    th = rt.apply_psychotherapy(inst, actor_uid="player_a", check_passed=False, fumble=True, fumble_loss_roll=4)
+    assert th["ok"] is True
+    assert th["receipt"]["after_san"] == 0
+    assert th["state"]["permanent_insanity"] is True
+    assert inst.get_character_sheet("player_a").get("deceased", False) is False
+
+    # P1-5: failed Hard check (45 > 60//2=30) must NOT be eligible for skill growth.
+    ev_hard = rt.evaluate_growth_check(
+        inst, actor_uid="player_a",
+        check={"check_id": "ch1", "dice": "d100", "skill_key": "spot_hidden", "roll": 45, "threshold": 60, "difficulty": "hard"},
+    )
+    assert ev_hard["eligible"] is False
+    assert ev_hard["reason_code"] == "check_failed"
+
+    # P1-6: mythos & non-occupation skill allocations rejected.
+    errs = validate_investigator({
+        "age": 30,
+        "occupation_id": "investigator",
+        "credit_rating": 20,
+        "attributes": {"STR": 50, "CON": 50, "SIZ": 50, "DEX": 50, "APP": 50, "INT": 50, "POW": 50, "EDU": 50},
+        "occupation_allocations": {"cthulhu_mythos": 10, "medicine": 10},
+        "personal_allocations": {"cthulhu_mythos": 5},
+    })
+    assert "mythos_allocation_forbidden" in errs
+    assert "non_occupation_skill_allocated:medicine" in errs
+
+    # P1-7: 0% skill must NOT be elevated to 20% in combined roll.
+    s = inst.get_character_sheet("player_a")
+    s["skills"].append({"id": "zero_skill", "key": "zero_skill", "name": "Zero Skill", "value": 0})
+    inst.set_character_sheet("player_a", s)
+    comb = rt.resolve_combined_roll(inst, actor_uid="player_a", skill_keys=["spot_hidden", "zero_skill"], roll_value=10)
+    assert comb["evaluations"][1]["threshold"] == 0
+    assert comb["evaluations"][1]["passed"] is False

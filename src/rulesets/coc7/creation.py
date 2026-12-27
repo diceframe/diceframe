@@ -367,31 +367,52 @@ def validate_investigator(draft: Mapping[str, Any]) -> list[str]:
         errors.append("invalid_luck")
 
     occ_id = str(draft.get("occupation_id") or "").strip().casefold()
+    valid_attrs = all(
+        isinstance(attrs.get(a), int) and not isinstance(attrs.get(a), bool) and 1 <= attrs[a] <= 99
+        for a in CORE_ATTRIBUTES
+    )
+    pers_alloc = draft.get("personal_allocations")
+    if isinstance(pers_alloc, Mapping):
+        if any((not isinstance(v, int) or isinstance(v, bool) or v < 0) for v in pers_alloc.values()):
+            errors.append("invalid_personal_allocation")
+        else:
+            for sk, pts in pers_alloc.items():
+                if str(sk).strip().casefold() == "cthulhu_mythos" and pts > 0:
+                    errors.append("mythos_allocation_forbidden")
+            if valid_attrs:
+                pers_budget = personal_interest_points(attrs)
+                spent_pers = sum(int(v) for v in pers_alloc.values())
+                if spent_pers > pers_budget:
+                    errors.append(f"personal_points_exceeded:{spent_pers}>{pers_budget}")
+
     if occ_id:
         occ = OCCUPATIONS.get(occ_id)
         if occ is None:
             errors.append(f"unknown_occupation:{occ_id}")
         else:
-            cr = _read_skill_value(draft, "credit_rating", int(draft.get("credit_rating", -1)))
+            raw_cr = draft.get("credit_rating", -1)
+            fallback_cr = raw_cr if (isinstance(raw_cr, int) and not isinstance(raw_cr, bool)) else -1
+            cr = _read_skill_value(draft, "credit_rating", fallback_cr)
             lo, hi = occ["credit_rating"]
             if cr >= 0 and not lo <= cr <= hi:
                 errors.append(f"credit_rating_out_of_range:{cr}:{lo}-{hi}")
-            occ_budget = occupation_skill_points(occ_id, attrs)
-            pers_budget = personal_interest_points(attrs)
             occ_alloc = draft.get("occupation_allocations")
-            pers_alloc = draft.get("personal_allocations")
             if isinstance(occ_alloc, Mapping):
-                spent_occ = sum(int(v) for v in occ_alloc.values() if isinstance(v, int) and not isinstance(v, bool))
+                allowed_occ_skills = set(occ["skills"]) | {"credit_rating"}
                 if any((not isinstance(v, int) or isinstance(v, bool) or v < 0) for v in occ_alloc.values()):
                     errors.append("invalid_occupation_allocation")
-                elif spent_occ > occ_budget:
-                    errors.append(f"occupation_points_exceeded:{spent_occ}>{occ_budget}")
-            if isinstance(pers_alloc, Mapping):
-                spent_pers = sum(int(v) for v in pers_alloc.values() if isinstance(v, int) and not isinstance(v, bool))
-                if any((not isinstance(v, int) or isinstance(v, bool) or v < 0) for v in pers_alloc.values()):
-                    errors.append("invalid_personal_allocation")
-                elif spent_pers > pers_budget:
-                    errors.append(f"personal_points_exceeded:{spent_pers}>{pers_budget}")
+                else:
+                    for sk, pts in occ_alloc.items():
+                        ck = str(sk).strip().casefold()
+                        if ck == "cthulhu_mythos" and pts > 0:
+                            errors.append("mythos_allocation_forbidden")
+                        elif pts > 0 and ck not in allowed_occ_skills:
+                            errors.append(f"non_occupation_skill_allocated:{ck}")
+                    if valid_attrs:
+                        occ_budget = occupation_skill_points(occ_id, attrs)
+                        spent_occ = sum(int(v) for v in occ_alloc.values())
+                        if spent_occ > occ_budget:
+                            errors.append(f"occupation_points_exceeded:{spent_occ}>{occ_budget}")
 
     for row in draft.get("skills") or ():
         if not isinstance(row, Mapping):

@@ -86,6 +86,11 @@ def _require_coc7_state(instance: Any) -> dict[str, Any]:
     return coc_state
 
 
+def _ensure_before_round(coc_state: dict[str, Any]) -> None:
+    if coc_state.get("_before_round") is None:
+        coc_state["_before_round"] = _coc7_slice(coc_state)
+
+
 def _coc7_slice(coc_state: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "resolutions": deepcopy(coc_state.get("resolutions") or {}),
@@ -630,6 +635,7 @@ class Coc7AdvancedRuntime:
         from src.rulesets.coc7.rolls import resolve_combined_roll as _resolve
 
         coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
         return _resolve(
             instance, coc_state, actor_uid=actor_uid, skill_keys=skill_keys,
             mode=mode, difficulty=difficulty, roll_value=roll_value, label=label,
@@ -647,6 +653,7 @@ class Coc7AdvancedRuntime:
         from src.rulesets.coc7.rolls import resolve_group_luck as _resolve
 
         coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
         return _resolve(
             instance, coc_state, present_uids=present_uids,
             difficulty=difficulty, roll_value=roll_value, label=label,
@@ -671,6 +678,7 @@ class Coc7AdvancedRuntime:
         from src.rulesets.coc7.sanity import apply_coc7_sanity_loss
 
         coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
         return apply_coc7_sanity_loss(
             instance, coc_state, actor_uid=actor_uid, raw_loss=raw_loss,
             source_key=source_key, source_max_loss=source_max_loss,
@@ -681,7 +689,10 @@ class Coc7AdvancedRuntime:
     def advance_game_day(self, instance: Any, *, actor_uid: str, new_day: int) -> dict[str, Any]:
         from src.rulesets.coc7.sanity import advance_game_day as _advance
 
+        if actor_uid not in (getattr(instance, "players", None) or {}):
+            raise ValueError(f"unknown actor_uid: {actor_uid}")
         coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
         sheet = instance.get_character_sheet(actor_uid)
         return _advance(coc_state, actor_uid, sheet, new_day)
 
@@ -700,6 +711,7 @@ class Coc7AdvancedRuntime:
         from src.rulesets.coc7.sanity import apply_psychotherapy_recovery
 
         coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
         return apply_psychotherapy_recovery(
             instance, coc_state, actor_uid=actor_uid, check_passed=check_passed,
             fumble=fumble, gain_roll=gain_roll, fumble_loss_roll=fumble_loss_roll,
@@ -719,11 +731,16 @@ class Coc7AdvancedRuntime:
         resolution_id: str = "",
     ) -> dict[str, Any]:
         from src.rulesets.coc7.contacts import adjudicate_contact_request, record_contact_outcome
+        from src.rulesets.coc7.creation import _read_skill_value
 
+        if actor_uid not in (getattr(instance, "players", None) or {}):
+            raise ValueError(f"unknown actor_uid: {actor_uid}")
         coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
         sheet = instance.get_character_sheet(actor_uid)
         occ_id = str(sheet.get("occupation_id") or "")
-        cr = int((sheet.get("derived") or {}).get("credit_rating", sheet.get("credit_rating", 0)) or 0)
+        fallback_cr = int((sheet.get("derived") or {}).get("credit_rating", sheet.get("credit_rating", 0)) or 0)
+        cr = _read_skill_value(sheet, "credit_rating", fallback_cr)
         adj = adjudicate_contact_request(
             occupation_id=occ_id, credit_rating=cr, domain=domain,
             tier=tier, preferred_skill=preferred_skill,
@@ -749,7 +766,10 @@ class Coc7AdvancedRuntime:
     ) -> dict[str, Any]:
         from src.rulesets.coc7.growth import evaluate_skill_growth_eligibility
 
+        if actor_uid not in (getattr(instance, "players", None) or {}):
+            raise ValueError(f"unknown actor_uid: {actor_uid}")
         coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
         sheet = instance.get_character_sheet(actor_uid)
         ev = evaluate_skill_growth_eligibility(
             check, sheet,
@@ -795,7 +815,7 @@ def _on_coc7_round_commit(instance: Any, entry: dict[str, Any], pre_snapshot: An
     coc_state = _require_coc7_state(instance)
     before = coc_state.get("_before_round")
     if not isinstance(before, dict):
-        before = {"resolutions": {}, "decisions": {}}
+        before = _coc7_slice(coc_state)
     round_num = int(entry.get("round", progression_state.round_value(instance)) or 0)
     entry["pre_coc7_state"] = deepcopy(before)
     coc_state["_round_snapshots"][str(round_num)] = deepcopy(before)

@@ -26,7 +26,7 @@ let epoch = 0
 let unmounted = false
 
 const activeSanity = computed<Coc7SanityStatus | null>(() => {
-  if (props.activeUserId && sanityMap.value[props.activeUserId]) {
+  if (props.activeUserId) {
     return sanityMap.value[props.activeUserId] ?? null
   }
   const first = Object.values(sanityMap.value)[0]
@@ -58,21 +58,31 @@ async function refresh() {
 async function openCarryover() {
   const uid = activeSanity.value?.actor_uid || props.activeUserId
   if (!uid || !props.gameKey || carryoverBusy.value) return
+  const myEpoch = epoch
   carryoverBusy.value = true
   try {
     const res = await coc7Api.getCarryover(props.gameKey, uid, props.viewerQuery)
-    if (!unmounted && res.ok) {
+    if (!unmounted && myEpoch === epoch && res.ok) {
       carryoverData.value = res.carryover
       carryoverOpen.value = true
     }
+  } catch {
+    // Swallow network errors cleanly without leaving stale modal state.
   } finally {
-    if (!unmounted) carryoverBusy.value = false
+    if (!unmounted && myEpoch === epoch) carryoverBusy.value = false
   }
 }
 
 watch(
   [() => props.enabled, () => props.gameKey, () => props.activeUserId, () => props.viewerQuery?.user],
-  () => { void refresh() },
+  () => {
+    epoch += 1
+    sanityMap.value = {}
+    carryoverOpen.value = false
+    carryoverData.value = null
+    carryoverBusy.value = false
+    void refresh()
+  },
   { immediate: true },
 )
 

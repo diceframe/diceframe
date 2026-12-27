@@ -64,9 +64,17 @@ async def api_coc7_validate_character(request: web.Request) -> web.Response:
     if err is not None:
         return err
     draft = body.get("character") if isinstance(body.get("character"), dict) else body
-    derived = derive_investigator(draft)
-    errors = validate_investigator(derived)
-    return web.json_response({"ok": len(errors) == 0, "derived": derived, "errors": errors})
+    errors = validate_investigator(draft)
+    if errors:
+        return web.json_response({"ok": False, "derived": None, "errors": errors})
+    try:
+        derived = derive_investigator(draft)
+    except (ValueError, TypeError):
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_character"},
+            status=400,
+        )
+    return web.json_response({"ok": True, "derived": derived, "errors": []})
 
 
 async def api_coc7_import_legacy(request: web.Request) -> web.Response:
@@ -74,7 +82,13 @@ async def api_coc7_import_legacy(request: web.Request) -> web.Response:
     if err is not None:
         return err
     legacy = body.get("character") if isinstance(body.get("character"), dict) else body
-    return web.json_response(diff_and_import_legacy_character(legacy))
+    try:
+        return web.json_response(diff_and_import_legacy_character(legacy))
+    except (ValueError, TypeError):
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_character"},
+            status=400,
+        )
 
 
 async def api_coc7_status(request: web.Request) -> web.Response:
@@ -107,10 +121,20 @@ async def api_coc7_combined_roll(request: web.Request) -> web.Response:
     inst, viewer, denied = _resolve_coc7_game(request)
     if denied is not None:
         return denied
+    if request.get("player_preview", False) and not request.get("player_delegate", False):
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "preview_mode_forbidden"},
+            status=403,
+        )
     actor_uid = str(body.get("actor_uid") or viewer.uid or "")
     if not viewer.is_gm and (not viewer.is_member or actor_uid != viewer.uid):
         return web.json_response(
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "forbidden"},
+            status=403,
+        )
+    if body.get("roll_value") is not None and not viewer.is_gm:
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "gm_only"},
             status=403,
         )
     skill_keys = body.get("skill_keys") if isinstance(body.get("skill_keys"), list) else []
@@ -125,7 +149,7 @@ async def api_coc7_combined_roll(request: web.Request) -> web.Response:
                 roll_value=body.get("roll_value"),
                 label=str(body.get("label") or ""),
             )
-    except (ValueError, Coc7StateError):
+    except (ValueError, TypeError, Coc7StateError):
         return web.json_response(
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_combined_roll"},
             status=400,
@@ -158,7 +182,7 @@ async def api_coc7_group_luck(request: web.Request) -> web.Response:
                 roll_value=body.get("roll_value"),
                 label=str(body.get("label") or ""),
             )
-    except (ValueError, Coc7StateError):
+    except (ValueError, TypeError, Coc7StateError):
         return web.json_response(
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_group_luck"},
             status=400,

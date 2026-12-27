@@ -31,10 +31,12 @@ def _find_skill(sheet: Mapping[str, Any], skill_key: str) -> dict[str, Any]:
         key = str(row.get("key") or row.get("id") or "").strip().casefold()
         name = str(row.get("name") or "").strip().casefold()
         if target in {key, name}:
+            raw_val = row.get("value")
+            threshold = int(raw_val) if (isinstance(raw_val, int) and not isinstance(raw_val, bool)) else 20
             return {
                 "skill_key": key or target,
                 "skill_name": str(row.get("name") or skill_key),
-                "threshold": int(row.get("value", 20) or 20),
+                "threshold": threshold,
             }
     return {"skill_key": target, "skill_name": str(skill_key), "threshold": 20}
 

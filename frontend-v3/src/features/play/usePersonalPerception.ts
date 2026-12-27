@@ -36,19 +36,25 @@ export function usePersonalPerception(options: {
   async function toggleReadableMode(next: boolean) {
     const gk = options.gameKey.value
     if (!gk || busy.value) return
+    const myEpoch = epoch
     busy.value = true
     try {
       const res = await perceptionApi.setReadableMode(gk, next, options.viewerQuery?.value)
-      if (!unmounted && res.ok) readableMode.value = Boolean(res.readable_mode)
+      if (!unmounted && myEpoch === epoch && res.ok) readableMode.value = Boolean(res.readable_mode)
+    } catch {
+      // Preserve last authoritative state on network error.
     } finally {
-      if (!unmounted) busy.value = false
+      if (!unmounted && myEpoch === epoch) busy.value = false
     }
   }
 
   watch(
     [options.gameKey, () => options.activeUserId?.value, () => options.viewerQuery?.value?.user],
     () => {
+      epoch += 1
       overlays.value = []
+      readableMode.value = false
+      busy.value = false
       void refresh()
     },
     { immediate: true },

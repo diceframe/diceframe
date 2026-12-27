@@ -78,7 +78,17 @@ def evaluate_skill_growth_eligibility(
         or not 1 <= roll <= 100
     ):
         return {"eligible": False, "skill_key": skill_key, "reason_code": "invalid_roll_or_threshold"}
-    if roll > threshold:
+    if check.get("success") is False:
+        return {"eligible": False, "skill_key": skill_key, "reason_code": "check_failed"}
+    from src.engine import check_verdict
+
+    verdict_code = check_verdict.normalize(check.get("verdict_code")) or check_verdict.percentile_code(roll, threshold)
+    if check_verdict.is_fumble(verdict_code):
+        return {"eligible": False, "skill_key": skill_key, "reason_code": "fumble_excluded"}
+    difficulty = str(check.get("difficulty") or "regular").strip().casefold()
+    required_rank = check_verdict.REQUIRED_RANK.get(difficulty, 1)
+    got_rank = check_verdict.rank(verdict_code)
+    if got_rank is None or got_rank < required_rank:
         return {"eligible": False, "skill_key": skill_key, "reason_code": "check_failed"}
 
     matched = None

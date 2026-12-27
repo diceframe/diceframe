@@ -72,6 +72,11 @@ async def api_set_readable_mode(request: web.Request) -> web.Response:
     inst, viewer, denied = _resolve_viewer(request, game_key)
     if denied is not None:
         return denied
+    if request.get("player_preview", False) and not request.get("player_delegate", False):
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "preview_mode_forbidden"},
+            status=403,
+        )
     if not viewer.is_member or not viewer.uid:
         return web.json_response(
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "player_not_in_game"},

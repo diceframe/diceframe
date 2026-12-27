@@ -15,6 +15,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
+from src.engine import dice_rng
 from src.engine.modules import progression_state
 
 
@@ -149,7 +150,12 @@ def apply_coc7_sanity_loss(
             "symptom": str(symptom or "indefinite_bout"),
         }
     elif effective_loss >= 5:
-        rolled_int = int(int_roll) if int_roll is not None else (int(d100_fn()) if d100_fn else 50)
+        if int_roll is not None:
+            rolled_int = int(int_roll)
+        elif d100_fn is not None:
+            rolled_int = int(d100_fn())
+        else:
+            rolled_int = int(dice_rng.roll_die(100))
         int_passed = rolled_int <= int_value
         int_check_used = {"roll": rolled_int, "threshold": int_value, "passed": int_passed}
         if int_passed:
@@ -241,6 +247,18 @@ def apply_psychotherapy_recovery(
     if fumble:
         delta = -max(1, min(6, int(fumble_loss_roll)))
         after_san = max(0, before_san + delta)
+        if after_san <= 0:
+            state["permanent_insanity"] = True
+            state["madness_state"] = "permanent_insanity"
+            state["bout"] = {
+                "active": True,
+                "kind": "permanent",
+                "mode": "summary",
+                "duration_rounds": 0,
+                "remaining_rounds": 0,
+                "symptom": "permanent_insanity",
+            }
+            sheet["permanent_insanity"] = True
     elif check_passed:
         delta = max(1, min(3, int(gain_roll)))
         after_san = min(san_cap, before_san + delta)

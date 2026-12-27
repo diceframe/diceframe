@@ -42,10 +42,11 @@ def fresh() -> dict[str, Any]:
 
 
 def ensure(raw: Any) -> dict[str, Any]:
+    """Preserve unknown future schemas untouched so loading saves never crashes."""
     if not isinstance(raw, dict):
         return fresh()
     if type(raw.get("schema_version")) is not int or raw["schema_version"] != SCHEMA_VERSION:
-        raise ModuleStateError(f"unsupported perception schema_version: {raw.get('schema_version')!r}")
+        return dict(raw)
     out = dict(raw)
     if not isinstance(out.get("overlays"), list):
         out["overlays"] = []
@@ -56,10 +57,18 @@ def ensure(raw: Any) -> dict[str, Any]:
     return out
 
 
+def _require_v1(raw: Any) -> dict[str, Any]:
+    if raw is None:
+        return fresh()
+    if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int or raw["schema_version"] != SCHEMA_VERSION:
+        raise ModuleStateError(f"unsupported perception schema_version: {raw.get('schema_version') if isinstance(raw, dict) else raw!r}")
+    return ensure(raw)
+
+
 def require_writable(instance: Any) -> None:
     raw = instance.modules.get(MODULE_NAME)
     if raw is not None:
-        ensure(raw)
+        _require_v1(raw)
 
 
 def _slice(slot: Mapping[str, Any]) -> dict[str, Any]:
@@ -136,7 +145,7 @@ def project_for_viewer(
 ) -> dict[str, Any]:
     """Return viewer-scoped perceptual overlays and readable_mode preference."""
     raw = instance.modules.get(MODULE_NAME)
-    slot = ensure(raw) if raw is not None else fresh()
+    slot = _require_v1(raw)
     clean_uid = str(viewer_uid or "").strip()
     readable_mode = bool((slot.get("readable_modes") or {}).get(clean_uid, False))
 
@@ -161,7 +170,7 @@ def _on_round_begin(instance: Any) -> None:
     raw = instance.modules.get(MODULE_NAME)
     if raw is None:
         return
-    slot = ensure(raw)
+    slot = _require_v1(raw)
     slot["_before_round"] = _slice(slot)
     instance.modules[MODULE_NAME] = slot
 
@@ -170,7 +179,7 @@ def _on_round_commit(instance: Any, entry: dict[str, Any], _pre: Any) -> None:
     raw = instance.modules.get(MODULE_NAME)
     if raw is None:
         return
-    slot = ensure(raw)
+    slot = _require_v1(raw)
     before = slot.get("_before_round")
     if not isinstance(before, dict):
         before = _slice(slot)
@@ -185,7 +194,7 @@ def _on_round_abort(instance: Any) -> bool:
     raw = instance.modules.get(MODULE_NAME)
     if raw is None:
         return False
-    slot = ensure(raw)
+    slot = _require_v1(raw)
     before = slot.get("_before_round")
     if isinstance(before, dict):
         slot["overlays"] = deepcopy(before.get("overlays") or [])
@@ -199,7 +208,7 @@ def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) 
     raw = instance.modules.get(MODULE_NAME)
     if raw is None:
         return
-    slot = ensure(raw)
+    slot = _require_v1(raw)
     snap = None
     if isinstance(entry, Mapping) and isinstance(entry.get("pre_perception_state"), Mapping):
         snap = entry["pre_perception_state"]
@@ -219,9 +228,18 @@ def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) 
     instance.modules[MODULE_NAME] = slot
 
 
+def _on_instance_reset(instance: Any) -> None:
+    require_writable(instance)
+    instance.modules[MODULE_NAME] = fresh()
+
+
 register_module_state(ModuleStateSpec(MODULE_NAME, SCHEMA_VERSION, fresh, ensure))
 module_hooks.register(module_hooks.AUTHORITATIVE_WRITE_ALLOWED, MODULE_NAME, require_writable)
 module_hooks.register(module_hooks.ROUND_PROCESSING_BEGIN, MODULE_NAME, _on_round_begin)
 module_hooks.register(module_hooks.ROUND_COMMIT, MODULE_NAME, _on_round_commit)
 module_hooks.register(module_hooks.ROUND_ABORT, MODULE_NAME, _on_round_abort)
 module_hooks.register(module_hooks.ROUND_REWIND_RESTORE, MODULE_NAME, _on_round_rewind)
+module_hooks.register(module_hooks.ROUND_RECOVERY_PREFLIGHT, MODULE_NAME, require_writable)
+module_hooks.register(module_hooks.INSTANCE_RESET_PREFLIGHT, MODULE_NAME, require_writable)
+module_hooks.register(module_hooks.INSTANCE_NEW_RUN_PREFLIGHT, MODULE_NAME, require_writable)
+module_hooks.register(module_hooks.INSTANCE_RESET, MODULE_NAME, _on_instance_reset)
