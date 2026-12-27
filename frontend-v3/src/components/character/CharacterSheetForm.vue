@@ -11,7 +11,7 @@ import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeAttrKey } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
-import { classSkillFill, rerollAttributeValue, rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
+import { bookSkillFill, classSkillFill, rerollAttributeValue, rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
 import CharacterOriginPath from './CharacterOriginPath.vue'
 
 export interface RuleAttrSpec {
@@ -65,6 +65,8 @@ const props = defineProps<{
   originPath?: Record<string, unknown>
   /** Per-class starter gear from the schema (class_starter_items). */
   classStarterItems?: Record<string, { equipment?: Array<Record<string, unknown>>; inventory?: Array<Record<string, unknown>> }>
+  /** Per-class book-faithful Rank-1 skill packages (rule_meta.starting_skills_book). */
+  startingSkillsBook?: Record<string, string>
 }>()
 
 const { locale, t } = useAppLocale()
@@ -125,6 +127,18 @@ function onClassChange(value: unknown) {
 }
 
 function fillClassSkills() {
+  // The book's package governs when present (descriptors + governing
+  // characteristics ride along); the canonical-id pool is the fallback.
+  const book = props.startingSkillsBook?.[draft.value.class]
+  if (book) {
+    draft.value.skills = bookSkillFill(
+      book,
+      attrList.value.map(a => String(a.key)),
+      draft.value.attributes as Record<string, number>,
+      props.skillBaseLookup ?? {},
+    )
+    return
+  }
   const pool = props.skillPools?.[draft.value.class]
   if (!pool || !pool.length) return
   draft.value.skills = classSkillFill(

@@ -493,6 +493,7 @@ def _fallback_rule_meta() -> dict[str, Any]:
         "max_skill_value": 0,
         "skill_point_spend_mode": "total_value",
         "skill_pools": {},
+        "starting_skills_book": {},
         "skill_base_values": {},
         "currency": "金币",
         "conflict_model": {"type": "hp_based"},
@@ -546,6 +547,11 @@ def _character_schema_for_rule(rule) -> dict[str, Any]:
         "max_skill_value": rule.max_skill_value,
         "skill_point_spend_mode": rule.skill_point_spend_mode,
         "skill_pools": rule.skill_pools,
+        "starting_skills_book": {
+            str(c.get("name") or c.get("id")): str(c.get("starting_skills_book"))
+            for c in rule.classes
+            if isinstance(c, dict) and c.get("starting_skills_book")
+        },
         "skill_base_values": rule.skill_base_values,
         "currency": rule.currency,
         "conflict_model": rule.conflict_model,

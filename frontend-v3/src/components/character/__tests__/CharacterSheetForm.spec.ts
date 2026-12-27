@@ -332,4 +332,22 @@ describe('CharacterSheetForm — RT creation consumption', () => {
     await tSel!.setValue('Toughness')
     expect(lastDraft(w).attributes.t).toBe(33)
   })
+
+  it('the book package fills skills with descriptors and governing values', async () => {
+    const w = mountForm({
+      startingSkillsBook: {
+        'Arch-militant': 'Command (Fel), Common Lore (Imperium) (Int), Speak Language (High Gothic, Low Gothic) (Int)',
+      },
+    })
+    await w.find('select').setValue('Arch-militant')
+    const draft = lastDraft(w)
+    expect(draft.skills.map(s => s.name)).toEqual([
+      'Command',
+      'Common Lore (Imperium)',
+      'Speak Language (High Gothic)',
+      'Speak Language (Low Gothic)',
+    ])
+    // values = the governing characteristics (all 30 in the fixture)
+    expect(draft.skills.every(s => s.value === 30)).toBe(true)
+  })
 })

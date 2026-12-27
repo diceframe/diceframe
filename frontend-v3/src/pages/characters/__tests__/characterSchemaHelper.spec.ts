@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  bookSkillFill,
   classSkillFill,
   isNsfwCard,
   parseEquipmentList,
   parseInventoryList,
+  parseStartingSkillsBook,
   rerollAttributeValue,
   rollDiceFormula,
   rollLocalAbilitiesForSchema,
@@ -289,5 +291,35 @@ describe('attribute roll formulas (RT "2d10+25")', () => {
     expect(two).toHaveLength(2)
     // no choice signal → nothing
     expect(parseTileChoices('Etiquette — +10 Interaction Skill Tests with high authority')).toHaveLength(0)
+  })
+
+  it('parseStartingSkillsBook keeps descriptors and splits multi-language entries', () => {
+    const rt = 'Command (Fel), Commerce (Fel), Charm (Fel), Common Lore (Imperium) (Int), Evaluate (Int), Literacy (Int), Scholastic Lore (Astromancy) (Int), Speak Language (High Gothic, Low Gothic) (Int)'
+    const keys = ['ws', 'bs', 's', 't', 'ag', 'int', 'per', 'wp', 'fel']
+    const out = parseStartingSkillsBook(rt, keys)
+    expect(out).toHaveLength(9) // 8 skills; Speak Language = two language entries
+    expect(out[0]).toEqual({ name: 'Command', characteristic: 'Fel' })
+    const cl = out.find(s => s.name === 'Common Lore (Imperium)')
+    expect(cl?.characteristic).toBe('Int')
+    expect(out.filter(s => s.name.startsWith('Speak Language')).map(s => s.name))
+      .toEqual(['Speak Language (High Gothic)', 'Speak Language (Low Gothic)'])
+    // no characteristic in the package → descriptor rides the name, char undefined
+    expect(parseStartingSkillsBook('Some Skill (Descriptor)', keys))
+      .toEqual([{ name: 'Some Skill (Descriptor)', characteristic: undefined }])
+  })
+
+  it('bookSkillFill values from the governing characteristic and falls back to the lookup', () => {
+    const attrs = { int: 33, fel: 38 }
+    const out = bookSkillFill('Command (Fel), Common Lore (Imperium) (Int)', ['int', 'fel'], attrs, {
+      command: { base: 5, formula: 'fel' },
+      common_lore: { base: 5, formula: 'int' },
+    })
+    expect(out).toEqual([
+      { name: 'Command', value: 38 },
+      { name: 'Common Lore (Imperium)', value: 33 },
+    ])
+    // lookup fallback when the package names no characteristic (underscore-insensitive)
+    const fb = bookSkillFill('Evaluate', ['int'], { int: 30 }, { evaluate: { base: 5, formula: 'int' } })
+    expect(fb).toEqual([{ name: 'Evaluate', value: 30 }])
   })
 })

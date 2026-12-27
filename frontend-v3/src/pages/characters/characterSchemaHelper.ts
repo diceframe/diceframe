@@ -56,6 +56,102 @@ export function classSkillFill(
   })
 }
 
+/** One parsed entry from a career's book-faithful Rank-1 skill package. */
+export interface BookSkill {
+  name: string
+  /** Governing-characteristic abbreviation from the package ("Int", "Fel"). */
+  characteristic?: string
+}
+
+/** Parse a book package string — "Command (Fel), Common Lore (Imperium) (Int),
+ *  Speak Language (High Gothic, Low Gothic) (Int)" — into sheet entries.
+ *  Trailing parens matching an attribute key are the governing characteristic;
+ *  other parens are descriptors that ride along in the name; a comma-list
+ *  descriptor (Speak Language's two languages) splits into one entry each. */
+export function parseStartingSkillsBook(text: string, attrKeys: string[]): BookSkill[] {
+  const keys = new Set(attrKeys.map(k => String(k).toLowerCase()))
+  const items: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const ch of String(text ?? '')) {
+    if (ch === '(') depth += 1
+    else if (ch === ')') depth -= 1
+    if (ch === ',' && depth === 0) {
+      items.push(cur)
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  if (cur.trim()) items.push(cur)
+  const out: BookSkill[] = []
+  for (const rawItem of items) {
+    const item = rawItem.trim()
+    if (!item) continue
+    const groups = [...item.matchAll(/\(([^()]*)\)/g)].map(m => m[1])
+    let characteristic: string | undefined
+    let body = item
+    if (groups.length) {
+      const last = groups[groups.length - 1]
+      if (keys.has(last.trim().toLowerCase())) {
+        characteristic = last.trim()
+        body = body.slice(0, body.lastIndexOf(`(${last})`)).trim()
+      }
+    }
+    const descriptors = body.match(/\(([^()]*)\)/g)?.map(m => m.slice(1, -1).trim()) ?? []
+    const base = body.replace(/\s*\([^()]*\)/g, '').trim()
+    // a comma-list descriptor (Speak Language's languages) → one entry each
+    const multi = descriptors.find(d => d.includes(','))
+    if (multi) {
+      const others = descriptors.filter(d => d !== multi)
+      for (const lang of multi.split(',').map(s => s.trim()).filter(Boolean)) {
+        const all = [...others, lang]
+        out.push({ name: all.length ? `${base} (${all.join(', ')})` : base, characteristic })
+      }
+      continue
+    }
+    out.push({
+      name: descriptors.length ? `${base} (${descriptors.join(', ')})` : base,
+      characteristic,
+    })
+  }
+  return out
+}
+
+/** Fill the sheet from a career's book package: each skill's value = its
+ *  governing characteristic's current value (the book's derived path), falling
+ *  back to the base lookup (underscore/space-insensitive) and then a neutral
+ *  20. Descriptors ride along in the skill name — "Common Lore (Imperium)". */
+export function bookSkillFill(
+  text: string,
+  attrKeys: string[],
+  attributes: Record<string, number>,
+  baseLookup?: Record<string, { base?: number; formula?: string }>,
+): Array<{ name: string; value: number }> {
+  const norm = (s: string) => s.toLowerCase().replace(/[_\s]+/g, ' ').trim()
+  return parseStartingSkillsBook(text, attrKeys).map(sk => {
+    let value = 20
+    if (sk.characteristic) {
+      const v = Number(attributes?.[sk.characteristic.toLowerCase()])
+      if (Number.isFinite(v)) value = v
+    }
+    if (value === 20 && baseLookup) {
+      const base = sk.name.split('(')[0]!.trim()
+      const entry = Object.entries(baseLookup).find(([k]) => norm(k) === norm(base))
+      if (entry) {
+        const def = entry[1]
+        if (def.formula) {
+          const av = Number(attributes?.[def.formula])
+          if (Number.isFinite(av)) value = av
+        } else if (def.base != null) {
+          value = def.base
+        }
+      }
+    }
+    return { name: sk.name, value: Math.max(0, Math.min(99, value)) }
+  })
+}
+
 export interface EquipmentRow {
   name: string
   type: 'weapon' | 'armor' | 'item'

@@ -46,6 +46,7 @@ const ruleSkillPools = ref<Record<string, string[]>>({})
 const ruleSkillBaseLookup = ref<Record<string, { base?: number; formula?: string }>>({})
 const ruleOriginPath = ref<Record<string, unknown>>({})
 const ruleClassStarterItems = ref<Record<string, { equipment?: Array<Record<string, unknown>>; inventory?: Array<Record<string, unknown>> }>>({})
+const ruleStartingSkillsBook = ref<Record<string, string>>({})
 const savingToLibrary = ref(false)
 const syncLibraryAfterSave = ref(false)
 
@@ -94,6 +95,7 @@ async function loadRuleSchema() {
     ruleAttrBudget.value = undefined
     ruleClasses.value = []
     ruleSkillPools.value = {}
+    ruleStartingSkillsBook.value = {}
     ruleSkillBaseLookup.value = {}
     ruleOriginPath.value = {}
     ruleClassStarterItems.value = {}
@@ -107,6 +109,7 @@ async function loadRuleSchema() {
     ruleClasses.value = Array.isArray(schemaRec.rule_classes) ? (schemaRec.rule_classes as unknown[]).map(String) : []
     const meta = (schemaRec.rule_meta && typeof schemaRec.rule_meta === 'object' ? schemaRec.rule_meta : {}) as Record<string, unknown>
     ruleSkillPools.value = (meta.skill_pools && typeof meta.skill_pools === 'object' ? meta.skill_pools : {}) as Record<string, string[]>
+    ruleStartingSkillsBook.value = (meta.starting_skills_book && typeof meta.starting_skills_book === 'object' ? meta.starting_skills_book : {}) as Record<string, string>
     ruleSkillBaseLookup.value = (meta.skill_base_lookup && typeof meta.skill_base_lookup === 'object' ? meta.skill_base_lookup : {}) as Record<string, { base?: number; formula?: string }>
     ruleOriginPath.value = (schemaRec.origin_path && typeof schemaRec.origin_path === 'object' ? schemaRec.origin_path : {}) as Record<string, unknown>
     ruleClassStarterItems.value = (schemaRec.class_starter_items && typeof schemaRec.class_starter_items === 'object' ? schemaRec.class_starter_items : {}) as Record<string, { equipment?: Array<Record<string, unknown>>; inventory?: Array<Record<string, unknown>> }>
@@ -121,6 +124,7 @@ async function loadRuleSchema() {
     ruleAttrBudget.value = undefined
     ruleClasses.value = []
     ruleSkillPools.value = {}
+    ruleStartingSkillsBook.value = {}
     ruleSkillBaseLookup.value = {}
     ruleOriginPath.value = {}
     ruleClassStarterItems.value = {}
@@ -391,6 +395,7 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>, _optio
           :skill-base-lookup="ruleSkillBaseLookup"
           :origin-path="ruleOriginPath"
           :class-starter-items="ruleClassStarterItems"
+          :starting-skills-book="ruleStartingSkillsBook"
         />
       </template>
     </div>
