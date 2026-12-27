@@ -40,7 +40,9 @@ from src.commands.tag_parser import parse_tag_state
 from src.commands.story_output import ensure_story_response, bound_story_response, story_limit
 from src.engine.game_instance import GameInstance, restore_players
 from src.engine.modules import adventure_runtime_state, progression_state, ruleset_runtime, session_stats
-from src.engine.round_snapshots import restore_narrative_state, rewind_narrative_preflight
+from src.engine.round_snapshots import (
+    changed_npc_ids, restore_narrative_state, restore_round_npcs, rewind_narrative_preflight,
+)
 from src.engine.world_state import ensure_world_state
 from src.engine.economy import queue_effect_group, reconcile_rollback_snapshot, reverse_round_economy
 from src.imagegen.storyboards import normalize_scene_panels, storyboard_panel_metadata, storyboard_source_revision
@@ -205,11 +207,7 @@ class SwipeGenerator:
             # Restore T3 (post-planner/post-combat, pre-narration) NPC state so
             # Swipe aligns with pre_state_snapshot, before ROUND_REWIND_RESTORE
             # applies combat-extension source field rollbacks.
-            swipe_npcs = target_entry.get("pre_state_npcs")
-            if not isinstance(swipe_npcs, dict):
-                swipe_npcs = target_entry.get("pre_npcs")
-            if isinstance(swipe_npcs, dict):
-                instance.npcs = deepcopy(swipe_npcs)
+            restore_round_npcs(instance, target_entry, swipe=True, branch_cut=not is_latest_log_entry)
             module_hooks.run(
                 module_hooks.ROUND_REWIND_RESTORE, instance, target_entry, round_num,
                 module_hooks.REWIND_SOURCE_SWIPE,
@@ -429,6 +427,7 @@ class SwipeGenerator:
             deepcopy(replay_receipts) if isinstance(replay_receipts, list) else [],
         )
         public_state_before = replay_state_baseline(instance)
+        npcs_before_rewrite = deepcopy(instance.npcs)
         queued_proposals: list[dict[str, Any]] = []
         rejected_state_ops: list[dict[str, Any]] = []
         if data.get("state_update"):
@@ -501,6 +500,14 @@ class SwipeGenerator:
             except Exception:
                 logger.exception("Swipe 剧情更新异常，已跳过 (round=%d)", round_num)
 
+        # Keep planner ownership, replace only the discarded narration's writes.
+        # Do not claim unrelated NPCs already present when the rewrite began.
+        initial = target_entry.get("pre_npcs")
+        planned = target_entry.get("pre_state_npcs")
+        if snapshot and isinstance(initial, dict) and isinstance(planned, dict):
+            target_entry["changed_npc_ids"] = sorted(
+                changed_npc_ids(initial, planned) | changed_npc_ids(npcs_before_rewrite, instance.npcs)
+            )
         await instance.finish_judgment_with_swipe(
             narration, round_num,
             state_changes=build_state_change_messages(instance, public_state_before, data) + system_changes,

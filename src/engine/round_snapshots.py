@@ -107,6 +107,38 @@ def restore_players(instance: GameInstance, snapshot: PlayerRollbackSnapshot) ->
 # ---------- 判定入口旧版实体快照 ----------------------------
 
 
+def changed_npc_ids(before: Mapping[str, Any], after: Mapping[str, Any]) -> set[str]:
+    """Track inserts, deletes and updates without storing a third NPC snapshot."""
+    absent = object()
+    return {key for key in before.keys() | after.keys()
+            if before.get(key, absent) != after.get(key, absent)}
+
+
+def restore_round_npcs(
+    instance: GameInstance, entry: Mapping[str, Any], *, swipe: bool = False,
+    branch_cut: bool = False,
+) -> None:
+    """Undo one entry without replacing NPCs introduced after its commit."""
+    before = entry.get("pre_state_npcs") if swipe else None
+    if not isinstance(before, dict):
+        before = entry.get("pre_npcs")
+    if not isinstance(before, dict):
+        return
+    changed = entry.get("changed_npc_ids")
+    if branch_cut or not isinstance(changed, list):
+        # A historical branch cut also discards subsequent completed rounds.
+        # Older snapshots lack a list of touched rows.
+        instance.npcs = copy.deepcopy(before)
+        return
+    for key in changed:
+        if not isinstance(key, str):
+            continue
+        if key in before:
+            instance.npcs[key] = copy.deepcopy(before[key])
+        else:
+            instance.npcs.pop(key, None)
+
+
 def capture_round_entity_snapshot(instance: GameInstance) -> None:
     """判定入口快照旧版战斗实体与战斗状态。
 

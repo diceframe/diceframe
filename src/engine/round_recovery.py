@@ -32,7 +32,8 @@ from src.engine.contracts import RoundLogEntry
 from src.engine.game_state import GameState
 from src.engine.modules import progression_state, resource_recovery, skill_growth
 from src.engine.round_snapshots import (
-    narrative_snapshot_supported, restore_narrative_state, restore_players,
+    changed_npc_ids, narrative_snapshot_supported, restore_narrative_state, restore_players,
+    restore_round_npcs,
     rewind_narrative_preflight, snapshot_players,
 )
 from src.engine.world_state import ensure_world_state
@@ -90,8 +91,7 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     reverse_round_economy(instance, rolled_back_round)
     if isinstance(snapshot, dict) and snapshot:
         restore_players(instance, reconcile_rollback_snapshot(instance, snapshot, rolled_back_round))
-    if isinstance(last.get("pre_npcs"), dict):
-        instance.npcs = copy.deepcopy(last["pre_npcs"])
+    restore_round_npcs(instance, last)
     # Module state the entry carries (e.g. combat-extension source fields for
     # players and NPCs) is restored after players/NPCs so it is not overwritten.
     module_hooks.run(
@@ -249,6 +249,10 @@ def finish_judgment_locked(
     )
     entry["pre_state_npcs"] = copy.deepcopy(
         pre_state_npcs if isinstance(pre_state_npcs, dict) else entry["pre_npcs"]
+    )
+    entry["changed_npc_ids"] = sorted(
+        changed_npc_ids(entry["pre_npcs"], entry["pre_state_npcs"])
+        | changed_npc_ids(entry["pre_state_npcs"], instance.npcs)
     )
     # 叙事侧 before-image 与世界真相同一条线：判定入口拍、随条目走、回滚 / swipe 还原。
     narrative_state = entity_snapshot.get("narrative_state")

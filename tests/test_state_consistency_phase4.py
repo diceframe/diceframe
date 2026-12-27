@@ -209,7 +209,7 @@ async def test_rollback_removes_round_added_npcs_and_restores_modified_npcs(
 async def test_swipe_rewinds_discarded_npc_and_recomputes_branch_xp(
     web_api, tmp_path, monkeypatch,
 ) -> None:
-    api, _, _, llm, inst, hero = await _setup_fantasy_game(web_api, tmp_path, "Swipe NPC XP")
+    api, game_key, _, llm, inst, hero = await _setup_fantasy_game(web_api, tmp_path, "Swipe NPC XP")
     phase = {"swipe": False}
 
     async def fake_plan(*args, **kwargs):
@@ -234,12 +234,18 @@ async def test_swipe_rewinds_discarded_npc_and_recomputes_branch_xp(
     assert "林克" in inst.npcs
     assert inst.get_character_sheet(hero)["xp"] == 35
 
+    # A later independent NPC must survive both a rewrite and the next undo.
+    inst.npcs["vendor"] = {"name": "vendor", "hp": 8}
     phase["swipe"] = True
     assert await api._handler.generate_swipe(inst, round_num)
+    assert inst.npcs["vendor"]["hp"] == 8
     assert "林克" not in inst.npcs
     # Rewritten branch has no bonus XP tag, so only base +10 XP applies.
     assert inst.get_character_sheet(hero)["xp"] == 10
     assert module_hooks.narrative_view(inst).get("scene") == "空码头"
+    assert (await api.rollback_round(game_key))["ok"]
+    assert inst.npcs["vendor"]["hp"] == 8
+    assert "林克" not in inst.npcs
 
 
 # ---------- 4. Snapshot deep-copy isolation ----------
