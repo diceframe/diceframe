@@ -351,6 +351,52 @@ describe('CharacterSheetForm — RT creation consumption', () => {
     expect(draft.skills.every(s => s.value === 30)).toBe(true)
   })
 
+  it('re-fills a hydrated seat whose book package is incomplete', () => {
+    // hydrateDraftFromSeat restores the class + whatever skills the seat saved;
+    // the fill only ever ran on a USER class-change, so a restored seat kept a
+    // stale/partial package. The form's watch must re-apply it on mount.
+    const w = mountForm({
+      modelValue: reactive({
+        ...baseDraft(),
+        class: 'Rogue Trader',
+        skills: [{ name: 'Literacy', value: 28 }],
+      }),
+      startingSkillsBook: {
+        'Rogue Trader': 'Command (Fel), Commerce (Fel), Charm (Fel), Common Lore (Imperium) (Int), Evaluate (Int), Literacy (Int), Scholastic Lore (Astromancy) (Int), Speak Language (High Gothic, Low Gothic) (Int)',
+      },
+    })
+    const names = lastDraft(w).skills.map(s => s.name)
+    expect(names).toContain('Command')
+    expect(names).toContain('Commerce')
+    expect(names).toContain('Charm')
+    expect(names).toContain('Evaluate')
+    expect(names).toContain('Literacy')
+    expect(names).toContain('Speak Language (High Gothic)')
+  })
+
+  it('leaves a complete package alone — curated additions survive', () => {
+    const w = mountForm({
+      modelValue: reactive({
+        ...baseDraft(),
+        class: 'Rogue Trader',
+        skills: [
+          { name: 'Command', value: 30 }, { name: 'Commerce', value: 30 }, { name: 'Charm', value: 30 },
+          { name: 'Common Lore (Imperium)', value: 30 }, { name: 'Evaluate', value: 30 }, { name: 'Literacy', value: 30 },
+          { name: 'Scholastic Lore (Astromancy)', value: 30 }, { name: 'Speak Language (High Gothic)', value: 30 },
+          { name: 'Speak Language (Low Gothic)', value: 30 },
+          { name: 'Survival', value: 30 },
+        ],
+      }),
+      startingSkillsBook: {
+        'Rogue Trader': 'Command (Fel), Commerce (Fel), Charm (Fel), Common Lore (Imperium) (Int), Evaluate (Int), Literacy (Int), Scholastic Lore (Astromancy) (Int), Speak Language (High Gothic, Low Gothic) (Int)',
+      },
+    })
+    const names = lastDraft(w).skills.map(s => s.name)
+    expect(names).toContain('Survival')
+    expect(names).toContain('Command')
+    expect(names.length).toBe(10)
+  })
+
   it('a class the trace no longer reaches is cleared (GM variants off)', async () => {
     const w = mountForm({ originPath: ORIGIN })
     await w.find('select').setValue('Arch-militant')

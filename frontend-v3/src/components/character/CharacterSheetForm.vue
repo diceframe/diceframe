@@ -11,7 +11,7 @@ import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeAttrKey } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
-import { bookSkillFill, classSkillFill, rerollAttributeValue, rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
+import { bookSkillFill, classSkillFill, parseStartingSkillsBook, rerollAttributeValue, rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
 import CharacterOriginPath from './CharacterOriginPath.vue'
 
 export interface RuleAttrSpec {
@@ -155,6 +155,33 @@ function fillClassSkills() {
     draft.value.attributes as Record<string, number>,
   )
 }
+
+// The book package is the authoritative starting-skills source, but the fill
+// above only ran on a USER class-change. A seat restored from the library
+// (hydrateDraftFromSeat reassigns the model) carries its class + whatever
+// skills it saved — so a stale or partial package stuck. Re-apply when the
+// draft is replaced (hydrate) or the schema's skill data arrives late, but
+// ONLY when the package is incomplete: a curated sheet (manual adds, home-world
+// skills riding alongside) keeps its extras, and a book-complete sheet is a
+// no-op. Keyed on the draft object identity + the schema props, so nested
+// edits (skill values, attributes) never trigger it.
+watch(
+  () => [draft.value, props.startingSkillsBook, props.skillPools] as const,
+  () => {
+    const cls = draft.value.class
+    if (!cls) return
+    const book = props.startingSkillsBook?.[cls]
+    if (book) {
+      const want = parseStartingSkillsBook(book, attrList.value.map(a => String(a.key)))
+      const have = new Set(draft.value.skills.map(s => String(s.name)))
+      if (want.length && want.some(p => !have.has(p.name))) fillClassSkills()
+      return
+    }
+    const pool = props.skillPools?.[cls]
+    if (pool?.length && !draft.value.skills.length) fillClassSkills()
+  },
+  { immediate: true },
+)
 
 function grantClassGear() {
   const gear = props.classStarterItems?.[draft.value.class]
