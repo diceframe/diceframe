@@ -6987,5 +6987,15 @@
   "applyGameDefaults": "Применить общие настройки",
   "applyGameDefaultsApplied": "Общие настройки по умолчанию применены",
   "loadEarlierRounds": "Загрузить ранние раунды (ещё {count})",
-  "manualRollDcRangeError": "Сложность (DC) структурированной проверки должна быть целым числом от 1 до 100"
+  "manualRollDcRangeError": "Сложность (DC) структурированной проверки должна быть целым числом от 1 до 100",
+  "creatorAiStatusAwaitingApproval": "Ожидает подтверждения",
+  "creatorAiStatusContinuing": "Продолжение работы…",
+  "creatorAiStatusSavedValidationFailed": "Сохранено, проверка не пройдена",
+  "creatorAiStatusWaitingInput": "Ожидает уточнения",
+  "creatorAiStatusUnverified": "Не подтверждено",
+  "creatorAiStatusCompleted": "Завершено",
+  "creatorAiNewMessagesBelow": "Новые сообщения · Вниз",
+  "creatorAiSteerPlaceholder": "Уточнить задачу на ходу (Enter)…",
+  "creatorAiSteerSent": "Уточнение отправлено",
+  "creatorAiSteerRejectedClosed": "Задача уже завершена; отправьте новое сообщение"
 }

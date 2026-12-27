@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  Check, FileCode2, Paperclip, PanelRightClose, Play, RotateCcw,
+  ArrowDown, Check, FileCode2, Paperclip, PanelRightClose, Play, RotateCcw,
   Send, ShieldCheck, Sparkles, Square, X,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -11,7 +11,7 @@ import AgentAuthorizationPanel from '@/features/assistant/AgentAuthorizationPane
 import AgentExecutionSummary from '@/features/assistant/AgentExecutionSummary.vue'
 import AgentMessageItem, { type AgentUiMessage } from '@/features/assistant/AgentMessageItem.vue'
 import { toRouterLocation, type SafeAgentNavigation } from '@/features/assistant/agentNavigation'
-import type { CreatorValidation } from './creatorToolResults'
+import { resolveCopilotStatusMeta, type CreatorValidation } from './creatorToolResults'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import {
@@ -54,17 +54,8 @@ const copilot = useCreatorCopilot({
 })
 
 const {
-  messages,
-  sending,
-  statusText,
-  authorization,
-  taskState,
-  pendingApproval,
-  approvalInvalid,
-  authBusy,
-  actionBusy,
-  actionError,
-  agentContext,
+  messages, sending, statusText, authorization, taskState,
+  pendingApproval, approvalInvalid, authBusy, actionBusy, actionError, agentContext,
 } = copilot
 
 const draft = ref('')
@@ -74,6 +65,12 @@ const planFirst = ref(true)
 const transcriptEl = ref<HTMLElement | null>(null)
 const attachInput = ref<HTMLInputElement | null>(null)
 const consumedInitialPrompt = ref('')
+const pinnedToBottom = ref(true)
+const hasUnreadBelow = ref(false)
+const taskStatusMeta = computed(() =>
+  resolveCopilotStatusMeta(taskState.value?.status, Boolean(pendingApproval.value), sending.value || actionBusy.value),
+)
+const canSteerNow = computed(() => Boolean(copilot.sessionId.value && (sending.value || pendingApproval.value)))
 
 const orbMood = computed<AssistantAvatarMood>(() => {
   if (pendingApproval.value) return 'attention'
@@ -119,10 +116,26 @@ const starterPrompts = computed<Array<{ id: string; text: string }>>(() => {
   ]
 })
 
-function scrollToBottom() {
+function isNearBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= 40
+}
+function onTranscriptScroll() {
+  const el = transcriptEl.value
+  if (!el) return
+  if (isNearBottom(el)) { pinnedToBottom.value = true; hasUnreadBelow.value = false }
+  else pinnedToBottom.value = false
+}
+function scrollToBottom(force = false) {
   void nextTick(() => {
     const el = transcriptEl.value
-    if (el) el.scrollTop = el.scrollHeight
+    if (!el) return
+    if (force || pinnedToBottom.value) {
+      el.scrollTop = el.scrollHeight
+      pinnedToBottom.value = true
+      hasUnreadBelow.value = false
+    } else {
+      hasUnreadBelow.value = true
+    }
   })
 }
 
@@ -130,9 +143,9 @@ watch(
   () => {
     const last = messages.value.at(-1)
     return [last?.id, last?.content, last?.tools?.map(tool => tool.status).join(),
-      last?.error, pendingApproval.value, props.lastChange, actionError.value, sending.value, actionBusy.value]
+      last?.error, pendingApproval.value?.approval_id, props.lastChange, actionError.value, sending.value, actionBusy.value]
   },
-  scrollToBottom,
+  () => scrollToBottom(false),
   { immediate: true, flush: 'post' },
 )
 
@@ -153,8 +166,16 @@ async function submitPrompt(text: string, includeFile = attachActiveFile.value) 
 
 async function onSend() {
   const value = draft.value.trim()
-  if (!value || sending.value || pendingApproval.value) return
+  if (!value) return
+  if (sending.value || pendingApproval.value) {
+    draft.value = ''
+    const res = await copilot.steer(value)
+    if (res.queued) toast.success(t('creatorAiSteerSent'))
+    else if (res.rejected_reason === 'task_closed') toast.info(t('creatorAiSteerRejectedClosed'))
+    return
+  }
   draft.value = ''
+  scrollToBottom(true)
   await submitPrompt(value, attachActiveFile.value)
 }
 
@@ -239,31 +260,12 @@ defineExpose({ ask, scrollToBottom })
         <button
           type="button"
           class="h-7 px-2 rounded-lg border text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
-          :class="isAuthorized
-            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
+          :class="isAuthorized ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
           :title="t('creatorAiAuthToggleTitle')"
           @click="showAuthPanel = !showAuthPanel"
-        >
-          <ShieldCheck class="h-3.5 w-3.5" />
-          <span>{{ isAuthorized ? t('creatorAiAuthActive') : t('creatorAiAuthSuggest') }}</span>
-        </button>
-        <button
-          type="button"
-          class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          :title="t('creatorAiNewChat')"
-          @click="copilot.clearConversation()"
-        >
-          <RotateCcw class="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          :title="t('close')"
-          @click="emit('collapse')"
-        >
-          <PanelRightClose class="h-3.5 w-3.5" />
-        </button>
+        ><ShieldCheck class="h-3.5 w-3.5" /><span>{{ isAuthorized ? t('creatorAiAuthActive') : t('creatorAiAuthSuggest') }}</span></button>
+        <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('creatorAiNewChat')" @click="copilot.clearConversation()"><RotateCcw class="h-3.5 w-3.5" /></button>
+        <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('close')" @click="emit('collapse')"><PanelRightClose class="h-3.5 w-3.5" /></button>
       </div>
     </header>
 
@@ -282,17 +284,20 @@ defineExpose({ ask, scrollToBottom })
       />
     </div>
     <div
-      v-else-if="taskState"
+      v-else-if="taskStatusMeta || taskState"
       class="shrink-0 px-3.5 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/35 flex items-center justify-between gap-2 text-[11px]"
+      data-testid="creator-copilot-task-status"
     >
-      <span class="font-medium text-[var(--text-secondary)] truncate">{{ t('agentTaskProgress') }}</span>
-      <span class="font-mono text-[var(--accent-strong)] shrink-0">
+      <span class="font-medium truncate" :class="taskStatusMeta?.tone === 'danger' ? 'text-[var(--danger)]' : taskStatusMeta?.tone === 'warning' ? 'text-[var(--warning)]' : taskStatusMeta?.tone === 'success' ? 'text-[var(--success)]' : 'text-[var(--text-secondary)]'">
+        {{ taskStatusMeta ? t(taskStatusMeta.labelKey) : t('agentTaskProgress') }}
+      </span>
+      <span v-if="taskState" class="font-mono text-[var(--accent-strong)] shrink-0">
         {{ taskState.completed_steps }} / {{ taskState.total_steps || '—' }}
       </span>
     </div>
 
     <!-- Transcript / Empty Starter Guide -->
-    <div ref="transcriptEl" class="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3">
+    <div ref="transcriptEl" class="relative flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3" @scroll="onTranscriptScroll">
       <div v-if="!messages.length" class="space-y-3.5 pt-2">
         <div class="rounded-xl border border-[var(--accent-border)]/60 bg-[var(--accent-soft)]/35 p-3.5 space-y-2">
           <div class="flex items-center gap-2 text-xs font-semibold text-[var(--accent-strong)]">
@@ -351,27 +356,9 @@ defineExpose({ ask, scrollToBottom })
         <AgentExecutionSummary :approval="pendingApproval" />
         <p v-if="approvalInvalid" class="text-[11px] text-[var(--danger)]">{{ t('agentApprovalInvalid') }}</p>
         <div class="flex flex-wrap items-center gap-1.5">
-          <DfButton
-            v-if="pendingApproval.resumable && !approvalInvalid"
-            size="xs"
-            variant="primary"
-            :loading="actionBusy"
-            @click="copilot.handleApproval('resume')"
-          >
-            <Play class="h-3 w-3" /><span>{{ t('agentApprovalResume') }}</span>
-          </DfButton>
-          <DfButton
-            v-else-if="!approvalInvalid"
-            size="xs"
-            variant="primary"
-            :loading="actionBusy"
-            @click="copilot.handleApproval('confirm')"
-          >
-            <Check class="h-3 w-3" /><span>{{ t('agentApprovalConfirm') }}</span>
-          </DfButton>
-          <DfButton size="xs" variant="outline" :disabled="actionBusy" @click="copilot.handleApproval('cancel')">
-            <X class="h-3 w-3" /><span>{{ t('agentApprovalReject') }}</span>
-          </DfButton>
+          <DfButton v-if="pendingApproval.resumable && !approvalInvalid" size="xs" variant="primary" :loading="actionBusy" @click="copilot.handleApproval('resume')"><Play class="h-3 w-3" /><span>{{ t('agentApprovalResume') }}</span></DfButton>
+          <DfButton v-else-if="!approvalInvalid" size="xs" variant="primary" :loading="actionBusy" @click="copilot.handleApproval('confirm')"><Check class="h-3 w-3" /><span>{{ t('agentApprovalConfirm') }}</span></DfButton>
+          <DfButton size="xs" variant="outline" :disabled="actionBusy" @click="copilot.handleApproval('cancel')"><X class="h-3 w-3" /><span>{{ t('agentApprovalReject') }}</span></DfButton>
         </div>
       </div>
 
@@ -409,6 +396,11 @@ defineExpose({ ask, scrollToBottom })
       <p v-if="actionError" class="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2.5 py-2 text-[11px] text-[var(--danger)]">
         {{ actionError }}
       </p>
+      <div v-if="hasUnreadBelow" class="sticky bottom-1 flex justify-center pointer-events-none">
+        <DfButton size="xs" variant="accent-soft" class="pointer-events-auto shadow-sm" data-testid="creator-copilot-jump-bottom" @click="scrollToBottom(true)">
+          <ArrowDown class="h-3 w-3" /><span>{{ t('creatorAiNewMessagesBelow') }}</span>
+        </DfButton>
+      </div>
     </div>
 
     <!-- Composer Footer -->
@@ -455,30 +447,15 @@ defineExpose({ ask, scrollToBottom })
         <textarea
           v-model="draft"
           rows="2"
-          :disabled="Boolean(pendingApproval)"
-          :placeholder="pendingApproval ? t('creatorAiWaitApproval') : t('creatorAiInputPlaceholder')"
+          :disabled="Boolean(pendingApproval) && !canSteerNow"
+          :placeholder="canSteerNow ? t('creatorAiSteerPlaceholder') : (pendingApproval ? t('creatorAiWaitApproval') : t('creatorAiInputPlaceholder'))"
           class="flex-1 resize-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)] disabled:opacity-60"
           @keydown="onKeydown"
         />
-        <DfButton
-          v-if="sending"
-          size="sm"
-          variant="danger"
-          class="shrink-0"
-          :title="t('agentStopAction')"
-          @click="copilot.stop()"
-        >
+        <DfButton v-if="sending && !draft.trim()" size="sm" variant="danger" class="shrink-0" :title="t('agentStopAction')" @click="copilot.stop()">
           <Square class="h-3.5 w-3.5" />
         </DfButton>
-        <DfButton
-          v-else
-          size="sm"
-          variant="primary"
-          class="shrink-0"
-          :disabled="!draft.trim() || Boolean(pendingApproval)"
-          :title="t('send')"
-          @click="onSend"
-        >
+        <DfButton v-else size="sm" variant="primary" class="shrink-0" :disabled="!draft.trim() || (Boolean(pendingApproval) && !canSteerNow)" :title="t('send')" @click="onSend">
           <Send class="h-3.5 w-3.5" />
         </DfButton>
       </div>

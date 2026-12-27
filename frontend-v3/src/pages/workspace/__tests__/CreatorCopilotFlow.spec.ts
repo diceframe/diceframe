@@ -181,4 +181,74 @@ describe('Creator checklist and chat', () => {
     expect(done('meta')).toBe(true)
     expect(done('validated')).toBe(true)
   })
+
+  it('keeps second approval card intact when old confirm_result arrives and deduplicates old seq events', async () => {
+    const { wrapper, click } = await studio()
+    detail.mockResolvedValue({ project: updated })
+    send.mockImplementation(async (_, __, handlers) => {
+      handlers.onAgentEvent?.('session', { session_id: 'sid', seq: 1 })
+      handlers.onAgentEvent?.('approval', {
+        tool, approval_id: 'app-1', plan_digest: 'd1', preview: { target_name: 'plugin.json' },
+      })
+    })
+    vi.mocked(api.streamAssistantAgentConfirm).mockImplementation(async (_, __, ___, ____, handlers) => {
+      // Continuation emits a brand new second approval card BEFORE old confirm_result finishes.
+      handlers.onAgentEvent?.('task', { status: 'approval_required', completed_steps: 1, seq: 5 })
+      handlers.onAgentEvent?.('approval', {
+        tool, approval_id: 'app-2', plan_digest: 'd2', preview: { target_name: 'content/npcs/hero.json' },
+      })
+      // Stale/duplicate lower seq task event must be ignored.
+      handlers.onAgentEvent?.('task', { status: 'completed', completed_steps: 99, seq: 2 })
+      // Old confirm_result for app-1 arrives last; must NOT wipe app-2.
+      handlers.onConfirmResult?.({ approval_id: 'app-1', ok: true, result: write })
+    })
+    await click()
+    await flushPromises()
+    await wrapper.get('[data-testid="creator-copilot-approval"] button').trigger('click')
+    await flushPromises()
+    const card = wrapper.find('[data-testid="creator-copilot-approval"]')
+    expect(card.exists()).toBe(true)
+    expect(card.text()).toContain('content/npcs/hero.json')
+    expect(wrapper.get('[data-testid="creator-copilot-task-status"]').text()).not.toContain('99')
+  })
+
+  it('pauses auto-scroll when user scrolls up and resumes after jumping to bottom', async () => {
+    const { wrapper, click } = await studio()
+    let finish!: () => void
+    send.mockImplementation(() => new Promise<void>(resolve => { finish = resolve }))
+    await click()
+    await flushPromises()
+    const handlers = send.mock.calls[0]![2]
+    const list = wrapper.get('[data-testid="creator-copilot-pane"] .flex-1.overflow-y-auto')
+    Object.defineProperty(list.element, 'scrollHeight', { value: 600, configurable: true })
+    Object.defineProperty(list.element, 'clientHeight', { value: 200, configurable: true })
+
+    // User scrolls up far from bottom.
+    list.element.scrollTop = 50
+    await list.trigger('scroll')
+    handlers.onDelta?.('more streamed output')
+    await flushPromises()
+    // Should NOT yank scrollTop back to 600; instead show jump-to-bottom pill.
+    expect(list.element.scrollTop).toBe(50)
+    const jumpBtn = wrapper.find('[data-testid="creator-copilot-jump-bottom"]')
+    expect(jumpBtn.exists()).toBe(true)
+
+    // Clicking jump-to-bottom snaps to bottom and re-enables auto-follow.
+    await jumpBtn.trigger('click')
+    await flushPromises()
+    expect(list.element.scrollTop).toBe(600)
+    expect(wrapper.find('[data-testid="creator-copilot-jump-bottom"]').exists()).toBe(false)
+    finish()
+  })
+
+  it('distinguishes saved_validation_failed and waiting_input task states clearly', async () => {
+    const { wrapper, click } = await studio()
+    send.mockImplementation(async (_, __, handlers) => {
+      handlers.onAgentEvent?.('task', { status: 'saved_validation_failed', completed_steps: 1, seq: 1 })
+    })
+    await click()
+    await flushPromises()
+    const statusEl = wrapper.get('[data-testid="creator-copilot-task-status"]')
+    expect(statusEl.html()).toContain('var(--danger)')
+  })
 })

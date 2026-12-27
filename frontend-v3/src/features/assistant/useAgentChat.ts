@@ -19,7 +19,7 @@ import {
   type AgentTaskState,
 } from './api'
 import { dispatchAgentDomainRefresh, normalizeApproval, safeAgentNavigation } from './agentNavigation'
-import { applyAgentEvent, type AgentEventContext } from './agentEvents'
+import { applyAgentEvent, settleApprovalCard, type AgentEventContext } from './agentEvents'
 import { createStoredThread, findLastUserMessageIndex, loadStoredThreads, persistStoredThreads, type StoredThread, type UiMessage } from './agentThreads'
 import { ProgressiveTextQueue } from './progressiveTextQueue'
 import { buildAgentContext } from './useAssistantShell'
@@ -311,7 +311,7 @@ export function useAgentChat(options: AgentChatOptions) {
         onAgentEvent: (ev: string, p: Record<string, unknown>) => applyAgentEvent(eventContext(th, logMsg), ev, p),
         onConfirmResult: (res: AgentConfirmResult) => {
           confirmResult = res
-          pendingApproval.value = res.pending ? normalizeApproval(res.pending) : null
+          pendingApproval.value = settleApprovalCard(pendingApproval.value, ap, res)
           const nav = safeAgentNavigation(res.navigation)
           if (nav) logMsg.navigateTo = nav
           if (!res.ok && res.error) toast.error(res.error)

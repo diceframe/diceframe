@@ -6987,5 +6987,15 @@
   "applyGameDefaults": "Globale Standards anwenden",
   "applyGameDefaultsApplied": "Globale Standardeinstellungen angewendet",
   "loadEarlierRounds": "Frühere Runden laden ({count} weitere)",
-  "manualRollDcRangeError": "Der SG einer strukturierten Probe muss eine ganze Zahl zwischen 1 und 100 sein"
+  "manualRollDcRangeError": "Der SG einer strukturierten Probe muss eine ganze Zahl zwischen 1 und 100 sein",
+  "creatorAiStatusAwaitingApproval": "Wartet auf Freigabe",
+  "creatorAiStatusContinuing": "Wird fortgesetzt…",
+  "creatorAiStatusSavedValidationFailed": "Gespeichert, Prüfung fehlgeschlagen",
+  "creatorAiStatusWaitingInput": "Wartet auf Ergänzung",
+  "creatorAiStatusUnverified": "Nicht verifiziert",
+  "creatorAiStatusCompleted": "Abgeschlossen",
+  "creatorAiNewMessagesBelow": "Neue Nachrichten · Nach unten",
+  "creatorAiSteerPlaceholder": "Ergänzung während des Laufs senden (Enter)…",
+  "creatorAiSteerSent": "Ergänzung übermittelt",
+  "creatorAiSteerRejectedClosed": "Aufgabe bereits beendet; bitte neue Nachricht senden"
 }

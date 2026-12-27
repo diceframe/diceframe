@@ -6987,5 +6987,15 @@
   "applyGameDefaults": "应用全局默认",
   "applyGameDefaultsApplied": "已应用全局默认偏好",
   "loadEarlierRounds": "加载更早回合（还有 {count} 轮）",
-  "manualRollDcRangeError": "结构化检定 DC 须为 1–100 的整数"
+  "manualRollDcRangeError": "结构化检定 DC 须为 1–100 的整数",
+  "creatorAiStatusAwaitingApproval": "等待批准",
+  "creatorAiStatusContinuing": "继续处理中",
+  "creatorAiStatusSavedValidationFailed": "已保存但检查失败",
+  "creatorAiStatusWaitingInput": "等待补充",
+  "creatorAiStatusUnverified": "未验证",
+  "creatorAiStatusCompleted": "完成",
+  "creatorAiNewMessagesBelow": "有新消息 · 回到底部",
+  "creatorAiSteerPlaceholder": "运行中补充要求（按 Enter 发送）…",
+  "creatorAiSteerSent": "已发送补充要求",
+  "creatorAiSteerRejectedClosed": "当前任务已结束，请直接发送新消息"
 }

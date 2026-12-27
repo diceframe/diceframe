@@ -6987,5 +6987,15 @@
   "applyGameDefaults": "グローバル既定を適用",
   "applyGameDefaultsApplied": "グローバル既定の設定を適用しました",
   "loadEarlierRounds": "以前のラウンドを読み込む（残り {count} 件）",
-  "manualRollDcRangeError": "構造化判定の DC は 1〜100 の整数で入力してください"
+  "manualRollDcRangeError": "構造化判定の DC は 1〜100 の整数で入力してください",
+  "creatorAiStatusAwaitingApproval": "承認待ち",
+  "creatorAiStatusContinuing": "続行中…",
+  "creatorAiStatusSavedValidationFailed": "保存済み（検証エラー）",
+  "creatorAiStatusWaitingInput": "追加入力待ち",
+  "creatorAiStatusUnverified": "未検証",
+  "creatorAiStatusCompleted": "完了",
+  "creatorAiNewMessagesBelow": "新着メッセージ · 最下部へ",
+  "creatorAiSteerPlaceholder": "実行中の補足指示を入力（Enterで送信）…",
+  "creatorAiSteerSent": "補足指示を送信しました",
+  "creatorAiSteerRejectedClosed": "現在のタスクは終了しました。新しいメッセージを送信してください"
 }

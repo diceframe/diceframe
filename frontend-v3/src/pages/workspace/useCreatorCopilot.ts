@@ -3,6 +3,7 @@ import {
   authorizeAssistantAgent,
   cancelAssistantAgent,
   getAssistantAgentSession,
+  steerAssistantAgent,
   streamAssistantAgent,
   streamAssistantAgentConfirm,
   streamAssistantAgentResume,
@@ -15,6 +16,7 @@ import {
   type AgentContextPayload,
   type AgentTaskState,
 } from '@/features/assistant/api'
+import { createEventSeqTracker, settleApprovalCard } from '@/features/assistant/agentEvents'
 import { normalizeApproval, safeAgentNavigation } from '@/features/assistant/agentNavigation'
 import type { AgentUiMessage } from '@/features/assistant/AgentMessageItem.vue'
 import { errorMessage } from '@/api/client'
@@ -109,6 +111,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
   let streamAbort: AbortController | null = null
   let actionAbort: AbortController | null = null
   let switchEpoch = 0
+  const seqTracker = createEventSeqTracker()
 
   const agentContext = computed<AgentContextPayload>(() => ({
     route: 'creator',
@@ -138,6 +141,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
       const snap = await getAssistantAgentSession(sessionId.value)
       if (epoch !== switchEpoch || projectId.value !== expectedProject) return
       if (snap.session_id) sessionId.value = snap.session_id
+      seqTracker.sync(snap.last_event_seq)
       pendingApproval.value = normalizeApproval(snap.pending)
       authorization.value = snap.authorization ?? null
       taskState.value = snap.task ?? null
@@ -156,6 +160,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     projectId,
     (nextId) => {
       const epoch = ++switchEpoch
+      seqTracker.reset()
       abortInFlight()
       statusText.value = ''
       actionError.value = ''
@@ -201,7 +206,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
         assistantMsg.sources = sources
       },
       onAgentEvent(event: string, payload: Record<string, unknown>) {
-        if (!isCurrent()) return
+        if (!isCurrent() || !seqTracker.accept(payload)) return
         if (event === 'session' && typeof payload.session_id === 'string') {
           sessionId.value = payload.session_id
           persist()
@@ -232,9 +237,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
           const error = report(approval.tool, { ...result })
           if (!result.ok && error) actionError.value = error
         }
-        if (result.pending) pendingApproval.value = normalizeApproval(result.pending)
-        else if (result.recovery_required) pendingApproval.value = { ...approval, recovery_required: true }
-        else pendingApproval.value = null
+        pendingApproval.value = settleApprovalCard(pendingApproval.value, approval, result)
       },
     }
   }
@@ -326,9 +329,14 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
       if (mode === 'resume') {
         await streamAssistantAgentResume(sid, approval.approval_id, approval.plan_digest, handlers, signal)
       } else {
-        await streamAssistantAgentConfirm(sid, approval.approval_id, approval.plan_digest, mode === 'confirm', handlers, signal)
+        await streamAssistantAgentConfirm(
+          sid, approval.approval_id, approval.plan_digest, mode === 'confirm', handlers, signal,
+          mode === 'confirm' ? { continueTask: true } : undefined,
+        )
       }
-      if (isCurrent() && mode === 'cancel') pendingApproval.value = null
+      if (isCurrent() && mode === 'cancel' && pendingApproval.value?.approval_id === approval.approval_id) {
+        pendingApproval.value = null
+      }
     } catch (err) {
       if (isCurrent()) actionError.value = errorMessage(err)
     } finally {
@@ -384,8 +392,35 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     }
   }
 
+  async function steer(text: string): Promise<{ queued: boolean; rejected_reason?: string; invalidated_approval?: boolean }> {
+    const trimmed = text.trim()
+    const sid = sessionId.value
+    if (!trimmed || !sid) return { queued: false, rejected_reason: 'task_closed' }
+    actionError.value = ''
+    try {
+      const res = await steerAssistantAgent(sid, trimmed)
+      if (res.queued) {
+        messages.value = [...messages.value, { id: makeId('u'), role: 'user', content: trimmed }]
+        if (res.invalidated_approval) {
+          pendingApproval.value = null
+          if (taskState.value) taskState.value = { ...taskState.value, status: 'waiting_input' }
+        }
+        persist()
+      }
+      return {
+        queued: Boolean(res.queued),
+        rejected_reason: res.rejected_reason,
+        invalidated_approval: Boolean(res.invalidated_approval),
+      }
+    } catch (err) {
+      actionError.value = errorMessage(err)
+      return { queued: false }
+    }
+  }
+
   function clearConversation() {
     ++switchEpoch
+    seqTracker.reset()
     authorization.value = null
     const sid = sessionId.value
     abortInFlight()
@@ -417,6 +452,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     actionError,
     agentContext,
     send,
+    steer,
     stop,
     retryLast,
     handleApproval,

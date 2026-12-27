@@ -6987,5 +6987,15 @@
   "applyGameDefaults": "Apply global defaults",
   "applyGameDefaultsApplied": "Global default preferences applied",
   "loadEarlierRounds": "Load earlier rounds ({count} more)",
-  "manualRollDcRangeError": "Structured check DC must be an integer between 1 and 100"
+  "manualRollDcRangeError": "Structured check DC must be an integer between 1 and 100",
+  "creatorAiStatusAwaitingApproval": "Awaiting approval",
+  "creatorAiStatusContinuing": "Continuing…",
+  "creatorAiStatusSavedValidationFailed": "Saved, validation failed",
+  "creatorAiStatusWaitingInput": "Waiting for input",
+  "creatorAiStatusUnverified": "Unverified",
+  "creatorAiStatusCompleted": "Completed",
+  "creatorAiNewMessagesBelow": "New messages · Jump to bottom",
+  "creatorAiSteerPlaceholder": "Send a follow-up while running (Enter)…",
+  "creatorAiSteerSent": "Follow-up queued",
+  "creatorAiSteerRejectedClosed": "Current task already closed; send a new message instead"
 }

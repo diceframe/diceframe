@@ -78,3 +78,34 @@ export function applyCreatorResult(
     onValidation?.({ revision, ok: ok && check.ok, errors: Array.isArray(check.errors) ? check.errors : [] })
   }
 }
+
+export interface CopilotStatusMeta {
+  labelKey: string
+  tone: 'accent' | 'warning' | 'danger' | 'success' | 'muted'
+}
+
+export function resolveCopilotStatusMeta(
+  status: string | undefined,
+  hasPendingApproval: boolean,
+  busy: boolean,
+): CopilotStatusMeta | null {
+  if (hasPendingApproval || status === 'approval_required') {
+    return { labelKey: 'creatorAiStatusAwaitingApproval', tone: 'accent' }
+  }
+  if (busy || status === 'running') {
+    return { labelKey: 'creatorAiStatusContinuing', tone: 'accent' }
+  }
+  if (status === 'saved_validation_failed') {
+    return { labelKey: 'creatorAiStatusSavedValidationFailed', tone: 'danger' }
+  }
+  if (status === 'waiting_input' || status === 'paused' || status === 'budget_reached') {
+    return { labelKey: 'creatorAiStatusWaitingInput', tone: 'warning' }
+  }
+  if (status === 'unverified') {
+    return { labelKey: 'creatorAiStatusUnverified', tone: 'warning' }
+  }
+  if (status === 'completed') {
+    return { labelKey: 'creatorAiStatusCompleted', tone: 'success' }
+  }
+  return null
+}
