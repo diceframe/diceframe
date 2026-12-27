@@ -30,6 +30,7 @@ from src.engine.currency import legacy_currency_spec, parse_currency_amount
 from src.engine.currency.validation import CurrencySystemError
 from src.engine.dice import d20_dc_cap
 from src.engine.dice_rules_coc import normalize_difficulty
+from src.engine.dice_rules_rt import rt_ladder
 from src.engine.economy import MAX_ECONOMY_AMOUNT
 from src.engine.game_instance import GameInstance
 from src.engine.intent.parser import (
@@ -454,11 +455,14 @@ def normalize_check_specs(
         planner_notes = list(channels.notes)
         if modifier_disabled:
             planner_notes.append("modifier_disabled_by_rule")
-        difficulty = (
-            normalize_difficulty(raw.get("difficulty"))
-            if rule is not None and rule.percentile_difficulty_levels
-            else ""
-        )
+        if rule is not None and rule.percentile_difficulty_levels:
+            difficulty = normalize_difficulty(raw.get("difficulty"))
+        elif rule is not None and rt_ladder(rule) and str(raw.get("difficulty") or "").strip():
+            # Ladder rules (RT): rungs pass through unwashed — resolution re-normalizes
+            # them (rt_difficulty_modifier). CoC's squash-to-regular stays CoC-only.
+            difficulty = str(raw.get("difficulty")).strip().casefold()
+        else:
+            difficulty = ""
         kind = "idea" if is_idea else str(raw.get("kind") or "check")
         if kind not in {"check", "save", "attack", "idea"} or (kind == "idea" and not is_idea):
             kind = "check"
@@ -902,6 +906,7 @@ async def plan_round_checks(
     economy_only = bool(rule and str(rule.dice_system).lower() == "none" and not narrative_checks)
     dice_system = str(rule.dice_system if rule else "d20").lower()
     has_world_facts = bool(project_visible_state(instance, viewer_is_gm=True).get("facts"))
+    ladder = rt_ladder(rule) if rule else {}
     active_tool = build_dice_checks_tool(
         dice_system=dice_system,
         include_overreach=overreach_guard_enabled(),
@@ -909,7 +914,8 @@ async def plan_round_checks(
         include_world_time=True,
         include_companions=bool(_companion_roster(instance)),
         include_idea_roll=bool(rule and rule.idea_roll_attribute),
-        include_difficulty_levels=bool(rule and rule.percentile_difficulty_levels),
+        include_difficulty_levels=bool(rule and (rule.percentile_difficulty_levels or ladder)),
+        difficulty_rungs=list(ladder.keys()) if ladder else None,
         include_fate=_rule_declares_fate(rule),
         include_state_mutations=not economy_only,
         economy_only=economy_only,

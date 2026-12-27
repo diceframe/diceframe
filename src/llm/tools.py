@@ -128,12 +128,16 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                             },
                             "difficulty": {
                                 "type": "string",
-                                "enum": ["regular", "hard", "extreme"],
+                                "enum": [
+                                    "regular", "hard", "extreme",
+                                    "routine", "ordinary", "challenging", "difficult", "very_hard",
+                                ],
                                 "description": (
                                     "Only when ruleset.difficulty_levels is true (percentile rules): the success "
                                     "level the task requires. regular = at or under the full value, hard = half, "
                                     "extreme = one fifth. Judge the task or the opposition, never the actor's own "
-                                    "skill; default regular."
+                                    "skill; default regular. Ladder rules use the rung values instead (the "
+                                    "server folds the template modifier into the target)."
                                 ),
                             },
                             "opponent_skill": {
@@ -548,6 +552,7 @@ def build_dice_checks_tool(
     include_companions: bool = True,
     include_idea_roll: bool = True,
     include_difficulty_levels: bool = True,
+    difficulty_rungs: list[str] | None = None,
     include_fate: bool = True,
     include_state_mutations: bool = True,
     economy_only: bool = False,
@@ -603,6 +608,19 @@ def build_dice_checks_tool(
         if not include_fate:
             check_props.pop("fate_bonus", None)
             check_props.pop("fate_dos", None)
+
+    # Model-facing vocabulary swap: ladder rules get their rungs; everything else
+    # keeps the canonical percentile trio. The superset enum is the validation
+    # union (validate_arguments enforces enums), so the narrow copy is guidance.
+    if difficulty_rungs and "difficulty" in check_props:
+        check_props["difficulty"]["enum"] = [str(rung) for rung in difficulty_rungs]
+        check_props["difficulty"]["description"] = (
+            "Only for rulesets with a difficulty ladder (see the mechanic's rt_ladder "
+            "data): the rung that fits this task — the server folds the rung's modifier "
+            "into the target. Omit for a standard (challenging) test."
+        )
+    elif "difficulty" in check_props:
+        check_props["difficulty"]["enum"] = ["regular", "hard", "extreme"]
 
     if not include_idea_roll and "kind" in check_props:
         check_props["kind"] = {
