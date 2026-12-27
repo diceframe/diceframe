@@ -2339,6 +2339,8 @@
   "file": "ファイル",
   "fileReadFailed": "ファイルの読み取りに失敗しました",
   "fillSuggestedValues": "推奨値を入力",
+  "rerollAttribute": "再ロール——悪結果でも採用",
+  "chooseClass": "クラスを選択…",
   "filterModelsPlaceholder": "Filter models…",
   "finish": "完了",
   "finishedQuests": "終了したクエスト",

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  classSkillFill,
   isNsfwCard,
   parseEquipmentList,
   parseInventoryList,
+  rerollAttributeValue,
   rollDiceFormula,
   rollLocalAbilitiesForSchema,
   suggestAttributesFromSchema,
@@ -161,5 +163,35 @@ describe('attribute roll formulas (RT "2d10+25")', () => {
     const values = rollLocalAbilitiesForSchema(specs, 24)
     const total = values.reduce((s, v) => s + v, 0)
     expect(total).toBe(24)
+  })
+
+  it('rerollAttributeValue rolls the formula within its range (keep-even-if-worse)', () => {
+    for (let i = 0; i < 40; i += 1) {
+      const v = rerollAttributeValue({ min: 25, max: 45, roll: '2d10+25' })
+      expect(v).toBeGreaterThanOrEqual(27)
+      expect(v).toBeLessThanOrEqual(45)
+    }
+  })
+
+  it('rerollAttributeValue without a formula stays within [min, max]', () => {
+    for (let i = 0; i < 40; i += 1) {
+      const v = rerollAttributeValue({ min: 3, max: 18 })
+      expect(v).toBeGreaterThanOrEqual(3)
+      expect(v).toBeLessThanOrEqual(18)
+    }
+  })
+
+  it('classSkillFill derives values from the governing characteristic', () => {
+    const out = classSkillFill(
+      ['Awareness', 'Acrobatics'],
+      { Awareness: { base: 0, formula: 'per' }, Acrobatics: { base: 5, formula: 'ag' } },
+      { per: 38, ag: 31 },
+    )
+    expect(out).toEqual([{ name: 'Awareness', value: 38 }, { name: 'Acrobatics', value: 31 }])
+  })
+
+  it('classSkillFill falls back to base when the attribute is missing', () => {
+    const out = classSkillFill(['Awareness'], { Awareness: { base: 7, formula: 'per' } }, {})
+    expect(out).toEqual([{ name: 'Awareness', value: 7 }])
   })
 })

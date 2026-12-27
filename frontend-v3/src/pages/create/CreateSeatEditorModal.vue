@@ -41,6 +41,9 @@ const toast = useToastStore()
 const editorTab = ref<'sheet' | 'builder'>('sheet')
 const ruleAttrs = ref<RuleAttrSpec[]>([])
 const ruleAttrBudget = ref<number | undefined>(undefined)
+const ruleClasses = ref<string[]>([])
+const ruleSkillPools = ref<Record<string, string[]>>({})
+const ruleSkillBaseLookup = ref<Record<string, { base?: number; formula?: string }>>({})
 const savingToLibrary = ref(false)
 const syncLibraryAfterSave = ref(false)
 
@@ -87,12 +90,20 @@ async function loadRuleSchema() {
   if (!props.activeRuleId) {
     ruleAttrs.value = []
     ruleAttrBudget.value = undefined
+    ruleClasses.value = []
+    ruleSkillPools.value = {}
+    ruleSkillBaseLookup.value = {}
     return
   }
   try {
     const schema = await charactersApi.characterSchema(props.activeRuleId, props.gameLanguage || locale.value)
     ruleAttrs.value = Array.isArray(schema.rule_attrs) ? schema.rule_attrs : []
     ruleAttrBudget.value = schema.rule_attrs_total != null ? Number(schema.rule_attrs_total) : undefined
+    const schemaRec = schema as unknown as Record<string, unknown>
+    ruleClasses.value = Array.isArray(schemaRec.rule_classes) ? (schemaRec.rule_classes as unknown[]).map(String) : []
+    const meta = (schemaRec.rule_meta && typeof schemaRec.rule_meta === 'object' ? schemaRec.rule_meta : {}) as Record<string, unknown>
+    ruleSkillPools.value = (meta.skill_pools && typeof meta.skill_pools === 'object' ? meta.skill_pools : {}) as Record<string, string[]>
+    ruleSkillBaseLookup.value = (meta.skill_base_lookup && typeof meta.skill_base_lookup === 'object' ? meta.skill_base_lookup : {}) as Record<string, { base?: number; formula?: string }>
     if (ruleAttrs.value.length && Object.keys(formDraft.value.attributes).length === 0) {
       const suggested = suggestAttributesFromSchema(ruleAttrs.value, ruleAttrBudget.value)
       const map: Record<string, number> = {}
@@ -102,6 +113,9 @@ async function loadRuleSchema() {
   } catch {
     ruleAttrs.value = []
     ruleAttrBudget.value = undefined
+    ruleClasses.value = []
+    ruleSkillPools.value = {}
+    ruleSkillBaseLookup.value = {}
   }
 }
 
@@ -349,6 +363,9 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>, _optio
           :rule-id="activeRuleId"
           :rule-attributes="ruleAttrs"
           :attribute-budget="ruleAttrBudget"
+          :rule-classes="ruleClasses"
+          :skill-pools="ruleSkillPools"
+          :skill-base-lookup="ruleSkillBaseLookup"
         />
       </template>
     </div>

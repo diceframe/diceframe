@@ -2339,6 +2339,8 @@
   "file": "Файл",
   "fileReadFailed": "Не удалось прочитать файл",
   "fillSuggestedValues": "Подставить рекомендованные значения",
+  "rerollAttribute": "Перебросить — новый результат остаётся, даже если хуже",
+  "chooseClass": "Выберите класс…",
   "filterModelsPlaceholder": "Filter models…",
   "finish": "Готово",
   "finishedQuests": "Завершённые задания",

@@ -2339,6 +2339,8 @@
   "file": "File",
   "fileReadFailed": "Failed to read file",
   "fillSuggestedValues": "Use suggested values",
+  "rerollAttribute": "Re-roll — keep the new result even if worse",
+  "chooseClass": "Choose class…",
   "filterModelsPlaceholder": "Filter models…",
   "finish": "Finish",
   "finishedQuests": "Finished Quests",

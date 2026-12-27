@@ -25,6 +25,37 @@ export function rollDiceFormula(spec: string | undefined | null): number | null 
   return total
 }
 
+/** Re-roll ONE attribute (book method: keep the new result even if worse).
+ *  Roll-formula attributes roll their formula; others roll uniformly in [min, max]. */
+export function rerollAttributeValue(spec: { min?: number; max?: number; roll?: string }): number {
+  const min = Number(spec.min ?? 1)
+  const max = Number(spec.max ?? 20)
+  const formula = rollDiceFormula(spec.roll)
+  const value = formula !== null
+    ? formula
+    : (max >= min ? Math.floor(Math.random() * (max - min + 1)) + min : min)
+  return Math.max(min, Math.min(max, value))
+}
+
+/** Fill skills from a class pool: value = governing characteristic (the base
+ *  lookup's `formula` is an attribute key, mirroring the engine's
+ *  skill_base_value_for derived path), falling back to the static base. */
+export function classSkillFill(
+  pool: string[],
+  baseLookup: Record<string, { base?: number; formula?: string } | undefined>,
+  attributes: Record<string, number>,
+): Array<{ name: string; value: number }> {
+  return pool.map(name => {
+    const entry = baseLookup?.[name]
+    let value = Number(entry?.base ?? 20)
+    if (entry?.formula) {
+      const attrVal = Number(attributes?.[entry.formula])
+      if (Number.isFinite(attrVal)) value = attrVal
+    }
+    return { name, value: Math.max(0, Math.min(99, value)) }
+  })
+}
+
 export interface EquipmentRow {
   name: string
   type: 'weapon' | 'armor' | 'item'

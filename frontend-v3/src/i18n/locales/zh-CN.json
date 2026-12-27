@@ -2339,6 +2339,8 @@
   "file": "文件",
   "fileReadFailed": "文件读取失败",
   "fillSuggestedValues": "填建议值",
+  "rerollAttribute": "重掷——新结果即使更差也保留",
+  "chooseClass": "选择职业…",
   "filterModelsPlaceholder": "搜索模型名…",
   "finish": "完成",
   "finishedQuests": "已结束任务",

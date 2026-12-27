@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronDown, ChevronUp, Info, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Dices, Info, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import PortraitPickerModal from '@/pages/characters/PortraitPickerModal.vue'
@@ -10,7 +11,7 @@ import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeAttrKey } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
-import { rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
+import { classSkillFill, rerollAttributeValue, rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
 
 export interface RuleAttrSpec {
   key: string
@@ -48,6 +49,12 @@ const props = defineProps<{
   seed?: string
   ruleAttributes?: RuleAttrSpec[]
   attributeBudget?: number
+  /** Class options from the rule schema (rule_classes) — renders a picker when present. */
+  ruleClasses?: string[]
+  /** Per-class skill pools from the rule meta (skill_pools). */
+  skillPools?: Record<string, string[]>
+  /** Skill base lookup from the rule meta ({base, formula} per skill). */
+  skillBaseLookup?: Record<string, { base?: number; formula?: string }>
 }>()
 
 const { locale, t } = useAppLocale()
@@ -81,6 +88,30 @@ function fillSuggestedAttributes() {
     next[attr.key] = mid
   }
   draft.value.attributes = next
+}
+
+const classOptions = computed(() => props.ruleClasses ?? [])
+
+function rerollAttribute(key: string) {
+  const attr = attrList.value.find(a => a.key === key)
+  if (!attr) return
+  // Book method: re-roll ONE attribute and keep the new result even if worse.
+  draft.value.attributes = { ...draft.value.attributes, [key]: rerollAttributeValue(attr) }
+}
+
+function onClassChange(value: unknown) {
+  draft.value.class = String(value ?? '')
+  fillClassSkills()
+}
+
+function fillClassSkills() {
+  const pool = props.skillPools?.[draft.value.class]
+  if (!pool || !pool.length) return
+  draft.value.skills = classSkillFill(
+    pool,
+    props.skillBaseLookup ?? {},
+    draft.value.attributes as Record<string, number>,
+  )
 }
 
 function addSkill() {
@@ -160,7 +191,16 @@ function removeSkill(idx: number) {
           </div>
           <div class="space-y-1">
             <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('classRole') }}</label>
-            <DfInput v-model="draft.class" />
+            <DfSelect
+              v-if="classOptions.length"
+              :model-value="draft.class"
+              size="xs"
+              @update:model-value="onClassChange"
+            >
+              <option value="">{{ t('chooseClass') }}</option>
+              <option v-for="cls in classOptions" :key="cls" :value="cls">{{ cls }}</option>
+            </DfSelect>
+            <DfInput v-else v-model="draft.class" />
           </div>
           <template v-if="showLevelAndMaxHp">
             <div class="space-y-1">
@@ -191,7 +231,7 @@ function removeSkill(idx: number) {
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5">
-          <div v-for="attr in attrList" :key="attr.key" class="grid grid-cols-[4.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 text-xs min-w-0">
+          <div v-for="attr in attrList" :key="attr.key" class="grid grid-cols-[4.5rem_minmax(0,1fr)_3.75rem_1.75rem] items-center gap-2 text-xs min-w-0">
             <span
               class="font-medium text-[var(--text-secondary)] truncate"
               :title="localizeAttrKey(attr.key, t, [attr as unknown as Record<string, unknown>], locale)"
@@ -212,6 +252,16 @@ function removeSkill(idx: number) {
               :model-value="draft.attributes[attr.key]"
               @update:model-value="setAttribute(attr.key, $event)"
             />
+            <DfButton
+              size="xs"
+              variant="ghost"
+              class="h-7 w-7 min-w-0 p-0"
+              :aria-label="t('rerollAttribute')"
+              :title="t('rerollAttribute')"
+              @click="rerollAttribute(attr.key)"
+            >
+              <Dices class="h-3 w-3" />
+            </DfButton>
           </div>
         </div>
       </section>

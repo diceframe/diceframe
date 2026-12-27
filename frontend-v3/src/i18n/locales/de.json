@@ -2339,6 +2339,8 @@
   "file": "Datei",
   "fileReadFailed": "Datei konnte nicht gelesen werden",
   "fillSuggestedValues": "Vorgeschlagene Werte übernehmen",
+  "rerollAttribute": "Erneut würfeln — neues Ergebnis gilt, auch wenn schlechter",
+  "chooseClass": "Klasse wählen…",
   "filterModelsPlaceholder": "Filter models…",
   "finish": "Fertigstellen",
   "finishedQuests": "Abgeschlossene Aufgaben",
