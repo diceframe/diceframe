@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import { ApiError, errorMessage } from '@/api/client'
 import type { TableSurfaceProjection } from '@/api/types'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import {
@@ -126,7 +127,7 @@ watch(
       return
     }
     const snap = readRecovery()
-    if (snap?.draft) {
+    if (snap?.recovery && snap?.draft) {
       draft.value = snap.draft
       return
     }
@@ -197,11 +198,8 @@ function removeDraftStorage(identity: ActionRecoveryIdentity) {
 function clearDraftAndRecovery() {
   draft.value = ''; selectedSkill.value = ''; clearRecovery(); removeDraftStorage(recoveryIdentity.value)
 }
-function prepareSubmission(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
-  // Clear the visible draft as soon as it is submitted so the sent text never lingers
-  // in the input while the round is processing. The submitted text stays in recovery
-  // storage so a failed submission can restore it (P0-12).
-  saveRecovery(submittedText, null)
+function prepareSubmission(submittedText: string) {
+  clearRecovery()
   if (draft.value.trim() === submittedText) draft.value = ''
 }
 function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
@@ -216,6 +214,7 @@ function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submi
 }
 function settleSubmittedFailure(submittedIdentity: ActionRecoveryIdentity, submittedText: string, record: ActionRecoveryRecord) {
   if (isSameComposerSeat(recoveryIdentity.value, submittedIdentity)) {
+    if (recoveryIdentity.value.round !== submittedIdentity.round) clearActionRecovery(submittedIdentity)
     if (!draft.value.trim()) draft.value = submittedText
     saveRecovery(submittedText, record)
   } else {
@@ -237,15 +236,13 @@ async function send() {
   if (props.combatActive) {
     if (!props.combatSubmitHandler) return
     localBusy.value = true
-    prepareSubmission(submittedIdentity, submittedText)
+    prepareSubmission(submittedText)
     try {
       const result = await props.combatSubmitHandler(val)
       if (result.ok) settleSubmittedSuccess(submittedIdentity, submittedText)
       else failSubmission(submittedIdentity, submittedText, result.code, result.message)
-    } catch {
-      // A rejecting handler is a failed submission too: restore the cleared draft
-      // instead of losing it silently.
-      failSubmission(submittedIdentity, submittedText)
+    } catch (err) {
+      failSubmission(submittedIdentity, submittedText, err instanceof ApiError ? err.code : undefined, errorMessage(err))
     } finally {
       localBusy.value = false
     }
@@ -255,13 +252,13 @@ async function send() {
   // P0-12: keep the submitted text recoverable, but clear the composer immediately.
   if (props.submitHandler) {
     localBusy.value = true
-    prepareSubmission(submittedIdentity, submittedText)
+    prepareSubmission(submittedText)
     try {
       const result = await props.submitHandler(val, selectedSkillAtSend)
       if (result.ok) settleSubmittedSuccess(submittedIdentity, submittedText)
       else failSubmission(submittedIdentity, submittedText, result.code, result.message)
-    } catch {
-      failSubmission(submittedIdentity, submittedText)
+    } catch (err) {
+      failSubmission(submittedIdentity, submittedText, err instanceof ApiError ? err.code : undefined, errorMessage(err))
     } finally {
       localBusy.value = false
     }
@@ -283,7 +280,7 @@ function focusInput() {
 
 function useCard(text: string, skillKey = '') {
   if (inputDisabled.value) return
-  if (skillKey) selectedSkill.value = skillKey
+  selectedSkill.value = skillKey
   // Quick actions prefill the composer: the latest clicked action replaces the
   // previous prefill instead of appending to it.
   draft.value = text
