@@ -1,0 +1,190 @@
+{
+  "world_id": "koronus_expanse",
+  "world_name": "The Koronus Expanse",
+  "language": "en",
+  "map_preset": "occult",
+  "description": "The Halo Stars beyond the Calixis Sector — xenos ruins, heathen worlds, and treasure beyond imagining, reached only through the treacherous Koronus Passage past Port Wander.",
+  "world_setting": "The Koronus Expanse is the name given by Imperial authorities to a dangerous, unexplored region of the Halo Stars beyond the Calixis Sector. It is accessed through the Koronus Passage — a treacherous but navigable route through the Great Warp Storms that bars passage to the Halo Stars beyond the way station of Port Wander. Untouched by the God-Emperor's Crusade many millennia ago, the Expanse is a realm of fearsome xenos, treasures beyond imagining, heathen worlds of men, and the echoes of ancient doom. Rogue Traders have braved its evils for centuries, but their efforts have barely begun to uncover its secrets: footholds cling close to the few semi-stable warp routes, resource-rich worlds are exploited, xenos ruins excavated, trade envoys meet with heathen lords, and colonies are attempted upon sheltered worlds. The gateway to the Expanse is littered with broken vessels and tales of the vanished.\n\nBeyond the partially explored regions lie deeps beset by pirates and dread xenos, and worlds known only through legend, revelation, and hearsay — dubiously attested by the Thulean data-vaults recovered from Dolorium's voids in 741.M41, or by the prophetic visions of the Seven Witches of Footfall. Ancient charts label these regions \"Here be monsters,\" where only the foolhardy or insane would venture to seek their destiny. Behind the explorers stands the Calixis Sector: a young sector of Segmentum Obscurus founded from the worlds conquered during the Angevin Crusade, ruled by Sector Governor Marius Hax from the central hive world of Scintilla. Its Drusus Marches and border marches are the launching ground for every Endeavour into the haunted, uncharted dark beyond.",
+  "starter_scene": "Your house's Warrant is real — the seal still warm from the Administratum's vaults. You stand in an observation gallery of Port Wander, the last bastion of the Emperor's rule on this side of the Koronus Expanse. Below, your dynasty's void-ship rides at the repair yards, while dubious strangers swarm her hull and toil for a few thrones apiece. Beyond the Great Warp Storms waits the Koronus Passage — a gateway littered with broken vessels and tales of the vanished. An old voidfarer's graffito covers the gallery wall: \"Lo, I see that which is beyond. I see the faces of pale moons and the fire of lost stars. I see the void un-walked and the waiting dark… the void that is my home, and to which I return with hope and fear.\" The anchors weigh at dawn. Your first Endeavour begins when the moorings cut.",
+  "suggested_difficulty": "标准",
+  "default_rule": "rogue_trader",
+  "starter_lorebook": [
+    {
+      "id": "loc_port_wander",
+      "visible_to": [
+        "*"
+      ],
+      "name": "Port Wander",
+      "type": "location",
+      "keywords": [
+        "Port Wander",
+        "station",
+        "gateway",
+        "bastion",
+        "Drusus Marches"
+      ],
+      "content": "A void station on the uttermost edge of the Drusus Marches of the Calixis Sector — rightly regarded as the last bastion of the rule of the Emperor this side of the Koronus Expanse. Founded by the Imperial Navy in 917.M40 to investigate vessels lost on the marches' fringes, it became the way station for those daring passage into the Expanse: traders, spies, merchant factors, pilgrims, missionaries, Administratum functionaries, and Mechanicus minions all feed on the riches that flow from beyond the warp storms. From a distance it resembles a small cityscape — spires and cathedral towers beneath a huge aquila — its patchwork hull grafted centuries ago with the near-intact cruiser Solstice Imperialis. Repair yards and sealed dry-dock bays line the underside; lance emplacements, torpedo launchers, and void-shield generators guard the docking piers. All who travel into the Expanse share one common experience: they pass Port Wander.",
+      "tier": "core",
+      "unreliable": false
+    },
+    {
+      "id": "loc_koronus_passage",
+      "visible_to": [
+        "*"
+      ],
+      "name": "The Koronus Passage",
+      "type": "location",
+      "keywords": [
+        "Koronus Passage",
+        "warp storms",
+        "Maw",
+        "Stations of Passage",
+        "route"
+      ],
+      "content": "The Koronus Passage is the navigable route through the Great Warp Storms that bars passage to the Halo Stars beyond — the gateway to the Koronus Expanse. It is treacherous: beguiling warp currents lead the most seasoned Navigators astray and carve apart the hulls of ships that dare their tides, and ghost-ships have been sighted drifting amongst the Void Dancer's Roil. The gateway to the Expanse is littered with broken vessels and tales of the vanished. Within the storms and beyond them lie the Stations of Passage — locations within real space where ships can safely drop from the warp while navigating the Maw. Rogue Traders religiously avoid certain Stations, and some still retain an ill reputation.",
+      "tier": "core",
+      "unreliable": false
+    },
+    {
+      "id": "item_warrant",
+      "visible_to": [
+        "*"
+      ],
+      "name": "The Warrant",
+      "type": "item",
+      "keywords": [
+        "Warrant",
+        "dynasty",
+        "authority",
+        "commission",
+        "Lord-captain"
+      ],
+      "content": "The Warrant — the sacred commission of a Rogue Trader dynasty, empowering its bearer to journey beyond the boundaries of the Imperium to trade, explore, and make war in the God-Emperor's name. To become a Rogue Trader is to join one of a very select few in the Imperium: those with the power to leave it behind. It requires a unique breed of self-confidence — the countless trillions that live amongst the Imperium's worlds have all traded under its laws, yet a Rogue Trader stands apart, master of his own fate. Whatever the bearer's origins — a dynasty of great leaders with a renowned or darkly infamous lineage, or a younger, more dynamic family — the Warrant rests upon his shoulders the success or failure of his Endeavours and, often, the fortunes of entire worlds.",
+      "tier": "core",
+      "unreliable": false
+    },
+    {
+      "id": "loc_footfall",
+      "visible_to": [
+        "*"
+      ],
+      "name": "Footfall",
+      "type": "location",
+      "keywords": [
+        "Footfall",
+        "Furibundus",
+        "settlement",
+        "intrigue",
+        "Kasballica"
+      ],
+      "content": "Footfall — once Dewain's Footfall, now simply Footfall — is a tethered network of hundreds of stone structures floating in Furibundus's voids: buttressed temples and plasma-pitted fanes whose towers jut at all angles into the void, linked by enclosed stonework tunnels, arch-bridges, and huge steel chains. At its very centre hangs a macro-statue of the God-Emperor, larger than many warships. Sections of the settlement have no gravity, and the stable-gravity generators that survive are fought over by the most powerful factions. Over the centuries Footfall has become a lair of villainy and intrigue — religious fanatics rub shoulders with assassins, spies, fugitives from Imperial justice, narco-tribesmen, and disreputable merchants; beneath the tumult lurk hereteks, cultists, and unsanctioned psykers. Here a starship or a human soul can be bartered — for a price. The Administratum, Battlefleet Calixis, the Great Houses, the Ministorum, and perhaps even the Inquisition all keep secret agents here. It is also the home of the Seven Witches.",
+      "tier": "core",
+      "unreliable": false
+    },
+    {
+      "id": "loc_winterscale_realm",
+      "visible_to": [
+        "*"
+      ],
+      "name": "Winterscale's Realm",
+      "type": "location",
+      "keywords": [
+        "Winterscale",
+        "Realm",
+        "Sebastian Winterscale",
+        "Thousand Charts",
+        "Burnscour"
+      ],
+      "content": "Winterscale's Realm is one of the most explored and exploited regions of the Koronus Expanse — a place of graves and grinning skulls, defined by the stars charted by the Rogue Trader Sebastian Winterscale in the early centuries of the 41st millennium. A handful of coveted worlds sit like islands amongst the darkness of the unknown, fat with riches: gems, precious minerals, death-world beasts, and xenos artefacts have poured into the coffers of Calixis merchant cartels and noble backers. Its farther reaches and troubled warp regions remain unmapped, and it is the most haphazardly charted region of the Expanse — Navigator clans hold wildly divergent charts, and some whisper in the obscura dens of Port Wander that all the charts are true, and that combined with the correct cipher they would reveal Winterscale's true exploits and hidden riches. Within the Realm lies Burnscour, a death world of roaring storms and lethal jungles whose beast trade feeds the fighting pits of the distant Calixis Sector.",
+      "tier": "core",
+      "unreliable": false
+    },
+    {
+      "id": "loc_calixis_sector",
+      "visible_to": [
+        "*"
+      ],
+      "name": "The Calixis Sector",
+      "type": "location",
+      "keywords": [
+        "Calixis",
+        "Scintilla",
+        "Marius Hax",
+        "Angevin Crusade",
+        "Drusus Marches"
+      ],
+      "content": "The Calixis Sector is a young sector of Segmentum Obscurus, founded from the worlds conquered during the Angevin Crusade in the early centuries of the 39th millennium. It is ruled by Sector Governor Marius Hax from his seat of power on the central hive world of Scintilla. Its realms stretch from the coreward worlds of the Markayn Marches, Josian Reach, and Hazeroth Abyss to the Malfian Sub-sector and the Drusus Marches — the border marches from which Rogue Traders and Explorators venture into the haunted, uncharted Halo Stars. Battlefleet Calixis and the Great Houses of the Imperial Nobility project Imperial power to the sector's fringes; Port Wander, Footfall, the colony Foundling Worlds, and the outposts of Winterscale's Realm are the small portions of the greater Imperium projected into the far voids.",
+      "tier": "core",
+      "unreliable": false
+    },
+    {
+      "id": "event_first_endeavour",
+      "visible_to": [
+        "*"
+      ],
+      "name": "The First Endeavour",
+      "type": "event",
+      "keywords": [
+        "Endeavour",
+        "first voyage",
+        "mission",
+        "expedition",
+        "Warrant"
+      ],
+      "content": "Every Rogue Trader's legend begins with a first Endeavour — and the Temple card of the Sybillan Emperor's Tarot signifies exactly this: the commencement of a blessed Endeavour, but also the passing out of the realm of the sanctuary of the known. The Warrant is granted, the dynasty's void-ship has been refitted in the repair yards of Port Wander, and the Koronus Passage waits beyond the Great Warp Storms. What the expedition finds — riches, ruins, heretic cults, xenos menace, or simply the void's indifference — is yours to decide. The gateway is littered with broken vessels and tales of the vanished; your Endeavour adds to them, or redeems them.",
+      "tier": "core",
+      "unreliable": false
+    },
+    {
+      "id": "npc_seven_witches",
+      "visible_to": [],
+      "name": "The Seven Witches of Footfall",
+      "type": "npc",
+      "keywords": [
+        "Seven Witches",
+        "witches",
+        "visions",
+        "prophecy",
+        "Footfall"
+      ],
+      "content": "The Seven Witches of Footfall are said to possess prophetic visions of the deep Expanse — regions known to the Imperium only through legend, revelation, and hearsay. Along with the Thulean data-vaults recovered from Dolorium's voids in 741.M41, their visions are among the few windows onto the worlds beyond the partially explored regions: stars visited by a single Rogue Trader whose tales rivals dismiss as outright lies, and anomalies labelled only \"Here be monsters\" on ancient charts. Whether the witches see truly, or merely speak what the void wishes to be heard, is a question the Expanse answers differently for every crew.",
+      "tier": "background",
+      "unreliable": true
+    },
+    {
+      "id": "loc_hermitage",
+      "visible_to": [],
+      "name": "The Hermitage",
+      "type": "location",
+      "keywords": [
+        "Hermitage",
+        "void-station",
+        "Trame Lathimon",
+        "hermits",
+        "Saint Drusus"
+      ],
+      "content": "The Hermitage is a void-station carried into the Halo Stars during the Mistaken Age by a tiny Ministorum sect that paid vast sums to the Rogue Trader Trame Lathimon. Its outer reaches have crumbled and opened to the void, but a few hermits still come to dwell there. Rogue Traders have long left ciphered messages at the Hermitage for their allies, hidden at prearranged points within the station; the richly decorated central transept — a bluestone altar, a platinum aquila, and perfectly preserved banners depicting the victories of Saint Drusus — is sometimes used as a neutral zone for clandestine trade.",
+      "tier": "background",
+      "unreliable": false
+    },
+    {
+      "id": "loc_furibundus",
+      "visible_to": [],
+      "name": "Furibundus",
+      "type": "location",
+      "keywords": [
+        "Furibundus",
+        "star",
+        "Altar-Templum-Calixis-Ext-17",
+        "plasma",
+        "Mechanicus"
+      ],
+      "content": "Furibundus is the primal stellar mass marking the far side of the Great Warp Storms and the beginning of the Koronus Expanse — huge and primal, far brighter and more energetic than any star should be. Its fires rage so fiercely that cataclysmic energies cause vast bulges of burning plasma to distend its form, writhing as though immense beasts fight within; the outer envelope constantly tears and ripples, throwing off huge flaming masses into the near voids, surrounded by shells of remnant gas expanding outward. The Imperial presence clusters in two locations: the stonework void-settlement of Footfall, orbiting at a distance safe from the lethal ribbons of solar plasma, and Altar-Templum-Calixis-Ext-17 — a planet set in a frantic orbit close to the star's roar, blasted to molten rock over and again, within whose heavily shielded fortress-temple the Tech-Priests study the secrets of this furious star.",
+      "tier": "background",
+      "unreliable": false
+    }
+  ],
+  "world_schema_version": 2,
+  "locale_schema_version": 1,
+  "default_locale": "en"
+}
