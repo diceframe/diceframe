@@ -7057,5 +7057,17 @@
   "partySplitPickRecipient": "Empfänger wählen…",
   "partySplitMsgPlaceholder": "Telegramm oder Nachricht senden…",
   "partySplitDelivered": "Zugestellt",
-  "partySplitInTransit": "Unterwegs"
+  "partySplitInTransit": "Unterwegs",
+  "puzzlePanelTitle": "Interaktive Rätsel",
+  "puzzleStatusSolved": "Gelöst",
+  "puzzleStatusLocked": "Gesperrt",
+  "puzzleAnswerPlaceholder": "Code, Reihenfolge oder Hinweis-IDs…",
+  "puzzleSubmitBtn": "Prüfen",
+  "puzzleWrongAttempt": "Falscher Versuch — Hinweise erneut prüfen.",
+  "puzzleSolvedNotice": "Rätsel gelöst und Belohnung erfasst.",
+  "personalEpilogueBtn": "Rückblick",
+  "personalEpilogueModalTitle": "Persönlicher Epilog & Rückblick",
+  "personalEpilogueStats": "{evidence} Beweisstücke · {puzzles} Rätsel gelöst",
+  "puzzleLockedNotice": "Keine Versuche mehr übrig — dieses Rätsel ist gesperrt.",
+  "puzzleErrorNotice": "Übermittlung fehlgeschlagen. Bitte erneut versuchen."
 }

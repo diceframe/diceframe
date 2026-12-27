@@ -7057,5 +7057,17 @@
   "partySplitPickRecipient": "Choose teammate to message…",
   "partySplitMsgPlaceholder": "Send telegram or remote note…",
   "partySplitDelivered": "Delivered",
-  "partySplitInTransit": "In transit"
+  "partySplitInTransit": "In transit",
+  "puzzlePanelTitle": "Interactive Puzzles",
+  "puzzleStatusSolved": "Solved",
+  "puzzleStatusLocked": "Locked",
+  "puzzleAnswerPlaceholder": "Enter code, order, or clue IDs…",
+  "puzzleSubmitBtn": "Submit",
+  "puzzleWrongAttempt": "Not quite right — check your evidence and try again.",
+  "puzzleSolvedNotice": "Puzzle solved and reward recorded.",
+  "personalEpilogueBtn": "Personal recap",
+  "personalEpilogueModalTitle": "Personal Epilogue & Session Recap",
+  "personalEpilogueStats": "{evidence} authorized items · {puzzles} puzzles solved",
+  "puzzleLockedNotice": "No attempts remaining — this puzzle is now locked.",
+  "puzzleErrorNotice": "Could not submit attempt. Please try again."
 }

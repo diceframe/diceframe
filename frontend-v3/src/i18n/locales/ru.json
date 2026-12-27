@@ -7057,5 +7057,17 @@
   "partySplitPickRecipient": "Выберите получателя…",
   "partySplitMsgPlaceholder": "Отправить телеграмму или сообщение…",
   "partySplitDelivered": "Доставлено",
-  "partySplitInTransit": "В пути"
+  "partySplitInTransit": "В пути",
+  "puzzlePanelTitle": "Интерактивные загадки",
+  "puzzleStatusSolved": "Решено",
+  "puzzleStatusLocked": "Заблокировано",
+  "puzzleAnswerPlaceholder": "Введите код, порядок или ID улик…",
+  "puzzleSubmitBtn": "Проверить",
+  "puzzleWrongAttempt": "Неверная попытка — сверьтесь с уликами.",
+  "puzzleSolvedNotice": "Загадка решена, награда записана.",
+  "personalEpilogueBtn": "Личный итог",
+  "personalEpilogueModalTitle": "Личный эпилог и обзор сессии",
+  "personalEpilogueStats": "Улик: {evidence} · Решено загадок: {puzzles}",
+  "puzzleLockedNotice": "Попытки исчерпаны — загадка заблокирована.",
+  "puzzleErrorNotice": "Не удалось отправить ответ. Повторите попытку."
 }

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { SplitSquareHorizontal, Users } from 'lucide-vue-next'
 import PartyMemberMenu from './PartyMemberMenu.vue'
+import InteractivePuzzlePanel from './InteractivePuzzlePanel.vue'
 import InvestigationEvidencePanel from './InvestigationEvidencePanel.vue'
 import PartySplitPanel from './PartySplitPanel.vue'
 import PersonalPerceptionBanner from './PersonalPerceptionBanner.vue'
@@ -197,6 +198,17 @@ const rulesetSidebarStatusPanel = computed(() => {
     :viewer-query="viewerQuery"
     :refresh-version="tableTalkVersion"
     :readonly="readonly"
+  />
+
+  <!-- Declarative Interactive Puzzles & Personal Epilogue (epilogue also reachable in finale/ended rooms) -->
+  <InteractivePuzzlePanel
+    :game-key="gameKey"
+    :players="players"
+    :active-user-id="activeUserId"
+    :viewer-query="viewerQuery"
+    :refresh-version="tableTalkVersion"
+    :readonly="readonly"
+    :show-epilogue-standalone="['preparing_finale', 'ended', 'archived'].includes(String(game.state || ''))"
   />
 
   <!-- Table Talk & Private Notes (migrated cleanly from retired PlayTableHubModal) -->
