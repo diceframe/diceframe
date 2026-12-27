@@ -1,25 +1,32 @@
-"""Regression tests for typed DF Agent rejection codes and localized error messages."""
+"""Regression tests for typed DF Agent rejection codes, batch preflight safety, and route parity."""
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
+import json
 from pathlib import Path
 
 import pytest
 
-from src.localization.messages import t
-from src.webui.routes.assistant_agent import _AGENT_ERROR_KEYS, _rejection_event
+from src.localization.messages import reset_request_language, set_request_language, t
+from src.webui.routes.assistant_agent import _AGENT_ERROR_KEYS, _json_rejection, _rejection_event
 from src.webui.services.assistant_agent import AgentDependencies, AgentRuntime
+from src.webui.services.assistant_agent_contracts import AgentTool, coded_error, obj
 from src.webui.services.assistant_agent_framework import AgentProviderUnavailable
 from src.webui.services.assistant_task_checkpoint import begin_task, enforce_creator_project_scope
 
 
-def _make_runtime(tmp_path: Path, clock_box: list[float] | None = None) -> AgentRuntime:
+def _make_runtime(
+    tmp_path: Path,
+    clock_box: list[float] | None = None,
+    tools: tuple[AgentTool, ...] = (),
+) -> AgentRuntime:
     box = clock_box if clock_box is not None else [1000.0]
     deps = AgentDependencies(
         storage_dir=tmp_path / "agent",
         llm_client=lambda: None,
         configuration_error=lambda _lang: "",
-        tools=(),
+        tools=tools,
         clock=lambda: box[0],
     )
     return AgentRuntime(deps)
@@ -54,7 +61,31 @@ def test_all_registered_agent_error_codes_resolve_distinct_messages(code: str):
     assert en["error"] != t("webui.routes.assistant_agent.agent_rejected", "en")
 
 
-def test_runtime_session_errors_carry_specific_codes(tmp_path: Path):
+def test_json_rejection_preserves_specific_codes_and_respects_request_language():
+    token = set_request_language("en")
+    try:
+        busy = coded_error(ValueError, "AGENT_SESSION_BUSY", "busy")
+        resp = _json_rejection(
+            busy, "webui.routes.assistant_agent.invalid_agent_request",
+            default_code="invalid_agent_request", default_status=400,
+        )
+        assert resp.status == 409
+        body = json.loads(resp.text)
+        assert body["error_code"] == "agent_session_busy"
+        assert body["error"] == t("webui.routes.assistant_agent.agent_session_busy", "en")
+
+        expired = coded_error(ValueError, "AGENT_SESSION_EXPIRED", "expired")
+        resp_exp = _json_rejection(
+            expired, "webui.routes.assistant_agent.invalid_agent_request",
+            default_code="invalid_agent_request", default_status=400,
+        )
+        assert resp_exp.status == 410
+        assert json.loads(resp_exp.text)["error_code"] == "agent_session_expired"
+    finally:
+        reset_request_language(token)
+
+
+def test_runtime_session_errors_separate_owner_mismatch_from_project_scope(tmp_path: Path):
     clock = [1000.0]
     rt = _make_runtime(tmp_path, clock)
 
@@ -67,10 +98,10 @@ def test_runtime_session_errors_carry_specific_codes(tmp_path: Path):
     sess = rt._session("owner-a", "", scope=("creator", "project-1"))
     sid = sess.data["session_id"]
 
-    # Wrong owner -> AGENT_SESSION_SCOPE_MISMATCH
+    # Wrong owner -> AGENT_SESSION_OWNER_MISMATCH (not scope mismatch)
     with pytest.raises(PermissionError) as owner_exc:
         rt._session("owner-b", sid)
-    assert getattr(owner_exc.value, "code", "") == "AGENT_SESSION_SCOPE_MISMATCH"
+    assert getattr(owner_exc.value, "code", "") == "AGENT_SESSION_OWNER_MISMATCH"
 
     # Cross-project scope -> AGENT_SESSION_SCOPE_MISMATCH
     with pytest.raises(PermissionError) as scope_exc:
@@ -96,6 +127,10 @@ async def test_runtime_busy_and_stale_approval_carry_specific_codes(tmp_path: Pa
             await rt.run("owner-a", [{"role": "user", "content": "hi"}], "zh-CN", {}, sid, lambda *_: asyncio.sleep(0))
         assert getattr(busy_exc.value, "code", "") == "AGENT_SESSION_BUSY"
 
+        with pytest.raises(ValueError) as rev_busy_exc:
+            await rt.review("owner-a", sid, "d" * 32, {})
+        assert getattr(rev_busy_exc.value, "code", "") == "AGENT_SESSION_BUSY"
+
     # Non-existent approval confirm -> AGENT_APPROVAL_STALE
     with pytest.raises(ValueError) as stale_exc:
         await rt.confirm("owner-a", sid, "b" * 32, "sha256:" + "0" * 64, True)
@@ -105,6 +140,39 @@ async def test_runtime_busy_and_stale_approval_carry_specific_codes(tmp_path: Pa
     with pytest.raises(ValueError) as resume_exc:
         await rt.resume("owner-a", sid, "b" * 32, "sha256:" + "0" * 64)
     assert getattr(resume_exc.value, "code", "") == "AGENT_NO_PAUSED_TASK"
+
+
+@pytest.mark.asyncio
+async def test_batch_confirm_preflight_failure_does_not_stick_session_in_executing(tmp_path: Path):
+    executed = 0
+
+    def _mutate(_args, _owner):
+        nonlocal executed
+        executed += 1
+        return {"ok": True}
+
+    tool = AgentTool(
+        name="demo_mutate",
+        label="Demo Mutate",
+        domain="creator",
+        schema=obj({}),
+        handler=_mutate,
+        mutation=True,
+    )
+    rt = _make_runtime(tmp_path, tools=(tool,))
+    sess = rt._session("owner-a", "")
+    sid = sess.data["session_id"]
+    proposal = rt._proposal_batch(sess, [(tool, {}), (tool, {})], "owner-a", "zh-CN")
+
+    # Simulate a runtime upgrade where the tool contract changed before confirm.
+    upgraded_rt = _make_runtime(tmp_path, tools=(replace(tool, version=2),))
+
+    with pytest.raises(ValueError) as stale_exc:
+        await upgraded_rt.confirm("owner-a", sid, proposal["approval_id"], proposal["plan_digest"], True)
+    assert getattr(stale_exc.value, "code", "") == "AGENT_APPROVAL_STALE"
+    assert executed == 0
+    snap = upgraded_rt.snapshot("owner-a", sid)
+    assert snap["status"] != "executing", "preflight rejection must never strand session in executing"
 
 
 def test_checkpoint_scope_and_context_errors_carry_specific_codes():

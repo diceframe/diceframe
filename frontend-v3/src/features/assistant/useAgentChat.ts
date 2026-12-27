@@ -62,6 +62,7 @@ export function useAgentChat(options: AgentChatOptions) {
   const actionBusy = ref(false)
 
   let activeQueue: ProgressiveTextQueue | null = null
+  let sessionHasAttachment = false
   const seqTracker = createEventSeqTracker()
 
   const activeThread = computed(() => threads.value.find(th => th.id === activeThreadId.value) || threads.value[0])
@@ -75,6 +76,7 @@ export function useAgentChat(options: AgentChatOptions) {
 
   function resetSessionState() {
     seqTracker.reset()
+    sessionHasAttachment = false
     authorization.value = null
     taskState.value = null
     taskPlan.value = null
@@ -236,20 +238,21 @@ export function useAgentChat(options: AgentChatOptions) {
       try {
         await runStream(th.sessionId)
       } catch (firstErr) {
+        const hasElevatedAuth = Boolean(authorization.value?.mode && authorization.value.mode !== 'suggest')
         const canRecover = Boolean(
           th.sessionId && !continuing && !ac.signal.aborted
+          && !sessionHasAttachment && !hasElevatedAuth
           && activeThread.value?.id === th.id && isRecoverableAgentSessionError(firstErr),
         )
         if (!canRecover) throw firstErr
         th.sessionId = ''
-        seqTracker.reset()
+        resetSessionState()
         queue.resetPending()
-        pendingApproval.value = null
-        authorization.value = null
-        taskState.value = null
-        taskPlan.value = null
+        statusText.value = ''
         replyMsg.content = ''
         replyMsg.tools = []
+        replyMsg.sources = []
+        replyMsg.navigateTo = undefined
         persistThreads()
         await runStream(undefined)
       }
@@ -409,6 +412,7 @@ export function useAgentChat(options: AgentChatOptions) {
       const res = await uploadAssistantAttachment(file, activeThread.value?.sessionId)
       if (typeof res.session_id === 'string' && res.session_id && activeThread.value) {
         activeThread.value.sessionId = res.session_id
+        sessionHasAttachment = true
       }
       const att = res.attachment && typeof res.attachment === 'object' ? (res.attachment as Record<string, unknown>) : null
       const refId = String(att?.id || res.attachment_id || res.id || file.name)

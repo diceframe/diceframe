@@ -34,9 +34,12 @@ startup, which also works for the Windows embedded Python that ignores
 ``PYTHONPATH``.
 
 Failure modes are explicit and fail closed: unsupported platform, read-only data
-directory, missing ``pip`` (portable package), wrong pinned version, failed
-import/API probe or failed inference all leave the previously active runtime
-untouched and record a diagnosable ``install-state.json``.
+directory, wrong pinned version, failed import/API probe or failed inference all
+leave the previously active runtime untouched and record a diagnosable
+``install-state.json``. When ``pip`` is absent (e.g. Windows portable embedded
+Python) or fails, the installer falls back to the pure-Python PEP 503/427
+wheel installer in ``src.tts.wheel_installer`` using the same staging and probe
+pipeline.
 """
 
 from __future__ import annotations
@@ -44,6 +47,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import logging
 import os
 import platform
 import re
@@ -57,6 +61,9 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Sequence
 
 from src.localization.messages import t as _t
+from src.tts.wheel_installer import detect_interpreter_arch
+
+logger = logging.getLogger("trpg")
 
 
 RUNTIME_PACKAGE = "sherpa-onnx"
@@ -248,7 +255,7 @@ def platform_support(
     """Decide whether a verified wheel exists for this interpreter/platform."""
 
     name = (platform_name or sys.platform).lower()
-    arch = (machine or platform.machine() or "").lower()
+    arch = detect_interpreter_arch(name, machine)
     version = python_version or tuple(sys.version_info[:2])  # type: ignore[assignment]
     label = f"{name}-{arch}-cp{version[0]}{version[1]}"
     if implemented_by != "cpython":
@@ -290,7 +297,7 @@ def environment_runtime_present() -> bool:
 
 
 def pip_available() -> bool:
-    """Cheap availability check used by status so bundled Pythons without pip fail closed."""
+    """Cheap check used to prefer ``pip --target`` before falling back to direct wheel install."""
     import importlib.util
 
     try:
@@ -324,6 +331,7 @@ class LocalTtsRuntimeOwner:
         environ: Mapping[str, str] | None = None,
         plan_builder: Callable[[Path, str], InstallPlan | Awaitable[InstallPlan]] | None = None,
         probe_fn: Callable[[Path | None, Path | None, float], ProbeOutcome] | None = None,
+        proxy_url: str | None = None,
         install_timeout: float = DEFAULT_INSTALL_TIMEOUT_SECONDS,
         probe_timeout: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
         inference_timeout: float = DEFAULT_INFERENCE_TIMEOUT_SECONDS,
@@ -331,6 +339,7 @@ class LocalTtsRuntimeOwner:
         self.root = Path(root).resolve()
         self.python = python or sys.executable
         self.environ: Mapping[str, str] = dict(environ if environ is not None else os.environ)
+        self.proxy_url: str | None = str(proxy_url or "").strip() or None
         self.install_timeout = float(install_timeout)
         self.probe_timeout = float(probe_timeout)
         self.inference_timeout = float(inference_timeout)
@@ -688,6 +697,7 @@ class LocalTtsRuntimeOwner:
                 installed_version = plan.version
             else:
                 installed_version = PINNED_RUNTIME_VERSION
+                deadline = time.monotonic() + max(5.0, float(effective_timeout))
                 use_pip = pip_available()
                 pip_ok = False
                 if use_pip:
@@ -698,22 +708,30 @@ class LocalTtsRuntimeOwner:
                         staging = plan.staging_dir
                         self._prepare_staging_dir(staging)
                         self._write_install_started(plan.version, support.label, [redact_secrets(p) for p in plan.command], started_at)
-                        await self._spawn_and_wait(plan, timeout=effective_timeout)
+                        await self._spawn_and_wait(plan, timeout=max(1.0, deadline - time.monotonic()))
                         installed_version = plan.version
                         pip_ok = True
                     except asyncio.CancelledError:
                         raise
-                    except LocalTtsRuntimeError:
+                    except LocalTtsRuntimeError as pip_exc:
                         # Fall back seamlessly to pure-Python direct wheel installer when pip is
-                        # unavailable, broken, or blocked on default PyPI.
+                        # unavailable, broken, or blocked on default PyPI, within the remaining timeout budget.
+                        logger.warning(
+                            "pip runtime install failed, evaluating direct-wheel fallback: %s",
+                            redact_secrets(str(pip_exc)),
+                        )
                         if staging is not None:
                             shutil.rmtree(staging, ignore_errors=True)
                             staging = None
+                        remaining = deadline - time.monotonic()
+                        if remaining < 10.0:
+                            raise
                 if not pip_ok:
+                    remaining = max(5.0, deadline - time.monotonic())
                     staging = self.root / f"{STAGING_PREFIX}{uuid.uuid4().hex[:8]}"
                     self._prepare_staging_dir(staging)
                     self._write_install_started(installed_version, support.label, ["direct-wheel"], started_at)
-                    await self._install_via_direct_wheels(staging, installed_version, timeout=effective_timeout)
+                    await self._install_via_direct_wheels(staging, installed_version, timeout=remaining)
 
             self._verify_pinned_packages(staging, installed_version)
             self._write_install_phase("probe")
@@ -824,6 +842,7 @@ class LocalTtsRuntimeOwner:
                 version=version,
                 environ=self.environ,
                 timeout=timeout,
+                proxy_url=self.proxy_url,
             )
         except asyncio.TimeoutError as exc:
             raise LocalTtsRuntimeError(
@@ -864,6 +883,12 @@ class LocalTtsRuntimeOwner:
         ]
         try:
             await asyncio.wait_for(proc.wait(), timeout=max(1.0, float(timeout)))
+        except asyncio.CancelledError:
+            await self._terminate(proc)
+            for reader in readers:
+                reader.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
+            raise
         except asyncio.TimeoutError as exc:
             await self._terminate(proc)
             await asyncio.gather(*readers, return_exceptions=True)

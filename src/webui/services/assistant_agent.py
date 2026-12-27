@@ -318,7 +318,7 @@ class AgentRuntime:
             if data.get("schema") != 1 or data.get("session_id") != session_id:
                 raise coded_error(ValueError, "AGENT_SESSION_EXPIRED", "Unsupported agent session")
             if data.get("owner") != _digest(owner):
-                raise coded_error(PermissionError, "AGENT_SESSION_SCOPE_MISMATCH", "Agent session belongs to another owner session")
+                raise coded_error(PermissionError, "AGENT_SESSION_OWNER_MISMATCH", "Agent session belongs to another owner session")
             if data.get("updated_at", 0) + self.SESSION_TTL < self.deps.clock():
                 raise coded_error(ValueError, "AGENT_SESSION_EXPIRED", "Agent session expired")
             # A process died between dispatch and recording the result. Do not
@@ -343,7 +343,7 @@ class AgentRuntime:
             self.sessions[session_id] = _Session(data)
         session = self.sessions[session_id]
         if session.data.get("owner") != _digest(owner):
-            raise coded_error(PermissionError, "AGENT_SESSION_SCOPE_MISMATCH", "Agent session belongs to another owner session")
+            raise coded_error(PermissionError, "AGENT_SESSION_OWNER_MISMATCH", "Agent session belongs to another owner session")
         if session.data["updated_at"] + self.SESSION_TTL < self.deps.clock():
             raise coded_error(ValueError, "AGENT_SESSION_EXPIRED", "Agent session expired")
         self._bind_scope(session, scope)
@@ -729,7 +729,7 @@ class AgentRuntime:
                 result = deepcopy(raw) if tool.creates_draft and isinstance(raw, dict) and "draft" in raw else safe_data(raw)
                 if tool.creates_draft and result.get("ok") and "draft" in result:
                     if len(session.data["drafts"]) >= 16:
-                        raise ValueError("Draft limit reached; start a new conversation")
+                        raise coded_error(ValueError, "AGENT_DRAFT_LIMIT_REACHED", "Draft limit reached; start a new conversation")
                     draft_id = uuid.uuid4().hex
                     session.data["drafts"][draft_id] = result
                     self._write(session)
@@ -981,12 +981,12 @@ class AgentRuntime:
 
         if isinstance(output, DeferredToolRequests):
             if not output.approvals or len(output.approvals) > 8 or output.calls:
-                raise ValueError("Agent must propose one application mutation or a valid batch")
+                raise coded_error(ValueError, "MODEL_RESPONSE_INVALID", "Agent must propose one application mutation or a valid batch")
             validated_items: list[tuple[AgentTool, dict]] = []
             for deferred in output.approvals:
                 tool = self.tools.get(deferred.tool_name)
                 if tool is None or not tool.mutation:
-                    raise ValueError("Unknown approval tool")
+                    raise coded_error(ValueError, "MODEL_RESPONSE_INVALID", "Unknown approval tool")
                 args = validate_arguments(deferred.args_as_dict(), tool.schema)
                 enforce_creator_project_scope(
                     tool.name, tool.domain, args, bound_project_id=bound_project_id,
@@ -1060,7 +1060,7 @@ class AgentRuntime:
     async def review(self, owner: str, session_id: str, draft_id: str, draft: dict) -> dict:
         session = self._session(owner, session_id)
         if session.lock.locked():
-            raise ValueError("Agent is working; wait before editing")
+            raise coded_error(ValueError, "AGENT_SESSION_BUSY", "Agent is working; wait before editing")
         async with session.lock:
             previous = session.data["drafts"].get(draft_id)
             if not previous or not self.deps.review_content:
@@ -1328,9 +1328,9 @@ class AgentRuntime:
                 return await self._execute_batch_plan(session, owner, approval_id, plan_digest, plan)
             tool = self.tools.get(plan["tool"])
             if tool is None or not tool.mutation:
-                raise ValueError("Approval tool unavailable")
+                raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Approval tool unavailable")
             if resume and not tool.resumable:
-                raise ValueError('Action does not support receipt-based resume')
+                raise coded_error(ValueError, "AGENT_NO_PAUSED_TASK", 'Action does not support receipt-based resume')
             if plan.get('contract_digest') != tool.contract_digest:
                 raise coded_error(ValueError, "AGENT_APPROVAL_STALE", 'Action contract changed; cancel and plan again')
             args = validate_arguments(plan["arguments"], tool.schema)
@@ -1369,7 +1369,7 @@ class AgentRuntime:
                 grant = session.data.get('authorization')
                 if (not grant or grant.get("remaining_steps", 0) <= 0 or grant.get('expires_at', 0) <= self.deps.clock()
                         or not permits(grant, tool, args, stored_assessment(plan))):
-                    raise PermissionError('Task authorization no longer covers this prepared command')
+                    raise coded_error(PermissionError, "AGENT_AUTHORIZATION_EXPIRED", 'Task authorization no longer covers this prepared command')
                 grant["remaining_steps"] -= 1
             execution_deadline = self.deps.clock() + self.EXECUTION_TTL
             session.data["status"] = "executing"
