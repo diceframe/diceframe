@@ -23,6 +23,7 @@ from .effect_items import (
     EffectSource,
     render_effect,
 )
+from .action_economy import reaction_gate_reason
 from .check_modes import condition_check_bonus_rolls, condition_flags
 from .primitives import (
     CombatIntentError,
@@ -180,21 +181,10 @@ class CombatReactionSpellsMixin:
         combat reaction pool, while the remaining eligibility gates stay.
         """
 
-        if int(actor.get("hp", 0) or 0) <= 0:
-            return False
-        if require_budget and int(
-            (combat.get("reactions") or {}).get(actor.get("actor_id"), 0) or 0
-        ) < 1:
-            return False
-        conditions = actor.get("conditions") or {}
-        if "dead" in conditions or "reaction_blocked" in conditions:
-            return False
-        if opportunity and "opportunity_attack_blocked" in conditions:
-            return False
-        flags = condition_flags(self.catalog.conditions, conditions)
-        if flags["incapacitated"] or flags["cannot_take_reactions"]:
-            return False
-        return True
+        return reaction_gate_reason(
+            combat, actor, self.catalog.conditions,
+            opportunity=opportunity, require_budget=require_budget,
+        ) is None
 
     def _reaction_spell_choices(
         self, combat: dict[str, Any], defender: dict[str, Any],

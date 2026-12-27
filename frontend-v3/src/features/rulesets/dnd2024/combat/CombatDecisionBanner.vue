@@ -5,6 +5,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import HeroicInspirationDecision from './HeroicInspirationDecision.vue'
+import TriggerWindowDecision from './TriggerWindowDecision.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeCombatTerm } from './combatSupport'
@@ -15,7 +16,6 @@ import type {
   RulesetHitTriggerOption,
   RulesetPendingDecision,
 } from '@/features/rulesets/contracts/playContract'
-
 const props = withDefaults(defineProps<{
   decision: RulesetPendingDecision
   actors?: RulesetCombatActor[]
@@ -26,21 +26,17 @@ const props = withDefaults(defineProps<{
   busy: false,
   sticky: false,
 })
-
 const emit = defineEmits<{
   decide: [option: string, extra?: JsonRecord]
 }>()
-
 const { t } = useAppLocale()
 const localizedTerm = (val: unknown) => localizeCombatTerm(val, t)
 const targetName = (actorId: string) => (
   props.actors.find(a => a.actor_id === actorId)?.name || actorId || t('combatNone')
 )
-
 // --- hit_reaction_spell state ---
 const reactionSpellRef = ref('')
 const reactionSlot = ref(0)
-
 const reactionSpells = computed<RulesetCombatSpell[]>(() => (
   props.decision.kind === 'hit_reaction_spell' ? props.decision.spells || [] : []
 ))
@@ -50,7 +46,6 @@ const reactionFeatures = computed<RulesetCombatReactionFeature[]>(() => (
 const reactionSpell = computed(() => (
   reactionSpells.value.find(item => item.spell_ref === reactionSpellRef.value) || reactionSpells.value[0] || null
 ))
-
 watch(reactionSpell, spell => {
   if (!spell) return
   reactionSpellRef.value = spell.spell_ref
@@ -236,10 +231,10 @@ const heading = computed(() => {
   }
   if (props.decision.kind === 'hit_trigger') return t('combatDecisionHitTriggerTitle')
   if (props.decision.kind === 'hit_reaction_spell') return t('combatDecisionHitReactionTitle')
+  if (props.decision.kind === 'trigger_window') return t('combatDecisionTriggerTitle')
   if (props.decision.kind === 'legendary_resistance') return t('combatDecisionLegendaryResistanceTitle')
   return String(props.decision.title || props.decision.prompt || `${t('rulesetTermReaction')} · ${localizedTerm(props.decision.kind)}`)
-})
-</script>
+})</script>
 
 <template>
   <section
@@ -251,6 +246,7 @@ const heading = computed(() => {
     <div class="flex items-center gap-2 text-xs font-bold text-[var(--accent-strong)]">
       <Zap v-if="decision.kind === 'hit_trigger'" class="h-4 w-4 shrink-0" />
       <ShieldAlert v-else-if="decision.kind === 'hit_reaction_spell'" class="h-4 w-4 shrink-0" />
+      <AlertTriangle v-else-if="decision.kind === 'trigger_window'" class="h-4 w-4 shrink-0" />
       <Sparkles v-else class="h-4 w-4 shrink-0" />
       <span>{{ heading }}</span>
     </div>
@@ -441,6 +437,13 @@ const heading = computed(() => {
       </div>
     </template>
 
+    <!-- Generic Trigger Window (after_damage reaction offers) -->
+    <TriggerWindowDecision
+      v-else-if="decision.kind === 'trigger_window'"
+      :decision="decision" :actors="actors" :busy="busy"
+      @decide="(option, extra) => emit('decide', option, extra)"
+    />
+
     <!-- Legendary Resistance (GAP-31) -->
     <template v-else-if="decision.kind === 'legendary_resistance'">
       <p class="text-xs text-[var(--text-secondary)]">
@@ -492,6 +495,3 @@ const heading = computed(() => {
     </template>
   </section>
 </template>
-
-<style scoped>
-</style>

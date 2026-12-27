@@ -3672,6 +3672,8 @@ validate → resolve → events → reducer
 `statblock.movement_budget` 里就是"腿更快"，因此价格与预算必须由同一种速度出资：
 `statblock.movement_mode` 从同一份 `speeds` 推出这笔预算由走还是飞付款，地形价只落在走的那一侧。
 
+`combat/action_economy.py` 抽出行动经济的成本/支付契约（现在仍读 `combat["economy"]` 与 `combat["reactions"]`，不改存档字段）；`combat/trigger_windows.py` 与 `combat/trigger_window_flow.py` 承载通用触发窗口（当前注册 `after_damage`，`kind: trigger_window`）：窗口挂起伤害事件、收集带显式成本（`CapabilityCost` 语汇，仅触发语境允许反应槽）的 offers，由同一核心处理校验、支付、公开投影与结算分发。它与 GAP-43 的主动动作框架（`FeatureCapability` / `KIND_HANDLERS`）只共享成本语汇，不共用类型、注册表或生命周期；各领域结算仍留在法术与特性模块。
+
 `combat/engine.py` 本身只保留意图入口（校验、结算、批次应用）、投影入口、遭遇预设，
 以及回合、经济与位置的小工具；它自己的三块规则面拆成同级 mixin：
 `combat/availability.py` 回答“这个 actor 现在能做什么”——意图、形态、物品激活，

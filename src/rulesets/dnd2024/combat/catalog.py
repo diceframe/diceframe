@@ -130,7 +130,7 @@ def _validate_weapon_hand_properties(weapon_id: str, weapon: dict[str, Any]) -> 
 
 SPELL_MODES = frozenset({
     "spell_attack", "saving_throw", "healing", "automatic_damage", "buff", "debuff", "triggered_damage",
-    "stabilize", "reaction_defense", "temp_hp", "teleport", "dispel", "revive",
+    "stabilize", "reaction_defense", "damage_reaction", "temp_hp", "teleport", "dispel", "revive",
     # 区域遮蔽：法术自己不定目标伤害，只在场上落一个区域事实。
     "obscuring_zone",
     # 区域生效：落一个区域事实，并在回合边界对区域内的人结算（S0-GEO1 步 2）。
@@ -469,7 +469,7 @@ class Dnd2024CombatCatalog:
             # 实际什么也不做。持续效应现在归 `condition_effects` 的 `tick`。
             # `trigger` 与 `damage` 的存在性已由 `SPELL_MODE_SHAPES` 的
             # `required` 表达；这里只剩"必须是命中触发"这个值域。
-            if shape.window is Window.ON_HIT and effect.get("trigger") != "melee_hit":
+            if (shape.window is Window.ON_HIT and effect.get("trigger") != "melee_hit") or (shape.window is Window.AFTER_DAMAGE and effect.get("trigger") != "after_damage"):
                 raise CombatCatalogError(f"combat spell trigger is invalid: {spell_id}")
             # S0-SP5：攻击法术未命中时受初始伤害的一半（Acid Arrow 的
             # "On a miss … half as much of the initial damage only"）。

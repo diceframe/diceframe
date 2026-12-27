@@ -191,16 +191,19 @@ def _enemy_save_action(engine, instance, *, rolls: list[int]) -> list[dict]:
 def _species_reaction_decisions(instance) -> list[dict]:
     return [
         row for row in ruleset_runtime.state(instance)["combat"]["pending_decisions"]
-        if row.get("kind") == "species_damage_reaction"
+        if row.get("kind") == "trigger_window"
     ]
 
 
 def _resolve_species_reaction(
     engine, instance, decision: dict, option: str, *, rolls=(),
 ) -> list[dict]:
+    extra = {}
+    if option == "use":
+        extra["offer_id"] = decision["offers"][0]["offer_id"]
     resolved = engine.resolve_intent(instance, _intent(
         instance, type="decision.resolve",
-        decision_id=decision["decision_id"], option=option,
+        decision_id=decision["decision_id"], option=option, **extra,
     ), SequenceRng(list(rolls)))
     return _apply(engine, instance, resolved)
 
@@ -233,11 +236,20 @@ def test_stone_endurance_reaction_is_offered_for_saving_throw_damage() -> None:
         if row["type"] == "dnd2024.decision.pending"
     ]
     assert len(pending_events) == 1
-    assert pending_events[0]["kind"] == "species_damage_reaction"
+    assert pending_events[0]["kind"] == "trigger_window"
+    assert pending_events[0]["trigger"] == "after_damage"
     decisions = _species_reaction_decisions(instance)
     assert len(decisions) == 1
     decision = decisions[0]
-    assert decision["features"] == [{
+    assert decision["max_picks"] == 1
+    offer = decision["offers"][0]
+    assert offer["kind"] == "feature"
+    assert offer["name"] == "Stone's Endurance"
+    assert offer["cost"] == {
+        "slot": "reaction",
+        "resources": [{"id": _POOL, "amount": 1}],
+    }
+    assert offer["payload"] == {
         "feature_id": _TRIGGERS["stone"],
         "rule_id": "giant_ancestry_stone",
         "trait_id": "giant_ancestry",
@@ -252,10 +264,11 @@ def test_stone_endurance_reaction_is_offered_for_saving_throw_damage() -> None:
         "resource_id": _POOL,
         "resource_amount": 1,
         "source_kind": "species",
-    }]
-    assert decision["damage_event"]["amount"] == 8
-    assert decision["damage_event"]["damage_type"] == "fire"
-    assert decision["damage_event"]["source_actor_id"] == _ENEMY
+    }
+    damage_event = decision["trigger_payload"]["damage_event"]
+    assert damage_event["amount"] == 8
+    assert damage_event["damage_type"] == "fire"
+    assert damage_event["source_actor_id"] == _ENEMY
     assert int(_canonical(instance)["resources"]["hp"]) == before_hp
     assert _pool(instance)["current"] == 2
     assert ruleset_runtime.state(instance)["combat"]["reactions"][_PLAYER] == 1
@@ -333,7 +346,7 @@ def test_stone_endurance_reaction_is_offered_for_ongoing_tick_damage() -> None:
     _end_turn(engine, instance, _PLAYER)
     decisions = _species_reaction_decisions(instance)
     assert len(decisions) == 1
-    assert decisions[0]["features"][0]["name"] == "Stone's Endurance"
+    assert decisions[0]["offers"][0]["name"] == "Stone's Endurance"
     assert int(_canonical(instance)["resources"]["hp"]) == before_hp
 
     events = _resolve_species_reaction(
@@ -357,7 +370,7 @@ def test_storm_thunder_reacts_to_saving_throw_damage_from_a_creature() -> None:
     _enemy_save_action(engine, instance, rolls=[1, 8])
     decisions = _species_reaction_decisions(instance)
     assert len(decisions) == 1
-    choice = decisions[0]["features"][0]
+    choice = decisions[0]["offers"][0]["payload"]
     assert choice["name"] == "Storm's Thunder"
     assert choice["effect_kind"] == "retaliate_damage"
     assert choice["retaliate_dice"] == "1d8"
@@ -404,8 +417,16 @@ def test_storm_thunder_does_not_spend_or_retaliate_when_damage_drops_you() -> No
     }])
     decisions = _species_reaction_decisions(instance)
     assert len(decisions) == 1
+    refused = engine.resolve_intent(instance, _intent(
+        instance, type="decision.resolve",
+        decision_id=decisions[0]["decision_id"], option="use",
+        offer_id=decisions[0]["offers"][0]["offer_id"],
+    ), SequenceRng([5]))
+    assert refused["ok"] is False
+    assert "0 hit points" in str(refused.get("error") or "")
+    assert int(_canonical(instance)["resources"]["hp"]) == 5
     events = _resolve_species_reaction(
-        engine, instance, decisions[0], "use", rolls=[5],
+        engine, instance, decisions[0], "decline",
     )
     assert not any(
         event["type"] == "dnd2024.reaction.spent" for event in events

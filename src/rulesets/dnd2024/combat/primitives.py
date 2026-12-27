@@ -559,10 +559,16 @@ RELENTLESS_RAGE_DECISION = "relentless_rage"
 # 是否花反应减伤/反击。由 reducer 在统一伤害落点开窗，所以豁免、自动、
 # 区域、持续伤害与攻击命中走同一条决策路径。
 SPECIES_DAMAGE_REACTION_DECISION = "species_damage_reaction"
+# 通用触发窗口（第一片：after_damage）。public decision 的 kind；旧
+# ``species_damage_reaction`` 只作为存档里旧 pending decision 的解码兼容保留。
+TRIGGER_WINDOW_DECISION = "trigger_window"
+AFTER_DAMAGE_TRIGGER = "after_damage"
 # 这两个内部键写在伤害事件上：`handled` 表示攻击命中路径已经给过物种反应
-# 窗口（reducer 不再二次开窗），`resolved` 表示这一次挂起的伤害已经结算完毕。
+# 窗口（reducer 只对物种 offer 去重，法术 offer 仍开窗），`resolved` 表示
+# 这一次挂起的伤害已经结算完毕。``trigger_window_resolved`` 属于通用窗口。
 SPECIES_REACTION_HANDLED_KEY = "species_reaction_handled"
 SPECIES_REACTION_RESOLVED_KEY = "species_reaction_resolved"
+TRIGGER_WINDOW_RESOLVED_KEY = "trigger_window_resolved"
 # 命中链（damage_window / savage_attacker / hit_trigger）上的待处理反击：
 # 反击必须等这一击伤害真正提交后才执行，所以随 next_decision 一路传递。
 SPECIES_RETALIATION_KEY = "deferred_species_retaliation"

@@ -88,6 +88,7 @@
 ## 战斗决策、主动声明与兼容
 
 - 决策窗口：服务端在攻击检定或伤害结算后产生 pending `check_window` / `damage_window`。战斗面板显示窗口种类、已掷骰面与检定结果或待结算伤害、剩余资源、能力骰面，并按服务端选项提供 **使用能力 / 放弃**。提交只发送 `decision.resolve`，客户端不掷骰、不扣资源；窗口仍只对 `assigned_to` 的拥有者显示。当前接线 Lucky 劣势、Cutting Words 攻击/伤害、Dark One's Own Luck，以及 `heroic_inspiration` / `halfling_luck` 的 D20 重掷窗口（覆盖武器与法术攻击检定、属性与技能检定、豁免检定含专注/重复/死亡豁免/通用豁免、先攻；仅玩家 D20 检定，伤害/治疗/充能/生命骰等非 D20 骰面与敌方骰不弹窗）；Shield、Uncanny Dodge、Counterspell 的既有反应 UI 保持不变。
+- 通用触发窗口（`trigger_window`）：`ActionEconomy` 契约适配现有战斗 `economy` / `reactions` 存储与既有扣费事件；首片只注册 `after_damage` 触发器，同一窗口汇总物种 `on_damaged_reaction` 特性与 `damage_reaction` 法术（`hellish_rebuke`，受伤后可免费施放一次或使用法术位/升环）并共享一次反应额度；托管/AI 席位自动放弃，旧 `species_damage_reaction` 决策仍可解码。`hit_by_attack` 等其余窗口尚未迁入；V3 使用通用 `TriggerWindowDecision` 面板渲染 offer、法术位/免费池选择与放弃。
 - 主动声明：攻击、法术攻击与死亡豁免可声明 Lucky 优势；`cast_spell` 可声明 Overchannel 伤害最大化；普通 Hide 走 `action` 的躲藏路径，Cunning Action 的附赠动作躲藏仍是独立 capability。声明入口只在服务端投影显示当前 actor 可用时出现，伪造或过期意图仍由服务端拒绝。
 - 资源投影：actor 的 `class_resources` 同时包含职业资源与已拥有的起源专长资源池（例如幸运点、诗人激励、黑暗强运）。界面只消费该公开投影，不读取隐藏角色数据。
 

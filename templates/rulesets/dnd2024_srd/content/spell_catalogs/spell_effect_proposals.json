@@ -32,6 +32,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -43,6 +44,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -97,6 +99,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -108,6 +111,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -122,6 +126,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -132,6 +137,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -146,6 +152,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -160,6 +167,7 @@
         "upcast_damage": "1d10"
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -170,6 +178,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -184,6 +193,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -194,6 +204,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -216,6 +227,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -227,6 +239,7 @@
         "save": "int"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -254,6 +267,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -264,6 +278,7 @@
         "save": "con"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -277,6 +292,7 @@
         "upcast_damage": "1d6"
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -287,6 +303,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -298,6 +315,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -309,6 +327,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -355,6 +374,7 @@
         "upcast_damage": "1d6"
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -367,6 +387,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -380,6 +401,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -390,6 +412,7 @@
         "save": "con"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -404,6 +427,7 @@
         "upcast_damage": "1d6"
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -414,6 +438,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -491,6 +516,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -515,6 +541,7 @@
         "upcast_damage": "1d6"
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -525,6 +552,7 @@
         "save": "con"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -536,6 +564,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -547,6 +576,7 @@
         "save": "con"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -572,6 +602,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -583,6 +614,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -593,6 +625,7 @@
         "save": "str"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -607,6 +640,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -620,20 +654,7 @@
         "upcast_damage": "1d8"
       },
       "modes": [
-        "saving_throw"
-      ]
-    },
-    "hellish_rebuke": {
-      "level": 1,
-      "resolution": "save",
-      "fields": {
-        "damage": "2d10",
-        "damage_type": "fire",
-        "save": "dex",
-        "half_on_success": true,
-        "upcast_damage": "1d10"
-      },
-      "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -692,6 +713,7 @@
         "upcast_damage": "1d10"
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -702,6 +724,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -716,6 +739,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -726,6 +750,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -737,6 +762,7 @@
         "save": "con"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -748,6 +774,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -759,6 +786,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -793,6 +821,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -803,6 +832,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -818,6 +848,7 @@
         "upcast_damage": "1d10"
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -828,6 +859,7 @@
         "save": "int"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -839,6 +871,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -883,6 +916,7 @@
         "save": "con"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -907,6 +941,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -939,6 +974,7 @@
         "save": "dex"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -950,6 +986,7 @@
         "save": "dex"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -981,6 +1018,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -992,6 +1030,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -1003,6 +1042,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -1055,6 +1095,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -1068,6 +1109,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -1078,6 +1120,7 @@
         "save": "str"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -1129,6 +1172,7 @@
         "save": "wis"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -1143,6 +1187,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -1156,6 +1201,7 @@
         "upcast_damage": "2d4"
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -1169,6 +1215,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -1179,6 +1226,7 @@
         "save": "dex"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]
@@ -1193,6 +1241,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -1246,6 +1295,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -1279,6 +1329,7 @@
         "half_on_success": true
       },
       "modes": [
+        "damage_reaction",
         "saving_throw"
       ]
     },
@@ -1329,6 +1380,7 @@
         "save": "cha"
       },
       "modes": [
+        "damage_reaction",
         "form",
         "saving_throw"
       ]

@@ -300,6 +300,25 @@ export interface RulesetHitTriggerOption {
   condition?: { code?: string; optional?: boolean }
 }
 
+export interface RulesetTriggerOfferSlot {
+  slot_level: number
+  free_cast?: boolean
+}
+
+export interface RulesetTriggerOffer {
+  offer_id: string
+  kind: string
+  source_ref?: string
+  name?: string
+  cost?: {
+    slot?: string
+    reaction?: boolean
+    resources?: Array<{ id?: string; amount?: number }>
+  }
+  slot_options?: RulesetTriggerOfferSlot[]
+  preview?: JsonRecord
+}
+
 export interface RulesetPendingDecision {
   decision_id?: string
   id?: string
@@ -337,6 +356,12 @@ export interface RulesetPendingDecision {
   damage_event?: JsonRecord
   die_sides?: number
   damage_sides?: number
+  trigger?: string
+  phase?: string
+  max_picks?: number
+  source_actor_id?: string
+  offers?: RulesetTriggerOffer[]
+  trigger_summary?: JsonRecord
   [key: string]: unknown
 }
 

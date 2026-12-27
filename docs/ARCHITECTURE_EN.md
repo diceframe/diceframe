@@ -3764,6 +3764,8 @@ cover, obscurement, and lore, then runs the query once and writes the result. No
 `cover -> actor_view -> cover` callback cycle exists, so no recursion-depth engine field
 such as the former `_cover_depth` is needed.
 
+`combat/action_economy.py` owns the shared action-economy cost and payment contract (it still adapts the existing `combat["economy"]` and `combat["reactions"]` storage without changing save fields). `combat/trigger_windows.py` and `combat/trigger_window_flow.py` own the generic trigger window (currently registering `after_damage` as `kind: trigger_window`): it holds the pending event, collects offers with explicit costs (the `CapabilityCost` vocabulary; the reaction slot is admitted only in trigger context), and routes validation, payment, public projection and settlement dispatch through one core. It shares only cost vocabulary with the GAP-43 active-action framework (`FeatureCapability` / `KIND_HANDLERS`), never its types, registries or lifecycle; domain settlement stays in the spell and feature modules.
+
 Attack add-ons register in `features/attack_declarations.py`. New intents select IDs in
 `attack_declarations`: `sacred_weapon`, `light_extra_attack`, `brutal_strike`,
 `stunning_strike`, `quivering_palm`, or `hurl_through_hell`. The registry validates IDs
