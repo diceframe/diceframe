@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from src.plugin_host.mechanics import (
     MechanicsCatalogEntry,
     MechanicsHookService,
 )
+from src.plugin_host.mechanics.catalog import MechanicsSource
 from src.plugin_host.mechanics.effects import ACTOR_TARGET_KINDS
 from src.rulesets.dnd2024.mechanics_applier import (
     apply_dnd2024_effect,
@@ -25,6 +27,7 @@ from src.rulesets.dnd2024.mechanics_applier import (
     dnd2024_target_resolver,
     resolve_dnd2024_actor,
 )
+from src.rulesets.dnd2024.mechanics_binding import Dnd2024MechanicsBinding
 from src.rulesets.dnd2024.mechanics_effects import DND2024_EFFECT_MATRIX
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -541,3 +544,74 @@ def test_damage_type_applies_enemy_resistances_immunities_and_vulnerabilities() 
         instance, _effect("deal_damage", TARGET_GOBLIN, amount=1, damage_type="acid"),
     )
     assert goblin["hp"] == 2
+
+def test_example_pack_runs_through_the_dnd2024_binding() -> None:
+    pytest.importorskip("wasmtime")
+    pack_dir = ROOT / "plugins" / "examples" / "mechanics-demo"
+    manifest = json.loads((pack_dir / "plugin.json").read_text(encoding="utf-8"))
+    catalog = MechanicsCatalog.from_sources([
+        MechanicsSource(
+            plugin_id="mechanics-demo", directory=pack_dir, manifest=manifest, enabled=True,
+        ),
+    ])
+    assert catalog.diagnostics == ()
+    service = MechanicsHookService(catalog)
+    binding = Dnd2024MechanicsBinding()
+    instance = _instance()
+
+    derived = service.derive_overlay(instance, subject_ref="player:hero-1")
+    assert derived.diagnostics == ()
+    assert derived.derived == {"module:mechanics-demo:demo-mechanics.strike_bonus": 2}
+
+    offered = service.available_actions(instance, subject_ref="player:hero-1")
+    assert offered.diagnostics == ()
+    assert [action["id"] for action in offered.actions] == [
+        "module:mechanics-demo:demo-mechanics.strike",
+    ]
+    intent = {
+        "type": "mechanics.action",
+        "action": offered.actions[0]["id"],
+        "action_id": "act-demo-binding-1",
+        "params": {"target": "npc:goblin"},
+    }
+    outcome = service.resolve_action(
+        instance,
+        intent=intent,
+        actor_ref="player:hero-1",
+        matrix=binding.matrix(),
+        target_resolver=binding.target_resolver(instance, actor_ref="player:hero-1"),
+        effect_applier=binding.effect_applier(),
+    )
+    assert outcome.replayed is False
+    assert [effect["op"] for effect in outcome.effects] == ["deal_damage"]
+    # The fixture goblin carries 2 temp HP, which absorbs the 2-point strike.
+    assert _enemy(instance)["hp"] == 7
+    assert _enemy(instance)["temp_hp"] == 0
+    assert instance.modules["mechanics"]["mechanics-demo"]["demo-mechanics"]["scopes"] == {
+        "game": {"strikes": 1},
+    }
+
+    replay = service.resolve_action(
+        instance,
+        intent=copy.deepcopy(intent),
+        actor_ref="player:hero-1",
+        matrix=binding.matrix(),
+        target_resolver=binding.target_resolver(instance, actor_ref="player:hero-1"),
+        effect_applier=binding.effect_applier(),
+    )
+    assert replay.replayed is True
+    assert _enemy(instance)["hp"] == 7
+
+    event = service.dispatch_event(
+        instance,
+        event_id="evt-demo-binding-1",
+        event_type="damage_applied",
+        payload={"target": "npc:goblin"},
+        actor_ref="player:hero-1",
+        matrix=binding.matrix(),
+        target_resolver=binding.target_resolver(instance, actor_ref="player:hero-1"),
+        effect_applier=binding.effect_applier(),
+    )
+    assert event.diagnostics == ()
+    assert len(event.outcomes) == 1
+    assert event.outcomes[0].view == {"note": "event"}

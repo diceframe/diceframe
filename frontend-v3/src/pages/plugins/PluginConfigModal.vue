@@ -18,12 +18,15 @@ import {
   buildPluginConfigPayload,
   formatStringList,
   groupSchemaFields,
+  needsSandboxEnableConfirmation,
   parseSchemaFields,
   parseStringList,
   validatePluginConfigFields,
+  withSandboxConfirmation,
   type PluginConfigModalState,
   type PluginSchemaField,
 } from './pluginConfigSchema'
+import PluginSandboxConfirmModal from './PluginSandboxConfirmModal.vue'
 
 export type { PluginConfigModalState }
 
@@ -42,6 +45,10 @@ const restarting = ref(false)
 const docsLoading = ref(false)
 const docsMarkdown = ref('')
 const docsLoadedFor = ref('')
+const sandboxConfirmOpen = ref(false)
+const pendingSandboxPayload = ref<Record<string, unknown> | null>(null)
+
+const sandboxRisk = computed(() => props.config?.riskLevel === 'sandbox')
 
 const effectiveFields = computed(() => {
   const cfg = props.config
@@ -152,21 +159,10 @@ function toggleRawMode() {
   }
 }
 
-async function save() {
-  if (!props.config || saving.value) return
+async function submitConfig(payload: Record<string, unknown>) {
+  if (!props.config) return
   saving.value = true
   try {
-    let payload: Record<string, unknown>
-    if (rawMode.value) {
-      payload = JSON.parse(rawJson.value || '{}') as Record<string, unknown>
-    } else {
-      const validationErr = validatePluginConfigFields(effectiveFields.value, localValues.value, t)
-      if (validationErr) {
-        toast.error(validationErr)
-        return
-      }
-      payload = buildPluginConfigPayload(effectiveFields.value, localValues.value)
-    }
     await pluginsApi.updateConfig(props.config.id, payload)
     toast.success(t('saved'))
     emit('saved')
@@ -176,6 +172,53 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+
+function closeSandboxConfirm() {
+  sandboxConfirmOpen.value = false
+  pendingSandboxPayload.value = null
+}
+
+async function confirmSandboxEnable() {
+  const payload = pendingSandboxPayload.value
+  if (!payload) return
+  closeSandboxConfirm()
+  await submitConfig(withSandboxConfirmation(payload))
+}
+
+async function save() {
+  if (!props.config || saving.value) return
+  let payload: Record<string, unknown>
+  try {
+    if (rawMode.value) {
+      const parsed = JSON.parse(rawJson.value || '{}')
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        toast.error(t('requestFailed'))
+        return
+      }
+      payload = parsed as Record<string, unknown>
+    } else {
+      const validationErr = validatePluginConfigFields(effectiveFields.value, localValues.value, t)
+      if (validationErr) {
+        toast.error(validationErr)
+        return
+      }
+      payload = buildPluginConfigPayload(effectiveFields.value, localValues.value)
+    }
+  } catch (err) {
+    toast.error(errorMessage(err))
+    return
+  }
+  if (needsSandboxEnableConfirmation({
+    riskLevel: props.config.riskLevel,
+    initiallyEnabled: props.config.initiallyEnabled,
+    nextEnabled: payload.enabled,
+  })) {
+    pendingSandboxPayload.value = payload
+    sandboxConfirmOpen.value = true
+    return
+  }
+  await submitConfig(payload)
 }
 
 async function restartNow() {
@@ -257,6 +300,15 @@ async function restartNow() {
           <p v-if="permissionSummary" class="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
             {{ permissionSummary }}
           </p>
+        </section>
+
+        <!-- Sandbox mechanics risk disclosure -->
+        <section v-if="sandboxRisk" data-testid="plugin-sandbox-notice" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-1.5">
+          <div class="flex items-center gap-1.5 font-semibold text-[var(--accent-strong)]">
+            <Shield class="h-3.5 w-3.5" />
+            <span>{{ t('pluginSandboxRiskTitle') }}</span>
+          </div>
+          <p class="text-[11.5px] text-[var(--text-muted)] leading-relaxed">{{ t('pluginSandboxRiskNotice') }}</p>
         </section>
 
         <div v-if="!rawMode && sections.length" class="space-y-5">
@@ -434,4 +486,11 @@ async function restartNow() {
       </div>
     </template>
   </DfModal>
+
+  <PluginSandboxConfirmModal
+    :open="sandboxConfirmOpen"
+    :busy="saving"
+    @cancel="closeSandboxConfirm"
+    @confirm="confirmSandboxEnable"
+  />
 </template>
