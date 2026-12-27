@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from typing import Any, Collection, Mapping
 
+# Pure rule-neutral host capabilities; ruleset-specific capabilities are supplied
+# dynamically by the host from its RulesetRuntimeRegistry.
 DEFAULT_SUPPORTED_CAPABILITIES: frozenset[str] = frozenset({
     "core:adventure.v2",
     "core:investigation.v1",
-    "coc7:advanced.v1",
 })
 
 
@@ -39,34 +40,74 @@ def _collect_facets(catalog: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
                 "visibility": visibility,
                 "optional": bool(raw_facet.get("optional", False)),
                 "sensitive": bool(raw_facet.get("sensitive", False)),
-                "prerequisites": [str(p).strip() for p in (raw_facet.get("prerequisite_facets") or ()) if str(p).strip()],
-                "supports_hypotheses": [str(h).strip() for h in (raw_facet.get("supports_hypotheses") or ()) if str(h).strip()],
+                "requires_action": bool(raw_facet.get("requires_action", False)),
+                "requires_check": bool(raw_facet.get("requires_check", False)),
+                "blocked_after_minute": raw_facet.get("blocked_after_minute"),
+                "prerequisites": [
+                    str(p).strip() for p in (raw_facet.get("prerequisite_facets") or ()) if str(p).strip()
+                ],
+                "supports_hypotheses": [
+                    str(h).strip() for h in (raw_facet.get("supports_hypotheses") or ()) if str(h).strip()
+                ],
                 "bypasses_required_gate": str(raw_facet.get("bypasses_required_gate") or "").strip(),
             }
     return flat
 
 
-def _transitive_prerequisites(
-    facet_key: str,
+def _is_ungated_public_node(meta: Mapping[str, Any]) -> bool:
+    """Passive public notices without checks, actions, or deadlines are not choke points."""
+    return (
+        meta.get("visibility") == "public"
+        and not meta.get("requires_action")
+        and not meta.get("requires_check")
+        and meta.get("blocked_after_minute") is None
+        and not meta.get("prerequisites")
+    )
+
+
+def _analyze_graph_linear(
     flat: Mapping[str, dict[str, Any]],
-) -> tuple[set[str], bool]:
-    """Compute all transitive prerequisites of ``facet_key`` and detect cycles."""
-    visited: set[str] = set()
-    stack: list[tuple[str, set[str]]] = [(facet_key, {facet_key})]
-    has_cycle = False
-    while stack:
-        current, path = stack.pop()
-        meta = flat.get(current)
-        if meta is None:
-            continue
-        for prereq in meta["prerequisites"]:
-            if prereq in path:
-                has_cycle = True
-                continue
-            visited.add(prereq)
-            if prereq in flat:
-                stack.append((prereq, path | {prereq}))
-    return visited, has_cycle
+) -> tuple[dict[str, set[str]], set[str]]:
+    """O(V * (V + E)) memoized DFS cycle detection & transitive prerequisite closures.
+
+    Avoids exponential blowup on diamond DAGs while accurately marking every node
+    participating in or depending on a cycle.
+    """
+    state: dict[str, int] = {}  # 0=unvisited, 1=visiting, 2=done
+    cycle_nodes: set[str] = set()
+    closures: dict[str, set[str]] = {}
+
+    def dfs(node: str, stack_order: list[str]) -> set[str]:
+        cur_state = state.get(node, 0)
+        if cur_state == 2:
+            return closures[node]
+        if cur_state == 1:
+            # Mark all nodes on the current cycle segment.
+            idx = stack_order.index(node)
+            cycle_nodes.update(stack_order[idx:])
+            return set()
+        state[node] = 1
+        stack_order.append(node)
+        closure: set[str] = set()
+        meta = flat.get(node)
+        if meta is not None:
+            for prereq in meta["prerequisites"]:
+                closure.add(prereq)
+                if prereq in flat:
+                    sub = dfs(prereq, stack_order)
+                    closure.update(sub)
+                    if prereq in cycle_nodes:
+                        cycle_nodes.add(node)
+        stack_order.pop()
+        state[node] = 2
+        closures[node] = closure
+        return closure
+
+    for key in flat:
+        if state.get(key, 0) == 0:
+            dfs(key, [])
+
+    return closures, cycle_nodes
 
 
 def validate_investigation_package(
@@ -117,9 +158,10 @@ def validate_investigation_package(
         str(h).strip() for h in (inv_block.get("required_hypotheses") or ()) if str(h).strip()
     ]
 
+    prereq_closures, cycle_nodes = _analyze_graph_linear(flat)
+
     # 2) Missing prerequisite refs, cycles, bypass violations, and leak warnings.
-    unreachable_facets: set[str] = set()
-    prereq_closures: dict[str, set[str]] = {}
+    unreachable_facets: set[str] = set(cycle_nodes)
     for key, meta in flat.items():
         path = f"investigation.catalog.{meta['item_id']}.facets.{meta['facet_id']}"
         missing_refs = [p for p in meta["prerequisites"] if p not in flat]
@@ -146,9 +188,7 @@ def validate_investigation_package(
                 })
             unreachable_facets.add(key)
 
-        closure, has_cycle = _transitive_prerequisites(key, flat)
-        prereq_closures[key] = closure
-        if has_cycle:
+        if key in cycle_nodes:
             errors.append({
                 "code": "PREREQUISITE_CYCLE",
                 "severity": "error",
@@ -157,8 +197,7 @@ def validate_investigation_package(
                 "facet_id": meta["facet_id"],
                 "message": f"Facet {key!r} is part of a prerequisite cycle and cannot be reached.",
             })
-            unreachable_facets.add(key)
-        if any(p not in flat for p in closure):
+        if any(p not in flat for p in prereq_closures.get(key, set())):
             unreachable_facets.add(key)
 
         if meta["bypasses_required_gate"]:
@@ -207,8 +246,13 @@ def validate_investigation_package(
                 "message": f"Required hypothesis {hyp_id!r} depends on a single evidence source {supporters[0]!r}.",
             })
             continue
-        # Multiple supporters exist: check if ALL of them share a common prerequisite gate (bottleneck).
-        shared_gates = set.intersection(*(prereq_closures.get(s, set()) for s in supporters))
+        # Include each supporter itself so chained dependencies (A -> B both supporting H)
+        # correctly detect A as a single shared bottleneck, while ignoring ungated public notices.
+        shared_gates = {
+            gate
+            for gate in set.intersection(*(prereq_closures.get(s, set()) | {s} for s in supporters))
+            if gate in flat and not _is_ungated_public_node(flat[gate])
+        }
         if shared_gates:
             sorted_gates = sorted(shared_gates)
             warnings.append({

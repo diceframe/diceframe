@@ -1,4 +1,5 @@
 import { api } from '../client'
+import type { PlayViewerQuery } from './games'
 
 export interface InvestigationFacetView {
   grant_id: string
@@ -9,6 +10,7 @@ export interface InvestigationFacetView {
   source_round: number
   acquisition_mode: string
   delivered_by_uid: string
+  holders?: string[]
 }
 
 export interface InvestigationPrivateNote {
@@ -80,29 +82,43 @@ export interface InvestigationShareCommitResult {
   reason?: string
 }
 
+function withViewer(path: string, viewer?: PlayViewerQuery): string {
+  if (!viewer) return path
+  const sp = new URLSearchParams()
+  if (viewer.user) sp.set('user', viewer.user)
+  if (viewer.share) sp.set('share', viewer.share)
+  if (viewer.delegate) sp.set('delegate', '1')
+  const qs = sp.toString()
+  return qs ? `${path}${path.includes('?') ? '&' : '?'}${qs}` : path
+}
+
 export const investigationApi = {
-  get: (gameKey: string) =>
+  get: (gameKey: string, viewer?: PlayViewerQuery) =>
     api<{
       ok: boolean
       investigation: InvestigationProjection
       share_recipients: InvestigationShareRecipient[]
-    }>(`/games/${encodeURIComponent(gameKey)}/investigation`),
+    }>(withViewer(`/games/${encodeURIComponent(gameKey)}/investigation`, viewer)),
 
-  addNote: (gameKey: string, itemId: string, text: string) =>
+  addNote: (gameKey: string, itemId: string, text: string, viewer?: PlayViewerQuery) =>
     api<{ ok: boolean; note: InvestigationPrivateNote }>(
-      `/games/${encodeURIComponent(gameKey)}/investigation/notes`,
+      withViewer(`/games/${encodeURIComponent(gameKey)}/investigation/notes`, viewer),
       { method: 'POST', body: JSON.stringify({ item_id: itemId, text }) },
     ),
 
-  addHypothesis: (gameKey: string, text: string, supportingItemIds: string[] = []) =>
+  addHypothesis: (gameKey: string, text: string, supportingItemIds: string[] = [], viewer?: PlayViewerQuery) =>
     api<{ ok: boolean; hypothesis: InvestigationHypothesis }>(
-      `/games/${encodeURIComponent(gameKey)}/investigation/hypotheses`,
+      withViewer(`/games/${encodeURIComponent(gameKey)}/investigation/hypotheses`, viewer),
       { method: 'POST', body: JSON.stringify({ text, supporting_item_ids: supportingItemIds }) },
     ),
 
-  previewShare: (gameKey: string, payload: { recipient_uid: string; item_id: string; facet_ids: string[] }) =>
+  previewShare: (
+    gameKey: string,
+    payload: { recipient_uid: string; item_id: string; facet_ids: string[] },
+    viewer?: PlayViewerQuery,
+  ) =>
     api<InvestigationSharePreview>(
-      `/games/${encodeURIComponent(gameKey)}/investigation/share/preview`,
+      withViewer(`/games/${encodeURIComponent(gameKey)}/investigation/share/preview`, viewer),
       { method: 'POST', body: JSON.stringify(payload) },
     ),
 
@@ -115,9 +131,10 @@ export const investigationApi = {
       facet_ids: string[]
       delivery_id?: string
     },
+    viewer?: PlayViewerQuery,
   ) =>
     api<InvestigationShareCommitResult>(
-      `/games/${encodeURIComponent(gameKey)}/investigation/share`,
+      withViewer(`/games/${encodeURIComponent(gameKey)}/investigation/share`, viewer),
       { method: 'POST', body: JSON.stringify(payload) },
     ),
 }

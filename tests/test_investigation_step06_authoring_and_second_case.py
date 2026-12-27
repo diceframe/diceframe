@@ -193,8 +193,11 @@ async def test_step06_r16_second_original_case_polar_station_1983_runs_with_zero
         },
     }
 
-    # 1) Authoring validator passes with zero errors and zero bottleneck warnings!
-    validation = validate_investigation_package(polar_package)
+    # 1) Authoring validator passes when host supplies registered runtime capabilities.
+    validation = validate_investigation_package(
+        polar_package,
+        supported_capabilities={"core:adventure.v2", "core:investigation.v1", "coc7:advanced.v1"},
+    )
     assert validation["ok"] is True
     assert validation["errors"] == []
     assert validation["warnings"] == []

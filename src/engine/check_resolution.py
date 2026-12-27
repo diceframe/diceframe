@@ -14,7 +14,6 @@ import json
 from typing import Any, Mapping
 
 from src.engine import check_verdict
-from src.engine.modules import checks, progression_state
 
 RESOLUTION_SCHEMA_VERSION = 1
 _OPEN_PUSH_STATUSES = frozenset({"pending", "requested", "offered"})
@@ -86,18 +85,21 @@ def build_check_resolution_ref(
     branch_epoch: int | None = None,
 ) -> dict[str, Any]:
     """Build a JSON-safe, locale-independent check resolution reference."""
+    from src.engine.modules.checks import branch_epoch as _branch_epoch
+    from src.engine.modules.progression_state import round_value as _round_value
+
     actor_uid = str(check.get("actor_uid") or "").strip()
     check_id = str(check.get("check_id") or "").strip()
     run_id = str(getattr(instance, "run_id", "") or "").strip()
     resolved_round = (
         int(round_number)
         if round_number is not None
-        else int(progression_state.round_value(instance))
+        else int(_round_value(instance))
     )
     resolved_epoch = (
         int(branch_epoch)
         if branch_epoch is not None
-        else int(checks.branch_epoch(instance))
+        else int(_branch_epoch(instance))
     )
     push = check.get("push") if isinstance(check.get("push"), Mapping) else {}
     push_status = str(push.get("status") or "")
@@ -167,13 +169,22 @@ def validate_resolution_for_instance(
     expected_action_id: str = "",
 ) -> tuple[bool, str]:
     """Verify a resolution reference belongs to the live run & active branch."""
-    if not isinstance(ref, Mapping) or ref.get("schema_version") != RESOLUTION_SCHEMA_VERSION:
+    from src.engine.modules.checks import branch_epoch as _branch_epoch
+
+    if (
+        not isinstance(ref, Mapping)
+        or isinstance(ref.get("schema_version"), bool)
+        or ref.get("schema_version") != RESOLUTION_SCHEMA_VERSION
+    ):
         return False, "invalid_resolution_ref"
     if not bool(ref.get("finalized")):
         return False, "check_not_finalized"
     if str(ref.get("run_id") or "") != str(getattr(instance, "run_id", "") or ""):
         return False, "run_mismatch"
-    if int(ref.get("branch_epoch", -1)) != int(checks.branch_epoch(instance)):
+    raw_epoch = ref.get("branch_epoch")
+    if isinstance(raw_epoch, bool) or not isinstance(raw_epoch, int):
+        return False, "invalid_resolution_ref"
+    if raw_epoch != int(_branch_epoch(instance)):
         return False, "branch_expired"
     if not str(ref.get("resolution_id") or "").strip() or not str(ref.get("check_id") or "").strip():
         return False, "missing_resolution_identity"

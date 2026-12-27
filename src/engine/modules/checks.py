@@ -11,7 +11,7 @@ from src.engine.game_state import GameState
 from src.engine.contracts import CheckResult
 from src.engine import module_hooks
 from src.engine.module_state import (
-    ModuleStateError, ModuleStateSpec, get_module_state, register_module_state,
+    ModuleStateError, ModuleStateSpec, get_module_state, read_module_state, register_module_state,
 )
 
 MODULE_NAME = "checks"
@@ -207,8 +207,8 @@ def public_player_roll(instance: Any, viewer_uid: str) -> dict | None:
 
 
 def branch_epoch(instance: Any) -> int:
-    """Monotonic branch counter incremented on rollback, swipe, or round abort."""
-    slot = get_module_state(instance, MODULE_NAME)
+    """Read-only monotonic branch counter incremented on rollback, swipe, or round abort."""
+    slot = read_module_state(instance, MODULE_NAME)
     raw = slot.get("branch_epoch", 0)
     return raw if type(raw) is int and raw >= 0 else 0
 

@@ -165,10 +165,12 @@ def rebind_seat_operator(
     players[new_uid] = seat
     # Keep character_id stable so character discoveries transfer cleanly.
     sheet = seat.get("character_sheet")
-    cid = str(sheet.get("character_id") or "") if isinstance(sheet, Mapping) else ""
+    if not isinstance(sheet, dict):
+        sheet = {}
+        seat["character_sheet"] = sheet
+    cid = str(sheet.get("character_id") or "").strip()
     if not cid:
-        if isinstance(sheet, dict):
-            sheet["character_id"] = old_uid
+        sheet["character_id"] = old_uid
         cid = old_uid
     return {"ok": True, "old_uid": old_uid, "new_uid": new_uid, "character_id": cid}
 

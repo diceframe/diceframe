@@ -153,13 +153,86 @@ describe('InvestigationEvidencePanel (04-UX.md UX-01 / UX-03 / UX-06)', () => {
     // Confirm send -> passes expected_recipient_character_id and shows in-place sent status.
     await wrapper.get('[data-testid="evidence-share-confirm-btn"]').trigger('click')
     await flushPromises()
-    expect(apiMock.commitShare).toHaveBeenCalledWith('ferry', {
-      recipient_uid: 'player_b',
-      expected_recipient_character_id: 'char_beta',
-      item_id: 'ticket_stub_17',
-      facet_ids: ['front'],
-    })
+    expect(apiMock.commitShare).toHaveBeenCalledWith(
+      'ferry',
+      {
+        recipient_uid: 'player_b',
+        expected_recipient_character_id: 'char_beta',
+        item_id: 'ticket_stub_17',
+        facet_ids: ['front'],
+      },
+      undefined,
+    )
     expect(wrapper.find('[data-testid="evidence-share-sent"]').exists()).toBe(true)
+  })
+
+  it('invalidates stale share preview immediately when switching recipient (P0-1)', async () => {
+    apiMock.get.mockResolvedValueOnce({
+      ok: true,
+      investigation: {
+        schema_version: 1,
+        viewer_uid: 'player_a',
+        character_id: 'char_alpha',
+        branch_epoch: 0,
+        items: [
+          {
+            item_id: 'ticket_stub_17',
+            title: 'Ticket Stub #17',
+            source_location: 'ticket_office',
+            source_round: 4,
+            visibility: 'recipient_only',
+            facets: [
+              {
+                grant_id: 'g-front',
+                facet_id: 'front',
+                version: 1,
+                label: 'Ticket Front',
+                text: 'Blue departure stamp #17.',
+                source_round: 4,
+                acquisition_mode: 'discovery',
+                delivered_by_uid: '',
+              },
+            ],
+            private_notes: [],
+          },
+        ],
+        hypotheses: [],
+      },
+      share_recipients: [
+        { uid: 'player_b', character_id: 'char_beta', character_name: 'Investigator B' },
+        { uid: 'player_c', character_id: 'char_gamma', character_name: 'Investigator C' },
+      ],
+    })
+    apiMock.previewShare.mockResolvedValueOnce({
+      ok: true,
+      item_id: 'ticket_stub_17',
+      title: 'Ticket Stub #17',
+      recipient_uid: 'player_b',
+      recipient_name: 'Investigator B',
+      copy_only: true,
+      includes_private_notes: false,
+      facets: [{ facet_id: 'front', version: 1, label: 'Ticket Front', text: 'Blue departure stamp #17.', source_grant_id: 'g-front' }],
+    })
+    const wrapper = mount(InvestigationEvidencePanel, {
+      props: { gameKey: 'ferry', activeUserId: 'player_a' },
+      global: { plugins: [createPinia()] },
+    })
+    await flushPromises()
+    await wrapper.get('[data-testid="evidence-item-ticket_stub_17"] button').trigger('click')
+    await wrapper.get('[data-testid="evidence-share-start"]').trigger('click')
+    const select = wrapper.findComponent({ name: 'DfSelect' })
+    select.vm.$emit('update:modelValue', 'player_b')
+    await flushPromises()
+    await wrapper.get('[data-testid="evidence-share-preview-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="evidence-share-preview"]').exists()).toBe(true)
+
+    // Switch recipient to C -> old preview for B must vanish immediately and send button must hide.
+    select.vm.$emit('update:modelValue', 'player_c')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="evidence-share-preview"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="evidence-share-confirm-btn"]').exists()).toBe(false)
+    expect(apiMock.commitShare).not.toHaveBeenCalled()
   })
 
   it('shows recipient view with zero hidden placeholders and handles seat-change conflict (UX-03 / UX-06)', async () => {
@@ -210,9 +283,10 @@ describe('InvestigationEvidencePanel (04-UX.md UX-01 / UX-03 / UX-06)', () => {
     expect(wrapper.find('[data-testid="evidence-facet-back"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('CANARY-B7')
 
-    // 2) Seat-change conflict on share returns explicit warning and clears stale selection.
+    // 2) Seat-change conflict on share returns explicit warning that stays visible even after refresh empties list (P1-7).
     apiMock.previewShare.mockResolvedValueOnce({
       ok: true,
+      recipient_uid: 'player_a',
       recipient_name: 'Investigator A',
       facets: [{ facet_id: 'front', version: 1, label: 'Ticket Front', text: 'Blue departure stamp #17.', source_grant_id: 'g-copy-front' }],
     })
@@ -231,5 +305,6 @@ describe('InvestigationEvidencePanel (04-UX.md UX-01 / UX-03 / UX-06)', () => {
     await wrapper.get('[data-testid="evidence-share-confirm-btn"]').trigger('click')
     await flushPromises()
     expect(apiMock.commitShare).toHaveBeenCalledOnce()
+    expect(wrapper.find('[data-testid="evidence-share-seat-changed"]').exists()).toBe(true)
   })
 })

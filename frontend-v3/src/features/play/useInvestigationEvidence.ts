@@ -1,4 +1,6 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { ApiError } from '@/api/apiError'
+import type { PlayViewerQuery } from '@/api/modules/games'
 import {
   investigationApi,
   type InvestigationItemView,
@@ -9,6 +11,7 @@ import {
 export function useInvestigationEvidence(options: {
   gameKey: Ref<string>
   activeUserId?: Ref<string | undefined>
+  viewerQuery?: Ref<PlayViewerQuery | undefined>
   refreshVersion?: Ref<number | undefined>
 }) {
   const items = ref<InvestigationItemView[]>([])
@@ -17,6 +20,7 @@ export function useInvestigationEvidence(options: {
   const selectedItemId = ref('')
   const noteDraft = ref('')
   const noteBusy = ref(false)
+  const noteError = ref(false)
 
   // Share workflow state (single-view select -> preview -> commit).
   const shareOpen = ref(false)
@@ -25,6 +29,7 @@ export function useInvestigationEvidence(options: {
   const sharePreview = ref<InvestigationSharePreview | null>(null)
   const shareBusy = ref(false)
   const shareStatus = ref<'idle' | 'sent' | 'seat_changed' | 'error'>('idle')
+  const lastSentRecipientName = ref('')
 
   let loadEpoch = 0
   let unmounted = false
@@ -33,12 +38,15 @@ export function useInvestigationEvidence(options: {
     () => items.value.find(item => item.item_id === selectedItemId.value) ?? null,
   )
 
-  function clearShareState() {
+  function clearShareState(preserveStatus = false) {
     shareOpen.value = false
     shareRecipientUid.value = ''
     shareFacetIds.value = []
     sharePreview.value = null
-    shareStatus.value = 'idle'
+    if (!preserveStatus) {
+      shareStatus.value = 'idle'
+      lastSentRecipientName.value = ''
+    }
   }
 
   function clearAll() {
@@ -46,10 +54,11 @@ export function useInvestigationEvidence(options: {
     recipients.value = []
     selectedItemId.value = ''
     noteDraft.value = ''
+    noteError.value = false
     clearShareState()
   }
 
-  async function refresh() {
+  async function refresh(preserveShareNotice = false) {
     const gk = options.gameKey.value
     if (!gk) {
       clearAll()
@@ -58,13 +67,13 @@ export function useInvestigationEvidence(options: {
     const epoch = ++loadEpoch
     loading.value = true
     try {
-      const res = await investigationApi.get(gk)
+      const res = await investigationApi.get(gk, options.viewerQuery?.value)
       if (unmounted || epoch !== loadEpoch) return
       items.value = Array.isArray(res.investigation?.items) ? res.investigation.items : []
       recipients.value = Array.isArray(res.share_recipients) ? res.share_recipients : []
       if (selectedItemId.value && !items.value.some(i => i.item_id === selectedItemId.value)) {
         selectedItemId.value = ''
-        clearShareState()
+        clearShareState(preserveShareNotice)
       }
     } catch {
       if (unmounted || epoch !== loadEpoch) return
@@ -83,6 +92,7 @@ export function useInvestigationEvidence(options: {
     }
     selectedItemId.value = itemId
     noteDraft.value = ''
+    noteError.value = false
     clearShareState()
   }
 
@@ -90,6 +100,7 @@ export function useInvestigationEvidence(options: {
     selectedItemId.value = item.item_id
     shareOpen.value = true
     shareStatus.value = 'idle'
+    lastSentRecipientName.value = ''
     sharePreview.value = null
     // Default: do NOT pre-select all seats or private notes; let player explicitly pick recipient & facets.
     shareRecipientUid.value = ''
@@ -105,62 +116,94 @@ export function useInvestigationEvidence(options: {
     shareStatus.value = 'idle'
   }
 
+  // Changing recipient MUST immediately invalidate any previous preview to prevent misdirected shares (P0-1).
+  watch(shareRecipientUid, () => {
+    sharePreview.value = null
+    if (shareStatus.value !== 'seat_changed') shareStatus.value = 'idle'
+  })
+
   async function requestSharePreview() {
     const item = selectedItem.value
     if (!item || !shareRecipientUid.value || !shareFacetIds.value.length || shareBusy.value) return
+    const epoch = loadEpoch
     shareBusy.value = true
     shareStatus.value = 'idle'
     try {
-      const preview = await investigationApi.previewShare(options.gameKey.value, {
-        recipient_uid: shareRecipientUid.value,
-        item_id: item.item_id,
-        facet_ids: shareFacetIds.value,
-      })
+      const preview = await investigationApi.previewShare(
+        options.gameKey.value,
+        {
+          recipient_uid: shareRecipientUid.value,
+          item_id: item.item_id,
+          facet_ids: shareFacetIds.value,
+        },
+        options.viewerQuery?.value,
+      )
+      if (unmounted || epoch !== loadEpoch) return
       sharePreview.value = preview.ok ? preview : null
       if (!preview.ok) shareStatus.value = 'error'
     } catch {
+      if (unmounted || epoch !== loadEpoch) return
       sharePreview.value = null
       shareStatus.value = 'error'
     } finally {
-      shareBusy.value = false
+      if (!unmounted && epoch === loadEpoch) shareBusy.value = false
     }
   }
 
   async function confirmShare() {
     const item = selectedItem.value
+    const preview = sharePreview.value
     const recipient = recipients.value.find(r => r.uid === shareRecipientUid.value)
-    if (!item || !recipient || !shareFacetIds.value.length || shareBusy.value) return
+    // Never commit without a matching preview for the currently selected recipient.
+    if (
+      !item
+      || !recipient
+      || !preview?.ok
+      || preview.recipient_uid !== recipient.uid
+      || !shareFacetIds.value.length
+      || shareBusy.value
+    ) {
+      sharePreview.value = null
+      return
+    }
+    const epoch = loadEpoch
     shareBusy.value = true
     try {
-      const res = await investigationApi.commitShare(options.gameKey.value, {
-        recipient_uid: recipient.uid,
-        expected_recipient_character_id: recipient.character_id,
-        item_id: item.item_id,
-        facet_ids: shareFacetIds.value,
-      })
+      const res = await investigationApi.commitShare(
+        options.gameKey.value,
+        {
+          recipient_uid: recipient.uid,
+          expected_recipient_character_id: recipient.character_id,
+          item_id: item.item_id,
+          facet_ids: shareFacetIds.value,
+        },
+        options.viewerQuery?.value,
+      )
+      if (unmounted || epoch !== loadEpoch) return
       if (res.ok) {
+        lastSentRecipientName.value = recipient.character_name
         shareStatus.value = 'sent'
         sharePreview.value = null
       } else if (res.reason === 'recipient_seat_changed') {
         shareStatus.value = 'seat_changed'
         shareRecipientUid.value = ''
         sharePreview.value = null
-        await refresh()
+        await refresh(true)
       } else {
         shareStatus.value = 'error'
       }
     } catch (err) {
-      const msg = String((err as Error | undefined)?.message || '')
-      if (msg.includes('recipient_seat_changed') || msg.includes('409')) {
+      if (unmounted || epoch !== loadEpoch) return
+      if (err instanceof ApiError && (err.status === 409 || err.code === 'recipient_seat_changed')) {
         shareStatus.value = 'seat_changed'
         shareRecipientUid.value = ''
         sharePreview.value = null
-        await refresh()
+        await refresh(true)
       } else {
         shareStatus.value = 'error'
       }
     } finally {
-      shareBusy.value = false
+      if (!unmounted && epoch === loadEpoch) shareBusy.value = false
     }
   }
 
@@ -168,21 +211,29 @@ export function useInvestigationEvidence(options: {
     const item = selectedItem.value
     const text = noteDraft.value.trim()
     if (!item || !text || noteBusy.value) return
+    const epoch = loadEpoch
     noteBusy.value = true
+    noteError.value = false
     try {
-      const res = await investigationApi.addNote(options.gameKey.value, item.item_id, text)
+      const res = await investigationApi.addNote(options.gameKey.value, item.item_id, text, options.viewerQuery?.value)
+      if (unmounted || epoch !== loadEpoch) return
       if (res.ok) {
         noteDraft.value = ''
         await refresh()
+      } else {
+        noteError.value = true
       }
+    } catch {
+      if (unmounted || epoch !== loadEpoch) return
+      noteError.value = true
     } finally {
-      noteBusy.value = false
+      if (!unmounted && epoch === loadEpoch) noteBusy.value = false
     }
   }
 
   // Clear stale views & pending previews whenever game or viewer seat switches (03-Architecture.md §2.1).
   watch(
-    [options.gameKey, () => options.activeUserId?.value],
+    [options.gameKey, () => options.activeUserId?.value, () => options.viewerQuery?.value?.user],
     () => {
       clearAll()
       void refresh()
@@ -210,12 +261,14 @@ export function useInvestigationEvidence(options: {
     selectedItem,
     noteDraft,
     noteBusy,
+    noteError,
     shareOpen,
     shareRecipientUid,
     shareFacetIds,
     sharePreview,
     shareBusy,
     shareStatus,
+    lastSentRecipientName,
     refresh,
     openItem,
     startShare,

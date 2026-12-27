@@ -171,6 +171,7 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
   <InvestigationEvidencePanel
     :game-key="gameKey"
     :active-user-id="activeUserId"
+    :viewer-query="viewerQuery"
     :refresh-version="tableTalkVersion"
     :readonly="readonly"
   />
