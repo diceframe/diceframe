@@ -104,6 +104,8 @@ def stage_draft(
     slot = get_module_state(instance, MODULE_NAME)
     _ensure_before_round(slot)
     did = str(draft_id or "").strip() or f"drf_{uuid.uuid4().hex[:12]}"
+    if did in slot["drafts"]:
+        raise ValueError("duplicate draft_id")
     deliveries = {
         str(uid).strip(): str(txt).strip()
         for uid, txt in (private_deliveries or {}).items()
@@ -208,6 +210,8 @@ def _on_round_commit(instance: Any, entry: dict[str, Any], _pre: Any) -> None:
         return
     slot = _require_v1(raw)
     before = slot.get("_before_round") if isinstance(slot.get("_before_round"), dict) else _slice(slot)
+    if before == _slice(slot) and before == _slice(fresh()):
+        return
     round_num = int(entry.get("round", progression_state.round_value(instance)) or 0)
     entry["pre_gm_review"] = deepcopy(before)
     slot["_round_snapshots"][str(round_num)] = deepcopy(before)

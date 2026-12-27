@@ -281,3 +281,48 @@ def test_c6_stage_c_adversarial_review_regressions():
     ])
     party_splits._on_round_rewind(inst, {}, target_round=0, source="rollback")
     assert party_splits.project_for_viewer(inst, "gm_owner", viewer_is_gm=True)["split_active"] is False
+
+
+def test_reunion_clock_delivers_once_and_advances_npc():
+    from src.engine import module_hooks
+
+    inst = _make_inst()
+    inst.world_state["clock"] = {"day": 1, "minute": 100}
+    party_splits.split_party(inst, [
+        dict(group_id="a", location="hall", member_uids=["player_a"]),
+        dict(group_id="b", location="room", member_uids=["player_b"]),
+    ], base_minute=100)
+    party_splits.send_remote_message(inst, sender_uid="player_a", recipient_uid="player_b", text="hello", delay_minutes=5)
+    party_splits.reunite_party(inst)
+    npc_schedules.register_agenda(inst, npc_id="watchman", location="gate", start_minute=101,
+                                  end_minute=110, action_label="patrol", agenda_id="watch")
+    for minute, count in [(104, 0), (105, 1), (106, 1)]:
+        inst.world_state["clock"]["minute"] = minute
+        module_hooks.run(module_hooks.ROUND_COMMIT, inst, {"round": minute}, None)
+        assert len(party_splits.project_for_viewer(inst, "player_b")["messages"]) == count
+    assert npc_schedules.project_for_gm(inst)["entity_locations"]["watchman"]["location"] == "gate"
+
+
+def test_missing_or_rewound_epoch_cannot_commit():
+    from src.engine import module_hooks
+
+    inst = _make_inst()
+    groups = [dict(group_id="a", location="hall", member_uids=["player_a"]),
+              dict(group_id="b", location="room", member_uids=["player_b"])]
+    epoch = party_splits.split_party(inst, groups)["fact_epoch"]
+    kwargs = dict(group_id="a", delta_minutes=3, committed_fact="new")
+    assert party_splits.advance_group_clock(inst, **kwargs)["ok"] is False
+    module_hooks.run(module_hooks.ROUND_REWIND_RESTORE, inst, {}, 1, "rewind")
+    party_splits.split_party(inst, groups)
+    assert party_splits.advance_group_clock(inst, expected_fact_epoch=epoch, **kwargs)["ok"] is False
+
+
+def test_no_overwrite_after_approval():
+    import pytest
+
+    inst = _make_inst()
+    gm_review.stage_draft(inst, public_narration="original", draft_id="d")
+    assert gm_review.decide_draft(inst, draft_id="d", decision="approve")["ok"]
+    with pytest.raises(ValueError):
+        gm_review.stage_draft(inst, public_narration="replacement", draft_id="d")
+    assert gm_review.project_for_gm(inst)["drafts"][0]["public_narration"] == "original"

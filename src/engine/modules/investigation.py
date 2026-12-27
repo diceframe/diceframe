@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
 from src.engine import module_hooks
+from src.engine.world.contracts import clock_minutes
 from src.engine.module_state import (
     ModuleStateError,
     ModuleStateSpec,
@@ -115,6 +116,8 @@ def _read_world_clock_minute(instance: Any) -> int | None:
     clock = ws.get("clock")
     if not isinstance(clock, Mapping):
         return None
+    if "day" in clock:
+        return clock_minutes(clock)
     if isinstance(clock.get("total_minutes"), int) and not isinstance(clock.get("total_minutes"), bool):
         return int(clock["total_minutes"])
     hour = clock.get("hour")

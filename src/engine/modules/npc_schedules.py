@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from src.engine import module_hooks
+from src.engine.world.contracts import clock_minutes
 from src.engine.module_state import (
     ModuleStateError,
     ModuleStateSpec,
@@ -301,6 +302,13 @@ def _on_round_commit(instance: Any, entry: dict[str, Any], _pre: Any) -> None:
         return
     slot = _require_v1(raw)
     before = slot.get("_before_round") if isinstance(slot.get("_before_round"), dict) else _slice(slot)
+    if before == _slice(slot) and before == _slice(fresh()):
+        return
+    if slot["agendas"]:
+        now = clock_minutes(instance.world_state.get("clock"))
+        if now is not None:
+            advance_schedules(instance, now)
+            slot = get_module_state(instance, MODULE_NAME)
     round_num = int(entry.get("round", progression_state.round_value(instance)) or 0)
     entry["pre_npc_schedules"] = deepcopy(before)
     slot["_round_snapshots"][str(round_num)] = deepcopy(before)

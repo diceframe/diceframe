@@ -187,6 +187,8 @@ export function matchPlayerRoute(
   if (method === 'GET' && tail === '/coc7/status') return { operation: 'coc7.status', payload: body }
   if (method === 'POST' && tail === '/coc7/combined-roll') return { operation: 'coc7.combined', payload: body }
   if (method === 'POST' && tail === '/coc7/contacts') return { operation: 'coc7.contacts', payload: body }
+  if (method === 'GET' && tail === '/party-splits') return { operation: 'party.read', payload: body }
+  if (method === 'POST' && tail === '/party-splits/messages') return { operation: 'party.send', payload: body }
   if (method === 'GET' && tail === '/table-talk') return { operation: 'game.table_talk', payload: body }
   if (method === 'GET' && tail === '/speech') {
     const since = query.get('since')

@@ -53,6 +53,9 @@ async def _save(request: web.Request, inst: Any) -> None:
     api = _get_api(request)
     if hasattr(api, "save_game_instance"):
         await api.save_game_instance(inst)
+    pool = request.app.get("connection_pool")
+    if pool is not None:
+        await pool.broadcast(request.match_info["game_key"], {"type": "party_updated"})
 
 
 async def api_get_party_splits(request: web.Request) -> web.Response:
@@ -90,7 +93,10 @@ async def api_split_party(request: web.Request) -> web.Response:
         )
     groups = body.get("groups") if isinstance(body.get("groups"), list) else []
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             res = party_splits.split_party(inst, groups, base_minute=int(body.get("base_minute", 0) or 0))
     except (ValueError, TypeError, ModuleStateError):
         return web.json_response(
@@ -114,7 +120,10 @@ async def api_advance_group_clock(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             res = party_splits.advance_group_clock(
                 inst,
                 group_id=str(body.get("group_id") or ""),
@@ -147,7 +156,10 @@ async def api_reunite_party(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             res = party_splits.reunite_party(inst, location=str(body.get("location") or ""))
     except (ValueError, TypeError, ModuleStateError):
         return web.json_response(
@@ -174,7 +186,10 @@ async def api_send_remote_message(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             msg = party_splits.send_remote_message(
                 inst,
                 sender_uid=viewer.uid,
@@ -243,7 +258,10 @@ async def api_set_gm_review_mode(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             mode = gm_review.set_takeover_mode(inst, str(body.get("mode") or ""))
     except (ValueError, ModuleStateError):
         return web.json_response(
@@ -267,7 +285,10 @@ async def api_decide_gm_draft(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        async with inst._lock:
+        async with inst.serialized_write() as writable:
+            if not writable:
+                return web.json_response({"ok": False, "error_code": "game_not_writable",
+                                          "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             res = gm_review.decide_draft(
                 inst,
                 draft_id=request.match_info["draft_id"],

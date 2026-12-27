@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
 from src.engine import module_hooks
+from src.engine.world.contracts import clock_minutes
 from src.engine.module_state import (
     ModuleStateError,
     ModuleStateSpec,
@@ -129,6 +130,8 @@ def split_party(
 
     slot = get_module_state(instance, MODULE_NAME)
     _ensure_before_round(slot)
+    if players and seen_members != set(players):
+        raise ValueError("every player must have a group")
     slot["split_active"] = True
     slot["fact_epoch"] = int(slot.get("fact_epoch", 0)) + 1
     slot["groups"] = new_groups
@@ -158,7 +161,9 @@ def advance_group_clock(
         return {"ok": False, "reason": "group_not_found"}
 
     live_epoch = int(slot.get("fact_epoch", 0))
-    if expected_fact_epoch is not None and int(expected_fact_epoch) != live_epoch:
+    if expected_fact_epoch is None and str(committed_fact or "").strip():
+        return {"ok": False, "reason": "missing_fact_epoch", "live_fact_epoch": live_epoch}
+    if expected_fact_epoch is not None and (type(expected_fact_epoch) is not int or expected_fact_epoch != live_epoch):
         return {
             "ok": False,
             "reason": "stale_fact_epoch",
@@ -257,7 +262,10 @@ def send_remote_message(
     slot = get_module_state(instance, MODULE_NAME)
     _ensure_before_round(slot)
     sgrp = _group_for_member(slot, s_uid)
-    sent_minute = int(sgrp.get("clock_minute", 0)) if sgrp is not None else 0
+    now = clock_minutes(instance.world_state.get("clock"))
+    if sgrp is None and delay and now is None:
+        raise ValueError("delayed message requires a clock")
+    sent_minute = int(sgrp.get("clock_minute", 0)) if sgrp is not None else (now or 0)
     deliver_at = sent_minute + delay
 
     msg = {
@@ -332,6 +340,12 @@ def _on_round_commit(instance: Any, entry: dict[str, Any], _pre: Any) -> None:
         return
     slot = _require_v1(raw)
     before = slot.get("_before_round") if isinstance(slot.get("_before_round"), dict) else _slice(slot)
+    if before == _slice(slot) and before == _slice(fresh()):
+        return
+    if not slot["split_active"] and slot["messages"]:
+        now = clock_minutes(instance.world_state.get("clock"))
+        if now is not None:
+            _deliver_due_messages_unlocked(slot, force_minute=now)
     round_num = int(entry.get("round", progression_state.round_value(instance)) or 0)
     entry["pre_party_splits"] = deepcopy(before)
     slot["_round_snapshots"][str(round_num)] = deepcopy(before)
@@ -347,9 +361,11 @@ def _on_round_abort(instance: Any) -> bool:
     before = slot.get("_before_round")
     if isinstance(before, dict):
         slot["split_active"] = bool(before.get("split_active", False))
-        slot["fact_epoch"] = int(before.get("fact_epoch", 0))
+        if slot["fact_epoch"] != before.get("fact_epoch", 0):
+            slot["fact_epoch"] = max(slot["fact_epoch"], int(before.get("fact_epoch", 0))) + 1
         slot["groups"] = deepcopy(before.get("groups") or {})
         slot["messages"] = deepcopy(before.get("messages") or [])
+        slot["_before_round"] = _slice(slot)
         instance.modules[MODULE_NAME] = slot
         return True
     return False
@@ -363,13 +379,14 @@ def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) 
     snap = entry.get("pre_party_splits") if isinstance(entry, Mapping) and isinstance(entry.get("pre_party_splits"), Mapping) else slot.get("_round_snapshots", {}).get(str(target_round))
     if isinstance(snap, Mapping):
         slot["split_active"] = bool(snap.get("split_active", False))
-        slot["fact_epoch"] = int(snap.get("fact_epoch", 0))
+        slot["fact_epoch"] = max(slot["fact_epoch"], int(snap.get("fact_epoch", 0))) + 1
         slot["groups"] = deepcopy(snap.get("groups") or {})
         slot["messages"] = deepcopy(snap.get("messages") or [])
-        slot["_before_round"] = deepcopy(dict(snap))
+        slot["_before_round"] = _slice(slot)
     else:
         slot["split_active"] = False
-        slot["fact_epoch"] = 0
+        if slot["fact_epoch"]:
+            slot["fact_epoch"] += 1
         slot["groups"] = {}
         slot["messages"] = []
         slot["_before_round"] = _slice(slot)
