@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check, Coins, Compass, GitBranch, Sparkles, Swords, X } from 'lucide-vue-next'
+import { Check, Coins, Compass, GitBranch, Receipt, Sparkles, Swords, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { errorMessage } from '@/api/client'
 import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/api'
 import type { GameDetail, PlayerSeat } from '@/api/types'
+import { formatCurrencyAmount, type CurrencySystem } from '@/lib/currency'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { economyProposalActions, isPayerConfirmedProposal } from './playActionPermissions'
+
+export interface PendingQuoteAction {
+  payerUid: string
+  items: string[]
+  selfCheckout: boolean
+}
 
 const props = defineProps<{
   gameKey: string
@@ -15,6 +22,8 @@ const props = defineProps<{
   players: PlayerSeat[]
   actorId?: string
   isGm: boolean
+  currencySystem?: CurrencySystem | null
+  currencyFallbackLabel?: string
   adventureChoices?: {
     nodeId: string
     nodeName: string
@@ -28,6 +37,7 @@ const emit = defineEmits<{
   refresh: []
   'open-combat': []
   'open-adventure': []
+  'open-payment-quote': [quote: PendingQuoteAction]
 }>()
 
 const { t } = useAppLocale()
@@ -40,12 +50,60 @@ const gmUid = computed(() => String(rawGame.value.gm_uid || ''))
 const actorId = computed(() => String(props.actorId || ''))
 
 function paymentActions(pay: JsonRecord) {
-  return economyProposalActions(pay, actorId.value, gmUid.value)
+  return economyProposalActions(pay, actorId.value, gmUid.value, props.isGm)
 }
 
 function gmCannotConfirm(pay: JsonRecord): boolean {
   const actions = paymentActions(pay)
   return isPayerConfirmedProposal(pay) && actions.reject && !actions.approve
+}
+
+interface PendingPurchaseQuote {
+  payer_uid: string
+  target: string
+  quantity: number
+}
+
+const pendingPurchaseQuotes = computed<PendingPurchaseQuote[]>(() => {
+  const raw = rawGame.value.pending_purchase_quotes
+  if (!Array.isArray(raw)) return []
+  return (raw as JsonRecord[])
+    .filter(item => item && typeof item === 'object' && item.payer_uid && item.target)
+    .map(item => ({
+      payer_uid: String(item.payer_uid),
+      target: String(item.target),
+      quantity: Math.max(1, Math.round(Number(item.quantity || 1))),
+    }))
+    .filter(item => props.isGm || (Boolean(actorId.value) && item.payer_uid === actorId.value))
+})
+
+function quoteItemText(quote: PendingPurchaseQuote): string {
+  return quote.quantity > 1 ? `${quote.target} × ${quote.quantity}` : quote.target
+}
+
+function openQuoteModal(quote: PendingPurchaseQuote, selfCheckout: boolean) {
+  emit('open-payment-quote', {
+    payerUid: quote.payer_uid,
+    items: [quoteItemText(quote)],
+    selfCheckout,
+  })
+}
+
+function formatProposalAmount(pay: JsonRecord): string {
+  const fallback = String(pay.currency || props.currencyFallbackLabel || '')
+  return formatCurrencyAmount(Number(pay.amount || 0), props.currencySystem, fallback)
+}
+
+function proposalRewards(pay: JsonRecord): string[] {
+  if (!Array.isArray(pay.rewards)) return []
+  return pay.rewards.map(item => String(item || '').trim()).filter(Boolean)
+}
+
+function showProposalRecipient(pay: JsonRecord): boolean {
+  if (pay.kind === 'reward') return false
+  const payer = String(pay.payer_uid || pay.uid || '')
+  const recipient = String(pay.recipient_uid || '')
+  return Boolean(recipient) && recipient !== payer
 }
 
 const pendingPayments = computed<JsonRecord[]>(() => {
@@ -99,6 +157,7 @@ const directorConfidence = computed(() => {
 })
 const hasAny = computed(() =>
   pendingPayments.value.length > 0
+  || pendingPurchaseQuotes.value.length > 0
   || Boolean(props.adventureChoices?.options.length)
   || Boolean(props.directorProposal && directorKind.value),
 )
@@ -106,6 +165,44 @@ const hasAny = computed(() =>
 
 <template>
   <div v-if="hasAny" class="space-y-2.5">
+    <!-- Pending Purchase Quotes (Unpriced Intents) -->
+    <article
+      v-for="(quote, qIdx) in pendingPurchaseQuotes"
+      :key="`quote-${quote.payer_uid}-${quote.target}-${qIdx}`"
+      class="rounded-2xl border border-[var(--warning)]/45 bg-[var(--warning-soft)]/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+      data-testid="inline-purchase-quote"
+    >
+      <div class="min-w-0 flex-1 space-y-0.5">
+        <div class="flex items-center gap-1.5 font-semibold text-[var(--warning)]">
+          <Receipt class="h-3.5 w-3.5 shrink-0" />
+          <span>{{ t('paymentPendingQuoteTitle') }}</span>
+        </div>
+        <p class="text-[var(--text-primary)]">
+          {{ playerName(quote.payer_uid) }} · <strong>{{ quoteItemText(quote) }}</strong>
+        </p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <DfButton
+          v-if="isGm"
+          size="xs"
+          variant="primary"
+          data-testid="quote-gm-bill-btn"
+          @click="openQuoteModal(quote, false)"
+        >
+          {{ t('paymentQuoteCreateForPlayer') }}
+        </DfButton>
+        <DfButton
+          v-else-if="quote.payer_uid === actorId"
+          size="xs"
+          variant="outline"
+          data-testid="quote-self-checkout-btn"
+          @click="openQuoteModal(quote, true)"
+        >
+          {{ t('paymentQuoteSelfCheckout') }}
+        </DfButton>
+      </div>
+    </article>
+
     <!-- Pending Economy Proposals -->
     <article
       v-for="(pay, idx) in pendingPayments"
@@ -116,12 +213,22 @@ const hasAny = computed(() =>
       <div class="min-w-0 flex-1 space-y-0.5">
         <div class="flex items-center gap-1.5 font-semibold text-[var(--accent-strong)]">
           <Coins class="h-3.5 w-3.5 shrink-0" />
-          <span>{{ pay.kind === 'reward' ? t('economyRewardTitle') : t('paymentCreateTitle') }}</span>
+          <span>{{ pay.kind === 'reward' ? t('economyRewardTitle') : t('paymentPendingTitle') }}</span>
         </div>
         <p class="text-[var(--text-primary)]">
-          {{ playerName(pay.recipient_uid || pay.payer_uid || pay.uid) }} ·
-          <strong class="font-mono text-[var(--accent-strong)]">{{ pay.amount }} {{ pay.currency || '' }}</strong>
+          <template v-if="pay.kind === 'reward'">
+            {{ playerName(pay.recipient_uid || pay.uid) }}
+          </template>
+          <template v-else>
+            {{ playerName(pay.payer_uid || pay.uid) }}
+            <template v-if="showProposalRecipient(pay)"> → {{ playerName(pay.recipient_uid) }}</template>
+          </template>
+          ·
+          <strong class="font-mono text-[var(--accent-strong)]">{{ formatProposalAmount(pay) }}</strong>
           <span v-if="pay.reason" class="text-[var(--text-secondary)]"> — {{ pay.reason }}</span>
+        </p>
+        <p v-if="proposalRewards(pay).length" class="text-[11px] text-[var(--text-secondary)]" data-testid="inline-economy-rewards">
+          {{ t('gmPaymentRewards', { items: proposalRewards(pay).join(' · ') }) }}
         </p>
         <p v-if="gmCannotConfirm(pay)" class="text-[11px] text-[var(--text-muted)]">{{ t('economyPayerConfirmOnlyHint') }}</p>
       </div>

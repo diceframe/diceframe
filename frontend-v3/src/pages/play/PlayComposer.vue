@@ -1,20 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
-  ChevronDown,
-  ChevronUp,
-  Compass,
-  Dices,
-  Eye,
-  MessageCircleQuestion,
-  MessageSquare,
-  Mic,
-  MicOff,
-  Send,
-  Shield,
-  Sparkles,
-  Swords,
-  X,
+  ChevronDown, ChevronUp, Compass, Dices, Eye, MessageCircleQuestion, MessageSquare,
+  Mic, MicOff, Send, Shield, Sparkles, Swords, X,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import type { TableSurfaceProjection } from '@/api/types'
@@ -57,6 +45,7 @@ const props = withDefaults(defineProps<{
   isPreview?: boolean
   delegate?: boolean
   paused?: boolean
+  lifecycleLocked?: boolean
   submitting?: boolean
   boardOpen?: boolean
   showCombatBtn?: boolean
@@ -79,6 +68,8 @@ const emit = defineEmits<{
   'ask-gm': []
   'open-director': []
   'open-ruleset': []
+  'open-workbench': []
+  'open-payment': []
   'open-preferences': []
   'toggle-delegate': []
 }>()
@@ -113,7 +104,7 @@ const recovery = computed(() => snapshot.value?.recovery || null)
 const requiresRefresh = computed(() => recovery.value?.kind === 'refresh')
 const readOnlyPreview = computed(() => Boolean(props.isPreview && !props.delegate))
 const isBusy = computed(() => Boolean(props.submitting || localBusy.value))
-const inputDisabled = computed(() => readOnlyPreview.value || isBusy.value || requiresRefresh.value)
+const inputDisabled = computed(() => readOnlyPreview.value || Boolean(props.lifecycleLocked) || isBusy.value || requiresRefresh.value)
 
 const voice = useVoiceInput((transcript) => {
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${transcript}` : transcript
@@ -388,6 +379,8 @@ function onKeydown(e: KeyboardEvent) {
           <PartyCommandPopover v-if="!combatActive && aiTeammates?.length" :teammates="aiTeammates" :game-language="gameLanguage" :disabled="inputDisabled" @add="draft = [draft.trim(), $event].filter(Boolean).join('\n')" />
           <PlayComposerToolsMenu
             :is-gm="isGm"
+            @open-workbench="emit('open-workbench')"
+            @open-payment="emit('open-payment')"
             @open-ruleset="emit('open-ruleset')"
             @open-director="emit('open-director')"
             @open-preferences="emit('open-preferences')"

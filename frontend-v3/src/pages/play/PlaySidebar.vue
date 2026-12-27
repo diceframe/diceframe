@@ -10,6 +10,7 @@ import { gamesApi } from '@/api/endpoints'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import type { GameDetail, PlayerSeat, PrivateMessage, TacticalSceneProjection } from '@/api/types'
+import type { CurrencySystem } from '@/lib/currency'
 
 const props = withDefaults(defineProps<{
   game: GameDetail
@@ -33,6 +34,8 @@ const props = withDefaults(defineProps<{
   combatActive?: boolean
   combatStateVersion?: number
   encounterPending?: boolean
+  currencySystem?: CurrencySystem | null
+  currencyFallbackLabel?: string
 }>(), {
   isGm: false,
   readonly: false,
@@ -58,6 +61,7 @@ const emit = defineEmits<{
   'open-recap': []
   'open-invite': []
   'open-workbench': []
+  'open-payment': []
   'open-preferences': []
   'open-room-password': []
   'open-lorebook-select': []
@@ -208,6 +212,7 @@ watch(
         :busy="busy"
         @force-advance="emit('force-advance')"
         @open-workbench="emit('open-workbench')"
+        @open-payment="emit('open-payment')"
         @toggle-pause="emit('toggle-pause')"
         @advance-round="emit('advance-round')"
         @rollback-round="emit('rollback-round')"
@@ -233,6 +238,8 @@ watch(
       :players="players"
       :is-gm="isGm"
       :active-user-id="activeUserId"
+      :currency-system="currencySystem"
+      :currency-fallback-label="currencyFallbackLabel"
     />
   </div>
 </template>

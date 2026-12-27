@@ -4,13 +4,14 @@ import { ArrowDown } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
 import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
-import PlayInlineProposals from './PlayInlineProposals.vue'
+import PlayInlineProposals, { type PendingQuoteAction } from './PlayInlineProposals.vue'
 import PlayLiveStreamCard from './PlayLiveStreamCard.vue'
 import PlayManualRollCard, { type ManualRollTimelineRecord } from './PlayManualRollCard.vue'
 import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayChronicleRoundEntry from './PlayChronicleRoundEntry.vue'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import type { JsonRecord } from '@/features/rulesets/api'
+import type { CurrencySystem } from '@/lib/currency'
 import {
   extractGmText,
   mergePendingRoundActions,
@@ -57,6 +58,8 @@ const props = withDefaults(defineProps<{
     options: Array<{ choice_id: string; choice_label?: string }>
   } | null
   directorProposal?: JsonRecord | null
+  currencySystem?: CurrencySystem | null
+  currencyFallbackLabel?: string
 }>(), {
   isGm: false,
   pushQuickConfirm: true,
@@ -77,6 +80,7 @@ const emit = defineEmits<{
   refresh: []
   'open-combat': []
   'open-adventure': []
+  'open-payment-quote': [quote: PendingQuoteAction]
 }>()
 
 const { t } = useAppLocale()
@@ -383,9 +387,12 @@ watch(
           :is-gm="isGm"
           :adventure-choices="adventureChoices"
           :director-proposal="directorProposal"
+          :currency-system="currencySystem"
+          :currency-fallback-label="currencyFallbackLabel"
           @refresh="emit('refresh')"
           @open-combat="emit('open-combat')"
           @open-adventure="emit('open-adventure')"
+          @open-payment-quote="emit('open-payment-quote', $event)"
         />
       </div>
     </div>

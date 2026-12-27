@@ -5,7 +5,10 @@ import { Compass, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next
 import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
 import PlayComposer, { type ActionSubmitResult } from './PlayComposer.vue'
+import type { PendingQuoteAction } from './PlayInlineProposals.vue'
+import PlayLifecycleBanner from './PlayLifecycleBanner.vue'
 import PlayOppositePartyDock from './PlayOppositePartyDock.vue'
+import type { CurrencySystem } from '@/lib/currency'
 import { rollRoundChecks } from '@/features/play/dice/rollRoundChecks'
 import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
@@ -41,9 +44,8 @@ const props = defineProps<{
   scenesList: TacticalSceneProjection[]
   activeScene: TacticalSceneProjection | null
   playBackdropUrl: string
-  isGm: boolean
-  viewerReadonly: boolean
-  submitting: boolean
+  isGm: boolean; viewerReadonly: boolean; lifecycleLocked?: boolean; submitting: boolean
+  currencySystem?: CurrencySystem | null; currencyFallbackLabel?: string
   optimisticAction: { user_id: string; character_name: string; text: string; round_number?: number } | null
   tableTalkVersion: number
   openScene: RulesetGameplayScene | null
@@ -148,22 +150,11 @@ const emit = defineEmits<{
   refresh: []
   'open-edit-char': [player: PlayerSeat]
   'open-dossier': [player: PlayerSeat]
-  'open-recap': []
-  'open-invite': []
-  'open-workbench': []
-  'open-preferences': []
-  'open-room-password': []
-  'open-lorebook-select': []
-  'open-storyboard': []
-  'open-manual-rolls': []
-  'open-story-portraits': []
-  'open-scene-image': []
-  'open-combat': []
-  'open-adventure': []
-  'free-roll': []
-  'ask-gm': []
-  'open-director': []
-  'open-ruleset': []
+  'open-recap': []; 'open-invite': []; 'open-workbench': []; 'open-payment': []; 'open-finale': []
+  'open-payment-quote': [quote: PendingQuoteAction]; 'open-preferences': []; 'open-room-password': []
+  'open-lorebook-select': []; 'open-storyboard': []; 'open-manual-rolls': []; 'open-story-portraits': []
+  'open-scene-image': []; 'open-combat': []; 'open-adventure': []; 'free-roll': []; 'ask-gm': []
+  'open-director': []; 'open-ruleset': []
 }>()
 
 const sidebarOpen = defineModel<boolean>('sidebarOpen', { required: true })
@@ -258,6 +249,8 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
           :combat-active="combatActive"
           :combat-state-version="combatStateVersion"
           :encounter-pending="encounterPending"
+          :currency-system="currencySystem"
+          :currency-fallback-label="currencyFallbackLabel"
           @scene-combat-started="onSceneCombatStarted"
           @open-board="mobileDrawerOpen = false; toggleBoard()"
           @select-scene="mobileDrawerOpen = false; boardOpen = true; handleSelectScene($event)"
@@ -274,6 +267,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
           @open-recap="mobileDrawerOpen = false; emit('open-recap')"
           @open-invite="mobileDrawerOpen = false; emit('open-invite')"
           @open-workbench="mobileDrawerOpen = false; emit('open-workbench')"
+          @open-payment="mobileDrawerOpen = false; emit('open-payment')"
           @open-preferences="mobileDrawerOpen = false; emit('open-preferences')"
           @open-room-password="mobileDrawerOpen = false; emit('open-room-password')"
           @open-lorebook-select="mobileDrawerOpen = false; emit('open-lorebook-select')"
@@ -301,6 +295,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
 
     <!-- Center Stage -->
     <div class="flex-1 min-w-0 min-h-0 flex flex-col">
+      <PlayLifecycleBanner :game-key="gameKey" :game="game" @open-finale="emit('open-finale')" />
       <!-- Sticky Pending Authoritative Combat Decisions (P0-19) -->
       <div v-if="decisionBanner && pendingDecisions.length && !combatSplitActive" class="shrink-0 px-3 md:px-5 pt-2 space-y-2 z-20">
         <div class="mx-auto w-full max-w-[840px] space-y-2">
@@ -411,6 +406,8 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             :round-images="roundImages"
             :adventure-choices="adventureChoice"
             :director-proposal="directorProposal"
+            :currency-system="currencySystem"
+            :currency-fallback-label="currencyFallbackLabel"
             @reroll="(r, g, tOff) => { clearLiveNarration(); void runGmAction(() => gamesApi.rerollRound(gameKey, r, g || '', tOff || 0)) }"
             @select-swipe="(r, idx) => runGmAction(() => gamesApi.selectSwipe(gameKey, r, idx))"
             @continue="(r) => { clearLiveNarration(); void runGmAction(() => gamesApi.continueStory(gameKey, r)) }"
@@ -424,6 +421,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             @refresh="emit('refresh')"
             @open-combat="emit('open-combat')"
             @open-adventure="emit('open-adventure')"
+            @open-payment-quote="emit('open-payment-quote', $event)"
           />
         </div>
       </div>
@@ -464,22 +462,13 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         :is-gm="isGm"
         :is-preview="isPreview"
         :delegate="delegate"
-        :paused="game?.state === 'paused'"
-        :submitting="submitting"
-        :board-open="boardOpen"
-        :show-combat-btn="hasAuthoritativeCombat"
-        :combat-active="combatActive"
-        :combat-state-version="combatStateVersion"
-        :submit-handler="submitAction"
-        :combat-submit-handler="submitCombatMessage"
-        @refresh="emit('refresh')"
-        @clear-director="runGmAction(() => gamesApi.directorClear(gameKey))"
-        @free-roll="emit('free-roll')"
-        @ask-gm="emit('ask-gm')"
-        @open-director="emit('open-director')"
-        @open-ruleset="emit('open-ruleset')"
-        @open-preferences="emit('open-preferences')"
-        @toggle-delegate="toggleDelegate"
+        :paused="game?.state === 'paused'" :lifecycle-locked="lifecycleLocked" :submitting="submitting"
+        :board-open="boardOpen" :show-combat-btn="hasAuthoritativeCombat" :combat-active="combatActive"
+        :combat-state-version="combatStateVersion" :submit-handler="submitAction" :combat-submit-handler="submitCombatMessage"
+        @refresh="emit('refresh')" @clear-director="runGmAction(() => gamesApi.directorClear(gameKey))"
+        @free-roll="emit('free-roll')" @ask-gm="emit('ask-gm')" @open-director="emit('open-director')"
+        @open-workbench="emit('open-workbench')" @open-payment="emit('open-payment')"
+        @open-ruleset="emit('open-ruleset')" @open-preferences="emit('open-preferences')" @toggle-delegate="toggleDelegate"
       />
     </div>
 

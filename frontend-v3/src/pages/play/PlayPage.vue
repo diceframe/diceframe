@@ -11,6 +11,9 @@ import PlayModalsHost from './PlayModalsHost.vue'
 import PlayWorkspace from './PlayWorkspace.vue'
 import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import type { JsonRecord } from '@/features/rulesets/api'
+import type { DeepWorkbenchTab } from '@/features/play-panels/PlayDeepPanelsModal.vue'
+import { extractCurrencySystem } from '@/lib/currency'
+import type { PendingQuoteAction } from './PlayInlineProposals.vue'
 import { catalogApi } from '@/api/endpoints'
 import { getCurrentGameKey, hasAccessToken, peekApiCache } from '@/api/client'
 import type { GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
@@ -46,6 +49,9 @@ const players = ref<PlayerSeat[]>([])
 const activeUserId = ref('')
 const npcs = ref<Array<Record<string, unknown>>>([])
 const ruleAttrs = ref<Array<Record<string, unknown>>>([])
+const ruleMeta = ref<Record<string, unknown> | null>(null)
+const currencySystem = computed(() => extractCurrencySystem(ruleMeta.value))
+const currencyFallbackLabel = computed(() => String(ruleMeta.value?.currency || ''))
 const gameLog = ref<LogEntry[]>([])
 const checkReveals = ref<Record<string, unknown>>({})
 const logDiceRevealMode = ref('')
@@ -78,6 +84,11 @@ const isGm = computed(() => {
   return !isPlayerRoute.value && (!game.value.gm_uid || activeUserId.value === game.value.gm_uid)
 })
 const viewerReadonly = computed(() => isPreview.value && !delegate.value)
+const lifecycleLocked = computed(() => {
+  const raw = (game.value as unknown as JsonRecord | null)?.run_lifecycle
+  const status = raw && typeof raw === 'object' ? String((raw as JsonRecord).status || 'playing') : ''
+  return status === 'preparing' || status === 'ended' || game.value?.state === 'ended'
+})
 
 // P1-12: Responsive md+ check so dockWidth only applies on md+
 const isMdUp = ref(typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true)
@@ -111,7 +122,16 @@ const roomPasswordOpen = ref(false)
 const roomPasswordMode = ref<'verify' | 'manage'>('verify')
 const rulesetDrawerOpen = ref(false)
 const deepWorkbenchOpen = ref(false)
-const deepWorkbenchTab = ref<'economy' | 'adventure' | 'runStory' | 'recovery' | 'media' | 'room'>('economy')
+const deepWorkbenchTab = ref<DeepWorkbenchTab>('economy')
+const paymentModalOpen = ref(false)
+const paymentModalConfig = ref<{ selfCheckout?: boolean; payerUid?: string; items?: string[] }>({})
+function openPaymentModal(config: { selfCheckout?: boolean; payerUid?: string; items?: string[] } = {}) {
+  paymentModalConfig.value = config
+  paymentModalOpen.value = true
+}
+function openPaymentFromQuote(quote: PendingQuoteAction) {
+  openPaymentModal({ selfCheckout: quote.selfCheckout, payerUid: quote.payerUid, items: quote.items })
+}
 const peerRepairModalOpen = ref(false)
 const adventureChoice = ref<InlineAdventureChoice | null>(null)
 const {
@@ -159,6 +179,7 @@ const { loadGame, invalidatePendingLoads } = usePlayGameLoader({
   activeUserId,
   npcs,
   ruleAttrs,
+  ruleMeta,
   gameLog,
   checkReveals,
   logDiceRevealMode,
@@ -238,7 +259,7 @@ watch(() => route.query.delegate, (val) => {
 
 function resetGameScopedState() {
   closeStream(); clearLiveNarration(); stopAudio(); invalidatePendingLoads()
-  game.value = null; players.value = []; activeUserId.value = ''; npcs.value = []; ruleAttrs.value = []
+  game.value = null; players.value = []; activeUserId.value = ''; npcs.value = []; ruleAttrs.value = []; ruleMeta.value = null
   gameLog.value = []; checkReveals.value = {}; logDiceRevealMode.value = ''; privateMessages.value = []
   sceneBackdropUrl.value = ''; roundImages.value = {}; optimisticAction.value = null; adventureChoice.value = null
   loadError.value = ''; boardOpen.value = false; loading.value = true
@@ -355,6 +376,7 @@ onBeforeUnmount(() => {
       :private-messages="privateMessages" :game-log="gameLog" :active-user-id="activeUserId"
       :viewer-query="viewerQuery" :scenes-list="scenesList" :active-scene="activeScene"
       :play-backdrop-url="playBackdropUrl" :is-gm="isGm" :viewer-readonly="viewerReadonly"
+      :lifecycle-locked="lifecycleLocked" :currency-system="currencySystem" :currency-fallback-label="currencyFallbackLabel"
       :submitting="submitting" :optimistic-action="optimisticAction" :table-talk-version="tableTalkVersion"
       :open-scene="openScene" :combat-active="combatActive" :combat-state-version="combatStateVersion"
       :encounter-pending="encounterPending" :combat-split-active="combatSplitActive"
@@ -389,6 +411,9 @@ onBeforeUnmount(() => {
       @refresh="loadGame()" @open-edit-char="editingPlayer = $event" @open-dossier="dossierPlayer = $event"
       @open-recap="recapModalOpen = true" @open-invite="inviteModalOpen = true"
       @open-workbench="deepWorkbenchTab = 'economy'; deepWorkbenchOpen = true"
+      @open-payment="openPaymentModal()"
+      @open-payment-quote="openPaymentFromQuote"
+      @open-finale="deepWorkbenchTab = 'runStory'; deepWorkbenchOpen = true"
       @open-preferences="prefsModalOpen = true"
       @open-room-password="roomPasswordMode = 'manage'; roomPasswordOpen = true"
       @open-lorebook-select="lorebookSelectOpen = true" @open-storyboard="storyboardModalOpen = true"
@@ -408,10 +433,13 @@ onBeforeUnmount(() => {
       v-model:story-portraits-open="storyPortraitsOpen" v-model:scene-image-open="sceneImageModalOpen"
       v-model:editing-player="editingPlayer" v-model:dossier-player="dossierPlayer"
       v-model:ruleset-drawer-open="rulesetDrawerOpen" v-model:deep-workbench-open="deepWorkbenchOpen"
+      v-model:payment-modal-open="paymentModalOpen"
       :game-key="gameKey" :game="game" :rule-attrs="ruleAttrs" :game-log="gameLog"
       :players="players" :active-user-id="activeUserId" :is-gm="isGm"
       :room-password-mode="roomPasswordMode" :scene-backdrop-url="playBackdropUrl"
       :gm-title="gmTitle" :deep-workbench-tab="deepWorkbenchTab"
+      :currency-system="currencySystem" :currency-fallback-label="currencyFallbackLabel"
+      :latest-round="activeRoundNumber" :payment-modal-config="paymentModalConfig"
       :apply-gameplay-payload="applyGameplayPayload"
       @refresh="loadGame()"
       @open-room-password="roomPasswordMode = 'manage'; roomPasswordOpen = true"

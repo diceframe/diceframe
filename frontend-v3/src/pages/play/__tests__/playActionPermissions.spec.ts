@@ -18,6 +18,8 @@ describe('play action permissions', () => {
     const gmProposal = { status: 'pending', payer_uid: 'p1', approval_policy: 'gm' }
     expect(economyProposalActions(gmProposal, 'p1', 'gm')).toEqual({ approve: false, reject: false, actionable: false })
     expect(economyProposalActions(gmProposal, 'gm', 'gm')).toEqual({ approve: true, reject: true, actionable: true })
+    expect(economyProposalActions(gmProposal, 'owner_login', 'other_gm', true)).toEqual({ approve: true, reject: true, actionable: true })
+    expect(economyProposalActions(proposal, 'owner_login', 'other_gm', true)).toEqual({ approve: false, reject: true, actionable: true })
 
     const systemProposal = { status: 'pending', payer_uid: 'p1', approval_policy: 'system' }
     expect(economyProposalActions(systemProposal, 'gm', 'gm').actionable).toBe(false)

@@ -13,14 +13,15 @@ export function economyProposalActions(
   proposal: Record<string, unknown>,
   actorId: string,
   gmUid: string,
+  isGmOverride?: boolean,
 ): EconomyProposalActions {
   const none = { approve: false, reject: false, actionable: false }
   if (String(proposal.status || 'pending') !== 'pending') return none
-  if (!actorId) return none
+  const isGm = Boolean(isGmOverride) || (Boolean(actorId) && Boolean(gmUid) && actorId === gmUid)
+  if (!actorId && !isGm) return none
   const payer = String(proposal.payer_uid || proposal.uid || '')
   const policy = String(proposal.approval_policy || 'payer')
-  const isPayer = Boolean(payer) && actorId === payer
-  const isGm = Boolean(gmUid) && actorId === gmUid
+  const isPayer = Boolean(actorId) && Boolean(payer) && actorId === payer
   if (policy === 'system') return none
   if (policy === 'gm') {
     return { approve: isGm, reject: isGm, actionable: isGm }
