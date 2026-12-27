@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue'
 import {
   authorizeAssistantAgent,
   cancelAssistantAgent,
+  isRecoverableAgentSessionError,
   steerAssistantAgent,
   streamAssistantAgent,
   streamAssistantAgentConfirm,
@@ -91,6 +92,14 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     writeStoredState(projectId.value, messages.value, sessionId.value)
   }
 
+  function resetSessionRefs() {
+    seqTracker.reset()
+    sessionId.value = ''
+    pendingApproval.value = null
+    authorization.value = null
+    taskState.value = null
+  }
+
   function abortInFlight() {
     recovery.stop()
     streamAbort?.abort()
@@ -152,12 +161,8 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
       persist()
       return true
     }, () => {
-      seqTracker.reset()
-      sessionId.value = ''
+      resetSessionRefs()
       sending.value = false
-      pendingApproval.value = null
-      authorization.value = null
-      taskState.value = null
       persist()
     })
   }
@@ -166,18 +171,13 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     projectId,
     (nextId) => {
       const epoch = ++switchEpoch
-      seqTracker.reset()
       abortInFlight()
+      resetSessionRefs()
       statusText.value = ''
       actionError.value = ''
-      pendingApproval.value = null
-      authorization.value = null
-      taskState.value = null
       messages.value = readStoredMessages(nextId)
       sessionId.value = readStoredSession(nextId)
-      if (nextId && sessionId.value) {
-        void restoreSession(nextId, epoch)
-      }
+      if (nextId && sessionId.value) void restoreSession(nextId, epoch)
     },
     { immediate: true },
   )
@@ -283,14 +283,24 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     const isCurrent = () => epoch === switchEpoch && projectId.value === expectedProject && !signal.aborted
 
     const handlers = buildStreamHandlers(assistantMsg, isCurrent)
+    const runStream = (sid: string | undefined) => streamAssistantAgent(history.slice(-20), locale.value, handlers, {
+      signal,
+      sessionId: sid,
+      context: continuing ? { ...agentContext.value, task_action: 'continue' } : {
+        ...agentContext.value, ...(operation ? { creator_task: operation } : {}),
+      },
+    })
     try {
-      await streamAssistantAgent(history.slice(-20), locale.value, handlers, {
-        signal,
-        sessionId: sessionId.value || undefined,
-        context: continuing ? { ...agentContext.value, task_action: 'continue' } : {
-          ...agentContext.value, ...(operation ? { creator_task: operation } : {}),
-        },
-      })
+      try {
+        await runStream(sessionId.value || undefined)
+      } catch (firstErr) {
+        if (!isCurrent() || !sessionId.value || continuing || !isRecoverableAgentSessionError(firstErr)) throw firstErr
+        resetSessionRefs()
+        assistantMsg.content = ''
+        assistantMsg.tools = []
+        persist()
+        await runStream(undefined)
+      }
     } catch (err) {
       if (!isCurrent()) return
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -453,45 +463,21 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
 
   function clearConversation() {
     ++switchEpoch
-    seqTracker.reset()
-    authorization.value = null
     const sid = sessionId.value
     abortInFlight()
+    resetSessionRefs()
     if (sid) void cancelAssistantAgent(sid).catch(() => {})
     messages.value = []
-    sessionId.value = ''
-    pendingApproval.value = null
-    taskState.value = null
     actionError.value = ''
     statusText.value = ''
     persist()
   }
 
-  onBeforeUnmount(() => {
-    ++switchEpoch
-    abortInFlight()
-  })
+  onBeforeUnmount(() => { ++switchEpoch; abortInFlight() })
 
   return {
-    messages,
-    sessionId,
-    sending,
-    statusText,
-    authorization,
-    taskState,
-    pendingApproval,
-    approvalInvalid,
-    authBusy,
-    actionBusy,
-    actionError,
-    agentContext,
-    send,
-    steer,
-    stop,
-    retryLast,
-    handleApproval,
-    grantAuthorization,
-    uploadAttachment,
-    clearConversation,
+    messages, sessionId, sending, statusText, authorization, taskState,
+    pendingApproval, approvalInvalid, authBusy, actionBusy, actionError, agentContext,
+    send, steer, stop, retryLast, handleApproval, grantAuthorization, uploadAttachment, clearConversation,
   }
 }

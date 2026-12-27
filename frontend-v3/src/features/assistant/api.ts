@@ -138,6 +138,17 @@ export interface AgentStreamHandlers {
   onConfirmResult?: (result: AgentConfirmResult) => void
 }
 
+const RECOVERABLE_SESSION_ERROR_CODES = new Set([
+  'AGENT_SESSION_EXPIRED',
+  'AGENT_SESSION_SCOPE_MISMATCH',
+  'AGENT_TASK_CONTEXT_CHANGED',
+])
+
+export function isRecoverableAgentSessionError(err: unknown): boolean {
+  const code = String((err as { code?: unknown } | null)?.code || '')
+  return RECOVERABLE_SESSION_ERROR_CODES.has(code)
+}
+
 function parseJsonObject(raw: string): Record<string, unknown> {
   try {
     const val = JSON.parse(raw) as unknown
@@ -174,7 +185,11 @@ async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers)
     const payload = parseJsonObject(data)
 
     if (event === 'error') {
-      throw new Error(typeof payload.error === 'string' && payload.error ? payload.error : 'Agent request failed')
+      const code = typeof payload.error_code === 'string' && payload.error_code
+        ? payload.error_code
+        : (typeof payload.code === 'string' ? payload.code : '')
+      const msg = typeof payload.error === 'string' && payload.error ? payload.error : 'Agent request failed'
+      throw Object.assign(new Error(msg), code ? { code } : {})
     }
     if (event === 'confirm_result') {
       handlers.onConfirmResult?.(payload as unknown as AgentConfirmResult)

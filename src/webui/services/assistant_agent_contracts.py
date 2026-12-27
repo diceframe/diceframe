@@ -71,4 +71,14 @@ def safe_data(value: Any) -> Any:
     return value
 
 
-__all__ = ["AgentTool", "_LOG_QUERY_MARKERS", "_digest", "obj", "safe_data", "string", "wants_runtime_log_context"]
+def coded_error(exc_cls: type[Exception], code: str, message: str) -> Exception:
+    """Attach a machine-readable error code to a standard ValueError/PermissionError."""
+    err = exc_cls(message)
+    setattr(err, "code", code)
+    return err
+
+
+__all__ = [
+    "AgentTool", "_LOG_QUERY_MARKERS", "_digest", "coded_error",
+    "obj", "safe_data", "string", "wants_runtime_log_context",
+]

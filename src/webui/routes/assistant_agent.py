@@ -25,6 +25,17 @@ _AGENT_ERROR_KEYS = {
     "MODEL_BALANCE_INSUFFICIENT": "webui.services.assistant_agent_framework.provider_insufficient_balance",
     "MODEL_ACCESS_DENIED": "webui.services.assistant_agent_framework.provider_access_denied",
     "MODEL_RATE_LIMITED": "webui.services.assistant_agent_framework.provider_rate_limited",
+    "MODEL_UNAVAILABLE": "webui.services.assistant_agent_framework.provider_temporarily_unavailable",
+    "AGENT_SESSION_EXPIRED": "webui.routes.assistant_agent.agent_session_expired",
+    "AGENT_SESSION_SCOPE_MISMATCH": "webui.routes.assistant_agent.agent_session_scope_mismatch",
+    "AGENT_SESSION_BUSY": "webui.routes.assistant_agent.agent_session_busy",
+    "AGENT_PENDING_APPROVAL": "webui.routes.assistant_agent.agent_pending_approval",
+    "AGENT_APPROVAL_STALE": "webui.routes.assistant_agent.agent_approval_stale",
+    "AGENT_RECOVERY_REQUIRED": "webui.routes.assistant_agent.agent_recovery_required",
+    "AGENT_NO_PAUSED_TASK": "webui.routes.assistant_agent.agent_no_paused_task",
+    "AGENT_TOO_MANY_SESSIONS": "webui.routes.assistant_agent.agent_too_many_sessions",
+    "AGENT_PROJECT_SCOPE_MISMATCH": "webui.routes.assistant_agent.agent_project_scope_mismatch",
+    "AGENT_TASK_CONTEXT_CHANGED": "webui.routes.assistant_agent.agent_task_context_changed",
 }
 
 
@@ -161,10 +172,7 @@ async def api_agent_confirm(request):
         # Send the JSON result as a special event so the client can update state
         await response.write(f"event: confirm_result\ndata: {json.dumps(result, ensure_ascii=False)}\n\n".encode())
         await response.write(b"event: done\ndata: complete\n\n")
-    except PermissionError as exc:
-        logger.warning("DF Agent confirmation rejected: %s", exc)
-        await emit("error", {"code": "AGENT_REJECTED", "error_code": "AGENT_REJECTED", "error": t("webui.routes.assistant_agent.agent_rejected")})
-    except (ValueError, TypeError) as exc:
+    except (PermissionError, ValueError, TypeError) as exc:
         await emit("error", _rejection_event(exc))
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         raise
@@ -221,10 +229,7 @@ async def api_agent_resume(request):
         result = await _get_api(request).assistant_agent_resume(owner, sid, aid, digest, emit=emit)
         await response.write(f"event: confirm_result\ndata: {json.dumps(result, ensure_ascii=False)}\n\n".encode())
         await response.write(b"event: done\ndata: complete\n\n")
-    except PermissionError as exc:
-        logger.warning("DF Agent resume rejected: %s", exc)
-        await emit("error", {"code": "AGENT_REJECTED", "error_code": "AGENT_REJECTED", "error": t("webui.routes.assistant_agent.agent_rejected")})
-    except (ValueError, TypeError) as exc:
+    except (PermissionError, ValueError, TypeError) as exc:
         await emit("error", _rejection_event(exc))
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         raise

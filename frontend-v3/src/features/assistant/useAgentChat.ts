@@ -4,6 +4,7 @@ import {
   authorizeAssistantAgent,
   cancelAssistantAgent,
   getAssistantAgentSession,
+  isRecoverableAgentSessionError,
   reviewAssistantAgent,
   steerAssistantAgent,
   streamAssistantAgent,
@@ -221,7 +222,7 @@ export function useAgentChat(options: AgentChatOptions) {
         .filter(m => m.id !== replyMsg.id)
         .slice(-16)
         .map(m => ({ role: m.role, content: m.content }))
-      await streamAssistantAgent(
+      const runStream = (sid: string | undefined) => streamAssistantAgent(
         history,
         locale.value,
         {
@@ -230,8 +231,28 @@ export function useAgentChat(options: AgentChatOptions) {
           onReset: () => { queue.resetPending(); replyMsg.content = '' },
           onAgentEvent: (ev, payload) => { handleStreamEvent(th, replyMsg, ev, payload); void options.scrollBottom() },
         },
-        { signal: ac.signal, sessionId: th.sessionId, context: continuing ? { ...agentContext.value, task_action: 'continue' } : agentContext.value },
+        { signal: ac.signal, sessionId: sid, context: continuing ? { ...agentContext.value, task_action: 'continue' } : agentContext.value },
       )
+      try {
+        await runStream(th.sessionId)
+      } catch (firstErr) {
+        const canRecover = Boolean(
+          th.sessionId && !continuing && !ac.signal.aborted
+          && activeThread.value?.id === th.id && isRecoverableAgentSessionError(firstErr),
+        )
+        if (!canRecover) throw firstErr
+        th.sessionId = ''
+        seqTracker.reset()
+        queue.resetPending()
+        pendingApproval.value = null
+        authorization.value = null
+        taskState.value = null
+        taskPlan.value = null
+        replyMsg.content = ''
+        replyMsg.tools = []
+        persistThreads()
+        await runStream(undefined)
+      }
       queue.closeInput()
       await displayComplete
       if (!replyMsg.content.trim() && !replyMsg.tools?.length) replyMsg.content = t('done')

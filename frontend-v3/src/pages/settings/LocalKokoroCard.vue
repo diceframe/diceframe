@@ -215,7 +215,7 @@ watch(() => installTasks.completionTick, () => { if (!installTasks.hasRunning(['
         >
           {{ t('ttsLocalRuntimeInstall') }}
         </DfButton>
-        <code v-if="modelInfo.runtime_install_hint" class="text-[11px] font-mono text-[var(--text-muted)]">
+        <code v-if="modelInfo.runtime_installable === false && modelInfo.runtime_install_hint" class="text-[11px] font-mono text-[var(--text-muted)]">
           {{ modelInfo.runtime_install_hint }}
         </code>
       </div>

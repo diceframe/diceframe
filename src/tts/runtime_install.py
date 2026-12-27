@@ -527,7 +527,7 @@ class LocalTtsRuntimeOwner:
         )
 
     def _installable(self) -> bool:
-        return platform_support().supported and pip_available()
+        return platform_support().supported
 
     def status(
         self,
@@ -613,15 +613,9 @@ class LocalTtsRuntimeOwner:
         state = self.read_install_state()
         failed = str(state.get("status") or "") == STATE_FAILED
         support = platform_support()
-        installable = support.supported and pip_available()
+        installable = support.supported
         if not support.supported:
             detail = _t("tts.service.local_runtime_platform_unsupported", platform=support.label)
-        elif not installable:
-            detail = _t(
-                "tts.service.local_runtime_install_advice",
-                detail=_t("tts.service.local_runtime_missing"),
-                hint=install_hint(),
-            )
         else:
             detail = _t("tts.service.local_runtime_missing")
         return RuntimeStatus(
@@ -683,32 +677,45 @@ class LocalTtsRuntimeOwner:
                 )
             self._ensure_writable_root()
             self._cleanup_staging()
-            resolved: InstallPlan | Awaitable[InstallPlan]
-            if self._plan_builder is None:
-                # Building the default plan runs ``python -m pip --version``,
-                # which must not stall the aiohttp loop while it answers.
-                resolved = await asyncio.to_thread(self._build_pip_plan)
-            else:
+            effective_timeout = timeout or self.install_timeout
+            if self._plan_builder is not None:
                 resolved = self._plan_builder(self.root, PINNED_RUNTIME_VERSION)
-            plan = await resolved if inspect.isawaitable(resolved) else resolved
-            staging = plan.staging_dir
-            if staging.exists():
-                shutil.rmtree(staging, ignore_errors=True)
-            staging.mkdir(parents=True, exist_ok=False)
-            self._write_json_atomic(
-                self.state_path,
-                {
-                    "schema": 1,
-                    "status": STATE_INSTALLING,
-                    "version": plan.version,
-                    "phase": "install",
-                    "started_at": _utc_now(),
-                    "platform": support.label,
-                    "command": [redact_secrets(part) for part in plan.command],
-                },
-            )
-            await self._spawn_and_wait(plan, timeout=timeout or self.install_timeout)
-            self._verify_pinned_packages(staging, plan.version)
+                plan = await resolved if inspect.isawaitable(resolved) else resolved
+                staging = plan.staging_dir
+                self._prepare_staging_dir(staging)
+                self._write_install_started(plan.version, support.label, [redact_secrets(p) for p in plan.command], started_at)
+                await self._spawn_and_wait(plan, timeout=effective_timeout)
+                installed_version = plan.version
+            else:
+                installed_version = PINNED_RUNTIME_VERSION
+                use_pip = pip_available()
+                pip_ok = False
+                if use_pip:
+                    try:
+                        # Building the default plan runs ``python -m pip --version``,
+                        # which must not stall the aiohttp loop while it answers.
+                        plan = await asyncio.to_thread(self._build_pip_plan)
+                        staging = plan.staging_dir
+                        self._prepare_staging_dir(staging)
+                        self._write_install_started(plan.version, support.label, [redact_secrets(p) for p in plan.command], started_at)
+                        await self._spawn_and_wait(plan, timeout=effective_timeout)
+                        installed_version = plan.version
+                        pip_ok = True
+                    except asyncio.CancelledError:
+                        raise
+                    except LocalTtsRuntimeError:
+                        # Fall back seamlessly to pure-Python direct wheel installer when pip is
+                        # unavailable, broken, or blocked on default PyPI.
+                        if staging is not None:
+                            shutil.rmtree(staging, ignore_errors=True)
+                            staging = None
+                if not pip_ok:
+                    staging = self.root / f"{STAGING_PREFIX}{uuid.uuid4().hex[:8]}"
+                    self._prepare_staging_dir(staging)
+                    self._write_install_started(installed_version, support.label, ["direct-wheel"], started_at)
+                    await self._install_via_direct_wheels(staging, installed_version, timeout=effective_timeout)
+
+            self._verify_pinned_packages(staging, installed_version)
             self._write_install_phase("probe")
             outcome = await asyncio.to_thread(self._run_probe, staging, None, self.probe_timeout)
             if not outcome.ok:
@@ -733,14 +740,14 @@ class LocalTtsRuntimeOwner:
                         )
                     )
             self._write_install_phase("switch")
-            target = self._publish(staging, plan.version)
+            target = self._publish(staging, installed_version)
             staging = None
             self.invalidate()
             generation = self.generation()
             status = self._status_from_probe(
-                ProbeOutcome(True, "ok", version=outcome.version or plan.version),
+                ProbeOutcome(True, "ok", version=outcome.version or installed_version),
                 origin="managed",
-                version=plan.version,
+                version=installed_version,
                 worker_generation="",
                 generation=generation,
             )
@@ -750,13 +757,13 @@ class LocalTtsRuntimeOwner:
                 {
                     "schema": 1,
                     "status": STATE_READY,
-                    "version": plan.version,
+                    "version": installed_version,
                     "phase": "ready",
                     "started_at": _utc_now(started_at),
                     "finished_at": _utc_now(),
                     "platform": support.label,
                     "path": target.name,
-                    "probe_version": outcome.version or plan.version,
+                    "probe_version": outcome.version or installed_version,
                     "sample_rate": outcome.sample_rate,
                 },
             )
@@ -785,6 +792,49 @@ class LocalTtsRuntimeOwner:
             self._proc = None
             if staging is not None:
                 shutil.rmtree(staging, ignore_errors=True)
+
+    def _prepare_staging_dir(self, staging: Path) -> None:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(parents=True, exist_ok=False)
+
+    def _write_install_started(
+        self, version: str, platform_label: str, command: list[str], started_at: float,
+    ) -> None:
+        self._write_json_atomic(
+            self.state_path,
+            {
+                "schema": 1,
+                "status": STATE_INSTALLING,
+                "version": version,
+                "phase": "install",
+                "started_at": _utc_now(started_at),
+                "platform": platform_label,
+                "command": command,
+            },
+        )
+
+    async def _install_via_direct_wheels(self, staging: Path, version: str, *, timeout: float) -> None:
+        from src.tts.wheel_installer import install_wheels_direct
+
+        try:
+            await install_wheels_direct(
+                staging,
+                packages=PINNED_RUNTIME_PACKAGES,
+                version=version,
+                environ=self.environ,
+                timeout=timeout,
+            )
+        except asyncio.TimeoutError as exc:
+            raise LocalTtsRuntimeError(
+                _t("tts.service.local_runtime_install_timeout", detail="wheel download timed out")
+            ) from exc
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            raise LocalTtsRuntimeError(
+                _t("tts.service.local_runtime_install_failed", detail=redact_secrets(str(exc)))
+            ) from exc
 
     async def _spawn_and_wait(self, plan: InstallPlan, *, timeout: float) -> None:
         try:
