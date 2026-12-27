@@ -40,9 +40,13 @@ export interface PlayGameLoaderDeps {
   rulesList: Ref<RuleSummary[]>
   players: Ref<PlayerSeat[]>
   activeUserId: Ref<string>
+  contextUserId?: Ref<string>
   npcs: Ref<Array<Record<string, unknown>>>
   ruleAttrs: Ref<Array<Record<string, unknown>>>
   gameLog: Ref<LogEntry[]>
+  logTotal?: Ref<number>
+  logPage?: Ref<number>
+  loadingOlderLog?: Ref<boolean>
   checkReveals: Ref<Record<string, unknown>>
   logDiceRevealMode: Ref<string>
   privateMessages: Ref<PrivateMessage[]>
@@ -98,9 +102,45 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
     adventure: playDeepApi.adventure,
   }
 
+  const LOG_PER_PAGE = 50
+
+  function mergeLogEntries(older: LogEntry[], newer: LogEntry[]): LogEntry[] {
+    if (!older.length) return newer
+    const seenRounds = new Set(newer.map((e, i) => (e.round !== undefined ? `r:${e.round}` : `i:${i}`)))
+    const kept = older.filter((e, i) => !seenRounds.has(e.round !== undefined ? `r:${e.round}` : `old:${i}`))
+    return [...kept, ...newer]
+  }
+
   function invalidatePendingLoads() {
     loadEpoch += 1
     invalidateDomainTracker(domainSeq)
+  }
+
+  async function loadOlderLog() {
+    if (!deps.gameKey.value || !deps.logPage || !deps.logTotal || deps.loadingOlderLog?.value) return
+    if (deps.gameLog.value.length >= deps.logTotal.value) return
+    const targetKey = deps.gameKey.value
+    const epoch = loadEpoch
+    const nextPage = deps.logPage.value + 1
+    if (deps.loadingOlderLog) deps.loadingOlderLog.value = true
+    try {
+      const res = await endpoints.log(targetKey, nextPage, LOG_PER_PAGE)
+      if (targetKey !== deps.gameKey.value || epoch !== loadEpoch) return
+      const olderEntries = res.log || []
+      if (olderEntries.length) {
+        deps.gameLog.value = mergeLogEntries(olderEntries, deps.gameLog.value)
+        deps.logPage.value = nextPage
+      }
+      if (typeof res.total === 'number') deps.logTotal.value = res.total
+    } catch (err) {
+      if (targetKey === deps.gameKey.value && epoch === loadEpoch) {
+        deps.notifyError(errorMessage(err))
+      }
+    } finally {
+      if (deps.loadingOlderLog && targetKey === deps.gameKey.value && epoch === loadEpoch) {
+        deps.loadingOlderLog.value = false
+      }
+    }
   }
 
   async function loadGame(scope?: GameRefreshScope[], syncRetry = false) {
@@ -178,6 +218,9 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
       applySectionOutcome(contextOutcome, (pctx) => {
         deps.isPreview.value = Boolean(pctx.preview)
         if (pctx.delegate) deps.delegate.value = true
+        if (deps.contextUserId && typeof pctx.user_id === 'string') {
+          deps.contextUserId.value = pctx.user_id
+        }
       }, sectionErrors)
 
       if (!detailBlocked && d && canApplyDomainSeq(domainSeq, 'detail', dSeq)) {
@@ -200,7 +243,13 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
           if (Array.isArray(chars.rule_attrs)) deps.ruleAttrs.value = chars.rule_attrs
           const resolvedUid = resolveActiveSeatUid(
             deps.players.value,
-            [String(deps.routeQuery.value.user || ''), getSavedPlayUserId(targetKey), deps.activeUserId.value],
+            [
+              String(deps.routeQuery.value.user || ''),
+              String(deps.game.value?.viewer?.uid || ''),
+              String(deps.contextUserId?.value || ''),
+              getSavedPlayUserId(targetKey),
+              deps.activeUserId.value,
+            ],
           )
           if (resolvedUid) {
             deps.activeUserId.value = resolvedUid
@@ -214,9 +263,16 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
         applySectionOutcome(effectiveLogOutcome, (lg) => {
           markDomainApplied(domainSeq, 'log', effectiveLSeq)
           logApplied = true
-          const nextLog = lg.log || []
+          const pageOne = lg.log || []
+          const preservedOlder = deps.logPage && deps.logPage.value > 1 && deps.gameLog.value.length > pageOne.length
+            ? deps.gameLog.value.slice(0, deps.gameLog.value.length - pageOne.length)
+            : []
+          const nextLog = preservedOlder.length ? mergeLogEntries(preservedOlder, pageOne) : pageOne
           const logChanged = logSnapshotFingerprint(nextLog) !== logSnapshotFingerprint(deps.gameLog.value)
           deps.gameLog.value = nextLog
+          if (deps.logTotal) {
+            deps.logTotal.value = typeof lg.total === 'number' ? lg.total : Math.max(nextLog.length, deps.logTotal.value)
+          }
           deps.checkReveals.value = lg.check_reveals || {}
           deps.logDiceRevealMode.value = String(lg.dice_reveal_mode || '')
           const activelyJudging = deps.submitting.value || deps.game.value?.state === 'active_judgment'
@@ -282,6 +338,7 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
 
   return {
     loadGame,
+    loadOlderLog,
     invalidatePendingLoads,
   }
 }

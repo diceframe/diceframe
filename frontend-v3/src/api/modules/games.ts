@@ -137,7 +137,7 @@ export const gamesApi = {
     })
   },
   rollRequests: (gameKey: string) =>
-    api<{ requests?: Array<{ id: string; label?: string; formula?: string; skill?: string; reason?: string; purpose?: string; status?: string; visibility?: string; target?: number | null; target_uids?: string[]; target_names?: Record<string, string>; results?: Record<string, { total: number; target?: number | null; verdict?: string }> }> }>(
+    api<{ requests?: Array<{ id: string; label?: string; formula?: string; skill?: string; reason?: string; purpose?: string; status?: string; visibility?: string; target?: number | null; check?: { skill?: string; ability?: string }; target_uids?: string[]; target_names?: Record<string, string>; results?: Record<string, { total: number; target?: number | null; verdict?: string }> }> }>(
       `/games/${encodeURIComponent(gameKey)}/roll-requests`,
     ),
   createRollRequest: (gameKey: string, payload: Record<string, unknown>) =>
@@ -413,10 +413,15 @@ export const gamesApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  speech: (gameKey: string, text: string) =>
+  speech: (gameKey: string, text: string, opts?: { voice?: string; language?: string; speed?: number }) =>
     apiBlob(`/games/${encodeURIComponent(gameKey)}/speech`, {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({
+        text,
+        ...(opts?.voice ? { voice: opts.voice } : {}),
+        ...(opts?.language ? { language: opts.language } : {}),
+        ...(opts?.speed !== undefined ? { speed: opts.speed } : {}),
+      }),
     }),
   tableSpeech: (gameKey: string, viewer?: PlayViewerQuery) =>
     api<{ ok?: boolean; utterances?: Array<{ id?: string; actor_uid?: string; actor_name?: string; text?: string; mode?: string; audience?: string; round?: number; created_at?: string }>; cursor?: number }>(
@@ -478,23 +483,17 @@ export const gamesApi = {
       }),
     }),
   preferencesGet: (gameKey: string) =>
-    api<{ ok?: boolean; preferences?: Record<string, unknown>; defaults?: Record<string, unknown>; push_supported?: boolean }>(`/games/${encodeURIComponent(gameKey)}/preferences`),
+    api<{ ok?: boolean; preferences?: Record<string, unknown>; defaults?: Record<string, unknown>; push_supported?: boolean; can_save_defaults?: boolean }>(`/games/${encodeURIComponent(gameKey)}/preferences`),
   preferencesSave: (gameKey: string, patch: Record<string, unknown>) =>
-    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/preferences`, {
-      method: 'POST',
-      body: JSON.stringify({ preferences: patch }),
-    }),
+    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/preferences`, { method: 'POST', body: JSON.stringify({ preferences: patch }) }),
+  preferencesApplyDefaults: (gameKey: string) =>
+    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/preferences`, { method: 'POST', body: JSON.stringify({ apply_defaults: true }) }),
   removePlayer: (gameKey: string, userId: string) =>
-    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}`, {
-      method: 'DELETE',
-    }),
+    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
   playerContext: (gameKey: string, viewer?: PlayViewerQuery) =>
     api<{ preview?: boolean; delegate?: boolean; user_id?: string }>(withViewerQuery(`/games/${encodeURIComponent(gameKey)}/player-context`, viewer)),
   gameLorebooks: (gameKey: string) =>
     api<{ ok?: boolean; error?: string; game_key: string; world_id: string; world_name: string; mode: 'auto' | 'explicit'; max_books: number; books: Array<{ id: string; name: string; enabled: boolean; entry_count: number; selected: boolean; locked?: boolean }> }>(`/games/${encodeURIComponent(gameKey)}/lorebooks`),
   setRoomPassword: (gameKey: string, password: string) =>
-    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/room-password`, {
-      method: 'POST',
-      body: JSON.stringify({ password }),
-    }),
+    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/room-password`, { method: 'POST', body: JSON.stringify({ password }) }),
 }

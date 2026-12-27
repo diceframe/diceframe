@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, FastForward, Pencil, Pin, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-vue-next'
+import { BookOpen, BookmarkPlus, ChevronLeft, ChevronRight, Copy, FastForward, Pencil, Pin, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-vue-next'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
@@ -117,6 +117,22 @@ function revealRecordFor(chk: CheckResult) {
 
 function manualRollsForRound(round: number): ManualRollTimelineRecord[] {
   return (props.manualRolls || []).filter(item => Number(item.round_number || 0) === round)
+}
+
+function roundRecaps(entry: LogEntry) {
+  return Array.isArray(entry.story_recaps)
+    ? entry.story_recaps.filter(recap => recap && typeof recap.text === 'string' && recap.text.trim())
+    : []
+}
+
+function recapRangeLabel(recap: { from_round?: number; to_round?: number }): string {
+  const from = Number(recap.from_round || 0)
+  const to = Number(recap.to_round || from)
+  if (from === 0 && to === 0) return t('storyRecapOpening')
+  if (from === 0) return t('storyRecapOpeningRange', { to })
+  return from === to
+    ? t('storyRecapSingleRound', { round: to })
+    : t('storyRecapRange', { from, to })
 }
 
 async function copyText(text: string) {
@@ -257,10 +273,10 @@ function saveEdit(round: number) {
             <Copy class="h-3.5 w-3.5" />
           </button>
           <template v-if="isGm">
-            <button type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('reroll')" @click="emit('reroll', round)">
+            <button v-if="swipeCount(entry) < 5" type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('reroll')" @click="emit('reroll', round)">
               <RotateCcw class="h-3.5 w-3.5" />
             </button>
-            <button type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('guidedReroll')" @click="guidedRound = guidedRound === round ? null : round">
+            <button v-if="swipeCount(entry) < 5" type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('guidedReroll')" @click="guidedRound = guidedRound === round ? null : round">
               <Sparkles class="h-3.5 w-3.5" />
             </button>
             <button v-if="isLast" type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('continueStory')" @click="emit('continue', round)">
@@ -269,13 +285,13 @@ function saveEdit(round: number) {
             <button type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('editNarration')" @click="startEdit(round, gmTextOf(entry))">
               <Pencil class="h-3.5 w-3.5" />
             </button>
+            <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('pinToMemory')" @mousedown="emit('capture-selection')" @click="emit('pin', gmTextOf(entry), round)">
+              <Pin class="h-3.5 w-3.5" />
+            </button>
+            <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--info)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('recordFact')" @mousedown="emit('capture-selection')" @click="emit('fact', gmTextOf(entry), round)">
+              <BookmarkPlus class="h-3.5 w-3.5" />
+            </button>
           </template>
-          <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('pinToMemory')" @mousedown="emit('capture-selection')" @click="emit('pin', gmTextOf(entry), round)">
-            <Pin class="h-3.5 w-3.5" />
-          </button>
-          <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--info)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('recordFact')" @mousedown="emit('capture-selection')" @click="emit('fact', gmTextOf(entry), round)">
-            <BookmarkPlus class="h-3.5 w-3.5" />
-          </button>
         </div>
       </header>
 
@@ -381,8 +397,8 @@ function saveEdit(round: number) {
         </span>
       </div>
 
-      <!-- Swipe Multi-Branch Switcher -->
-      <div v-if="swipeCount(entry) > 1" class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]/60 text-xs">
+      <!-- Swipe Multi-Branch Switcher (GM Only) -->
+      <div v-if="isGm && swipeCount(entry) > 1" class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]/60 text-xs">
         <div class="inline-flex items-center gap-1.5">
           <button type="button" :disabled="busy || swipeIndex(entry) <= 0" class="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--accent-strong)] disabled:opacity-35 cursor-pointer" :aria-label="t('chronicleBranchPrevious')" @click="emit('select-swipe', round, swipeIndex(entry) - 1)">
             <ChevronLeft class="h-3.5 w-3.5" />
@@ -392,11 +408,31 @@ function saveEdit(round: number) {
             <ChevronRight class="h-3.5 w-3.5" />
           </button>
         </div>
-        <button v-if="isGm && swipeCount(entry) < 5" type="button" :disabled="busy" class="text-[11.5px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="emit('reroll', round)">
+        <button v-if="swipeCount(entry) < 5" type="button" :disabled="busy" class="text-[11.5px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="emit('reroll', round)">
           {{ t('reroll') }}
         </button>
       </div>
     </article>
+
+    <!-- Published Story Recaps Attached to This Round -->
+    <div v-if="roundRecaps(entry).length" class="space-y-2" data-testid="round-story-recaps">
+      <article
+        v-for="(recap, rIdx) in roundRecaps(entry)"
+        :key="recap.id || `recap-${round}-${rIdx}`"
+        class="rounded-2xl border border-[var(--accent-border)]/70 bg-[var(--accent-soft)]/25 px-4.5 py-3.5 space-y-2 shadow-sm"
+      >
+        <header class="flex items-center justify-between gap-2 text-xs">
+          <span class="inline-flex items-center gap-1.5 font-bold text-[var(--accent-strong)]">
+            <BookOpen class="h-3.5 w-3.5 shrink-0" />
+            <span>{{ t('storyRecapTitle') }}</span>
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[10.5px] font-mono text-[var(--text-muted)]">
+            {{ recapRangeLabel(recap) }}
+          </span>
+        </header>
+        <div class="df-prose text-[13.5px] leading-relaxed" v-html="renderProse(recap.text)" />
+      </article>
+    </div>
 
     <!-- Manual & Free Rolls Attached to This Round (Visible to Party & Teammates) -->
     <div v-if="manualRollsForRound(round).length" class="space-y-2">

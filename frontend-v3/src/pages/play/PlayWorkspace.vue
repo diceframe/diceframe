@@ -36,7 +36,8 @@ const props = defineProps<{
   ruleAttrs: Array<Record<string, unknown>>
   privateMessages: PrivateMessage[]
   gameLog: LogEntry[]
-  activeUserId: string
+  logTotal?: number; loadingOlderLog?: boolean
+  activeUserId: string; viewingUserId?: string
   viewerQuery: PlayViewerQuery
   scenesList: TacticalSceneProjection[]
   activeScene: TacticalSceneProjection | null
@@ -145,7 +146,7 @@ const eligibleAiTeammates = computed(() => {
 })
 
 const emit = defineEmits<{
-  refresh: []
+  refresh: []; 'load-older-log': []
   'open-edit-char': [player: PlayerSeat]
   'open-dossier': [player: PlayerSeat]
   'open-recap': []
@@ -245,7 +246,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
           :scenes="scenesList"
           :active-scene-id="activeScene?.canonical_id"
           :scene-backdrop-url="playBackdropUrl"
-          :active-user-id="activeUserId"
+          :active-user-id="activeUserId" :viewing-user-id="viewingUserId"
           :viewer-query="viewerQuery"
           :game-key="gameKey"
           :active-tab="activeTab"
@@ -390,7 +391,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             ref="chronicleRef"
             :game-key="gameKey"
             :game="game"
-            :log="gameLog"
+            :log="gameLog" :log-total="logTotal" :loading-older-log="loadingOlderLog"
             :players="players"
             :npcs="npcs"
             :rule-id="String(game?.rule_id || '')"
@@ -421,7 +422,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             @reveal-check="(cid) => runGmAction(() => playDeepApi.revealCheck(gameKey, cid))"
             @luck-decision="handleLuckDecision"
             @clear-live="clearLiveNarration"
-            @refresh="emit('refresh')"
+            @refresh="emit('refresh')" @load-older="emit('load-older-log')"
             @open-combat="emit('open-combat')"
             @open-adventure="emit('open-adventure')"
           />
@@ -443,7 +444,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         @open-combat="emit('open-combat')" @toggle-split="toggleCombatSplit"
         @open-fullscreen="boardOpen = false; openCombatFullscreen()" @end-combat="handleEndCombat"
       />
-      <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
+      <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" :readonly="viewerReadonly" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
 
       <PlayerRollPrompt v-if="game?.pending_player_roll && !viewerReadonly" :pending="game.pending_player_roll" :busy="submitting" dock @roll="handlePlayerRoll" />
 

@@ -6892,5 +6892,11 @@
   "ruleSourceAll": "全部来源",
   "ruleSourceBuiltin": "内置规则",
   "ruleSourceCommunity": "玩家 / 模组",
-  "ruleSourceCustomTag": "玩家创建"
+  "ruleSourceCustomTag": "玩家创建",
+  "playFreeProfileOnlyHint": "仅可修改角色基础档案与人设；职业、等级、生命值、属性与技能由主持人维护。",
+  "luckTimeoutFieldLabel": "幸运决策超时（秒）",
+  "applyGameDefaults": "应用全局默认",
+  "applyGameDefaultsApplied": "已应用全局默认偏好",
+  "loadEarlierRounds": "加载更早回合（还有 {count} 轮）",
+  "manualRollDcRangeError": "结构化检定 DC 须为 1–100 的整数"
 }

@@ -6892,5 +6892,11 @@
   "ruleSourceAll": "All sources",
   "ruleSourceBuiltin": "Built-in",
   "ruleSourceCommunity": "Custom & Packs",
-  "ruleSourceCustomTag": "Custom"
+  "ruleSourceCustomTag": "Custom",
+  "playFreeProfileOnlyHint": "You can edit your character profile and persona; class, level, HP, attributes, and skills are managed by the host.",
+  "luckTimeoutFieldLabel": "Luck decision timeout (seconds)",
+  "applyGameDefaults": "Apply global defaults",
+  "applyGameDefaultsApplied": "Global default preferences applied",
+  "loadEarlierRounds": "Load earlier rounds ({count} more)",
+  "manualRollDcRangeError": "Structured check DC must be an integer between 1 and 100"
 }

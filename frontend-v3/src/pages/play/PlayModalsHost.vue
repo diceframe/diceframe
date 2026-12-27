@@ -14,6 +14,8 @@ defineProps<{
   players: PlayerSeat[]
   activeUserId: string
   isGm: boolean
+  readonly?: boolean
+  roundNumber?: number
   roomPasswordMode: 'verify' | 'manage'
   sceneBackdropUrl: string
   gmTitle: string
@@ -59,6 +61,9 @@ const deepWorkbenchOpen = defineModel<boolean>('deepWorkbenchOpen', { required: 
     :gm-title="gmTitle"
     :active-user-id="activeUserId"
     :is-gm="isGm"
+    :readonly="readonly"
+    :round-number="roundNumber"
+    :log="gameLog"
     :has-room-password="Boolean(game?.has_room_password)"
     :solo-mode="Boolean(game?.solo_mode)"
     @refresh="emit('refresh')"
@@ -80,6 +85,7 @@ const deepWorkbenchOpen = defineModel<boolean>('deepWorkbenchOpen', { required: 
     :players="players"
     :active-user-id="activeUserId"
     :is-gm="isGm"
+    :readonly="readonly"
     :room-password-mode="roomPasswordMode"
     :scene-backdrop-url="sceneBackdropUrl"
     @refresh="emit('refresh')"
