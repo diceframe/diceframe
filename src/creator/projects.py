@@ -705,6 +705,7 @@ class CreatorProjectStore:
         path: str,
         file_hash: str,
         replacements: Any,
+        check_only: bool = False,
         allow_path: Callable[[str], bool] | None = None,
         allow_text: Callable[[str], bool] | None = None,
     ) -> dict[str, Any]:
@@ -752,6 +753,9 @@ class CreatorProjectStore:
                 updated_text = updated_text.replace(old_text, new_text, 1)
             if allow_text is not None and not allow_text(updated_text):
                 raise PermissionError("Patched output may contain sensitive content; write rejected")
+            if check_only:
+                # The actual write always repeats all checks under the same project lock.
+                return {"ok": True, "path": path, "revision": expected_revision}
             updated = self.update(
                 owner_id, normalized_id, expected_revision=expected_revision,
                 files={path: updated_text},
@@ -819,6 +823,7 @@ class CreatorProjectStore:
         files: dict[str, str] | None = None,
         remove: list[str] | None = None,
         name: str | None = None,
+        check_only: bool = False,
     ) -> dict[str, Any]:
         if type(expected_revision) is not int or expected_revision < 0:
             raise ValueError(_REVISION_INVALID)
@@ -845,6 +850,8 @@ class CreatorProjectStore:
             # 不能绕过总文件数 / 总大小上限（P2-01）。校验失败时在写入前抛出，
             # 项目内容与 revision 完全不变。
             current = self._normalize_files(current)
+            if check_only:
+                return {"ok": True, "project_id": normalized_id, "revision": current_revision}
             project["files"] = current
             changed_paths = {self._file_path(path) for path in (files or {})}
             if remove is not None:

@@ -23,6 +23,7 @@ from src.llm.client import LLMToolCallError
 from src.llm.tool_usage import run_id as usage_run_id
 from src.assistant_agent_limits import DEFAULT_TASK_MAX_TOKENS
 from src.localization.messages import t
+from src.webui.services.assistant_agent_memory import compact_task_payload
 from src.webui.services.assistant_creator_reads import FILE_TOOL, READ_TOOLS, preserve_source_observations
 
 logger = logging.getLogger('trpg')
@@ -76,8 +77,7 @@ HISTORY_RECENT_MESSAGES = 6
 HISTORY_RECENT_CHARS = 4000
 HISTORY_OLDER_CHARS = 1200
 # 首条（初始 payload：page_context、工程状态卡、能力短索引）的结构化压缩上限。
-# 必须明显高于实际 payload：超过上限会退化成 truncated preview，把对话和工程卡
-# 一起丢掉。能力目录随工具增加而变长，12K 曾因新增三个 creator 工具被击穿。
+# 超限时按任务结构保留用户指令与工程标识，优先舍弃可重新查询的目录。
 HISTORY_FIRST_CHARS = 16000
 # 总量上限。实测一轮 Creator 任务把历史顶到 58,811 chars，稳态每轮请求约
 # 28.5k input token，12 次请求就吃掉整个 256k 任务预算。降到现在这个量级
@@ -199,6 +199,15 @@ _CONTENT_KEYS = frozenset({"content", "text", "answer", "delta", "instructions",
 
 def _walk_bound(node, limit, *, key: str = ""):
     if isinstance(node, dict):
+        if (node.get("part_kind") == "tool-return" and node.get("tool_name") == "read_attachment"
+                and isinstance(node.get("content"), dict)):
+            # The cursor refers to the entire returned page. A JSON preview would
+            # silently skip the unread suffix. Older pages can be fetched again.
+            page = node["content"]
+            if limit == HISTORY_OLDER_CHARS and len(page.get("content", "")) > limit:
+                locator = {k: v for k, v in page.items() if k != "content"}
+                return {**node, "content": {**locator, "content_omitted": True}}
+            return node
         if (node.get('part_kind') == 'tool-return' and node.get('tool_name') == FILE_TOOL
                 and isinstance(node.get('content'), dict)):
             return node  # Store-bounded exact range, or an explicit locator without source.
@@ -372,6 +381,29 @@ def _fold_source(dropped: list, previous: str, limit: int = FOLD_INPUT_CHARS) ->
     return f'Transcript to fold in:\n{chunk}'
 
 
+def _bound_task_message(message: dict) -> dict:
+    """Bound the serialized message including JSON escaping, before generic truncation."""
+    if _message_cost(message) <= HISTORY_FIRST_CHARS:
+        return message
+    parts = message.get("parts") or []
+    for index, part in enumerate(parts):
+        if part.get("part_kind") != "user-prompt":
+            continue
+        try:
+            data = json.loads(part.get("content"))
+        except (ValueError, TypeError):
+            continue
+        turns = data.get("conversation") if isinstance(data, dict) else None
+        if not isinstance(turns, list) or not any(isinstance(m, dict) and m.get("role") == "user" for m in turns):
+            continue
+
+        def replace(text):
+            return {**message, "parts": [*parts[:index], {**part, "content": text}, *parts[index + 1:]]}
+
+        return replace(compact_task_payload(data, lambda text: _message_cost(replace(text)) <= HISTORY_FIRST_CHARS))
+    return _walk_bound(message, HISTORY_FIRST_CHARS)
+
+
 def _bound_plan(
     history: list,
     *,
@@ -406,7 +438,7 @@ def _bound_plan(
         )
 
     # 1) 第 0 条任务消息：结构化压缩到固定预算（身份 / 目录索引保留）。
-    first = _walk_bound(history[0], HISTORY_FIRST_CHARS)
+    first = _bound_task_message(history[0])
     first_cost = _message_cost(first)
     if first_cost > HISTORY_FIRST_CHARS:
         # 结构保留的深度收缩：内容键与白名单键按更小的帽压缩，消息的
@@ -580,7 +612,10 @@ class DiceFrameModel(Model):
                  fold_client: Any = None,
                  on_omitted_ranges: Callable[[set[tuple]], None] | None = None,
                  drain_steering: Callable[[], list[str]] | None = None,
-                 stream_state: dict[str, Any] | None = None):
+                 stream_state: dict[str, Any] | None = None,
+                 initial_used_tokens: int = 0,
+                 initial_folded_history: str = "",
+                 initial_applied_steering: list[str] | None = None):
         super().__init__()
         self.task_checkpoint: dict | None = None
         self.client = client
@@ -596,11 +631,11 @@ class DiceFrameModel(Model):
         self.drain_steering = drain_steering
         self.stream_state = stream_state if stream_state is not None else {}
         # Only reported usage counts. Missing usage isn't a zero-cost guarantee.
-        self.task_used = 0
+        self.task_used = max(0, int(initial_used_tokens or 0))
         # 折叠出来的滚动摘要：被淘汰的对话以叙述形式继续随 payload 带下去。
-        self.folded_history = ''
+        self.folded_history = str(initial_folded_history or "")
         self._requests_since_fold = FOLD_MIN_INTERVAL
-        self._applied_steering: list[str] = []
+        self._applied_steering: list[str] = list(initial_applied_steering or ())
 
     @property
     def model_name(self) -> str:
@@ -845,12 +880,20 @@ async def execute_agent(client, tools, instructions: str, payload: dict, emit: C
                         fold_client: Any = None,
                         on_omitted_ranges: Callable[[set[tuple]], None] | None = None,
                         drain_steering: Callable[[], list[str]] | None = None,
-                        stream_state: dict[str, Any] | None = None):
+                        stream_state: dict[str, Any] | None = None,
+                        message_history_json: str | None = None,
+                        capture_state: dict[str, Any] | None = None,
+                        initial_used_tokens: int = 0,
+                        initial_folded_history: str = "",
+                        initial_applied_steering: list[str] | None = None):
     model = DiceFrameModel(client, emit, language, max_tokens, max_steps, task_max_tokens,
                            tool_domains=tool_domains, fold_client=fold_client,
                            on_omitted_ranges=on_omitted_ranges,
                            drain_steering=drain_steering,
-                           stream_state=stream_state)
+                           stream_state=stream_state,
+                           initial_used_tokens=initial_used_tokens,
+                           initial_folded_history=initial_folded_history,
+                           initial_applied_steering=initial_applied_steering)
     payload = dict(payload)
     model.task_checkpoint = payload.pop("task_checkpoint", None)
     agent = Agent(model,
@@ -869,8 +912,29 @@ async def execute_agent(client, tools, instructions: str, payload: dict, emit: C
     # validation retries are never reset mid-task.
     usage_context = usage_run_id.set(run_id or uuid.uuid4().hex)
     try:
-        result = await agent.run(json.dumps(payload, ensure_ascii=False),
-            usage_limits=UsageLimits(request_limit=max_steps, tool_calls_limit=max_steps), infer_name=False)
+        if message_history_json:
+            restored_history = list(ModelMessagesTypeAdapter.validate_json(message_history_json))
+            result = await agent.run(
+                message_history=restored_history,
+                usage_limits=UsageLimits(request_limit=max_steps, tool_calls_limit=max_steps),
+                infer_name=False,
+            )
+        else:
+            result = await agent.run(
+                json.dumps(payload, ensure_ascii=False),
+                usage_limits=UsageLimits(request_limit=max_steps, tool_calls_limit=max_steps),
+                infer_name=False,
+            )
+        if capture_state is not None:
+            run_usage = result.usage
+            capture_state.update(
+                messages_json=ModelMessagesTypeAdapter.dump_json(result.all_messages()).decode("utf-8"),
+                folded_history=model.folded_history,
+                applied_steering=list(model._applied_steering),
+                used_tokens=model.task_used,
+                requests_used=int(getattr(run_usage, "requests", 0) or 0),
+                tool_calls_used=int(getattr(run_usage, "tool_calls", 0) or 0),
+            )
         return result.output
     except UnexpectedModelBehavior as exc:
         raise AgentModelResponseInvalid(language) from exc
