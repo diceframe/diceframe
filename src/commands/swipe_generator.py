@@ -30,6 +30,7 @@ from src.commands.protocol_repair import repair_malformed_protocol_response
 from src.commands.round_actions import format_check_results_constraint
 from src.commands.round_effects import (
     apply_confirmed_items,
+    apply_growth_rewards,
     apply_puzzle_updates,
     filter_unbacked_confirmed_items,
 )
@@ -38,7 +39,7 @@ from src.commands.state_update_applier import StateUpdateApplier, discard_unreso
 from src.commands.tag_parser import parse_tag_state
 from src.commands.story_output import ensure_story_response, bound_story_response, story_limit
 from src.engine.game_instance import GameInstance, restore_players
-from src.engine.modules import adventure_runtime_state, progression_state, session_stats
+from src.engine.modules import adventure_runtime_state, progression_state, ruleset_runtime, session_stats
 from src.engine.round_snapshots import restore_narrative_state, rewind_narrative_preflight
 from src.engine.world_state import ensure_world_state
 from src.engine.economy import queue_effect_group, reconcile_rollback_snapshot, reverse_round_economy
@@ -66,6 +67,7 @@ class SwipeGenerator:
         get_instance: Callable[[tuple], GameInstance | None] | None = None,
         save_instance: Callable[[GameInstance], Any] | None = None,
         lore_retriever: Any | None = None,
+        progression_resolver: Any | None = None,
     ):
         self.llm_client = llm_client
         self.matcher = matcher
@@ -77,6 +79,7 @@ class SwipeGenerator:
         self.narrative_max_tokens = narrative_max_tokens
         self.get_instance = get_instance
         self.save_instance = save_instance
+        self._progression = progression_resolver
         # 生图调度回调（GameHandler 注入）：swipe 叙事带新 SCENE_IMAGE 时重新生成该回合图片
         self._scene_image_hook = None
 
@@ -199,6 +202,14 @@ class SwipeGenerator:
             progression.rewind_for_replay(instance, round_num)
             reverse_round_economy(instance, round_num)
             restore_players(instance, reconcile_rollback_snapshot(instance, snapshot, round_num))
+            # Restore T3 (post-planner/post-combat, pre-narration) NPC state so
+            # Swipe aligns with pre_state_snapshot, before ROUND_REWIND_RESTORE
+            # applies combat-extension source field rollbacks.
+            swipe_npcs = target_entry.get("pre_state_npcs")
+            if not isinstance(swipe_npcs, dict):
+                swipe_npcs = target_entry.get("pre_npcs")
+            if isinstance(swipe_npcs, dict):
+                instance.npcs = deepcopy(swipe_npcs)
             module_hooks.run(
                 module_hooks.ROUND_REWIND_RESTORE, instance, target_entry, round_num,
                 module_hooks.REWIND_SOURCE_SWIPE,
@@ -442,6 +453,41 @@ class SwipeGenerator:
         )
         apply_confirmed_items(instance, data)
         apply_puzzle_updates(instance, data)
+        # Re-apply generic XP-level growth for this rewritten non-opening round
+        # only when pre_state_snapshot actually restored XP (legacy saves
+        # without xp snapshots must not double-grant) and the run is not bound
+        # to an authoritative ruleset runtime (e.g. D&D 2024). Note: deferred
+        # economy rounds already moved bonus XP out of data["xp_rewards"], so
+        # base +10 XP still applies immediately just like a normal round.
+        growth_system = rule_ctx.rule.growth_system if rule_ctx.rule else "xp_level"
+        is_authoritative_ruleset = bool(ruleset_runtime.bound_runtime_id(instance)) or (
+            bool(rule_ctx.rule)
+            and isinstance(getattr(rule_ctx.rule, "template", None), dict)
+            and rule_ctx.rule.template.get("ruleset_level") == "authoritative"
+        )
+        snapshot_restored_xp = isinstance(snapshot, dict) and any(
+            isinstance(entry_snap, dict) and "xp" in entry_snap
+            for uid, entry_snap in snapshot.items()
+            if uid in instance.players
+        )
+        if (
+            self._progression is not None
+            and not is_authoritative_ruleset
+            and snapshot_restored_xp
+            and growth_system == "xp_level"
+            and int(round_num) > 0
+            and bool(action_actor_uids)
+        ):
+            system_changes.extend(
+                apply_growth_rewards(
+                    instance,
+                    data,
+                    response,
+                    rule_ctx.rule,
+                    self._progression,
+                    runtime=None,
+                )
+            )
         plot_update = data.get("plot_update")
         if isinstance(plot_update, dict) and "adventure_completion" in plot_update:
             plot_update = dict(plot_update)

@@ -182,6 +182,8 @@ class RoundLogEntry(TypedDict, total=False):
     pre_state_snapshot: dict[str, Any]
     pre_combat_extension_snapshot: dict[str, Any]
     pre_world_state: dict[str, Any]
+    pre_npcs: NotRequired[dict[str, Any]]
+    pre_state_npcs: NotRequired[dict[str, Any]]
     # Narrative before-image of the round (notes / plot / puzzles); absent on
     # entries committed before it was snapshotted.
     pre_narrative_state: NotRequired[dict[str, Any]]

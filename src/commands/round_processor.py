@@ -1127,6 +1127,7 @@ class RoundProcessor:
                 data.get("plot_update", {}).get("adventure_completion")
                 if isinstance(data.get("plot_update"), dict) else None
             ),
+            pre_state_npcs=npcs_before,
         )
         # Keep the GM's public image directives with the completed round so
         # manual generation and later restores use the same source.

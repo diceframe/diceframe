@@ -33,11 +33,27 @@ if TYPE_CHECKING:
 logger = logging.getLogger("trpg")
 
 
-def snapshot_players(instance: GameInstance) -> PlayerRollbackSnapshot:
-    """快照所有玩家可回滚状态（含死亡玩家，便于 swipe 复活）。
+_TRANSIENT_NULLABLE_SHEET_KEYS = frozenset({
+    "status",
+    "madness",
+    "death_cause",
+    "death_saves",
+    "level_up_points",
+    "attr_points_max",
+    "mana",
+    "mp",
+    "max_mana",
+    "max_mp",
+    "cyberware",
+    "spells_known",
+})
 
-    覆盖运行时可变字段（HP/金币/SAN/LUCK/MANA/状态/背包/装备/法术）；
-    不含 identity/progression（race/class/level/xp/skills 不随 swipe 回滚）。
+
+def snapshot_players(instance: GameInstance) -> PlayerRollbackSnapshot:
+    """快照所有玩家可回滚状态（含死亡玩家、XP/等级、临时状态，便于回滚/swipe 完整还原）。
+
+    覆盖运行时可变字段（HP/金币/XP/等级/属性/技能/SAN/LUCK/MANA/MP/状态/疯狂/背包/装备/法术）；
+    不含 identity（race/class）与 ruleset_character（由规则集权威快照独立管理）。
     """
     snap: PlayerRollbackSnapshot = {}
     for uid in instance.players:
@@ -46,26 +62,45 @@ def snapshot_players(instance: GameInstance) -> PlayerRollbackSnapshot:
             "hp": cs.get("hp", 0),
             "max_hp": cs.get("max_hp", 0),
             "gold": cs.get("gold", 0),
+            "xp": cs.get("xp", 0),
             "deceased": cs.get("deceased", False),
             "death_round": cs.get("death_round"),
+            "status": copy.deepcopy(cs.get("status")),
+            "madness": copy.deepcopy(cs.get("madness")),
+            "death_cause": cs.get("death_cause"),
+            "death_saves": copy.deepcopy(cs.get("death_saves")),
+            "level_up_points": copy.deepcopy(cs.get("level_up_points")),
+            "attr_points_max": copy.deepcopy(cs.get("attr_points_max")),
+            "mana": copy.deepcopy(cs.get("mana")),
+            "mp": copy.deepcopy(cs.get("mp")),
+            "max_mana": copy.deepcopy(cs.get("max_mana")),
+            "max_mp": copy.deepcopy(cs.get("max_mp")),
+            "cyberware": copy.deepcopy(cs.get("cyberware")),
+            "spells_known": copy.deepcopy(cs.get("spells_known")),
         }
-        for opt in ("status", "sanity", "max_sanity", "luck", "max_luck",
-                    "mana", "currency", "resources", "spells_known"):
+        for opt in (
+            "level", "attributes", "skills",
+            "sanity", "max_sanity", "luck", "max_luck",
+            "currency", "resources",
+        ):
             if opt in cs:
-                snap[uid][opt] = copy.deepcopy(cs[opt])
+                snap[uid][opt] = copy.deepcopy(cs[opt])  # type: ignore[literal-required]
         for lst in ("inventory", "equipment", "key_items"):
-            snap[uid][lst] = copy.deepcopy(cs.get(lst, []))
+            snap[uid][lst] = copy.deepcopy(cs.get(lst, []))  # type: ignore[literal-required]
     return snap
 
 
 def restore_players(instance: GameInstance, snapshot: PlayerRollbackSnapshot) -> None:
-    """从快照恢复玩家可回滚状态（含 deceased/death_round，便于 swipe 复活）。"""
+    """从快照恢复玩家可回滚状态（深拷贝，避免与日志快照共享引用）。"""
     for uid, snap in snapshot.items():
         if uid not in instance.players:
             continue
         cs = instance.get_character_sheet(uid)
         for key, value in snap.items():
-            cs[key] = value
+            if key in _TRANSIENT_NULLABLE_SHEET_KEYS and value is None:
+                cs.pop(key, None)
+            else:
+                cs[key] = copy.deepcopy(value)
         instance.players[uid]["character_sheet"] = cs
 
 

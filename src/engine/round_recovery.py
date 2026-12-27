@@ -77,8 +77,10 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     snapshot = last.get("round_start_snapshot") or last.get("pre_state_snapshot", {})
     if isinstance(snapshot, dict) and snapshot:
         restore_players(instance, reconcile_rollback_snapshot(instance, snapshot, rolled_back_round))
-    # Module state the entry carries (e.g. combat-extension source fields) is
-    # restored after the players so it is not overwritten by them.
+    if isinstance(last.get("pre_npcs"), dict):
+        instance.npcs = copy.deepcopy(last["pre_npcs"])
+    # Module state the entry carries (e.g. combat-extension source fields for
+    # players and NPCs) is restored after players/NPCs so it is not overwritten.
     module_hooks.run(
         module_hooks.ROUND_REWIND_RESTORE, instance, last, rolled_back_round,
         module_hooks.REWIND_SOURCE_ROLLBACK,
@@ -163,6 +165,7 @@ def finish_judgment_locked(
     pre_combat_extension_snapshot: dict[str, Any] | None = None,
     story: dict[str, Any] | None = None,
     adventure_completion_candidate: Any = None,
+    pre_state_npcs: dict[str, Any] | None = None,
 ) -> None:
     """构造并写入本轮判定 log entry（``finish_judgment`` 的持锁部分）。
 
@@ -202,8 +205,16 @@ def finish_judgment_locked(
         ),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    entity_snapshot = round_safety.round_entity_snapshot(instance)
+    pre_npcs_source = entity_snapshot.get("npcs")
+    entry["pre_npcs"] = copy.deepcopy(
+        pre_npcs_source if isinstance(pre_npcs_source, dict) else instance.npcs
+    )
+    entry["pre_state_npcs"] = copy.deepcopy(
+        pre_state_npcs if isinstance(pre_state_npcs, dict) else entry["pre_npcs"]
+    )
     # 叙事侧 before-image 与世界真相同一条线：判定入口拍、随条目走、回滚 / swipe 还原。
-    narrative_state = round_safety.round_entity_snapshot(instance).get("narrative_state")
+    narrative_state = entity_snapshot.get("narrative_state")
     if narrative_snapshot_supported(narrative_state):
         entry["pre_narrative_state"] = copy.deepcopy(narrative_state)
     if story is not None:
