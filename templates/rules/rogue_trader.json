@@ -1,12 +1,14 @@
 {
   "extends": "intents_base",
-  "rule_version": "0.1.0",
+  "rule_version": "0.2.0",
   "rule_id": "rogue_trader",
   "rule_name": "Rogue Trader",
   "gm_title": "GM",
   "description": "Warhammer 40,000 Rogue Trader — assisted d100 rules: roll-under tests with degrees of success (1 per full 10), the difficulty ladder (Routine +20 … Very Hard −30), Fate Points (+10 before the roll or +1 DoS after), nine characteristics, and the corruption/insanity dosemeters. Core-test mechanics book-verified against the RT Core Rulebook (1.4 errata). Deep mechanics (cumulative critical lookup, dosemeter chains, psychic phenomena/perils) land in the rt_core rule layer.",
   "mechanics": "rt_core",
   "ruleset_level": "assisted",
+  "default_locale": "en",
+  "locale_schema_version": 1,
   "starting_currency": 0,
   "attributes": [
     {
@@ -106,8 +108,8 @@
     }
   ],
   "attribute_points": 100,
-  "attr_hint": "Two generation methods: (1) roll 2d10+25 for each Characteristic (range 27–45); or (2) point allocation — begin at 25 in each Characteristic and spend 100 points, adding no more than 20 to any one. Characteristic Bonus = floor(value / 10). Wounds and Fate Points are determined by the Origin Path chart; some world types double starting Wounds. (TODO: verify base Wounds treatment against Origin Path chart p16 / p233.)",
-  "hp_formula": "max(1, ((s + t) // 10) + 1)",
+  "attr_hint": "Two generation methods (book-verified, Stage 1): (1) ROLLING (default) — roll 2d10+25 for each Characteristic (range 27–45), then re-roll ANY ONE result of your choosing, keeping the new result even if worse. (2) ALLOCATION (alternate) — begin at 25 in each and spend 100 points, adding no more than +20 to any one. Characteristic Bonus = the tens digit of the score. Starting Wounds = 2 × Toughness Bonus + the Home World's 1d5 modifier (Death World 1d5+2; Forge World / Hive World 1d5+1; Void Born / Imperial World / Noble Born 1d5), +1 for the Endurance Motivation, +1 per level of Sound Constitution — hp_formula carries the deterministic 2×TB core; the modifier lives in origin_path.home_worlds. Starting Fate Points come from the Home World 1d10 band (origin_path.home_worlds[].fate_points) plus modifiers: Fortune +1, Fated for Greatness +1, Tainted/Insane −1, Ship-lorn −1. Movement derives from Agility Bonus; Carrying/Lifting/Pushing derive from Strength Bonus + Toughness Bonus.",
+  "hp_formula": "2 * (t // 10)",
   "dice_system": "d100",
   "check_mechanic": {
     "dice": "d100",
@@ -138,5 +140,3715 @@
       }
     ]
   },
-  "rule_hint": "Skeleton v0.1 — TODO from parsed_v6 / books: skill_base_values + skill advancement (RT uses XP purchase, not CoC d10 roll-up), item_categories, classes/occupations + Origin Path chart data, RT currency subdivisions, base Wounds treatment. Deep mechanics (cumulative crit lookup by type × location, dosemeter threshold chains, psychic phenomena/perils) live in the rt_core rule layer (src/engine/dice_rules_rt.py) and later a ruleset-runtime plugin."
+  "classes": [
+    {
+      "id": "arch_militant",
+      "name": "Arch-militant",
+      "description": "Warriors without peer, leaders of soldiers. Career Path (Chapter II): Rank Advance Scheme, Characteristic Advance costs, and Rank 1 package below; Rank = total xp spent, identical across all careers.",
+      "suggested_home_worlds": [
+        "Death World",
+        "Forge World",
+        "Hive World",
+        "Void Born"
+      ],
+      "creation_grant": "Weapon Master: choose one and only one weapon class at creation.",
+      "starting_skills_book": "Common Lore (War) (Int), Dodge (Ag), Intimidate (S), Scholastic Lore (Tactica Imperialis) (Int), Secret Tongue (Military) (Int), Speak Language (Low Gothic) (Int)",
+      "starting_traits": [],
+      "starting_talents": [
+        "Basic Weapon Training (Universal)",
+        "Pistol Weapon Training (Universal)",
+        "Melee Weapon Training (Universal)",
+        "Thrown Weapon Training (Universal)",
+        "Sound Constitution"
+      ],
+      "starter_equipment": [
+        "Good-Craftsmanship hellgun or Good-Craftsmanship Long-Las or two bolt pistols, plus one good- Craftsmanship primitive melee weapon of choice with the mono upgrade.",
+        "Micro-bead, void suit, enforcer light carapace armour, bolt shell keepsake, medikit, manacles.",
+        "Data-slate full of wanted bounties or arms coffer or 3 doses of stimm."
+      ],
+      "characteristic_advances": {
+        "Weapon Skill": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Ballistic Skill": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Strength": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Toughness": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Agility": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Intelligence": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Perception": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Willpower": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Fellowship": [
+          250,
+          500,
+          750,
+          1000
+        ]
+      },
+      "rank1_advances": [
+        {
+          "advance": "Awareness",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Imperial Guard)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (War)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Dodge",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Intimidate",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Pirates)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Literacy",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Scholastic Lore (Tactica Imperialis)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Military)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Rogue Trader)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Ambidextrous",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": "Ag 30"
+        },
+        {
+          "advance": "Quick Draw",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Medicae",
+          "cost": 200,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Primitive)",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Basic Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Bloodtracker",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Guardian",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": "Ag 40"
+        },
+        {
+          "advance": "Pistol Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Thrown Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        }
+      ]
+    },
+    {
+      "id": "astropath_transcendent",
+      "name": "Astropath Transcendent",
+      "description": "Communicators of the Imperium, soul-bound psykers. Career Path (Chapter II): Rank Advance Scheme, Characteristic Advance costs, and Rank 1 package below; Rank = total xp spent, identical across all careers.",
+      "suggested_home_worlds": [
+        "Hive World",
+        "Imperial World",
+        "Void Born"
+      ],
+      "creation_grant": "Begins with the Telepathic Discipline plus Astral Telepathy; may select two further techniques.",
+      "starting_skills_book": "Awareness (Per), Common Lore (Adeptus Astra Telepathica) (Int), Forbidden Lore (Psykers) (Int), Invocation (WP), Psyniscience (Per), Scholastic Lore (Cryptology) (Int), Speak Language (High Gothic, Low Gothic) (Int)",
+      "starting_traits": [],
+      "starting_talents": [
+        "Pistol Weapon Training (Universal)",
+        "Heightened Senses (Sound)",
+        "Psy Rating 2"
+      ],
+      "starter_equipment": [
+        "Best-Craftsmanship laspistol or best-Craftsmanship stub automatic.",
+        "Best-Craftsmanship mono-sword or common-Craftsmanship shock staff.",
+        "Guard flak armour.",
+        "Charm, void suit, micro-bead, psy-focus."
+      ],
+      "characteristic_advances": {
+        "Weapon Skill": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Ballistic Skill": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Strength": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Toughness": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Agility": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Intelligence": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Perception": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Willpower": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Fellowship": [
+          500,
+          750,
+          1000,
+          2500
+        ]
+      },
+      "rank1_advances": [
+        {
+          "advance": "Awareness",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Ciphers (Astropath Sign)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Administratum)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Adeptus Astra Telepathica)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Psykers)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Warp)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Invocation",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Literacy",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Psyniscience",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Scholastic Lore (Cryptology)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Scholastic Lore (Occult)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Rogue Trader)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Psychic Technique (x2)",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Dodge",
+          "cost": 200,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Heightened Senses (Sound)",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Psy Rating 2",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Primitive)",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Pistol Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Rite of Sanctioning",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": "Psy Rating, Special"
+        },
+        {
+          "advance": "Warp Affinit",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": "Psy Rating, Special"
+        }
+      ]
+    },
+    {
+      "id": "explorator",
+      "name": "Explorator",
+      "description": "Masters of machinery, seekers of ancient technology. Career Path (Chapter II): Rank Advance Scheme, Characteristic Advance costs, and Rank 1 package below; Rank = total xp spent, identical across all careers.",
+      "suggested_home_worlds": [
+        "Forge World",
+        "Hive World",
+        "Imperial World",
+        "Void Born"
+      ],
+      "creation_grant": "May select up to two additional common-Craftsmanship bionic implants; Craftsmanship upgrades (200 xp, up to twice) are creation-only.",
+      "starting_skills_book": "Common Lore (Machine Cult, Tech) (Int), Forbidden Lore (Archeotech, Adeptus Mechanicus) (Int), Literacy (Int), Logic (Int), Speak Language (Explorator Binary, Low Gothic, Techna-lingua) (Int), Tech-Use (Int), Trade (Technomat) (Int)",
+      "starting_traits": [
+        "Mechanicus Implants (see page 366)"
+      ],
+      "starting_talents": [
+        "Basic Weapon Training (Universal)",
+        "Melee Weapon Training (Universal)",
+        "Logis Implant"
+      ],
+      "starter_equipment": [
+        "Boltgun or best-Craftsmanship lasgun or good-Craftsmanship hellgun, best-Craftsmanship shock staff or good- Craftsmanship power axe, Enforcer light carapace, multikey, void suit, injector, sacred unguents, micro-bead, combi-tool, dataslate.",
+        "The Explorator also begins play owning and controlling one servo-skull familiar (see page 375)."
+      ],
+      "characteristic_advances": {
+        "Weapon Skill": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Ballistic Skill": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Strength": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Toughness": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Agility": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Intelligence": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Perception": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Willpower": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Fellowship": [
+          500,
+          750,
+          1000,
+          2500
+        ]
+      },
+      "rank1_advances": [
+        {
+          "advance": "Awareness",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Machine Cult)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Tech)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Drive (Ground Vehicle)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Archeotech)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Adeptus Mechanicus)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Literacy",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Logic",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Scholastic Lore (Astromancy)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Rogue Trader)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Tech)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Security",
+          "cost": 200,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Tech-Use",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Trade (Armourer)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Trade (Technomat)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Autosanguine",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Logis Implant",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Sound Constitution (x2)",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": "Mechanicus Implants"
+        },
+        {
+          "advance": "Mechadendrite Use (Utility)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Basic Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        }
+      ]
+    },
+    {
+      "id": "missionary",
+      "name": "Missionary",
+      "description": "Emissaries of the Emperor's word, healers and leaders. Career Path (Chapter II): Rank Advance Scheme, Characteristic Advance costs, and Rank 1 package below; Rank = total xp spent, identical across all careers.",
+      "suggested_home_worlds": [
+        "Death World",
+        "Hive World",
+        "Imperial World",
+        "Noble Born"
+      ],
+      "creation_grant": "Begins with the Pure Faith Talent.",
+      "starting_skills_book": "Common Lore (Imperial Creed, Imperium) (Int), Forbidden Lore (Heresy) (Int), Medicae (Int), Scholastic Lore (Imperial Creed) (Int), Speak Language (High Gothic, Low Gothic) (Int)",
+      "starting_traits": [],
+      "starting_talents": [
+        "Basic Weapon Training (Universal)",
+        "Melee Weapon Training (Universal)",
+        "Pure Faith",
+        "Unshakeable Faith"
+      ],
+      "starter_equipment": [
+        "Good-Craftsmanship chainsword or best-Craftsmanship staff, good-Craftsmanship flamer or best- Craftsmanship lasgun, best-Craftsmanship guard flak armour, Ecclesiarchal robes, aquila pendant, sepulchre, censer and incense, micro-bead."
+      ],
+      "characteristic_advances": {
+        "Weapon Skill": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Ballistic Skill": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Strength": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Toughness": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Agility": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Intelligence": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Perception": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Willpower": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Fellowship": [
+          100,
+          250,
+          500,
+          750
+        ]
+      },
+      "rank1_advances": [
+        {
+          "advance": "Awareness",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Charm",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Ecclesiarchy)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Imperial Creed)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Imperium)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Dodge",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Heresy)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Literacy",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Medicae",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Performer (Choose One)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Scholastic Lore (Imperial Creed)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Ecclesiarchy)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Rogue Trader)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Primitive)",
+          "cost": 100,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Nerves of Steel",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Sound Constitution",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Unshakeable Faith",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Basic Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Flame Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Pure Faith",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        }
+      ]
+    },
+    {
+      "id": "navigator",
+      "name": "Navigator",
+      "description": "Mutants, pilots of the warp. Career Path (Chapter II): Rank Advance Scheme, Characteristic Advance costs, and Rank 1 package below; Rank = total xp spent, identical across all careers.",
+      "suggested_home_worlds": [
+        "Hive World",
+        "Imperial World",
+        "Noble Born",
+        "Void Born"
+      ],
+      "creation_grant": "Mutations set by Lineage with no mutation test; begins with The Lidless Stare and may choose one further Navigator Power or raise one mastery stage.",
+      "starting_skills_book": "Common Lore (Navis Nobilite) (Int), Forbidden Lore (Navigators, Warp) (Int),  Literacy (Int), Navigation (Stellar, Warp) (Int), Psyniscience (Per), Scholastic Lore (Astromancy) (Int), Speak Language (High Gothic, Low Gothic) (Int)",
+      "starting_traits": [],
+      "starting_talents": [
+        "Navigator",
+        "Pistol Weapon Training (Universal)"
+      ],
+      "starter_equipment": [
+        "Best-Craftsmanship hellpistol or good-Craftsmanship hand cannon, best-Craftsmanship metal staff, best-Craftsmanship xeno-mesh armour, Emperor’s tarot deck, silk headscarf, Nobilite robes, charm, micro-bead."
+      ],
+      "characteristic_advances": {
+        "Weapon Skill": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Ballistic Skill": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Strength": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Toughness": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Agility": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Intelligence": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Perception": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Willpower": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Fellowship": [
+          500,
+          750,
+          1000,
+          2500
+        ]
+      },
+      "rank1_advances": [
+        {
+          "advance": "Awareness",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Ciphers (Nobilite Family)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Navis Nobilite)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Imperial Navy)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Navigators)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Warp)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Intimidate",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Literacy",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Navigation (Stellar)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Navigation (Warp)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Psyniscience",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Scholastic Lore (Astromancy)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Rogue Trader)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Navigator)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": "Fel 30"
+        },
+        {
+          "advance": "Trade (Astrographer)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Primitive)",
+          "cost": 100,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Resistance (Fear)",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Sound Constitution",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Navigator",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Pistol Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        }
+      ]
+    },
+    {
+      "id": "rogue_trader",
+      "name": "Rogue Trader",
+      "description": "Masters of starships, leaders, diplomats, and rogues. Career Path (Chapter II): Rank Advance Scheme, Characteristic Advance costs, and Rank 1 package below; Rank = total xp spent, identical across all careers.",
+      "suggested_home_worlds": [
+        "Hive World",
+        "Imperial World",
+        "Noble Born",
+        "Void Born"
+      ],
+      "creation_grant": "Exceptional Leader: Free Action once per round; +10% to one ally's test, never himself.",
+      "starting_skills_book": "Command (Fel), Commerce (Fel), Charm (Fel), Common Lore (Imperium) (Int), Evaluate (Int), Literacy (Int), Scholastic Lore (Astromancy) (Int), Speak Language (High Gothic, Low Gothic) (Int)",
+      "starting_traits": [],
+      "starting_talents": [
+        "Air of Authority",
+        "Pistol Weapon Training (Universal)",
+        "Melee Weapon Training (Universal)"
+      ],
+      "starter_equipment": [
+        "Best-Craftsmanship laspistol or good-Craftsmanship hand cannon or common-Craftsmanship plasma pistol.",
+        "Best-Craftsmanship mono-sword or common-Craftsmanship power sword.",
+        "Micro-bead, void suit, set of fine clothing, xeno-pelt cloak, best-Craftsmanship enforcer light carapace or storm trooper carapace."
+      ],
+      "characteristic_advances": {
+        "Weapon Skill": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Ballistic Skill": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Strength": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Toughness": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Agility": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Intelligence": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Perception": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Willpower": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Fellowship": [
+          100,
+          250,
+          500,
+          750
+        ]
+      },
+      "rank1_advances": [
+        {
+          "advance": "Awareness",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Command",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Commerce",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Charm",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Ciphers (Rogue Trader)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Imperium)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Rogue Traders)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Dodge",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Evaluate",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Literacy",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Pilot (Space Craft)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Scholastic Lore (Astromancy)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Rogue Trader)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Air of Authority",
+          "cost": 100,
+          "type": "Talent",
+          "prereq": "Fel 30"
+        },
+        {
+          "advance": "Ambidextrous",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": "Ag 30"
+        },
+        {
+          "advance": "Melee Weapon Training (Primitive)",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Renowned Warrant",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Pistol Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        }
+      ]
+    },
+    {
+      "id": "seneschal",
+      "name": "Seneschal",
+      "description": "Keepers of secret knowledge, subtle investigators. Career Path (Chapter II): Rank Advance Scheme, Characteristic Advance costs, and Rank 1 package below; Rank = total xp spent, identical across all careers.",
+      "suggested_home_worlds": [
+        "Hive World",
+        "Imperial World",
+        "Noble Born",
+        "Void Born"
+      ],
+      "creation_grant": "Seeker of Lore: spend a Fate Point to auto-succeed a Ciphers, Lore, or Logic Test at minimum time; +1 DoS on Commerce, Inquiry, or Evaluate.",
+      "starting_skills_book": "Barter (Fel), Commerce (Fel), Common Lore (Underworld) (Int), Deceive (Fel), Evaluate (Int), Forbidden Lore (Archeotech) (Int), Inquiry (Fel), Literacy (Int), Speak Language (Low Gothic, Trader’s Cant) (Int)",
+      "starting_traits": [],
+      "starting_talents": [
+        "Basic Weapon Training (Universal)",
+        "Pistol Weapon Training (Universal)"
+      ],
+      "starter_equipment": [
+        "Best-Craftsmanship hellpistol or common-Craftsmanship inferno pistol.",
+        "Best-Craftsmanship hellgun or common-Craftsmanship boltgun.",
+        "Xeno-mesh armour.",
+        "Autoquill, dataslate, micro-bead, multikey, two sets of robes, synskin, chrono, cameleoline cloak."
+      ],
+      "characteristic_advances": {
+        "Weapon Skill": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Ballistic Skill": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Strength": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Toughness": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Agility": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Intelligence": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Perception": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Willpower": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Fellowship": [
+          100,
+          250,
+          500,
+          750
+        ]
+      },
+      "rank1_advances": [
+        {
+          "advance": "Awareness",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Barter",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Commerce",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Underworld)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Charm",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Deceive",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Disguise",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Dodge",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Evaluate",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Archeotech)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Inquiry",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Literacy",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Performer (Choose One)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Rogue Traders)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Security",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Silent Move",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Sound Constitution (x2)",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Unremarkable",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Basic Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Pistol Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        }
+      ]
+    },
+    {
+      "id": "void_master",
+      "name": "Void-master",
+      "description": "Pilots, gunners, and masters of space. Career Path (Chapter II): Rank Advance Scheme, Characteristic Advance costs, and Rank 1 package below; Rank = total xp spent, identical across all careers.",
+      "suggested_home_worlds": [
+        "Forge World",
+        "Hive World",
+        "Noble Born",
+        "Void Born"
+      ],
+      "creation_grant": "Choose one Mastery at creation: Space, Gunnery, Augurs, or Small Craft.",
+      "starting_skills_book": "Common Lore (Imperial Navy, War) (Int), Forbidden Lore (Xenos) (Int), Navigation (Stellar) (Int), Pilot (Space Craft, Flyers) (Ag), Scholastic Lore (Astromancy) (Int), Speak Language (Low Gothic) (Int)",
+      "starting_traits": [],
+      "starting_talents": [
+        "Pistol Weapon Training (Universal)",
+        "Melee Weapon Training (Universal)",
+        "Nerves of Steel"
+      ],
+      "starter_equipment": [
+        "Best-Craftsmanship mono-sword or common-Craftsmanship power sword.",
+        "Best-Craftsmanship hand cannon or common-Craftsmanship bolt pistol.",
+        "Guard flak armour.",
+        "Micro-bead, void suit, blessed ship token, re-breather, Imperial Navy uniform or beggar’s cloak, 2 bottles of amasec, pict-recorder, vox-caster."
+      ],
+      "characteristic_advances": {
+        "Weapon Skill": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Ballistic Skill": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Strength": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Toughness": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Agility": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Intelligence": [
+          500,
+          750,
+          1000,
+          2500
+        ],
+        "Perception": [
+          250,
+          500,
+          750,
+          1000
+        ],
+        "Willpower": [
+          100,
+          250,
+          500,
+          750
+        ],
+        "Fellowship": [
+          500,
+          750,
+          1000,
+          2500
+        ]
+      },
+      "rank1_advances": [
+        {
+          "advance": "Awareness",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (Imperial Navy)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Common Lore (War)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Dodge",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Drive (Ground Vehicle)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Forbidden Lore (Xenos)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Gamble",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Literacy",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Navigation (Stellar)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Pilot (Flyers)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Pilot (Space Craft)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Scholastic Lore (Astromancy)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Scrutiny",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Secret Tongue (Rogue Trader)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Trade (Voidfarer)",
+          "cost": 100,
+          "type": "Skill",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Primitive)",
+          "cost": 100,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Nerves of Steel",
+          "cost": 100,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Sound Constitution (x2)",
+          "cost": 200,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Pistol Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        },
+        {
+          "advance": "Melee Weapon Training (Universal)",
+          "cost": 500,
+          "type": "Talent",
+          "prereq": null
+        }
+      ]
+    }
+  ],
+  "skill_pools": {
+    "arch_militant": [
+      "common_lore",
+      "dodge",
+      "intimidate",
+      "scholastic_lore",
+      "secret_tongue",
+      "speak_language"
+    ],
+    "astropath_transcendent": [
+      "awareness",
+      "common_lore",
+      "forbidden_lore",
+      "invocation",
+      "psyniscience",
+      "scholastic_lore",
+      "speak_language"
+    ],
+    "explorator": [
+      "common_lore",
+      "forbidden_lore",
+      "literacy",
+      "logic",
+      "speak_language",
+      "tech_use",
+      "trade"
+    ],
+    "missionary": [
+      "common_lore",
+      "forbidden_lore",
+      "medicae",
+      "scholastic_lore",
+      "speak_language"
+    ],
+    "navigator": [
+      "common_lore",
+      "forbidden_lore",
+      "literacy",
+      "navigation",
+      "psyniscience",
+      "scholastic_lore",
+      "speak_language"
+    ],
+    "rogue_trader": [
+      "command",
+      "commerce",
+      "charm",
+      "common_lore",
+      "evaluate",
+      "literacy",
+      "scholastic_lore",
+      "speak_language"
+    ],
+    "seneschal": [
+      "barter",
+      "commerce",
+      "common_lore",
+      "deceive",
+      "evaluate",
+      "forbidden_lore",
+      "inquiry",
+      "literacy",
+      "speak_language"
+    ],
+    "void_master": [
+      "common_lore",
+      "forbidden_lore",
+      "navigation",
+      "pilot",
+      "scholastic_lore",
+      "speak_language"
+    ]
+  },
+  "skills": {
+    "acrobatics": {
+      "name": "Acrobatics",
+      "attribute": "ag",
+      "type": "advanced",
+      "descriptor": [
+        "Movement"
+      ]
+    },
+    "awareness": {
+      "name": "Awareness",
+      "attribute": "per",
+      "type": "basic",
+      "descriptor": [
+        "Exploration"
+      ]
+    },
+    "barter": {
+      "name": "Barter",
+      "attribute": "fel",
+      "type": "basic",
+      "descriptor": [
+        "Interaction"
+      ]
+    },
+    "blather": {
+      "name": "Blather",
+      "attribute": "fel",
+      "type": "advanced",
+      "descriptor": [
+        "Interaction"
+      ]
+    },
+    "carouse": {
+      "name": "Carouse",
+      "attribute": "t",
+      "type": "basic",
+      "descriptor": []
+    },
+    "charm": {
+      "name": "Charm",
+      "attribute": "fel",
+      "type": "basic",
+      "descriptor": [
+        "Interaction"
+      ]
+    },
+    "chem_use": {
+      "name": "Chem-Use",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Crafting",
+        "Investigation"
+      ]
+    },
+    "ciphers": {
+      "name": "Ciphers",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [],
+      "group": true
+    },
+    "climb": {
+      "name": "Climb",
+      "attribute": "s",
+      "type": "basic",
+      "descriptor": [
+        "Movement"
+      ]
+    },
+    "commerce": {
+      "name": "Commerce",
+      "attribute": "fel",
+      "type": "advanced",
+      "descriptor": []
+    },
+    "command": {
+      "name": "Command",
+      "attribute": "fel",
+      "type": "basic",
+      "descriptor": [
+        "Interaction"
+      ]
+    },
+    "common_lore": {
+      "name": "Common Lore",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Investigation"
+      ],
+      "group": true
+    },
+    "concealment": {
+      "name": "Concealment",
+      "attribute": "ag",
+      "type": "basic",
+      "descriptor": []
+    },
+    "contortionist": {
+      "name": "Contortionist",
+      "attribute": "ag",
+      "type": "basic",
+      "descriptor": [
+        "Movement"
+      ]
+    },
+    "deceive": {
+      "name": "Deceive",
+      "attribute": "fel",
+      "type": "basic",
+      "descriptor": [
+        "Interaction"
+      ]
+    },
+    "demolition": {
+      "name": "Demolition",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Crafting"
+      ]
+    },
+    "disguise": {
+      "name": "Disguise",
+      "attribute": "fel",
+      "type": "basic",
+      "descriptor": []
+    },
+    "dodge": {
+      "name": "Dodge",
+      "attribute": "ag",
+      "type": "basic",
+      "descriptor": []
+    },
+    "drive": {
+      "name": "Drive",
+      "attribute": "ag",
+      "type": "advanced",
+      "descriptor": [
+        "Operator"
+      ],
+      "group": true
+    },
+    "evaluate": {
+      "name": "Evaluate",
+      "attribute": "int",
+      "type": "basic",
+      "descriptor": [
+        "Investigation"
+      ]
+    },
+    "forbidden_lore": {
+      "name": "Forbidden Lore",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Investigation"
+      ],
+      "group": true
+    },
+    "gamble": {
+      "name": "Gamble",
+      "attribute": "int",
+      "type": "basic",
+      "descriptor": []
+    },
+    "inquiry": {
+      "name": "Inquiry",
+      "attribute": "fel",
+      "type": "basic",
+      "descriptor": [
+        "Investigation"
+      ]
+    },
+    "interrogation": {
+      "name": "Interrogation",
+      "attribute": "wp",
+      "type": "advanced",
+      "descriptor": [
+        "Investigation"
+      ]
+    },
+    "intimidate": {
+      "name": "Intimidate",
+      "attribute": "s",
+      "type": "basic",
+      "descriptor": [
+        "Interaction"
+      ]
+    },
+    "invocation": {
+      "name": "Invocation",
+      "attribute": "wp",
+      "type": "advanced",
+      "descriptor": []
+    },
+    "literacy": {
+      "name": "Literacy",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": []
+    },
+    "logic": {
+      "name": "Logic",
+      "attribute": "int",
+      "type": "basic",
+      "descriptor": [
+        "Investigation"
+      ]
+    },
+    "medicae": {
+      "name": "Medicae",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": []
+    },
+    "navigation": {
+      "name": "Navigation",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Exploration"
+      ],
+      "group": true
+    },
+    "performer": {
+      "name": "Performer",
+      "attribute": "fel",
+      "type": "advanced",
+      "descriptor": [],
+      "group": true
+    },
+    "pilot": {
+      "name": "Pilot",
+      "attribute": "ag",
+      "type": "advanced",
+      "descriptor": [
+        "Operator"
+      ],
+      "group": true
+    },
+    "psyniscience": {
+      "name": "Psyniscience",
+      "attribute": "per",
+      "type": "advanced",
+      "descriptor": []
+    },
+    "scholastic_lore": {
+      "name": "Scholastic Lore",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Investigation"
+      ],
+      "group": true
+    },
+    "scrutiny": {
+      "name": "Scrutiny",
+      "attribute": "per",
+      "type": "basic",
+      "descriptor": []
+    },
+    "search": {
+      "name": "Search",
+      "attribute": "per",
+      "type": "basic",
+      "descriptor": [
+        "Exploration"
+      ]
+    },
+    "secret_tongue": {
+      "name": "Secret Tongue",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [],
+      "group": true
+    },
+    "security": {
+      "name": "Security",
+      "attribute": "ag",
+      "type": "advanced",
+      "descriptor": [
+        "Exploration"
+      ]
+    },
+    "shadowing": {
+      "name": "Shadowing",
+      "attribute": "ag",
+      "type": "advanced",
+      "descriptor": []
+    },
+    "silent_move": {
+      "name": "Silent Move",
+      "attribute": "ag",
+      "type": "basic",
+      "descriptor": [
+        "Movement"
+      ]
+    },
+    "sleight_of_hand": {
+      "name": "Sleight of Hand",
+      "attribute": "ag",
+      "type": "advanced",
+      "descriptor": []
+    },
+    "speak_language": {
+      "name": "Speak Language",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [],
+      "group": true
+    },
+    "survival": {
+      "name": "Survival",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Exploration"
+      ]
+    },
+    "swim": {
+      "name": "Swim",
+      "attribute": "s",
+      "type": "basic",
+      "descriptor": [
+        "Movement"
+      ]
+    },
+    "tech_use": {
+      "name": "Tech-Use",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Exploration"
+      ],
+      "group": true
+    },
+    "tracking": {
+      "name": "Tracking",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Exploration"
+      ]
+    },
+    "trade": {
+      "name": "Trade",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": [
+        "Crafting",
+        "Exploration"
+      ],
+      "group": true
+    },
+    "wrangling": {
+      "name": "Wrangling",
+      "attribute": "int",
+      "type": "advanced",
+      "descriptor": []
+    },
+    "lip_reading": {
+      "name": "Lip Reading",
+      "attribute": "per",
+      "type": null,
+      "descriptor": null,
+      "sheet_only": true
+    }
+  },
+  "derived_skill_bases": {
+    "Acrobatics": "ag",
+    "Awareness": "per",
+    "Barter": "fel",
+    "Blather": "fel",
+    "Carouse": "t",
+    "Charm": "fel",
+    "Chem-Use": "int",
+    "Ciphers": "int",
+    "Climb": "s",
+    "Commerce": "fel",
+    "Command": "fel",
+    "Common Lore": "int",
+    "Concealment": "ag",
+    "Contortionist": "ag",
+    "Deceive": "fel",
+    "Demolition": "int",
+    "Disguise": "fel",
+    "Dodge": "ag",
+    "Drive": "ag",
+    "Evaluate": "int",
+    "Forbidden Lore": "int",
+    "Gamble": "int",
+    "Inquiry": "fel",
+    "Interrogation": "wp",
+    "Intimidate": "s",
+    "Invocation": "wp",
+    "Literacy": "int",
+    "Logic": "int",
+    "Medicae": "int",
+    "Navigation": "int",
+    "Performer": "fel",
+    "Pilot": "ag",
+    "Psyniscience": "per",
+    "Scholastic Lore": "int",
+    "Scrutiny": "per",
+    "Search": "per",
+    "Secret Tongue": "int",
+    "Security": "ag",
+    "Shadowing": "ag",
+    "Silent Move": "ag",
+    "Sleight of Hand": "ag",
+    "Speak Language": "int",
+    "Survival": "int",
+    "Swim": "s",
+    "Tech-Use": "int",
+    "Tracking": "int",
+    "Trade": "int",
+    "Wrangling": "int",
+    "Lip Reading": "per"
+  },
+  "skill_point_spend_mode": "above_base",
+  "max_skills": 50,
+  "item_categories": {
+    "weapons": [
+      "Lasgun",
+      "Hot-shot Lasgun",
+      "Long Las",
+      "Laspistol",
+      "Hot-shot Laspistol",
+      "Autogun",
+      "Auto-pistol",
+      "Shotgun",
+      "Ripper Gun",
+      "Scrambler Carbine",
+      "Scrambler Pistol",
+      "Shell Shock",
+      "Sniper Rifle",
+      "Flamer",
+      "Heavy Flamer",
+      "Meltagun",
+      "Plasma Gun",
+      "Heavy Stubber",
+      "Autocannon",
+      "Lascannon",
+      "Missile Launcher",
+      "Mortar",
+      "Twin-linked Autocannon",
+      "Twin-linked Lascannon",
+      "Twin-linked Heavy Stubber",
+      "Assault Cannon",
+      "Frag Grenade",
+      "Krak Grenade",
+      "Smoke Grenade",
+      "Flash Grenade",
+      "Frag Missile",
+      "Krak Missile",
+      "Antipersonnel Missile",
+      "Chainsword",
+      "Power Sword",
+      "Force Sword",
+      "Neural Whip",
+      "Combat Blade",
+      "Axe",
+      "Great Weapon",
+      "Club",
+      "Shock Maul",
+      "Bayonet",
+      "Unarmed",
+      "Throwing Weapon",
+      "Exotic Weapon (generic)",
+      "Weapon Upgrade (generic)",
+      "Standard Ammo (generic)",
+      "Unusual Ammo (generic)"
+    ],
+    "armour": [
+      "Carapace Armour",
+      "Power Armour",
+      "Light Power Armour",
+      "Synskin",
+      "Flak Armour",
+      "Mesh Armour",
+      "Bodyglove",
+      "Primitive Armour",
+      "Armour Craftsmanship"
+    ],
+    "gear": [
+      "Backpack",
+      "Cameleoline Cloak",
+      "Void Suit",
+      "Rebreather",
+      "Synth-skin",
+      "Night Cloak"
+    ],
+    "tools": [
+      "Medikit",
+      "Advanced Medikit",
+      "Diagnostor",
+      "Multikey",
+      "Combi-tool",
+      "Auspex",
+      "Micro-bead",
+      "Vox-caster"
+    ],
+    "drugs": [
+      "Stimm",
+      "Frenzon",
+      "Slaught",
+      "De-Tox",
+      "Obscura",
+      "Sacred Unguents"
+    ],
+    "ammunition": [
+      "Ammo",
+      "Unusual Ammo"
+    ],
+    "cybernetics": [
+      "Bionic Arm",
+      "Bionic Leg",
+      "Bionic Eye",
+      "Bionic Ear",
+      "Bionic Lung",
+      "Bionic Heart",
+      "Mechadendrite",
+      "Subdermal Armour",
+      "Digital Weapon",
+      "Implant Systems (full list)",
+      "Mechanicus Implants (full list)"
+    ]
+  },
+  "items": {
+    "lasgun": {
+      "name": "Lasgun",
+      "type": "weapon",
+      "class": "Basic",
+      "damage": "1d10+5 E",
+      "penetration": 0,
+      "range": "100m",
+      "rate_of_fire": "Single",
+      "clip": 60,
+      "reload": "2 Full",
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Standard-issue single-shot energy rifle; clip-fed cell, common across the Imperium."
+    },
+    "hot_shot_lasgun": {
+      "name": "Hot-shot Lasgun",
+      "type": "weapon",
+      "class": "Basic",
+      "damage": "1d10+5 E",
+      "penetration": 2,
+      "range": "100m",
+      "rate_of_fire": "Single",
+      "clip": 40,
+      "reload": "2 Full",
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Lasgun-pattern rifle retuned for higher penetration at the cost of clip capacity."
+    },
+    "long_las": {
+      "name": "Long Las",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+8 E",
+      "penetration": 4,
+      "range": "200m",
+      "rate_of_fire": "Single",
+      "clip": 12,
+      "reload": "2 Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Long-barrelled, high-penetration energy rifle for long-range single shots."
+    },
+    "laspistol": {
+      "name": "Laspistol",
+      "type": "weapon",
+      "class": "Pistol",
+      "damage": "1d10+3 E",
+      "penetration": 0,
+      "range": "30m",
+      "rate_of_fire": "Single",
+      "clip": 30,
+      "reload": "2 Full",
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Standard cell-fed energy sidearm."
+    },
+    "hot_shot_laspistol": {
+      "name": "Hot-shot Laspistol",
+      "type": "weapon",
+      "class": "Pistol",
+      "damage": "1d10+3 E",
+      "penetration": 2,
+      "range": "30m",
+      "rate_of_fire": "Single",
+      "clip": 20,
+      "reload": "2 Full",
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Pistol-pattern hot-shot las weapon; better penetration, smaller clip."
+    },
+    "autogun": {
+      "name": "Autogun",
+      "type": "weapon",
+      "class": "Basic",
+      "damage": "1d10+3 E",
+      "penetration": 0,
+      "range": "100m",
+      "rate_of_fire": "Single",
+      "clip": 60,
+      "reload": "2 Full",
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Mass-produced solid-projectile rifle; the standard infantry longarm."
+    },
+    "auto_pistol": {
+      "name": "Auto-pistol",
+      "type": "weapon",
+      "class": "Pistol",
+      "damage": "1d10+1 E",
+      "penetration": 0,
+      "range": "30m",
+      "rate_of_fire": "Single",
+      "clip": 20,
+      "reload": "2 Full",
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Common solid-projectile sidearm."
+    },
+    "shotgun": {
+      "name": "Shotgun",
+      "type": "weapon",
+      "class": "Basic",
+      "damage": "1d10+3 E",
+      "penetration": 0,
+      "range": "30m",
+      "rate_of_fire": "Single",
+      "clip": 24,
+      "reload": "2 Full",
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [
+        "Scatter"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Short-range scatter weapon; effective against unarmoured targets in close quarters."
+    },
+    "ripper_gun": {
+      "name": "Ripper Gun",
+      "type": "weapon",
+      "class": "Basic",
+      "damage": "1d10+2 E",
+      "penetration": 0,
+      "range": "30m",
+      "rate_of_fire": "Full Auto",
+      "clip": 50,
+      "reload": "2 Full",
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [
+        "Scatter"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Short-range automatic scatter weapon; high volume of fire, low penetration."
+    },
+    "scrambler_carbine": {
+      "name": "Scrambler Carbine",
+      "type": "weapon",
+      "class": "Basic",
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Carbine-pattern scrambler weapon; damage degrades with range."
+    },
+    "scrambler_pistol": {
+      "name": "Scrambler Pistol",
+      "type": "weapon",
+      "class": "Pistol",
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Pistol-pattern scrambler weapon; damage degrades with range."
+    },
+    "shell_shock": {
+      "name": "Shell Shock",
+      "type": "weapon",
+      "class": "Pistol",
+      "damage": null,
+      "penetration": null,
+      "range": "20m",
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Concussive sidearm; short range, shock-oriented effect."
+    },
+    "sniper_rifle": {
+      "name": "Sniper Rifle",
+      "type": "weapon",
+      "class": "Basic",
+      "damage": "1d10+4 E",
+      "penetration": 3,
+      "range": "200m",
+      "rate_of_fire": "Single",
+      "clip": 12,
+      "reload": "2 Full",
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Long-range single-shot rifle with high penetration and small clip."
+    },
+    "flamer": {
+      "name": "Flamer",
+      "type": "weapon",
+      "class": "Basic",
+      "damage": "1d10+5 E",
+      "penetration": 4,
+      "range": "20m",
+      "rate_of_fire": "Single",
+      "clip": 6,
+      "reload": "2 Full",
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [
+        "Flame",
+        "Overheats"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Fuel-fed flame weapon; short range, high penetration against massed, unarmoured foes."
+    },
+    "heavy_flamer": {
+      "name": "Heavy Flamer",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+6 E",
+      "penetration": 5,
+      "range": "30m",
+      "rate_of_fire": "Single",
+      "clip": 12,
+      "reload": "2 Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [
+        "Flame",
+        "Overheats"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Back-mounted flame weapon with larger fuel tank; heavy crew-served option."
+    },
+    "meltagun": {
+      "name": "Meltagun",
+      "type": "weapon",
+      "class": "Basic",
+      "damage": "1d10+10 E",
+      "penetration": 8,
+      "range": "20m",
+      "rate_of_fire": "Single",
+      "clip": 3,
+      "reload": "2 Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [
+        "Overheats"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Short-range superheated projectile weapon; very high penetration, tiny clip."
+    },
+    "plasma_gun": {
+      "name": "Plasma Gun",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+10 E",
+      "penetration": 6,
+      "range": "100m",
+      "rate_of_fire": "Single",
+      "clip": 6,
+      "reload": "2 Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [
+        "Overheats"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Supercharged plasma weapon; high damage and penetration, prone to overheating."
+    },
+    "heavy_stubber": {
+      "name": "Heavy Stubber",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+4 E",
+      "penetration": 2,
+      "range": "200m",
+      "rate_of_fire": "Full Auto",
+      "clip": 100,
+      "reload": "2 Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Belt-fed automatic support weapon; sustained fire with moderate penetration."
+    },
+    "autocannon": {
+      "name": "Autocannon",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+12 E",
+      "penetration": 6,
+      "range": "200m",
+      "rate_of_fire": "Single",
+      "clip": 20,
+      "reload": "Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Crew-served cannon firing high-calibre shells; heavy, high damage."
+    },
+    "lascannon": {
+      "name": "Lascannon",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+16 E",
+      "penetration": 10,
+      "range": "200m",
+      "rate_of_fire": "Single",
+      "clip": 6,
+      "reload": "Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Heavy energy cannon; extreme penetration in a single shot."
+    },
+    "missile_launcher": {
+      "name": "Missile Launcher",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": null,
+      "penetration": null,
+      "range": "150m",
+      "rate_of_fire": "Single",
+      "clip": 2,
+      "reload": "2 Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Tubed launcher firing guided missiles; warhead type changes damage and penetration."
+    },
+    "mortar": {
+      "name": "Mortar",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+10 X",
+      "penetration": 4,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": "Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [
+        "Indirect Fire"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Crew-served indirect-fire weapon; arcs shells onto a target area."
+    },
+    "twin_linked_autocannon": {
+      "name": "Twin-linked Autocannon",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+12 E",
+      "penetration": 6,
+      "range": "200m",
+      "rate_of_fire": "Single",
+      "clip": 40,
+      "reload": "Full",
+      "availability": "Very Rare",
+      "weight_kg": null,
+      "qualities": [
+        "Twin-linked"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Paired autocannons mounted together; fires both barrels as one attack."
+    },
+    "twin_linked_lascannon": {
+      "name": "Twin-linked Lascannon",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+16 E",
+      "penetration": 12,
+      "range": "200m",
+      "rate_of_fire": "Single",
+      "clip": 12,
+      "reload": "Full",
+      "availability": "Very Rare",
+      "weight_kg": null,
+      "qualities": [
+        "Twin-linked"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Paired heavy energy cannons mounted together; single attack resolving both barrels."
+    },
+    "twin_linked_heavy_stubber": {
+      "name": "Twin-linked Heavy Stubber",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+4 E",
+      "penetration": 2,
+      "range": "200m",
+      "rate_of_fire": "Full Auto",
+      "clip": 200,
+      "reload": "2 Full",
+      "availability": "Very Rare",
+      "weight_kg": null,
+      "qualities": [
+        "Twin-linked"
+      ],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Paired belt-fed automatics mounted together; sustained twin-linked fire."
+    },
+    "assault_cannon": {
+      "name": "Assault Cannon",
+      "type": "weapon",
+      "class": "Heavy",
+      "damage": "1d10+8 E",
+      "penetration": 4,
+      "range": "200m",
+      "rate_of_fire": "Full Auto",
+      "clip": 120,
+      "reload": "Full",
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Eligible for Table 5-9 weapon upgrades.",
+      "summary": "Heavy automatic cannon of very high rate of fire; bulk-fed."
+    },
+    "frag_grenade": {
+      "name": "Frag Grenade",
+      "type": "weapon",
+      "class": "Thrown",
+      "damage": "1d10+4 X",
+      "penetration": 4,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [
+        "Blast"
+      ],
+      "upgrades": null,
+      "summary": "Thrown fragmentation grenade; burst damage against infantry in the blast area."
+    },
+    "krak_grenade": {
+      "name": "Krak Grenade",
+      "type": "weapon",
+      "class": "Thrown",
+      "damage": "1d10+6 X",
+      "penetration": 6,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [
+        "Blast"
+      ],
+      "upgrades": null,
+      "summary": "Thrown shaped-charge grenade; smaller blast, high penetration for armoured targets."
+    },
+    "smoke_grenade": {
+      "name": "Smoke Grenade",
+      "type": "weapon",
+      "class": "Thrown",
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [
+        "Smoke"
+      ],
+      "upgrades": null,
+      "summary": "Thrown grenade producing a smoke cloud; no significant damage, blocks vision."
+    },
+    "flash_grenade": {
+      "name": "Flash Grenade",
+      "type": "weapon",
+      "class": "Thrown",
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [
+        "Blast"
+      ],
+      "upgrades": null,
+      "summary": "Thrown grenade producing blinding light and noise; disorients those caught in it."
+    },
+    "frag_missile": {
+      "name": "Frag Missile",
+      "type": "weapon",
+      "class": "Missile",
+      "damage": "1d10+8 X",
+      "penetration": 4,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [
+        "Blast"
+      ],
+      "upgrades": null,
+      "summary": "Missile warhead with fragmentation payload; blast damage against troops."
+    },
+    "krak_missile": {
+      "name": "Krak Missile",
+      "type": "weapon",
+      "class": "Missile",
+      "damage": "1d10+10 X",
+      "penetration": 8,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Missile warhead with shaped-charge payload; high penetration, low blast."
+    },
+    "antipersonnel_missile": {
+      "name": "Antipersonnel Missile",
+      "type": "weapon",
+      "class": "Missile",
+      "damage": "1d10+6 X",
+      "penetration": 3,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [
+        "Blast"
+      ],
+      "upgrades": null,
+      "summary": "Missile warhead carrying a wide fragmentation payload for massed infantry."
+    },
+    "chainsword": {
+      "name": "Chainsword",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "1d10+4 R",
+      "penetration": 2,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Power-assisted monomolecular toothed blade; melee weapon with high damage."
+    },
+    "power_sword": {
+      "name": "Power Sword",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "1d10+4 R",
+      "penetration": 4,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Energy-field sword; cutting blade that ignores part of the target's armour."
+    },
+    "force_sword": {
+      "name": "Force Sword",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "1d10+5 E",
+      "penetration": 6,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Force-field blade; energy weapon dealing damage in addition to its field edge."
+    },
+    "neural_whip": {
+      "name": "Neural Whip",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Whip weapon delivering a disruptive electrical discharge to the target."
+    },
+    "combat_blade": {
+      "name": "Combat Blade",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "1d10+2 R",
+      "penetration": 0,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Common fighting knife or short sword; basic melee weapon."
+    },
+    "axe": {
+      "name": "Axe",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "1d10+3 R",
+      "penetration": 0,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "One-handed cleaving weapon; high damage, no penetration."
+    },
+    "great_weapon": {
+      "name": "Great Weapon",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "1d10+6 R",
+      "penetration": 2,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [
+        "Unbalanced"
+      ],
+      "upgrades": null,
+      "summary": "Two-handed heavy melee weapon; high damage, low penetration, unwieldy."
+    },
+    "club": {
+      "name": "Club",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "1d10+1 R",
+      "penetration": 0,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [
+        "Primitive"
+      ],
+      "upgrades": null,
+      "summary": "Simple impact weapon; primitive, low technology."
+    },
+    "shock_maul": {
+      "name": "Shock Maul",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "1d10+2 R",
+      "penetration": 0,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Scarce",
+      "weight_kg": null,
+      "qualities": [
+        "Shocking"
+      ],
+      "upgrades": null,
+      "summary": "Impact weapon delivering a stun discharge; knocks down or staggers targets."
+    },
+    "bayonet": {
+      "name": "Bayonet",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "1d10 R",
+      "penetration": 0,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Common",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": "Fitted to a ranged weapon; ranged weapon keeps Table 5-9 upgrade eligibility.",
+      "summary": "Blade fitted to a rifle for melee use; converts the weapon's melee attack."
+    },
+    "unarmed": {
+      "name": "Unarmed",
+      "type": "weapon",
+      "class": "Melee",
+      "damage": "R",
+      "penetration": 0,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": null,
+      "weight_kg": null,
+      "qualities": [
+        "Primitive"
+      ],
+      "upgrades": null,
+      "summary": "Fist, kick, or natural weapon; no profile entry beyond the character's own Strength."
+    },
+    "throwing_weapon": {
+      "name": "Throwing Weapon",
+      "type": "weapon",
+      "class": "Thrown",
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": "Single",
+      "clip": null,
+      "reload": null,
+      "availability": null,
+      "weight_kg": null,
+      "qualities": [
+        "Primitive"
+      ],
+      "upgrades": null,
+      "summary": "Generic thrown weapon category; damage and range per the individual item thrown."
+    },
+    "exotic_weapon_(generic)": {
+      "name": "Exotic Weapon (generic)",
+      "type": "weapon",
+      "class": "Exotic",
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": "Rare",
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Non-standard weapon group; each named exotic weapon must be mastered with its own Talent."
+    },
+    "weapon_upgrade_(generic)": {
+      "name": "Weapon Upgrade (generic)",
+      "type": "weapon",
+      "class": null,
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": null,
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Attachment options fitted to weapons; each upgrade changes weight, cost, or combat behaviour."
+    },
+    "standard_ammo_(generic)": {
+      "name": "Standard Ammo (generic)",
+      "type": "weapon",
+      "class": null,
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": null,
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Ammunition loads for projectile weapons; each load has a distinct combat effect."
+    },
+    "unusual_ammo_(generic)": {
+      "name": "Unusual Ammo (generic)",
+      "type": "weapon",
+      "class": null,
+      "damage": null,
+      "penetration": null,
+      "range": null,
+      "rate_of_fire": null,
+      "clip": null,
+      "reload": null,
+      "availability": null,
+      "weight_kg": null,
+      "qualities": [],
+      "upgrades": null,
+      "summary": "Specialised ammunition loads; only one type of unusual ammo may be used at a time."
+    },
+    "carapace_armour": {
+      "name": "Carapace Armour",
+      "type": "armour",
+      "profile": null,
+      "summary": "Armour type listed in Table 5-12: Armour, given as locations covered, Armour Points, weight, and Availability.",
+      "note": "Profile pending full Armoury capture (family extract is name-only)."
+    },
+    "power_armour": {
+      "name": "Power Armour",
+      "type": "armour",
+      "profile": null,
+      "summary": "Full power armour suit listed in Table 5-12: Armour, treated in the Armour section as a distinct specialised suit.",
+      "note": "Profile pending full Armoury capture (family extract is name-only)."
+    },
+    "light_power_armour": {
+      "name": "Light Power Armour",
+      "type": "armour",
+      "profile": null,
+      "summary": "Lightened power armour suit listed in Table 5-12: Armour; kept as its own entry rather than a variant of Power Armour.",
+      "note": "Profile pending full Armoury capture (family extract is name-only)."
+    },
+    "synskin": {
+      "name": "Synskin",
+      "type": "armour",
+      "profile": null,
+      "summary": "Armour type listed in Table 5-12: Armour, given as locations covered, Armour Points, weight, and Availability.",
+      "note": "Profile pending full Armoury capture (family extract is name-only)."
+    },
+    "flak_armour": {
+      "name": "Flak Armour",
+      "type": "armour",
+      "profile": null,
+      "summary": "Armour discussed in the Armour section alongside Primitive armour, mesh, and bodyglove; listed as locations covered, Armour Points, weight, and Availability.",
+      "note": "Profile pending full Armoury capture (family extract is name-only)."
+    },
+    "mesh_armour": {
+      "name": "Mesh Armour",
+      "type": "armour",
+      "profile": null,
+      "summary": "Armour discussed in the Armour section alongside Primitive armour, flak, and bodyglove; listed as locations covered, Armour Points, weight, and Availability.",
+      "note": "Profile pending full Armoury capture (family extract is name-only)."
+    },
+    "bodyglove": {
+      "name": "Bodyglove",
+      "type": "armour",
+      "profile": null,
+      "summary": "Bodyglove discussed in the Armour section alongside Primitive armour, flak, and mesh armour.",
+      "note": "Profile pending full Armoury capture (family extract is name-only)."
+    },
+    "primitive_armour": {
+      "name": "Primitive Armour",
+      "type": "armour",
+      "profile": null,
+      "summary": "Armour category treated in the Armour section; Primitive armour follows the armour rules with its own stated qualifiers.",
+      "note": "Profile pending full Armoury capture (family extract is name-only)."
+    },
+    "armour_craftsmanship": {
+      "name": "Armour Craftsmanship",
+      "type": "armour",
+      "profile": null,
+      "summary": "Craftsmanship tiers applied to armour: Poor, Good, and Best. Each tier modifies the worn armour's stated values.",
+      "note": "Profile pending full Armoury capture (family extract is name-only)."
+    },
+    "bionic_arm": {
+      "name": "Bionic Arm",
+      "type": "cybernetics",
+      "subtype": "bionic limb",
+      "effect": "Replaces one arm and functions as that arm.",
+      "limits": [
+        "+2 to Toughness Bonus against hits to the replaced location"
+      ]
+    },
+    "bionic_leg": {
+      "name": "Bionic Leg",
+      "type": "cybernetics",
+      "subtype": "bionic limb",
+      "effect": "Replaces one leg and functions as that leg.",
+      "limits": [
+        "+2 to Toughness Bonus against hits to the replaced location"
+      ]
+    },
+    "bionic_eye": {
+      "name": "Bionic Eye",
+      "type": "cybernetics",
+      "subtype": "bionic limb",
+      "effect": "Replaces one eye and functions as that eye.",
+      "limits": [
+        "+2 to Toughness Bonus against hits to the replaced location"
+      ]
+    },
+    "bionic_ear": {
+      "name": "Bionic Ear",
+      "type": "cybernetics",
+      "subtype": "bionic limb",
+      "effect": "Replaces one ear and functions as that ear.",
+      "limits": [
+        "+2 to Toughness Bonus against hits to the replaced location"
+      ]
+    },
+    "bionic_lung": {
+      "name": "Bionic Lung",
+      "type": "cybernetics",
+      "subtype": "bionic limb",
+      "effect": "Replaces the lungs and functions as the natural organ.",
+      "limits": [
+        "+2 to Toughness Bonus against hits to the replaced location"
+      ]
+    },
+    "bionic_heart": {
+      "name": "Bionic Heart",
+      "type": "cybernetics",
+      "subtype": "bionic limb",
+      "effect": "Replaces the heart and functions as the natural organ.",
+      "limits": [
+        "+2 to Toughness Bonus against hits to the replaced location"
+      ]
+    },
+    "mechadendrite": {
+      "name": "Mechadendrite",
+      "type": "cybernetics",
+      "subtype": "mechadendrite",
+      "effect": "Provides an extra mechanical limb for handling tools and objects.",
+      "limits": [
+        "Count of mechadendrites capped at the character's Toughness Bonus",
+        "Craftsmanship fixed at Good"
+      ]
+    },
+    "subdermal_armour": {
+      "name": "Subdermal Armour",
+      "type": "cybernetics",
+      "subtype": "implant",
+      "effect": "Implanted armoured layer that grants additional Armour Points.",
+      "limits": []
+    },
+    "digital_weapon": {
+      "name": "Digital Weapon",
+      "type": "cybernetics",
+      "subtype": "implant",
+      "effect": "Weapon built into the cybernetic system and used in place of a held weapon.",
+      "limits": []
+    },
+    "implant_systems_(full_list)": {
+      "name": "Implant Systems (full list)",
+      "type": "cybernetics",
+      "subtype": null,
+      "effect": null,
+      "limits": []
+    },
+    "mechanicus_implants_(full_list)": {
+      "name": "Mechanicus Implants (full list)",
+      "type": "cybernetics",
+      "subtype": null,
+      "effect": null,
+      "limits": []
+    }
+  },
+  "origin_path": {
+    "chart_rows": [
+      "Home World",
+      "Birthright",
+      "Lure of the Void",
+      "Trials and Travails",
+      "Motivation",
+      "Career"
+    ],
+    "adjacency_rule": "Trace one continuous line: choose any option in the starting row, then one option per subsequent row — each directly below/above the previous selection or immediately adjacent to it in the same row. GM variants (hidden intersections, free-choice row, non-adjacent) may relax this.",
+    "career_row_order": [
+      "Astropath Transcendent",
+      "Arch-militant",
+      "Void-Master",
+      "Explorator",
+      "Missionary",
+      "Seneschal",
+      "Navigator",
+      "Rogue Trader"
+    ],
+    "home_worlds": [
+      {
+        "name": "Death World",
+        "characteristic_modifiers": {
+          "s": 5,
+          "t": 5,
+          "wp": -5,
+          "fel": -5
+        },
+        "starting_skills": [
+          "Survival"
+        ],
+        "traits": [
+          "Hardened — may start with Jaded or Resistance (Poisons)",
+          "If It Bleeds, I Can Kill It — Melee Weapon Training (Primitive)",
+          "Paranoid — −10 all Interaction Skill Tests in formal surroundings",
+          "Survivor — +10 to any test to resist Pinning and Shock"
+        ],
+        "wounds_modifier": "1d5+2",
+        "fate_points": {
+          "1-5": 2,
+          "6-10": 3
+        },
+        "pulls_toward": [
+          "Arch-militant",
+          "Void-master"
+        ]
+      },
+      {
+        "name": "Void Born",
+        "characteristic_modifiers": {
+          "s": -5,
+          "wp": 5
+        },
+        "starting_skills": [
+          "Speak Language (Ship Dialect) — untrained Basic Skill"
+        ],
+        "traits": [
+          "Charmed — on SPENDING (not burning) a Fate Point, roll 1d10; on a natural 9 it is not lost",
+          "Ill-omened — −5 Fellowship Tests with non-void-born humans",
+          "Shipwise — Navigation (Stellar) and Pilot (Spacecraft) are untrained Basic Skills",
+          "Void Accustomed — immune to space travel sickness; zero/low gravity not Difficult Terrain"
+        ],
+        "wounds_modifier": "1d5",
+        "fate_points": {
+          "1-5": 3,
+          "6-10": 4
+        }
+      },
+      {
+        "name": "Forge World",
+        "characteristic_modifiers": {
+          "ws": -5,
+          "int": 5
+        },
+        "starting_skills": [
+          "Common Lore (Tech)",
+          "Common Lore (Machine Cult) — both untrained Basic Skills"
+        ],
+        "traits": [
+          "Credo Omnissiah — begins with Technical Knock",
+          "Fit For Purpose — may increase one Characteristic of choice by +3",
+          "Stranger to the Cult — −10 Tests involving knowledge of the Imperial Creed; −5 Fellowship with the Ecclesiarchy in formal settings"
+        ],
+        "wounds_modifier": "1d5+1",
+        "fate_points": {
+          "1-5": 2,
+          "6-9": 3,
+          "10": 4
+        }
+      },
+      {
+        "name": "Hive World",
+        "characteristic_modifiers": {
+          "t": -5,
+          "fel": 5
+        },
+        "starting_skills": [
+          "Speak Language (Hive Dialect) — untrained Basic Skill"
+        ],
+        "traits": [
+          "Accustomed to Crowds — crowds not Difficult Terrain; no penalty to keep-feet Agility Tests in dense crowds",
+          "Caves of Steel — Tech-Use is an untrained Basic Skill",
+          "Hivebound — −10 Survival Tests; −5 Intelligence Tests outside a proper hab",
+          "Wary — +1 bonus to Initiative rolls"
+        ],
+        "wounds_modifier": "1d5+1",
+        "fate_points": {
+          "1-5": 2,
+          "6-8": 3,
+          "9-10": 4
+        }
+      },
+      {
+        "name": "Imperial World",
+        "characteristic_modifiers": {
+          "wp": 3
+        },
+        "starting_skills": [
+          "Common Lore (Imperial Creed)",
+          "Common Lore (Imperium)",
+          "Common Lore (War)",
+          "Literacy",
+          "Speak Language (High Gothic) — all untrained Basic Skills"
+        ],
+        "traits": [
+          "Blessed Ignorance — −5 Forbidden Lore Tests",
+          "Hagiography — the three Common Lore skills above are untrained Basic Skills",
+          "Liturgical Familiarity — Literacy and Speak Language (High Gothic) are untrained Basic Skills"
+        ],
+        "wounds_modifier": "1d5",
+        "fate_points": {
+          "1-8": 3,
+          "9-10": 4
+        }
+      },
+      {
+        "name": "Noble Born",
+        "characteristic_modifiers": {
+          "wp": -5,
+          "fel": 5
+        },
+        "starting_skills": [
+          "Literacy",
+          "Speak Language (High Gothic)",
+          "Speak Language (Low Gothic) — all untrained Basic Skills"
+        ],
+        "traits": [
+          "Etiquette — +10 Interaction Skill Tests with high authority in formal situations",
+          "Legacy of Wealth — +1 to the group's starting Profit Factor",
+          "Supremely Connected — Peer (Nobility) plus one additional Peer (Academics, Adeptus Mechanicus, Administratum, Astropaths, Ecclesiarchy, Government, Mercantile, Military, Underworld)",
+          "Vendetta — powerful enemies (rival noble house or powerful group), defined by player and GM"
+        ],
+        "wounds_modifier": "1d5",
+        "fate_points": {
+          "1-3": 2,
+          "4-9": 3,
+          "10": 4
+        }
+      }
+    ],
+    "birthrights": [
+      {
+        "name": "Scavenger",
+        "grants": "Unremarkable or Resistance (Fear) (choice); +3 Willpower or +3 Agility (choice)",
+        "suffers": "1d5 Corruption Points or 1d5 Insanity Points (player's choice)"
+      },
+      {
+        "name": "Scapegrace",
+        "grants": "Sleight of Hand as a trained Basic Skill; +3 Intelligence or +3 Perception (choice)",
+        "suffers": "1d5 Corruption Points or 1d5 Insanity Points (player's choice)"
+      },
+      {
+        "name": "Stubjack",
+        "grants": "Quick Draw; Intimidate as a trained Basic Skill; +5 Weapon Skill or +5 Ballistic Skill (choice)",
+        "suffers": "−5 Fellowship; 1d5 Insanity Points"
+      },
+      {
+        "name": "Child of the Creed",
+        "grants": "Unshakeable Faith; +3 Willpower or +3 Fellowship (choice)",
+        "suffers": "−3 Weapon Skill"
+      },
+      {
+        "name": "Savant",
+        "grants": "Logic as a trained Basic Skill or Peer (Academic) (choice); +3 Intelligence or +3 Fellowship (choice)",
+        "suffers": "−3 Toughness"
+      },
+      {
+        "name": "Vaunted",
+        "grants": "Decadence; +3 Agility or +3 Fellowship (choice)",
+        "suffers": "−3 Perception; 1d5 Corruption Points"
+      }
+    ],
+    "lure_of_the_void": [
+      {
+        "name": "Tainted",
+        "options": [
+          {
+            "option": "Mutant",
+            "effect": "Roll once on the Mutations table; may spend 200 xp to select a result instead of rolling, provided it is lower than 74–00"
+          },
+          {
+            "option": "Insane",
+            "effect": "−3 Fellowship or −1 Fate Point (choice); +3 Toughness; Peer (The Insane); 2d10 Insanity Points"
+          },
+          {
+            "option": "Deviant Philosophy",
+            "effect": "+3 Willpower; Enemy (Ecclesiarchy)"
+          }
+        ]
+      },
+      {
+        "name": "Criminal",
+        "options": [
+          {
+            "option": "Wanted Fugitive",
+            "effect": "Enemy (Adeptus Arbites) and Peer (Underworld)"
+          },
+          {
+            "option": "Hunted by a Crime Baron",
+            "effect": "+3 Perception; Enemy (Underworld)"
+          },
+          {
+            "option": "Judged and Found Wanting",
+            "effect": "−5 Fellowship; one poor-Craftsmanship bionic limb or implant (200 xp to common-Craftsmanship; 300 xp total to good-Craftsmanship)"
+          }
+        ]
+      },
+      {
+        "name": "Renegade",
+        "options": [
+          {
+            "option": "Recidivist",
+            "effect": "Enemy (Adeptus Arbites) and Resistance (Interrogation); Concealment as a trained Basic Skill"
+          },
+          {
+            "option": "Free-thinker",
+            "effect": "+3 Intelligence or +3 Perception (choice); −3 Willpower; Enemy (Ecclesiarchy)"
+          },
+          {
+            "option": "Dark Visionary",
+            "effect": "1d5+1 Corruption Points or 1d5+1 Insanity Points (choice); Dark Soul; one Forbidden Lore Skill of choice as a trained Basic Skill"
+          }
+        ]
+      },
+      {
+        "name": "Duty Bound",
+        "options": [
+          {
+            "option": "Duty to the Throne",
+            "effect": "+3 Willpower; Armour of Contempt if the WP 40 prerequisite is met; −10 Interaction Skill Tests with anything outside the Imperium"
+          },
+          {
+            "option": "Duty to Humanity",
+            "effect": "+3 Perception or +3 Intelligence (choice); −1 to the group's beginning Profit Factor"
+          },
+          {
+            "option": "Duty to Your Dynasty",
+            "effect": "Rival (Rogue Trader family); −3 Toughness; +1 to the group's beginning Profit Factor"
+          }
+        ]
+      },
+      {
+        "name": "Zealot",
+        "options": [
+          {
+            "option": "Blessed Scars",
+            "effect": "+10 Intimidate Tests, −10 Charm Tests; one poor-Craftsmanship bionic (200 xp to common-Craftsmanship; 300 xp total to good-Craftsmanship)"
+          },
+          {
+            "option": "Unnerving Clarity",
+            "effect": "+5 Willpower; −5 Fellowship or 1d10 Insanity Points (choice)"
+          },
+          {
+            "option": "Favoured of the Faithful",
+            "effect": "+5 Fellowship; Peer (Ecclesiarchy); −5 Toughness"
+          }
+        ]
+      },
+      {
+        "name": "Chosen by Destiny",
+        "options": [
+          {
+            "option": "Seeker of Truth",
+            "effect": "Foresight; Enemy (Academics or Ecclesiarchy); −3 Willpower"
+          },
+          {
+            "option": "Xenophile",
+            "effect": "+10 Fellowship Tests dealing with alien races or cultures; −5 Willpower Tests involving alien artefacts and alien psychic powers"
+          },
+          {
+            "option": "Fated for Greatness",
+            "effect": "+1 Fate Point; 1d10+1 Insanity Points"
+          }
+        ]
+      }
+    ],
+    "trials_and_travails": [
+      {
+        "name": "The Hand of War",
+        "traits": [
+          "The Ashes of War — one Weapon Training Talent of choice (or Leap Up) + Hatred against a war foe (Orks, Eldar, mutants, Chaos worshippers, Imperial Guard, Imperial Navy, or void pirates)",
+          "The Face of the Enemy — never willingly deal with the sworn enemy except under the direst circumstances (−10 Fellowship in those dealings); Willpower Test to avert reacting violently"
+        ]
+      },
+      {
+        "name": "Press-ganged",
+        "traits": [
+          "Unwilling Accomplice — gain one Skill with no prerequisites; may also select one additional Common Lore Skill or improve an existing one by one level",
+          "Jealous Freedom — reacts violently at the prospect of imprisonment; Willpower Test to avert"
+        ]
+      },
+      {
+        "name": "Calamity",
+        "traits": [
+          "Inured to Adversity — Light Sleeper + Hardy or Nerves of Steel (choice)",
+          "Echo of Hard Times — −1 to the group's starting Profit Factor"
+        ]
+      },
+      {
+        "name": "Ship-lorn",
+        "traits": [
+          "Against All Odds — Survival Skill (or +1 level) or Dark Soul; when spending a Fate Point to recover Wounds, may re-roll but must accept the second result",
+          "Ill-starred — starting Fate Points permanently −1; −5 Fellowship with void born/Rogue Traders/voidfarers who know the character's reputation"
+        ]
+      },
+      {
+        "name": "Dark Voyage",
+        "traits": [
+          "Things Man Was Not Meant to Know — one Forbidden Lore Skill pertaining to the experiences (or +1 level) or Resistance (Fear)",
+          "Marked by Darkness — 1d5 Insanity Points"
+        ]
+      },
+      {
+        "name": "High Vendetta",
+        "traits": [
+          "Blood Will Have Blood — Die Hard or Paranoia (choice) + Inquiry Skill (or +1 level)",
+          "Brook No Insult — no serious offence to honour, person, or proteges passes unchallenged; Willpower Test to avert"
+        ]
+      }
+    ],
+    "motivations": [
+      {
+        "name": "Endurance",
+        "effect": "+1 Wound"
+      },
+      {
+        "name": "Fortune",
+        "effect": "+1 Fate Point"
+      },
+      {
+        "name": "Vengeance",
+        "effect": "Hatred (choose one)"
+      },
+      {
+        "name": "Renown",
+        "effect": "Air of Authority or Peer (choose one)"
+      },
+      {
+        "name": "Pride",
+        "effect": "an Heirloom Item (Table 1–2) or +3 Toughness (choice)"
+      },
+      {
+        "name": "Prestige",
+        "effect": "Talented (choose one) or Peer (choose one)"
+      }
+    ],
+    "heirloom_items_table_1_2": [
+      {
+        "roll": "01–20",
+        "item": "Archeotech Laspistol — one best-Craftsmanship archeotech laspistol of unknown origin and great antiquity"
+      },
+      {
+        "roll": "21–40",
+        "item": "Angevin Era Chainsword — one best-Craftsmanship chainsword bearing Crusade purity seals and kill-marks"
+      },
+      {
+        "roll": "41–60",
+        "item": "Ancestral Seal — +10% Interaction Skill Tests with Imperial citizens or organisations when displayed"
+      },
+      {
+        "roll": "61–80",
+        "item": "Saint-blessed Carapace Armour — one best-Craftsmanship set of carapace armour"
+      },
+      {
+        "roll": "81–00",
+        "item": "Reliquary of Saint Drusus — +20% Interaction Skill Tests with the Ministorum when displayed"
+      }
+    ],
+    "profit_factor_table_1_5": [
+      {
+        "roll": "1",
+        "profit_factor": 60,
+        "ship_points": 30,
+        "reading": "Weak vessel, great resources."
+      },
+      {
+        "roll": "2–3",
+        "profit_factor": 50,
+        "ship_points": 40,
+        "reading": "Good ship, wealthy purse."
+      },
+      {
+        "roll": "4–7",
+        "profit_factor": 40,
+        "ship_points": 50,
+        "reading": "New player on the galactic stage."
+      },
+      {
+        "roll": "8–9",
+        "profit_factor": 30,
+        "ship_points": 60,
+        "reading": "Power on the wane, may recover."
+      },
+      {
+        "roll": "10",
+        "profit_factor": 20,
+        "ship_points": 70,
+        "reading": "Once-great dynasty, a glimmer of former glory."
+      }
+    ],
+    "profit_factor_modifiers": [
+      {
+        "source": "Noble Born (Legacy of Wealth)",
+        "delta": 1
+      },
+      {
+        "source": "Duty to Humanity",
+        "delta": -1
+      },
+      {
+        "source": "Duty to Your Dynasty",
+        "delta": 1
+      },
+      {
+        "source": "Calamity (Echo of Hard Times)",
+        "delta": -1
+      },
+      {
+        "source": "Navigator of a Shrouded House",
+        "delta": -1
+      }
+    ],
+    "fate_point_modifiers": [
+      {
+        "source": "Fortune (Motivation)",
+        "delta": 1
+      },
+      {
+        "source": "Fated for Greatness",
+        "delta": 1
+      },
+      {
+        "source": "Tainted/Insane",
+        "delta": -1
+      },
+      {
+        "source": "Ship-lorn (Ill-starred)",
+        "delta": -1
+      }
+    ],
+    "wounds_composition": "Starting Wounds = 2 × Toughness Bonus (after all Stage 1–2 modifiers) + the Home World's 1d5 modifier; +1 Wound for the Endurance Motivation; +1 per level of Sound Constitution."
+  },
+  "rank_xp": {
+    "note": "Rank = total xp spent; identical xp requirements across all careers. Creation: 4,500 xp notional (pre-existing characteristics, Origin Path, starting skills) + 500 xp real spend = 5,000 total = Rank 1.",
+    "thresholds": {
+      "1": 5000,
+      "2": 7000,
+      "3": 10000,
+      "4": 13000,
+      "5": 17000,
+      "6": 21000,
+      "7": 25000,
+      "8": 30000
+    },
+    "bands": {
+      "1": "5,000–6,999",
+      "2": "7,000–9,999",
+      "3": "10,000–12,999",
+      "4": "13,000–16,999",
+      "5": "17,000–20,999",
+      "6": "21,000–24,999",
+      "7": "25,000–29,999",
+      "8": "30,000–34,999"
+    },
+    "characteristic_advance_tiers": [
+      "Simple",
+      "Intermediate",
+      "Trained",
+      "Expert"
+    ]
+  },
+  "experience": {
+    "tier": "classic",
+    "playstyle": "exploration",
+    "dice_hint_key": "d100"
+  },
+  "rule_hint": "v0.2 — fleshed from parsed_v6 (RT Core Rulebook, 1.4 errata). Adds: 8 Career Paths as classes (Table 2–1 descriptions, suggested Home Worlds, creation grants, Rank-1 skills/talents/gear, Characteristic Advance cost tables, Rank-1 advance schemes); the full Table 3–1 skill list (49 skills with type, governing Characteristic, descriptor, and group flags; Lip Reading included as a character-sheet-only entry) with derived_skill_bases = governing Characteristic (trained = full value, untrained Basic = half, per check_hint); the complete Origin Path chart (six rows, every entry's modifiers/traits/wounds/fate bands) plus Profit Factor Table 1–5, Rank XP Table 2–2, and Fate/Wounds composition rules; the item catalogue (49 weapon profiles, 9 armour, 11 cybernetics with effects) and item_categories; Wounds verified against the book body = 2×TB + Home-World 1d5 modifier. Currency: Throne Gelt, issued locally as coins called Thrones — the book defines no formal subdivisions. Remaining: full Rank 2–8 advance schemes, full Armoury (costs/weights/Availability per entry), deep mechanics in the rt_core rule layer + a ruleset-runtime plugin, richer class descriptions."
 }
