@@ -44,8 +44,12 @@ from .idempotency import (
     write_action_record,
 )
 from .limits import MechanicsCallLimits
-from .payload import validate_request, validate_response
-from .rng import RngLedger
+from .payload import (
+    validate_hook_response_fields,
+    validate_request,
+    validate_response,
+)
+from .rng import RngLedger, RngSupplier
 from .runtime import execute_guest
 from .snapshot import EntityResolver, build_canonical_state
 from .state import (
@@ -60,6 +64,8 @@ from .state import (
 EffectApplier = Callable[[Any, Mapping[str, Any]], None]
 
 ACTION_ID_REQUIRED_HOOKS = frozenset({"resolve", "on_event"})
+READONLY_HOOKS = frozenset({"derive", "available_actions"})
+WRITE_HOOKS = frozenset({"resolve", "on_event"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +106,15 @@ class MechanicsActionOutcome:
     state_digest: str
     fuel_used: int
     replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class MechanicsReadonlyOutcome:
+    """Validated result of one read-only hook call (no state or record writes)."""
+
+    response: Mapping[str, Any]
+    fuel_used: int
+    elapsed_ms: float
 
 
 def _invalid(detail: str) -> MechanicsRuntimeError:
@@ -167,9 +182,10 @@ def run_mechanics_action(
     target_resolver: TargetResolver,
     effect_applier: EffectApplier | None = None,
     budget_limits: MechanicsBudgetLimits | None = None,
+    rng_supplier: RngSupplier | None = None,
     entity_resolver: EntityResolver | None = None,
 ) -> MechanicsActionOutcome:
-    """Execute one hook call for ``contribution`` against ``instance``."""
+    """Execute one write hook call for ``contribution`` against ``instance``."""
 
     if hook not in MECHANICS_HOOKS:
         raise MechanicsRuntimeError("mechanics_unknown_hook", f"unsupported hook: {hook!r}")
@@ -253,7 +269,7 @@ def run_mechanics_action(
         request,
         limits=call_limits,
         capabilities=contribution.capabilities,
-        rng=RngLedger(),
+        rng=RngLedger(supplier=rng_supplier),
         expected_sha256=contribution.digest or None,
     )
     elapsed_ms = elapsed_to_ms(result.elapsed_ms)
@@ -262,6 +278,7 @@ def run_mechanics_action(
     round_usage = existing_round.plus(fuel=fuel_used, elapsed_ms=elapsed_ms)
     try:
         response = validate_response(result.response)
+        validate_hook_response_fields(hook, response)
         if not has_state and "state" in response:
             raise _invalid(
                 "response contains state but the contribution does not declare the state capability"
@@ -352,6 +369,69 @@ def run_mechanics_action(
     )
 
 
+def run_mechanics_readonly(
+    instance: Any,
+    contribution: MechanicsContribution,
+    wasm_bytes: bytes,
+    *,
+    hook: str,
+    context: MechanicsActionContext,
+    input_payload: Mapping[str, Any] | None = None,
+    rng_supplier: RngSupplier | None = None,
+) -> MechanicsReadonlyOutcome:
+    """Execute one read-only hook call (``derive`` / ``available_actions``).
+
+    The guest sees the trimmed snapshot and its own pack state but cannot
+    write: effects/state fields are rejected by the hook output closure, no
+    staged transaction, no action record, no budget slot and no save mutation.
+    """
+
+    if hook not in READONLY_HOOKS:
+        raise MechanicsRuntimeError(
+            "mechanics_unknown_hook",
+            f"hook {hook!r} is not a read-only hook",
+        )
+    if not context.subject_ref:
+        raise _invalid("subject_ref is required")
+    payload = dict(input_payload or {})
+    state = load_pack_state(
+        instance,
+        contribution.plugin_id,
+        contribution.contribution_id,
+        state_schema_version=contribution.state_schema_version,
+    )
+    canonical = build_canonical_state(
+        instance,
+        hook=hook,
+        subject_ref=context.subject_ref,
+        target_refs=(),
+        viewer_is_gm=context.viewer_is_gm,
+    )
+    request = build_action_request(
+        contribution,
+        hook=hook,
+        context=context,
+        canonical=canonical,
+        pack_scopes=state.scopes,
+        input_payload=payload,
+    )
+    result = execute_guest(
+        wasm_bytes,
+        request,
+        limits=contribution.limits,
+        capabilities=contribution.capabilities,
+        rng=RngLedger(supplier=rng_supplier),
+        expected_sha256=contribution.digest or None,
+    )
+    response = validate_response(result.response)
+    validate_hook_response_fields(hook, response)
+    return MechanicsReadonlyOutcome(
+        response=response,
+        fuel_used=max(0, int(result.fuel_used)),
+        elapsed_ms=float(result.elapsed_ms),
+    )
+
+
 __all__ = [
     "ACTION_ID_REQUIRED_HOOKS",
     "EffectApplier",
@@ -359,6 +439,10 @@ __all__ = [
     "MechanicsActionContext",
     "MechanicsActionOutcome",
     "MechanicsContribution",
+    "MechanicsReadonlyOutcome",
+    "READONLY_HOOKS",
+    "WRITE_HOOKS",
     "build_action_request",
     "run_mechanics_action",
+    "run_mechanics_readonly",
 ]

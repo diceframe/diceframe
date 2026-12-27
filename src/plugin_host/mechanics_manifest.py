@@ -91,6 +91,26 @@ def _exact_case_parts(root: Path, parts: tuple[str, ...]) -> bool:
     return True
 
 
+def mechanics_entry_path(directory: Path, raw_entry: Any) -> Path | None:
+    """Resolve one declared entry path inside ``directory`` (safe, exact case).
+
+    Returns ``None`` when the path is not a relative ``.wasm`` name, escapes
+    the package root (including symlinks) or does not match the on-disk name
+    case-sensitively.  File existence is not checked here.
+    """
+
+    relative = _entry_relative(raw_entry)
+    if not relative:
+        return None
+    root = directory.resolve()
+    target = root / relative
+    if not _safe_entry(target, root):
+        return None
+    if not _exact_case_parts(root, Path(relative).parts):
+        return None
+    return target
+
+
 def validate_mechanics_contribution(
     entry: Mapping[str, Any],
     *,
@@ -192,5 +212,6 @@ __all__ = [
     "MECHANICS_CONTRIBUTION_FIELDS",
     "MECHANICS_HOOKS",
     "MECHANICS_LIMIT_FIELDS",
+    "mechanics_entry_path",
     "validate_mechanics_contribution",
 ]

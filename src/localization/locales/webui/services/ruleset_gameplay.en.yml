@@ -22,3 +22,4 @@
   temporary_encounter_gm_only: "Only the GM can generate a temporary encounter"
   temporary_encounter_invalid: "A valid temporary encounter could not be generated; you can still choose a free-form encounter manually"
   temporary_encounter_unsupported: "The current rule does not support AI temporary encounters"
+  mechanics_unavailable: "The mechanics sandbox is not available for this ruleset runtime"

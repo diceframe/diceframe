@@ -507,6 +507,176 @@ async def execute_intent_transaction(
         )
 
 
+async def execute_mechanics_action_transaction(
+    instance: Any,
+    runtime: Any,
+    intent: dict[str, Any],
+    *,
+    effective_requester: str,
+    requester_is_gm: bool,
+    preflight: Callable[[], Awaitable[dict[str, Any] | None]],
+    save_instance: Callable[[Any], Awaitable[None]],
+    mechanics: Any,
+    binding: Any,
+    round_index: int = 0,
+    turn_index: int = 0,
+    is_combat_active: Callable[[Any], bool] | None = None,
+) -> IntentTransactionOutcome:
+    """Run one ``mechanics.action`` intent through the staged/atomic protocol (L3c).
+
+    Mirrors :func:`execute_intent_transaction`: planning happens on the
+    isolated staged aggregate, and only a fenced, saved commit reaches the live
+    instance.  The guest, its idempotency record, pack state and effects are
+    all planned inside that one transaction; any rejection leaves live state
+    untouched.
+    """
+
+    from src.plugin_host.mechanics.diagnostics import MechanicsRuntimeError
+
+    plan_lock = _plan_lock_for(instance)
+    async with AsyncExitStack() as stack:
+        if plan_lock is not None:
+            await stack.enter_async_context(plan_lock)
+
+        async with instance._lock:
+            preflight_error = await preflight()
+            if preflight_error:
+                return IntentTransactionOutcome(
+                    ok=False, committed=False, applied=False, replayed=False,
+                    intent=intent, error=preflight_error,
+                )
+            combat_was_active = bool(is_combat_active(instance)) if is_combat_active else False
+            transaction = StagedGameTransaction(instance)
+
+        staged = transaction.staged
+
+        def _plan_on_staged() -> _PlannedIntent:
+            try:
+                outcome = mechanics.resolve_action(
+                    staged,
+                    intent=intent,
+                    actor_ref=f"player:{effective_requester}",
+                    matrix=binding.matrix(),
+                    target_resolver=binding.target_resolver(staged),
+                    effect_applier=binding.effect_applier(),
+                    viewer_is_gm=requester_is_gm,
+                    locale=str(getattr(staged, "language", "") or "en"),
+                    round_index=int(round_index),
+                    turn_index=int(turn_index),
+                )
+            except MechanicsRuntimeError as exc:
+                return _PlannedIntent(
+                    "error",
+                    intent,
+                    error=_error(exc.code, exc.detail or exc.code),
+                )
+            result = {
+                "ok": True,
+                "action_id": str(intent.get("action_id") or ""),
+                "mechanics": {
+                    "plugin_id": outcome.plugin_id,
+                    "contribution_id": outcome.contribution_id,
+                    "pack_ns": outcome.pack_ns,
+                    "state_digest": outcome.state_digest,
+                    "effects": [deepcopy(dict(effect)) for effect in outcome.effects],
+                    "view": deepcopy(dict(outcome.view)) if outcome.view is not None else None,
+                    "replayed": bool(outcome.replayed),
+                },
+            }
+            if outcome.replayed or not transaction.has_changes():
+                return _PlannedIntent("replayed", intent, result=result, replayed=True)
+            if not requester_is_gm and effective_requester in staged.players:
+                if not module_hooks.seat_has_acted(staged, effective_requester):
+                    module_hooks.run(
+                        module_hooks.SEAT_ACTED, staged, effective_requester,
+                        module_hooks.SEAT_SOURCE_INTENT,
+                    )
+            session_stats.touch(staged)
+            return _PlannedIntent("commit", intent, result=result, applied=True)
+
+        plan = _plan_on_staged()
+
+        if plan.kind == "error":
+            return IntentTransactionOutcome(
+                ok=False, committed=False, applied=False, replayed=False,
+                intent=intent, error=plan.error,
+            )
+        if plan.kind == "replayed":
+            return IntentTransactionOutcome(
+                ok=True, committed=False, applied=False, replayed=True,
+                intent=intent, result=plan.result,
+                combat_was_active=combat_was_active,
+                post_snapshot=transaction.before,
+            )
+
+        async with instance.authoritative_write() as entered:
+            if not entered:
+                if not instance.run_writable():
+                    return IntentTransactionOutcome(
+                        ok=False, committed=False, applied=False, replayed=False,
+                        intent=intent,
+                        error=_error(
+                            "run_not_writable",
+                            t("webui.services.ruleset_gameplay.run_not_writable"),
+                        ),
+                    )
+                return IntentTransactionOutcome(
+                    ok=False, committed=False, applied=False, replayed=False,
+                    intent=intent,
+                    error=_error(
+                        "REWRITE_IN_PROGRESS",
+                        t("webui.services.ruleset_transactions.rewrite_in_progress"),
+                    ),
+                )
+            async with instance._lock:
+                if instance.run_id != transaction.before.run_id:
+                    return IntentTransactionOutcome(
+                        ok=False, committed=False, applied=False, replayed=False,
+                        intent=intent,
+                        error=_error(
+                            "STALE_RUN",
+                            t("webui.services.ruleset_gameplay.game_replaced_refresh"),
+                        ),
+                    )
+                preflight_error = await preflight()
+                if preflight_error:
+                    return IntentTransactionOutcome(
+                        ok=False, committed=False, applied=False, replayed=False,
+                        intent=intent, error=preflight_error,
+                    )
+                if not transaction.matches(instance):
+                    return IntentTransactionOutcome(
+                        ok=False, committed=False, applied=False, replayed=False,
+                        intent=intent,
+                        error=_error(
+                            "GAME_CHANGED",
+                            t("webui.services.ruleset_gameplay.game_replaced_refresh"),
+                        ),
+                    )
+                try:
+                    transaction.publish(instance, verified=True)
+                    await save_instance(instance)
+                except BaseException as exc:
+                    transaction.rollback(instance)
+                    if isinstance(exc, (ValueError, KeyError, TypeError)):
+                        return IntentTransactionOutcome(
+                            ok=False, committed=False, applied=False, replayed=False,
+                            intent=intent,
+                            error=_error("INTENT_REJECTED", str(exc)),
+                        )
+                    raise
+
+        return IntentTransactionOutcome(
+            ok=True,
+            committed=True,
+            applied=bool(plan.applied),
+            replayed=False,
+            intent=intent,
+            result=plan.result,
+            combat_was_active=combat_was_active,
+        )
+
+
 async def execute_automatic_resume_transaction(
     instance: Any,
     runtime: Any,

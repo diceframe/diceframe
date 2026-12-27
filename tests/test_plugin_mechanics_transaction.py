@@ -344,8 +344,8 @@ def test_idempotent_replay_returns_recorded_result_without_rerunning_guest(
 
 def test_replay_is_byte_identical() -> None:
     instance = _instance()
-    first = _run(instance, "guest_echo")
-    replay = _run(instance, "guest_echo")
+    first = _run(instance, "guest_hook_router_rng")
+    replay = _run(instance, "guest_hook_router_rng")
     assert canonical_json(first.response) == canonical_json(replay.response)
     assert canonical_json(list(first.rng_receipts)) == canonical_json(list(replay.rng_receipts))
     assert first.scopes == replay.scopes
@@ -364,11 +364,11 @@ def test_replay_returns_recorded_state_digest_after_later_state_changes() -> Non
 
 def test_reusing_action_id_with_different_request_fails_closed() -> None:
     instance = _instance()
-    _run(instance, "guest_echo")
+    _run(instance, "guest_hook_router_rng")
     error = _error(
         _run,
         instance,
-        "guest_echo",
+        "guest_hook_router_rng",
         input_payload={"intent": {"type": "other", "params": {}}},
     )
     assert error.code == "mechanics_payload_invalid"
@@ -437,7 +437,7 @@ def test_round_elapsed_budget_rejects_with_timeout() -> None:
     error = _error(
         _run,
         instance,
-        "guest_echo",
+        "guest_hook_router_rng",
         budget_limits=MechanicsBudgetLimits(round_max_elapsed_ms=0),
     )
     assert error.code == "mechanics_timeout"

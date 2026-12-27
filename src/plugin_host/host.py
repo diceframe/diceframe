@@ -53,7 +53,16 @@ from .marketplace import PluginMarketplace
 from .models import PluginRuntime
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .contributions import validate_manifest_contributions
-from .policy import PERMISSION_DETAILS, PERMISSION_MESSAGE_KEYS, effective_plugin_permissions
+from .policy import (
+    PERMISSION_DETAILS,
+    PERMISSION_MESSAGE_KEYS,
+    effective_plugin_permissions,
+    plugin_risk_level,
+    sandbox_confirm_given,
+    sandbox_enable_confirmation_required,
+    sandbox_runtime_available,
+    strip_sandbox_confirmation,
+)
 from .registry import ContributionRegistry
 from .requirements import (
     build_dependency_plan,
@@ -378,6 +387,7 @@ class PluginHost(
             "contributions": [item.to_dict() for item in self.contributions.list() if item.plugin_id == plugin_id],
             "declared_contributions": declared_contributions,
             "trust_tier": contribution_validation.trust_tier,
+            "risk_level": plugin_risk_level(dict(runtime.manifest)),
             "docs": runtime.manifest.get("docs", ""),
             "dependencies": dependency_projection["dependencies"],
             "dependents": dependency_projection["dependents"],
@@ -385,6 +395,25 @@ class PluginHost(
 
     def list_contributions(self, kind: str = "") -> list[PluginContributionView]:
         return [item.to_dict() for item in self.contributions.list(kind)]
+
+    def mechanics_sources(self) -> tuple[Any, ...]:
+        """Public read-only source view for the mechanics catalog (L3c).
+
+        Returns neutral ``MechanicsSource`` descriptors; the catalog applies
+        enabled/risk/validation filtering.  No ``_private`` host state leaks.
+        """
+
+        from .mechanics.catalog import MechanicsSource
+
+        return tuple(
+            MechanicsSource(
+                plugin_id=plugin_id,
+                directory=runtime.directory,
+                manifest=dict(runtime.manifest),
+                enabled=runtime.config.get("enabled") is True,
+            )
+            for plugin_id, runtime in sorted(self.plugins.items())
+        )
 
     def list_tools(self) -> list[ListedToolDescriptor]:
         return list_runtime_tools(self.plugins)
@@ -641,7 +670,14 @@ class PluginHost(
         return await self._installer.uninstall_locked(plugin_id, delete_data=delete_data)
 
     async def start_enabled(self) -> None:
-        await self._supervisor.start_enabled()
+        for plugin_id, runtime in self.plugins.items():
+            if not runtime.config.get("enabled") or runtime.status == "failed":
+                continue
+            if plugin_risk_level(dict(runtime.manifest)) == "sandbox" and not sandbox_runtime_available():
+                runtime.status = "failed"
+                runtime.error = t("plugin_host.host.mechanics_host_unavailable")
+                continue
+            await self.start(plugin_id)
 
     async def _auto_update_in_background(self) -> None:
         try:
@@ -663,11 +699,46 @@ class PluginHost(
         changes: dict[str, Any],
     ) -> PluginPublicDetail:
         runtime = self._require(plugin_id)
+        if sandbox_enable_confirmation_required(runtime.manifest, changes):
+            from .mechanics.diagnostics import MechanicsRuntimeError
+
+            if not sandbox_confirm_given(changes):
+                raise MechanicsRuntimeError(
+                    "mechanics_enable_confirmation_required",
+                    "enabling a sandbox mechanics plugin requires explicit confirmation",
+                )
+            if not sandbox_runtime_available():
+                raise MechanicsRuntimeError(
+                    "mechanics_host_unavailable",
+                    "the optional wasmtime runtime is not installed",
+                )
+            changes = strip_sandbox_confirmation(changes)
         self._storage.apply_config_changes(plugin_id, runtime, changes)
         await self.restart(plugin_id)
         return self.public_detail(plugin_id)
 
+    def _require_sandbox_runtime(
+        self, runtime: PluginRuntime, *, require_enabled: bool = True,
+    ) -> None:
+        """Refuse to start an enabled sandbox plugin without the optional runtime."""
+
+        if plugin_risk_level(dict(runtime.manifest)) != "sandbox":
+            return
+        if require_enabled and runtime.config.get("enabled") is not True:
+            return
+        if sandbox_runtime_available():
+            return
+        from .mechanics.diagnostics import MechanicsRuntimeError
+
+        raise MechanicsRuntimeError(
+            "mechanics_host_unavailable",
+            "the optional wasmtime runtime is not installed",
+        )
+
     async def start(self, plugin_id: str, *, reset_backoff: bool = True, require_enabled: bool = True) -> None:
+        self._require_sandbox_runtime(
+            self._require(plugin_id), require_enabled=require_enabled,
+        )
         await self._supervisor.start(plugin_id, reset_backoff=reset_backoff, require_enabled=require_enabled)
 
     def _build_process_env(self, plugin_id: str, runtime: PluginRuntime) -> dict[str, str]:
@@ -706,6 +777,7 @@ class PluginHost(
         await self._supervisor.fail_rpc_runtime(runtime, error)
 
     async def restart(self, plugin_id: str, *, require_enabled: bool = True) -> None:
+        self._require_sandbox_runtime(self._require(plugin_id))
         await self._supervisor.restart(plugin_id, require_enabled=require_enabled)
 
     async def cleanup(self) -> None:

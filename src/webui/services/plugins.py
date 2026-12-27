@@ -36,9 +36,14 @@ from src.webui.services.content_pack_export import (
     _rule_files, _legacy_rule_locale_overlay, _export_resource_id,
 )
 from src.localization.messages import t
+from src.plugin_host.mechanics.diagnostics import MechanicsRuntimeError
 from src.webui.errors import error_payload
 
 _NS = "webui.services.plugins"
+SANDBOX_GATE_CODES = frozenset({
+    "mechanics_enable_confirmation_required",
+    "mechanics_host_unavailable",
+})
 
 logger = logging.getLogger("trpg")
 
@@ -605,7 +610,12 @@ async def update_plugin_config(
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host: return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
-    result = await host.update_config(plugin_id, changes)
+    try:
+        result = await host.update_config(plugin_id, changes)
+    except MechanicsRuntimeError as exc:
+        if exc.code not in SANDBOX_GATE_CODES:
+            raise
+        return error_payload(f"{_NS}.{exc.code}", code=exc.code)
     # update_config 失败会抛异常，能走到这行即成功；public_detail 不含 ok，故不再判断 result.get("ok")。
     # 启用内容包/主题时立即同步世界书 + 自动灌注全部内容资源，避免用户还得手动一键导入。
     if changes.get("enabled") is True and _legacy_autoimport_allowed(host, plugin_id):

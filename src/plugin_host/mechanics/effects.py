@@ -21,6 +21,9 @@ from .diagnostics import MechanicsRuntimeError
 from .limits import MAX_EFFECTS
 
 BASE_EFFECT_FIELDS = frozenset({"op", "target"})
+# Actor-target kinds that are not content catalog kinds but are valid effect
+# targets for a bound runtime (a pack's own player/companion/summon actors).
+ACTOR_TARGET_KINDS = frozenset({"player", "companion", "summon"})
 TargetResolver = Callable[[ContentRef], bool]
 EffectValidator = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 
@@ -100,7 +103,9 @@ def validate_effect_batch(
             )
         raw_target = effect.get("target")
         try:
-            ref = parse_content_ref(raw_target, default_source=default_source)
+            ref = parse_content_ref(
+                raw_target, default_source=default_source, extra_kinds=ACTOR_TARGET_KINDS,
+            )
         except ContentRefError as exc:
             raise _rejected(f"effect #{index} target is not a valid content reference") from exc
         try:
@@ -134,6 +139,7 @@ def validate_effect_batch(
 
 
 __all__ = [
+    "ACTOR_TARGET_KINDS",
     "BASE_EFFECT_FIELDS",
     "EffectMatrix",
     "EffectValidator",

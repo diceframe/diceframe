@@ -11,7 +11,7 @@ import random
 import secrets
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from src.webui.ruleset_draft_validation import validate_draft_shape
@@ -109,6 +109,10 @@ class RulesetGameplayDependencies:
     rng_factory: Callable[[], Any] = _RNG_UNSET
     # 共享世界时钟推进钩子；与 rest/ritual/travel 同一接缝。
     advance_adventure_world: Callable[[Any], Any] | None = None
+    # L3c：可选的机制沙箱 hook 服务与按 runtime id 解析的效果绑定。
+    # 两者为 None 时旧路径零变化（不加载目录、不调用 guest）。
+    mechanics: Any | None = None
+    mechanics_binding: Callable[[str], Any | None] | None = None
 
     def __post_init__(self) -> None:
         if self.rng_factory is _RNG_UNSET:
@@ -296,6 +300,66 @@ def _context(
     return instance, rule, runtime, effective_requester, None
 
 
+def _combat_indices(instance: Any) -> tuple[int, int]:
+    combat = _active_combat(instance) or {}
+    raw_round = combat.get("round", 0)
+    raw_turn = combat.get("turn_index", 0)
+    round_index = raw_round if isinstance(raw_round, int) and not isinstance(raw_round, bool) else 0
+    turn_index = raw_turn if isinstance(raw_turn, int) and not isinstance(raw_turn, bool) else 0
+    return int(round_index), int(turn_index)
+
+
+def mechanics_response_overlay(
+    dependencies: RulesetGameplayDependencies,
+    instance: Any,
+    requester_id: str,
+    requester_is_gm: bool,
+) -> dict[str, Any]:
+    """Additive mechanics projection (``mechanics_derived`` / ``mechanics_actions``).
+
+    Only active when a hook service is injected and the requester owns a
+    player entity.  Any failure is swallowed so the legacy gameplay response
+    is never broken by a sandbox contribution.
+    """
+
+    service = dependencies.mechanics
+    if service is None or not requester_id:
+        return {}
+    players = getattr(instance, "players", None)
+    if not isinstance(players, Mapping) or requester_id not in players:
+        return {}
+    round_index, turn_index = _combat_indices(instance)
+    subject_ref = f"player:{requester_id}"
+    locale = str(getattr(instance, "language", "") or "en")
+    overlay: dict[str, Any] = {}
+    try:
+        derived = service.derive_overlay(
+            instance,
+            subject_ref=subject_ref,
+            viewer_is_gm=requester_is_gm,
+            locale=locale,
+            round_index=round_index,
+            turn_index=turn_index,
+        )
+        overlay["mechanics_derived"] = dict(derived.derived)
+    except Exception:
+        logger.debug("mechanics derive overlay skipped", exc_info=True)
+    try:
+        actions = service.available_actions(
+            instance,
+            subject_ref=subject_ref,
+            viewer_is_gm=requester_is_gm,
+            locale=locale,
+            scope="actor",
+            round_index=round_index,
+            turn_index=turn_index,
+        )
+        overlay["mechanics_actions"] = [dict(item) for item in actions.actions]
+    except Exception:
+        logger.debug("mechanics actions overlay skipped", exc_info=True)
+    return overlay
+
+
 async def _response(
     dependencies: RulesetGameplayDependencies,
     rule: Any,
@@ -322,6 +386,7 @@ async def _response(
         payload["result"] = await _viewer_result(
             runtime, instance, result, requester_id, requester_is_gm,
         )
+    payload.update(mechanics_response_overlay(dependencies, instance, requester_id, requester_is_gm))
     return payload
 
 
@@ -1154,6 +1219,85 @@ async def _preview_cast(
     }
 
 
+async def _submit_mechanics_action(
+    dependencies: RulesetGameplayDependencies,
+    instance: Any,
+    rule: Any,
+    runtime: Any,
+    requester_id: str,
+    requester_is_gm: bool,
+    body: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Route one ``mechanics.action`` intent through the staged runner (L3c)."""
+
+    if dependencies.mechanics is None or dependencies.mechanics_binding is None:
+        return _error(
+            "mechanics_unavailable",
+            t("webui.services.ruleset_gameplay.mechanics_unavailable"),
+        )
+    runtime_id = str(getattr(runtime, "runtime_id", "") or "")
+    binding = dependencies.mechanics_binding(runtime_id)
+    if binding is None:
+        return _error(
+            "mechanics_unavailable",
+            t("webui.services.ruleset_gameplay.mechanics_unavailable"),
+        )
+    effective_requester = str(instance.gm_uid or "") if requester_is_gm else requester_id
+    raw_intent = deepcopy(dict(body))
+    raw_intent.pop("preview", None)
+    raw_intent["submitted_by"] = effective_requester
+    round_index, turn_index = _combat_indices(instance)
+
+    async def preflight() -> dict[str, Any] | None:
+        current = dependencies.get_instance(instance.game_key)
+        if current is None or current is not instance:
+            return _error("GAME_CHANGED", t("webui.services.ruleset_gameplay.game_replaced_refresh"))
+        admission = _intent_write_error(current, requester_id, requester_is_gm)
+        if admission:
+            return admission
+        if (
+            ruleset_runtime.bound_runtime_id(current) != runtime.runtime_id
+            or not ruleset_runtime.binding_contract_compatible(
+                ruleset_runtime.read_binding(current), runtime,
+            )
+        ):
+            return _error(
+                "RULESET_BINDING_MISMATCH",
+                t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),
+            )
+        progression.require_writable(current)
+        session_stats.require_writable(current)
+        ruleset_runtime.require_writable(current)
+        if not current.run_writable():
+            return _error(
+                "run_not_writable",
+                t("webui.services.ruleset_gameplay.run_not_writable"),
+            )
+        module_hooks.run(module_hooks.SEAT_PREFLIGHT, current)
+        return await _ensure_compatible_adventure_binding(dependencies, runtime, current)
+
+    outcome = await ruleset_transactions.execute_mechanics_action_transaction(
+        instance,
+        runtime,
+        raw_intent,
+        effective_requester=effective_requester,
+        requester_is_gm=requester_is_gm,
+        preflight=preflight,
+        save_instance=dependencies.save_instance,
+        mechanics=dependencies.mechanics,
+        binding=binding,
+        round_index=round_index,
+        turn_index=turn_index,
+        is_combat_active=lambda target: _active_combat(target) is not None,
+    )
+    if not outcome.ok:
+        return outcome.error or _error("INTENT_REJECTED", "mechanics action was rejected")
+    return await _response_for_live_instance(
+        dependencies, rule, runtime, instance, effective_requester,
+        requester_is_gm=requester_is_gm, result=outcome.result,
+    )
+
+
 async def submit_intent(
     dependencies: RulesetGameplayDependencies,
     game_key: str,
@@ -1192,6 +1336,11 @@ async def submit_intent(
         return await _response_for_live_instance(
             dependencies, rule, runtime, instance, effective_requester,
             requester_is_gm=requester_is_gm, result=command["result"],
+        )
+
+    if isinstance(body, Mapping) and str(body.get("type") or "") == "mechanics.action":
+        return await _submit_mechanics_action(
+            dependencies, instance, rule, runtime, requester_id, requester_is_gm, body,
         )
 
     try:

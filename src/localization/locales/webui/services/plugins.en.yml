@@ -7,6 +7,8 @@
   content_type_not_importable: "This content type cannot be imported"
   lorebook_not_selected: "No lorebook was selected"
   lorebook_storage_unavailable: "Lorebook storage is unavailable"
+  mechanics_enable_confirmation_required: "Enabling a mechanics content pack requires explicit confirmation"
+  mechanics_host_unavailable: "The mechanics runtime dependency (wasmtime) is not installed on this host"
   no_card_cache: "This plugin has no card cache to clear"
   plugin_content_unavailable: "The plugin content does not exist or is not enabled"
   plugin_host_disabled: "Plugin host is not enabled"
