@@ -119,12 +119,13 @@ def has_rejected_unresolved_damage(
     instance: Any,
     *,
     allowed_player_uids: AbstractSet[str] | None = None,
+    check_results: Sequence[Mapping[str, Any]] | None = None,
 ) -> bool:
     """Return True when planner rejected HP damage for a player still lacking a failed check."""
     receipts = module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []
     if not isinstance(receipts, list):
         return False
-    failed_uids = failed_check_player_uids(instance)
+    failed_uids = failed_check_player_uids(instance, check_results=check_results)
     for receipt in receipts:
         if not isinstance(receipt, Mapping):
             continue

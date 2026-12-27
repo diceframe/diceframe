@@ -248,6 +248,7 @@ class StateUpdateApplier:
         authorized_receipt_id: str = "",
         allow_unsettled_item_grants: bool = False,
         settlement_effects: bool = False,
+        rejected_ops_out: list[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         """将 LLM 输出的 state_update 应用到游戏状态。
 
@@ -310,6 +311,7 @@ class StateUpdateApplier:
                 planned_heal_budget=heal_budget,
                 rejected_consume_uids=rejected_consumes,
                 applied_healing_consume_uids=applied_healing_consumes,
+                rejected_ops_out=rejected_ops_out,
             ).items()
         }
 

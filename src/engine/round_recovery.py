@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import copy
 import logging
 from datetime import datetime, timezone
@@ -236,6 +237,24 @@ def finish_judgment_locked(
     session_stats.touch(instance)
 
 
+def canonical_gm_response(entry: Mapping[str, Any]) -> str:
+    """Return the committed (state-owning) narration text for a log entry.
+
+    ``switch_swipe`` switches ``current_swipe`` and ``gm_response`` as a
+    reading preview without rolling back game state. Summarizers, planners,
+    quote verifiers, and prompt history must read ``active_swipe`` (or the
+    latest generated swipe on legacy saves) so previewing an older draft cannot
+    leak discarded outcomes into canonical memory or authority checks.
+    """
+    swipes = entry.get("swipes")
+    if isinstance(swipes, list) and swipes:
+        active = entry.get("active_swipe")
+        if isinstance(active, int) and not isinstance(active, bool) and 0 <= active < len(swipes):
+            return str(swipes[active] or "")
+        return str(swipes[-1] or "")
+    return str(entry.get("gm_response") or "")
+
+
 def finish_judgment_with_swipe_locked(
     instance: GameInstance,
     gm_response: str,
@@ -261,6 +280,7 @@ def finish_judgment_with_swipe_locked(
                 stories.append(copy.deepcopy(story))
             swipes.append(gm_response)
             entry["current_swipe"] = len(swipes) - 1
+            entry["active_swipe"] = len(swipes) - 1
             entry["gm_response"] = gm_response
             if story is None:
                 entry.pop("story", None)
@@ -292,6 +312,9 @@ def switch_swipe(instance: GameInstance, round_num: int, swipe_idx: int) -> bool
             swipes = entry.get("swipes", [])
             if not swipes or swipe_idx < 0 or swipe_idx >= len(swipes):
                 return False
+            if "active_swipe" not in entry:
+                # Historically, only the latest appended swipe held committed state.
+                entry["active_swipe"] = len(swipes) - 1
             entry["current_swipe"] = swipe_idx
             entry["gm_response"] = swipes[swipe_idx]
             adventure_runtime_state.clear_completion_suggestions_for_round(
