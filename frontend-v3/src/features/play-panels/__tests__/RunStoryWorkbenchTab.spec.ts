@@ -92,6 +92,34 @@ describe('RunStoryWorkbenchTab', () => {
     ])
   })
 
+  it('does not render invalid advance buttons on a terminal scene with no next_ids', () => {
+    const wrapper = mount(RunStoryWorkbenchTab, {
+      props: {
+        data: {
+          ok: true,
+          run_id: 'r1',
+          adventure_bound: false,
+          story: {
+            revision: 3,
+            current_id: 's2',
+            plan: {
+              theme: '雾港调查',
+              scenes: [
+                { id: 's1', title: '码头', objective: '调查', next_ids: ['s2'] },
+                { id: 's2', title: '终局', objective: '收尾', next_ids: [] },
+              ],
+            },
+          },
+          finale: { status: 'playing' },
+        },
+        isGm: true,
+        busy: false,
+      },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.find('[data-testid="run-story-advance-s1"]').exists()).toBe(false)
+  })
+
   it('drives the full finale pipeline: blockers, intermission, prepare, generate, save materials, commit, cancel, and ended export', async () => {
     // 1. Playing with blockers & pending growth
     const blocked = mount(RunStoryWorkbenchTab, {

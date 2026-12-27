@@ -77,7 +77,7 @@ describe('PlayInlineProposals', () => {
           recipient_uid: 'p2',
           amount: 1550,
           reason: '旅店住宿',
-          rewards: ['房卡', '热汤'],
+          rewards: [{ name: '房卡', category: 'item' }, '热汤'],
         },
         {
           id: 'rew-1',

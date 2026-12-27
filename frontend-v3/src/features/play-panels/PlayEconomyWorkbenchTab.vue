@@ -52,6 +52,13 @@ function formatProposalAmount(pay: JsonRecord): string {
   const fallback = String(pay.currency || props.currencyFallbackLabel || '')
   return formatCurrencyAmount(Number(pay.amount || 0), props.currencySystem, fallback)
 }
+
+function proposalRewards(pay: JsonRecord): string[] {
+  if (!Array.isArray(pay.rewards)) return []
+  return pay.rewards
+    .map(item => (typeof item === 'string' ? item.trim() : (item && typeof item === 'object' ? String((item as Record<string, unknown>).name || '').trim() : '')))
+    .filter(Boolean)
+}
 </script>
 
 <template>
@@ -77,8 +84,8 @@ function formatProposalAmount(pay: JsonRecord): string {
         <div>
           <strong class="text-[var(--text-primary)]">{{ pay.reason || pay.title || pay.id }}</strong>
           <span class="ml-2 font-mono text-[var(--accent-strong)]">{{ formatProposalAmount(pay) }}</span>
-          <p v-if="Array.isArray(pay.rewards) && pay.rewards.length" class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-            {{ t('gmPaymentRewards', { items: (pay.rewards as unknown[]).map(String).join(' · ') }) }}
+          <p v-if="proposalRewards(pay).length" class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+            {{ t('gmPaymentRewards', { items: proposalRewards(pay).join(' · ') }) }}
           </p>
           <p v-if="gmCannotConfirm(pay)" class="mt-1 text-[11px] text-[var(--text-muted)]">{{ t('economyPayerConfirmOnlyHint') }}</p>
         </div>

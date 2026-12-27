@@ -94,9 +94,15 @@ function formatProposalAmount(pay: JsonRecord): string {
   return formatCurrencyAmount(Number(pay.amount || 0), props.currencySystem, fallback)
 }
 
+function rewardItemLabel(item: unknown): string {
+  if (typeof item === 'string') return item.trim()
+  if (item && typeof item === 'object') return String((item as Record<string, unknown>).name || '').trim()
+  return ''
+}
+
 function proposalRewards(pay: JsonRecord): string[] {
   if (!Array.isArray(pay.rewards)) return []
-  return pay.rewards.map(item => String(item || '').trim()).filter(Boolean)
+  return pay.rewards.map(rewardItemLabel).filter(Boolean)
 }
 
 function showProposalRecipient(pay: JsonRecord): boolean {

@@ -95,9 +95,7 @@ const nextSceneCandidates = computed<Array<{ id: string; title: string }>>(() =>
       return { id, title: String(match?.title || id) }
     })
   }
-  return scenes.value
-    .filter(sc => String(sc.id) && String(sc.id) !== currentId.value)
-    .map(sc => ({ id: String(sc.id), title: String(sc.title || sc.id) }))
+  return []
 })
 
 watch(
