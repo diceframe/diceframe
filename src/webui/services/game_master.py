@@ -29,6 +29,7 @@ from src.engine.currency.models import CurrencySpec, CurrencyUnit
 from src.engine.game_instance import GameState
 from src.engine.health import record_health_event
 from src.engine.modules import progression_state
+from src.engine.round_recovery import MissingProgressionSnapshot
 from src.engine.round_snapshots import entry_restores_narrative_state
 from src.rules.rule_system import RuleSystem
 from src.rulesets.contracts import CharacterDeathStateRuntime, CharacterRevivalRuntime
@@ -421,7 +422,12 @@ class GameMasterService:
         # Read under the same authority gate as the rollback itself: the newest
         # entry decides whether the narrative memory can be put back.
         narrative_restored = not instance.log or entry_restores_narrative_state(instance.log[-1])
-        round_number = await instance.rollback_last_round()
+        try:
+            round_number = await instance.rollback_last_round()
+        except MissingProgressionSnapshot:
+            return error_payload(
+                f"{_NS}.rollback_missing_progression", code="rollback_missing_progression",
+            )
         if round_number is None:
             return {"ok": False, "error": t("webui.services.game_master.no_previous_round"), "error_code": "game_master_no_previous_round"}
         record_health_event(

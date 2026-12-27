@@ -154,6 +154,7 @@ class GameHandler:
             self.registry.get,
             self.registry.save,
             lore_retriever=self.lore_retriever,
+            progression_resolver=self._progression,
         )
         self._lifecycle = GameLifecycle(
             self.registry,

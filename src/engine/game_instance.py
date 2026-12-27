@@ -1305,6 +1305,7 @@ class GameInstance:
         pre_combat_extension_snapshot: dict[str, Any] | None = None,
         story: dict[str, Any] | None = None,
         adventure_completion_candidate: Any = None,
+        pre_state_npcs: dict[str, Any] | None = None,
     ) -> None:
         """判定完成，记录本轮并开启下一轮。
 
@@ -1333,6 +1334,7 @@ class GameInstance:
                 pre_combat_extension_snapshot=pre_combat_extension_snapshot,
                 story=story,
                 adventure_completion_candidate=adventure_completion_candidate,
+                pre_state_npcs=pre_state_npcs,
             )
             turn_state.start_round_locked(self)
 

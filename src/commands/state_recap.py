@@ -74,6 +74,24 @@ def snapshot_public_player_state(instance: GameInstance) -> dict[str, dict]:
     return snapshot_public_player_state_from_players(instance.players)
 
 
+def replay_state_baseline(instance: GameInstance) -> dict[str, dict]:
+    """Project pre-planning counters for the target round, never alter live state."""
+    from src.engine import module_hooks
+
+    baseline = snapshot_public_player_state(instance)
+    for row in module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []:
+        if not isinstance(row, Mapping) or row.get("status") != "applied":
+            continue
+        actor = baseline.get(str(row.get("player")))
+        if actor is None:
+            continue
+        if isinstance(row.get("hp_before"), int):
+            actor["hp"] = row["hp_before"]
+        if isinstance(row.get("qty_before"), int) and isinstance(row.get("item"), str):
+            actor["inventory"][row["item"]] = row["qty_before"]
+    return baseline
+
+
 def signed_delta(value: int) -> str:
     return f"+{value}" if value > 0 else str(value)
 
