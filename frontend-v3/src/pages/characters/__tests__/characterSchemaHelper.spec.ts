@@ -3,6 +3,7 @@ import {
   isNsfwCard,
   parseEquipmentList,
   parseInventoryList,
+  rollDiceFormula,
   rollLocalAbilitiesForSchema,
   suggestAttributesFromSchema,
   validateCharacterSchemaBudget,
@@ -98,5 +99,67 @@ describe('characterSchemaHelper', () => {
     expect(isNsfwCard({ character_name: 'B', content_rating: 'NSFW' })).toBe(true)
     expect(isNsfwCard({ character_name: 'C', tags: ['fantasy', '18+'] })).toBe(true)
     expect(isNsfwCard({ character_name: 'D', tags: ['fantasy', 'knight'] })).toBe(false)
+  })
+})
+
+describe('attribute roll formulas (RT "2d10+25")', () => {
+  it('rolls parseable formulas within their dice range', () => {
+    for (let i = 0; i < 60; i += 1) {
+      const v = rollDiceFormula('2d10+25')
+      expect(v).toBeGreaterThanOrEqual(27)
+      expect(v).toBeLessThanOrEqual(45)
+    }
+    for (let i = 0; i < 60; i += 1) {
+      const v = rollDiceFormula('3d6-2')
+      expect(v).toBeGreaterThanOrEqual(1)
+      expect(v).toBeLessThanOrEqual(16)
+    }
+  })
+
+  it('returns null for unparseable or missing formulas', () => {
+    expect(rollDiceFormula('garbage')).toBeNull()
+    expect(rollDiceFormula('')).toBeNull()
+    expect(rollDiceFormula(undefined)).toBeNull()
+    expect(rollDiceFormula(null)).toBeNull()
+  })
+
+  it('suggestAttributesFromSchema honors roll formulas instead of splitting the budget', () => {
+    const attrs = [
+      { key: 'ws', min: 25, max: 45, roll: '2d10+25' },
+      { key: 'bs', min: 25, max: 45, roll: '2d10+25' },
+    ]
+    const out = suggestAttributesFromSchema(attrs, 405)
+    expect(out).toHaveLength(2)
+    for (const row of out) {
+      expect(row.value).toBeGreaterThanOrEqual(27)
+      expect(row.value).toBeLessThanOrEqual(45)
+    }
+  })
+
+  it('suggestAttributesFromSchema keeps budget distribution for formula-less attributes', () => {
+    const attrs = [{ key: 'str', min: 3, max: 18 }, { key: 'dex', min: 3, max: 18 }]
+    const out = suggestAttributesFromSchema(attrs, 24)
+    const total = out.reduce((s, r) => s + r.value, 0)
+    expect(total).toBe(24)
+  })
+
+  it('rollLocalAbilitiesForSchema honors roll formulas over the budget path', () => {
+    const specs = [
+      { key: 'ws', min: 25, max: 45, roll: '2d10+25' },
+      { key: 'bs', min: 25, max: 45, roll: '2d10+25' },
+    ]
+    const values = rollLocalAbilitiesForSchema(specs, 405)
+    expect(values).toHaveLength(2)
+    for (const v of values) {
+      expect(v).toBeGreaterThanOrEqual(27)
+      expect(v).toBeLessThanOrEqual(45)
+    }
+  })
+
+  it('rollLocalAbilitiesForSchema still spreads budget when no formulas exist', () => {
+    const specs = [{ key: 'str', min: 3, max: 18 }, { key: 'dex', min: 3, max: 18 }]
+    const values = rollLocalAbilitiesForSchema(specs, 24)
+    const total = values.reduce((s, v) => s + v, 0)
+    expect(total).toBe(24)
   })
 })

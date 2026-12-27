@@ -15,7 +15,7 @@
       "key": "ws",
       "name": "Weapon Skill",
       "min": 25,
-      "max": 80,
+      "max": 45,
       "roll": "2d10+25",
       "description": "Measures your character's competence in hand-to-hand weapons."
     },
@@ -23,7 +23,7 @@
       "key": "bs",
       "name": "Ballistic Skill",
       "min": 25,
-      "max": 80,
+      "max": 45,
       "roll": "2d10+25",
       "description": "Reflects your character's accuracy with ranged weapons."
     },
@@ -31,7 +31,7 @@
       "key": "s",
       "name": "Strength",
       "min": 25,
-      "max": 80,
+      "max": 45,
       "roll": "2d10+25",
       "description": "Describes how physically strong your character is."
     },
@@ -39,7 +39,7 @@
       "key": "t",
       "name": "Toughness",
       "min": 25,
-      "max": 80,
+      "max": 45,
       "roll": "2d10+25",
       "description": "Defines how easily your character can shrug off injury, toxins, poisonous environments, disease, and other physical ailments."
     },
@@ -47,7 +47,7 @@
       "key": "ag",
       "name": "Agility",
       "min": 25,
-      "max": 80,
+      "max": 45,
       "roll": "2d10+25",
       "description": "Measures your character's quickness, reflexes, and poise."
     },
@@ -55,7 +55,7 @@
       "key": "int",
       "name": "Intelligence",
       "min": 25,
-      "max": 80,
+      "max": 45,
       "roll": "2d10+25",
       "description": "A measurement of your character's acumen, reason, and knowledge."
     },
@@ -63,7 +63,7 @@
       "key": "per",
       "name": "Perception",
       "min": 25,
-      "max": 80,
+      "max": 45,
       "roll": "2d10+25",
       "description": "Describes how well your character perceives his surroundings; the acuteness of his senses."
     },
@@ -71,7 +71,7 @@
       "key": "wp",
       "name": "Willpower",
       "min": 25,
-      "max": 80,
+      "max": 45,
       "roll": "2d10+25",
       "description": "Demonstrates your character's ability to withstand the horrors of war, the terrors of space, and the dreadful opponents he is bound to encounter."
     },
@@ -79,7 +79,7 @@
       "key": "fel",
       "name": "Fellowship",
       "min": 25,
-      "max": 80,
+      "max": 45,
       "roll": "2d10+25",
       "description": "Your character's ability to interact with other creatures, to deceive, charm, or befriend them."
     }
@@ -107,7 +107,7 @@
       "description": "Dosemeter track, starts at 0: insanity points from trauma and warp exposure; thresholds grant mental disorders."
     }
   ],
-  "attribute_points": 100,
+  "attribute_points": 405,
   "attr_hint": "Two generation methods (book-verified, Stage 1): (1) ROLLING (default) — roll 2d10+25 for each Characteristic (range 27–45), then re-roll ANY ONE result of your choosing, keeping the new result even if worse. (2) ALLOCATION (alternate) — begin at 25 in each and spend 100 points, adding no more than +20 to any one. Characteristic Bonus = the tens digit of the score. Starting Wounds = 2 × Toughness Bonus + the Home World's 1d5 modifier (Death World 1d5+2; Forge World / Hive World 1d5+1; Void Born / Imperial World / Noble Born 1d5), +1 for the Endurance Motivation, +1 per level of Sound Constitution — hp_formula carries the deterministic 2×TB core; the modifier lives in origin_path.home_worlds. Starting Fate Points come from the Home World 1d10 band (origin_path.home_worlds[].fate_points) plus modifiers: Fortune +1, Fated for Greatness +1, Tainted/Insane −1, Ship-lorn −1. Movement derives from Agility Bonus; Carrying/Lifting/Pushing derive from Strength Bonus + Toughness Bonus.",
   "hp_formula": "2 * (t // 10)",
   "dice_system": "d100",

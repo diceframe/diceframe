@@ -462,6 +462,9 @@ def _format_rule_attr(attr: dict) -> dict:
     description = str(attr.get("description") or attr.get("desc") or attr.get("hint") or "").strip()
     if description:
         row["description"] = description
+    roll = str(attr.get("roll") or "").strip()
+    if roll:
+        row["roll"] = roll
     return row
 
 

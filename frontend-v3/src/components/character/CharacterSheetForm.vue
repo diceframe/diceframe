@@ -10,6 +10,7 @@ import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeAttrKey } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
+import { rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
 
 export interface RuleAttrSpec {
   key: string
@@ -17,6 +18,7 @@ export interface RuleAttrSpec {
   name_en?: string
   min?: number
   max?: number
+  roll?: string
 }
 
 export interface CharacterSkillDraft {
@@ -69,6 +71,12 @@ function fillSuggestedAttributes() {
   for (const attr of list) {
     const min = Number(attr.min ?? 1)
     const max = Number(attr.max ?? 20)
+    const formula = rollDiceFormula(attr.roll)
+    if (formula !== null) {
+      // Roll-formula attributes roll within [min, max] instead of splitting the budget.
+      next[attr.key] = Math.min(max, Math.max(min, formula))
+      continue
+    }
     const mid = avg > 0 ? Math.min(max, Math.max(min, avg)) : Math.round((min + max) / 2)
     next[attr.key] = mid
   }

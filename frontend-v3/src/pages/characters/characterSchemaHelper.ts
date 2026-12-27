@@ -8,6 +8,21 @@ export interface RuleAttrSpec {
   min?: number
   max?: number
   default?: number
+  /** Per-attribute roll formula, e.g. "2d10+25" — honored by the suggest/roller fills. */
+  roll?: string
+}
+
+/** Parses and rolls a simple dice formula like "2d10+25"; null when unparseable. */
+export function rollDiceFormula(spec: string | undefined | null): number | null {
+  const m = /^\s*(\d+)\s*d\s*(\d+)\s*(?:([+-])\s*(\d+))?\s*$/i.exec(String(spec ?? ''))
+  if (!m) return null
+  const count = Math.max(1, Math.min(40, Number(m[1])))
+  const sides = Math.max(2, Number(m[2]))
+  let total = 0
+  for (let i = 0; i < count; i += 1) total += Math.floor(Math.random() * sides) + 1
+  if (m[3] === '+') total += Number(m[4])
+  else if (m[3] === '-') total -= Number(m[4])
+  return total
 }
 
 export interface EquipmentRow {
@@ -40,32 +55,39 @@ export interface SchemaBudgetStatus {
 }
 
 export function rollLocalAbilitiesForSchema(
-  specs: Array<{ key: string; min?: number; max?: number }>,
+  specs: Array<{ key: string; min?: number; max?: number; roll?: string }>,
   totalPoints?: number | null,
 ): number[] {
   if (!specs.length) return []
   const lows = specs.map(spec => Number(spec.min ?? 3))
   const highs = specs.map(spec => Number(spec.max ?? 18))
+  // Per-attribute roll formulas ("2d10+25") win over the budget distribution —
+  // a ruleset whose attributes declare rolls is rolled, not spread.
+  const formulas = specs.map(spec => rollDiceFormula(spec.roll))
+  const clamp = (i: number, v: number) => Math.max(lows[i]!, Math.min(highs[i]!, v))
   const budget = Number(totalPoints || 0)
   if (budget > 0) {
-    const minTotal = lows.reduce((sum, value) => sum + value, 0)
-    const maxTotal = highs.reduce((sum, value) => sum + value, 0)
-    const target = Math.max(minTotal, Math.min(Math.floor(budget), maxTotal))
-    const values = [...lows]
-    let remaining = target - minTotal
-    while (remaining > 0) {
-      const eligible: number[] = []
-      for (let i = 0; i < specs.length; i += 1) {
-        if (values[i]! < highs[i]!) eligible.push(i)
+    const values = specs.map((_, i) => (formulas[i] !== null ? clamp(i, formulas[i]!) : lows[i]!))
+    const freeIdx = specs.map((_, i) => i).filter(i => formulas[i] === null)
+    if (freeIdx.length) {
+      const minTotal = freeIdx.reduce((s, i) => s + lows[i]!, 0)
+      const maxTotal = freeIdx.reduce((s, i) => s + highs[i]!, 0)
+      const rolledSum = specs.reduce(
+        (s, _, i) => s + (formulas[i] !== null ? clamp(i, formulas[i]!) : 0), 0)
+      const target = Math.max(minTotal, Math.min(Math.max(0, Math.floor(budget) - rolledSum), maxTotal))
+      let remaining = target - minTotal
+      while (remaining > 0) {
+        const eligible = freeIdx.filter(i => values[i]! < highs[i]!)
+        if (!eligible.length) break
+        const pick = eligible[Math.floor(Math.random() * eligible.length)]!
+        values[pick] = values[pick]! + 1
+        remaining -= 1
       }
-      if (!eligible.length) break
-      const pick = eligible[Math.floor(Math.random() * eligible.length)]!
-      values[pick] = values[pick]! + 1
-      remaining -= 1
     }
     return values
   }
-  return specs.map((spec, i) => {
+  return specs.map((_, i) => {
+    if (formulas[i] !== null) return clamp(i, formulas[i]!)
     const lo = lows[i]!
     const hi = highs[i]!
     if (hi <= lo) return lo
@@ -80,20 +102,30 @@ export function rollLocalAbilitiesForSchema(
 export function suggestAttributesFromSchema(attrs: RuleAttrSpec[], totalPoints?: number | null): Array<{ key: string; value: number }> {
   if (!attrs.length) return []
   const values: Record<string, number> = {}
+  const rolled = new Set<string>()
   for (const attr of attrs) {
-    values[attr.key] = Number(attr.default ?? attr.min ?? 10)
+    const formula = rollDiceFormula(attr.roll)
+    if (formula !== null) {
+      // Roll-formula attributes roll within [min, max]; the point budget never
+      // touches them (the book's roll method has no allocation budget).
+      values[attr.key] = Math.max(Number(attr.min ?? formula), Math.min(Number(attr.max ?? formula), formula))
+      rolled.add(attr.key)
+    } else {
+      values[attr.key] = Number(attr.default ?? attr.min ?? 10)
+    }
   }
   const target = Number(totalPoints || 0)
   if (target > 0) {
-    for (const attr of attrs) values[attr.key] = Number(attr.min ?? 0)
-    const minSum = attrs.reduce((s, a) => s + Number(a.min ?? 0), 0)
-    const maxSum = attrs.reduce((s, a) => s + Number(a.max ?? a.min ?? 20), 0)
+    const spreadable = attrs.filter(a => !rolled.has(a.key))
+    for (const attr of spreadable) values[attr.key] = Number(attr.min ?? 0)
+    const minSum = spreadable.reduce((s, a) => s + Number(a.min ?? 0), 0)
+    const maxSum = spreadable.reduce((s, a) => s + Number(a.max ?? a.min ?? 20), 0)
     const clampedTarget = Math.max(minSum, Math.min(target, maxSum))
     let remaining = clampedTarget - minSum
-    let guard = attrs.length * 200
+    let guard = spreadable.length * 200 + 200
     while (remaining > 0 && guard-- > 0) {
       let moved = false
-      for (const attr of attrs) {
+      for (const attr of spreadable) {
         const cap = Number(attr.max ?? values[attr.key])
         if (remaining <= 0) break
         if (values[attr.key] < cap) {
