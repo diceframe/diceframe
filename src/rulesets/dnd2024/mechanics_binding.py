@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.plugin_host.mechanics.effects import EffectMatrix, TargetResolver
+from src.plugin_host.mechanics.events import EventMapper
 from src.plugin_host.mechanics.transaction import EffectApplier, MechanicsActionAdmission
 
 
@@ -54,6 +55,11 @@ class Dnd2024MechanicsBinding:
         return dnd2024_entity_resolver(
             instance, actor_ref=actor_ref, viewer_is_gm=viewer_is_gm,
         )
+
+    def event_mapper(self) -> EventMapper:
+        from .mechanics_events import map_dnd2024_batch
+
+        return map_dnd2024_batch
 
 
 __all__ = ["Dnd2024MechanicsBinding"]

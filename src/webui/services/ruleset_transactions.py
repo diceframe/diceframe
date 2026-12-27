@@ -67,6 +67,12 @@ def _plan_lock_for(instance: Any) -> asyncio.Lock | None:
     return lock
 
 
+def plan_lock_for(instance: Any) -> asyncio.Lock | None:
+    """Per-instance planning lock shared with post-commit mechanics hooks."""
+
+    return _plan_lock_for(instance)
+
+
 def _error(code: str, message: str) -> dict[str, Any]:
     return {"ok": False, "error_code": code, "code": code, "error": message}
 

@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from src.plugin_host.mechanics.effects import EffectMatrix, TargetResolver
+from src.plugin_host.mechanics.events import EventMapper
 from src.plugin_host.mechanics.transaction import EffectApplier, MechanicsActionAdmission
 
 
@@ -37,6 +38,8 @@ class MechanicsRuntimeBinding(Protocol):
     def entity_resolver(
         self, instance: Any, *, actor_ref: str = "", viewer_is_gm: bool = False,
     ) -> Callable[[str], Mapping[str, Any] | None]: ...
+
+    def event_mapper(self) -> EventMapper: ...
 
 
 __all__ = ["MechanicsRuntimeBinding"]

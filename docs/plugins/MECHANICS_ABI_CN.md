@@ -137,6 +137,12 @@ guest 永远不直接修改宿主状态；所有变更经 effect envelope 与宿
 - 输入：`{"event": {"type": "<事件>", "payload": {...}}}`。
 - 响应字段：`ok`、`effects`、`state`、可选 `view`。
 - v1 事件闭集：`turn_started`、`turn_ended`、`damage_applied`、`condition_applied`、`entity_zero_hp`、`rest_completed`。
+- 当前宿主在权威结算提交后派发四类事件，payload 形状如下（战斗内实体引用统一写成 `actor:<id>`）：
+  - `turn_started`：`{"actor": "<entity_ref>", "round": <int>, "turn_index": <int>}`；
+  - `turn_ended`：`{"actor": "<entity_ref>"}`；
+  - `damage_applied`：`{"target": "<entity_ref>", "amount": <int>, "damage_type": "<str>"?}`（`amount` 为抗性结算后的伤害值）；
+  - `condition_applied`：`{"target": "<entity_ref>", "condition": "<id>", "duration": "<str>"?, "rounds": <int>?}`。
+- `entity_zero_hp` 与 `rest_completed` 是保留事件类型，当前版本的宿主不会派发：前者尚无与 reducer 归零路径解耦的稳定信号，后者由休息服务直接结算而不经过事件批次。
 - 同一事件对每个贡献最多回调一次，按 `(plugin_id, contribution_id)` 顺序执行；派生的 `action_id` 为 `on_event:<event_id>:<plugin_id>:<contribution_id>`。
 - **不级联**：payload 带 `"source": "mechanics"` 的事件会被直接忽略，机制产生的 effect 不会再次触发 `on_event`。
 - 每个贡献使用独立事务；单个失败被隔离，不影响其它贡献与原始结算。

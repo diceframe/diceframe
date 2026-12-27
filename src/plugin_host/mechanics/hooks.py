@@ -463,6 +463,93 @@ class MechanicsHookService:
             replayed=outcome.replayed,
         )
 
+    def on_event_entries(self) -> tuple[MechanicsCatalogEntry, ...]:
+        """Ordered ``on_event`` contributions (``(plugin_id, contribution_id)``)."""
+
+        return self._catalog().entries_for_hook("on_event")
+
+    def dispatch_event_entry(
+        self,
+        instance: Any,
+        *,
+        entry: MechanicsCatalogEntry,
+        event_id: str,
+        event_type: str,
+        payload: Mapping[str, Any] | None,
+        actor_ref: str,
+        matrix: EffectMatrix,
+        target_resolver: TargetResolver,
+        effect_applier: EffectApplier | None = None,
+        viewer_is_gm: bool = False,
+        locale: str = "en",
+        round_index: int = 0,
+        turn_index: int = 0,
+        budget_limits: Any | None = None,
+        entity_resolver: EntityResolver | None = None,
+        staged_transaction: Any | None = None,
+    ) -> tuple[MechanicsResolveOutcome | None, MechanicsDiagnostic | None]:
+        """Deliver one event to one contribution; the caller owns its transaction."""
+
+        event_payload = _validated_event_request(event_id, payload, actor_ref)
+        if event_payload is None:
+            return None, None
+        action_id = f"on_event:{event_id}:{entry.plugin_id}:{entry.contribution_id}"
+        context = MechanicsActionContext(
+            subject_ref=actor_ref,
+            action_id=action_id,
+            viewer_is_gm=viewer_is_gm,
+            round_index=round_index,
+            turn_index=turn_index,
+            locale=locale,
+        )
+        supplier = seeded_rng_supplier(
+            run_seed(instance).hex(),
+            f"{entry.plugin_id}:{entry.contribution_id}:on_event:{action_id}",
+        )
+        try:
+            outcome = run_mechanics_action(
+                instance,
+                entry.to_contribution(),
+                entry.guest,
+                hook="on_event",
+                context=context,
+                input_payload={
+                    "event": {"type": event_type, "payload": event_payload},
+                },
+                matrix=matrix,
+                target_resolver=target_resolver,
+                effect_applier=effect_applier,
+                budget_limits=budget_limits,
+                rng_supplier=supplier,
+                entity_resolver=entity_resolver,
+                staged_transaction=staged_transaction,
+            )
+        except MechanicsRuntimeError as exc:
+            diagnostics: list[MechanicsDiagnostic] = []
+            self._diagnose(
+                diagnostics, entry, hook="on_event", action_id=action_id, error=exc,
+            )
+            return None, diagnostics[0]
+        except Exception:
+            diagnostics = []
+            self._diagnose_unexpected(
+                diagnostics, entry, hook="on_event", action_id=action_id,
+            )
+            return None, diagnostics[0]
+        raw_view = outcome.response.get("view")
+        return MechanicsResolveOutcome(
+            plugin_id=entry.plugin_id,
+            contribution_id=entry.contribution_id,
+            pack_ns=entry.pack_ns,
+            response=outcome.response,
+            rng_receipts=outcome.rng_receipts,
+            effects=outcome.effects,
+            view=dict(raw_view) if isinstance(raw_view, Mapping) else None,
+            state_digest=outcome.state_digest,
+            fuel_used=outcome.fuel_used,
+            replayed=outcome.replayed,
+        ), None
+
     def dispatch_event(
         self,
         instance: Any,
@@ -481,71 +568,52 @@ class MechanicsHookService:
         budget_limits: Any | None = None,
         entity_resolver: EntityResolver | None = None,
     ) -> MechanicsEventOutcome:
-        if not isinstance(event_id, str) or not event_id or len(event_id) > 128:
-            raise _invalid("event_id must be a short non-empty string")
-        try:
-            parse_entity_ref(actor_ref)
-        except MechanicsRuntimeError as exc:
-            raise _invalid("event actor_ref is invalid") from exc
-        event_payload = dict(payload or {})
-        if event_payload.get("source") == "mechanics":
+        if _validated_event_request(event_id, payload, actor_ref) is None:
             return MechanicsEventOutcome()
-        catalog = self._catalog()
         outcomes: list[MechanicsResolveOutcome] = []
         diagnostics: list[MechanicsDiagnostic] = []
-        for entry in catalog.entries_for_hook("on_event"):
-            action_id = f"on_event:{event_id}:{entry.plugin_id}:{entry.contribution_id}"
-            context = MechanicsActionContext(
-                subject_ref=actor_ref,
-                action_id=action_id,
+        for entry in self.on_event_entries():
+            outcome, diagnostic = self.dispatch_event_entry(
+                instance,
+                entry=entry,
+                event_id=event_id,
+                event_type=event_type,
+                payload=payload,
+                actor_ref=actor_ref,
+                matrix=matrix,
+                target_resolver=target_resolver,
+                effect_applier=effect_applier,
                 viewer_is_gm=viewer_is_gm,
+                locale=locale,
                 round_index=round_index,
                 turn_index=turn_index,
-                locale=locale,
+                budget_limits=budget_limits,
+                entity_resolver=entity_resolver,
             )
-            try:
-                outcome = run_mechanics_action(
-                    instance,
-                    entry.to_contribution(),
-                    entry.guest,
-                    hook="on_event",
-                    context=context,
-                    input_payload={
-                        "event": {"type": event_type, "payload": event_payload},
-                    },
-                    matrix=matrix,
-                    target_resolver=target_resolver,
-                    effect_applier=effect_applier,
-                    budget_limits=budget_limits,
-                    rng_scope_key=f"{entry.plugin_id}:{entry.contribution_id}:on_event:{action_id}",
-                    entity_resolver=entity_resolver,
-                )
-            except MechanicsRuntimeError as exc:
-                self._diagnose(
-                    diagnostics, entry, hook="on_event", action_id=action_id, error=exc,
-                )
-                continue
-            except Exception:
-                self._diagnose_unexpected(
-                    diagnostics, entry, hook="on_event", action_id=action_id,
-                )
-                continue
-            raw_view = outcome.response.get("view")
-            outcomes.append(
-                MechanicsResolveOutcome(
-                    plugin_id=entry.plugin_id,
-                    contribution_id=entry.contribution_id,
-                    pack_ns=entry.pack_ns,
-                    response=outcome.response,
-                    rng_receipts=outcome.rng_receipts,
-                    effects=outcome.effects,
-                    view=dict(raw_view) if isinstance(raw_view, Mapping) else None,
-                    state_digest=outcome.state_digest,
-                    fuel_used=outcome.fuel_used,
-                    replayed=outcome.replayed,
-                )
-            )
+            if diagnostic is not None:
+                diagnostics.append(diagnostic)
+            if outcome is not None:
+                outcomes.append(outcome)
         return MechanicsEventOutcome(outcomes=tuple(outcomes), diagnostics=tuple(diagnostics))
+
+
+def _validated_event_request(
+    event_id: Any, payload: Any, actor_ref: Any,
+) -> dict[str, Any] | None:
+    """Validate common event identity or return ``None`` for non-cascading events."""
+
+    if not isinstance(event_id, str) or not event_id or len(event_id) > 128:
+        raise _invalid("event_id must be a short non-empty string")
+    try:
+        parse_entity_ref(actor_ref)
+    except MechanicsRuntimeError as exc:
+        raise _invalid("event actor_ref is invalid") from exc
+    if payload is not None and not isinstance(payload, Mapping):
+        raise _invalid("event payload must be an object")
+    event_payload = dict(payload or {})
+    if event_payload.get("source") == "mechanics":
+        return None
+    return event_payload
 
 
 def _namespaced_derived(pack_ns: str, raw: Any) -> dict[str, Any]:
