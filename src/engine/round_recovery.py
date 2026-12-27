@@ -267,12 +267,12 @@ def switch_swipe(instance: GameInstance, round_num: int, swipe_idx: int) -> bool
     与基线一致：该方法当前**不持有** ``_lock``，本函数是纯 detail 迁移，
     不顺手改变它的并发语义。
     """
-    from src.engine.modules import adventure_runtime_state
+    from src.engine.modules import adventure_runtime_state, session_stats
 
     for entry in instance.log:
         if entry.get("round") == round_num:
             swipes = entry.get("swipes", [])
-            if not swipes or swipe_idx >= len(swipes):
+            if not swipes or swipe_idx < 0 or swipe_idx >= len(swipes):
                 return False
             entry["current_swipe"] = swipe_idx
             entry["gm_response"] = swipes[swipe_idx]
@@ -290,6 +290,8 @@ def switch_swipe(instance: GameInstance, round_num: int, swipe_idx: int) -> bool
             prompt_history = entry.get("swipe_scene_image_prompts")
             if isinstance(prompt_history, list) and swipe_idx < len(prompt_history):
                 entry["scene_image_prompt"] = str(prompt_history[swipe_idx] or "")
+            if isinstance(getattr(instance, "modules", None), dict):
+                session_stats.touch(instance)
             logger.info("Swipe 切换: round=%d → %d/%d", round_num, swipe_idx, len(swipes))
             return True
     return False

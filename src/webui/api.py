@@ -1909,20 +1909,20 @@ class WebAPI(RestApiMixin):
         if instance is None: raise ValueError('game does not exist')
         return await self._profile_games.act(instance, uid, is_gm, body)
 
-    def manual_roll_requests(self, game_key: str, user_id: str):
-        return self._manual_rolls.list(game_key, user_id)
+    def manual_roll_requests(self, game_key: str, user_id: str, *, is_gm: bool = False):
+        return self._manual_rolls.list(game_key, user_id, is_gm=is_gm)
 
-    async def create_manual_roll_request(self, game_key, user_id, body):
-        return await self._manual_rolls.create(game_key, user_id, body)
+    async def create_manual_roll_request(self, game_key, user_id, body, *, is_gm: bool = False):
+        return await self._manual_rolls.create(game_key, user_id, body, is_gm=is_gm)
 
-    async def resolve_manual_roll_request(self, game_key, user_id, request_id, body):
-        return await self._manual_rolls.resolve(game_key, user_id, request_id, body)
+    async def resolve_manual_roll_request(self, game_key, user_id, request_id, body, *, is_gm: bool = False):
+        return await self._manual_rolls.resolve(game_key, user_id, request_id, body, is_gm=is_gm)
 
-    async def cancel_manual_roll_request(self, game_key, user_id, request_id, body):
-        return await self._manual_rolls.cancel(game_key, user_id, request_id, body)
+    async def cancel_manual_roll_request(self, game_key, user_id, request_id, body, *, is_gm: bool = False):
+        return await self._manual_rolls.cancel(game_key, user_id, request_id, body, is_gm=is_gm)
 
-    async def quick_manual_roll(self, game_key, user_id, body):
-        return await self._manual_rolls.quick_roll(game_key, user_id, body)
+    async def quick_manual_roll(self, game_key, user_id, body, *, is_gm: bool = False):
+        return await self._manual_rolls.quick_roll(game_key, user_id, body, is_gm=is_gm)
 
     async def reveal_check(self, game_key: str, check_id: str, user_id: str):
         return await self._check_reveals.reveal(game_key, check_id, user_id)
