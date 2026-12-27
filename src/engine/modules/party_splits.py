@@ -22,7 +22,7 @@ from src.engine.module_state import (
     get_module_state,
     register_module_state,
 )
-from src.engine.modules import progression_state
+import src.engine.modules.progression_state as progression_state
 
 MODULE_NAME = "party_splits"
 SCHEMA_VERSION = 1
@@ -100,9 +100,16 @@ def split_party(
     seen_members: set[str] = set()
     new_groups: dict[str, dict[str, Any]] = {}
     for idx, spec in enumerate(groups_spec):
+        if not isinstance(spec, Mapping):
+            raise ValueError("each subgroup spec must be an object")
         gid = str(spec.get("group_id") or f"grp_{idx + 1}").strip()
+        if gid in new_groups:
+            raise ValueError(f"duplicate subgroup id: {gid}")
         loc = str(spec.get("location") or "").strip()
-        members = [str(u).strip() for u in (spec.get("member_uids") or []) if str(u).strip()]
+        raw_members = spec.get("member_uids")
+        if not isinstance(raw_members, (list, tuple)):
+            raise ValueError("member_uids must be a list")
+        members = [str(u).strip() for u in raw_members if str(u).strip()]
         if not gid or not loc or not members:
             raise ValueError("each subgroup requires group_id, location, and member_uids")
         for uid in members:
@@ -267,7 +274,10 @@ def send_remote_message(
     }
     slot["messages"].append(msg)
     _deliver_due_messages_unlocked(slot)
-    return deepcopy(msg)
+    out = deepcopy(msg)
+    # Never leak recipient subgroup's private clock back to the sender on send.
+    out["delivered_minute"] = None
+    return out
 
 
 def project_for_viewer(
@@ -292,14 +302,16 @@ def project_for_viewer(
             if not isinstance(m, Mapping):
                 continue
             if m.get("sender_uid") == uid:
-                visible_msgs.append(deepcopy(dict(m)))
+                scrubbed = deepcopy(dict(m))
+                scrubbed["delivered_minute"] = None
+                visible_msgs.append(scrubbed)
             elif m.get("recipient_uid") == uid and bool(m.get("delivered")):
                 visible_msgs.append(deepcopy(dict(m)))
 
     return {
         "schema_version": SCHEMA_VERSION,
         "split_active": bool(slot.get("split_active", False)),
-        "fact_epoch": int(slot.get("fact_epoch", 0)),
+        "fact_epoch": int(slot.get("fact_epoch", 0)) if viewer_is_gm else 0,
         "groups": visible_groups,
         "messages": visible_msgs,
     }
@@ -355,6 +367,12 @@ def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) 
         slot["groups"] = deepcopy(snap.get("groups") or {})
         slot["messages"] = deepcopy(snap.get("messages") or [])
         slot["_before_round"] = deepcopy(dict(snap))
+    else:
+        slot["split_active"] = False
+        slot["fact_epoch"] = 0
+        slot["groups"] = {}
+        slot["messages"] = []
+        slot["_before_round"] = _slice(slot)
     if source != module_hooks.REWIND_SOURCE_SWIPE:
         for key in list(slot.get("_round_snapshots", {}).keys()):
             try:

@@ -22,7 +22,7 @@ from src.engine.module_state import (
     get_module_state,
     register_module_state,
 )
-from src.engine.modules import progression_state
+import src.engine.modules.progression_state as progression_state
 
 MODULE_NAME = "npc_schedules"
 SCHEMA_VERSION = 1
@@ -100,16 +100,14 @@ def set_entity_location(
     slot = get_module_state(instance, MODULE_NAME)
     _ensure_before_round(slot)
     existing = slot["entity_locations"].get(eid)
-    if (
-        expected_previous_location is not None
-        and isinstance(existing, Mapping)
-        and str(existing.get("location") or "") != str(expected_previous_location)
-    ):
-        return {
-            "ok": False,
-            "reason": "location_conflict",
-            "current": deepcopy(dict(existing)),
-        }
+    if expected_previous_location is not None:
+        cur_loc = str(existing.get("location") or "") if isinstance(existing, Mapping) else ""
+        if cur_loc != str(expected_previous_location):
+            return {
+                "ok": False,
+                "reason": "location_conflict",
+                "current": deepcopy(dict(existing)) if isinstance(existing, Mapping) else None,
+            }
     record = {
         "entity_id": eid,
         "entity_kind": kind,
@@ -189,9 +187,15 @@ def advance_schedules(instance: Any, current_minute: int) -> dict[str, Any]:
 
     started: list[str] = []
     completed: list[str] = []
-    for aid, ag in sorted((slot.get("agendas") or {}).items()):
-        if not isinstance(ag, dict):
-            continue
+    ordered_agendas = sorted(
+        (
+            (aid, ag)
+            for aid, ag in (slot.get("agendas") or {}).items()
+            if isinstance(ag, dict)
+        ),
+        key=lambda item: (int(item[1].get("start_minute", 0)), int(item[1].get("end_minute", 0)), item[0]),
+    )
+    for aid, ag in ordered_agendas:
         st = str(ag.get("status") or "scheduled")
         if st in {"completed", "disrupted"}:
             continue
@@ -200,10 +204,12 @@ def advance_schedules(instance: Any, current_minute: int) -> dict[str, Any]:
         if now_min >= e_min:
             ag["status"] = "completed"
             completed.append(aid)
-            set_entity_location(
-                instance, entity_id=str(ag["npc_id"]), entity_kind="npc",
-                location=str(ag["location"]), minute=e_min,
-            )
+            cur = slot["entity_locations"].get(str(ag["npc_id"]))
+            if not isinstance(cur, Mapping) or int(cur.get("updated_minute", -1)) <= e_min:
+                set_entity_location(
+                    instance, entity_id=str(ag["npc_id"]), entity_kind="npc",
+                    location=str(ag["location"]), minute=e_min,
+                )
             if ag.get("trace_on_complete"):
                 slot["traces"].append({
                     "trace_id": f"tr_{uuid.uuid4().hex[:10]}",
@@ -217,10 +223,12 @@ def advance_schedules(instance: Any, current_minute: int) -> dict[str, Any]:
         elif now_min >= s_min and st == "scheduled":
             ag["status"] = "in_progress"
             started.append(aid)
-            set_entity_location(
-                instance, entity_id=str(ag["npc_id"]), entity_kind="npc",
-                location=str(ag["location"]), minute=now_min,
-            )
+            cur = slot["entity_locations"].get(str(ag["npc_id"]))
+            if not isinstance(cur, Mapping) or int(cur.get("updated_minute", -1)) <= now_min:
+                set_entity_location(
+                    instance, entity_id=str(ag["npc_id"]), entity_kind="npc",
+                    location=str(ag["location"]), minute=now_min,
+                )
     return {"ok": True, "current_minute": now_min, "started": started, "completed": completed}
 
 
@@ -324,6 +332,11 @@ def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) 
         for k in ("entity_locations", "agendas", "traces"):
             slot[k] = deepcopy(snap.get(k) if snap.get(k) is not None else ([] if k == "traces" else {}))
         slot["_before_round"] = deepcopy(dict(snap))
+    else:
+        slot["entity_locations"] = {}
+        slot["agendas"] = {}
+        slot["traces"] = []
+        slot["_before_round"] = _slice(slot)
     if source != module_hooks.REWIND_SOURCE_SWIPE:
         for key in list(slot.get("_round_snapshots", {}).keys()):
             try:

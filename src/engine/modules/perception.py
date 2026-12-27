@@ -25,7 +25,7 @@ from src.engine.module_state import (
     get_module_state,
     register_module_state,
 )
-from src.engine.modules import progression_state
+import src.engine.modules.progression_state as progression_state
 
 MODULE_NAME = "perception"
 SCHEMA_VERSION = 1
@@ -218,6 +218,10 @@ def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) 
         slot["overlays"] = deepcopy(snap.get("overlays") or [])
         slot["readable_modes"] = deepcopy(snap.get("readable_modes") or {})
         slot["_before_round"] = deepcopy(dict(snap))
+    else:
+        slot["overlays"] = []
+        slot["readable_modes"] = {}
+        slot["_before_round"] = _slice(slot)
     if source != module_hooks.REWIND_SOURCE_SWIPE:
         for key in list(slot.get("_round_snapshots", {}).keys()):
             try:

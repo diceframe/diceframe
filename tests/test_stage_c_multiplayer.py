@@ -228,7 +228,56 @@ def test_c5_http_routes_isolation_and_permissions():
                 json={"recipient_uid": "player_b", "text": "On my way", "delay_minutes": 0},
             )
             assert r_msg.status == 200
-            assert (await r_msg.json())["message"]["delivered"] is True
+            msg_json = (await r_msg.json())["message"]
+            assert msg_json["delivered"] is True
+            # Review P1-5: sender must NEVER receive recipient's private clock via delivered_minute.
+            assert msg_json["delivered_minute"] is None
             assert (await client.get("/api/games/stage-c-test/campaign-eval?user=gm_owner")).status == 200
 
+            # Review P1-6: malformed non-dict group spec returns 400 (never 500).
+            r_bad_split = await client.post(
+                "/api/games/stage-c-test/party-splits/split?user=gm_owner",
+                json={"groups": ["bad", "bad"]},
+            )
+            assert r_bad_split.status == 400
+
     asyncio.run(_run())
+
+
+def test_c6_stage_c_adversarial_review_regressions():
+    import pytest
+
+    inst = _make_inst()
+    # P1-4: CAS check rejects non-empty expected_previous_location when entity has no location yet.
+    res_cas = npc_schedules.set_entity_location(
+        inst, entity_id="missing_key", entity_kind="unique_item", location="vault",
+        expected_previous_location="dock",
+    )
+    assert res_cas["ok"] is False and res_cas["reason"] == "location_conflict"
+
+    # P1-4: advance_schedules processes chronologically regardless of random/lexicographic agenda_id order.
+    npc_schedules.register_agenda(
+        inst, npc_id="watchman", location="gate", start_minute=10, end_minute=20,
+        action_label="Early patrol", agenda_id="zzz_early",
+    )
+    npc_schedules.register_agenda(
+        inst, npc_id="watchman", location="tower", start_minute=25, end_minute=35,
+        action_label="Late patrol", agenda_id="aaa_late",
+    )
+    npc_schedules.advance_schedules(inst, 40)
+    assert npc_schedules.project_for_gm(inst)["entity_locations"]["watchman"]["location"] == "tower"
+
+    # P1-6: duplicate group_id rejected.
+    with pytest.raises(ValueError, match="duplicate"):
+        party_splits.split_party(inst, [
+            {"group_id": "g1", "location": "dock", "member_uids": ["player_a"]},
+            {"group_id": "g1", "location": "inn", "member_uids": ["player_b"]},
+        ])
+
+    # P1-3: rewind to round without snapshot cleanly resets state instead of leaking future branch.
+    party_splits.split_party(inst, [
+        {"group_id": "g1", "location": "dock", "member_uids": ["player_a"]},
+        {"group_id": "g2", "location": "inn", "member_uids": ["player_b"]},
+    ])
+    party_splits._on_round_rewind(inst, {}, target_round=0, source="rollback")
+    assert party_splits.project_for_viewer(inst, "gm_owner", viewer_is_gm=True)["split_active"] is False

@@ -18,7 +18,8 @@ export function usePartySplits(options: {
   const draftText = ref('')
   const recipientUid = ref('')
   const busy = ref(false)
-  let epoch = 0
+  let contextEpoch = 0
+  let fetchSeq = 0
   let unmounted = false
 
   async function refresh() {
@@ -29,15 +30,16 @@ export function usePartySplits(options: {
       messages.value = []
       return
     }
-    const myEpoch = ++epoch
+    const myCtx = contextEpoch
+    const myFetch = ++fetchSeq
     try {
       const res = await partySplitsApi.get(gk, options.viewerQuery?.value)
-      if (unmounted || myEpoch !== epoch) return
+      if (unmounted || myCtx !== contextEpoch || myFetch !== fetchSeq) return
       splitActive.value = Boolean(res.party_splits?.split_active)
       groups.value = res.party_splits?.groups || {}
       messages.value = Array.isArray(res.party_splits?.messages) ? res.party_splits.messages : []
     } catch {
-      if (unmounted || myEpoch !== epoch) return
+      if (unmounted || myCtx !== contextEpoch || myFetch !== fetchSeq) return
       splitActive.value = false
       groups.value = {}
       messages.value = []
@@ -49,7 +51,7 @@ export function usePartySplits(options: {
     const text = draftText.value.trim()
     const target = recipientUid.value.trim()
     if (!gk || !text || !target || busy.value) return
-    const myEpoch = epoch
+    const myCtx = contextEpoch
     busy.value = true
     try {
       const res = await partySplitsApi.sendMessage(
@@ -57,21 +59,22 @@ export function usePartySplits(options: {
         { recipient_uid: target, text },
         options.viewerQuery?.value,
       )
-      if (!unmounted && myEpoch === epoch && res.ok) {
+      if (!unmounted && myCtx === contextEpoch && res.ok) {
         draftText.value = ''
         await refresh()
       }
     } catch {
       // Preserve draft on failure.
     } finally {
-      if (!unmounted && myEpoch === epoch) busy.value = false
+      if (!unmounted && myCtx === contextEpoch) busy.value = false
     }
   }
 
   watch(
     [options.gameKey, () => options.activeUserId?.value, () => options.viewerQuery?.value?.user],
     () => {
-      epoch += 1
+      contextEpoch += 1
+      fetchSeq += 1
       splitActive.value = false
       groups.value = {}
       messages.value = []
@@ -92,7 +95,8 @@ export function usePartySplits(options: {
 
   onBeforeUnmount(() => {
     unmounted = true
-    epoch += 1
+    contextEpoch += 1
+    fetchSeq += 1
   })
 
   return {

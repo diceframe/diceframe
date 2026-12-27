@@ -37,6 +37,9 @@ const {
 })
 
 const groupList = computed(() => Object.values(groups.value))
+const isSeated = computed(() => Boolean(
+  props.activeUserId && props.players.some(p => p.user_id && p.user_id === props.activeUserId),
+))
 const recipientOptions = computed(() => [
   { value: '', label: t('partySplitPickRecipient'), disabled: true },
   ...props.players
@@ -95,7 +98,7 @@ function formatClock(minutes: number): string {
         </div>
       </div>
 
-      <form v-if="!readonly && splitActive && recipientOptions.length > 1" class="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]" @submit.prevent="sendRemoteMessage">
+      <form v-if="!readonly && isSeated && splitActive && recipientOptions.length > 1" class="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]" @submit.prevent="sendRemoteMessage">
         <DfSelect v-model="recipientUid" size="sm" :options="recipientOptions" />
         <div class="flex items-center gap-1.5">
           <DfInput v-model="draftText" size="sm" class="flex-1" :placeholder="t('partySplitMsgPlaceholder')" />

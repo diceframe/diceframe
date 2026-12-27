@@ -82,7 +82,9 @@ def record_turn_telemetry(
 
 def build_visibility_diff(instance: Any) -> dict[str, Any]:
     """Compare authorized projections per seated player across investigation, perception, and splits."""
-    from src.engine.modules import investigation, party_splits, perception
+    import src.engine.modules.investigation as investigation
+    import src.engine.modules.party_splits as party_splits
+    import src.engine.modules.perception as perception
 
     players = sorted((getattr(instance, "players", None) or {}).keys())
     per_seat: dict[str, dict[str, Any]] = {}

@@ -40,4 +40,9 @@ from src.engine.modules import (  # noqa: F401
     skill_growth,
     run_finale,
     resource_recovery,
+    perception,
+    npc_schedules,
+    party_splits,
+    gm_review,
+    campaign_eval,
 )

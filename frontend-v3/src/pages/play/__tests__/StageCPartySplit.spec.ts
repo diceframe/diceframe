@@ -85,5 +85,59 @@ describe('PartySplitPanel (Stage C split-party clocks & remote messaging)', () =
     expect(wrapper.find('[data-testid="party-subgroup-dock_team"]').text()).toContain('Harbor Dock')
     expect(wrapper.find('[data-testid="party-subgroup-dock_team"]').text()).toContain('17:55')
     expect(wrapper.find('[data-testid="remote-msg-m1"]').text()).toContain('Check cargo bay B7')
+
+    // Review P0-1: sending two consecutive messages must NOT deadlock busy=true.
+    apiMock.sendMessage.mockResolvedValueOnce({
+      ok: true,
+      message: {
+        message_id: 'm3',
+        sender_uid: 'player_a',
+        recipient_uid: 'player_b',
+        channel: 'telegram',
+        text: 'Second note',
+        sent_minute: 1075,
+        deliver_at_minute: 1080,
+        delivered: false,
+      },
+    })
+    const select = wrapper.findComponent({ name: 'DfSelect' })
+    const input = wrapper.findComponent({ name: 'DfInput' })
+    select.vm.$emit('update:modelValue', 'player_b')
+    input.vm.$emit('update:modelValue', 'Copy that')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(apiMock.sendMessage).toHaveBeenCalledTimes(1)
+
+    input.vm.$emit('update:modelValue', 'Second note')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(apiMock.sendMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('hides remote message send form for unseated GM viewers (review P1-7)', async () => {
+    apiMock.get.mockResolvedValueOnce({
+      ok: true,
+      party_splits: {
+        schema_version: 1,
+        split_active: true,
+        fact_epoch: 1,
+        groups: {
+          dock_team: { group_id: 'dock_team', location: 'Dock', member_uids: ['player_a'], clock_minute: 60 },
+        },
+        messages: [],
+      },
+    })
+    const wrapper = mount(PartySplitPanel, {
+      props: {
+        gameKey: 'ferry',
+        activeUserId: 'gm_owner',
+        players: [{ user_id: 'player_a', character_name: 'Alpha' } as never],
+      },
+      global: { plugins: [createPinia()] },
+    })
+    await flushPromises()
+    expect(wrapper.find('form').exists()).toBe(false)
   })
 })

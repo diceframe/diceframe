@@ -22,7 +22,7 @@ from src.engine.module_state import (
     get_module_state,
     register_module_state,
 )
-from src.engine.modules import progression_state
+import src.engine.modules.progression_state as progression_state
 
 MODULE_NAME = "gm_review"
 SCHEMA_VERSION = 1
@@ -239,6 +239,10 @@ def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) 
         slot["takeover_mode"] = str(snap.get("takeover_mode") or "ai")
         slot["drafts"] = deepcopy(snap.get("drafts") or {})
         slot["_before_round"] = deepcopy(dict(snap))
+    else:
+        slot["takeover_mode"] = "ai"
+        slot["drafts"] = {}
+        slot["_before_round"] = _slice(slot)
     if source != module_hooks.REWIND_SOURCE_SWIPE:
         for key in list(slot.get("_round_snapshots", {}).keys()):
             try:
