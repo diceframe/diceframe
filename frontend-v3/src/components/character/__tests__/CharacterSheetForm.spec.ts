@@ -12,7 +12,7 @@ const RT_NAMES: Record<string, string> = {
   ag: 'Agility', int: 'Intelligence', per: 'Perception', wp: 'Willpower', fel: 'Fellowship',
 }
 const RT_ATTRS = RT_KEYS.map(k => ({ key: k, name: RT_NAMES[k]!, min: 25, max: 45, roll: '2d10+25' }))
-const CLASSES = ['Arch-militant', 'Astropath Transcendent', 'Navigator']
+const CLASSES = ['Arch-militant', 'Astropath Transcendent', 'Navigator', 'Rogue Trader']
 const POOLS: Record<string, string[]> = {
   'Arch-militant': ['Common Lore', 'Dodge', 'Intimidate'],
 }
@@ -354,7 +354,7 @@ describe('CharacterSheetForm — RT creation consumption', () => {
   it('a class the trace no longer reaches is cleared (GM variants off)', async () => {
     const w = mountForm({ originPath: ORIGIN })
     await w.find('select').setValue('Arch-militant')
-    // Pride is motivation tile 4 → career tiles 3–5 (Explorator/Missionary/Seneschal)
+    // Pride is motivation tile 4 → scaled onto career tiles 5–6 (Seneschal/Navigator)
     await selectWithOption(w, 'Pride')!.setValue('Pride')
     expect(lastDraft(w).class).toBe('')
   })
@@ -365,5 +365,17 @@ describe('CharacterSheetForm — RT creation consumption', () => {
     await w.find('[role="switch"]').trigger('click')
     await selectWithOption(w, 'Pride')!.setValue('Pride')
     expect(lastDraft(w).class).toBe('Arch-militant')
+  })
+
+  it('Prestige reaches Rogue Trader — the wider Career row scales onto the Motivation row', async () => {
+    const w = mountForm({ originPath: ORIGIN })
+    await selectWithOption(w, 'Prestige')!.setValue('Prestige')
+    const origin = lastDraft(w).origin as Record<string, unknown>
+    // Prestige (last Motivation) sits above the last two Careers (endpoint-anchored)
+    expect(origin?.adjacent_careers).toEqual(['Navigator', 'Rogue Trader'])
+    // …and Rogue Trader is now selectable in the class picker
+    const rtOpt = w.find('select').findAll('option').find(o => o.element.textContent?.trim() === 'Rogue Trader')
+    expect(rtOpt).toBeTruthy()
+    expect((rtOpt!.element as HTMLOptionElement).disabled).toBe(false)
   })
 })

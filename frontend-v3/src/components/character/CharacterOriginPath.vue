@@ -106,7 +106,17 @@ const traceComplete = computed(() =>
 const adjacentCareers = computed(() => {
   const order = (originChart.value.career_row_order ?? []) as string[]
   if (motivIdx.value === null || gmVariants.value) return []
-  return order.filter((_, i) => Math.abs(i - motivIdx.value!) <= 1)
+  const nMotiv = originMotivations.value.length
+  const nCareer = order.length
+  // The Career row is WIDER than the Motivation row (8 vs 6): the printed chart
+  // stretches the Motivation row to align with it — each Motivation sits above
+  // two adjacent Careers with the endpoints aligned (Endurance over Astropath/
+  // Arch-militant, Prestige over Navigator/Rogue Trader). Scale the motivation
+  // index onto the career row's width; ±1 = the tile directly below plus the
+  // same-row neighbours. A flat index ±1 would strand Rogue Trader (career tile
+  // 7) outside Prestige's reach (motivation tile 5).
+  const center = nMotiv > 1 ? (motivIdx.value * (nCareer - 1)) / (nMotiv - 1) : motivIdx.value
+  return order.filter((_, i) => Math.abs(i - center) <= 1)
 })
 
 // Toggling GM variants changes the published career constraint — re-publish.

@@ -3362,7 +3362,7 @@
       "Motivation",
       "Career"
     ],
-    "adjacency_rule": "Trace one continuous line: choose any option in the starting row, then one option per subsequent row — each directly below/above the previous selection or immediately adjacent to it in the same row. GM variants (hidden intersections, free-choice row, non-adjacent) may relax this.",
+    "adjacency_rule": "Trace one continuous line: choose any option in the starting row, then one option per subsequent row — each directly below/above the previous selection, or immediately adjacent to it in the row above/below. GM variants (hidden intersections, free-choice row, non-adjacent) may relax this.",
     "career_row_order": [
       "Astropath Transcendent",
       "Arch-militant",
