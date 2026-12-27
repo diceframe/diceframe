@@ -90,10 +90,19 @@ from src.engine import combat_narrative, module_hooks, progression
 from src.engine.character_utils import sync_death_from_hp, wake_character
 from src.engine.game_instance import GameInstance, GameState, _snapshot_players
 from src.engine.module_state import ModuleStateError
-from src.engine.modules import adventure_runtime_state, checks, progression_state, round_safety, ruleset_runtime, session_stats
+from src.engine.modules import (
+    adventure_runtime_state,
+    checks,
+    progression_state,
+    round_safety,
+    ruleset_runtime,
+    session_stats,
+    world_reports,
+)
 from src.engine.language import localized_text
 from src.engine.state_mutation_legality import (
     allowed_narrative_player_uids,
+    applied_player_mutation_uids,
     format_state_mutations_block,
     has_rejected_unresolved_damage,
 )
@@ -991,6 +1000,11 @@ class RoundProcessor:
             system_changes.append(pending_decision_notice(instance.language))
 
         public_state_before = snapshot_public_player_state(instance)
+        pre_mut_state = world_reports.read_pre_mutation_public_state(instance)
+        if pre_mut_state:
+            for touched_uid in applied_player_mutation_uids(instance):
+                if touched_uid in pre_mut_state:
+                    public_state_before[touched_uid] = pre_mut_state[touched_uid]
         round_pre_snapshot = _snapshot_players(instance)
         round_pre_combat_snapshot = module_hooks.read_value(instance, module_hooks.COMBAT_EXTENSION_SNAPSHOT)
 
@@ -1008,12 +1022,19 @@ class RoundProcessor:
         for receipt in (module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []):
             if not isinstance(receipt, dict):
                 continue
-            if receipt.get("kind") != "resource_delta" or receipt.get("status") != "applied":
+            if receipt.get("status") != "applied":
                 continue
             uid = str(receipt.get("player") or "").strip()
             if not uid or uid not in instance.players:
                 continue
             sheet = instance.get_character_sheet(uid)
+            kind = receipt.get("kind")
+            if kind == "inventory_consume" and int(receipt.get("healed_hp", 0) or 0) > 0:
+                wake_character(sheet)
+                instance.set_character_sheet(uid, sheet)
+                continue
+            if kind != "resource_delta":
+                continue
             resource_name = str(receipt.get("resource") or "").strip().lower()
             if resource_name == "sanity":
                 loss = max(0, int(receipt.get("before", 0) or 0) - int(receipt.get("after", 0) or 0))

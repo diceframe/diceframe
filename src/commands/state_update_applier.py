@@ -33,7 +33,15 @@ from src.rulesets.contracts import (
 )
 from src.engine.economy import queue_proposal
 from src.engine.modules import economy_state, game_config, progression_state
-from src.engine.state_mutation_legality import failed_check_player_uids
+from src.engine.state_mutation_legality import (
+    applied_healing_consume_uids,
+    failed_check_player_uids,
+    planned_item_add_budget,
+    planned_item_consume_budget,
+    planned_item_heal_budget,
+    rejected_item_consume_uids,
+    remove_bare_inventory_qty,
+)
 
 logger = logging.getLogger("trpg")
 
@@ -279,6 +287,15 @@ class StateUpdateApplier:
         snapshots = (
             self._snapshot_live_items(instance, update) if reconciler is not None else {}
         )
+        # Reconcile live narrative item events against already-applied planner
+        # mutations so one action cannot double-consume or double-grant items.
+        # Deferred economy settlements run in a separate commit and never share
+        # planner budgets.
+        consume_budget = None if settlement_effects else planned_item_consume_budget(instance)
+        add_budget = None if settlement_effects else planned_item_add_budget(instance)
+        heal_budget = None if settlement_effects else planned_item_heal_budget(instance)
+        rejected_consumes = frozenset() if settlement_effects else rejected_item_consume_uids(instance)
+        applied_healing_consumes = frozenset() if settlement_effects else applied_healing_consume_uids(instance)
         # 玩家状态更新（带当前规则，供 STAT 资源结算与阈值触发器使用）
         changed_domains: dict[str, set[str]] = {
             uid: set(domains)
@@ -288,6 +305,11 @@ class StateUpdateApplier:
                 rule=rule,
                 allowed_player_uids=allowed_player_uids,
                 health_runtime=health_runtime,
+                planned_consume_budget=consume_budget,
+                planned_add_budget=add_budget,
+                planned_heal_budget=heal_budget,
+                rejected_consume_uids=rejected_consumes,
+                applied_healing_consume_uids=applied_healing_consumes,
             ).items()
         }
 
@@ -328,6 +350,20 @@ class StateUpdateApplier:
                 quantity = max(1, min(99, int(loot.get("qty", 1) or 1)))
             except (TypeError, ValueError):
                 quantity = 1
+            if add_budget:
+                add_key = (str(uid), str(item_name or "").strip().casefold())
+                already = int(add_budget.get(add_key, 0) or 0)
+                if already > 0:
+                    covered = min(already, quantity)
+                    add_budget[add_key] = already - covered
+                    if category in ("key_item", "quest", "clue", "credential", "artifact", "cyberware", "equipment"):
+                        # Promote bare planner inventory row into the classified bucket.
+                        remove_bare_inventory_qty(cs, item_name, covered)
+                    else:
+                        quantity -= covered
+                        if quantity <= 0:
+                            changed_domains.setdefault(str(uid), set()).add("inventory")
+                            continue
             grant_classified_item(cs, item_name, category, qty=quantity)
             # 战利品同样是 live inventory mutation，且不经过 PlayerStateApplier；
             # 汇总在这里，保证同角色同轮仍然只 reconcile 一次。

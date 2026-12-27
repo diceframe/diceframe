@@ -67,15 +67,32 @@ _REPORTS = {
 
 
 _STATE_MUTATIONS_ATTR = "_round_state_mutations"
+_PRE_MUTATION_PUBLIC_STATE_ATTR = "_round_pre_mutation_public_state"
 
 
 def clear_round(instance: Any) -> None:
     for key in _REPORTS.values():
         get_module_state(instance, MODULE_NAME)[key].clear()
+    for attr, default in (
+        (_STATE_MUTATIONS_ATTR, []),
+        (_PRE_MUTATION_PUBLIC_STATE_ATTR, None),
+    ):
+        try:
+            setattr(instance, attr, default)
+        except AttributeError:
+            pass
+
+
+def record_pre_mutation_public_state(instance: Any, snapshot: dict[str, Any] | None) -> None:
     try:
-        setattr(instance, _STATE_MUTATIONS_ATTR, [])
+        setattr(instance, _PRE_MUTATION_PUBLIC_STATE_ATTR, snapshot)
     except AttributeError:
         pass
+
+
+def read_pre_mutation_public_state(instance: Any) -> dict[str, Any] | None:
+    raw = getattr(instance, _PRE_MUTATION_PUBLIC_STATE_ATTR, None)
+    return raw if isinstance(raw, dict) else None
 
 
 def record_state(instance: Any, kind: str, items: Any) -> None:
