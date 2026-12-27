@@ -149,4 +149,36 @@ describe('Creator checklist and chat', () => {
     expect(done('validated')).toBe(true)
     expect(detail).toHaveBeenCalledOnce()
   })
+
+  it('AI fill refreshes name, id, description and checklist only from authoritative write + revision check, never model self-claim', async () => {
+    const { click, done, dashboard } = await studio()
+    // 1) Model self-claims completion with no write receipt and an outdated revision validation:
+    // checklist and blueprint metadata must NOT be checked off.
+    send.mockImplementation(async (_, __, handlers) => {
+      handlers.onDelta?.('I updated name, id, and description in plugin.json and validated everything!')
+      handlers.onAgentEvent?.('task', { status: 'unverified', completion_evidence: { verified: false } })
+      handlers.onAgentEvent?.('tool_result', {
+        tool: 'creator_project_validate',
+        result: { project_id: 'pid', revision: 0, ok: true },
+      })
+    })
+    await click()
+    await flushPromises()
+    expect(detail).toHaveBeenCalledOnce()
+    expect(dashboard.props('blueprint').description).toBe('')
+    expect(done('validated')).toBe(false)
+
+    // 2) Authoritative write receipt at revision 2 refreshes name, id, description and readiness.
+    detail.mockResolvedValue({ project: updated })
+    send.mockImplementation(async (_, __, handlers) => {
+      handlers.onAgentEvent?.('tool_result', { tool, result: { ok: true, result: write } })
+    })
+    await click()
+    await flushPromises()
+    expect(detail).toHaveBeenCalledTimes(2)
+    expect(dashboard.props('blueprint').name).toBe('Fog')
+    expect(dashboard.props('blueprint').description).toBe('A mystery')
+    expect(done('meta')).toBe(true)
+    expect(done('validated')).toBe(true)
+  })
 })

@@ -29,7 +29,15 @@ from src.webui.services.assistant_agent_contracts import (
     safe_data,
     wants_runtime_log_context,
 )
-from src.webui.services.assistant_task_checkpoint import begin_task, record_read, record_write
+from src.webui.services.assistant_task_checkpoint import (
+    begin_task,
+    enforce_creator_project_scope,
+    evaluate_task_completion,
+    record_project_observation,
+    record_read,
+    record_write,
+    scoped_creator_project_id,
+)
 from src.webui.services.assistant_agent_memory import (
     MEMORY_BOOTSTRAP,
     MEMORY_LIMIT,
@@ -506,6 +514,7 @@ class AgentRuntime:
                 await emit("delta", {"delta": "请先处理当前执行计划，再继续。" if language.startswith("zh") else "Review or cancel the pending plan before continuing."})
                 return
             checkpoint, resumed = begin_task(session.data, context, continuing, goal)
+            bound_project_id = scoped_creator_project_id(context, session.data)
             session.data.update(status="running", updated_at=self.deps.clock())
             session.data['task'] = {'status': 'running', 'completed_steps': 0}
             run_id = uuid.uuid4().hex
@@ -726,6 +735,9 @@ class AgentRuntime:
                             # "搜不到但能直接调"会把可见性做成半套。
                             if current is not None and not visible_domain(current.domain, scope_domains):
                                 raise ValueError('This capability is not available in the current game')
+                            enforce_creator_project_scope(
+                                tool.name, tool.domain, args, bound_project_id=bound_project_id,
+                            )
                             if tool.authorize:
                                 if await _invoke(tool.authorize, args, owner) is False:
                                     raise PermissionError('Action is not authorized')
@@ -850,6 +862,7 @@ class AgentRuntime:
                                             if isinstance(observation, dict) else len(observation),
                                     }))
                         if isinstance(result, dict):
+                            record_project_observation(checkpoint, tool.name, args, result)
                             lookup = context.get("route") == "creator" and tool.name in CREATOR_LOOKUPS
                             repeats = creator_progress.record(
                                 tool.name, result, lookup_digest=_digest(result) if lookup else "")
@@ -1039,6 +1052,9 @@ class AgentRuntime:
                         if tool is None or not tool.mutation:
                             raise ValueError("Unknown approval tool")
                         args = validate_arguments(deferred.args_as_dict(), tool.schema)
+                        enforce_creator_project_scope(
+                            tool.name, tool.domain, args, bound_project_id=bound_project_id,
+                        )
                         if (not creator_checkpoint['marked'] and self.deps.creator_projects is not None
                                 and tool.name.startswith('creator_manuscript_')):
                             try:
@@ -1057,9 +1073,22 @@ class AgentRuntime:
                     session.data['task']['status'] = 'approval_required'
                     await progress()
                 else:
-                    session.data['task']['status'] = 'completed'
-                    await progress()
                     final_text = output.answer if isinstance(output, FinalAnswer) else output.strip()
+                    current_rev = None
+                    if bound_project_id and self.deps.creator_projects is not None:
+                        try:
+                            cur = self.deps.creator_projects.read(owner, bound_project_id)
+                            rev = (cur.get("project") or {}).get("revision") if isinstance(cur, dict) else None
+                            if isinstance(rev, int):
+                                current_rev = rev
+                        except Exception:
+                            pass
+                    final_status, evidence = evaluate_task_completion(
+                        checkpoint, final_text=final_text, current_revision=current_rev,
+                    )
+                    session.data['task']['status'] = final_status
+                    session.data['task']['completion_evidence'] = evidence
+                    await progress()
                     if not stream_state.get("streamed_text"):
                         await emit("delta", {"delta": final_text})
             except Exception:
@@ -1207,6 +1236,10 @@ class AgentRuntime:
             if plan.get('contract_digest') != tool.contract_digest:
                 raise ValueError('Action contract changed; cancel and plan again')
             args = validate_arguments(plan["arguments"], tool.schema)
+            enforce_creator_project_scope(
+                tool.name, tool.domain, args,
+                bound_project_id=scoped_creator_project_id(session_data=session.data),
+            )
             if tool.authorize:
                 if await _invoke(tool.authorize, args, owner) is False:
                     raise PermissionError('Action is not authorized')
@@ -1357,6 +1390,10 @@ class AgentRuntime:
             if entry.get("contract_digest") != tool.contract_digest:
                 raise ValueError("Action contract changed; cancel and plan again")
             args = validate_arguments(entry.get("arguments", {}), tool.schema)
+            enforce_creator_project_scope(
+                tool.name, tool.domain, args,
+                bound_project_id=scoped_creator_project_id(session_data=session.data),
+            )
             if tool.authorize and await _invoke(tool.authorize, args, owner) is False:
                 raise PermissionError("Action is not authorized")
             try:
