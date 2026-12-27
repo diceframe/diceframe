@@ -188,11 +188,13 @@ describe('CharacterSheetForm — RT creation consumption', () => {
     expect(Number(draft.hp)).toBeGreaterThanOrEqual(9)
     expect(Number(draft.hp)).toBeLessThanOrEqual(13)
     expect(draft.max_hp).toBe(draft.hp)
-    // the origin payload carries for the seat/engine
+    // the origin payload carries for the seat/engine — and the trace DECIDES
+    // the origin/identity field (draft.race)
     const origin = draft.origin as Record<string, unknown> | undefined
     expect(origin?.home_world).toBe('Death World')
     expect(typeof origin?.fate).toBe('number')
     expect(origin?.wounds).toBeTruthy()
+    expect(draft.race).toBe('Death World')
   })
 
   it('changing the home world reverts the previous modifiers', async () => {
@@ -263,6 +265,10 @@ describe('CharacterSheetForm — RT creation consumption', () => {
     await selectWithOption(w, 'Endurance')!.setValue('Endurance')
     const origin = lastDraft(w).origin as Record<string, unknown>
     expect(origin?.trace_complete).toBe(true)
+    // the five tiles compose the origin/identity field (draft.race)
+    const derived = 'Death World · Scavenger · Tainted: Mutant · The Hand of War · Endurance'
+    expect(origin?.derived_identity).toBe(derived)
+    expect(lastDraft(w).race).toBe(derived)
     // Motivation tile 0 (Endurance) → career tiles 0–1 adjacent to it
     expect(origin?.adjacent_careers).toEqual(['Astropath Transcendent', 'Arch-militant'])
     // the form's class picker: Navigator (career tile 6) disabled, adjacent enabled

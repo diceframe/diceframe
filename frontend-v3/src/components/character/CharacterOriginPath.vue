@@ -88,6 +88,12 @@ const originPicked = computed(() =>
 
 const originBreadcrumb = computed(() => originPicked.value.join(' → '))
 
+// The Origin Path DECIDES the character's origin/identity: the five tiles
+// compose the narrative field (draft.race) the GM prompt reads. Editable — a
+// GM may nuance it — but the trace is the source of truth and re-derives on
+// every pick change.
+const derivedIdentity = computed(() => originPicked.value.join(' · '))
+
 const traceComplete = computed(() =>
   homeIdx.value !== null && birthIdx.value !== null && lureIdx.value !== null
   && trialsIdx.value !== null && motivIdx.value !== null)
@@ -184,12 +190,14 @@ function publishOrigin() {
     draft.value.origin = undefined
     return
   }
+  draft.value.race = derivedIdentity.value
   draft.value.origin = {
     home_world: selHome.value || null,
     birthright: selBirth.value || null,
     lure_of_the_void: selLure.value || null,
     trials_and_travails: selTrials.value || null,
     motivation: selMotiv.value || null,
+    derived_identity: derivedIdentity.value,
     fate_roll: fateRoll.value || null,
     fate: fateTotal.value,
     wounds: woundsBreakdown.value,
