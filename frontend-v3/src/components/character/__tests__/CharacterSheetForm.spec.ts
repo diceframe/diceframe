@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { reactive } from 'vue'
 import CharacterSheetForm from '../CharacterSheetForm.vue'
 
 setActivePinia(createPinia())
 
 const RT_KEYS = ['ws', 'bs', 's', 't', 'ag', 'int', 'per', 'wp', 'fel']
 const RT_ATTRS = RT_KEYS.map(k => ({ key: k, name: k.toUpperCase(), min: 25, max: 45, roll: '2d10+25' }))
-const CLASSES = ['Arch-militant', 'Astropath Transcendent']
+const CLASSES = ['Arch-militant', 'Astropath Transcendent', 'Navigator']
 const POOLS: Record<string, string[]> = {
   'Arch-militant': ['Common Lore', 'Dodge', 'Intimidate'],
 }
@@ -20,21 +21,42 @@ const LOOKUP: Record<string, { base?: number; formula?: string }> = {
 const GEAR: Record<string, { equipment?: Array<Record<string, unknown>>; inventory?: Array<Record<string, unknown>> }> = {
   'Arch-militant': { equipment: [{ name: 'Laspistol', slot: 'base' }], inventory: [{ name: 'Rations' }] },
 }
+// The book's chart grid: six tiles per row (print order = list order), eight
+// careers in the final row. Index ±1 proxies the printed adjacency.
+const CAREER_ROW_ORDER = ['Astropath Transcendent', 'Arch-militant', 'Void-Master', 'Explorator', 'Missionary', 'Seneschal', 'Navigator', 'Rogue Trader']
 const ORIGIN: Record<string, unknown> = {
   adjacency_rule: 'Trace one continuous line.',
-  home_worlds: [{
-    name: 'Death World',
-    characteristic_modifiers: { s: 5, t: 5, wp: -5, fel: -5 },
-    starting_skills: ['Survival'],
-    traits: ['Hardened'],
-    wounds_modifier: '1d5+2',
-    fate_points: { '1-5': 2, '6-10': 3 },
-    pulls_toward: ['Arch-militant'],
-  }],
-  birthrights: [{ name: 'Noble Born', grants: '+10 Influence', suffers: '' }],
-  lure_of_the_void: [{ name: 'Tainted', options: [{ option: 'Insane', effect: '−3 Fel or −1 Fate' }] }],
-  trials_and_travails: [{ name: 'The Hand of War', traits: ['Ashes of War'] }],
-  motivations: [{ name: 'Endurance', effect: '+1 Wound' }, { name: 'Fortune', effect: '+1 Fate Point' }],
+  home_worlds: [
+    {
+      name: 'Death World',
+      characteristic_modifiers: { s: 5, t: 5, wp: -5, fel: -5 },
+      starting_skills: ['Survival'],
+      traits: ['Hardened'],
+      wounds_modifier: '1d5+2',
+      fate_points: { '1-5': 2, '6-10': 3 },
+      pulls_toward: ['Arch-militant'],
+    },
+    { name: 'Void Born', characteristic_modifiers: { ag: 5 }, starting_skills: [], traits: [], wounds_modifier: '1d5', fate_points: { '1-5': 3, '6-10': 4 }, pulls_toward: ['Void-Master'] },
+    { name: 'Forge World', characteristic_modifiers: {}, starting_skills: [], traits: [], wounds_modifier: '1d5+1', fate_points: { '1-5': 2, '6-9': 3, '10': 4 }, pulls_toward: [] },
+    { name: 'Hive World', characteristic_modifiers: {}, starting_skills: [], traits: [], wounds_modifier: '1d5', fate_points: { '1-5': 2, '6-10': 3 }, pulls_toward: [] },
+    { name: 'Imperial World', characteristic_modifiers: {}, starting_skills: [], traits: [], wounds_modifier: '1d5', fate_points: { '1-5': 2, '6-10': 3 }, pulls_toward: [] },
+    { name: 'Noble Born', characteristic_modifiers: {}, starting_skills: [], traits: [], wounds_modifier: '1d5', fate_points: { '1-5': 2, '6-10': 3 }, pulls_toward: [] },
+  ],
+  birthrights: ['Scavenger', 'Scapegrace', 'Stubjack', 'Child of the Creed', 'Savant', 'Vaunted']
+    .map(name => ({ name, grants: '+10 Influence', suffers: '' })),
+  lure_of_the_void: [
+    { name: 'Tainted', options: [{ option: 'Mutant', effect: '−3 Fel' }, { option: 'Insane', effect: '−3 Fel or −1 Fate' }, { option: 'Deviant Philosophy', effect: '−3 Fel' }] },
+    { name: 'Criminal', options: [{ option: 'Wanted Fugitive', effect: '' }, { option: 'Hunted by a Crime Baron', effect: '' }, { option: 'Judged and Found Wanting', effect: '' }] },
+    { name: 'Renegade', options: [{ option: 'Recidivist', effect: '' }, { option: 'Free-thinker', effect: '' }, { option: 'Dark Visionary', effect: '' }] },
+    { name: 'Duty Bound', options: [{ option: 'Duty to the Throne', effect: '' }, { option: 'Duty to Humanity', effect: '' }, { option: 'Duty to Your Dynasty', effect: '' }] },
+    { name: 'Zealot', options: [{ option: 'Blessed Scars', effect: '' }, { option: 'Unnerving Clarity', effect: '' }, { option: 'Favoured of the Faithful', effect: '' }] },
+    { name: 'Chosen by Destiny', options: [{ option: 'Seeker of Truth', effect: '' }, { option: 'Xenophile', effect: '' }, { option: 'Fated for Greatness', effect: '+1 Fate' }] },
+  ],
+  trials_and_travails: ['The Hand of War', 'Press-ganged', 'Calamity', 'Ship-lorn', 'Dark Voyage', 'High Vendetta']
+    .map(name => ({ name, traits: [] })),
+  motivations: ['Endurance', 'Fortune', 'Vengeance', 'Renown', 'Pride', 'Prestige']
+    .map(name => ({ name, effect: name === 'Endurance' ? '+1 Wound' : '+1 Fate Point' })),
+  career_row_order: CAREER_ROW_ORDER,
   fate_point_modifiers: [{ source: 'Fortune (Motivation)', delta: 1 }, { source: 'Tainted/Insane', delta: -1 }],
   profit_factor_table_1_5: [
     { roll: '1', profit_factor: 60, ship_points: 30, reading: 'Weak vessel' },
@@ -81,7 +103,9 @@ function mountForm(extra: Record<string, unknown> = {}) {
       mode: 'play-free',
       ruleAttributes: RT_ATTRS,
       attributeBudget: 405,
-      modelValue: baseDraft(),
+      // reactive like the app's formDraft ref — the origin child publishes onto
+      // the shared draft in place, and the form's computeds must re-evaluate.
+      modelValue: reactive(baseDraft()),
       ruleClasses: CLASSES,
       skillPools: POOLS,
       skillBaseLookup: LOOKUP,
@@ -100,6 +124,10 @@ function selectWithOption(w: ReturnType<typeof mountForm>, optionText: string) {
   return w.findAll('select').find(
     s => s.findAll('option').some(o => o.element.textContent?.trim() === optionText),
   )
+}
+
+function optionDisabled(sel: ReturnType<typeof selectWithOption>, index: number): boolean {
+  return (sel!.findAll('option')[index]!.element as HTMLOptionElement).disabled
 }
 
 describe('CharacterSheetForm — RT creation consumption', () => {
@@ -191,5 +219,57 @@ describe('CharacterSheetForm — RT creation consumption', () => {
     const draft = lastDraft(w)
     expect(draft.equipment).toHaveLength(1)
     expect(draft.inventory).toHaveLength(1)
+  })
+
+  it('constrains each row to tiles adjacent to the previous pick', async () => {
+    const w = mountForm({ originPath: ORIGIN })
+    await selectWithOption(w, 'Death World')!.setValue('Death World')
+    // Death World is tile 0 → only Scavenger (0) + Scapegrace (1) adjacent;
+    // options = [placeholder, Scavenger, Scapegrace, Stubjack, …]
+    const birth = selectWithOption(w, 'Scavenger')!
+    expect(optionDisabled(birth, 1)).toBe(false)
+    expect(optionDisabled(birth, 2)).toBe(false)
+    expect(optionDisabled(birth, 3)).toBe(true)
+    expect(optionDisabled(birth, 6)).toBe(true)
+  })
+
+  it('GM variants lift the adjacency constraint', async () => {
+    const w = mountForm({ originPath: ORIGIN })
+    await selectWithOption(w, 'Death World')!.setValue('Death World')
+    await w.find('[role="switch"]').trigger('click')
+    const birth = selectWithOption(w, 'Scavenger')!
+    expect(optionDisabled(birth, 3)).toBe(false)
+    expect(optionDisabled(birth, 6)).toBe(false)
+  })
+
+  it('changing an earlier row cascade-clears the downstream picks', async () => {
+    const w = mountForm({ originPath: ORIGIN })
+    await selectWithOption(w, 'Death World')!.setValue('Death World')
+    await selectWithOption(w, 'Scavenger')!.setValue('Scavenger')
+    expect((lastDraft(w).origin as Record<string, unknown>)?.birthright).toBe('Scavenger')
+    await selectWithOption(w, 'Void Born')!.setValue('Void Born')
+    const origin = lastDraft(w).origin as Record<string, unknown>
+    expect(origin?.birthright ?? null).toBeNull()
+    expect(selectWithOption(w, 'Scavenger')!.element.value).toBe('')
+  })
+
+  it('the motivation pick publishes adjacent careers; the class picker constrains', async () => {
+    const w = mountForm({ originPath: ORIGIN })
+    // a full index-0 trace: every tile adjacent to the previous
+    await selectWithOption(w, 'Death World')!.setValue('Death World')
+    await selectWithOption(w, 'Scavenger')!.setValue('Scavenger')
+    await selectWithOption(w, 'Tainted: Mutant')!.setValue('Tainted: Mutant')
+    await selectWithOption(w, 'The Hand of War')!.setValue('The Hand of War')
+    await selectWithOption(w, 'Endurance')!.setValue('Endurance')
+    const origin = lastDraft(w).origin as Record<string, unknown>
+    expect(origin?.trace_complete).toBe(true)
+    // Motivation tile 0 (Endurance) → career tiles 0–1 adjacent to it
+    expect(origin?.adjacent_careers).toEqual(['Astropath Transcendent', 'Arch-militant'])
+    // the form's class picker: Navigator (career tile 6) disabled, adjacent enabled
+    const classSel = w.find('select')
+    const navOpt = classSel.findAll('option').find(o => o.element.textContent?.trim() === 'Navigator')
+    const amOpt = classSel.findAll('option').find(o => o.element.textContent?.trim() === 'Arch-militant')
+    expect((navOpt!.element as HTMLOptionElement).disabled).toBe(true)
+    expect((amOpt!.element as HTMLOptionElement).disabled).toBe(false)
   })
 })

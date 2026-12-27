@@ -77,6 +77,14 @@ export function rollInBand(
   return null
 }
 
+/** Adjacent tiles on the Origin Path chart: the same tile or an immediately
+ *  neighboring one (list order proxies the printed columns — every row carries
+ *  six tiles in print order). `prevIndex == null` = the starting row (free). */
+export function originAdjacent(prevIndex: number | null | undefined, nextIndex: number): boolean {
+  if (prevIndex === null || prevIndex === undefined) return true
+  return Math.abs(prevIndex - nextIndex) <= 1
+}
+
 /** Source matching for chart modifiers: every "/"- or paren-split token of the
  *  source must appear in one of the picked origin strings ("Tainted/Insane"
  *  requires both tokens; "Fortune (Motivation)" reduces to "Fortune"). */

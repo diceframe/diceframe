@@ -3,6 +3,7 @@ import {
   classSkillFill,
   heirloomRoll,
   isNsfwCard,
+  originAdjacent,
   originSourceMatches,
   parseEquipmentList,
   parseInventoryList,
@@ -248,5 +249,14 @@ describe('attribute roll formulas (RT "2d10+25")', () => {
     expect(heirloomRoll(table, 15)).toBe('Laspistol')
     expect(heirloomRoll(table, 30)).toBe('Chainsword')
     expect(heirloomRoll(table, 99)).toBeNull()
+  })
+
+  it('originAdjacent allows same/±1 tiles and free starting rows', () => {
+    expect(originAdjacent(null, 5)).toBe(true)
+    expect(originAdjacent(0, 1)).toBe(true)
+    expect(originAdjacent(3, 3)).toBe(true)
+    expect(originAdjacent(3, 4)).toBe(true)
+    expect(originAdjacent(0, 2)).toBe(false)
+    expect(originAdjacent(3, 1)).toBe(false)
   })
 })

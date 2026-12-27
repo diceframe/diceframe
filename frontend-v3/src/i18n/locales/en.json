@@ -2354,6 +2354,8 @@
   "originProfitFactor": "Profit Factor",
   "originHeirloom": "Heirloom",
   "originCareHint": "The chart's Career row is the Class/Role field above. Trace one continuous line; GM variants may relax adjacency.",
+  "originTraceComplete": "Trace complete",
+  "originGmVariants": "GM variants — allow any tile",
   "filterModelsPlaceholder": "Filter models…",
   "finish": "Finish",
   "finishedQuests": "Finished Quests",

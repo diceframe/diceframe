@@ -2354,6 +2354,8 @@
   "originProfitFactor": "利润因子",
   "originHeirloom": "传家宝",
   "originCareHint": "轨迹表的职业行即上方的职业／职阶字段。沿连续线每行选一项；GM 变体可放宽相邻规则。",
+  "originTraceComplete": "轨迹完成",
+  "originGmVariants": "GM 变体——允许任意格",
   "filterModelsPlaceholder": "搜索模型名…",
   "finish": "完成",
   "finishedQuests": "已结束任务",

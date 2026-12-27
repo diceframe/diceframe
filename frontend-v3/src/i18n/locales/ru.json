@@ -2354,6 +2354,8 @@
   "originProfitFactor": "Коэффициент прибыли",
   "originHeirloom": "Наследие",
   "originCareHint": "Строка Careers на схеме — поле «Класс/Роль» выше. Ведите непрерывную линию; варианты ГМ могут ослаблять смежность.",
+  "originTraceComplete": "Линия завершена",
+  "originGmVariants": "Варианты ГМ — любая плитка",
   "filterModelsPlaceholder": "Filter models…",
   "finish": "Готово",
   "finishedQuests": "Завершённые задания",

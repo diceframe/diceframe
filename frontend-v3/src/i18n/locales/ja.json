@@ -2354,6 +2354,8 @@
   "originProfitFactor": "利潤因子",
   "originHeirloom": "家宝",
   "originCareHint": "チャートのキャリア行は上のクラス／職能フィールド。各行から1つずつ連続して選択；GMバリアントで隣接緩和可。",
+  "originTraceComplete": "経路完成",
+  "originGmVariants": "GMバリアント——任意のマス可",
   "filterModelsPlaceholder": "Filter models…",
   "finish": "完了",
   "finishedQuests": "終了したクエスト",

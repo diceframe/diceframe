@@ -3,10 +3,12 @@ import { computed, ref } from 'vue'
 import { Dices } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { useAppLocale } from '@/lib/i18n'
 import {
   classSkillFill,
   heirloomRoll,
+  originAdjacent,
   originSourceMatches,
   profitFactorRoll,
   rollDiceFormula,
@@ -16,9 +18,19 @@ import {
 import type { CharacterFormDraft, RuleAttrSpec } from './CharacterSheetForm.vue'
 
 // Origin Path chart trace (RT creation): Home World → Birthright → Lure of the
-// Void → Trials and Travails → Motivation. The chart's Career row is the class
-// picker in CharacterSheetForm. Mutates the shared draft in place (same
-// defineModel pattern as the form — attributes/skills/hp/origin ride the draft).
+// Void → Trials and Travails → Motivation, then the chart's Career row (the
+// class picker in CharacterSheetForm, constrained via draft.origin.adjacent_careers).
+//
+// The book's method is a CONTINUOUS LINE: each tile connects to the tile
+// directly below/above the previous pick or immediately adjacent in the same
+// row. Rows carry six tiles in print order (the lure row's tiles are name+option
+// pairs; the tile is the name, the option is a within-tile choice), so list
+// index ±1 proxies the printed columns. Non-adjacent tiles are disabled;
+// changing an earlier row cascade-clears the downstream picks. The GM-variants
+// toggle lifts the constraint (the chart's own rule allows relaxed variants).
+//
+// Mutates the shared draft in place (same defineModel pattern as the form —
+// attributes/skills/hp/origin ride the draft).
 const props = defineProps<{
   ruleAttributes?: RuleAttrSpec[]
   skillBaseLookup?: Record<string, { base?: number; formula?: string }>
@@ -38,19 +50,20 @@ const originChart = computed<Record<string, unknown>>(() => {
 const originHomeWorlds = computed(() => (originChart.value.home_worlds ?? []) as OriginRow[])
 const originBirthrights = computed(() => (originChart.value.birthrights ?? []) as OriginRow[])
 const originLureOptions = computed(() => {
-  const out: Array<{ label: string; effect: string }> = []
-  for (const entry of (originChart.value.lure_of_the_void ?? []) as OriginRow[]) {
+  const out: Array<{ label: string; effect: string; nameIdx: number }> = []
+  ;((originChart.value.lure_of_the_void ?? []) as OriginRow[]).forEach((entry, nameIdx) => {
     for (const opt of (entry.options ?? []) as OriginRow[]) {
       out.push({
         label: `${String(entry.name ?? '')}: ${String(opt.option ?? '')}`,
         effect: String(opt.effect ?? ''),
+        nameIdx,
       })
     }
-  }
+  })
   return out
 })
 const originTrials = computed(() => (originChart.value.trials_and_travails ?? []) as OriginRow[])
-const originMotivations = computed(() => (originChart.value.movitations ?? []) as OriginRow[])
+const originMotivations = computed(() => (originChart.value.motivations ?? []) as OriginRow[])
 const originAdjacencyHint = computed(() => String(originChart.value.adjacency_rule ?? ''))
 
 const selHome = ref('')
@@ -58,6 +71,12 @@ const selBirth = ref('')
 const selLure = ref('')
 const selTrials = ref('')
 const selMotiv = ref('')
+const homeIdx = ref<number | null>(null)
+const birthIdx = ref<number | null>(null)
+const lureIdx = ref<number | null>(null)
+const trialsIdx = ref<number | null>(null)
+const motivIdx = ref<number | null>(null)
+const gmVariants = ref(false)
 const fateRoll = ref(0)
 const pfRoll = ref(0)
 const heirloomRollVal = ref(0)
@@ -66,6 +85,32 @@ const appliedHomeMods = ref<Record<string, number> | null>(null)
 
 const originPicked = computed(() =>
   [selHome.value, selBirth.value, selLure.value, selTrials.value, selMotiv.value].filter(Boolean))
+
+const originBreadcrumb = computed(() => originPicked.value.join(' → '))
+
+const traceComplete = computed(() =>
+  homeIdx.value !== null && birthIdx.value !== null && lureIdx.value !== null
+  && trialsIdx.value !== null && motivIdx.value !== null)
+
+// The Career row (chart row 6) constrained to tiles adjacent to the Motivation
+// pick — published on draft.origin so the form's class picker can disable the rest.
+const adjacentCareers = computed(() => {
+  const order = (originChart.value.career_row_order ?? []) as string[]
+  if (motivIdx.value === null) return []
+  return order.filter((_, i) => Math.abs(i - motivIdx.value!) <= 1)
+})
+
+function tileDisabled(prevIdx: number | null, optIdx: number): boolean {
+  return !gmVariants.value && !originAdjacent(prevIdx, optIdx)
+}
+
+/** Changing row R invalidates every downstream pick (the line must stay continuous). */
+function cascadeClear(fromRow: number) {
+  if (fromRow < 1) { birthIdx.value = null; selBirth.value = '' }
+  if (fromRow < 2) { lureIdx.value = null; selLure.value = '' }
+  if (fromRow < 3) { trialsIdx.value = null; selTrials.value = '' }
+  if (fromRow < 4) { motivIdx.value = null; selMotiv.value = '' }
+}
 
 function birthrightHint(b: OriginRow): string {
   const grants = String(b.grants ?? '')
@@ -150,6 +195,8 @@ function publishOrigin() {
     wounds: woundsBreakdown.value,
     profit_factor: pfResult.value,
     heirloom: heirloomItem.value || null,
+    adjacent_careers: adjacentCareers.value,
+    trace_complete: traceComplete.value,
   }
 }
 
@@ -192,6 +239,11 @@ function applyHomeWorldMods() {
 
 function onHomeWorldChange(value: unknown) {
   selHome.value = String(value ?? '')
+  homeIdx.value = selHome.value
+    ? originHomeWorlds.value.findIndex(h => h.name === selHome.value)
+    : null
+  if (homeIdx.value === -1) homeIdx.value = null
+  cascadeClear(0)
   applyHomeWorldMods()
   if (selHome.value) {
     fateRoll.value = rollDiceFormula('1d10') ?? 1
@@ -204,10 +256,26 @@ function onHomeWorldChange(value: unknown) {
 
 function onOriginPick(which: 'birth' | 'lure' | 'trials' | 'motivation', value: unknown) {
   const v = String(value ?? '')
-  if (which === 'birth') selBirth.value = v
-  else if (which === 'lure') selLure.value = v
-  else if (which === 'trials') selTrials.value = v
-  else selMotiv.value = v
+  if (which === 'birth') {
+    selBirth.value = v
+    birthIdx.value = v ? originBirthrights.value.findIndex(b => b.name === v) : null
+    if (birthIdx.value === -1) birthIdx.value = null
+    cascadeClear(1)
+  } else if (which === 'lure') {
+    selLure.value = v
+    const opt = originLureOptions.value.find(x => x.label === v)
+    lureIdx.value = opt ? opt.nameIdx : null
+    cascadeClear(2)
+  } else if (which === 'trials') {
+    selTrials.value = v
+    trialsIdx.value = v ? originTrials.value.findIndex(x => x.name === v) : null
+    if (trialsIdx.value === -1) trialsIdx.value = null
+    cascadeClear(3)
+  } else {
+    selMotiv.value = v
+    motivIdx.value = v ? originMotivations.value.findIndex(m => m.name === v) : null
+    if (motivIdx.value === -1) motivIdx.value = null
+  }
   if (selHome.value) recomputeWounds()
   publishOrigin()
 }
@@ -242,6 +310,17 @@ function rollHeirloom() {
       <span class="text-[10px] leading-4 text-[var(--text-muted)] text-right max-w-[60%]">{{ originAdjacencyHint }}</span>
     </div>
     <p class="text-[10px] text-[var(--text-muted)]">{{ t('originCareHint') }}</p>
+    <div v-if="originPicked.length" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px]">
+      <span class="text-[var(--text-secondary)]">{{ originBreadcrumb }}</span>
+      <span
+        v-if="traceComplete"
+        class="rounded-full border border-[var(--border-subtle)] px-1.5 py-0.5 text-[var(--text-muted)]"
+      >{{ t('originTraceComplete') }}</span>
+    </div>
+    <div class="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+      <DfSwitch v-model="gmVariants" :label="t('originGmVariants')" />
+      <span>{{ t('originGmVariants') }}</span>
+    </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
       <div class="space-y-1">
         <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('originHomeWorld') }}</label>
@@ -255,28 +334,51 @@ function rollHeirloom() {
         <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('originBirthright') }}</label>
         <DfSelect :model-value="selBirth" size="xs" @update:model-value="onOriginPick('birth', $event)">
           <option value="">—</option>
-          <option v-for="b in originBirthrights" :key="String(b.name)" :value="String(b.name)" :title="birthrightHint(b)">{{ b.name }}</option>
+          <option
+            v-for="(b, bi) in originBirthrights"
+            :key="String(b.name)"
+            :value="String(b.name)"
+            :title="birthrightHint(b)"
+            :disabled="tileDisabled(homeIdx, bi)"
+          >{{ b.name }}</option>
         </DfSelect>
       </div>
       <div class="space-y-1">
         <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('originLure') }}</label>
         <DfSelect :model-value="selLure" size="xs" @update:model-value="onOriginPick('lure', $event)">
           <option value="">—</option>
-          <option v-for="l in originLureOptions" :key="l.label" :value="l.label" :title="l.effect">{{ l.label }}</option>
+          <option
+            v-for="l in originLureOptions"
+            :key="l.label"
+            :value="l.label"
+            :title="l.effect"
+            :disabled="tileDisabled(birthIdx, l.nameIdx)"
+          >{{ l.label }}</option>
         </DfSelect>
       </div>
       <div class="space-y-1">
         <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('originTrials') }}</label>
         <DfSelect :model-value="selTrials" size="xs" @update:model-value="onOriginPick('trials', $event)">
           <option value="">—</option>
-          <option v-for="tr in originTrials" :key="String(tr.name)" :value="String(tr.name)">{{ tr.name }}</option>
+          <option
+            v-for="(tr, ti) in originTrials"
+            :key="String(tr.name)"
+            :value="String(tr.name)"
+            :disabled="tileDisabled(lureIdx, ti)"
+          >{{ tr.name }}</option>
         </DfSelect>
       </div>
       <div class="space-y-1">
         <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('originMotivation') }}</label>
         <DfSelect :model-value="selMotiv" size="xs" @update:model-value="onOriginPick('motivation', $event)">
           <option value="">—</option>
-          <option v-for="m in originMotivations" :key="String(m.name)" :value="String(m.name)" :title="String(m.effect ?? '')">{{ m.name }}</option>
+          <option
+            v-for="(m, mi) in originMotivations"
+            :key="String(m.name)"
+            :value="String(m.name)"
+            :title="String(m.effect ?? '')"
+            :disabled="tileDisabled(trialsIdx, mi)"
+          >{{ m.name }}</option>
         </DfSelect>
       </div>
     </div>

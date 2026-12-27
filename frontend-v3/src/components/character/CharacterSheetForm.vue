@@ -102,6 +102,15 @@ function fillSuggestedAttributes() {
 
 const classOptions = computed(() => props.ruleClasses ?? [])
 
+// When the origin trace reaches the Motivation row, the chart's Career row is
+// constrained to tiles adjacent to that pick (the origin component publishes
+// them on draft.origin.adjacent_careers).
+const adjacentCareers = computed(() => {
+  const o = draft.value.origin as Record<string, unknown> | undefined
+  const ac = o?.adjacent_careers
+  return Array.isArray(ac) ? ac.map(String) : []
+})
+
 function rerollAttribute(key: string) {
   const attr = attrList.value.find(a => a.key === key)
   if (!attr) return
@@ -216,7 +225,12 @@ function removeSkill(idx: number) {
               @update:model-value="onClassChange"
             >
               <option value="">{{ t('chooseClass') }}</option>
-              <option v-for="cls in classOptions" :key="cls" :value="cls">{{ cls }}</option>
+              <option
+                v-for="cls in classOptions"
+                :key="cls"
+                :value="cls"
+                :disabled="adjacentCareers.length > 0 && !adjacentCareers.includes(cls)"
+              >{{ cls }}</option>
             </DfSelect>
             <DfInput v-else v-model="draft.class" />
           </div>
