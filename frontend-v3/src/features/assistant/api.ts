@@ -102,6 +102,7 @@ export interface AgentSessionSnapshot {
 }
 
 export interface AgentConfirmResult {
+  recovery_required?: boolean
   ok: boolean
   result?: unknown
   navigation?: { route: string; query?: Record<string, unknown> }

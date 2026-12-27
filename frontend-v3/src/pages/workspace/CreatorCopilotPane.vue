@@ -11,6 +11,7 @@ import AgentAuthorizationPanel from '@/features/assistant/AgentAuthorizationPane
 import AgentExecutionSummary from '@/features/assistant/AgentExecutionSummary.vue'
 import AgentMessageItem, { type AgentUiMessage } from '@/features/assistant/AgentMessageItem.vue'
 import { toRouterLocation, type SafeAgentNavigation } from '@/features/assistant/agentNavigation'
+import type { CreatorValidation } from './creatorToolResults'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import {
@@ -34,6 +35,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'files-changed': [change: CreatorFileChange]
+  validation: [check: CreatorValidation]
   'jump-file': [path: string]
   'undo-ai': []
   collapse: []
@@ -48,6 +50,7 @@ const copilot = useCreatorCopilot({
   projectId: projectIdRef,
   locale,
   onFilesChanged: change => emit('files-changed', change),
+  onValidation: check => emit('validation', check),
 })
 
 const {
@@ -124,16 +127,21 @@ function scrollToBottom() {
 }
 
 watch(
-  () => [messages.value.length, messages.value[messages.value.length - 1]?.content.length, pendingApproval.value?.approval_id],
+  () => {
+    const last = messages.value.at(-1)
+    return [last?.id, last?.content, last?.tools?.map(tool => tool.status).join(),
+      last?.error, pendingApproval.value, props.lastChange, actionError.value, sending.value, actionBusy.value]
+  },
   scrollToBottom,
+  { immediate: true, flush: 'post' },
 )
 
-function buildContextNote(includeFile: boolean): string {
+function buildContextNote(includeFile: boolean, direct = false): string {
   const parts: string[] = []
   if (props.projectId) parts.push(`project_id=${props.projectId}`)
   if (props.activeView) parts.push(`view=${props.activeView}`)
   if (includeFile && props.activeFilePath) parts.push(`active_file=${props.activeFilePath}`)
-  if (planFirst.value) parts.push('mode=plan_first_concise_before_writing')
+  if (!direct && planFirst.value) parts.push('mode=plan_first_concise_before_writing')
   return parts.length ? `[Creator Context: ${parts.join(', ')}]` : ''
 }
 
@@ -181,16 +189,17 @@ async function enableQuickTaskAuth() {
     scope: { project_id: props.projectId },
     max_steps: 32,
   })
-  toast.success(t('creatorAiAuthEnabledToast'))
+  if (!actionError.value && isAuthorized.value) toast.success(t('creatorAiAuthEnabledToast'))
 }
 
-function ask(prompt: string, opts?: { includeActiveFile?: boolean }) {
+function ask(prompt: string, opts?: { includeActiveFile?: boolean; direct?: boolean }) {
   if (!prompt.trim()) return
-  if (pendingApproval.value || sending.value) {
+  if (pendingApproval.value || sending.value || actionBusy.value) {
     draft.value = prompt
+    scrollToBottom()
     return
   }
-  void submitPrompt(prompt, opts?.includeActiveFile ?? attachActiveFile.value)
+  void copilot.send(prompt, buildContextNote(opts?.includeActiveFile ?? attachActiveFile.value, opts?.direct))
 }
 
 watch(
@@ -205,7 +214,7 @@ watch(
   { immediate: true },
 )
 
-defineExpose({ ask })
+defineExpose({ ask, scrollToBottom })
 </script>
 
 <template>
@@ -339,7 +348,7 @@ defineExpose({ ask })
           <strong class="text-[var(--accent-strong)] truncate">{{ pendingApproval.label || pendingApproval.tool }}</strong>
           <span class="text-[10px] font-mono text-[var(--text-muted)]">{{ pendingApproval.tool }}</span>
         </div>
-        <AgentExecutionSummary v-if="pendingApproval.preview" :result="pendingApproval.preview" />
+        <AgentExecutionSummary :approval="pendingApproval" />
         <p v-if="approvalInvalid" class="text-[11px] text-[var(--danger)]">{{ t('agentApprovalInvalid') }}</p>
         <div class="flex flex-wrap items-center gap-1.5">
           <DfButton

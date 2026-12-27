@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronDown, ChevronUp, Sparkles, Terminal } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -19,12 +19,12 @@ import CreatorSceneFlowCanvas from './studio/CreatorSceneFlowCanvas.vue'
 import CreatorStudioHeader from './studio/CreatorStudioHeader.vue'
 import CreatorToolkitPanel from './studio/CreatorToolkitPanel.vue'
 import { useCreatorStudioGuide } from './useCreatorStudioGuide'
-import { detectStudioProjectKind, type CreatorFileChange } from './useCreatorCopilot'
+import type { CreatorFileChange, CreatorValidation } from './creatorToolResults'
+import { useCreatorProjectSummary } from './useCreatorProjectSummary'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { CharacterCard } from '@/api/types'
 import {
-  buildProjectBlueprint,
   resolveViewForPath,
   type BlueprintNavItem,
   type StudioViewKind,
@@ -70,47 +70,14 @@ const newFilePath = ref('')
 const createFileOpen = ref(false)
 const addModuleOpen = ref(false)
 const submissionOpen = ref(false)
-const validatedOk = ref(false)
+const validation = ref<CreatorValidation | null>(null)
 const playtestedOk = ref(false)
-const copilotRef = ref<{ ask: (prompt: string, opts?: { includeActiveFile?: boolean }) => void } | null>(null)
-const projectFiles = computed<Array<{ path: string; content: string }>>(() => {
-  const p = project.value
-  if (!p) return []
-  const out: Array<{ path: string; content: string }> = []
-  const rawFiles = p.files
-  if (Array.isArray(rawFiles)) {
-    for (const f of rawFiles) {
-      if (typeof f === 'string') out.push({ path: f, content: '' })
-      else if (f && typeof f === 'object') {
-        const rec = f as Record<string, unknown>
-        out.push({ path: String(rec.path || rec.name || 'file'), content: String(rec.content ?? JSON.stringify(rec, null, 2)) })
-      }
-    }
-  } else if (rawFiles && typeof rawFiles === 'object') {
-    for (const [k, v] of Object.entries(rawFiles as Record<string, unknown>)) {
-      out.push({ path: k, content: typeof v === 'string' ? v : JSON.stringify(v, null, 2) })
-    }
-  }
-  return out.sort((a, b) => (a.path === 'plugin.json' ? -1 : b.path === 'plugin.json' ? 1 : a.path.localeCompare(b.path)))
-})
-const blueprint = computed(() =>
-  buildProjectBlueprint(projectFiles.value, { validated: validatedOk.value, playtested: playtestedOk.value }),
-)
-const projectKind = computed(() => detectStudioProjectKind(projectFiles.value))
+const copilotRef = ref<InstanceType<typeof CreatorCopilotPane> | null>(null)
+watch(aiOpen, open => { if (open) copilotRef.value?.scrollToBottom() }, { flush: 'post' })
+const { projectFiles, blueprint, projectKind, manifestContent, manifestMeta, assetsContent, assetsFilePath } =
+  useCreatorProjectSummary(project, projectId, validation, playtestedOk)
 const isDirty = computed(() => activeView.value !== 'overview' && activeView.value !== 'assets' && activeView.value !== 'toolkit' && editorContent.value !== originalContent.value)
 const unsavedGuard = useUnsavedGuard({ isDirty, save: saveCurrentFile, canSave: () => !runningAction.value, discard: () => { editorContent.value = originalContent.value; externalUpdateConflict.value = false }, beforeUnload: true, routeLeave: true, routeUpdate: true })
-const manifestContent = computed(() => projectFiles.value.find(f => f.path === 'plugin.json')?.content || '{}')
-const assetsFilePath = computed(() => projectFiles.value.find(f => /(^|\/)content\/assets\/[^/]+\.json$/i.test(f.path))?.path || 'content/assets/gallery.json')
-const assetsContent = computed(() => projectFiles.value.find(f => f.path === assetsFilePath.value)?.content || '{"schema_version":1,"items":[]}')
-
-const manifestMeta = computed(() => ({
-  id: blueprint.value.id || projectId.value || 'my-pack',
-  name: blueprint.value.name || String(project.value?.name || projectId.value || 'my-pack'),
-  description: blueprint.value.description,
-  version: blueprint.value.version || '0.1.0',
-  fileName: `${blueprint.value.id || projectId.value || 'my-pack'}-${blueprint.value.version || '0.1.0'}.dfplugin`,
-}))
-
 const hasOutputError = computed(() => Boolean(lastResult.value && (lastResult.value.ok === false || lastResult.value.valid === false)))
 async function confirmDiscardIfDirty(nextPath?: string): Promise<boolean> {
   if (!isDirty.value || (nextPath && nextPath === selectedFileKey.value)) return true
@@ -155,11 +122,15 @@ async function navigateToView(view: StudioViewKind, path?: string) {
   }
   await selectFile('plugin.json', false, 'manifest')
 }
+let loadEpoch = 0
 async function load(preserveSelected = false, respectDirty = false) {
+  const epoch = ++loadEpoch
+  const id = projectId.value
   if (!projectId.value) return
   loading.value = true
   try {
-    const res = await catalogApi.creatorDetail(projectId.value)
+    const res = await catalogApi.creatorDetail(id)
+    if (epoch !== loadEpoch || id !== projectId.value) return false
     project.value = res.project || (res as unknown as Record<string, unknown>)
     if (!preserveSelected) {
       activeView.value = 'overview'
@@ -168,18 +139,20 @@ async function load(preserveSelected = false, respectDirty = false) {
       originalContent.value = editorContent.value
       return
     }
-    if (activeView.value === 'overview' || activeView.value === 'assets' || activeView.value === 'toolkit') return
+    if (activeView.value === 'overview' || activeView.value === 'assets' || activeView.value === 'toolkit') return true
     const target = projectFiles.value.some(f => f.path === selectedFileKey.value) ? selectedFileKey.value : (projectFiles.value[0]?.path || 'plugin.json')
-    if (respectDirty && target === selectedFileKey.value && isDirty.value) {
-      const latest = projectFiles.value.find(item => item.path === target)?.content || ''
+    if (respectDirty && isDirty.value) {
+      const latest = projectFiles.value.find(item => item.path === selectedFileKey.value)?.content
       if (latest !== originalContent.value) externalUpdateConflict.value = true
-      return
+      return true
     }
     await selectFile(target, true, activeView.value)
+    return true
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (epoch === loadEpoch) toast.error(errorMessage(err))
+    return false
   } finally {
-    loading.value = false
+    if (epoch === loadEpoch) loading.value = false
   }
 }
 async function patchFilesAndOpen(files: Record<string, string>, openPath?: string): Promise<boolean> {
@@ -193,7 +166,7 @@ async function patchFilesAndOpen(files: Record<string, string>, openPath?: strin
       ...(rev !== undefined ? { expected_revision: rev } : {}),
       files,
     })
-    validatedOk.value = false
+    validation.value = null
     toast.success(t('saved'))
     if (typeof sentCurrentContent === 'string') {
       originalContent.value = sentCurrentContent
@@ -229,14 +202,25 @@ async function handleAiFilesChanged(change: CreatorFileChange) {
   const next = new Set(recentlyAiUpdated.value)
   for (const p of change.paths) next.add(p)
   recentlyAiUpdated.value = next
-  validatedOk.value = false
-  await load(true, true)
-  toast.success(t('creatorAiFilesSynced', { count: change.paths.length || 1 }))
+  validation.value = null
+  playtestedOk.value = false
+  if (await load(true, true) && change.paths.length) {
+    toast.success(t('creatorAiFilesSynced', { count: change.paths.length }))
+  }
 }
 
-function askAiPrompt(prompt: string, includeActiveFile = false) {
+function handleAiValidation(check: CreatorValidation) {
+  const revision = project.value?.revision
+  if (typeof revision === 'number' && check.revision < revision) return
+  if (validation.value && check.revision < validation.value.revision) return
+  validation.value = check
+  lastResult.value = { action: 'validate', ...check }
+}
+
+async function askAiPrompt(prompt: string, includeActiveFile = false, direct = false) {
   aiOpen.value = true
-  copilotRef.value?.ask(prompt, { includeActiveFile })
+  await nextTick()
+  copilotRef.value?.ask(prompt, { includeActiveFile, direct })
 }
 
 async function saveCurrentFile(): Promise<boolean> {
@@ -288,7 +272,9 @@ async function runAction(action: 'compile' | 'validate' | 'preview' | 'build' | 
     lastResult.value = { action, ...res }
     outputOpen.value = true
     if (action === 'submission') { submissionOpen.value = true; return }
-    if (action === 'validate' && res.ok !== false && res.valid !== false) validatedOk.value = true
+    if (action === 'validate' && typeof res.revision === 'number') {
+      validation.value = { revision: res.revision, ok: res.ok === true && res.valid !== false }
+    }
     if (action === 'playtest' && res.game_key) {
       playtestedOk.value = true
       toast.success(t('playtestProject'))
@@ -316,7 +302,9 @@ function onGlobalKeydown(e: KeyboardEvent) {
 watch(projectId, () => {
   recentlyAiUpdated.value = new Set()
   lastAiChange.value = null
-  validatedOk.value = false
+  lastResult.value = null
+  externalUpdateConflict.value = false
+  validation.value = null
   playtestedOk.value = false
   void load(false)
 })
@@ -386,7 +374,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
             :blueprint="blueprint"
             :busy="Boolean(runningAction)"
             @navigate="navigateToView"
-            @ask-ai="askAiPrompt($event, false)"
+            @ask-ai="askAiPrompt($event, false, true)"
             @quick-add="handleAddModule($event, '')"
             @open-add-modal="addModuleOpen = true"
             @validate="runAction('validate')"
@@ -436,7 +424,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
 
       <div v-if="aiOpen" class="hidden lg:block w-1.5 -mx-1.5 shrink-0 cursor-col-resize rounded-full hover:bg-[var(--accent)]/45 transition-colors" :class="draggingAi ? 'bg-[var(--accent)]/60' : ''" @pointerdown="startAiResize" />
 
-      <div v-if="aiOpen" class="shrink-0 w-full lg:w-[var(--creator-ai-w)] min-h-[460px] lg:min-h-0 lg:h-full" :style="{ '--creator-ai-w': `${aiWidth}px` }">
+      <div v-show="aiOpen" class="shrink-0 w-full lg:w-[var(--creator-ai-w)] min-h-[460px] lg:min-h-0 lg:h-full" :style="{ '--creator-ai-w': `${aiWidth}px` }">
         <CreatorCopilotPane
           ref="copilotRef"
           :project-id="projectId"
@@ -446,6 +434,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
           :last-change="lastAiChange"
           :initial-prompt="initialPrompt"
           @files-changed="handleAiFilesChanged"
+          @validation="handleAiValidation"
           @jump-file="selectFile($event)"
           @undo-ai="runAction('undo')"
           @collapse="aiOpen = false"

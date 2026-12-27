@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue'
 import {
   authorizeAssistantAgent,
   cancelAssistantAgent,
@@ -18,25 +18,13 @@ import {
 import { normalizeApproval, safeAgentNavigation } from '@/features/assistant/agentNavigation'
 import type { AgentUiMessage } from '@/features/assistant/AgentMessageItem.vue'
 import { errorMessage } from '@/api/client'
+import { applyCreatorResult, creatorResult, type CreatorFileChange, type CreatorValidation } from './creatorToolResults'
+export { CREATOR_MUTATION_TOOLS, extractCreatorFileChanges, type CreatorFileChange } from './creatorToolResults'
 
 export type StudioProjectKind = 'manuscript' | 'adventure' | 'rule' | 'gameplay' | 'toolkit'
 
 const MAX_MESSAGES = 30
 const STORAGE_PREFIX = 'df_v3_creator_copilot'
-
-export const CREATOR_MUTATION_TOOLS = new Set([
-  'creator_project_update',
-  'creator_manuscript_create',
-  'creator_manuscript_patch',
-  'creator_project_compile',
-  'creator_project_undo',
-])
-
-export interface CreatorFileChange {
-  tool: string
-  paths: string[]
-  revision?: number
-}
 
 export function detectStudioProjectKind(files: ReadonlyArray<{ path: string; content: string }>): StudioProjectKind {
   if (files.some(f => f.path.startsWith('manuscript/'))) return 'manuscript'
@@ -56,44 +44,6 @@ export function detectStudioProjectKind(files: ReadonlyArray<{ path: string; con
   if (files.some(f => f.path.includes('rules/') || f.path.includes('rule.'))) return 'rule'
   if (files.some(f => f.path.endsWith('.py') || f.path.endsWith('.js') || f.path.endsWith('.ts'))) return 'toolkit'
   return 'adventure'
-}
-
-export function extractCreatorFileChanges(payload: Record<string, unknown>): CreatorFileChange | null {
-  const tool = typeof payload.tool === 'string' ? payload.tool : ''
-  if (!CREATOR_MUTATION_TOOLS.has(tool)) return null
-  if (payload.ok === false) return null
-
-  const result = payload.result as Record<string, unknown> | undefined
-  if (!result || typeof result !== 'object' || result.ok === false) return null
-
-  const paths = new Set<string>()
-  const addPath = (val: unknown) => {
-    if (typeof val === 'string' && val.trim()) paths.add(val.trim())
-  }
-  const addList = (val: unknown) => {
-    if (Array.isArray(val)) val.forEach(addPath)
-  }
-
-  addList(result.changed)
-  addPath(result.path)
-  addList(result.compiled_paths)
-  if (!paths.size) {
-    const project = result.project as Record<string, unknown> | undefined
-    const filesObj = (result.files ?? project?.files) as Record<string, unknown> | undefined
-    if (filesObj && typeof filesObj === 'object') {
-      Object.keys(filesObj).forEach(addPath)
-    }
-  }
-
-  const projectObj = result.project as Record<string, unknown> | undefined
-  const revision = typeof result.revision === 'number'
-    ? result.revision
-    : typeof projectObj?.revision === 'number'
-      ? projectObj.revision
-      : undefined
-
-  if (!paths.size && tool !== 'creator_project_compile' && tool !== 'creator_project_undo') return null
-  return { tool, paths: [...paths], revision }
 }
 
 function makeId(prefix: string): string {
@@ -138,6 +88,7 @@ function writeStoredState(projectId: string, msgs: AgentUiMessage[], sid: string
 export interface UseCreatorCopilotOptions {
   projectId: Ref<string>
   locale: Ref<string>
+  onValidation?: (check: CreatorValidation) => void
   onFilesChanged?: (change: CreatorFileChange) => void
 }
 
@@ -220,7 +171,22 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     { immediate: true },
   )
 
-  function buildStreamHandlers(assistantMsg: AgentUiMessage, isCurrent: () => boolean) {
+  function buildStreamHandlers(assistantMsg: AgentUiMessage, isCurrent: () => boolean, approval?: AgentApproval) {
+    function report(tool: string, payload: Record<string, unknown>) {
+      const receipt = creatorResult(tool, payload)
+      const { ok, error } = receipt
+      // Per-file snapshots in a batch are only needed while syncing changes.
+      const result = tool === '__batch__' ? { ...receipt.result, results: undefined } : receipt.result
+      const trace = { status: ok ? 'done' as const : 'error' as const, summary: error,
+        result: error && !result?.targets && !result?.report ? undefined : result }
+      const list = assistantMsg.tools ?? []
+      const target = [...list].reverse().find(tc => tc.tool === tool && tc.status === 'running')
+      if (target) Object.assign(target, trace)
+      else if (tool) assistantMsg.tools = [...list, { id: makeId('t'), tool, ...trace }]
+      applyCreatorResult(projectId.value, receipt, onFilesChanged, options.onValidation)
+      return error
+    }
+
     return {
       onDelta(delta: string) {
         if (!isCurrent()) return
@@ -238,6 +204,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
         if (!isCurrent()) return
         if (event === 'session' && typeof payload.session_id === 'string') {
           sessionId.value = payload.session_id
+          persist()
         } else if (event === 'status') {
           statusText.value = typeof payload.message === 'string' ? payload.message : ''
         } else if (event === 'authorization') {
@@ -256,37 +223,25 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
             { id: makeId('t'), tool: name, status: 'running' },
           ]
         } else if (event === 'tool_result') {
-          const name = String(payload.tool || '')
-          const list = assistantMsg.tools || []
-          const target = [...list].reverse().find(tc => tc.tool === name && tc.status === 'running')
-            || [...list].reverse().find(tc => tc.status === 'running')
-          const ok = payload.ok !== false
-          if (target) {
-            target.status = ok ? 'done' : 'error'
-            target.result = payload.result
-            target.summary = typeof payload.error === 'string' ? payload.error : undefined
-          } else if (name) {
-            assistantMsg.tools = [
-              ...list,
-              { id: makeId('t'), tool: name, status: ok ? 'done' : 'error', result: payload.result },
-            ]
-          }
-          const change = extractCreatorFileChanges(payload)
-          if (change) onFilesChanged?.(change)
+          report(String(payload.tool || ''), payload)
         }
       },
       onConfirmResult(result: AgentConfirmResult) {
-        if (!isCurrent()) return
-        if (!result.ok && result.error) actionError.value = result.error
+        if (!isCurrent() || !approval) return
+        if (!result.cancelled) {
+          const error = report(approval.tool, { ...result })
+          if (!result.ok && error) actionError.value = error
+        }
         if (result.pending) pendingApproval.value = normalizeApproval(result.pending)
-        else if (result.ok || result.cancelled) pendingApproval.value = null
+        else if (result.recovery_required) pendingApproval.value = { ...approval, recovery_required: true }
+        else pendingApproval.value = null
       },
     }
   }
 
   async function send(text: string, contextNote = '', continuing = false): Promise<void> {
     const trimmed = text.trim()
-    if (!trimmed || !projectId.value || sending.value) return
+    if (!trimmed || !projectId.value || sending.value || actionBusy.value || pendingApproval.value) return
     actionError.value = ''
 
     const history: AgentChatMessage[] = messages.value
@@ -296,14 +251,14 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     history.push({ role: 'user', content: finalUserContent.slice(0, 8000) })
 
     const userMsg: AgentUiMessage = { id: makeId('u'), role: 'user', content: trimmed }
-    const assistantMsg: AgentUiMessage = { id: makeId('a'), role: 'assistant', content: '', tools: [] }
+    const assistantMsg = reactive<AgentUiMessage>({ id: makeId('a'), role: 'assistant', content: '', tools: [] })
     messages.value = [...messages.value, userMsg, assistantMsg]
 
     sending.value = true
     statusText.value = ''
     streamAbort = new AbortController()
     const signal = streamAbort.signal
-    const epoch = switchEpoch
+    const epoch = ++switchEpoch
     const expectedProject = projectId.value
     const isCurrent = () => epoch === switchEpoch && projectId.value === expectedProject && !signal.aborted
 
@@ -337,7 +292,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
   }
 
   async function retryLast() {
-    if (sending.value) return
+    if (sending.value || pendingApproval.value || actionBusy.value) return
     const lastUser = [...messages.value].reverse().find(m => m.role === 'user')
     if (!lastUser) return
     if (messages.value[messages.value.length - 1]?.role === 'assistant') {
@@ -349,8 +304,8 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
   async function handleApproval(mode: 'confirm' | 'cancel' | 'resume') {
     const approval = pendingApproval.value
     const sid = sessionId.value
-    if (!approval || !sid || actionBusy.value) return
-    if (mode === 'resume' && (!approval.resumable || approvalInvalid.value)) return
+    if (!approval || !sid || actionBusy.value || (mode !== 'cancel' && approvalInvalid.value)) return
+    if (mode === 'resume' && !approval.resumable) return
 
     actionBusy.value = true
     actionError.value = ''
@@ -362,10 +317,10 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
 
     let assistantMsg = messages.value[messages.value.length - 1]
     if (!assistantMsg || assistantMsg.role !== 'assistant') {
-      assistantMsg = { id: makeId('a'), role: 'assistant', content: '', tools: [] }
+      assistantMsg = reactive<AgentUiMessage>({ id: makeId('a'), role: 'assistant', content: '', tools: [] })
       messages.value = [...messages.value, assistantMsg]
     }
-    const handlers = buildStreamHandlers(assistantMsg, isCurrent)
+    const handlers = buildStreamHandlers(assistantMsg, isCurrent, approval)
 
     try {
       if (mode === 'resume') {
@@ -391,6 +346,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     max_steps: number
   }) {
     if (authBusy.value) return
+    const epoch = switchEpoch
     authBusy.value = true
     actionError.value = ''
     try {
@@ -400,11 +356,12 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
         scope: payload.scope,
         max_steps: payload.max_steps,
       })
+      if (epoch !== switchEpoch) return
       if (res.session_id) sessionId.value = res.session_id
       authorization.value = res.authorization ?? null
       persist()
     } catch (err) {
-      actionError.value = errorMessage(err)
+      if (epoch === switchEpoch) actionError.value = errorMessage(err)
     } finally {
       authBusy.value = false
     }
@@ -412,7 +369,9 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
 
   async function uploadAttachment(file: File): Promise<{ name: string; chars?: number } | null> {
     try {
+      const epoch = switchEpoch
       const res = await uploadAssistantAttachment(file, sessionId.value || undefined)
+      if (epoch !== switchEpoch) return null
       if (typeof res.session_id === 'string' && res.session_id) {
         sessionId.value = res.session_id
         persist()
@@ -426,6 +385,8 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
   }
 
   function clearConversation() {
+    ++switchEpoch
+    authorization.value = null
     const sid = sessionId.value
     abortInFlight()
     if (sid) void cancelAssistantAgent(sid).catch(() => {})

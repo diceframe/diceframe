@@ -46,7 +46,7 @@ from src.webui.services.assistant_agent_memory import (
 from src.webui.services.assistant_authorization import current_authorization, make_authorization, permits
 from src.webui.services.assistant_action_plans import prepare_action, signed_plan, stored_assessment
 from src.webui.services.assistant_creator_reads import (
-    CREATOR_GUIDANCE, CREATOR_WRITE_TOOLS, INDEX_TOOLS, READ_TOOLS, REPEAT_HINT, STALL_AFTER_REPEATS,
+    CREATOR_GUIDANCE, CREATOR_LOOKUPS, CREATOR_WRITE_TOOLS, INDEX_TOOLS, READ_TOOLS, REPEAT_HINT, STALL_AFTER_REPEATS,
     CreatorReadProgress, creator_receipt_observation, creator_write_observation,
 )
 
@@ -111,6 +111,19 @@ class _Session:
 
 class AgentExecutionStopped(Exception):
     """A completed or uncertain dispatch must be reconciled before more writes."""
+
+
+def _failure_message(response: dict, tool: str, language: str) -> str:
+    if response.get("recovery_required"):
+        return t("webui.services.assistant_agent.outcome_uncertain", language, tool=tool)
+    if (response.get("pending") or {}).get("resumable"):
+        return t("webui.services.assistant_agent.execution_interrupted", language)
+    result = response.get("result") or {}
+    errors = result.get("errors")
+    cause = result.get("error") or (errors[0] if isinstance(errors, list) and errors else None)
+    if not isinstance(cause, str) or not cause.strip():
+        cause = result.get("error_code") or t("webui.services.assistant_agent.check_details", language)
+    return t("webui.services.assistant_agent.execution_failed", language, tool=tool, reason=str(cause)[:400])
 
 
 class CreatorReadStalled(Exception):
@@ -783,14 +796,15 @@ class AgentRuntime:
                             session.data['status'] = 'running' if result.get('ok') else session.data['status']
                             if result.get('ok'):
                                 session.data['task']['completed_steps'] += 1
-                            session.data['task']['status'] = 'running' if result.get('ok') else 'failed'
+                            if not result.get("recovery_required"):
+                                session.data['task']['status'] = 'running' if result.get('ok') else 'failed'
                             await emit('tool_result', {'tool': tool.name, 'result': result})
                             await emit('authorization', {'authorization': current_authorization(session.data, self.deps.clock())})
                             await progress()
                             if session.stop.is_set():
                                 raise asyncio.CancelledError()
                             if not result.get('ok'):
-                                raise AgentExecutionStopped('The operation did not succeed; inspect its receipt before continuing')
+                                raise AgentExecutionStopped(_failure_message(result, tool.name, language))
                             creator_progress.record(tool.name, result)
                             record_write(checkpoint, tool.name, args, result)
                             return creator_receipt_observation(result) if tool.name in CREATOR_WRITE_TOOLS else result
@@ -818,7 +832,8 @@ class AgentRuntime:
                             written = (creator_write_observation(result)
                                        if isinstance(result, dict) and tool.name in CREATOR_WRITE_TOOLS
                                        else result)
-                            observation = result if tool.name in READ_TOOLS else _bounded_observation(written)
+                            observation = (result if tool.name in READ_TOOLS or tool.name == "read_attachment"
+                                           else _bounded_observation(written))
                             if (tool.name in INDEX_TOOLS and isinstance(result, dict)
                                     and usage_logger.isEnabledFor(logging.INFO)):
                                 project = result.get('project')
@@ -835,7 +850,11 @@ class AgentRuntime:
                                             if isinstance(observation, dict) else len(observation),
                                     }))
                         if isinstance(result, dict):
-                            repeats = creator_progress.record(tool.name, result)
+                            lookup = context.get("route") == "creator" and tool.name in CREATOR_LOOKUPS
+                            repeats = creator_progress.record(
+                                tool.name, result, lookup_digest=_digest(result) if lookup else "")
+                            if repeats and lookup and isinstance(observation, str):
+                                observation = json.loads(observation)
                             if repeats >= STALL_AFTER_REPEATS:
                                 raise CreatorReadStalled()
                             if repeats and isinstance(observation, dict):
@@ -874,9 +893,7 @@ class AgentRuntime:
                     adapted.requires_approval = tool.mutation
                     return adapted
 
-                # 初始 payload 只带短索引：这里就把目录截到 ≤20 条并标注 omitted_count，
-                # 不要等首条消息的结构化压缩——压缩触发时会整条丢弃 payload，
-                # 连工程卡和对话一起丢（HISTORY_FIRST_CHARS 兜底只救一次）。
+                # Keep the initial catalog small. Discovery still provides the full paged index.
                 catalog = self.registry.search(limit=160, visible_domains=scope_domains)
                 catalog['capabilities'] = [{key: item[key] for key in
                     ('name', 'label', 'domain', 'effect', 'version', 'requires_confirmation')}
@@ -974,7 +991,8 @@ class AgentRuntime:
                     await emit('delta', {'delta': t('webui.services.assistant_agent.repeated_read_paused', language)})
                     return
                 except AgentExecutionStopped as exc:
-                    session.data['task']['status'] = 'paused' if (session.data.get('pending') or {}).get('resumable') else 'failed'
+                    if session.data["status"] != "recovery_required":
+                        session.data['task']['status'] = 'paused' if (session.data.get('pending') or {}).get('resumable') else 'failed'
                     await progress()
                     await emit('delta', {'delta': str(exc)})
                     return

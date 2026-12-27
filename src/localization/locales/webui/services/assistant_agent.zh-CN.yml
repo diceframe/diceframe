@@ -3,4 +3,7 @@
   project_not_accessible: "无法访问工程"
   execution_interrupted: "执行已中断；请恢复以核对所有者回执"
   repeated_read_paused: "已暂停：这一轮里重复读取了相同内容且未产生新进展，已先停住避免空转。回复「继续」即可跳过重复读取、直接按你的要求创建或修改内容，也可以顺便补充细节。"
+  outcome_uncertain: "%{tool} 的写入结果暂时无法确认。请先核对保存的内容，避免重复写入。"
+  execution_failed: "%{tool} 未完成。%{reason}"
+  check_details: "请展开该步骤查看详情，核对后再继续。"
   batch_approval_label: "批量应用 %{count} 项变更"
