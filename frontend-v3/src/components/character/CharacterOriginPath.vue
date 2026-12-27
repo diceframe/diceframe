@@ -107,16 +107,19 @@ const adjacentCareers = computed(() => {
   const order = (originChart.value.career_row_order ?? []) as string[]
   if (motivIdx.value === null || gmVariants.value) return []
   const nMotiv = originMotivations.value.length
-  const nCareer = order.length
-  // The Career row is WIDER than the Motivation row (8 vs 6): the printed chart
-  // stretches the Motivation row to align with it — each Motivation sits above
-  // two adjacent Careers with the endpoints aligned (Endurance over Astropath/
-  // Arch-militant, Prestige over Navigator/Rogue Trader). Scale the motivation
-  // index onto the career row's width; ±1 = the tile directly below plus the
-  // same-row neighbours. A flat index ±1 would strand Rogue Trader (career tile
-  // 7) outside Prestige's reach (motivation tile 5).
-  const center = nMotiv > 1 ? (motivIdx.value * (nCareer - 1)) / (nMotiv - 1) : motivIdx.value
-  return order.filter((_, i) => Math.abs(i - center) <= 1)
+  // The book's chart is offset BY DESIGN: the GRID (every career but the last —
+  // Rogue Trader sits in a column of its own) scales onto the motivation row
+  // (endpoint-anchored, ±1 = the tile directly below plus same-row neighbours),
+  // and the own-column career connects from the FINAL motivation (Prestige)
+  // alone. A flat index ±1 over all 8 careers would strand Rogue Trader;
+  // folding it into the grid would misplace it.
+  const grid = order.slice(0, -1)
+  const ownColumn = order[order.length - 1]
+  const nGrid = grid.length
+  const center = nMotiv > 1 ? (motivIdx.value * (nGrid - 1)) / (nMotiv - 1) : motivIdx.value
+  const adj = grid.filter((_, i) => Math.abs(i - center) <= 1)
+  if (motivIdx.value === nMotiv - 1 && ownColumn) adj.push(ownColumn)
+  return adj
 })
 
 // Toggling GM variants changes the published career constraint — re-publish.

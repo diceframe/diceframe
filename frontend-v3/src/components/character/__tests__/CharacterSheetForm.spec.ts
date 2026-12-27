@@ -354,7 +354,7 @@ describe('CharacterSheetForm — RT creation consumption', () => {
   it('a class the trace no longer reaches is cleared (GM variants off)', async () => {
     const w = mountForm({ originPath: ORIGIN })
     await w.find('select').setValue('Arch-militant')
-    // Pride is motivation tile 4 → scaled onto career tiles 5–6 (Seneschal/Navigator)
+    // Pride is motivation tile 4 → grid tiles 4–5 (Missionary/Seneschal)
     await selectWithOption(w, 'Pride')!.setValue('Pride')
     expect(lastDraft(w).class).toBe('')
   })
@@ -367,12 +367,12 @@ describe('CharacterSheetForm — RT creation consumption', () => {
     expect(lastDraft(w).class).toBe('Arch-militant')
   })
 
-  it('Prestige reaches Rogue Trader — the wider Career row scales onto the Motivation row', async () => {
+  it('Prestige reaches Rogue Trader — the own-column career connects from the final motivation', async () => {
     const w = mountForm({ originPath: ORIGIN })
     await selectWithOption(w, 'Prestige')!.setValue('Prestige')
     const origin = lastDraft(w).origin as Record<string, unknown>
-    // Prestige (last Motivation) sits above the last two Careers (endpoint-anchored)
-    expect(origin?.adjacent_careers).toEqual(['Navigator', 'Rogue Trader'])
+    // grid (Seneschal/Navigator) + the own-column Rogue Trader from Prestige alone
+    expect(origin?.adjacent_careers).toEqual(['Seneschal', 'Navigator', 'Rogue Trader'])
     // …and Rogue Trader is now selectable in the class picker
     const rtOpt = w.find('select').findAll('option').find(o => o.element.textContent?.trim() === 'Rogue Trader')
     expect(rtOpt).toBeTruthy()
