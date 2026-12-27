@@ -12,6 +12,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { localizeAttrKey } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
 import { classSkillFill, rerollAttributeValue, rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
+import CharacterOriginPath from './CharacterOriginPath.vue'
 
 export interface RuleAttrSpec {
   key: string
@@ -39,6 +40,11 @@ export interface CharacterFormDraft {
   portrait: CharacterPortrait | null
   attributes: Record<string, number>
   skills: CharacterSkillDraft[]
+  /** Class-granted starter gear (set programmatically on class selection). */
+  equipment?: Array<Record<string, unknown>>
+  inventory?: Array<Record<string, unknown>>
+  /** Origin Path trace summary (picks + fate/wounds/PF/heirloom results). */
+  origin?: Record<string, unknown>
 }
 
 const draft = defineModel<CharacterFormDraft>({ required: true })
@@ -55,6 +61,10 @@ const props = defineProps<{
   skillPools?: Record<string, string[]>
   /** Skill base lookup from the rule meta ({base, formula} per skill). */
   skillBaseLookup?: Record<string, { base?: number; formula?: string }>
+  /** Origin Path chart from the rule template (origin_path) — the creation trace. */
+  originPath?: Record<string, unknown>
+  /** Per-class starter gear from the schema (class_starter_items). */
+  classStarterItems?: Record<string, { equipment?: Array<Record<string, unknown>>; inventory?: Array<Record<string, unknown>> }>
 }>()
 
 const { locale, t } = useAppLocale()
@@ -102,6 +112,7 @@ function rerollAttribute(key: string) {
 function onClassChange(value: unknown) {
   draft.value.class = String(value ?? '')
   fillClassSkills()
+  grantClassGear()
 }
 
 function fillClassSkills() {
@@ -112,6 +123,13 @@ function fillClassSkills() {
     props.skillBaseLookup ?? {},
     draft.value.attributes as Record<string, number>,
   )
+}
+
+function grantClassGear() {
+  const gear = props.classStarterItems?.[draft.value.class]
+  if (!gear) return
+  if (Array.isArray(gear.equipment) && gear.equipment.length) draft.value.equipment = gear.equipment
+  if (Array.isArray(gear.inventory) && gear.inventory.length) draft.value.inventory = gear.inventory
 }
 
 function addSkill() {
@@ -265,6 +283,7 @@ function removeSkill(idx: number) {
           </div>
         </div>
       </section>
+      <CharacterOriginPath v-model="draft" :rule-attributes="attrList" :skill-base-lookup="skillBaseLookup" :origin-path="originPath" />
 
       <!-- Skills List -->
       <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3.5 space-y-2.5">

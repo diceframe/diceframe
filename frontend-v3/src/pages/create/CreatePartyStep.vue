@@ -30,6 +30,9 @@ export interface PartyDraft {
   portrait?: CharacterPortrait | null
   attributes?: Record<string, number>
   skills?: Array<{ name: string; value: number | string; effect?: string }>
+  equipment?: Array<Record<string, unknown>>
+  inventory?: Array<Record<string, unknown>>
+  origin?: Record<string, unknown>
   ruleset_character?: Record<string, unknown>
   profile?: Record<string, string>
   card_id?: string

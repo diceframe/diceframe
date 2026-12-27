@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   classSkillFill,
+  heirloomRoll,
   isNsfwCard,
+  originSourceMatches,
   parseEquipmentList,
   parseInventoryList,
+  profitFactorRoll,
   rerollAttributeValue,
   rollDiceFormula,
+  rollInBand,
   rollLocalAbilitiesForSchema,
+  startingWounds,
   suggestAttributesFromSchema,
   validateCharacterSchemaBudget,
 } from '../characterSchemaHelper'
@@ -193,5 +198,55 @@ describe('attribute roll formulas (RT "2d10+25")', () => {
   it('classSkillFill falls back to base when the attribute is missing', () => {
     const out = classSkillFill(['Awareness'], { Awareness: { base: 7, formula: 'per' } }, {})
     expect(out).toEqual([{ name: 'Awareness', value: 7 }])
+  })
+
+  it('rollInBand resolves hyphen, en-dash, and single-number ranges', () => {
+    expect(rollInBand({ '1-5': 2, '6-10': 3 }, 1)).toBe(2)
+    expect(rollInBand({ '1-5': 2, '6–10': 3 }, 7)).toBe(3)
+    expect(rollInBand({ '10': 4 }, 10)).toBe(4)
+    expect(rollInBand({ '1-5': 2 }, 9)).toBeNull()
+    expect(rollInBand(null, 3)).toBeNull()
+  })
+
+  it('startingWounds = 2×TB + modifier roll + Endurance bonus', () => {
+    const w = startingWounds(35, '1d5+2', false)
+    expect(w.base).toBe(6)
+    expect(w.modifier).toBeGreaterThanOrEqual(3)
+    expect(w.modifier).toBeLessThanOrEqual(7)
+    expect(w.total).toBe(w.base + w.modifier)
+    const e = startingWounds(35, undefined, true)
+    expect(e.base).toBe(6)
+    expect(e.modifier).toBe(0)
+    expect(e.total).toBe(7)
+  })
+
+  it('originSourceMatches requires every slash token and reduces parens', () => {
+    expect(originSourceMatches('Fortune (Motivation)', ['Fortune'])).toBe(true)
+    expect(originSourceMatches('Tainted/Insane', ['Tainted: Insane'])).toBe(true)
+    expect(originSourceMatches('Tainted/Insane', ['Tainted: Mutant'])).toBe(false)
+    expect(originSourceMatches('Noble Born (Legacy of Wealth)', ['Noble Born'])).toBe(true)
+    expect(originSourceMatches('Fortune (Motivation)', ['Endurance'])).toBe(false)
+  })
+
+  it('profitFactorRoll picks the row and applies matching modifiers', () => {
+    const table = [
+      { roll: '1', profit_factor: 60, ship_points: 30, reading: 'Weak' },
+      { roll: '2-3', profit_factor: 50, ship_points: 40, reading: 'Good' },
+    ]
+    const mods = [{ source: 'Noble Born (Legacy of Wealth)', delta: 1 }]
+    const r = profitFactorRoll(table, mods, ['Noble Born'], 2)!
+    expect(r.profit_factor).toBe(50)
+    expect(r.delta).toBe(1)
+    expect(r.ship_points).toBe(40)
+    const r2 = profitFactorRoll(table, mods, [], 1)!
+    expect(r2.profit_factor).toBe(60)
+    expect(r2.delta).toBe(0)
+  })
+
+  it('heirloomRoll resolves d100 bands', () => {
+    const table = [{ roll: '01-20', item: 'Laspistol' }, { roll: '21-40', item: 'Chainsword' }]
+    expect(heirloomRoll(table, 15)).toBe('Laspistol')
+    expect(heirloomRoll(table, 30)).toBe('Chainsword')
+    expect(heirloomRoll(table, 99)).toBeNull()
   })
 })

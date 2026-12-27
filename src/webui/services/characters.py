@@ -571,6 +571,19 @@ def _character_schema_for_rule(rule) -> dict[str, Any]:
             for skill in class_pool:
                 if skill not in skill_pool:
                     skill_pool.append(skill)
+    # Origin Path chart + per-class starter gear — the creation wizard consumes
+    # both (the origin-trace UI and the class-change gear grants).
+    template = getattr(rule, "template", None)
+    origin_path = template.get("origin_path") if isinstance(template, dict) else None
+    class_starter_items: dict[str, dict[str, list[dict]]] = {}
+    for class_name in rule.get_class_names():
+        try:
+            equip, inv = build_starter_items(rule, class_name)
+        except Exception:
+            logger.exception("starter items failed for class %s", class_name)
+            equip, inv = [], []
+        if equip or inv:
+            class_starter_items[class_name] = {"equipment": equip, "inventory": inv}
     return {
         "rule_attrs": [_format_rule_attr(attr) for attr in rule.attributes],
         "rule_attrs_total": rule.attribute_points,
@@ -578,6 +591,8 @@ def _character_schema_for_rule(rule) -> dict[str, Any]:
         "rule_special_stats": rule.special_stats,
         "rule_meta": meta,
         "skill_pool": skill_pool,
+        "origin_path": origin_path,
+        "class_starter_items": class_starter_items,
     }
 
 

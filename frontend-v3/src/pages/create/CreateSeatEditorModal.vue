@@ -44,6 +44,8 @@ const ruleAttrBudget = ref<number | undefined>(undefined)
 const ruleClasses = ref<string[]>([])
 const ruleSkillPools = ref<Record<string, string[]>>({})
 const ruleSkillBaseLookup = ref<Record<string, { base?: number; formula?: string }>>({})
+const ruleOriginPath = ref<Record<string, unknown>>({})
+const ruleClassStarterItems = ref<Record<string, { equipment?: Array<Record<string, unknown>>; inventory?: Array<Record<string, unknown>> }>>({})
 const savingToLibrary = ref(false)
 const syncLibraryAfterSave = ref(false)
 
@@ -93,6 +95,8 @@ async function loadRuleSchema() {
     ruleClasses.value = []
     ruleSkillPools.value = {}
     ruleSkillBaseLookup.value = {}
+    ruleOriginPath.value = {}
+    ruleClassStarterItems.value = {}
     return
   }
   try {
@@ -104,6 +108,8 @@ async function loadRuleSchema() {
     const meta = (schemaRec.rule_meta && typeof schemaRec.rule_meta === 'object' ? schemaRec.rule_meta : {}) as Record<string, unknown>
     ruleSkillPools.value = (meta.skill_pools && typeof meta.skill_pools === 'object' ? meta.skill_pools : {}) as Record<string, string[]>
     ruleSkillBaseLookup.value = (meta.skill_base_lookup && typeof meta.skill_base_lookup === 'object' ? meta.skill_base_lookup : {}) as Record<string, { base?: number; formula?: string }>
+    ruleOriginPath.value = (schemaRec.origin_path && typeof schemaRec.origin_path === 'object' ? schemaRec.origin_path : {}) as Record<string, unknown>
+    ruleClassStarterItems.value = (schemaRec.class_starter_items && typeof schemaRec.class_starter_items === 'object' ? schemaRec.class_starter_items : {}) as Record<string, { equipment?: Array<Record<string, unknown>>; inventory?: Array<Record<string, unknown>> }>
     if (ruleAttrs.value.length && Object.keys(formDraft.value.attributes).length === 0) {
       const suggested = suggestAttributesFromSchema(ruleAttrs.value, ruleAttrBudget.value)
       const map: Record<string, number> = {}
@@ -116,6 +122,8 @@ async function loadRuleSchema() {
     ruleClasses.value = []
     ruleSkillPools.value = {}
     ruleSkillBaseLookup.value = {}
+    ruleOriginPath.value = {}
+    ruleClassStarterItems.value = {}
   }
 }
 
@@ -135,6 +143,9 @@ function hydrateDraftFromSeat(seat: PartyDraft) {
     portrait: seat.portrait ? { ...seat.portrait } : null,
     attributes: attrs,
     skills,
+    ...(seat.equipment?.length ? { equipment: seat.equipment } : {}),
+    ...(seat.inventory?.length ? { inventory: seat.inventory } : {}),
+    ...(seat.origin ? { origin: seat.origin } : {}),
   }
 }
 
@@ -201,9 +212,18 @@ async function persistToLibraryIfRequested(patch: Partial<PartyDraft>) {
 
 async function applySheetChanges() {
   const baseCanonical = seatHasAuth.value && props.seat?.ruleset_character ? props.seat.ruleset_character : undefined
-  const rulesetCharacter = baseCanonical
+  let rulesetCharacter = baseCanonical
     ? (withRulesetBackstory(baseCanonical, formDraft.value.background) ?? baseCanonical)
     : undefined
+  // Origin trace + class-granted gear ride the ruleset_character blob for the
+  // engine AND the seat's own fields for the wizard's update path.
+  const originExtras: Record<string, unknown> = {}
+  if (formDraft.value.origin) originExtras.origin_path = formDraft.value.origin
+  if (formDraft.value.equipment?.length) originExtras.equipment = formDraft.value.equipment
+  if (formDraft.value.inventory?.length) originExtras.inventory = formDraft.value.inventory
+  if (Object.keys(originExtras).length) {
+    rulesetCharacter = { ...(rulesetCharacter ?? {}), ...originExtras }
+  }
   const patch: Partial<PartyDraft> = {
     character_name: formDraft.value.character_name.trim(),
     race: formDraft.value.race.trim(),
@@ -219,6 +239,9 @@ async function applySheetChanges() {
       value: s.value,
       ...(s.effect?.trim() ? { effect: s.effect.trim() } : {}),
     })),
+    ...(formDraft.value.equipment?.length ? { equipment: formDraft.value.equipment } : {}),
+    ...(formDraft.value.inventory?.length ? { inventory: formDraft.value.inventory } : {}),
+    ...(formDraft.value.origin ? { origin: formDraft.value.origin } : {}),
     ...(rulesetCharacter ? { ruleset_character: rulesetCharacter } : {}),
   }
   await persistToLibraryIfRequested(patch)
@@ -366,6 +389,8 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>, _optio
           :rule-classes="ruleClasses"
           :skill-pools="ruleSkillPools"
           :skill-base-lookup="ruleSkillBaseLookup"
+          :origin-path="ruleOriginPath"
+          :class-starter-items="ruleClassStarterItems"
         />
       </template>
     </div>
