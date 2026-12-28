@@ -14,6 +14,7 @@ import FieldAdjudications from './FieldAdjudications.vue'
 import FieldGmFacts from './FieldGmFacts.vue'
 import FieldGmOverride from './FieldGmOverride.vue'
 import FieldSpellText from './FieldSpellText.vue'
+import FieldWorldEffects from './FieldWorldEffects.vue'
 import {
   intentId,
   itemActivationPayload,
@@ -27,6 +28,7 @@ import {
 } from '../combat/combatSupport'
 import type { RulesetAdjudication, RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 import type { RulesetGmOverrideAction, RulesetSceneFacts } from './gmFieldContract'
+import type { RulesetWorldEffectView } from './worldEffectContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string
@@ -55,6 +57,7 @@ const actions = ref<RulesetCombatAction[]>([])
 const adjudications = ref<RulesetAdjudication[]>([])
 const sceneFacts = ref<RulesetSceneFacts | null>(null)
 const gmOverride = ref<RulesetGmOverrideAction | null>(null)
+const worldEffects = ref<RulesetWorldEffectView | null>(null)
 const version = ref(0)
 const mode = ref<FieldMode>('spell')
 const busy = ref(false)
@@ -120,6 +123,7 @@ async function load(): Promise<void> {
       : []
     sceneFacts.value = (gp.scene_facts as unknown as RulesetSceneFacts | undefined) || null
     gmOverride.value = (raw.find(row => row.type === 'gm_spell_override') as unknown as RulesetGmOverrideAction | undefined) || null
+    worldEffects.value = (gp.world_effects as unknown as RulesetWorldEffectView | undefined) || null
     if (!spellRows.value.some(s => s.spell_ref === spellRef.value)) {
       spellRef.value = spellRows.value[0]?.spell_ref || ''
     }
@@ -435,6 +439,13 @@ function submitCapability(): void {
       v-if="isGm"
       :scene-facts="sceneFacts"
       :actors="gmOverride?.actors || []"
+      :busy="busy"
+      @submit="submit"
+    />
+
+    <FieldWorldEffects
+      :world-effects="worldEffects"
+      :is-gm="isGm"
       :busy="busy"
       @submit="submit"
     />

@@ -223,6 +223,7 @@ def public_event_batch(
     events = projected.get("events")
     if isinstance(events, list):
         from ..field.adjudications import public_adjudication_event
+        from ..field.world_effects import public_world_effect_event
 
         public_events: list[Any] = []
         for event in events:
@@ -235,6 +236,9 @@ def public_event_batch(
             if visible is None:
                 continue
             event = visible
+            event = public_world_effect_event(event, viewer_is_gm=viewer_is_gm)
+            if event is None:
+                continue
             if event.get("type") == "dnd2024.decision.pending":
                 pending = public_pending_decision(
                     event, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,

@@ -22,4 +22,8 @@
   adjudication_not_pending: "That adjudication has already been answered; read the pending list"
   override_gm_only: "Only the game master can allow an undeclared spell"
   override_combat_active: "An undeclared spell can only be allowed while combat is inactive"
+  world_effect_gm_only: "Only the game master can record or clear world effects"
+  world_effect_missing: "That world effect does not exist; read gameplay.world_effects.effects"
+  world_effect_not_active: "That world effect has already ended; read the active list"
+  world_effect_invalid: "World effect fields are invalid; check gameplay.world_effects.options and the field limits"
   unknown_actor: "%{actor} is not a player in this game"

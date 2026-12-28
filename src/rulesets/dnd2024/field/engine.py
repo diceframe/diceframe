@@ -95,6 +95,15 @@ from .scope import (
     ScopeDecision,
     classify,
 )
+from .world_effects import (
+    CLEAR_INTENT_TYPE,
+    SET_INTENT_TYPE,
+    WORLD_EFFECT_INTENT_TYPES,
+    WorldEffectRefusal,
+    validate_world_effect_intent,
+    world_effect_clear_events,
+    world_effect_set_events,
+)
 
 #: Ritual casting adds ten minutes to the spell's casting time (SRD).
 RITUAL_SURCHARGE_SECONDS = 10 * 60
@@ -302,6 +311,20 @@ class Dnd2024FieldMixin:
             except AdjudicationRefusal as exc:
                 return {"ok": False, "code": exc.code, "error": exc.message}
             return {"ok": True}
+        if (
+            isinstance(intent, dict)
+            and str(intent.get("type") or "") in WORLD_EFFECT_INTENT_TYPES
+        ):
+            state = self.read_state(instance)
+            try:
+                validate_world_effect_intent(
+                    state, intent, self.bundle, self.spells,
+                    submitted_by=str(intent.get("submitted_by") or ""),
+                    gm_uid=str(getattr(instance, "gm_uid", "") or ""),
+                )
+            except WorldEffectRefusal as exc:
+                return {"ok": False, "code": exc.code, "error": exc.message}
+            return {"ok": True}
         if isinstance(intent, dict) and str(intent.get("type") or "") in SCENE_INTENT_TYPES:
             try:
                 validate_scene_intent(
@@ -391,6 +414,92 @@ class Dnd2024FieldMixin:
             "time_cost_seconds": None,
         }
 
+    def _resolve_world_effect_intent(
+        self, instance: Any, intent: dict[str, Any],
+    ) -> dict[str, Any]:
+        gm_uid = str(getattr(instance, "gm_uid", "") or "")
+        if not gm_uid or str(intent.get("submitted_by") or "") != gm_uid:
+            return {
+                "ok": False,
+                "code": "world_effect_gm_only",
+                "error": "only the GM can record or clear world effects",
+            }
+        intent_id = str(intent.get("intent_id") or "")
+        prior = next(
+            (
+                item for item in ruleset_runtime.event_ledger(instance)
+                if item.get("intent_id") == intent_id
+            ),
+            None,
+        )
+        if prior is not None:
+            expected = intent.get("expected_version")
+            if (
+                isinstance(expected, bool) or not isinstance(expected, int)
+                or str(prior.get("batch_id") or "") != stable_batch_id(intent, expected)
+            ):
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": t("rulesets.dnd2024.combat.engine.intent_id_conflict"),
+                }
+            return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
+        state = self.read_state(instance)
+        try:
+            action = validate_world_effect_intent(
+                state, intent, self.bundle, self.spells,
+                submitted_by=str(intent.get("submitted_by") or ""),
+                gm_uid=str(getattr(instance, "gm_uid", "") or ""),
+            )
+        except WorldEffectRefusal as exc:
+            return {"ok": False, "code": exc.code, "error": exc.message}
+        self.initialize_state(instance)
+        now_minute = int(self._logical_minutes(instance))
+        intent_type = str(intent.get("type") or "")
+        actor_id = ""
+        try:
+            if intent_type == SET_INTENT_TYPE:
+                part = action["part"]
+                spell = action["spell"]
+                from_catalog = part.get("duration_from") == "catalog"
+                events = world_effect_set_events(
+                    action, now_minute=now_minute,
+                    catalog_minutes=(
+                        minutes_for_narrative(spell) if from_catalog else None
+                    ),
+                    catalog_permanent=(
+                        narrative_is_permanent(spell) if from_catalog else False
+                    ),
+                )
+                actor_id = str(action.get("actor_id") or "")
+            elif intent_type == CLEAR_INTENT_TYPE:
+                events = world_effect_clear_events(action, now_minute=now_minute)
+            else:  # pragma: no cover - validation guards this
+                raise CombatIntentError("not a world effect intent")
+        except WorldEffectRefusal as exc:
+            return {"ok": False, "code": exc.code, "error": exc.message}
+        expected = int(intent["expected_version"])
+        batch = {
+            "batch_id": stable_batch_id(intent, expected),
+            "intent_id": intent_id,
+            "intent_type": intent_type,
+            "expected_version": expected,
+            "result_version": expected + 1,
+            "events": [{
+                "type": "intent.submitted", "intent_type": intent_type,
+                "actor_id": actor_id,
+                "submitted_by": str(intent.get("submitted_by") or ""),
+                "context": "field",
+            }, *events],
+            "source_ref": "srd-5.2.1:world-effect",
+        }
+        return {
+            "ok": True,
+            "event_batch": batch,
+            "pending_decision": None,
+            "time_cost_seconds": None,
+        }
+
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
@@ -399,6 +508,11 @@ class Dnd2024FieldMixin:
             and str(intent.get("type") or "") == RESOLVE_INTENT_TYPE
         ):
             return self._resolve_adjudication_intent(instance, intent)
+        if (
+            isinstance(intent, dict)
+            and str(intent.get("type") or "") in WORLD_EFFECT_INTENT_TYPES
+        ):
+            return self._resolve_world_effect_intent(instance, intent)
         if isinstance(intent, dict) and str(intent.get("type") or "") in SCENE_INTENT_TYPES:
             return self._resolve_field_intent(instance, intent, rng)
         state = self.read_state(instance)

@@ -397,10 +397,15 @@ def _reduce_concentration_ended(
         active = holder.get("concentration")
         if isinstance(active, dict) and active.get("adjudication_id"):
             from ..field.facts import end_adjudication_scene_facts
+            from ..field.world_effects import end_adjudication_world_effects
 
             adjudication_id = str(active["adjudication_id"])
             _end_adjudication_long_effects(character, adjudication_id)
             end_adjudication_scene_facts(snapshot, adjudication_id)
+            end_adjudication_world_effects(
+                snapshot, adjudication_id, reason="concentration_ended",
+                expired=str(event.get("reason") or "") in {"duration expired", "expired"},
+            )
         holder["concentration"] = None
     ctx.remove_concentration_conditions(snapshot, combat, owner)
     # 专注结束即回原形：形态的来源（`source_actor_id`）记在 active 上，所以

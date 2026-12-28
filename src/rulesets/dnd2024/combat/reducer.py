@@ -177,6 +177,11 @@ class CombatReducerMixin:
 
             if reduce_adjudication_event(snapshot, event):
                 return
+        elif event_type.startswith("dnd2024.world_effect."):
+            from ..field.world_effects import reduce_world_effect_event
+
+            if reduce_world_effect_event(snapshot, event):
+                return
         if event_type in _NOOP_EVENTS:
             return
         handler = EVENT_HANDLERS.get(event_type)

@@ -1327,7 +1327,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         prepared = deepcopy(intent)
         intent_type = str(prepared.get("type") or "")
         if intent_type in {
-            "encounter.ready", "encounter.unready", "encounter.dismiss",
+            "encounter.ready", "encounter.unready", "encounter.dismiss", "world_effect.set", "world_effect.clear",
             "combat.start", "combat.end", "combat.message", "decision.resolve",
         }:
             prepared.pop("actor_id", None)

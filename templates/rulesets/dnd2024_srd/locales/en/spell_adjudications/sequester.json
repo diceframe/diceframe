@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "sequester"
+  },
+  "fields": {
+    "hint": "The cast is paid and the sequestration is recorded for the GM with no expiry. GM: pick an object or willing creature; it is Invisible, cannot be targeted by Divination or detected remotely, and a creature is Unconscious and doesn't age or need food, water or air. Note the 1-mile end condition or damage clause; clear the record when it ends."
+  }
+}

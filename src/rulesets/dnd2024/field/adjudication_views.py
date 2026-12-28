@@ -15,6 +15,7 @@ from typing import Any
 from ..spells.adjudications import adjudication_entry
 from .adjudications import RESOLVE_INTENT_TYPE, viewer_actor_id
 from .facts import scene_facts_view
+from .world_effects import world_effects_view
 
 
 def _viewer_actor_id(viewer_id: str) -> str:
@@ -101,6 +102,9 @@ def attach_gameplay_views(
 
     view["scene_facts"] = scene_facts_view(state, viewer_is_gm=viewer_is_gm)
     view["adjudications"] = adjudications_view(
+        state, bundle, spells, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
+    )
+    view["world_effects"] = world_effects_view(
         state, bundle, spells, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
     )
 

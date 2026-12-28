@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "planar_ally",
+  "source_ref": "srd-5.2.1:p153:planar_ally",
+  "automation_level": "guided",
+  "spell": "planar_ally",
+  "hint": "The cast is paid and the summoned entity is recorded as a world effect with no expiry. GM: decide the sent entity and its payment (100 GP/minute, 1,000 GP/hour, 10,000 GP/day up to 10 days; adjust, halve or waive), whether it agrees, and when the task ends. Clear the record when the task or service is done.",
+  "targets": {
+    "kind": "other",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "world_effect",
+      "effect": "planar_ally",
+      "visibility": "public"
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -64,7 +64,11 @@ E1_IDS = frozenset({
     "mislead", "seeming", "magic_mouth", "illusory_script", "creation",
     "fabricate", "mirage_arcane", "hallucinatory_terrain",
 })
-ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS
+E2_IDS = frozenset({
+    "planar_ally", "planar_binding", "gate", "awaken", "imprisonment",
+    "sequester",
+})
+ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS | E2_IDS
 
 
 @pytest.fixture(scope="module")
