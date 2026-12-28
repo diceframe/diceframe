@@ -90,6 +90,10 @@ SAME_DOMAIN_SERVICE_PAIRS: frozenset[tuple[str, str]] = frozenset({
     ("src.webui.services.ruleset_scene", "src.webui.services.ruleset_travel"),
     ("src.webui.services.game_controls", "src.webui.services.check_decisions"),
     ("src.webui.services.game_preferences", "src.webui.services.check_decisions"),
+    # 单人叙事检定的玩家掷骰确认 helper 拆自 turns.py（避免单文件膨胀），同属回合服务域。
+    ("src.webui.services.turns", "src.webui.services.turns_player_roll"),
+    # 回合失败翻译与 SSE 通知 helper 拆自 turns.py（避免单文件膨胀），同属回合服务域。
+    ("src.webui.services.turns", "src.webui.services.turn_failures"),
 })
 
 #: Shrink-only baseline for cross-service dependencies outside same-domain clusters.

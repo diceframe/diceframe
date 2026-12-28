@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <div
-              class="w-[340px] h-[340px] sm:w-[400px] sm:h-[400px] flex items-center justify-center cursor-grab active:cursor-grabbing"
+              class="w-full max-w-[340px] h-[340px] sm:w-[400px] sm:max-w-[400px] sm:h-[400px] flex items-center justify-center cursor-grab active:cursor-grabbing"
               :style="{ perspective: '1200px', transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoomScale})` }"
               @pointerdown="onZoomDown"
               @pointermove="onZoomMove"

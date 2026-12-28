@@ -775,3 +775,150 @@ async def test_timeout_scheduling_failure_does_not_fail_the_pause() -> None:
     pending = await submit_action(dependencies, "game", "gm", "调查石门")
     assert pending["status"] == 200
     assert pending["payload"]["phase"] == "luck"
+
+
+@pytest.mark.asyncio
+async def test_only_current_gm_roll_can_unblock_a_waiting_round():
+    from src.engine.game_instance import GameInstance
+    from src.engine.modules import checks
+
+    instance = GameInstance(("web", "roll-test", "bot"))
+    instance.gm_uid = "gm"
+    instance.state = GameState.ACTIVE_JUDGMENT
+    checks.stage_player_roll(instance, [{"id": "check"}], runtime=False)
+    api = FakeApi(instance)
+    events = []
+
+    async def prepare(target, *, roll_token):
+        assert target is instance
+        assert roll_token == checks.player_roll(instance)["token"]
+        events.append("roll")
+        checks.mark_prepared(instance)
+
+    async def save(target):
+        assert checks.round_checks_prepared(target)
+        events.append("save")
+
+    async def narrate(target, **kwargs):
+        assert target is instance
+        events.append("narrate")
+        return "It opens.", None
+
+    deps = replace(api.dependencies, prepare_round_checks_ai=prepare, process_round=narrate, save_instance=save)
+    token = checks.player_roll(instance)["token"]
+    assert (await advance_round(deps, "game", "guest", roll_token=token))["status"] == 403
+    assert (await advance_round(deps, "game", "gm", roll_token="old"))["status"] == 409
+    assert (await advance_round(deps, "game", "gm", force=True))["payload"]["phase"] == "awaiting_player_roll"
+    assert not events
+    class Stream:
+        async def checks_changed(self):
+            events.append("notify")
+
+    result = await advance_round(deps, "game", "gm", roll_token=token, on_delta=Stream())
+    assert result["payload"]["phase"] == "done"
+    assert events == ["roll", "save", "notify", "narrate"]
+    # Consumed token cannot be replayed after persistence.
+    assert checks.player_roll(instance) is None
+    assert (await advance_round(deps, "game", "gm", roll_token=token))["status"] == 409
+
+
+@pytest.mark.asyncio
+async def test_player_roll_replay_does_not_reset_luck_timeout_and_economy_returns_200():
+    from src.engine.game_instance import GameInstance
+    from src.engine.modules import checks, economy_state
+
+    instance = GameInstance(("web", "roll-luck", "bot"))
+    instance.gm_uid = "gm"
+    instance.state = GameState.ACTIVE_JUDGMENT
+    checks.stage_player_roll(instance, [{"id": "check"}], runtime=False)
+    api = FakeApi(instance)
+    armed: list[object] = []
+
+    async def prepare_with_luck(target, *, roll_token):
+        checks.record(target, {"check_id": "c1", "luck_spend_available": True, "luck_decision": "pending"})
+        checks.mark_prepared(target)
+
+    async def save(_target):
+        return None
+
+    deps = replace(
+        api.dependencies,
+        prepare_round_checks_ai=prepare_with_luck,
+        save_instance=save,
+        schedule_decision_timeouts=armed.append,
+    )
+    token = checks.player_roll(instance)["token"]
+    first = await advance_round(deps, "game", "gm", roll_token=token)
+    assert first["status"] == 200
+    assert first["payload"]["phase"] == "luck"
+    assert len(armed) == 1
+    # Replaying the same token must fail with 409 and NOT re-arm luck timers.
+    replay = await advance_round(deps, "game", "gm", roll_token=token)
+    assert replay["status"] == 409
+    assert replay["payload"]["error_code"] == "player_roll_stale"
+    assert len(armed) == 1
+
+    # Blocking economy proposal right after settling player roll returns clean 200 phase="economy".
+    inst_eco = GameInstance(("web", "roll-eco", "bot"))
+    inst_eco.gm_uid = "gm"
+    inst_eco.state = GameState.ACTIVE_JUDGMENT
+    checks.stage_player_roll(inst_eco, [{"id": "check"}], runtime=False)
+    economy_state.state(inst_eco)["proposals"].append({
+        "id": "prop-1",
+        "run_id": inst_eco.run_id,
+        "status": "pending",
+        "kind": "payment",
+        "approval_policy": "gm",
+        "payer_uid": "gm",
+        "recipient_uid": "gm",
+        "rewards": [{"name": "Rope", "category": "gear"}],
+        "contributors": [],
+        "visibility": "public",
+    })
+    api_eco = FakeApi(inst_eco)
+
+    async def prepare_plain(target, *, roll_token):
+        checks.record(target, {"check_id": "c2", "verdict": "success"})
+        checks.mark_prepared(target)
+
+    deps_eco = replace(api_eco.dependencies, prepare_round_checks_ai=prepare_plain, save_instance=save)
+    eco_token = checks.player_roll(inst_eco)["token"]
+    eco_res = await advance_round(deps_eco, "game", "gm", roll_token=eco_token)
+    assert eco_res["status"] == 200
+    assert eco_res["payload"]["ok"] is True
+    assert eco_res["payload"]["phase"] == "economy"
+    assert eco_res["payload"]["advanced"] is False
+    assert len(eco_res["payload"]["economy_proposals"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_force_advance_escapes_unresolvable_pending_player_roll():
+    from src.engine.game_instance import GameInstance
+    from src.engine.modules import checks
+
+    instance = GameInstance(("web", "roll-escape", "bot"))
+    instance.gm_uid = "gm"
+    instance.state = GameState.ACTIVE_JUDGMENT
+    instance.action_queue = [{"user_id": "gm", "text": "open door"}]
+    checks.stage_player_roll(instance, [{"id": "check"}], runtime=True)
+    api = FakeApi(instance)
+    saved: list[bool] = []
+
+    async def save(_target):
+        saved.append(True)
+
+    # load_rule_for_game returns None -> runtime=True roll cannot be resolved.
+    deps = replace(api.dependencies, save_instance=save)
+    # Without force, still waits cleanly.
+    waiting = await advance_round(deps, "game", "gm", force=False)
+    assert waiting["payload"]["phase"] == "awaiting_player_roll"
+    assert instance.state == GameState.ACTIVE_JUDGMENT
+    # With force=True, rolls back to action phase and clears the deadlocked roll.
+    escaped = await advance_round(deps, "game", "gm", force=True)
+    assert escaped["status"] == 200
+    assert escaped["payload"]["ok"] is True
+    assert escaped["payload"]["phase"] == "action"
+    assert escaped["payload"]["rolled_back"] is True
+    assert instance.state == GameState.ACTIVE_ACTION
+    assert checks.player_roll(instance) is None
+    assert saved == [True]

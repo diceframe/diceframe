@@ -77,6 +77,13 @@ describe('settingsDirty', () => {
 
     expect(isGameSectionDirty({ ...saved }, saved)).toBe(false)
     expect(isGameSectionDirty({ ...saved, game_defaults: { ...saved.game_defaults, push_enabled: false } }, saved)).toBe(true)
+    expect(isGameSectionDirty({
+      ...saved,
+      game_defaults: {
+        ...saved.game_defaults,
+        gm_style_override: { tone: 'dark', verbosity: 'normal', pace: 'normal', custom_instructions: '' },
+      },
+    }, saved)).toBe(true)
 
     expect(isVoiceSectionDirty({ ...saved }, saved)).toBe(false)
     expect(isVoiceSectionDirty({ ...saved, tts_gm_voice: 'zh-CN-YunxiNeural' }, saved)).toBe(true)

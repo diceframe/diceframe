@@ -35,6 +35,7 @@ from src.rulesets.dnd2024.features.hit_trigger_contract import (
     hit_trigger_damage_dice,
     hit_trigger_declaration,
 )
+from .check_modes import apply_damage_roll_penalty
 from .action_adapter import (
     double_dice_counts,
     formula_node_from_dice_formula,
@@ -534,7 +535,7 @@ class CombatHitTriggersMixin:
         # 5. Spell extra damage in pick order; one total for what follows.
         for pick in spell_picks:
             extra_event, damage = self._hit_trigger_spell_damage(
-                target, pick, critical, actor, rng,
+                instance, combat, target, pick, critical, actor, rng,
             )
             events.append(extra_event)
             total += damage
@@ -803,7 +804,8 @@ class CombatHitTriggersMixin:
         )
 
     def _hit_trigger_spell_damage(
-        self, target: dict[str, Any], pick: Mapping[str, Any], critical: bool,
+        self, instance: Any, combat: dict[str, Any],
+        target: dict[str, Any], pick: Mapping[str, Any], critical: bool,
         actor: dict[str, Any], rng: Any,
     ) -> tuple[dict[str, Any], int]:
         ref = str(pick["spell_ref"])
@@ -830,6 +832,11 @@ class CombatHitTriggersMixin:
         if critical:
             node = double_dice_counts(node)
         damage, rolls = roll_damage_node(node, rng)
+        damage, damage_penalty = apply_damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, actor),
+            max(0, int(damage)), rng,
+        )
         damage_type = str(effect.get("damage_type") or "")
         damage, resistance = self._resist_damage(
             target, max(0, int(damage)), damage_type,
@@ -847,6 +854,8 @@ class CombatHitTriggersMixin:
             # 阵营判据要读它。
             "source_actor_id": str(actor["actor_id"]),
         }
+        if damage_penalty:
+            event["damage_roll_penalty"] = damage_penalty
         if resistance:
             event["resisted"] = True
             event["resistance"] = resistance

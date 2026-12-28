@@ -130,6 +130,25 @@ intents. It never turns a currency mention into an offer: per-item prices
 ("每瓶5金币") and thousands separators ("1,500") made such reads charge the
 wrong total.
 
+## Amendment (2026-12-27): immutable round-log barrier for historical swipes
+
+Rewriting a completed round (`generate_swipe`) previously lost same-round
+unpriced purchase barriers and superseded same-round `table_offer` proposals,
+allowing narrative `LOOT` during swipe to deliver unpaid items. To keep
+historical rewrites under the same anti-free-delivery guard without reviving
+`purchase_requests` or adding any mutable economy state machine:
+
+- Live `instance.round_unpriced_purchase_intents` remains in-memory round state
+  (not serialized on `GameInstance` or `economy_state`).
+- When a round commits (`finish_judgment_locked`), any non-empty unpriced
+  purchase barriers (`payer_uid`, `target`, optional `ambiguous_target`, never
+  carrying an amount) are recorded on the immutable `RoundLogEntry` alongside
+  `actions` and `check_results`.
+- `SwipeGenerator` replays both that entry's unpriced purchase barriers and the
+  target round's non-committed chargeable purchase proposals into
+  `filter_unconfirmed_purchase_grants`. Explicit `FREE_GRANT` continues to
+  bypass only unpriced barriers and never a real purchase offer.
+
 ## Compatibility
 
 This is an intentional breaking change for the single-user preview build.

@@ -47,7 +47,7 @@ const chat = useAgentChat({
   scrollBottom,
 })
 const {
-  threads, activeThreadId, draft, sending, statusText, authorization, taskState, pendingApproval,
+  threads, activeThreadId, draft, sending, statusText, authorization, taskState, taskPlan, queuedSteerCount, pendingApproval,
   activeDraftId, activeDraftReview, authBusy, actionBusy, messages, agentContext, approvalInvalid,
   createThread, deleteThread, restoreServerSession, sendPrompt, retryLastTurn, continueBudgetedTask,
   stopGeneration, handleAuthorize, handleApproval, invalidateApprovalForDraft, handleDraftReview,
@@ -90,6 +90,7 @@ function toggleWorkspaceButton() {
 }
 
 function followNavigation(nav: SafeAgentNavigation) {
+  if (geo.compact.value) open.value = false
   void router.push(toRouterLocation(nav))
 }
 
@@ -125,7 +126,7 @@ watch(open, (v) => {
     <button
       type="button"
       data-guide-target="df-agent-launcher"
-      class="fixed z-[var(--z-overlay)] h-14 w-14 bg-transparent border-0 p-0 grid place-items-center transition-transform hover:scale-105 cursor-grab active:cursor-grabbing touch-none select-none"
+      class="fixed z-[var(--z-overlay)] h-11 w-11 sm:h-14 sm:w-14 bg-transparent border-0 p-0 grid place-items-center transition-transform hover:scale-105 cursor-grab active:cursor-grabbing touch-none select-none"
       :class="geo.launcherDragging.value ? 'scale-105' : ''"
       :style="geo.launcherStyle.value"
       :title="t('aiAssistantTitle')"
@@ -137,13 +138,13 @@ watch(open, (v) => {
       @pointercancel="geo.onLauncherCancel"
       @click="onLauncherClick"
     >
-      <AssistantOrbAvatar :mood="orbMood" :size="54" :has-badge="Boolean(pendingApproval)" hands />
+      <AssistantOrbAvatar :mood="orbMood" :size="geo.compact.value ? 42 : 54" :has-badge="Boolean(pendingApproval)" hands />
     </button>
 
     <section
       v-show="open"
       class="df-liquid-glass fixed z-[var(--z-modal)] flex flex-col overflow-hidden"
-      :class="geo.compact.value ? 'inset-2 rounded-2xl' : 'rounded-2xl'"
+      :class="geo.compact.value ? 'inset-0 h-dvh rounded-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]' : 'rounded-2xl'"
       :style="geo.windowStyle.value"
     >
       <template v-if="!geo.compact.value">
@@ -180,7 +181,7 @@ watch(open, (v) => {
         <div class="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            class="h-7 px-2 rounded-lg text-[11px] inline-flex items-center gap-1 cursor-pointer"
+            class="h-9 sm:h-7 px-2.5 sm:px-2 rounded-lg text-[11px] inline-flex items-center gap-1 cursor-pointer"
             :class="showSessions ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)]'"
             :title="t('agentSessions')"
             @click="showSessions = !showSessions"
@@ -190,7 +191,7 @@ watch(open, (v) => {
           </button>
           <button
             type="button"
-            class="h-7 w-7 rounded-lg grid place-items-center cursor-pointer"
+            class="h-9 w-9 sm:h-7 sm:w-7 rounded-lg grid place-items-center cursor-pointer"
             :class="(geo.wide.value ? showWorkspace : narrowPane !== 'chat') ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)]'"
             :title="t('agentWorkspaceTitle')"
             @click="toggleWorkspaceButton"
@@ -208,6 +209,7 @@ watch(open, (v) => {
             <Maximize2 v-else class="h-3.5 w-3.5" />
           </button>
           <button
+            v-if="!geo.compact.value"
             type="button"
             class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
             :title="t('agentResetWindow')"
@@ -217,7 +219,7 @@ watch(open, (v) => {
           </button>
           <button
             type="button"
-            class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            class="h-9 w-9 sm:h-7 sm:w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             :aria-label="t('close')"
             @click="open = false"
           >
@@ -230,7 +232,7 @@ watch(open, (v) => {
       <nav v-if="!geo.wide.value" class="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 grid grid-cols-3 gap-1 text-[11px] shrink-0">
         <button
           type="button"
-          class="h-7 rounded-lg font-semibold cursor-pointer"
+          class="h-9 sm:h-7 rounded-lg font-semibold cursor-pointer"
           :class="narrowPane === 'chat' ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)]'"
           @click="narrowPane = 'chat'"
         >
@@ -238,7 +240,7 @@ watch(open, (v) => {
         </button>
         <button
           type="button"
-          class="h-7 rounded-lg font-semibold cursor-pointer inline-flex items-center justify-center gap-1"
+          class="h-9 sm:h-7 rounded-lg font-semibold cursor-pointer inline-flex items-center justify-center gap-1"
           :class="narrowPane === 'task' ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)]'"
           @click="narrowPane = 'task'"
         >
@@ -247,7 +249,7 @@ watch(open, (v) => {
         </button>
         <button
           type="button"
-          class="h-7 rounded-lg font-semibold cursor-pointer"
+          class="h-9 sm:h-7 rounded-lg font-semibold cursor-pointer"
           :class="narrowPane === 'capabilities' ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)]'"
           @click="narrowPane = 'capabilities'"
         >
@@ -270,7 +272,7 @@ watch(open, (v) => {
           @click="activeThreadId = th.id"
         >
           <span class="max-w-[120px] truncate">{{ th.title }}</span>
-          <button type="button" class="h-5 w-5 rounded grid place-items-center hover:text-[var(--danger)] cursor-pointer" @click.stop="deleteThread(th.id)" :aria-label="t('agentDeleteSession')">
+          <button type="button" class="h-7 w-7 sm:h-5 sm:w-5 rounded grid place-items-center hover:text-[var(--danger)] cursor-pointer" @click.stop="deleteThread(th.id)" :aria-label="t('agentDeleteSession')">
             <Trash2 class="h-3 w-3" />
           </button>
         </div>
@@ -286,6 +288,7 @@ watch(open, (v) => {
           :sending="sending"
           :speaking-id="speakingId"
           :task-state="taskState"
+          :queued-steer-count="queuedSteerCount"
           :action-busy="actionBusy"
           :voice="voiceState"
           @retry="retryLastTurn"
@@ -306,6 +309,7 @@ watch(open, (v) => {
           :narrow-pane="narrowPane"
           :authorization="authorization"
           :task-state="taskState"
+          :task-plan="taskPlan"
           :agent-context="agentContext"
           :auth-busy="authBusy"
           :action-busy="actionBusy"

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { RefreshCw, Upload, Volume2 } from 'lucide-vue-next'
+import { Upload, Volume2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import CustomMirrorDisclosure from './CustomMirrorDisclosure.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAudioPreview } from '@/composables/useAudioPreview'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
@@ -161,6 +162,7 @@ async function testTts() {
 }
 
 onMounted(() => { void refresh() })
+usePageRefresh(refresh)
 watch(() => installTasks.completionTick, () => { if (!installTasks.hasRunning(['kokoro-runtime', 'kokoro-model'])) void refresh() })
 </script>
 
@@ -194,30 +196,24 @@ watch(() => installTasks.completionTick, () => { if (!installTasks.hasRunning(['
         </p>
         <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('ttsLocalKokoroHint') }}</p>
       </div>
-      <DfButton size="xs" variant="ghost" :loading="busy === 'load'" :title="t('refresh')" :aria-label="t('refresh')" @click="refresh">
-        <RefreshCw class="h-3.5 w-3.5" />
-      </DfButton>
     </div>
 
     <CustomMirrorDisclosure v-model="settingsStore.config.kokoro_custom_mirror_url" />
 
     <div v-if="modelInfo && !modelInfo.runtime_available" class="rounded-lg border border-[var(--warning)]/35 bg-[var(--warning-soft)]/50 p-3 space-y-2 text-xs">
       <p class="text-[var(--text-secondary)]">
-        {{ modelInfo.runtime_error || (modelInfo.runtime_installable === false ? modelInfo.runtime_detail : t('ttsLocalRuntimeHint')) }}
+        {{ modelInfo.runtime_error || modelInfo.runtime_detail || t('ttsLocalRuntimeHint') }}
       </p>
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-if="modelInfo.runtime_installable !== false" class="flex flex-wrap items-center gap-2">
         <DfButton
           size="xs"
           variant="primary"
           :loading="runtimeInstalling"
-          :disabled="anyBusy || modelInfo.runtime_installable === false"
+          :disabled="anyBusy"
           @click="runOp('runtime')"
         >
           {{ t('ttsLocalRuntimeInstall') }}
         </DfButton>
-        <code v-if="modelInfo.runtime_install_hint" class="text-[11px] font-mono text-[var(--text-muted)]">
-          {{ modelInfo.runtime_install_hint }}
-        </code>
       </div>
     </div>
 

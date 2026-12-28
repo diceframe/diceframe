@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.bots.bridge_core.errors import DiceFrameHTTPError
 from src.bots.bridge_core.language import bridge_is_english, bridge_text
+from src.bots.bridge_core.presenters import (
+    format_manual_roll_resolution,
+    format_quick_roll_result,
+    format_table_speech_line,
+)
+from src.bots.bridge_core.roll_selection import RollSelectionRegistry, actionable_visible_rolls
+from src.localization.messages import t
 
 
 class QQGameCommandsMixin:
@@ -331,7 +339,7 @@ class QQGameCommandsMixin:
             gm_response,
             state_changes,
             roll=result.get("roll"),
-            pending_payments=result.get("pending_payments"),
+            pending_payments=result.get("economy_proposals") if isinstance(result.get("economy_proposals"), list) else result.get("pending_payments"),
             quick_actions=quick_actions,
         )
 
@@ -439,20 +447,411 @@ class QQGameCommandsMixin:
         payments = await self._pending_payments(game_key, actor)
         if not payments:
             return "You have no pending payment requests." if english else "当前没有待你确认的支付请求。"
-        index = self._payment_index(text)
-        if index < 1 or index > len(payments):
-            return f"There is no pending payment #{index}; send “pay” to view the list." if english else f"没有第 {index} 笔待支付；发送“支付”查看列表。"
-        payment = payments[index - 1]
+        reference = self._payment_index(text)
+        payment = next(
+            (item for item in payments if int(item.get("sequence", 0) or 0) == reference),
+            None,
+        )
+        if payment is None and 1 <= reference <= len(payments):
+            payment = payments[reference - 1]
+        if payment is None:
+            return f"There is no pending payment #{reference}; send “pay” to view the list." if english else f"没有编号 #{reference} 的待支付；发送“支付”查看列表。"
         result = await self.api.resolve_payment(game_key, actor, str(payment.get("id") or ""), accepted)
         if result.get("ok") is False:
             return str(result.get("error") or ("Payment failed" if english else "支付处理失败"))
         amount = int(payment.get("amount", 0) or 0)
-        return f"Payment of {amount} gold {'confirmed' if accepted else 'rejected'}." if english else f"已{'确认' if accepted else '拒绝'}支付 {amount} 金币。"
+        is_reward = str(payment.get("kind") or "") == "reward"
+        if english:
+            return f"{'Reward' if is_reward else 'Payment'} of {amount} gold {'confirmed' if accepted else 'rejected'}."
+        return f"已{'确认' if accepted else '拒绝'}{'奖励' if is_reward else '支付'} {amount} 金币。"
 
     async def _pending_payments(self, game_key: str, actor: str) -> list[dict[str, Any]]:
         detail = await self.api.game_detail(game_key, actor)
-        payments = detail.get("pending_payments") if isinstance(detail.get("pending_payments"), list) else []
+        canonical = detail.get("economy_proposals")
+        if isinstance(canonical, list):
+            payments = canonical
+        else:
+            legacy = detail.get("pending_payments")
+            payments = legacy if isinstance(legacy, list) else []
+        gm_uid = str(detail.get("gm_uid") or "")
         return [
             item for item in payments
-            if isinstance(item, dict) and str(item.get("uid") or "") == actor and item.get("status") == "pending"
+            if isinstance(item, dict)
+            and str(item.get("status", "pending")) == "pending"
+            and (
+                (gm_uid and actor == gm_uid)
+                or str(item.get("payer_uid") or item.get("uid") or "") == actor
+                or str(item.get("recipient_uid") or "") == actor
+            )
         ]
+
+    async def _set_hosting_group(
+        self,
+        group_id: str,
+        platform_user_id: str,
+        group: dict[str, Any],
+        text: str,
+        *,
+        host: bool,
+    ) -> None:
+        language = self._group_language(group)
+        query = self._hosting_target_query(text)
+        if not query:
+            await self._send_group_text(
+                group_id,
+                bridge_text(language, "请在指令后写上角色名，例如「@我 托管 阿岚」。", "Add the character name, for example “@me host Erin”."),
+            )
+            return
+        if not self._can_advance(platform_user_id, group):
+            await self._send_group_text(group_id, t("bots.bridge_core.service.gm_only", language))
+            return
+        group = await self._refresh_group_roster(group_id, group)
+        matches = self._match_roster_character(group.get("roster", []), query)
+        if len(matches) != 1:
+            await self._send_group_text(
+                group_id,
+                bridge_text(
+                    language,
+                    "没有唯一匹配到「{query}」的角色。可用：{names}",
+                    "No single character matched “{query}”. Available: {names}",
+                    query=query,
+                    names=self._roster_names(group, language),
+                ),
+            )
+            return
+        target_uid = str(matches[0].get("user_id") or "")
+        game_key = str(group.get("game_key") or "")
+        gm_uid = str(group.get("gm_uid") or "")
+        try:
+            result = await self.api.set_player_control(
+                game_key, gm_uid, target_uid, mode="ai" if host else "human",
+            )
+        except DiceFrameHTTPError as exc:
+            if getattr(exc, "status", 0) == 409:
+                await self._send_group_text(group_id, t("bots.bridge_core.service.hosting_busy", language))
+                return
+            raise
+        name = str(result.get("character_name") or matches[0].get("character_name") or target_uid)
+        await self._send_group_text(
+            group_id,
+            bridge_text(
+                language,
+                "{name} 现在{state}。",
+                "{name} is now {state}.",
+                name=name,
+                state=(
+                    ("hosted by the AI" if host else "played by its player again")
+                    if bridge_is_english(language)
+                    else ("由 AI 托管" if host else "已交回真人")
+                ),
+            ),
+        )
+
+    def _roll_selection_registry(self) -> RollSelectionRegistry:
+        registry = getattr(self, "_roll_selections", None)
+        if not isinstance(registry, RollSelectionRegistry):
+            registry = RollSelectionRegistry()
+            self._roll_selections = registry
+        return registry
+
+    def _private_viewer_is_gm(self, platform_user_id: str, game_key: str, actor: str) -> bool:
+        if not actor:
+            return False
+        for group_id, binding in self.store.bindings_for_platform(platform_user_id):
+            if str(binding.get("game_key") or "") != game_key:
+                continue
+            group = self.store.group(group_id) or {}
+            if str(group.get("gm_uid") or "") == actor:
+                return True
+        return False
+
+    async def _bare_roll_group(self, group_id: str, game_key: str, actor: str) -> None:
+        group = self.store.group(group_id) or {}
+        language = self._group_language(group)
+        if callable(getattr(self.api, "roll_requests", None)):
+            listing = await self.api.roll_requests(game_key, actor)
+            if actionable_visible_rolls(listing, actor, is_private_channel=False):
+                await self._resolve_roll_request_group(group_id, game_key, actor, 0, prefetched=listing)
+                return
+        english = bridge_is_english(language)
+        notice = bridge_text(
+            language,
+            "不需要手动确认掷骰：请直接描述行动。全员提交后，或 GM 手动推进时，系统会判断检定并只掷一次。",
+            "Manual roll confirmation is not required. Describe your action; after every active player submits, or when the GM advances, the server adjudicates and rolls once.",
+        )
+        hint = t(
+            "bots.bridge_core.service.quick_roll_hint",
+            language,
+            example="@me .r 1d20" if english else "@我 .r 1d20",
+            checks_cmd="@me checks" if english else "@我 待掷骰",
+        )
+        await self._send_group_text(group_id, f"{notice}\n{hint}")
+
+    async def _bare_roll_private(self, platform_user_id: str, game_key: str, actor: str) -> None:
+        language = self._private_language(platform_user_id)
+        if callable(getattr(self.api, "roll_requests", None)):
+            listing = await self.api.roll_requests(game_key, actor)
+            if actionable_visible_rolls(
+                listing,
+                actor,
+                is_private_channel=True,
+                viewer_is_gm=self._private_viewer_is_gm(platform_user_id, game_key, actor),
+            ):
+                await self._resolve_roll_request_private(platform_user_id, game_key, actor, 0, prefetched=listing)
+                return
+        english = bridge_is_english(language)
+        notice = bridge_text(
+            language,
+            "不需要手动确认掷骰。请在群里直接描述行动；全员提交后，或 GM 手动推进时，系统会判断检定并只掷一次。",
+            "Manual roll confirmation is not required. Describe the action in the group; after every active player submits, or when the GM advances, the server adjudicates and rolls once.",
+        )
+        hint = t(
+            "bots.bridge_core.service.quick_roll_hint",
+            language,
+            example=".r 1d20",
+            checks_cmd="checks" if english else "待掷骰",
+        )
+        await self._send_private_text(platform_user_id, f"{notice}\n{hint}")
+
+    async def _quick_roll_group(self, group_id: str, game_key: str, actor: str, formula: str, label: str) -> None:
+        group = self.store.group(group_id) or {}
+        language = self._group_language(group)
+        quick_fn = getattr(self.api, "quick_roll", None)
+        if not callable(quick_fn):
+            await self._send_group_text(group_id, t("bots.bridge_core.service.quick_roll_unsupported", language))
+            return
+        try:
+            payload = await quick_fn(game_key, actor, formula, label=label)
+        except DiceFrameHTTPError as exc:
+            if exc.status == 400:
+                example = "@me .r 1d20+2" if bridge_is_english(language) else "@我 .r 1d20+2"
+                await self._send_group_text(
+                    group_id,
+                    t("bots.bridge_core.service.quick_roll_invalid", language, formula=formula, example=example),
+                )
+                return
+            raise
+        actor_name = self._roster_name_by_uid(group, actor)
+        await self._send_group_text(group_id, format_quick_roll_result(payload, language, actor_name=actor_name))
+
+    async def _quick_roll_private(self, platform_user_id: str, game_key: str, actor: str, formula: str, label: str) -> None:
+        language = self._private_language(platform_user_id)
+        quick_fn = getattr(self.api, "quick_roll", None)
+        if not callable(quick_fn):
+            await self._send_private_text(platform_user_id, t("bots.bridge_core.service.quick_roll_unsupported", language))
+            return
+        try:
+            payload = await quick_fn(game_key, actor, formula, label=label, visibility="private")
+        except DiceFrameHTTPError as exc:
+            if exc.status == 400:
+                await self._send_private_text(
+                    platform_user_id,
+                    t("bots.bridge_core.service.quick_roll_invalid", language, formula=formula, example=".r 1d20+2"),
+                )
+                return
+            raise
+        await self._send_private_text(platform_user_id, format_quick_roll_result(payload, language))
+
+    async def _send_roll_requests_group(self, group_id: str, game_key: str, actor: str) -> None:
+        language = self._group_language(self.store.group(group_id))
+        list_fn = getattr(self.api, "roll_requests", None)
+        if not callable(list_fn):
+            await self._send_group_text(group_id, t("bots.bridge_core.service.roll_resolve_unsupported", language))
+            return
+        listing = await list_fn(game_key, actor)
+        english = bridge_is_english(language)
+        text = self._roll_selection_registry().format_list(
+            scope_key=f"group:{group_id}",
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            is_private_channel=False,
+            language=language,
+            rollcheck_cmd="@me rollcheck" if english else "@我 投检定",
+        )
+        await self._send_group_text(group_id, text)
+
+    async def _send_roll_requests_private(self, platform_user_id: str, game_key: str, actor: str) -> None:
+        language = self._private_language(platform_user_id)
+        list_fn = getattr(self.api, "roll_requests", None)
+        if not callable(list_fn):
+            await self._send_private_text(platform_user_id, t("bots.bridge_core.service.roll_resolve_unsupported", language))
+            return
+        listing = await list_fn(game_key, actor)
+        english = bridge_is_english(language)
+        text = self._roll_selection_registry().format_list(
+            scope_key=f"private:{platform_user_id}",
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            is_private_channel=True,
+            viewer_is_gm=self._private_viewer_is_gm(platform_user_id, game_key, actor),
+            language=language,
+            rollcheck_cmd="rollcheck" if english else "投检定",
+        )
+        await self._send_private_text(platform_user_id, text)
+
+    async def _resolve_roll_request_group(
+        self,
+        group_id: str,
+        game_key: str,
+        actor: str,
+        index: int,
+        *,
+        prefetched: dict[str, Any] | None = None,
+    ) -> None:
+        group = self.store.group(group_id) or {}
+        language = self._group_language(group)
+        english = bridge_is_english(language)
+        message = await self._resolve_roll_request_text(
+            game_key,
+            actor,
+            index,
+            scope_key=f"group:{group_id}",
+            is_private_channel=False,
+            viewer_is_gm=False,
+            language=language,
+            actor_name=self._roster_name_by_uid(group, actor),
+            list_cmd="@me checks" if english else "@我 待掷骰",
+            rollcheck_cmd="@me rollcheck" if english else "@我 投检定",
+            prefetched=prefetched,
+        )
+        await self._send_group_text(group_id, message)
+
+    async def _resolve_roll_request_private(
+        self,
+        platform_user_id: str,
+        game_key: str,
+        actor: str,
+        index: int,
+        *,
+        prefetched: dict[str, Any] | None = None,
+    ) -> None:
+        language = self._private_language(platform_user_id)
+        english = bridge_is_english(language)
+        message = await self._resolve_roll_request_text(
+            game_key,
+            actor,
+            index,
+            scope_key=f"private:{platform_user_id}",
+            is_private_channel=True,
+            viewer_is_gm=self._private_viewer_is_gm(platform_user_id, game_key, actor),
+            language=language,
+            actor_name="",
+            list_cmd="checks" if english else "待掷骰",
+            rollcheck_cmd="rollcheck" if english else "投检定",
+            prefetched=prefetched,
+        )
+        await self._send_private_text(platform_user_id, message)
+
+    async def _resolve_roll_request_text(
+        self,
+        game_key: str,
+        actor: str,
+        index: int,
+        *,
+        scope_key: str,
+        is_private_channel: bool,
+        viewer_is_gm: bool,
+        language: str,
+        actor_name: str,
+        list_cmd: str,
+        rollcheck_cmd: str,
+        prefetched: dict[str, Any] | None = None,
+    ) -> str:
+        list_fn = getattr(self.api, "roll_requests", None)
+        resolve_fn = getattr(self.api, "resolve_roll_request", None)
+        if not callable(list_fn) or not callable(resolve_fn):
+            return t("bots.bridge_core.service.roll_resolve_unsupported", language)
+        listing = prefetched if isinstance(prefetched, dict) else await list_fn(game_key, actor)
+        outcome = self._roll_selection_registry().select_for_resolve(
+            scope_key=scope_key,
+            game_key=game_key,
+            actor_uid=actor,
+            listing=listing,
+            index=index,
+            is_private_channel=is_private_channel,
+            viewer_is_gm=viewer_is_gm,
+            language=language,
+            list_cmd=list_cmd,
+            rollcheck_cmd=rollcheck_cmd,
+        )
+        if outcome.request is None:
+            return outcome.error_message
+        target_req = outcome.request
+        run_id = str(target_req.get("run_id") or listing.get("run_id") or "")
+        resolved = await resolve_fn(
+            game_key,
+            actor,
+            str(target_req.get("id") or ""),
+            run_id=run_id,
+            target_uid=actor,
+        )
+        req_out = resolved.get("request") if isinstance(resolved.get("request"), dict) else target_req
+        result_out = resolved.get("result") if isinstance(resolved.get("result"), dict) else {}
+        return format_manual_roll_resolution(req_out, result_out, language, actor_name=actor_name)
+
+    async def _say_group(self, group_id: str, game_key: str, actor: str, spoken_text: str, *, mode: str) -> None:
+        group = self.store.group(group_id) or {}
+        language = self._group_language(group)
+        english = bridge_is_english(language)
+        if not spoken_text:
+            if mode == "out_of_character":
+                await self._send_group_text(
+                    group_id,
+                    t("bots.bridge_core.service.speech_empty_ooc", language, example="@me ooc ..." if english else "@我 场外 等我两分钟"),
+                )
+            else:
+                await self._send_group_text(
+                    group_id,
+                    t("bots.bridge_core.service.speech_empty_ic", language, example="@me say ..." if english else "@我 说 大家小心"),
+                )
+            return
+        say_fn = getattr(self.api, "say", None)
+        if not callable(say_fn):
+            await self._send_group_text(group_id, t("bots.bridge_core.service.speech_unsupported", language))
+            return
+        result = await say_fn(game_key, actor, spoken_text, mode=mode, audience="table")
+        utterance = result.get("utterance") if isinstance(result.get("utterance"), dict) else {
+            "actor_name": self._roster_name_by_uid(group, actor),
+            "text": spoken_text,
+            "mode": mode,
+        }
+        utterance_id = str(utterance.get("id") or "")
+        if utterance_id:
+            seen_map = getattr(self, "_web_sync_seen_speech_ids", None)
+            if isinstance(seen_map, dict):
+                seen_map.setdefault(self._web_sync_key(group_id, game_key), set()).add(utterance_id)
+        await self._send_group_text(group_id, format_table_speech_line(utterance, language))
+
+    async def _gm_command_group(
+        self,
+        group_id: str,
+        platform_user_id: str,
+        group: dict[str, Any],
+        directive: str,
+    ) -> None:
+        language = self._group_language(group)
+        if not self._can_advance(platform_user_id, group):
+            await self._send_group_text(group_id, t("bots.bridge_core.service.gm_only", language))
+            return
+        if not directive:
+            example = "@me gm give 5 hp to Erin" if bridge_is_english(language) else "@我 gm 给阿岚加HP5"
+            await self._send_group_text(group_id, t("bots.bridge_core.service.gm_command_empty", language, example=example))
+            return
+        game_key = str(group.get("game_key") or "")
+        gm_uid = str(group.get("gm_uid") or "")
+        result = await self.api.gm_command(game_key, gm_uid, directive)
+        msg = str(result.get("message") or "").strip() or t("bots.bridge_core.service.gm_command_default_ok", language)
+        await self._send_group_text(group_id, t("bots.bridge_core.service.gm_command_done", language, message=msg))
+
+    async def _rollback_group(self, group_id: str, platform_user_id: str, group: dict[str, Any]) -> None:
+        language = self._group_language(group)
+        if not self._can_advance(platform_user_id, group):
+            await self._send_group_text(group_id, t("bots.bridge_core.service.gm_only", language))
+            return
+        game_key = str(group.get("game_key") or "")
+        gm_uid = str(group.get("gm_uid") or "")
+        result = await self.api.rollback_round(game_key, gm_uid)
+        msg = str(result.get("message") or "").strip() or t("bots.bridge_core.service.rollback_default_ok", language)
+        await self._send_group_text(group_id, t("bots.bridge_core.service.rollback_done", language, message=msg))

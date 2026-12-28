@@ -8,6 +8,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { normalizeLoreType } from '@/lib/ruleDisplay'
 import { useGamesStore } from '@/stores/useGamesStore'
 import { useToastStore } from '@/stores/useToastStore'
+import { extractSpoilerDraftFields, mergeSpoilerIntoExtensions } from '@/pages/lorebook/loreSpoilerHelpers'
 import { isDraftDirty, isWorldReadOnly, serializeDraft } from '@/pages/lorebook/lorebookHelpers'
 import { useLorebookActions } from '@/pages/lorebook/useLorebookActions'
 import { useUnsavedGuard } from './useUnsavedGuard'
@@ -303,6 +304,7 @@ export function useLorebookWorkspace() {
       case_sensitive: Boolean(rec.case_sensitive),
       unreliable: Boolean(rec.unreliable),
       prompt_slot: String(rec.prompt_slot || 'default'),
+      ...extractSpoilerDraftFields(rec),
     }
     editing.value = draft
     editingBookId.value = selectedBookId.value
@@ -341,6 +343,7 @@ export function useLorebookWorkspace() {
         connected_to: splitCsv(editing.value.connected_to),
         visibility: vis,
         visible_to: resolvedVisibleTo,
+        extensions_json: mergeSpoilerIntoExtensions(editing.value),
       }
       if (editing.value.id) {
         await lorebookApi.updateEntry(targetBookId, String(editing.value.id), payload as Partial<LoreEntry>)

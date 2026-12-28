@@ -28,12 +28,14 @@ const directorText = ref('')
 const directorArmed = ref(false)
 const directorBusy = ref(false)
 const DIRECTOR_PRESETS = computed(() => [
-  { id: 'escalate', label: t('directorPresetEscalate') },
-  { id: 'investigate', label: t('directorPresetInvestigate') },
-  { id: 'social', label: t('directorPresetSocial') },
-  { id: 'breather', label: t('directorPresetBreather') },
-  { id: 'twist', label: t('directorPresetTwist') },
+  { id: 'combat', label: t('chronicleDirectorPresetCombat') },
+  { id: 'clue', label: t('chronicleDirectorPresetClue') },
+  { id: 'social', label: t('chronicleDirectorPresetSocial') },
+  { id: 'respite', label: t('chronicleDirectorPresetRespite') },
+  { id: 'twist', label: t('chronicleDirectorPresetTwist') },
+  { id: 'windfall', label: t('chronicleDirectorPresetWindfall') },
 ])
+const canSubmit = computed(() => Boolean(directorPreset.value || directorText.value.trim()))
 
 async function loadDirector() {
   if (!props.gameKey) return
@@ -46,7 +48,7 @@ async function loadDirector() {
 }
 
 async function armDirector() {
-  if (!props.gameKey) return
+  if (!props.gameKey || !canSubmit.value) return
   directorBusy.value = true
   try {
     await gamesApi.directorSet(props.gameKey, { preset: directorPreset.value, text: directorText.value.trim() })
@@ -112,7 +114,7 @@ watch(() => props.open, (v) => { if (v) void loadDirector() })
     </div>
     <template #footer>
       <DfButton variant="ghost" @click="emit('close')">{{ t('cancel') }}</DfButton>
-      <DfButton variant="primary" :loading="directorBusy" @click="armDirector">
+      <DfButton variant="primary" :loading="directorBusy" :disabled="!canSubmit" @click="armDirector">
         <Check class="h-3.5 w-3.5" />
         <span>{{ t('confirm') }}</span>
       </DfButton>

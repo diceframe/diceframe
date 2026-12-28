@@ -20,7 +20,7 @@ defineProps<{
 
 const emit = defineEmits<{
   navigate: [view: StudioViewKind, path?: string]
-  'ask-ai': [prompt: string]
+  'ask-ai': [prompt: string, operation: 'fill_manifest' | 'edit' | 'validate_fix']
   'quick-add': [kind: AddableModuleKind]
   'open-add-modal': []
   validate: []
@@ -53,6 +53,10 @@ function handleCheckJump(item: ReadinessCheckItem) {
   }
   if (item.id === 'playtested') {
     emit('playtest')
+    return
+  }
+  if (item.targetView === 'overview' && !item.targetPath) {
+    emit('open-add-modal')
     return
   }
   emit('navigate', item.targetView, item.targetPath)
@@ -185,7 +189,7 @@ const quickCards: Array<{ kind: AddableModuleKind; icon: unknown; titleKey: stri
                 v-if="!item.done && item.aiPromptKey"
                 size="xs"
                 variant="accent-soft"
-                @click="emit('ask-ai', t(item.aiPromptKey))"
+                @click="emit('ask-ai', t(item.aiPromptKey), item.id === 'meta' ? 'fill_manifest' : item.id === 'validated' ? 'validate_fix' : 'edit')"
               >
                 <Sparkles class="h-3 w-3" />
                 <span>{{ t('creatorAskAiFill') }}</span>

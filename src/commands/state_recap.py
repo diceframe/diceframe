@@ -6,27 +6,50 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from src.engine import check_verdict
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text, normalize_language
+from src.engine.state_mutation_legality import applied_player_mutation_uids, parse_item_qty
 
 
 def item_counts(items: list[dict]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for item in items or []:
+        if not isinstance(item, dict):
+            continue
         name = str(item.get("name", "")).strip()
         if not name:
             continue
-        counts[name] = counts.get(name, 0) + int(item.get("qty", 1) or 1)
+        qty = parse_item_qty(item)
+        if qty > 0:
+            counts[name] = counts.get(name, 0) + qty
     return counts
 
 
-def snapshot_public_player_state(instance: GameInstance) -> dict[str, dict]:
+def snapshot_public_player_state_from_players(
+    players: Mapping[str, Any],
+    *,
+    live_players: Mapping[str, Any] | None = None,
+) -> dict[str, dict]:
     snapshot: dict[str, dict] = {}
-    for uid, player, cs in instance.iter_player_sheets():
+    for uid, entry in (players or {}).items():
+        if not isinstance(entry, Mapping):
+            continue
+        raw_cs = entry.get("character_sheet")
+        if isinstance(raw_cs, Mapping):
+            cs: Mapping[str, Any] = raw_cs
+            player_name = entry.get("character_name")
+        else:
+            # ``_snapshot_players`` / ``round_start_snapshot`` stores ``{uid: sheet}`` directly.
+            cs = entry
+            live = (live_players or {}).get(uid)
+            player_name = live.get("character_name") if isinstance(live, Mapping) else None
         resources = cs.get("resources") or {}
-        snapshot[uid] = {
-            "name": player.get("character_name") or cs.get("character_name") or uid,
+        snapshot[str(uid)] = {
+            "name": player_name or cs.get("character_name") or uid,
             "hp": cs.get("hp"),
             "max_hp": cs.get("max_hp"),
             "gold": cs.get("gold"),
@@ -45,6 +68,28 @@ def snapshot_public_player_state(instance: GameInstance) -> dict[str, dict]:
             },
         }
     return snapshot
+
+
+def snapshot_public_player_state(instance: GameInstance) -> dict[str, dict]:
+    return snapshot_public_player_state_from_players(instance.players)
+
+
+def replay_state_baseline(instance: GameInstance) -> dict[str, dict]:
+    """Project pre-planning counters for the target round, never alter live state."""
+    from src.engine import module_hooks
+
+    baseline = snapshot_public_player_state(instance)
+    for row in module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []:
+        if not isinstance(row, Mapping) or row.get("status") != "applied":
+            continue
+        actor = baseline.get(str(row.get("player")))
+        if actor is None:
+            continue
+        if isinstance(row.get("hp_before"), int):
+            actor["hp"] = row["hp_before"]
+        if isinstance(row.get("qty_before"), int) and isinstance(row.get("item"), str):
+            actor["inventory"][row["item"]] = row["qty_before"]
+    return baseline
 
 
 def signed_delta(value: int) -> str:
@@ -158,7 +203,10 @@ def build_state_change_messages(instance: GameInstance, before: dict[str, dict],
     state_update = data.get("state_update", {})
     players_update = state_update.get("players", {})
     loot_players = {item.get("player", "") for item in state_update.get("loot", [])}
-    touched_uids = sorted(uid for uid in set(players_update) | loot_players if uid in instance.players)
+    planned_players = applied_player_mutation_uids(instance)
+    touched_uids = sorted(
+        uid for uid in set(players_update) | loot_players | planned_players if uid in instance.players
+    )
 
     numeric_fields = (
         ("hp", "HP"),

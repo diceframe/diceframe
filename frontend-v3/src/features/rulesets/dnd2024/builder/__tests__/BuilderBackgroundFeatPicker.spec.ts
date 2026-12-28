@@ -62,3 +62,86 @@ describe('BuilderProficienciesStep background feat override', () => {
     ]))
   })
 })
+
+function proficienciesCatalog() {
+  return parseBuilderChoicesResponse({
+    choices: {
+      origin_feats: [{ ref: 'feat:alert', name: 'Alert' }],
+      default_background_feat_ref: 'feat:alert',
+      species_feat_count: 1,
+      species_feats: [
+        { ref: 'feat:alert', name: 'Alert' },
+        { ref: 'feat:magic_initiate_wizard', name: 'Magic Initiate' },
+      ],
+      class_skill_count: 1,
+      class_skills: [
+        { ref: 'skill:insight', name: 'Insight' },
+        { ref: 'skill:perception', name: 'Perception' },
+      ],
+      species_skill_count: 1,
+      species_skills: [{ ref: 'skill:insight', name: 'Insight' }],
+    },
+  })
+}
+
+describe('BuilderProficienciesStep choice consistency', () => {
+  it('drops guided feat answers when a species feat is replaced', async () => {
+    const wrapper = mount(BuilderProficienciesStep, {
+      props: {
+        catalog: proficienciesCatalog(),
+        draft: {
+          background_ref: 'background:acolyte',
+          species_feat_refs: ['feat:magic_initiate_wizard'],
+          feat_choice_answers: {
+            'feat:magic_initiate_wizard': { spellcasting_ability: ['int'] },
+          },
+        },
+      },
+    })
+    await wrapper.find('[data-testid="species-feat-feat:alert"]').trigger('click')
+    expect(wrapper.emitted('set-field')).toEqual(expect.arrayContaining([
+      ['species_feat_refs', ['feat:alert']],
+      ['feat_choice_answers', {}],
+    ]))
+  })
+
+  it('keeps the background feat answers when species feats change', async () => {
+    const wrapper = mount(BuilderProficienciesStep, {
+      props: {
+        catalog: proficienciesCatalog(),
+        draft: {
+          background_ref: 'background:sage',
+          background_feat_ref: 'feat:skilled',
+          species_feat_refs: ['feat:magic_initiate_wizard'],
+          feat_choice_answers: {
+            'feat:magic_initiate_wizard': { spellcasting_ability: ['int'] },
+            'feat:skilled': { skills: ['skill:arcana'] },
+          },
+        },
+      },
+    })
+    await wrapper.find('[data-testid="species-feat-feat:magic_initiate_wizard"]').trigger('click')
+    const emitted = wrapper.emitted('set-field') || []
+    expect(emitted).toEqual(expect.arrayContaining([
+      ['species_feat_refs', []],
+      ['feat_choice_answers', { 'feat:skilled': { skills: ['skill:arcana'] } }],
+    ]))
+  })
+
+  it('removes a duplicate species skill when the same class skill is chosen', async () => {
+    const wrapper = mount(BuilderProficienciesStep, {
+      props: {
+        catalog: proficienciesCatalog(),
+        draft: {
+          class_skill_refs: ['skill:perception'],
+          species_skill_refs: ['skill:insight'],
+        },
+      },
+    })
+    await wrapper.find('[data-testid="class-skill-skill:insight"]').trigger('click')
+    expect(wrapper.emitted('set-field')).toEqual(expect.arrayContaining([
+      ['class_skill_refs', ['skill:insight']],
+      ['species_skill_refs', []],
+    ]))
+  })
+})

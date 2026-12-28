@@ -75,7 +75,12 @@ function syncFromPlayer() {
     skills: rawSkills.map(s =>
       typeof s === 'string'
         ? { name: s, value: '' }
-        : { name: String((s as Record<string, unknown>).name || ''), value: ((s as Record<string, unknown>).value ?? '') as string | number, effect: String((s as Record<string, unknown>).effect || '') },
+        : {
+            ...(s as Record<string, unknown>),
+            name: String((s as Record<string, unknown>).name || ''),
+            value: ((s as Record<string, unknown>).value ?? '') as string | number,
+            effect: String((s as Record<string, unknown>).effect || ''),
+          },
     ),
   }
   voiceProfile.value = String(sheet.voice_profile || '')
@@ -88,9 +93,26 @@ async function loadProposals() {
   if (!props.gameKey) return
   try {
     const res = await gamesApi.sheetProposals(props.gameKey)
-    proposals.value = res.proposals || []
+    const targetUid = props.player?.user_id || ''
+    proposals.value = (res.proposals || []).filter((p) => {
+      const status = String(p.status || 'pending')
+      if (status !== 'pending') return false
+      if (targetUid && p.user_id && String(p.user_id) !== targetUid) return false
+      return true
+    })
   } catch {
     proposals.value = []
+  }
+}
+
+function serializeSkillForSave(skill: CharacterFormDraft['skills'][number]): Record<string, unknown> {
+  const { effect: rawEffect, ...rest } = skill
+  const trimmedEffect = String(rawEffect || '').trim()
+  return {
+    ...rest,
+    name: skill.name.trim(),
+    value: skill.value === '' ? 0 : Number(skill.value),
+    ...(trimmedEffect ? { effect: trimmedEffect } : {}),
   }
 }
 
@@ -102,6 +124,16 @@ async function saveSheet() {
       await gamesApi.updateCharacterProfile(props.gameKey, props.player.user_id, {
         character_name: draft.value.character_name.trim(),
         portrait: draft.value.portrait,
+        roleplay_profile: roleplayProfile.value,
+        profile: personaProfilePayload(personaProfile.value, { includeBackstory: false }),
+      })
+    } else if (!props.isGm) {
+      await gamesApi.updateCharacter(props.gameKey, props.player.user_id, {
+        character_name: draft.value.character_name.trim(),
+        race: draft.value.race.trim(),
+        background: draft.value.background.trim(),
+        portrait: draft.value.portrait,
+        voice_profile: voiceProfile.value || null,
         roleplay_profile: roleplayProfile.value,
         profile: personaProfilePayload(personaProfile.value, { includeBackstory: false }),
       })
@@ -121,7 +153,7 @@ async function saveSheet() {
         attributes: Object.keys(draft.value.attributes).length ? draft.value.attributes : undefined,
         skills: draft.value.skills
           .filter(s => s.name.trim())
-          .map(s => ({ name: s.name.trim(), value: s.value === '' ? 0 : Number(s.value), ...(s.effect?.trim() ? { effect: s.effect.trim() } : {}) })),
+          .map(serializeSkillForSave),
       })
     }
     toast.success(t('characterSaved'))
@@ -167,6 +199,7 @@ watch(() => props.open, (v) => {
         :rule-id="ruleId"
         :seed="player?.user_id || draft.character_name"
         :rule-attributes="ruleAttrSpecs"
+        :readonly-mechanics="!isGm && !isAuthoritative"
       />
 
       <!-- GM-Only Audited Mechanical Adjustment for Authoritative Characters -->

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Compass, MoreHorizontal, Settings2, Swords, Wrench } from 'lucide-vue-next'
+import { Coins, Compass, Layers, MoreHorizontal, Settings2, Swords, Wrench } from 'lucide-vue-next'
 import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
 import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import { useAppLocale } from '@/lib/i18n'
@@ -8,6 +8,8 @@ import { useAppLocale } from '@/lib/i18n'
 const props = defineProps<{ isGm: boolean }>()
 const emit = defineEmits<{
   'open-ruleset': []
+  'open-workbench': []
+  'open-payment': []
   'open-director': []
   'open-preferences': []
 }>()
@@ -17,6 +19,13 @@ const { t } = useAppLocale()
 const items = computed<DfMoreMenuItem[]>(() => {
   const list: DfMoreMenuItem[] = [
     {
+      id: 'workbench',
+      label: t('playDeepWorkbench'),
+      icon: Layers,
+      iconClass: 'text-[var(--accent-strong)]',
+      onSelect: () => emit('open-workbench'),
+    },
+    {
       id: 'ruleset',
       label: t('playRulesetTools'),
       icon: Swords,
@@ -25,6 +34,13 @@ const items = computed<DfMoreMenuItem[]>(() => {
     },
   ]
   if (props.isGm) {
+    list.push({
+      id: 'payment',
+      label: t('createPaymentProposal'),
+      icon: Coins,
+      iconClass: 'text-[var(--accent-strong)]',
+      onSelect: () => emit('open-payment'),
+    })
     list.push({
       id: 'director',
       label: t('directorSteer'),

@@ -17,6 +17,7 @@ import DfQrCode from '@/components/common/DfQrCode.vue'
 import { systemApi } from '@/api/endpoints'
 import type { PairedDeviceEntry } from '@/api/modules/system'
 import { currentBackendUrl, errorMessage } from '@/api/client'
+import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { buildPairingPayload, isLoopbackUrl, normalizePublicBaseUrl } from '@/utils/shareLink'
@@ -130,15 +131,15 @@ async function issueCode() {
 
 async function copyShortCode() {
   if (!code.value) return
-  try {
-    await navigator.clipboard.writeText(code.value)
-    copiedCode.value = true
-    toast.success(t('copied'))
-    if (copiedResetTimer !== undefined) clearTimeout(copiedResetTimer)
-    copiedResetTimer = setTimeout(() => { copiedCode.value = false }, 1800)
-  } catch (err) {
-    toast.error(errorMessage(err))
+  const ok = await copyToClipboard(code.value)
+  if (!ok) {
+    toast.error(t('copyFailed'))
+    return
   }
+  copiedCode.value = true
+  toast.success(t('copied'))
+  if (copiedResetTimer !== undefined) clearTimeout(copiedResetTimer)
+  copiedResetTimer = setTimeout(() => { copiedCode.value = false }, 1800)
 }
 
 async function revokeDevice(device: PairedDeviceEntry) {

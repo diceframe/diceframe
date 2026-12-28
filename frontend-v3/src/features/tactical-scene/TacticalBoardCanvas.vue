@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Compass, Minus, Plus, RotateCcw } from 'lucide-vue-next'
+import { Compass, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
 import type { TacticalSceneProjection } from '@/api/types'
 import type { SelectedPlaceableKind } from './TacticalPlaceableInspector.vue'
 import { useAppLocale } from '@/lib/i18n'
@@ -93,7 +94,7 @@ const {
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
-      @pointerleave="onPointerUp"
+      @pointercancel="onPointerUp"
       @dblclick="onDblClick"
     >
       <defs>
@@ -163,7 +164,7 @@ const {
             pointer-events="none"
             vector-effect="non-scaling-stroke"
           />
-          <!-- Door handle: click directly to toggle open/close -->
+          <!-- Door handle: click directly to toggle open/close (GM only) -->
           <circle
             v-if="w.door > 0"
             :cx="w.mx"
@@ -172,9 +173,9 @@ const {
             :fill="w.doorState === 1 ? '#10b981' : w.doorState === 2 ? '#7f1d1d' : '#0f172a'"
             :stroke="w.doorState === 2 ? '#f87171' : '#60a5fa'"
             stroke-width="2"
-            class="cursor-pointer"
+            :class="isGm ? 'cursor-pointer' : 'pointer-events-none'"
             vector-effect="non-scaling-stroke"
-            @pointerdown.stop="emit('door-toggle', w.id, w.doorState)"
+            @pointerdown.stop="isGm && emit('door-toggle', w.id, w.doorState)"
           />
         </g>
       </g>
@@ -216,7 +217,7 @@ const {
     </svg>
 
     <!-- Inline Scene Editor Toolbar Overlay -->
-    <div v-if="editMode" class="df-liquid-pill absolute top-3 left-3.5 flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs">
+    <div v-if="isGm && editMode" class="df-liquid-pill absolute top-3 left-3.5 flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs">
       <button type="button" class="px-2 py-0.5 rounded-md cursor-pointer" :class="editTool === 'select' ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold' : 'text-slate-200'" @click="editTool = 'select'">{{ t('tacticalSelectTool') }}</button>
       <button type="button" class="px-2 py-0.5 rounded-md cursor-pointer" :class="editTool === 'wall' ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold' : 'text-slate-200'" @click="editTool = 'wall'">{{ t('tacticalDrawWall') }}</button>
       <button type="button" class="px-2 py-0.5 rounded-md cursor-pointer" :class="editTool === 'door' ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold' : 'text-slate-200'" @click="editTool = 'door'">{{ t('tacticalAddDoor') }}</button>
@@ -229,15 +230,22 @@ const {
 
     <slot />
 
-    <div v-if="hoverCoord" class="df-liquid-pill pointer-events-none absolute left-3.5 bottom-3.5 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12px] font-mono text-[var(--accent-strong)]">
+    <div v-if="isGm && selectedKind === 'token' && selectedId" class="md:hidden absolute left-3.5 bottom-3.5 z-10">
+      <DfButton size="xs" variant="primary" data-testid="tactical-inspect-token-btn" @click="emit('select-placeable', 'token', selectedId, true)">
+        <SlidersHorizontal class="h-3.5 w-3.5" />
+        <span>{{ t('mobileInspectToken') }}</span>
+      </DfButton>
+    </div>
+
+    <div v-if="hoverCoord" class="df-liquid-pill pointer-events-none hidden sm:inline-flex absolute left-3.5 bottom-3.5 items-center gap-1.5 h-8 px-3 rounded-full text-[12px] font-mono text-[var(--accent-strong)]">
       <Compass class="h-3.5 w-3.5" /><span>{{ hoverCoord }}</span>
     </div>
 
     <div class="df-liquid-pill absolute right-3.5 bottom-3.5 inline-flex items-center gap-1 p-1 rounded-2xl">
-      <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-slate-200 hover:bg-white/10 cursor-pointer" :aria-label="t('combatGridZoomOut')" @click="zoomBy(0.8, 0.15, 4)"><Minus class="h-3.5 w-3.5" /></button>
+      <button type="button" class="h-8 w-8 sm:h-7 sm:w-7 rounded-lg grid place-items-center text-slate-200 hover:bg-white/10 cursor-pointer" :aria-label="t('combatGridZoomOut')" @click="zoomBy(0.8, 0.15, 4)"><Minus class="h-3.5 w-3.5" /></button>
       <span class="min-w-[42px] text-center text-[11px] font-mono text-slate-300 tabular-nums">{{ Math.round(zoom * 100) }}%</span>
-      <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-slate-200 hover:bg-white/10 cursor-pointer" :aria-label="t('combatGridZoomIn')" @click="zoomBy(1.25, 0.15, 4)"><Plus class="h-3.5 w-3.5" /></button>
-      <button type="button" class="h-7 px-2 rounded-lg text-[11px] text-slate-200 hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer" :aria-label="t('combatGridResetView')" @click="fitView"><RotateCcw class="h-3 w-3" /></button>
+      <button type="button" class="h-8 w-8 sm:h-7 sm:w-7 rounded-lg grid place-items-center text-slate-200 hover:bg-white/10 cursor-pointer" :aria-label="t('combatGridZoomIn')" @click="zoomBy(1.25, 0.15, 4)"><Plus class="h-3.5 w-3.5" /></button>
+      <button type="button" class="h-8 sm:h-7 px-2 rounded-lg text-[11px] text-slate-200 hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer" :aria-label="t('combatGridResetView')" @click="fitView"><RotateCcw class="h-3 w-3" /></button>
     </div>
   </div>
 </template>

@@ -17,6 +17,7 @@ vi.mock('@/api/endpoints', () => ({
 
 import UpdateApplyConfirmModal from '../UpdateApplyConfirmModal.vue'
 import { i18n } from '@/lib/i18n'
+import { useUpdateStore } from '@/stores/useUpdateStore'
 
 describe('UpdateApplyConfirmModal', () => {
   beforeEach(() => {
@@ -73,6 +74,79 @@ describe('UpdateApplyConfirmModal', () => {
     await nextTick()
 
     expect(document.body.textContent).not.toContain(i18n.global.t('updateReadyApplyTitle'))
+    wrapper.unmount()
+  })
+
+  it('renders locale-filtered release notes persisted in appStatus even without appCheck', async () => {
+    const notes = '# DiceFrame v5.0.8\n\n## 中文\n- 全模式一键安装离线语音\n\n## English\n- Universal one-click offline TTS'
+    mocks.updateStatus.mockResolvedValue({
+      state: 'staged',
+      version: '5.0.8',
+      current_version: '5.0.7',
+      release_notes: notes,
+    })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = mount(UpdateApplyConfirmModal, {
+      global: { plugins: [i18n, pinia] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await nextTick()
+    await nextTick()
+
+    const notesEl = document.body.querySelector('[data-testid="update-apply-release-notes"]')
+    expect(notesEl).not.toBeNull()
+    expect(notesEl!.textContent).toContain('全模式一键安装离线语音')
+    expect(notesEl!.textContent).not.toContain('Universal one-click offline TTS')
+
+    i18n.global.locale.value = 'en'
+    await nextTick()
+    expect(notesEl!.textContent).toContain('Universal one-click offline TTS')
+    expect(notesEl!.textContent).not.toContain('全模式一键安装离线语音')
+    wrapper.unmount()
+  })
+
+  it('falls back to appCheck notes only when latest version matches staged version', async () => {
+    mocks.updateStatus.mockResolvedValue({
+      state: 'staged',
+      version: '5.0.8',
+      current_version: '5.0.7',
+    })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useUpdateStore()
+    store.appCheck = {
+      ok: true,
+      update_available: true,
+      current_version: '5.0.7',
+      latest: { version: '5.0.9', body: '## 中文\n- 这是 5.0.9 的日志' },
+    }
+
+    const wrapper = mount(UpdateApplyConfirmModal, {
+      global: { plugins: [i18n, pinia] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await nextTick()
+    await nextTick()
+
+    // Mismatched version (5.0.9 check vs 5.0.8 staged) must not display wrong notes.
+    expect(document.body.querySelector('[data-testid="update-apply-release-notes"]')).toBeNull()
+
+    // Once versions align, fallback notes render cleanly.
+    store.appCheck = {
+      ok: true,
+      update_available: true,
+      current_version: '5.0.7',
+      latest: { version: '5.0.8', body: '## 中文\n- 这是 5.0.8 的日志' },
+    }
+    await nextTick()
+    const notesEl = document.body.querySelector('[data-testid="update-apply-release-notes"]')
+    expect(notesEl).not.toBeNull()
+    expect(notesEl!.textContent).toContain('这是 5.0.8 的日志')
     wrapper.unmount()
   })
 })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Brain, Download, Edit3, FileText, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
+import { Brain, Download, Edit3, FileText, Search, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
@@ -15,6 +15,7 @@ import type { LogEntry, MemoryEntry, PrivateMessage } from '@/api/types'
 import { renderMarkdown } from '@/lib/markdown'
 import { stripNarrativeTags } from '@/lib/ruleDisplay'
 import { useAppLocale } from '@/lib/i18n'
+import { usePageRefresh } from '@/composables'
 import { useToastStore } from '@/stores/useToastStore'
 
 const props = defineProps<{ mode: 'memory' | 'logs' | 'legal'; document?: 'terms' | 'privacy' }>()
@@ -250,6 +251,7 @@ watch(gameKey, () => {
 })
 watch(() => [props.mode, props.document, gameKey.value, memPage.value, logPage.value, logPageSize.value], load)
 onMounted(load)
+usePageRefresh(load)
 </script>
 
 <template>
@@ -264,7 +266,6 @@ onMounted(load)
         <Download class="h-4 w-4" />
         <span>{{ t('export') }} JSON</span>
       </DfButton>
-      <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
     </template>
 
     <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="list" :count="5" @retry="load">
@@ -297,7 +298,7 @@ onMounted(load)
             <p class="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">{{ t('memoryEmptyHint') }}</p>
           </div>
           <div v-else class="space-y-2.5">
-            <article v-for="(m, idx) in memories" :key="m.id || idx" class="df-glass-panel rounded-xl p-4 flex items-start justify-between gap-4">
+            <article v-for="(m, idx) in memories" :key="m.id || idx" class="df-glass-panel rounded-xl p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
               <div class="space-y-1.5 min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2 text-[11px]">
                   <strong v-if="m.entity || m.title" class="text-xs font-bold text-[var(--text-primary)]">{{ m.entity || m.title }}</strong>
@@ -313,13 +314,13 @@ onMounted(load)
                 </div>
                 <p class="text-[13.5px] text-[var(--text-secondary)] leading-relaxed">{{ m.value || m.content || m.text || m.summary }}</p>
               </div>
-              <div v-if="m.id" class="flex items-center gap-1 shrink-0">
+              <div v-if="m.id" class="flex items-center justify-end gap-1.5 pt-2 border-t border-[var(--border-subtle)]/70 sm:pt-0 sm:border-t-0 shrink-0">
                 <DfButton size="icon" variant="outline" :title="`${t('edit')} ${String(m.entity || m.title || m.id || '')}`" :aria-label="`${t('edit')} ${String(m.entity || m.title || m.id || '')}`" @click="openEditMemory(m)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
                 <DfButton size="icon" variant="danger" :title="`${t('delete')} ${String(m.entity || m.title || m.id || '')}`" :aria-label="`${t('delete')} ${String(m.entity || m.title || m.id || '')}`" @click="deleteMemory(m)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
               </div>
             </article>
 
-            <div v-if="memTotalPages > 1" class="flex items-center justify-between pt-2 text-xs text-[var(--text-muted)]">
+            <div v-if="memTotalPages > 1" class="flex items-center justify-between pt-2 pb-16 sm:pb-0 text-xs text-[var(--text-muted)]">
               <span>{{ memTotal }}</span>
               <div class="flex items-center gap-2">
                 <DfButton size="xs" :disabled="memPage <= 1" @click="memPage--">←</DfButton>
@@ -367,10 +368,10 @@ onMounted(load)
         </div>
         <template v-else>
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
-              <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="logTab === 'dialogue' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="logTab = 'dialogue'">{{ t('gameDialogueLogs') }} ({{ logEntries.length }})</button>
-              <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="logTab === 'processing' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="logTab = 'processing'">{{ t('gameProcessingLogs') }}</button>
-              <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="logTab === 'health' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="logTab = 'health'">{{ t('gameHealthAndWhispers') }} ({{ healthEvents.length + whispers.length }})</button>
+            <div class="inline-flex max-w-full overflow-x-auto df-no-scrollbar rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
+              <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="logTab === 'dialogue' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="logTab = 'dialogue'">{{ t('gameDialogueLogs') }} ({{ logEntries.length }})</button>
+              <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="logTab === 'processing' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="logTab = 'processing'">{{ t('gameProcessingLogs') }}</button>
+              <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="logTab === 'health' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="logTab = 'health'">{{ t('gameHealthAndWhispers') }} ({{ healthEvents.length + whispers.length }})</button>
             </div>
             <div class="w-32">
               <DfSelect v-model="logPageSize" size="xs">
@@ -479,7 +480,7 @@ onMounted(load)
             </div>
           </div>
 
-          <div v-if="logTotalPages > 1" class="flex items-center justify-end gap-2 text-xs text-[var(--text-muted)]">
+          <div v-if="logTotalPages > 1" class="flex items-center justify-end gap-2 pb-16 sm:pb-0 text-xs text-[var(--text-muted)]">
             <DfButton size="xs" :disabled="logPage <= 1" @click="logPage--">←</DfButton>
             <span class="font-mono">{{ logPage }} / {{ logTotalPages }}</span>
             <DfButton size="xs" :disabled="logPage >= logTotalPages" @click="logPage++">→</DfButton>

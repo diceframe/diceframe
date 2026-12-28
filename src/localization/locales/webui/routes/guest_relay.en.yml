@@ -1,0 +1,12 @@
+en:
+  owner_only: "Only the local desktop owner can open a client guest relay session."
+  guest_relay_invalid_url: "Invalid invite link format."
+  guest_relay_unsupported_link: "This link is not a supported DiceFrame room invitation."
+  guest_relay_missing_game: "The invite link is missing a game identifier."
+  guest_relay_tls_untrusted: "The friend's server uses a self-signed HTTPS certificate. Confirm you trust this host before continuing."
+  guest_relay_host_unreachable: "Could not reach the friend's server. Check that the host is online and reachable."
+  guest_relay_game_not_found: "That room was not found on the friend's server."
+  guest_relay_session_not_found: "The guest relay session has expired. Re-open the invite link."
+  guest_relay_path_forbidden: "Guest relay only permits player endpoints for the invited game."
+  guest_relay_payload_too_large: "Request payload exceeds the guest relay limit."
+  guest_relay_response_too_large: "Remote response exceeds the guest relay limit."
