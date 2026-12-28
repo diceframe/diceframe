@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { BookMarked, ChevronDown, ChevronRight, Eye, Map, Pin, Plus, ReceiptText, ScrollText, Sparkles, Trash2 } from 'lucide-vue-next'
 import ListExpandToggle from '@/components/common/ListExpandToggle.vue'
 import CharacterDossierCard from './CharacterDossierCard.vue'
+import CharacterShipSheet from './CharacterShipSheet.vue'
+import CharacterShipEditor from './CharacterShipEditor.vue'
 import { readPaymentHistory } from '@/features/play-panels/paymentHistory'
 import type { GameDetail, PlayerSeat, PrivateMessage } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -33,6 +35,8 @@ const emit = defineEmits<{
 const selectedSeatIndex = defineModel<number>('selectedSeatIndex', { required: true })
 const openAccordion = defineModel<Record<string, boolean>>('openAccordion', { required: true })
 const quickPinText = defineModel<string>('quickPinText', { required: true })
+const shipEditorOpen = ref<boolean>(false)
+const shipEditorShip = ref<Record<string, unknown> | null>(null)
 const skillsExpanded = defineModel<boolean>('skillsExpanded', { required: true })
 const inventoryExpanded = defineModel<boolean>('inventoryExpanded', { required: true })
 
@@ -86,6 +90,16 @@ function submitQuickPin() {
   quickPinText.value = ''
 }
 
+function saveShip(ship: Record<string, unknown>) {
+  shipEditorOpen.value = false
+  const player = activePlayer.value
+  if (!player) return
+  player.character_sheet = {
+    ...(player.character_sheet ?? {}),
+    ship,
+  }
+}
+
 watch(() => activePlayer.value?.user_id, () => {
   skillsExpanded.value = false
   inventoryExpanded.value = false
@@ -136,6 +150,21 @@ watch(() => activePlayer.value?.user_id, () => {
         <ChevronRight class="h-3.5 w-3.5" />
       </span>
     </button>
+
+    <!-- Ship Sheet (RT Core Rulebook p.400) -->
+    <CharacterShipSheet
+      :player="activePlayer"
+      :game="game"
+      editable
+      @edit="shipEditorOpen = true; shipEditorShip = null"
+      @add="shipEditorOpen = true; shipEditorShip = null"
+    />
+    <CharacterShipEditor
+      :open="shipEditorOpen"
+      :ship="shipEditorShip"
+      @save="saveShip"
+      @close="shipEditorOpen = false"
+    />
 
     <!-- Accordions: Skills / Quests & Plot / Perceptions / World Map / Items / Pinned Memories -->
     <div class="space-y-1.5">
