@@ -213,7 +213,7 @@ async def api_coc7_encounter_action(request: web.Request) -> web.Response:
                     check_passed=bool(payload.get("check_passed", False)),
                 )
             elif action == "combat_end":
-                res = _RUNTIME.end_combat(inst)
+                res = _RUNTIME.finish_combat_encounter(inst)
             elif action == "chase_start":
                 res = _RUNTIME.start_chase(inst, **payload)
             elif action == "chase_move":

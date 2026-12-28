@@ -118,7 +118,7 @@ def test_d1_combat_initiative_fight_back_dodge_firearms_and_major_wound():
     stab = rt.stabilize_combatant(inst, target_id="player_a", check_passed=True)
     assert stab["ok"] is True and stab["target"]["dying"] is False and stab["target"]["stabilized"] is True
 
-    ended = rt.end_combat(inst)
+    ended = rt.finish_combat_encounter(inst)
     assert ended["active"] is False
     assert inst.get_character_sheet("player_a")["hp"] == 1
 
@@ -379,7 +379,7 @@ def test_unconscious_shooter_keeps_ammo_and_sheet_hp_is_authoritative():
                      attacker_damage=6, con_value=60, con_roll=80)
     shot = rt.resolve_firearm(inst, attacker_id="player_a", defender_id="enemy", firearm_skill=60, roll_value=15)
     assert shot == {"ok": False, "reason": "attacker_incapacitated"}
-    assert rt.end_combat(inst)["participants"]["player_a"]["ammo"] == 2
+    assert rt.finish_combat_encounter(inst)["participants"]["player_a"]["ammo"] == 2
     assert inst.get_character_sheet("player_a")["hp"] == 6
 
 

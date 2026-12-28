@@ -325,7 +325,7 @@ def stabilize_dying(coc_state: dict[str, Any], *, target_id: str, check_passed: 
     return {"ok": True, "target": deepcopy(target)}
 
 
-def end_combat(coc_state: dict[str, Any]) -> dict[str, Any]:
+def finish_combat_encounter(coc_state: dict[str, Any]) -> dict[str, Any]:
     combat = coc_state.get("combat")
     if isinstance(combat, dict):
         combat["active"] = False

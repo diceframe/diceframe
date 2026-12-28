@@ -940,8 +940,8 @@ class Coc7AdvancedRuntime:
 
         return _combat_action(instance, stabilize_dying, target_id=target_id, check_passed=check_passed)
 
-    def end_combat(self, instance: Any) -> dict[str, Any]:
-        from src.rulesets.coc7.combat import end_combat as _end
+    def finish_combat_encounter(self, instance: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import finish_combat_encounter as _end
 
         coc_state = _require_coc7_state(instance)
         _ensure_before_round(coc_state)
