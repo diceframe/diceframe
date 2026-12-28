@@ -9,7 +9,7 @@ from aiohttp import web
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.webui.access_control import SEAT_TOKEN_HEADER
 from src.webui.errors import error_payload
-from src.webui.routes._common import _get_api, _require_confirmed_request
+from src.webui.routes._common import _get_api, _require_confirmed_request, is_owner_or_local_host
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.localization.messages import t
 
@@ -46,7 +46,7 @@ def _viewer_is_gm(request: web.Request) -> bool:
 def _viewer_role(request: web.Request) -> str:
     """Viewer role for declarative view projection (owner preview / gm / player)."""
 
-    if bool(request.get("owner_authenticated")):
+    if is_owner_or_local_host(request):
         return "owner"
     return "gm" if _viewer_is_gm(request) else "player"
 

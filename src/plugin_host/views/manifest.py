@@ -121,12 +121,11 @@ def _validate_entry(
     mechanics_contribution_ids: Collection[str] | None,
 ) -> tuple[Mapping[str, Any], tuple[ViewBinding, ...]] | None:
     if not isinstance(entry.get("contribution_id"), str):
-        blockers.append(view_code("contribution_id_invalid", "missing"))
+        blockers.append(view_code("views_id_invalid", "contribution_id"))
         return None
     for field_name in sorted(set(entry) - VIEWS_CONTRIBUTION_FIELDS, key=str):
         blockers.append(view_code("views_field_unknown", str(field_name)))
     templates = entry.get("templates")
-    valid_templates: dict[str, Any] = {}
     if not isinstance(templates, Mapping) or not templates:
         blockers.append(view_code("views_field_unknown", "templates"))
     elif len(templates) > MAX_VIEW_TEMPLATES:
@@ -144,7 +143,6 @@ def _validate_entry(
             if template_blockers:
                 blockers.extend(template_blockers)
                 continue
-            valid_templates[template_id] = templates[template_id]
 
     raw_views = entry.get("views")
     bindings: list[ViewBinding] = []
@@ -233,7 +231,7 @@ def validate_views_contribution(
     raw_id = entry.get("contribution_id")
     contribution_id = raw_id.strip() if isinstance(raw_id, str) else ""
     if not isinstance(raw_id, str) or not contribution_id:
-        blockers.append(view_code("contribution_id_invalid", "missing"))
+        blockers.append(view_code("views_id_invalid", "contribution_id"))
     _validate_entry(
         entry,
         blockers,

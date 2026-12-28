@@ -8,11 +8,15 @@ import { useAppLocale } from '@/lib/i18n'
 import { parseRichText } from './richText'
 import type { ViewActionBinding, ViewActionPayload, ViewNode } from './types'
 
+const MAX_RENDER_DEPTH = 8
+
 const props = withDefaults(defineProps<{
   node: ViewNode
   depth?: number
+  busy?: boolean
 }>(), {
   depth: 0,
+  busy: false,
 })
 
 const emit = defineEmits<{
@@ -29,6 +33,7 @@ const KNOWN = new Set([
 const BADGE_TONES = new Set(['neutral', 'info', 'success', 'warning', 'danger'])
 
 const component = computed(() => String(props.node?.component || ''))
+const tooDeep = computed(() => props.depth > MAX_RENDER_DEPTH)
 
 watch(component, (next) => {
   if (next && !KNOWN.has(next)) emit('diagnostic', `view_render_fallback:${next}`)
@@ -64,14 +69,14 @@ function isNode(value: unknown): value is ViewNode {
     && typeof (value as ViewNode).component === 'string'
 }
 
-const textValue = computed(() => {
-  if (props.node.text !== undefined) return asText(props.node.text)
-  return legacyText.value
-})
 const legacyText = computed(() => {
   const label = asText(props.node.label)
   const value = asText(props.node.projected_value ?? props.node.value ?? props.node.text)
   return label && value && label !== value ? `${label}: ${value}` : (value || label)
+})
+const textValue = computed(() => {
+  if (props.node.text !== undefined) return asText(props.node.text)
+  return legacyText.value
 })
 const textVariantClass = computed(() => {
   if (props.node.variant === 'caption') return 'text-[11px] text-[var(--text-muted)]'
@@ -91,10 +96,15 @@ const meterPercent = computed(() => {
   return Math.max(0, Math.min(100, ((meterValue.value - meterMin.value) / span) * 100))
 })
 
-const childNodes = computed(() => asArray(props.node.children).filter(isNode))
-const listEntries = computed(() => asArray(props.node.items).map((item) => (
-  isNode(item) ? { node: item } : { text: asText(item) }
-)))
+const childNodes = computed(() => (tooDeep.value ? [] : asArray(props.node.children).filter(isNode)))
+const listEntries = computed(() => asArray(props.node.items).map((item) => {
+  if (isNode(item)) return { node: item }
+  const record = asRecord(item)
+  return {
+    text: asText(record.projected_value ?? record.value ?? record.text ?? item),
+  }
+}))
+const groupTitle = computed(() => asText(props.node.title ?? props.node.label))
 const tableColumns = computed(() => asArray(props.node.columns).map(asText))
 const tableRows = computed(() => asArray(props.node.rows).map(row => asArray(row).map(asText)))
 
@@ -103,11 +113,15 @@ const badgeTone = computed(() => {
   return (BADGE_TONES.has(tone) ? tone : 'neutral') as 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 })
 const buttonLabel = computed(() => asText(props.node.label))
-const selectOptions = computed(() => asArray(props.node.options)
-  .map(option => ({ value: asText(asRecord(option).value), label: asText(asRecord(option).label) }))
-  .filter(option => option.value))
-const selectModel = ref('')
 const selectLabel = computed(() => asText(props.node.label))
+const selectAriaLabel = computed(() => selectLabel.value || t('views.selectLabel'))
+const selectModel = ref('')
+const selectOptions = computed(() => [
+  { value: '', label: t('views.selectPlaceholder'), disabled: true },
+  ...asArray(props.node.options)
+    .map(option => ({ value: asText(asRecord(option).value), label: asText(asRecord(option).label) }))
+    .filter(option => option.value),
+])
 
 function actionBinding(): ViewActionBinding | null {
   const raw = asRecord(props.node.action)
@@ -121,6 +135,7 @@ function actionBinding(): ViewActionBinding | null {
 }
 
 function emitAction(extra: Record<string, unknown> = {}) {
+  if (props.busy) return
   const base = actionBinding()
   if (!base) return
   if (base.type === 'mechanics.action') {
@@ -131,13 +146,21 @@ function emitAction(extra: Record<string, unknown> = {}) {
 }
 
 function onSelectChange(value: string | number) {
-  selectModel.value = String(value ?? '')
-  emitAction({ value: selectModel.value })
+  const next = String(value ?? '')
+  if (!next) return
+  selectModel.value = next
+  emitAction({ value: next })
+  // Reset so the same option can be picked again to retry a failed submit.
+  selectModel.value = ''
 }
 </script>
 
 <template>
-  <p v-if="component === 'text'" :class="textVariantClass">{{ textValue }}</p>
+  <div v-if="tooDeep" class="rounded-lg border border-dashed border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-muted)]">
+    {{ t('views.depthLimit') }}
+  </div>
+
+  <p v-else-if="component === 'text'" :class="textVariantClass">{{ textValue }}</p>
 
   <p v-else-if="component === 'value'" class="text-xs text-[var(--text-secondary)]">{{ legacyText }}</p>
 
@@ -177,23 +200,25 @@ function onSelectChange(value: string | number) {
     <DfProgressBar :percent="meterPercent" :label="asText(node.label)" />
   </div>
 
-  <component
-    :is="node.ordered ? 'ol' : 'ul'"
-    v-else-if="component === 'list'"
-    :class="node.ordered ? 'pl-4 list-decimal space-y-1' : 'pl-4 list-disc space-y-1'"
-  >
-    <li v-if="node.label" class="list-none -ml-4 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{{ asText(node.label) }}</li>
-    <li v-for="(entry, index) in listEntries" :key="index" class="text-xs text-[var(--text-secondary)]">
-      <ViewNode
-        v-if="entry.node"
-        :node="entry.node"
-        :depth="depth + 1"
-        @action="emit('action', $event)"
-        @diagnostic="emit('diagnostic', $event)"
-      />
-      <template v-else>{{ entry.text }}</template>
-    </li>
-  </component>
+  <div v-else-if="component === 'list'" class="space-y-1">
+    <p v-if="node.label" class="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{{ asText(node.label) }}</p>
+    <component
+      :is="node.ordered ? 'ol' : 'ul'"
+      :class="node.ordered ? 'pl-4 list-decimal space-y-1' : 'pl-4 list-disc space-y-1'"
+    >
+      <li v-for="(entry, index) in listEntries" :key="index" class="text-xs text-[var(--text-secondary)]">
+        <ViewNode
+          v-if="entry.node"
+          :node="entry.node"
+          :depth="depth + 1"
+          :busy="busy"
+          @action="emit('action', $event)"
+          @diagnostic="emit('diagnostic', $event)"
+        />
+        <template v-else>{{ entry.text }}</template>
+      </li>
+    </component>
+  </div>
 
   <div v-else-if="component === 'table'" class="space-y-1.5 overflow-x-auto">
     <p v-if="node.label" class="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{{ asText(node.label) }}</p>
@@ -216,8 +241,8 @@ function onSelectChange(value: string | number) {
   </div>
 
   <div v-else-if="component === 'card' || component === 'group'" :class="component === 'group' ? 'space-y-2 py-1' : 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-2'">
-    <div v-if="node.title || node.badge" class="flex items-center justify-between gap-2">
-      <strong v-if="node.title" class="text-sm font-semibold text-[var(--text-primary)]">{{ asText(node.title) }}</strong>
+    <div v-if="groupTitle || node.badge" class="flex items-center justify-between gap-2">
+      <strong v-if="groupTitle" class="text-sm font-semibold text-[var(--text-primary)]">{{ groupTitle }}</strong>
       <DfBadge v-if="node.badge" variant="accent">{{ asText(node.badge) }}</DfBadge>
     </div>
     <ViewNode
@@ -225,6 +250,7 @@ function onSelectChange(value: string | number) {
       :key="index"
       :node="child"
       :depth="depth + 1"
+      :busy="busy"
       @action="emit('action', $event)"
       @diagnostic="emit('diagnostic', $event)"
     />
@@ -237,7 +263,8 @@ function onSelectChange(value: string | number) {
     v-else-if="component === 'button'"
     size="xs"
     variant="outline"
-    :disabled="Boolean(node.disabled)"
+    :disabled="busy || Boolean(node.disabled)"
+    :loading="busy"
     @click="emitAction()"
   >
     {{ buttonLabel }}
@@ -248,8 +275,9 @@ function onSelectChange(value: string | number) {
     <DfSelect
       size="xs"
       :model-value="selectModel"
+      :disabled="busy"
       :options="selectOptions"
-      :aria-label="selectLabel || 'select'"
+      :aria-label="selectAriaLabel"
       @update:model-value="onSelectChange"
     />
   </div>

@@ -15,9 +15,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .diagnostics import view_diagnostic
-from .limits import MAX_VIEW_DEPTH
+from .limits import MAX_VIEW_DEPTH, MAX_VIEW_RENDER_TEXT_CHARS, MAX_VIEW_TEXT_CHARS
 from .locales import resolve_view_string
 from .vocabulary import (
+    INTENT_RESERVED_ARGUMENT_KEYS,
+    RICH_TEXT_FORBIDDEN_PATTERN,
     VIEW_ACTION_RE,
     VIEW_BADGE_TONES,
     VIEW_COMPONENT_SET,
@@ -45,6 +47,7 @@ class ViewRenderContext:
     actor: Mapping[str, Any] | None = None
     authorize_action: ActionAuthorizer | None = None
     diagnostics: list[dict[str, Any]] = field(default_factory=list)
+    rendered_text_chars: int = 0
 
     def add(self, code: str, detail: str = "", **extra: Any) -> None:
         row = view_diagnostic(code, detail, **extra)
@@ -123,16 +126,33 @@ def _is_binding(value: Any) -> bool:
     return isinstance(value, Mapping) and set(value) in ({"$t"}, {"$ref"})
 
 
+def _bound_text(text: str, context: ViewRenderContext) -> str:
+    """Clamp rendered text to the per-value and per-surface text budgets.
+
+    Template validation caps literals, but ``$ref`` values come from records
+    (up to 256 KiB each) and can be repeated across table cells/list items; the
+    renderer re-applies both caps so one surface cannot amplify into tens of MB.
+    """
+
+    remaining = MAX_VIEW_RENDER_TEXT_CHARS - context.rendered_text_chars
+    limit = min(MAX_VIEW_TEXT_CHARS, max(0, remaining))
+    if len(text) > limit:
+        context.add("view_text_too_long", f"limit:{limit}")
+        text = text[:limit]
+    context.rendered_text_chars += len(text)
+    return text
+
+
 def _text_value(value: Any, context: ViewRenderContext) -> str:
     if isinstance(value, str):
-        return value
+        return _bound_text(value, context)
     if _is_binding(value):
         resolved = _resolve_binding(value, context)
         if resolved is None:
             return ""
         if isinstance(resolved, bool):
-            return "true" if resolved else "false"
-        return str(resolved)
+            return _bound_text("true" if resolved else "false", context)
+        return _bound_text(str(resolved), context)
     return ""
 
 
@@ -165,6 +185,10 @@ def _action_value(
     elif kind == "intent":
         name = action.get("name")
         if not isinstance(name, str) or not name:
+            context.add("view_action_invalid", label)
+            return None
+        arguments = action.get("arguments")
+        if isinstance(arguments, Mapping) and set(arguments) & INTENT_RESERVED_ARGUMENT_KEYS:
             context.add("view_action_invalid", label)
             return None
     else:
@@ -215,6 +239,11 @@ def _render_node(
 
     if component in ("text", "rich_text"):
         out["text"] = _text_value(node.get("text"), context)
+        if component == "rich_text" and RICH_TEXT_FORBIDDEN_PATTERN.search(out["text"]):
+            # ``$ref`` values bypass template literal validation; re-check after
+            # resolution so every API consumer gets the same safety guarantee.
+            context.add("view_text_forbidden", "rich_text")
+            out["text"] = ""
         variant = node.get("variant")
         if component == "text" and isinstance(variant, str) and variant in VIEW_TEXT_VARIANTS:
             out["variant"] = variant
@@ -267,11 +296,20 @@ def _render_node(
                     continue
                 rendered_row: list[Any] = []
                 for cell in row:
-                    if isinstance(cell, str) or _is_int(cell):
+                    if isinstance(cell, str):
+                        rendered_row.append(_bound_text(cell, context))
+                    elif _is_int(cell):
                         rendered_row.append(cell)
                     elif _is_binding(cell):
                         resolved = _resolve_binding(cell, context)
-                        rendered_row.append(resolved if resolved is not None else "")
+                        if isinstance(resolved, str):
+                            rendered_row.append(_bound_text(resolved, context))
+                        elif isinstance(resolved, bool):
+                            rendered_row.append("true" if resolved else "false")
+                        elif _is_int(resolved):
+                            rendered_row.append(resolved)
+                        else:
+                            rendered_row.append("")
                     else:
                         rendered_row.append("")
                 rows.append(rendered_row)

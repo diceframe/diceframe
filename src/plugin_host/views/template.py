@@ -29,6 +29,8 @@ from .limits import (
 )
 from .vocabulary import (
     DICE_NOTATION_RE,
+    INTENT_RESERVED_ARGUMENT_KEYS,
+    RICH_TEXT_FORBIDDEN_PATTERN,
     I18N_KEY_RE,
     INTENT_NAME_RE,
     NODE_ID_RE,
@@ -121,7 +123,7 @@ def _validate_text(state: _State, value: Any, label: str) -> None:
     state.add("view_node_invalid", label)
 
 
-_RICH_TEXT_FORBIDDEN = re.compile(r"[<>]|\{\{|\}\}|javascript:", re.IGNORECASE)
+_RICH_TEXT_FORBIDDEN = RICH_TEXT_FORBIDDEN_PATTERN
 
 
 def _validate_rich_text(state: _State, value: Any, label: str) -> None:
@@ -191,8 +193,11 @@ def _validate_action(
         state.add("view_action_invalid", label)
         return
     arguments = action.get("arguments")
-    if arguments is not None and (not isinstance(arguments, Mapping) or not _json_safe(arguments)):
-        state.add("view_action_invalid", label)
+    if arguments is not None:
+        if not isinstance(arguments, Mapping) or not _json_safe(arguments):
+            state.add("view_action_invalid", label)
+        elif set(arguments) & INTENT_RESERVED_ARGUMENT_KEYS:
+            state.add("view_action_invalid", label)
 
 
 def _looks_like_binding(value: Any) -> bool:
@@ -272,7 +277,13 @@ def _validate_component(
                 is_literal = _validate_int_value(state, node[bound], f"{component}.{bound}")
                 if is_literal:
                     bounds[bound] = node[bound]
-        if "min" in bounds and "max" in bounds and bounds["min"] >= bounds["max"]:
+        min_effective = bounds.get("min") if "min" in bounds else (
+            None if isinstance(node.get("min"), Mapping) else 0
+        )
+        max_effective = bounds.get("max") if "max" in bounds else (
+            None if isinstance(node.get("max"), Mapping) else 100
+        )
+        if min_effective is not None and max_effective is not None and min_effective >= max_effective:
             state.add("view_node_invalid", f"{component}.range")
         if "label" in node:
             _validate_text(state, node["label"], f"{component}.label")
@@ -329,7 +340,8 @@ def _validate_component(
                         if len(cell) > MAX_VIEW_TEXT_CHARS:
                             state.add("view_text_too_long", label)
                     elif _is_int(cell):
-                        pass
+                        if abs(cell) > MAX_SAFE_INTEGER:
+                            state.add("view_node_invalid", label)
                     elif isinstance(cell, Mapping):
                         _validate_binding(state, cell, label)
                     else:

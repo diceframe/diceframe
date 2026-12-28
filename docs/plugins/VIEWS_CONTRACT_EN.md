@@ -71,9 +71,13 @@ A node is an object `{"component": "<name>", ...}`. Common optional keys: `id` (
 
 Limits: at most 256 nodes, nesting depth 8, 2000 characters per text value, 64 KiB per serialized template.
 
+Render-time re-checks: `$ref`-resolved text is still clamped to 2000 characters per value and to a 64 KiB per-surface text budget (truncated with `view_text_too_long`); `rich_text` re-checks the forbidden pattern after resolution (cleared with `view_text_forbidden`), and `table` cells obey the same bounds.
+
 ## 3. Standard surfaces (8)
 
 `character_sheet_block`, `item_card`, `spell_card`, `monster_card`, `action_bar`, `ledger_card`, `choice_dialog`, `compendium_entry`.
+
+Current availability: `character_sheet_block` (character sidebar), `ledger_card` and `choice_dialog` (inline in the chronicle) and `action_bar` (gameplay drawer) are mounted in game pages; `compendium_entry`, `item_card`, `spell_card` and `monster_card` are currently rendered only in the owner preview on the module page (all eight surface containers exist; page-level hosts for the four card surfaces land later).
 
 Projection output (one surface):
 
@@ -94,9 +98,9 @@ Multiple surfaces are returned in a `surfaces` array (ordered by `order`, then `
 - **Visibility is trimmed on the server**: a node's `visibility` defaults to `player`; `player` sees only `player`, `gm` sees `player+gm`, `owner` (workshop preview) sees everything. A whole binding with `visibility: "gm"` returns no content to `player` (diagnostic `view_hidden`).
 - **Bindings**:
   - `{"$t": "<key>"}`: a text key from the pack's `locales/views/<lang>.json`.
-  - `{"$ref": "<source>.<path>"}`: closed sources `record`, `derived`, `state`, `actor`, `i18n`; dot-separated identifier paths of at most 4 segments (`^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+){0,3}$`); `i18n.<key>` is equivalent to `$t`.
+  - `{"$ref": "<source>.<path>"}`: closed sources `record`, `derived`, `state`, `actor`, `i18n`; dot-separated identifier paths of at most 4 segments, each starting with an alphanumeric so private `_` keys are unreachable (`^[a-zA-Z0-9][a-zA-Z0-9_]*(\.[a-zA-Z0-9][a-zA-Z0-9_]*){0,3}$`); `i18n.<key>` is equivalent to `$t`.
 - A failed resolution yields an empty value plus a `view_binding_invalid` diagnostic; it never throws and never leaks other fields. Expressions, function calls and template evaluation are not supported.
-- In static content-library views `record` comes from the pack's custom kind records or content-library records (`lorebook` entries are filtered for players by entry visibility); `derived`/`state`/`actor` are supplied by in-game projections.
+- In static content-library views `record` comes from the pack's custom kind records or content-library records (`lorebook` entries are filtered for players by entry visibility; a `player` viewer never receives `adventure`, `world`, `rule` or `npc` builtin records as `$ref` context); `derived`/`state`/`actor` are supplied by in-game projections.
 
 ## 5. Action bindings
 
@@ -108,6 +112,7 @@ Multiple surfaces are returned in a `surfaces` array (ordered by `order`, then `
 ```
 
 - `mechanics.action` must target a `mechanics` contribution **declared by this pack** (`module:<plugin_id>:<contribution_id>.<name>`); `params`/`arguments` accept JSON-safe values only (integers, strings, booleans, `null`, arrays, objects; no floats).
+- Ordinary `intent` `arguments` may not contain reserved envelope keys (`type`, `intent_id`, `action_id`, `expected_version`, `submitted_by`, `preview`, `entropy`, `entropy_source`). Template validation and rendering both reject them, and the client strips them and puts `type` last before submitting, closing intent-type smuggling.
 - During projection the server re-authorizes each action for the current viewer: actions outside the viewer's legal action/intent set are removed from buttons/selects with diagnostic `view_action_unauthorized`. Without a game context only the `owner` preview keeps structurally valid actions.
 - Clicking submits through the regular intent route, which authorizes again on the server; the client only triggers it.
 
@@ -130,8 +135,8 @@ View text lives in the pack's `locales/views/<lang>.json` (for example `en`, `zh
 
 ## 7. Projection API and author tooling
 
-- `GET /api/modules/{module_id}/views?surface=&target_kind=&target_id=&language=`: read-only projection of an installed module's views. The viewer role is derived by the server (`owner` preview / `gm` / `player`); without `target_id` the first record of the kind is used as a preview.
-- `GET /api/games/{game_key}/views?surface=&language=`: read-only in-game projection. It merges static `views` of installed modules with the `view` output of each `mechanics` hook (default surfaces are listed in `MECHANICS_ABI_EN.md` §6.5); the viewer role is `gm` or `player`; actions are re-authorized for the current viewer via `admit_action`, `available_actions` and `available_intents`. The endpoint is read-only; button submissions still go through the regular intent route.
+- `GET /api/modules/{module_id}/views?surface=&target_kind=&target_id=&language=`: read-only projection of an installed module's views. The viewer role is derived by the server (a local passwordless host is `owner` preview, an authenticated owner is `owner`, otherwise `gm` / `player`); without `target_id` the first record of the kind is used as a preview.
+- `GET /api/games/{game_key}/views?surface=&language=`: read-only in-game projection. It merges static `views` with the mechanics `derive` / `available_actions` / `actions[].view` views (`resolve` / `on_event` views are validated vocabulary reserved for later and are not projected here; the raw `resolve` view is no longer echoed in the submit response either). The viewer role is `gm` or `player`; a non-GM requester must hold a seat (`403 PLAYER_NOT_IN_GAME` otherwise) and a missing session yields `403 auth_required`; share links reach the endpoint through the `seat` allow-list. Static `views` come only from enabled, `status=active` content packs whose `requires` is empty, matches the bound ruleset runtime, or which are the game's bound adventure package. The server snapshots under the instance lock and runs mechanics hook WASM on a worker thread, skipping mechanics hooks for card surfaces (`compendium_entry`/`item_card`/`spell_card`/`monster_card`). Actions are re-authorized per viewer via `admit_action`, `available_actions` and `available_intents`; a GM without a seat proxies the current combat actor. The endpoint is read-only; button submissions still go through the regular intent route.
 - Response: `{"ok": true, "module_id" | "game_key", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}`; an unknown module/game returns `404` (`ok: false`).
 - Author tooling: `python scripts/content_contract.py describe-views` prints the vocabulary/surfaces/limits/diagnostic codes; `describe-views --module <dir>` prints the pack's declared view summary; `views-conformance [--json]` runs the conformance fixtures.
 

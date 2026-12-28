@@ -2,9 +2,12 @@
 import ViewSurface from '../ViewSurface.vue'
 import type { ViewActionPayload, ViewSurfaceProjection } from '../types'
 
-defineProps<{
+withDefaults(defineProps<{
   projection: ViewSurfaceProjection
-}>()
+  busy?: boolean
+}>(), {
+  busy: false,
+})
 
 const emit = defineEmits<{
   action: [payload: ViewActionPayload]
@@ -14,6 +17,6 @@ const emit = defineEmits<{
 
 <template>
   <div class="contents">
-    <ViewSurface :projection="projection" @action="emit('action', $event)" @diagnostic="emit('diagnostic', $event)" />
+    <ViewSurface :projection="projection" :busy="busy" @action="emit('action', $event)" @diagnostic="emit('diagnostic', $event)" />
   </div>
 </template>

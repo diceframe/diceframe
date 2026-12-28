@@ -10,6 +10,7 @@ import PlayManualRollCard, { type ManualRollTimelineRecord } from './PlayManualR
 import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayChronicleRoundEntry from './PlayChronicleRoundEntry.vue'
 import LedgerCards from '@/features/views/game/LedgerCards.vue'
+import ChoiceDialogs from '@/features/views/game/ChoiceDialogs.vue'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import type { JsonRecord } from '@/features/rulesets/api'
 import type { CurrencySystem } from '@/lib/currency'
@@ -426,6 +427,7 @@ watch(
           @open-payment-quote="emit('open-payment-quote', $event)"
         />
         <LedgerCards :game-key="gameKey" @updated="emit('refresh')" />
+        <ChoiceDialogs :game-key="gameKey" @updated="emit('refresh')" />
       </div>
     </div>
 

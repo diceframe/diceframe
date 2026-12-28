@@ -15,7 +15,8 @@ export interface ViewNode {
 export interface ViewSurfaceProjection {
   surface: string
   view_id: string
-  target?: { kind?: string }
+  module_id?: string
+  target?: { kind?: string; contribution_id?: string }
   root: ViewNode | null
   diagnostics?: ViewDiagnostic[]
 }
@@ -23,6 +24,7 @@ export interface ViewSurfaceProjection {
 export interface ViewProjectionResponse {
   ok: boolean
   module_id?: string
+  game_key?: string
   viewer_role?: string
   language?: string
   surfaces?: ViewSurfaceProjection[]

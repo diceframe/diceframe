@@ -71,9 +71,13 @@
 
 上限：节点 ≤ 256、嵌套深度 ≤ 8、单文本 ≤ 2000 字符、序列化模板 ≤ 64 KiB。
 
+渲染期复检：`$ref` 解析出的文本同样受单值 ≤ 2000 字符与单表面累计 ≤ 64 KiB 文本预算约束（超限截断并记 `view_text_too_long`）；`rich_text` 对解析后的文本复检禁用字符（命中置空并记 `view_text_forbidden`）；`table` 单元格同样受限。
+
 ## 3. 标准表面（8 个）
 
 `character_sheet_block`、`item_card`、`spell_card`、`monster_card`、`action_bar`、`ledger_card`、`choice_dialog`、`compendium_entry`。
+
+当前可用范围：`character_sheet_block`（角色侧栏）、`ledger_card` 与 `choice_dialog`（编年史内联）、`action_bar`（玩法抽屉）已挂入游戏内页面；`compendium_entry`、`item_card`、`spell_card`、`monster_card` 目前仅在工坊/模块详情的只读预览中渲染（8 个表面容器均已提供，页面级宿主待后续接入）。
 
 投影输出（单表面）：
 
@@ -94,9 +98,9 @@
 - **可见性由服务端裁剪**：节点 `visibility` 默认 `player`；`player` 只看到 `player`，`gm` 看到 `player+gm`，`owner`（工坊预览）看到全部。整体绑定 `visibility: "gm"` 的视图对 `player` 不返回任何内容（记 `view_hidden` 诊断）。
 - **绑定**：
   - `{"$t": "<key>"}`：包 `locales/views/<lang>.json` 的文案键。
-  - `{"$ref": "<source>.<path>"}`：来源闭集 `record`、`derived`、`state`、`actor`、`i18n`；路径为点分标识符，最多 4 段（`^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+){0,3}$`）；`i18n.<key>` 等价 `$t`。
+  - `{"$ref": "<source>.<path>"}`：来源闭集 `record`、`derived`、`state`、`actor`、`i18n`；路径为点分标识符，最多 4 段，每段必须以字母或数字开头（`^[a-zA-Z0-9][a-zA-Z0-9_]*(\.[a-zA-Z0-9][a-zA-Z0-9_]*){0,3}$`），以下划线开头的私有键不可达；`i18n.<key>` 等价 `$t`。
 - 解析失败时该字段置空并记 `view_binding_invalid`，不抛错、不泄露其它字段；不支持表达式/函数/模板求值。
-- 静态内容库视图中 `record` 来自包内自定义 kind 记录或内容库记录（`lorebook` 对玩家按条目可见性过滤）；`derived`/`state`/`actor` 由游戏内投影提供。
+- 静态内容库视图中 `record` 来自包内自定义 kind 记录或内容库记录（`lorebook` 对玩家按条目可见性过滤；`player` 视角不加载 `adventure`、`world`、`rule`、`npc` 这些内置记录类型作为 `$ref` 上下文）；`derived`/`state`/`actor` 由游戏内投影提供。
 
 ## 5. 动作绑定
 
@@ -108,6 +112,7 @@
 ```
 
 - `mechanics.action` 必须指向**本包已声明**的 `mechanics` 贡献（`module:<plugin_id>:<contribution_id>.<name>`），`params`/`arguments` 仅允许 JSON 安全值（整数、字符串、布尔、`null`、数组、对象；禁止浮点）。
+- `intent` 的 `arguments` 不得包含保留信封键（`type`、`intent_id`、`action_id`、`expected_version`、`submitted_by`、`preview`、`entropy`、`entropy_source`）；模板校验与渲染都拒绝，客户端提交时也会剥离这些键并把 `type` 放在最后，避免意图类型走私。
 - 投影时服务端按当前查看者再鉴权：动作不在当前查看者的合法动作/意图集合内则剔除该按钮或选择并记 `view_action_unauthorized`；无游戏上下文时仅 `owner` 预览保留结构合法的动作。
 - 点击提交仍走正式 intent 路由并在服务端再次鉴权；客户端只负责触发。
 
@@ -130,8 +135,8 @@
 
 ## 7. 投影 API 与作者工具
 
-- `GET /api/modules/{module_id}/views?surface=&target_kind=&target_id=&language=`：只读投影已安装模组的视图。查看者角色由服务端判定（`owner` 预览 / `gm` / `player`）；`target_id` 缺省时取该 kind 的第一条记录作为预览。
-- `GET /api/games/{game_key}/views?surface=&language=`：游戏内只读投影。合并已安装模组的静态 `views` 与 `mechanics` 贡献各 hook 返回的 `view`（默认表面见 `MECHANICS_ABI_CN.md` §6.5）；查看者角色为 `gm` 或 `player`；动作按当前查看者的 `admit_action`、`available_actions` 与 `available_intents` 再鉴权。该接口只读，按钮提交仍走正式 intent 路由。
+- `GET /api/modules/{module_id}/views?surface=&target_kind=&target_id=&language=`：只读投影已安装模组的视图。查看者角色由服务端判定（本地无密码主机直开视为 `owner` 预览，带访问密码时为已认证 `owner`，其余 `gm` / `player`）；`target_id` 缺省时取该 kind 的第一条记录作为预览。
+- `GET /api/games/{game_key}/views?surface=&language=`：游戏内只读投影。合并静态 `views` 与 `mechanics` 贡献的 `derive` / `available_actions` / `actions[].view` 视图（`resolve` / `on_event` 的 `view` 本期仅做词表校验预留，不进入该投影；`resolve` 的原始 `view` 也不在提交响应中回显）；查看者角色为 `gm` 或 `player`，非 GM 请求者必须在对局席位中（否则 `403 PLAYER_NOT_IN_GAME`），无会话返回 `403 auth_required`；隐藏界面/分享链接可经 `seat` 白名单访问。静态 `views` 仅来自启用且 `status=active` 的 content-pack，且 `requires` 为空、匹配当前绑定规则集 runtime，或该包即本局绑定的冒险包。服务端先在锁内拍快照，再把机制 hook 的 WASM 计算放到线程池执行；对 `compendium_entry`/`item_card`/`spell_card`/`monster_card` 等卡面请求跳过机制 hook。动作按当前查看者的 `admit_action`、`available_actions` 与 `available_intents` 再鉴权；无席位的 GM 在战斗中以当前行动者为主体。该接口只读，按钮提交仍走正式 intent 路由。
 - 响应：`{"ok": true, "module_id" | "game_key", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}`；未知模组/游戏 `404`（`ok: false`）。
 - 作者工具：`python scripts/content_contract.py describe-views` 输出词表/表面/上限/诊断码；`describe-views --module <dir>` 输出该包声明的视图摘要；`views-conformance [--json]` 运行一致性夹具。
 

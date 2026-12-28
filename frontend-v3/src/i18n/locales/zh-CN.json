@@ -7031,12 +7031,16 @@
   "roundFailureDiagMessage": "提示",
   "roundFailureDiagUpstream": "中转站/上游返回",
   "roundFailureDiagDetails": "详细信息",
-    "views": {
-      "sectionTitle": "内容库视图",
-      "sectionHint": "此内容包声明的声明式视图（只读预览）",
-      "unsupportedComponent": "不支持的视图组件：{component}",
-      "previewActionHint": "该动作需在游戏内使用",
-      "actionFailed": "视图动作提交失败",
-      "emptySurface": "该视图当前不可见"
-    }
+  "views": {
+    "sectionTitle": "内容库视图",
+    "sectionHint": "此内容包声明的声明式视图（只读预览）",
+    "unsupportedComponent": "不支持的视图组件：{component}",
+    "previewActionHint": "该动作需在游戏内使用",
+    "actionFailed": "视图动作提交失败",
+    "emptySurface": "该视图当前不可见",
+    "loading": "正在加载视图…",
+    "depthLimit": "视图嵌套层级超出上限",
+    "selectLabel": "选择",
+    "selectPlaceholder": "请选择…"
+  }
 }

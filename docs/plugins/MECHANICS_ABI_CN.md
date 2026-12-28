@@ -153,14 +153,14 @@ guest 永远不直接修改宿主状态；所有变更经 effect envelope 与宿
 
 四个 hook 的响应都可以带可选 `view`。`view` 必须是一棵声明式视图节点树（根节点含 `component`，字段与上限见 `VIEWS_CONTRACT_CN.md` 的 11 组件词表），并可带顶层 `"surface"` 指定标准表面；`surface` 缺省时按 hook 取默认表面：
 
-| hook | 默认表面 |
-|---|---|
-| `derive` | `character_sheet_block` |
-| `available_actions`（hook 级 `view` 与 `actions[].view`） | `action_bar` |
-| `resolve` | `ledger_card` |
-| `on_event` | `ledger_card` |
+| hook | 默认表面 | 本期投影 |
+|---|---|---|
+| `derive` | `character_sheet_block` | 进入 `GET /api/games/{game_key}/views` |
+| `available_actions`（hook 级 `view` 与 `actions[].view`） | `action_bar` | 进入 `GET /api/games/{game_key}/views` |
+| `resolve` | `ledger_card`（预留） | 不进入 `/views`；提交响应中的 `mechanics.view` 固定为 `null`（原始 `view` 在边界剥离） |
+| `on_event` | `ledger_card`（预留） | 不进入 `/views`（`dispatch` 结果仅用于服务端诊断） |
 
-- `view` 不合法（未知组件、越界、未知字段、非法动作绑定、未知 `surface`）时：该条 `view` 被丢弃并记录 `view_template_invalid` 诊断，**不影响结算结果与其它贡献**；不会让整次 hook 调用失败。
+- `view` 不合法（未知组件、越界、未知字段、非法动作绑定、未知 `surface`）时：该条 `view` 被丢弃并记录 `view_template_invalid` 诊断，**不影响结算结果与其它贡献**；不会让整次 hook 调用失败。`resolve` / `on_event` 的 `view` 本期只保留词表校验预留，未经客户端可见性/动作裁剪的原始结构不会返回给前端。
 - 视图内的 `$ref` 可用 `derived.<key>` 引用**本贡献** `derive` 输出的键（`<pack_ns>.<key>` 去掉前缀后的裸键，如 `{"$ref": "derived.bonus"}`）；`record` 在游戏内机制视图中不可用（静态内容库视图见 `VIEWS_CONTRACT_CN.md`）。
 - 按钮/选择只能绑定本贡献的 `mechanics.action`（`module:<plugin_id>:<contribution_id>.<name>`）或当前规则集提供的普通 intent；投影时宿主按当前查看者再鉴权（`admit_action` 与 `available_actions` / `available_intents`），不合法动作被剔除并记录 `view_action_unauthorized`。
 - 文案键在包内 `locales/views/<lang>.json`，由服务端按请求语言解析；缺失键回落为键本身并记录 `view_i18n_missing`。
@@ -269,7 +269,7 @@ effect 会先按所属规则集的启用矩阵校验；任一条失败整批拒�
 ## 13. 宿主如何暴露结果
 
 - 玩法与动作列表响应新增两个 additive 字段（旧字段不变）：`mechanics_derived`（`<pack_ns>.<key>` 到值的映射）与 `mechanics_actions`（§6.2 的动作条目列表）。
-- 玩家以普通 intent 提交机制动作：`{"type": "mechanics.action", "action": "<pack_ns>.<name>", "action_id": "...", "params": {...}}`；它走与其它 intent 相同的权威写入路径与响应信封，`result` 携带 `action_id` 与 `mechanics` 对象（`pack_ns`、`state_digest`、`effects`、`view`、`replayed`）。
+- 玩家以普通 intent 提交机制动作：`{"type": "mechanics.action", "action": "<pack_ns>.<name>", "action_id": "...", "params": {...}}`；它走与其它 intent 相同的权威写入路径与响应信封，`result` 携带 `action_id` 与 `mechanics` 对象（`pack_ns`、`state_digest`、`effects`、`view`、`replayed`）；其中 `view` 本期固定为 `null`——原始 guest 视图不满足可见性裁剪与动作再鉴权，统一由 `GET /api/games/{game_key}/views` 投影经过校验的声明式视图。
 - 诊断以结构化记录写入服务端日志（`code`、`hook`、`plugin_id`、`contribution_id`、`action_id`、`detail`）；失败不改变旧结算结果，各贡献相互隔离。
 - 游戏内声明式视图投影：`GET /api/games/{game_key}/views?surface=&language=` 返回当前查看者的 `surfaces`（已安装模组的静态 `views` 贡献 + §6.5 的机制 `view`，按表面与 `view_id` 排序）与 `diagnostics`；每个表面含 `surface`、`view_id`、`target`、`root` 与 `diagnostics`。该接口只读，不写状态；按钮提交仍走正式 intent 路由并再次鉴权。
 

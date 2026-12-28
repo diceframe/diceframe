@@ -4,9 +4,12 @@ import { useAppLocale } from '@/lib/i18n'
 import ViewNode from './ViewNode.vue'
 import type { ViewActionPayload, ViewSurfaceProjection } from './types'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   projection: ViewSurfaceProjection
-}>()
+  busy?: boolean
+}>(), {
+  busy: false,
+})
 
 const emit = defineEmits<{
   action: [payload: ViewActionPayload]
@@ -27,6 +30,7 @@ const root = computed(() => props.projection?.root || null)
     <ViewNode
       v-if="root"
       :node="root"
+      :busy="busy"
       @action="emit('action', $event)"
       @diagnostic="emit('diagnostic', $event)"
     />

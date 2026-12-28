@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { bumpGameViews } from '@/features/views/game/gameViewsBus'
 import { useRoute, useRouter } from 'vue-router'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import JoinFriendModal from '@/components/common/JoinFriendModal.vue'
@@ -301,6 +302,11 @@ async function onSceneCombatStarted() {
   await loadGameplay()
   rulesetDrawerOpen.value = true
 }
+
+watch(
+  () => [String(gameKey.value || ''), game.value?.round_number ?? null],
+  () => { if (gameKey.value) bumpGameViews(String(gameKey.value)) },
+)
 
 watch(gameKey, (nextKey, prevKey) => {
   if (nextKey !== prevKey) resetGameScopedState()

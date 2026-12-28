@@ -337,7 +337,7 @@ def test_views_diagnostics_guard_registered_codes() -> None:
             if name not in {"view_code", "view_diagnostic", "add"}:
                 continue
             first = node.args[0]
-            if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value.startswith(("view_", "views_")):
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
                 base = first.value.split(":", 1)[0]
                 assert base in VIEW_DIAGNOSTICS, (path.name, first.value)
                 referenced.add(base)

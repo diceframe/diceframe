@@ -146,6 +146,7 @@ watch(
         @open-dossier="emit('open-dossier', $event)"
         @open-map-page="emit('open-map-page')"
         @open-payment-history="paymentHistoryOpen = true"
+        @refresh="emit('refresh')"
         @jump-round="emit('jump-round', $event)"
         @add-pin="(text, round) => emit('add-pin', text, round)"
         @delete-pin="emit('delete-pin', $event)"

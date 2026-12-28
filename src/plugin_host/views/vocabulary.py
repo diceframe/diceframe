@@ -74,7 +74,15 @@ VIEW_ID_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
 TEMPLATE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
 NODE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 I18N_KEY_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
-REF_PATH_RE = re.compile(r"^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+){0,3}$")
+#: Path segments must start with an alphanumeric so private ``_`` keys are unreachable.
+REF_PATH_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9][a-zA-Z0-9_]*){0,3}$")
+#: Reserved envelope keys an ordinary intent binding may never smuggle via ``arguments``.
+INTENT_RESERVED_ARGUMENT_KEYS = frozenset({
+    "type", "intent_id", "action_id", "expected_version", "submitted_by",
+    "preview", "entropy", "entropy_source",
+})
+#: rich_text may not carry markup/template/script punctuation (literal or via $ref).
+RICH_TEXT_FORBIDDEN_PATTERN = re.compile(r"[<>]|\{\{|\}\}|javascript:", re.IGNORECASE)
 DICE_NOTATION_RE = re.compile(r"^\d{1,2}d\d{1,3}$")
 OPTION_VALUE_RE = re.compile(r"^[a-zA-Z0-9_.:-]{1,64}$")
 INTENT_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
@@ -100,7 +108,9 @@ __all__ = [
     "NODE_ID_RE",
     "OPTION_VALUE_RE",
     "PACK_TARGET_KIND_PREFIX",
+    "INTENT_RESERVED_ARGUMENT_KEYS",
     "REF_PATH_RE",
+    "RICH_TEXT_FORBIDDEN_PATTERN",
     "TEMPLATE_ID_RE",
     "VIEW_ACTION_RE",
     "VIEW_ACTION_TYPES",

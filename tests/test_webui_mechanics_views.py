@@ -116,6 +116,8 @@ class _PackRuntime:
     def __init__(self, manifest: dict[str, Any], directory: Path) -> None:
         self.manifest = manifest
         self.directory = directory
+        self.status = "active"
+        self.config = {"enabled": True}
 
 
 class _Resources:
@@ -124,6 +126,9 @@ class _Resources:
         self._custom = custom_records or {}
         host = SimpleNamespace(plugins={runtime.manifest.get("id", ""): runtime})
         self.deps = SimpleNamespace(modules=SimpleNamespace(plugin_host=host))
+
+    def active_content_packs(self) -> list[tuple[str, _PackRuntime]]:
+        return [(str(self._runtime.manifest.get("id", "")), self._runtime)]
 
     def runtime(self, module_id: str) -> _PackRuntime:
         if module_id != self._runtime.manifest.get("id"):
@@ -367,9 +372,14 @@ def test_game_views_error_paths_and_route(tmp_path: Path) -> None:
         ),
         resources, "nope", requester_id="hero-1",
     ))
-    assert missing == {"ok": False, "error_code": "GAME_NOT_FOUND", "error": "game not found"}
+    assert missing["ok"] is False and missing["error_code"] == "GAME_NOT_FOUND"
+    assert isinstance(missing["error"], str) and missing["error"]
     unauth = asyncio.run(project_game_views(deps, resources, "web|target|account", requester_id=""))
-    assert unauth["ok"] is False and unauth["error_code"] == "AUTH_REQUIRED"
+    assert unauth["ok"] is False and unauth["error_code"] == "auth_required"
+    outsider = asyncio.run(project_game_views(
+        deps, resources, "web|target|account", requester_id="stranger-1",
+    ))
+    assert outsider["ok"] is False and outsider["error_code"] == "PLAYER_NOT_IN_GAME"
 
     from src.webui.routes.game_gameplay_routes import api_ruleset_views
 
@@ -396,3 +406,66 @@ def test_game_views_error_paths_and_route(tmp_path: Path) -> None:
     payload = json.loads(response.text)
     assert payload["surface_query"] == "action_bar"
     assert payload["viewer_role"] == "player"
+
+def test_game_views_card_surface_skips_mechanics_wasm(tmp_path: Path) -> None:
+    pack = _write_pack(tmp_path)
+    resources = _pack_resources(pack)
+    instance = _instance()
+
+    class _NoCallService:
+        def derive_overlay(self, instance, **kwargs):
+            raise AssertionError("derive must be skipped for card surfaces")
+
+        def available_actions(self, instance, **kwargs):
+            raise AssertionError("available_actions must be skipped for card surfaces")
+
+    deps = _dependencies(_NoCallService(), instance=instance)
+    result = asyncio.run(project_game_views(
+        deps, resources, "web|target|account", requester_id="hero-1", surface="item_card",
+    ))
+    assert result["ok"] is True
+    assert result["surfaces"] == []
+
+
+def test_game_views_gm_without_seat_proxies_admitted_actor(tmp_path: Path) -> None:
+    pack = _write_pack(tmp_path)
+    resources = _pack_resources(pack)
+    instance = _instance(gm_uid="gm-1")
+    instance.players.pop("gm-1")
+    seen: list[str] = []
+
+    class _ProxyBinding(_Binding):
+        def admit_action(self, instance, *, requester_id, requester_is_gm):
+            if requester_is_gm:
+                return MechanicsActionAdmission(actor_ref="enemy:goblin")
+            return super().admit_action(
+                instance, requester_id=requester_id, requester_is_gm=requester_is_gm,
+            )
+
+        def entity_resolver(self, instance, *, actor_ref="", viewer_is_gm=False):
+            def resolve(ref: str):
+                return {"name": "Goblin", "health": {"hp": 7}} if ref == "enemy:goblin" else None
+
+            return resolve
+
+    class _TrackingService:
+        def derive_overlay(self, instance, **kwargs):
+            seen.append(kwargs["subject_ref"])
+            return SimpleNamespace(derived={}, views={})
+
+        def available_actions(self, instance, **kwargs):
+            seen.append(kwargs["subject_ref"])
+            return SimpleNamespace(actions=(), views={})
+
+    deps = _dependencies(_TrackingService(), instance=instance, binding=_ProxyBinding())
+    result = asyncio.run(project_game_views(
+        deps, resources, "web|target|account", requester_id="gm-1", requester_is_gm=True,
+    ))
+    assert result["ok"] is True
+    assert seen == ["enemy:goblin", "enemy:goblin"]
+
+
+def test_game_views_route_status_maps_lowercase_auth_code() -> None:
+    from src.webui.routes.game_gameplay_routes import _ruleset_gameplay_status
+
+    assert _ruleset_gameplay_status({"ok": False, "error_code": "auth_required"}) == 403

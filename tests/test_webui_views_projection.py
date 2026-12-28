@@ -505,3 +505,126 @@ async def test_installed_pack_projection_and_route_roles(tmp_path: Path) -> None
         assert missing.status == 404
     finally:
         store.close()
+
+def test_render_bounds_ref_text_and_rechecks_rich_text_forbidden() -> None:
+    from src.plugin_host.views.limits import (
+        MAX_VIEW_RENDER_TEXT_CHARS,
+        MAX_VIEW_TEXT_CHARS,
+    )
+
+    rows = [[{"$ref": "record.note"}, {"$ref": "record.note"}] for _ in range(50)]
+    template = {
+        "component": "card",
+        "children": [
+            {"component": "rich_text", "text": {"$ref": "record.note"}},
+            {"component": "table", "columns": ["A", "B"], "rows": rows},
+        ],
+    }
+    context = ViewRenderContext(
+        plugin_id="demo", viewer_role="player", record={"note": "a" * 5000},
+    )
+    root = render_view_root(template, context)
+    assert root is not None
+    html_block = root["children"][0]["text"]
+    assert len(html_block) == MAX_VIEW_TEXT_CHARS
+    total = len(html_block)
+    for row in root["children"][1]["rows"]:
+        total += sum(len(cell) for cell in row if isinstance(cell, str))
+    assert total <= MAX_VIEW_RENDER_TEXT_CHARS + 1
+    assert any(row["code"] == "view_text_too_long" for row in context.diagnostics)
+
+    rich = ViewRenderContext(
+        plugin_id="demo", viewer_role="player", record={"note": "<script>alert(1)</script>"},
+    )
+    rendered = render_view_root({"component": "rich_text", "text": {"$ref": "record.note"}}, rich)
+    assert rendered is not None and rendered["text"] == ""
+    assert any(row["code"] == "view_text_forbidden" for row in rich.diagnostics)
+
+
+def test_player_viewer_never_loads_hidden_builtin_records(monkeypatch) -> None:
+    from src.webui.services import view_projection
+
+    rows = {"world": [{"id": "w1", "name": "Secret World"}]}
+    monkeypatch.setattr(
+        view_projection,
+        "_builtin_records",
+        lambda resources, module_id, kind, language: [dict(row) for row in rows.get(kind, [])],
+    )
+    resources = SimpleNamespace()
+    player = view_projection._load_record(
+        resources, "demo", target_kind="world", target_id="", language="en", viewer_role="player",
+    )
+    assert player is None
+    gm = view_projection._load_record(
+        resources, "demo", target_kind="world", target_id="", language="en", viewer_role="gm",
+    )
+    assert gm == {"id": "w1", "name": "Secret World"}
+
+
+def test_module_resources_active_content_packs_filters_disabled_and_failed() -> None:
+    from src.webui.services.module_resources import ModuleResources
+
+    def runtime(plugin_type: str, status: str, enabled: bool):
+        return SimpleNamespace(
+            manifest={"plugin_type": plugin_type, "id": status},
+            status=status,
+            config={"enabled": enabled},
+        )
+
+    plugins = {
+        "active-pack": runtime("content-pack", "active", True),
+        "disabled-pack": runtime("content-pack", "disabled", False),
+        "failed-pack": runtime("content-pack", "failed", True),
+        "tool-pack": runtime("tool", "active", True),
+    }
+    resources = ModuleResources(SimpleNamespace(
+        modules=SimpleNamespace(plugin_host=SimpleNamespace(plugins=plugins)),
+    ))
+    assert [module_id for module_id, _ in resources.active_content_packs()] == ["active-pack"]
+
+
+def test_static_views_require_matching_ruleset_and_owner_role_for_local_host() -> None:
+    from src.webui.services.view_projection import (
+        _installed_views_modules,
+        _module_applies_to_game,
+    )
+    from src.webui.routes.modules import _viewer_role
+
+    manifest = {
+        "plugin_type": "content-pack",
+        "requires": [{"id": "core:test"}],
+        "declared_contributions": [{"kind": "views", "contribution_id": "ui"}],
+    }
+    assert _module_applies_to_game(manifest, "demo", "core:test", "") is True
+    assert _module_applies_to_game(manifest, "demo", "core:other", "") is False
+    assert _module_applies_to_game(manifest, "demo", "core:other", "demo") is True
+    assert _module_applies_to_game({"requires": []}, "demo", "core:other", "") is True
+
+    resources = SimpleNamespace(active_content_packs=lambda: [
+        ("demo", SimpleNamespace(manifest=manifest)),
+    ])
+    assert _installed_views_modules(resources, runtime_id="core:test") == ("demo",)
+    assert _installed_views_modules(resources, runtime_id="core:other") == ()
+
+    class _LocalRequest:
+        headers: dict[str, str] = {}
+
+        def __init__(self) -> None:
+            self.query: dict[str, str] = {}
+
+        def get(self, key: Any, default: Any = None) -> Any:
+            if not isinstance(key, str):
+                return False
+            return {"owner_authenticated": False}.get(key, default)
+
+    assert _viewer_role(_LocalRequest()) == "owner"
+
+
+def test_share_links_may_reach_game_views_get() -> None:
+    from src.webui.access_control import WebAccessControl
+
+    class _Request:
+        method = "GET"
+        path = "/api/games/web|target|account/views"
+
+    assert WebAccessControl.share_endpoint_kind(_Request()) == "seat"

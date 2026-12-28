@@ -100,3 +100,36 @@ def test_resolve_fallback_chain() -> None:
     assert resolve_view_string(locales, "ja", "zh-CN", "view.demo.only_en") == ("Only EN", True)
     assert resolve_view_string(locales, "fr", "en", "view.demo.missing") == ("view.demo.missing", False)
     assert resolve_view_string({}, "en", "en", "view.demo.title") == ("view.demo.title", False)
+
+def test_locale_dir_symlink_escape_fails_closed(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    views = outside / "views"
+    views.mkdir(parents=True)
+    (views / "en.json").write_text(json.dumps(payload()), encoding="utf-8")
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    try:
+        (pack / "locales").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        import pytest
+
+        pytest.skip("symlinks are not available on this platform")
+    locales, blockers = load_view_locales(pack)
+    assert locales == {}
+    assert "views_locale_invalid:locales/views" in blockers
+
+
+def test_locale_file_symlink_is_rejected(tmp_path: Path) -> None:
+    outside = tmp_path / "secret.json"
+    outside.write_text(json.dumps(payload()), encoding="utf-8")
+    root = tmp_path / "pack" / "locales" / "views"
+    root.mkdir(parents=True)
+    try:
+        (root / "en.json").symlink_to(outside)
+    except (OSError, NotImplementedError):
+        import pytest
+
+        pytest.skip("symlinks are not available on this platform")
+    locales, blockers = load_view_locales(tmp_path / "pack")
+    assert locales == {}
+    assert "views_locale_invalid:en.json" in blockers

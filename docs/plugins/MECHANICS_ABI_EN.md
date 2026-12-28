@@ -153,14 +153,14 @@ A response is either `{"ok": true, ...}` or `{"ok": false, "error": {"code": "<a
 
 All four hooks may return an optional `view`. A `view` must be a declarative view node tree (the root node carries `component`; fields and limits are defined by the 11-component vocabulary in `VIEWS_CONTRACT_EN.md`) and may carry a top-level `"surface"` naming a standard surface. When `surface` is omitted the hook's default applies:
 
-| hook | default surface |
-|---|---|
-| `derive` | `character_sheet_block` |
-| `available_actions` (hook-level `view` and `actions[].view`) | `action_bar` |
-| `resolve` | `ledger_card` |
-| `on_event` | `ledger_card` |
+| hook | default surface | projected this phase |
+|---|---|---|
+| `derive` | `character_sheet_block` | into `GET /api/games/{game_key}/views` |
+| `available_actions` (hook-level `view` and `actions[].view`) | `action_bar` | into `GET /api/games/{game_key}/views` |
+| `resolve` | `ledger_card` (reserved) | not in `/views`; `mechanics.view` in the submit response is always `null` (the raw view is stripped at the boundary) |
+| `on_event` | `ledger_card` (reserved) | not in `/views` (dispatch results are server-side diagnostics only) |
 
-- An invalid `view` (unknown component, out-of-range value, unknown field, invalid action binding, unknown `surface`) is dropped with a `view_template_invalid` diagnostic and **never affects the settlement result or other contributions**; it never fails the hook call itself.
+- An invalid `view` (unknown component, out-of-range value, unknown field, invalid action binding, unknown `surface`) is dropped with a `view_template_invalid` diagnostic and **never affects the settlement result or other contributions**; it never fails the hook call itself. `resolve` / `on_event` views are reserved for later vocabulary validation only: raw guest structures without viewer visibility trimming and action re-authorization are never returned to the client.
 - Inside a view, `$ref` may use `derived.<key>` for **this contribution's** `derive` output keys (the bare key after stripping the `<pack_ns>.` prefix, e.g. `{"$ref": "derived.bonus"}`); `record` is not available in in-game mechanics views (static content-library views are described in `VIEWS_CONTRACT_EN.md`).
 - Buttons/selects may only bind this contribution's `mechanics.action` (`module:<plugin_id>:<contribution_id>.<name>`) or an ordinary intent offered by the current ruleset; during projection the host re-authorizes for the current viewer (`admit_action` plus `available_actions` / `available_intents`) and drops unauthorized actions with `view_action_unauthorized`.
 - Text keys live in the pack's `locales/views/<lang>.json` and are resolved server-side for the requested language; a missing key falls back to the key itself with `view_i18n_missing`.
@@ -269,9 +269,9 @@ The two enable-gate codes (`mechanics_enable_confirmation_required`, `mechanics_
 ## 13. How the host surfaces results
 
 - Gameplay and action-list responses gain two additive fields (legacy fields are unchanged): `mechanics_derived` (map of `<pack_ns>.<key>` to values) and `mechanics_actions` (list of action entries as in §6.2).
-- A player submits a mechanics action as a normal intent body: `{"type": "mechanics.action", "action": "<pack_ns>.<name>", "action_id": "...", "params": {...}}`. It goes through the same authoritative write path and response envelope as other intents; the result carries `action_id` and a `mechanics` object with `pack_ns`, `state_digest`, `effects`, `view` and `replayed`.
+- A player submits a mechanics action as a normal intent body: `{"type": "mechanics.action", "action": "<pack_ns>.<name>", "action_id": "...", "params": {...}}`. It goes through the same authoritative write path and response envelope as other intents; the result carries `action_id` and a `mechanics` object with `pack_ns`, `state_digest`, `effects`, `view` and `replayed`; `view` is currently always `null` — raw guest views lack viewer visibility trimming and action re-authorization, so only validated declarative views projected by `GET /api/games/{game_key}/views` reach clients.
 - Diagnostics are logged server-side as structured records (`code`, `hook`, `plugin_id`, `contribution_id`, `action_id`, `detail`). Failures never alter the legacy settlement result; each contribution is isolated.
-- In-game declarative view projection: `GET /api/games/{game_key}/views?surface=&language=` returns the current viewer's `surfaces` (static `views` contributions of installed modules plus the mechanics `view` output from §6.5, ordered by surface and `view_id`) and `diagnostics`; each surface carries `surface`, `view_id`, `target`, `root` and `diagnostics`. The endpoint is read-only and never writes state; button submissions still go through the regular intent route and are authorized again.
+- In-game declarative view projection: `GET /api/games/{game_key}/views?surface=&language=` returns the current viewer's `surfaces` (static `views` contributions of active enabled modules that apply to the bound ruleset/adventure plus the mechanics `derive` / `available_actions` / `actions[].view` output from §6.5; `resolve` / `on_event` views stay reserved, ordered by surface and `view_id`) and `diagnostics`; each surface carries `surface`, `view_id`, `target`, `root` and `diagnostics`. The endpoint is read-only and never writes state; button submissions still go through the regular intent route and are authorized again.
 
 ## 14. Example package and tooling
 

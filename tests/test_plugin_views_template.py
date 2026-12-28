@@ -219,3 +219,26 @@ def test_action_bindings() -> None:
             plugin_id="demo", mechanics_contribution_ids=("ui",),
         )
         assert "view_action_invalid" in codes(blockers), action
+
+def test_private_ref_segments_and_reserved_intent_arguments_are_rejected() -> None:
+    assert validate_view_template({"component": "text", "text": {"$ref": "record.name"}}) == ()
+    for ref in ("record._secret", "record.name._hidden", "derived._x"):
+        blockers = validate_view_template({"component": "text", "text": {"$ref": ref}})
+        assert "view_binding_invalid" in codes(blockers), ref
+    for key in ("type", "action_id", "preview", "entropy"):
+        blockers = validate_view_template({
+            "component": "button",
+            "label": "x",
+            "action": {"type": "intent", "name": "attack", "arguments": {"target": "x", key: "y"}},
+        })
+        assert "view_action_invalid" in codes(blockers), key
+
+
+def test_meter_single_sided_bounds_and_table_int_range() -> None:
+    assert validate_view_template({"component": "meter", "value": 5, "min": 200}) == ("view_node_invalid:meter.range",)
+    assert validate_view_template({"component": "meter", "value": 5, "max": -1}) == ("view_node_invalid:meter.range",)
+    assert validate_view_template({"component": "meter", "value": 5, "min": 10}) == ()
+    assert validate_view_template({"component": "meter", "value": 5, "max": 10}) == ()
+    row = [[2 ** 53]]
+    blockers = validate_view_template({"component": "table", "columns": ["A"], "rows": row})
+    assert "view_node_invalid:table.rows[0][0]" in blockers

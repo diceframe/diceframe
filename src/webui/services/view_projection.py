@@ -16,6 +16,7 @@ from typing import Any
 
 from src.engine.modules import ruleset_runtime
 from src.knowledge.visibility import entry_visible_to_viewer
+from src.localization.messages import t
 from src.plugin_host.views import (
     VIEW_ACTION_RE,
     VIEW_SURFACES,
@@ -37,9 +38,13 @@ MECHANICS_DEFAULT_SURFACES: dict[str, str] = {
     "derive": "character_sheet_block",
     "available_actions": "action_bar",
     "action": "action_bar",
-    "resolve": "ledger_card",
-    "on_event": "ledger_card",
 }
+#: Player viewers never receive these builtin record kinds as $ref context.
+_PLAYER_HIDDEN_TARGET_KINDS = frozenset({"adventure", "world", "rule", "npc"})
+#: Surfaces that mechanics hooks cannot produce; projections for them skip WASM.
+_MECHANICS_FREE_SURFACES = frozenset({
+    "compendium_entry", "item_card", "spell_card", "monster_card",
+})
 
 
 def _role_rank(role: str) -> int:
@@ -114,6 +119,8 @@ def _load_record(
             return None
         row = records[keys[0]]
         return dict(row) if isinstance(row, Mapping) else None
+    if viewer_role == "player" and target_kind in _PLAYER_HIDDEN_TARGET_KINDS:
+        return None
     rows = _builtin_records(resources, module_id, target_kind, language)
     if target_id:
         row = next(
@@ -149,7 +156,7 @@ def project_module_views(
         return {
             "ok": False,
             "error_code": "MODULE_NOT_FOUND",
-            "error": MODULE_NOT_FOUND_ERROR,
+            "error": t("webui.services.view_projection.module_not_found"),
         }
     manifest = dict(getattr(runtime, "manifest", {}) or {})
     directory = getattr(runtime, "directory", None)
@@ -263,19 +270,39 @@ def project_module_views(
     }
 
 
-def _installed_views_modules(resources: Any) -> tuple[str, ...]:
-    deps = getattr(resources, "deps", None)
-    modules = getattr(deps, "modules", None)
-    host = getattr(modules, "plugin_host", None)
-    plugins = getattr(host, "plugins", None)
-    if not isinstance(plugins, Mapping):
-        return ()
+def _module_applies_to_game(
+    manifest: Mapping[str, Any], module_id: str, runtime_id: str, adventure_source_id: str,
+) -> bool:
+    requires = manifest.get("requires")
+    requirement_ids: set[str] = set()
+    if isinstance(requires, list):
+        for item in requires:
+            if isinstance(item, Mapping) and item.get("id"):
+                requirement_ids.add(str(item.get("id")))
+            elif isinstance(item, str) and item:
+                requirement_ids.add(item)
+    if not requirement_ids:
+        return True
+    if runtime_id and runtime_id in requirement_ids:
+        return True
+    return bool(adventure_source_id) and adventure_source_id == module_id
+
+
+def _installed_views_modules(
+    resources: Any, *, runtime_id: str = "", adventure_source_id: str = "",
+) -> tuple[str, ...]:
+    """Active enabled content packs declaring views that apply to this game."""
+
+    query = getattr(resources, "active_content_packs", None)
+    rows = query() if callable(query) else ()
     ids: list[str] = []
-    for module_id, runtime in sorted(plugins.items(), key=lambda pair: str(pair[0])):
+    for module_id, runtime in rows:
         manifest = getattr(runtime, "manifest", None)
         if not isinstance(manifest, Mapping) or manifest.get("plugin_type") != "content-pack":
             continue
-        if getattr(runtime, "enabled", True) is False:
+        if not _module_applies_to_game(
+            manifest, str(module_id), runtime_id, adventure_source_id,
+        ):
             continue
         entries = manifest.get("declared_contributions")
         if isinstance(entries, list) and any(
@@ -372,6 +399,7 @@ async def project_game_views(
 ) -> dict[str, Any]:
     """Project static module views plus mechanics hook views for one game viewer."""
 
+    from src.engine.staged_transaction import fork_domain_state
     from src.rulesets.remote_adapter import RemoteRulesetRuntimeAdapter
 
     try:
@@ -380,12 +408,30 @@ async def project_game_views(
     except Exception:
         instance = None
     if instance is None:
-        return {"ok": False, "error_code": "GAME_NOT_FOUND", "error": "game not found"}
+        return {
+            "ok": False,
+            "error_code": "GAME_NOT_FOUND",
+            "error": t("webui.errors.game_not_found"),
+        }
     requester_id = str(requester_id or "")
     if not requester_id:
-        return {"ok": False, "error_code": "AUTH_REQUIRED", "error": "requester is required"}
+        return {
+            "ok": False,
+            "error_code": "auth_required",
+            "error": t("webui.services.ruleset_gameplay.game_session_required"),
+        }
+    if not requester_is_gm:
+        players = getattr(instance, "players", None)
+        if not isinstance(players, Mapping) or requester_id not in players:
+            return {
+                "ok": False,
+                "error_code": "PLAYER_NOT_IN_GAME",
+                "error": t("webui.services.ruleset_gameplay.player_not_in_game"),
+            }
     viewer_role = "gm" if requester_is_gm else "player"
-    effective_requester = str(getattr(instance, "gm_uid", "") or "") if requester_is_gm else requester_id
+    effective_requester = (
+        str(getattr(instance, "gm_uid", "") or "") if requester_is_gm else requester_id
+    )
     locale = str(language or getattr(instance, "language", "") or "en")
     diagnostics: list[dict[str, Any]] = []
 
@@ -415,11 +461,14 @@ async def project_game_views(
                     if isinstance(item, Mapping) and item.get("type")
                 }
 
-    service = getattr(dependencies, "mechanics", None)
-    binding_factory = getattr(dependencies, "mechanics_binding", None)
-    runtime_id = ruleset_runtime.bound_runtime_id(instance)
-    binding = binding_factory(runtime_id) if callable(binding_factory) and runtime_id else None
-    players = getattr(instance, "players", None)
+    # Snapshot under the live lock, then run untrusted mechanics hooks off the
+    # event loop against the forked copy.
+    async with instance._lock:
+        snapshot = fork_domain_state(instance)
+    runtime_id = ruleset_runtime.bound_runtime_id(snapshot)
+    adventure_binding = dict(getattr(snapshot, "adventure_binding", {}) or {})
+    adventure_source_id = str(adventure_binding.get("source_id") or "")
+    players = getattr(snapshot, "players", None)
     subject_uid = ""
     if isinstance(players, Mapping):
         if effective_requester in players:
@@ -427,63 +476,114 @@ async def project_game_views(
         elif requester_id in players:
             subject_uid = requester_id
 
-    derived_local_by_pack: dict[str, dict[str, Any]] = {}
-    derive_views: Mapping[str, Any] = {}
-    actions_views: Mapping[str, Any] = {}
-    offered: list[Mapping[str, Any]] = []
-    offered_ids: set[str] = set()
-    admit_ok = False
-    if service is not None and binding is not None and subject_uid:
-        subject_ref = f"player:{subject_uid}"
-        round_index, turn_index = binding.combat_indices(instance)
-        derived_overlay = None
-        actions_overlay = None
+    service = getattr(dependencies, "mechanics", None)
+    binding_factory = getattr(dependencies, "mechanics_binding", None)
+    binding = binding_factory(runtime_id) if callable(binding_factory) and runtime_id else None
+    compute_mechanics = bool(service is not None and binding is not None) and (
+        not surface or surface not in _MECHANICS_FREE_SURFACES
+    )
+
+    def _compute_mechanics() -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "admit_ok": False,
+            "derived": {},
+            "derive_views": {},
+            "actions_views": {},
+            "offered": [],
+        }
+        if not compute_mechanics or service is None or binding is None:
+            return result
+        entity_resolver = None
+        resolver_factory = getattr(binding, "entity_resolver", None)
+        if callable(resolver_factory):
+            try:
+                entity_resolver = resolver_factory(
+                    snapshot, actor_ref="", viewer_is_gm=requester_is_gm,
+                )
+            except Exception:
+                entity_resolver = None
+        subject_ref = f"player:{subject_uid}" if subject_uid else ""
+        admit_ok = False
+        try:
+            admission = binding.admit_action(
+                snapshot, requester_id=effective_requester, requester_is_gm=requester_is_gm,
+            )
+            admit_ok = not str(getattr(admission, "error_code", "") or "")
+            if not subject_ref and admit_ok:
+                # A GM without a seat proxies the current combat actor (policy
+                # shared with mechanics.action admission); outside combat there
+                # is nothing to derive for.
+                subject_ref = str(getattr(admission, "actor_ref", "") or "")
+        except Exception:
+            admit_ok = False
+        result["admit_ok"] = admit_ok
+        if not subject_ref:
+            return result
+        round_index, turn_index = binding.combat_indices(snapshot)
         try:
             derived_overlay = service.derive_overlay(
-                instance,
+                snapshot,
                 subject_ref=subject_ref,
                 viewer_is_gm=requester_is_gm,
                 locale=locale,
                 round_index=round_index,
                 turn_index=turn_index,
+                entity_resolver=entity_resolver,
             )
         except Exception:
+            derived_overlay = None
             logger.debug("mechanics derive overlay skipped for views", exc_info=True)
         try:
             actions_overlay = service.available_actions(
-                instance,
+                snapshot,
                 subject_ref=subject_ref,
                 viewer_is_gm=requester_is_gm,
                 locale=locale,
                 scope="actor",
                 round_index=round_index,
                 turn_index=turn_index,
+                entity_resolver=entity_resolver,
             )
         except Exception:
+            actions_overlay = None
             logger.debug("mechanics actions overlay skipped for views", exc_info=True)
-        derived_map = getattr(derived_overlay, "derived", {}) if derived_overlay is not None else {}
         if derived_overlay is not None:
-            derive_views = getattr(derived_overlay, "views", {}) or {}
-            for pack_ns in derive_views:
-                derived_local_by_pack[pack_ns] = _local_derived(derived_map or {}, pack_ns)
+            result["derived"] = dict(getattr(derived_overlay, "derived", {}) or {})
+            result["derive_views"] = dict(getattr(derived_overlay, "views", {}) or {})
         if actions_overlay is not None:
-            actions_views = getattr(actions_overlay, "views", {}) or {}
-            offered = [
+            result["actions_views"] = dict(getattr(actions_overlay, "views", {}) or {})
+            result["offered"] = [
                 item for item in (getattr(actions_overlay, "actions", ()) or ())
                 if isinstance(item, Mapping)
             ]
-            offered_ids = {str(item.get("id") or "") for item in offered if item.get("id")}
-            for pack_ns in actions_views:
-                derived_local_by_pack.setdefault(
-                    pack_ns, _local_derived(derived_map or {}, pack_ns),
-                )
+        return result
+
+    mechanics: dict[str, Any] = {
+        "admit_ok": False, "derived": {}, "derive_views": {}, "actions_views": {}, "offered": [],
+    }
+    if compute_mechanics:
         try:
-            admission = binding.admit_action(
-                instance, requester_id=effective_requester, requester_is_gm=requester_is_gm,
-            )
-            admit_ok = not str(getattr(admission, "error_code", "") or "")
+            mechanics = await asyncio.to_thread(_compute_mechanics)
         except Exception:
-            admit_ok = False
+            logger.debug("mechanics views projection skipped", exc_info=True)
+
+    derived_map: Mapping[str, Any] = mechanics.get("derived") or {}
+    derive_views: Mapping[str, Any] = mechanics.get("derive_views") or {}
+    actions_views: Mapping[str, Any] = mechanics.get("actions_views") or {}
+    offered: list[Mapping[str, Any]] = list(mechanics.get("offered") or [])
+    offered_ids = {str(item.get("id") or "") for item in offered if item.get("id")}
+    admit_ok = bool(mechanics.get("admit_ok"))
+    derived_local_by_pack: dict[str, dict[str, Any]] = {}
+    for pack_ns in derive_views:
+        derived_local_by_pack[str(pack_ns)] = _local_derived(derived_map, str(pack_ns))
+    for pack_ns in actions_views:
+        derived_local_by_pack.setdefault(
+            str(pack_ns), _local_derived(derived_map, str(pack_ns)),
+        )
+    for item in offered:
+        source = str(item.get("source") or "")
+        if source and source not in derived_local_by_pack:
+            derived_local_by_pack[source] = _local_derived(derived_map, source)
 
     def authorize_action(action: Mapping[str, Any]) -> bool:
         kind = action.get("type")
@@ -591,7 +691,9 @@ async def project_game_views(
 
     static_surfaces: list[dict[str, Any]] = []
     if resources is not None:
-        for module_id in _installed_views_modules(resources):
+        for module_id in _installed_views_modules(
+            resources, runtime_id=runtime_id, adventure_source_id=adventure_source_id,
+        ):
             projected = project_module_views(
                 resources,
                 module_id,
@@ -601,7 +703,10 @@ async def project_game_views(
                 authorize_action=authorize_action,
             )
             if projected.get("ok"):
-                static_surfaces.extend(projected.get("surfaces") or [])
+                for item in projected.get("surfaces") or []:
+                    row = dict(item)
+                    row["module_id"] = module_id
+                    static_surfaces.append(row)
                 diagnostics.extend(projected.get("diagnostics") or [])
 
     return {

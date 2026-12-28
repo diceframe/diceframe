@@ -9,6 +9,8 @@ from __future__ import annotations
 MAX_VIEW_NODES = 256
 MAX_VIEW_DEPTH = 8
 MAX_VIEW_TEXT_CHARS = 2000
+#: Total rendered text characters allowed per surface (bounds $ref amplification).
+MAX_VIEW_RENDER_TEXT_CHARS = 64 * 1024
 MAX_VIEW_LIST_ITEMS = 100
 MAX_VIEW_TABLE_ROWS = 50
 MAX_VIEW_TABLE_COLS = 12
@@ -36,6 +38,7 @@ __all__ = [
     "MAX_VIEW_LOCALE_KEYS",
     "MAX_VIEW_LOCALE_VALUE_CHARS",
     "MAX_VIEW_NODES",
+    "MAX_VIEW_RENDER_TEXT_CHARS",
     "MAX_VIEW_ORDER",
     "MAX_VIEW_REF_DEPTH",
     "MAX_VIEW_SELECT_OPTIONS",

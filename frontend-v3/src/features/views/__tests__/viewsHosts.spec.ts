@@ -22,6 +22,8 @@ vi.mock('@/features/rulesets/api', async (importOriginal) => {
 
 import ModuleViewsSection from '../ModuleViewsSection.vue'
 import GameSurfaceHost from '../game/GameSurfaceHost.vue'
+import ViewSurface from '../ViewSurface.vue'
+import { surfaceComponent } from '../surfaceRegistry'
 
 function projection(overrides: Record<string, unknown> = {}) {
   return {
@@ -84,7 +86,7 @@ describe('views hosts', () => {
       global: { plugins: [i18n] },
     })
     await flushPromises()
-    expect(gameViews).toHaveBeenCalledWith('g1', { surface: 'compendium_entry' })
+    expect(gameViews).toHaveBeenCalledWith('g1', expect.objectContaining({ surface: 'compendium_entry', language: expect.any(String) }))
     await wrapper.find('button').trigger('click')
     await flushPromises()
     expect(submitIntent).toHaveBeenCalledTimes(1)
@@ -128,5 +130,78 @@ describe('views hosts', () => {
     })
     await flushPromises()
     expect(offline.text()).toBe('')
+  })
+})
+
+describe('views hosts hardening', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    moduleViews.mockReset()
+    gameViews.mockReset()
+    submitIntent.mockReset()
+  })
+
+  it('strips reserved intent envelope keys and puts type last', async () => {
+    gameViews.mockResolvedValue({
+      ok: true,
+      surfaces: [projection({
+        root: {
+          component: 'button',
+          label: 'Inspect',
+          action: {
+            type: 'intent',
+            name: 'inspect',
+            arguments: { type: 'adventure.node.complete', target: 'x', preview: true, entropy: 1 },
+          },
+        },
+      })],
+    })
+    submitIntent.mockResolvedValue({ ok: true })
+    const wrapper = mount(GameSurfaceHost, {
+      props: { gameKey: 'g4', surface: 'action_bar' },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    const intent = submitIntent.mock.calls[0][1]
+    expect(intent).toEqual({ target: 'x', type: 'inspect' })
+    expect(Object.keys(intent).at(-1)).toBe('type')
+  })
+
+  it('bumps the shared revision after submit so sibling hosts refresh', async () => {
+    gameViews.mockResolvedValue({
+      ok: true,
+      surfaces: [projection({
+        root: {
+          component: 'button',
+          label: 'Activate',
+          action: { type: 'intent', name: 'inspect', arguments: {} },
+        },
+      })],
+    })
+    submitIntent.mockResolvedValue({ ok: true })
+    const actionHost = mount(GameSurfaceHost, {
+      props: { gameKey: 'shared-room', surface: 'action_bar' },
+      global: { plugins: [i18n] },
+    })
+    const ledgerHost = mount(GameSurfaceHost, {
+      props: { gameKey: 'shared-room', surface: 'ledger_card' },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+    gameViews.mockClear()
+    await actionHost.find('button').trigger('click')
+    await flushPromises()
+    expect(gameViews.mock.calls.some(call => (
+      call[0] === 'shared-room' && (call[1] as { surface?: string }).surface === 'ledger_card'
+    ))).toBe(true)
+    expect(ledgerHost.text()).toContain('Activate')
+  })
+
+  it('prototype-named surfaces fall back to the generic renderer', () => {
+    expect(surfaceComponent('toString')).toBe(ViewSurface)
+    expect(surfaceComponent('__proto__')).toBe(ViewSurface)
+    expect(surfaceComponent('item_card')).not.toBe(ViewSurface)
   })
 })

@@ -677,6 +677,7 @@ class WebAccessControl:
             "tactical-scene",
             "player-context",
             "available-actions",
+            "views",
             "avatars",
             "scene-image",
             "map-background-asset",

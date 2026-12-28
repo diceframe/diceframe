@@ -96,3 +96,65 @@ describe('ViewNode renderer', () => {
     ])
   })
 })
+
+describe('ViewNode hardening', () => {
+  it('stops recursion at the depth limit', () => {
+    const deep = mount(ViewNode, {
+      props: { node: { component: 'card', children: [{ component: 'text', text: 'hidden' }] } as never, depth: 9 },
+      global: { plugins: [i18n] },
+    })
+    expect(deep.text()).toContain(i18n.global.t('views.depthLimit'))
+    expect(deep.text()).not.toContain('hidden')
+    const edge = mount(ViewNode, {
+      props: { node: { component: 'text', text: 'visible' } as never, depth: 8 },
+      global: { plugins: [i18n] },
+    })
+    expect(edge.text()).toContain('visible')
+  })
+
+  it('keeps ordered list numbering intact and reads legacy group/list fields', () => {
+    const wrapper = mountNode({
+      component: 'group',
+      label: 'Legacy Group',
+      children: [
+        { component: 'list', label: 'Items', ordered: true, items: ['one', { projected_value: 'two' }] },
+      ],
+    })
+    expect(wrapper.text()).toContain('Legacy Group')
+    expect(wrapper.text()).toContain('Items')
+    expect(wrapper.find('ol').findAll('li')).toHaveLength(2)
+    expect(wrapper.text()).toContain('two')
+  })
+
+  it('renders a localised select placeholder and allows re-selecting the same option', async () => {
+    const select = mountNode({
+      component: 'select',
+      options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }],
+      action: { type: 'intent', name: 'attack', arguments: { target: 'x' } },
+    })
+    const placeholder = select.find('select option[value=""]')
+    expect(placeholder.exists()).toBe(true)
+    expect(placeholder.text()).toBe(i18n.global.t('views.selectPlaceholder'))
+    expect(select.find('select').attributes('aria-label')).toBe(i18n.global.t('views.selectLabel'))
+    await select.find('select').setValue('a')
+    await select.find('select').setValue('a')
+    expect(select.emitted('action')).toHaveLength(2)
+  })
+
+  it('disables actions while busy', async () => {
+    const wrapper = mount(ViewNode, {
+      props: {
+        node: {
+          component: 'button',
+          label: 'Go',
+          action: { type: 'intent', name: 'attack', arguments: {} },
+        } as never,
+        busy: true,
+      },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.find('button').attributes('disabled')).toBeDefined()
+    await wrapper.find('button').trigger('click')
+    expect(wrapper.emitted('action')).toBeUndefined()
+  })
+})

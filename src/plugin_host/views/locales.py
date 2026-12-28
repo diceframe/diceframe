@@ -74,11 +74,19 @@ def validate_view_locale_payload(payload: Any, *, label: str) -> tuple[str, ...]
 def load_view_locales(directory: Path) -> tuple[dict[str, dict[str, str]], tuple[str, ...]]:
     """Load and validate every ``locales/views/*.json`` file inside a package."""
 
-    root = Path(directory).resolve() / Path(*VIEW_LOCALE_DIR_PARTS)
-    if not root.exists():
+    base = Path(directory).resolve()
+    locales_dir = base / VIEW_LOCALE_DIR_PARTS[0]
+    root = locales_dir / VIEW_LOCALE_DIR_PARTS[1]
+    if not root.exists() and not locales_dir.is_symlink():
         return {}, ()
-    if root.is_symlink() or not root.is_dir():
+    if locales_dir.is_symlink() or root.is_symlink() or not root.is_dir():
         return {}, (view_code("views_locale_invalid", "locales/views"),)
+    try:
+        within = root.resolve().is_relative_to(base)
+    except OSError:
+        within = False
+    if not within:
+        return {}, (view_code("views_locale_invalid", "locales/views:escape"),)
     locales: dict[str, dict[str, str]] = {}
     blockers: list[str] = []
     for path in sorted(root.iterdir(), key=lambda item: item.name):
@@ -87,6 +95,13 @@ def load_view_locales(directory: Path) -> tuple[dict[str, dict[str, str]], tuple
             continue
         if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".json":
             blockers.append(view_code("views_locale_invalid", name))
+            continue
+        try:
+            if not path.resolve().is_relative_to(root.resolve()):
+                blockers.append(view_code("views_locale_invalid", f"{name}:escape"))
+                continue
+        except OSError:
+            blockers.append(view_code("views_locale_invalid", f"{name}:unreadable"))
             continue
         try:
             if path.stat().st_size > MAX_VIEW_LOCALE_BYTES:

@@ -32,6 +32,7 @@ const emit = defineEmits<{
   'jump-round': [round: number]
   'add-pin': [text: string, round: number]
   'delete-pin': [pinId: string]
+  refresh: []
 }>()
 
 const selectedSeatIndex = defineModel<number>('selectedSeatIndex', { required: true })
@@ -306,7 +307,7 @@ watch(() => activePlayer.value?.user_id, () => {
         </div>
       </section>
 
-      <CharacterSheetBlocks v-if="game?.game_key" :game-key="game.game_key" />
+      <CharacterSheetBlocks v-if="game?.game_key" :game-key="game.game_key" @updated="emit('refresh')" />
     </div>
   </div>
   <p v-else class="text-xs text-[var(--text-muted)]">{{ t('noCharacters') }}</p>

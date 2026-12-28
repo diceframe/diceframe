@@ -19,8 +19,12 @@ function buildQuery(params: ViewProjectionQuery): string {
 }
 
 export const viewsApi = {
-  moduleViews: (moduleId: string, params: ViewProjectionQuery = {}) =>
-    api<ViewProjectionResponse>(`/modules/${encodeURIComponent(moduleId)}/views${buildQuery(params)}`),
-  gameViews: (gameKey: string, params: ViewProjectionQuery = {}) =>
-    api<ViewProjectionResponse>(`/games/${encodeURIComponent(gameKey)}/views${buildQuery(params)}`),
+  moduleViews: (moduleId: string, params: ViewProjectionQuery = {}) => {
+    const qs = buildQuery(params)
+    return api<ViewProjectionResponse>(`/modules/${encodeURIComponent(moduleId)}/views${qs}`)
+  },
+  gameViews: (gameKey: string, params: ViewProjectionQuery = {}) => {
+    const qs = buildQuery(params)
+    return api<ViewProjectionResponse>(`/games/${encodeURIComponent(gameKey)}/views${qs}`)
+  },
 }

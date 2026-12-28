@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { LayoutGrid } from 'lucide-vue-next'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -21,6 +21,8 @@ let seq = 0
 async function load() {
   const moduleId = String(props.moduleId || '')
   if (!moduleId) {
+    seq += 1
+    loading.value = false
     surfaces.value = []
     return
   }
@@ -43,13 +45,24 @@ function onPreviewAction(_payload: ViewActionPayload) {
   toast.info(t('views.previewActionHint'))
 }
 
+function onDiagnostic(code: string) {
+  if (code) console.debug('[views]', code)
+}
+
 watch([() => props.moduleId, () => locale.value], () => {
   void load()
 }, { immediate: true })
+
+onBeforeUnmount(() => {
+  seq += 1
+})
 </script>
 
 <template>
-  <section v-if="surfaces.length" class="df-glass-panel rounded-2xl p-5 space-y-3" data-testid="module-views-section">
+  <p v-if="loading && !surfaces.length" class="text-xs text-[var(--text-muted)]" data-testid="module-views-loading">
+    {{ t('views.loading') }}
+  </p>
+  <section v-else-if="surfaces.length" class="df-glass-panel rounded-2xl p-5 space-y-3" data-testid="module-views-section">
     <h2 class="df-display text-base font-bold text-[var(--text-primary)] inline-flex items-center gap-2">
       <LayoutGrid class="h-4 w-4 text-[var(--accent-strong)]" />
       <span>{{ t('views.sectionTitle') }}</span>
@@ -60,9 +73,10 @@ watch([() => props.moduleId, () => locale.value], () => {
       <component
         :is="surfaceComponent(surface.surface)"
         v-for="surface in surfaces"
-        :key="`${surface.surface}:${surface.view_id}`"
+        :key="`${surface.module_id || ''}:${surface.surface}:${surface.view_id}`"
         :projection="surface"
         @action="onPreviewAction"
+        @diagnostic="onDiagnostic"
       />
     </div>
   </section>
