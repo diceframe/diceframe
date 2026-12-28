@@ -195,6 +195,12 @@ def _validate_requires_state(
 
     if "requires_state" not in row:
         return
+    if "charge_cost" in row:
+        # 带 charge_cost 的行由命中触发窗口按选择结算，那里还没有接状态
+        # 门控；两者同行会静默绕过 requires_state，加载期直接拒绝。
+        raise ItemActivationError(
+            f"{label}.requires_state is not allowed with charge_cost"
+        )
     state = row.get("requires_state")
     if not isinstance(state, str) or WEAPON_STATE_NAME_RE.fullmatch(state) is None:
         raise ItemActivationError(
@@ -379,12 +385,14 @@ def _weapon_addressed_ref(weapon: Mapping[str, Any]) -> str:
     """The addressed ref (``item:x@instance``) the attacking weapon carries."""
 
     weapon_ref = str(weapon.get("weapon_ref") or "")
-    item_ref = str(weapon.get("item_ref") or weapon_ref.split("@", 1)[0])
+    raw_item_ref = str(weapon.get("item_ref") or weapon_ref)
+    item_ref = raw_item_ref.split("@", 1)[0]
     if not item_ref:
         return ""
     instance_id = str(
         weapon.get("instance_id")
         or (weapon_ref.partition("@")[2] if "@" in weapon_ref else "")
+        or (raw_item_ref.partition("@")[2] if "@" in raw_item_ref else "")
     )
     return f"{item_ref}@{instance_id}" if instance_id else item_ref
 

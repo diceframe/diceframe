@@ -1075,7 +1075,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
 
         ``multiplier`` is for the reactions that halve "the damage from that
         attack" (Uncanny Dodge): the reduction applies to every instance of the
-        attack, not only to the first one.
+        attack, not only to the first one, but never to damage a separate
+        saving throw gates (``_weapon_rider_save_events``).
         """
 
         extra_events, extra_damage = self._extra_damage_events(
@@ -1104,7 +1105,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         ))
         save_events, save_damage = self._weapon_rider_save_events(
             instance, combat, attacker_id, target, damage_event, rng,
-            events=events, multiplier=multiplier,
+            events=events,
         )
         events.extend(save_events)
         if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
@@ -1264,6 +1265,38 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             return 2
         return None
 
+    def _weapon_state_removed_events(
+        self, codes: Any, attacker_id: str,
+    ) -> list[dict[str, Any]]:
+        """The ``condition.removed`` rows for consumed weapon states."""
+
+        if not isinstance(codes, list) or not attacker_id:
+            return []
+        return [
+            {
+                "type": "condition.removed",
+                "target_id": str(attacker_id),
+                "condition": code,
+                "reason": "weapon state hit",
+            }
+            for code in codes
+            if isinstance(code, str) and code
+        ]
+
+    def _consume_weapon_states(
+        self, damage_event: dict[str, Any], attacker_id: str,
+    ) -> list[dict[str, Any]]:
+        """End the marked ``ends_on: ["hit"]`` states once the hit lands.
+
+        A hit reduced to 0 damage (Deflect Attacks) is still a hit, so the
+        landing path calls this before the zero-damage branch; popping the
+        marker keeps the later ``_submit_hit_damage`` idempotent.
+        """
+
+        return self._weapon_state_removed_events(
+            damage_event.pop("weapon_state_consumed", None), attacker_id,
+        )
+
     def _submit_hit_damage(
         self, damage_event: dict[str, Any], *,
         instance: Any, combat: dict[str, Any], attacker_id: str,
@@ -1295,7 +1328,9 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         event.pop("hit_condition_effects", None)
         event.pop("brutal_strike_effects", None)
         cunning_skip = event.pop("cunning_strike_skipped", None)
-        weapon_state_consumed = event.pop("weapon_state_consumed", None)
+        weapon_state_events = self._weapon_state_removed_events(
+            event.pop("weapon_state_consumed", None), attacker_id,
+        )
         # 第二段伤害与 stat block rider 由 ``_resolve_committed_hit`` 结算：
         # 它们是独立事件，不能混进主伤害的线上形状。
         event.pop("extra_damage_parts", None)
@@ -1314,15 +1349,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             for row in extra_feature_uses:
                 if isinstance(row, dict) and row.get("feature_id"):
                     events.append({"type": "dnd2024.feature.used", **row})
-        if isinstance(weapon_state_consumed, list) and attacker_id:
-            for code in weapon_state_consumed:
-                if isinstance(code, str) and code:
-                    events.append({
-                        "type": "condition.removed",
-                        "target_id": str(attacker_id),
-                        "condition": code,
-                        "reason": "weapon state hit",
-                    })
+        events.extend(weapon_state_events)
         if isinstance(mastery_effects, list):
             events.extend(self._mastery_commit_events(
                 instance, combat, attacker_id, target, event["target_id"],

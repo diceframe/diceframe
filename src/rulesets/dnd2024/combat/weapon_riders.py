@@ -203,7 +203,7 @@ class CombatWeaponRiderMixin:
     def _weapon_rider_save_events(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], damage_event: dict[str, Any], rng: Any,
-        *, events: list[dict[str, Any]], multiplier: float = 1.0,
+        *, events: list[dict[str, Any]],
     ) -> tuple[list[dict[str, Any]], int]:
         """Saves attached to item hit riders, rendered as condition events.
 
@@ -213,6 +213,10 @@ class CombatWeaponRiderMixin:
         (``"none"``) or a fresh halved pool (``"half"``) and never applies the
         condition.  Condition-immunity blockers stop only the condition, never
         the damage that already landed.
+
+        This damage comes from an independent saving throw rather than the
+        attack's damage dice, so a Critical Hit never doubles it and an
+        attack's damage multiplier (Uncanny Dodge) never scales it.
         """
 
         rows = damage_event.get("weapon_rider_saves")
@@ -221,7 +225,6 @@ class CombatWeaponRiderMixin:
         applied: list[dict[str, Any]] = []
         total_damage = 0
         target_id = str(target["actor_id"])
-        critical = bool(damage_event.get("critical"))
         for row in rows:
             if not isinstance(row, Mapping):
                 continue
@@ -253,6 +256,8 @@ class CombatWeaponRiderMixin:
                     # 成功且“无伤”：不掷伤害骰、不发伤害事件，条件也不落。
                     continue
                 # "half" 成功时另掷一份骰池再折半，绝不复用失败分支的骰值。
+                # 豁免触发的伤害不是攻击的伤害骰：暴击不翻倍（与其它豁免
+                # 附伤同口径），攻击的伤害倍率也不缩放它。
                 damage_events, dealt = self._rider_damage_event(
                     {
                         "feature_id": "weapon_rider",
@@ -261,17 +266,10 @@ class CombatWeaponRiderMixin:
                         "damage_type": str(damage_row.get("damage_type") or ""),
                         "source_actor_id": attacker_id,
                     },
-                    target, critical, rng,
+                    target, False, rng,
                     half=success and on_success == "half",
                 )
                 if damage_events is not None:
-                    if multiplier != 1.0:
-                        scaled = int(
-                            int(damage_events.get("amount", 0) or 0) * multiplier
-                        )
-                        damage_events["amount"] = scaled
-                        damage_events["delta"] = -scaled
-                        dealt = scaled
                     applied.append(damage_events)
                     total_damage += dealt
                 if success:

@@ -1168,6 +1168,13 @@ def validate_activation_declaration(
             raise ItemActivationError(
                 "activation.effect.weapon_state is only allowed on a weapon"
             )
+        if bool(item.get("consumable")):
+            # weapon_state 恒要求穿戴，而 consumable 只从背包消耗：组合后
+            # 加载通过却永远无法激活，与 while_worn 同口径在加载期拒绝。
+            raise ItemActivationError(
+                "activation.effect.weapon_state is not allowed on a "
+                "consumable item"
+            )
         normalised = {"mode": "weapon_state", "state": state}
         if minutes is not None:
             normalised["duration_minutes"] = minutes

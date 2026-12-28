@@ -490,6 +490,7 @@ def _combat_with(
     creature_type: str = "humanoid", attuned: bool = True,
     hp: int = 100, distance: int = 5, abilities: dict[str, int] | None = None,
     resist_damage_types: list[str] | None = None,
+    immune_damage_types: list[str] | None = None,
     worn_refs: list[str] | None = None,
 ) -> tuple[Dnd2024CombatEngine, GameInstance]:
     choices = runtime.builder_choices(None, {"locale": "en"})
@@ -544,6 +545,8 @@ def _combat_with(
     }
     if resist_damage_types is not None:
         enemy["resist_damage_types"] = list(resist_damage_types)
+    if immune_damage_types is not None:
+        enemy["immune_damage_types"] = list(immune_damage_types)
     start = {
         "intent_id": "start", "type": "combat.start", "expected_version": 0,
         "submitted_by": "gm", "enemies": [enemy],

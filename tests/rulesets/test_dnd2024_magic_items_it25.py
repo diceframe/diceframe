@@ -10,9 +10,13 @@
 * ``weapon_riders`` 行可以用 ``requires_state`` 门控（只有本武器实例的状态亮着
   才生效），并可用 ``save.damage_on_success``（``"none"`` / ``"half"``）让伤害
   本身也交给同一次豁免；豁免时长词表补 ``1_minute``。
-* 命中消耗是延迟标记 ``damage_event["weapon_state_consumed"]``，只在
-  ``_submit_hit_damage`` 发射 ``condition.removed``（reason ``weapon state hit``），
-  未命中 / 被拨挡改判落空都不消耗。
+* 命中消耗是延迟标记 ``damage_event["weapon_state_consumed"]``，由
+  ``_consume_weapon_states`` 幂等弹出并发射 ``condition.removed``（reason
+  ``weapon state hit``）：拨挡把主伤害减到 0 仍是命中，所以
+  ``_damage_reduction_events`` 与 ``_submit_hit_damage`` 都调它；未命中 /
+  被改判落空都不消耗。
+* 豁免门控的伤害来自独立豁免而不是攻击的伤害骰：暴击不翻倍、攻击的伤害
+  倍率（直觉闪避）不缩放它。
 
 首件 ``dagger_of_venom`` 由 guided 转 deterministic；分层计数变为
 deterministic 155 / guided 102 / reference 104，I0-B 余 93。
@@ -665,6 +669,8 @@ def test_weapon_state_declaration_accepts_valid_shapes() -> None:
      "weapon_state requires target self"),
     (lambda item: item.__setitem__("item_type", "wondrous"),
      "only allowed on a weapon"),
+    (lambda item: item.__setitem__("consumable", True),
+     "not allowed on a consumable item"),
 ])
 def test_malformed_weapon_state_effects_fail_closed(mutate, match: str) -> None:
     item = _dagger_copy(mutate)
@@ -695,6 +701,11 @@ def test_malformed_weapon_state_effects_fail_closed(mutate, match: str) -> None:
      "damage_on_success is invalid"),
     (lambda item: item["weapon_riders"][0]["save"].__setitem__("duration", "2_minute"),
      "save.duration is invalid"),
+    (lambda item: (
+        item["weapon_riders"][0].pop("save"),
+        item["weapon_riders"][0].__setitem__("charge_cost", {"min": 1, "max": 1}),
+    ),
+     "requires_state is not allowed with charge_cost"),
 ])
 def test_malformed_gate_and_save_fields_fail_closed(mutate, match: str) -> None:
     item = _dagger_copy(mutate)
@@ -983,10 +994,10 @@ def test_coated_hit_successful_save_takes_no_poison_and_no_condition(runtime) ->
     assert STATE_CODE not in _conditions(instance)
 
 
-def test_critical_coated_hit_doubles_the_poison_dice(runtime) -> None:
+def test_critical_coated_hit_does_not_double_the_poison_dice(runtime) -> None:
     engine, instance = _combat_with(runtime, DAGGER)
     _activate(engine, instance)
-    rng = SequenceRng([20, 3, 4, 1, 5, 5, 5, 5])
+    rng = SequenceRng([20, 3, 4, 1, 5, 5])
     events = _attack(engine, instance, rng)
 
     assert rng.values == []
@@ -996,11 +1007,44 @@ def test_critical_coated_hit_doubles_the_poison_dice(runtime) -> None:
     )
     assert attack_check["natural"] == 20
     assert attack_check["critical"] is True
+    main = next(
+        event for event in _hp_events(events)
+        if event.get("damage_type") == "piercing"
+    )
+    # 暴击翻倍的是攻击本身的伤害骰（1d4 → 2d4）……
+    assert main["rolls"] == [3, 4]
+    # ……独立豁免触发的毒素伤害保持 2d10，不随暴击翻倍。
     poison = _poison_events(events)
     assert len(poison) == 1
-    assert poison[0]["critical"] is True
-    assert poison[0]["rolls"] == [5, 5, 5, 5]
-    assert poison[0]["amount"] == 20
+    assert poison[0]["critical"] is False
+    assert poison[0]["rolls"] == [5, 5]
+    assert poison[0]["amount"] == 10
+    assert STATE_CODE not in _conditions(instance)
+
+
+def test_critical_hit_with_half_on_success_halves_two_dice_not_four(runtime) -> None:
+    def mutate(item: dict[str, Any]) -> None:
+        item["weapon_riders"][0]["save"]["damage_on_success"] = "half"
+
+    engine, instance = _patched_combat(runtime, mutate)
+    _activate(engine, instance)
+    rng = SequenceRng([20, 3, 4, 15, 5, 6])
+    events = _attack(engine, instance, rng)
+
+    assert rng.values == []
+    attack_check = next(
+        event for event in _of_type(events, "check.resolved")
+        if event.get("kind") == "attack"
+    )
+    assert attack_check["critical"] is True
+    poison = _poison_events(events)
+    assert len(poison) == 1
+    assert poison[0]["critical"] is False
+    assert poison[0]["rolls"] == [5, 6]
+    assert poison[0]["amount"] == 5
+    assert _saving_throw(events)["success"] is True
+    assert not _of_type(events, "condition.applied")
+    assert STATE_CODE not in _conditions(instance)
 
 
 def test_poison_resistance_halves_only_the_gated_damage(runtime) -> None:
@@ -1022,6 +1066,29 @@ def test_poison_resistance_halves_only_the_gated_damage(runtime) -> None:
     )
     assert main["amount"] > 0
     assert "resisted" not in main
+
+
+def test_poison_damage_immunity_zeroes_the_gated_damage(runtime) -> None:
+    engine, instance = _combat_with(
+        runtime, DAGGER, immune_damage_types=["poison"],
+    )
+    _activate(engine, instance)
+    events = _attack(engine, instance, SequenceRng([15, 3, 1, 4, 4]))
+
+    assert _saving_throw(events)["success"] is False
+    poison = _poison_events(events)
+    assert len(poison) == 1
+    assert poison[0]["rolls"] == [4, 4]
+    assert poison[0]["amount"] == 0
+    assert poison[0]["delta"] == 0
+    assert poison[0]["resisted"] is True
+    assert poison[0]["resistance"] == "statblock:immune"
+    # 毒伤免疫不等于中毒状态免疫：失败的豁免仍落 poisoned。
+    applied = [
+        event for event in _of_type(events, "condition.applied")
+        if event["condition"] == "poisoned"
+    ]
+    assert len(applied) == 1
 
 
 def test_poison_immunity_blocks_only_the_condition_not_the_damage(runtime) -> None:
@@ -1094,7 +1161,7 @@ def test_damage_on_success_half_still_deals_full_damage_on_failure(runtime) -> N
     assert any(e["condition"] == "poisoned" for e in _of_type(events, "condition.applied"))
 
 
-def test_uncanny_dodge_multiplier_scales_the_gated_damage(runtime) -> None:
+def test_uncanny_dodge_does_not_scale_the_gated_damage(runtime) -> None:
     engine, instance = _combat_with(runtime, DAGGER)
     combat = ruleset_runtime.state(instance)["combat"]
     target = engine._actor_view(instance, combat, GOBLIN)
@@ -1109,16 +1176,83 @@ def test_uncanny_dodge_multiplier_scales_the_gated_damage(runtime) -> None:
         },
     }]}
 
-    events, damage = engine._weapon_rider_save_events(
+    events, damage = engine._hit_tail_events(
         instance, combat, PLAYER, target, damage_event,
-        SequenceRng([1, 5, 5]), events=[], multiplier=0.5,
+        SequenceRng([1, 5, 5]), multiplier=0.5,
     )
 
-    assert damage == 5
+    # 直觉闪避只减半“这次攻击的伤害”；豁免门控的 2d10 来自独立豁免，
+    # 即使攻击路径带着 multiplier=0.5 也不缩放。
+    assert damage == 10
     poison = [e for e in _hp_events(events) if e.get("feature_id") == "weapon_rider"]
-    assert poison[0]["amount"] == 5
-    assert poison[0]["delta"] == -5
+    assert poison[0]["amount"] == 10
+    assert poison[0]["delta"] == -10
     assert poison[0]["rolls"] == [5, 5]
+
+
+def test_gated_poison_damage_can_defeat_the_target(runtime) -> None:
+    # 主伤害 7 把 8 HP 的目标打到 1，豁免失败的毒素 8 才是致命的那一下。
+    engine, instance = _combat_with(runtime, DAGGER, hp=8)
+    _activate(engine, instance)
+    events = _attack(engine, instance, SequenceRng([15, 3, 1, 4, 4]))
+
+    main = next(
+        event for event in _hp_events(events)
+        if event.get("damage_type") == "piercing"
+    )
+    poison = _poison_events(events)
+    assert main["amount"] == 7
+    assert poison[0]["amount"] == 8
+    ended = _of_type(events, "dnd2024.combat.ended")
+    assert [event["reason"] for event in ended] == ["victory"]
+    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 0
+
+
+def test_gated_poison_damage_counts_toward_the_concentration_dc(runtime) -> None:
+    engine, instance = _combat_with(runtime, DAGGER)
+    canonical = _state(instance)
+    canonical["resources"]["hp"] = 50
+    canonical.setdefault("spellcasting", {}).setdefault("class", {})[
+        "concentration"
+    ] = {"spell_ref": "spell:bless"}
+    combat = ruleset_runtime.state(instance)["combat"]
+    target = engine._actor_view(instance, combat, PLAYER)
+    damage_event = {
+        "type": "resource.changed", "resource": "hp", "target_id": PLAYER,
+        "delta": -8, "amount": 8, "damage_type": "piercing",
+        "critical": False, "rolls": [8], "source_actor_id": GOBLIN,
+        "weapon_rider_saves": [{
+            "owner": DAGGER,
+            "save": {
+                "ability": "con", "dc": 15,
+                "condition": "poisoned", "duration": "1_minute",
+            },
+            "damage": {
+                "dice": "2d10", "damage_type": "poison",
+                "on_success": "none",
+            },
+        }],
+    }
+    rng = SequenceRng([1, 7, 7, 15])
+
+    events = engine._resolve_committed_hit(
+        instance, combat, GOBLIN, target, damage_event, 8, rng,
+    )
+
+    assert rng.values == []
+    poison = [
+        event for event in _hp_events(events)
+        if event.get("feature_id") == "weapon_rider"
+    ]
+    assert poison[0]["amount"] == 14
+    concentration = next(
+        event for event in _of_type(events, "check.resolved")
+        if event.get("kind") == "concentration"
+    )
+    # 一次命中一个专注 DC：主伤害 8 + 豁免门控毒素 14 = 22 → DC 11
+    # （只算主伤害会是 DC 10）。
+    assert concentration["target"] == 11
+    assert concentration["success"] is True
 
 
 # --------------------------------------------------------------------------
@@ -1182,6 +1316,68 @@ def test_a_parry_that_turns_the_hit_into_a_miss_keeps_the_state(runtime) -> None
     ]
     assert STATE_CODE in _conditions(instance)
     assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 100
+
+
+def test_deflect_to_zero_still_consumes_the_coated_state() -> None:
+    from test_dnd2024_damage_reactions import (
+        _deflect_choice,
+        _deflect_decision,
+        _instance,
+        _second_goblin,
+        goblin,
+    )
+
+    engine, instance, _sheet = _instance(
+        level=3, focus=3, enemy=[goblin(), _second_goblin()],
+    )
+    combat = ruleset_runtime.state(instance)["combat"]
+    decision = _deflect_decision({
+        "weapon_state_consumed": [STATE_CODE],
+        "weapon_rider_saves": [{
+            "owner": DAGGER,
+            "save": {
+                "ability": "con", "dc": 15,
+                "condition": "poisoned", "duration": "1_minute",
+            },
+            "damage": {
+                "dice": "2d10", "damage_type": "poison",
+                "on_success": "none",
+            },
+        }],
+    })
+    rng = SequenceRng([10, 1, 4, 4])
+
+    events = engine._damage_reduction_events(
+        instance, combat, decision, _deflect_choice(), [], rng,
+    )
+
+    assert rng.values == []
+    reduced = next(
+        event for event in events
+        if event["type"] == "dnd2024.damage.reduced"
+    )
+    assert reduced["final_amount"] == 0
+    removals = [
+        event for event in events
+        if event["type"] == "condition.removed"
+        and event["condition"] == STATE_CODE
+    ]
+    assert removals == [{
+        "type": "condition.removed",
+        "target_id": "enemy:goblin-1",
+        "condition": STATE_CODE,
+        "reason": "weapon state hit",
+    }]
+    # 主伤害被拨挡归零仍是一次命中：豁免照掷、毒素伤害照落，状态只消耗一次。
+    poison = [
+        event for event in events
+        if event.get("type") == "resource.changed"
+        and event.get("resource") == "hp"
+        and event.get("feature_id") == "weapon_rider"
+    ]
+    assert len(poison) == 1
+    assert poison[0]["damage_type"] == "poison"
+    assert poison[0]["rolls"] == [4, 4]
 
 
 def test_public_projection_hides_the_consumption_marker(runtime) -> None:
@@ -1270,6 +1466,12 @@ def test_weapon_state_readers_fail_closed_and_respect_ends_on() -> None:
     assert weapon_state_active(conditions, weapon, "") is False
     assert weapon_state_active(conditions, {}, "coated") is False
     assert weapon_state_active(None, weapon, "coated") is False
+    addressed = {
+        "item_ref": WEAPON_REF, "weapon_ref": WEAPON_REF,
+        "instance_id": INSTANCE_ID,
+    }
+    assert weapon_states_consumed(conditions, addressed) == ["a"]
+    assert weapon_state_active(conditions, addressed, "coated") is True
     assert weapon_states_consumed(None, weapon) == []
     assert weapon_states_consumed(conditions, {}) == []
 

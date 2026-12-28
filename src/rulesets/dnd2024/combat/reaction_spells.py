@@ -899,6 +899,9 @@ class CombatReactionSpellsMixin:
         events.extend(self._multiattack_mark_events(
             self._actor_view(instance, combat, attacker_id), defender,
         ))
+        # 命中即消耗的武器状态（涂毒等）此刻落地：伤害被减到 0 也是命中，
+        # 不能因为跳过 ``_commit_hit_damage`` 就留着状态下次再用。
+        events.extend(self._consume_weapon_states(damage_event, attacker_id))
         redirect = choice.get("redirect") or {}
         if final == 0 and not _CARRYING_TAIL_KEYS.intersection(damage_event):
             window = self._redirect_window(
