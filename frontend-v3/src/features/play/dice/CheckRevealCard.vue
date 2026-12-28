@@ -329,7 +329,7 @@ onBeforeUnmount(stopTimers)
           <template #trigger>
             <button
               type="button"
-              class="h-6 w-6 rounded-full grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              class="h-8 w-8 sm:h-6 sm:w-6 rounded-full grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer"
               :title="t('checkExplainTitle')"
             >
               <HelpCircle class="h-3.5 w-3.5" />
@@ -408,13 +408,13 @@ onBeforeUnmount(stopTimers)
           v-model="pushDraft"
           type="text"
           :placeholder="t('pushReasonLabel')"
-          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
+          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none"
         >
         <textarea
           v-model="pushRiskDraft"
           rows="2"
           :placeholder="t('pushRiskLabel')"
-          class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none resize-y"
+          class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none resize-y"
         />
         <div class="flex flex-wrap gap-1.5">
           <DfButton size="xs" variant="outline" :loading="pushAiBusy" :disabled="pushBusy || !pushDraft.trim()" @click="suggestRisk">
@@ -434,7 +434,7 @@ onBeforeUnmount(stopTimers)
           v-model="pushDraft"
           type="text"
           :placeholder="pushPerms.canRequest ? t('pushReasonLabel') : t('pushRiskLabel')"
-          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
+          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none"
         >
         <div class="flex flex-wrap gap-1.5">
           <DfButton v-if="pushPerms.canRequest" size="xs" variant="primary" :loading="pushBusy" :disabled="!pushDraft.trim()" @click="runPushOp('request')">

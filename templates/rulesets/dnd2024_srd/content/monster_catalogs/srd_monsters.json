@@ -9838,6 +9838,179 @@
       ]
     },
     {
+      "id": "young-gold-dragon",
+      "name": "Young Gold Dragon",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_young-gold-dragon",
+      "creature_type": "dragon",
+      "subtype": "",
+      "size": "large",
+      "cr": "10",
+      "xp": 5900,
+      "proficiency_bonus": 4,
+      "armor_class": 18,
+      "hp": 178,
+      "hit_dice": "17d10+85",
+      "speeds": {
+        "walk": 40,
+        "fly": 80,
+        "swim": 40
+      },
+      "abilities": {
+        "str": 23,
+        "dex": 14,
+        "con": 21,
+        "int": 16,
+        "wis": 13,
+        "cha": 20
+      },
+      "saving_throws": {
+        "dex": 6,
+        "wis": 5
+      },
+      "skills": {
+        "insight": 5,
+        "perception": 9,
+        "persuasion": 9,
+        "stealth": 6
+      },
+      "passive_perception": 19,
+      "languages": [
+        "language:common",
+        "language:draconic"
+      ],
+      "senses": {
+        "darkvision": 120,
+        "blindsight": 30
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "rend-0",
+          "name": "Rend",
+          "attack_bonus": 10,
+          "damage": [
+            {
+              "dice": "2d10+6",
+              "type": "slashing"
+            }
+          ],
+          "range": 10,
+          "long_range": 10,
+          "description": "Melee Attack Roll: +10, reach 10 ft. 17 (2d10 + 6) Slashing damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Fire Breath",
+          "kind": "save_action",
+          "ability": "dex",
+          "dc": 17,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "10d10",
+                  "type": "fire"
+                }
+              ]
+            }
+          ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 30
+          },
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "5d10",
+                  "type": "fire"
+                }
+              ]
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 5,
+              "to": 6
+            }
+          },
+          "description": "Dexterity Saving Throw: DC 17, each creature in a 30-foot Cone. Failure: 55 (10d10) Fire damage. Success: Half damage."
+        },
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "choice": [
+            {
+              "label": "attacks_only",
+              "parts": [
+                {
+                  "attack_id": "rend-0",
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "label": "replace_with_action",
+              "parts": [
+                {
+                  "attack_id": "rend-0",
+                  "count": 2
+                },
+                {
+                  "action_id": "save-1",
+                  "count": 1
+                }
+              ]
+            }
+          ],
+          "description": "The dragon makes three Rend attacks. It can replace one attack with a use of Weakening Breath."
+        },
+        {
+          "id": "save-1",
+          "name": "Weakening Breath",
+          "kind": "save_action",
+          "ability": "str",
+          "dc": 17,
+          "area": {
+            "shape": "cone",
+            "size_ft": 30
+          },
+          "exclude_conditions": [
+            "weakening_breath_d4",
+            "weakening_breath_d6",
+            "weakening_breath_d10"
+          ],
+          "on_fail": [
+            {
+              "condition": {
+                "code": "weakening_breath_d6"
+              },
+              "lifetime": {
+                "duration": "1_minute"
+              },
+              "upkeep": {
+                "repeat_save": "str"
+              }
+            }
+          ],
+          "description": "Strength Saving Throw: DC 17, each creature that isn't currently affected by this breath in a 30-foot Cone. Failure: The target has Disadvantage on Strength-based D20 Test and subtracts 3 (1d6) from its damage rolls. It repeats the save at the end of each of its turns, ending the effect on itself on a success. After 1 minute, it succeeds automatically."
+        }
+      ],
+      "traits": [
+        {
+          "id": "amphibious",
+          "name": "Amphibious",
+          "text": "The dragon can breathe air and water."
+        }
+      ]
+    },
+    {
       "id": "young-red-dragon",
       "name": "Young Red Dragon",
       "source_ref": "srd-5.2.1:creatures:srd-2024_young-red-dragon",
@@ -12390,6 +12563,286 @@
             }
           },
           "option_limit": "until_owner_turn_start"
+        },
+        {
+          "id": "pounce",
+          "name": "Pounce",
+          "cost": 1,
+          "description": "The dragon moves up to half its Speed, and it makes one Rend attack.",
+          "effect": {
+            "kind": "attack",
+            "attack_ids": [
+              "rend-0"
+            ],
+            "displacement": {
+              "kind": "move",
+              "fraction": "half",
+              "provokes": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "adult-gold-dragon",
+      "name": "Adult Gold Dragon",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_adult-gold-dragon",
+      "creature_type": "dragon",
+      "subtype": "",
+      "size": "huge",
+      "cr": "17",
+      "xp": 18000,
+      "proficiency_bonus": 6,
+      "armor_class": 19,
+      "hp": 243,
+      "hit_dice": "18d12+126",
+      "speeds": {
+        "walk": 40,
+        "fly": 80,
+        "swim": 40
+      },
+      "abilities": {
+        "str": 27,
+        "dex": 14,
+        "con": 25,
+        "int": 16,
+        "wis": 15,
+        "cha": 24
+      },
+      "saving_throws": {
+        "dex": 8,
+        "wis": 8
+      },
+      "skills": {
+        "insight": 8,
+        "perception": 14,
+        "persuasion": 13,
+        "stealth": 8
+      },
+      "passive_perception": 24,
+      "languages": [
+        "language:common",
+        "language:draconic"
+      ],
+      "senses": {
+        "darkvision": 120,
+        "blindsight": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "rend-0",
+          "name": "Rend",
+          "attack_bonus": 14,
+          "damage": [
+            {
+              "dice": "2d8+8",
+              "type": "slashing"
+            },
+            {
+              "dice": "1d8",
+              "type": "fire"
+            }
+          ],
+          "range": 10,
+          "long_range": 10,
+          "description": "Melee Attack Roll: +14, reach 10 ft. 17 (2d8 + 8) Slashing damage plus 4 (1d8) Fire damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Fire Breath",
+          "kind": "save_action",
+          "ability": "dex",
+          "dc": 21,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "12d10",
+                  "type": "fire"
+                }
+              ]
+            }
+          ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 60
+          },
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "6d10",
+                  "type": "fire"
+                }
+              ]
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 5,
+              "to": 6
+            }
+          },
+          "description": "Dexterity Saving Throw: DC 21, each creature in a 60-foot Cone. Failure: 66 (12d10) Fire damage. Success: Half damage."
+        },
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "choice": [
+            {
+              "label": "attacks_only",
+              "parts": [
+                {
+                  "attack_id": "rend-0",
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "label": "replace_a",
+              "parts": [
+                {
+                  "attack_id": "rend-0",
+                  "count": 2
+                },
+                {
+                  "action_id": "spellcasting",
+                  "spell_id": "guiding_bolt",
+                  "count": 1,
+                  "slot_level": 2
+                }
+              ]
+            },
+            {
+              "label": "replace_b",
+              "parts": [
+                {
+                  "attack_id": "rend-0",
+                  "count": 2
+                },
+                {
+                  "action_id": "save-1",
+                  "count": 1
+                }
+              ]
+            }
+          ],
+          "description": "The dragon makes three Rend attacks. It can replace one attack with a use of (A) Spellcasting to cast Guiding Bolt (level 2 version) or (B) Weakening Breath."
+        },
+        {
+          "id": "spellcasting",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "cha",
+          "requires_components": true,
+          "save_dc": 21,
+          "attack_bonus": 13,
+          "spells": [
+            {
+              "spell": "detect_magic"
+            },
+            {
+              "spell": "guiding_bolt"
+            },
+            {
+              "spell": "shapechange"
+            },
+            {
+              "spell": "flame_strike",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "zone_of_truth",
+              "usage_limits": {
+                "per_day": 1
+              }
+            }
+          ],
+          "name": "Spellcasting",
+          "description": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 21, +13 to hit with spell attacks):\n\n- **At Will:** Detect Magic, Guiding Bolt, Shapechange\n- **1/Day Each:** Flame Strike, Zone of Truth"
+        },
+        {
+          "id": "save-1",
+          "name": "Weakening Breath",
+          "kind": "save_action",
+          "ability": "str",
+          "dc": 21,
+          "area": {
+            "shape": "cone",
+            "size_ft": 60
+          },
+          "exclude_conditions": [
+            "weakening_breath_d4",
+            "weakening_breath_d6",
+            "weakening_breath_d10"
+          ],
+          "on_fail": [
+            {
+              "condition": {
+                "code": "weakening_breath_d6"
+              },
+              "lifetime": {
+                "duration": "1_minute"
+              },
+              "upkeep": {
+                "repeat_save": "str"
+              }
+            }
+          ],
+          "description": "Strength Saving Throw: DC 21, each creature that isn't currently affected by this breath in a 60-foot Cone. Failure: The target has Disadvantage on Strength-based D20 Test and subtracts 3 (1d6) from its damage rolls. It repeats the save at the end of each of its turns, ending the effect on itself on a success. After 1 minute, it succeeds automatically."
+        }
+      ],
+      "traits": [
+        {
+          "id": "amphibious",
+          "name": "Amphibious",
+          "text": "The dragon can breathe air and water."
+        },
+        {
+          "id": "legendary_resistance",
+          "name": "Legendary Resistance (3/Day, or 4/Day in Lair)",
+          "text": "If the dragon fails a saving throw, it can choose to succeed instead.",
+          "params": {
+            "per_day": 3,
+            "lair_per_day": 4
+          }
+        }
+      ],
+      "legendary_action_uses": 3,
+      "legendary_actions": [
+        {
+          "id": "banish",
+          "name": "Banish",
+          "cost": 1,
+          "description": "Charisma Saving Throw: DC 21, one creature the dragon can see within 120 feet. Failure: 10 (3d6) Force damage, and the target has the Incapacitated condition and is transported to a harmless demiplane until the start of the dragon's next turn, at which point it reappears in an unoccupied space of the dragon's choice within 120 feet of the dragon. Failure or Success: The dragon can't take this action again until the start of its next turn.",
+          "effect": {
+            "kind": "not_automated"
+          },
+          "option_limit": "until_owner_turn_start"
+        },
+        {
+          "id": "guiding-light",
+          "name": "Guiding Light",
+          "cost": 1,
+          "description": "The dragon uses Spellcasting to cast Guiding Bolt (level 2 version).",
+          "effect": {
+            "kind": "spellcasting",
+            "spell": "guiding_bolt",
+            "ability": "cha",
+            "save_dc": 21,
+            "attack_bonus": 13,
+            "requires_components": true,
+            "slot_level": 2
+          }
         },
         {
           "id": "pounce",
@@ -17926,6 +18379,293 @@
       ]
     },
     {
+      "id": "ancient-gold-dragon",
+      "name": "Ancient Gold Dragon",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_ancient-gold-dragon",
+      "creature_type": "dragon",
+      "subtype": "",
+      "size": "gargantuan",
+      "cr": "24",
+      "xp": 62000,
+      "proficiency_bonus": 7,
+      "armor_class": 22,
+      "hp": 546,
+      "hit_dice": "28d20+252",
+      "speeds": {
+        "walk": 40,
+        "fly": 80,
+        "swim": 40
+      },
+      "abilities": {
+        "str": 30,
+        "dex": 14,
+        "con": 29,
+        "int": 18,
+        "wis": 17,
+        "cha": 28
+      },
+      "saving_throws": {
+        "dex": 9,
+        "wis": 10
+      },
+      "skills": {
+        "insight": 10,
+        "perception": 17,
+        "persuasion": 16,
+        "stealth": 9
+      },
+      "passive_perception": 27,
+      "languages": [
+        "language:common",
+        "language:draconic"
+      ],
+      "senses": {
+        "darkvision": 120,
+        "blindsight": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "rend-0",
+          "name": "Rend",
+          "attack_bonus": 17,
+          "damage": [
+            {
+              "dice": "2d8+10",
+              "type": "slashing"
+            },
+            {
+              "dice": "2d8",
+              "type": "fire"
+            }
+          ],
+          "range": 15,
+          "long_range": 15,
+          "description": "Melee Attack Roll: +17 to hit, reach 15 ft. 19 (2d8 + 10) Slashing damage plus 9 (2d8) Fire damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Fire Breath",
+          "kind": "save_action",
+          "ability": "dex",
+          "dc": 24,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "13d10",
+                  "type": "fire"
+                }
+              ]
+            }
+          ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 90
+          },
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "13d10",
+                  "type": "fire",
+                  "half": true
+                }
+              ]
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 5,
+              "to": 6
+            }
+          },
+          "description": "Dexterity Saving Throw: DC 24, each creature in a 90-foot Cone. Failure: 71 (13d10) Fire damage. Success: Half damage."
+        },
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "choice": [
+            {
+              "label": "attacks_only",
+              "parts": [
+                {
+                  "attack_id": "rend-0",
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "label": "replace_a",
+              "parts": [
+                {
+                  "attack_id": "rend-0",
+                  "count": 2
+                },
+                {
+                  "action_id": "spellcasting",
+                  "spell_id": "guiding_bolt",
+                  "count": 1,
+                  "slot_level": 4
+                }
+              ]
+            },
+            {
+              "label": "replace_b",
+              "parts": [
+                {
+                  "attack_id": "rend-0",
+                  "count": 2
+                },
+                {
+                  "action_id": "save-1",
+                  "count": 1
+                }
+              ]
+            }
+          ],
+          "description": "The dragon makes three Rend attacks. It can replace one attack with a use of (A) Spellcasting to cast Guiding Bolt (level 4 version) or (B) Weakening Breath."
+        },
+        {
+          "id": "spellcasting",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "cha",
+          "requires_components": true,
+          "save_dc": 24,
+          "attack_bonus": 16,
+          "spells": [
+            {
+              "spell": "detect_magic"
+            },
+            {
+              "spell": "guiding_bolt"
+            },
+            {
+              "spell": "shapechange"
+            },
+            {
+              "spell": "flame_strike",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "word_of_recall",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "zone_of_truth",
+              "usage_limits": {
+                "per_day": 1
+              }
+            }
+          ],
+          "name": "Spellcasting",
+          "description": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 24, +16 to hit with spell attacks):\n\n- **At Will:** Detect Magic, Guiding Bolt, Shapechange\n- **1/Day Each:** Flame Strike, Word of Recall, Zone of Truth"
+        },
+        {
+          "id": "save-1",
+          "name": "Weakening Breath",
+          "kind": "save_action",
+          "ability": "str",
+          "dc": 24,
+          "area": {
+            "shape": "cone",
+            "size_ft": 90
+          },
+          "exclude_conditions": [
+            "weakening_breath_d4",
+            "weakening_breath_d6",
+            "weakening_breath_d10"
+          ],
+          "on_fail": [
+            {
+              "condition": {
+                "code": "weakening_breath_d10"
+              },
+              "lifetime": {
+                "duration": "1_minute"
+              },
+              "upkeep": {
+                "repeat_save": "str"
+              }
+            }
+          ],
+          "description": "Strength Saving Throw: DC 24, each creature that isn't currently affected by this breath in a 90-foot Cone. Failure: The target has Disadvantage on Strength-based D20 Test and subtracts 5 (1d10) from its damage rolls. It repeats the save at the end of each of its turns, ending the effect on itself on a success. After 1 minute, it succeeds automatically."
+        }
+      ],
+      "traits": [
+        {
+          "id": "amphibious",
+          "name": "Amphibious",
+          "text": "The dragon can breathe air and water."
+        },
+        {
+          "id": "legendary_resistance",
+          "name": "Legendary Resistance (4/Day, or 5/Day in Lair)",
+          "text": "If the dragon fails a saving throw, it can choose to succeed instead.",
+          "params": {
+            "per_day": 4,
+            "lair_per_day": 5
+          }
+        }
+      ],
+      "legendary_action_uses": 3,
+      "legendary_actions": [
+        {
+          "id": "banish",
+          "name": "Banish",
+          "cost": 1,
+          "description": "Charisma Saving Throw: DC 24, one creature the dragon can see within 120 feet. Failure: 24 (7d6) Force damage, and the target has the Incapacitated condition and is transported to a harmless demiplane until the start of the dragon's next turn, at which point it reappears in an unoccupied space of the dragon's choice within 120 feet of the dragon. Failure or Success: The dragon can't take this action again until the start of its next turn.",
+          "effect": {
+            "kind": "not_automated"
+          },
+          "option_limit": "until_owner_turn_start"
+        },
+        {
+          "id": "guiding-light",
+          "name": "Guiding Light",
+          "cost": 1,
+          "description": "The dragon uses Spellcasting to cast Guiding Bolt (level 4 version).",
+          "effect": {
+            "kind": "spellcasting",
+            "spell": "guiding_bolt",
+            "ability": "cha",
+            "save_dc": 24,
+            "attack_bonus": 16,
+            "requires_components": true,
+            "slot_level": 4
+          }
+        },
+        {
+          "id": "pounce",
+          "name": "Pounce",
+          "cost": 1,
+          "description": "The dragon moves up to half its Speed, and it makes one Rend attack.",
+          "effect": {
+            "kind": "attack",
+            "attack_ids": [
+              "rend-0"
+            ],
+            "displacement": {
+              "kind": "move",
+              "fraction": "half",
+              "provokes": true
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "ancient-red-dragon",
       "name": "Ancient Red Dragon",
       "source_ref": "srd-5.2.1:creatures:srd-2024_ancient-red-dragon",
@@ -18555,6 +19295,156 @@
         }
       ],
       "traits": []
+    },
+    {
+      "id": "gold-dragon-wyrmling",
+      "name": "Gold Dragon Wyrmling",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_gold-dragon-wyrmling",
+      "creature_type": "dragon",
+      "subtype": "",
+      "size": "medium",
+      "cr": "3",
+      "xp": 700,
+      "proficiency_bonus": 2,
+      "armor_class": 17,
+      "hp": 60,
+      "hit_dice": "8d8+24",
+      "speeds": {
+        "walk": 30,
+        "fly": 60,
+        "swim": 30
+      },
+      "abilities": {
+        "str": 19,
+        "dex": 14,
+        "con": 17,
+        "int": 14,
+        "wis": 11,
+        "cha": 16
+      },
+      "saving_throws": {
+        "dex": 4,
+        "wis": 2
+      },
+      "skills": {
+        "perception": 4,
+        "stealth": 4
+      },
+      "passive_perception": 14,
+      "languages": [
+        "language:draconic"
+      ],
+      "senses": {
+        "darkvision": 60,
+        "blindsight": 10
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "rend-0",
+          "name": "Rend",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "1d10+4",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (1d10 + 4) Slashing damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Fire Breath",
+          "kind": "save_action",
+          "ability": "dex",
+          "dc": 13,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "4d10",
+                  "type": "fire"
+                }
+              ]
+            }
+          ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "2d10",
+                  "type": "fire"
+                }
+              ]
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 5,
+              "to": 6
+            }
+          },
+          "description": "Dexterity Saving Throw: DC 13, each creature in a 15-foot Cone. Failure: 22 (4d10) Fire damage. Success: Half damage."
+        },
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "repeat": {
+            "attack_id": "rend-0",
+            "count": 2
+          },
+          "description": "The dragon makes two Rend attacks."
+        },
+        {
+          "id": "save-1",
+          "name": "Weakening Breath",
+          "kind": "save_action",
+          "ability": "str",
+          "dc": 13,
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
+          "exclude_conditions": [
+            "weakening_breath_d4",
+            "weakening_breath_d6",
+            "weakening_breath_d10"
+          ],
+          "on_fail": [
+            {
+              "condition": {
+                "code": "weakening_breath_d4"
+              },
+              "lifetime": {
+                "duration": "1_minute"
+              },
+              "upkeep": {
+                "repeat_save": "str"
+              }
+            }
+          ],
+          "description": "Strength Saving Throw: DC 13, each creature that isn't currently affected by this breath in a 15-foot Cone. Failure: The target has Disadvantage on Strength-based D20 Test and subtracts 2 (1d4) from its damage rolls. It repeats the save at the end of each of its turns, ending the effect on itself on a success. After 1 minute, it succeeds automatically."
+        }
+      ],
+      "traits": [
+        {
+          "id": "amphibious",
+          "name": "Amphibious",
+          "text": "The dragon can breathe air and water."
+        }
+      ]
     },
     {
       "id": "hell-hound",
@@ -23556,16 +24446,8 @@
       "Multiattack",
       "Probing Telepathy"
     ],
-    "adult-gold-dragon": [
-      "Multiattack",
-      "Weakening Breath"
-    ],
     "allosaurus": [
       "Claws (rider)"
-    ],
-    "ancient-gold-dragon": [
-      "Multiattack",
-      "Weakening Breath"
     ],
     "animated-rug-of-smothering": [
       "Smother (rider)"
@@ -23694,9 +24576,6 @@
     "glabrezu": [
       "Multiattack",
       "Pummel (rider)"
-    ],
-    "gold-dragon-wyrmling": [
-      "Weakening Breath"
     ],
     "gorgon": [
       "Gore (condition without a stated duration)",
@@ -23927,10 +24806,6 @@
     "wraith": [
       "Create Specter",
       "Incorporeal Movement"
-    ],
-    "young-gold-dragon": [
-      "Multiattack",
-      "Weakening Breath"
     ]
   }
 }

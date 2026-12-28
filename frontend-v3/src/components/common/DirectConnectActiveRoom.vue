@@ -77,7 +77,7 @@ const { t } = useAppLocale()
       :data-peer-id="inv.peerId"
       class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3.5 py-2.5 space-y-2"
     >
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div class="min-w-0 space-y-0.5">
           <div class="flex items-center gap-2 text-xs">
             <Users class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />

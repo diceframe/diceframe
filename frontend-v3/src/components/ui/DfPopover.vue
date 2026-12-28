@@ -29,8 +29,9 @@ withDefaults(defineProps<{
         :side="side"
         :align="align"
         :side-offset="sideOffset"
+        :collision-padding="8"
         :class="cn(
-          'z-[var(--z-popover)] rounded-xl border border-[var(--border-default)] bg-[var(--bg-popover,var(--bg-surface-1))] backdrop-blur-2xl p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.52)] outline-none',
+          'z-[var(--z-popover)] rounded-xl border border-[var(--border-default)] bg-[var(--bg-popover,var(--bg-surface-1))] backdrop-blur-2xl p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.52)] outline-none max-w-[calc(100vw-16px)] max-h-[min(70dvh,var(--reka-popover-content-available-height))] overflow-y-auto',
           width,
           contentClass,
         )"

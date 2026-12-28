@@ -43,7 +43,7 @@ from src.rulesets.dnd2024.features.resources import resource_state
 
 from .action_adapter import roll_damage_node_with_trace
 
-from .check_modes import mode_from_sources
+from .check_modes import damage_penalty_amount, mode_from_sources
 from .effect_items import ORDER_HIDE, EffectSource, render_effect
 from .primitives import (
     SPECIES_RETALIATION_KEY,
@@ -1900,6 +1900,11 @@ class CombatCheckWindowsMixin:
                     + int(plan.get("modifier") or 0)
                     + int(plan.get("rage_damage") or 0)
                 )
+                # 罚骰随初掷一起掷定，不随 Savage Attacker 重掷重洗：按
+                # 记录下来的同一个生效值扣减，否则重掷白赚一次罚骰结果。
+                total = max(0, total + damage_penalty_amount(
+                    damage_event.get("damage_roll_penalty"),
+                ))
                 target = self._actor_view(
                     instance, combat, str(decision["target_id"]),
                 )
@@ -1939,10 +1944,8 @@ class CombatCheckWindowsMixin:
                 held["delta"] = -int(damage_event["amount"])
                 if "rolls" in damage_event:
                     held["rolls"] = list(damage_event["rolls"])
-                for key in (
-                    "damage_rerolls", "damage_reroll_picked",
-                    "damage_reroll_source", "feature_uses",
-                ):
+                for key in ("damage_rerolls", "damage_reroll_picked",
+                            "damage_reroll_source", "feature_uses", "damage_roll_penalty"):
                     if key in damage_event:
                         held[key] = deepcopy(damage_event[key])
             events.append({

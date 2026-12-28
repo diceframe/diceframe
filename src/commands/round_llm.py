@@ -21,6 +21,7 @@ from src.engine.game_instance import GameInstance
 from src.engine.health import record_health_event
 from src.engine.language import gm_language_instruction, localized_text, normalize_language
 from src.engine.modules import progression_state
+from src.engine.round_recovery import canonical_gm_response
 from src.engine.story import StoryFormatError, StorySink, StoryStream, read_story_mode
 from src.commands.story_output import bound_story_response, decode_story_response, npc_registrations, story_limit
 from src.llm.client import OutputTruncatedError, length_retry_budgets
@@ -527,7 +528,7 @@ def _build_multistep_packet(instance: GameInstance, actions_text: str, context: 
     for log_entry in list(getattr(instance, "log", None) or [])[-2:]:
         if not isinstance(log_entry, dict):
             continue
-        gm_resp = sanitize_narration(str(log_entry.get("gm_response") or "")).strip()
+        gm_resp = sanitize_narration(canonical_gm_response(log_entry)).strip()
         if gm_resp:
             recent_rounds.append(f"R{log_entry.get('round', '?')}: {gm_resp[:400]}")
 

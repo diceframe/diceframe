@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PlaySidebarTab } from '@/features/play/usePlayInvestigation'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
@@ -30,7 +31,7 @@ import { usePlayActions, type OptimisticPlayAction } from './usePlayActions'
 import { usePlayGameLoader } from './usePlayGameLoader'
 import { usePlayBackdrop } from './usePlayBackdrop'
 import { usePlayPeerRecovery } from './usePlayPeerRecovery'
-import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
+import { supportsAuthoritativeIntents, usePlayRulesetGameplay } from './usePlayRulesetGameplay'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
 const CINEMA_STORAGE_KEY = 'df_play_cinema_mode'
@@ -101,13 +102,16 @@ const lifecycleLocked = computed(() => {
 // P1-12: Responsive md+ check so dockWidth only applies on md+
 const isMdUp = ref(typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true)
 let mdQuery: MediaQueryList | null = null
-const onMdChange = (ev: MediaQueryListEvent) => { isMdUp.value = ev.matches }
+const onMdChange = (ev: MediaQueryListEvent) => {
+  isMdUp.value = ev.matches
+  if (ev.matches) mobileDrawerOpen.value = false
+}
 
 // Dock, Cinema (persisted), & Mobile Board/Chat Switcher
 const dockSide = ref<'left' | 'right'>('left')
 const { width: dockWidth, startResize } = useSidebarResize({ side: dockSide, initialWidth: 316, minWidth: 250, maxWidth: 460 })
 const sidebarOpen = ref(true)
-const activeTab = ref<'character' | 'party' | 'scene' | 'gm'>('character')
+const activeTab = ref<PlaySidebarTab>('character')
 const partySplitOpposite = ref(false)
 const cinemaMode = ref(false)
 try { cinemaMode.value = localStorage.getItem(CINEMA_STORAGE_KEY) === '1' } catch { /* ignore */ }
@@ -142,12 +146,13 @@ function openPaymentFromQuote(quote: PendingQuoteAction) {
 }
 const peerRepairModalOpen = ref(false)
 const adventureChoice = ref<InlineAdventureChoice | null>(null)
+const authoritativeIntentsSupported = computed(() => supportsAuthoritativeIntents(game.value))
 const {
   gameplayRes, rulesetGameplay, combatSplitActive, combatFullscreen, openCombatFullscreen,
   toggleCombatFullscreen, closeCombatStage, rulesetBusy, hasAuthoritativeCombat,
   combatActive, combatStateVersion, rulesetRuntimeId, combatActors, pendingDecisions, openScene,
   encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, submitCombatMessage, resolveCombatDecision,
-} = usePlayRulesetGameplay(gameKey, () => loadGame())
+} = usePlayRulesetGameplay(gameKey, () => loadGame(), { supportsIntents: authoritativeIntentsSupported })
 const directorProposal = computed<JsonRecord | null>(() => {
   const raw = (game.value as unknown as JsonRecord | null)?.director_proposal || rulesetGameplay.value?.director_proposal
   return raw && typeof raw === 'object' ? (raw as JsonRecord) : null
@@ -360,6 +365,7 @@ onBeforeUnmount(() => {
       @toggle-dock="dockSide = dockSide === 'left' ? 'right' : 'left'"
       @toggle-theme="toggleThemeMode" @toggle-auto-speak="toggleAutoSpeak" @stop-audio="stopAudio"
       @open-table-talk="cinemaMode = false; activeTab = 'party'; sidebarOpen = true; mobileDrawerOpen = true; unreadTableTalk = 0"
+      @open-mobile-drawer="cinemaMode = false; mobileDrawerOpen = true; if (activeTab === 'party') unreadTableTalk = 0"
       @reconnect="reconnectNow" @force-advance="handleForceAdvance"
     />
 
@@ -460,7 +466,6 @@ onBeforeUnmount(() => {
       :latest-round="activeRoundNumber" :payment-modal-config="paymentModalConfig"
       :apply-gameplay-payload="applyGameplayPayload"
       @refresh="loadGame()"
-      @open-room-password="roomPasswordMode = 'manage'; roomPasswordOpen = true"
       @password-verified="loadGame().then(() => reconnectNow())"
       @open-fullscreen="boardOpen = false; openCombatFullscreen()"
     />

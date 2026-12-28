@@ -308,13 +308,13 @@ onMounted(loadVault)
       </template>
 
       <template v-else>
-        <div class="flex gap-2">
+        <div class="flex flex-col sm:flex-row gap-2">
           <DfInput v-model="passportAlias" :placeholder="t('cardPassportAliasPlaceholder')" class="flex-1" :disabled="passportBusy" />
           <DfButton size="sm" variant="primary" :loading="passportBusy" @click="issuePassport">
             <KeyRound class="h-3.5 w-3.5" /><span>{{ t('issuePlayerPassport') }}</span>
           </DfButton>
         </div>
-        <div class="flex gap-2">
+        <div class="flex flex-col sm:flex-row gap-2">
           <DfInput
             v-model="passportImportToken"
             :placeholder="t('playerPassportPlaceholder')"

@@ -250,6 +250,9 @@ ORDER_RIDER = (
 ORDER_WEAPON_RIDER = (
     "type", "target_id", "condition", "source_actor_id", "source_rider",
     "feature_id", "duration", "expires_after", "escape_dc",
+    # IT-23：1 小时豁免 rider 带世界时钟到期分钟；重复豁免带冻结的
+    # ability/DC 快照。新键排在 IT-20 的形状之后，旧事件逐键不变。
+    "expires_at_minute", "save_repeat",
 )
 
 #: 施放侧：`duration` 先，五个快照在后，可选项夹在中间。

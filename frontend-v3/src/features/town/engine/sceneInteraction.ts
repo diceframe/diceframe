@@ -6,9 +6,50 @@ import type { TownSceneHost } from './sceneHost'
 export function setupPointerControls(host: TownSceneHost): void {
   const store = useTownStore()
   const cam = host.cameras.main
+  if (typeof host.input.addPointer === 'function') {
+    host.input.addPointer(1)
+  }
+
+  const activePointers = new Map<number, { x: number; y: number }>()
+  let lastPinchDist = 0
+  let hadPinch = false
+
+  function readPinchDist(): number {
+    if (activePointers.size < 2) return 0
+    const iter = activePointers.values()
+    const a = iter.next().value
+    const b = iter.next().value
+    if (!a || !b) return 0
+    return Math.hypot(b.x - a.x, b.y - a.y)
+  }
+
+  function releasePointer(pointerId: number): { wasPinch: boolean } {
+    activePointers.delete(pointerId)
+    if (activePointers.size < 2) {
+      lastPinchDist = 0
+    } else {
+      lastPinchDist = readPinchDist()
+    }
+    const wasPinch = hadPinch
+    if (activePointers.size === 0) {
+      hadPinch = false
+    }
+    return { wasPinch }
+  }
 
   host.input.on('pointerdown', (pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
-    if (!pointer.leftButtonDown()) return
+    const isTouch = Boolean(pointer.wasTouch)
+    if (isTouch || pointer.leftButtonDown()) {
+      activePointers.set(pointer.id, { x: pointer.x, y: pointer.y })
+      if (activePointers.size >= 2) {
+        host.isDragging = false
+        host.dragMoved = true
+        hadPinch = true
+        lastPinchDist = readPinchDist()
+        return
+      }
+    }
+    if (!pointer.leftButtonDown() && !isTouch) return
     if (over.length > 0) return
     host.isDragging = true
     host.dragMoved = false
@@ -19,6 +60,18 @@ export function setupPointerControls(host: TownSceneHost): void {
   })
 
   host.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+    if (activePointers.has(pointer.id)) {
+      activePointers.set(pointer.id, { x: pointer.x, y: pointer.y })
+    }
+    if (activePointers.size >= 2) {
+      const dist = readPinchDist()
+      if (lastPinchDist > 10 && dist > 10) {
+        const dpr = host.getBackingDpr()
+        host.targetZoom = Math.max(host.minZoom, Math.min(1.85 * dpr, host.targetZoom * (dist / lastPinchDist)))
+      }
+      lastPinchDist = dist
+      return
+    }
     if (host.ready && !host.isDragging) {
       updateInteractiveHover(host, cam.getWorldPoint(pointer.x, pointer.y))
     }
@@ -34,15 +87,24 @@ export function setupPointerControls(host: TownSceneHost): void {
   })
 
   host.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+    const { wasPinch } = releasePointer(pointer.id)
     const wasDrag = host.dragMoved
     host.isDragging = false
     host.dragMoved = false
-    if (!host.ready || wasDrag || pointer.rightButtonReleased()) return
+    if (!host.ready || wasDrag || wasPinch || pointer.rightButtonReleased()) return
     if (store.bookOpen || store.activeNpcId || store.godDirectorOpen || store.worldIntroOpen || store.dfImportOpen) {
       return
     }
     const wp = cam.getWorldPoint(pointer.x, pointer.y)
     handleWorldClick(host, wp.x, wp.y)
+  })
+
+  host.input.on('pointerupoutside', (pointer: Phaser.Input.Pointer) => {
+    releasePointer(pointer.id)
+    if (activePointers.size === 0) {
+      host.isDragging = false
+      host.dragMoved = false
+    }
   })
 
   host.input.on('wheel', (_pointer: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {

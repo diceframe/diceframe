@@ -862,6 +862,58 @@ def test_migrate_user_plugin_packages_skips_existing_target(tmp_path):
     assert json.loads((packages / "user-tool" / "plugin.json").read_text()) == {"existing": True}
 
 
+@pytest.mark.asyncio
+async def test_download_update_persists_bounded_release_notes_and_resets_across_versions(tmp_path):
+    content = b"zip body"
+    digest = hashlib.sha256(content).hexdigest()
+    mirrors = SimpleNamespace()
+
+    async def fake_fetch(url, *, binary=False, max_bytes=None, resolve=True):
+        return FetchResult(ok=True, data=f"{digest}  {ZIP_NAME}", mirror_name="m")
+
+    async def fake_download(url, target, *, max_bytes=None, on_progress=None, resolve=True):
+        target.write_bytes(content)
+        return FetchResult(ok=True, mirror_name="m")
+
+    mirrors.fetch_github_url = fake_fetch
+    mirrors.download_to_file = fake_download
+
+    oversized_body = "## 中文\n- 亮点\n" + ("x" * (updater.MAX_RELEASE_NOTES_CHARS + 500))
+    latest_v1 = {
+        "version": "5.0.8",
+        "body": oversized_body,
+        "assets": [_asset(ZIP_NAME, len(content)), _asset(ZIP_NAME + ".sha256")],
+    }
+    svc = _make_service(
+        tmp_path, mirrors, _check_updates_with_result({"ok": True, "latest": latest_v1}),
+    )
+    res = await svc.download_update("source")
+    assert res["ok"] is True
+    await svc._task
+
+    # Simulate restarting the process offline: a fresh UpdaterService reads state.json.
+    reloaded = _make_service(tmp_path, mirrors)
+    status = reloaded.get_status()
+    assert status["state"] == "staged"
+    assert status["version"] == "5.0.8"
+    assert status["release_notes"].startswith("## 中文\n- 亮点")
+    assert len(status["release_notes"]) == updater.MAX_RELEASE_NOTES_CHARS
+
+    # Starting a new download without release notes must clear the previous version's notes.
+    latest_v2 = {
+        "version": "5.0.9",
+        "assets": [_asset(ZIP_NAME, len(content)), _asset(ZIP_NAME + ".sha256")],
+    }
+    svc2 = _make_service(
+        tmp_path, mirrors, _check_updates_with_result({"ok": True, "latest": latest_v2}),
+    )
+    res2 = await svc2.download_update("source")
+    assert res2["ok"] is True
+    await svc2._task
+    assert svc2.get_status()["version"] == "5.0.9"
+    assert svc2.get_status()["release_notes"] == ""
+
+
 # ---------- mock helpers ----------
 
 async def _async_fetch(data):

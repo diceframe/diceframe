@@ -463,7 +463,7 @@ def test_item_names_and_descriptions_cover_all_items_and_reach_sheet_and_builder
     item_ids = sorted(
         path.stem for path in (BUNDLE_ROOT / "content" / "items").glob("*.json")
     )
-    assert len(item_ids) == 358
+    assert len(item_ids) == 361
     for locale in ("zh-CN", "en"):
         overlay_dir = BUNDLE_ROOT / "locales" / locale / "items"
         assert sorted(path.stem for path in overlay_dir.glob("*.json")) == item_ids
@@ -515,7 +515,12 @@ def test_item_names_and_descriptions_cover_all_items_and_reach_sheet_and_builder
             section for section in sheet.sections if section.id == "equipment"
         )
         assert equipment.entries
-        for entry in equipment.entries:
+        item_entries = [
+            entry for entry in equipment.entries
+            if entry.id != "equipment:carrying"
+        ]
+        assert item_entries
+        for entry in item_entries:
             item_id = entry.id.removeprefix("equipment:")
             expected = item_description(bundle, f"item:{item_id}")
             assert expected is not None, (locale, item_id)

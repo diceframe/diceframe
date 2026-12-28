@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, KeyRound, Lock, RefreshCw, Sparkles, Star, Trash2, Trophy } from 'lucide-vue-next'
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, KeyRound, Lock, Sparkles, Star, Trash2, Trophy } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
@@ -19,6 +19,7 @@ import {
   type HonorsWallResponse,
 } from '@/features/honors/badgeArtwork'
 import { useHonorsDisplay } from '@/composables/useHonorsDisplay'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -117,12 +118,14 @@ function toggleShowInPlay(val: boolean) {
 }
 
 function onHeroMove(e: PointerEvent) {
+  if (e.pointerType !== 'mouse') return
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   const nx = (e.clientX - rect.left) / rect.width - 0.5
   const ny = (e.clientY - rect.top) / rect.height - 0.5
   heroTilt.value = { rx: -ny * 26, ry: nx * 26 }
 }
 function onCardMove(id: string, e: PointerEvent) {
+  if (e.pointerType !== 'mouse') return
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
   const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
@@ -193,6 +196,7 @@ async function clearCredential() {
 }
 
 onMounted(load)
+usePageRefresh(load)
 </script>
 
 <template>
@@ -254,7 +258,6 @@ onMounted(load)
                 <KeyRound class="h-3.5 w-3.5" />
                 <ChevronDown class="h-3 w-3 transition-transform" :class="tokenEditorOpen ? 'rotate-180' : ''" />
               </DfButton>
-              <DfButton size="xs" variant="outline" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="load"><RefreshCw class="h-3.5 w-3.5" /></DfButton>
               <DfButton v-if="active" size="xs" variant="danger" :loading="busy" :title="t('clear')" :aria-label="t('clear')" @click="clearCredential">
                 <Trash2 class="h-3.5 w-3.5" />
               </DfButton>
@@ -385,16 +388,16 @@ onMounted(load)
           <h4 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('honorsWallTitle') }}</h4>
           <span class="text-xs font-mono text-[var(--text-muted)]">({{ wallTotal }})</span>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <select
             v-model="wallBadgeFilter"
-            class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
+            class="h-8 w-full sm:w-auto max-w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
             @change="loadWall(1)"
           >
             <option value="">{{ t('all') }}</option>
             <option v-for="b in wallCatalog" :key="b.id" :value="b.id">{{ badgeTitle(b) }}</option>
           </select>
-          <DfInput v-model="wallSearch" :placeholder="t('search')" class="w-44" @keydown.enter.prevent="loadWall(1)" />
+          <DfInput v-model="wallSearch" :placeholder="t('search')" class="w-full sm:w-44" @keydown.enter.prevent="loadWall(1)" />
         </div>
       </div>
 

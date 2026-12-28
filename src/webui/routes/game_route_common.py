@@ -32,6 +32,9 @@ class _NarrationBroadcaster:
     async def story_update(self, story: dict) -> None:
         await self.pool.broadcast(self.game_key, {"type": "story_update", "story": story})
 
+    async def round_failed(self) -> None:
+        await self.pool.broadcast(self.game_key, {"type": "round_failed"})
+
 
 def _narration_callbacks(request: web.Request, game_key: str):
     """把 Web SSE 广播适配为回合 service 使用的可选回调。"""

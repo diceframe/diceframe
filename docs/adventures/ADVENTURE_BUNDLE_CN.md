@@ -51,3 +51,54 @@ Adventure Bundle 可以提供一个剧情图，以及其引用的 scene、npc、
 应用运行时目录是 `data/templates/adventures/`。内置包启动时从安装模板完整同步并保持只读；需要修改时必须先复制为新的 `user:` canonical identity。自定义包支持高级 JSON 编辑、ZIP 导入/导出和删除，但每次写入都会先在临时目录重新执行整包校验。
 
 一旦任何存档引用某个 `adventure_id`，该包就进入只读状态。要继续创作，应复制为新 identity 或先创建新版本包，而不是原地改动已绑定内容。这样可保证旧存档仍能按固定 digest 重开。
+
+## 可选的调查材料与机关
+
+在 v2 的 adventure.json 根对象中加入 investigation。下例展示如何把档案柜里的收件章交给解锁玩家。作者还需要在场景或其他线索里提供可推断密码的日期。
+
+```json
+{
+  "investigation": {
+    "catalog": {
+      "manifest": {
+        "title": "货运清单",
+        "visibility": "recipient_only",
+        "facets": {
+          "stamp": {
+            "label": "收件章",
+            "text": "收件日期比装船日期早一天。"
+          }
+        }
+      }
+    },
+    "puzzles": [
+      {
+        "puzzle_id": "archive",
+        "kind": "code_lock",
+        "title": "档案柜",
+        "prompt": "输入收件月份和日期。",
+        "solution": "0816",
+        "reward": {
+          "grant_item_id": "manifest",
+          "grant_facet_id": "stamp"
+        }
+      }
+    ],
+    "agendas": [
+      {
+        "npc_id": "clerk",
+        "location": "港口",
+        "start_minute": 480,
+        "end_minute": 720,
+        "action_label": "核查货单"
+      }
+    ]
+  }
+}
+```
+
+新开团和重开时，服务端从已绑定的包中载入目录、公共机关和 NPC 日程。已有存档保留原状态。机关题面从开局起就对能看见本局的玩家开放，题面和选项中不要写秘密。解锁奖励中的材料只能通过机关发放。recipient_only 表示仅收件角色可见，public 表示发放后公开。两种可见性都不会提前展示未解锁正文。包文件本身包含答案，持有源文件的人能阅读它。
+
+每份材料在 catalog 中有稳定 ID，各部分在 facets 中也有各自的 ID。前置条件 prerequisite_facets 使用 "物品ID:部分ID" 数组。需要检定时，设置 requires_check 为 true 并提供 required_skill 的稳定技能 ID。required_difficulty 支持 regular、hard、extreme。只有本轮该角色已定案、满足要求且可唯一匹配的检定才能解锁。requires_action 配合 required_action_tag 使用时，行动的 target_text 必须与目标标记相同。blocked_after_minute 和日程时间都从世界第一天零点开始计算。
+
+正常叙事也能产生调查材料。主持模型可在状态标签区用 DISCOVERY 提议摘录公开原文、揭示目录中的一部分或生成无奖励的公开密码锁。它不能通过提议指定检定结果或覆盖已有机关。服务端还会从本轮实际新增的关键物品补记材料。只有叙述、没有有效提议或物品到账时，不保证生成卡片。个人批注不会写入 AI 队友上下文。
