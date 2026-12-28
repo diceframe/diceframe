@@ -1125,6 +1125,20 @@ def test_settlement_respects_the_commit_charge_budget(runtime) -> None:
     assert _charges(instance) == 10
 
 
+def test_commit_hit_trigger_ledger_prevents_overdraw_across_picks(runtime) -> None:
+    engine, instance = _combat_with(runtime, STAFF)
+    _attack(engine, instance)
+    combat = ruleset_runtime.state(instance)["combat"]
+    window = _window(instance)
+    pick = {"trigger_id": TRIGGER_ID, "charges": 3}
+    with pytest.raises(CombatIntentError, match="selected charge count is not available"):
+        engine._commit_hit_trigger(
+            instance, combat, window, [dict(pick) for _ in range(4)],
+            SequenceRng([1] * 20),
+        )
+    assert _charges(instance) == 10
+
+
 def test_destroy_check_precedes_victory_event_on_lethal_last_charge(
     runtime, bundle,
 ) -> None:
