@@ -46,6 +46,7 @@ from src.engine.intent.parser import (
     purchase_target_suffix_pattern,
 )
 from src.engine.intent.locale_messages import locale_message
+from src.engine.investigation_targets import bind_check_target
 from src.engine.language import localized_text
 from src.engine.modules import economy_state, progression_state, ruleset_runtime
 from src.engine.modules.check_modes import apply_grant
@@ -493,25 +494,7 @@ def normalize_check_specs(
         bound_action_id = str(
             action_obj.get("action_id") or f"round:{progression_state.round_value(instance)}:{uid}"
         ).strip()
-        action_target = str(
-            action_obj.get("target_ref") or action_obj.get("target_text") or ""
-        ).strip()[:160]
-        planned_target = str(raw.get("target_ref") or "").strip()[:160]
-        if action_target:
-            # Player's explicit target cannot be hijacked by planner output; allow refinement
-            # only within the same item namespace (e.g. "cabinet" -> "cabinet:hidden_note").
-            if planned_target and (
-                planned_target.casefold() == action_target.casefold()
-                or (
-                    ":" not in action_target
-                    and planned_target.casefold().startswith(f"{action_target.casefold()}:")
-                )
-            ):
-                bound_target_ref = planned_target
-            else:
-                bound_target_ref = action_target
-        else:
-            bound_target_ref = planned_target
+        bound_target_ref = bind_check_target(instance, action_obj)
 
         request = {
             "check_id": uuid.uuid4().hex,

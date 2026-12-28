@@ -1,4 +1,4 @@
-import { onBeforeUnmount, watch } from 'vue'
+import { onActivated, onBeforeUnmount, onDeactivated, watch } from 'vue'
 import {
   getAndroidHostTransport,
   setAndroidShakeDiceEnabled,
@@ -28,6 +28,7 @@ const FALLBACK_DEBOUNCE_MS = 1_500
  * - Always unsubscribes and disarms the native sensor on `onBeforeUnmount` or tab hide.
  */
 export function useAndroidShakeRoll(options: UseAndroidShakeRollOptions) {
+  let active = true
   let armedByUs = false
   let committing = false
   let lastCommittedRollKey = ''
@@ -64,7 +65,7 @@ export function useAndroidShakeRoll(options: UseAndroidShakeRollOptions) {
   }
 
   function handleShakeCommit(payload: AndroidShakeCommitPayload): void {
-    if (!isPageVisible() || !options.canRoll() || committing) return
+    if (!active || !isPageVisible() || !options.canRoll() || committing) return
 
     const currentKey = String(options.rollKey?.() || '').trim()
     if (currentKey && currentKey === lastCommittedRollKey) return
@@ -91,7 +92,7 @@ export function useAndroidShakeRoll(options: UseAndroidShakeRollOptions) {
   }
 
   function refreshArmedState(): void {
-    const ready = isPageVisible() && options.canRoll() && !committing
+    const ready = active && isPageVisible() && options.canRoll() && !committing
     if (ready) {
       if (!unsubscribe && getAndroidHostTransport() === 'message') {
         unsubscribe = subscribeAndroidHostEvent<AndroidShakeCommitPayload>('shake_commit', handleShakeCommit)
@@ -124,14 +125,22 @@ export function useAndroidShakeRoll(options: UseAndroidShakeRollOptions) {
     { immediate: true },
   )
 
+  function deactivate() {
+    active = false
+    unsubscribe?.()
+    unsubscribe = null
+    syncNativeArmed(false)
+  }
+
+  onActivated(() => {
+    active = true
+    refreshArmedState()
+  })
+  onDeactivated(deactivate)
   onBeforeUnmount(() => {
+    deactivate()
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-    if (unsubscribe) {
-      unsubscribe()
-      unsubscribe = null
-    }
-    syncNativeArmed(false)
   })
 }
