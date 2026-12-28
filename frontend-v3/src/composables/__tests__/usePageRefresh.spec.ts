@@ -1,5 +1,5 @@
 /* eslint-disable vue/one-component-per-file */
-import { defineComponent, h } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -95,5 +95,63 @@ describe('usePageRefresh / useGlobalPageRefresh', () => {
     await Promise.all([p1, p2])
     expect(refreshing.value).toBe(false)
     wrapper.unmount()
+  })
+
+  it('invokes only the currently active KeepAlive page handler and avoids duplicate registration', async () => {
+    const overviewRefresh = vi.fn().mockResolvedValue(undefined)
+    const settingsRefresh = vi.fn().mockResolvedValue(undefined)
+
+    const OverviewPage = defineComponent({
+      name: 'OverviewPage',
+      setup() {
+        usePageRefresh(overviewRefresh)
+        return () => h('div', 'overview')
+      },
+    })
+    const SettingsPage = defineComponent({
+      name: 'SettingsPage',
+      setup() {
+        usePageRefresh(settingsRefresh)
+        return () => h('div', 'settings')
+      },
+    })
+
+    const active = ref<'overview' | 'settings'>('overview')
+    const Shell = defineComponent({
+      setup() {
+        return () => h(KeepAlive, null, {
+          default: () => h(active.value === 'overview' ? OverviewPage : SettingsPage),
+        })
+      },
+    })
+
+    const wrapper = mount(Shell)
+    const { hasHandlers, triggerRefresh } = useGlobalPageRefresh()
+    expect(hasHandlers.value).toBe(true)
+
+    // Switch from cached Overview to Settings without unmounting Overview.
+    active.value = 'settings'
+    await nextTick()
+    await triggerRefresh()
+    expect(settingsRefresh).toHaveBeenCalledTimes(1)
+    expect(overviewRefresh).toHaveBeenCalledTimes(0)
+
+    // Switch back to cached Overview; only Overview should refresh once.
+    active.value = 'overview'
+    await nextTick()
+    await triggerRefresh()
+    expect(overviewRefresh).toHaveBeenCalledTimes(1)
+    expect(settingsRefresh).toHaveBeenCalledTimes(1)
+
+    // Switch to Settings again and ensure activation does not register duplicates.
+    active.value = 'settings'
+    await nextTick()
+    await triggerRefresh()
+    expect(settingsRefresh).toHaveBeenCalledTimes(2)
+    expect(overviewRefresh).toHaveBeenCalledTimes(1)
+
+    // Unmounting clears every registered handler.
+    wrapper.unmount()
+    expect(hasHandlers.value).toBe(false)
   })
 })
