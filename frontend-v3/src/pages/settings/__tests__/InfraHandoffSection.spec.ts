@@ -1,0 +1,139 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/api/client'
+import { i18n } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
+import InfraHandoffSection from '../InfraHandoffSection.vue'
+
+const apiMocks = vi.hoisted(() => ({
+  catalog: vi.fn(),
+  exportPackage: vi.fn(),
+  importPackage: vi.fn(),
+  listPeers: vi.fn(),
+  pairPeer: vi.fn(),
+  deletePeer: vi.fn(),
+  comparePeer: vi.fn(),
+  pullPeer: vi.fn(),
+  pushPeer: vi.fn(),
+  getWebdavConfig: vi.fn(),
+  saveWebdavConfig: vi.fn(),
+  compareWebdav: vi.fn(),
+  pushWebdav: vi.fn(),
+  pullWebdav: vi.fn(),
+}))
+
+const browserMocks = vi.hoisted(() => ({
+  downloadResponse: vi.fn(async () => 'hs-1.dfhandoff.zip'),
+}))
+
+vi.mock('@/api/endpoints', () => ({
+  handoffApi: apiMocks,
+}))
+
+vi.mock('@/lib/browser', () => ({
+  downloadResponse: browserMocks.downloadResponse,
+}))
+
+function resetDefaultMocks() {
+  apiMocks.catalog.mockResolvedValue({
+    ok: true,
+    schema_version: 1,
+    server_instance_id: 'srv-local',
+    install_id: 'inst-1',
+    games: [
+      {
+        sync_id: 'hs-1',
+        game_key: 'g1',
+        world_name: 'Arkham Noir',
+        rule_name: 'Call of Cthulhu',
+        round_number: 7,
+        state_sha256: 'abc',
+        memory_count: 14,
+      },
+    ],
+  })
+  apiMocks.exportPackage.mockResolvedValue(new Response(new Uint8Array([80, 75, 3, 4])))
+  apiMocks.importPackage.mockResolvedValue({ ok: true, round_number: 8, memories_restored: 16 })
+  apiMocks.listPeers.mockResolvedValue({ ok: true, peers: [] })
+  apiMocks.getWebdavConfig.mockResolvedValue({
+    ok: true,
+    webdav: {
+      enabled: false,
+      url: '',
+      username: '',
+      remote_dir: 'diceframe-handoff',
+      encrypted: true,
+      password_configured: false,
+      passphrase_configured: false,
+    },
+  })
+  apiMocks.saveWebdavConfig.mockImplementation(async (payload) => ({
+    ok: true,
+    webdav: {
+      enabled: payload.enabled,
+      url: payload.url,
+      username: payload.username,
+      remote_dir: payload.remote_dir,
+      encrypted: payload.encrypted,
+      password_configured: Boolean(payload.password),
+      passphrase_configured: Boolean(payload.passphrase),
+    },
+  }))
+  apiMocks.compareWebdav.mockResolvedValue({ ok: true, mode: 'webdav', items: [] })
+}
+
+describe('InfraHandoffSection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    i18n.global.locale.value = 'en'
+    setActivePinia(createPinia())
+    resetDefaultMocks()
+  })
+
+  it('exports a local campaign handoff package through downloadResponse', async () => {
+    const wrapper = mount(InfraHandoffSection, {
+      global: { plugins: [createPinia(), i18n] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Arkham Noir')
+    const exportBtn = wrapper.findAll('button').find(b => b.text().includes('Export package'))
+    expect(exportBtn).toBeDefined()
+    await exportBtn!.trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.exportPackage).toHaveBeenCalledWith('hs-1')
+    expect(browserMocks.downloadResponse).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries offline package import with overwrite after user confirms a 409 conflict', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const toast = useToastStore()
+    vi.spyOn(toast, 'confirm').mockResolvedValue(true)
+
+    apiMocks.importPackage
+      .mockRejectedValueOnce(new ApiError('Conflict', 409, 'HANDOFF_CONFLICT'))
+      .mockResolvedValueOnce({ ok: true, round_number: 9, memories_restored: 20 })
+
+    const wrapper = mount(InfraHandoffSection, {
+      global: { plugins: [pinia, i18n] },
+    })
+    await flushPromises()
+
+    const file = new File([new Uint8Array([80, 75, 3, 4])], 'hs-1.dfhandoff.zip', { type: 'application/zip' })
+    const picker = wrapper.findComponent({ name: 'DfFilePicker' })
+    picker.vm.$emit('update:file', file)
+    await flushPromises()
+
+    const importBtn = wrapper.findAll('button').find(b => b.text().includes('Import now'))
+    expect(importBtn).toBeDefined()
+    await importBtn!.trigger('click')
+    await flushPromises()
+
+    expect(toast.confirm).toHaveBeenCalledTimes(1)
+    expect(apiMocks.importPackage).toHaveBeenNthCalledWith(1, file, 'fast_forward')
+    expect(apiMocks.importPackage).toHaveBeenNthCalledWith(2, file, 'overwrite')
+  })
+})

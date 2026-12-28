@@ -1,6 +1,37 @@
 import { extractFilename } from '@/api/client'
 
-export function downloadBlob(blob: Blob, filename: string): void {
+interface AndroidFileSaveBridge {
+  saveBase64File?: (filename: string, mimeType: string, base64Data: string) => void
+}
+
+function getAndroidFileSaveBridge(): AndroidFileSaveBridge | null {
+  if (typeof window === 'undefined') return null
+  const host = (window as Window & { __DF_ANDROID__?: AndroidFileSaveBridge }).__DF_ANDROID__
+  return host && typeof host.saveBase64File === 'function' ? host : null
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
+  }
+  return btoa(binary)
+}
+
+async function saveViaAndroidHost(
+  bridge: AndroidFileSaveBridge,
+  blob: Blob,
+  filename: string,
+): Promise<boolean> {
+  if (typeof bridge.saveBase64File !== 'function') return false
+  const buffer = await blob.arrayBuffer()
+  const base64 = bytesToBase64(new Uint8Array(buffer))
+  bridge.saveBase64File(filename, blob.type || 'application/octet-stream', base64)
+  return true
+}
+
+function triggerBrowserAnchorDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   try {
     const a = document.createElement('a')
@@ -15,10 +46,26 @@ export function downloadBlob(blob: Blob, filename: string): void {
   }
 }
 
+export function downloadBlob(blob: Blob, filename: string): void {
+  const androidBridge = getAndroidFileSaveBridge()
+  if (androidBridge) {
+    void saveViaAndroidHost(androidBridge, blob, filename).catch(() => {
+      triggerBrowserAnchorDownload(blob, filename)
+    })
+    return
+  }
+  triggerBrowserAnchorDownload(blob, filename)
+}
+
 export async function downloadResponse(res: Response, fallbackName: string): Promise<string> {
   const filename = extractFilename(res, fallbackName)
   const blob = await res.blob()
-  downloadBlob(blob, filename)
+  const androidBridge = getAndroidFileSaveBridge()
+  if (androidBridge) {
+    await saveViaAndroidHost(androidBridge, blob, filename)
+  } else {
+    triggerBrowserAnchorDownload(blob, filename)
+  }
   return filename
 }
 
@@ -76,11 +123,5 @@ export async function fileToRawBase64(file: File, maxBytes = 12 * 1024 * 1024): 
     throw new Error(`File exceeds ${Math.round(maxBytes / (1024 * 1024))}MB limit`)
   }
   const buffer = await file.arrayBuffer()
-  const bytes = new Uint8Array(buffer)
-  let binary = ''
-  const chunkSize = 0x8000
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
-  }
-  return btoa(binary)
+  return bytesToBase64(new Uint8Array(buffer))
 }
