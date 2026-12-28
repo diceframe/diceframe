@@ -620,6 +620,43 @@ class WebAccessControl:
         if len(parts) < 4:
             return ""
         tail = parts[3]
+        if tail == "investigation":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and (
+                (len(parts) == 5 and parts[4] in {"notes", "hypotheses", "share"})
+                or (len(parts) == 6 and parts[4] == "share" and parts[5] == "preview")
+            ):
+                return "seat"
+            return ""
+        if tail == "perception":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and len(parts) == 5 and parts[4] == "readable-mode":
+                return "seat"
+            return ""
+        if tail == "party-splits":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and len(parts) == 5 and parts[4] == "messages":
+                return "seat"
+            return ""
+        if tail == "puzzles":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and len(parts) == 6 and parts[5] == "attempt":
+                return "seat"
+            return ""
+        if tail == "epilogue":
+            return "seat" if request.method == "GET" and len(parts) == 4 else ""
+        if tail == "coc7":
+            if request.method == "GET" and len(parts) == 5 and parts[4] == "status":
+                return "seat"
+            if request.method == "GET" and len(parts) == 6 and parts[4] == "carryover":
+                return "seat"
+            if request.method == "POST" and len(parts) == 5 and parts[4] in {"combined-roll", "contacts"}:
+                return "seat"
+            return ""
         if tail == "gameplay-view":
             return "seat" if request.method == "GET" and len(parts) == 4 else ""
         if tail == "gameplay-actions":

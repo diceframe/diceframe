@@ -8,6 +8,7 @@ import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { isAndroidApkHost, restartAndroidHostApp } from '@/lib/androidHostBridge'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 import { selectReleaseNotes } from '@/lib/releaseNotes'
@@ -157,6 +158,16 @@ function openReleasePage() {
 }
 
 async function restartApp() {
+  if (isAndroidApkHost()) {
+    actionBusy.value = true
+    try {
+      const res = await restartAndroidHostApp()
+      if (!res.ok) toast.error(res.error || t('error'))
+    } finally {
+      actionBusy.value = false
+    }
+    return
+  }
   const ok = await toast.confirm({ title: t('restartProgram'), content: t('restartProgramConfirm'), danger: true })
   if (!ok) return
   actionBusy.value = true

@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import type { PlaySidebarTab } from '@/features/play/usePlayInvestigation'
+import InteractivePuzzlePanel from './InteractivePuzzlePanel.vue'
+import InvestigationEvidencePanel from './InvestigationEvidencePanel.vue'
+import PersonalPerceptionBanner from './PersonalPerceptionBanner.vue'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
+import { computed, ref, watch } from 'vue'
 import type { RulesetGameplayScene } from '@/features/rulesets/contracts/playContract'
 import PlayGmWorkbenchTab from './PlayGmWorkbenchTab.vue'
 import PlayPaymentHistoryModal from '@/features/play-panels/PlayPaymentHistoryModal.vue'
@@ -25,7 +30,7 @@ const props = withDefaults(defineProps<{
   viewingUserId?: string
   viewerQuery?: PlayViewerQuery
   gameKey: string
-  activeTab: 'character' | 'party' | 'scene' | 'gm'
+  activeTab: PlaySidebarTab
   partySplitOpposite: boolean
   isGm?: boolean
   readonly?: boolean
@@ -120,10 +125,14 @@ watch(
   ([tab]) => { if (tab === 'scene') void loadGallery() },
   { immediate: true },
 )
+const rulesetSidebarStatusPanel = computed(() => {
+  const runtimeId = String((props.game.ruleset_runtime as Record<string, unknown> | undefined)?.id || '')
+  return resolveRulesetUi(runtimeId, String(props.game.rule_id || ''))?.sidebarStatusPanel ?? null
+})
 </script>
 
 <template>
-  <div class="h-full flex flex-col min-h-0 overflow-y-auto px-3.5 py-4 space-y-4">
+  <div class="h-full flex flex-col min-h-0 overflow-y-auto px-3.5 py-4 space-y-4 [&>section]:shrink-0">
     <!-- CHARACTER TAB -->
     <template v-if="activeTab === 'character'">
       <PlaySidebarCharacterTab
@@ -149,7 +158,29 @@ watch(
         @jump-round="emit('jump-round', $event)"
         @add-pin="(text, round) => emit('add-pin', text, round)"
         @delete-pin="emit('delete-pin', $event)"
-      />
+      >
+        <template #status>
+          <!-- Rule-neutral Personal Perception Overlay (renders nothing when empty) -->
+          <PersonalPerceptionBanner
+            :game-key="gameKey"
+            :active-user-id="activeUserId"
+            :viewer-query="viewerQuery"
+            :refresh-version="tableTalkVersion"
+            :readonly="readonly"
+          />
+
+          <!-- Ruleset-registered Sidebar Status Panel (only when bound runtime registers one) -->
+          <component
+            :is="rulesetSidebarStatusPanel"
+            v-if="rulesetSidebarStatusPanel"
+            :game-key="gameKey"
+            :active-user-id="activeUserId"
+            :viewer-query="viewerQuery"
+            :refresh-version="tableTalkVersion"
+            enabled
+          />
+        </template>
+      </PlaySidebarCharacterTab>
     </template>
 
     <!-- PARTY TAB (Seats + PartyMemberMenu + Table Talk + Clocks & Clues) -->
@@ -173,6 +204,28 @@ watch(
         @set-player-control="(uid, mode) => emit('set-player-control', uid, mode)"
         @kick-player="emit('kick-player', $event)"
         @refresh="emit('refresh')"
+      />
+    </template>
+
+    <template v-else-if="activeTab === 'investigation'">
+      <!-- Server-authorized Investigation Evidence (renders nothing when empty) -->
+      <InvestigationEvidencePanel
+        :game-key="gameKey"
+        :active-user-id="activeUserId"
+        :viewer-query="viewerQuery"
+        :refresh-version="tableTalkVersion"
+        :readonly="readonly"
+      />
+
+      <!-- Declarative Interactive Puzzles & Personal Epilogue (epilogue also reachable in finale/ended rooms) -->
+      <InteractivePuzzlePanel
+        :game-key="gameKey"
+        :players="players"
+        :active-user-id="activeUserId"
+        :viewer-query="viewerQuery"
+        :refresh-version="tableTalkVersion"
+        :readonly="readonly"
+        :show-epilogue-standalone="['preparing_finale', 'ended', 'archived'].includes(String(game.state || ''))"
       />
     </template>
 

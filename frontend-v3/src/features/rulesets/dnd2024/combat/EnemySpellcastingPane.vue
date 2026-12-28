@@ -36,6 +36,7 @@ const selectedSpellRef = ref('')
 const selectedTargets = ref<string[]>([''])
 const selectedTargetCount = ref(1)
 const selectedResistType = ref('')
+const selectedDamageType = ref('')
 
 const row = computed(() => props.action as unknown as RulesetEnemySpellcastingAction)
 const spells = computed<RulesetEnemySpellcastingSpell[]>(() => row.value.spells || [])
@@ -104,6 +105,7 @@ const targetsValid = computed(() => {
   if (spell.area_aim === 'angle' && spell.chosen_subject) return false
   if (spell.area_aim === 'angle' && aimValue.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
+  if (spell.damage_type_choice?.length && !selectedDamageType.value) return false
   return true
 })
 
@@ -126,6 +128,7 @@ const castPayload = computed<JsonRecord | null>(() => {
     payload.target_ids = ids
   }
   if (spell.resist_choice?.length) payload.resist_type = selectedResistType.value
+  if (spell.damage_type_choice?.length) payload.damage_type = selectedDamageType.value
   return payload
 })
 
@@ -150,6 +153,7 @@ const placeable = computed<PlaceableArea | null>(() => {
 function resetSelection(): void {
   const spell = selectedSpell.value
   selectedResistType.value = spell?.resist_choice?.[0] || ''
+  selectedDamageType.value = spell?.damage_type_choice?.[0] || ''
   selectedTargetCount.value = 1
   selectedTargets.value = [legalTargets.value[0]?.actor_id || '']
 }
@@ -295,6 +299,20 @@ function stageSpell(): void {
       @toggle="togglePlacement"
       @clear="grid.clearPlacement()"
     />
+
+    <label v-if="selectedSpell?.damage_type_choice?.length" class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+      <span>{{ t('combatSpellDamageType') }}</span>
+      <DfSelect
+        v-model="selectedDamageType"
+        size="xs"
+        class="rounded"
+        data-testid="enemy-spellcasting-damage-type"
+      >
+        <option v-for="dt in selectedSpell.damage_type_choice" :key="dt" :value="dt">
+          {{ localizeCombatTerm(dt, t) }}
+        </option>
+      </DfSelect>
+    </label>
 
     <label v-if="selectedSpell?.resist_choice?.length" class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
       <span>{{ t('combatSpellResistType') }}</span>

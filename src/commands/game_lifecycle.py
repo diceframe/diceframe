@@ -611,6 +611,10 @@ class GameLifecycle:
             {"en": "Game Start", "zh-CN": "游戏开始", "ja": "ゲーム開始", "de": "Spielbeginn"},
         )
         instance.set_scene(scene or start_label)
+        from src.commands.investigation_round import settle_discoveries
+
+        settle_discoveries(instance, start_data, narration, [], {}, None,
+                           opening=True, deferred=bool(deferred_effects))
         if response is not None:
             instance.record_llm_usage(response.total_tokens)
         instance.append_log_entry({
