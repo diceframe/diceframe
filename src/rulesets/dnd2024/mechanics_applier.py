@@ -20,14 +20,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from src.content_modules.refs import ContentRef, ContentRefError, parse_content_ref
+from src.engine.dice_rng import server_rng
 from src.engine.modules import ruleset_runtime
 from src.engine.player_control import is_ai_controlled, submission_block
 from src.plugin_host.mechanics.effects import ACTOR_TARGET_KINDS, TargetResolver
 from src.plugin_host.mechanics.transaction import MechanicsActionAdmission
 from src.rulesets.dnd2024.combat.primitives import CONDITION_CODES, current_turn_slot
+from src.rulesets.events import stable_batch_id
 
 CONDITION_NAMES = CONDITION_CODES | frozenset({"dead"})
 TARGET_KINDS = frozenset({"player", "companion", "summon", "npc", "monster", "enemy"})
@@ -386,7 +389,7 @@ def _target_actor(staged: Any, target: Any) -> _Actor:
     else:
         enemies = _combat_block(state).get("enemies")
         if isinstance(enemies, dict):
-            actor = _record_actor(kind, raw_id, enemies.get(raw_id))
+            actor = _record_actor("enemy", raw_id, enemies.get(raw_id))
         else:
             actor = None
     if actor is None:
@@ -403,43 +406,55 @@ def _strict_int(effect: Mapping[str, Any], field: str) -> int:
     return value
 
 
-def _defense_types(actor: _Actor, field: str) -> frozenset[str]:
-    owner = actor.conditions_owner
-    raw = owner.get(field) if isinstance(owner, Mapping) else None
-    if not isinstance(raw, (list, tuple, set, frozenset)):
-        return frozenset()
-    return frozenset(str(value) for value in raw if isinstance(value, str))
+@lru_cache(maxsize=1)
+def _effect_runtime() -> Any:
+    from .runtime import Dnd2024Runtime
+
+    return Dnd2024Runtime()
 
 
-def _apply_deal_damage(actor: _Actor, effect: Mapping[str, Any]) -> None:
+def _apply_deal_damage(instance: Any, actor: _Actor, effect: Mapping[str, Any]) -> None:
     amount = _strict_int(effect, "amount")
-    damage_type = effect.get("damage_type")
-    if isinstance(damage_type, str) and damage_type:
-        # dnd2024 statblocks carry the three defense lists; immunity wins over
-        # resistance/vulnerability (the statblock validator forbids overlaps).
-        if damage_type in _defense_types(actor, "immune_damage_types"):
-            amount = 0
-        elif damage_type in _defense_types(actor, "resist_damage_types"):
-            amount = amount // 2
-        elif damage_type in _defense_types(actor, "vulnerable_damage_types"):
-            amount = amount * 2
+    damage_type = str(effect.get("damage_type") or "")
+    target_id = f"{actor.kind}:{actor.raw_id}"
+    runtime = _effect_runtime()
+    engine = runtime._combat_engine(instance, locale=str(getattr(instance, "language", "") or ""))
+    state = engine.read_state(instance)
+    combat = state["combat"]
+
+    if damage_type:
+        # Companions and player sheets use derived defenses alongside the
+        # simple lists defined on stat blocks.
+        target = engine._actor_view(instance, combat, target_id)
+        amount, _ = engine._resist_damage(target, amount, damage_type)
         if amount <= 0:
             return
-    health = actor.health
-    before = int(health["hp"])
-    maximum = int(health["max_hp"])
-    temp = health.get("temp_hp", 0)
-    temp_value = int(temp) if isinstance(temp, int) and not isinstance(temp, bool) else 0
-    if temp_value > 0:
-        absorbed = min(temp_value, amount)
-        health["temp_hp"] = temp_value - absorbed
-        amount -= absorbed
-    next_hp = max(0, min(maximum, before - amount))
-    health["hp"] = next_hp
-    if next_hp == 0 and before > 0:
-        conditions = actor.conditions
-        marker = "unconscious" if actor.kind in {"player", "companion"} else "defeated"
-        conditions[marker] = {"source": "mechanics"}
+
+    event = {
+        "type": "resource.changed", "resource": "hp", "target_id": target_id,
+        "delta": -amount, "amount": amount, "damage_type": damage_type,
+        "critical": False, "source": "mechanics",
+    }
+    events = [event]
+    casting = actor.conditions_owner.get("spellcasting") or {}
+    class_magic = casting.get("class") or {}
+    if combat.get("status") == "active" and (
+        actor.conditions_owner.get("concentration") or class_magic.get("concentration")
+        or casting.get("concentration")
+    ):
+        target = engine._actor_view(instance, combat, target_id)
+        events += engine._concentration_events(instance, combat, target, amount, server_rng())
+
+    version = int(state.get("version", 0) or 0)
+    intent = {"intent_id": f"mechanics-damage:{version}", "type": "mechanics.damage"}
+    result = runtime.apply_event_batch(instance, {
+        "batch_id": stable_batch_id(intent, version),
+        "intent_id": intent["intent_id"], "intent_type": intent["type"],
+        "expected_version": version, "result_version": version + 1,
+        "events": events,
+    })
+    if not result.get("applied"):
+        raise ValueError("the ruleset could not settle mechanics damage")
 
 
 def _apply_heal(actor: _Actor, effect: Mapping[str, Any]) -> None:
@@ -520,7 +535,6 @@ def _apply_restore_resource(actor: _Actor, effect: Mapping[str, Any]) -> None:
 
 
 _APPLIERS = {
-    "deal_damage": _apply_deal_damage,
     "heal": _apply_heal,
     "apply_condition": _apply_apply_condition,
     "remove_condition": _apply_remove_condition,
@@ -536,6 +550,9 @@ def apply_dnd2024_effect(staged: Any, effect: Mapping[str, Any]) -> None:
     if not isinstance(effect, Mapping):
         raise ValueError("effect must be an object")
     op = effect.get("op")
+    if op == "deal_damage":
+        _apply_deal_damage(staged, _target_actor(staged, effect.get("target")), effect)
+        return
     handler = _APPLIERS.get(str(op or ""))
     if handler is None:
         raise ValueError("effect op is not enabled for dnd2024")
