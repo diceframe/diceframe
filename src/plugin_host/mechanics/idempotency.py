@@ -19,6 +19,7 @@ from .diagnostics import MechanicsRuntimeError
 from .payload import canonical_json
 
 MAX_ACTION_RECORDS = 256
+MAX_ACTION_RECORDS_BYTES = 4 * 1024 * 1024
 _ACTION_FIELDS = frozenset({"request_digest", "response", "rng_receipts", "effects", "state_digest"})
 
 
@@ -127,20 +128,40 @@ def write_action_record(slot: dict[str, Any], action_id: str, record: ActionReco
         slot["actions"] = actions
     if not isinstance(actions, dict):
         raise _invalid("actions slot is not an object")
+    def _evict(oldest_id: str) -> None:
+        actions.pop(oldest_id, None)
+        budget = slot.get("budget")
+        if isinstance(budget, Mapping):
+            budget_actions = budget.get("actions")
+            if isinstance(budget_actions, dict):
+                budget_actions.pop(oldest_id, None)
+
     if action_id not in actions:
         while len(actions) >= MAX_ACTION_RECORDS:
-            oldest = next(iter(actions))
-            actions.pop(oldest, None)
-            budget = slot.get("budget")
-            if isinstance(budget, Mapping):
-                budget_actions = budget.get("actions")
-                if isinstance(budget_actions, dict):
-                    budget_actions.pop(oldest, None)
-    actions[action_id] = _record_to_mapping(record)
+            _evict(next(iter(actions)))
+    candidate = _record_to_mapping(record)
+    if len(canonical_json(candidate)) > MAX_ACTION_RECORDS_BYTES:
+        raise MechanicsRuntimeError(
+            "mechanics_payload_too_large",
+            "action record exceeds the per-contribution byte budget",
+        )
+    actions[action_id] = candidate
+    while len(actions) > 1 and len(canonical_json(actions)) > MAX_ACTION_RECORDS_BYTES:
+        oldest = next(iter(actions))
+        if oldest == action_id:
+            break
+        _evict(oldest)
+    if len(canonical_json(actions)) > MAX_ACTION_RECORDS_BYTES:
+        actions.pop(action_id, None)
+        raise MechanicsRuntimeError(
+            "mechanics_payload_too_large",
+            "action records exceed the per-contribution byte budget",
+        )
 
 
 __all__ = [
     "MAX_ACTION_RECORDS",
+    "MAX_ACTION_RECORDS_BYTES",
     "ActionRecord",
     "action_request_digest",
     "read_action_record",

@@ -224,3 +224,37 @@ def test_snapshot_is_much_smaller_than_the_persisted_projection() -> None:
         build_canonical_state(instance, hook="available_actions", subject_ref="player:hero-1")
     )
     assert len(snapshot) * 5 < len(persisted)
+
+def test_entity_resolver_port_resolves_ruleset_combat_entities() -> None:
+    instance = _instance()
+    seen: list[str] = []
+
+    def resolver(ref: str):
+        seen.append(ref)
+        if ref == "enemy:goblin":
+            return {"name": "Goblin", "health": {"hp": 7}, "conditions": {}}
+        if ref == "companion:wolf":
+            return {"name": "Wolf", "health": {"hp": 4}}
+        return None
+
+    snapshot = build_canonical_state(
+        instance,
+        hook="resolve",
+        subject_ref="enemy:goblin",
+        target_refs=("companion:wolf",),
+        viewer_is_gm=True,
+        entity_resolver=resolver,
+    )
+    assert snapshot["subject"]["entity"]["name"] == "Goblin"
+    assert snapshot["targets"][0]["entity"]["name"] == "Wolf"
+    assert seen == ["enemy:goblin", "companion:wolf"]
+    # Without the resolver, ruleset-only refs fail closed.
+    assert _error_code(
+        build_canonical_state, instance, hook="derive", subject_ref="enemy:goblin",
+    ) == "mechanics_payload_invalid"
+    # A resolver returning None falls back to the default player/npc lookup.
+    fallback = build_canonical_state(
+        instance, hook="derive", subject_ref="player:hero-1",
+        entity_resolver=lambda ref: None,
+    )
+    assert fallback["subject"]["entity"]["name"] == "Hero"

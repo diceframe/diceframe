@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .diagnostics import MechanicsRuntimeError
+from .state import ROUND_BUDGET_KEY
 
 ACTION_MAX_HOOK_CALLS = 16
 ACTION_MAX_FUEL = 50_000_000
@@ -129,6 +130,36 @@ def check_round_usage(usage: BudgetUsage, limits: MechanicsBudgetLimits) -> None
     )
 
 
+def precheck_usage(
+    action_usage: BudgetUsage,
+    round_usage: BudgetUsage,
+    limits: MechanicsBudgetLimits,
+) -> tuple[int, int]:
+    """Reject before running WASM when the next call would exceed a ceiling.
+
+    Returns ``(remaining_fuel, remaining_ms)`` for the next call so callers
+    can tighten the per-call limits to what is still left in both the
+    per-action and cross-contribution round budgets.
+    """
+
+    # The next call adds one call; exceeding now means it must not start.
+    check_action_usage(action_usage.plus(), limits)
+    check_round_usage(round_usage.plus(), limits)
+    remaining_fuel = min(
+        limits.action_max_fuel - action_usage.fuel,
+        limits.round_max_fuel - round_usage.fuel,
+    )
+    remaining_ms = min(
+        limits.action_max_elapsed_ms - action_usage.elapsed_ms,
+        limits.round_max_elapsed_ms - round_usage.elapsed_ms,
+    )
+    if remaining_fuel <= 0:
+        raise MechanicsRuntimeError("mechanics_fuel_exhausted", "aggregate budget exceeded")
+    if remaining_ms <= 0:
+        raise MechanicsRuntimeError("mechanics_timeout", "aggregate wall-clock budget exceeded")
+    return remaining_fuel, remaining_ms
+
+
 def _budget_bucket(slot: dict[str, Any], *, create: bool) -> dict[str, Any]:
     bucket = slot.get("budget")
     if bucket is None:
@@ -175,8 +206,14 @@ def write_action_usage(slot: dict[str, Any], action_id: str, usage: BudgetUsage)
     actions[action_id] = usage_to_mapping(usage)
 
 
-def read_round_usage(slot: Mapping[str, Any], round_number: int) -> BudgetUsage:
-    raw = _budget_view(slot).get("round")
+def read_round_usage(
+    container: Mapping[str, Any] | None, round_number: int,
+) -> BudgetUsage:
+    """Read the cross-contribution round usage stored at the root slot."""
+
+    if container is None:
+        return BudgetUsage()
+    raw = container.get(ROUND_BUDGET_KEY)
     if raw is None:
         return BudgetUsage()
     if not isinstance(raw, Mapping):
@@ -195,9 +232,12 @@ def read_round_usage(slot: Mapping[str, Any], round_number: int) -> BudgetUsage:
     return usage_from_mapping(raw.get("usage"))
 
 
-def write_round_usage(slot: dict[str, Any], round_number: int, usage: BudgetUsage) -> None:
-    bucket = _budget_bucket(slot, create=True)
-    existing = bucket.get("round")
+def write_round_usage(
+    container: dict[str, Any], round_number: int, usage: BudgetUsage,
+) -> None:
+    """Persist the cross-contribution round usage at the root slot."""
+
+    existing = container.get(ROUND_BUDGET_KEY)
     if existing is not None:
         if not isinstance(existing, Mapping):
             raise MechanicsRuntimeError(
@@ -211,7 +251,39 @@ def write_round_usage(slot: dict[str, Any], round_number: int, usage: BudgetUsag
                 "round budget number is invalid",
             )
         usage_from_mapping(existing.get("usage"))
-    bucket["round"] = {"round": int(round_number), "usage": usage_to_mapping(usage)}
+    container[ROUND_BUDGET_KEY] = {
+        "round": int(round_number),
+        "usage": usage_to_mapping(usage),
+    }
+
+
+def read_instance_round_usage(instance: Any, round_number: int) -> BudgetUsage:
+    """Read round usage from ``modules["mechanics"]`` (missing slot = empty)."""
+
+    modules = getattr(instance, "modules", None)
+    root = modules.get("mechanics") if isinstance(modules, dict) else None
+    if not isinstance(root, Mapping):
+        return BudgetUsage()
+    return read_round_usage(root, round_number)
+
+
+def charge_failed_usage(
+    instance: Any, round_number: int, *, fuel: int, elapsed_ms: int,
+) -> None:
+    """Record the consumed budget of a failed call on the live instance.
+
+    A failed call rolls back its staged transaction, so a pack that burns
+    fuel and then returns an invalid effect would otherwise never consume
+    the cross-contribution round budget.  Only the host-side round counters
+    are charged; no game state, action record or pack state is written.
+    """
+
+    from .state import mechanics_root
+
+    root = mechanics_root(instance, create=True)
+    assert root is not None
+    usage = read_round_usage(root, round_number).plus(fuel=fuel, elapsed_ms=elapsed_ms)
+    write_round_usage(root, round_number, usage)
 
 
 __all__ = [
@@ -224,9 +296,12 @@ __all__ = [
     "BudgetUsage",
     "MechanicsBudgetLimits",
     "check_action_usage",
+    "charge_failed_usage",
     "check_round_usage",
     "elapsed_to_ms",
+    "precheck_usage",
     "read_action_usage",
+    "read_instance_round_usage",
     "read_round_usage",
     "usage_from_mapping",
     "usage_to_mapping",

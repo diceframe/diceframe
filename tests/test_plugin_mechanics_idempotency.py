@@ -13,9 +13,11 @@ from src.plugin_host.mechanics import (
 )
 from src.plugin_host.mechanics.idempotency import (
     MAX_ACTION_RECORDS,
+    MAX_ACTION_RECORDS_BYTES,
     read_action_record,
     write_action_record,
 )
+from src.plugin_host.mechanics.payload import canonical_json
 
 
 def _error_code(callable_, *args, **kwargs) -> str:
@@ -131,3 +133,19 @@ def test_action_record_table_evicts_oldest_record_and_budget() -> None:
     assert "act-overflow" in slot["actions"]
     assert "act-0" not in slot["budget"]["actions"]
     assert "act-50" in slot["budget"]["actions"]
+
+def test_action_record_table_enforces_total_byte_budget() -> None:
+    slot: dict = {}
+    big = "x" * 400_000
+    for index in range(20):
+        write_action_record(
+            slot, f"act-{index}", _record(response={"ok": True, "data": big}),
+        )
+        assert len(canonical_json(slot["actions"])) <= MAX_ACTION_RECORDS_BYTES
+    assert "act-19" in slot["actions"]
+    assert "act-0" not in slot["actions"]
+    too_big = "y" * (MAX_ACTION_RECORDS_BYTES + 1)
+    assert _error_code(
+        write_action_record, slot, "act-huge",
+        _record(response={"ok": True, "data": too_big}),
+    ) == "mechanics_payload_too_large"

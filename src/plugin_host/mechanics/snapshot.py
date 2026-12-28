@@ -10,12 +10,14 @@ dialogue logs or wall-clock values.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from typing import Any
 
 from ..mechanics_manifest import MECHANICS_HOOKS
 from .diagnostics import MechanicsRuntimeError
+
+EntityResolver = Callable[[str], Mapping[str, Any] | None]
 
 SNAPSHOT_KEYS_BY_HOOK: Mapping[str, tuple[str, ...]] = {
     "derive": ("subject",),
@@ -25,6 +27,12 @@ SNAPSHOT_KEYS_BY_HOOK: Mapping[str, tuple[str, ...]] = {
 }
 
 _REF_PREFIXES = ("player:", "npc:", "actor:")
+# Rulesets resolve combat entities (enemy/companion/summon/monster) through
+# the optional ``entity_resolver`` port; these kinds are accepted in refs so
+# the default projectors can pass them through without failing closed.
+_ENTITY_REF_KINDS = frozenset({
+    "player", "npc", "actor", "companion", "summon", "enemy", "monster",
+})
 _PRIVATE_ENTITY_FIELDS = frozenset({"control", "control_revision"})
 
 
@@ -33,33 +41,47 @@ def _invalid(detail: str) -> MechanicsRuntimeError:
 
 
 def parse_entity_ref(ref: Any) -> tuple[str, str]:
-    """Split ``player:<id>`` / ``npc:<id>`` / ``actor:<id>`` into kind and id."""
+    """Split ``<kind>:<id>`` (player/npc/actor/companion/summon/enemy/monster)."""
 
     if not isinstance(ref, str) or not ref:
         raise _invalid("entity reference must be a non-empty string")
-    for prefix in _REF_PREFIXES:
-        if ref.startswith(prefix):
-            identifier = ref[len(prefix):]
-            if not identifier or identifier != identifier.strip():
-                raise _invalid("entity reference id is invalid")
-            return prefix[:-1], identifier
-    raise _invalid("entity reference must use player:, npc: or actor: prefix")
+    kind, separator, identifier = ref.partition(":")
+    if not separator or kind not in _ENTITY_REF_KINDS:
+        raise _invalid(
+            "entity reference must use a supported entity kind prefix"
+        )
+    if not identifier or identifier != identifier.strip():
+        raise _invalid("entity reference id is invalid")
+    return kind, identifier
 
 
-def _lookup_entity(instance: Any, ref: str) -> tuple[Mapping[str, Any] | None, str]:
+def _lookup_entity(
+    instance: Any,
+    ref: str,
+    entity_resolver: "EntityResolver | None" = None,
+) -> tuple[Mapping[str, Any] | None, str]:
     kind, identifier = parse_entity_ref(ref)
+    if entity_resolver is not None:
+        try:
+            resolved = entity_resolver(ref)
+        except Exception:
+            resolved = None
+        if isinstance(resolved, Mapping):
+            return resolved, kind
     players = getattr(instance, "players", None) or {}
     npcs = getattr(instance, "npcs", None) or {}
     if kind == "player":
         entity = players.get(identifier) if isinstance(players, Mapping) else None
     elif kind == "npc":
         entity = npcs.get(identifier) if isinstance(npcs, Mapping) else None
-    else:
+    elif kind == "actor":
         entity = None
         if isinstance(players, Mapping):
             entity = players.get(identifier)
         if entity is None and isinstance(npcs, Mapping):
             entity = npcs.get(identifier)
+    else:
+        entity = None
     return (entity if isinstance(entity, Mapping) else None), kind
 
 
@@ -115,6 +137,7 @@ def build_canonical_state(
     viewer_is_gm: bool = False,
     round_index: int | None = None,
     turn_index: int | None = None,
+    entity_resolver: EntityResolver | None = None,
 ) -> dict[str, Any]:
     """Project ``instance`` into the trimmed read-only canonical snapshot."""
 
@@ -128,7 +151,7 @@ def build_canonical_state(
         parts["game"] = _game_summary(
             instance, round_index=round_index, turn_index=turn_index,
         )
-    subject_entity, _ = _lookup_entity(instance, subject_ref)
+    subject_entity, _ = _lookup_entity(instance, subject_ref, entity_resolver)
     if subject_entity is None:
         raise _invalid("subject entity was not found")
     parts["subject"] = {
@@ -144,7 +167,7 @@ def build_canonical_state(
             if ref in seen:
                 continue
             seen.add(ref)
-            entity, _ = _lookup_entity(instance, ref)
+            entity, _ = _lookup_entity(instance, ref, entity_resolver)
             if entity is None:
                 raise _invalid(f"target entity was not found: {ref}")
             full = bool(viewer_is_gm) or ref == subject_ref
@@ -154,6 +177,7 @@ def build_canonical_state(
 
 
 __all__ = [
+    "EntityResolver",
     "SNAPSHOT_KEYS_BY_HOOK",
     "build_canonical_state",
     "parse_entity_ref",

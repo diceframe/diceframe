@@ -19,13 +19,16 @@ from src.plugin_host.mechanics.budget import (
     check_action_usage,
     check_round_usage,
     elapsed_to_ms,
+    precheck_usage,
     read_action_usage,
+    read_instance_round_usage,
     read_round_usage,
     usage_from_mapping,
     usage_to_mapping,
     write_action_usage,
     write_round_usage,
 )
+from src.plugin_host.mechanics.state import ROUND_BUDGET_KEY
 
 
 def _error_code(callable_, *args, **kwargs) -> str:
@@ -110,14 +113,51 @@ def test_action_usage_is_stored_per_action_id() -> None:
 
 
 def test_round_usage_resets_when_round_changes() -> None:
-    slot: dict = {}
-    assert read_round_usage(slot, 1) == BudgetUsage()
-    write_round_usage(slot, 1, BudgetUsage(3, 90, 4))
-    assert read_round_usage(slot, 1) == BudgetUsage(3, 90, 4)
-    assert read_round_usage(slot, 2) == BudgetUsage()
-    write_round_usage(slot, 2, BudgetUsage(1, 10, 1))
-    assert read_round_usage(slot, 2) == BudgetUsage(1, 10, 1)
-    assert slot["budget"]["round"] == {"round": 2, "usage": {"calls": 1, "fuel": 10, "elapsed_ms": 1}}
+    root: dict = {}
+    assert read_round_usage(root, 1) == BudgetUsage()
+    write_round_usage(root, 1, BudgetUsage(3, 90, 4))
+    assert read_round_usage(root, 1) == BudgetUsage(3, 90, 4)
+    assert read_round_usage(root, 2) == BudgetUsage()
+    write_round_usage(root, 2, BudgetUsage(1, 10, 1))
+    assert read_round_usage(root, 2) == BudgetUsage(1, 10, 1)
+    assert root[ROUND_BUDGET_KEY] == {"round": 2, "usage": {"calls": 1, "fuel": 10, "elapsed_ms": 1}}
+
+
+def test_precheck_rejects_at_ceiling_and_reports_remaining() -> None:
+    limits = MechanicsBudgetLimits(
+        action_max_calls=3, action_max_fuel=100, action_max_elapsed_ms=10,
+        round_max_calls=5, round_max_fuel=250, round_max_elapsed_ms=40,
+    )
+    fuel, elapsed = precheck_usage(BudgetUsage(1, 30, 4), BudgetUsage(2, 100, 8), limits)
+    assert (fuel, elapsed) == (70, 6)
+    # The next call adds one call: already at the ceiling is rejected up front.
+    assert _error_code(
+        precheck_usage, BudgetUsage(3, 0, 0), BudgetUsage(0, 0, 0), limits,
+    ) == "mechanics_fuel_exhausted"
+    assert _error_code(
+        precheck_usage, BudgetUsage(0, 0, 0), BudgetUsage(5, 0, 0), limits,
+    ) == "mechanics_fuel_exhausted"
+    # Action fuel exhausted leaves nothing for the next call.
+    assert _error_code(
+        precheck_usage, BudgetUsage(1, 100, 0), BudgetUsage(0, 0, 0), limits,
+    ) == "mechanics_fuel_exhausted"
+    assert _error_code(
+        precheck_usage, BudgetUsage(1, 0, 10), BudgetUsage(0, 0, 0), limits,
+    ) == "mechanics_timeout"
+
+
+def test_instance_round_usage_and_failed_charge_are_cross_contribution() -> None:
+    from src.engine.game_instance import GameInstance
+
+    from src.plugin_host.mechanics.budget import charge_failed_usage
+
+    instance = GameInstance(game_key=("web", "target", "account"), run_id="run_budget")
+    assert read_instance_round_usage(instance, 1) == BudgetUsage()
+    assert "mechanics" not in instance.modules
+    charge_failed_usage(instance, 1, fuel=90, elapsed_ms=7)
+    charge_failed_usage(instance, 1, fuel=20, elapsed_ms=3)
+    assert read_instance_round_usage(instance, 1) == BudgetUsage(2, 110, 10)
+    assert read_instance_round_usage(instance, 2) == BudgetUsage()
 
 
 def test_corrupt_budget_slot_fails_closed() -> None:
@@ -125,20 +165,21 @@ def test_corrupt_budget_slot_fails_closed() -> None:
     assert _error_code(read_action_usage, {"budget": {"actions": []}}, "act-1") == (
         "mechanics_payload_invalid"
     )
-    assert _error_code(read_round_usage, {"budget": {"round": {"round": 1, "usage": []}}}, 1) == (
-        "mechanics_payload_invalid"
-    )
-    assert _error_code(read_round_usage, {"budget": {"round": []}}, 1) == (
-        "mechanics_payload_invalid"
-    )
-    assert _error_code(read_round_usage, {"budget": {"round": {"round": True, "usage": {}}}}, 1) == (
-        "mechanics_payload_invalid"
-    )
-    assert _error_code(write_round_usage, {"budget": {"round": []}}, 1, BudgetUsage()) == (
+    assert _error_code(
+        read_round_usage, {ROUND_BUDGET_KEY: {"round": 1, "usage": []}}, 1,
+    ) == "mechanics_payload_invalid"
+    assert _error_code(read_round_usage, {ROUND_BUDGET_KEY: []}, 1) == (
         "mechanics_payload_invalid"
     )
     assert _error_code(
-        write_round_usage, {"budget": {"round": {"round": True, "usage": {}}}}, 1, BudgetUsage(),
+        read_round_usage, {ROUND_BUDGET_KEY: {"round": True, "usage": {}}}, 1,
+    ) == "mechanics_payload_invalid"
+    assert _error_code(
+        write_round_usage, {ROUND_BUDGET_KEY: []}, 1, BudgetUsage(),
+    ) == "mechanics_payload_invalid"
+    assert _error_code(
+        write_round_usage,
+        {ROUND_BUDGET_KEY: {"round": True, "usage": {}}}, 1, BudgetUsage(),
     ) == "mechanics_payload_invalid"
     slot: dict = {"budget": []}
     assert _error_code(write_action_usage, slot, "act-1", BudgetUsage()) == (

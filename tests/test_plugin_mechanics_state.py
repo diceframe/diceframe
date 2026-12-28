@@ -249,3 +249,66 @@ def test_legacy_save_without_mechanics_slot_loads_empty() -> None:
     assert "mechanics" not in payload["modules"]
     loaded = GameInstance.from_dict(payload)
     assert load_pack_state(loaded, PLUGIN, CONTRIB, state_schema_version=1).scopes == {}
+
+# ---- lifecycle hooks (module_hooks) ---------------------------------------
+
+
+def test_instance_reset_clears_mechanics_slot() -> None:
+    from src.engine import module_hooks
+
+    instance = _instance()
+    write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"x": 1}})
+    module_hooks.run(module_hooks.INSTANCE_RESET, instance)
+    assert "mechanics" not in instance.modules
+
+
+def test_round_commit_carries_before_image_and_rewind_restores_it() -> None:
+    from src.engine import module_hooks
+    from src.plugin_host.mechanics.state import LOG_FIELD
+
+    instance = _instance()
+    write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"n": 1}})
+    module_hooks.run(module_hooks.ROUND_PROCESSING_BEGIN, instance)
+    write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"n": 2}})
+    entry: dict = {}
+    module_hooks.run(module_hooks.ROUND_COMMIT, instance, entry, None)
+    assert entry[LOG_FIELD]["example.pack"]["core-mechanics"]["scopes"] == {"game": {"n": 1}}
+    assert "__round_before__" not in instance.modules["mechanics"]
+    write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"n": 9}})
+    module_hooks.run(
+        module_hooks.ROUND_REWIND_RESTORE, instance, entry, 1,
+        module_hooks.REWIND_SOURCE_ROLLBACK,
+    )
+    assert load_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1).scopes == {
+        "game": {"n": 1},
+    }
+
+
+def test_round_abort_restores_processing_begin_state() -> None:
+    from src.engine import module_hooks
+
+    instance = _instance()
+    module_hooks.run(module_hooks.ROUND_PROCESSING_BEGIN, instance)
+    write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"n": 1}})
+    assert module_hooks.run_any(module_hooks.ROUND_ABORT, instance) is True
+    assert "mechanics" not in instance.modules
+
+    write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"n": 1}})
+    module_hooks.run(module_hooks.ROUND_PROCESSING_BEGIN, instance)
+    write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"n": 3}})
+    assert module_hooks.run_any(module_hooks.ROUND_ABORT, instance) is True
+    assert load_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1).scopes == {
+        "game": {"n": 1},
+    }
+
+
+def test_rewind_without_entry_before_image_removes_slot() -> None:
+    from src.engine import module_hooks
+
+    instance = _instance()
+    write_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"n": 1}})
+    module_hooks.run(
+        module_hooks.ROUND_REWIND_RESTORE, instance, {}, 1,
+        module_hooks.REWIND_SOURCE_ROLLBACK,
+    )
+    assert "mechanics" not in instance.modules

@@ -106,6 +106,7 @@ def _run(instance, name="guest_echo", *, context=None, input_payload=None, appli
         target_resolver=kwargs.pop("target_resolver", _resolver),
         effect_applier=applier,
         budget_limits=kwargs.pop("budget_limits", None),
+        entity_resolver=kwargs.pop("entity_resolver", None),
     )
 
 
@@ -139,8 +140,10 @@ def test_derive_call_records_round_usage_and_rng_receipts() -> None:
     assert outcome.fuel_used > 0
     slot = contribution_slot(instance, PLUGIN, CONTRIB)
     assert slot is not None
-    assert slot["budget"]["round"]["round"] == 1
-    assert slot["budget"]["round"]["usage"]["calls"] == 1
+    root = instance.modules["mechanics"]
+    assert root["__round_budget__"]["round"] == 1
+    assert root["__round_budget__"]["usage"]["calls"] == 1
+    assert "round" not in (slot.get("budget") or {})
     assert "actions" not in slot
 
 
@@ -542,3 +545,66 @@ print(hashlib.sha256(payload).hexdigest())
         assert proc.returncode == 0, proc.stderr[-2000:]
         digests.append(proc.stdout.strip().splitlines()[-1])
     assert digests == [in_process, in_process]
+
+# ---- review hardening: shared round budget, failure usage, entity port ----
+
+
+def test_round_budget_is_shared_across_contributions() -> None:
+    instance = _instance()
+    limits = MechanicsBudgetLimits(round_max_calls=1)
+    _run(instance, "guest_state", context=_context(action_id="act-r1"), budget_limits=limits)
+    error = _error(
+        _run,
+        instance,
+        "guest_state_actor",
+        context=_context(action_id="act-r2"),
+        budget_limits=limits,
+        contribution_overrides={"contribution_id": "other-mechanics"},
+    )
+    assert error.code == "mechanics_fuel_exhausted"
+    assert contribution_slot(instance, PLUGIN, "other-mechanics") is None
+
+
+def test_failed_call_exposes_consumed_budget_for_charging() -> None:
+    from src.plugin_host.mechanics.budget import (
+        charge_failed_usage,
+        read_instance_round_usage,
+    )
+
+    instance = _instance()
+
+    def failing(staged, effect):
+        raise ValueError("boom")
+
+    error = _error(_run, instance, "guest_effects", applier=failing)
+    assert error.code == "mechanics_effect_rejected"
+    assert getattr(error, "mechanics_fuel_used", 0) > 0
+    assert isinstance(getattr(error, "mechanics_elapsed_ms", None), int)
+    assert "mechanics" not in instance.modules
+    charge_failed_usage(
+        instance, 1,
+        fuel=error.mechanics_fuel_used, elapsed_ms=error.mechanics_elapsed_ms,
+    )
+    used = read_instance_round_usage(instance, 1)
+    assert used.calls == 1 and used.fuel == error.mechanics_fuel_used
+    blocked = _error(
+        _run, instance, "guest_echo",
+        budget_limits=MechanicsBudgetLimits(round_max_fuel=1),
+    )
+    assert blocked.code == "mechanics_fuel_exhausted"
+
+
+def test_entity_resolver_lets_ruleset_subject_run_the_action() -> None:
+    instance = _instance()
+    enemy = {"name": "Goblin", "health": {"hp": 7}}
+
+    def resolver(ref: str):
+        return enemy if ref == "enemy:goblin" else None
+
+    context = _context(subject_ref="enemy:goblin", action_id="act-enemy")
+    assert _error(_run, instance, "guest_echo", context=context).code == (
+        "mechanics_payload_invalid"
+    )
+    outcome = _run(instance, "guest_echo", context=context, entity_resolver=resolver)
+    assert outcome.replayed is False
+    assert outcome.response["ok"] is True

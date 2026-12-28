@@ -28,7 +28,9 @@ from .budget import (
     check_action_usage,
     check_round_usage,
     elapsed_to_ms,
+    precheck_usage,
     read_action_usage,
+    read_instance_round_usage,
     read_round_usage,
     write_action_usage,
     write_round_usage,
@@ -45,11 +47,12 @@ from .limits import MechanicsCallLimits
 from .payload import validate_request, validate_response
 from .rng import RngLedger
 from .runtime import execute_guest
-from .snapshot import build_canonical_state
+from .snapshot import EntityResolver, build_canonical_state
 from .state import (
     apply_state_updates,
     contribution_slot,
     load_pack_state,
+    mechanics_root,
     pack_state_digest,
     write_pack_state,
 )
@@ -142,6 +145,16 @@ def build_action_request(
     return request
 
 
+def _attach_usage(exc: MechanicsRuntimeError, fuel_used: int, elapsed_ms: int) -> None:
+    """Expose the consumed budget on a failed call for caller-side charging."""
+
+    try:
+        setattr(exc, "mechanics_fuel_used", int(fuel_used))
+        setattr(exc, "mechanics_elapsed_ms", int(elapsed_ms))
+    except Exception:  # pragma: no cover - defensive for exotic exceptions
+        pass
+
+
 def run_mechanics_action(
     instance: Any,
     contribution: MechanicsContribution,
@@ -154,6 +167,7 @@ def run_mechanics_action(
     target_resolver: TargetResolver,
     effect_applier: EffectApplier | None = None,
     budget_limits: MechanicsBudgetLimits | None = None,
+    entity_resolver: EntityResolver | None = None,
 ) -> MechanicsActionOutcome:
     """Execute one hook call for ``contribution`` against ``instance``."""
 
@@ -183,6 +197,7 @@ def run_mechanics_action(
         viewer_is_gm=context.viewer_is_gm,
         round_index=context.round_index,
         turn_index=context.turn_index,
+        entity_resolver=entity_resolver,
     )
     request = build_action_request(
         contribution,
@@ -223,91 +238,108 @@ def run_mechanics_action(
                 replayed=True,
             )
 
+    slot_view: Mapping[str, Any] = slot if slot is not None else {}
+    existing_action = read_action_usage(slot_view, context.action_id)
+    existing_round = read_instance_round_usage(instance, context.round_index)
+    remaining_fuel, remaining_ms = precheck_usage(existing_action, existing_round, limits)
+    manifest_limits = contribution.limits or MechanicsCallLimits()
+    call_limits = MechanicsCallLimits(
+        fuel_per_call=min(manifest_limits.fuel_per_call, remaining_fuel),
+        timeout_ms=min(manifest_limits.timeout_ms, remaining_ms),
+    )
+
     result = execute_guest(
         wasm_bytes,
         request,
-        limits=contribution.limits,
+        limits=call_limits,
         capabilities=contribution.capabilities,
         rng=RngLedger(),
         expected_sha256=contribution.digest or None,
     )
-    response = validate_response(result.response)
-    if not has_state and "state" in response:
-        raise _invalid(
-            "response contains state but the contribution does not declare the state capability"
-        )
-    effects = validate_effect_batch(
-        response.get("effects"),
-        matrix=matrix,
-        target_resolver=target_resolver,
-        default_source=f"module:{plugin_id}",
-    )
-    if effects and effect_applier is None:
-        raise MechanicsRuntimeError(
-            "mechanics_effect_rejected",
-            "response contains effects but no effect applier was provided",
-        )
-    new_scopes: Mapping[str, Any]
-    if has_state:
-        new_scopes = apply_state_updates(state.scopes, response.get("state"))
-        new_digest = pack_state_digest(new_scopes)
-    else:
-        new_scopes = state.scopes
-        new_digest = state.digest
-
     elapsed_ms = elapsed_to_ms(result.elapsed_ms)
     fuel_used = max(0, int(result.fuel_used))
-    slot_view: Mapping[str, Any] = slot if slot is not None else {}
-    action_usage = read_action_usage(slot_view, context.action_id).plus(
-        fuel=fuel_used, elapsed_ms=elapsed_ms,
-    )
-    round_usage = read_round_usage(slot_view, context.round_index).plus(
-        fuel=fuel_used, elapsed_ms=elapsed_ms,
-    )
-    check_action_usage(action_usage, limits)
-    check_round_usage(round_usage, limits)
-
-    transaction = StagedGameTransaction(instance)
-    staged = transaction.staged
+    action_usage = existing_action.plus(fuel=fuel_used, elapsed_ms=elapsed_ms)
+    round_usage = existing_round.plus(fuel=fuel_used, elapsed_ms=elapsed_ms)
     try:
-        for effect in effects:
-            assert effect_applier is not None
-            effect_applier(staged, effect)
+        response = validate_response(result.response)
+        if not has_state and "state" in response:
+            raise _invalid(
+                "response contains state but the contribution does not declare the state capability"
+            )
+        effects = validate_effect_batch(
+            response.get("effects"),
+            matrix=matrix,
+            target_resolver=target_resolver,
+            default_source=f"module:{plugin_id}",
+        )
+        if effects and effect_applier is None:
+            raise MechanicsRuntimeError(
+                "mechanics_effect_rejected",
+                "response contains effects but no effect applier was provided",
+            )
+        new_scopes: Mapping[str, Any]
         if has_state:
-            write_pack_state(
-                staged,
-                plugin_id,
-                contribution_id,
-                state_schema_version=contribution.state_schema_version,
-                scopes=new_scopes,
-            )
-        staged_slot = contribution_slot(staged, plugin_id, contribution_id, create=True)
-        assert staged_slot is not None
-        write_action_usage(staged_slot, context.action_id, action_usage)
-        write_round_usage(staged_slot, context.round_index, round_usage)
-        if context.action_id:
-            write_action_record(
-                staged_slot,
-                context.action_id,
-                ActionRecord(
-                    request_digest=request_digest,
-                    response=dict(response),
-                    rng_receipts=result.rng_receipts,
-                    effects=effects,
-                    state_digest=new_digest,
-                ),
-            )
+            new_scopes = apply_state_updates(state.scopes, response.get("state"))
+            new_digest = pack_state_digest(new_scopes)
+        else:
+            new_scopes = state.scopes
+            new_digest = state.digest
+        check_action_usage(action_usage, limits)
+        check_round_usage(round_usage, limits)
+
+        transaction = StagedGameTransaction(instance)
+        staged = transaction.staged
         try:
-            transaction.publish(instance)
-        except ValueError as exc:
-            raise _invalid("staged transaction fence rejected the commit") from exc
-    except MechanicsRuntimeError:
+            for effect in effects:
+                assert effect_applier is not None
+                effect_applier(staged, effect)
+            if has_state:
+                write_pack_state(
+                    staged,
+                    plugin_id,
+                    contribution_id,
+                    state_schema_version=contribution.state_schema_version,
+                    scopes=new_scopes,
+                )
+            staged_slot = contribution_slot(staged, plugin_id, contribution_id, create=True)
+            assert staged_slot is not None
+            write_action_usage(staged_slot, context.action_id, action_usage)
+            staged_root = mechanics_root(staged, create=True)
+            assert staged_root is not None
+            write_round_usage(staged_root, context.round_index, round_usage)
+            if context.action_id:
+                write_action_record(
+                    staged_slot,
+                    context.action_id,
+                    ActionRecord(
+                        request_digest=request_digest,
+                        response=dict(response),
+                        rng_receipts=result.rng_receipts,
+                        effects=effects,
+                        state_digest=new_digest,
+                    ),
+                )
+            try:
+                transaction.publish(instance)
+            except ValueError as exc:
+                raise _invalid("staged transaction fence rejected the commit") from exc
+        except MechanicsRuntimeError:
+            raise
+        except Exception as exc:
+            raise MechanicsRuntimeError(
+                "mechanics_effect_rejected",
+                "effect application failed; staged transaction rolled back",
+            ) from exc
+    except MechanicsRuntimeError as exc:
+        _attach_usage(exc, fuel_used, elapsed_ms)
         raise
-    except Exception as exc:
-        raise MechanicsRuntimeError(
+    except Exception as exc:  # pragma: no cover - safety net
+        wrapped = MechanicsRuntimeError(
             "mechanics_effect_rejected",
             "effect application failed; staged transaction rolled back",
-        ) from exc
+        )
+        _attach_usage(wrapped, fuel_used, elapsed_ms)
+        raise wrapped from exc
 
     return MechanicsActionOutcome(
         response=response,
@@ -323,6 +355,7 @@ def run_mechanics_action(
 __all__ = [
     "ACTION_ID_REQUIRED_HOOKS",
     "EffectApplier",
+    "EntityResolver",
     "MechanicsActionContext",
     "MechanicsActionOutcome",
     "MechanicsContribution",
