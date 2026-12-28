@@ -7030,5 +7030,13 @@
   "roundFailureDiagTime": "Time",
   "roundFailureDiagMessage": "Message",
   "roundFailureDiagUpstream": "Upstream / relay response",
-  "roundFailureDiagDetails": "Details"
+  "roundFailureDiagDetails": "Details",
+    "views": {
+      "sectionTitle": "Content library views",
+      "sectionHint": "Declarative views declared by this pack (read-only preview)",
+      "unsupportedComponent": "Unsupported view component: {component}",
+      "previewActionHint": "This action is available inside a game",
+      "actionFailed": "View action submission failed",
+      "emptySurface": "This view is not visible"
+    }
 }

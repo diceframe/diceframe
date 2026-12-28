@@ -7,6 +7,7 @@ import PlayToolsModals from './PlayToolsModals.vue'
 import RulesetPlayDrawer from '@/features/rulesets/RulesetPlayDrawer.vue'
 import PlayDeepPanelsModal, { type DeepWorkbenchTab } from '@/features/play-panels/PlayDeepPanelsModal.vue'
 import PlayPaymentProposalModal from '@/features/play-panels/PlayPaymentProposalModal.vue'
+import ChoiceDialogs from '@/features/views/game/ChoiceDialogs.vue'
 
 defineProps<{
   gameKey: string
@@ -146,4 +147,6 @@ const paymentModalOpen = defineModel<boolean>('paymentModalOpen', { required: tr
     :initial-items="paymentModalConfig?.items || []"
     @refresh="emit('refresh')"
   />
+
+  <ChoiceDialogs :game-key="gameKey" @updated="emit('refresh')" />
 </template>

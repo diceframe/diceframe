@@ -3,6 +3,7 @@ import { computed, watch } from 'vue'
 import { BookMarked, ChevronDown, ChevronRight, Eye, Map, Pin, Plus, ReceiptText, ScrollText, Sparkles, Trash2 } from 'lucide-vue-next'
 import ListExpandToggle from '@/components/common/ListExpandToggle.vue'
 import CharacterDossierCard from './CharacterDossierCard.vue'
+import CharacterSheetBlocks from '@/features/views/game/CharacterSheetBlocks.vue'
 import { readPaymentHistory } from '@/features/play-panels/paymentHistory'
 import type { GameDetail, PlayerSeat, PlotDecisionItem, PlotQuestItem, PlotRelationItem, PrivateMessage } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -304,6 +305,8 @@ watch(() => activePlayer.value?.user_id, () => {
           </div>
         </div>
       </section>
+
+      <CharacterSheetBlocks v-if="game?.game_key" :game-key="game.game_key" />
     </div>
   </div>
   <p v-else class="text-xs text-[var(--text-muted)]">{{ t('noCharacters') }}</p>

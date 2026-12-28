@@ -7030,5 +7030,13 @@
   "roundFailureDiagTime": "発生時刻",
   "roundFailureDiagMessage": "メッセージ",
   "roundFailureDiagUpstream": "中継・上流の応答",
-  "roundFailureDiagDetails": "詳細"
+  "roundFailureDiagDetails": "詳細",
+    "views": {
+      "sectionTitle": "コンテンツライブラリビュー",
+      "sectionHint": "このパックが宣言した宣言的ビュー（読み取り専用プレビュー）",
+      "unsupportedComponent": "未対応のビューコンポーネント：{component}",
+      "previewActionHint": "このアクションはゲーム内で利用できます",
+      "actionFailed": "ビューアクションの送信に失敗しました",
+      "emptySurface": "このビューは現在表示できません"
+    }
 }

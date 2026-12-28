@@ -9,6 +9,7 @@ import PlayLiveStreamCard from './PlayLiveStreamCard.vue'
 import PlayManualRollCard, { type ManualRollTimelineRecord } from './PlayManualRollCard.vue'
 import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayChronicleRoundEntry from './PlayChronicleRoundEntry.vue'
+import LedgerCards from '@/features/views/game/LedgerCards.vue'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import type { JsonRecord } from '@/features/rulesets/api'
 import type { CurrencySystem } from '@/lib/currency'
@@ -424,6 +425,7 @@ watch(
           @open-adventure="emit('open-adventure')"
           @open-payment-quote="emit('open-payment-quote', $event)"
         />
+        <LedgerCards :game-key="gameKey" @updated="emit('refresh')" />
       </div>
     </div>
 

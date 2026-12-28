@@ -7030,5 +7030,13 @@
   "roundFailureDiagTime": "Время",
   "roundFailureDiagMessage": "Сообщение",
   "roundFailureDiagUpstream": "Ответ прокси/апстрима",
-  "roundFailureDiagDetails": "Детали"
+  "roundFailureDiagDetails": "Детали",
+    "views": {
+      "sectionTitle": "Представления библиотеки контента",
+      "sectionHint": "Декларативные представления этого пакета (предпросмотр только для чтения)",
+      "unsupportedComponent": "Неподдерживаемый компонент представления: {component}",
+      "previewActionHint": "Это действие доступно в игре",
+      "actionFailed": "Не удалось отправить действие представления",
+      "emptySurface": "Это представление сейчас недоступно"
+    }
 }

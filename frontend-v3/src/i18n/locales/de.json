@@ -7030,5 +7030,13 @@
   "roundFailureDiagTime": "Zeitpunkt",
   "roundFailureDiagMessage": "Meldung",
   "roundFailureDiagUpstream": "Upstream-/Relay-Antwort",
-  "roundFailureDiagDetails": "Details"
+  "roundFailureDiagDetails": "Details",
+    "views": {
+      "sectionTitle": "Inhaltsbibliothek-Ansichten",
+      "sectionHint": "Von diesem Paket deklarierte deklarative Ansichten (schreibgeschützte Vorschau)",
+      "unsupportedComponent": "Nicht unterstützte Ansichtskomponente: {component}",
+      "previewActionHint": "Diese Aktion ist im Spiel verfügbar",
+      "actionFailed": "Übermittlung der Ansichtsaktion fehlgeschlagen",
+      "emptySurface": "Diese Ansicht ist derzeit nicht sichtbar"
+    }
 }
