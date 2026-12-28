@@ -115,6 +115,15 @@ def activation_requires_worn(declaration: Mapping[str, Any]) -> bool:
     return effect.get("while_worn") is True
 
 
+def activation_requires_held(declaration: Mapping[str, Any]) -> bool:
+    effect = declaration.get("effect")
+    return (
+        isinstance(effect, Mapping)
+        and effect.get("mode") == WEAPON_STATE_MODE
+        and "stow" in (effect.get("ends_on") or ())
+    )
+
+
 def activation_deactivate_declaration(
     declaration: Mapping[str, Any] | None,
 ) -> dict[str, str] | None:

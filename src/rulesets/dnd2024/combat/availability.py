@@ -974,6 +974,7 @@ class CombatAvailabilityMixin:
             lambda item_ref: self._form_item_mode(
                 instance, actor["actor_id"], item_ref,
             ),
+            held_refs=self.hands_for(combat, actor).values() if combat.get("status") == "active" else None,
             spell_effects=self.catalog.spell_effects,
             spell_catalog=self.spells,
         )

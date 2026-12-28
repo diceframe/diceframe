@@ -9,7 +9,8 @@ from src.engine.player_control import is_ai_controlled
 from ..character.attunement import attuned_instances, item_requires_attunement
 from ..character.item_targets import (
     ItemTargetError, item_definition_id, owned_instance_is_worn,
-    resolve_owned_item_target, split_target,
+    resolve_owned_item_target,
+    target_for_instance, split_target,
 )
 from .action_adapter import validate_damage_formula
 from . import spatial
@@ -41,6 +42,7 @@ from ..items.activation import (
     ItemActivationError,
     activation_condition_is_active,
     activation_deactivate_declaration,
+    activation_requires_held,
     activation_requires_worn,
     validate_activation_declaration,
     validate_consumable_declaration,
@@ -1298,6 +1300,11 @@ class CombatValidationMixin(
             payload, canonical, instance_id, item_ref,
         ):
             raise CombatIntentError("item must be worn to activate")
+        if (
+            combat.get("status") == "active" and activation_requires_held(declaration)
+            and target_for_instance(item_ref, instance_id) not in self.hands_for(combat, actor).values()
+        ):
+            raise CombatIntentError(t("rulesets.dnd2024.combat.engine.item_must_be_held", instance.language))
         if deactivating:
             selected, charge_cost = None, None
         else:

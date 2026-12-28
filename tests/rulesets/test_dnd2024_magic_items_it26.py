@@ -1464,6 +1464,28 @@ def test_draw_does_not_relight_and_stowing_another_weapon_keeps_the_flames(runti
 # --------------------------------------------------------------------------
 
 
+def test_stowed_flame_tongue_must_be_drawn_before_reignition(runtime) -> None:
+    engine, instance = _combat(runtime, equip=(FLAME, SHORTSWORD))
+    _, flame_ref = _refs(instance)
+    _, short_ref = _refs(instance, SHORTSWORD)
+    _activate(engine, instance)
+    _attack(engine, instance, SequenceRng([15, 4]), weapon_ref=short_ref,
+            weapon_swap={"stow": flame_ref})
+    assert _state_code(instance) not in _conditions(instance)
+    _fresh_hero_turn(engine, instance)
+    dock = next((row for row in engine.available_intents(instance, "gm")
+                 if row["type"] == "activate_item"), None)
+    assert dock is None or all(row["item_ref"] != FLAME for row in dock["items"])
+    rejected = _activate_raw(engine, instance, item_ref=flame_ref, intent_id="stowed-flame")
+    assert rejected["ok"] is False
+    assert "must be held" in rejected["error"]
+
+    _attack(engine, instance, SequenceRng([15, 4]), weapon_ref=short_ref,
+            weapon_swap={"draw": flame_ref})
+    _activate(engine, instance, item_ref=flame_ref, intent_id="drawn-flame")
+    assert _state_code(instance) in _conditions(instance)
+
+
 def test_flames_survive_ten_hero_turns_and_combat_end(runtime) -> None:
     engine, instance = _combat(runtime)
     code = _state_code(instance)
