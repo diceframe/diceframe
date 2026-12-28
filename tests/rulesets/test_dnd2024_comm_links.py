@@ -132,6 +132,19 @@ def _view(runtime: Dnd2024Runtime, instance: Any, uid: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("status", ["blocked", "failed_cross_plane", "awaiting_gm"])
+def test_undelivered_communication_is_only_visible_to_sender_and_gm(status: str) -> None:
+    from src.rulesets.dnd2024.field.communications import SENDING_EVENT, public_comm_event
+
+    event = {
+        "type": SENDING_EVENT, "sender": "player:sender", "target_actor": "player:recipient",
+        "status": status,
+    }
+    assert public_comm_event(event, viewer_id="recipient") is None
+    assert public_comm_event(event, viewer_id="sender") == event
+    assert public_comm_event(event, viewer_is_gm=True) == event
+
+
 def test_both_spells_are_communication_entries(bundle) -> None:
     sending = bundle.get("spell_adjudication", "sending")
     bond = bundle.get("spell_adjudication", "telepathic_bond")

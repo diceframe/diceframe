@@ -70,7 +70,7 @@ describe('FieldCommsPanel', () => {
       props: {
         communications: comms(),
         playerActor: 'player:hero',
-        hasSending: true,
+        sendingSlots: [3],
       },
     })
     expect(wrapper.find('[data-testid="comms-sending-form"]').exists()).toBe(true)
@@ -83,12 +83,12 @@ describe('FieldCommsPanel', () => {
     expect(wrapper.text()).toContain('6 / 25 词')
     await sendBtn.trigger('click')
 
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{
+    expect(wrapper.emitted('submit')?.[0]?.slice(0, 1)).toEqual([{
       type: 'cast_spell',
       actor_id: 'player:hero',
       spell_ref: 'spell:sending',
       slot_level: 3,
-      declarations: [{ kind: 'creature', label: 'Ally' }],
+      declarations: [{ kind: 'creature', label: 'Ally', anchor: 'player:ally' }],
       message: 'Meet me at the old gate.',
     }])
   })
@@ -98,7 +98,7 @@ describe('FieldCommsPanel', () => {
       props: {
         communications: comms(),
         playerActor: 'player:hero',
-        hasSending: true,
+        sendingSlots: [3],
       },
     })
     await wrapper.find('[data-testid="comms-sending-form"] select').setValue('__other__')
@@ -128,7 +128,7 @@ describe('FieldCommsPanel', () => {
 
     await wrapper.find('[data-testid="comms-reply-input-cm_1"]').setValue('On my way.')
     await wrapper.find('[data-testid="comms-reply-submit-cm_1"]').trigger('click')
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{
+    expect(wrapper.emitted('submit')?.[0]?.slice(0, 1)).toEqual([{
       type: 'comm.reply',
       actor_id: 'player:ally',
       message_id: 'cm_1',
@@ -167,7 +167,7 @@ describe('FieldCommsPanel', () => {
     await wrapper.find('[data-testid="comms-reply-input-cm_1"]').setValue('The Archmage scoffs.')
     await wrapper.find('[data-testid="comms-message"] [role="switch"]').trigger('click')
     await wrapper.find('[data-testid="comms-reply-submit-cm_1"]').trigger('click')
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{
+    expect(wrapper.emitted('submit')?.[0]?.slice(0, 1)).toEqual([{
       type: 'comm.reply',
       actor_id: 'player:gm',
       message_id: 'cm_1',
@@ -181,7 +181,7 @@ describe('FieldCommsPanel', () => {
       props: {
         communications: comms(),
         playerActor: 'player:hero',
-        hasBond: true,
+        bondSlots: [0, 5],
       },
     })
     const form = wrapper.find('[data-testid="comms-bond-form"]')
@@ -193,13 +193,13 @@ describe('FieldCommsPanel', () => {
     await switches[1]!.trigger('click')
     await form.find('input').setValue('the Archmage, the Sage')
     await wrapper.find('[data-testid="comms-bond-cast"]').trigger('click')
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{
+    expect(wrapper.emitted('submit')?.[0]?.slice(0, 1)).toEqual([{
       type: 'cast_spell',
       actor_id: 'player:hero',
       spell_ref: 'spell:telepathic_bond',
       slot_level: 5,
       declarations: [
-        { kind: 'creature', label: 'Ally' },
+        { kind: 'creature', label: 'Ally', anchor: 'player:ally' },
         { kind: 'creature', label: 'the Archmage' },
         { kind: 'creature', label: 'the Sage' },
       ],
@@ -242,7 +242,7 @@ describe('FieldCommsPanel', () => {
 
     await wrapper.find('[data-testid="comms-link-input-lk_1"]').setValue('I hear you.')
     await wrapper.find('[data-testid="comms-link-send-lk_1"]').trigger('click')
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{
+    expect(wrapper.emitted('submit')?.[0]?.slice(0, 1)).toEqual([{
       type: 'comm.message',
       actor_id: 'player:gm',
       link_id: 'lk_1',
@@ -287,7 +287,7 @@ describe('FieldCommsPanel', () => {
     const allyBtn = wrapper.find('[data-testid="comms-plane-player:ally"]')
     expect(allyBtn.text()).toContain('已标记')
     await allyBtn.trigger('click')
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{
+    expect(wrapper.emitted('submit')?.[0]?.slice(0, 1)).toEqual([{
       type: 'comm.plane.set',
       actor_id: 'player:gm',
       target: 'player:ally',

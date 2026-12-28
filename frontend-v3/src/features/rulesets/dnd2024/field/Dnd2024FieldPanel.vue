@@ -80,11 +80,12 @@ const itemAction = computed(() => actions.value.find(a => a.type === 'activate_i
 const capabilityRows = computed(() => actions.value.filter(a => a.type === 'class_capability'))
 
 const spellRows = computed<RulesetCombatSpell[]>(() => spellAction.value?.spells || [])
-const hasSending = computed(() => spellRows.value.some(row => row.spell_ref === 'spell:sending'))
-const hasBond = computed(() => spellRows.value.some(row => row.spell_ref === 'spell:telepathic_bond'))
+const sendingSlots = computed(() => spellRows.value.find(row => row.spell_ref === 'spell:sending')?.available_slot_levels || [])
+const bondSlots = computed(() => spellRows.value.find(row => row.spell_ref === 'spell:telepathic_bond')?.available_slot_levels || [])
 const showComms = computed(() => Boolean(communications.value && (
-  hasSending.value
-  || hasBond.value
+  props.isGm
+  || sendingSlots.value.length
+  || bondSlots.value.length
   || communications.value.messages.length
   || communications.value.links.length
 )))
@@ -179,7 +180,7 @@ const canSubmit = computed(() => {
   ))
 })
 
-async function submit(payload: JsonRecord): Promise<void> {
+async function submit(payload: JsonRecord, onAccepted?: () => void): Promise<void> {
   busy.value = true
   error.value = ''
   needsEncounter.value = false
@@ -189,6 +190,7 @@ async function submit(payload: JsonRecord): Promise<void> {
       intent_id: intentId(),
       expected_version: version.value,
     })
+    onAccepted?.()
     emit('refresh')
     await load()
   } catch (cause) {
@@ -449,8 +451,8 @@ function submitCapability(): void {
       v-if="showComms"
       :communications="communications"
       :player-actor="actorRef"
-      :has-sending="hasSending"
-      :has-bond="hasBond"
+      :sending-slots="sendingSlots"
+      :bond-slots="bondSlots"
       :is-gm="isGm"
       :busy="busy"
       @submit="submit"

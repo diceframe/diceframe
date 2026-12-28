@@ -23,20 +23,20 @@ const MAX_WORDS = 25
 const props = withDefaults(defineProps<{
   communications?: RulesetCommunications | null
   playerActor: string
-  hasSending?: boolean
-  hasBond?: boolean
+  sendingSlots?: number[]
+  bondSlots?: number[]
   isGm?: boolean
   busy?: boolean
 }>(), {
   communications: null,
-  hasSending: false,
-  hasBond: false,
+  sendingSlots: () => [],
+  bondSlots: () => [],
   isGm: false,
   busy: false,
 })
 
 const emit = defineEmits<{
-  submit: [payload: JsonRecord]
+  submit: [payload: JsonRecord, onAccepted?: () => void]
 }>()
 
 const { t } = useAppLocale()
@@ -70,7 +70,10 @@ const sendingLabel = computed(() => {
   const chosen = party.value.find(item => item.actor_id === targetActor.value)
   return String(chosen?.name || '').trim()
 })
-const canSendSending = computed(() => Boolean(
+const hasSending = computed(() => props.sendingSlots.length > 0)
+const hasBond = computed(() => props.bondSlots.length > 0)
+const sendingSlot = computed(() => hasSending.value ? Math.min(...props.sendingSlots) : null)
+const canSendSending = computed(() => sendingSlot.value !== null && Boolean(
   sendingLabel.value && sendingText.value.trim() && !props.busy,
 ))
 
@@ -80,23 +83,27 @@ function sendSending(): void {
     type: 'cast_spell',
     actor_id: props.playerActor,
     spell_ref: SENDING_REF,
-    slot_level: 3,
-    declarations: [{ kind: 'creature', label: sendingLabel.value }],
+    slot_level: sendingSlot.value,
+    declarations: [{
+      kind: 'creature', label: sendingLabel.value,
+      ...(targetActor.value === OTHER_TARGET ? {} : { anchor: targetActor.value }),
+    }],
     message: sendingText.value.trim(),
-  })
-  sendingText.value = ''
+  }, () => { sendingText.value = '' })
 }
 
 function submitReply(item: RulesetCommSendingMessage): void {
+  const text = (replyDraft[item.id] || '').trim()
+  const mayJudge = props.isGm && item.can_judge
+  if (props.busy || (!mayJudge && (!item.can_reply || !text))) return
   const payload: JsonRecord = {
     type: 'comm.reply',
     actor_id: props.playerActor,
     message_id: item.id,
-    text: (replyDraft[item.id] || '').trim(),
+    text,
   }
-  if (item.can_judge) payload.cross_plane = Boolean(replyPlane[item.id])
-  emit('submit', payload)
-  replyDraft[item.id] = ''
+  if (mayJudge) payload.cross_plane = Boolean(replyPlane[item.id])
+  emit('submit', payload, () => { replyDraft[item.id] = '' })
 }
 
 function submitBlock(item: RulesetCommSendingMessage): void {
@@ -122,16 +129,21 @@ const bondRitual = ref(false)
 const linkDraft = reactive<Record<string, string>>({})
 
 const bondDeclarations = computed(() => {
-  const labels = party.value
-    .filter(item => bondPicks[item.actor_id])
-    .map(item => String(item.name || '').trim())
+  const declarations: JsonRecord[] = party.value
+    .filter(item => bondPicks[item.actor_id] && item.name)
+    .map(item => ({ kind: 'creature', label: item.name, anchor: item.actor_id }))
   for (const raw of bondOthers.value.split(/[,，\n]/)) {
     const label = raw.trim()
-    if (label) labels.push(label)
+    if (label) declarations.push({ kind: 'creature', label })
   }
-  return labels.filter(Boolean)
+  return declarations
 })
-const canCastBond = computed(() => Boolean(bondDeclarations.value.length && !props.busy))
+const paidBondSlot = computed(() => props.bondSlots.filter(level => level > 0).sort((a, b) => a - b)[0])
+const canRitualBond = computed(() => props.bondSlots.includes(0))
+const ritualBond = computed(() => canRitualBond.value && (bondRitual.value || paidBondSlot.value === undefined))
+const canCastBond = computed(() => Boolean(
+  bondDeclarations.value.length && !props.busy && (ritualBond.value || paidBondSlot.value !== undefined),
+))
 
 function castBond(): void {
   if (!canCastBond.value) return
@@ -139,12 +151,11 @@ function castBond(): void {
     type: 'cast_spell',
     actor_id: props.playerActor,
     spell_ref: BOND_REF,
-    slot_level: bondRitual.value ? 0 : 5,
-    declarations: bondDeclarations.value.map(label => ({ kind: 'creature', label })),
+    slot_level: ritualBond.value ? 0 : paidBondSlot.value,
+    declarations: bondDeclarations.value,
   }
-  if (bondRitual.value) payload.ritual = true
-  emit('submit', payload)
-  bondOthers.value = ''
+  if (ritualBond.value) payload.ritual = true
+  emit('submit', payload, () => { bondOthers.value = '' })
 }
 
 function sendLink(item: RulesetCommLink): void {
@@ -155,8 +166,7 @@ function sendLink(item: RulesetCommLink): void {
     actor_id: props.playerActor,
     link_id: item.id,
     text,
-  })
-  linkDraft[item.id] = ''
+  }, () => { linkDraft[item.id] = '' })
 }
 
 function closeLink(item: RulesetCommLink): void {
@@ -268,21 +278,21 @@ function toggleLabelPlane(): void {
           <span class="font-semibold">{{ item.reply.from_name || item.reply.from }}:</span>
           {{ item.reply.text }}
         </p>
-        <div v-if="item.can_reply || item.can_judge" class="space-y-1.5">
+        <div v-if="item.can_reply || (isGm && item.can_judge)" class="space-y-1.5">
           <DfTextarea
             v-model="replyDraft[item.id]"
             :rows="2"
             :placeholder="t('fieldCommsReplyPlaceholder')"
             :data-testid="`comms-reply-input-${item.id}`"
           />
-          <label v-if="item.can_judge" class="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+          <label v-if="isGm && item.can_judge" class="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
             <DfSwitch v-model="replyPlane[item.id]" :label="t('fieldCommsCrossPlane')" />
             <span>{{ t('fieldCommsCrossPlane') }}</span>
           </label>
           <DfButton
             size="xs"
             variant="primary"
-            :disabled="busy"
+            :disabled="busy || (!(isGm && item.can_judge) && !(replyDraft[item.id] || '').trim())"
             :data-testid="`comms-reply-submit-${item.id}`"
             @click="submitReply(item)"
           >

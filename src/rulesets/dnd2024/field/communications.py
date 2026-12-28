@@ -153,6 +153,15 @@ def resolve_player_target(instance: Any, label: str) -> str:
     return matches[0] if len(matches) == 1 else ""
 
 
+def _declared_player(instance: Any, declaration: Mapping[str, Any]) -> str:
+    anchor = _text(declaration.get("anchor"))
+    if anchor.startswith("player:"):
+        uid = anchor.removeprefix("player:")
+        players = getattr(instance, "players", None) or {}
+        return anchor if uid in players else ""
+    return resolve_player_target(instance, _text(declaration.get("label")))
+
+
 def _plane_key(target: str) -> str:
     """Canonical key of a cross-plane mark: actor ids stay, labels get a tag."""
 
@@ -225,7 +234,7 @@ def comm_cast_events(
     if channel == "sending":
         declaration = declarations[0] if declarations else {}
         label = _text(declaration.get("label"))
-        target_actor = resolve_player_target(instance, label)
+        target_actor = _declared_player(instance, declaration)
         text = _text(intent.get("message"))
         status = SENDING_AWAITING_GM if not target_actor else SENDING_DELIVERED
         if target_actor:
@@ -270,7 +279,7 @@ def comm_cast_events(
         others: list[str] = []
         for declaration in declarations:
             label = _text(declaration.get("label"))
-            target = resolve_player_target(instance, label)
+            target = _declared_player(instance, declaration)
             if target:
                 if target not in members:
                     members.append(target)
@@ -564,6 +573,7 @@ def comm_intent_events(
             "type": LINK_CLOSED_EVENT,
             "link_id": str(action["link_id"]),
             "reason": action["reason"],
+            "caster": str(link.get("caster") or ""),
             "at_minute": int(at_minute),
             "members": [str(item) for item in (link.get("members") or [])],
         }]
@@ -598,6 +608,7 @@ def comm_expiry_events(state: Mapping[str, Any], now_minute: int) -> list[dict[s
                 "type": LINK_CLOSED_EVENT,
                 "link_id": str(link_id),
                 "reason": "expired",
+                "caster": str(link.get("caster") or ""),
                 "at_minute": int(now_minute),
                 "members": [str(item) for item in (link.get("members") or [])],
             })
@@ -738,6 +749,16 @@ def _viewer_actor(viewer_id: str) -> str:
     return f"player:{value.removeprefix('player:')}"
 
 
+def _sending_visible(message: Mapping[str, Any], viewer: str) -> bool:
+    return bool(viewer) and (
+        viewer == str(message.get("sender") or "")
+        or (
+            viewer == str(message.get("target_actor") or "")
+            and message.get("status") == SENDING_DELIVERED
+        )
+    )
+
+
 def public_comm_event(
     event: Mapping[str, Any], *, viewer_id: str = "", viewer_is_gm: bool = False,
 ) -> dict[str, Any] | None:
@@ -747,14 +768,10 @@ def public_comm_event(
     if event_type not in COMM_EVENT_TYPES or viewer_is_gm:
         return dict(event)
     viewer = _viewer_actor(viewer_id)
-    if event_type == SENDING_EVENT:
-        if viewer in {str(event.get("sender") or ""), str(event.get("target_actor") or "")}:
-            return dict(event)
-        if str(event.get("target_actor") or "") == viewer and str(
-            event.get("status") or ""
-        ) == SENDING_DELIVERED:
-            return dict(event)
+    if not viewer:
         return None
+    if event_type == SENDING_EVENT:
+        return dict(event) if _sending_visible(event, viewer) else None
     if event_type == LINK_EVENT:
         members = [str(item) for item in (event.get("members") or [])]
         if viewer in members or viewer == str(event.get("caster") or ""):
@@ -774,7 +791,8 @@ def public_comm_event(
         return dict(event) if viewer == str(event.get("blocker") or "") else None
     if event_type == LINK_CLOSED_EVENT:
         members = [str(item) for item in (event.get("members") or [])]
-        return dict(event) if viewer in members else None
+        caster = str(event.get("caster") or "")
+        return dict(event) if viewer in members or viewer == caster else None
     return None
 
 
@@ -799,11 +817,7 @@ def comms_view(
         if channel == "sending":
             sender = str(message.get("sender") or "")
             target_actor = str(message.get("target_actor") or "")
-            if not viewer_is_gm and viewer not in {sender, target_actor}:
-                continue
-            if not viewer_is_gm and viewer == target_actor and str(
-                message.get("status") or ""
-            ) != SENDING_DELIVERED:
+            if not viewer_is_gm and not _sending_visible(message, viewer):
                 continue
             item = {
                 "id": str(message.get("id") or message_id),

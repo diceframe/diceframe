@@ -111,6 +111,7 @@ def validate_combat_adjudication_cast(
     baseline for those ``intent`` switches.
     """
 
+    from ..field.communications import CommRefusal
     from ..field.adjudications import (
         AdjudicationRefusal,
         validate_adjudication_cast,
@@ -179,7 +180,7 @@ def validate_combat_adjudication_cast(
             instance, entry, actor_id=str(actor.get("actor_id") or ""),
             target_ids=list(target_ids),
         )
-    except AdjudicationRefusal as exc:
+    except (AdjudicationRefusal, CommRefusal) as exc:
         raise AdjudicationCombatRefusal(exc.code, exc.message) from None
     if (
         bool(spell.get("concentration"))
