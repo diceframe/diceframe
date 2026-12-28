@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PlaySidebarTab } from '@/features/play/usePlayInvestigation'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
@@ -11,6 +12,9 @@ import PlayModalsHost from './PlayModalsHost.vue'
 import PlayWorkspace from './PlayWorkspace.vue'
 import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import type { JsonRecord } from '@/features/rulesets/api'
+import type { DeepWorkbenchTab } from '@/features/play-panels/PlayDeepPanelsModal.vue'
+import { extractCurrencySystem } from '@/lib/currency'
+import type { PendingQuoteAction } from './PlayInlineProposals.vue'
 import { catalogApi } from '@/api/endpoints'
 import { getCurrentGameKey, hasAccessToken, peekApiCache } from '@/api/client'
 import type { GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
@@ -22,11 +26,12 @@ import { setGestureTrackingActive } from '@/lib/gestureEntropy'
 import { useToastStore } from '@/stores/useToastStore'
 import { extractPlayerSkills, type InlineAdventureChoice } from './playAdventureHelpers'
 import { resolveActiveRoundNumber } from './playLoadSync'
+import { resolvePlayIdentity } from './playViewerIdentity'
 import { usePlayActions, type OptimisticPlayAction } from './usePlayActions'
 import { usePlayGameLoader } from './usePlayGameLoader'
 import { usePlayBackdrop } from './usePlayBackdrop'
 import { usePlayPeerRecovery } from './usePlayPeerRecovery'
-import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
+import { supportsAuthoritativeIntents, usePlayRulesetGameplay } from './usePlayRulesetGameplay'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
 const CINEMA_STORAGE_KEY = 'df_play_cinema_mode'
@@ -43,10 +48,17 @@ const cachedGame = gameKey.value ? peekApiCache<GameDetail>(`/games/${encodeURIC
 const game = ref<GameDetail | null>(cachedGame || null)
 const rulesList = ref<RuleSummary[]>(peekApiCache<{ rules?: RuleSummary[] }>('/rules')?.rules || [])
 const players = ref<PlayerSeat[]>([])
-const activeUserId = ref('')
+const viewingUserId = ref('')
+const contextUserId = ref('')
 const npcs = ref<Array<Record<string, unknown>>>([])
 const ruleAttrs = ref<Array<Record<string, unknown>>>([])
+const ruleMeta = ref<Record<string, unknown> | null>(null)
+const currencySystem = computed(() => extractCurrencySystem(ruleMeta.value))
+const currencyFallbackLabel = computed(() => String(ruleMeta.value?.currency || ''))
 const gameLog = ref<LogEntry[]>([])
+const logTotal = ref(0)
+const logPage = ref(1)
+const loadingOlderLog = ref(false)
 const checkReveals = ref<Record<string, unknown>>({})
 const logDiceRevealMode = ref('')
 const privateMessages = ref<PrivateMessage[]>([])
@@ -59,36 +71,47 @@ const optimisticAction = ref<OptimisticPlayAction | null>(null)
 const activeRoundNumber = computed(() => resolveActiveRoundNumber(game.value, gameLog.value))
 const mobileDrawerOpen = ref(false)
 
-// P0-11: Accurate viewer identity & permission gating
+// P0-11 / P0-13: Authoritative viewer identity decoupled from sidebar seat inspection
 const isPreview = ref(false)
 const delegate = ref(route.query.delegate === '1')
-const isPlayerRoute = computed(() => Boolean(route.query.user || route.query.share))
 const viewerQuery = computed(() => ({
   user: route.query.user ? String(route.query.user) : undefined,
   share: route.query.share ? String(route.query.share) : undefined,
   delegate: delegate.value || undefined,
 }))
 const tableTalkVersion = ref(0); const unreadTableTalk = ref(0)
-const isGm = computed(() => {
-  if (!game.value || isPreview.value) return false
-  const qUser = String(route.query.user || '')
-  if (qUser) return Boolean(game.value.gm_uid && game.value.gm_uid === qUser)
-  if (route.query.share) return false
-  if (hasAccessToken()) return true
-  return !isPlayerRoute.value && (!game.value.gm_uid || activeUserId.value === game.value.gm_uid)
-})
+const playIdentity = computed(() => resolvePlayIdentity({
+  game: game.value,
+  isPreview: isPreview.value,
+  routeUser: String(route.query.user || ''),
+  routeShare: String(route.query.share || ''),
+  hasAccessToken: hasAccessToken(),
+  contextUserId: contextUserId.value,
+  viewingUserId: viewingUserId.value,
+}))
+const isGm = computed(() => playIdentity.value.isGm)
+const activeUserId = computed(() => playIdentity.value.effectiveActorId)
+const authenticatedActorId = computed(() => playIdentity.value.authenticatedActorId || activeUserId.value)
 const viewerReadonly = computed(() => isPreview.value && !delegate.value)
+const lifecycleLocked = computed(() => {
+  const raw = (game.value as unknown as JsonRecord | null)?.run_lifecycle
+  const status = raw && typeof raw === 'object' ? String((raw as JsonRecord).status || 'playing') : ''
+  return status === 'preparing' || status === 'ended' || game.value?.state === 'ended'
+})
 
 // P1-12: Responsive md+ check so dockWidth only applies on md+
 const isMdUp = ref(typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true)
 let mdQuery: MediaQueryList | null = null
-const onMdChange = (ev: MediaQueryListEvent) => { isMdUp.value = ev.matches }
+const onMdChange = (ev: MediaQueryListEvent) => {
+  isMdUp.value = ev.matches
+  if (ev.matches) mobileDrawerOpen.value = false
+}
 
 // Dock, Cinema (persisted), & Mobile Board/Chat Switcher
 const dockSide = ref<'left' | 'right'>('left')
 const { width: dockWidth, startResize } = useSidebarResize({ side: dockSide, initialWidth: 316, minWidth: 250, maxWidth: 460 })
 const sidebarOpen = ref(true)
-const activeTab = ref<'character' | 'party' | 'scene' | 'gm'>('character')
+const activeTab = ref<PlaySidebarTab>('character')
 const partySplitOpposite = ref(false)
 const cinemaMode = ref(false)
 try { cinemaMode.value = localStorage.getItem(CINEMA_STORAGE_KEY) === '1' } catch { /* ignore */ }
@@ -111,15 +134,25 @@ const roomPasswordOpen = ref(false)
 const roomPasswordMode = ref<'verify' | 'manage'>('verify')
 const rulesetDrawerOpen = ref(false)
 const deepWorkbenchOpen = ref(false)
-const deepWorkbenchTab = ref<'economy' | 'adventure' | 'runStory' | 'recovery' | 'media' | 'room'>('economy')
+const deepWorkbenchTab = ref<DeepWorkbenchTab>('economy')
+const paymentModalOpen = ref(false)
+const paymentModalConfig = ref<{ selfCheckout?: boolean; payerUid?: string; items?: string[] }>({})
+function openPaymentModal(config: { selfCheckout?: boolean; payerUid?: string; items?: string[] } = {}) {
+  paymentModalConfig.value = config
+  paymentModalOpen.value = true
+}
+function openPaymentFromQuote(quote: PendingQuoteAction) {
+  openPaymentModal({ selfCheckout: quote.selfCheckout, payerUid: quote.payerUid, items: quote.items })
+}
 const peerRepairModalOpen = ref(false)
 const adventureChoice = ref<InlineAdventureChoice | null>(null)
+const authoritativeIntentsSupported = computed(() => supportsAuthoritativeIntents(game.value))
 const {
   gameplayRes, rulesetGameplay, combatSplitActive, combatFullscreen, openCombatFullscreen,
   toggleCombatFullscreen, closeCombatStage, rulesetBusy, hasAuthoritativeCombat,
   combatActive, combatStateVersion, rulesetRuntimeId, combatActors, pendingDecisions, openScene,
   encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, submitCombatMessage, resolveCombatDecision,
-} = usePlayRulesetGameplay(gameKey, () => loadGame())
+} = usePlayRulesetGameplay(gameKey, () => loadGame(), { supportsIntents: authoritativeIntentsSupported })
 const directorProposal = computed<JsonRecord | null>(() => {
   const raw = (game.value as unknown as JsonRecord | null)?.director_proposal || rulesetGameplay.value?.director_proposal
   return raw && typeof raw === 'object' ? (raw as JsonRecord) : null
@@ -129,7 +162,7 @@ const editingPlayer = ref<PlayerSeat | null>(null); const dossierPlayer = ref<Pl
 
 const { speakingKey, autoSpeak, toggleAutoSpeak, speak: handleSpeak, stopAudio } = useGameAudio(gameKey, gameLog)
 const {
-  scenesList, activeScene, creatingBoard, loadTacticalScene, createQuickBattle,
+  scenesList, activeScene, activeSceneRevision, creatingBoard, loadTacticalScene, createQuickBattle,
   selectScene: handleSelectScene, importScene: handleImportScene, deleteScene: handleDeleteScene,
   moveToken: handleMoveToken, updateToken: handleUpdateToken, addWall: handleAddWall,
   addLight: handleAddLight, updateScene: handleUpdateScene, addToken: handleAddToken,
@@ -149,17 +182,22 @@ const {
   },
 })
 
-const { loadGame, invalidatePendingLoads } = usePlayGameLoader({
+const { loadGame, loadOlderLog, invalidatePendingLoads } = usePlayGameLoader({
   gameKey,
   viewerQuery,
   routeQuery: computed(() => route.query),
   game,
   rulesList,
   players,
-  activeUserId,
+  activeUserId: viewingUserId,
+  contextUserId,
   npcs,
   ruleAttrs,
+  ruleMeta,
   gameLog,
+  logTotal,
+  logPage,
+  loadingOlderLog,
   checkReveals,
   logDiceRevealMode,
   privateMessages,
@@ -223,8 +261,10 @@ const activePlayerSkills = computed(() => extractPlayerSkills(players.value, act
 const decisionBanner = computed(() => resolveRulesetUi(rulesetRuntimeId.value, String(game.value?.rule_id || ''))?.decisionBanner || null)
 
 function selectPlayUser(uid: string) {
-  activeUserId.value = uid
-  setSavedPlayUserId(gameKey.value, uid)
+  viewingUserId.value = uid
+  if (isGm.value || uid === playIdentity.value.authenticatedActorId) {
+    setSavedPlayUserId(gameKey.value, uid)
+  }
 }
 
 function toggleDelegate() {
@@ -238,8 +278,9 @@ watch(() => route.query.delegate, (val) => {
 
 function resetGameScopedState() {
   closeStream(); clearLiveNarration(); stopAudio(); invalidatePendingLoads()
-  game.value = null; players.value = []; activeUserId.value = ''; npcs.value = []; ruleAttrs.value = []
-  gameLog.value = []; checkReveals.value = {}; logDiceRevealMode.value = ''; privateMessages.value = []
+  game.value = null; players.value = []; viewingUserId.value = ''; contextUserId.value = ''; npcs.value = []; ruleAttrs.value = []; ruleMeta.value = null
+  gameLog.value = []; logTotal.value = 0; logPage.value = 1; loadingOlderLog.value = false
+  checkReveals.value = {}; logDiceRevealMode.value = ''; privateMessages.value = []
   sceneBackdropUrl.value = ''; roundImages.value = {}; optimisticAction.value = null; adventureChoice.value = null
   loadError.value = ''; boardOpen.value = false; loading.value = true
 }
@@ -324,6 +365,7 @@ onBeforeUnmount(() => {
       @toggle-dock="dockSide = dockSide === 'left' ? 'right' : 'left'"
       @toggle-theme="toggleThemeMode" @toggle-auto-speak="toggleAutoSpeak" @stop-audio="stopAudio"
       @open-table-talk="cinemaMode = false; activeTab = 'party'; sidebarOpen = true; mobileDrawerOpen = true; unreadTableTalk = 0"
+      @open-mobile-drawer="cinemaMode = false; mobileDrawerOpen = true; if (activeTab === 'party') unreadTableTalk = 0"
       @reconnect="reconnectNow" @force-advance="handleForceAdvance"
     />
 
@@ -352,9 +394,12 @@ onBeforeUnmount(() => {
       v-model:party-split-opposite="partySplitOpposite" v-model:board-open="boardOpen"
       v-model:mobile-stage-tab="mobileStageTab"
       :game="game" :game-key="gameKey" :players="players" :npcs="npcs" :rule-attrs="ruleAttrs"
-      :private-messages="privateMessages" :game-log="gameLog" :active-user-id="activeUserId"
+      :private-messages="privateMessages" :game-log="gameLog" :log-total="logTotal" :loading-older-log="loadingOlderLog"
+      :active-user-id="activeUserId" :authenticated-actor-id="authenticatedActorId" :viewing-user-id="viewingUserId"
       :viewer-query="viewerQuery" :scenes-list="scenesList" :active-scene="activeScene"
+      :active-scene-revision="activeSceneRevision"
       :play-backdrop-url="playBackdropUrl" :is-gm="isGm" :viewer-readonly="viewerReadonly"
+      :lifecycle-locked="lifecycleLocked" :currency-system="currencySystem" :currency-fallback-label="currencyFallbackLabel"
       :submitting="submitting" :optimistic-action="optimisticAction" :table-talk-version="tableTalkVersion"
       :open-scene="openScene" :combat-active="combatActive" :combat-state-version="combatStateVersion"
       :encounter-pending="encounterPending" :combat-split-active="combatSplitActive"
@@ -386,9 +431,12 @@ onBeforeUnmount(() => {
       :toggle-combat-fullscreen="toggleCombatFullscreen" :close-combat-stage="closeCombatStage"
       :submit-ruleset-intent="submitRulesetIntent" :resolve-combat-decision="resolveCombatDecision"
       :toggle-delegate="toggleDelegate"
-      @refresh="loadGame()" @open-edit-char="editingPlayer = $event" @open-dossier="dossierPlayer = $event"
+      @refresh="loadGame()" @load-older-log="loadOlderLog()" @open-edit-char="editingPlayer = $event" @open-dossier="dossierPlayer = $event"
       @open-recap="recapModalOpen = true" @open-invite="inviteModalOpen = true"
       @open-workbench="deepWorkbenchTab = 'economy'; deepWorkbenchOpen = true"
+      @open-payment="openPaymentModal()"
+      @open-payment-quote="openPaymentFromQuote"
+      @open-finale="deepWorkbenchTab = 'runStory'; deepWorkbenchOpen = true"
       @open-preferences="prefsModalOpen = true"
       @open-room-password="roomPasswordMode = 'manage'; roomPasswordOpen = true"
       @open-lorebook-select="lorebookSelectOpen = true" @open-storyboard="storyboardModalOpen = true"
@@ -408,13 +456,16 @@ onBeforeUnmount(() => {
       v-model:story-portraits-open="storyPortraitsOpen" v-model:scene-image-open="sceneImageModalOpen"
       v-model:editing-player="editingPlayer" v-model:dossier-player="dossierPlayer"
       v-model:ruleset-drawer-open="rulesetDrawerOpen" v-model:deep-workbench-open="deepWorkbenchOpen"
+      v-model:payment-modal-open="paymentModalOpen"
       :game-key="gameKey" :game="game" :rule-attrs="ruleAttrs" :game-log="gameLog"
-      :players="players" :active-user-id="activeUserId" :is-gm="isGm"
+      :players="players" :active-user-id="activeUserId" :authenticated-actor-id="authenticatedActorId" :is-gm="isGm" :readonly="viewerReadonly"
+      :round-number="activeRoundNumber"
       :room-password-mode="roomPasswordMode" :scene-backdrop-url="playBackdropUrl"
       :gm-title="gmTitle" :deep-workbench-tab="deepWorkbenchTab"
+      :currency-system="currencySystem" :currency-fallback-label="currencyFallbackLabel"
+      :latest-round="activeRoundNumber" :payment-modal-config="paymentModalConfig"
       :apply-gameplay-payload="applyGameplayPayload"
       @refresh="loadGame()"
-      @open-room-password="roomPasswordMode = 'manage'; roomPasswordOpen = true"
       @password-verified="loadGame().then(() => reconnectNow())"
       @open-fullscreen="boardOpen = false; openCombatFullscreen()"
     />

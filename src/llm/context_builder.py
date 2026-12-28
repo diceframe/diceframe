@@ -15,6 +15,7 @@ from src.adventures.scene_context import format_scene_context, format_scene_remi
 from src.engine import module_hooks
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text, normalize_language
+from src.engine.round_recovery import canonical_gm_response
 from src.engine.modules import checks, economy_state, progression_state
 from src.engine.visibility_rules import manual_roll_visible_to
 from src.knowledge.visibility import classify_audience, entry_visible_to_viewer, visibility_values
@@ -173,7 +174,7 @@ def _truncate(text: str, max_chars: int) -> str:
 _GM_COMPACT_KEYS = ("npc", "location", "scene", "item", "gold", "hp", "combat")
 
 def _is_key_round(entry: dict) -> bool:
-    gm = sanitize_narration(entry.get("gm_response", "")).lower()
+    gm = sanitize_narration(canonical_gm_response(entry)).lower()
     tags = entry.get("tags_summary", {}).get("tags", [])
     tag_str = " ".join(tags).lower()
     state_changes = entry.get("state_changes", [])
@@ -218,7 +219,7 @@ def _format_history(
             a.get("text", "") for a in entry.get("actions", [])
             if a.get("user_id") != "system"
         )
-        gm_text = sanitize_narration(entry.get("gm_response", ""))
+        gm_text = sanitize_narration(canonical_gm_response(entry))
         player_label = localized_text(language, {"en": "Players", "zh-CN": "玩家", "ja": "プレイヤー", "de": "Spieler"})
         state_changes = "; ".join(
             str(item) for item in entry.get("state_changes", []) if str(item).strip()
@@ -234,7 +235,7 @@ def _format_history(
             a.get("text", "") for a in entry.get("actions", [])
             if a.get("user_id") != "system"
         )
-        gm_text = sanitize_narration(entry.get("gm_response", ""))
+        gm_text = sanitize_narration(canonical_gm_response(entry))
         player_label = localized_text(language, {"en": "Players", "zh-CN": "玩家", "ja": "プレイヤー", "de": "Spieler"})
         state_changes = "; ".join(
             str(item) for item in entry.get("state_changes", []) if str(item).strip()
@@ -850,9 +851,9 @@ async def build_context(
     state = state_view if state_view is not None else instance.to_llm_view()
     recent_log = history_entries[-3:] if history_entries else []
     recent_gm_text = "\n".join(
-        sanitize_narration(entry.get("gm_response", ""))
+        text
         for entry in recent_log
-        if entry.get("gm_response")
+        if (text := sanitize_narration(canonical_gm_response(entry)))
     )
     active_npc_text = f"{state.get('scene', '')}\n{player_message}\n{recent_gm_text}"
     _compact_npcs_view(state, active_text=active_npc_text)
@@ -1332,7 +1333,9 @@ async def build_player_safe_context(
         parts.append(manual_rolls_text)
         sec_idx["manual_rolls"] = len(parts) - 1
 
-    own_private = []
+    from src.engine.investigation_projection import seat_context
+
+    own_private = [sanitize_narration(line) for line in seat_context(instance, actor_uid)] if visibility == "private" else []
     for item in (
         (module_hooks.read_value(instance, module_hooks.PRIVATE_LOG) or {}).get(actor_uid, []) if visibility == "private" else []
     ):

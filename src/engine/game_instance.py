@@ -331,6 +331,16 @@ class GameInstance:
             self._authority_lock.release()
 
     @asynccontextmanager
+    async def serialized_write(self) -> AsyncIterator[bool]:
+        """Serialize short, synchronous domain mutations with rewrites and turn processing."""
+        async with self.authoritative_write() as allowed:
+            if not allowed:
+                yield False
+                return
+            async with self._lock:
+                yield self.run_writable()
+
+    @asynccontextmanager
     async def historical_rewrite(self) -> AsyncIterator[bool]:
         """Own the authority gate for a complete staged historical rewrite."""
 
@@ -1305,6 +1315,7 @@ class GameInstance:
         pre_combat_extension_snapshot: dict[str, Any] | None = None,
         story: dict[str, Any] | None = None,
         adventure_completion_candidate: Any = None,
+        pre_state_npcs: dict[str, Any] | None = None,
     ) -> None:
         """判定完成，记录本轮并开启下一轮。
 
@@ -1333,6 +1344,7 @@ class GameInstance:
                 pre_combat_extension_snapshot=pre_combat_extension_snapshot,
                 story=story,
                 adventure_completion_candidate=adventure_completion_candidate,
+                pre_state_npcs=pre_state_npcs,
             )
             turn_state.start_round_locked(self)
 

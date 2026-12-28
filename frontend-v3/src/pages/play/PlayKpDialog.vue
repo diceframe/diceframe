@@ -16,7 +16,9 @@ const props = withDefaults(defineProps<{
   gameKey: string
   gmTitle?: string
   activeUserId?: string
-}>(), { gmTitle: 'GM' })
+  roundNumber?: number
+  readonly?: boolean
+}>(), { gmTitle: 'GM', readonly: false })
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
@@ -128,6 +130,14 @@ function resetForGame() {
 }
 
 watch(() => props.gameKey, resetForGame)
+watch(() => props.roundNumber, (next, prev) => {
+  if (prev !== undefined && next !== undefined && next !== prev) {
+    appealsUsed.value = 0
+    if (adoptedRound.value !== null && next > adoptedRound.value) {
+      adoptedRound.value = null
+    }
+  }
+})
 
 function onPrimaryKey(e: KeyboardEvent, submit: () => void) {
   if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter' || e.isComposing) return
@@ -137,7 +147,7 @@ function onPrimaryKey(e: KeyboardEvent, submit: () => void) {
 
 async function submitAsk() {
   const text = question.value.trim()
-  if (!text || busy.value) return
+  if (!text || busy.value || props.readonly) return
   busy.value = true
   answer.value = ''
   errorText.value = ''
@@ -157,7 +167,7 @@ async function submitAsk() {
 
 async function submitNegotiate() {
   const text = pitchInput.value.trim()
-  if (!text || negotiating.value || negotiationClosed.value) return
+  if (!text || negotiating.value || negotiationClosed.value || props.readonly) return
   negotiating.value = true
   negotiateError.value = ''
   const priorHistory = banterLog.value.map(entry => ({ role: entry.role, text: entry.text }))
@@ -190,7 +200,7 @@ async function submitNegotiate() {
 
 async function adoptLatestRuling() {
   const offer = latestOffer.value
-  if (!offer?.rulingMemo || adopting.value || adoptedRound.value !== null) return
+  if (!offer?.rulingMemo || adopting.value || adoptedRound.value !== null || props.readonly) return
   adopting.value = true
   negotiateError.value = ''
   const firstPitch = banterLog.value.find(entry => entry.role === 'player')?.text || offer.rulingMemo
@@ -237,7 +247,7 @@ function resetNegotiation() {
               v-model="question"
               :rows="4"
               maxlength="1000"
-              :disabled="busy"
+              :disabled="busy || readonly"
               :placeholder="t('kpQuestionPlaceholder')"
               class="rounded-xl p-3 text-[13px] resize-y"
               @keydown="onPrimaryKey($event, submitAsk)"
@@ -253,7 +263,7 @@ function resetNegotiation() {
           </span>
           <DfSwitch
             :model-value="shareWithParty"
-            :disabled="busy"
+            :disabled="busy || readonly"
             :label="t('kpQuestionShare')"
             class="mt-0.5"
             @update:model-value="shareWithParty = $event"
@@ -341,7 +351,7 @@ function resetNegotiation() {
             <span v-if="adoptedRound !== null" class="text-[11.5px] font-semibold text-[var(--success)]">
               {{ t('kpNegotiateAdoptedBadge', { round: adoptedRound }) }}
             </span>
-            <DfButton v-else size="xs" variant="primary" :loading="adopting" @click="adoptLatestRuling">
+            <DfButton v-else size="xs" variant="primary" :loading="adopting" :disabled="readonly" @click="adoptLatestRuling">
               {{ adopting ? t('kpNegotiateAdopting') : t('kpNegotiateAdoptBtn') }}
             </DfButton>
           </div>
@@ -359,7 +369,7 @@ function resetNegotiation() {
               v-model="pitchInput"
               :rows="3"
               maxlength="1000"
-              :disabled="negotiating"
+              :disabled="negotiating || readonly"
               :placeholder="t('kpNegotiatePlaceholder')"
               :aria-describedby="hintId"
               class="rounded-xl p-3 text-[13px] resize-y"
@@ -375,7 +385,7 @@ function resetNegotiation() {
     <template #footer>
       <DfButton variant="ghost" :disabled="busy || negotiating || adopting" @click="emit('update:open', false)">{{ t('close') }}</DfButton>
       <template v-if="mode === 'ask'">
-        <DfButton variant="primary" :loading="busy" :disabled="!question.trim()" @click="submitAsk">
+        <DfButton variant="primary" :loading="busy" :disabled="readonly || !question.trim()" @click="submitAsk">
           {{ busy ? t('kpQuestionAsking', { gm: hostTitle }) : t('kpQuestionSubmit') }}
         </DfButton>
       </template>
@@ -383,7 +393,7 @@ function resetNegotiation() {
         <DfButton
           v-if="banterLog.length > 0"
           variant="outline"
-          :disabled="negotiating || adopting || appealsUsed >= maxAppeals"
+          :disabled="readonly || negotiating || adopting || appealsUsed >= maxAppeals"
           @click="resetNegotiation"
         >
           {{ t('kpNegotiateReset') }}
@@ -392,7 +402,7 @@ function resetNegotiation() {
           v-if="!negotiationClosed"
           variant="primary"
           :loading="negotiating"
-          :disabled="!pitchInput.trim()"
+          :disabled="readonly || !pitchInput.trim()"
           @click="submitNegotiate"
         >
           {{ negotiating ? t('kpNegotiateSending', { gm: hostTitle }) : t('kpNegotiateSend') }}

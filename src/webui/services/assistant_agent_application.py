@@ -251,7 +251,66 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                       save, mutation=True, uses_draft=True),
         ])
     if deps.creator_projects is not None:
-        project_guard = lambda _args, owner: _digest(deps.creator_projects.list(owner))
+        def _project_snapshot_for_guard(project_id: str, owner: str) -> dict[str, Any]:
+            try:
+                loaded = deps.creator_projects.read(owner, project_id)
+            except KeyError as exc:
+                raise ValueError("Creator project does not exist") from exc
+            proj = loaded.get("project") if isinstance(loaded, dict) else None
+            if not isinstance(proj, dict):
+                raise ValueError("Creator project does not exist")
+            return proj
+
+        def target_project_guard(args, owner):
+            project_id = str(args.get("project_id") or "").strip()
+            if not project_id:
+                return _digest(deps.creator_projects.list(owner))
+            proj = _project_snapshot_for_guard(project_id, owner)
+            files = proj.get("files") if isinstance(proj.get("files"), dict) else {}
+            touched_paths = sorted({
+                *[str(p).replace("\\", "/").strip("/") for p in (args.get("files") or {})],
+                *[str(p).replace("\\", "/").strip("/") for p in (args.get("remove") or [])],
+                *([str(args["path"]).replace("\\", "/").strip("/")] if args.get("path") else []),
+            })
+            touched_digests = {
+                path: (_digest(files[path]) if path in files else None)
+                for path in touched_paths
+            }
+            return _digest({
+                "owner": owner,
+                "project_id": project_id,
+                "name": proj.get("name"),
+                "revision": proj.get("revision"),
+                "digest": proj.get("digest"),
+                "touched": touched_digests,
+            })
+
+        def _build_creator_diff_preview(
+            owner: str,
+            project_id: str,
+            revision: int,
+            *,
+            file_changes: list[dict[str, Any]],
+            target_label: str,
+        ) -> dict[str, Any]:
+            proj = _project_snapshot_for_guard(project_id, owner)
+            project_name = str(proj.get("name") or project_id)
+            parts: list[str] = []
+            for item in file_changes[:5]:
+                action = item["action"]
+                path = item["path"]
+                delta = item.get("delta_chars", 0)
+                sign = f"+{delta}" if delta >= 0 else str(delta)
+                parts.append(f"{action} {path} ({sign} chars)")
+            diff_summary = "; ".join(parts) if parts else f"update {project_name}"
+            return safe_data({
+                "project_id": project_id,
+                "project_name": project_name,
+                "target_name": target_label,
+                "revision": revision,
+                "files": file_changes[:16],
+                "diff_summary": diff_summary[:400],
+            })
 
         async def creator_project_list(args, owner):
             return deps.creator_projects.list(owner)
@@ -293,23 +352,28 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             errors: list[str] = []
             warnings: list[str] = []
             valid_ok = True
+            revision = (result.get("project") or {}).get("revision")
             try:
                 if is_manuscript and hasattr(projects, "compile"):
                     comp = projects.compile(owner, project_id)
                     if isinstance(comp, dict):
+                        if comp.get("revision") != revision:
+                            return result
                         if comp.get("ok") is False:
                             valid_ok = False
                         errors.extend(str(e) for e in (comp.get("errors") or [])[:4])
                         warnings.extend(str(w) for w in (comp.get("warnings") or [])[:4])
-                if hasattr(projects, "validate"):
-                    val = projects.validate(owner, project_id)
-                    if isinstance(val, dict):
-                        if val.get("ok") is False:
-                            valid_ok = False
-                        for err in (val.get("errors") or [])[:4]:
-                            s = str(err)
-                            if s not in errors:
-                                errors.append(s)
+                if not hasattr(projects, "validate"):
+                    return result
+                val = projects.validate(owner, project_id)
+                if not isinstance(val, dict) or val.get("revision") != revision:
+                    return result
+                if val.get("ok") is not True:
+                    valid_ok = False
+                for err in (val.get("errors") or [])[:4]:
+                    s = str(err)
+                    if s not in errors:
+                        errors.append(s)
             except Exception:
                 return result
             return {
@@ -352,20 +416,65 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 raise ValueError("Creator 工程或稿件不存在") from exc
             return attach_auto_validation(owner, args["project_id"], res, is_manuscript=True)
 
-        async def creator_project_patch_file(args, owner):
+        def apply_project_patch(args, owner, *, check_only=False):
             projects = deps.creator_projects
             if projects is None:
                 raise ValueError("Creator project store not ready")
             path = str(args["path"]).replace("\\", "/").strip("/")
             if path.startswith("manuscript/"):
                 raise ValueError("Use creator_manuscript_patch for manuscript/ files")
+            if check_only and all(
+                str(r.get("old_text") or "") == str(r.get("new_text") or "")
+                for r in (args.get("replacements") or [])
+            ):
+                raise ValueError("No changes detected: patch replacements are identical to existing text")
             try:
                 res = projects.patch_file_by_search(
                     owner, args["project_id"], expected_revision=args["expected_revision"],
-                    path=path, file_hash=args["file_hash"], replacements=args["replacements"],
+                    path=path, file_hash=args["file_hash"], replacements=args["replacements"], check_only=check_only,
                     allow_path=safe_source_path, allow_text=safe_source)
             except KeyError as exc:
                 raise ValueError("Creator project or file does not exist") from exc
+            return res
+
+        def preview_manuscript_create(args, owner):
+            project_id = str(args["project_id"])
+            proj = _project_snapshot_for_guard(project_id, owner)
+            path = str(args["path"]).replace("\\", "/").strip("/")
+            content = str(args.get("content") or "")
+            return _build_creator_diff_preview(
+                owner, project_id, int(proj.get("revision", args.get("expected_revision", 0))),
+                file_changes=[{"path": path, "action": "create", "chars_before": 0, "chars_after": len(content), "delta_chars": len(content)}],
+                target_label=path,
+            )
+
+        def preview_manuscript_patch(args, owner):
+            project_id = str(args["project_id"])
+            proj = _project_snapshot_for_guard(project_id, owner)
+            path = str(args["path"]).replace("\\", "/").strip("/")
+            before_text = str((proj.get("files") or {}).get(path, ""))
+            delta = sum(len(str(e.get("replacement") or "")) - max(0, int(e.get("end", 0)) - int(e.get("start", 0))) for e in (args.get("edits") or []))
+            return _build_creator_diff_preview(
+                owner, project_id, int(proj.get("revision", args.get("expected_revision", 0))),
+                file_changes=[{"path": path, "action": "patch", "chars_before": len(before_text), "chars_after": max(0, len(before_text) + delta), "delta_chars": delta}],
+                target_label=path,
+            )
+
+        def preview_patch(args, owner):
+            checked = apply_project_patch(args, owner, check_only=True)
+            project_id = str(args["project_id"])
+            proj = _project_snapshot_for_guard(project_id, owner)
+            path = checked["path"]
+            before_text = str((proj.get("files") or {}).get(path, ""))
+            delta = sum(len(str(r.get("new_text") or "")) - len(str(r.get("old_text") or "")) for r in (args.get("replacements") or []))
+            return _build_creator_diff_preview(
+                owner, project_id, checked["revision"],
+                file_changes=[{"path": path, "action": "patch", "chars_before": len(before_text), "chars_after": max(0, len(before_text) + delta), "delta_chars": delta}],
+                target_label=path,
+            )
+
+        async def creator_project_patch_file(args, owner):
+            res = apply_project_patch(args, owner)
             return attach_auto_validation(owner, args["project_id"], res, is_manuscript=False)
 
         async def creator_manuscript_plan(args, owner):
@@ -463,21 +572,85 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 },
             }
 
-        async def creator_project_update(args, owner):
+        def apply_project_update(args, owner, *, check_only=False):
+            if any(not isinstance(content, str) for content in (args.get("files") or {}).values()):
+                raise ValueError("files must map paths to UTF-8 text. Serialize JSON file contents as strings.")
             manuscript = sorted(
                 path for path in (args.get("files") or {})
                 if str(path).replace("\\", "/").strip("/").startswith("manuscript/"))
             if manuscript:
                 raise ValueError("稿件必须用 creator_manuscript_patch 或 creator_manuscript_create 修改："
                                  + ", ".join(manuscript[:3]))
-            res = deps.creator_projects.update(
-                owner,
-                args["project_id"],
-                expected_revision=args["expected_revision"],
-                files=args.get("files"),
-                remove=args.get("remove"),
-                name=args.get("name"),
+            if check_only:
+                proj = _project_snapshot_for_guard(str(args["project_id"]), owner)
+                existing_files = proj.get("files") if isinstance(proj.get("files"), dict) else {}
+                new_files = args.get("files") or {}
+                remove_list = [str(p).replace("\\", "/").strip("/") for p in (args.get("remove") or [])]
+                has_name_change = bool(str(args.get("name") or "").strip()) and str(args.get("name")).strip() != str(proj.get("name") or "").strip()
+                has_remove = any(p in existing_files for p in remove_list)
+                has_file_change = any(
+                    existing_files.get(str(p).replace("\\", "/").strip("/")) != content
+                    for p, content in new_files.items()
+                )
+                if not has_name_change and not has_remove and not has_file_change:
+                    raise ValueError("No changes detected: submitted files are identical to the current project revision")
+
+            try:
+                return deps.creator_projects.update(
+                    owner, args["project_id"], expected_revision=args["expected_revision"],
+                    files=args.get("files"), remove=args.get("remove"), name=args.get("name"),
+                    check_only=check_only,
+                )
+            except KeyError as exc:
+                raise ValueError("Creator project does not exist") from exc
+
+        def preview_update(args, owner):
+            checked = apply_project_update(args, owner, check_only=True)
+            project_id = str(checked["project_id"])
+            proj = _project_snapshot_for_guard(project_id, owner)
+            existing_files = proj.get("files") if isinstance(proj.get("files"), dict) else {}
+            file_changes: list[dict[str, Any]] = []
+            for raw_path, new_text in (args.get("files") or {}).items():
+                path = str(raw_path).replace("\\", "/").strip("/")
+                before_exists = path in existing_files
+                before_len = len(str(existing_files.get(path, ""))) if before_exists else 0
+                after_len = len(str(new_text))
+                file_changes.append({
+                    "path": path,
+                    "action": "update" if before_exists else "create",
+                    "chars_before": before_len,
+                    "chars_after": after_len,
+                    "delta_chars": after_len - before_len,
+                })
+            for raw_path in (args.get("remove") or []):
+                path = str(raw_path).replace("\\", "/").strip("/")
+                before_len = len(str(existing_files.get(path, "")))
+                file_changes.append({
+                    "path": path,
+                    "action": "remove",
+                    "chars_before": before_len,
+                    "chars_after": 0,
+                    "delta_chars": -before_len,
+                })
+            paths = [item["path"] for item in file_changes]
+            target = ", ".join(paths[:5]) or str(args.get("name") or checked["project_id"])
+            return _build_creator_diff_preview(
+                owner, project_id, checked["revision"],
+                file_changes=file_changes,
+                target_label=target,
             )
+
+        def preview_delete(args, owner):
+            project_id = str(args["project_id"])
+            proj = _project_snapshot_for_guard(project_id, owner)
+            return _build_creator_diff_preview(
+                owner, project_id, int(proj.get("revision", 0)),
+                file_changes=[],
+                target_label=str(proj.get("name") or project_id),
+            )
+
+        async def creator_project_update(args, owner):
+            res = apply_project_update(args, owner)
             return attach_auto_validation(owner, args["project_id"], res, is_manuscript=False)
 
         async def creator_project_delete(args, owner):
@@ -550,6 +723,8 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 creator_manuscript_patch,
                 domain="creator",
                 mutation=True,
+                guard=target_project_guard,
+                preview=preview_manuscript_patch,
                 instructions="Offsets are Unicode code points into the file you just read; file_hash must be "
                              "the one that read returned. Edits must be sorted-free but never overlap. "
                              "Prefer this over replacing the whole file.",
@@ -564,6 +739,8 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 creator_manuscript_create,
                 domain="creator",
                 mutation=True,
+                guard=target_project_guard,
+                preview=preview_manuscript_create,
                 instructions="Only manuscript/*.md. Existing files must be changed with creator_manuscript_patch.",
             ),
             AgentTool(
@@ -638,7 +815,8 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 }, ("project_id", "path", "expected_revision", "file_hash", "replacements")),
                 creator_project_patch_file,
                 mutation=True,
-                guard=project_guard,
+                guard=target_project_guard,
+                preview=preview_patch,
                 domain="creator",
                 instructions="Prefer this over creator_project_update when editing existing JSON/YAML/Markdown assets (NPCs, lorebooks, worlds, rules, manifests). Each old_text must match uniquely.",
             ),
@@ -654,7 +832,9 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 }, ("project_id", "expected_revision")),
                 creator_project_update,
                 mutation=True,
-                guard=project_guard,
+                guard=target_project_guard,
+                preview=preview_update,
+                instructions="files maps each path to its full UTF-8 text. Serialize JSON files to strings.",
                 domain="creator",
             ),
             AgentTool(
@@ -664,6 +844,8 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 creator_project_delete,
                 mutation=True,
                 effect="destructive",
+                guard=target_project_guard,
+                preview=preview_delete,
                 domain="creator",
             ),
         ])
@@ -705,7 +887,7 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 }, ("project_id", "expected_revision", "command")),
                 creator_project_worker_run,
                 mutation=True,
-                guard=project_guard,
+                guard=target_project_guard,
                 domain="creator",
             ))
         if deps.build_creator_project is not None:
@@ -718,7 +900,7 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 }, ("project_id", "expected_revision")),
                 creator_project_build,
                 mutation=True,
-                guard=project_guard,
+                guard=target_project_guard,
                 domain="creator",
             ))
             tools.append(AgentTool(
@@ -730,7 +912,7 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 }, ("project_id", "expected_revision")),
                 creator_project_submission,
                 mutation=True,
-                guard=project_guard,
+                guard=target_project_guard,
                 domain="creator",
             ))
     return tuple(tools)

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "sword_of_wounding"
+  },
+  "fields": {
+    "name": "创伤之剑",
+    "description": "创伤之剑：魔法武器；以它发动攻击命中生物时，目标额外受到 2d6 点黯蚀伤害，且必须通过 DC 15 体质豁免，否则在 1 小时内无法恢复生命值；目标可在其每个回合结束时重复该豁免，成功则结束此效果；需同调。"
+  }
+}

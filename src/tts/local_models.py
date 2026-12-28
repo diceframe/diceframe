@@ -292,7 +292,10 @@ class LocalKokoroModelManager:
         self.proxy_url = str(proxy_url or "").strip() or None
         # The runtime lives in its own directory under the data directory; the
         # model directory only owns the downloaded weights.
-        self.runtime = runtime or LocalTtsRuntimeOwner(runtime_root(self.models_dir))
+        self.runtime = runtime or LocalTtsRuntimeOwner(
+            runtime_root(self.models_dir),
+            proxy_url=self.proxy_url,
+        )
         self._installing = False
         self._phase = ""
         self._progress = 0.0

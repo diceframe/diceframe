@@ -147,6 +147,17 @@ async function sendPrivate() {
   }
 }
 
+function privateMessageHeader(m: PrivateMessage): { sender: string; recipient: string } {
+  const source = String(m.source || '').trim().toLowerCase()
+  const targetName = String(m.recipient || m.character_name || m.user_id || '').trim()
+  if (source === 'gm') {
+    return { sender: props.gmTitle, recipient: targetName }
+  }
+  const sender = String(m.speaker || (source === 'system' ? props.gmTitle : m.character_name || props.gmTitle)).trim()
+  const recipient = sender !== targetName ? targetName : ''
+  return { sender, recipient }
+}
+
 watch(() => [props.gameKey, props.refreshVersion], () => { void loadTalk() }, { immediate: true })
 watch(() => props.players, (list) => {
   if (!privateRecipient.value && list.length) privateRecipient.value = list[0]!.user_id
@@ -226,7 +237,7 @@ watch(() => props.players, (list) => {
           </button>
         </div>
         <div class="flex gap-1.5">
-          <DfInput v-model="talkDraft" :placeholder="t('sendTalkPlaceholder')" @keydown.enter.prevent="sendTalk" />
+          <DfInput v-model="talkDraft" class="text-[16px] sm:text-xs" :placeholder="t('sendTalkPlaceholder')" @keydown.enter.prevent="sendTalk" />
           <DfButton size="sm" variant="primary" :loading="busy" :disabled="!talkDraft.trim()" :title="t('send')" :aria-label="t('send')" @click="sendTalk">
             <Send class="h-3.5 w-3.5" />
           </DfButton>
@@ -239,7 +250,7 @@ watch(() => props.players, (list) => {
         <span class="text-[11px] text-[var(--text-muted)]">{{ t('party') }}</span>
         <select
           v-model="privateRecipient"
-          class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[11px] text-[var(--text-primary)] outline-none"
+          class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[16px] sm:text-[11px] text-[var(--text-primary)] outline-none"
         >
           <option v-for="p in players" :key="p.user_id" :value="p.user_id">{{ p.character_name }}</option>
         </select>
@@ -247,12 +258,14 @@ watch(() => props.players, (list) => {
       <div class="max-h-36 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 space-y-1.5">
         <p v-if="!privateMessages.length" class="text-[11px] text-[var(--text-muted)]">{{ t('none') }}</p>
         <div v-for="(m, i) in privateMessages.slice(-15)" :key="m.id || i" class="text-[11.5px] leading-snug">
-          <strong class="text-[var(--info)]">{{ m.character_name || m.speaker || gmTitle }}: </strong>
+          <strong class="text-[var(--info)]">
+            {{ privateMessageHeader(m).sender }}<template v-if="privateMessageHeader(m).recipient"> → {{ privateMessageHeader(m).recipient }}</template>:
+          </strong>
           <span class="text-[var(--text-primary)]">{{ m.text }}</span>
         </div>
       </div>
       <div v-if="isGm && !readonly" class="flex gap-1.5">
-        <DfInput v-model="privateDraft" :placeholder="t('privateNotesTitle')" @keydown.enter.prevent="sendPrivate" />
+        <DfInput v-model="privateDraft" class="text-[16px] sm:text-xs" :placeholder="t('privateNotesTitle')" @keydown.enter.prevent="sendPrivate" />
         <DfButton size="sm" variant="outline" :loading="busy" :disabled="!privateDraft.trim()" :title="t('send')" :aria-label="t('send')" @click="sendPrivate">
           <Send class="h-3.5 w-3.5" />
         </DfButton>

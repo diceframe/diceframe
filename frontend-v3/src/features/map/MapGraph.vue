@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { LocateFixed } from 'lucide-vue-next'
+import { Layers, LocateFixed, Minus, Plus } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
 import type { MapBand, MapData, MapEdgeStyle, MapLocation, MapRouteGroup } from './types'
 import { forceLayout, type MapNode } from './mapLayout'
 import {
@@ -130,6 +131,7 @@ const bandDividers = computed<number[]>(() =>
 )
 
 const showLegend = computed(() => isWorkspace.value && isStation.value && routeGroups.value.length > 0)
+const legendOpenMobile = ref(false)
 const legendSummary = computed(() => (
   bands.value.length
     ? t('mapLegendPlacesAndBands', { count: stations.value.length, bands: bands.value.length })
@@ -157,6 +159,7 @@ const {
   centerY,
   resetToDefault,
   resetView,
+  zoomBy,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -219,7 +222,7 @@ function onNodeClick(id: string, name: string) {
     <div
       v-if="nodes.length"
       class="map-viewport relative rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/90 overflow-hidden select-none"
-      :class="variant === 'compact' ? 'h-[240px]' : variant === 'preview' ? 'h-[210px]' : 'h-[480px]'"
+      :class="variant === 'compact' ? 'h-[240px]' : variant === 'preview' ? 'h-[210px]' : 'h-[52dvh] min-h-[280px] sm:h-[480px]'"
     >
       <img v-if="backgroundUrl" :src="backgroundUrl" alt="" class="map-bg-img">
       <span v-if="backgroundUrl" class="map-bg-shade" aria-hidden="true" />
@@ -323,7 +326,51 @@ function onNodeClick(id: string, name: string) {
         </template>
       </svg>
 
-      <div v-if="showLegend" class="map-legend" aria-hidden="true">
+      <div v-if="!(isPreview && isStation)" class="absolute left-2.5 bottom-2.5 z-10 flex flex-col gap-1">
+        <DfButton
+          size="icon"
+          variant="outline"
+          class="!bg-[var(--bg-surface-1)]/90 backdrop-blur"
+          :title="t('mobileZoomIn')"
+          :aria-label="t('mobileZoomIn')"
+          data-testid="map-zoom-in"
+          @click="zoomBy(1.25)"
+        >
+          <Plus class="h-4 w-4" />
+        </DfButton>
+        <DfButton
+          size="icon"
+          variant="outline"
+          class="!bg-[var(--bg-surface-1)]/90 backdrop-blur"
+          :title="t('mobileZoomOut')"
+          :aria-label="t('mobileZoomOut')"
+          data-testid="map-zoom-out"
+          @click="zoomBy(0.8)"
+        >
+          <Minus class="h-4 w-4" />
+        </DfButton>
+      </div>
+
+      <div v-if="showLegend" class="sm:hidden absolute right-2.5 bottom-2.5 z-10">
+        <DfButton
+          size="xs"
+          variant="outline"
+          class="!bg-[var(--bg-surface-1)]/90 backdrop-blur"
+          :aria-expanded="legendOpenMobile"
+          data-testid="map-legend-toggle"
+          @click="legendOpenMobile = !legendOpenMobile"
+        >
+          <Layers class="h-3.5 w-3.5" />
+          <span>{{ t('mobileToggleLegend') }}</span>
+        </DfButton>
+      </div>
+
+      <div
+        v-if="showLegend"
+        class="map-legend"
+        :class="legendOpenMobile ? 'block bottom-12 sm:bottom-3' : 'hidden sm:block'"
+        aria-hidden="true"
+      >
         <div class="font-semibold text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1">{{ t('mapLegendTitle') }}</div>
         <div v-for="group in routeGroups" :key="group.id" class="flex items-center gap-1.5 text-[10.5px] text-[var(--text-secondary)]">
           <span :class="['map-legend-line', `tone-${group.tone}`]" />
@@ -382,6 +429,7 @@ function onNodeClick(id: string, name: string) {
 .map-node.current .map-node-dot { fill: var(--accent-strong); stroke: var(--accent-strong); }
 .map-node-label { fill: var(--text-primary); font-size: 3.1px; font-weight: 600; paint-order: stroke; stroke: var(--bg-canvas); stroke-width: 0.6px; }
 .map-legend { position: absolute; right: 0.75rem; bottom: 0.75rem; z-index: 2; border-radius: 0.75rem; border: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--bg-surface-1) 90%, transparent); backdrop-filter: blur(8px); padding: 0.5rem 0.65rem; min-width: 120px; }
+@media (max-width: 639px) { .map-legend { bottom: 3.25rem; } }
 .map-legend-line { display: inline-block; width: 14px; height: 2.5px; border-radius: 2px; background: var(--accent-strong); }
 .map-legend-line.tone-secondary { background: #7dd3fc; }
 .map-legend-line.tone-teal { background: #2dd4bf; }

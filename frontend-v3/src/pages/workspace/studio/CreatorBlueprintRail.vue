@@ -58,7 +58,7 @@ function isItemActive(item: BlueprintNavItem, activeView: StudioViewKind, select
 <template>
   <section
     data-guide-target="studio-blueprint"
-    class="lg:w-[244px] shrink-0 flex flex-col min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden"
+    class="lg:w-[244px] shrink-0 flex-col min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden"
     data-testid="creator-blueprint-rail"
   >
     <div class="shrink-0 px-3 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 bg-[var(--bg-surface-2)]/40">
@@ -71,7 +71,7 @@ function isItemActive(item: BlueprintNavItem, activeView: StudioViewKind, select
       </DfButton>
     </div>
 
-    <div class="flex-1 min-h-0 overflow-y-auto p-2 space-y-3 max-h-72 lg:max-h-none">
+    <div class="flex-1 min-h-0 overflow-y-auto p-2 space-y-3 max-h-[68dvh] lg:max-h-none">
       <div v-for="group in groups" :key="group.id" class="space-y-1">
         <div class="px-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
           <component :is="groupIcon(group.id)" class="h-3 w-3 shrink-0" />
@@ -113,8 +113,9 @@ function isItemActive(item: BlueprintNavItem, activeView: StudioViewKind, select
             <button
               v-if="item.path && item.path !== 'plugin.json' && item.view !== 'assets' && item.view !== 'toolkit'"
               type="button"
-              class="h-6 w-6 rounded grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer shrink-0"
+              class="h-8 w-8 lg:h-6 lg:w-6 rounded grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 cursor-pointer shrink-0"
               :title="t('delete')"
+              :aria-label="t('delete')"
               @click.stop="emit('delete-file', item.path)"
             >
               <Trash2 class="h-3 w-3" />

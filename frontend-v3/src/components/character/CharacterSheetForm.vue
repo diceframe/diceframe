@@ -23,6 +23,9 @@ export interface CharacterSkillDraft {
   name: string
   value: string | number
   effect?: string
+  id?: string
+  improvable?: boolean
+  [key: string]: unknown
 }
 
 export interface CharacterFormDraft {
@@ -46,6 +49,7 @@ const props = defineProps<{
   seed?: string
   ruleAttributes?: RuleAttrSpec[]
   attributeBudget?: number
+  readonlyMechanics?: boolean
 }>()
 
 const { locale, t } = useAppLocale()
@@ -101,13 +105,13 @@ function removeSkill(idx: number) {
 
 <template>
   <div class="space-y-4">
-    <!-- Authoritative Boundary Notice (Play Mode Only) -->
+    <!-- Authoritative / Player Profile-Only Boundary Notice -->
     <div
-      v-if="isAuthoritativePlay"
+      v-if="isAuthoritativePlay || readonlyMechanics"
       class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/40 px-3.5 py-2.5 flex items-start gap-2 text-xs text-[var(--text-secondary)]"
     >
       <Info class="h-4 w-4 text-[var(--accent-strong)] shrink-0 mt-0.5" />
-      <span>{{ t('authoritativeProfileOnlyHint') }}</span>
+      <span>{{ isAuthoritativePlay ? t('authoritativeProfileOnlyHint') : t('playFreeProfileOnlyHint') }}</span>
     </div>
 
     <!-- Portrait + Core Identity -->
@@ -140,11 +144,11 @@ function removeSkill(idx: number) {
         <template v-if="!isAuthoritativePlay">
           <div v-if="showLevelAndMaxHp" class="space-y-1">
             <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('levelLabel') }}</label>
-            <DfInput v-model.number="draft.level" type="number" />
+            <DfInput v-model.number="draft.level" type="number" :disabled="readonlyMechanics" />
           </div>
           <div v-else class="space-y-1">
             <label class="text-xs font-semibold text-[var(--text-secondary)]">HP</label>
-            <DfInput v-model="draft.hp" type="number" :placeholder="t('leaveBlankAuto')" />
+            <DfInput v-model="draft.hp" type="number" :disabled="readonlyMechanics" :placeholder="t('leaveBlankAuto')" />
           </div>
           <div class="space-y-1">
             <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('originIdentity') }}</label>
@@ -152,16 +156,16 @@ function removeSkill(idx: number) {
           </div>
           <div class="space-y-1">
             <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('classRole') }}</label>
-            <DfInput v-model="draft.class" />
+            <DfInput v-model="draft.class" :disabled="readonlyMechanics" />
           </div>
           <template v-if="showLevelAndMaxHp">
             <div class="space-y-1">
               <label class="text-xs font-semibold text-[var(--text-secondary)]">HP</label>
-              <DfInput v-model.number="draft.hp" type="number" />
+              <DfInput v-model.number="draft.hp" type="number" :disabled="readonlyMechanics" />
             </div>
             <div class="space-y-1">
               <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('maxHpLabel') }}</label>
-              <DfInput v-model.number="draft.max_hp" type="number" />
+              <DfInput v-model.number="draft.max_hp" type="number" :disabled="readonlyMechanics" />
             </div>
           </template>
         </template>
@@ -177,7 +181,7 @@ function removeSkill(idx: number) {
             <span class="font-mono text-[11px]" :class="attrOverLimit ? 'text-[var(--warning)] font-semibold' : 'text-[var(--text-muted)]'">
               {{ t('attrSum') }} {{ attrSum }}<template v-if="attributeBudget"> / {{ attributeBudget }}</template>
             </span>
-            <DfButton size="xs" variant="outline" @click="fillSuggestedAttributes">
+            <DfButton v-if="!readonlyMechanics" size="xs" variant="outline" @click="fillSuggestedAttributes">
               <Sparkles class="h-3 w-3" /><span>{{ t('fillSuggestedValues') }}</span>
             </DfButton>
           </div>
@@ -195,10 +199,12 @@ function removeSkill(idx: number) {
               type="range"
               :min="attr.min ?? 1"
               :max="attr.max ?? 20"
-              class="min-w-0 w-full accent-[var(--accent)]"
+              :disabled="readonlyMechanics"
+              class="min-w-0 w-full accent-[var(--accent)] disabled:opacity-50"
             />
             <DfInput
               type="number"
+              :disabled="readonlyMechanics"
               class="h-7 min-w-0 rounded-lg px-1.5 text-center font-mono text-xs"
               :aria-label="localizeAttrKey(attr.key, t, [attr as unknown as Record<string, unknown>], locale)"
               :model-value="draft.attributes[attr.key]"
@@ -212,16 +218,17 @@ function removeSkill(idx: number) {
       <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3.5 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <strong class="text-xs font-semibold text-[var(--text-primary)]">{{ t('skills') }}</strong>
-          <DfButton size="xs" variant="outline" @click="addSkill">
+          <DfButton v-if="!readonlyMechanics" size="xs" variant="outline" @click="addSkill">
             <Plus class="h-3 w-3" /><span>{{ t('addSkill') }}</span>
           </DfButton>
         </div>
         <div v-if="draft.skills.length" class="space-y-2">
           <div v-for="(sk, idx) in draft.skills" :key="stableRowKey(sk, 'skill')" class="space-y-1.5">
             <div class="flex items-center gap-1.5">
-              <DfInput v-model="sk.name" :placeholder="t('skillName')" class="flex-1" />
+              <DfInput v-model="sk.name" :disabled="readonlyMechanics" :placeholder="t('skillName')" class="flex-1" />
               <DfInput
                 type="number"
+                :disabled="readonlyMechanics"
                 class="h-9 w-20 px-2 font-mono text-xs"
                 :aria-label="t('numericValue')"
                 :placeholder="t('numericValue')"
@@ -238,6 +245,7 @@ function removeSkill(idx: number) {
                 <ChevronDown v-else class="h-3.5 w-3.5" />
               </button>
               <button
+                v-if="!readonlyMechanics"
                 type="button"
                 class="h-9 w-8 rounded-xl grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
                 :aria-label="t('deleteSkill')"
@@ -249,6 +257,7 @@ function removeSkill(idx: number) {
             <DfTextarea
               v-if="openSkillEffects[stableRowKey(sk, 'skill')]"
               :model-value="sk.effect || ''"
+              :disabled="readonlyMechanics"
               :rows="2"
               maxlength="500"
               :placeholder="t('skillEffectPlaceholder')"

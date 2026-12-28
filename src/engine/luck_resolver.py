@@ -23,6 +23,95 @@ from src.localization.messages import t
 logger = logging.getLogger("trpg")
 
 
+def _resolve_luck_decision_unlocked(
+    instance: GameInstance,
+    check_id: str,
+    actor_uid: str,
+    spend: bool,
+    *,
+    rule=None,
+    allow_gm: bool = False,
+) -> dict:
+    """Locked-caller core for Luck resolution; callers MUST hold ``instance._lock``."""
+    target = next(
+        (check for check in checks.last_checks(instance) if str(check.get("check_id") or "") == check_id),
+        None,
+    )
+    if not target:
+        return {"ok": False, "code": "CHECK_NOT_FOUND", "error": t("engine.luck_resolver.check_missing_or_expired")}
+    owner_uid = str(target.get("actor_uid") or "")
+    if actor_uid != owner_uid and not (allow_gm and actor_uid == instance.gm_uid):
+        return {"ok": False, "code": "LUCK_FORBIDDEN", "error": t("engine.luck_resolver.own_choice_only")}
+
+    desired = "spent" if spend else "declined"
+    current_decision = str(target.get("luck_decision") or "")
+    if current_decision and current_decision != "pending":
+        if current_decision == desired:
+            return {
+                "ok": True,
+                "already_resolved": True,
+                "check_result": dict(target),
+            }
+        return {"ok": False, "code": "LUCK_ALREADY_RESOLVED", "error": t("engine.luck_resolver.choice_already_handled")}
+    if instance.state != GameState.ACTIVE_JUDGMENT or not checks.round_checks_prepared(instance):
+        return {"ok": False, "code": "LUCK_NOT_PENDING", "error": t("engine.luck_resolver.no_pending_choice")}
+    if current_decision != "pending":
+        return {"ok": False, "code": "LUCK_NOT_AVAILABLE", "error": t("engine.luck_resolver.luck_not_allowed")}
+    progression.require_writable(instance)
+    session_stats.require_writable(instance)
+    checks.require_writable(instance)
+    module_hooks.run(module_hooks.SEAT_PREFLIGHT, instance)
+    check_decisions.validate_all(instance)
+
+    if spend:
+        if str(target.get("dice") or "").lower() != "d100" or check_verdict.code_of(target) != check_verdict.FAILURE:
+            return {"ok": False, "code": "LUCK_NOT_AVAILABLE", "error": t("engine.luck_resolver.luck_not_allowed")}
+        roll_value = int(target.get("roll", 0) or 0)
+        # 规则要求困难/极难成功时，幸运要补到所需档位的上限，而不是技能值。
+        threshold = int(target.get("required_threshold") or target.get("threshold", 0) or 0)
+        cost = roll_value - threshold
+        if cost <= 0:
+            return {"ok": False, "code": "LUCK_NOT_AVAILABLE", "error": t("engine.luck_resolver.luck_not_needed")}
+        character_sheet = instance.get_character_sheet(owner_uid)
+        resource = get_resource(character_sheet, "luck")
+        current_luck = int((resource or {}).get("current", character_sheet.get("luck", 0)) or 0)
+        if current_luck < cost:
+            return {
+                "ok": False,
+                "code": "LUCK_INSUFFICIENT",
+                "error": t("engine.luck_resolver.insufficient_luck", cost=cost, current_luck=current_luck),
+            }
+        remaining = apply_resource_delta(character_sheet, "luck", -cost, rule)
+        target["original_verdict"] = target.get("verdict")
+        target["original_verdict_code"] = check_verdict.code_of(target)
+        # 花幸运把差一点的失败补到本次检定所需档位（d20 直接算普通成功）。
+        upgraded = (
+            check_verdict.required_level_code(target.get("difficulty"))
+            if target.get("difficulty") else check_verdict.SUCCESS
+        )
+        target["verdict_code"] = upgraded
+        target["verdict"] = check_verdict.render(upgraded, instance.language)
+        target["is_critical"] = False
+        target["is_fumble"] = False
+        target["luck_spent"] = cost
+        target["luck_remaining"] = remaining
+        if actor_uid == owner_uid and owner_uid in instance.players:
+            # The seat spent its own luck: it is in play (see seat_activity).
+            module_hooks.run(module_hooks.SEAT_ACTED, instance, owner_uid, module_hooks.SEAT_SOURCE_LUCK)
+
+    if spend:
+        # 花了幸运就不能再孤注一掷；拒绝花幸运时仍可以选择孤注一掷。
+        check_decisions.close(target)
+    target["luck_decision"] = desired
+    target["luck_spend_available"] = False
+    target["luck_resolved_at"] = datetime.now(timezone.utc).isoformat()
+    _cancel_luck_timer(instance, str(target.get("check_id") or ""))
+    if checks.last_check(instance) and str(checks.last_check(instance).get("check_id") or "") == check_id:
+        instance.sync_last_check(target)
+    session_stats.touch(instance)
+    return {"ok": True, "check_result": dict(target)}
+
+
 async def resolve_luck_decision(
     instance: GameInstance,
     check_id: str,
@@ -34,83 +123,9 @@ async def resolve_luck_decision(
 ) -> dict:
     """原子处理一次幸运选择，重复请求不会重复扣除资源。"""
     async with instance._lock:
-        target = next(
-            (check for check in checks.last_checks(instance) if str(check.get("check_id") or "") == check_id),
-            None,
+        return _resolve_luck_decision_unlocked(
+            instance, check_id, actor_uid, spend, rule=rule, allow_gm=allow_gm,
         )
-        if not target:
-            return {"ok": False, "code": "CHECK_NOT_FOUND", "error": t("engine.luck_resolver.check_missing_or_expired")}
-        owner_uid = str(target.get("actor_uid") or "")
-        if actor_uid != owner_uid and not (allow_gm and actor_uid == instance.gm_uid):
-            return {"ok": False, "code": "LUCK_FORBIDDEN", "error": t("engine.luck_resolver.own_choice_only")}
-
-        desired = "spent" if spend else "declined"
-        current_decision = str(target.get("luck_decision") or "")
-        if current_decision and current_decision != "pending":
-            if current_decision == desired:
-                return {
-                    "ok": True,
-                    "already_resolved": True,
-                    "check_result": dict(target),
-                }
-            return {"ok": False, "code": "LUCK_ALREADY_RESOLVED", "error": t("engine.luck_resolver.choice_already_handled")}
-        if instance.state != GameState.ACTIVE_JUDGMENT or not checks.round_checks_prepared(instance):
-            return {"ok": False, "code": "LUCK_NOT_PENDING", "error": t("engine.luck_resolver.no_pending_choice")}
-        if current_decision != "pending":
-            return {"ok": False, "code": "LUCK_NOT_AVAILABLE", "error": t("engine.luck_resolver.luck_not_allowed")}
-        progression.require_writable(instance)
-        session_stats.require_writable(instance)
-        checks.require_writable(instance)
-        module_hooks.run(module_hooks.SEAT_PREFLIGHT, instance)
-        check_decisions.validate_all(instance)
-
-        if spend:
-            if str(target.get("dice") or "").lower() != "d100" or check_verdict.code_of(target) != check_verdict.FAILURE:
-                return {"ok": False, "code": "LUCK_NOT_AVAILABLE", "error": t("engine.luck_resolver.luck_not_allowed")}
-            roll_value = int(target.get("roll", 0) or 0)
-            # 规则要求困难/极难成功时，幸运要补到所需档位的上限，而不是技能值。
-            threshold = int(target.get("required_threshold") or target.get("threshold", 0) or 0)
-            cost = roll_value - threshold
-            if cost <= 0:
-                return {"ok": False, "code": "LUCK_NOT_AVAILABLE", "error": t("engine.luck_resolver.luck_not_needed")}
-            character_sheet = instance.get_character_sheet(owner_uid)
-            resource = get_resource(character_sheet, "luck")
-            current_luck = int((resource or {}).get("current", character_sheet.get("luck", 0)) or 0)
-            if current_luck < cost:
-                return {
-                    "ok": False,
-                    "code": "LUCK_INSUFFICIENT",
-                    "error": t("engine.luck_resolver.insufficient_luck", cost=cost, current_luck=current_luck),
-                }
-            remaining = apply_resource_delta(character_sheet, "luck", -cost, rule)
-            target["original_verdict"] = target.get("verdict")
-            target["original_verdict_code"] = check_verdict.code_of(target)
-            # 花幸运把差一点的失败补到本次检定所需档位（d20 直接算普通成功）。
-            upgraded = (
-                check_verdict.required_level_code(target.get("difficulty"))
-                if target.get("difficulty") else check_verdict.SUCCESS
-            )
-            target["verdict_code"] = upgraded
-            target["verdict"] = check_verdict.render(upgraded, instance.language)
-            target["is_critical"] = False
-            target["is_fumble"] = False
-            target["luck_spent"] = cost
-            target["luck_remaining"] = remaining
-            if actor_uid == owner_uid and owner_uid in instance.players:
-                # The seat spent its own luck: it is in play (see seat_activity).
-                module_hooks.run(module_hooks.SEAT_ACTED, instance, owner_uid, module_hooks.SEAT_SOURCE_LUCK)
-
-        if spend:
-            # 花了幸运就不能再孤注一掷；拒绝花幸运时仍可以选择孤注一掷。
-            check_decisions.close(target)
-        target["luck_decision"] = desired
-        target["luck_spend_available"] = False
-        target["luck_resolved_at"] = datetime.now(timezone.utc).isoformat()
-        _cancel_luck_timer(instance, str(target.get("check_id") or ""))
-        if checks.last_check(instance) and str(checks.last_check(instance).get("check_id") or "") == check_id:
-            instance.sync_last_check(target)
-        session_stats.touch(instance)
-        return {"ok": True, "check_result": dict(target)}
 
 
 async def decline_pending_luck(instance: GameInstance) -> list[dict]:

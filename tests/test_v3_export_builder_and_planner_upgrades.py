@@ -59,6 +59,22 @@ def test_dnd2024_builder_validation_issues_include_specific_field_and_localized_
     assert issue_bonus.field == "background_ability_bonuses"
     assert "+2/+1" in issue_bonus.message
 
+    issue_style_class = issue_from_validation_error(
+        "class_feature_feat_choices is not available to this class", "zh-CN",
+    )
+    assert issue_style_class.field == "class_feature_feat_choices"
+    assert "当前职业没有战斗风格可选" in issue_style_class.message
+    issue_style_class_en = issue_from_validation_error(
+        "class_feature_feat_choices is not available to this class", "en",
+    )
+    assert "does not have a fighting style" in issue_style_class_en.message
+
+    issue_style_invalid = issue_from_validation_error(
+        "fighting style feat choice is not an available fighting style: feat:grappler", "zh-CN",
+    )
+    assert issue_style_invalid.field == "class_feature_feat_choices"
+    assert "所选战斗风格不可用" in issue_style_invalid.message
+
     rt = Dnd2024Runtime()
     fake_rule = SimpleNamespace(rule_id="dnd2024_srd", template={"runtime": {"id": rt.runtime_id}})
     plan = rt.workbench_plan(fake_rule, {"mode": "creation", "target_level": 1, "draft": {"locale": "zh-CN"}})

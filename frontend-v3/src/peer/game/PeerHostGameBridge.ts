@@ -226,6 +226,26 @@ export class PeerHostGameBridge {
       return read(`/log?page=${page}&per_page=${perPage}`)
     }
     if (operation === 'game.private_log') return read('/private-log')
+    if (operation === 'investigation.read') return read('/investigation')
+    if (operation === 'investigation.notes') return write('/investigation/notes', payload)
+    if (operation === 'investigation.hypotheses') return write('/investigation/hypotheses', payload)
+    if (operation === 'investigation.preview') return write('/investigation/share/preview', payload)
+    if (operation === 'investigation.share') return write('/investigation/share', payload)
+    if (operation === 'perception.read') return read('/perception')
+    if (operation === 'perception.mode') return write('/perception/readable-mode', payload)
+    if (operation === 'coc7.carryover') return read(`/coc7/carryover/${encodeURIComponent(actorId)}`)
+    if (operation === 'coc7.status') return read('/coc7/status')
+    if (operation === 'coc7.combined') return write('/coc7/combined-roll', payload)
+    if (operation === 'coc7.contacts') return write('/coc7/contacts', payload)
+    if (operation === 'party.read') return read('/party-splits')
+    if (operation === 'party.send') return write('/party-splits/messages', payload)
+    if (operation === 'game.epilogue') return read('/epilogue')
+    if (operation === 'puzzle.attempt') {
+      const id = requiredIdentifier(payload.puzzle_id, 'puzzle_id')
+      if (id === '.' || id === '..' || /[/\\]/u.test(id)) throw new Error('invalid_puzzle_id')
+      return write(`/puzzles/${encodeURIComponent(id)}/attempt`, { answer: payload.answer })
+    }
+    if (operation === 'puzzle.read') return read('/puzzles')
     if (operation === 'game.table_talk') return read('/table-talk')
     if (operation === 'game.speech.read') {
       const since = typeof payload.since === 'string' && payload.since.length <= 128
@@ -243,6 +263,7 @@ export class PeerHostGameBridge {
     if (operation === 'game.map') return read('/map')
     if (operation === 'game.multiplayer') return read('/multiplayer')
     if (operation === 'game.adventure') return read('/adventure')
+    if (operation === 'game.run_story') return read('/run-story')
     if (operation === 'game.gameplay_view') return read('/gameplay-view')
     if (operation === 'game.gameplay_action') {
       const actionName = requiredIdentifier(payload.action_name, 'action_name')
@@ -317,6 +338,16 @@ export class PeerHostGameBridge {
       if (!['request', 'confirm', 'decline'].includes(choice)) throw new Error('Keeper decisions require the host')
       const { check_id: _checkId, operation: _operation, ...choiceBody } = payload
       return write(`/checks/${encodeURIComponent(checkId)}/push/${choice}`, choiceBody)
+    }
+    if (operation === 'payment.create') {
+      return write('/payments', {
+        payer_uid: actorId,
+        recipient_uid: actorId,
+        source: 'player_self',
+        amount: Number(payload.amount) || 0,
+        reason: typeof payload.reason === 'string' ? payload.reason : '',
+        items: Array.isArray(payload.items) ? payload.items : [],
+      })
     }
     if (operation === 'payment.resolve') {
       const paymentId = requiredIdentifier(payload.payment_id, 'payment_id')

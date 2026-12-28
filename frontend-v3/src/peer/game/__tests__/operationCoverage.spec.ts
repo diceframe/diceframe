@@ -73,7 +73,8 @@ function discoverBackendPlayerRoutes(): Array<{ method: 'GET' | 'POST' | 'PUT' |
       || (item.method === 'POST' && head === 'profile' && parts[1] === 'actions')
       || (item.method === 'POST' && head === 'travel' && parts[1] === 'request')
       || (item.method === 'POST' && head === 'combat' && parts[1] === 'action')
-      || (item.method === 'POST' && head === 'payments' && parts.length === 2)
+      || (item.method === 'POST' && head === 'payments' && (parts.length === 1 || parts.length === 2))
+      || (item.method === 'GET' && head === 'run-story' && (parts.length === 1 || (parts.length === 2 && parts[1] === 'export')))
       || (item.method === 'POST' && head === 'checks' && (parts[2] === 'luck' || parts[2] === 'reveal' || parts[2] === 'push'))
       || (item.method === 'PATCH' && head === 'tactical-scenes' && parts[2] === 'placeables' && parts[3] === 'tokens')
       || ((item.method === 'PUT' || item.method === 'PATCH') && head === 'character')
@@ -148,6 +149,18 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
     } as unknown as MultiPeerConnectionSession
     const client = new PeerRemoteGameClient(fakeSession, 'h_host', 'g1', 'u1')
 
+    expect((await client.tryApi('/games/g1/investigation')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/coc7/carryover/u1')).handled).toBe(true)
+    expect(calls.some(c => c.path.startsWith('/games/g1/coc7/carryover/u1?user=u1&share=1&delegate=1'))).toBe(true)
+    expect((await client.tryApi('/games/g1/party-splits')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/epilogue')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/puzzles')).handled).toBe(true)
+    const attempt = await client.tryApi('/games/g1/puzzles/safe/attempt', {
+      method: 'POST', body: JSON.stringify({ answer: ['a', 'b'], puzzle_id: 'wrong', actor_uid: 'gm' }),
+    })
+    expect(attempt.handled).toBe(true)
+    const sent = calls.find(c => c.path.startsWith('/games/g1/puzzles/safe/attempt?user=u1&share=1&delegate=1'))
+    expect(JSON.parse(sent?.body || '{}')).toEqual({ answer: ['a', 'b'] })
     const quickRoll = await client.tryApi<{ ok: boolean }>('/games/g1/roll-requests/quick', {
       method: 'POST',
       body: JSON.stringify({ expression: '1d20+3', label: 'Perception', visibility: 'public', evil_field: 'stripped' }),

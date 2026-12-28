@@ -489,4 +489,5 @@ describe('CombatActionDock spellcasting tab', () => {
     expect(wrapper.emitted('preview-affected')?.at(-1)?.[0]).toEqual([])
     expect((wrapper.emitted('preview-affected')?.length || 0)).toBeGreaterThan(beforeUnmount)
   })
+
 })

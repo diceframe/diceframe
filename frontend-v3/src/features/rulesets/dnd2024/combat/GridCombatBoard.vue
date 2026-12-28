@@ -81,7 +81,7 @@ const effectiveBackdropUrl = computed(() => (
     ? sceneBackdropUrl.value
     : defaultBattlemapForRule(props.ruleId)
 ))
-const { zoom, panX, panY, clampCamera, resetCamera, zoomBy, currentViewBox, viewBox, zoomPercent, onWheel } = useGridBoardCamera(
+const { zoom, panX, panY, clampCamera, resetCamera, zoomBy, createPinchHandler, currentViewBox, viewBox, zoomPercent, onWheel } = useGridBoardCamera(
   width,
   height,
   svgEl,
@@ -151,6 +151,7 @@ const coordRows = computed(() => {
 
 const walls = computed(() => props.board.walls || [])
 const fogEnabled = ref(Array.isArray(props.board.visible_cells))
+const effectiveFogEnabled = computed(() => (props.isGm ? fogEnabled.value : Array.isArray(props.board.visible_cells)))
 watch(() => props.board.id, () => { fogEnabled.value = Array.isArray(props.board.visible_cells) })
 const previewIds = computed(() => new Set(props.previewAffected || []))
 
@@ -170,16 +171,10 @@ const hoveredCell = ref<GridCell | null>(null)
 const hoveredTokenId = ref('')
 const hoveredToken = computed(() => props.tokens.find(tok => tok.id === hoveredTokenId.value) || null)
 
-const drag = ref<{
-  tokenId: string
-  startX: number
-  startY: number
-  draggable: boolean
-  active: boolean
-  cell: GridCell | null
-} | null>(null)
+const drag = ref<{ tokenId: string; startX: number; startY: number; draggable: boolean; active: boolean; cell: GridCell | null } | null>(null)
 let panDrag: { startX: number; startY: number; originPanX: number; originPanY: number; moved: boolean } | null = null
 let lastDragEnd = 0
+const pinch = createPinchHandler(() => { panDrag = null; drag.value = null; lastDragEnd = Date.now() })
 
 function cellFromEvent(e: { clientX: number; clientY: number }): GridCell | null {
   const svg = svgEl.value
@@ -194,25 +189,28 @@ function cellFromEvent(e: { clientX: number; clientY: number }): GridCell | null
 }
 
 function onBoardPointerDown(e: PointerEvent): void {
+  if (e.pointerType !== 'mouse') {
+    try { svgEl.value?.setPointerCapture(e.pointerId) } catch { /* synthetic */ }
+    if (pinch.trackDown(e)) return
+  }
   if (zoom.value <= 1 && e.button !== 1) return
   panDrag = { startX: e.clientX, startY: e.clientY, originPanX: panX.value, originPanY: panY.value, moved: false }
   try { svgEl.value?.setPointerCapture(e.pointerId) } catch { /* synthetic */ }
 }
 
 function onTokenPointerDown(e: PointerEvent, token: BattleToken): void {
+  if (e.pointerType !== 'mouse' && pinch.activeCount() >= 1) return
   e.stopPropagation()
-  drag.value = {
-    tokenId: token.id,
-    startX: e.clientX,
-    startY: e.clientY,
-    draggable: props.canMove && token.isCurrent,
-    active: false,
-    cell: null,
+  if (e.pointerType !== 'mouse') {
+    try { svgEl.value?.setPointerCapture(e.pointerId) } catch { /* synthetic */ }
+    if (pinch.trackDown(e)) return
   }
+  drag.value = { tokenId: token.id, startX: e.clientX, startY: e.clientY, draggable: props.canMove && token.isCurrent, active: false, cell: null }
   try { svgEl.value?.setPointerCapture(e.pointerId) } catch { /* synthetic */ }
 }
 
 function onPointerMove(e: PointerEvent): void {
+  if (pinch.trackMove(e)) return
   if (panDrag) {
     const rect = svgEl.value?.getBoundingClientRect()
     const dx = e.clientX - panDrag.startX
@@ -230,7 +228,28 @@ function onPointerMove(e: PointerEvent): void {
   drag.value = { ...state, active: state.active || moved, cell: cellFromEvent(e) }
 }
 
-function onPointerUp(): void {
+function releaseBoardCapture(e?: PointerEvent): void {
+  if (!e) return
+  try {
+    if (svgEl.value?.hasPointerCapture?.(e.pointerId)) svgEl.value.releasePointerCapture(e.pointerId)
+  } catch { /* synthetic */ }
+}
+
+function onPointerCancel(e?: PointerEvent): void {
+  pinch.trackUp(e)
+  releaseBoardCapture(e)
+  panDrag = null
+  drag.value = null
+}
+
+function onPointerUp(e?: PointerEvent): void {
+  const wasPinching = pinch.isPinching()
+  const stillPinching = pinch.trackUp(e)
+  releaseBoardCapture(e)
+  if (wasPinching || stillPinching || pinch.activeCount() > 0) {
+    panDrag = null; drag.value = null; lastDragEnd = Date.now()
+    return
+  }
   if (panDrag) {
     if (panDrag.moved) lastDragEnd = Date.now()
     panDrag = null
@@ -262,6 +281,7 @@ function onPickCell(cell: GridCell, atIntersection: boolean): void {
 
 onMounted(() => { svgEl.value?.addEventListener('wheel', onWheel, { passive: false }) })
 onBeforeUnmount(() => {
+  pinch.reset()
   disposeLighting()
   svgEl.value?.removeEventListener('wheel', onWheel)
 })
@@ -331,7 +351,7 @@ const targetLine = computed(() => {
         @pointerdown="onBoardPointerDown"
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
-        @pointercancel="onPointerUp"
+        @pointercancel="onPointerCancel"
       >
         <defs>
           <radialGradient :id="`gb-vig-${uid}`" cx="50%" cy="48%" r="72%">
@@ -357,17 +377,7 @@ const targetLine = computed(() => {
         </defs>
 
         <rect class="grid-bg" :width="width" :height="height" />
-        <image
-          v-if="effectiveBackdropUrl"
-          :href="effectiveBackdropUrl"
-          x="0"
-          y="0"
-          :width="width"
-          :height="height"
-          preserveAspectRatio="xMidYMid slice"
-          data-testid="grid-board-backdrop"
-          @error="backdropFailed = true"
-        />
+        <image v-if="effectiveBackdropUrl" :href="effectiveBackdropUrl" x="0" y="0" :width="width" :height="height" preserveAspectRatio="xMidYMid slice" data-testid="grid-board-backdrop" @error="backdropFailed = true" />
 
         <rect v-if="darknessOpacity > 0" :width="width" :height="height" fill="#050810" :opacity="darknessOpacity" :mask="`url(#gb-dark-m-${uid})`" pointer-events="none" />
         <g v-if="mappedLights.length" pointer-events="none">
@@ -412,27 +422,13 @@ const targetLine = computed(() => {
         </g>
 
         <GridBoardTokenLayer
-          :token-items="tokenItems"
-          :ghost="ghost"
-          :target-id="targetId"
-          :selectable-ids="selectableIds"
-          :preview-ids="previewIds"
-          :rule-id="ruleId"
-          :uid="uid"
-          @token-pointer-down="onTokenPointerDown"
-          @hover-token="hoveredTokenId = $event"
-          @select-token="emit('selectToken', $event)"
+          :token-items="tokenItems" :ghost="ghost" :target-id="targetId" :selectable-ids="selectableIds"
+          :preview-ids="previewIds" :rule-id="ruleId" :uid="uid"
+          @token-pointer-down="onTokenPointerDown" @hover-token="hoveredTokenId = $event" @select-token="emit('selectToken', $event)"
         />
 
-        <GridFogLayer :board="board" :cell-size="CELL" :enabled="fogEnabled" :is-gm="isGm" />
-        <GridTeleportLayer
-          v-if="teleportCells"
-          :cell-size="CELL"
-          :cols="board.width"
-          :rows="board.height"
-          :cells="teleportCells"
-          @pick="onPickCell"
-        />
+        <GridFogLayer :board="board" :cell-size="CELL" :enabled="effectiveFogEnabled" :is-gm="isGm" />
+        <GridTeleportLayer v-if="teleportCells" :cell-size="CELL" :cols="board.width" :rows="board.height" :cells="teleportCells" @pick="onPickCell" />
         <BoardCellLayer v-if="placement" kind="place" :cell-size="CELL" :cols="board.width" :rows="board.height" :placement="placement" :allowed="rangeGates ? (rangeCells ?? null) : null" @pick="onPickCell" />
       </svg>
 
@@ -441,7 +437,7 @@ const targetLine = computed(() => {
         <button type="button" :title="t('combatGridZoomOut')" data-testid="grid-zoom-out" @click="zoomBy(0.8)"><Minus class="h-3.5 w-3.5" /></button>
         <span class="text-[11px] font-mono px-1">{{ zoomPercent }}</span>
         <button type="button" :title="t('combatGridZoomIn')" data-testid="grid-zoom-in" @click="zoomBy(1.25)"><Plus class="h-3.5 w-3.5" /></button>
-        <button type="button" :title="t('combatFogToggle')" :class="fogEnabled ? 'text-amber-300' : 'opacity-65'" data-testid="grid-toggle-fog" @click="fogEnabled = !fogEnabled"><EyeOff v-if="fogEnabled" class="h-3.5 w-3.5" /><Eye v-else class="h-3.5 w-3.5" /></button>
+        <button v-if="isGm" type="button" :title="t('combatFogToggle')" :class="fogEnabled ? 'text-amber-300' : 'opacity-65'" data-testid="grid-toggle-fog" @click="fogEnabled = !fogEnabled"><EyeOff v-if="fogEnabled" class="h-3.5 w-3.5" /><Eye v-else class="h-3.5 w-3.5" /></button>
         <button v-if="currentToken" type="button" :title="t('combatGridCenterActive')" data-testid="grid-center-active" @click="centerOnCurrent"><Crosshair class="h-3.5 w-3.5" /></button>
         <button v-if="zoom > 1" type="button" :title="t('combatGridResetView')" data-testid="grid-reset-view" @click="resetCamera"><Maximize2 class="h-3.5 w-3.5" /></button>
       </div>
@@ -488,8 +484,9 @@ const targetLine = computed(() => {
 .grid-target-badge-bg { fill: rgb(28 10 14 / 88%); stroke: rgb(248 113 113 / 75%); stroke-width: 1; }
 .grid-target-badge-text { fill: #fecaca; font-size: 8px; font-weight: 700; font-family: monospace; }
 .grid-board-cam { position: absolute; right: 12px; top: 12px; display: inline-flex; align-items: center; gap: 3px; padding: 4px 6px; border-radius: 10px; background: rgb(10 16 24 / 82%); border: 1px solid rgb(224 192 128 / 28%); color: #eef3f8; backdrop-filter: blur(8px); }
-.grid-board.is-fullscreen .grid-board-cam { top: 82px; right: 16px; }
-.grid-board-cam button { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.grid-board.is-fullscreen .grid-board-cam { top: calc(82px + env(safe-area-inset-top)); right: 12px; }
+.grid-board-cam button { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
+@media (max-width: 767px) { .grid-board-cam button { width: 34px; height: 34px; } }
 .grid-board-cam button:hover { background: rgb(255 255 255 / 12%); }
 .grid-hover-card { position: absolute; left: 10px; bottom: 10px; max-width: 220px; padding: 8px 10px; border-radius: 10px; background: rgb(10 16 24 / 88%); border: 1px solid rgb(224 192 128 / 32%); color: #f0f5fa; backdrop-filter: blur(8px); pointer-events: none; display: grid; gap: 3px; }
 .grid-board.is-fullscreen .grid-hover-card { left: 16px; bottom: 16px; }

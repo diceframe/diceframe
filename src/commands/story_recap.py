@@ -11,6 +11,7 @@ from typing import Any
 
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text
+from src.engine.round_recovery import canonical_gm_response
 from src.llm.parser import sanitize_narration
 
 
@@ -110,7 +111,7 @@ def recap_source_entries(log: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _source_fingerprint(entries: list[dict[str, Any]]) -> list[tuple[int, str]]:
     """概览所依据的公开回合身份：轮次 + 公开正文（swipe/重写都会改变正文）。"""
     return [
-        (_round_number(entry), str(entry.get("gm_response") or ""))
+        (_round_number(entry), canonical_gm_response(entry))
         for entry in entries
     ]
 
@@ -128,7 +129,7 @@ def _live_source_target(
     for entry in instance.log:
         if isinstance(entry, dict):
             live.setdefault(
-                (_round_number(entry), str(entry.get("gm_response") or "")), entry,
+                (_round_number(entry), canonical_gm_response(entry)), entry,
             )
     if not identity:
         return None
@@ -178,7 +179,7 @@ def _entry_text(instance: GameInstance, entry: dict[str, Any], max_chars: int) -
             text = sanitize_narration(str(action.get("text") or "")).strip()
             if text:
                 action_lines.append(f"- {name}: {text}")
-    gm_text = sanitize_narration(str(entry.get("gm_response") or "")).strip()
+    gm_text = sanitize_narration(canonical_gm_response(entry)).strip()
     # When many rounds accumulated, keep the public outcome before player detail.
     body = "\n".join(([f"GM: {gm_text}"] if gm_text else []) + action_lines)
     return f"Round {_round_number(entry)}\n{body}"[:max_chars]

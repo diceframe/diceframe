@@ -65,6 +65,46 @@ def unpriced_purchase_notice(language: str) -> str:
     return locale_message(language, "unpriced_purchase_notice")
 
 
+def has_unpriced_intent_without_free_grant(
+    unpriced_purchase_intents: list[dict[str, Any]] | None,
+    data: dict[str, Any],
+) -> bool:
+    """Return True when any unpriced purchase intent lacks a matching FREE_GRANT."""
+    if not unpriced_purchase_intents:
+        return False
+    from src.engine.economy import item_names_match
+
+    state_update = data.get("state_update")
+    free_grant_markers = [
+        marker
+        for marker in (state_update.get("free_grants", []) if isinstance(state_update, dict) else [])
+        if isinstance(marker, dict)
+    ]
+    for intent in unpriced_purchase_intents:
+        if not isinstance(intent, dict):
+            continue
+        uid = str(intent.get("payer_uid") or "").strip()
+        target = str(intent.get("target") or "").strip()
+        if not uid:
+            continue
+        if intent.get("ambiguous_target") is True:
+            if not any(
+                str(marker.get("player") or "").strip() == uid
+                for marker in free_grant_markers
+            ):
+                return True
+            continue
+        if not target:
+            continue
+        if not any(
+            str(marker.get("player") or "").strip() == uid
+            and item_names_match({str(marker.get("item") or "").strip()}, target)
+            for marker in free_grant_markers
+        ):
+            return True
+    return False
+
+
 def defer_narrative_effects(data: dict[str, Any], response: Any, *, defer_state_update: bool = True) -> dict[str, Any]:
     if not has_economy_proposal(data):
         return {}

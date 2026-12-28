@@ -163,7 +163,17 @@ def parse_loot_tag(tag: str, value: str, result: dict) -> None:
 
 
 def parse_action_tag(tag: str, value: str, result: dict) -> None:
-    if tag == "PUZZLE":
+    if tag == "DISCOVERY":
+        import json
+
+        if len(value) <= 4096 and len(result.get("discoveries", [])) < 12:
+            try:
+                candidate = json.loads(value)
+            except (ValueError, RecursionError):
+                return
+            if isinstance(candidate, dict):
+                result.setdefault("discoveries", []).append(candidate)
+    elif tag == "PUZZLE":
         parts = value.split(":", 1)
         if len(parts) == 2:
             result.setdefault("puzzle_updates", {})[parts[0].strip()] = parts[1].strip()

@@ -40,6 +40,11 @@ class GameRegistry:
     def remove(self, game_key: tuple) -> None:
         self._instances.pop(game_key, None)
 
+    def clear(self) -> None:
+        """Clear cached in-memory game instances and per-game save locks."""
+        self._instances.clear()
+        self._save_locks.clear()
+
     def list_active(self) -> list[GameInstance]:
         from src.engine.game_instance import GameState
 

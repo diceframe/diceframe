@@ -33,7 +33,7 @@ async def api_gm_command(request: web.Request) -> web.Response:
     inst = api.get_game_instance(gk)
     if not inst:
         return web.json_response(error_payload(f"{_NS}.game_not_found", code="game_not_found"), status=404)
-    if request.get("user_id", "") != inst.gm_uid:
+    if not viewer_for(request, inst).is_gm:
         return web.json_response(error_payload(f"{_NS}.gm_only", code="gm_only"), status=403)
     body = await request.json()
     command = str(body.get("command", "") or "")
@@ -43,6 +43,14 @@ async def api_gm_command(request: web.Request) -> web.Response:
             status=400,
         )
     result = await api.gm_command(gk, command, str(body.get("mode", "note") or "note"))
+    if result.get("ok") and result.get("kind") in {"pause", "resume"}:
+        pool = request.app.get("connection_pool")
+        if pool is not None:
+            await pool.broadcast(gk, {
+                "type": "game_state_changed",
+                "state": str(result.get("state") or ""),
+                "kind": str(result.get("kind") or ""),
+            })
     status = 200 if result.get("ok") else 409 if declared_error_code(result) == "REWRITE_IN_PROGRESS" else 400
     return web.json_response(result, status=status)
 
@@ -609,14 +617,25 @@ async def api_advance(request: web.Request) -> web.Response:
     if not isinstance(body, dict):
         body = {}
     on_delta, on_reset = _narration_callbacks(request, gk)
+    inst = api.get_game_instance(gk) if hasattr(api, "get_game_instance") else None
+    owner_authenticated = bool(request.get("owner_authenticated", False)) and not bool(
+        request.get("player_preview", False)
+    )
+    advance_kwargs = {
+        "force": bool(body.get("force")),
+        "owner_authenticated": owner_authenticated,
+        "on_delta": on_delta,
+        "on_reset": on_reset,
+    }
+    if inst is not None:
+        advance_kwargs["is_gm"] = viewer_for(request, inst).is_gm
+    if isinstance(body.get("roll_token"), str):
+        advance_kwargs["roll_token"] = body["roll_token"]
     try:
         result = await api.advance_turn(
             gk,
             request.get("user_id", ""),
-            force=bool(body.get("force")),
-            **({"roll_token": body["roll_token"]} if isinstance(body.get("roll_token"), str) else {}),
-            on_delta=on_delta,
-            on_reset=on_reset,
+            **advance_kwargs,
         )
     except Exception:
         # 业务错误（如检定模型未配置）由服务层以结构化 TurnResult 返回；
@@ -736,6 +755,13 @@ async def api_swipe(request: web.Request) -> web.Response:
         ok = await inst.switch_swipe(round_num, idx)
         if ok:
             await api.save_game_instance(inst)
+            pool = request.app.get("connection_pool")
+            if pool is not None:
+                await pool.broadcast(game_key, {
+                    "type": "swipe_changed",
+                    "round": round_num,
+                    "swipe_index": idx,
+                })
         return web.json_response({"ok": ok})
 
 

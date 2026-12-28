@@ -1267,3 +1267,674 @@ def test_unknown_external_version_is_preserved(startup_ui: UiBundleManager) -> N
     _write_builtin_version(m.builtin_dir, "3.3.3")
     assert m.reconcile_app_version() == "unchanged"
     assert m.resolve_active_dir().name == "local"
+
+
+@pytest.mark.asyncio
+async def test_check_update_skips_manifest_fetch_when_up_to_date_or_installed(tmp_path: Path) -> None:
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    _write_builtin_version(builtin_v3, "3.4.2")
+    manager = UiBundleManager(tmp_path / "data", builtin_v3, app_version="5.0.7")
+    manifest_fetches: list[str] = []
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.4.2",
+                "name": "UI v3.4.2",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v3.4.2",
+                "published_at": "2026-12-27T05:54:59Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "id": 101,
+                        "name": "DiceFrame-ui-v3.4.2.zip",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.2.zip",
+                        "size": 100,
+                        "updated_at": "2026-12-27T05:54:59Z",
+                    },
+                    {
+                        "id": 102,
+                        "name": "DiceFrame-ui-v3.4.2.manifest.json",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.2.manifest.json",
+                        "size": 128,
+                        "updated_at": "2026-12-27T05:54:55Z",
+                    },
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    async def fail_if_called(url: str) -> str:
+        manifest_fetches.append(url)
+        raise AssertionError(f"should not fetch manifest when already up-to-date: {url}")
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+    )
+    remote._fetch_text_with_fallback = fail_if_called  # type: ignore[method-assign]
+
+    # 1. Active version == remote version -> zero manifest fetch
+    res = await remote.check_update(include_prerelease=False)
+    assert res["update_available"] is False
+    assert res["host_supports_bundle"] is True
+    assert manifest_fetches == []
+
+    # 2. Active version is older builtin (3.3.0), but 3.4.2 is already installed on disk -> zero manifest fetch
+    _write_builtin_version(builtin_v3, "3.3.0")
+    manager.install_zip(_make_bundle_zip("ui-3.4.2", "3.4.2", min_app_version="5.0.7"))
+    manager.activate("builtin")
+    res_installed = await remote.check_update(include_prerelease=False)
+    assert res_installed["update_available"] is False
+    assert res_installed["min_app_version"] == "5.0.7"
+    assert res_installed["host_supports_bundle"] is True
+    assert manifest_fetches == []
+
+
+@pytest.mark.asyncio
+async def test_manifest_cache_persists_across_restarts_and_reevaluates_on_host_upgrade(tmp_path: Path) -> None:
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    _write_builtin_version(builtin_v3, "3.3.1")
+    data_dir = tmp_path / "data"
+    manifest_state = {
+        "updated_at": "2026-12-27T05:54:55Z",
+        "min_app_version": "5.0.7",
+        "api_contract_version": UI_API_CONTRACT_VERSION,
+    }
+    manifest_fetches: list[str] = []
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.4.2",
+                "name": "UI v3.4.2",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v3.4.2",
+                "published_at": "2026-12-27T05:54:59Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "id": 201,
+                        "name": "DiceFrame-ui-v3.4.2.zip",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.2.zip",
+                        "size": 100,
+                        "updated_at": "2026-12-27T05:54:59Z",
+                    },
+                    {
+                        "id": 202,
+                        "name": "DiceFrame-ui-v3.4.2.manifest.json",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.2.manifest.json",
+                        "size": 128,
+                        "updated_at": manifest_state["updated_at"],
+                    },
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    async def fake_fetch_text(url: str) -> str:
+        manifest_fetches.append(url)
+        return json.dumps({
+            "id": "ui-3.4.2",
+            "version": "3.4.2",
+            "api_contract_version": manifest_state["api_contract_version"],
+            "source": "official",
+            "min_app_version": manifest_state["min_app_version"],
+        })
+
+    def make_updater(app_version: str) -> tuple[UiBundleManager, UiBundleRemoteUpdater]:
+        mgr = UiBundleManager(data_dir, builtin_v3, app_version=app_version)
+        upd = UiBundleRemoteUpdater(
+            mgr,
+            config_state=lambda: {"update_channel": "stable"},
+            fetch_release=fake_fetch_ui,
+            is_newer=is_newer_version,
+            no_release_error_type=NoReleaseError,
+        )
+        upd._fetch_text_with_fallback = fake_fetch_text  # type: ignore[method-assign]
+        return mgr, upd
+
+    # 1. Host 5.0.6 fetches manifest ONCE and caches it on disk
+    mgr1, upd1 = make_updater("5.0.6")
+    assert await upd1.auto_sync_once() == "incompatible"
+    assert len(manifest_fetches) == 1
+    assert (data_dir / "ui_bundles" / ".remote_cache.json").is_file()
+    assert all(b["id"] != ".remote_cache.json" for b in mgr1.list_bundles())
+
+    # 2. Repeated poll and fresh restart on 5.0.6 hit disk cache -> zero extra manifest fetches
+    assert await upd1.auto_sync_once() == "incompatible"
+    _, upd2 = make_updater("5.0.6")
+    check2 = await upd2.check_update(include_prerelease=False)
+    assert check2["min_app_version"] == "5.0.7"
+    assert check2["host_supports_bundle"] is False
+    assert check2["update_available"] is False
+    assert len(manifest_fetches) == 1
+
+    # 3. Host upgrades to 5.0.7 -> re-evaluates cached min_app_version without re-fetching manifest
+    _, upd3 = make_updater("5.0.7")
+    check3 = await upd3.check_update(include_prerelease=False)
+    assert check3["min_app_version"] == "5.0.7"
+    assert check3["host_supports_bundle"] is True
+    assert check3["update_available"] is True
+    assert len(manifest_fetches) == 1
+
+    # 4. Maintainer re-uploads manifest asset (updated_at changes) -> invalidates cache and refetches
+    manifest_state["updated_at"] = "2026-12-27T08:00:00Z"
+    manifest_state["api_contract_version"] = UI_API_CONTRACT_VERSION + 1
+    check4 = await upd3.check_update(include_prerelease=False)
+    assert len(manifest_fetches) == 2
+    assert check4["host_supports_bundle"] is False
+    assert check4["update_available"] is False
+
+
+@pytest.mark.asyncio
+async def test_persisted_incompatible_zip_survives_restart_and_clears_on_host_upgrade(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    _write_builtin_version(builtin_v3, "3.3.1")
+    data_dir = tmp_path / "data"
+    zip_future = _make_bundle_zip("ui-9.0.0", "9.0.0", min_app_version="5.0.8")
+    download_calls = 0
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v9.0.0",
+                "name": "UI v9.0.0",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v9.0.0",
+                "published_at": "2026-12-27T06:00:00Z",
+                "prerelease": False,
+                "assets": [{
+                    "id": 301,
+                    "name": "DiceFrame-ui-v9.0.0.zip",
+                    "browser_download_url": "https://example.invalid/DiceFrame-ui-v9.0.0.zip",
+                    "size": len(zip_future),
+                    "updated_at": "2026-12-27T06:00:00Z",
+                }],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    class FakeMirrors:
+        async def download_to_file(self, url, dest, *, max_bytes, on_progress=None, resolve=False):
+            nonlocal download_calls
+            download_calls += 1
+            Path(dest).write_bytes(zip_future)
+            return SimpleNamespace(ok=True, mirror_name="TestMirror", error="")
+
+    def make_updater(app_version: str) -> tuple[UiBundleManager, UiBundleRemoteUpdater]:
+        mgr = UiBundleManager(data_dir, builtin_v3, app_version=app_version)
+        upd = UiBundleRemoteUpdater(
+            mgr,
+            config_state=lambda: {"update_channel": "stable"},
+            fetch_release=fake_fetch_ui,
+            is_newer=is_newer_version,
+            no_release_error_type=NoReleaseError,
+            mirrors=lambda: FakeMirrors(),
+        )
+        return mgr, upd
+
+    # 1. Host 5.0.7 downloads zip once, hits HOST_VERSION_TOO_OLD, persists incompatibility
+    _, upd1 = make_updater("5.0.7")
+    assert await upd1.auto_sync_once() == "incompatible"
+    assert download_calls == 1
+
+    # 2. Fresh restart on 5.0.7: check_update reports incompatible, start_download raises 409,
+    #    and auto_sync_once skips redownloading zip (0 extra downloads)
+    from src.webui.services.ui_bundles import UiBundleError
+
+    _, upd2 = make_updater("5.0.7")
+    chk2 = await upd2.check_update(include_prerelease=False)
+    assert chk2["host_supports_bundle"] is False
+    assert chk2["update_available"] is False
+    with pytest.raises(UiBundleError) as excinfo:
+        await upd2.start_download()
+    assert excinfo.value.status == 409
+    assert excinfo.value.code == "HOST_VERSION_TOO_OLD"
+    assert await upd2.auto_sync_once() == "incompatible"
+    assert download_calls == 1
+
+    # 3. Host upgrades to 5.0.8 -> incompatibility entry is ignored and update succeeds
+    mgr3, upd3 = make_updater("5.0.8")
+    assert await upd3.auto_sync_once() == "applied"
+    assert download_calls == 2
+    assert mgr3.status()["active_id"] == "ui-9.0.0"
+
+
+@pytest.mark.asyncio
+async def test_manifest_partial_error_does_not_pollute_state_and_whitespace_caches(tmp_path: Path) -> None:
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    _write_builtin_version(builtin_v3, "3.3.1")
+    data_dir = tmp_path / "data"
+    responses = [
+        json.dumps({"min_app_version": "5.0.8", "api_contract_version": "not-an-int"}),
+        json.dumps(["not", "a", "dict"]),
+        json.dumps({"min_app_version": "   ", "api_contract_version": UI_API_CONTRACT_VERSION}),
+    ]
+    fetches = 0
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.4.2",
+                "name": "UI v3.4.2",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v3.4.2",
+                "published_at": "2026-12-27T05:54:59Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "id": 501,
+                        "name": "DiceFrame-ui-v3.4.2.zip",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.2.zip",
+                        "size": 100,
+                    },
+                    {
+                        "id": 502,
+                        "name": "DiceFrame-ui-v3.4.2.manifest.json",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.2.manifest.json",
+                        "size": 128,
+                    },
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    async def scripted_fetch_text(url: str) -> str:
+        nonlocal fetches
+        payload = responses[fetches]
+        fetches += 1
+        return payload
+
+    mgr = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    upd = UiBundleRemoteUpdater(
+        mgr,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+    )
+    upd._fetch_text_with_fallback = scripted_fetch_text  # type: ignore[method-assign]
+
+    # 1. Partial error (valid min_app_version + invalid api_contract_version) must NOT pollute min_app_version
+    res1 = await upd.check_update(include_prerelease=False)
+    assert res1["min_app_version"] == ""
+    assert res1["host_supports_bundle"] is True
+    assert res1["update_available"] is True
+
+    # 2. Non-dict JSON must fall back cleanly and not be cached
+    res2 = await upd.check_update(include_prerelease=False)
+    assert res2["min_app_version"] == ""
+    assert res2["host_supports_bundle"] is True
+
+    # 3. Whitespace min_app_version normalizes to "" and caches cleanly
+    res3 = await upd.check_update(include_prerelease=False)
+    assert res3["min_app_version"] == ""
+    assert res3["host_supports_bundle"] is True
+    res4 = await upd.check_update(include_prerelease=False)
+    assert res4["update_available"] is True
+    assert fetches == 3
+
+
+@pytest.mark.asyncio
+async def test_bundle_supports_host_enforces_api_contract_version_on_downgrade(tmp_path: Path) -> None:
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleError, UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    _write_builtin_version(builtin_v3, "3.3.0")
+    data_dir = tmp_path / "data"
+
+    newer_host = UiBundleManager(
+        data_dir, builtin_v3, api_contract_version=UI_API_CONTRACT_VERSION + 1, app_version="5.1.0",
+    )
+    newer_host.install_zip(
+        _make_bundle_zip("ui-4.0.0", "4.0.0", api_contract_version=UI_API_CONTRACT_VERSION + 1),
+    )
+    assert newer_host.status()["active_id"] == "ui-4.0.0"
+
+    downgraded = UiBundleManager(
+        data_dir, builtin_v3, api_contract_version=UI_API_CONTRACT_VERSION, app_version="5.1.0",
+    )
+    assert downgraded.bundle_supports_host("ui-4.0.0") is False
+    assert downgraded.resolve_active_dir() == builtin_v3
+    assert downgraded.reconcile_app_version() == "reset_to_builtin"
+    with pytest.raises(UiBundleError):
+        downgraded.activate("ui-4.0.0")
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v4.0.0",
+                "name": "UI v4.0.0",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v4.0.0",
+                "published_at": "2026-12-27T06:00:00Z",
+                "prerelease": False,
+                "assets": [{
+                    "id": 601,
+                    "name": "DiceFrame-ui-v4.0.0.zip",
+                    "browser_download_url": "https://example.invalid/DiceFrame-ui-v4.0.0.zip",
+                    "size": 100,
+                }],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    upd = UiBundleRemoteUpdater(
+        downgraded,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+    )
+    chk = await upd.check_update(include_prerelease=False)
+    assert chk["host_supports_bundle"] is False
+    assert chk["update_available"] is False
+
+    # If builtin itself is already newer than remote (4.1.0 > 4.0.0), an older incompatible
+    # leftover on disk must not make auto_sync report incompatible instead of up_to_date.
+    _write_builtin_version(builtin_v3, "4.1.0")
+    assert await upd.auto_sync_once() == "up_to_date"
+
+
+@pytest.mark.asyncio
+async def test_staged_conflict_persists_across_restart_and_singleflight_dedupes_checks(tmp_path: Path) -> None:
+    import asyncio
+    from types import SimpleNamespace
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    _write_builtin_version(builtin_v3, "3.3.0")
+    data_dir = tmp_path / "data"
+    zip_340 = _make_bundle_zip("ui-3.4.0", "3.4.0", index_html="<title>Remote 3.4.0</title>")
+    release_calls = 0
+    manifest_calls = 0
+    download_calls = 0
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        nonlocal release_calls
+        release_calls += 1
+        await asyncio.sleep(0.02)
+        return (
+            {
+                "tag_name": "ui-v3.4.0",
+                "name": "UI v3.4.0",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v3.4.0",
+                "published_at": "2026-12-27T06:00:00Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "id": 701,
+                        "name": "DiceFrame-ui-v3.4.0.zip",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.0.zip",
+                        "size": len(zip_340),
+                        "updated_at": "2026-12-27T06:00:00Z",
+                    },
+                    {
+                        "id": 702,
+                        "name": "DiceFrame-ui-v3.4.0.manifest.json",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.0.manifest.json",
+                        "size": 128,
+                        "updated_at": "2026-12-27T06:00:00Z",
+                    },
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    async def fake_fetch_text(url: str) -> str:
+        nonlocal manifest_calls
+        manifest_calls += 1
+        await asyncio.sleep(0.02)
+        return json.dumps({
+            "id": "ui-3.4.0",
+            "version": "3.4.0",
+            "api_contract_version": UI_API_CONTRACT_VERSION,
+            "source": "official",
+        })
+
+    class FakeMirrors:
+        async def download_to_file(self, url, dest, *, max_bytes, on_progress=None, resolve=False):
+            nonlocal download_calls
+            download_calls += 1
+            Path(dest).write_bytes(zip_340)
+            return SimpleNamespace(ok=True, mirror_name="TestMirror", error="")
+
+    def make_updater() -> tuple[UiBundleManager, UiBundleRemoteUpdater]:
+        mgr = UiBundleManager(data_dir, builtin_v3, app_version="5.0.7")
+        upd = UiBundleRemoteUpdater(
+            mgr,
+            config_state=lambda: {"update_channel": "stable"},
+            fetch_release=fake_fetch_ui,
+            is_newer=is_newer_version,
+            no_release_error_type=NoReleaseError,
+            mirrors=lambda: FakeMirrors(),
+        )
+        upd._fetch_text_with_fallback = fake_fetch_text  # type: ignore[method-assign]
+        return mgr, upd
+
+    mgr1, upd1 = make_updater()
+    mgr1.install_zip(_make_bundle_zip("ui-3.3.1", "3.3.1", index_html="<title>Local 3.3.1</title>"))
+    (mgr1.resolve_active_dir() / "index.html").write_text("<title>My AI Edit</title>", encoding="utf-8")
+
+    # 1. Concurrent check_update calls share a single release + manifest fetch
+    c1, c2 = await asyncio.gather(
+        upd1.check_update(include_prerelease=False),
+        upd1.check_update(include_prerelease=False),
+    )
+    assert c1["update_available"] is True and c2["update_available"] is True
+    assert release_calls == 1
+    assert manifest_calls == 1
+
+    # 2. First sync stages conflict archive (1 zip download)
+    assert await upd1.auto_sync_once() == "conflict"
+    assert download_calls == 1
+
+    # 3. After restart, auto_sync_once and browser start_download reuse staged archive (0 extra downloads)
+    mgr2, upd2 = make_updater()
+    assert await upd2.auto_sync_once() == "conflict"
+    assert download_calls == 1
+    dl_res = await upd2.start_download(on_conflict="prompt", silent=True)
+    assert dl_res["download"]["state"] == "conflict"
+    assert download_calls == 1
+
+    # 4. apply_staged works immediately after restart without re-downloading
+    applied = upd2.apply_staged(on_conflict="backup_and_replace")
+    assert applied["active_id"] == "ui-3.4.0"
+    assert mgr2.status()["active_id"] == "ui-3.4.0"
+
+
+@pytest.mark.asyncio
+async def test_incompatible_cache_is_scoped_by_repo_and_asset_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    _write_builtin_version(builtin_v3, "3.3.0")
+    data_dir = tmp_path / "data"
+    bad_zip = _make_bundle_zip("ui-3.5.0", "3.5.0", min_app_version="5.9.9")
+    good_zip = _make_bundle_zip("ui-3.5.0", "3.5.0", min_app_version="5.0.7")
+    asset_state = {"id": 801, "updated_at": "2026-12-27T06:00:00Z", "payload": bad_zip}
+    download_calls = 0
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.5.0",
+                "name": "UI v3.5.0",
+                "body": "",
+                "html_url": f"https://github.com/{repo}/releases/tag/ui-v3.5.0",
+                "published_at": "2026-12-27T06:00:00Z",
+                "prerelease": False,
+                "assets": [{
+                    "id": asset_state["id"],
+                    "name": "DiceFrame-ui-v3.5.0.zip",
+                    "browser_download_url": f"https://example.invalid/{repo}/DiceFrame-ui-v3.5.0.zip",
+                    "size": len(asset_state["payload"]),
+                    "updated_at": asset_state["updated_at"],
+                }],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    class FakeMirrors:
+        async def download_to_file(self, url, dest, *, max_bytes, on_progress=None, resolve=False):
+            nonlocal download_calls
+            download_calls += 1
+            Path(dest).write_bytes(asset_state["payload"])
+            return SimpleNamespace(ok=True, mirror_name="TestMirror", error="")
+
+    mgr = UiBundleManager(data_dir, builtin_v3, app_version="5.0.7")
+    upd = UiBundleRemoteUpdater(
+        mgr,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+        mirrors=lambda: FakeMirrors(),
+    )
+
+    # 1. Repo A records incompatibility on asset id=801
+    monkeypatch.setenv("TRPG_UI_UPDATE_REPOSITORY", "org-a/repo-a")
+    assert await upd.auto_sync_once() == "incompatible"
+    assert download_calls == 1
+
+    # 2. Switching to Repo B with the same tag_name is NOT blocked by Repo A's record
+    monkeypatch.setenv("TRPG_UI_UPDATE_REPOSITORY", "org-b/repo-b")
+    asset_state["payload"] = good_zip
+    assert (await upd.check_update(include_prerelease=False))["update_available"] is True
+
+    # 3. Switching back to Repo A with a re-uploaded asset (id=802) invalidates Repo A's old record
+    monkeypatch.setenv("TRPG_UI_UPDATE_REPOSITORY", "org-a/repo-a")
+    asset_state["id"] = 802
+    asset_state["updated_at"] = "2026-12-27T07:00:00Z"
+    assert await upd.auto_sync_once() == "applied"
+    assert download_calls == 2
+    assert mgr.status()["active_id"] == "ui-3.5.0"
+
+
+def test_remote_cache_prunes_to_max_entries_and_handles_weird_asset_sizes(tmp_path: Path) -> None:
+    from src.webui.ui_bundle_cache import (
+        MAX_REMOTE_CACHE_ENTRIES,
+        UiBundleRemoteCache,
+        asset_fingerprint,
+    )
+
+    assert asset_fingerprint({"browser_download_url": "https://x/a.zip", "size": True}) == "https://x/a.zip|||0"
+    assert asset_fingerprint({"browser_download_url": "https://x/a.zip", "size": None}) == "https://x/a.zip|||0"
+    assert asset_fingerprint({"name": "no-url.zip"}) == ""
+
+    cache = UiBundleRemoteCache(tmp_path / "ui_bundles")
+    for idx in range(MAX_REMOTE_CACHE_ENTRIES + 5):
+        cache.put_manifest("diceframe/diceframe", f"ui-v3.0.{idx}", f"fp-{idx}", "5.0.7", 2)
+    stored = json.loads(cache.path.read_text(encoding="utf-8"))
+    assert len(stored["manifests"]) == MAX_REMOTE_CACHE_ENTRIES
+
+
+@pytest.mark.asyncio
+async def test_manifest_fetch_failure_is_not_cached_and_cache_io_errors_fail_safe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    _write_builtin_version(builtin_v3, "3.3.1")
+    data_dir = tmp_path / "data"
+    cache_path = data_dir / "ui_bundles" / ".remote_cache.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text("{corrupt json", encoding="utf-8")
+
+    attempts = {"count": 0}
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.4.2",
+                "name": "UI v3.4.2",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v3.4.2",
+                "published_at": "2026-12-27T05:54:59Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "id": 401,
+                        "name": "DiceFrame-ui-v3.4.2.zip",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.2.zip",
+                        "size": 100,
+                    },
+                    {
+                        "id": 402,
+                        "name": "DiceFrame-ui-v3.4.2.manifest.json",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.4.2.manifest.json",
+                        "size": 128,
+                    },
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    async def flaky_fetch_text(url: str) -> str:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise RuntimeError("transient network error")
+        return json.dumps({
+            "id": "ui-3.4.2",
+            "version": "3.4.2",
+            "api_contract_version": UI_API_CONTRACT_VERSION,
+            "source": "official",
+            "min_app_version": "5.0.7",
+        })
+
+    mgr = UiBundleManager(data_dir, builtin_v3, app_version="5.0.6")
+    upd = UiBundleRemoteUpdater(
+        mgr,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+    )
+    upd._fetch_text_with_fallback = flaky_fetch_text  # type: ignore[method-assign]
+
+    # 1. Corrupt cache + transient fetch failure -> does not crash, does not cache failure
+    res1 = await upd.check_update(include_prerelease=False)
+    assert res1["ok"] is True
+    assert res1["update_available"] is True
+    assert attempts["count"] == 1
+
+    # 2. Next check retries manifest fetch; even if disk cache write fails, check succeeds cleanly
+    def deny_replace(self_path: Path, target: Path) -> Path:
+        raise PermissionError("read-only")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", deny_replace)
+        res2 = await upd.check_update(include_prerelease=False)
+    assert res2["ok"] is True
+    assert res2["min_app_version"] == "5.0.7"
+    assert res2["host_supports_bundle"] is False
+    assert res2["update_available"] is False
+    assert attempts["count"] == 2
+    assert not list((data_dir / "ui_bundles").glob("*.tmp"))

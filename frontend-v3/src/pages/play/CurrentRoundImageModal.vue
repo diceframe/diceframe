@@ -54,6 +54,16 @@ const uploadAvatarCount = computed(() =>
   props.players.filter(p => p.character_sheet?.portrait?.kind === 'upload' && Boolean(p.character_sheet.portrait.asset_id)).length,
 )
 
+const panelCountNeedsAnalysis = computed(() =>
+  panelCount.value >= 1 && (!hasDraft.value || panels.value.length !== panelCount.value),
+)
+const hasIncompletePanels = computed(() =>
+  hasDraft.value && panels.value.some(p => !p.location.trim() || !p.description.trim()),
+)
+const generateDisabled = computed(() =>
+  !prompt.value.trim() || panelCountNeedsAnalysis.value || hasIncompletePanels.value,
+)
+
 function normalizePanels(raw: unknown, fallbackLocation: string): StoryboardPanelDraft[] {
   if (!Array.isArray(raw)) return []
   return raw
@@ -134,6 +144,10 @@ function toggleParticipant(panel: StoryboardPanelDraft, uid: string, checked: bo
 
 async function generate() {
   if (!props.gameKey || !prompt.value.trim() || generating.value) return
+  if (panelCountNeedsAnalysis.value) {
+    errorMsg.value = t('storyboardCountNeedsAnalysis')
+    return
+  }
   const activePanels = hasDraft.value ? panels.value : []
   if (activePanels.some(p => !p.location.trim() || !p.description.trim())) {
     errorMsg.value = t('storyboardPanelRequired')
@@ -205,7 +219,8 @@ watch(() => props.open, (isOpen) => { if (isOpen) void initModal() })
           </div>
         </div>
 
-        <p v-if="statusMsg" class="text-[11px] text-[var(--accent-strong)]">{{ statusMsg }}</p>
+        <p v-if="panelCountNeedsAnalysis" data-testid="storyboard-needs-analysis-hint" class="text-[11px] text-[var(--warning)] font-medium">{{ t('storyboardCountNeedsAnalysis') }}</p>
+        <p v-else-if="statusMsg" class="text-[11px] text-[var(--accent-strong)]">{{ statusMsg }}</p>
 
         <!-- Candidate Preview -->
         <div v-if="candidatePanels" class="rounded-xl border border-dashed border-[var(--accent-border)] bg-[var(--accent-soft)]/25 p-3 space-y-2">
@@ -273,7 +288,7 @@ watch(() => props.open, (isOpen) => { if (isOpen) void initModal() })
 
     <template #footer>
       <DfButton variant="ghost" @click="emit('update:open', false)">{{ t('close') }}</DfButton>
-      <DfButton variant="primary" :loading="generating" :disabled="!prompt.trim()" @click="generate">
+      <DfButton variant="primary" :loading="generating" :disabled="generateDisabled" @click="generate">
         <ImageIcon class="h-3.5 w-3.5" />
         <span>{{ t('storyboardGenerateRound') }}</span>
       </DfButton>

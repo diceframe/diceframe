@@ -1,0 +1,7 @@
+{
+  "extends": "freeform_coc",
+  "rule_id": "coc7_advanced",
+  "rule_name": "CoC 7e 调查恐怖进阶规则",
+  "description": "使用独立进阶运行时，追踪每日理智损失、疯狂状态和调查员成长。轻量规则的存档保持原样。",
+  "runtime": {"id": "coc7:advanced", "minimum_version": 1}
+}
