@@ -162,6 +162,42 @@ describe('useUpdateStore app update reload', () => {
       vi.useRealTimers()
     }
   })
+
+  it('delegates app download to native Android APK updater when window.__DF_ANDROID__ is present', async () => {
+    const checkApkUpdate = vi.fn()
+    const prevBridge = window.__DF_ANDROID__
+    window.__DF_ANDROID__ = { checkApkUpdate }
+    try {
+      mocks.updateCheck.mockResolvedValue({
+        ok: true,
+        update_available: true,
+        current_version: '5.0.8-android.17',
+        latest_version: '5.0.8-android.18',
+      })
+      mocks.updateStatus.mockResolvedValue({
+        state: 'idle',
+        current_version: '5.0.8-android.17',
+        self_update: { supported: true, mode: 'android-apk' },
+      })
+
+      const store = useUpdateStore()
+      store.setAutoUpdateEnabled(true)
+      await store.checkAppUpdate(false)
+
+      // Never trigger silent desktop zip download or silent native prompt during background check
+      expect(mocks.updateDownload).not.toHaveBeenCalled()
+      expect(checkApkUpdate).not.toHaveBeenCalled()
+      expect(store.shouldShowPrompt).toBe(true)
+
+      // Explicit user action routes directly to Android native APK updater
+      const res = await store.startAppDownload()
+      expect(res).toEqual({ ok: true, managed_by_host: true })
+      expect(checkApkUpdate).toHaveBeenCalledTimes(1)
+      expect(mocks.updateDownload).not.toHaveBeenCalled()
+    } finally {
+      window.__DF_ANDROID__ = prevBridge
+    }
+  })
 })
 
 describe('displayedAppUpdateState', () => {

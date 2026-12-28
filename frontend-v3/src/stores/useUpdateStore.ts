@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { systemApi } from '@/api/endpoints'
+import { isAndroidApkHost, triggerAndroidApkUpdate } from '@/lib/androidHostBridge'
 
 export interface AppUpdateInfo {
   ok?: boolean
@@ -180,6 +181,7 @@ export const useUpdateStore = defineStore('update', () => {
   const canSilentAppDownload = computed(() => Boolean(
     autoUpdateEnabled.value
     && hasAppUpdate.value
+    && !isAndroidApkHost()
     && appStatus.value?.self_update?.supported !== false
     && !uiHasLocalConflict.value,
   ))
@@ -311,6 +313,7 @@ export const useUpdateStore = defineStore('update', () => {
         if (
           autoDownloadIfClean
           && hasAppUpdate.value
+          && !isAndroidApkHost()
           && targetVer
           && appStatus.value?.self_update?.supported !== false
           && !uiHasLocalConflict.value
@@ -386,6 +389,10 @@ export const useUpdateStore = defineStore('update', () => {
   }
 
   async function startAppDownload(explicitKind?: 'source' | 'portable' | 'docker') {
+    if (isAndroidApkHost()) {
+      triggerAndroidApkUpdate()
+      return { ok: true, managed_by_host: true }
+    }
     if (isAppBusy.value) return { ok: true, already_running: true }
     if (!appStatus.value) await refreshAppStatus()
     const supported = appStatus.value?.self_update
