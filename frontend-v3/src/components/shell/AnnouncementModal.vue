@@ -91,7 +91,7 @@ watch(
     <div v-if="!markdown.trim()" class="py-16 text-center text-xs text-[var(--text-muted)]">{{ t('none') }}</div>
     <div
       v-else
-      class="grid h-[min(66vh,620px)] min-h-[340px] gap-4"
+      class="grid md:h-[min(66dvh,620px)] md:min-h-[340px] gap-4"
       :class="outline.length ? 'md:grid-cols-[210px_minmax(0,1fr)]' : 'md:grid-cols-1'"
     >
       <aside
@@ -146,7 +146,7 @@ watch(
         </div>
         <div
           ref="scrollRef"
-          class="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/35 px-4 py-4 sm:px-5"
+          class="min-h-0 flex-1 md:overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/35 px-4 py-4 sm:px-5"
           @scroll="onContentScroll"
         >
           <p

@@ -194,7 +194,7 @@ onBeforeUnmount(() => {
             v-model="search"
             type="text"
             :placeholder="t('mapSearchPlaceholder')"
-            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-8 pr-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-8 pr-2.5 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
           />
         </div>
         <DfButton size="xs" variant="outline" class="shrink-0" :title="t('mapRecenterTitle')" @click="graphRef?.resetView(true)">

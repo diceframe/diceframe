@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Plus, RefreshCw, Sparkles, Upload } from 'lucide-vue-next'
+import { Plus, Sparkles, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
@@ -17,6 +17,7 @@ import PortraitPickerModal from './PortraitPickerModal.vue'
 import { catalogApi, charactersApi, gamesApi, generationApi, lorebookApi } from '@/api/endpoints'
 import { errorMessage, getCurrentGameKey, peekApiCache } from '@/api/client'
 import { AGENT_DOMAIN_REFRESH_EVENT } from '@/features/assistant/agentNavigation'
+import { usePageRefresh } from '@/composables'
 import { downloadResponse, fileToRawBase64 } from '@/lib/browser'
 import type { CharacterCard, CharacterPortrait, PlayerSeat, RuleSummary, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -357,6 +358,7 @@ onMounted(() => {
     window.addEventListener(AGENT_DOMAIN_REFRESH_EVENT, onAgentRefresh)
   }
 })
+usePageRefresh(loadAll)
 
 onBeforeUnmount(() => {
   rulesSeq++
@@ -374,7 +376,6 @@ onBeforeUnmount(() => {
       </router-link>
       <DfButton size="sm" variant="outline" @click="openImportModal"><Upload class="h-4 w-4" /><span>{{ t('import') }}</span></DfButton>
       <DfButton size="sm" variant="accent-soft" @click="aiModalOpen = true"><Sparkles class="h-4 w-4" /><span>{{ t('aiGenerateCharacter') }}</span></DfButton>
-      <DfButton size="sm" :loading="loading" @click="loadAll"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
       <DfButton size="sm" variant="primary" @click="openCreate"><Plus class="h-4 w-4" /><span>{{ t('newCharacterCard') }}</span></DfButton>
     </template>
 

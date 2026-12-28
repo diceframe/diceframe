@@ -3581,6 +3581,33 @@ class WebAPI(RestApiMixin):
     async def delete_memory(self, game_key: str, entry_id: int) -> dict[str, Any]:
         return await self._memory_service.delete(game_key, entry_id)
 
+    def export_game_memories(self, game_key: str) -> list[dict[str, Any]]:
+        return self._memory_service.export_entries(game_key)
+
+    async def replace_game_memories(self, game_key: str, entries: list[dict[str, Any]]) -> int:
+        return await self._memory_service.replace_entries(game_key, entries)
+
+    async def refresh_after_restore(
+        self,
+        *,
+        restore_secrets: bool = False,
+        reload_config: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
+        """Refresh in-memory SQLite connections, game registry, and config state after a full restore."""
+        from src.webui.restore_admission import refresh_runtime_after_restore
+
+        return await refresh_runtime_after_restore(
+            data_dir=self.data_dir,
+            rules_dir=self._rules_dir,
+            worlds_dir=self._worlds_dir,
+            registry=self._reg,
+            lorebook=self._lore,
+            memory=self._mem,
+            config_state=self._config_state,
+            restore_secrets=restore_secrets,
+            reload_config=reload_config,
+        )
+
     async def import_tavern_card(self, file_path: str = "", file_data: str = "",
                                  file_name: str = "card.png", game_key: str = "") -> dict[str, Any]:
         return await self._tavern_import.import_card(

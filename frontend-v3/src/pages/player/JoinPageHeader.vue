@@ -28,6 +28,8 @@ const { locale, t, options: localeOptions } = useAppLocale()
         v-if="desktopDeepLink"
         data-testid="join-open-in-desktop"
         :href="desktopDeepLink"
+        :aria-label="t('joinOpenInDesktopApp')"
+        :title="t('joinOpenInDesktopApp')"
         class="inline-flex items-center gap-1.5 h-8 rounded-lg border border-white/15 bg-black/45 px-2.5 text-xs text-slate-200 hover:text-white hover:border-white/30 transition-colors"
       >
         <ExternalLink class="h-3.5 w-3.5" />

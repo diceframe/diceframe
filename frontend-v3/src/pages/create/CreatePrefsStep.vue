@@ -235,7 +235,7 @@ function onPickMapBg(e: Event) {
         <DfSelect
           :model-value="mapBackgroundChoice"
           size="sm"
-          class="min-w-[200px]"
+          class="w-full sm:min-w-[200px] sm:w-auto"
           :disabled="Boolean(mapBackgroundFileName)"
           @update:model-value="emit('update:mapBackgroundChoice', String($event))"
         >
@@ -250,7 +250,7 @@ function onPickMapBg(e: Event) {
         </DfButton>
         <span v-if="mapBackgroundFileName" class="inline-flex items-center gap-1.5 text-xs text-[var(--accent-strong)]">
           <span class="truncate max-w-[180px]">{{ mapBackgroundFileName }}</span>
-          <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('clear-map-background')" :aria-label="t('clearMapBackground')">
+          <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('clear-map-background')" :aria-label="t('clearMapBackground')">
             <X class="h-3.5 w-3.5" />
           </button>
         </span>
