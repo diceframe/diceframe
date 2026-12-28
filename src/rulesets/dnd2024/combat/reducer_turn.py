@@ -17,6 +17,7 @@ from .primitives import (
     PERSISTENT_RAGE_DURATION,
     TURNS_SCOPED_DURATIONS,
     UNTIL_GRAPPLE_ENDS_DURATION,
+    UNTIL_SWALLOW_ENDS_DURATION,
 )
 from .legendary_actions import (
     LEGENDARY_ACTION_USED,
@@ -26,6 +27,7 @@ from .legendary_actions import (
     OPTION_LIMIT_OWNER_TURN_START,
 )
 from .reducer_common import EventHandler, ReduceContext
+from .swallows import reset_swallow_turn_damage
 
 # 只在回合边界到期的条件时长；战斗结束时一并清除。
 _TURN_SCOPED_DURATIONS = frozenset({
@@ -235,6 +237,7 @@ def _reduce_combat_ended(
                         # `until_grapple_ends` 同理：战斗结束没有擒抱可挂。
                         or value.get("duration") in {
                             "until_stand", UNTIL_GRAPPLE_ENDS_DURATION,
+                            UNTIL_SWALLOW_ENDS_DURATION,
                         }
                     )
                 )
@@ -275,6 +278,7 @@ def _reduce_turn_advanced(
     )
     combat["round"] = int(event["round"])
     combat["turn_index"] = int(event["turn_index"])
+    reset_swallow_turn_damage(combat)
     # 区域寿命不在这里扣：`turn.advanced` 每人一次，而时长单位是轮。区域存
     # `expires_at_round` / `expires_at_minute`，由 `_zone_expiry_events` 到点
     # 发 `zone.removed`（见 `spells.duration.zone_deadlines`）。

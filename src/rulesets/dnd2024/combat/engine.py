@@ -2,12 +2,7 @@
 
 The engine keeps the intent surface (validate / resolve / apply_batch), the
 projection entry point, encounter presets, and the small turn, economy, and
-position helpers.  Three of its own rule surfaces live in sibling mixins:
-
-* ``combat/availability.py`` -- what an actor may do next, and what an
-  automatic actor picks;
-* ``combat/conditions.py`` -- condition projection, immunity, and expiry;
-* ``combat/environment.py`` -- cover, obscurement, and aura projection.
+position helpers.  Sibling mixins own availability, conditions, and environment.
 """
 
 from __future__ import annotations
@@ -89,6 +84,7 @@ from .primitives import (
 from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
 from .attachments import detach_events
+from .swallows import swallow_escape_events, swallow_intent_events
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
@@ -500,6 +496,10 @@ class Dnd2024CombatEngine(
             )
         elif intent_type == "detach":
             events.extend(detach_events(combat, intent))
+        elif intent_type == "swallow":
+            events.extend(swallow_intent_events(self, instance, combat, intent, rng))
+        elif intent_type == "swallow_escape":
+            events.extend(swallow_escape_events(self, instance, combat, intent))
         elif intent_type == "stand_up":
             events.extend(self._stand_up_events(
                 self._actor_view(instance, combat, actor_id), intent,

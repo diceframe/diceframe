@@ -42,6 +42,7 @@ from .reducer_spatial import SPATIAL_HANDLERS
 from .reducer_spatial import position_delta as _position_delta
 from .reducer_summons import SUMMON_HANDLERS
 from .reducer_turn import TURN_HANDLERS
+from .swallows import reduce_swallow_ended, reduce_swallowed
 
 if TYPE_CHECKING:
     from src.rulesets.bundle import LoadedRulesetBundle
@@ -122,6 +123,10 @@ EVENT_HANDLERS: dict[str, EventHandler] = _build_dispatch_table(
     SCENE_OBJECT_HANDLERS,
     SUMMON_HANDLERS,
     CONSTRUCT_HANDLERS,
+    {
+        "dnd2024.swallowed": reduce_swallowed,
+        "dnd2024.swallow.ended": reduce_swallow_ended,
+    },
 )
 
 __all__ = [

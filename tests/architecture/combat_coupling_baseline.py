@@ -454,6 +454,9 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     # S0-MM17: detach an attached creature (movement by the attached creature,
     # or an action by its host / a creature within 5 feet).
     "detach",
+    # S0-MM19: swallow a Grappled creature; crawl out of a dead swallower.
+    "swallow",
+    "swallow_escape",
     "disengage",
     "dodge",
     # The GM declines a requested encounter. Registered together with the

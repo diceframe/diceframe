@@ -66,6 +66,7 @@ from .targeting import (
 )
 from .area_settlement import anchored_on_target
 from .attachments import attached_attacks, attachment_rows
+from .swallows import fill_swallow_entry, swallow_escape_rows
 from .range_scope import attach_range_scopes
 from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
@@ -551,7 +552,7 @@ class CombatAvailabilityMixin:
                 action_id = str(declaration.get("id") or "")
                 if not action_id or kind not in {
                     "multiattack", "save_action", "form_change", "grant_move",
-                    "convert_action",
+                    "convert_action", "swallow",
                 }:
                     continue
                 if actor.get("can_attack") is False and kind == "multiattack":
@@ -604,9 +605,9 @@ class CombatAvailabilityMixin:
                     "targets": targets,
                     **({"cost": action_cost} if action_cost != "action" else {}),
                 }
+                if kind == "swallow": fill_swallow_entry(combat, actor, declaration, entry)
                 if kind == "grant_move":
-                    # 位移动作不是"换个目标"，是"这次 move 用哪个动作买"：
-                    # 界面要知道能走多远、扣多少、会不会引发借机攻击。
+                    # 位移动作不是"换个目标"：界面要知道走多远、扣多少、引不引发借机攻击。
                     granted = move_grant_distance(
                         declaration, int(economy.get("speed", 0) or 0),
                     )
@@ -800,6 +801,7 @@ class CombatAvailabilityMixin:
                 })
             actions.append(action)
         actions.extend(attachment_rows(self, combat, actor, current, version, economy))
+        actions.extend(swallow_escape_rows(combat, actor, current, version, economy))
         stand_up = stand_up_declaration(self.catalog.conditions, actor["conditions"])
         if stand_up is not None:
             effective_speed = economy.get("speed")

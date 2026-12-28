@@ -16,6 +16,7 @@ from ..items.charges import charges_of
 from .primitives import designated_unaffected, slot_available, CombatIntentError, world_minutes
 from .check_modes import owned_mark, vision_codes
 from .environment import wall_cover_row
+from .swallows import swallow_boundary, swallow_total_cover_row
 from .spell_origin import resolve_spell_origin
 from .obscurement import actor_light_tier
 from .area_settlement import anchored_on_target
@@ -163,6 +164,8 @@ class CombatValidationSpellsMixin:
             # 直接指定为目标"，而绝大多数法术要求"你能看见的一个生物"。
             # 区域法术不在这里——它选的是源点，能不能铺过去属于 E3。
             raise CombatIntentError("a wall blocks the line to that target")
+        if swallow_total_cover_row(combat, anchor_id, target_id) is not None:
+            raise CombatIntentError("Total Cover blocks the line to that target")
         if shape.side is Side.ALLY:
             if target_side != actor_side:
                 raise CombatIntentError("healing and beneficial spells require an allied target")
@@ -792,6 +795,9 @@ class CombatValidationSpellsMixin:
         (the linked creature under Gaze of Two Minds).
         """
 
+        viewer = observer or actor
+        if swallow_boundary(combat, str(viewer["actor_id"]), str(target["actor_id"])):
+            return False
         target_conditions = target.get("conditions") or {}
         if "invisible" not in target_conditions:
             return True

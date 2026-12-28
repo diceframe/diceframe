@@ -18,6 +18,7 @@ from src.rulesets.dnd2024.features.resources import effective_character_size
 from .footprints import space_available
 from .spatial import fits_board, footprint_for_size, is_grid
 from .attachments import release_attachments
+from .swallows import mark_swallows_down
 from .check_modes import condition_flags
 from .reducer_common import (
     EventHandler,
@@ -273,6 +274,11 @@ def _reduce_condition_applied(
     if code in {"dead", "defeated"}:
         # S0-MM17：倒下的生物不再是附着者，也不再是宿主。
         release_attachments(combat, str(event["target_id"]))
+        # S0-MM19：吞人者倒下后腹中猎物进入尸体脱出态（不再 Restrained），
+        # 被吞者死亡则直接清掉它在别人腹中的记录。
+        mark_swallows_down(
+            snapshot, combat, str(event["target_id"]), ctx.conditions_of,
+        )
         record_remains_on_death(
             snapshot, combat, ctx.bundle, str(event["target_id"]),
         )
