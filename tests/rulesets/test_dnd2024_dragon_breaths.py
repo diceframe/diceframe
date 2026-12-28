@@ -554,6 +554,14 @@ def test_weakening_breath_refuses_a_target_already_affected_by_this_breath() -> 
     })
     assert rejected["ok"] is False
     assert "already affected" in str(rejected.get("error") or "")
+    # 候选投影与校验读同一份有效条件：已被命中的目标不再出现在目标列表里，
+    # 玩家不会点一个只能换来报错的选项。
+    breath_rows = [
+        row for row in engine.available_intents(instance, "gm")
+        if row.get("type") == "save_action" and row.get("action_id") == "save-0"
+    ]
+    assert len(breath_rows) == 1
+    assert breath_rows[0]["targets"] == []
 
 
 def test_weakening_breath_penalises_strength_attacks_and_weapon_damage() -> None:
@@ -586,7 +594,11 @@ def test_weakening_breath_penalises_strength_attacks_and_weapon_damage() -> None
     )
     assert damage["rolls"] == [5]
     assert damage["damage_roll_penalty"] == {
-        "dice": "-1d6", "rolls": [5], "total": 5,
+        "dice": "-1d6", "rolls": [5], "total": -5,
+        "sources": [{
+            "condition_id": "weakening_breath_d6",
+            "dice": "-1d6", "rolls": [5], "total": -5,
+        }],
     }
     # 1d6 (5) + Str 1 - 1d6 (5) = 1
     assert damage["amount"] == 1
@@ -619,7 +631,11 @@ def test_weakening_breath_leaves_dextrous_attacks_alone_but_still_penalises_dama
         if event.get("resource") == "hp" and event.get("target_id") == "enemy:wyrmling-1"
     )
     assert damage["damage_roll_penalty"] == {
-        "dice": "-1d6", "rolls": [4], "total": 4,
+        "dice": "-1d6", "rolls": [4], "total": -4,
+        "sources": [{
+            "condition_id": "weakening_breath_d6",
+            "dice": "-1d6", "rolls": [4], "total": -4,
+        }],
     }
     # 1d6 (5) + Dex 2 - 1d6 (4) = 3
     assert damage["amount"] == 3
@@ -682,6 +698,64 @@ def test_weakening_breath_penalises_spell_damage_rolls_too() -> None:
     )
     assert damage["rolls"] == [6]
     assert damage["damage_roll_penalty"] == {
-        "dice": "-1d6", "rolls": [4], "total": 4,
+        "dice": "-1d6", "rolls": [4], "total": -4,
+        "sources": [{
+            "condition_id": "weakening_breath_d6",
+            "dice": "-1d6", "rolls": [4], "total": -4,
+        }],
     }
     assert damage["amount"] == 2
+
+
+def test_damage_roll_penalty_aggregates_every_active_condition() -> None:
+    from src.rulesets.dnd2024.combat.check_modes import (
+        apply_damage_roll_penalty,
+        damage_penalty_amount,
+        damage_penalty_terms,
+        damage_roll_penalty,
+        roll_damage_roll_penalty,
+    )
+
+    registry = {
+        "zeta_weakening": {"damage_roll_modifier": {"dice": "-1d4"}},
+        "alpha_enfeebled": {"damage_roll_modifier": {"dice": "-1d6"}},
+        "plain": {},
+    }
+    active = {"zeta_weakening": {}, "alpha_enfeebled": {}, "plain": {}}
+    # Deterministic order independent of catalog key order; both conditions
+    # contribute instead of the first registry hit shadowing the rest.
+    terms = damage_roll_penalty(registry, active)
+    assert terms == [("alpha_enfeebled", "-1d6"), ("zeta_weakening", "-1d4")]
+
+    signed, evidence = roll_damage_roll_penalty(terms, SequenceRng([5, 2]))
+    assert signed == -7
+    assert evidence == {
+        "dice": "-1d6-1d4",
+        "rolls": [5, 2],
+        "total": -7,
+        "sources": [
+            {
+                "condition_id": "alpha_enfeebled",
+                "dice": "-1d6", "rolls": [5], "total": -5,
+            },
+            {
+                "condition_id": "zeta_weakening",
+                "dice": "-1d4", "rolls": [2], "total": -2,
+            },
+        ],
+    }
+    assert damage_penalty_terms(evidence) == terms
+    assert damage_penalty_amount(evidence) == -7
+    # Older events kept the magnitude in ``total`` and the sign in ``dice``.
+    assert damage_penalty_amount({"dice": "-1d6", "total": 4}) == -4
+
+    amount, applied = apply_damage_roll_penalty(registry, active, 10, SequenceRng([6, 3]))
+    assert amount == 1
+    assert applied is not None and applied["total"] == -9
+
+
+def test_form_attack_ability_is_empty_for_preview_and_settlement() -> None:
+    actor = {"abilities": {"str": 18, "dex": 12}}
+    form_profile = {"source": "form", "ranged": False, "damage_modifier": 4, "attack_bonus": 6}
+    assert Dnd2024CombatEngine.attack_ability(actor, form_profile) == ""
+    assert Dnd2024CombatEngine.attack_ability(actor, {"ranged": False}) == "str"

@@ -58,6 +58,10 @@ from .weapon_profiles import resolve_weapon_profiles, validate_weapon_item_damag
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
+#: 条件对伤害掷骰的减值项只能是一个**带符号的纯骰**（如 ``-1d6``），与运行时
+#: `check_modes.roll_damage_roll_penalty` 的项语法一致：不允许无符号、平加值
+#: 或多骰项——每项来自一条条件，叠加由运行时逐项汇总。
+DAMAGE_ROLL_MODIFIER_RE = re.compile(r"^[+-](?:[1-9]\d*)?d[1-9]\d*$")
 
 #: 类状态效应的到期 tick 触发点。只开"持有者自己的回合结束"：Acid Arrow 的
 #: "at the end of its next turn" 就是这个时刻。施法者回合开始（Phantasmal
@@ -1025,7 +1029,7 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition damage_roll_modifier must be {{dice}}: {condition_id}"
                     )
-                if not DICE_RE.fullmatch(str(modifier["dice"]).lstrip("-")):
+                if not DAMAGE_ROLL_MODIFIER_RE.fullmatch(str(modifier["dice"])):
                     raise CombatCatalogError(
                         f"combat condition damage_roll_modifier dice is invalid: {condition_id}"
                     )

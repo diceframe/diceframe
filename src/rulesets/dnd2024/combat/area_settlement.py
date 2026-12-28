@@ -89,7 +89,7 @@ class DamageBasis:
     caster_id: str
     intent: dict[str, Any]
     plan: Any
-    damage_penalty: str = ""
+    damage_penalty: tuple[tuple[str, str], ...] = ()
 
 
 def _damage_basis(
@@ -100,10 +100,10 @@ def _damage_basis(
     slot_level = int(zone.get("slot_level") or 0)
     caster_id = str(zone.get("caster_id") or "")
     caster = engine._actor_view(instance, combat, caster_id) if caster_id else {}
-    damage_penalty = damage_roll_penalty(
+    damage_penalty = tuple(damage_roll_penalty(
         engine.catalog.conditions,
         engine._effective_conditions(instance, combat, caster),
-    ) if caster_id else ""
+    )) if caster_id else ()
     return DamageBasis(
         spell_level=spell_level,
         slot_level=slot_level,

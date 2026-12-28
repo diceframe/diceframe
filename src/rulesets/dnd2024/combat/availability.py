@@ -106,6 +106,9 @@ class CombatAvailabilityMixin:
         def _action_usage(actor: dict[str, Any], action_id: str) -> dict[str, Any]: ...
         def _activation_payload(self, instance: Any, actor: dict[str, Any]) -> Any: ...
         def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]: ...
+        def _effective_conditions(
+            self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        ) -> dict[str, Any]: ...
         def _all_targets(self, instance: Any, combat: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _automatic_check_window(
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], version: int,
@@ -621,6 +624,27 @@ class CombatAvailabilityMixin:
                         if isinstance(active_form, dict) else ""
                     )
                     entry["targets"] = []
+                if kind == "save_action":
+                    excluded = [
+                        str(code) for code in declaration.get("exclude_conditions") or ()
+                        if str(code)
+                    ]
+                    if excluded:
+                        # 投影和校验读同一份有效条件：已被同类效果命中的目标不能
+                        # 出现在候选里，否则点下去才被校验拒一次。
+                        entry["targets"] = [
+                            candidate for candidate in entry["targets"]
+                            if not any(
+                                code in self._effective_conditions(
+                                    instance, combat,
+                                    self._actor_view(
+                                        instance, combat,
+                                        str(candidate["actor_id"]),
+                                    ),
+                                )
+                                for code in excluded
+                            )
+                        ]
                 if kind == "save_action" and declaration.get("area") is not None:
                     # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，
                     # 否则它只能照着"一次一个"去发意图。

@@ -1108,7 +1108,7 @@ class CombatHeroicInspirationMixin:
         *, rule_ctx: Any = None,
     ) -> None:
         del action_id
-        penalty_dice = damage_roll_penalty(
+        penalty_terms = damage_roll_penalty(
             self.catalog.conditions,
             self._effective_conditions(
                 instance, combat, self._actor_view(instance, combat, actor_id),
@@ -1125,7 +1125,7 @@ class CombatHeroicInspirationMixin:
                         str(damage["dice"]), str(damage.get("type") or ""), target,
                         False, rng,
                         half=bool(check["success"] and damage.get("half_on_success")),
-                        penalty_dice=penalty_dice,
+                        penalty_terms=penalty_terms,
                     )
                     if event is not None:
                         event["source_actor_id"] = actor_id

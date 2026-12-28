@@ -183,7 +183,7 @@ class CombatValidationMovementMixin:
                 conditions = self._effective_conditions(instance, combat, target)
                 if any(code in conditions for code in excluded):
                     raise CombatIntentError(
-                        f"{label} target {target_id} is already affected by this breath"
+                        f"{label} target {target_id} is already affected"
                     )
 
     def _save_action_space_error(

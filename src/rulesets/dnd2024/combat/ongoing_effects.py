@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from src.engine.modules import ruleset_runtime
@@ -319,7 +320,7 @@ class CombatOngoingEffectsMixin:
         def _damage_instance_event(
             self, dice: str, damage_type: str, target: dict[str, Any],
             critical: bool, rng: Any, *, half: bool = False,
-            penalty_dice: str = "",
+            penalty_terms: Sequence[tuple[str, str]] = (),
         ) -> tuple[dict[str, Any] | None, int]: ...
 
     def _persistent_rage_opening_events(
@@ -695,7 +696,7 @@ class CombatOngoingEffectsMixin:
                     target,
                 )
                 tick_dealer = str(row.get("source_actor_id") or "")
-                tick_penalty = ""
+                tick_penalty: list[tuple[str, str]] = []
                 if tick_dealer:
                     tick_penalty = damage_roll_penalty(
                         self.catalog.conditions,
@@ -887,7 +888,7 @@ class CombatOngoingEffectsMixin:
         ) or "force")
         damage, _total = self._damage_instance_event(
             dice, damage_type, target, False, rng, half=saved,
-            penalty_dice=damage_roll_penalty(
+            penalty_terms=damage_roll_penalty(
                 self.catalog.conditions,
                 self._effective_conditions(
                     instance, combat, self._actor_view(instance, combat, actor_id),

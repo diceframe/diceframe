@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .action_adapter import roll_damage_node
-from .check_modes import apply_damage_roll_penalty, damage_roll_penalty
+from .check_modes import apply_damage_roll_penalty
 
 
 class CombatSpellResolutionHelpersMixin:
@@ -122,11 +122,10 @@ class CombatSpellResolutionHelpersMixin:
         damage, rolls, empowered = self._damage_roll(
             damage_node, plan, rng, allow_metamagic=allow_metamagic,
         )
-        conditions = self._effective_conditions(instance, combat, actor)
-        if not damage_roll_penalty(self.catalog.conditions, conditions):
-            return damage, rolls, empowered, None
         damage, penalty = apply_damage_roll_penalty(
-            self.catalog.conditions, conditions, damage, rng,
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, actor),
+            damage, rng,
         )
         return damage, rolls, empowered, penalty
 

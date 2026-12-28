@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
@@ -30,7 +31,7 @@ from .primitives import (
 from .revive import revive_spell_events, stabilize_spell_events
 from .check_modes import (
     HUNTERS_MARK_REF, condition_check_bonus_rolls, condition_check_penalty_fields,
-    condition_flags, effective_speed, owned_mark,
+    condition_flags, damage_penalty_terms, effective_speed, owned_mark,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
     committed_hit_events, held_hit_declarations,
@@ -152,7 +153,8 @@ class CombatSpellResolutionMixin:
         ) -> tuple[int, str]: ...
         def _rider_damage_event(
             self, row: dict[str, Any], target: dict[str, Any],
-            critical: bool, rng: Any, *, penalty_dice: str = "",
+            critical: bool, rng: Any,
+            *, penalty_terms: Sequence[tuple[str, str]] = (),
         ) -> tuple[dict[str, Any] | None, int]: ...
         def _saving_throw_check(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -164,7 +166,8 @@ class CombatSpellResolutionMixin:
         def _spell_caster(actor: dict[str, Any], spell_ref: str) -> dict[str, Any]: ...
         def _spell_cost_events(self, actor, spell, slot_level, *, spend_action=True, quickened=False): ...
         def _spell_miss_half_event(
-            self, effect: dict[str, Any], spell: dict[str, Any], actor: dict[str, Any],
+            self, instance: Any, combat: dict[str, Any],
+            effect: dict[str, Any], spell: dict[str, Any], actor: dict[str, Any],
             target: dict[str, Any], slot_level: int, rng: Any, *, damage_type: str = "",
         ) -> dict[str, Any] | None: ...
         def _stamp_persistent_effect(
@@ -1031,7 +1034,7 @@ class CombatSpellResolutionMixin:
                     mark_event, mark_damage = (
                         self._rider_damage_event(
                             mark_row, target, critical, rng,
-                            penalty_dice=str((damage_penalty or {}).get("dice") or ""),
+                            penalty_terms=damage_penalty_terms(damage_penalty),
                         )
                         if mark_row is not None else (None, 0)
                     )
@@ -1067,6 +1070,7 @@ class CombatSpellResolutionMixin:
                     # 一半，仅此而已"）。只有初始段：延迟 tick 在命中路径上才盖，
                     # 所以未命中不留任何状态。
                     miss = self._spell_miss_half_event(
+                        instance, combat,
                         effect, spell, actor, target, slot_level, rng,
                         damage_type=str(intent.get("damage_type") or ""),
                     )

@@ -19,6 +19,7 @@ idempotent through the existing ``apply_batch`` duplicate ledger.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from ..abilities import evaluator
@@ -101,7 +102,7 @@ class CombatAbilityRulesMixin:
         def _damage_instance_event(
             self, dice: str, damage_type: str, target: dict[str, Any],
             critical: bool, rng: Any, *, half: bool = False,
-            penalty_dice: str = "",
+            penalty_terms: Sequence[tuple[str, str]] = (),
         ) -> tuple[dict[str, Any] | None, int]: ...
         def _distance(
             self, combat: dict[str, Any], first: str, second: str,
@@ -755,7 +756,7 @@ class CombatAbilityRulesMixin:
     ) -> None:
         if not str(damage.get("dice") or ""):
             return
-        penalty_dice = damage_roll_penalty(
+        penalty_terms = damage_roll_penalty(
             self.catalog.conditions,
             self._effective_conditions(
                 instance, combat, self._actor_view(instance, combat, owner_id),
@@ -763,7 +764,7 @@ class CombatAbilityRulesMixin:
         )
         event, _amount = self._damage_instance_event(
             str(damage["dice"]), str(damage.get("type") or ""), target,
-            False, rng, half=half, penalty_dice=penalty_dice,
+            False, rng, half=half, penalty_terms=penalty_terms,
         )
         if event is None:
             return

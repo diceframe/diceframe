@@ -148,8 +148,13 @@ class CombatAttackResolutionMixin:
         Thrown melee weapons keep the melee ability (2024 Thrown); and a
         feature-declared ``ability_choice`` (Martial Arts) covers Unarmed
         Strikes and Monk weapons without the combat layer naming a class.
+        Form attacks (Wild Shape stat-block attacks) use the stat block's own
+        bonuses instead of a character ability, so every caller -- the roll
+        itself and the pre-roll preview alike -- must read ``""``.
         """
 
+        if weapon.get("source") == "form":
+            return ""
         abilities = actor.get("abilities") or {}
         if bool(weapon.get("ranged")):
             return "dex"
@@ -1027,7 +1032,6 @@ class CombatAttackResolutionMixin:
             # 形态攻击的加值来自 stat block（狼的 Bite 是 +4），不是由角色的
             # 属性与熟练推出来的：变形后你就是用野兽的攻击表在打。
             if weapon.get("source") == "form":
-                ability = ""
                 modifier = int(weapon.get("damage_modifier", 0) or 0)
                 attack_bonus = int(weapon.get("attack_bonus", 0) or 0)
                 # 形态攻击走 MM3 起统一的伤害段读取：catalog 的 beast 是

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from copy import deepcopy
 from src.rulesets.dnd2024.character.builder import ability_modifier
@@ -54,8 +55,8 @@ from .primitives import (
     two_handed_weapon_refs,
 )
 from .check_modes import (
-    HUNTERS_MARK_REF, apply_damage_roll_penalty, damage_roll_penalty,
-    marked_target_id, owned_mark, roll_damage_roll_penalty,
+    HUNTERS_MARK_REF, apply_damage_roll_penalty, damage_penalty_terms,
+    damage_roll_penalty, marked_target_id, owned_mark, roll_damage_roll_penalty,
 )
 from .hit_mastery import CombatHitMasteryMixin
 from .weapon_riders import CombatWeaponRiderMixin
@@ -394,12 +395,9 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             ) or 0)
         raw_damage = max(0, weapon_total + extra_total + modifier + rage_damage)
         actor_conditions = self._effective_conditions(instance, combat, actor)
-        penalty_dice = damage_roll_penalty(self.catalog.conditions, actor_conditions)
-        damage_penalty: dict[str, Any] | None = None
-        if penalty_dice:
-            raw_damage, damage_penalty = apply_damage_roll_penalty(
-                self.catalog.conditions, actor_conditions, raw_damage, rng,
-            )
+        raw_damage, damage_penalty = apply_damage_roll_penalty(
+            self.catalog.conditions, actor_conditions, raw_damage, rng,
+        )
         rolls = [*weapon_rolls, *extra_rolls]
         damage, resistance = self._resist_damage(target, raw_damage, damage_type)
         damage_event: dict[str, Any] = {
@@ -606,9 +604,6 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                 "damage_type": damage_type,
                 "die_floor": int(die_floor),
                 "first_amount": int(damage_event.get("amount") or 0),
-                "damage_roll_penalty": str(
-                    (damage_event.get("damage_roll_penalty") or {}).get("dice") or ""
-                ),
             },
             "attack_melee": bool(attack_melee),
             "next_decision": deepcopy(next_decision) if next_decision else None,
@@ -771,16 +766,14 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         critical = bool(damage_event.get("critical"))
         # 同一击的附加骰沿用主伤害骰已经掷过的减值骰式：本击的伤害掷骰
         # 已经证明过来源，不再回查条件表（本方法也拿不到 instance）。
-        penalty_dice = str(
-            (damage_event.get("damage_roll_penalty") or {}).get("dice") or ""
-        )
+        penalty_terms = damage_penalty_terms(damage_event.get("damage_roll_penalty"))
         events: list[dict[str, Any]] = []
         total = 0
         for row in declarations:
             if not isinstance(row, dict) or not row.get("dice"):
                 continue
             event, damage = self._rider_damage_event(
-                row, target, critical, rng, penalty_dice=penalty_dice,
+                row, target, critical, rng, penalty_terms=penalty_terms,
             )
             if event is None:
                 continue
@@ -796,7 +789,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         return events, total
 
     def _spell_miss_half_event(
-        self, effect: dict[str, Any], spell: dict[str, Any], actor: dict[str, Any],
+        self, instance: Any, combat: dict[str, Any],
+        effect: dict[str, Any], spell: dict[str, Any], actor: dict[str, Any],
         target: dict[str, Any], slot_level: int, rng: Any,
         *, damage_type: str = "",
     ) -> dict[str, Any] | None:
@@ -820,14 +814,11 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             ),
         )
         amount, rolls = roll_damage_node(node, rng)
-        amount = int(amount)
-        damage_penalty: dict[str, Any] | None = None
-        penalty_dice = damage_roll_penalty(
-            self.catalog.conditions, actor.get("conditions") or {},
+        amount, damage_penalty = apply_damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, actor),
+            int(amount), rng,
         )
-        if penalty_dice:
-            signed, damage_penalty = roll_damage_roll_penalty(penalty_dice, rng)
-            amount = max(0, amount + signed)
         kind = str(damage_type or effect.get("damage_type") or "")
         damage, resistance = self._resist_damage(target, max(0, amount) // 2, kind)
         if damage <= 0:
@@ -848,16 +839,16 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
     def _damage_instance_event(
         self, dice: str, damage_type: str, target: dict[str, Any],
         critical: bool, rng: Any, *, half: bool = False,
-        penalty_dice: str = "",
+        penalty_terms: Sequence[tuple[str, str]] = (),
     ) -> tuple[dict[str, Any] | None, int]:
         """One damage instance as its own resisted ``resource.changed``.
 
         Shared by every "not the main damage" producer — a second damage part,
         a hit rider, a Hunter's Mark die — so resistance is applied once per
         instance and every one of them produces the same event shape.
-        ``penalty_dice`` is the dealer's ``damage_roll_modifier`` expression
-        (Weakening Breath): it is rolled once per instance, before halving and
-        resistance, and floored at zero.
+        ``penalty_terms`` are the dealer's active ``damage_roll_modifier``
+        terms (Weakening Breath): every term is rolled once per instance,
+        before halving and resistance, and floored at zero.
         """
 
         node = attack_damage_node(
@@ -866,9 +857,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         )
         amount, rolls = roll_damage_node(node, rng)
         amount = max(0, amount)
-        damage_penalty: dict[str, Any] | None = None
-        if penalty_dice:
-            signed, damage_penalty = roll_damage_roll_penalty(penalty_dice, rng)
+        signed, damage_penalty = roll_damage_roll_penalty(penalty_terms, rng)
+        if damage_penalty is not None:
             amount = max(0, amount + signed)
         if half:
             # "Success: Half damage" 落到一个独立掷出的骰池上再折半：取整口径
@@ -892,7 +882,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
 
     def _rider_damage_event(
         self, row: dict[str, Any], target: dict[str, Any],
-        critical: bool, rng: Any, *, penalty_dice: str = "",
+        critical: bool, rng: Any,
+        *, penalty_terms: Sequence[tuple[str, str]] = (),
     ) -> tuple[dict[str, Any] | None, int]:
         """One rider row as its own resisted damage instance.
 
@@ -905,7 +896,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
 
         event, damage = self._damage_instance_event(
             str(row["dice"]), str(row.get("damage_type") or ""), target,
-            critical, rng, penalty_dice=penalty_dice,
+            critical, rng, penalty_terms=penalty_terms,
         )
         if event is None:
             return None, 0
@@ -1076,7 +1067,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             ) or "8d10")
             damage, _total = self._damage_instance_event(
                 dice, damage_type, target, False, rng,
-                penalty_dice=damage_roll_penalty(
+                penalty_terms=damage_roll_penalty(
                     self.catalog.conditions,
                     self._effective_conditions(instance, combat, attacker),
                 ),
@@ -1171,9 +1162,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         if not isinstance(parts, list) or not parts:
             return [], 0
         critical = bool(damage_event.get("critical"))
-        penalty_dice = str(
-            (damage_event.get("damage_roll_penalty") or {}).get("dice") or ""
-        )
+        penalty_terms = damage_penalty_terms(damage_event.get("damage_roll_penalty"))
         events: list[dict[str, Any]] = []
         total = 0
         for row in parts:
@@ -1181,7 +1170,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                 continue
             event, landed = self._damage_instance_event(
                 str(row["dice"]), str(row.get("type") or ""), target,
-                critical, rng, penalty_dice=penalty_dice,
+                critical, rng, penalty_terms=penalty_terms,
             )
             if event is None:
                 continue

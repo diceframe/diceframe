@@ -28,7 +28,7 @@ from src.rulesets.dnd2024.character.species_rules import (
 from src.rulesets.dnd2024.features.resources import effective_character_size
 
 from .attack_budget import spend_attack_budget, starts_new_attack_budget
-from .check_modes import damage_roll_penalty
+from .check_modes import apply_damage_roll_penalty, damage_roll_penalty
 from .environment import declared_surface
 from .footprints import space_available, with_size_footprints
 from .primitives import (
@@ -330,7 +330,7 @@ class CombatSpeciesEffectsMixin:
             damage_event, _amount = self._damage_instance_event(
                 dice, damage_type, target, False, rng,
                 half=bool(check.get("success")),
-                penalty_dice=breath_penalty,
+                penalty_terms=breath_penalty,
             )
             if damage_event is not None:
                 amount = int(damage_event.get("amount", 0) or 0)
@@ -735,7 +735,15 @@ class CombatSpeciesEffectsMixin:
         rolls = [int(rng.randint(1, size)) for _ in range(count)]
         damage_type = str(choice.get("retaliate_damage_type") or "thunder")
         target = self._actor_view(instance, combat, attacker_id)
-        amount, resistance = self._resist_damage(target, sum(rolls), damage_type)
+        raw, damage_penalty = apply_damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(
+                instance, combat,
+                self._actor_view(instance, combat, defender_id),
+            ),
+            max(0, sum(rolls)), rng,
+        )
+        amount, resistance = self._resist_damage(target, raw, damage_type)
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.reaction.spent", "actor_id": defender_id,
             "reason": "reaction_feature",
@@ -753,6 +761,8 @@ class CombatSpeciesEffectsMixin:
             "rolls": rolls, "feature_id": str(choice.get("feature_id") or ""),
             "source_actor_id": defender_id,
         }
+        if damage_penalty:
+            event["damage_roll_penalty"] = damage_penalty
         if resistance:
             event["resisted"] = True
             event["resistance"] = resistance
