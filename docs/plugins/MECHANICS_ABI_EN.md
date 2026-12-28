@@ -155,11 +155,12 @@ The snapshot is trimmed by hook and by the caller's visibility:
 
 `subject` and each target are `{"ref": "<entity_ref>", "entity": {...}}`. A GM viewer (or the subject itself) receives the full entity; other viewers only receive `{"ref", "name"}` for targets. `game` contains `rule_id`, `state`, `world_id` and, when in combat, `round` and `turn`. Snapshots never include module slots, dialogue logs or wall-clock values.
 
-Entity references use the `player:<id>`, `npc:<id>` or `actor:<id>` prefixes.
+Entity references use `<kind>:<id>` with kind in the closed set `player`, `npc`, `actor`, `companion`, `summon`, `enemy`, `monster`. The generic layer resolves `players` / `npcs` by default; ruleset bindings may expose an `entity_resolver` port to project combat entities into the same snapshot shape (`name`, `health`, `conditions`).
 
 ### 7.2 Pack state (`state.pack`)
 
-- Stored in the save's module slot `modules["mechanics"][plugin_id][contribution_id]` with `schema_version: 1`, `state_schema_version`, a `digest` and `scopes`. No top-level save schema change is needed; older saves without the slot read as empty state.
+- Stored in the save's module slot `modules["mechanics"][plugin_id][contribution_id]` with `schema_version: 1`, `state_schema_version`, a `digest` and `scopes`. No top-level save schema change is needed; older saves without the slot read as empty state (the slot stays lazy and is never materialized just because a game is created).
+- Two reserved keys live at the root of `modules["mechanics"]`: `__round_budget__` (cross-contribution round metering) and the transient `__round_before__` (round-start before-image, moved onto the log entry as `mechanics_state` on commit). `INSTANCE_RESET` drops the whole slot; `ROUND_ABORT` / `ROUND_REWIND_RESTORE` restore the round-start state so resets/rollbacks leave no ghost state or replays.
 - Scopes in v1: `game` and `actor:<canonical_id>`.
 - Response `state` is an array of `{"scope": "<scope>", "value": <json>}`; each entry **replaces** that scope's whole value. `"value": null` clears the scope. A scope may appear at most once per response.
 - Caps: ≤ 64 KiB canonical JSON per scope, ≤ 256 KiB per contribution per game. Exceeding them raises `mechanics_state_too_large`.
@@ -174,7 +175,7 @@ The 17-name effect vocabulary is ruleset-neutral. For `core:dnd2024` the enabled
 
 | `op` | Fields | Semantics |
 |---|---|---|
-| `deal_damage` | `amount` (1..1000000), optional `damage_type` (snake_case) | `temp_hp` absorbs first; HP floors at 0; reaching 0 adds `unconscious` (players/companions) or `defeated` (other actors). |
+| `deal_damage` | `amount` (1..1000000), optional `damage_type` (snake_case) | When `damage_type` is given and the target is an enemy record carrying defense lists, the amount is adjusted by immunity → resistance (half, rounded down) → vulnerability (double); then `temp_hp` absorbs first, HP floors at 0, and reaching 0 adds `unconscious` (players/companions) or `defeated` (other actors). |
 | `heal` | `amount` (1..1000000) | HP capped at `max_hp`; healing from 0 clears `unconscious`/`stable` and resets death saves. |
 | `apply_condition` | `condition` (known dnd2024 condition), optional `duration_rounds` (1..1000) | Writes the condition entry (`turns_remaining` set from `duration_rounds`). |
 | `remove_condition` | `condition` | Removes the condition entry. |
@@ -182,7 +183,7 @@ The 17-name effect vocabulary is ruleset-neutral. For `core:dnd2024` the enabled
 | `consume_resource` | `resource`, `amount` | Subtracts from a class/species pool, clamped at 0. |
 | `restore_resource` | `resource`, `amount` (shape-checked) | Restores the pool to `maximum`. |
 
-The five ruleset-bound ops (`force_save`, `make_attack`, `set_concentration`, `grant_action`, `grant_reaction`) are not enabled in v1. The remaining neutral ops (`grant_proficiency`, `grant_language`, `grant_item`, `modify_ability`, `modify_derived_stat`) are not enabled either. Targets must resolve to a writable actor (`player`, `companion`, `summon`, `npc`, `monster`, `enemy`); for a non-GM request the target must also be visible to the acting actor (party-side actors, or enemies in an active combat); unknown targets, invisible targets or unknown resource pools reject the whole batch. Condition metadata records `source: "mechanics"`; effect provenance is kept in the persisted action record.
+The five ruleset-bound ops (`force_save`, `make_attack`, `set_concentration`, `grant_action`, `grant_reaction`) are not enabled in v1. The remaining neutral ops (`grant_proficiency`, `grant_language`, `grant_item`, `modify_ability`, `modify_derived_stat`) are not enabled either. Targets must resolve to a writable actor (`player`, `companion`, `summon`, `npc`, `monster`, `enemy`); for a non-GM request the target must also be visible to the acting actor (party-side actors, or enemies in an active combat); unknown targets, invisible targets or unknown resource pools reject the whole batch. Condition metadata records `source: "mechanics"`; effect provenance is kept in the persisted action record. The applier currently writes dnd2024's authoritative canonical containers (HP/conditions/resource pools) directly and does **not** run the full combat reducer pipeline (concentration checks, death saves, massive damage, species survival traits, the combat event ledger are not triggered yet) — a known L3 gap, never silently faked.
 
 ## 9. RNG
 
@@ -202,13 +203,15 @@ The five ruleset-bound ops (`force_save`, `make_attack`, `set_concentration`, `g
 | one action (`resolve` / `on_event`) | 8 | 10,000,000 | 500 ms |
 | one round (reset when the round number changes) | 64 | 40,000,000 | 4000 ms |
 
-Exceeding calls or fuel maps to `mechanics_fuel_exhausted`; exceeding wall time maps to `mechanics_timeout`. Read-only hooks (`derive`, `available_actions`) are bounded by the per-call limits but write no budget counters and no action records.
+- Round counters are aggregated across contributions (`modules["mechanics"]["__round_budget__"]`); per-action counters are kept per contribution + `action_id`. A pre-check runs before the guest starts: an exhausted budget rejects without starting WASM and the call's fuel/wall-clock limits are clamped to the remaining allowance. Exceeding calls or fuel maps to `mechanics_fuel_exhausted`; exceeding wall time maps to `mechanics_timeout`.
+- Failed calls roll back game state but the host still charges the consumed fuel/wall time to the round budget (budget counters only; no pack state or action record), closing the "burn the full fuel then return an invalid effect" bypass.
+- Read-only hooks (`derive`, `available_actions`) are bounded by the per-call limits but write no budget counters and no action records.
 
 ## 11. Idempotency, replay and transactions
 
 - `action_id` matches `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$` and is required for `resolve` and `on_event` (derived for events as above).
 - The request digest covers hook, plugin/contribution ids, actor ref, action id, round, turn index and the `input` payload — not mutable game state. Reusing the same `action_id` with a different request fails with `mechanics_payload_invalid`.
-- A repeating request with the same digest returns the recorded `response`, `effects`, `rng_receipts` and `state_digest` without running the guest again. Confirmed results are stored in the slot under `actions` (up to 256 records).
+- A repeating request with the same digest returns the recorded `response`, `effects`, `rng_receipts` and `state_digest` without running the guest again. Confirmed results are stored in the slot under `actions` (up to 256 records and ≤ 4 MiB of canonical JSON in total; FIFO evicts the oldest beyond the cap, and a single oversized record raises `mechanics_payload_too_large`).
 - Every write hook runs inside a staged transaction: guest call → envelope/effect/state validation → aggregate budget check → effects applied to the staged copy, pack state/record/budget written → fenced publish. Any failure rolls back the whole call; the live instance and the save keep their previous state.
 
 ## 12. Diagnostic codes

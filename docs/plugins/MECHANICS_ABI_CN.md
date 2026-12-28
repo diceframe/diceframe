@@ -155,11 +155,12 @@ guest 永远不直接修改宿主状态；所有变更经 effect envelope 与宿
 
 `subject` 与每个 target 形如 `{"ref": "<entity_ref>", "entity": {...}}`。GM 视角（或主体自身）得到完整实体；其它视角对 target 只得到 `{"ref", "name"}`。`game` 包含 `rule_id`、`state`、`world_id`，战斗中还包含 `round` 与 `turn`。快照不包含模块槽、对话日志或墙钟。
 
-实体引用使用 `player:<id>`、`npc:<id>` 或 `actor:<id>` 前缀。
+实体引用使用 `<kind>:<id>` 前缀，kind 闭集为 `player`、`npc`、`actor`、`companion`、`summon`、`enemy`、`monster`。通用层默认只解析 `players` / `npcs`；规则集绑定可通过 `entity_resolver` 端口把战斗实体投影进同一快照形状（`name`、`health`、`conditions`）。
 
 ### 7.2 pack 私有状态（`state.pack`）
 
-- 存在存档的模块槽 `modules["mechanics"][plugin_id][contribution_id]` 中，包含 `schema_version: 1`、`state_schema_version`、`digest` 与 `scopes`；不需要修改存档顶层 schema，旧存档缺槽即空状态。
+- 存在存档的模块槽 `modules["mechanics"][plugin_id][contribution_id]` 中，包含 `schema_version: 1`、`state_schema_version`、`digest` 与 `scopes`；不需要修改存档顶层 schema，旧存档缺槽即空状态（槽保持惰性，不随对局创建而物化）。
+- `modules["mechanics"]` 顶层保留两个内部键：`__round_budget__`（跨贡献回合计费）与回合进行中的临时 `__round_before__`（回合开始镜像；提交时移入日志条目 `mechanics_state`）。`INSTANCE_RESET` 清空整槽，`ROUND_ABORT` / `ROUND_REWIND_RESTORE` 恢复回合开始前状态，避免重开后残留或回滚后幽灵重放。
 - v1 作用域：`game` 与 `actor:<canonical_id>`。
 - 响应中的 `state` 是 `{"scope": "<scope>", "value": <json>}` 数组，每项**整值替换**该作用域；`"value": null` 清空该作用域；同一作用域在一次响应中最多出现一次。
 - 上限：单作用域 canonical JSON ≤ 64 KiB，每个贡献每局总计 ≤ 256 KiB；超限报 `mechanics_state_too_large`。
@@ -174,7 +175,7 @@ effect 会先按所属规则集的启用矩阵校验；任一条失败整批拒�
 
 | `op` | 字段 | 语义 |
 |---|---|---|
-| `deal_damage` | `amount`（1..1000000），可选 `damage_type`（snake_case） | 先扣 `temp_hp`，再扣 HP（下限 0）；HP 归 0 时添加 `unconscious`（玩家/伙伴）或 `defeated`（其它角色）。 |
+| `deal_damage` | `amount`（1..1000000），可选 `damage_type`（snake_case） | 若给出 `damage_type` 且目标为携带防御列表的敌人记录，按免疫 → 抗性（减半向下取整）→ 易伤（翻倍）调整伤害；随后先扣 `temp_hp`，再扣 HP（下限 0）；HP 归 0 时添加 `unconscious`（玩家/伙伴）或 `defeated`（其它角色）。 |
 | `heal` | `amount`（1..1000000） | HP 不超过 `max_hp`；从 0 恢复时清除 `unconscious`/`stable` 并重置死亡豁免。 |
 | `apply_condition` | `condition`（已知 dnd2024 条件），可选 `duration_rounds`（1..1000） | 写入条件条目（`turns_remaining` 取 `duration_rounds`）。 |
 | `remove_condition` | `condition` | 移除条件条目。 |
@@ -182,7 +183,7 @@ effect 会先按所属规则集的启用矩阵校验；任一条失败整批拒�
 | `consume_resource` | `resource`、`amount` | 扣减资源池，下限 0。 |
 | `restore_resource` | `resource`、`amount`（仅校验形状） | 资源池回满至 `maximum`。 |
 
-5 个规则集绑定 op（`force_save`、`make_attack`、`set_concentration`、`grant_action`、`grant_reaction`）在 v1 未启用；其余中性 op（`grant_proficiency`、`grant_language`、`grant_item`、`modify_ability`、`modify_derived_stat`）也未启用。目标必须解析为可写角色（`player`、`companion`、`summon`、`npc`、`monster`、`enemy`）；未知目标或资源池会拒绝整批。条件元数据标记 `source: "mechanics"`；effect 溯源保存在持久化的动作记录中。
+5 个规则集绑定 op（`force_save`、`make_attack`、`set_concentration`、`grant_action`、`grant_reaction`）在 v1 未启用；其余中性 op（`grant_proficiency`、`grant_language`、`grant_item`、`modify_ability`、`modify_derived_stat`）也未启用。目标必须解析为可写角色（`player`、`companion`、`summon`、`npc`、`monster`、`enemy`）；未知目标或资源池会拒绝整批。条件元数据标记 `source: "mechanics"`；effect 溯源保存在持久化的动作记录中。当前 applier 直接写入 dnd2024 的权威 canonical 容器（HP/条件/资源池），**尚未**接入完整战斗 reducer 流程（专注检定、死亡豁免、巨额伤害、物种保命、战斗事件账本等暂不触发）——这是 L3 的已知缺口，不静默假映射。
 
 ## 9. RNG
 
@@ -202,13 +203,15 @@ effect 会先按所属规则集的启用矩阵校验；任一条失败整批拒�
 | 单个动作（`resolve` / `on_event`） | 8 | 10,000,000 | 500 ms |
 | 单个回合（回合号变化时清零） | 64 | 40,000,000 | 4000 ms |
 
-调用数或 fuel 超限映射为 `mechanics_fuel_exhausted`，墙钟超限映射为 `mechanics_timeout`。只读 hook（`derive`、`available_actions`）只受单次调用限制，不写预算计数与动作记录。
+- 回合计数跨贡献聚合（`modules["mechanics"]["__round_budget__"]`），单个动作计数按贡献 + `action_id` 记录；执行 guest 之前先做预检，已超限直接拒绝且不启动 WASM，并把本次调用的 fuel/墙钟上限收紧到剩余额度。调用数或 fuel 超限映射为 `mechanics_fuel_exhausted`，墙钟超限映射为 `mechanics_timeout`。
+- 失败调用虽回滚业务状态，但宿主把已消耗的 fuel/墙钟补记入回合预算（仅预算计数，不写 pack state/动作记录），防止“耗尽 fuel 后返回非法 effect”永久绕过上限。
+- 只读 hook（`derive`、`available_actions`）只受单次调用限制，不写预算计数与动作记录。
 
 ## 11. 幂等、重放与事务
 
 - `action_id` 匹配 `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`，`resolve` 与 `on_event` 必填（事件按上式派生）。
 - 请求摘要覆盖 hook、插件/贡献 id、actor 引用、action id、回合号、turn 序号与 `input`，不包含易变游戏状态。相同 `action_id` 携带不同请求时报 `mechanics_payload_invalid`。
-- 相同摘要的重复请求直接返回已记录的 `response`、`effects`、`rng_receipts` 与 `state_digest`，不重跑 guest。已确认结果存于槽内的 `actions`（最多 256 条）。
+- 相同摘要的重复请求直接返回已记录的 `response`、`effects`、`rng_receipts` 与 `state_digest`，不重跑 guest。已确认结果存于槽内的 `actions`（最多 256 条，且总 canonical JSON ≤ 4 MiB；超限按 FIFO 淘汰最早记录，单条超限报 `mechanics_payload_too_large`）。
 - 所有写 hook 都在 staged transaction 内执行：调用 guest → 校验信封/effect/state → 聚合预算检查 → 在 staged 副本上应用 effect、写 pack state/记录/预算 → 栅栏发布。任一步失败整笔回滚，活实例与存档保持原状。
 
 ## 12. 诊断码
