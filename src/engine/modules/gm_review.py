@@ -80,6 +80,43 @@ def _ensure_before_round(slot: dict[str, Any]) -> None:
         slot["_before_round"] = _slice(slot)
 
 
+def takeover_mode(instance: Any) -> str:
+    """Return the active GM takeover mode without mutating state."""
+    raw = instance.modules.get(MODULE_NAME)
+    if raw is None:
+        return "ai"
+    slot = _require_v1(raw)
+    mode = str(slot.get("takeover_mode") or "ai").strip().casefold()
+    return mode if mode in VALID_MODES else "ai"
+
+
+def get_draft(instance: Any, draft_id: str) -> dict[str, Any] | None:
+    """Return a deep copy of a stored draft (including internal settlement payload)."""
+    raw = instance.modules.get(MODULE_NAME)
+    if raw is None:
+        return None
+    slot = _require_v1(raw)
+    draft = (slot.get("drafts") or {}).get(str(draft_id or "").strip())
+    return deepcopy(draft) if isinstance(draft, Mapping) else None
+
+
+def pending_drafts(instance: Any) -> list[dict[str, Any]]:
+    """Return all currently pending drafts in creation order."""
+    raw = instance.modules.get(MODULE_NAME)
+    if raw is None:
+        return []
+    slot = _require_v1(raw)
+    return [
+        deepcopy(d)
+        for d in (slot.get("drafts") or {}).values()
+        if isinstance(d, Mapping) and d.get("status") == "pending"
+    ]
+
+
+def has_pending_draft(instance: Any) -> bool:
+    return bool(pending_drafts(instance))
+
+
 def set_takeover_mode(instance: Any, mode: str) -> str:
     require_writable(instance)
     clean = str(mode or "").strip().casefold()
@@ -91,6 +128,21 @@ def set_takeover_mode(instance: Any, mode: str) -> str:
     return clean
 
 
+def _public_draft_view(draft: Mapping[str, Any]) -> dict[str, Any]:
+    view = {
+        key: deepcopy(value)
+        for key, value in draft.items()
+        if key != "settlement_payload"
+    }
+    payload = draft.get("settlement_payload")
+    view["has_settlement_payload"] = isinstance(payload, Mapping)
+    if isinstance(payload, Mapping):
+        data = payload.get("data")
+        if isinstance(data, Mapping) and isinstance(data.get("state_update"), Mapping):
+            view["state_update_preview"] = deepcopy(dict(data["state_update"]))
+    return view
+
+
 def stage_draft(
     instance: Any,
     *,
@@ -98,6 +150,8 @@ def stage_draft(
     private_deliveries: Mapping[str, str] | None = None,
     author: str = "ai",
     draft_id: str = "",
+    settlement_payload: Mapping[str, Any] | None = None,
+    guidance: str = "",
 ) -> dict[str, Any]:
     """Stage a candidate turn draft for GM inspection before publishing."""
     require_writable(instance)
@@ -111,19 +165,24 @@ def stage_draft(
         for uid, txt in (private_deliveries or {}).items()
         if str(uid).strip() and str(txt).strip()
     }
-    draft = {
+    draft: dict[str, Any] = {
         "draft_id": did,
         "round": progression_state.round_value(instance),
         "author": str(author or "ai"),
         "public_narration": str(public_narration or "").strip(),
         "private_deliveries": deliveries,
         "status": "pending",
+        "settled": False,
+        "settled_round": None,
+        "guidance": str(guidance or "").strip(),
         "decision_reason": "",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "decided_at": None,
     }
+    if settlement_payload is not None:
+        draft["settlement_payload"] = deepcopy(dict(settlement_payload))
     slot["drafts"][did] = draft
-    return deepcopy(draft)
+    return _public_draft_view(draft)
 
 
 def preview_draft_for_recipient(instance: Any, draft_id: str, recipient_uid: str) -> dict[str, Any]:
@@ -185,13 +244,86 @@ def decide_draft(
     return {"ok": True, "already_decided": False, "draft": deepcopy(draft)}
 
 
+def mark_draft_settled(
+    instance: Any,
+    *,
+    draft_id: str,
+    settled_round: int,
+    edited_public_narration: str | None = None,
+    edited_private_deliveries: Mapping[str, str] | None = None,
+    reason: str = "",
+) -> dict[str, Any]:
+    """Atomically mark a pending draft as approved & settled exactly once."""
+    require_writable(instance)
+    slot = get_module_state(instance, MODULE_NAME)
+    _ensure_before_round(slot)
+    draft = (slot.get("drafts") or {}).get(str(draft_id or "").strip())
+    if not isinstance(draft, dict):
+        return {"ok": False, "reason": "draft_not_found"}
+    if draft.get("status") != "pending" or bool(draft.get("settled")):
+        return {
+            "ok": False,
+            "reason": "draft_already_resolved",
+            "already_decided": True,
+            "draft": _public_draft_view(draft),
+        }
+    if edited_public_narration is not None:
+        draft["public_narration"] = str(edited_public_narration).strip()
+    if edited_private_deliveries is not None:
+        draft["private_deliveries"] = {
+            str(u).strip(): str(v).strip()
+            for u, v in edited_private_deliveries.items()
+            if str(u).strip() and str(v).strip()
+        }
+    draft["status"] = "approved"
+    draft["settled"] = True
+    draft["settled_round"] = int(settled_round)
+    draft["decision_reason"] = str(reason or "").strip()
+    draft["decided_at"] = datetime.now(timezone.utc).isoformat()
+    # Settlement payload is no longer needed once committed; keep storage lean.
+    draft.pop("settlement_payload", None)
+    return {"ok": True, "already_decided": False, "draft": _public_draft_view(draft)}
+
+
+def reject_draft(
+    instance: Any,
+    *,
+    draft_id: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    """Mark a pending draft as rejected without allowing double-resolution."""
+    require_writable(instance)
+    slot = get_module_state(instance, MODULE_NAME)
+    _ensure_before_round(slot)
+    draft = (slot.get("drafts") or {}).get(str(draft_id or "").strip())
+    if not isinstance(draft, dict):
+        return {"ok": False, "reason": "draft_not_found"}
+    if draft.get("status") != "pending" or bool(draft.get("settled")):
+        return {
+            "ok": False,
+            "reason": "draft_already_resolved",
+            "already_decided": True,
+            "draft": _public_draft_view(draft),
+        }
+    draft["status"] = "rejected"
+    draft["settled"] = False
+    draft["decision_reason"] = str(reason or "").strip()
+    draft["decided_at"] = datetime.now(timezone.utc).isoformat()
+    draft.pop("settlement_payload", None)
+    return {"ok": True, "already_decided": False, "draft": _public_draft_view(draft)}
+
+
 def project_for_gm(instance: Any) -> dict[str, Any]:
     raw = instance.modules.get(MODULE_NAME)
     slot = _require_v1(raw)
     return {
         "schema_version": SCHEMA_VERSION,
         "takeover_mode": str(slot.get("takeover_mode") or "ai"),
-        "drafts": list(deepcopy(slot.get("drafts") or {}).values()),
+        "drafts": [
+            _public_draft_view(draft)
+            for draft in (slot.get("drafts") or {}).values()
+            if isinstance(draft, Mapping)
+        ],
     }
 
 
@@ -220,16 +352,8 @@ def _on_round_commit(instance: Any, entry: dict[str, Any], _pre: Any) -> None:
 
 
 def _on_round_abort(instance: Any) -> bool:
-    raw = instance.modules.get(MODULE_NAME)
-    if raw is None:
-        return False
-    slot = _require_v1(raw)
-    before = slot.get("_before_round")
-    if isinstance(before, dict):
-        slot["takeover_mode"] = str(before.get("takeover_mode") or "ai")
-        slot["drafts"] = deepcopy(before.get("drafts") or {})
-        instance.modules[MODULE_NAME] = slot
-        return True
+    # Aborting an unsettled round (e.g. LLM failure or GM rejecting a staged draft)
+    # must NEVER silently reset takeover_mode or erase rejected draft history.
     return False
 
 

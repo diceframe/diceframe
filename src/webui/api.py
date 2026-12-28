@@ -2075,6 +2075,28 @@ class WebAPI(RestApiMixin):
             **kwargs,
         )
 
+    async def decide_gm_draft(self, game_key: str, draft_id: str, **kwargs) -> turns.TurnResult:
+        return await turns.decide_gm_draft(
+            self._turn_dependencies,
+            game_key,
+            draft_id,
+            **kwargs,
+        )
+
+    async def regenerate_gm_draft(self, game_key: str, *, guidance: str = "") -> turns.TurnResult:
+        return await turns.regenerate_gm_draft(
+            self._turn_dependencies,
+            game_key,
+            guidance=guidance,
+        )
+
+    async def submit_manual_gm_turn(self, game_key: str, **kwargs) -> turns.TurnResult:
+        return await turns.submit_manual_gm_turn(
+            self._turn_dependencies,
+            game_key,
+            **kwargs,
+        )
+
     async def ask_kp_question(
         self,
         game_key: str,
