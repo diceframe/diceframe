@@ -1528,6 +1528,7 @@
   "combatSpellBlockedRequiresDimLight": "Можно сотворить только в тусклом свете или темноте",
   "combatSpellBlockedRequiresMeleeHit": "Доступно после попадания оружием ближнего боя или безоружной атакой",
   "combatSpellBlockedSlotAlreadySpent": "В этот ход уже потрачена ячейка заклинаний",
+  "combatSpellDamageType": "Тип урона",
   "combatSpellLabel": "Spell & Slot",
   "combatSpellNeedsChosen": "Для этого заклинания также нужно выбрать цели.",
   "combatSpellOriginAt": "Точка",

@@ -1528,6 +1528,7 @@
   "combatSpellBlockedRequiresDimLight": "薄暗い光または暗闇でのみ発動できます",
   "combatSpellBlockedRequiresMeleeHit": "近接武器か素手攻撃の命中後に使用可能",
   "combatSpellBlockedSlotAlreadySpent": "このターンは呪文スロットを消費済み",
+  "combatSpellDamageType": "ダメージタイプ",
   "combatSpellLabel": "Spell & Slot",
   "combatSpellNeedsChosen": "この範囲呪文は対象指定も必要です。",
   "combatSpellOriginAt": "起点",

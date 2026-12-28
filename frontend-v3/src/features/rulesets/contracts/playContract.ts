@@ -157,6 +157,7 @@ export interface RulesetCombatSpell {
   range_scope?: RulesetRangeScope | null
   origin_range_scopes?: Record<string, RulesetRangeScope | null>
   resist_choice?: string[]
+  damage_type_choice?: string[]
   armor_class_bonus?: number
   ritual?: boolean
   ritual_only?: boolean

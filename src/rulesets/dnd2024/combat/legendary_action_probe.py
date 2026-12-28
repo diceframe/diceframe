@@ -28,6 +28,7 @@ from .primitives import CombatIntentError, actor_kind, actor_side
 from .spatial import distance_ft, is_grid, position_of
 from .spell_area_facts import takes_chosen_targets
 from .spell_shapes import ZoneKind
+from .spellcasting_intent import spell_choice_payload
 
 
 def attack_range(
@@ -359,18 +360,19 @@ def option_probe_intents(
         profile = legendary_spellcasting_profile(engine, effect)
         if not profile.automated:
             return
+        choices = spell_choice_payload(profile.spell_effect)
         if isinstance(effect.get("displacement"), Mapping):
             # 自施法 + 位移：没有敌对目标可锚，探针只给落点载荷。
             for payload in spellcasting_displacement_payloads(
                 engine, instance, combat, actor_id, effect,
             ):
-                yield {**base, **payload}
+                yield {**base, **choices, **payload}
             return
         for payload in spellcasting_payloads(
             engine, instance, combat, actor_id, effect, profile, targets,
             geometry, safe_only=safe_only,
         ):
-            yield {**base, **payload}
+            yield {**base, **choices, **payload}
 
 
 def legendary_option_legal(
