@@ -101,7 +101,10 @@ const lifecycleLocked = computed(() => {
 // P1-12: Responsive md+ check so dockWidth only applies on md+
 const isMdUp = ref(typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true)
 let mdQuery: MediaQueryList | null = null
-const onMdChange = (ev: MediaQueryListEvent) => { isMdUp.value = ev.matches }
+const onMdChange = (ev: MediaQueryListEvent) => {
+  isMdUp.value = ev.matches
+  if (ev.matches) mobileDrawerOpen.value = false
+}
 
 // Dock, Cinema (persisted), & Mobile Board/Chat Switcher
 const dockSide = ref<'left' | 'right'>('left')
@@ -361,6 +364,7 @@ onBeforeUnmount(() => {
       @toggle-dock="dockSide = dockSide === 'left' ? 'right' : 'left'"
       @toggle-theme="toggleThemeMode" @toggle-auto-speak="toggleAutoSpeak" @stop-audio="stopAudio"
       @open-table-talk="cinemaMode = false; activeTab = 'party'; sidebarOpen = true; mobileDrawerOpen = true; unreadTableTalk = 0"
+      @open-mobile-drawer="cinemaMode = false; mobileDrawerOpen = true; if (activeTab === 'party') unreadTableTalk = 0"
       @reconnect="reconnectNow" @force-advance="handleForceAdvance"
     />
 

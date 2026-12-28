@@ -107,9 +107,9 @@ usePageRefresh(loadSecurityData)
       </header>
       <div class="p-4 space-y-1.5">
         <p v-if="!loginHistory.length" class="text-xs text-[var(--text-muted)]">{{ t('noLoginHistory') }}</p>
-        <div v-for="(item, i) in pagedLoginHistory" :key="i" class="flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-[var(--bg-surface-2)]">
+        <div v-for="(item, i) in pagedLoginHistory" :key="i" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs px-3 py-2 rounded-lg bg-[var(--bg-surface-2)]">
           <span class="text-[var(--text-secondary)]">{{ new Date(item.at).toLocaleString() }}</span>
-          <code class="font-mono text-[var(--text-muted)]">{{ item.ip }}</code>
+          <code class="font-mono text-[var(--text-muted)] break-all">{{ item.ip }}</code>
           <span :class="item.success ? 'text-[var(--success)]' : 'text-[var(--danger)]'">{{ item.success ? t('loginSucceeded') : t('loginFailed') }}</span>
         </div>
         <div v-if="loginTotalPages > 1" class="pt-2 flex items-center justify-end gap-2 text-xs">

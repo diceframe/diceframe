@@ -170,7 +170,7 @@ onBeforeUnmount(() => {
         <li
           v-for="op in operations"
           :key="op.operation_id"
-          class="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3"
+          class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3"
         >
           <div class="min-w-0 space-y-1">
             <strong class="block text-[13px] text-[var(--text-primary)]">{{ op.label }}</strong>

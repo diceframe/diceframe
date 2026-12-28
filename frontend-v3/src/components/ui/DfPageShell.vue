@@ -29,7 +29,7 @@ const rootClass = computed(() => {
   }
   return [
     'mx-auto w-full',
-    props.dense ? 'px-4 md:px-6 py-4 space-y-3' : 'px-6 md:px-10 py-7 space-y-6',
+    props.dense ? 'px-3 sm:px-4 md:px-6 py-3 sm:py-4 space-y-3' : 'px-4 sm:px-6 md:px-10 py-5 sm:py-7 space-y-5 sm:space-y-6',
     props.narrow ? 'max-w-[1200px]' : 'max-w-[1520px]',
   ]
 })
@@ -40,7 +40,7 @@ const rootClass = computed(() => {
     <header
       v-if="!hideHeader && (title || $slots.title || $slots.actions)"
       :class="[
-        fullBleed ? 'px-6 md:px-10' : null,
+        fullBleed ? 'px-4 sm:px-6 md:px-10' : null,
         dense ? 'space-y-2.5' : 'space-y-4',
       ]"
     >
@@ -50,7 +50,7 @@ const rootClass = computed(() => {
           <div class="min-w-0">
             <p v-if="showEyebrow" class="df-eyebrow">{{ eyebrow }}</p>
             <slot name="title">
-              <h1 class="df-display df-illuminated-text text-[28px] md:text-[32px] font-bold leading-tight mt-0.5 truncate">
+              <h1 class="df-display df-illuminated-text text-[22px] sm:text-[28px] md:text-[32px] font-bold leading-tight mt-0.5 break-words sm:truncate">
                 {{ title }}
               </h1>
             </slot>

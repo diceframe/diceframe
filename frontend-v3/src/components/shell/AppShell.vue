@@ -128,15 +128,9 @@ function jumpToTable(gameKey: string) {
   void router.push({ name: 'play', query: { game: gameKey } })
 }
 
-function openMobilePairing() {
-  mobileOpen.value = false
-  pairingModalOpen.value = true
-}
-
-function openMobileAnnouncements() {
-  mobileOpen.value = false
-  void openAnnouncements()
-}
+function openMobilePairing() { mobileOpen.value = false; pairingModalOpen.value = true }
+function openMobilePlaybook() { mobileOpen.value = false; playbookOpen.value = true }
+function openMobileAnnouncements() { mobileOpen.value = false; void openAnnouncements() }
 
 function onKeydown(e: KeyboardEvent) {
   if (isPlayRoute.value) return
@@ -174,7 +168,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative flex-1 min-h-0 h-full w-screen overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+  <div class="relative flex-1 min-h-0 h-full w-full overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
     <!-- Grand Atmospheric Tabletop Backdrop (customizable in Settings -> Appearance) -->
     <div v-if="!isPlayRoute" class="pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div
@@ -301,13 +295,13 @@ onBeforeUnmount(() => {
       :title="t('navigationMenu')"
       side="left"
       width="w-[280px] max-w-[85vw]"
-      content-class="md:hidden bg-[var(--bg-surface-1)] border-[var(--border-subtle)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+      content-class="md:hidden bg-[var(--bg-surface-1)] border-[var(--border-subtle)]"
       overlay-class="bg-black/65 backdrop-blur-xs md:hidden"
       @close="mobileOpen = false"
     >
       <div class="h-[58px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
         <BrandLogo :size="28" />
-        <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)]" :aria-label="t('close')" @click="mobileOpen = false">
+        <button type="button" class="h-9 w-9 rounded-lg grid place-items-center text-[var(--text-muted)]" :aria-label="t('close')" @click="mobileOpen = false">
           <X class="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
@@ -317,7 +311,7 @@ onBeforeUnmount(() => {
           <Plus class="h-4 w-4" />
           <span>{{ t('createNewGame') }}</span>
         </DfButton>
-        <div class="grid grid-cols-3 gap-1.5">
+        <div class="grid grid-cols-2 gap-1.5">
           <DfButton variant="outline" size="xs" class="w-full !h-auto flex-col py-1.5 px-1 gap-0.5 text-[11px] leading-tight" @click="mobileOpen = false; router.push('/town')">
             <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
             <span class="truncate max-w-full">{{ t('navTownWorlds') }}</span>
@@ -330,6 +324,10 @@ onBeforeUnmount(() => {
           <DfButton variant="outline" size="xs" class="w-full !h-auto flex-col py-1.5 px-1 gap-0.5 text-[11px] leading-tight" @click="openMobilePairing">
             <QrCode class="h-3.5 w-3.5 shrink-0" />
             <span class="truncate max-w-full">{{ t('pairingTitle') }}</span>
+          </DfButton>
+          <DfButton variant="outline" size="xs" class="w-full !h-auto flex-col py-1.5 px-1 gap-0.5 text-[11px] leading-tight" @click="openMobilePlaybook">
+            <HelpCircle class="h-3.5 w-3.5 shrink-0" />
+            <span class="truncate max-w-full">{{ t('playbookTitle') }}</span>
           </DfButton>
         </div>
       </div>
@@ -375,7 +373,7 @@ onBeforeUnmount(() => {
       </div>
       <header
         v-if="!isPlayRoute"
-        class="h-[64px] shrink-0 px-3 sm:px-6 md:px-8 border-b border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-xl flex items-center justify-between gap-2 sm:gap-4"
+        class="min-h-[64px] shrink-0 pt-[env(safe-area-inset-top)] px-3 sm:px-6 md:px-8 border-b border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-xl flex items-center justify-between gap-2 sm:gap-4"
       >
         <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
@@ -467,8 +465,8 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <!-- Route Viewport with stable scrollbar gutter to prevent tab-switch jitter -->
-      <main class="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">
+      <!-- Route Viewport with stable scrollbar gutter on desktop to prevent tab-switch jitter -->
+      <main class="flex-1 min-h-0 overflow-y-auto md:[scrollbar-gutter:stable] pb-[env(safe-area-inset-bottom)]">
         <slot />
       </main>
     </div>

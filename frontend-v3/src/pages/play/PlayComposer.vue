@@ -286,7 +286,7 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div data-guide-target="play-composer" class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-3 sm:px-4 md:px-6 py-2 sm:py-3">
+  <div data-guide-target="play-composer" class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-3 sm:px-4 md:px-6 pt-2 sm:pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
     <div class="mx-auto w-full max-w-[840px] space-y-1.5 sm:space-y-2.5">
       <!-- Director Steer Armed Banner (GM-visible) -->
       <div
@@ -309,7 +309,7 @@ function onKeydown(e: KeyboardEvent) {
       </div>
 
       <!-- High-Frequency Turn Controls Bar (single-row scrollable on narrow screens, wrapped on desktop) -->
-      <div class="flex items-center gap-1.5 sm:gap-2 flex-nowrap sm:flex-wrap sm:justify-between overflow-x-auto sm:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-nowrap sm:flex-wrap sm:justify-between overflow-x-auto sm:overflow-visible df-no-scrollbar">
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <span
             v-if="combatActive"
@@ -332,7 +332,7 @@ function onKeydown(e: KeyboardEvent) {
           <select
             v-if="skills?.length && !combatActive"
             v-model="selectedSkill"
-            class="h-8 max-w-[128px] sm:max-w-[160px] shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-border)]"
+            class="h-8 max-w-[128px] sm:max-w-[160px] shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-[16px] sm:text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-border)]"
           >
             <option value="">{{ t('selectedSkillAuto') }}</option>
             <option v-for="sk in skills" :key="sk.name" :value="sk.name">
@@ -379,8 +379,9 @@ function onKeydown(e: KeyboardEvent) {
             <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
             <span>{{ t('directorSteer') }}</span>
           </button>
-          <PartyCommandPopover v-if="!combatActive && aiTeammates?.length" :teammates="aiTeammates" :game-language="gameLanguage" :disabled="inputDisabled" @add="draft = [draft.trim(), $event].filter(Boolean).join('\n')" />
+          <PartyCommandPopover v-if="!combatActive && aiTeammates?.length" class="shrink-0" :teammates="aiTeammates" :game-language="gameLanguage" :disabled="inputDisabled" @add="draft = [draft.trim(), $event].filter(Boolean).join('\n')" />
           <PlayComposerToolsMenu
+            class="shrink-0"
             :is-gm="isGm"
             @open-workbench="emit('open-workbench')"
             @open-payment="emit('open-payment')"
@@ -417,7 +418,7 @@ function onKeydown(e: KeyboardEvent) {
       <!-- Single-Row Action Hand Deck / Quick Suggestions -->
       <div
         v-if="!combatActive && showSuggestions && handCards.length"
-        class="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+        class="flex items-center gap-1.5 flex-nowrap overflow-x-auto df-no-scrollbar sm:flex-wrap pb-0.5"
       >
         <button
           v-for="item in handCards"
@@ -460,13 +461,14 @@ function onKeydown(e: KeyboardEvent) {
           rows="2"
           :disabled="inputDisabled"
           :placeholder="combatActive ? t('combatModePlaceholder') : (showFirstTurnTip ? t('firstTurnActionPlaceholder') : t('actionInputPlaceholder'))"
-          class="flex-1 min-w-0 min-h-[44px] bg-transparent px-1.5 py-1 text-[13.5px] sm:text-[14px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none resize-none max-h-36 disabled:opacity-60"
+          class="flex-1 min-w-0 min-h-[44px] bg-transparent px-1.5 py-1 text-[16px] sm:text-[13.5px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none resize-none max-h-36 disabled:opacity-60"
           @keydown="onKeydown"
         />
         <button
           type="button"
           :disabled="inputDisabled && !voice.recording.value"
           :title="voice.recording.value ? t('voiceInputStop') : t('voiceInputStart')"
+          :aria-label="voice.recording.value ? t('voiceInputStop') : t('voiceInputStart')"
           class="h-10 px-2.5 rounded-xl border transition-colors inline-flex items-center gap-1 text-xs cursor-pointer shrink-0 disabled:opacity-50"
           :class="voice.recording.value
             ? 'border-[var(--danger)] bg-[var(--danger-soft)] text-[var(--danger)]'
@@ -478,9 +480,18 @@ function onKeydown(e: KeyboardEvent) {
           <span v-if="voice.recording.value" class="font-mono tabular-nums">{{ voice.seconds.value }}s</span>
           <span v-else-if="voice.transcribing.value">{{ t('voiceTranscribing') }}</span>
         </button>
-        <DfButton variant="primary" size="md" :loading="isBusy" :disabled="!draft.trim() || inputDisabled" @click="send">
+        <DfButton
+          variant="primary"
+          size="md"
+          class="shrink-0"
+          :title="combatActive ? t('send') : t('actAction')"
+          :aria-label="combatActive ? t('send') : t('actAction')"
+          :loading="isBusy"
+          :disabled="!draft.trim() || inputDisabled"
+          @click="send"
+        >
           <Send class="h-4 w-4" />
-          <span>{{ combatActive ? t('send') : t('actAction') }}</span>
+          <span class="hidden sm:inline">{{ combatActive ? t('send') : t('actAction') }}</span>
         </DfButton>
       </div>
     </div>

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ChevronDown, ChevronUp, Sparkles, Terminal } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Sparkles, Terminal, X } from 'lucide-vue-next'
+import DfAlert from '@/components/ui/DfAlert.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import DfTabs from '@/components/ui/DfTabs.vue'
 import type { CreatorTask } from '@/features/assistant/api'
 import CreatorCopilotPane from './CreatorCopilotPane.vue'
 import CreatorOutputPanel from './CreatorOutputPanel.vue'
@@ -25,15 +27,8 @@ import { useCreatorProjectSummary } from './useCreatorProjectSummary'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { CharacterCard } from '@/api/types'
-import {
-  resolveViewForPath,
-  type BlueprintNavItem,
-  type StudioViewKind,
-} from '@/features/creator/blueprintNav'
-import {
-  buildBatchImportInjection, buildBatchModuleInjection, buildImportedCharacterInjection,
-  buildImportedLorebookInjection, buildModuleInjection, type AddableModuleKind, type ModuleInjectionResult,
-} from '@/features/creator/moduleAdders'
+import { resolveViewForPath, type BlueprintNavItem, type StudioViewKind } from '@/features/creator/blueprintNav'
+import { buildBatchImportInjection, buildBatchModuleInjection, buildImportedCharacterInjection, buildImportedLorebookInjection, buildModuleInjection, type AddableModuleKind, type ModuleInjectionResult } from '@/features/creator/moduleAdders'
 import { usePageRefresh, useUnsavedGuard } from '@/composables'
 import { useResizablePane } from '@/composables/useResizablePane'
 import { downloadResponse } from '@/lib/browser'
@@ -58,11 +53,14 @@ const runningAction = ref('')
 const lastResult = ref<Record<string, unknown> | null>(null)
 const outputOpen = ref(false)
 const aiOpen = ref(true)
+const showMobileNotice = ref(true)
+const mobileTab = ref<'files' | 'editor' | 'ai'>('editor')
+const mobileTabItems = computed(() => [
+  { id: 'files', label: t('mobileStudioTabFiles') }, { id: 'editor', label: t('mobileStudioTabEditor') }, { id: 'ai', label: t('mobileStudioTabAi') },
+])
+watch(mobileTab, (tab) => { if (tab === 'ai') aiOpen.value = true })
 const { width: aiWidth, dragging: draggingAi, startResize: startAiResize } = useResizablePane({
-  storageKey: 'df_v3_creator_ai_width',
-  defaultWidth: 380,
-  minWidth: 300,
-  maxWidth: 560,
+  storageKey: 'df_v3_creator_ai_width', defaultWidth: 380, minWidth: 300, maxWidth: 560,
 })
 const recentlyAiUpdated = ref<Set<string>>(new Set())
 const lastAiChange = ref<CreatorFileChange | null>(null)
@@ -84,18 +82,17 @@ async function confirmDiscardIfDirty(nextPath?: string): Promise<boolean> {
   if (!isDirty.value || (nextPath && nextPath === selectedFileKey.value)) return true
   return unsavedGuard.confirmLeave({ reason: 'custom', title: selectedFileKey.value, content: t('unsavedChangesConfirm') })
 }
-async function selectFile(path: string, force = false, explicitView?: StudioViewKind) {
+async function selectFile(path: string, force = false, explicitView?: StudioViewKind, switchMobileEditor = true) {
   if (!force && !(await confirmDiscardIfDirty(path))) return
   selectedFileKey.value = path
   activeView.value = explicitView || resolveViewForPath(path)
+  if (switchMobileEditor) mobileTab.value = 'editor'
   const f = projectFiles.value.find(item => item.path === path)
   editorContent.value = f?.content || ''
   originalContent.value = editorContent.value
   externalUpdateConflict.value = false
   if (recentlyAiUpdated.value.has(path)) {
-    const next = new Set(recentlyAiUpdated.value)
-    next.delete(path)
-    recentlyAiUpdated.value = next
+    const next = new Set(recentlyAiUpdated.value); next.delete(path); recentlyAiUpdated.value = next
   }
 }
 async function handleSelectNav(item: BlueprintNavItem) {
@@ -103,6 +100,7 @@ async function handleSelectNav(item: BlueprintNavItem) {
     if (!(await confirmDiscardIfDirty())) return
     activeView.value = item.view
     if (item.path) selectedFileKey.value = item.path
+    mobileTab.value = 'editor'
     return
   }
   if (item.path) await selectFile(item.path, false, item.view)
@@ -136,6 +134,7 @@ async function load(preserveSelected = false, respectDirty = false) {
     if (!preserveSelected) {
       activeView.value = 'overview'
       selectedFileKey.value = projectFiles.value[0]?.path || 'plugin.json'
+      mobileTab.value = selectedFileKey.value ? 'editor' : 'files'
       editorContent.value = projectFiles.value[0]?.content || ''
       originalContent.value = editorContent.value
       return
@@ -147,7 +146,7 @@ async function load(preserveSelected = false, respectDirty = false) {
       if (latest !== originalContent.value) externalUpdateConflict.value = true
       return true
     }
-    await selectFile(target, true, activeView.value)
+    await selectFile(target, true, activeView.value, false)
     return true
   } catch (err) {
     if (epoch === loadEpoch) toast.error(errorMessage(err))
@@ -163,10 +162,7 @@ async function patchFilesAndOpen(files: Record<string, string>, openPath?: strin
   const sentCurrentContent = files[currentPath]
   try {
     const rev = typeof project.value?.revision === 'number' ? project.value.revision : undefined
-    await catalogApi.saveCreatorProject(projectId.value, {
-      ...(rev !== undefined ? { expected_revision: rev } : {}),
-      files,
-    })
+    await catalogApi.saveCreatorProject(projectId.value, { ...(rev !== undefined ? { expected_revision: rev } : {}), files })
     validation.value = null
     toast.success(t('saved'))
     if (typeof sentCurrentContent === 'string') {
@@ -220,6 +216,7 @@ function handleAiValidation(check: CreatorValidation) {
 
 async function askAiPrompt(prompt: string, includeActiveFile = false, direct = false, operation: CreatorTask = 'edit') {
   aiOpen.value = true
+  mobileTab.value = 'ai'
   await nextTick()
   copilotRef.value?.ask(prompt, { includeActiveFile, direct, operation })
 }
@@ -326,12 +323,21 @@ usePageRefresh(() => load(true, true))
       :ai-open="aiOpen"
       @back="router.push('/creator')"
       @action="runAction($event)"
-      @open-ai="aiOpen = true"
+      @open-ai="aiOpen = true; mobileTab = 'ai'"
     />
+
+    <div v-if="showMobileNotice" class="lg:hidden">
+      <DfAlert variant="info">
+        {{ t('mobileDesktopRecommendedStudio') }}
+        <template #action><DfButton size="xs" variant="ghost" :aria-label="t('close')" :title="t('close')" @click="showMobileNotice = false"><X class="h-3.5 w-3.5" /></DfButton></template>
+      </DfAlert>
+    </div>
+    <div class="lg:hidden"><DfTabs v-model="mobileTab" :items="mobileTabItems" size="sm" class="w-full" /></div>
 
     <!-- 3-Pane Unified Creator Workbench -->
     <div class="flex flex-col lg:flex-row gap-3 lg:h-[calc(100vh-148px)] lg:min-h-[580px]">
       <CreatorBlueprintRail
+        :class="mobileTab === 'files' ? 'flex' : 'hidden lg:flex'"
         :groups="blueprint.groups"
         :files="projectFiles"
         :active-view="activeView"
@@ -345,7 +351,7 @@ usePageRefresh(() => load(true, true))
         @delete-file="deleteProjectFile"
       />
 
-      <section data-guide-target="studio-workspace" class="flex-1 min-w-0 flex flex-col min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden">
+      <section data-guide-target="studio-workspace" :class="mobileTab === 'editor' ? 'flex' : 'hidden lg:flex'" class="flex-1 min-w-0 flex-col min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden">
         <div v-if="activeView !== 'overview' && activeView !== 'assets' && activeView !== 'toolkit'" class="shrink-0 px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface-2)]/40">
           <h3 class="text-xs font-mono font-semibold text-[var(--text-primary)] truncate">
             {{ selectedFileKey }}<span v-if="isDirty" class="text-[var(--accent-strong)]"> *</span>
@@ -381,28 +387,10 @@ usePageRefresh(() => load(true, true))
             @playtest="runAction('playtest')"
             @publish="runAction('submission')"
           />
-          <CreatorSceneFlowCanvas
-            v-else-if="activeView === 'scenes'"
-            v-model="editorContent"
-            @ask-ai="askAiPrompt($event, true)"
-          />
-          <CreatorRuleDesigner
-            v-else-if="activeView === 'rule'"
-            v-model="editorContent"
-            @ask-ai="askAiPrompt($event, true)"
-          />
-          <CreatorAssetsGallery
-            v-else-if="activeView === 'assets'"
-            :content="assetsContent"
-            :busy="Boolean(runningAction)"
-            @save="handleSaveAssets"
-          />
-          <CreatorToolkitPanel
-            v-else-if="activeView === 'toolkit'"
-            :project-id="projectId"
-            :revision="typeof project?.revision === 'number' ? project.revision : undefined"
-            :manifest-content="manifestContent"
-          />
+          <CreatorSceneFlowCanvas v-else-if="activeView === 'scenes'" v-model="editorContent" @ask-ai="askAiPrompt($event, true)" />
+          <CreatorRuleDesigner v-else-if="activeView === 'rule'" v-model="editorContent" @ask-ai="askAiPrompt($event, true)" />
+          <CreatorAssetsGallery v-else-if="activeView === 'assets'" :content="assetsContent" :busy="Boolean(runningAction)" @save="handleSaveAssets" />
+          <CreatorToolkitPanel v-else-if="activeView === 'toolkit'" :project-id="projectId" :revision="typeof project?.revision === 'number' ? project.revision : undefined" :manifest-content="manifestContent" />
           <CreatorVisualEditor v-else v-model="editorContent" :file-path="selectedFileKey" />
         </div>
 
@@ -424,7 +412,7 @@ usePageRefresh(() => load(true, true))
 
       <div v-if="aiOpen" class="hidden lg:block w-1.5 -mx-1.5 shrink-0 cursor-col-resize rounded-full hover:bg-[var(--accent)]/45 transition-colors" :class="draggingAi ? 'bg-[var(--accent)]/60' : ''" @pointerdown="startAiResize" />
 
-      <div v-show="aiOpen" class="shrink-0 w-full lg:w-[var(--creator-ai-w)] min-h-[460px] lg:min-h-0 lg:h-full" :style="{ '--creator-ai-w': `${aiWidth}px` }">
+      <div v-show="aiOpen" :class="mobileTab === 'ai' ? 'block' : 'hidden lg:block'" class="shrink-0 w-full lg:w-[var(--creator-ai-w)] min-h-[460px] lg:min-h-0 lg:h-full" :style="{ '--creator-ai-w': `${aiWidth}px` }">
         <CreatorCopilotPane
           ref="copilotRef"
           :project-id="projectId"
@@ -437,7 +425,7 @@ usePageRefresh(() => load(true, true))
           @validation="handleAiValidation"
           @jump-file="selectFile($event)"
           @undo-ai="runAction('undo')"
-          @collapse="aiOpen = false"
+          @collapse="aiOpen = false; if (mobileTab === 'ai') mobileTab = 'editor'"
         />
       </div>
     </div>

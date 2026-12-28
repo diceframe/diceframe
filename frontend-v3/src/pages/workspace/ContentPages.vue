@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookOpen, Plus, Sparkles, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import GmStyleEditor from '@/components/common/GmStyleEditor.vue'
 import AdventureScriptImportModal from '@/features/adventures/AdventureScriptImportModal.vue'
@@ -71,6 +73,11 @@ const {
 function startGameplay(gp: Record<string, unknown>) {
   void router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : gp.mode_id === 'adventure' ? { mode: 'adventure' } : {} })
 }
+const adventureHeaderMoreItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'guide-import', label: t('modImportGuideEntry'), icon: Sparkles, onSelect: () => { void router.push('/modules/import') } },
+  { id: 'script-import', label: t('advScriptImportTitle'), icon: BookOpen, onSelect: () => { advScriptImportOpen.value = true } },
+  { id: 'file-import', label: t('importAdventure'), icon: Upload, onSelect: () => { advImportInput.value?.click() } },
+])
 usePageRefresh(load)
 </script>
 
@@ -86,10 +93,8 @@ usePageRefresh(load)
         <DfButton size="sm" variant="primary" @click="openWorldModal()"><Plus class="h-4 w-4" /><span>{{ t('worldsTitle') }}</span></DfButton>
       </template>
       <template v-else-if="props.mode === 'adventures'">
-        <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
-        <DfButton size="sm" variant="outline" @click="advScriptImportOpen = true"><BookOpen class="h-4 w-4" /><span>{{ t('advScriptImportTitle') }}</span></DfButton>
-        <DfButton size="sm" variant="outline" @click="advImportInput?.click()"><Upload class="h-4 w-4" /><span>{{ t('importAdventure') }}</span></DfButton>
         <DfButton size="sm" variant="primary" @click="openAdvModal()"><Plus class="h-4 w-4" /><span>{{ t('createAdventure') }}</span></DfButton>
+        <DfMoreMenu :items="adventureHeaderMoreItems" size="sm" width="w-48" :busy="loading" />
       </template>
       <template v-else-if="props.mode === 'library'">
         <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>

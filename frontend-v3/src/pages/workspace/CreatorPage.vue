@@ -204,8 +204,8 @@ usePageRefresh(load)
             </div>
             <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ p.description || t('noDescription') }}</p>
           </div>
-          <div class="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
-            <div class="flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
+            <div class="flex flex-wrap items-center gap-1.5">
               <RouterLink :to="{ name: 'creator-studio', params: { projectId: String(p.id || p.project_id) } }">
                 <DfButton size="xs" variant="accent-soft">
                   <span>{{ t('openStudio') }}</span>

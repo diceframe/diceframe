@@ -118,12 +118,14 @@ function toggleShowInPlay(val: boolean) {
 }
 
 function onHeroMove(e: PointerEvent) {
+  if (e.pointerType !== 'mouse') return
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   const nx = (e.clientX - rect.left) / rect.width - 0.5
   const ny = (e.clientY - rect.top) / rect.height - 0.5
   heroTilt.value = { rx: -ny * 26, ry: nx * 26 }
 }
 function onCardMove(id: string, e: PointerEvent) {
+  if (e.pointerType !== 'mouse') return
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
   const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
@@ -386,16 +388,16 @@ usePageRefresh(load)
           <h4 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('honorsWallTitle') }}</h4>
           <span class="text-xs font-mono text-[var(--text-muted)]">({{ wallTotal }})</span>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <select
             v-model="wallBadgeFilter"
-            class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
+            class="h-8 w-full sm:w-auto max-w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
             @change="loadWall(1)"
           >
             <option value="">{{ t('all') }}</option>
             <option v-for="b in wallCatalog" :key="b.id" :value="b.id">{{ badgeTitle(b) }}</option>
           </select>
-          <DfInput v-model="wallSearch" :placeholder="t('search')" class="w-44" @keydown.enter.prevent="loadWall(1)" />
+          <DfInput v-model="wallSearch" :placeholder="t('search')" class="w-full sm:w-44" @keydown.enter.prevent="loadWall(1)" />
         </div>
       </div>
 
