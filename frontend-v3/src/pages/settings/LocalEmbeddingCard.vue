@@ -136,9 +136,25 @@ async function uninstallEmbeddingModel(m: Record<string, unknown>) {
   }
 }
 async function testEmbedding() {
+  const config = store.config
+  const local = config.embedding_source === 'local'
+  const providerId = config.embedding_provider_ref
+  const model = config.embedding_model?.trim()
+  if (!local) {
+    if (!providerId || !providers.value.some(p => p.id === providerId)) {
+      toast.error(t('modelRoutingChooseProvider'))
+      return
+    }
+    if (!model) {
+      toast.error(t('modelRoutingChooseModel'))
+      return
+    }
+  }
   embBusy.value = 'test'
   try {
-    const res = await configApi.test('embedding')
+    const res = await configApi.test('embedding', local
+      ? { embedding_source: 'local', embedding_local_model_id: config.embedding_local_model_id }
+      : { embedding_source: 'external', provider_id: providerId, model })
     if (res.ok) toast.success(res.message || t('testSucceeded')); else toast.error(res.error || res.message || t('testFailed'))
   } catch (err) { toast.error(errorMessage(err)) } finally { if (embBusy.value === 'test') embBusy.value = '' }
 }

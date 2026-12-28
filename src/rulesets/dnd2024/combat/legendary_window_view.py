@@ -28,7 +28,7 @@ _SPELL_METADATA_KEYS = (
     "name", "spell_ref", "spell_id", "level", "slot_level", "casting_time", "range",
     "mode", "target_side", "target_count", "repeat_targets", "target_scope",
     "shape", "origin_mode", "size_ft", "chosen_subject", "area_anchor",
-    "area_aim", "length_ft", "width_ft", "resist_choice",
+    "area_aim", "length_ft", "width_ft", "resist_choice", "damage_type_choice",
 )
 
 

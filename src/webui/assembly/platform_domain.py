@@ -439,6 +439,7 @@ class AssistantAgentAssemblyDependencies:
     visible_ruleset_domains: Callable[[str, dict[str, Any]], frozenset[str]]
     max_tokens: int = 4096
     task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS
+    get_fold_llm_client: Callable[[], Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -650,6 +651,7 @@ def assemble_assistant_agent(deps: AssistantAgentAssemblyDependencies) -> Assist
             task_max_tokens=deps.task_max_tokens,
             creator_projects=deps.creator_projects,
             ruleset_scope=deps.visible_ruleset_domains,
+            fold_llm_client=deps.get_fold_llm_client,
         )
     )
 

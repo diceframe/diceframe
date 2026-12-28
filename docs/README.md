@@ -66,7 +66,7 @@ QQ 交流群：1060613588
 │   ├── memory/            # 长期记忆、摘要、embedding
 │   ├── rules/             # JSON 规则系统
 │   ├── webui/             # HTTP API、routes、services
-│   └── bots/bridge_core/  # 通用聊天底座（各平台适配器复用）
+│   └── bots/              # 聊天桥接共享底座：bridge_core/（平台无关核心与 SSE/投影同步）与 onebot/（OneBot v11/v12 驱动）
 ├── plugins/               # 内置/示例插件（随版本分发；用户安装的插件在 data/plugin-packages/）
 ├── prompts/               # GM 系统提示词
 ├── templates/             # 内置规则和世界模板

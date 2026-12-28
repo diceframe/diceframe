@@ -125,6 +125,18 @@ class AdventureSceneContext:
             logger.warning("Adventure scene context unavailable: game=%s", instance.game_key)
             return {"status": "unavailable"} if viewer_is_gm else {}
 
+    def adventure_locale(self, instance: GameInstance) -> str:
+        binding = getattr(instance, "adventure_binding", None)
+        if not isinstance(binding, dict) or not binding.get("adventure_id"):
+            return ""
+        try:
+            resolution = self._resolve_binding(instance)
+            if not binding_matches(binding, resolution.binding(instance.world_id)):
+                return ""
+            return str(resolution.bundle.locale or "")
+        except ValueError:
+            return ""
+
 
 def format_scene_context(view: dict[str, Any] | None, language: str, *, max_chars: int) -> str:
     """Keep goals before optional prose; bound this block independently of lore."""

@@ -17,10 +17,12 @@ const router = useRouter()
       <button
         data-df-ui="town"
         class="lb-ghost-btn"
+        :aria-label="store.copy.backToDiceframe"
+        :title="store.copy.backToDiceframe"
         @click="router.push({ name: 'overview' })"
       >
         <TownIcon name="back" :size="14" />
-        <span>{{ store.copy.backToDiceframe }}</span>
+        <span class="lb-btn-text">{{ store.copy.backToDiceframe }}</span>
       </button>
       <span class="lb-top-divider" />
       <div class="lb-brand">
@@ -34,26 +36,32 @@ const router = useRouter()
       <button
         data-df-ui="town"
         class="lb-ghost-btn"
+        :aria-label="aiReady ? store.copy.v2.lobbyAiOnline : store.copy.v2.lobbyAiOffline"
+        :title="aiReady ? store.copy.v2.lobbyAiOnline : store.copy.v2.lobbyAiOffline"
         @click="store.aiSetupOpen = true"
       >
         <span class="lb-status-dot" :class="{ online: aiReady }" />
-        <span>{{ aiReady ? store.copy.v2.lobbyAiOnline : store.copy.v2.lobbyAiOffline }}</span>
+        <span class="lb-btn-text">{{ aiReady ? store.copy.v2.lobbyAiOnline : store.copy.v2.lobbyAiOffline }}</span>
       </button>
       <button
         data-df-ui="town"
         class="lb-ghost-btn"
+        :aria-label="store.copy.lobbyJoinFriend"
+        :title="store.copy.lobbyJoinFriend"
         @click="emit('openJoin')"
       >
         <TownIcon name="users" :size="14" />
-        <span>{{ store.copy.lobbyJoinFriend }}</span>
+        <span class="lb-btn-text">{{ store.copy.lobbyJoinFriend }}</span>
       </button>
       <button
         data-df-ui="town"
         class="lb-ghost-btn"
+        :aria-label="store.uiTheme === 'obsidian' ? store.copy.v4.themeParchment : store.copy.v4.themeObsidian"
+        :title="store.uiTheme === 'obsidian' ? store.copy.v4.themeParchment : store.copy.v4.themeObsidian"
         @click="store.setUiTheme(store.uiTheme === 'obsidian' ? 'parchment' : 'obsidian')"
       >
         <TownIcon :name="store.uiTheme === 'obsidian' ? 'sun' : 'moon'" :size="14" />
-        <span>{{ store.uiTheme === 'obsidian' ? store.copy.v4.themeParchment : store.copy.v4.themeObsidian }}</span>
+        <span class="lb-btn-text">{{ store.uiTheme === 'obsidian' ? store.copy.v4.themeParchment : store.copy.v4.themeObsidian }}</span>
       </button>
     </div>
   </header>
@@ -180,8 +188,11 @@ const router = useRouter()
 }
 
 @media (max-width: 600px) {
-  .lb-ghost-btn span {
+  .lb-ghost-btn .lb-btn-text {
     display: none;
+  }
+  .lb-ghost-btn {
+    padding: 0 9px;
   }
 }
 </style>

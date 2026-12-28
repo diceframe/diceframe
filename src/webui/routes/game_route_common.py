@@ -10,6 +10,7 @@ from src.webui.routes._common import (
     _get_api,
 )
 from src.webui.services._common import is_game_gm
+from src.webui.viewer import viewer_for
 from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
@@ -25,8 +26,14 @@ class _NarrationBroadcaster:
     async def __call__(self, text: str) -> None:
         await self.pool.broadcast(self.game_key, {"type": "narration_delta", "text": text})
 
+    async def checks_changed(self) -> None:
+        await self.pool.broadcast(self.game_key, {"type": "round_checks_changed"})
+
     async def story_update(self, story: dict) -> None:
         await self.pool.broadcast(self.game_key, {"type": "story_update", "story": story})
+
+    async def round_failed(self) -> None:
+        await self.pool.broadcast(self.game_key, {"type": "round_failed"})
 
 
 def _narration_callbacks(request: web.Request, game_key: str):
@@ -86,11 +93,7 @@ def _gm_only_inst(request: web.Request, gk: str):
     inst = api.get_game_instance(gk)
     if not inst:
         return None, web.json_response({"ok": False, "error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
-    if not is_game_gm(
-        inst,
-        request.get("user_id", ""),
-        bool(request.get("owner_authenticated", False)),
-    ):
+    if not viewer_for(request, inst).is_gm:
         return None, web.json_response({"ok": False, "error": t("webui.errors.gm_only"), "error_code": "gm_only"}, status=403)
     return inst, None
 

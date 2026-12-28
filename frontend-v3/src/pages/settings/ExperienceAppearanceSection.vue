@@ -161,7 +161,7 @@ onMounted(() => {
               {{ customFlags[opt.id] ? t('localCustomImage') : t('builtin') }}
             </span>
           </div>
-          <div class="px-3 pt-2.5 flex items-center gap-1.5">
+          <div class="px-3 pt-2.5 pb-1 flex items-center gap-1.5 overflow-x-auto df-no-scrollbar">
             <button
               v-for="preset in backgroundPresets[opt.id]"
               :key="preset.id"

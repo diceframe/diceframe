@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import {
-  AlertTriangle, BookMarked, BookOpen, Bot, Brain, Dices, FastForward, Image,
+  AlertTriangle, BookMarked, BookOpen, Bot, Brain, Coins, Dices, FastForward, Image,
   KeyRound, Layers, RotateCcw, ScrollText, Settings2, Share2, Sparkles,
   UserCircle2, Users, Wrench,
 } from 'lucide-vue-next'
@@ -21,6 +21,7 @@ defineProps<{
 const emit = defineEmits<{
   'force-advance': []
   'open-workbench': []
+  'open-payment': []
   'toggle-pause': []
   'advance-round': []
   'rollback-round': []
@@ -80,6 +81,15 @@ const botBindOpen = ref(false)
       >
         <Layers class="h-3.5 w-3.5" />
         <span>{{ t('playDeepWorkbench') }}</span>
+      </button>
+      <button
+        type="button"
+        data-testid="gm-quick-payment-btn"
+        class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 text-xs font-semibold text-[var(--text-primary)] flex items-center justify-center gap-2 hover:border-[var(--accent-border)] cursor-pointer"
+        @click="emit('open-payment')"
+      >
+        <Coins class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+        <span>{{ t('createPaymentProposal') }}</span>
       </button>
       <button
         type="button"

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { Image as ImageIcon, Sparkles, Users } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import type { JsonRecord } from '@/features/rulesets/api'
 import { useAppLocale } from '@/lib/i18n'
@@ -56,8 +57,28 @@ function doMerge() {
         <span>{{ t('speakersMergeTitle') }}</span>
       </div>
       <div v-if="isGm && speakerOptions.length >= 2" class="space-y-2">
-        <DfSelect v-model="mergeSourceId" :options="speakerOptions" />
-        <DfSelect v-model="mergeTargetId" :options="speakerOptions" />
+        <DfField :label="t('speakersMergeSourceLabel')">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              v-model="mergeSourceId"
+              :options="speakerOptions"
+              :aria-label="t('speakersMergeSourceLabel')"
+              data-testid="speakers-merge-source"
+            />
+          </template>
+        </DfField>
+        <DfField :label="t('speakersMergeTargetLabel')">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              v-model="mergeTargetId"
+              :options="speakerOptions"
+              :aria-label="t('speakersMergeTargetLabel')"
+              data-testid="speakers-merge-target"
+            />
+          </template>
+        </DfField>
         <DfButton size="xs" variant="primary" :loading="busy" :disabled="!mergeSourceId || !mergeTargetId || mergeSourceId === mergeTargetId" @click="doMerge">
           {{ t('speakersMergeTitle') }}
         </DfButton>

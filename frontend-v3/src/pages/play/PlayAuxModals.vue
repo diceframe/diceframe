@@ -19,13 +19,13 @@ const props = defineProps<{
   players: PlayerSeat[]
   activeUserId: string
   isGm: boolean
+  readonly?: boolean
   roomPasswordMode: 'verify' | 'manage'
   sceneBackdropUrl?: string
 }>()
 
 const emit = defineEmits<{
   refresh: []
-  'open-room-password': []
   'password-verified': []
 }>()
 
@@ -50,8 +50,10 @@ const liveDossierPlayer = computed(() => {
     v-model:open="prefsOpen"
     :game-key="gameKey"
     :is-gm="isGm"
+    :readonly="readonly"
     @refresh="emit('refresh')"
-    @open-room-password="emit('open-room-password')"
+    :solo="Boolean(game?.solo_mode && game?.play_mode !== 'gal')"
+    :has-ai="players.some(seat => seat.control?.mode === 'ai')"
   />
 
   <RoomPasswordDialog
@@ -77,6 +79,7 @@ const liveDossierPlayer = computed(() => {
   <ManualRollsPanel
     v-model:open="manualRollsOpen"
     :game-key="gameKey"
+    :game="game"
     :run-id="game?.run_id"
     :actor-id="activeUserId"
     :is-gm="isGm"
@@ -117,6 +120,7 @@ const liveDossierPlayer = computed(() => {
     :rule-attrs="ruleAttrs"
     :active-user-id="activeUserId"
     :is-gm="isGm"
+    :readonly="readonly"
     @close="dossierPlayer = null"
     @edit="(p) => { dossierPlayer = null; editingPlayer = p }"
     @refresh="emit('refresh')"

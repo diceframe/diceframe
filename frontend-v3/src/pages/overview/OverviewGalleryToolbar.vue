@@ -33,8 +33,8 @@ const { t } = useAppLocale()
 <template>
   <!-- Campaign Gallery Toolbar with Sort + Full Batch Controls + Export All -->
   <div class="df-glass-panel flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
-    <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
-      <div class="relative flex-1 min-w-[180px] max-w-[340px]">
+    <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-0 sm:min-w-[240px]">
+      <div class="relative w-full sm:w-56 sm:flex-1 sm:max-w-[340px]">
         <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           v-model="search"
@@ -49,7 +49,7 @@ const { t } = useAppLocale()
           v-for="tab in (['all', 'active', 'paused'] as const)"
           :key="tab"
           type="button"
-          class="h-8 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer"
+          class="h-9 sm:h-8 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer"
           :class="status === tab
             ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold'
             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
@@ -92,6 +92,7 @@ const { t } = useAppLocale()
         v-if="!batchMode && canExportAll"
         size="xs"
         variant="outline"
+        :aria-label="t('exportAll')"
         :loading="exportingAll"
         @click="emit('export-all')"
       >
@@ -102,7 +103,7 @@ const { t } = useAppLocale()
       <div class="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/85 p-0.5">
         <button
           type="button"
-          class="h-8 w-8 rounded-md grid place-items-center transition-colors cursor-pointer"
+          class="h-9 w-9 sm:h-8 sm:w-8 rounded-md grid place-items-center transition-colors cursor-pointer"
           :class="viewMode === 'grid' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
           :aria-label="t('overviewViewGrid')"
           :aria-pressed="viewMode === 'grid'"
@@ -112,7 +113,7 @@ const { t } = useAppLocale()
         </button>
         <button
           type="button"
-          class="h-8 w-8 rounded-md grid place-items-center transition-colors cursor-pointer"
+          class="h-9 w-9 sm:h-8 sm:w-8 rounded-md grid place-items-center transition-colors cursor-pointer"
           :class="viewMode === 'list' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
           :aria-label="t('overviewViewList')"
           :aria-pressed="viewMode === 'list'"

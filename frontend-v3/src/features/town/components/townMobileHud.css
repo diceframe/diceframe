@@ -1,0 +1,260 @@
+/* Responsive mobile HUD overrides for DiceFrame Town Play View (<= 768px) */
+
+.town-screen .town-hd2d-host,
+.town-screen .town-phaser-host {
+  touch-action: none;
+}
+
+.town-screen .hd2d-touch-confirm {
+  position: absolute;
+  left: 50%;
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(14, 19, 30, 0.94);
+  border: 1px solid var(--tw-brass-dim);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  max-width: calc(100vw - 20px);
+  flex-wrap: wrap;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.town-screen .hd2d-touch-confirm .hd2d-cam-btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.town-screen .hd2d-touch-confirm .hd2d-cam-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+  /* Top-left crest: compact single-row bar spanning top safe area */
+  .town-screen .tw-rpg-hud .tw-corner-tl {
+    top: max(8px, env(safe-area-inset-top));
+    left: 8px;
+    right: 8px;
+    max-width: calc(100vw - 16px);
+    transform: none;
+  }
+
+  .town-screen .tw-rpg-hud .tw-crest-cluster {
+    width: 100%;
+    padding: 5px 8px;
+    gap: 7px;
+    border-radius: 12px;
+    box-sizing: border-box;
+  }
+
+  .town-screen .tw-rpg-hud .tw-shield-btn {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+  }
+
+  .town-screen .tw-rpg-hud .tw-crest-meta {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .town-screen .tw-rpg-hud .tw-crest-title-row {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .town-screen .tw-rpg-hud .tw-crest-name {
+    font-size: 13.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .town-screen .tw-rpg-hud .tw-act-badge,
+  .town-screen .tw-rpg-hud .tw-aquarium-pill,
+  .town-screen .tw-rpg-hud .tw-crest-divider {
+    display: none;
+  }
+
+  .town-screen .tw-rpg-hud .tw-clock-readout {
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .town-screen .tw-rpg-hud .tw-transport-cluster {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .town-screen .tw-rpg-hud .tw-icon-gem {
+    width: 28px;
+    height: 28px;
+  }
+
+  .town-screen .tw-rpg-hud .tw-onboard-card {
+    width: calc(100vw - 16px);
+    max-width: 360px;
+  }
+
+  /* Top-right utility ribbon: stacked cleanly below crest, never shifted off-screen */
+  .town-screen .tw-rpg-hud .tw-corner-tr,
+  .town-screen .tw-rpg-hud .tw-corner-tr.shifted {
+    top: calc(56px + env(safe-area-inset-top));
+    right: 8px;
+    left: auto;
+    max-width: calc(100vw - 16px);
+    transform: none;
+  }
+
+  .town-screen .tw-rpg-hud .tw-util-ribbon {
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 3px;
+    padding: 4px 6px;
+    border-radius: 10px;
+  }
+
+  .town-screen .tw-rpg-hud .tw-util-btn {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+  }
+
+  .town-screen .tw-rpg-hud .tw-util-text-btn {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+
+  .town-screen .tw-rpg-hud .tw-scale-popover {
+    max-width: calc(100vw - 16px);
+  }
+
+  /* Hide fixed large minimap and right vertical HD-2D camera rail on mobile */
+  .town-screen .tw-rpg-hud .tw-radar-frame,
+  .town-screen .hd2d-cam-rail,
+  .town-screen .hd2d-cam-rail.shifted {
+    display: none;
+  }
+
+  /* Compact single-row hotbar strip under utility ribbon so it never collides with bottom stage */
+  .town-screen .tw-rpg-hud .tw-corner-bl {
+    top: calc(98px + env(safe-area-inset-top));
+    left: 8px;
+    right: 8px;
+    bottom: auto;
+    transform: none;
+  }
+
+  .town-screen .tw-rpg-hud .tw-hotbar {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+    padding-bottom: 2px;
+  }
+
+  .town-screen .tw-rpg-hud .tw-hot-slot {
+    flex: 0 0 auto;
+    padding: 5px 9px;
+    font-size: 11px;
+    border-radius: 999px;
+  }
+
+  .town-screen .tw-rpg-hud .tw-hotkey {
+    display: none;
+  }
+
+  /* Bottom JRPG stage dock: full width with safe-area bottom inset, cancel shifted offset */
+  .town-screen .tw-rpg-hud .tw-stage-dock,
+  .town-screen .tw-rpg-hud .tw-stage-dock.shifted {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    transform: none;
+    bottom: max(10px, env(safe-area-inset-bottom));
+  }
+
+  .town-screen .tw-rpg-hud .tw-jrpg-stage {
+    padding: 10px 12px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+
+  .town-screen .tw-rpg-hud .tw-portrait-bezel {
+    width: 52px;
+    height: 52px;
+    margin-top: -12px;
+    border-radius: 10px;
+  }
+
+  .town-screen .tw-rpg-hud .tw-jrpg-speaker strong {
+    font-size: 13.5px;
+  }
+
+  .town-screen .tw-rpg-hud .tw-jrpg-speech {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .town-screen .tw-rpg-hud .tw-loc-stamp {
+    display: none;
+  }
+
+  /* Full-width overlay drawers for FeedDock & CharacterInspectorDrawer */
+  .town-screen .tw-trpg-feed-dock,
+  .town-screen .tw-codex-drawer {
+    top: calc(56px + env(safe-area-inset-top));
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: 8px;
+    width: auto;
+    z-index: 46;
+  }
+
+  /* Never squeeze WorldLabelLayer when drawers are open on mobile */
+  .town-screen .tw-label-layer.with-codex {
+    right: 0;
+  }
+
+  /* Center nearbyInteractable prompt safely above bottom dock instead of overflowing edges */
+  .town-screen .tw-label-layer .tw-interact-prompt {
+    position: fixed;
+    top: auto;
+    left: 50%;
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    margin-left: 0;
+    transform: translateX(-50%) !important;
+    max-width: calc(100vw - 20px);
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+    animation: none;
+  }
+
+  /* Compact HD-2D placement status banner on mobile */
+  .town-screen .hd2d-place-banner {
+    top: calc(136px + env(safe-area-inset-top));
+    max-width: calc(100vw - 20px);
+    padding: 5px 10px;
+    gap: 6px;
+    font-size: 11px;
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 14px;
+  }
+}

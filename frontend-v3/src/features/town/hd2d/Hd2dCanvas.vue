@@ -12,6 +12,7 @@
 
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three'
+import { useAppLocale } from '@/lib/i18n'
 import { useTownStore } from '../store'
 import {
   isTownBuildingKind,
@@ -42,8 +43,10 @@ import { buildThemeTextureSet, type ThemeTextureSet } from './pixelTextures'
 import { buildHd2dProp, type BuiltHd2dProp } from './propBuilder'
 import { resolveThemeSkin, type Hd2dTopology } from './registry'
 import { buildHd2dTerrain, sampleHd2dGroundY, type TerrainBuildResult } from './terrainBuilder'
+import { createHd2dTouchGestures, findBuildingIdFromHits } from './hd2dTouchGestures'
 
 const store = useTownStore()
+const { t } = useAppLocale()
 const hostRef = ref<HTMLElement | null>(null)
 
 // Classic Octopath low-angle diorama camera state (defaults to lowest pitch)
@@ -59,6 +62,8 @@ const buildPaletteOpen = ref(false)
 const activePlaceKind = ref<TownPropKind | ''>('')
 const placeRotY = ref(0)
 const placeCursorValid = ref(false)
+const pendingTouchPlace = ref<{ x: number; z: number } | null>(null)
+const tappedBuildingId = ref('')
 const placePropKinds = TOWN_WORLD_PROP_KINDS
 const buildHouseKinds = TOWN_BUILDING_KINDS
 let placeCursorMesh: THREE.Mesh | null = null
@@ -127,6 +132,11 @@ let camStartTargetZ = 0
 let yawStartDeg = 0
 const raycaster = new THREE.Raycaster()
 const pointerNdc = new THREE.Vector2(-2, -2)
+const touchGestures = createHd2dTouchGestures({
+  onMultiTouchStart: () => { leftDragging = false; rightDragging = false; dragMoved = true },
+  onPinchZoom: (mult) => { targetZoomGoal = Math.max(10, Math.min(54, targetZoomGoal * mult)) },
+  onTwoFingerYaw: (dx) => { yawDeg.value = Math.max(-25, Math.min(25, yawDeg.value - dx * 0.18)) },
+})
 
 // Keyboard movement state for Avatar Mode
 const heldKeys = new Set<string>()
@@ -757,7 +767,7 @@ function updateCameraAndProjection(dt: number, elapsedSec: number) {
     const activeTurn = store.activeStageTurn
     const speakingActor = activeTurn ? npcActors.get(activeTurn.speakerId) : undefined
     for (const b of buildingsRes.buildings) {
-      let shouldPeel = hoveredBuildingId === b.id || Boolean(activePlaceKind.value)
+      let shouldPeel = hoveredBuildingId === b.id || tappedBuildingId.value === b.id || Boolean(activePlaceKind.value)
       if (!shouldPeel && playerActor) {
         const dx = Math.abs(playerActor.x - b.placed.cx)
         const dz = Math.abs(playerActor.z - b.placed.cz)
@@ -883,52 +893,70 @@ function updateCameraAndProjection(dt: number, elapsedSec: number) {
   })
 }
 
+function applyPlaceCursorAt(gx: number, gz: number) {
+  if (!activePlaceKind.value || !placeCursorMesh || !placeCursorMat || !layout) return
+  placeCursorWorldX = gx
+  placeCursorWorldZ = gz
+  const isBuild = isBuildingPlaceKind(activePlaceKind.value)
+  placeCursorMesh.scale.set(isBuild ? 5.0 : 1.0, isBuild ? 4.0 : 1.0, 1)
+  const valid = isBuild ? isHd2dBuildingLotValid(layout, gx, gz) : isHd2dPropTileValid(layout, gx, gz)
+  placeCursorValid.value = valid
+  placeCursorMesh.position.set(gx, 0.08, gz)
+  placeCursorMat.color.setHex(valid ? 0x22c55e : 0xef4444)
+  placeCursorMesh.visible = true
+}
+
 function updateHoverRaycast() {
   if (!camera || !buildingsRes || leftDragging || rightDragging) return
-  raycaster.setFromCamera(pointerNdc, camera)
-
-  // Update 3D Green/Red prop or 5x4 building lot cursor when placement mode is active
   if (activePlaceKind.value && placeCursorMesh && placeCursorMat && terrainRes && layout) {
-    const gHits = raycaster.intersectObject(terrainRes.group, true)
-    if (gHits.length > 0) {
-      const gx = Math.floor(gHits[0].point.x) + 0.5
-      const gz = Math.floor(gHits[0].point.z) + 0.5
-      placeCursorWorldX = gx
-      placeCursorWorldZ = gz
-      const isBuild = isBuildingPlaceKind(activePlaceKind.value)
-      placeCursorMesh.scale.set(isBuild ? 5.0 : 1.0, isBuild ? 4.0 : 1.0, 1)
-      const valid = isBuild ? isHd2dBuildingLotValid(layout, gx, gz) : isHd2dPropTileValid(layout, gx, gz)
-      placeCursorValid.value = valid
-      placeCursorMesh.position.set(gx, 0.08, gz)
-      placeCursorMat.color.setHex(valid ? 0x22c55e : 0xef4444)
-      placeCursorMesh.visible = true
-    } else {
-      placeCursorMesh.visible = false
+    if (pendingTouchPlace.value) {
+      applyPlaceCursorAt(pendingTouchPlace.value.x, pendingTouchPlace.value.z)
+      return
     }
+    raycaster.setFromCamera(pointerNdc, camera)
+    const gHits = raycaster.intersectObject(terrainRes.group, true)
+    if (gHits.length > 0) applyPlaceCursorAt(Math.floor(gHits[0].point.x) + 0.5, Math.floor(gHits[0].point.z) + 0.5)
+    else placeCursorMesh.visible = false
     return
   } else if (placeCursorMesh) {
     placeCursorMesh.visible = false
   }
+  raycaster.setFromCamera(pointerNdc, camera)
+  hoveredBuildingId = findBuildingIdFromHits(raycaster.intersectObjects(buildingsRes.group.children, true))
+}
 
-  const hits = raycaster.intersectObjects(buildingsRes.group.children, true)
-  let foundId = ''
-  for (const h of hits) {
-    let cur: THREE.Object3D | null = h.object
-    while (cur) {
-      if (typeof cur.userData?.buildingId === 'string') {
-        foundId = cur.userData.buildingId
-        break
-      }
-      cur = cur.parent
+function updatePointerNdc(e: PointerEvent) {
+  const el = hostRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  pointerNdc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1
+  pointerNdc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
+}
+
+function commitPlacement() {
+  if (!activePlaceKind.value || !placeCursorValid.value) return
+  const kind = activePlaceKind.value
+  const pos2d = hd2dToWorld2d(placeCursorWorldX, placeCursorWorldZ)
+  const label = store.hd2dPlacementLabel || (store.copy.v4.forgePropKinds as Partial<Record<TownPropKind, { label: string }>>)[kind]?.label || kind
+  const isBuild = isBuildingPlaceKind(kind)
+  pendingTouchPlace.value = null
+  void store.placeWorldProp({ kind, label, x: pos2d.x, y: pos2d.y, rotY: placeRotY.value }).then((res) => {
+    if (res?.ok && isBuild) {
+      store.notify(store.copy.v4.hd2dHouseBuiltToast)
+      store.hd2dPlacementLabel = ''
+      buildPaletteOpen.value = false
+      activePlaceKind.value = ''
     }
-    if (foundId) break
-  }
-  hoveredBuildingId = foundId
+  })
 }
 
 function onPointerDown(e: PointerEvent) {
-  const el = hostRef.value
-  if (!el) return
+  if (!hostRef.value) return
+  if (e.pointerType !== 'mouse') {
+    try { hostRef.value.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+  }
+  updatePointerNdc(e)
+  if (touchGestures.onPointerDown(e)) return
   pointerStartX = e.clientX
   pointerStartY = e.clientY
   dragMoved = false
@@ -943,16 +971,12 @@ function onPointerDown(e: PointerEvent) {
 }
 
 function onPointerMove(e: PointerEvent) {
-  const el = hostRef.value
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  pointerNdc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1
-  pointerNdc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
-
+  if (!hostRef.value) return
+  updatePointerNdc(e)
+  if (touchGestures.onPointerMove(e)) return
   const dx = e.clientX - pointerStartX
   const dy = e.clientY - pointerStartY
   if (Math.hypot(dx, dy) > 5) dragMoved = true
-
   if (rightDragging) {
     yawDeg.value = Math.max(-25, Math.min(25, yawStartDeg - dx * 0.14))
     return
@@ -970,55 +994,52 @@ function onPointerMove(e: PointerEvent) {
   }
 }
 
+function onPointerCancel(e: PointerEvent) {
+  touchGestures.onPointerCancel(e)
+  try { if (hostRef.value?.hasPointerCapture?.(e.pointerId)) hostRef.value.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
+  leftDragging = false
+  rightDragging = false
+  dragMoved = false
+}
+
 function onPointerUp(e: PointerEvent) {
+  updatePointerNdc(e)
+  const { wasMultiTouch } = touchGestures.onPointerUp(e)
+  try { if (hostRef.value?.hasPointerCapture?.(e.pointerId)) hostRef.value.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
   const wasDrag = dragMoved
   const btn = e.button
   leftDragging = false
   rightDragging = false
   dragMoved = false
-  if (btn !== 0 || wasDrag || !camera || !scene || !layout) return
+  if (wasMultiTouch || btn !== 0 || wasDrag || !camera || !scene || !layout) return
 
-  // 0. If in 3D Prop or Building Placement Mode, left-click on a green lot places it directly in 3D!
   if (activePlaceKind.value && terrainRes) {
-    if (placeCursorValid.value) {
-      const kind = activePlaceKind.value
-      const pos2d = hd2dToWorld2d(placeCursorWorldX, placeCursorWorldZ)
-      const label =
-        store.hd2dPlacementLabel ||
-        (store.copy.v4.forgePropKinds as Partial<Record<TownPropKind, { label: string }>>)[kind]?.label ||
-        kind
-      const isBuild = isBuildingPlaceKind(kind)
-      void store.placeWorldProp({
-        kind,
-        label,
-        x: pos2d.x,
-        y: pos2d.y,
-        rotY: placeRotY.value,
-      }).then((res) => {
-        if (res?.ok && isBuild) {
-          store.notify(store.copy.v4.hd2dHouseBuiltToast)
-          store.hd2dPlacementLabel = ''
-          buildPaletteOpen.value = false
-          activePlaceKind.value = ''
-        }
-      })
+    if (e.pointerType !== 'mouse') {
+      raycaster.setFromCamera(pointerNdc, camera)
+      const gHits = raycaster.intersectObject(terrainRes.group, true)
+      if (gHits.length > 0) {
+        const gx = Math.floor(gHits[0].point.x) + 0.5
+        const gz = Math.floor(gHits[0].point.z) + 0.5
+        pendingTouchPlace.value = { x: gx, z: gz }
+        applyPlaceCursorAt(gx, gz)
+      }
+      return
     }
+    commitPlacement()
     return
   }
 
   raycaster.setFromCamera(pointerNdc, camera)
-  // 1. Check click on any NPC billboard first
   const npcMeshes = Array.from(npcActors.values()).map((a) => a.mesh)
   const npcHits = raycaster.intersectObjects(npcMeshes, false)
   if (npcHits.length > 0) {
     const id = String(npcHits[0].object.userData?.actorId || '')
-    if (id && id !== 'player') {
-      store.inspectNpc(id, true)
-      return
-    }
+    if (id && id !== 'player') { store.inspectNpc(id, true); return }
   }
-
-  // 2. In Avatar mode, clicking ground walks the player smoothly along A* path!
+  if (e.pointerType !== 'mouse' && buildingsRes) {
+    const bId = findBuildingIdFromHits(raycaster.intersectObjects(buildingsRes.group.children, true))
+    if (bId) { tappedBuildingId.value = tappedBuildingId.value === bId ? '' : bId; return }
+  }
   if (store.avatarMode && playerActor && terrainRes) {
     const groundHits = raycaster.intersectObject(terrainRes.group, true)
     if (groundHits.length > 0) {
@@ -1070,78 +1091,50 @@ function setOverlookView() {
 function togglePropPalette() {
   buildPaletteOpen.value = false
   propPaletteOpen.value = !propPaletteOpen.value
-  if (propPaletteOpen.value) {
-    activePlaceKind.value = 'campfire'
-  } else {
-    activePlaceKind.value = ''
-  }
+  activePlaceKind.value = propPaletteOpen.value ? 'campfire' : ''
+  pendingTouchPlace.value = null
 }
 
 function toggleBuildPalette() {
   propPaletteOpen.value = false
   buildPaletteOpen.value = !buildPaletteOpen.value
-  if (buildPaletteOpen.value) {
-    activePlaceKind.value = 'build_cottage'
-  } else {
-    activePlaceKind.value = ''
-  }
+  activePlaceKind.value = buildPaletteOpen.value ? 'build_cottage' : ''
+  pendingTouchPlace.value = null
 }
 
 function cancelPlacementMode() {
   propPaletteOpen.value = false
   buildPaletteOpen.value = false
   activePlaceKind.value = ''
+  pendingTouchPlace.value = null
 }
 
-watch(
-  () => store.hd2dPlacementRequest,
-  (reqKind) => {
-    if (!reqKind) return
-    if (isBuildingPlaceKind(reqKind)) {
-      propPaletteOpen.value = false
-      buildPaletteOpen.value = true
-    } else {
-      buildPaletteOpen.value = false
-      propPaletteOpen.value = true
-    }
-    activePlaceKind.value = reqKind
-    store.hd2dPlacementRequest = ''
-  },
-)
+watch(activePlaceKind, () => { pendingTouchPlace.value = null })
 
-watch(
-  () => store.activeStageTurn?.eventId,
-  () => {
-    choreographActiveTrpgScene()
-  },
-)
+watch(() => store.hd2dPlacementRequest, (reqKind) => {
+  if (!reqKind) return
+  propPaletteOpen.value = !isBuildingPlaceKind(reqKind)
+  buildPaletteOpen.value = isBuildingPlaceKind(reqKind)
+  activePlaceKind.value = reqKind
+  store.hd2dPlacementRequest = ''
+})
 
-watch(
-  () => [store.avatarSpriteUrl, store.activeTown?.playerProfile?.spriteSheetUrl, store.avatarMode],
-  () => {
-    syncPlayerAvatar()
-  },
-)
-
+watch(() => store.activeStageTurn?.eventId, () => choreographActiveTrpgScene())
+watch(() => [store.avatarSpriteUrl, store.activeTown?.playerProfile?.spriteSheetUrl, store.avatarMode], () => syncPlayerAvatar())
 watch(
   () => [
-    store.activeTown?.id,
-    store.activeTown?.themeId,
-    store.activeTown?.seed,
-    store.activeTown?.hd2dTopology,
-    store.activeTown?.scenarioKind,
-    store.activeTown?.battleRoyale?.tideRing,
-    store.activeTown?.werewolfGame?.round,
-    store.activeTown?.werewolfGame?.phase,
-    store.activeTown?.npcs.length,
-    store.activeTown?.decorProps?.length,
-    store.avatarMode,
-    store.sceneVersion,
+    store.activeTown?.id, store.activeTown?.themeId, store.activeTown?.seed, store.activeTown?.hd2dTopology,
+    store.activeTown?.scenarioKind, store.activeTown?.battleRoyale?.tideRing, store.activeTown?.werewolfGame?.round,
+    store.activeTown?.werewolfGame?.phase, store.activeTown?.npcs.length, store.activeTown?.decorProps?.length,
+    store.avatarMode, store.sceneVersion,
   ],
-  () => {
-    rebuildWorld()
-  },
+  () => rebuildWorld(),
 )
+
+function onWindowBlur() {
+  touchGestures.reset()
+  leftDragging = false; rightDragging = false; dragMoved = false
+}
 
 onMounted(() => {
   const el = hostRef.value
@@ -1211,13 +1204,16 @@ onMounted(() => {
       renderer.render(scene, camera)
     }
   }
+  window.addEventListener('blur', onWindowBlur)
   rafId = requestAnimationFrame(animate)
 })
 
 onBeforeUnmount(() => {
+  touchGestures.reset()
   cancelAnimationFrame(rafId)
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
+  window.removeEventListener('blur', onWindowBlur)
   if (resizeObserver) {
     resizeObserver.disconnect()
     resizeObserver = null
@@ -1242,6 +1238,7 @@ onBeforeUnmount(() => {
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
+    @pointercancel="onPointerCancel"
     @wheel="onWheel"
     @contextmenu.prevent
   >
@@ -1249,95 +1246,42 @@ onBeforeUnmount(() => {
     <div class="hd2d-tilt-frame" aria-hidden="true" />
 
     <!-- 3D Prop & Building Placement Status Pill (when placing directly on 3D HD-2D ground) -->
-    <div v-if="activePlaceKind" class="hd2d-place-banner" :class="{ blocked: !placeCursorValid }">
+    <div v-if="activePlaceKind" class="hd2d-place-banner" :class="{ blocked: !placeCursorValid }" @pointerdown.stop @pointerup.stop @pointercancel.stop>
       <span>
-        {{
-          isBuildingPlaceKind(activePlaceKind)
-            ? (placeCursorValid ? store.copy.v4.hd2dBuildHintOk : store.copy.v4.hd2dBuildHintBlocked)
-            : (placeCursorValid ? store.copy.v4.hd2dPlaceHintOk : store.copy.v4.hd2dPlaceHintBlocked)
-        }}
+        {{ isBuildingPlaceKind(activePlaceKind) ? (placeCursorValid ? store.copy.v4.hd2dBuildHintOk : store.copy.v4.hd2dBuildHintBlocked) : (placeCursorValid ? store.copy.v4.hd2dPlaceHintOk : store.copy.v4.hd2dPlaceHintBlocked) }}
       </span>
-      <button data-df-ui="town" class="hd2d-cam-btn" @click="rotatePlacement">
-        {{ store.copy.v4.hd2dRotateHint(placeRotY) }}
-      </button>
-      <button data-df-ui="town" class="hd2d-cam-btn" @click="cancelPlacementMode">
-        {{ store.copy.v4.hd2dPlaceCancelBtn }}
-      </button>
+      <button data-df-ui="town" class="hd2d-cam-btn" @click="rotatePlacement">{{ store.copy.v4.hd2dRotateHint(placeRotY) }}</button>
+      <button data-df-ui="town" class="hd2d-cam-btn" @click="cancelPlacementMode">{{ store.copy.v4.hd2dPlaceCancelBtn }}</button>
+    </div>
+
+    <div v-if="activePlaceKind && pendingTouchPlace" class="hd2d-touch-confirm" @pointerdown.stop @pointerup.stop @pointercancel.stop>
+      <button data-df-ui="town" class="hd2d-cam-btn active" :disabled="!placeCursorValid" @click="commitPlacement">{{ t('mobileConfirmPlace') }}</button>
+      <button data-df-ui="town" class="hd2d-cam-btn" @click="rotatePlacement">{{ t('mobileRotatePlace') }} ({{ placeRotY }}°)</button>
+      <button data-df-ui="town" class="hd2d-cam-btn" @click="cancelPlacementMode">{{ t('cancel') }}</button>
     </div>
 
     <!-- Right-edge compact Octopath camera pitch & 3D placement rail -->
-    <div
-      class="hd2d-cam-rail"
-      :class="{ shifted: store.trpgFeedOpen || !store.sidePanelCollapsed }"
-      @pointerdown.stop
-      @wheel.stop
-    >
-      <button
-        data-df-ui="town"
-        class="hd2d-cam-btn"
-        :class="{ active: propPaletteOpen }"
-        @click="togglePropPalette"
-      >
+    <div class="hd2d-cam-rail" :class="{ shifted: store.trpgFeedOpen || !store.sidePanelCollapsed }" @pointerdown.stop @pointerup.stop @pointercancel.stop @wheel.stop>
+      <button data-df-ui="town" class="hd2d-cam-btn" :class="{ active: propPaletteOpen }" @click="togglePropPalette">
         {{ store.copy.v4.hd2dPlacePropBtn }}
       </button>
       <div v-if="propPaletteOpen" class="hd2d-prop-picker hd2d-prop-picker-scroll">
-        <button
-          v-for="pk in placePropKinds"
-          :key="pk"
-          data-df-ui="town"
-          class="hd2d-prop-chip"
-          :class="{ active: activePlaceKind === pk }"
-          :title="store.copy.v4.forgePropKinds[pk]?.desc"
-          @click="activePlaceKind = pk"
-        >
+        <button v-for="pk in placePropKinds" :key="pk" data-df-ui="town" class="hd2d-prop-chip" :class="{ active: activePlaceKind === pk }" :title="store.copy.v4.forgePropKinds[pk]?.desc" @click="activePlaceKind = pk">
           {{ store.copy.v4.forgePropKinds[pk]?.label.slice(0, 4) || pk }}
         </button>
       </div>
-      <button
-        data-df-ui="town"
-        class="hd2d-cam-btn"
-        :class="{ active: buildPaletteOpen }"
-        @click="toggleBuildPalette"
-      >
+      <button data-df-ui="town" class="hd2d-cam-btn" :class="{ active: buildPaletteOpen }" @click="toggleBuildPalette">
         {{ store.copy.v4.hd2dBuildHouseBtn }}
       </button>
       <div v-if="buildPaletteOpen" class="hd2d-prop-picker hd2d-prop-picker-scroll">
-        <button
-          v-for="bk in buildHouseKinds"
-          :key="bk"
-          data-df-ui="town"
-          class="hd2d-prop-chip"
-          :class="{ active: activePlaceKind === bk }"
-          :title="store.copy.v4.forgePropKinds[bk]?.desc"
-          @click="activePlaceKind = bk"
-        >
+        <button v-for="bk in buildHouseKinds" :key="bk" data-df-ui="town" class="hd2d-prop-chip" :class="{ active: activePlaceKind === bk }" :title="store.copy.v4.forgePropKinds[bk]?.desc" @click="activePlaceKind = bk">
           {{ store.copy.v4.forgePropKinds[bk]?.label.slice(0, 4) || bk }}
         </button>
       </div>
       <span class="hd2d-cam-label">{{ store.copy.v4.hd2dPitchLabel }}</span>
-      <input
-        v-model.number="pitchDeg"
-        type="range"
-        :min="MIN_PITCH_DEG"
-        :max="MAX_PITCH_DEG"
-        step="1"
-        class="hd2d-pitch-slider"
-        :aria-label="store.copy.v4.hd2dPitchLabel"
-      />
-      <button
-        data-df-ui="town"
-        class="hd2d-cam-btn"
-        @click="setStreetView"
-      >
-        {{ store.copy.v4.hd2dStreetBtn }}
-      </button>
-      <button
-        data-df-ui="town"
-        class="hd2d-cam-btn"
-        @click="setOverlookView"
-      >
-        {{ store.copy.v4.hd2dOverlookBtn }}
-      </button>
+      <input v-model.number="pitchDeg" type="range" :min="MIN_PITCH_DEG" :max="MAX_PITCH_DEG" step="1" class="hd2d-pitch-slider" :aria-label="store.copy.v4.hd2dPitchLabel" />
+      <button data-df-ui="town" class="hd2d-cam-btn" @click="setStreetView">{{ store.copy.v4.hd2dStreetBtn }}</button>
+      <button data-df-ui="town" class="hd2d-cam-btn" @click="setOverlookView">{{ store.copy.v4.hd2dOverlookBtn }}</button>
     </div>
   </div>
 </template>
@@ -1351,6 +1295,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   cursor: grab;
   user-select: none;
+  touch-action: none;
 }
 
 .town-hd2d-host:active {

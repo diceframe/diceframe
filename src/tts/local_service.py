@@ -103,6 +103,10 @@ class LocalKokoroService:
                     _t("tts.service.local_model_integrity_failed", files=detail_files or status["model_id"])
                 )
             if not status["runtime_available"]:
+                if status.get("runtime_installable"):
+                    raise LocalTtsModelError(
+                        _t("tts.service.local_runtime_install_advice_oneclick", detail=status["runtime_detail"])
+                    )
                 raise LocalTtsModelError(
                     _t("tts.service.local_runtime_install_advice", detail=status["runtime_detail"], hint=status["runtime_install_hint"])
                 )

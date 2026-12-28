@@ -45,7 +45,14 @@ export interface PercentileDice {
   penalty_dice: number
 }
 
+export interface PendingPlayerRoll {
+  token: string
+  checks: Array<{ id: string; actor_name: string; label: string; dice: string }>
+}
+
 export interface CheckResult {
+  actor_control?: 'human' | 'ai' | 'unclaimed'
+  player_roll_batch?: boolean
   check_id?: string
   label?: string
   actor_uid?: string
@@ -130,10 +137,40 @@ export interface PrivateMessage {
   [key: string]: unknown
 }
 
+export interface PlotQuestItem {
+  id?: string
+  quest_id?: string
+  title?: string
+  name?: string
+  status?: string
+  progress?: string
+  description?: string
+}
+
+export interface PlotRelationItem {
+  npc_name?: string
+  name?: string
+  npc?: string
+  tier?: string
+  status?: string
+  attitude?: string
+  notes?: string
+  note?: string
+}
+
+export interface PlotDecisionItem {
+  round_number?: number
+  round?: number
+  description?: string
+  text?: string
+  summary?: string
+  made_by?: string
+}
+
 export interface PlotTracker {
-  quests?: Array<{ id?: string; title?: string; name?: string; status?: string; progress?: string; description?: string }>
-  relations?: Array<{ name?: string; npc?: string; status?: string; attitude?: string; note?: string }>
-  decisions?: Array<{ round?: number; text?: string; summary?: string }>
+  quests?: PlotQuestItem[] | Record<string, PlotQuestItem>
+  relations?: PlotRelationItem[] | Record<string, PlotRelationItem>
+  decisions?: PlotDecisionItem[] | Record<string, PlotDecisionItem>
 }
 
 export interface PinnedMemory {
@@ -182,9 +219,32 @@ export interface TableSurfaceProjection {
   }>
 }
 
+export interface GameViewerIdentity {
+  kind?: 'gm' | 'seat' | 'owner' | 'outsider' | string
+  uid?: string
+}
+
+export interface RoundFailureDiagnostic {
+  failure_id: string
+  stage: 'check_planner' | 'narration' | 'rollback' | string
+  failure_reason?: string
+  error_code?: string
+  message: string
+  rolled_back?: boolean
+  round?: number
+  occurred_at?: string
+  http_status?: number | null
+  timeout_seconds?: number | null
+  provider?: string
+  model?: string
+  upstream_summary?: string
+  details?: string[]
+}
+
 export interface GameDetail {
   game_key: string
   run_id?: string
+  viewer?: GameViewerIdentity | null
   world_name?: string
   world_id?: string
   rule_id?: string
@@ -208,6 +268,11 @@ export interface GameDetail {
     away_count?: number
     player_count?: number
     max_players?: number
+    ready_players?: Array<{ user_id: string; character_name?: string }>
+    waiting_players?: Array<{ user_id: string; character_name?: string }>
+    away_players?: Array<{ user_id: string; character_name?: string } | string>
+    ai_players?: Array<{ user_id: string; character_name?: string }>
+    unclaimed_players?: Array<{ user_id: string; character_name?: string }>
     submitted_actions?: Array<{ user_id: string; character_name?: string; text: string; revision_count?: number }>
   }
   quick_actions?: string[]
@@ -220,9 +285,11 @@ export interface GameDetail {
   pending_luck_decisions?: CheckResult[]
   pending_push_decisions?: CheckResult[]
   round_check_results?: CheckResult[]
+  pending_player_roll?: PendingPlayerRoll | null
   manual_rolls?: Array<Record<string, unknown>>
   combat_extension?: Record<string, unknown> | null
   ruleset_runtime?: Record<string, unknown>
+  last_round_failure?: RoundFailureDiagnostic | null
   [key: string]: unknown
 }
 

@@ -60,7 +60,16 @@ async def api_map_background_update(request: web.Request) -> web.Response:
     detail = api.game_detail(game_key)
     if not detail:
         return web.json_response({"error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
-    if request.get("user_id", "") != detail.get("gm_uid", ""):
+    inst = api.get_game_instance(game_key) if hasattr(api, "get_game_instance") else None
+    if inst is not None:
+        allowed = viewer_for(request, inst).is_gm
+    else:
+        user_id = str(request.get("user_id", "") or "")
+        gm_uid = str(detail.get("gm_uid", "") or "")
+        allowed = (not request.get("player_preview")) and (
+            bool(request.get("owner_authenticated", False)) or bool(user_id and user_id == gm_uid)
+        )
+    if not allowed:
         return web.json_response({"error": t("webui.routes.maps.background_gm_only"), "error_code": "route_maps_background_gm_only"}, status=403)
 
     body = await request.json()

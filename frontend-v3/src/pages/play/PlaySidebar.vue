@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import type { PlaySidebarTab } from '@/features/play/usePlayInvestigation'
+import InteractivePuzzlePanel from './InteractivePuzzlePanel.vue'
+import InvestigationEvidencePanel from './InvestigationEvidencePanel.vue'
+import PersonalPerceptionBanner from './PersonalPerceptionBanner.vue'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
+import { computed, ref, watch } from 'vue'
 import type { RulesetGameplayScene } from '@/features/rulesets/contracts/playContract'
 import PlayGmWorkbenchTab from './PlayGmWorkbenchTab.vue'
 import PlayPaymentHistoryModal from '@/features/play-panels/PlayPaymentHistoryModal.vue'
@@ -10,6 +15,7 @@ import { gamesApi } from '@/api/endpoints'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import type { GameDetail, PlayerSeat, PrivateMessage, TacticalSceneProjection } from '@/api/types'
+import type { CurrencySystem } from '@/lib/currency'
 
 const props = withDefaults(defineProps<{
   game: GameDetail
@@ -21,9 +27,10 @@ const props = withDefaults(defineProps<{
   activeSceneId?: string
   sceneBackdropUrl?: string
   activeUserId?: string
+  viewingUserId?: string
   viewerQuery?: PlayViewerQuery
   gameKey: string
-  activeTab: 'character' | 'party' | 'scene' | 'gm'
+  activeTab: PlaySidebarTab
   partySplitOpposite: boolean
   isGm?: boolean
   readonly?: boolean
@@ -33,6 +40,8 @@ const props = withDefaults(defineProps<{
   combatActive?: boolean
   combatStateVersion?: number
   encounterPending?: boolean
+  currencySystem?: CurrencySystem | null
+  currencyFallbackLabel?: string
 }>(), {
   isGm: false,
   readonly: false,
@@ -58,6 +67,7 @@ const emit = defineEmits<{
   'open-recap': []
   'open-invite': []
   'open-workbench': []
+  'open-payment': []
   'open-preferences': []
   'open-room-password': []
   'open-lorebook-select': []
@@ -111,14 +121,18 @@ async function loadGallery() {
 }
 
 watch(
-  () => [props.activeTab, props.gameKey],
+  () => [props.activeTab, props.gameKey, props.game?.scene_image?.asset_id, props.game?.round_number],
   ([tab]) => { if (tab === 'scene') void loadGallery() },
   { immediate: true },
 )
+const rulesetSidebarStatusPanel = computed(() => {
+  const runtimeId = String((props.game.ruleset_runtime as Record<string, unknown> | undefined)?.id || '')
+  return resolveRulesetUi(runtimeId, String(props.game.rule_id || ''))?.sidebarStatusPanel ?? null
+})
 </script>
 
 <template>
-  <div class="h-full flex flex-col min-h-0 overflow-y-auto px-3.5 py-4 space-y-4">
+  <div class="h-full flex flex-col min-h-0 overflow-y-auto px-3.5 py-4 space-y-4 [&>section]:shrink-0">
     <!-- CHARACTER TAB -->
     <template v-if="activeTab === 'character'">
       <PlaySidebarCharacterTab
@@ -133,7 +147,9 @@ watch(
         :rule-attrs="ruleAttrs"
         :scene-backdrop-url="sceneBackdropUrl"
         :active-user-id="activeUserId"
+        :viewing-user-id="viewingUserId"
         :is-gm="isGm"
+        :readonly="readonly"
         @select-user="emit('select-user', $event)"
         @open-edit-char="emit('open-edit-char', $event)"
         @open-dossier="emit('open-dossier', $event)"
@@ -142,7 +158,29 @@ watch(
         @jump-round="emit('jump-round', $event)"
         @add-pin="(text, round) => emit('add-pin', text, round)"
         @delete-pin="emit('delete-pin', $event)"
-      />
+      >
+        <template #status>
+          <!-- Rule-neutral Personal Perception Overlay (renders nothing when empty) -->
+          <PersonalPerceptionBanner
+            :game-key="gameKey"
+            :active-user-id="activeUserId"
+            :viewer-query="viewerQuery"
+            :refresh-version="tableTalkVersion"
+            :readonly="readonly"
+          />
+
+          <!-- Ruleset-registered Sidebar Status Panel (only when bound runtime registers one) -->
+          <component
+            :is="rulesetSidebarStatusPanel"
+            v-if="rulesetSidebarStatusPanel"
+            :game-key="gameKey"
+            :active-user-id="activeUserId"
+            :viewer-query="viewerQuery"
+            :refresh-version="tableTalkVersion"
+            enabled
+          />
+        </template>
+      </PlaySidebarCharacterTab>
     </template>
 
     <!-- PARTY TAB (Seats + PartyMemberMenu + Table Talk + Clocks & Clues) -->
@@ -169,6 +207,28 @@ watch(
       />
     </template>
 
+    <template v-else-if="activeTab === 'investigation'">
+      <!-- Server-authorized Investigation Evidence (renders nothing when empty) -->
+      <InvestigationEvidencePanel
+        :game-key="gameKey"
+        :active-user-id="activeUserId"
+        :viewer-query="viewerQuery"
+        :refresh-version="tableTalkVersion"
+        :readonly="readonly"
+      />
+
+      <!-- Declarative Interactive Puzzles & Personal Epilogue (epilogue also reachable in finale/ended rooms) -->
+      <InteractivePuzzlePanel
+        :game-key="gameKey"
+        :players="players"
+        :active-user-id="activeUserId"
+        :viewer-query="viewerQuery"
+        :refresh-version="tableTalkVersion"
+        :readonly="readonly"
+        :show-epilogue-standalone="['preparing_finale', 'ended', 'archived'].includes(String(game.state || ''))"
+      />
+    </template>
+
     <!-- SCENE TAB -->
     <template v-else-if="activeTab === 'scene'">
       <PlaySidebarSceneTab
@@ -179,7 +239,9 @@ watch(
         :npcs="npcs"
         :scenes="scenes"
         :active-scene-id="activeSceneId"
+        :active-user-id="activeUserId"
         :is-gm="isGm"
+        :readonly="readonly"
         :busy="busy"
         :open-scene="openScene"
         :combat-active="combatActive"
@@ -208,6 +270,7 @@ watch(
         :busy="busy"
         @force-advance="emit('force-advance')"
         @open-workbench="emit('open-workbench')"
+        @open-payment="emit('open-payment')"
         @toggle-pause="emit('toggle-pause')"
         @advance-round="emit('advance-round')"
         @rollback-round="emit('rollback-round')"
@@ -233,6 +296,8 @@ watch(
       :players="players"
       :is-gm="isGm"
       :active-user-id="activeUserId"
+      :currency-system="currencySystem"
+      :currency-fallback-label="currencyFallbackLabel"
     />
   </div>
 </template>

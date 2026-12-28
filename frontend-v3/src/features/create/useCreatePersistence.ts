@@ -31,6 +31,7 @@ export interface CreateDraftTargets {
   gmPace: Ref<string>
   gmCustomInstructions: Ref<string>
   soloMode: Ref<boolean>
+  playerRollMode: Ref<string | number>
   openRoom: Ref<boolean>
   mapBackgroundChoice: Ref<string>
   party: Ref<PartyDraft[]>
@@ -99,6 +100,9 @@ export function restoreCreateWizardDraftToRefs(targets: CreateDraftTargets): boo
   if (typeof d.gmPace === 'string' && d.gmPace) targets.gmPace.value = d.gmPace
   if (typeof d.gmCustomInstructions === 'string') targets.gmCustomInstructions.value = d.gmCustomInstructions
   if (typeof d.soloMode === 'boolean') targets.soloMode.value = d.soloMode
+  if (d.playerRollMode === 'off' || d.playerRollMode === 'self' || d.playerRollMode === 'party') {
+    targets.playerRollMode.value = d.playerRollMode
+  }
   if (typeof d.openRoom === 'boolean') targets.openRoom.value = d.openRoom
   if (typeof d.mapBackgroundChoice === 'string' && d.mapBackgroundChoice) targets.mapBackgroundChoice.value = d.mapBackgroundChoice
   if (Array.isArray(d.party) && d.party.length) {

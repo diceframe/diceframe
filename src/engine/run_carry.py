@@ -7,7 +7,7 @@ from src.engine import module_hooks
 from src.engine.game_instance import GameInstance
 from src.engine.game_state import GameState
 from src.engine.modules import content_binding, game_config, ruleset_runtime, run_finale, skill_growth
-from src.rulesets.contracts import RunLifecycleRuntime
+from src.rulesets.contracts import LiveAdvancementPolicyRuntime, RunLifecycleRuntime
 
 
 def candidate_from_archive(source: Any, actor_uids: list[str], runtime: Any) -> GameInstance:
@@ -30,6 +30,9 @@ def candidate_from_archive(source: Any, actor_uids: list[str], runtime: Any) -> 
                                      'character_sheet': deepcopy(archive['characters'][uid])} for uid in actor_uids})
     if isinstance(runtime, RunLifecycleRuntime):
         runtime.initialize_new_run(candidate, preserve_characters=True)
+    if isinstance(runtime, LiveAdvancementPolicyRuntime):
+        policy = runtime.live_advancement_policy(source)
+        runtime.configure_live_advancement(candidate, policy["mode"], policy["authority"])
     if any(candidate.get_character_sheet(uid) != archive['characters'][uid] for uid in actor_uids):
         raise ValueError('runtime cannot carry settled character values without changing them')
     candidate.state = GameState.PAUSED

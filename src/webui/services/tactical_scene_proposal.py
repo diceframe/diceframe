@@ -16,6 +16,7 @@ from typing import Any
 
 from src.engine import module_hooks
 from src.engine.language import normalize_language
+from src.engine.round_recovery import canonical_gm_response
 from src.webui.errors import error_payload
 
 _GRID_TYPES = frozenset({"square", "hex", "gridless"})
@@ -69,8 +70,9 @@ def _context(instance: Any, hint: str) -> dict[str, Any]:
     for entry in (getattr(instance, "log", []) or [])[-2:]:
         if not isinstance(entry, Mapping):
             continue
-        if entry.get("gm_response"):
-            narration.append(_text(entry.get("gm_response"), 600))
+        gm_text = canonical_gm_response(entry)
+        if gm_text:
+            narration.append(_text(gm_text, 600))
         for action in entry.get("actions") or entry.get("player_actions") or []:
             if isinstance(action, Mapping) and action.get("text"):
                 actions.append(_text(action.get("text"), 240))

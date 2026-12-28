@@ -81,7 +81,8 @@ from .spell_healing import (
     automatic_power_word_heal_intent,
 )
 from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
-from .multiattack_parts import multiattack_part_usage_keys
+from .multiattack_parts import multiattack_damage_type_rows, multiattack_part_usage_keys
+from .spellcasting_intent import spell_choice_payload
 from .visibility import gm_pending_decisions, public_pending_decisions
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,9 @@ class CombatAvailabilityMixin:
         def _action_usage(actor: dict[str, Any], action_id: str) -> dict[str, Any]: ...
         def _activation_payload(self, instance: Any, actor: dict[str, Any]) -> Any: ...
         def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]: ...
+        def _effective_conditions(
+            self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        ) -> dict[str, Any]: ...
         def _all_targets(self, instance: Any, combat: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _automatic_check_window(
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], version: int,
@@ -638,6 +642,27 @@ class CombatAvailabilityMixin:
                         if isinstance(active_form, dict) else ""
                     )
                     entry["targets"] = []
+                if kind == "save_action":
+                    excluded = [
+                        str(code) for code in declaration.get("exclude_conditions") or ()
+                        if str(code)
+                    ]
+                    if excluded:
+                        # 投影和校验读同一份有效条件：已被同类效果命中的目标不能
+                        # 出现在候选里，否则点下去才被校验拒一次。
+                        entry["targets"] = [
+                            candidate for candidate in entry["targets"]
+                            if not any(
+                                code in self._effective_conditions(
+                                    instance, combat,
+                                    self._actor_view(
+                                        instance, combat,
+                                        str(candidate["actor_id"]),
+                                    ),
+                                )
+                                for code in excluded
+                            )
+                        ]
                 if kind == "save_action" and declaration.get("area") is not None:
                     # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，
                     # 否则它只能照着"一次一个"去发意图。
@@ -684,6 +709,8 @@ class CombatAvailabilityMixin:
                     ]
                     if blocked:
                         entry["unavailable_choice_ids"] = blocked
+                if kind == "multiattack":
+                    entry.update(multiattack_damage_type_rows(declaration, self.catalog.spell_effects))
                 actions.append(entry)
         if actor["kind"] == "enemy":
             actions.extend(enemy_spellcasting_rows(
@@ -1497,6 +1524,7 @@ class CombatAvailabilityMixin:
                 "spell_ref": str(row["spell_ref"]),
                 "slot_level": slots[0],
                 "target_ids": [str(target["actor_id"]) for target in pool[:count]],
+                **spell_choice_payload(row),
             }
             try:
                 self._validate(instance, cast)
