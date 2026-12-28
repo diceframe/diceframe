@@ -26,7 +26,7 @@ const { t } = useAppLocale()
 
 <template>
   <aside class="lg:sticky lg:top-6 space-y-4">
-    <nav class="df-glass-panel rounded-2xl p-2.5 space-y-1">
+    <nav class="df-glass-panel rounded-2xl p-1.5 lg:p-2.5 grid grid-cols-3 gap-1 lg:block lg:space-y-1">
       <button
         v-for="item in ([
           { n: 1 as const, label: t('createStepWorld') },
@@ -35,7 +35,7 @@ const { t } = useAppLocale()
         ])"
         :key="item.n"
         type="button"
-        class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left transition-colors cursor-pointer"
+        class="w-full min-w-0 flex items-center justify-center lg:justify-start gap-1.5 lg:gap-2.5 px-2 py-2 lg:px-3 lg:py-2.5 rounded-xl text-xs font-medium text-left transition-colors cursor-pointer"
         :class="step === item.n ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] border border-[var(--accent-border)] font-semibold' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'"
         @click="emit('select-step', item.n)"
       >
@@ -46,7 +46,7 @@ const { t } = useAppLocale()
       </button>
     </nav>
 
-    <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-2 text-xs">
+    <div class="hidden lg:block rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-2 text-xs">
       <strong class="block text-[11px] uppercase tracking-wider text-[var(--accent-strong)]">{{ t('currentCampaign') }}</strong>
       <div class="space-y-1 text-[var(--text-secondary)]">
         <p class="font-semibold text-[var(--text-primary)] truncate">{{ launchMode === 'seed' ? (seedCode.trim() || t('launchModeSeed')) : (activeWorldName.trim() || t('unnamedAdventure')) }}</p>

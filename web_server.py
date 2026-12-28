@@ -150,6 +150,14 @@ def save_config():
     CONFIG_STORE.save(STATE)
 
 
+def reload_config_from_disk() -> None:
+    global RUNTIME_CONFIG
+    reloaded = CONFIG_STORE.load()
+    RUNTIME_CONFIG = reloaded
+    STATE.clear()
+    STATE.update(reloaded.state)
+
+
 def _legacy_plugin_bot_token() -> str:
     return _host_credentials().legacy_plugin_bot_token()
 
@@ -313,6 +321,7 @@ def _application_dependencies() -> ApplicationDependencies:
         test_embedding=api_test_embedding,
         activate_local_embedding=CONFIG_CONTROLLER.activate_local_embedding,
         test_proxy=api_test_proxy,
+        reload_config=reload_config_from_disk,
     )
 
 

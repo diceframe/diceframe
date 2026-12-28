@@ -257,7 +257,7 @@ defineExpose({ testing, saving, savedReady, canSave, testConnection, saveAndActi
     />
 
     <details :open="isCustom" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 px-3.5 py-2.5">
-      <summary class="text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none flex items-center justify-between gap-2">
+      <summary class="text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none flex flex-wrap items-center justify-between gap-2">
         <span>{{ name }} · {{ format }}</span>
         <span class="font-mono text-[11px] text-[var(--text-muted)] truncate">{{ baseUrl || t('baseUrlLabel') }}</span>
       </summary>
@@ -281,7 +281,7 @@ defineExpose({ testing, saving, savedReady, canSave, testConnection, saveAndActi
     </details>
 
     <div class="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <label class="text-xs font-medium text-[var(--text-secondary)]">
           {{ t('modelRoleMain') }}
           <span v-if="filteredModels.length" class="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[10.5px] text-[var(--accent-strong)]">{{ filteredModels.length }}</span>
@@ -307,7 +307,7 @@ defineExpose({ testing, saving, savedReady, canSave, testConnection, saveAndActi
             v-for="m in filteredModels"
             :key="m"
             type="button"
-            class="px-2 py-1 rounded-md text-[11.5px] font-mono border cursor-pointer"
+            class="min-h-8 px-2.5 py-1 rounded-md text-[11.5px] font-mono border cursor-pointer"
             :class="model === m
               ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
               : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"

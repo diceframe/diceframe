@@ -6,6 +6,7 @@ import { useToastStore } from '@/stores/useToastStore'
 import {
   extractOpenScene,
   extractPendingDecisions,
+  supportsAuthoritativeIntents,
   usePlayRulesetGameplay,
 } from '../usePlayRulesetGameplay'
 
@@ -365,5 +366,26 @@ describe('usePlayRulesetGameplay', () => {
     expect(state.gameplayRes.value).toBeNull()
     expect(state.pendingDecisions.value).toEqual([])
     expect(onRefresh).not.toHaveBeenCalled()
+  })
+
+  it('supportsAuthoritativeIntents reflects server-declared capabilities and skips available-actions when unsupported', async () => {
+    expect(supportsAuthoritativeIntents(null)).toBe(false)
+    expect(supportsAuthoritativeIntents({})).toBe(false)
+    expect(supportsAuthoritativeIntents({ ruleset_runtime: { id: 'core:legacy', capabilities: { authoritative_intents: false } } })).toBe(false)
+    expect(supportsAuthoritativeIntents({ ruleset_runtime: { id: 'dnd2024', capabilities: { authoritative_intents: true } } })).toBe(true)
+
+    const gameKey = ref('g-freeform')
+    const supportsIntents = ref(false)
+    const state = usePlayRulesetGameplay(gameKey, vi.fn(), { supportsIntents })
+
+    await state.loadGameplay()
+    expect(mockAvailableActions).not.toHaveBeenCalled()
+    expect(state.gameplayRes.value).toBeNull()
+
+    supportsIntents.value = true
+    mockAvailableActions.mockResolvedValueOnce({ gameplay: { state_version: 3 } })
+    await state.loadGameplay()
+    expect(mockAvailableActions).toHaveBeenCalledTimes(1)
+    expect(state.combatStateVersion.value).toBe(3)
   })
 })
