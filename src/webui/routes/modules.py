@@ -43,6 +43,14 @@ def _viewer_is_gm(request: web.Request) -> bool:
     return not share_marked
 
 
+def _viewer_role(request: web.Request) -> str:
+    """Viewer role for declarative view projection (owner preview / gm / player)."""
+
+    if bool(request.get("owner_authenticated")):
+        return "owner"
+    return "gm" if _viewer_is_gm(request) else "player"
+
+
 async def api_modules(request: web.Request) -> web.Response:
     return web.json_response(_get_api(request).list_modules())
 
@@ -95,6 +103,18 @@ async def api_module_content(request: web.Request) -> web.Response:
         request.match_info["key"],
         request.query.get("language", ""),
         viewer_is_gm=_viewer_is_gm(request),
+    )
+    return web.json_response(result, status=200 if result.get("ok") else 404)
+
+
+async def api_module_views(request: web.Request) -> web.Response:
+    result = _get_api(request).module_views(
+        request.match_info["module_id"],
+        surface=request.query.get("surface", ""),
+        target_kind=request.query.get("target_kind", ""),
+        target_id=request.query.get("target_id", ""),
+        language=request.query.get("language", ""),
+        viewer_role=_viewer_role(request),
     )
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
@@ -277,6 +297,7 @@ def register_modules(app: web.Application) -> None:
     app.router.add_get("/api/modules/{module_id}/lorebooks", api_module_lorebooks)
     app.router.add_get("/api/modules/{module_id}/cover", api_module_cover)
     app.router.add_get("/api/modules/{module_id}/content/{kind}/{key}", api_module_content)
+    app.router.add_get("/api/modules/{module_id}/views", api_module_views)
     app.router.add_get("/api/modules/{module_id}/compatibility", api_module_compatibility)
     app.router.add_get("/api/modules/{module_id}/usages", api_module_usages)
     app.router.add_post("/api/modules/import/preview", api_module_import_preview)

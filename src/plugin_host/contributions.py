@@ -6,9 +6,9 @@ top-level fields are normalised into implicit contributions; explicit
 schema.
 
 L1 scope: only ``content-pack`` may declare explicit ``declared_contributions``
-and only ``mechanics`` (structural validation, no execution) and ``views``
-(declared only, rejected until L4) are known explicit kinds. No runtime
-behaviour of legacy packages changes.
+and only ``mechanics`` (structural validation, no execution), ``views``
+(declarative view-model contract, L4) and ``content`` (custom kinds, L2) are
+known explicit kinds. No runtime behaviour of legacy packages changes.
 """
 
 from __future__ import annotations
@@ -24,6 +24,10 @@ from src.content_modules.custom_kinds import (
 )
 from .mechanics_manifest import validate_mechanics_contribution
 from .support import plugin_type_descriptor
+from .views.manifest import (
+    VIEWS_CONTRIBUTION_KIND,
+    validate_views_contribution,
+)
 
 TRUST_TIERS = ("static", "sandbox", "trusted-process")
 _TRUST_ORDER = {tier: index for index, tier in enumerate(TRUST_TIERS)}
@@ -152,7 +156,7 @@ CONTRIBUTION_TYPES: dict[str, ContributionTypeDescriptor] = {
         kind="views",
         trust_tier="static",
         owner="view",
-        support=SUPPORT_DECLARED_ONLY,
+        validator="views_manifest",
     ),
 }
 
@@ -282,6 +286,28 @@ def _manifest_warnings(manifest: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(warnings)
 
 
+def _declared_custom_kinds(raw: list[Any]) -> tuple[str, ...]:
+    kinds: list[str] = []
+    for entry in raw:
+        if not isinstance(entry, Mapping) or entry.get("kind") != "content":
+            continue
+        raw_kind = entry.get("content_kind")
+        if isinstance(raw_kind, str) and raw_kind.strip() and raw_kind.strip() not in kinds:
+            kinds.append(raw_kind.strip())
+    return tuple(kinds)
+
+
+def _declared_mechanics_ids(raw: list[Any]) -> tuple[str, ...]:
+    ids: list[str] = []
+    for entry in raw:
+        if not isinstance(entry, Mapping) or entry.get("kind") != "mechanics":
+            continue
+        raw_id = entry.get("contribution_id")
+        if isinstance(raw_id, str) and raw_id.strip() and raw_id.strip() not in ids:
+            ids.append(raw_id.strip())
+    return tuple(ids)
+
+
 def _validate_explicit(
     manifest: Mapping[str, Any],
     *,
@@ -306,6 +332,9 @@ def _validate_explicit(
     seen_ids: set[str] = set()
     seen_content_kinds: set[str] = set()
     seen_content_directories: set[str] = set()
+    plugin_id = str(manifest.get("id") or "")
+    declared_custom_kinds = _declared_custom_kinds(raw)
+    declared_mechanics_ids = _declared_mechanics_ids(raw)
     for entry in raw:
         raw_kind = entry.get("kind")
         kind = raw_kind.strip() if isinstance(raw_kind, str) else ""
@@ -334,6 +363,14 @@ def _validate_explicit(
         entry_blockers: tuple[str, ...] = ()
         if descriptor.validator == "mechanics_manifest":
             entry_blockers = validate_mechanics_contribution(entry, directory=directory)
+        elif descriptor.validator == "views_manifest" and kind == VIEWS_CONTRIBUTION_KIND:
+            entry_blockers = validate_views_contribution(
+                entry,
+                plugin_id=plugin_id,
+                directory=directory,
+                declared_custom_kinds=declared_custom_kinds,
+                mechanics_contribution_ids=declared_mechanics_ids,
+            )
         elif descriptor.validator == "content_kinds":
             _declaration, content_blockers = validate_content_contribution(
                 entry,
