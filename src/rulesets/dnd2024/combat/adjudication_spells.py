@@ -114,6 +114,7 @@ def validate_combat_adjudication_cast(
     from ..field.adjudications import (
         AdjudicationRefusal,
         validate_adjudication_cast,
+        validate_adjudication_durations,
         validate_adjudication_holders,
     )
     from ..field.expiry import minutes_for_narrative, narrative_is_permanent
@@ -175,6 +176,7 @@ def validate_combat_adjudication_cast(
         raise CombatIntentError(refusal)
     try:
         validate_adjudication_cast(engine.read_state(instance), entry, intent)
+        validate_adjudication_durations(entry, spell)
         validate_adjudication_holders(
             instance, entry, actor_id=str(actor.get("actor_id") or ""),
             target_ids=list(target_ids),

@@ -164,7 +164,10 @@ def _normalize_fact(instance: Any, fact: Any) -> tuple[str, str, dict[str, Any],
             allowed.add("radius_ft")
         _reject_extra(fact, allowed)
         effect_id = fact.get("id")
-        if not isinstance(effect_id, str) or not SCENE_ID_RE.fullmatch(effect_id):
+        if (
+            not isinstance(effect_id, str) or len(effect_id) > MAX_FACT_ID
+            or not SCENE_ID_RE.fullmatch(effect_id)
+        ):
             raise _invalid(f"{kind}.id must match [a-z0-9][a-z0-9_.-]*")
         effect = _text(fact.get("effect"), f"{kind}.effect", max_len=64)
         if not SCENE_ID_RE.fullmatch(effect):
