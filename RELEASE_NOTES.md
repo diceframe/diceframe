@@ -1,51 +1,67 @@
-# DiceFrame v5.0.8
+# DiceFrame v5.1.0-beta.1
 
-5.0.8 带来全模式一键安装 Kokoro 离线语音运行时（便携版与精简 Docker 无需 `pip`）、DF Agent 2.0 升级与细粒度报错/会话自动恢复、游玩页全链路诊断与对局工坊修复、回合状态一致性与撤销/重试四阶段加固，以及自定义思考力度、规则来源筛选与插件更新提示等 V3 体验提升。旧存档、角色卡、插件和内容包继续兼容。
+**预览版 / Preview build.** 5.1.0-beta.1 带来进阶 CoC 7e 独立运行时与调查系统、跨设备接力同步、手机端体验全面整修与 Android 原生宿主桥接。预览版不会覆盖稳定版 `latest` 标签；升级前请先备份 `data/` 目录。
 
 ## 中文
 
-### 游玩页体验、状态一致性与失败诊断
-- **回合失败诊断可视化，停止静默撤回**：当模型中转站或 LLM 接口发生超时、限流、5xx 或断连时，游玩页直接展示清晰的失败原因与重试入口，不再静默回滚丢失输入（#1473）。
-- **状态一致性与撤销/重试四阶段加固**：统一目标权限校验、伤害依据、资源策略与 Swipe 购买隔离；收敛道具事件、禁止无道具治疗与零数量不一致；隔离 Swipe 预览分支与权威叙事并过滤无凭据确认事实；补齐 XP、等级、NPC 与独立线索的完整快照，支持更稳健的回合撤销与 Swipe 回退（#1475 / #1476 / #1477 / #1478）。
-- **游玩页支付提案、对局工坊与全链路修复**：补齐 V3 游玩页支付提案交互、修复对局工坊 7 个标签页与结团态接入；全面修复游玩页核心交互、观战身份、编年史、侧栏与弹层、GM 权限、暂停/恢复、战术棋盘、D&D 休整/战斗/旅途以及发送清空与失败恢复行为（#1462 / #1469 / #1470 / #1471 / #1472）。
+### 进阶 CoC 7e 与调查系统
+- **CoC 7e 独立运行时与通用调查系统**：线索、证据、笔记与分享预览，没有调查内容时不打扰玩家（#1481）。
+- **专业机制与个人感知层**：个人感知只对本人可见（#1482）。
+- **多人叙事**：NPC 日程、分队独立时钟、真人守秘人（KP）审稿与长团评测（#1483）。
+- **7e 战斗、追逐、神话与声明式机关**，以及个人结团复盘（#1486）。
+- 绑定调查目标并加固游玩生命周期守卫（#1506）。
 
-### 离线语音与 AI 助手（DF Agent 2.0）
-- **全模式一键安装 Kokoro 离线语音运行时**：新增纯 Python PEP 503/427 wheel 安装器与多镜像轮换（支持清华 / 阿里云 / PyPI 与应用内代理），强制校验 SHA-256 摘要并安全解压至隔离运行时目录；Windows 便携包嵌入式 Python 与精简 Docker 环境无需 `pip` 也可一键安装，彻底告别按钮灰掉与手动 `pip` 死胡同（#1488）。
-- **DF Agent 2.0 升级**：明确创作者助手边界、支持审批通过后自动续跑后续步骤、新增运行中任务级插话（Steering）与创作者工坊联动体验升级（#1480）。
-- **消除笼统的「Agent 拒绝了此次请求」**：补齐 `MODEL_UNAVAILABLE` 及 13 类精准错误码（覆盖 SSE 与全部 REST 接口），并在前端遇到过期或切换后的旧会话时自动无感重建重试（同时保护已上传附件与高权限授权不被静默丢弃）（#1488）。
+### 跨设备与 Android
+- **跨设备接力同步**：局间存档对比与加密 WebDAV 中继，恢复为事务性操作并带写锁保护（#1493）。
+- **Android 宿主桥接**：设置页「应用更新」委托原生 APK 更新，并支持摇一摇掷骰（#1495）。
+- **关于页下载入口**统一指向官方 `diceframe.com/#download`（#1498）。
 
-### 前端 V3 体验与更新机制
-- **工作流与筛选优化**：新增模型自定义思考力度配置、插件检查更新提示与安装后一键启用、创建冒险规则系统/内容包/模组的内置与玩家创建来源筛选、创作者工坊「全部添加」、内容集市一键翻译与 SSE 指数退避重连（#1459 / #1464）。
-- **P2P 直连提示本地化与前端包兼容性保护**：补齐好友直连 HTTPS/代理提示与 WebRTC 信令报错多语本地化（#1461）；加固远端前端 UI 热更新包清单探测与兼容性缓存持久化，防止不兼容包被误拉取（#1490）。
+### 手机端与界面体验
+- **手机端全面整修**：外壳、游玩页、各页面与城镇的布局、触屏手势、安全区，以及重型工作台降级（#1499）。
+- **游玩输入区**：自由文本规则不再触发 `available-actions` 409，输入区与抽屉在手机上更紧凑（#1494）。
+- **统一刷新入口**：各页面与设置卡片里重复的刷新按钮收归到顶栏（#1497）。
+- **更新确认弹窗**：「立即应用并重启」时直接展示本版更新日志（#1492）。
+
+### D&D 2024
+- 施法时可选择伤害类型，并在 V3 与服务端投影中保留（#1507）。
 
 ### 升级说明
-- 提供 Windows 安装包、Windows 便携版、源码包、托管 Docker 更新包及 `5.0.8` / `latest` Docker 镜像，内嵌新版 `frontend-v3`（`3.4.3`）。
-- 升级前建议先停止服务并备份 `data/` 目录；原有存档、角色卡、设置与插件均保留兼容。
+- 提供 Windows 安装包、Windows 便携版、源码包、托管 Docker 更新包与 `5.1.0-beta.1` Docker 镜像（不会更新 `latest`）。
+- Android 预览版 APK 由 `diceframe/diceframe-android` 基于本标签构建并发布为预览版。
 
 ## English
 
-### Play Experience, State Consistency, and Diagnostics
-- **Visible round-failure diagnostics without silent rollbacks**: When an LLM relay or provider times out, returns 5xx, or disconnects, the Play view now surfaces clear failure diagnostics and retry controls instead of silently reverting the turn (#1473).
-- **Four-phase state consistency and rollback hardening**: Unified target authorization, damage basis, resource policy, and Swipe purchase barriers; converged planner/narration item events, blocked no-item healing, and unified zero-quantity handling; isolated Swipe previews from canonical narration and filtered unbacked confirmed facts; added full XP/level/NPC/clue snapshots for reliable rollback and Swipe rewind (#1475 / #1476 / #1477 / #1478).
-- **Payment proposals, game workbench, and Play fixes**: Landed V3 payment proposals, fixed all 7 Game Workbench tabs and campaign completion state, and resolved P0/P1 issues across core Play interactions, viewer identity, chronicle, sidebar/modals, GM permissions, pause/resume, tactical board, D&D rest/combat/travel, and composer clear/restore behavior (#1462 / #1469 / #1470 / #1471 / #1472).
+**Preview build.** 5.1.0-beta.1 brings the advanced CoC 7e runtime and investigation system, cross-device handoff sync, a full mobile UX overhaul, and native Android host bridging. Preview builds never replace the stable `latest` tag; back up `data/` before upgrading.
 
-### Offline TTS and DF Agent 2.0
-- **Universal one-click Kokoro offline TTS runtime install**: Added a pure-Python PEP 503/427 wheel installer with multi-mirror fallback (TUNA / Aliyun / PyPI + app proxy), mandatory SHA-256 verification, interpreter ABI detection, and isolated extraction — enabling one-click runtime installation across Windows portable embedded Python, Docker, and source installs even when `pip` is unavailable (#1488).
-- **DF Agent 2.0**: Upgraded Creator Studio copilot boundaries, post-approval automatic task continuation, mid-run task steering, and workspace UX (#1480).
-- **Eliminated vague "The agent rejected this request" errors**: Mapped `MODEL_UNAVAILABLE` and 13 specific `AGENT_*` rejection codes across SSE and REST endpoints, and added transparent single-retry session recovery for expired or mismatched sessions while protecting freshly uploaded attachments and elevated grants (#1488).
+### Advanced CoC 7e and Investigation
+- **Independent CoC 7e runtime and generic investigation system**: clues, evidence, notes and share previews; players see nothing extra when there is no investigation content (#1481).
+- **Specialist mechanics and personal perception layer**: personal perception is visible only to its owner (#1482).
+- **Multiplayer narrative**: NPC schedules, independent party-split clocks, human Keeper (KP) draft review and long-campaign evaluation (#1483).
+- **7e combat, chases, Mythos and declarative hazards**, plus a personal campaign wrap-up (#1486).
+- Bound investigation targets and hardened play lifecycle guards (#1506).
 
-### Frontend V3 and Update Reliability
-- **Workflow & discovery upgrades**: Added custom reasoning-effort configuration, plugin update alerts and post-install enable prompts, built-in vs. user-created filters for rulesets/packs/modules, Creator Studio "Add All", marketplace translation, and SSE backoff (#1459 / #1464).
-- **P2P localization & UI bundle compatibility gate**: Localized direct-connect HTTPS/proxy hints and WebRTC signaling errors (#1461), and gated remote UI bundle manifest fetches with persistent compatibility caching (#1490).
+### Cross-Device and Android
+- **Cross-device handoff sync**: save comparison between devices and an encrypted WebDAV relay; restore is transactional and write-locked (#1493).
+- **Android host bridge**: Settings app updates delegate to the native APK updater, with shake-to-roll dice (#1495).
+- **About page downloads** now point to the official `diceframe.com/#download` (#1498).
+
+### Mobile and UI
+- **Mobile overhaul**: layout, touch gestures and safe areas across the shell, Play view, pages and Town, with graceful degradation of heavy workbenches (#1499).
+- **Play composer**: free-text rules no longer trigger `available-actions` 409s; the composer and drawer are more compact on phones (#1494).
+- **Unified refresh**: redundant per-page and per-card refresh buttons moved into the top bar (#1497).
+- **Update confirmation modal** now shows this version's release notes before "Apply and restart" (#1492).
+
+### D&D 2024
+- Spells can choose a damage type, preserved through V3 and server projections (#1507).
 
 ### Upgrade Notes
-- Published as Windows installer, portable zip, source package, managed Docker update package, and Docker images tagged `5.0.8` and `latest`, bundling `frontend-v3` `3.4.3`.
-- Stop the server and back up your `data/` directory before upgrading; saves, characters, settings, and plugins remain compatible.
+- Windows installer, Windows portable, source package, managed Docker update package and a `5.1.0-beta.1` Docker image are provided (`latest` is not updated).
+- The Android preview APK is built from this tag by `diceframe/diceframe-android` and published as a pre-release.
 
 ## Downloads
 
-- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.0.8-windows-setup.exe`
-- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.0.8-windows-portable.zip`
-- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.0.8-docker-update-linux-amd64.zip`
-- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.0.8-windows.zip`
+- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.1.0-beta.1-windows-setup.exe`
+- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.1.0-beta.1-windows-portable.zip`
+- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.1.0-beta.1-docker-update-linux-amd64.zip`
+- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.1.0-beta.1-windows.zip`
 - **校验和 / checksums** · `SHA256SUMS`
