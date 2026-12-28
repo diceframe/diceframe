@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "sword_of_wounding",
+  "source_ref": "dmg-2024:treasure:sword-of-wounding",
+  "srd_scope": "srd-5.2.1:p248:magic-item:228",
+  "automation_level": "deterministic",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "weapon_riders": [
+    {
+      "on": "hit",
+      "dice": "2d6",
+      "damage_type": "necrotic",
+      "save": {
+        "ability": "con",
+        "dc": 15,
+        "condition": "cannot_regain_hp",
+        "duration": "1_hour",
+        "repeat_save": "holder_turn_end"
+      }
+    }
+  ],
+  "rarity": "rare",
+  "requires_attunement": true
+}

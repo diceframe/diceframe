@@ -91,6 +91,8 @@ def _spell_row(
                 row["width_ft"] = int(effect["width_ft"])
         if effect.get("resist_choice"):
             row["resist_choice"] = list(effect["resist_choice"])
+        if effect.get("damage_type_choice"):
+            row["damage_type_choice"] = list(effect["damage_type_choice"])
     return row
 
 

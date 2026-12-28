@@ -40,10 +40,10 @@ function libraryTabLabel(tab: ContentLibraryTab): string {
     </div>
     <div v-else />
 
-    <div class="flex items-center gap-2">
-      <div class="relative w-56">
+    <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+      <div class="relative flex-1 min-w-[160px] sm:flex-none sm:w-56">
         <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-        <input v-model="search" type="search" :placeholder="t('search')" class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-8 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]" />
+        <input v-model="search" type="search" :placeholder="t('search')" class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-8 pr-3 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]" />
       </div>
       <div v-if="props.mode === 'worlds' || props.mode === 'library'" class="w-28">
         <DfSelect v-model="langFilter" size="xs">

@@ -481,4 +481,5 @@ describe('useSpellPreview & useGridCombat', () => {
 
     scope.stop()
   })
+
 })

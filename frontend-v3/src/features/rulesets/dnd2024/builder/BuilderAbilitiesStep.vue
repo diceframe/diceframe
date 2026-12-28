@@ -248,7 +248,7 @@ function assignRolledPoolOrder() {
           <div v-else-if="abilityMethod === 'point_buy'" class="flex items-center gap-1">
             <button
               type="button"
-              class="h-7 w-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center cursor-pointer disabled:opacity-35"
+              class="h-9 w-9 sm:h-7 sm:w-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center cursor-pointer disabled:opacity-35"
               :disabled="baseVal(key) <= 8"
               :aria-label="t('builderPointBuyDecrease', { ability: localizeAttrKey(key, t) })"
               @click="stepPointBuy(key, -1)"
@@ -258,7 +258,7 @@ function assignRolledPoolOrder() {
             <span class="w-7 font-mono text-sm font-bold text-[var(--text-primary)]">{{ baseVal(key) }}</span>
             <button
               type="button"
-              class="h-7 w-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center cursor-pointer disabled:opacity-35"
+              class="h-9 w-9 sm:h-7 sm:w-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center cursor-pointer disabled:opacity-35"
               :disabled="baseVal(key) >= 15 || pointBuyRemaining < ((pointBuyCosts[baseVal(key) + 1] ?? 99) - (pointBuyCosts[baseVal(key)] ?? 0))"
               :aria-label="t('builderPointBuyIncrease', { ability: localizeAttrKey(key, t) })"
               @click="stepPointBuy(key, 1)"
@@ -326,7 +326,7 @@ function assignRolledPoolOrder() {
               v-for="val in [0, 1, 2]"
               :key="val"
               type="button"
-              class="h-6 px-2 rounded-md border font-mono text-[11px] cursor-pointer transition-colors"
+              class="h-8 sm:h-6 px-2.5 sm:px-2 rounded-md border font-mono text-[11px] cursor-pointer transition-colors"
               :class="bonusVal(key) === val
                 ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-bold'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"

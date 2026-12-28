@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { DoorClosed, DoorOpen, Flame, Link2, Shield, Trash2, User } from 'lucide-vue-next'
+import { DoorClosed, DoorOpen, Flame, Link2, Shield, Trash2, User, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -192,7 +192,7 @@ function saveLight() {
 </script>
 
 <template>
-  <div class="df-on-media absolute top-3 right-3.5 z-20 w-72 max-h-[80%] overflow-y-auto rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface-1)]/95 p-3.5 shadow-2xl space-y-3 text-xs text-[var(--text-primary)]">
+  <div class="df-on-media absolute inset-x-2 bottom-2 top-auto z-20 w-auto max-h-[55dvh] overflow-y-auto md:inset-x-auto md:bottom-auto md:top-3 md:right-3.5 md:w-72 md:max-h-[80%] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface-1)]/95 p-3.5 shadow-2xl space-y-3 text-xs text-[var(--text-primary)]">
     <div class="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
       <div class="flex items-center gap-1.5 min-w-0">
         <User v-if="kind === 'token'" class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
@@ -202,7 +202,9 @@ function saveLight() {
           {{ kind === 'token' ? (tokName || itemId) : kind === 'wall' ? (wallDoor > 0 ? t('tacticalDoorInspector') : t('tacticalWallInspector')) : t('tacticalLightInspector') }}
         </strong>
       </div>
-      <button type="button" class="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="emit('close')">×</button>
+      <DfButton size="icon" variant="ghost" class="h-9 w-9 sm:h-7 sm:w-7 shrink-0" :title="t('close')" :aria-label="t('close')" @click="emit('close')">
+        <X class="h-4 w-4" />
+      </DfButton>
     </div>
 
     <!-- TOKEN INSPECTOR (Portrait, Size, Faction, Actor Binding, Transform) -->

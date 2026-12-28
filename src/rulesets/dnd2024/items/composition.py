@@ -40,7 +40,7 @@ BASE_NAME_PLACEHOLDER = "{base}"
 #: and both outcomes read as "the data said something it did not mean".
 BASE_OWNED_FIELDS = frozenset({
     "category", "ac_base", "use_dex", "dex_cap", "strength_minimum",
-    "stealth_disadvantage", "damage", "damage_dice",
+    "stealth_disadvantage", "damage", "damage_dice", "weight_lb",
 })
 
 #: Structural keys of the layer definition itself: the composite keeps the

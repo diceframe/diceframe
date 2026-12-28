@@ -237,7 +237,7 @@ watch(() => props.players, (list) => {
           </button>
         </div>
         <div class="flex gap-1.5">
-          <DfInput v-model="talkDraft" :placeholder="t('sendTalkPlaceholder')" @keydown.enter.prevent="sendTalk" />
+          <DfInput v-model="talkDraft" class="text-[16px] sm:text-xs" :placeholder="t('sendTalkPlaceholder')" @keydown.enter.prevent="sendTalk" />
           <DfButton size="sm" variant="primary" :loading="busy" :disabled="!talkDraft.trim()" :title="t('send')" :aria-label="t('send')" @click="sendTalk">
             <Send class="h-3.5 w-3.5" />
           </DfButton>
@@ -250,7 +250,7 @@ watch(() => props.players, (list) => {
         <span class="text-[11px] text-[var(--text-muted)]">{{ t('party') }}</span>
         <select
           v-model="privateRecipient"
-          class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[11px] text-[var(--text-primary)] outline-none"
+          class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[16px] sm:text-[11px] text-[var(--text-primary)] outline-none"
         >
           <option v-for="p in players" :key="p.user_id" :value="p.user_id">{{ p.character_name }}</option>
         </select>
@@ -265,7 +265,7 @@ watch(() => props.players, (list) => {
         </div>
       </div>
       <div v-if="isGm && !readonly" class="flex gap-1.5">
-        <DfInput v-model="privateDraft" :placeholder="t('privateNotesTitle')" @keydown.enter.prevent="sendPrivate" />
+        <DfInput v-model="privateDraft" class="text-[16px] sm:text-xs" :placeholder="t('privateNotesTitle')" @keydown.enter.prevent="sendPrivate" />
         <DfButton size="sm" variant="outline" :loading="busy" :disabled="!privateDraft.trim()" :title="t('send')" :aria-label="t('send')" @click="sendPrivate">
           <Send class="h-3.5 w-3.5" />
         </DfButton>

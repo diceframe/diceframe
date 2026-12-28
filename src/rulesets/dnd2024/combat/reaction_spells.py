@@ -24,7 +24,9 @@ from .effect_items import (
     render_effect,
 )
 from .action_economy import reaction_gate_reason
-from .check_modes import condition_check_bonus_rolls, condition_flags
+from .check_modes import (
+    apply_damage_roll_penalty, condition_check_bonus_rolls, condition_flags,
+)
 from .primitives import (
     CombatIntentError,
     NDM_DICE_RE,
@@ -1064,6 +1066,11 @@ class CombatReactionSpellsMixin:
             int((defender.get("abilities") or {}).get(bonus_ability, 10) or 10)
         )
         raw = max(0, sum(rolls) + bonus)
+        raw, damage_penalty = apply_damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, defender),
+            raw, rng,
+        )
         damage_type = str(window.get("damage_type") or "")
         amount, resistance = self._resist_damage(target, raw, damage_type)
         event: dict[str, Any] = {
@@ -1073,6 +1080,8 @@ class CombatReactionSpellsMixin:
             "feature_id": str(window.get("feature_id") or ""),
             "source_actor_id": defender_id,
         }
+        if damage_penalty:
+            event["damage_roll_penalty"] = damage_penalty
         if resistance:
             event["resisted"] = True
             event["resistance"] = resistance

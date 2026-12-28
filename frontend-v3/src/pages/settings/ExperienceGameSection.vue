@@ -131,21 +131,21 @@ defineExpose({ saving, save: saveGameDefaults })
         <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('assistantAgentTokens') }}</h3>
         <p class="text-xs text-[var(--text-muted)]">{{ t('assistantAgentTokensHint') }}</p>
       </header>
-      <div class="px-4 py-3 flex items-center justify-between gap-4">
+      <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
           <strong class="block text-[13px] font-medium">{{ t('assistantAgentReplyBudget') }}</strong>
           <small class="text-xs text-[var(--text-muted)]">{{ t('assistantAgentReplyBudgetHint') }}</small>
         </div>
-        <div class="w-36">
+        <div class="w-full sm:w-36">
           <DfInput type="number" :model-value="Number(store.config.assistant_agent_max_tokens ?? 0)" @update:model-value="store.config.assistant_agent_max_tokens = Number($event) || 0" />
         </div>
       </div>
-      <div class="px-4 py-3 flex items-center justify-between gap-4">
+      <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
           <strong class="block text-[13px] font-medium">{{ t('assistantAgentTaskBudget') }}</strong>
           <small class="text-xs text-[var(--text-muted)]">{{ t('assistantAgentTaskBudgetHint') }}</small>
         </div>
-        <div class="w-36">
+        <div class="w-full sm:w-36">
           <DfInput type="number" :model-value="Number(store.config.assistant_agent_task_max_tokens ?? 256000)" @update:model-value="store.config.assistant_agent_task_max_tokens = Number($event) || 0" />
         </div>
       </div>
