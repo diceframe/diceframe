@@ -200,6 +200,9 @@ async def test_review_p0_4_and_p0_5_rollback_clears_coc7_decisions_and_external_
 async def test_review_p1_4_p1_5_preflight_unknown_schema_and_fail_closed_clock_and_prereq():
     inst, _rule, _runtime = _setup_coc7()
 
+    inst.world_state["clock"] = {"day": 2, "minute": 5}
+    assert investigation._read_world_clock_minute(inst) == 1445
+    inst.world_state.pop("clock")
     # P1-5: Missing clock with blocked_after_minute fails closed.
     no_clock = investigation.grant_evidence_facet(
         inst, item_id="boatman_statement", facet_id="testimony",

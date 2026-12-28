@@ -36,6 +36,7 @@ from src.rulesets.builtin import (
 from src.rulesets.plugin_runtime_source import PluginRulesetRuntimeSource
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui import content_sources, rule_loading
+from src.webui.gm_review_api import GmReviewApiMixin
 from src.webui.rest_api import RestApiMixin
 from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
 from src.webui.services import lorebook_usage
@@ -101,7 +102,7 @@ def _ruleset_tool_builders() -> dict[str, Any]:
     return {"core:dnd2024": dnd2024_tools}
 
 
-class WebAPI(RestApiMixin):
+class WebAPI(RestApiMixin, GmReviewApiMixin):
     """WebUI 数据接口，供前端页面调用。
 
     方法签名保持简单，便于通过 HTTP/WebSocket 暴露。

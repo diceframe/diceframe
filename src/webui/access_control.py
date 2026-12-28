@@ -635,6 +635,12 @@ class WebAccessControl:
             if request.method == "POST" and len(parts) == 5 and parts[4] == "readable-mode":
                 return "seat"
             return ""
+        if tail == "party-splits":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and len(parts) == 5 and parts[4] == "messages":
+                return "seat"
+            return ""
         if tail == "coc7":
             if request.method == "GET" and len(parts) == 5 and parts[4] == "status":
                 return "seat"

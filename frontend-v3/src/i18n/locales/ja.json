@@ -7189,5 +7189,10 @@
   "coc7CarryoverExportBtn": "継続探索者プレビュー",
   "coc7CarryoverModalTitle": "継続探索者エクスポート",
   "coc7CarryoverSummaryHint": "能力値・技能・後遺症・恐怖症/躁病・慣れを引き継ぎ、本シナリオ固有の秘密を除外します。",
-  "coc7CarryoverStrippedTitle": "自動除外されたシナリオ情報"
+  "coc7CarryoverStrippedTitle": "自動除外されたシナリオ情報",
+  "partySplitTitle": "分隊クロックと遠隔連絡",
+  "partySplitPickRecipient": "送信先の仲間を選択…",
+  "partySplitMsgPlaceholder": "電報または遠隔メッセージを送信…",
+  "partySplitDelivered": "配達済",
+  "partySplitInTransit": "配達中"
 }

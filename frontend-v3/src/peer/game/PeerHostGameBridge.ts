@@ -237,6 +237,8 @@ export class PeerHostGameBridge {
     if (operation === 'coc7.status') return read('/coc7/status')
     if (operation === 'coc7.combined') return write('/coc7/combined-roll', payload)
     if (operation === 'coc7.contacts') return write('/coc7/contacts', payload)
+    if (operation === 'party.read') return read('/party-splits')
+    if (operation === 'party.send') return write('/party-splits/messages', payload)
     if (operation === 'game.table_talk') return read('/table-talk')
     if (operation === 'game.speech.read') {
       const since = typeof payload.since === 'string' && payload.since.length <= 128

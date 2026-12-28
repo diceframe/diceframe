@@ -26,6 +26,7 @@ export type PeerGameOperation =
   | 'character.advancement.preview' | 'character.advancement.apply'
   | 'investigation.read' | 'investigation.notes' | 'investigation.hypotheses' | 'investigation.preview' | 'investigation.share'
   | 'perception.read' | 'perception.mode' | 'coc7.status' | 'coc7.carryover' | 'coc7.combined' | 'coc7.contacts'
+  | 'party.read' | 'party.send'
   | 'asset.read'
 
 export type PeerCapabilityGroup =
@@ -173,6 +174,8 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('coc7.carryover', 'GET', '/coc7/carryover/:uid', 'ruleset'),
   op('coc7.combined', 'POST', '/coc7/combined-roll', 'ruleset', ['skill_keys', 'mode', 'difficulty', 'label']),
   op('coc7.contacts', 'POST', '/coc7/contacts', 'ruleset', ['domain', 'tier', 'preferred_skill', 'contact_name']),
+  op('party.read', 'GET', '/party-splits', 'core'),
+  op('party.send', 'POST', '/party-splits/messages', 'chat', ['recipient_uid', 'text', 'channel', 'delay_minutes']),
   op('asset.read', 'GET', '/_asset', 'assets', ['kind', 'asset_id'], { priority: 'low' }),
 ] as const
 
