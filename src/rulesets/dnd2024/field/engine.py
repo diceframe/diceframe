@@ -85,6 +85,7 @@ from .facts_schema import SCENE_INTENT_TYPES, SceneFactError
 from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
+    FIELD_INTENT_TYPES,
     HOSTILE_ACTION_REQUIRES_COMBAT,
     SPELL_NOT_DECLARED_FOR_FIELD,
     UNSUPPORTED,
@@ -345,6 +346,14 @@ class Dnd2024FieldMixin:
             except CombatIntentError as exc:
                 return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
             return {"ok": True}
+        if (
+            isinstance(intent, Mapping)
+            and str(intent.get("type") or "") in FIELD_INTENT_TYPES
+        ):
+            try:
+                self._field_actor_scope(instance, state, intent)
+            except CombatIntentError as exc:
+                return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
         decision = self._field_decision(instance, intent)
         if decision is None:
             return super().validate_intent(instance, intent)
@@ -426,6 +435,14 @@ class Dnd2024FieldMixin:
         state = self.read_state(instance)
         if self._field_combat_active(state):
             return super().resolve_intent(instance, intent, rng)
+        if (
+            isinstance(intent, Mapping)
+            and str(intent.get("type") or "") in FIELD_INTENT_TYPES
+        ):
+            try:
+                self._field_actor_scope(instance, state, intent)
+            except CombatIntentError as exc:
+                return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
         decision = self._field_decision(instance, intent)
         if decision is None:
             return super().resolve_intent(instance, intent, rng)
@@ -435,26 +452,13 @@ class Dnd2024FieldMixin:
 
     # -- validation -------------------------------------------------------
 
-    def _validate_field_intent(
-        self, instance: Any, state: dict[str, Any], intent: Any, decision: ScopeDecision,
-    ) -> None:
-        if not isinstance(intent, dict):
-            raise CombatIntentError("intent must be an object")
-        intent_id = str(intent.get("intent_id") or "").strip()
-        if not intent_id or len(intent_id) > 120:
-            raise CombatIntentError("intent_id is required and must be at most 120 characters")
-        try:
-            dumps(intent, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        except (TypeError, ValueError):
-            raise CombatIntentError("intent must be JSON serializable") from None
-        expected = intent.get("expected_version")
-        if isinstance(expected, bool) or not isinstance(expected, int):
-            raise CombatIntentError("expected_version must be an integer")
-        current = int(state.get("version", 0) or 0)
-        if expected != current:
-            raise CombatIntentError(
-                f"state version conflict: expected {expected}, current {current}"
-            )
+    def _field_actor_scope(
+        self, instance: Any, state: dict[str, Any], intent: Mapping[str, Any],
+    ) -> tuple[dict[str, Any], str, dict[str, Any], dict[str, Any]]:
+        """Authorize ``submitted_by`` to act for ``actor_id`` before any
+        dynamic capability lookup; returns (combat, actor_id, actor, canonical).
+        """
+
         combat = state["combat"]
         actor_id = str(intent.get("actor_id") or "")
         kind, raw_id = actor_kind(actor_id)
@@ -484,6 +488,31 @@ class Dnd2024FieldMixin:
             raise CombatIntentError(
                 "the actor cannot take field actions while dead, at 0 HP, or incapacitated"
             )
+        return combat, actor_id, actor, canonical
+
+    def _validate_field_intent(
+        self, instance: Any, state: dict[str, Any], intent: Any, decision: ScopeDecision,
+    ) -> None:
+        if not isinstance(intent, dict):
+            raise CombatIntentError("intent must be an object")
+        intent_id = str(intent.get("intent_id") or "").strip()
+        if not intent_id or len(intent_id) > 120:
+            raise CombatIntentError("intent_id is required and must be at most 120 characters")
+        try:
+            dumps(intent, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        except (TypeError, ValueError):
+            raise CombatIntentError("intent must be JSON serializable") from None
+        expected = intent.get("expected_version")
+        if isinstance(expected, bool) or not isinstance(expected, int):
+            raise CombatIntentError("expected_version must be an integer")
+        current = int(state.get("version", 0) or 0)
+        if expected != current:
+            raise CombatIntentError(
+                f"state version conflict: expected {expected}, current {current}"
+            )
+        combat, actor_id, actor, canonical = self._field_actor_scope(
+            instance, state, intent,
+        )
         normalized = _field_normalized_intent(intent, actor_id)
         intent_type = str(intent.get("type") or "")
         if intent_type == "cast_spell":

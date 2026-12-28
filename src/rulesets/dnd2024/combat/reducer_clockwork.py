@@ -58,9 +58,10 @@ def _reduce_device_created(
 def _reduce_device_dismantled(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
-    kind, raw_id = actor_kind(str(event.get("actor_id") or ""))
+    owner_id = str(event.get("owner_id") or event.get("actor_id") or "")
+    kind, raw_id = actor_kind(owner_id)
     if kind not in {"player", "companion"}:
-        raise EventBatchError("only a player or companion can dismantle a clockwork device")
+        raise EventBatchError("only a player or companion can own a clockwork device")
     character = canonical_actor_character(snapshot, kind, raw_id)
     device_id = str(event.get("device_id") or "")
     if not device_id:

@@ -16,7 +16,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..combat.capability_projection import project_capability_action
-from ..combat.clockwork_devices import clockwork_capability_table
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
 from ..spells.casting import free_cast_resource
@@ -253,7 +252,6 @@ def field_available_intents(
     economy = {"action": 1, "bonus_action": 1, "reaction": 1, "field_mode": True}
     actions: list[dict[str, Any]] = []
     capabilities = engine._field_capability_table(canonical, actor)
-    capabilities = {**capabilities, **clockwork_capability_table(actor)}
     adjudication_spells = spell_adjudication_ids(engine.bundle)
 
     spells = _field_spell_rows(engine, instance, actor, canonical)

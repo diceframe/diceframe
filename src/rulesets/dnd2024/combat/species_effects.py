@@ -1022,21 +1022,21 @@ class CombatSpeciesEffectsMixin:
         return _clockwork_create_events(self, instance, actor, capability, intent)
 
     def _validate_species_clockwork_activate(
-        self, actor: dict[str, Any], capability: Any,
+        self, instance: Any, actor: dict[str, Any], capability: Any,
     ) -> str:
-        return _clockwork_validate_activate(self, actor, capability)
+        return _clockwork_validate_activate(self, instance, actor, capability)
 
     def _species_clockwork_activate_events(
-        self, actor: dict[str, Any], capability: Any,
+        self, instance: Any, actor: dict[str, Any], capability: Any,
     ) -> list[dict[str, Any]]:
-        return _clockwork_activate_events(self, actor, capability)
+        return _clockwork_activate_events(self, instance, actor, capability)
 
     def _validate_species_clockwork_dismantle(
-        self, actor: dict[str, Any], capability: Any,
+        self, instance: Any, actor: dict[str, Any], capability: Any,
     ) -> str:
-        return _clockwork_validate_dismantle(self, actor, capability)
+        return _clockwork_validate_dismantle(self, instance, actor, capability)
 
     def _species_clockwork_dismantle_events(
-        self, actor: dict[str, Any], capability: Any,
+        self, instance: Any, actor: dict[str, Any], capability: Any,
     ) -> list[dict[str, Any]]:
-        return _clockwork_dismantle_events(self, actor, capability)
+        return _clockwork_dismantle_events(self, instance, actor, capability)

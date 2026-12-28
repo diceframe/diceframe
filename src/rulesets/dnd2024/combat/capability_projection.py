@@ -68,6 +68,11 @@ def project_capability_action(
         )
     declared = engine._declared_capability(actor, capability.id)
     if declared is not None:
+        if any(action.kind == "clockwork_device_create" for action in declared.actions):
+            from .clockwork_devices import clockwork_create_limit_reason
+
+            if clockwork_create_limit_reason(engine, instance, actor, capability.id):
+                return None
         if declared.requires_active_form and not str(actor.get("form_ref") or ""):
             return None
         if (

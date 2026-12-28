@@ -1151,6 +1151,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 "slots_max": actor.get("slots_max") or {},
             }},
             "equipment": {"item_refs": list(actor.get("equipment_refs") or [])},
+            "clockwork_devices": deepcopy(actor.get("clockwork_devices") or []),
             "heroic_inspiration": deepcopy(actor.get("heroic_inspiration")),
             # 长时效果也是特性边界要读的人：光环是否生效、飞行多快都看它。
             "long_effects": deepcopy(actor.get("long_effects") or {}),
