@@ -6543,6 +6543,7 @@
   "pushQuickAiFailed": "AI returned no risk suggestion. Enter one manually.",
   "updateReadyApplyTitle": "Update ready to apply",
   "updateReadyApplyBody": "Version v{version} has been downloaded and verified. Apply the update now?",
+  "updateReadyApplyNotesTitle": "What's in this update",
   "createAiSeatTitle": "AI seat settings",
   "createAiSeatInheritHint": "Unset fields follow this game's defaults",
   "createAiSeatNoProviders": "No chat models are configured yet; unset fields will follow the game defaults.",

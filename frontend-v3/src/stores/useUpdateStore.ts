@@ -29,6 +29,7 @@ export interface AppDownloadState {
   downloaded_bytes?: number
   total_bytes?: number
   mirror_used?: string
+  release_notes?: string
   error?: string
   current_version?: string
   restart_needed?: boolean

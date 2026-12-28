@@ -6543,6 +6543,7 @@
   "pushQuickAiFailed": "AI 没有返回风险建议，请手动填写。",
   "updateReadyApplyTitle": "更新包已准备好",
   "updateReadyApplyBody": "新版本 v{version} 已下载并通过完整性校验，现在应用更新吗？",
+  "updateReadyApplyNotesTitle": "本次更新内容",
   "createAiSeatTitle": "AI 席位设置",
   "createAiSeatInheritHint": "留空项沿用本局默认设置",
   "createAiSeatNoProviders": "尚未配置可用的对话模型，留空项将沿用本局默认设置。",

@@ -6543,6 +6543,7 @@
   "pushQuickAiFailed": "Die KI hat keinen Risikovorschlag geliefert. Bitte manuell eingeben.",
   "updateReadyApplyTitle": "Update bereit zur Anwendung",
   "updateReadyApplyBody": "Version v{version} wurde heruntergeladen und geprüft. Update jetzt anwenden?",
+  "updateReadyApplyNotesTitle": "Änderungen in diesem Update",
   "createAiSeatTitle": "KI-Platz-Einstellungen",
   "createAiSeatInheritHint": "Leere Felder folgen den Spielvorgaben",
   "createAiSeatNoProviders": "Es sind noch keine Chatmodelle konfiguriert; leere Felder folgen den Spielvorgaben.",
