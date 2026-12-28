@@ -317,18 +317,18 @@ onBeforeUnmount(() => {
           <span>{{ t('createNewGame') }}</span>
         </DfButton>
         <div class="grid grid-cols-3 gap-1.5">
-          <DfButton variant="outline" size="xs" class="w-full" @click="mobileOpen = false; router.push('/town')">
-            <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-            <span class="truncate">{{ t('navTownWorlds') }}</span>
+          <DfButton variant="outline" size="xs" class="w-full !h-auto flex-col py-1.5 px-1 gap-0.5 text-[11px] leading-tight" @click="mobileOpen = false; router.push('/town')">
+            <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
+            <span class="truncate max-w-full">{{ t('navTownWorlds') }}</span>
           </DfButton>
-          <DfButton variant="outline" size="xs" class="w-full relative" @click="openMobileAnnouncements">
-            <Bell class="h-3.5 w-3.5" />
-            <span class="truncate">{{ t('announcementsTitle') }}</span>
-            <span v-if="hasUnreadAnnouncement" class="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--danger)]" />
+          <DfButton variant="outline" size="xs" class="w-full !h-auto flex-col py-1.5 px-1 gap-0.5 text-[11px] leading-tight relative" @click="openMobileAnnouncements">
+            <Bell class="h-3.5 w-3.5 shrink-0" />
+            <span class="truncate max-w-full">{{ t('announcementsTitle') }}</span>
+            <span v-if="hasUnreadAnnouncement" class="absolute top-1 right-1.5 h-1.5 w-1.5 rounded-full bg-[var(--danger)]" />
           </DfButton>
-          <DfButton variant="outline" size="xs" class="w-full" @click="openMobilePairing">
-            <QrCode class="h-3.5 w-3.5" />
-            <span class="truncate">{{ t('pairingTitle') }}</span>
+          <DfButton variant="outline" size="xs" class="w-full !h-auto flex-col py-1.5 px-1 gap-0.5 text-[11px] leading-tight" @click="openMobilePairing">
+            <QrCode class="h-3.5 w-3.5 shrink-0" />
+            <span class="truncate max-w-full">{{ t('pairingTitle') }}</span>
           </DfButton>
         </div>
       </div>
