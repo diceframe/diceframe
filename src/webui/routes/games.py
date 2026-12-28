@@ -407,3 +407,7 @@ def register_games(app: web.Application) -> None:
     register_table_chronicle(app)
     from src.webui.routes.investigation import register as register_investigation
     register_investigation(app)
+    from src.webui.routes.perception import register as register_perception
+    register_perception(app)
+    from src.webui.routes.coc7_stage_b import register as register_coc7_stage_b
+    register_coc7_stage_b(app)

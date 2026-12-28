@@ -149,6 +149,9 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
     } as unknown as MultiPeerConnectionSession
     const client = new PeerRemoteGameClient(fakeSession, 'h_host', 'g1', 'u1')
 
+    expect((await client.tryApi('/games/g1/investigation')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/coc7/carryover/u1')).handled).toBe(true)
+    expect(calls.some(c => c.path.startsWith('/games/g1/coc7/carryover/u1?user=u1&share=1&delegate=1'))).toBe(true)
     const quickRoll = await client.tryApi<{ ok: boolean }>('/games/g1/roll-requests/quick', {
       method: 'POST',
       body: JSON.stringify({ expression: '1d20+3', label: 'Perception', visibility: 'public', evil_field: 'stripped' }),

@@ -7179,5 +7179,15 @@
   "investigationSourceRound": "Runde {round}",
   "investigationSaveNote": "Notieren",
   "investigationInspect": "Ansehen",
-  "investigationCollapse": "Ausblenden"
+  "investigationCollapse": "Ausblenden",
+  "perceptionTitle": "Persönliche Wahrnehmung",
+  "perceptionReadableMode": "Lesbarer Modus",
+  "perceptionDistortedOriginal": "Wahrgenommen: {text}",
+  "coc7SanityStatusTitle": "Stabilität & Wahnsinn",
+  "coc7DailyLossLabel": "Tag-{day}-Verlust / Unbestimmte Schwelle",
+  "coc7MadnessStateLabel": "Status: {state}",
+  "coc7CarryoverExportBtn": "Übernahme-Vorschau",
+  "coc7CarryoverModalTitle": "Ermittler-Übernahme für nächste Kampagne",
+  "coc7CarryoverSummaryHint": "Behält Werte, Fertigkeiten, Phobien/Manien und Gewöhnung bei und entfernt lokale Szenario-Geheimnisse.",
+  "coc7CarryoverStrippedTitle": "Automatisch entfernte Szenariodaten"
 }

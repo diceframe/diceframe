@@ -629,6 +629,20 @@ class WebAccessControl:
             ):
                 return "seat"
             return ""
+        if tail == "perception":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and len(parts) == 5 and parts[4] == "readable-mode":
+                return "seat"
+            return ""
+        if tail == "coc7":
+            if request.method == "GET" and len(parts) == 5 and parts[4] == "status":
+                return "seat"
+            if request.method == "GET" and len(parts) == 6 and parts[4] == "carryover":
+                return "seat"
+            if request.method == "POST" and len(parts) == 5 and parts[4] in {"combined-roll", "contacts"}:
+                return "seat"
+            return ""
         if tail == "gameplay-view":
             return "seat" if request.method == "GET" and len(parts) == 4 else ""
         if tail == "gameplay-actions":

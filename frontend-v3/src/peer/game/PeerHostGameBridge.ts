@@ -231,6 +231,12 @@ export class PeerHostGameBridge {
     if (operation === 'investigation.hypotheses') return write('/investigation/hypotheses', payload)
     if (operation === 'investigation.preview') return write('/investigation/share/preview', payload)
     if (operation === 'investigation.share') return write('/investigation/share', payload)
+    if (operation === 'perception.read') return read('/perception')
+    if (operation === 'perception.mode') return write('/perception/readable-mode', payload)
+    if (operation === 'coc7.carryover') return read(`/coc7/carryover/${encodeURIComponent(actorId)}`)
+    if (operation === 'coc7.status') return read('/coc7/status')
+    if (operation === 'coc7.combined') return write('/coc7/combined-roll', payload)
+    if (operation === 'coc7.contacts') return write('/coc7/contacts', payload)
     if (operation === 'game.table_talk') return read('/table-talk')
     if (operation === 'game.speech.read') {
       const since = typeof payload.since === 'string' && payload.since.length <= 128

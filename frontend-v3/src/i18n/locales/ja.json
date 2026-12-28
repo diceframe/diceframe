@@ -7179,5 +7179,15 @@
   "investigationSourceRound": "第 {round} ラウンド",
   "investigationSaveNote": "記録",
   "investigationInspect": "見る",
-  "investigationCollapse": "閉じる"
+  "investigationCollapse": "閉じる",
+  "perceptionTitle": "個人知覚の歪み",
+  "perceptionReadableMode": "読みやすい表示",
+  "perceptionDistortedOriginal": "知覚内容：{text}",
+  "coc7SanityStatusTitle": "正気度と狂気",
+  "coc7DailyLossLabel": "{day}日目の累計減少 / 不定の狂気閾値",
+  "coc7MadnessStateLabel": "現在の状態：{state}",
+  "coc7CarryoverExportBtn": "継続探索者プレビュー",
+  "coc7CarryoverModalTitle": "継続探索者エクスポート",
+  "coc7CarryoverSummaryHint": "能力値・技能・後遺症・恐怖症/躁病・慣れを引き継ぎ、本シナリオ固有の秘密を除外します。",
+  "coc7CarryoverStrippedTitle": "自動除外されたシナリオ情報"
 }

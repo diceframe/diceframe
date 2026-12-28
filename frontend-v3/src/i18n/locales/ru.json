@@ -7179,5 +7179,15 @@
   "investigationSourceRound": "Раунд {round}",
   "investigationSaveNote": "Записать",
   "investigationInspect": "Открыть",
-  "investigationCollapse": "Скрыть"
+  "investigationCollapse": "Скрыть",
+  "perceptionTitle": "Личное восприятие",
+  "perceptionReadableMode": "Читаемый режим",
+  "perceptionDistortedOriginal": "Воспринято как: {text}",
+  "coc7SanityStatusTitle": "Рассудок и безумие",
+  "coc7DailyLossLabel": "Потери за день {day} / порог затяжного",
+  "coc7MadnessStateLabel": "Состояние: {state}",
+  "coc7CarryoverExportBtn": "Предпросмотр переноса",
+  "coc7CarryoverModalTitle": "Перенос сыщика между кампаниями",
+  "coc7CarryoverSummaryHint": "Сохраняет характеристики, навыки, фобии/мании и привыкание, удаляя секреты текущего сценария.",
+  "coc7CarryoverStrippedTitle": "Автоматически удалённые данные сценария"
 }
