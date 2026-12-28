@@ -1,0 +1,7 @@
+{
+  "de": {
+    "instructions": "Für neue Dokumente oder Hinweise eine eigene Zeile nach --- einfügen. uid bezeichnet die handelnde Figur. quote ist ein wörtliches Zitat der öffentlichen Erzählung mit title darin. Bei einem neuen Zahlenschloss puzzle und die geheime Zeichenfolge solution verwenden. Keine Lösung oder privaten Informationen veröffentlichen, held nicht erneut vergeben. DISCOVERY:{\"op\":\"record\",\"uid\":\"…\",\"title\":\"…\",\"quote\":\"…\"}",
+    "catalog": "Bei tatsächlicher Entdeckung mit Gegenstand, Teil, Ort, Ziel und Fertigkeit in catalog abgleichen. Nur der Server entscheidet über Proben. DISCOVERY:{\"op\":\"reveal\",\"uid\":\"…\",\"item\":\"…\",\"facet\":\"…\"}",
+    "groups": "Eine Trennung oder ein Treffen nur vorschlagen, falls alle ihr Ziel ausdrücklich nennen und es in der öffentlichen Erzählung vorkommt. DISCOVERY:{\"op\":\"party\",\"destinations\":{\"uid1\":\"…\",\"uid2\":\"…\"}}"
+  }
+}
