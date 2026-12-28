@@ -194,6 +194,7 @@ def run_mechanics_action(
     rng_supplier: RngSupplier | None = None,
     rng_scope_key: str = "",
     entity_resolver: EntityResolver | None = None,
+    staged_transaction: StagedGameTransaction | None = None,
 ) -> MechanicsActionOutcome:
     """Execute one write hook call for ``contribution`` against ``instance``."""
 
@@ -275,8 +276,12 @@ def run_mechanics_action(
     )
 
     # Create the staged copy before the guest runs so a fresh run seed is only
-    # ever derived on the staged copy, never on the live instance.
-    transaction = StagedGameTransaction(instance)
+    # ever derived on the staged copy, never on the live instance.  Callers
+    # that already own a staged transaction (intent/dispatch coordinators) pass
+    # it in: the runner then plans on that same copy and leaves publishing to
+    # the caller, avoiding a second full-instance deepcopy per action.
+    shared_transaction = staged_transaction is not None
+    transaction = staged_transaction if staged_transaction is not None else StagedGameTransaction(instance)
     staged = transaction.staged
     if rng_supplier is None and rng_scope_key:
         from src.engine.dice_commit import run_seed
@@ -354,10 +359,11 @@ def run_mechanics_action(
                         state_digest=new_digest,
                     ),
                 )
-            try:
-                transaction.publish(instance)
-            except ValueError as exc:
-                raise _invalid("staged transaction fence rejected the commit") from exc
+            if not shared_transaction:
+                try:
+                    transaction.publish(instance)
+                except ValueError as exc:
+                    raise _invalid("staged transaction fence rejected the commit") from exc
         except MechanicsRuntimeError:
             raise
         except Exception as exc:
@@ -396,6 +402,7 @@ def run_mechanics_readonly(
     context: MechanicsActionContext,
     input_payload: Mapping[str, Any] | None = None,
     rng_supplier: RngSupplier | None = None,
+    entity_resolver: EntityResolver | None = None,
 ) -> MechanicsReadonlyOutcome:
     """Execute one read-only hook call (``derive`` / ``available_actions``).
 
@@ -412,6 +419,7 @@ def run_mechanics_readonly(
     if not context.subject_ref:
         raise _invalid("subject_ref is required")
     payload = dict(input_payload or {})
+    has_state = "state" in contribution.capabilities
     state = load_pack_state(
         instance,
         contribution.plugin_id,
@@ -424,13 +432,16 @@ def run_mechanics_readonly(
         subject_ref=context.subject_ref,
         target_refs=(),
         viewer_is_gm=context.viewer_is_gm,
+        round_index=context.round_index,
+        turn_index=context.turn_index,
+        entity_resolver=entity_resolver,
     )
     request = build_action_request(
         contribution,
         hook=hook,
         context=context,
         canonical=canonical,
-        pack_scopes=state.scopes,
+        pack_scopes=state.scopes if has_state else {},
         input_payload=payload,
     )
     result = execute_guest(

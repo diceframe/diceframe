@@ -46,5 +46,14 @@ class Dnd2024MechanicsBinding:
 
         return dnd2024_combat_indices(instance)
 
+    def entity_resolver(
+        self, instance: Any, *, actor_ref: str = "", viewer_is_gm: bool = False,
+    ):
+        from .mechanics_applier import dnd2024_entity_resolver
+
+        return dnd2024_entity_resolver(
+            instance, actor_ref=actor_ref, viewer_is_gm=viewer_is_gm,
+        )
+
 
 __all__ = ["Dnd2024MechanicsBinding"]

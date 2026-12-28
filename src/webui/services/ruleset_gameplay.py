@@ -307,7 +307,12 @@ async def _response(
         payload["result"] = await _viewer_result(
             runtime, instance, result, requester_id, requester_is_gm,
         )
-    payload.update(mechanics_response_overlay(dependencies, instance, requester_id, requester_is_gm))
+    if getattr(dependencies, "mechanics", None) is not None:
+        overlay = await asyncio.to_thread(
+            mechanics_response_overlay,
+            dependencies, instance, requester_id, requester_is_gm,
+        )
+        payload.update(overlay)
     return payload
 
 

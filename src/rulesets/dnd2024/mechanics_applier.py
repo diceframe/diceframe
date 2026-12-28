@@ -210,6 +210,44 @@ def dnd2024_target_resolver(
     return resolve
 
 
+def dnd2024_entity_resolver(
+    instance: Any, *, actor_ref: str = "", viewer_is_gm: bool = False,
+):
+    """Return a snapshot-facing entity projector for ruleset-owned actors.
+
+    The neutral snapshot layer only knows ``instance.players`` / ``npcs``;
+    combat entities (enemies, companions, summons, monsters) live in
+    ``ruleset_runtime``.  This port lets the binding project them into the same
+    canonical snapshot shape (name + health + active conditions) without the
+    generic layer importing dnd2024 state.
+    """
+
+    _ = (actor_ref, viewer_is_gm)
+
+    def resolve(ref: str) -> Mapping[str, Any] | None:
+        actor = _resolve_actor_ref(instance, ref)
+        if actor is None:
+            return None
+        owner = actor.conditions_owner
+        raw_name = owner.get("name") if isinstance(owner, Mapping) else None
+        health: dict[str, Any] = {}
+        for field in ("hp", "max_hp", "temp_hp"):
+            value = actor.health.get(field)
+            if isinstance(value, int) and not isinstance(value, bool):
+                health[field] = value
+        conditions = owner.get("conditions") if isinstance(owner, Mapping) else None
+        entity: dict[str, Any] = {
+            "kind": actor.kind,
+            "name": raw_name if isinstance(raw_name, str) else "",
+            "health": health,
+        }
+        if isinstance(conditions, Mapping):
+            entity["conditions"] = sorted(str(key) for key in conditions)
+        return entity
+
+    return resolve
+
+
 def dnd2024_combat_indices(instance: Any) -> tuple[int, int]:
     """Current ``(round, turn_index)`` from the bound dnd2024 state."""
 
@@ -365,8 +403,28 @@ def _strict_int(effect: Mapping[str, Any], field: str) -> int:
     return value
 
 
+def _defense_types(actor: _Actor, field: str) -> frozenset[str]:
+    owner = actor.conditions_owner
+    raw = owner.get(field) if isinstance(owner, Mapping) else None
+    if not isinstance(raw, (list, tuple, set, frozenset)):
+        return frozenset()
+    return frozenset(str(value) for value in raw if isinstance(value, str))
+
+
 def _apply_deal_damage(actor: _Actor, effect: Mapping[str, Any]) -> None:
     amount = _strict_int(effect, "amount")
+    damage_type = effect.get("damage_type")
+    if isinstance(damage_type, str) and damage_type:
+        # dnd2024 statblocks carry the three defense lists; immunity wins over
+        # resistance/vulnerability (the statblock validator forbids overlaps).
+        if damage_type in _defense_types(actor, "immune_damage_types"):
+            amount = 0
+        elif damage_type in _defense_types(actor, "resist_damage_types"):
+            amount = amount // 2
+        elif damage_type in _defense_types(actor, "vulnerable_damage_types"):
+            amount = amount * 2
+        if amount <= 0:
+            return
     health = actor.health
     before = int(health["hp"])
     maximum = int(health["max_hp"])
@@ -502,6 +560,7 @@ __all__ = [
     "dnd2024_admit_action",
     "dnd2024_combat_indices",
     "dnd2024_effect_applier",
+    "dnd2024_entity_resolver",
     "dnd2024_target_resolver",
     "resolve_dnd2024_actor",
 ]

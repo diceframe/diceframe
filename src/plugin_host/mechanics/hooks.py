@@ -34,7 +34,7 @@ from .effects import EffectMatrix, TargetResolver
 from .idempotency import read_action_record
 from .intent_schema import validate_intent_params, validate_intent_schema
 from .rng import seeded_rng_supplier
-from .snapshot import parse_entity_ref
+from .snapshot import EntityResolver, parse_entity_ref
 from .state import contribution_slot
 from .transaction import (
     EffectApplier,
@@ -228,6 +228,7 @@ class MechanicsHookService:
         entity_ref: str = "",
         round_index: int = 0,
         turn_index: int = 0,
+        entity_resolver: EntityResolver | None = None,
     ) -> MechanicsDeriveOverlay:
         catalog = self._catalog()
         derived: dict[str, Any] = {}
@@ -257,6 +258,7 @@ class MechanicsHookService:
                     context=context,
                     input_payload={"entity": entity_ref or subject_ref},
                     rng_supplier=supplier,
+                    entity_resolver=entity_resolver,
                 )
                 namespaced = _namespaced_derived(pack_ns, outcome.response.get("derived"))
             except MechanicsRuntimeError as exc:
@@ -281,6 +283,7 @@ class MechanicsHookService:
         scope: str = "actor",
         round_index: int = 0,
         turn_index: int = 0,
+        entity_resolver: EntityResolver | None = None,
     ) -> MechanicsAvailableActions:
         if scope not in AVAILABLE_SCOPES:
             raise _invalid("available_actions scope must be actor or game")
@@ -293,6 +296,7 @@ class MechanicsHookService:
             scope=scope,
             round_index=round_index,
             turn_index=turn_index,
+            entity_resolver=entity_resolver,
         )
 
     def _available_actions_from(
@@ -306,6 +310,7 @@ class MechanicsHookService:
         scope: str,
         round_index: int,
         turn_index: int,
+        entity_resolver: EntityResolver | None = None,
     ) -> MechanicsAvailableActions:
         actions: list[dict[str, Any]] = []
         views: dict[str, Any] = {}
@@ -335,6 +340,7 @@ class MechanicsHookService:
                     context=context,
                     input_payload={"scope": scope},
                     rng_supplier=supplier,
+                    entity_resolver=entity_resolver,
                 )
                 contribution_actions = _validated_actions(pack_ns, outcome.response.get("actions"))
             except MechanicsRuntimeError as exc:
@@ -370,6 +376,8 @@ class MechanicsHookService:
         turn_index: int = 0,
         target_refs: Sequence[str] = (),
         budget_limits: Any | None = None,
+        entity_resolver: EntityResolver | None = None,
+        staged_transaction: Any | None = None,
     ) -> MechanicsResolveOutcome:
         if not isinstance(intent, Mapping):
             raise _invalid("mechanics action intent must be an object")
@@ -402,6 +410,7 @@ class MechanicsHookService:
                 scope="actor",
                 round_index=round_index,
                 turn_index=turn_index,
+                entity_resolver=entity_resolver,
             )
             schema = next(
                 (item.get("intent_schema") for item in offered.actions if item.get("id") == action),
@@ -437,6 +446,8 @@ class MechanicsHookService:
             effect_applier=effect_applier,
             budget_limits=budget_limits,
             rng_scope_key=f"{plugin_id}:{contribution_id}:resolve:{action_id}",
+            entity_resolver=entity_resolver,
+            staged_transaction=staged_transaction,
         )
         raw_view = outcome.response.get("view")
         return MechanicsResolveOutcome(
@@ -468,6 +479,7 @@ class MechanicsHookService:
         round_index: int = 0,
         turn_index: int = 0,
         budget_limits: Any | None = None,
+        entity_resolver: EntityResolver | None = None,
     ) -> MechanicsEventOutcome:
         if not isinstance(event_id, str) or not event_id or len(event_id) > 128:
             raise _invalid("event_id must be a short non-empty string")
@@ -506,6 +518,7 @@ class MechanicsHookService:
                     effect_applier=effect_applier,
                     budget_limits=budget_limits,
                     rng_scope_key=f"{entry.plugin_id}:{entry.contribution_id}:on_event:{action_id}",
+                    entity_resolver=entity_resolver,
                 )
             except MechanicsRuntimeError as exc:
                 self._diagnose(

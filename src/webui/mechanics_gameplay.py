@@ -75,6 +75,23 @@ def _binding_combat_indices(dependencies: Any, instance: Any) -> tuple[int, int]
     return binding.combat_indices(instance)
 
 
+def _binding_entity_resolver(
+    dependencies: Any, instance: Any, actor_ref: str, viewer_is_gm: bool,
+) -> Any:
+    factory = getattr(dependencies, "mechanics_binding", None)
+    runtime_id = ruleset_runtime.bound_runtime_id(instance)
+    if not callable(factory) or not runtime_id:
+        return None
+    binding = factory(runtime_id)
+    resolver_factory = getattr(binding, "entity_resolver", None)
+    if not callable(resolver_factory):
+        return None
+    try:
+        return resolver_factory(instance, actor_ref=actor_ref, viewer_is_gm=viewer_is_gm)
+    except Exception:
+        return None
+
+
 async def ensure_compatible_adventure_binding(
     dependencies: Any,
     runtime: Any,
@@ -149,6 +166,9 @@ def mechanics_response_overlay(
     round_index, turn_index = _binding_combat_indices(dependencies, instance)
     subject_ref = f"player:{requester_id}"
     locale = str(getattr(instance, "language", "") or "en")
+    entity_resolver = _binding_entity_resolver(
+        dependencies, instance, subject_ref, requester_is_gm,
+    )
     overlay: dict[str, Any] = {}
     try:
         derived = service.derive_overlay(
@@ -158,6 +178,7 @@ def mechanics_response_overlay(
             locale=locale,
             round_index=round_index,
             turn_index=turn_index,
+            entity_resolver=entity_resolver,
         )
         overlay["mechanics_derived"] = dict(derived.derived)
     except Exception:
@@ -171,6 +192,7 @@ def mechanics_response_overlay(
             scope="actor",
             round_index=round_index,
             turn_index=turn_index,
+            entity_resolver=entity_resolver,
         )
         overlay["mechanics_actions"] = [dict(item) for item in actions.actions]
     except Exception:

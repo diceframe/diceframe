@@ -8,6 +8,7 @@ its own implementation (for dnd2024: ``Dnd2024MechanicsBinding``).
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from src.plugin_host.mechanics.effects import EffectMatrix, TargetResolver
@@ -32,6 +33,10 @@ class MechanicsRuntimeBinding(Protocol):
     ) -> MechanicsActionAdmission: ...
 
     def combat_indices(self, instance: Any) -> tuple[int, int]: ...
+
+    def entity_resolver(
+        self, instance: Any, *, actor_ref: str = "", viewer_is_gm: bool = False,
+    ) -> Callable[[str], Mapping[str, Any] | None]: ...
 
 
 __all__ = ["MechanicsRuntimeBinding"]

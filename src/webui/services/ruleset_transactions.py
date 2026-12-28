@@ -507,6 +507,38 @@ async def execute_intent_transaction(
         )
 
 
+async def _charge_failed_mechanics_call(
+    instance: Any,
+    save_instance: Callable[[Any], Awaitable[None]],
+    round_index: int,
+    exc: Exception,
+) -> None:
+    """Charge the host-side round budget of a failed mechanics call.
+
+    The failed call rolls back its staged transaction, so without this a pack
+    could burn the full per-call fuel and return an invalid effect forever.
+    Only the cross-contribution round counters are written; no game state,
+    action record or pack state is touched.
+    """
+
+    fuel = getattr(exc, "mechanics_fuel_used", None)
+    elapsed = getattr(exc, "mechanics_elapsed_ms", None)
+    if not isinstance(fuel, int) or isinstance(fuel, bool):
+        return
+    if not isinstance(elapsed, int) or isinstance(elapsed, bool):
+        return
+    from src.plugin_host.mechanics.budget import charge_failed_usage
+
+    try:
+        async with instance._lock:
+            charge_failed_usage(
+                instance, int(round_index), fuel=fuel, elapsed_ms=elapsed,
+            )
+            await save_instance(instance)
+    except Exception:
+        logger.debug("failed mechanics call budget charge skipped", exc_info=True)
+
+
 async def execute_mechanics_action_transaction(
     instance: Any,
     runtime: Any,
@@ -565,6 +597,14 @@ async def execute_mechanics_action_transaction(
             resolved_round, resolved_turn = binding.combat_indices(staged)
 
             def _resolve_action() -> Any:
+                resolver_factory = getattr(binding, "entity_resolver", None)
+                entity_resolver = (
+                    resolver_factory(
+                        staged, actor_ref=actor_ref, viewer_is_gm=requester_is_gm,
+                    )
+                    if callable(resolver_factory)
+                    else None
+                )
                 return mechanics.resolve_action(
                     staged,
                     intent=intent,
@@ -578,6 +618,8 @@ async def execute_mechanics_action_transaction(
                     locale=str(getattr(staged, "language", "") or "en"),
                     round_index=int(resolved_round),
                     turn_index=int(resolved_turn),
+                    entity_resolver=entity_resolver,
+                    staged_transaction=transaction,
                 )
 
             try:
@@ -585,6 +627,9 @@ async def execute_mechanics_action_transaction(
                 # every hook; keep it off the asyncio event-loop thread.
                 outcome = await asyncio.to_thread(_resolve_action)
             except MechanicsRuntimeError as exc:
+                await _charge_failed_mechanics_call(
+                    instance, save_instance, resolved_round, exc,
+                )
                 return _PlannedIntent(
                     "error",
                     intent,

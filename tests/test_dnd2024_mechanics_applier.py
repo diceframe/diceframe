@@ -21,6 +21,7 @@ from src.plugin_host.mechanics.effects import ACTOR_TARGET_KINDS
 from src.rulesets.dnd2024.mechanics_applier import (
     apply_dnd2024_effect,
     dnd2024_effect_applier,
+    dnd2024_entity_resolver,
     dnd2024_target_resolver,
     resolve_dnd2024_actor,
 )
@@ -494,3 +495,49 @@ def test_admit_action_gm_outside_combat_needs_a_player_seat() -> None:
     admitted = dnd2024_admit_action(instance, requester_id="gm-user", requester_is_gm=True)
     assert admitted.error_code == ""
     assert admitted.actor_ref == "player:gm-user"
+
+# --------------------------------------------------- review round 2: port
+
+
+def test_entity_resolver_projects_ruleset_owned_combat_entities() -> None:
+    instance = _instance()
+    _enemy(instance)["name"] = "Goblin"
+    resolve = dnd2024_entity_resolver(instance)
+    enemy = resolve("enemy:goblin")
+    assert enemy == {
+        "kind": "enemy",
+        "name": "Goblin",
+        "health": {"hp": 7, "max_hp": 7, "temp_hp": 2},
+        "conditions": [],
+    }
+    hero = resolve("player:hero-1")
+    assert hero["kind"] == "player"
+    assert hero["health"]["hp"] == 12
+    assert resolve("enemy:missing") is None
+    assert resolve("not-a-ref") is None
+
+
+def test_damage_type_applies_enemy_resistances_immunities_and_vulnerabilities() -> None:
+    instance = _instance()
+    goblin = _enemy(instance)
+    goblin["resist_damage_types"] = ["fire"]
+    goblin["immune_damage_types"] = ["poison"]
+    goblin["vulnerable_damage_types"] = ["cold"]
+    apply_dnd2024_effect(
+        instance, _effect("deal_damage", TARGET_GOBLIN, amount=5, damage_type="fire"),
+    )
+    assert goblin["hp"] == 7  # 5 -> 2 after resistance, absorbed by 2 temp HP -> 0
+    goblin["temp_hp"] = 0
+    apply_dnd2024_effect(
+        instance, _effect("deal_damage", TARGET_GOBLIN, amount=5, damage_type="poison"),
+    )
+    assert goblin["hp"] == 7
+    apply_dnd2024_effect(
+        instance, _effect("deal_damage", TARGET_GOBLIN, amount=2, damage_type="cold"),
+    )
+    assert goblin["hp"] == 3
+    # Unknown damage types keep their rolled amount untouched.
+    apply_dnd2024_effect(
+        instance, _effect("deal_damage", TARGET_GOBLIN, amount=1, damage_type="acid"),
+    )
+    assert goblin["hp"] == 2
