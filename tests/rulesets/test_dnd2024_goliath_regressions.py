@@ -387,6 +387,39 @@ def test_storm_thunder_reacts_to_saving_throw_damage_from_a_creature() -> None:
     assert ruleset_runtime.state(instance)["combat"]["reactions"][_PLAYER] == 0
 
 
+def test_storm_thunder_applies_the_dealers_weakening_penalty() -> None:
+    from test_dnd2024_channel_control import _inject
+
+    engine, instance = _setup(_goliath("storm"))
+    _start(engine, instance, enemies=[_save_action_enemy()])
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": _PLAYER,
+        "condition": "weakening_breath_d6", "duration": "combat",
+        "source_actor_id": _ENEMY,
+    }])
+    enemy_before = _enemy_hp(instance)
+
+    _enemy_save_action(engine, instance, rolls=[1, 8])
+    decisions = _species_reaction_decisions(instance)
+    assert len(decisions) == 1
+    # Storm's Thunder 1d8=5, the Goliath's weakening penalty 1d6=4.
+    events = _resolve_species_reaction(
+        engine, instance, decisions[0], "use", rolls=[5, 4],
+    )
+    thunder = next(
+        event for event in events
+        if event["type"] == "resource.changed"
+        and event.get("target_id") == _ENEMY
+        and event.get("damage_type") == "thunder"
+    )
+    assert thunder["damage_roll_penalty"]["sources"] == [{
+        "condition_id": "weakening_breath_d6",
+        "dice": "-1d6", "rolls": [4], "total": -4,
+    }]
+    assert thunder["amount"] == 1
+    assert _enemy_hp(instance) == enemy_before - 1
+
+
 def test_storm_thunder_does_not_spend_or_retaliate_when_damage_drops_you() -> None:
     from test_dnd2024_channel_control import _inject
 
