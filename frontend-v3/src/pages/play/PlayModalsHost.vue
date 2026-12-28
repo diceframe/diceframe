@@ -36,7 +36,6 @@ defineProps<{
 
 const emit = defineEmits<{
   refresh: []
-  'open-room-password': []
   'password-verified': []
   'open-fullscreen': []
 }>()
@@ -101,7 +100,6 @@ const paymentModalOpen = defineModel<boolean>('paymentModalOpen', { required: tr
     :room-password-mode="roomPasswordMode"
     :scene-backdrop-url="sceneBackdropUrl"
     @refresh="emit('refresh')"
-    @open-room-password="emit('open-room-password')"
     @password-verified="emit('password-verified')"
   />
 

@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from src.rulesets.dnd2024.items.composition import resolve_weapon_profile
+from .check_modes import condition_flags
+from .obscurement import LAND_AID_RANGE_FT
+from .targeting import spell_slot_for
 from .equipment_view import equipped_base_ref, weapon_identity
 from .primitives import action_usage_available
 from .weapon_masteries import nick_active
@@ -78,6 +81,67 @@ class CombatAvailabilityHelpersMixin:
                 "unavailable_reason": "" if available else reason,
             })
         return rows
+
+    def _land_feature_actions(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        actor: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Circle of the Land 的入口：只在真的能付得起时出现。
+
+        引擎里有意图 ≠ 玩家能用。这里的判据与 validation 完全一致（特性、
+        动作/附赠动作、Wild Shape 次数、自己回合），差别只是"能不能付"而不是
+        "提交后会不会被拒"。
+        """
+
+        if str(actor.get("kind") or "") != "player":
+            return []
+        if condition_flags(
+            self.catalog.conditions, actor.get("conditions") or {},
+        )["incapacitated"]:
+            # 失能者不能执行动作：校验层会拒绝，投影层就不该把入口摆出来。
+            return []
+        character = self._feature_character(actor)
+        state = self.read_state(instance)
+        combat_state = state.get("combat") or {}
+        if str(combat_state.get("status") or "") != "active":
+            return []
+        economy = combat_state.get("economy") or {}
+        version = int(state.get("version", 0) or 0)
+        actions: list[dict[str, Any]] = []
+        if (
+            self.features.has_feature(character, "lands_aid")
+            and int(economy.get("action", 0) or 0) > 0
+        ):
+            uses = self._class_resource_current(character, "wild_shape")
+            if uses >= 1:
+                actions.append({
+                    "type": "land_aid", "label": "Land's Aid", "actor_id": actor_id,
+                    "expected_version": version, "origin_limit_ft": LAND_AID_RANGE_FT,
+                    "radius_ft": 10, "wild_shape_uses": uses,
+                    "targets": self._all_targets(instance, combat),
+                })
+        # Nature's Sanctuary 不再有自己的意图：它是两条声明的 capability
+        # （建立 / 移动），由上面的 class_capability 通用投影带出，这里的
+        # 专用条目只会跟引擎里的分支各说一套。
+        return actions
+
+    def _companion_healing_options(self, actor: dict[str, Any]) -> list[tuple[str, int]]:
+        """companion 当前可用的确定性治疗法术（spell_ref, slot_level）。"""
+        options: list[tuple[str, int]] = []
+        for spell_ref in actor.get("spell_refs") or []:
+            spell = self.spells.get(spell_ref)
+            effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
+            if spell is None or effect is None or str(effect.get("mode")) != "healing":
+                continue
+            level = int(spell.get("level") or 0)
+            if level == 0:
+                # 这条阶梯一直只拿法术位治疗。`spell_slot_for` 把戏法记作 0 环，
+                # 共用它之后不该顺带把治疗戏法也纳入自动施放。
+                continue
+            slot_level = spell_slot_for(actor, level)
+            if slot_level is not None:
+                options.append((str(spell_ref), slot_level))
+        return options
 
 
 def usable_enemy_attacks(actor: dict[str, Any]) -> list[dict[str, Any]]:

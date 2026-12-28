@@ -70,7 +70,7 @@ const { t } = useAppLocale()
 
         <!-- Step 1: Pick seat & create offer -->
         <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 p-2.5 space-y-2">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2">
             <span class="h-4 w-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] text-[10px] font-bold inline-flex items-center justify-center shrink-0">1</span>
             <span class="font-medium text-[var(--text-primary)]">{{ t('directConnectManualStep1') }}</span>
           </div>
@@ -93,7 +93,7 @@ const { t } = useAppLocale()
               {{ t('directConnectManualGenerateBtn') }}
             </DfButton>
           </div>
-          <div v-if="manualOfferCode" class="flex items-center gap-2 pt-0.5">
+          <div v-if="manualOfferCode" class="flex flex-col sm:flex-row sm:items-center gap-2 pt-0.5">
             <DfInput
               :model-value="manualOfferCode"
               data-testid="direct-connect-manual-offer-code"
@@ -109,11 +109,11 @@ const { t } = useAppLocale()
 
         <!-- Step 2: Paste friend's answer -->
         <div v-if="manualOfferCode || activeManualSeats.length" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 p-2.5 space-y-2">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2">
             <span class="h-4 w-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] text-[10px] font-bold inline-flex items-center justify-center shrink-0">2</span>
             <span class="font-medium text-[var(--text-primary)]">{{ t('directConnectManualStep2') }}</span>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2">
             <DfInput
               v-model="manualAnswerInput"
               data-testid="direct-connect-manual-answer-input"
@@ -141,7 +141,7 @@ const { t } = useAppLocale()
             v-for="seat in activeManualSeats"
             :key="seat.peerId"
             data-testid="direct-connect-manual-seat-row"
-            class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-2 flex items-center justify-between gap-2"
+            class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
           >
             <div class="flex items-center gap-2 min-w-0">
               <span class="font-medium text-[var(--text-primary)] truncate">{{ seat.actorName || seat.peerId }}</span>

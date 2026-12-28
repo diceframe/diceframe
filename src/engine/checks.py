@@ -388,6 +388,12 @@ def build_check_request(
     subject = skill or _attribute_name(rule, attribute)
     label = _localized_check_label(instance.language, subject)
     actor_name = str(instance.players.get(uid, {}).get("character_name") or uid)
+    bound_action_id = str(
+        action.get("action_id") or f"round:{progression_state.round_value(instance)}:{uid}"
+    ).strip()
+    from src.engine.investigation_targets import bind_check_target
+
+    bound_target_ref = bind_check_target(instance, action)
     request = {
         "check_id": uuid.uuid4().hex,
         "required": True,
@@ -395,6 +401,8 @@ def build_check_request(
         # 确定性回退只针对行动玩家本人；companion 委派只来自 LLM planner。
         "actor_ref": f"player:{uid}",
         "actor_name": actor_name,
+        "action_id": bound_action_id,
+        **({"target_ref": bound_target_ref} if bound_target_ref else {}),
         "dice_system": "d100" if dice_system == "d100" else "d20",
         "label": label,
         "intent": intent or "generic",
@@ -782,12 +790,22 @@ def resolve_check_request(
         if isinstance(opponent_state.get("attributes"), dict)
         else {}
     )
+    bound_action_id = str(
+        request.get("action_id")
+        or action.get("action_id")
+        or f"round:{progression_state.round_value(instance)}:{uid}"
+    ).strip()
+    bound_target_ref = str(
+        request.get("target_ref") or action.get("target_ref") or action.get("target_text") or ""
+    ).strip()[:160]
     common = {
         "check_id": str(request.get("check_id") or ""),
         "label": str(request.get("label") or ""),
         "actor_uid": uid,
         "actor_ref": actor_ref or None,
         "actor_name": actor_name,
+        "action_id": bound_action_id,
+        "target_ref": bound_target_ref,
         "dice": dice_system,
         "skill": skill_name,
         "roll": roll_value,
@@ -805,6 +823,20 @@ def resolve_check_request(
         "modifier_reason": str(request.get("modifier_reason") or "") or None,
         "planner_notes": list(request.get("planner_notes") or []),
     }
+
+    if skill_name:
+        matched_rows = [row for row in character_sheet.get("skills", []) if isinstance(row, dict)
+                        and str(row.get("name") or "").strip() == skill_name]
+        if len(matched_rows) == 1:
+            identity = matched_rows[0].get("id") or matched_rows[0].get("key")
+            if identity:
+                common["skill_key"] = str(identity)
+            elif rule is not None:
+                from src.engine.modules.skill_growth import canonical_skill_ids
+
+                identities = canonical_skill_ids(rule, skill_name)
+                if len(identities) == 1:
+                    common["skill_key"] = identities[0]
 
     if dice_system == "d100":
         if rule and rule.advantage_mechanic.get("type") == "coc_bonus_penalty":
