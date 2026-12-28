@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { i18n } from '@/lib/i18n'
 import CombatActionDock from '../CombatActionDock.vue'
+import CombatSpecialActionsPane from '../CombatSpecialActionsPane.vue'
 import EnemySpellcastingPane from '../EnemySpellcastingPane.vue'
 import LegendaryActionForm from '../LegendaryActionForm.vue'
 import { buildCastPayload } from '../spellPayload'
@@ -251,6 +252,92 @@ describe('cast-time damage type choice', () => {
     expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
       type: 'legendary_action',
       option_id: 'orb',
+      damage_type: 'cold',
+    })
+    wrapper.unmount()
+  })
+})
+
+describe('damage type choices across combat projections', () => {
+  it('preserves the chosen type after a fresh projection of the same spell', async () => {
+    const wrapper = mountSpellDock(CHROMATIC_ORB)
+    await wrapper.get('[data-testid="combat-spell-damage-type"]').setValue('fire')
+    await wrapper.setProps({
+      stateVersion: 2,
+      actions: [{ ...CAST_ACTION, expected_version: 2, spells: [{ ...CHROMATIC_ORB }] }],
+    })
+    const cast = wrapper.findAll('button').find(button => button.text().includes('施放法术'))!
+    await cast.trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toMatchObject({ damage_type: 'fire' })
+    await wrapper.setProps({
+      stateVersion: 3,
+      actions: [{ ...CAST_ACTION, expected_version: 3, spells: [{
+        ...CHROMATIC_ORB, damage_type_choice: ['cold', 'lightning'],
+      }] }],
+    })
+    await cast.trigger('click')
+    expect(wrapper.emitted('stage')?.[1]?.[0]).toMatchObject({ damage_type: 'cold' })
+    wrapper.unmount()
+  })
+
+  it('only sends a damage type for the selected multiattack branch', async () => {
+    const wrapper = mount(CombatSpecialActionsPane, {
+      props: {
+        actions: [{
+          type: 'multiattack',
+          action_id: 'multiattack-0',
+          actor_id: 'enemy:mage',
+          targets: CAST_ACTION.targets,
+          choice_ids: ['attacks_only', 'replace_with_cast'],
+          choice_damage_type_choices: { replace_with_cast: ['acid', 'cold', 'fire'] },
+        }],
+        currentActor: null,
+        targetId: 'player:u1',
+      },
+    })
+
+    const branch = wrapper.get('#combat-multiattack-choice')
+    expect(wrapper.find('[data-testid="multiattack-damage-type"]').exists()).toBe(false)
+    await branch.setValue('replace_with_cast')
+    await wrapper.get('[data-testid="multiattack-damage-type"]').setValue('cold')
+    const stage = wrapper.get('[data-testid="combat-special-stage-btn"]')
+    await stage.trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toMatchObject({
+      type: 'multiattack',
+      choice: 'replace_with_cast',
+      damage_type: 'cold',
+    })
+
+    await branch.setValue('attacks_only')
+    await stage.trigger('click')
+    expect(wrapper.emitted('stage')?.[1]?.[0]).toEqual({
+      type: 'multiattack',
+      actor_id: 'enemy:mage',
+      action_id: 'multiattack-0',
+      target_id: 'player:u1',
+      choice: 'attacks_only',
+    })
+    wrapper.unmount()
+  })
+
+  it('sends the damage type for a fixed multiattack combo', async () => {
+    const wrapper = mount(CombatSpecialActionsPane, {
+      props: {
+        actions: [{
+          type: 'multiattack',
+          action_id: 'multiattack-0',
+          actor_id: 'enemy:mage',
+          targets: CAST_ACTION.targets,
+          damage_type_choice: ['acid', 'cold'],
+        }],
+        currentActor: null,
+        targetId: 'player:u1',
+      },
+    })
+    await wrapper.get('[data-testid="multiattack-damage-type"]').setValue('cold')
+    await wrapper.get('[data-testid="combat-special-stage-btn"]').trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toMatchObject({
+      type: 'multiattack',
       damage_type: 'cold',
     })
     wrapper.unmount()

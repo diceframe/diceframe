@@ -9,6 +9,7 @@ from test_dnd2024_die_manipulation import (
     WIZARD_ABILITIES,
     WIZARD_SKILLS,
     _build_sheet,
+    canonical,
     cast_result,
     damage_to,
     enemy,
@@ -24,7 +25,14 @@ from test_dnd2024_monster_legendary_actions import (
     _spell_option,
     _start as _legendary_start,
 )
+from src.engine.player_control import set_control
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from test_dnd2024_multiattack import (
+    _cast_multiattack_enemy,
+    _instance as _multiattack_instance,
+    _resolve_multiattack,
+    _start as _multiattack_start,
+)
 from test_dnd2024_monster_spellcasting import (
     _action,
     _cast,
@@ -204,4 +212,65 @@ def test_legendary_spellcasting_row_projects_damage_type_choice() -> None:
     token["intent_id"] = "la-orb-cold"
     token["damage_type"] = "cold"
     accepted = engine.validate_intent(instance, token)
+    assert accepted["ok"] is True, accepted
+
+
+@pytest.mark.parametrize(("spell_ref", "slot_level"), [
+    ("spell:fire_bolt", 0),
+    ("spell:sorcerous_burst", 0),
+    ("spell:chromatic_orb", 1),
+])
+def test_ai_hosted_seat_casts_its_only_in_range_spell(runtime, spell_ref, slot_level):
+    engine, instance = _wizard_combat(
+        runtime, enemies=[enemy("goblin-1", position=70, hp=100)],
+    )
+    set_control(instance, "gm", "ai")
+    character = canonical(instance)
+    character["equipment"]["item_refs"] = ["item:quarterstaff"]
+    magic = character["spellcasting"]["class"]
+    magic["cantrip_refs"] = [spell_ref] if slot_level == 0 else []
+    magic["prepared_spell_refs"] = [spell_ref] if slot_level else []
+
+    intent = engine.next_automatic_intent(instance)
+    assert (intent["type"], intent.get("spell_ref")) == ("cast_spell", spell_ref), intent
+    assert engine.validate_intent(instance, intent) == {"ok": True}
+    choices = _spell_rows(engine, instance)[spell_ref].get("damage_type_choice")
+    if choices:
+        assert intent["damage_type"] in choices
+    else:
+        assert "damage_type" not in intent
+
+
+@pytest.mark.parametrize("branch", [True, False], ids=["branch", "fixed-combo"])
+def test_multiattack_projects_cast_damage_choices_and_accepts_the_selection(branch):
+    engine, instance = _multiattack_instance()
+    monster = _cast_multiattack_enemy(
+        [{"spell": "chromatic_orb"}, {"spell": "sorcerous_burst"}],
+        spell_id="chromatic_orb",
+    )
+    action = monster["actions"][0]
+    cast_parts = action["choice"][1]["parts"]
+    cast_parts.append({"action_id": "spellcasting", "spell_id": "sorcerous_burst", "count": 1})
+    choice = "replace_with_cast" if branch else None
+    if not branch:
+        action["combo"] = cast_parts
+        del action["choice"]
+    _multiattack_start(engine, instance, monster)
+
+    row = next(item for item in engine.available_intents(instance, "gm")
+               if item["type"] == "multiattack")
+    choices = ["acid", "cold", "fire", "lightning", "poison", "thunder"]
+    if branch:
+        assert row["choice_damage_type_choices"] == {"replace_with_cast": choices}
+        assert "damage_type_choice" not in row
+    else:
+        assert row["damage_type_choice"] == choices
+
+    rejected = _resolve_multiattack(
+        engine, instance, choice=choice, extra={"damage_type": "psychic"},
+    )
+    assert rejected["ok"] is False
+    accepted = _resolve_multiattack(
+        engine, instance, choice=choice, extra={"damage_type": "cold"},
+    )
     assert accepted["ok"] is True, accepted

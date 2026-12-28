@@ -182,7 +182,7 @@ const spellNeedsTargets = computed(() => {
   return legalTargets.value.length > 0
 })
 
-watch(selectedSpell, spell => {
+watch([selectedSpell, () => props.spellAction?.actor_id], ([spell, actorId], [previous, previousActorId]) => {
   if (!spell) return
   if (selectedSpellRef.value !== spell.spell_ref) selectedSpellRef.value = spell.spell_ref
   if (!spell.available_slot_levels.includes(selectedSlot.value)) {
@@ -190,17 +190,16 @@ watch(selectedSpell, spell => {
   }
   declarationLabel.value = ''
   selectedResistType.value = spell.resist_choice?.[0] || ''
-  selectedDamageType.value = spell.damage_type_choice?.[0] || ''
+  const sameCast = actorId === previousActorId && spell.spell_ref === previous?.spell_ref
+  if (!sameCast || !spell.damage_type_choice?.includes(selectedDamageType.value)) {
+    selectedDamageType.value = spell.damage_type_choice?.[0] || ''
+  }
   selectedSummonCreatureType.value = spell.summon_creature_types?.[0] || ''
   const firstLegal = legalTargets.value[0]?.actor_id || ''
   selectedTargetCount.value = 1
   selectedTargets.value = [spell.mode === 'construct' ? '' : firstLegal]
 }, { immediate: true })
-
-watch(() => selectedSpell.value?.spell_ref, () => {
-  selectedSummonForm.value = ''
-  selectedSummonCreatureType.value = selectedSpell.value?.summon_creature_types?.[0] || ''
-})
+watch(() => selectedSpell.value?.spell_ref, () => { selectedSummonForm.value = '' })
 
 watch(spellTargetLimit, limit => {
   if (selectedTargetCount.value > limit) {
