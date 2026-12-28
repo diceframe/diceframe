@@ -63,16 +63,18 @@ def _reduce_position_changed(
     combat = snapshot["ruleset_state"]["combat"]
     actor_id = str(event["actor_id"])
     if spatial.is_grid(combat):
+        previous_position = dict((combat.get("spatial_position") or {}).get(actor_id) or {})
         # Before the cell moves: the count is read from where the mover stands.
         _record_diagonal_steps(combat, actor_id, event)
         try:
             spatial.apply_move_event(combat, actor_id, event)
         except spatial.SpatialError as exc:
             raise EventBatchError(str(exc)) from exc
+        position_changed = previous_position != (combat.get("spatial_position") or {}).get(actor_id)
     else:
-        combat["positions"][actor_id] = int(
-            combat["positions"].get(actor_id, 0)
-        ) + position_delta(combat, event)
+        delta = position_delta(combat, event)
+        combat["positions"][actor_id] = int(combat["positions"].get(actor_id, 0)) + delta
+        position_changed = delta != 0
     cost = int(event.get("movement_cost", 0) or 0)
     if cost:
         remaining = int(combat["economy"].get("movement", 0) or 0)
@@ -97,7 +99,8 @@ def _reduce_position_changed(
         combat["economy"].pop("brutal_move", None)
     # S0-MM18：本批位移过位置；擒抱的距离规则在整批落完后再量（见
     # `CombatReducerMixin.finalize_batch`）。
-    snapshot["_positions_moved"] = True
+    if position_changed:
+        snapshot["_positions_moved"] = True
 
 
 def _reduce_cover_declared(
@@ -123,9 +126,16 @@ def _reduce_grapple_started(
     # 谁抓着谁：挣脱的 DC 与"移动被抓者"的额外速度都读这张表。
     # 一个生物只记一个抓人者（2024 规则里一个目标不会被两处同时擒抱）。
     combat = snapshot["ruleset_state"]["combat"]
-    combat.setdefault("grapples", {})[str(event["target_id"])] = {
-        "by": str(event["by"]),
-        "dc": int(event.get("dc") or 0),
+    target_id = str(event.get("target_id") or "")
+    grappler_id = str(event.get("by") or "")
+    if not target_id or not grappler_id or target_id == grappler_id:
+        return
+    condition = _ctx.conditions_of(snapshot, combat, target_id).get("grappled")
+    if not isinstance(condition, dict) or condition.get("source_actor_id") != grappler_id:
+        return
+    combat.setdefault("grapples", {})[target_id] = {
+        "by": grappler_id,
+        "dc": int(condition.get("escape_dc") or event.get("dc") or 0),
         "round": int(combat.get("round", 0) or 0),
         "turn_index": int(combat.get("turn_index", 0) or 0),
         "range_ft": int(event.get("range_ft") or DEFAULT_GRAPPLE_RANGE_FT),

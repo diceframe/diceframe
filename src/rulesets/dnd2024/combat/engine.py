@@ -87,6 +87,7 @@ from .primitives import (
     world_minutes,
 )
 from .preset_enemies import resolve_preset_enemies
+from .reducer_common import conditions_for_actor
 from .reducer import CombatReducerMixin
 from .attachments import detach_events
 from .resolution import CombatResolutionMixin
@@ -1449,23 +1450,7 @@ class Dnd2024CombatEngine(
         if distance > maximum:
             raise CombatIntentError(f"target is out of range ({distance} > {maximum} feet)")
 
-    @staticmethod
-    def _conditions(
-        snapshot: dict[str, Any], combat: dict[str, Any], actor_id: str,
-    ) -> dict[str, Any]:
-        kind, raw_id = _actor_kind(actor_id)
-        if kind == "player":
-            return snapshot["characters"][raw_id].setdefault("conditions", {})
-        if kind == "companion":
-            companions = snapshot["ruleset_state"].setdefault("party", {}).setdefault("companions", {})
-            companion = companions[raw_id]["ruleset_character"]
-            return companion.setdefault("conditions", {})
-        if kind == "enemy":
-            return combat["enemies"][raw_id].setdefault("conditions", {})
-        if kind == "summon":
-            summons = snapshot["ruleset_state"].setdefault("party", {}).setdefault("summons", {})
-            return summons[raw_id].setdefault("conditions", {})
-        raise EventBatchError("condition target actor is invalid")
+    _conditions = staticmethod(conditions_for_actor)
 
     def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool:
         """Whether this actor's canonical equipment includes Heavy armor.
