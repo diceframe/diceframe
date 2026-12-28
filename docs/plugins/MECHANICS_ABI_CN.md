@@ -191,7 +191,7 @@ effect 会先按所属规则集的启用矩阵校验；任一条失败整批拒�
 | `consume_resource` | `resource`、`amount` | 扣减资源池，下限 0。 |
 | `restore_resource` | `resource`、`amount`（仅校验形状） | 资源池回满至 `maximum`。 |
 
-5 个规则集绑定 op（`force_save`、`make_attack`、`set_concentration`、`grant_action`、`grant_reaction`）在 v1 未启用；其余中性 op（`grant_proficiency`、`grant_language`、`grant_item`、`modify_ability`、`modify_derived_stat`）也未启用。目标必须解析为可写角色（`player`、`companion`、`summon`、`npc`、`monster`、`enemy`）；未知目标或资源池会拒绝整批。条件元数据标记 `source: "mechanics"`；effect 溯源保存在持久化的动作记录中。当前 applier 直接写入 dnd2024 的权威 canonical 容器（HP/条件/资源池），**尚未**接入完整战斗 reducer 流程（专注检定、死亡豁免、巨额伤害、物种保命、战斗事件账本等暂不触发）——这是 L3 的已知缺口，不静默假映射。
+5 个规则集绑定 op（`force_save`、`make_attack`、`set_concentration`、`grant_action`、`grant_reaction`）在 v1 未启用；其余中性 op（`grant_proficiency`、`grant_language`、`grant_item`、`modify_ability`、`modify_derived_stat`）也未启用。目标必须解析为可写角色（`player`、`companion`、`summon`、`npc`、`monster`、`enemy`）；未知目标或资源池会拒绝整批。条件元数据标记 `source: "mechanics"`；effect 溯源保存在持久化的动作记录中。伤害通过 D&D 2024 战斗事件批次结算，复用 HP reducer、适用的专注检定与战斗事件账本。治疗、条件和资源池变更在暂存事务内更新 canonical 容器。
 
 ## 9. RNG
 
