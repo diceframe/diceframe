@@ -64,13 +64,15 @@ def active_combat(instance: Any) -> dict[str, Any] | None:
     return None
 
 
-def _combat_indices(instance: Any) -> tuple[int, int]:
-    combat = active_combat(instance) or {}
-    raw_round = combat.get("round", 0)
-    raw_turn = combat.get("turn_index", 0)
-    round_index = raw_round if isinstance(raw_round, int) and not isinstance(raw_round, bool) else 0
-    turn_index = raw_turn if isinstance(raw_turn, int) and not isinstance(raw_turn, bool) else 0
-    return int(round_index), int(turn_index)
+def _binding_combat_indices(dependencies: Any, instance: Any) -> tuple[int, int]:
+    factory = getattr(dependencies, "mechanics_binding", None)
+    runtime_id = ruleset_runtime.bound_runtime_id(instance)
+    if not callable(factory) or not runtime_id:
+        return 0, 0
+    binding = factory(runtime_id)
+    if binding is None:
+        return 0, 0
+    return binding.combat_indices(instance)
 
 
 async def ensure_compatible_adventure_binding(
@@ -144,7 +146,7 @@ def mechanics_response_overlay(
     players = getattr(instance, "players", None)
     if not isinstance(players, Mapping) or requester_id not in players:
         return {}
-    round_index, turn_index = _combat_indices(instance)
+    round_index, turn_index = _binding_combat_indices(dependencies, instance)
     subject_ref = f"player:{requester_id}"
     locale = str(getattr(instance, "language", "") or "en")
     overlay: dict[str, Any] = {}
@@ -206,7 +208,6 @@ async def submit_mechanics_action(
     raw_intent = deepcopy(dict(body))
     raw_intent.pop("preview", None)
     raw_intent["submitted_by"] = effective_requester
-    round_index, turn_index = _combat_indices(instance)
 
     async def preflight() -> dict[str, Any] | None:
         current = dependencies.get_instance(instance.game_key)
@@ -215,6 +216,14 @@ async def submit_mechanics_action(
         admission = intent_write_error(current, requester_id, requester_is_gm)
         if admission:
             return admission
+        actor_admission = binding.admit_action(
+            current, requester_id=effective_requester, requester_is_gm=requester_is_gm,
+        )
+        if actor_admission.error_code:
+            return _error(
+                actor_admission.error_code,
+                actor_admission.error_detail or actor_admission.error_code,
+            )
         if (
             ruleset_runtime.bound_runtime_id(current) != runtime.runtime_id
             or not ruleset_runtime.binding_contract_compatible(
@@ -246,12 +255,13 @@ async def submit_mechanics_action(
         save_instance=dependencies.save_instance,
         mechanics=dependencies.mechanics,
         binding=binding,
-        round_index=round_index,
-        turn_index=turn_index,
         is_combat_active=lambda target: active_combat(target) is not None,
     )
     if not outcome.ok:
-        return outcome.error or _error("INTENT_REJECTED", "mechanics action was rejected")
+        return outcome.error or _error(
+            "INTENT_REJECTED",
+            t("webui.services.ruleset_gameplay.mechanics_action_rejected"),
+        )
     return await response_for_live(
         dependencies, rule, runtime, instance, effective_requester,
         requester_is_gm=requester_is_gm, result=outcome.result,

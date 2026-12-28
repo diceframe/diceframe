@@ -60,13 +60,19 @@ def plugin_risk_level(manifest: dict[str, Any]) -> str:
 
 
 def sandbox_enable_confirmation_required(
-    manifest: dict[str, Any], changes: Any,
+    manifest: dict[str, Any], changes: Any, *, currently_enabled: bool = False,
 ) -> bool:
-    """Enabling a sandbox-risk plugin (mechanics pack) needs explicit consent."""
+    """Enabling a sandbox-risk plugin (mechanics pack) needs explicit consent.
+
+    Only the disabled -> enabled transition is gated: an already-enabled pack
+    keeps its prior consent, so saving other config fields needs no second
+    confirmation.
+    """
 
     return (
         isinstance(changes, Mapping)
         and changes.get("enabled") is True
+        and not currently_enabled
         and plugin_risk_level(manifest) == SANDBOX_RISK_LEVEL
     )
 

@@ -59,8 +59,10 @@ def _instance() -> GameInstance:
     }
     state = ruleset_runtime.state(instance)
     state["combat"] = {
+        "status": "active",
         "round": 1,
         "turn_index": 0,
+        "initiative": ["player:hero-1", "enemy:goblin"],
         "enemies": {
             "goblin": {
                 "hp": 7, "max_hp": 7, "temp_hp": 2, "conditions": {},
@@ -119,12 +121,13 @@ def test_target_resolver_finds_authoritative_actors(raw, kind, actor_id) -> None
     actor = resolve_dnd2024_actor(instance, ref)
     assert actor is not None
     assert (actor.kind, actor.raw_id) == (kind, actor_id)
-    assert dnd2024_target_resolver(instance)(ref) is True
+    assert dnd2024_target_resolver(instance, actor_ref="player:hero-1")(ref) is True
+    assert dnd2024_target_resolver(instance, viewer_is_gm=True)(ref) is True
 
 
 def test_target_resolver_rejects_missing_or_unsupported_targets() -> None:
     instance = _instance()
-    resolver = dnd2024_target_resolver(instance)
+    resolver = dnd2024_target_resolver(instance, actor_ref="player:hero-1")
     for raw in ("npc:missing", "player:nobody", "companion:nobody", "summon:nobody", "spell:fireball"):
         ref = parse_content_ref(
             raw, default_source=f"module:{PLUGIN}", extra_kinds=ACTOR_TARGET_KINDS,
@@ -321,7 +324,7 @@ def test_hooks_resolve_runs_through_the_dnd2024_matrix_and_applier() -> None:
         intent=intent,
         actor_ref="player:hero-1",
         matrix=DND2024_EFFECT_MATRIX,
-        target_resolver=dnd2024_target_resolver(instance),
+        target_resolver=dnd2024_target_resolver(instance, actor_ref="player:hero-1"),
         effect_applier=dnd2024_effect_applier(),
     )
     assert outcome.replayed is False
@@ -335,7 +338,7 @@ def test_hooks_resolve_runs_through_the_dnd2024_matrix_and_applier() -> None:
         intent=copy.deepcopy(intent),
         actor_ref="player:hero-1",
         matrix=DND2024_EFFECT_MATRIX,
-        target_resolver=dnd2024_target_resolver(instance),
+        target_resolver=dnd2024_target_resolver(instance, actor_ref="player:hero-1"),
         effect_applier=dnd2024_effect_applier(),
     )
     assert replay.replayed is True
@@ -355,7 +358,7 @@ def test_on_event_dispatch_applies_effects_through_the_dnd2024_applier() -> None
         payload={"amount": 3, "source": "engine"},
         actor_ref="player:hero-1",
         matrix=DND2024_EFFECT_MATRIX,
-        target_resolver=dnd2024_target_resolver(instance),
+        target_resolver=dnd2024_target_resolver(instance, actor_ref="player:hero-1"),
         effect_applier=dnd2024_effect_applier(),
     )
     assert result.diagnostics == ()
@@ -368,3 +371,126 @@ def test_dnd2024_matrix_enables_only_neutral_subset_for_the_applier() -> None:
     assert DND2024_EFFECT_MATRIX.runtime_id == "core:dnd2024"
     assert DND2024_EFFECT_MATRIX.supports("deal_damage")
     assert not DND2024_EFFECT_MATRIX.supports("make_attack")
+
+
+# --------------------------------------------------- enemy targets + admission
+
+
+def test_enemy_target_kind_is_a_valid_effect_target() -> None:
+    instance = _instance()
+    ref = parse_content_ref(
+        "enemy:goblin", default_source=f"module:{PLUGIN}", extra_kinds=ACTOR_TARGET_KINDS,
+    )
+    assert ref.kind == "enemy"
+    actor = resolve_dnd2024_actor(instance, ref)
+    assert actor is not None and (actor.kind, actor.raw_id) == ("enemy", "goblin")
+    assert dnd2024_target_resolver(instance, actor_ref="player:hero-1")(ref) is True
+    resolver = dnd2024_target_resolver(instance, actor_ref="player:hero-1")
+    apply_dnd2024_effect(
+        instance,
+        {
+            "op": "deal_damage",
+            "target": {"source": f"module:{PLUGIN}", "kind": "enemy", "id": "goblin"},
+            "amount": 4,
+        },
+    )
+    assert _enemy(instance)["hp"] == 5
+    assert resolver(ref) is True
+
+
+def test_target_resolver_without_actor_context_fails_closed_for_non_gm() -> None:
+    instance = _instance()
+    ref = parse_content_ref(
+        "npc:goblin", default_source=f"module:{PLUGIN}", extra_kinds=ACTOR_TARGET_KINDS,
+    )
+    assert dnd2024_target_resolver(instance)(ref) is False
+    assert dnd2024_target_resolver(instance, actor_ref="player:missing")(ref) is False
+
+
+def test_target_resolver_hides_enemies_outside_active_combat() -> None:
+    instance = _instance()
+    combat = instance.modules["ruleset_runtime"]["state"]["combat"]
+    combat["status"] = "idle"
+    ref = parse_content_ref(
+        "npc:goblin", default_source=f"module:{PLUGIN}", extra_kinds=ACTOR_TARGET_KINDS,
+    )
+    assert dnd2024_target_resolver(instance, actor_ref="player:hero-1")(ref) is False
+    # GM keeps full visibility.
+    assert dnd2024_target_resolver(instance, viewer_is_gm=True)(ref) is True
+
+
+def _admission_instance() -> GameInstance:
+    instance = _instance()
+    combat = instance.modules["ruleset_runtime"]["state"]["combat"]
+    goblin = combat["enemies"]["goblin"]
+    goblin["actor_id"] = "enemy:goblin"
+    return instance
+
+
+def test_admit_action_player_on_own_turn_succeeds() -> None:
+    from src.rulesets.dnd2024.mechanics_applier import dnd2024_admit_action
+
+    instance = _admission_instance()
+    admission = dnd2024_admit_action(instance, requester_id="hero-1", requester_is_gm=False)
+    assert admission.error_code == ""
+    assert admission.actor_ref == "player:hero-1"
+
+
+def test_admit_action_player_off_turn_is_rejected() -> None:
+    from src.rulesets.dnd2024.mechanics_applier import dnd2024_admit_action
+
+    instance = _admission_instance()
+    combat = instance.modules["ruleset_runtime"]["state"]["combat"]
+    combat["turn_index"] = 1
+    admission = dnd2024_admit_action(instance, requester_id="hero-1", requester_is_gm=False)
+    assert admission.error_code == "INTENT_REJECTED"
+    assert "not this actor" in admission.error_detail
+
+
+def test_admit_action_rejects_ai_controlled_and_dead_seats() -> None:
+    from src.engine.player_control import set_control
+    from src.rulesets.dnd2024.mechanics_applier import dnd2024_admit_action
+
+    instance = _admission_instance()
+    set_control(instance, "hero-1", "ai")
+    admission = dnd2024_admit_action(instance, requester_id="hero-1", requester_is_gm=False)
+    assert admission.error_code == "PLAYER_AI_CONTROLLED"
+
+    instance = _admission_instance()
+    hero = _hero(instance)
+    hero["resources"]["hp"] = 0
+    admission = dnd2024_admit_action(instance, requester_id="hero-1", requester_is_gm=False)
+    assert admission.error_code == "ACTOR_DECEASED"
+
+
+def test_admit_action_gm_proxies_current_combat_actor_rules(monkeypatch) -> None:
+    from src.rulesets.dnd2024.mechanics_applier import dnd2024_admit_action
+
+    instance = _admission_instance()
+    combat = instance.modules["ruleset_runtime"]["state"]["combat"]
+    combat["turn_index"] = 1  # enemy:goblin is acting
+    admission = dnd2024_admit_action(instance, requester_id="gm-user", requester_is_gm=True)
+    assert admission.error_code == ""
+    assert admission.actor_ref == "enemy:goblin"
+
+    # A GM may not act for a human-controlled player seat.
+    instance = _admission_instance()
+    combat = instance.modules["ruleset_runtime"]["state"]["combat"]
+    combat["turn_index"] = 0
+    admission = dnd2024_admit_action(instance, requester_id="gm-user", requester_is_gm=True)
+    assert admission.error_code == "mechanics_actor_unavailable"
+
+
+def test_admit_action_gm_outside_combat_needs_a_player_seat() -> None:
+    from src.rulesets.dnd2024.mechanics_applier import dnd2024_admit_action
+
+    instance = _admission_instance()
+    combat = instance.modules["ruleset_runtime"]["state"]["combat"]
+    combat["status"] = "idle"
+    rejected = dnd2024_admit_action(instance, requester_id="gm-user", requester_is_gm=True)
+    assert rejected.error_code == "mechanics_actor_unavailable"
+
+    instance.players["gm-user"] = copy.deepcopy(instance.players["hero-1"])
+    admitted = dnd2024_admit_action(instance, requester_id="gm-user", requester_is_gm=True)
+    assert admitted.error_code == ""
+    assert admitted.actor_ref == "player:gm-user"

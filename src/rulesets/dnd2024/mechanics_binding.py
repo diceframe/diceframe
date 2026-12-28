@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.plugin_host.mechanics.effects import EffectMatrix, TargetResolver
-from src.plugin_host.mechanics.transaction import EffectApplier
+from src.plugin_host.mechanics.transaction import EffectApplier, MechanicsActionAdmission
 
 
 class Dnd2024MechanicsBinding:
@@ -23,10 +23,28 @@ class Dnd2024MechanicsBinding:
 
         return dnd2024_effect_applier()
 
-    def target_resolver(self, instance: Any) -> TargetResolver:
+    def target_resolver(
+        self, instance: Any, *, actor_ref: str = "", viewer_is_gm: bool = False,
+    ) -> TargetResolver:
         from .mechanics_applier import dnd2024_target_resolver
 
-        return dnd2024_target_resolver(instance)
+        return dnd2024_target_resolver(
+            instance, actor_ref=actor_ref, viewer_is_gm=viewer_is_gm,
+        )
+
+    def admit_action(
+        self, instance: Any, *, requester_id: str, requester_is_gm: bool,
+    ) -> MechanicsActionAdmission:
+        from .mechanics_applier import dnd2024_admit_action
+
+        return dnd2024_admit_action(
+            instance, requester_id=requester_id, requester_is_gm=requester_is_gm,
+        )
+
+    def combat_indices(self, instance: Any) -> tuple[int, int]:
+        from .mechanics_applier import dnd2024_combat_indices
+
+        return dnd2024_combat_indices(instance)
 
 
 __all__ = ["Dnd2024MechanicsBinding"]

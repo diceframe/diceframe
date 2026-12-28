@@ -79,6 +79,7 @@ from .state import (
     write_pack_state,
 )
 from .transaction import (
+    MechanicsActionAdmission,
     MechanicsActionContext,
     MechanicsActionOutcome,
     MechanicsContribution,
@@ -111,6 +112,7 @@ __all__ = [
     "BudgetUsage",
     "EffectMatrix",
     "HOOK_RESPONSE_FIELDS",
+    "MechanicsActionAdmission",
     "MechanicsActionContext",
     "MechanicsActionOutcome",
     "MechanicsAvailableActions",

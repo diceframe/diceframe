@@ -16,6 +16,7 @@ from src.engine.game_instance import GameInstance
 from src.engine.game_state import GameState
 from src.plugin_host.mechanics import (
     EffectMatrix,
+    MechanicsActionAdmission,
     MechanicsCatalog,
     MechanicsCatalogEntry,
     MechanicsHookService,
@@ -86,11 +87,17 @@ class _TestBinding:
 
         return apply
 
-    def target_resolver(self, instance):
+    def target_resolver(self, instance, *, actor_ref="", viewer_is_gm=False):
         def resolve(ref) -> bool:
             return ref.kind == "npc" and ref.id in {"goblin", "ally"}
 
         return resolve
+
+    def admit_action(self, instance, *, requester_id, requester_is_gm):
+        return MechanicsActionAdmission(actor_ref=f"player:{requester_id}")
+
+    def combat_indices(self, instance):
+        return 1, 0
 
 
 RUNTIME = SimpleNamespace(runtime_id="core:test")
@@ -131,7 +138,6 @@ async def _run(
         save_instance=save or default_save,
         mechanics=service,
         binding=_TestBinding(),
-        round_index=1,
     )
     return outcome, saved
 
@@ -227,6 +233,62 @@ def test_mechanics_action_transaction_preflight_error_prevents_planning() -> Non
     assert outcome.error["error_code"] == "player_not_in_game"
     assert saved == []
     assert "mechanics" not in instance.modules
+
+
+def test_mechanics_action_replay_does_not_require_the_action_offer(monkeypatch) -> None:
+    instance = _instance()
+    service = _service(_entry("guest_hook_router", ("available_actions", "resolve")))
+    intent = _intent()
+
+    first, _ = asyncio.run(_run(instance, service, intent))
+    assert first.ok is True and first.applied is True
+
+    def refuse_offer(*args, **kwargs):
+        raise AssertionError("available_actions must not run for a recorded action_id")
+
+    monkeypatch.setattr(service, "_available_actions_from", refuse_offer)
+    replay, saved = asyncio.run(_run(instance, service, copy.deepcopy(intent)))
+    assert replay.ok is True
+    assert replay.replayed is True
+    assert saved == []
+
+
+def test_mechanics_action_transaction_rejected_by_admission() -> None:
+    instance = _instance()
+    service = _service(_entry("guest_hook_router", ("available_actions", "resolve")))
+    before = copy.deepcopy(instance.to_dict())
+
+    class _RefusingBinding(_TestBinding):
+        def admit_action(self, instance, *, requester_id, requester_is_gm):
+            return MechanicsActionAdmission(
+                error_code="mechanics_actor_unavailable",
+                error_detail="subject entity was not found",
+            )
+
+    saved: list = []
+
+    async def default_save(target):
+        saved.append(target)
+
+    outcome = asyncio.run(execute_mechanics_action_transaction(
+        instance,
+        RUNTIME,
+        _intent(),
+        effective_requester="hero-1",
+        requester_is_gm=False,
+        preflight=lambda: _async_none(),
+        save_instance=default_save,
+        mechanics=service,
+        binding=_RefusingBinding(),
+    ))
+    assert outcome.ok is False
+    assert outcome.error["error_code"] == "mechanics_actor_unavailable"
+    assert saved == []
+    assert instance.to_dict() == before
+
+
+async def _async_none():
+    return None
 
 
 def test_mechanics_action_transaction_rolls_back_when_save_fails() -> None:

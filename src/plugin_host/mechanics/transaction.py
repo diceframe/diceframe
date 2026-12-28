@@ -96,6 +96,15 @@ class MechanicsActionContext:
 
 
 @dataclass(frozen=True, slots=True)
+class MechanicsActionAdmission:
+    """Ruleset-owned answer to "may this requester act, and as which actor?"."""
+
+    actor_ref: str = ""
+    error_code: str = ""
+    error_detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class MechanicsActionOutcome:
     """Validated result of one mechanics call."""
 
@@ -183,6 +192,7 @@ def run_mechanics_action(
     effect_applier: EffectApplier | None = None,
     budget_limits: MechanicsBudgetLimits | None = None,
     rng_supplier: RngSupplier | None = None,
+    rng_scope_key: str = "",
     entity_resolver: EntityResolver | None = None,
 ) -> MechanicsActionOutcome:
     """Execute one write hook call for ``contribution`` against ``instance``."""
@@ -264,6 +274,16 @@ def run_mechanics_action(
         timeout_ms=min(manifest_limits.timeout_ms, remaining_ms),
     )
 
+    # Create the staged copy before the guest runs so a fresh run seed is only
+    # ever derived on the staged copy, never on the live instance.
+    transaction = StagedGameTransaction(instance)
+    staged = transaction.staged
+    if rng_supplier is None and rng_scope_key:
+        from src.engine.dice_commit import run_seed
+
+        from .rng import seeded_rng_supplier
+
+        rng_supplier = seeded_rng_supplier(run_seed(staged).hex(), rng_scope_key)
     result = execute_guest(
         wasm_bytes,
         request,
@@ -304,8 +324,6 @@ def run_mechanics_action(
         check_action_usage(action_usage, limits)
         check_round_usage(round_usage, limits)
 
-        transaction = StagedGameTransaction(instance)
-        staged = transaction.staged
         try:
             for effect in effects:
                 assert effect_applier is not None
@@ -436,6 +454,7 @@ __all__ = [
     "ACTION_ID_REQUIRED_HOOKS",
     "EffectApplier",
     "EntityResolver",
+    "MechanicsActionAdmission",
     "MechanicsActionContext",
     "MechanicsActionOutcome",
     "MechanicsContribution",

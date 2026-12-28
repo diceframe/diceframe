@@ -90,8 +90,13 @@ def _check_schema(schema: Any, *, depth: int) -> None:
         _check_schema(schema["items"], depth=depth + 1)
     for key in ("minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"):
         if key in schema:
-            if key in ("minimum", "maximum") and schema_type not in (None, "integer"):
-                raise ValueError(f"intent_schema {key} requires type integer")
+            if key in ("minimum", "maximum"):
+                if schema_type not in (None, "integer"):
+                    raise ValueError(f"intent_schema {key} requires type integer")
+                value = schema[key]
+                if not _is_int(value) or not -(2**31) <= value <= 2**31 - 1:
+                    raise ValueError(f"intent_schema {key} must be a 32-bit signed integer")
+                continue
             if key in ("minLength", "maxLength") and schema_type not in (None, "string"):
                 raise ValueError(f"intent_schema {key} requires type string")
             if key in ("minItems", "maxItems") and schema_type not in (None, "array"):
@@ -99,8 +104,6 @@ def _check_schema(schema: Any, *, depth: int) -> None:
             value = schema[key]
             if not _is_int(value) or value < 0:
                 raise ValueError(f"intent_schema {key} must be a non-negative integer")
-            if key == "minimum" and value < -(2**31):
-                raise ValueError("intent_schema minimum is out of range")
     if "minimum" in schema and "maximum" in schema:
         if int(schema["minimum"]) > int(schema["maximum"]):
             raise ValueError("intent_schema minimum exceeds maximum")

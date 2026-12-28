@@ -201,7 +201,18 @@ def _build_mechanics_hook_service(get_plugin_host: Callable[[], Any]):
         return None
     from src.plugin_host.mechanics import MechanicsCatalog, MechanicsHookService
 
-    return MechanicsHookService(lambda: MechanicsCatalog.from_host(host))
+    cache: dict[str, Any] = {"revision": None, "catalog": None}
+
+    def catalog() -> Any:
+        # Rebuild only when discovery/config changed; guest bytes and their
+        # digests are otherwise hashed on every single hook call.
+        revision = getattr(host, "mechanics_revision", None)
+        if revision is None or cache["catalog"] is None or cache["revision"] != revision:
+            cache["catalog"] = MechanicsCatalog.from_host(host)
+            cache["revision"] = revision
+        return cache["catalog"]
+
+    return MechanicsHookService(catalog)
 
 
 def _mechanics_runtime_binding(runtime_id: str):

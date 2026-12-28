@@ -106,6 +106,7 @@ def _run(instance, name="guest_echo", *, context=None, input_payload=None, appli
         target_resolver=kwargs.pop("target_resolver", _resolver),
         effect_applier=applier,
         budget_limits=kwargs.pop("budget_limits", None),
+        rng_scope_key=kwargs.pop("rng_scope_key", ""),
         entity_resolver=kwargs.pop("entity_resolver", None),
     )
 
@@ -214,12 +215,42 @@ def test_state_capability_is_required_to_read_or_write_pack_state(
     outcome = _run(
         instance,
         "guest_echo",
+        hook="derive",
         contribution_overrides={"capabilities": ("rng",)},
     )
     assert outcome.replayed is False
     assert load_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1).scopes == {
         "game": {"counter": 5},
     }
+
+
+def test_seed_is_derived_on_staged_copy_only_when_commit_succeeds() -> None:
+    from src.engine.modules import ruleset_runtime
+
+    instance = _instance()
+    state = ruleset_runtime.state(instance)
+    state.pop("dice", None)
+    error = _error(
+        _run,
+        instance,
+        "guest_guest_error",
+        context=_context(action_id="act-seed-fail"),
+        rng_scope_key="seed:test:resolve",
+    )
+    assert error.code == "mechanics_guest_error"
+    assert "seed" not in (ruleset_runtime.state(instance).get("dice") or {})
+
+    instance = _instance()
+    ruleset_runtime.state(instance).pop("dice", None)
+    outcome = _run(
+        instance,
+        "guest_hook_router_rng",
+        context=_context(action_id="act-seed-ok"),
+        rng_scope_key="seed:test:resolve",
+    )
+    assert outcome.replayed is False
+    seed = ruleset_runtime.state(instance)["dice"]["seed"]
+    assert isinstance(seed, str) and len(seed) == 64
 
 
 def test_state_version_mismatch_blocks_before_guest_runs() -> None:

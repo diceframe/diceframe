@@ -26,15 +26,16 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from src.engine.dice_commit import run_seed
 from src.engine.modules import game_config, ruleset_runtime
 
 from .catalog import MechanicsCatalog, MechanicsCatalogEntry
 from .diagnostics import MechanicsRuntimeError
 from .effects import EffectMatrix, TargetResolver
+from .idempotency import read_action_record
 from .intent_schema import validate_intent_params, validate_intent_schema
 from .rng import seeded_rng_supplier
 from .snapshot import parse_entity_ref
+from .state import contribution_slot
 from .transaction import (
     EffectApplier,
     MechanicsActionContext,
@@ -283,12 +284,34 @@ class MechanicsHookService:
     ) -> MechanicsAvailableActions:
         if scope not in AVAILABLE_SCOPES:
             raise _invalid("available_actions scope must be actor or game")
-        catalog = self._catalog()
+        return self._available_actions_from(
+            instance,
+            self._catalog().entries_for_hook("available_actions"),
+            subject_ref=subject_ref,
+            viewer_is_gm=viewer_is_gm,
+            locale=locale,
+            scope=scope,
+            round_index=round_index,
+            turn_index=turn_index,
+        )
+
+    def _available_actions_from(
+        self,
+        instance: Any,
+        entries: Sequence[MechanicsCatalogEntry],
+        *,
+        subject_ref: str,
+        viewer_is_gm: bool,
+        locale: str,
+        scope: str,
+        round_index: int,
+        turn_index: int,
+    ) -> MechanicsAvailableActions:
         actions: list[dict[str, Any]] = []
         views: dict[str, Any] = {}
         diagnostics: list[MechanicsDiagnostic] = []
         seed_material = _readonly_seed_material(instance)
-        for entry in catalog.entries_for_hook("available_actions"):
+        for entry in entries:
             pack_ns = entry.pack_ns
             context = MechanicsActionContext(
                 subject_ref=subject_ref,
@@ -364,22 +387,29 @@ class MechanicsHookService:
         entry = self._catalog().find(plugin_id, contribution_id)
         if entry is None or "resolve" not in entry.hooks:
             raise _invalid("no enabled mechanics contribution serves this action")
-        offered = self.available_actions(
-            instance,
-            subject_ref=actor_ref,
-            viewer_is_gm=viewer_is_gm,
-            locale=locale,
-            scope="actor",
-            round_index=round_index,
-            turn_index=turn_index,
-        )
-        schema = next(
-            (item.get("intent_schema") for item in offered.actions if item.get("id") == action),
-            None,
-        )
-        if not isinstance(schema, Mapping):
-            raise _invalid("mechanics action is not offered by its contribution")
-        validate_intent_params(schema, params)
+        slot = contribution_slot(instance, plugin_id, contribution_id)
+        replay = read_action_record(slot, action_id) if slot is not None else None
+        if replay is None:
+            # Only a first execution asks the contribution to offer the action:
+            # a spent action (cooldown/exhausted uses) must still replay its
+            # recorded result for the same action_id.
+            offered = self._available_actions_from(
+                instance,
+                (entry,),
+                subject_ref=actor_ref,
+                viewer_is_gm=viewer_is_gm,
+                locale=locale,
+                scope="actor",
+                round_index=round_index,
+                turn_index=turn_index,
+            )
+            schema = next(
+                (item.get("intent_schema") for item in offered.actions if item.get("id") == action),
+                None,
+            )
+            if not isinstance(schema, Mapping):
+                raise _invalid("mechanics action is not offered by its contribution")
+            validate_intent_params(schema, params)
         context = MechanicsActionContext(
             subject_ref=actor_ref,
             action_id=action_id,
@@ -388,11 +418,6 @@ class MechanicsHookService:
             turn_index=turn_index,
             locale=locale,
             target_refs=tuple(target_refs),
-        )
-        seed_material = run_seed(instance).hex()
-        supplier = seeded_rng_supplier(
-            seed_material,
-            f"{plugin_id}:{contribution_id}:resolve:{action_id}",
         )
         outcome = run_mechanics_action(
             instance,
@@ -411,7 +436,7 @@ class MechanicsHookService:
             target_resolver=target_resolver,
             effect_applier=effect_applier,
             budget_limits=budget_limits,
-            rng_supplier=supplier,
+            rng_scope_key=f"{plugin_id}:{contribution_id}:resolve:{action_id}",
         )
         raw_view = outcome.response.get("view")
         return MechanicsResolveOutcome(
@@ -456,7 +481,6 @@ class MechanicsHookService:
         catalog = self._catalog()
         outcomes: list[MechanicsResolveOutcome] = []
         diagnostics: list[MechanicsDiagnostic] = []
-        seed_material = run_seed(instance).hex()
         for entry in catalog.entries_for_hook("on_event"):
             action_id = f"on_event:{event_id}:{entry.plugin_id}:{entry.contribution_id}"
             context = MechanicsActionContext(
@@ -466,10 +490,6 @@ class MechanicsHookService:
                 round_index=round_index,
                 turn_index=turn_index,
                 locale=locale,
-            )
-            supplier = seeded_rng_supplier(
-                seed_material,
-                f"{entry.plugin_id}:{entry.contribution_id}:on_event:{action_id}",
             )
             try:
                 outcome = run_mechanics_action(
@@ -485,7 +505,7 @@ class MechanicsHookService:
                     target_resolver=target_resolver,
                     effect_applier=effect_applier,
                     budget_limits=budget_limits,
-                    rng_supplier=supplier,
+                    rng_scope_key=f"{entry.plugin_id}:{entry.contribution_id}:on_event:{action_id}",
                 )
             except MechanicsRuntimeError as exc:
                 self._diagnose(

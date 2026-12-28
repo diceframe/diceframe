@@ -638,7 +638,12 @@ async def control_plugin(
     start_kwargs = {"require_enabled": False} if action in ("start", "restart") else {}
     method = {"start": host.start, "stop": host.stop, "restart": host.restart}.get(action)
     if not method: return {"ok": False, "error": t("webui.services.plugins.plugin_operation_invalid"), "error_code": "plugins_plugin_operation_invalid"}
-    await method(plugin_id, **start_kwargs)
+    try:
+        await method(plugin_id, **start_kwargs)
+    except MechanicsRuntimeError as exc:
+        if exc.code not in SANDBOX_GATE_CODES:
+            raise
+        return error_payload(f"{_NS}.{exc.code}", code=exc.code)
     if action in ("start", "restart") and _legacy_autoimport_allowed(host, plugin_id):
         LegacyContentPackAdapter(
             sync_lorebooks=lambda: sync_plugin_lorebooks(dependencies.content),

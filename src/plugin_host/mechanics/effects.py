@@ -23,7 +23,7 @@ from .limits import MAX_EFFECTS
 BASE_EFFECT_FIELDS = frozenset({"op", "target"})
 # Actor-target kinds that are not content catalog kinds but are valid effect
 # targets for a bound runtime (a pack's own player/companion/summon actors).
-ACTOR_TARGET_KINDS = frozenset({"player", "companion", "summon"})
+ACTOR_TARGET_KINDS = frozenset({"player", "companion", "summon", "enemy"})
 TargetResolver = Callable[[ContentRef], bool]
 EffectValidator = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from src.plugin_host.mechanics.effects import EffectMatrix, TargetResolver
-from src.plugin_host.mechanics.transaction import EffectApplier
+from src.plugin_host.mechanics.transaction import EffectApplier, MechanicsActionAdmission
 
 
 class MechanicsRuntimeBinding(Protocol):
@@ -23,7 +23,15 @@ class MechanicsRuntimeBinding(Protocol):
 
     def effect_applier(self) -> EffectApplier: ...
 
-    def target_resolver(self, instance: Any) -> TargetResolver: ...
+    def target_resolver(
+        self, instance: Any, *, actor_ref: str = "", viewer_is_gm: bool = False,
+    ) -> TargetResolver: ...
+
+    def admit_action(
+        self, instance: Any, *, requester_id: str, requester_is_gm: bool,
+    ) -> MechanicsActionAdmission: ...
+
+    def combat_indices(self, instance: Any) -> tuple[int, int]: ...
 
 
 __all__ = ["MechanicsRuntimeBinding"]

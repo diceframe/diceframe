@@ -22,10 +22,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from src.content_modules.refs import ContentRef
+from src.content_modules.refs import ContentRef, ContentRefError, parse_content_ref
 from src.engine.modules import ruleset_runtime
-from src.plugin_host.mechanics.effects import TargetResolver
-from src.rulesets.dnd2024.combat.primitives import CONDITION_CODES
+from src.engine.player_control import is_ai_controlled, submission_block
+from src.plugin_host.mechanics.effects import ACTOR_TARGET_KINDS, TargetResolver
+from src.plugin_host.mechanics.transaction import MechanicsActionAdmission
+from src.rulesets.dnd2024.combat.primitives import CONDITION_CODES, current_turn_slot
 
 CONDITION_NAMES = CONDITION_CODES | frozenset({"dead"})
 TARGET_KINDS = frozenset({"player", "companion", "summon", "npc", "monster", "enemy"})
@@ -153,13 +155,168 @@ def resolve_dnd2024_actor(
     return _record_actor("enemy", raw_id, enemies.get(raw_id))
 
 
-def dnd2024_target_resolver(instance: Any) -> TargetResolver:
-    """Build the ``run_mechanics_action`` target resolver for ``instance``."""
+def _split_actor_ref(actor_ref: str) -> tuple[str, str]:
+    kind, separator, raw_id = str(actor_ref or "").partition(":")
+    if not separator or not raw_id:
+        return "", ""
+    return kind, raw_id
+
+
+def _resolve_actor_ref(instance: Any, actor_ref: str) -> _Actor | None:
+    kind, raw_id = _split_actor_ref(actor_ref)
+    if kind not in TARGET_KINDS or not raw_id:
+        return None
+    try:
+        ref = parse_content_ref(
+            actor_ref, default_source="system:mechanics", extra_kinds=ACTOR_TARGET_KINDS,
+        )
+    except ContentRefError:
+        return None
+    return resolve_dnd2024_actor(instance, ref)
+
+
+def _target_visible_to(instance: Any, target: _Actor, *, viewer_is_gm: bool) -> bool:
+    if viewer_is_gm:
+        return True
+    # Party-side actors are always visible to a table actor; an enemy is only
+    # a legitimate target while it is part of an active encounter.
+    if target.kind in {"player", "companion", "summon"}:
+        return True
+    return _combat_block(_ruleset_state(instance)).get("status") == "active"
+
+
+def dnd2024_target_resolver(
+    instance: Any, *, actor_ref: str = "", viewer_is_gm: bool = False,
+) -> TargetResolver:
+    """Build the ``run_mechanics_action`` target resolver for ``instance``.
+
+    A target must exist, belong to the party side or an active encounter, and
+    be visible to the acting viewer; a non-GM request without a resolvable
+    acting actor fails closed.
+    """
+
+    actor = _resolve_actor_ref(instance, actor_ref) if actor_ref else None
 
     def resolve(ref: ContentRef) -> bool:
-        return resolve_dnd2024_actor(instance, ref) is not None
+        target = resolve_dnd2024_actor(instance, ref)
+        if target is None:
+            return False
+        if viewer_is_gm:
+            return True
+        if actor is None:
+            return False
+        return _target_visible_to(instance, target, viewer_is_gm=False)
 
     return resolve
+
+
+def dnd2024_combat_indices(instance: Any) -> tuple[int, int]:
+    """Current ``(round, turn_index)`` from the bound dnd2024 state."""
+
+    combat = _combat_block(_ruleset_state(instance))
+    raw_round = combat.get("round", 0)
+    raw_turn = combat.get("turn_index", 0)
+    round_index = raw_round if isinstance(raw_round, int) and not isinstance(raw_round, bool) else 0
+    turn_index = raw_turn if isinstance(raw_turn, int) and not isinstance(raw_turn, bool) else 0
+    return int(round_index), int(turn_index)
+
+
+def _admission_rejected(code: str, detail: str) -> MechanicsActionAdmission:
+    return MechanicsActionAdmission(error_code=code, error_detail=detail)
+
+
+def _admit_actor_turn(
+    instance: Any,
+    combat: Mapping[str, Any],
+    *,
+    active: bool,
+    actor_ref: str,
+    requester_is_gm: bool,
+) -> MechanicsActionAdmission:
+    kind, raw_id = _split_actor_ref(actor_ref)
+    if kind not in TARGET_KINDS or not raw_id:
+        return _admission_rejected(
+            "mechanics_actor_unavailable", "the acting actor reference is invalid",
+        )
+    actor = _resolve_actor_ref(instance, actor_ref)
+    if actor is None:
+        return _admission_rejected(
+            "mechanics_actor_unavailable", "subject entity was not found",
+        )
+    if kind == "player" and not requester_is_gm:
+        blocked = submission_block(instance, raw_id)
+        if blocked:
+            return _admission_rejected(blocked, "this seat is not under human control")
+        if instance.is_dead(raw_id):
+            return _admission_rejected("ACTOR_DECEASED", "a dead character cannot act")
+    if active:
+        slot = current_turn_slot(combat)
+        current = str(slot.get("actor_id") or "") if isinstance(slot, Mapping) else ""
+        if current != actor_ref:
+            return _admission_rejected("INTENT_REJECTED", "it is not this actor's turn")
+    hp = actor.health.get("hp")
+    if isinstance(hp, int) and not isinstance(hp, bool) and hp <= 0:
+        return _admission_rejected("ACTOR_DECEASED", "a dead or unconscious actor cannot act")
+    conditions = actor.conditions_owner.get("conditions")
+    if isinstance(conditions, Mapping) and (
+        "dead" in conditions or "defeated" in conditions
+    ):
+        return _admission_rejected("ACTOR_DECEASED", "a dead actor cannot act")
+    return MechanicsActionAdmission(actor_ref=actor_ref)
+
+
+def dnd2024_admit_action(
+    instance: Any, *, requester_id: str, requester_is_gm: bool,
+) -> MechanicsActionAdmission:
+    """Admission policy for ``mechanics.action`` mirroring native intents.
+
+    * A seated player acts only as ``player:<self>``, only while that character
+      holds the current combat turn, is human-controlled and alive.
+    * A GM proxies the current combat actor (owned companions/enemies/summons
+      and AI-hosted player characters), or, outside combat, their own seat.
+    """
+
+    state = _ruleset_state(instance)
+    combat = _combat_block(state)
+    active = combat.get("status") == "active"
+    if requester_is_gm:
+        if active:
+            slot = current_turn_slot(combat)
+            actor_ref = str(slot.get("actor_id") or "") if isinstance(slot, Mapping) else ""
+            if not actor_ref:
+                return _admission_rejected(
+                    "mechanics_actor_unavailable", "combat turn state is invalid",
+                )
+            kind, raw_id = _split_actor_ref(actor_ref)
+            if kind not in TARGET_KINDS or not raw_id:
+                return _admission_rejected(
+                    "mechanics_actor_unavailable", "current combat actor is invalid",
+                )
+            if kind == "player" and not is_ai_controlled(instance, raw_id):
+                return _admission_rejected(
+                    "mechanics_actor_unavailable",
+                    "the GM cannot submit a mechanics action for a human-controlled character",
+                )
+            return _admit_actor_turn(
+                instance, combat, active=True, actor_ref=actor_ref, requester_is_gm=True,
+            )
+        players = getattr(instance, "players", None)
+        if requester_id and isinstance(players, Mapping) and requester_id in players:
+            return _admit_actor_turn(
+                instance, combat, active=False,
+                actor_ref=f"player:{requester_id}", requester_is_gm=True,
+            )
+        return _admission_rejected(
+            "mechanics_actor_unavailable",
+            "the GM does not occupy a player seat and no combat is active",
+        )
+    players = getattr(instance, "players", None)
+    if not requester_id or not isinstance(players, Mapping) or requester_id not in players:
+        return _admission_rejected("PLAYER_NOT_IN_GAME", "the requester does not occupy a player seat")
+    return _admit_actor_turn(
+        instance, combat, active=active,
+        actor_ref=f"player:{requester_id}", requester_is_gm=False,
+    )
 
 
 def _target_actor(staged: Any, target: Any) -> _Actor:
@@ -342,6 +499,8 @@ __all__ = [
     "RESOURCE_SCOPES",
     "TARGET_KINDS",
     "apply_dnd2024_effect",
+    "dnd2024_admit_action",
+    "dnd2024_combat_indices",
     "dnd2024_effect_applier",
     "dnd2024_target_resolver",
     "resolve_dnd2024_actor",

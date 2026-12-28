@@ -148,3 +148,33 @@ def test_unknown_hook_is_rejected() -> None:
     with pytest.raises(MechanicsRuntimeError) as caught:
         validate_hook_response_fields("nope", {"ok": True})
     assert caught.value.code == "mechanics_unknown_hook"
+
+
+def test_integer_bounds_accept_negative_values() -> None:
+    schema = {
+        "type": "object",
+        "properties": {"modifier": {"type": "integer", "minimum": -5, "maximum": 10}},
+    }
+    validate_intent_schema(schema)
+    validate_intent_params(schema, {"modifier": -5})
+    validate_intent_params(schema, {"modifier": -1})
+    with pytest.raises(MechanicsRuntimeError) as caught:
+        validate_intent_params(schema, {"modifier": -6})
+    assert "below minimum" in caught.value.detail
+    with pytest.raises(MechanicsRuntimeError) as caught:
+        validate_intent_params(schema, {"modifier": 11})
+    assert "above maximum" in caught.value.detail
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "integer", "minimum": -(2**31) - 1},
+        {"type": "integer", "maximum": 2**31},
+        {"type": "integer", "minimum": 1.5},
+        {"type": "string", "minimum": -1},
+    ],
+)
+def test_integer_bounds_out_of_range_or_wrong_type_are_rejected(schema) -> None:
+    with pytest.raises(ValueError):
+        validate_intent_schema(schema)

@@ -518,8 +518,6 @@ async def execute_mechanics_action_transaction(
     save_instance: Callable[[Any], Awaitable[None]],
     mechanics: Any,
     binding: Any,
-    round_index: int = 0,
-    turn_index: int = 0,
     is_combat_active: Callable[[Any], bool] | None = None,
 ) -> IntentTransactionOutcome:
     """Run one ``mechanics.action`` intent through the staged/atomic protocol (L3c).
@@ -550,20 +548,42 @@ async def execute_mechanics_action_transaction(
 
         staged = transaction.staged
 
-        def _plan_on_staged() -> _PlannedIntent:
-            try:
-                outcome = mechanics.resolve_action(
+        async def _plan_on_staged() -> _PlannedIntent:
+            admission = binding.admit_action(
+                staged, requester_id=effective_requester, requester_is_gm=requester_is_gm,
+            )
+            if admission.error_code:
+                return _PlannedIntent(
+                    "error",
+                    intent,
+                    error=_error(
+                        admission.error_code,
+                        admission.error_detail or admission.error_code,
+                    ),
+                )
+            actor_ref = admission.actor_ref
+            resolved_round, resolved_turn = binding.combat_indices(staged)
+
+            def _resolve_action() -> Any:
+                return mechanics.resolve_action(
                     staged,
                     intent=intent,
-                    actor_ref=f"player:{effective_requester}",
+                    actor_ref=actor_ref,
                     matrix=binding.matrix(),
-                    target_resolver=binding.target_resolver(staged),
+                    target_resolver=binding.target_resolver(
+                        staged, actor_ref=actor_ref, viewer_is_gm=requester_is_gm,
+                    ),
                     effect_applier=binding.effect_applier(),
                     viewer_is_gm=requester_is_gm,
                     locale=str(getattr(staged, "language", "") or "en"),
-                    round_index=int(round_index),
-                    turn_index=int(turn_index),
+                    round_index=int(resolved_round),
+                    turn_index=int(resolved_turn),
                 )
+
+            try:
+                # Guest execution can take up to its per-call wall clock on
+                # every hook; keep it off the asyncio event-loop thread.
+                outcome = await asyncio.to_thread(_resolve_action)
             except MechanicsRuntimeError as exc:
                 return _PlannedIntent(
                     "error",
@@ -594,7 +614,7 @@ async def execute_mechanics_action_transaction(
             session_stats.touch(staged)
             return _PlannedIntent("commit", intent, result=result, applied=True)
 
-        plan = _plan_on_staged()
+        plan = await _plan_on_staged()
 
         if plan.kind == "error":
             return IntentTransactionOutcome(

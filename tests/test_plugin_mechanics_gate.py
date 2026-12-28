@@ -131,6 +131,11 @@ def test_sandbox_helpers_require_literal_true() -> None:
     manifest = _sandbox_manifest()
     assert sandbox_enable_confirmation_required(manifest, {"enabled": True}) is True
     assert sandbox_enable_confirmation_required(manifest, {"enabled": False}) is False
+    assert sandbox_enable_confirmation_required(
+        manifest, {"enabled": True}, currently_enabled=True,
+    ) is False
+    assert sandbox_enable_confirmation_required(manifest, {"enabled": 1}) is False
+    assert sandbox_enable_confirmation_required(manifest, {"enabled": "true"}) is False
     assert sandbox_enable_confirmation_required(_pack_manifest(), {"enabled": True}) is False
     assert sandbox_confirm_given({"confirm_sandbox": True}) is True
     assert sandbox_confirm_given({"confirm_sandbox": 1}) is False
@@ -160,7 +165,11 @@ async def test_update_config_sandbox_requires_confirmation_and_keeps_state(tmp_p
     host = PluginHost(plugins, tmp_path / "data")
     host.discover()
 
-    for changes in ({"enabled": True}, {"enabled": True, "confirm_sandbox": 1}):
+    for changes in (
+        {"enabled": True},
+        {"enabled": True, "confirm_sandbox": 1},
+        {"enabled": True, "confirm_sandbox": "true"},
+    ):
         with pytest.raises(MechanicsRuntimeError) as caught:
             await host.update_config("example-pack", changes)
         assert caught.value.code == "mechanics_enable_confirmation_required"
@@ -309,3 +318,190 @@ def test_gate_error_messages_exist_in_both_languages() -> None:
     for language in ("en", "zh-CN"):
         text = has_message("plugin_host.host.permission_mechanics_execute", language)
         assert text is True
+
+
+# ------------------------------------------------- schema default + strict bool
+
+
+@pytest.mark.asyncio
+async def test_update_config_rejects_non_boolean_enabled(tmp_path) -> None:
+    plugins = tmp_path / "plugins"
+    _write_sandbox_pack(plugins)
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+
+    for bad in (1, 0, "true", "false", None):
+        with pytest.raises(ValueError):
+            await host.update_config("example-pack", {"enabled": bad})
+    assert host.plugins["example-pack"].config.get("enabled") is not True
+
+
+def test_sandbox_schema_default_true_fails_closed_at_discovery(tmp_path) -> None:
+    plugins = tmp_path / "plugins"
+    folder = _write_sandbox_pack(plugins)
+    schema_path = folder / "config.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    schema["properties"]["enabled"]["default"] = True
+    schema_path.write_text(json.dumps(schema), encoding="utf-8")
+
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+
+    runtime = host.plugins["example-pack"]
+    assert runtime.status == "failed"
+    assert runtime.config.get("enabled") is not True
+
+
+def test_storage_load_config_sandbox_requires_persisted_authorisation(tmp_path) -> None:
+    from src.plugin_host.storage import PluginStorage
+
+    storage = PluginStorage(tmp_path / "data", {})
+    schema = {
+        "type": "object",
+        "properties": {"enabled": {"type": "boolean", "default": True}},
+    }
+    config, _ = storage.load_config("example-pack", schema, sandbox=True)
+    assert config["enabled"] is False
+    plain, _ = storage.load_config("example-pack", schema)
+    assert plain["enabled"] is True
+
+    folder = tmp_path / "data" / "example-pack"
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text(json.dumps({"enabled": True}), encoding="utf-8")
+    config, _ = storage.load_config("example-pack", schema, sandbox=True)
+    assert config["enabled"] is True
+
+
+@pytest.mark.asyncio
+async def test_enabled_sandbox_can_save_config_without_second_confirmation(tmp_path, monkeypatch) -> None:
+    plugins = tmp_path / "plugins"
+    folder = _write_sandbox_pack(plugins)
+    schema_path = folder / "config.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    schema["properties"]["note"] = {"type": "string", "default": ""}
+    schema_path.write_text(json.dumps(schema), encoding="utf-8")
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+    monkeypatch.setattr("src.plugin_host.host.sandbox_runtime_available", lambda: True)
+
+    await host.update_config("example-pack", {"enabled": True, "confirm_sandbox": True})
+    detail = await host.update_config("example-pack", {"enabled": True, "note": "kept"})
+
+    assert detail["enabled"] is True
+    assert detail["config"]["note"] == "kept"
+    assert "confirm_sandbox" not in host.plugins["example-pack"].config
+
+
+@pytest.mark.asyncio
+async def test_control_plugin_maps_sandbox_gate_errors() -> None:
+    class _ControlHost:
+        def __init__(self, error: MechanicsRuntimeError) -> None:
+            self.error = error
+
+        async def start(self, plugin_id: str, **kwargs) -> None:
+            raise self.error
+
+        async def stop(self, plugin_id: str, **kwargs) -> None:
+            return None
+
+        async def restart(self, plugin_id: str, **kwargs) -> None:
+            raise self.error
+
+    for code in ("mechanics_host_unavailable", "mechanics_enable_confirmation_required"):
+        dependencies = plugin_service.PluginLifecycleDependencies(
+            plugin_host=_ControlHost(MechanicsRuntimeError(code, "detail")),
+            content=None,  # type: ignore[arg-type]
+        )
+        result = await plugin_service.control_plugin(dependencies, "example-pack", "start")
+        assert result["ok"] is False
+        assert result["error_code"] == code
+
+    unrelated = plugin_service.PluginLifecycleDependencies(
+        plugin_host=_ControlHost(MechanicsRuntimeError("mechanics_guest_error", "x")),
+        content=None,  # type: ignore[arg-type]
+    )
+    with pytest.raises(MechanicsRuntimeError):
+        await plugin_service.control_plugin(unrelated, "example-pack", "start")
+
+
+# --------------------------------------------------------- route HTTP status
+
+
+class _FakeRouteRequest:
+    def __init__(self, api, body=None, plugin_id="example-pack", action="start") -> None:
+        self.app = {"api": api}
+        self.headers = {"X-TRPG-Confirm": "true"}
+        self.method = "POST"
+        self.query = {}
+        self.match_info = {"plugin_id": plugin_id, "action": action}
+        self._body = body if body is not None else {}
+
+    def get(self, key, default=None):
+        return {"user_id": "owner"}.get(key, default)
+
+    async def json(self):
+        return self._body
+
+
+class _FakeGateApi:
+    def __init__(self, *, result=None, error: MechanicsRuntimeError | None = None) -> None:
+        self.result = result
+        self.error = error
+
+    async def update_plugin_config(self, plugin_id: str, changes: dict):
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+    async def control_plugin(self, plugin_id: str, action: str):
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+@pytest.mark.asyncio
+async def test_plugin_routes_do_not_swallow_gate_rejections_as_200() -> None:
+    import json
+
+    from src.webui.routes.plugins import api_plugin_control, api_plugin_config
+
+    for code, expected_status in (
+        ("mechanics_enable_confirmation_required", 400),
+        ("mechanics_host_unavailable", 503),
+    ):
+        api = _FakeGateApi(error=MechanicsRuntimeError(code, "detail"))
+        config_response = await api_plugin_config(_FakeRouteRequest(api, body={"enabled": True}))
+        assert config_response.status == expected_status
+        payload = json.loads(config_response.text)
+        assert payload["ok"] is False
+        assert payload["error_code"] == code
+
+        control_response = await api_plugin_control(_FakeRouteRequest(api, action="start"))
+        assert control_response.status == expected_status
+        control_payload = json.loads(control_response.text)
+        assert control_payload["ok"] is False
+        assert control_payload["error_code"] == code
+
+    # A service-level error_payload (ok False) must also leave the 2xx range.
+    for code, expected_status in (
+        ("mechanics_enable_confirmation_required", 400),
+        ("mechanics_host_unavailable", 503),
+    ):
+        api = _FakeGateApi(result={"ok": False, "error_code": code, "error": "x"})
+        response = await api_plugin_config(_FakeRouteRequest(api, body={"enabled": True}))
+        assert response.status == expected_status
+        control_response = await api_plugin_control(_FakeRouteRequest(api, action="start"))
+        assert control_response.status == expected_status
+
+
+@pytest.mark.asyncio
+async def test_force_restart_checks_sandbox_runtime_even_when_disabled(tmp_path, monkeypatch) -> None:
+    plugins = tmp_path / "plugins"
+    _write_sandbox_pack(plugins)
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+    monkeypatch.setattr("src.plugin_host.host.sandbox_runtime_available", lambda: False)
+
+    with pytest.raises(MechanicsRuntimeError) as caught:
+        await host.restart("example-pack", require_enabled=False)
+    assert caught.value.code == "mechanics_host_unavailable"
