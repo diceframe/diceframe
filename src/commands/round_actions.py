@@ -276,7 +276,7 @@ def build_dice_constraint_block(
             if not request and legacy_match:
                 uid = str(action.get("user_id") or "")
                 bound_action_id = str(
-                    action.get("action_id") or f"round:{progression_state.round_value(instance)}:{uid}"
+                    action.get("action_id") or f"round:{progression.round_value(instance)}:{uid}"
                 ).strip()
                 bound_target_ref = str(
                     action.get("target_ref") or action.get("target_text") or ""
