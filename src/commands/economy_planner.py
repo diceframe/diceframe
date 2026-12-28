@@ -27,6 +27,7 @@ from src.engine.intent.parser import (
     purchase_target_suffix_pattern,
 )
 from src.engine.language import localized_text
+from src.engine.round_recovery import canonical_gm_response
 from src.llm.parser import sanitize_narration
 from src.rules.rule_system import RuleSystem
 
@@ -125,9 +126,9 @@ def _infer_explicit_currency_unit(
         ]
     elif price_source == "gm_narrated":
         source_texts = [
-            sanitize_narration(str(entry.get("gm_response") or ""))
+            text
             for entry in instance.log[-2:]
-            if entry.get("gm_response")
+            if (text := sanitize_narration(canonical_gm_response(entry)))
         ]
     text = "\n".join(source_texts)
     raw_amount = str(amount or "").strip()
@@ -167,9 +168,9 @@ def _quote_evidence_is_trusted(
         ]
     elif price_source == "gm_narrated":
         sources = [
-            sanitize_narration(str(entry.get("gm_response") or ""))
+            text
             for entry in instance.log[-2:]
-            if entry.get("gm_response")
+            if (text := sanitize_narration(canonical_gm_response(entry)))
         ]
     else:
         return False

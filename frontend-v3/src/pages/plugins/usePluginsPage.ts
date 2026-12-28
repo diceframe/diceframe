@@ -1,6 +1,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { buildPluginConfigModalState, type PluginConfigModalState } from './pluginConfigSchema'
-import type { HubDetailPayload } from './PluginHubDetailModal.vue'
+import { usePluginHubDetail } from './usePluginHubDetail'
 import { configApi, lorebookApi, pluginsApi, systemApi } from '@/api/endpoints'
 import { errorMessage, peekApiCache } from '@/api/client'
 import type { AiProvider, LorebookCard, MarketplaceItem, PluginInfo } from '@/api/types'
@@ -8,7 +8,13 @@ import { useAppLocale } from '@/lib/i18n'
 import { type PluginThemeEntry, useThemeState } from '@/lib/theme'
 import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
 import { useToastStore } from '@/stores/useToastStore'
-import { filterInstalledPlugins, filterMarketplacePlugins, pluginTypeCategory, type PluginCategoryFilter } from './pluginCatalog'
+import {
+  buildPluginUpdateMap,
+  filterInstalledPlugins,
+  filterMarketplacePlugins,
+  pluginTypeCategory,
+  type PluginCategoryFilter,
+} from './pluginCatalog'
 
 export function usePluginsPage() {
   const { t, locale } = useAppLocale()
@@ -42,10 +48,12 @@ export function usePluginsPage() {
   const loadError = ref('')
   const busyId = ref('')
   const docsModal = ref<{ title: string; content: string } | null>(null)
-  const hubDetailModal = ref<HubDetailPayload | null>(null)
-  const hubDetailLoading = ref(false)
   const uninstallTarget = ref<PluginInfo | null>(null)
   const uninstallDeleteData = ref(false)
+  const postInstallPrompt = ref<PluginInfo | null>(null)
+  const postInstallEnabling = ref(false)
+  const updatingAll = ref(false)
+  let suppressTickReload = 0
 
   function pluginInstallKey(id: string): string { return `plugin-install:${id}` }
   function pluginUpdateKey(id: string): string { return `plugin-update:${id}` }
@@ -55,16 +63,11 @@ export function usePluginsPage() {
   function pluginBusy(id: string): boolean {
     return busyId.value === id || pluginTaskRunning(id)
   }
-  const hubDetailBusy = computed(() => Boolean(hubDetailModal.value && pluginBusy(String(hubDetailModal.value.id || ''))))
 
   const configModal = ref<PluginConfigModalState | null>(null)
-
-  // Local .dfplugin install modal
   const localInstallOpen = ref(false)
   const localFile = ref<File | null>(null)
   const localOverwrite = ref(true)
-
-  // Tools runner
   const toolArgs = ref<Record<string, string>>({})
   const toolResult = ref('')
 
@@ -80,6 +83,27 @@ export function usePluginsPage() {
 
   const filteredInstalled = computed(() => filterInstalledPlugins(installed.value, search.value, categoryFilter.value))
   const filteredMarket = computed(() => filterMarketplacePlugins(market.value, search.value, categoryFilter.value))
+  const pluginUpdates = computed(() => buildPluginUpdateMap(installed.value, market.value))
+  const updatableCount = computed(() =>
+    installed.value.filter(p => String(p.plugin_type || '').toLowerCase() !== 'content-pack' && pluginUpdates.value[p.id]?.hasUpdate).length,
+  )
+  const updatablePlugins = computed(() =>
+    installed.value.filter(p => {
+      if (String(p.plugin_type || '').toLowerCase() === 'content-pack') return false
+      const info = pluginUpdates.value[p.id]
+      return Boolean(info?.hasUpdate && !info.blockedReason)
+    }),
+  )
+
+  const {
+    hubDetailModal,
+    hubDetailLoading,
+    hubDetailBusy,
+    openHubDetail,
+    closeHubDetail,
+    rateHubItem,
+    likeHubItem,
+  } = usePluginHubDetail({ installed, pluginUpdates, busyId, pluginBusy })
 
   async function loadAll() {
     loading.value = true
@@ -122,11 +146,11 @@ export function usePluginsPage() {
 
   async function restartPlugin(p: PluginInfo) {
     busyId.value = p.id
-    try { await pluginsApi.restartPlugin(p.id); toast.success(t('settingsSaved')); await loadAll() } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
+    try { await pluginsApi.restartPlugin(p.id); toast.success(t('pluginRestart')); await loadAll() } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
   }
   async function clearPluginCardCache(p: PluginInfo) {
     busyId.value = p.id
-    try { await pluginsApi.clearCardCache(p.id); toast.success(t('settingsSaved')) } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
+    try { await pluginsApi.clearCardCache(p.id); toast.success(t('pluginClearCardCache')) } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
   }
 
   async function importAllPluginContent() {
@@ -160,100 +184,64 @@ export function usePluginsPage() {
     } catch (err) { toast.error(errorMessage(err)) }
   }
 
-  async function updatePlugin(p: PluginInfo) {
+  async function updatePlugin(p: PluginInfo, skipReload = false) {
     const key = pluginUpdateKey(p.id)
     if (installTasks.isRunning(key)) return
+    suppressTickReload += 1
     try {
-      await installTasks.start(key, { kind: 'plugin-update', id: p.id, label: String(p.name || p.id) }, () => pluginsApi.updatePlugin(p.id))
-      toast.success(t('settingsSaved'))
-    } catch (err) { toast.error(errorMessage(err)) }
+      const res = await installTasks.start(key, { kind: 'plugin-update', id: p.id, label: String(p.name || p.id) }, () => pluginsApi.updatePlugin(p.id))
+      if (res?.up_to_date) {
+        toast.info(t('pluginAlreadyUpToDate', { name: p.name || p.id }))
+      } else {
+        toast.success(t('pluginNamedUpdated', { name: p.name || p.id }))
+      }
+      if (!skipReload) await loadAll()
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      window.setTimeout(() => { suppressTickReload = Math.max(0, suppressTickReload - 1) }, 120)
+    }
+  }
+
+  async function updateAllPlugins() {
+    if (updatingAll.value) return
+    const targets = updatablePlugins.value.filter(p => !pluginTaskRunning(p.id))
+    if (!targets.length) return
+    updatingAll.value = true
+    try {
+      for (const p of targets) {
+        await updatePlugin(p, true)
+      }
+      await loadAll()
+    } finally {
+      updatingAll.value = false
+    }
+  }
+
+  function maybePromptEnableAfterInstall(pluginId: string, wasInstalled: boolean) {
+    if (wasInstalled || !pluginId) return
+    const fresh = installed.value.find(p => p.id === pluginId)
+    if (fresh && fresh.has_entrypoint && !fresh.running) {
+      closeHubDetail()
+      postInstallPrompt.value = fresh
+    }
   }
 
   async function submitLocalInstall() {
     if (!localFile.value) return
     busyId.value = 'local'
+    const beforeIds = new Set(installed.value.map(p => p.id))
     try {
       const form = new FormData()
       form.append('file', localFile.value)
       form.append('overwrite', localOverwrite.value ? 'true' : 'false')
-      await pluginsApi.installLocal(form)
+      const res = await pluginsApi.installLocal(form)
       localInstallOpen.value = false
       localFile.value = null
-      toast.success(t('installed'))
+      toast.success(t('pluginZipInstalled'))
       await loadAll()
-    } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
-  }
-
-  async function openHubDetail(item: MarketplaceItem) {
-    hubDetailModal.value = { ...(item as unknown as HubDetailPayload) }
-    hubDetailLoading.value = true
-    try {
-      const [detail, readme, ratings] = await Promise.allSettled([
-        pluginsApi.hubDetail(item.id),
-        pluginsApi.hubReadme(item.id),
-        pluginsApi.hubRatings(item.id),
-      ])
-      const detailData = detail.status === 'fulfilled' ? { ...detail.value } : {}
-      // Hub detail returns `readme` as a metadata object ({ available, status, ... }); never let it overwrite markdown text.
-      if (detailData.readme && typeof detailData.readme !== 'string') delete detailData.readme
-      const readmeVal = readme.status === 'fulfilled' ? readme.value : null
-      const readmeText = typeof readmeVal?.markdown === 'string' && readmeVal.markdown.trim()
-        ? readmeVal.markdown
-        : typeof readmeVal?.readme === 'string' && readmeVal.readme.trim()
-          ? readmeVal.readme
-          : typeof readmeVal?.content === 'string' && readmeVal.content.trim()
-            ? readmeVal.content
-            : ''
-      const ratingsData = ratings.status === 'fulfilled' ? ratings.value : {}
-      const ownRatingRaw = (ratingsData.own_rating as Record<string, unknown> | undefined)?.stars ?? ratingsData.user_rating ?? detailData.own_rating ?? null
-      hubDetailModal.value = {
-        ...(item as unknown as HubDetailPayload),
-        ...(detailData as Partial<HubDetailPayload>),
-        readme: readmeText || (typeof item.description === 'string' ? item.description : ''),
-        own_rating: ownRatingRaw === null || ownRatingRaw === undefined ? null : Number(ownRatingRaw),
-        rating_summary: (ratingsData.summary || ratingsData.rating_summary || detailData.rating_summary) as HubDetailPayload['rating_summary'],
-      }
-    } finally {
-      hubDetailLoading.value = false
-    }
-  }
-
-  async function rateHubItem(id: string, rating: number | null) {
-    busyId.value = `rate:${id}`
-    try {
-      if (rating === null) {
-        await pluginsApi.deletePluginRating(id)
-        if (hubDetailModal.value?.id === id) hubDetailModal.value = { ...hubDetailModal.value, own_rating: null }
-        toast.success(t('hubClearRating'))
-      } else {
-        const res = await pluginsApi.ratePlugin(id, rating)
-        if (hubDetailModal.value?.id === id) {
-          hubDetailModal.value = {
-            ...hubDetailModal.value,
-            own_rating: rating,
-            ...(res.summary ? { rating_summary: res.summary as HubDetailPayload['rating_summary'] } : {}),
-          }
-        }
-        toast.success(`★ ${rating}`)
-      }
-    } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
-  }
-
-  async function likeHubItem(id: string, nextLiked: boolean) {
-    busyId.value = `like:${id}`
-    try {
-      const res = await pluginsApi.likePlugin(id, nextLiked)
-      if (hubDetailModal.value?.id === id) {
-        hubDetailModal.value = {
-          ...hubDetailModal.value,
-          liked: res.liked ?? nextLiked,
-          stats: {
-            ...(hubDetailModal.value.stats || {}),
-            likes: res.likes_count ?? Math.max(0, (hubDetailModal.value.stats?.likes || 0) + (nextLiked ? 1 : -1)),
-          },
-        }
-      }
-      toast.success(nextLiked ? t('likedSuccess') : t('hubUnlike'))
+      const installedId = String(res?.id || '').trim() || installed.value.find(p => !beforeIds.has(p.id))?.id || ''
+      maybePromptEnableAfterInstall(installedId, beforeIds.has(installedId))
     } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
   }
 
@@ -295,7 +283,10 @@ export function usePluginsPage() {
   async function togglePlugin(p: PluginInfo, next: boolean) {
     busyId.value = p.id
     try {
-      await pluginsApi.toggleRunning(p.id, next)
+      const res = await pluginsApi.toggleRunning(p.id, next)
+      if (next && (res?.status === 'failed' || res?.running === false)) {
+        toast.error(res?.error || t('pluginStartFailed', { name: p.name || p.id }))
+      }
       await loadAll()
     } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
   }
@@ -303,15 +294,65 @@ export function usePluginsPage() {
   async function installItem(item: { id: string; installed?: boolean; name?: string }) {
     const id = String(item.id || '')
     if (!id) return
-    const key = pluginInstallKey(id)
-    if (installTasks.isRunning(key)) return
+    const wasInstalled = Boolean(item.installed || installed.value.some(p => p.id === id))
+    const key = wasInstalled ? pluginUpdateKey(id) : pluginInstallKey(id)
+    if (pluginTaskRunning(id)) return
+    const label = String(item.name || id)
+    suppressTickReload += 1
     try {
-      await installTasks.start(key, { kind: 'plugin-install', id, label: String(item.name || id) }, () => pluginsApi.installMarket(id, Boolean(item.installed)))
-      toast.success(t('installed'))
-      if (hubDetailModal.value?.id === id) {
-        hubDetailModal.value = { ...hubDetailModal.value, installed: true, has_update: false }
+      const res = await installTasks.start(
+        key,
+        { kind: wasInstalled ? 'plugin-update' : 'plugin-install', id, label },
+        () => (wasInstalled ? pluginsApi.updatePlugin(id) : pluginsApi.installMarket(id, false)),
+      )
+      if (wasInstalled && res?.up_to_date) {
+        toast.info(t('pluginAlreadyUpToDate', { name: label }))
+      } else {
+        toast.success(wasInstalled ? t('pluginNamedUpdated', { name: label }) : t('pluginNamedInstalled', { name: label }))
       }
-    } catch (err) { toast.error(errorMessage(err)) }
+      await loadAll()
+      if (hubDetailModal.value?.id === id) {
+        const refreshed = installed.value.find(p => p.id === id)
+        hubDetailModal.value = {
+          ...hubDetailModal.value,
+          installed: true,
+          installed_version: refreshed?.version || hubDetailModal.value.latest_version || hubDetailModal.value.version,
+          has_update: false,
+        }
+      }
+      maybePromptEnableAfterInstall(id, wasInstalled)
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      window.setTimeout(() => { suppressTickReload = Math.max(0, suppressTickReload - 1) }, 120)
+    }
+  }
+
+  async function enablePostInstallPlugin() {
+    const target = postInstallPrompt.value
+    if (!target || postInstallEnabling.value) return
+    postInstallEnabling.value = true
+    try {
+      const res = await pluginsApi.toggleRunning(target.id, true)
+      await loadAll()
+      if (res?.status === 'failed' || res?.running === false) {
+        toast.error(res?.error || t('pluginStartFailed', { name: target.name || target.id }))
+        return
+      }
+      postInstallPrompt.value = null
+      toast.success(t('pluginNamedEnabled', { name: target.name || target.id }))
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      postInstallEnabling.value = false
+    }
+  }
+
+  async function configurePostInstallPlugin() {
+    const target = postInstallPrompt.value
+    if (!target) return
+    postInstallPrompt.value = null
+    await openConfig(target)
   }
 
   function openUninstallModal(p: PluginInfo) {
@@ -330,68 +371,27 @@ export function usePluginsPage() {
         clearPluginTheme()
       }
       uninstallTarget.value = null
-      toast.success(t('deleted'))
+      toast.success(t('pluginNamedUninstalled', { name: p.name || p.id }))
       await loadAll()
     } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
   }
 
   onMounted(loadAll)
-  watch(() => installTasks.completionTick, () => { void loadAll() })
+  watch(() => installTasks.completionTick, () => {
+    if (suppressTickReload > 0) return
+    void loadAll()
+  })
 
   return {
-    skin,
-    setSkin,
-    activeTab,
-    installed,
-    market,
-    contentItems,
-    lorebooks,
-    targetBookId,
-    pluginThemes,
-    tools,
-    uiExtensions,
-    uiDiagnostics,
-    tunnelInfo,
-    search,
-    categoryFilter,
-    loading,
-    loaded,
-    loadError,
-    busyId,
-    docsModal,
-    hubDetailModal,
-    hubDetailLoading,
-    hubDetailBusy,
-    uninstallTarget,
-    uninstallDeleteData,
-    configModal,
-    localInstallOpen,
-    localFile,
-    localOverwrite,
-    toolArgs,
-    toolResult,
-    pluginTaskRunning,
-    pluginTypeLabel,
-    filteredInstalled,
-    filteredMarket,
-    loadAll,
-    restartPlugin,
-    clearPluginCardCache,
-    importAllPluginContent,
-    rescanAll,
-    openDocs,
-    openConfig,
-    updatePlugin,
-    submitLocalInstall,
-    openHubDetail,
-    rateHubItem,
-    likeHubItem,
-    importPluginContentItem,
-    runPluginTool,
-    refreshTunnelStatus,
-    togglePlugin,
-    installItem,
-    openUninstallModal,
-    confirmUninstallPlugin,
+    skin, setSkin, activeTab, installed, market, contentItems, lorebooks, targetBookId, pluginThemes,
+    tools, uiExtensions, uiDiagnostics, tunnelInfo, search, categoryFilter, loading, loaded, loadError,
+    busyId, docsModal, hubDetailModal, hubDetailLoading, hubDetailBusy, uninstallTarget, uninstallDeleteData,
+    postInstallPrompt, postInstallEnabling, updatingAll, configModal, localInstallOpen, localFile,
+    localOverwrite, toolArgs, toolResult, pluginTaskRunning, pluginTypeLabel, pluginUpdates, updatableCount,
+    updatablePlugins, filteredInstalled, filteredMarket, loadAll, restartPlugin, clearPluginCardCache,
+    importAllPluginContent, rescanAll, openDocs, openConfig, updatePlugin, updateAllPlugins,
+    submitLocalInstall, openHubDetail, closeHubDetail, rateHubItem, likeHubItem, importPluginContentItem,
+    runPluginTool, refreshTunnelStatus, togglePlugin, installItem, enablePostInstallPlugin,
+    configurePostInstallPlugin, openUninstallModal, confirmUninstallPlugin,
   }
 }

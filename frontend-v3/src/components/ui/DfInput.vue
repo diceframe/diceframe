@@ -29,7 +29,7 @@ defineProps<{
     :disabled="disabled"
     :readonly="readonly"
     :class="cn(
-      'h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/90 px-3.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-colors focus:border-[var(--accent-border)] focus:ring-2 focus:ring-[var(--accent-soft)] disabled:opacity-50',
+      'h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/90 px-3.5 text-[16px] sm:text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-colors focus:border-[var(--accent-border)] focus:ring-2 focus:ring-[var(--accent-soft)] disabled:opacity-50',
       $props.class,
     )"
   />

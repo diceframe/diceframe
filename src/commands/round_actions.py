@@ -242,6 +242,7 @@ def build_dice_constraint_block(
     *,
     planned_only: bool = False,
     skip_action_indexes: set[int] | None = None,
+    allow_legacy_roll_text: bool = True,
 ) -> str:
     """逐个结算玩家行动中的 CheckRequest；原始骰值只生成一次。"""
     # 无骰规则默认没有任何检定可结算；但声明了叙事检定的 runtime 已经把结果
@@ -274,11 +275,19 @@ def build_dice_constraint_block(
             legacy_match = legacy_roll_re.search(str(action.get("text") or ""))
             if not request and legacy_match:
                 uid = str(action.get("user_id") or "")
+                bound_action_id = str(
+                    action.get("action_id") or f"round:{progression.round_value(instance)}:{uid}"
+                ).strip()
+                bound_target_ref = str(
+                    action.get("target_ref") or action.get("target_text") or ""
+                ).strip()[:160]
                 request = {
                     "check_id": "",
                     "required": True,
                     "actor_uid": uid,
                     "actor_name": instance.players.get(uid, {}).get("character_name", uid),
+                    "action_id": bound_action_id,
+                    **({"target_ref": bound_target_ref} if bound_target_ref else {}),
                     "dice_system": legacy_match.group(1),
                     "label": "行动检定",
                     "intent": "legacy",
@@ -292,7 +301,7 @@ def build_dice_constraint_block(
             action["check_request"] = request
 
         if not action.get("dice_value"):
-            legacy_match = legacy_roll_re.search(str(action.get("text") or ""))
+            legacy_match = legacy_roll_re.search(str(action.get("text") or "")) if allow_legacy_roll_text else None
             if legacy_match:
                 action["dice_value"] = int(legacy_match.group(2))
                 action["dice_rolls"] = [int(legacy_match.group(2))]

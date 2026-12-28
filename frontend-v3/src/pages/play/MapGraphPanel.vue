@@ -14,6 +14,7 @@ import MapGraph from '@/features/map/MapGraph.vue'
 import TravelPanel from '@/features/map/TravelPanel.vue'
 import type { MapData, MapLocation } from '@/features/map/types'
 import { requestTravelRefresh, travelRefreshSeq } from '@/features/map/travelRefresh'
+import type { PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useGamesStore } from '@/stores/useGamesStore'
 
@@ -22,10 +23,16 @@ const props = withDefaults(defineProps<{
   currentScene?: string
   compact?: boolean
   isGm?: boolean
+  readonly?: boolean
+  players?: PlayerSeat[]
+  activeUserId?: string
 }>(), {
   currentScene: '',
   compact: false,
   isGm: undefined,
+  readonly: false,
+  players: undefined,
+  activeUserId: '',
 })
 
 const emit = defineEmits<{
@@ -187,7 +194,7 @@ onBeforeUnmount(() => {
             v-model="search"
             type="text"
             :placeholder="t('mapSearchPlaceholder')"
-            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-8 pr-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-8 pr-2.5 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
           />
         </div>
         <DfButton size="xs" variant="outline" class="shrink-0" :title="t('mapRecenterTitle')" @click="graphRef?.resetView(true)">
@@ -325,6 +332,9 @@ onBeforeUnmount(() => {
         v-if="gameKey"
         :game-key="gameKey"
         :is-gm="effectiveIsGm"
+        :readonly="readonly"
+        :players="players"
+        :active-user-id="activeUserId"
         :locations="locations"
         :current-location-id="mapData?.current_location_id || ''"
         :selected-ref="selectedLocation ? locationId(selectedLocation) : ''"

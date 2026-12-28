@@ -7,6 +7,7 @@ import random
 from typing import Any
 
 from src.bots.bridge_core.card_renderer import BRAND_FOOTER, cleanup_card_cache, render_card_png
+from src.bots.bridge_core.projection_sync import active_sync_binding_valid
 
 
 class QQDeliveryMixin:
@@ -14,6 +15,8 @@ class QQDeliveryMixin:
                                lines: list[str] | None = None, fallback: str = "",
                                link_text: str = "",
                                hint: list[tuple[str, str]] | None = None) -> None:
+        if not active_sync_binding_valid():
+            return
         payload = {
             "platform": "qq",
             "kind": "card",
@@ -25,6 +28,8 @@ class QQDeliveryMixin:
             "fallback_text": fallback,
         }
         handled, payload, outputs = await self._apply_output_extensions(payload)
+        if not active_sync_binding_valid():
+            return
         if handled:
             await self._deliver_group_extension_outputs(group_id, outputs)
             if link_text:
@@ -40,8 +45,10 @@ class QQDeliveryMixin:
                 image = self._render_card_png(self.card_dir, title=title, subtitle=subtitle, lines=lines or [], footer=BRAND_FOOTER, hint=hint)
                 await self._cleanup_card_cache()
                 await self._reply_delay()
+                if not active_sync_binding_valid():
+                    return
                 await sender(group_id, str(image))
-                if link_text:
+                if link_text and active_sync_binding_valid():
                     await self._send_group_text(group_id, link_text)
                 return
             except Exception:
@@ -51,6 +58,8 @@ class QQDeliveryMixin:
     async def _send_private_card(self, user_id: str, *, title: str, subtitle: str = "",
                                  lines: list[str] | None = None, fallback: str = "",
                                  link_text: str = "") -> None:
+        if not active_sync_binding_valid():
+            return
         payload = {
             "platform": "qq",
             "kind": "card",
@@ -62,6 +71,8 @@ class QQDeliveryMixin:
             "fallback_text": fallback,
         }
         handled, payload, outputs = await self._apply_output_extensions(payload)
+        if not active_sync_binding_valid():
+            return
         if handled:
             await self._deliver_private_extension_outputs(user_id, outputs)
             if link_text:
@@ -77,8 +88,10 @@ class QQDeliveryMixin:
                 image = self._render_card_png(self.card_dir, title=title, subtitle=subtitle, lines=lines or [], footer=BRAND_FOOTER)
                 await self._cleanup_card_cache()
                 await self._reply_delay()
+                if not active_sync_binding_valid():
+                    return
                 await sender(user_id, str(image))
-                if link_text:
+                if link_text and active_sync_binding_valid():
                     await self.sender.send_private_text(user_id, link_text)
                 return
             except Exception:
@@ -86,6 +99,8 @@ class QQDeliveryMixin:
         await self._send_private_text(user_id, fallback or "\n".join([title, subtitle, *(lines or [])]).strip())
 
     async def _send_group_text(self, group_id: str, text: str) -> dict:
+        if not active_sync_binding_valid():
+            return {}
         payload = {
             "platform": "qq",
             "kind": "text",
@@ -94,11 +109,15 @@ class QQDeliveryMixin:
             "text": str(text or ""),
         }
         handled, payload, outputs = await self._apply_output_extensions(payload)
+        if not active_sync_binding_valid():
+            return {}
         if handled:
             return await self._deliver_group_extension_outputs(group_id, outputs)
         return await self._send_group_text_raw(group_id, str(payload.get("text") or text))
 
     async def _send_private_text(self, user_id: str, text: str) -> dict:
+        if not active_sync_binding_valid():
+            return {}
         payload = {
             "platform": "qq",
             "kind": "text",
@@ -107,16 +126,22 @@ class QQDeliveryMixin:
             "text": str(text or ""),
         }
         handled, payload, outputs = await self._apply_output_extensions(payload)
+        if not active_sync_binding_valid():
+            return {}
         if handled:
             return await self._deliver_private_extension_outputs(user_id, outputs)
         return await self._send_private_text_raw(user_id, str(payload.get("text") or text))
 
     async def _send_group_text_raw(self, group_id: str, text: str) -> dict:
         await self._reply_delay()
+        if not active_sync_binding_valid():
+            return {}
         return await self.sender.send_group_text(group_id, text)
 
     async def _send_private_text_raw(self, user_id: str, text: str) -> dict:
         await self._reply_delay()
+        if not active_sync_binding_valid():
+            return {}
         return await self.sender.send_private_text(user_id, text)
 
     async def _apply_output_extensions(
@@ -147,6 +172,8 @@ class QQDeliveryMixin:
     ) -> dict:
         result: dict = {}
         for output in outputs[:16]:
+            if not active_sync_binding_valid():
+                return result
             try:
                 result = await self._deliver_group_extension_output(group_id, output)
             except Exception:
@@ -163,6 +190,8 @@ class QQDeliveryMixin:
     ) -> dict:
         result: dict = {}
         for output in outputs[:16]:
+            if not active_sync_binding_valid():
+                return result
             try:
                 result = await self._deliver_private_extension_output(user_id, output)
             except Exception:
@@ -179,6 +208,8 @@ class QQDeliveryMixin:
         if output_type == "image":
             image = await self.api.download_bridge_asset(str(output.get("asset_url") or ""), self.card_dir)
             await self._reply_delay()
+            if not active_sync_binding_valid():
+                return {}
             return await self.sender.send_group_image(group_id, str(image), str(output.get("caption") or ""))
         if output_type == "card":
             image = self._render_card_png(
@@ -189,6 +220,8 @@ class QQDeliveryMixin:
                 footer=BRAND_FOOTER,
             )
             await self._reply_delay()
+            if not active_sync_binding_valid():
+                return {}
             return await self.sender.send_group_image(group_id, str(image))
         raise ValueError(f"不支持的群聊扩展输出：{output_type}")
 
@@ -199,6 +232,8 @@ class QQDeliveryMixin:
         if output_type == "image":
             image = await self.api.download_bridge_asset(str(output.get("asset_url") or ""), self.card_dir)
             await self._reply_delay()
+            if not active_sync_binding_valid():
+                return {}
             return await self.sender.send_private_image(user_id, str(image), str(output.get("caption") or ""))
         if output_type == "card":
             image = self._render_card_png(
@@ -209,6 +244,8 @@ class QQDeliveryMixin:
                 footer=BRAND_FOOTER,
             )
             await self._reply_delay()
+            if not active_sync_binding_valid():
+                return {}
             return await self.sender.send_private_image(user_id, str(image))
         raise ValueError(f"不支持的私聊扩展输出：{output_type}")
 

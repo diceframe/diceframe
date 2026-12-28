@@ -20,6 +20,7 @@ from ..items.activation import ItemActivationError, validate_activation_declarat
 from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
 from ..spells.casting import free_cast_resource
 from ..spells.ritual import ritual_capable_refs, spellbook_refs
+from ..timeunits import casting_time_to_seconds
 from .adjudications import has_gm_text
 from .eligibility import field_action_eligible
 from .expiry import (
@@ -28,7 +29,7 @@ from .expiry import (
     narrative_is_permanent,
     needs_deadline,
 )
-from .scope import classify
+from .scope import FIELD, classify
 
 
 def _item_field_allowed(engine: Any, item_ref: Any) -> bool:
@@ -254,6 +255,20 @@ def _gm_override_action(
         if bare in effects or bare in adjudication_spells:
             continue
         if not isinstance(spell, Mapping):
+            continue
+        # Only offer what the field validator will actually accept: reaction
+        # casts are refused by scope and an ambiguous casting time cannot be
+        # scheduled out of combat.
+        decision = classify(
+            {"type": "cast_spell", "spell_ref": f"spell:{bare}", "gm_override": True},
+            spell_effects=effects,
+            spells=catalog,
+            capabilities={},
+            adjudication_spells=adjudication_spells,
+        )
+        if decision.kind != FIELD:
+            continue
+        if casting_time_to_seconds(str(spell.get("casting_time") or "")) is None:
             continue
         spells.append({
             "spell_ref": f"spell:{bare}",

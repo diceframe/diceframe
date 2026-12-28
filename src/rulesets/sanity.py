@@ -7,15 +7,28 @@ from __future__ import annotations
 
 import logging
 import random
-from typing import Any
+from typing import Any, Callable
 
-from src.engine.modules import progression_state
+from src.engine.modules import progression_state, ruleset_runtime
 
 logger = logging.getLogger('trpg')
 
 
+_settlers: dict[str, Callable[..., None]] = {}
+
+
+def register_sanity_settler(runtime_id: str, settle: Callable[..., None]) -> None:
+    """Register a ruleset-owned consequence for an already debited sheet."""
+    _settlers[runtime_id] = settle
+
+
 def apply_sanity_loss(instance: Any, uid: str, sheet: dict, loss: int,
                       *, rng: random.Random | None = None) -> None:
+    if isinstance(getattr(instance, "modules", None), dict):
+        settle = _settlers.get(ruleset_runtime.bound_runtime_id(instance))
+        if settle is not None:
+            settle(instance, uid, sheet, loss, rng=rng)
+            return
     if sheet.get('sanity', 99) <= 0 and not sheet.get('deceased'):
         sheet['deceased'] = True
         sheet['death_cause'] = '永久疯狂'

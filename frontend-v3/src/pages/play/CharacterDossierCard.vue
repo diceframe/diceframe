@@ -17,13 +17,16 @@ import {
   resolveServerLevel,
 } from './characterDossier'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   player: PlayerSeat
   game: GameDetail
   ruleAttrs?: Array<Record<string, unknown>>
   sceneBackdropUrl?: string
   seatChip?: string
-}>()
+  canEdit?: boolean
+}>(), {
+  canEdit: true,
+})
 
 const emit = defineEmits<{
   edit: [player: PlayerSeat]
@@ -142,7 +145,7 @@ function factTooltip(fact: { key: string; label: string }): string {
     >
       <span v-if="seatChip" class="seat-chip">{{ seatChip }}</span>
       <div class="banner-actions">
-        <button type="button" class="icon-btn" :title="t('editCharacterSheet')" @click="emit('edit', player)">
+        <button v-if="canEdit" type="button" class="icon-btn" :title="t('editCharacterSheet')" @click="emit('edit', player)">
           <Pencil class="h-3.5 w-3.5" />
         </button>
         <button type="button" class="icon-btn" :title="t('dossierExpandSheet')" @click="emit('expand', player)">
@@ -157,8 +160,9 @@ function factTooltip(fact: { key: string; label: string }): string {
         <button
           type="button"
           class="portrait-ring"
-          :title="t('changeAvatar')"
-          @click="emit('edit', player)"
+          :disabled="!canEdit"
+          :title="canEdit ? t('changeAvatar') : player.character_name"
+          @click="canEdit && emit('edit', player)"
         >
           <PortraitImage
             :portrait="player.character_sheet?.portrait"

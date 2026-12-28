@@ -20,6 +20,8 @@ export interface RulesetUiRegistration {
   fieldPanel?: Component
   /** Authoritative ruleset character builder workspace. */
   authoritativeBuilder?: Component
+  /** Optional play sidebar status panel (e.g. sanity/madness/carryover). */
+  sidebarStatusPanel?: Component
   /** Optional default battlemap resolver for a rule id. */
   defaultBattlemap?: (ruleId?: string) => string
 }

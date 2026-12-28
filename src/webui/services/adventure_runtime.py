@@ -138,7 +138,15 @@ def initialize_adventure_run(
         return {"ok": True, "initialized": False, "reason": "v1"}
     adventure_runtime_state.require_writable(instance)
     progress = new_progress(graph)
+    from src.engine.investigation_seed import prepare_investigation
+
+    try:
+        initial = prepare_investigation(instance, resolution.bundle.adventure.get("investigation", {}))
+    except (TypeError, ValueError) as exc:
+        raise AdventureRuntimeError(f"invalid investigation seed: {exc}") from exc
     receipt = dependencies.materialize_world_seed(instance, resolution.bundle)
+    if initial:
+        instance.modules.update(initial)
     adventure_runtime_state.replace_progress(instance, progress)
     return {
         "ok": True,

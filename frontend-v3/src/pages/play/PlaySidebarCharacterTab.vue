@@ -4,7 +4,7 @@ import { BookMarked, ChevronDown, ChevronRight, Eye, Map, Pin, Plus, ReceiptText
 import ListExpandToggle from '@/components/common/ListExpandToggle.vue'
 import CharacterDossierCard from './CharacterDossierCard.vue'
 import { readPaymentHistory } from '@/features/play-panels/paymentHistory'
-import type { GameDetail, PlayerSeat, PrivateMessage } from '@/api/types'
+import type { GameDetail, PlayerSeat, PlotDecisionItem, PlotQuestItem, PlotRelationItem, PrivateMessage } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = withDefaults(defineProps<{
@@ -14,9 +14,12 @@ const props = withDefaults(defineProps<{
   ruleAttrs?: Array<Record<string, unknown>>
   sceneBackdropUrl?: string
   activeUserId?: string
+  viewingUserId?: string
   isGm?: boolean
+  readonly?: boolean
 }>(), {
   isGm: false,
+  readonly: false,
 })
 
 const emit = defineEmits<{
@@ -38,12 +41,16 @@ const inventoryExpanded = defineModel<boolean>('inventoryExpanded', { required: 
 
 const { t } = useAppLocale()
 const activePlayer = computed<PlayerSeat | null>(() => {
-  if (props.activeUserId) {
-    const byId = props.players?.find(p => p.user_id === props.activeUserId)
+  const targetUid = props.viewingUserId || props.activeUserId
+  if (targetUid) {
+    const byId = props.players?.find(p => p.user_id === targetUid)
     if (byId) return byId
   }
   return props.players?.[selectedSeatIndex.value] || props.players?.[0] || null
 })
+const canEditActivePlayer = computed(() => !props.readonly && Boolean(
+  activePlayer.value && (props.isGm || activePlayer.value.user_id === props.activeUserId),
+))
 const paymentHistoryRecords = computed(() => readPaymentHistory(props.game))
 
 function toggleAcc(key: string) {
@@ -70,10 +77,21 @@ const inventoryHasOverflow = computed(() => (
   || activeKeyItems.value.length > SIDEBAR_LIST_LIMIT
 ))
 
-const quests = computed(() => (Array.isArray(props.game.plot_tracker?.quests) ? props.game.plot_tracker!.quests! : []))
-const relations = computed(() => (Array.isArray(props.game.plot_tracker?.relations) ? props.game.plot_tracker!.relations! : []))
-const decisions = computed(() => (Array.isArray(props.game.plot_tracker?.decisions) ? props.game.plot_tracker!.decisions! : []))
+function toRecordList<T>(raw: unknown): T[] {
+  if (Array.isArray(raw)) return raw as T[]
+  if (raw && typeof raw === 'object') return Object.values(raw as Record<string, T>)
+  return []
+}
+
+const quests = computed<PlotQuestItem[]>(() => toRecordList<PlotQuestItem>(props.game.plot_tracker?.quests))
+const relations = computed<PlotRelationItem[]>(() => toRecordList<PlotRelationItem>(props.game.plot_tracker?.relations))
+const decisions = computed<PlotDecisionItem[]>(() => toRecordList<PlotDecisionItem>(props.game.plot_tracker?.decisions))
 const plotTrackerCount = computed(() => quests.value.length + relations.value.length)
+
+function decisionRound(d: PlotDecisionItem): number | null {
+  const raw = d.round_number ?? d.round
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
+}
 const pins = computed(() => (Array.isArray(props.game.table_chronicle?.pins) ? props.game.table_chronicle!.pins! : []))
 const pinTokens = computed(() => Number(props.game.table_chronicle?.pin_tokens || 0))
 const pinCap = computed(() => Number(props.game.table_chronicle?.pin_token_cap || 0))
@@ -116,10 +134,13 @@ watch(() => activePlayer.value?.user_id, () => {
       :game="game"
       :rule-attrs="ruleAttrs"
       :scene-backdrop-url="sceneBackdropUrl"
+      :can-edit="canEditActivePlayer"
       :seat-chip="activePlayer.user_id === activeUserId ? t('dossierYouChip') : undefined"
       @edit="emit('open-edit-char', $event)"
       @expand="emit('open-dossier', $event)"
     />
+
+    <slot v-if="activePlayer.user_id === activeUserId" name="status" />
 
     <button
       type="button"
@@ -172,19 +193,19 @@ watch(() => activePlayer.value?.user_id, () => {
         </button>
         <div v-if="openAccordion.quests" class="px-3 pb-2.5 pt-1.5 border-t border-[var(--border-subtle)] space-y-2">
           <p v-if="!quests.length && !relations.length && !decisions.length" class="text-[11.5px] text-[var(--text-muted)]">{{ t('none') }}</p>
-          <div v-for="(q, i) in quests" :key="q.id || i" class="text-xs">
+          <div v-for="(q, i) in quests" :key="q.id || q.quest_id || i" class="text-xs">
             <div class="font-medium text-[var(--text-primary)]">{{ q.title || q.name }}</div>
             <div v-if="q.progress || q.status" class="text-[11px] text-[var(--text-muted)]">{{ q.progress || q.status }}</div>
           </div>
           <div v-if="relations.length" class="pt-1.5 border-t border-[var(--border-subtle)]/60 space-y-1">
             <div v-for="(r, i) in relations" :key="i" class="text-[11.5px] flex items-center justify-between gap-2">
-              <span class="font-medium text-[var(--text-primary)] truncate">{{ r.name || r.npc }}</span>
-              <span class="text-[10.5px] text-[var(--accent-strong)] shrink-0">{{ r.attitude || r.status }}</span>
+              <span class="font-medium text-[var(--text-primary)] truncate">{{ r.npc_name || r.name || r.npc }}</span>
+              <span class="text-[10.5px] text-[var(--accent-strong)] shrink-0">{{ r.tier || r.attitude || r.status }}</span>
             </div>
           </div>
           <div v-if="decisions.length" class="pt-1.5 border-t border-[var(--border-subtle)]/60 space-y-1">
             <p v-for="(d, i) in decisions.slice(-5)" :key="i" class="text-[11px] text-[var(--text-secondary)]">
-              <span v-if="d.round" class="font-mono text-[var(--text-muted)] mr-1">R{{ d.round }}</span>{{ d.text || d.summary }}
+              <span v-if="decisionRound(d) !== null" class="font-mono text-[var(--text-muted)] mr-1">R{{ decisionRound(d) }}</span>{{ d.description || d.text || d.summary }}
             </p>
           </div>
         </div>

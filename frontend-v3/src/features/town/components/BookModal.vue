@@ -564,7 +564,7 @@ function isCardAlreadyInTown(cardId: string): boolean {
 }
 
 .book-tabs {
-  display: flex;
+  display: flex; overflow-x: auto; white-space: nowrap;
   align-items: center;
   gap: 6px;
   padding: 10px 14px 0;
@@ -581,7 +581,7 @@ function isCardAlreadyInTown(cardId: string): boolean {
   color: #f3dfba;
   font-weight: 700;
   font-size: 13px;
-  cursor: pointer;
+  cursor: pointer; flex-shrink: 0; white-space: nowrap;
 }
 
 .book-tab.active {
@@ -600,7 +600,7 @@ function isCardAlreadyInTown(cardId: string): boolean {
   background: #c8523d;
   color: #fff;
   font-weight: 800;
-  cursor: pointer;
+  cursor: pointer; flex-shrink: 0;
 }
 
 .book-content {

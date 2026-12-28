@@ -18,6 +18,7 @@ export interface PendingRollRequest {
   skill?: string
   reason?: string
   status?: string
+  check?: { skill?: string; ability?: string }
   target_uids?: string[]
   results?: Record<string, unknown>
 }

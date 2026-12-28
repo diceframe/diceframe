@@ -154,6 +154,7 @@ class GameHandler:
             self.registry.get,
             self.registry.save,
             lore_retriever=self.lore_retriever,
+            progression_resolver=self._progression,
         )
         self._lifecycle = GameLifecycle(
             self.registry,
@@ -370,6 +371,61 @@ class GameHandler:
             callback(instance)
         return result
 
+    async def approve_gm_draft(
+        self,
+        instance: GameInstance,
+        draft_id: str,
+        *,
+        edited_public_narration: str | None = None,
+        edited_private_deliveries: dict[str, str] | None = None,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        result = await self._round_processor.approve_gm_draft(
+            instance,
+            draft_id,
+            edited_public_narration=edited_public_narration,
+            edited_private_deliveries=edited_private_deliveries,
+            reason=reason,
+        )
+        if result.get("ok"):
+            callback = getattr(self, "_after_round_completed", None)
+            if callback is not None:
+                callback(instance)
+        return result
+
+    async def reject_gm_draft(
+        self,
+        instance: GameInstance,
+        draft_id: str,
+        *,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        return await self._round_processor.reject_gm_draft(
+            instance, draft_id, reason=reason,
+        )
+
+    async def regenerate_gm_draft(
+        self,
+        instance: GameInstance,
+        *,
+        guidance: str = "",
+    ) -> dict[str, Any]:
+        return await self._round_processor.regenerate_gm_draft(
+            instance, guidance=guidance,
+        )
+
+    async def submit_manual_gm_turn(
+        self,
+        instance: GameInstance,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        result = await self._round_processor.submit_manual_gm_turn(instance, **kwargs)
+        if result.get("ok"):
+            callback = getattr(self, "_after_round_completed", None)
+            if callback is not None:
+                callback(instance)
+        return result
+
     def set_hosted_combat_resume(self, callback) -> None:
         self._after_round_completed = callback
         self._round_processor.set_defer_hosted_players(callback is not None)
@@ -378,8 +434,10 @@ class GameHandler:
         """结算本轮结构化检定；若可消耗幸运，叙事会等待玩家选择。"""
         return self._round_processor.prepare_round_checks(instance)
 
-    async def prepare_round_checks_ai(self, instance: GameInstance) -> list[dict]:
+    async def prepare_round_checks_ai(self, instance: GameInstance, *, roll_token: str = "") -> list[dict]:
         """由模型工具规划并结算本轮检定。"""
+        if roll_token:
+            return await self._round_processor.prepare_round_checks_ai(instance, roll_token=roll_token)
         return await self._round_processor.prepare_round_checks_ai(instance)
 
     def schedule_decision_timeouts(self, instance: GameInstance) -> None:

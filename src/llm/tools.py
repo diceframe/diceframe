@@ -126,6 +126,14 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                                 "type": "string",
                                 "description": "Optional player/NPC opponent reference for a contested check.",
                             },
+                            "target_ref": {
+                                "type": "string",
+                                "maxLength": 160,
+                                "description": (
+                                    "Optional canonical investigation target or object/location reference bound to "
+                                    "this check (e.g. item_id:facet_id or item_id). Must match what the actor inspects."
+                                ),
+                            },
                             "difficulty": {
                                 "type": "string",
                                 "enum": ["regular", "hard", "extreme"],

@@ -12,5 +12,6 @@
     "cost": "bonus_action",
     "target": "ally",
     "effect": { "mode": "healing", "healing": "2d4+2" }
-  }
+  },
+  "weight_lb": 0.5
 }

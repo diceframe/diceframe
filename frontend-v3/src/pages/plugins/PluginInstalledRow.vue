@@ -1,16 +1,21 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { BookOpen, CloudDownload, Puzzle, RefreshCw, Settings2, Shield, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { PluginInfo } from '@/api/types'
+import type { PluginUpdateInfo } from './pluginCatalog'
 
-defineProps<{
+const props = defineProps<{
   plugin: PluginInfo
   busy: boolean
   taskRunning: boolean
   typeLabel: string
+  updateInfo?: PluginUpdateInfo
 }>()
 
 const emit = defineEmits<{
@@ -24,19 +29,67 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+
+const moreItems = computed<DfMoreMenuItem[]>(() => {
+  const items: DfMoreMenuItem[] = [
+    { id: 'docs', label: t('pluginDocs'), icon: BookOpen, onSelect: () => emit('docs') },
+  ]
+  if (!props.updateInfo?.hasUpdate) {
+    items.push({
+      id: 'check-update',
+      label: t('pluginCheckUpdate'),
+      icon: CloudDownload,
+      disabled: props.busy || props.taskRunning || Boolean(props.updateInfo?.blockedReason),
+      onSelect: () => emit('update'),
+    })
+  }
+  if (props.plugin.has_entrypoint && props.plugin.running) {
+    items.push({ id: 'restart', label: t('pluginRestart'), icon: RefreshCw, disabled: props.busy, onSelect: () => emit('restart') })
+  }
+  if (props.plugin.id.includes('napcat')) {
+    items.push({ id: 'clear-cache', label: t('pluginClearCardCache'), disabled: props.busy, onSelect: () => emit('clearCache') })
+  }
+  items.push({
+    id: 'uninstall',
+    label: t('uninstallPlugin'),
+    icon: Trash2,
+    danger: true,
+    dividerBefore: true,
+    disabled: props.busy,
+    onSelect: () => emit('uninstall'),
+  })
+  return items
+})
 </script>
 
 <template>
-  <article class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
+  <article
+    class="rounded-xl border bg-[var(--bg-surface-1)] px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4"
+    :class="updateInfo?.hasUpdate ? 'border-[var(--warning)]/45' : 'border-[var(--border-subtle)]'"
+  >
     <div class="flex items-start gap-3 min-w-0">
       <span class="h-9 w-9 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] grid place-items-center text-[var(--accent-strong)] shrink-0"><Puzzle class="h-4 w-4" /></span>
       <div class="min-w-0">
         <div class="flex items-center gap-2 flex-wrap">
           <strong class="text-[14px] font-semibold text-[var(--text-primary)]">{{ plugin.name }}</strong>
           <span v-if="plugin.version" class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-muted)]">v{{ plugin.version }}</span>
+          <span
+            v-if="updateInfo?.hasUpdate"
+            class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[var(--warning)]"
+          >
+            {{ updateInfo.latestVersion && updateInfo.latestVersion !== updateInfo.installedVersion
+              ? `v${updateInfo.installedVersion || plugin.version || '?'} → v${updateInfo.latestVersion}`
+              : t('updateAvailable') }}
+          </span>
           <span v-if="plugin.plugin_type" class="text-[11px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]">{{ typeLabel }}</span>
         </div>
         <p class="text-xs text-[var(--text-muted)] mt-0.5">{{ plugin.description || plugin.id }}</p>
+        <p v-if="updateInfo?.hasUpdate && updateInfo.needsCoreUpdate" class="text-[11px] text-[var(--warning)] mt-1">
+          {{ t('pluginNeedsCoreUpdate', { version: updateInfo.minAppVersion || '' }) }}
+        </p>
+        <p v-else-if="updateInfo?.hasUpdate && updateInfo.verificationError" class="text-[11px] text-[var(--warning)] mt-1">
+          {{ updateInfo.verificationError }}
+        </p>
         <div v-if="plugin.permissions?.length" class="flex flex-wrap gap-1 mt-1.5">
           <span v-for="perm in plugin.permissions" :key="perm" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[10px] font-mono text-[var(--text-muted)]">
             <Shield class="h-2.5 w-2.5" />{{ perm }}
@@ -44,14 +97,23 @@ const { t } = useAppLocale()
         </div>
       </div>
     </div>
-    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-      <DfButton v-if="plugin.id.includes('napcat')" size="xs" variant="outline" :loading="busy" @click="emit('clearCache')">{{ t('pluginClearCardCache') }}</DfButton>
-      <DfButton size="xs" variant="outline" @click="emit('docs')"><BookOpen class="h-3.5 w-3.5" /><span>{{ t('pluginDocs') }}</span></DfButton>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <DfButton
+        v-if="updateInfo?.hasUpdate"
+        size="xs"
+        :variant="updateInfo.blockedReason ? 'outline' : 'primary'"
+        :disabled="Boolean(updateInfo.blockedReason)"
+        :loading="busy || taskRunning"
+        :title="`${t('pluginUpdateAction')} ${plugin.name || plugin.id}`"
+        :aria-label="`${t('pluginUpdateAction')} ${plugin.name || plugin.id}`"
+        @click="emit('update')"
+      >
+        <CloudDownload class="h-3.5 w-3.5" />
+        <span>{{ t('update') }}</span>
+      </DfButton>
       <DfButton size="xs" variant="outline" @click="emit('config')"><Settings2 class="h-3.5 w-3.5" /><span>{{ t('pluginConfig') }}</span></DfButton>
-      <DfButton v-if="plugin.has_entrypoint && plugin.running" size="xs" variant="outline" :loading="busy" @click="emit('restart')"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t('pluginRestart') }}</span></DfButton>
-      <DfButton size="xs" variant="outline" :loading="busy || taskRunning" :title="`${t('edit')} ${plugin.name || plugin.id}`" :aria-label="`${t('edit')} ${plugin.name || plugin.id}`" @click="emit('update')"><CloudDownload class="h-3.5 w-3.5" /></DfButton>
       <DfSwitch v-if="plugin.has_entrypoint" :model-value="Boolean(plugin.running)" :disabled="busy" @update:model-value="emit('toggle', $event)" />
-      <DfButton size="xs" variant="danger" :loading="busy" :title="`${t('delete')} ${plugin.name || plugin.id}`" :aria-label="`${t('delete')} ${plugin.name || plugin.id}`" @click="emit('uninstall')"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+      <DfMoreMenu :items="moreItems" size="xs" icon-only width="w-44" :busy="busy" />
     </div>
     <div v-if="taskRunning" class="w-full space-y-1">
       <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t('updateInProgress') }}</span>

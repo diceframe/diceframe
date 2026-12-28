@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.commands.game_handler import GameHandler
+from src.content.prompt_overrides import configure_prompt_override_dir
 from src.engine.game_instance import GameRegistry
 from src.llm.client import LLMClient, ProviderConfig
 from src.lorebook.bootstrap import seed_builtin_worlds
@@ -91,6 +92,7 @@ def create_trpg_subsystems(
         converted = migrate_legacy_world_ids(data_dir, worlds_dir)
         if converted:
             logger.info('已迁移 %d 个旧世界来源标识 / Upgraded legacy world identities', len(converted))
+    configure_prompt_override_dir(Path(data_dir) / "prompts_override")
     save_dir = data_dir / "saves"
 
     registry = reuse.registry if reuse is not None else GameRegistry(save_dir)

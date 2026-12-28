@@ -19,17 +19,24 @@ export function extractPlayerSkills(players: PlayerSeat[], activeUserId: string)
 export function logSnapshotFingerprint(entries: LogEntry[]): string {
   if (!entries.length) return '0'
   const last = entries[entries.length - 1]
-  return `${entries.length}:${last?.round ?? ''}:${last?.current_swipe ?? 0}:${String(last?.gm_response || '').length}:${last?.story?.segments?.length ?? 0}`
+  const gm = String(last?.gm_response || '')
+  const segs = last?.story?.segments || []
+  const lastSegText = segs.length ? String(segs[segs.length - 1]?.text || '').slice(-48) : ''
+  return `${entries.length}:${last?.round ?? ''}:${last?.current_swipe ?? 0}:${gm.length}:${gm.slice(-48)}:${segs.length}:${lastSegText}:${last?.check_results?.length ?? 0}`
 }
 
 export function isOptimisticActionSubmitted(
   detail: GameDetail,
-  opt: { user_id: string; text: string } | null,
+  opt: { user_id: string; text: string; round_number?: number } | null,
 ): boolean {
   if (!opt) return false
+  const detailRound = Number(detail.round_number || 0)
+  if (opt.round_number && detailRound > 0 && detailRound < opt.round_number) {
+    return false
+  }
   const trimmed = opt.text.trim()
   return Boolean(detail.multiplayer?.submitted_actions?.some(
-    sa => (opt.user_id && sa.user_id === opt.user_id) || sa.text.trim() === trimmed,
+    sa => (opt.user_id && sa.user_id ? sa.user_id === opt.user_id : sa.text.trim() === trimmed),
   ))
 }
 

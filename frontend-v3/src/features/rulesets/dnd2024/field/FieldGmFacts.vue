@@ -93,9 +93,16 @@ const actorOptions = computed(() => props.actors.map(row => ({
   label: row.name || row.actor_id,
 })))
 
-function intValue(value: number | string): number | null {
+function intValue(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined) return null
+  if (typeof value === 'string' && value.trim() === '') return null
   const parsed = Number(value)
   return Number.isInteger(parsed) ? parsed : null
+}
+
+function sceneId(): string {
+  const id = String(props.sceneFacts?.scene_id || '').trim()
+  return id
 }
 
 function levelLabel(value: string | undefined): string {
@@ -167,13 +174,20 @@ function submitSet(): void {
       ...(senseLabel.value.trim() ? { label: senseLabel.value.trim() } : {}),
     }
   }
-  emit('submit', { type: 'scene.fact.set', fact })
+  const scene_id = sceneId()
+  emit('submit', {
+    type: 'scene.fact.set',
+    ...(scene_id ? { scene_id } : {}),
+    fact,
+  })
 }
 
 function submitClear(): void {
   if (props.busy) return
+  const scene_id = sceneId()
   emit('submit', {
     type: 'scene.fact.clear',
+    ...(scene_id ? { scene_id } : {}),
     fact_kind: clearKind.value,
     ...(clearFactId.value.trim() ? { fact_id: clearFactId.value.trim() } : {}),
     ...(clearReason.value.trim() ? { reason: clearReason.value.trim() } : {}),
@@ -222,7 +236,7 @@ watch(() => props.actors, rows => {
         {{ t('fieldGmFactKindLightSources') }}: {{ row.label || row.id }} · {{ levelLabel(row.level) }} · {{ t('fieldGmFactRadius') }} {{ row.radius_ft }} · {{ visibilityLabel(row.visibility) }}
       </li>
       <li v-if="facts.discovery_dc" data-testid="field-gm-fact-dc">
-        {{ t('fieldGmFactKindDiscoveryDc') }}: DC {{ facts.discovery_dc.dc }} · {{ facts.discovery_dc.reason }} · {{ visibilityLabel(facts.discovery_dc.visibility) }}
+        {{ t('fieldGmFactKindDiscoveryDc') }}: {{ t('fieldGmFactDc') }} {{ facts.discovery_dc.dc }} · {{ facts.discovery_dc.reason }} · {{ visibilityLabel(facts.discovery_dc.visibility) }}
       </li>
       <li
         v-for="row in senseRows"

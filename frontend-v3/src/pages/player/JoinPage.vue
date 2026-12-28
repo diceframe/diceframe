@@ -1,28 +1,20 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ArrowRight, BookmarkPlus, ShieldCheck } from 'lucide-vue-next'
-import BrandLogo from '@/components/BrandLogo.vue'
+import { ArrowRight, BookmarkPlus, ShieldCheck } from 'lucide-vue-next'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import LocalCardVaultPanel from '@/pages/characters/LocalCardVaultPanel.vue'
 import CreateCardReviewModal from '@/pages/create/CreateCardReviewModal.vue'
 import JoinBuilderLauncher from './JoinBuilderLauncher.vue'
+import JoinPageHeader from './JoinPageHeader.vue'
 import JoinPartySidebar from './JoinPartySidebar.vue'
+import JoinPeerStatusCard from './JoinPeerStatusCard.vue'
 import JoinReturningCard from './JoinReturningCard.vue'
 import {
-  ROOM_TOKEN_REJECTED_EVENT,
-  api,
-  currentBackendUrl,
-  errorMessage,
-  getRoomToken,
-  getSeatToken,
-  hasAccessToken,
-  retryOnRateLimit,
-  setCurrentGameKey,
-  storeRoomToken,
-  storeSeatToken,
+  ROOM_TOKEN_REJECTED_EVENT, currentBackendUrl, errorMessage, getRoomToken,
+  getSeatToken, hasAccessToken, retryOnRateLimit, setCurrentGameKey, storeRoomToken, storeSeatToken,
 } from '@/api/client'
 import { gamesApi } from '@/api/endpoints'
 import type { CharacterCard, GameDetail, PlayerSeat } from '@/api/types'
@@ -31,26 +23,25 @@ import { buildJoinPlayerPayload, cardKeyOf, extractSeatTokenInput, normalizeRule
 import { characterBackstoryOf, discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
-import { activePeerGameClient } from '@/peer/game/bridge'
-import { usePeerSessionStore } from '@/peer/store/peerSession'
+import { activeGuestRelaySession, updateRecentFriendRoomActor } from '@/features/peer/guestSession'
+import { buildDesktopDeepLink } from '@/features/peer/joinInvitation'
+import { useJoinPeerFlow } from './useJoinPeerFlow'
 import { useToastStore } from '@/stores/useToastStore'
 import { isStoredPlayerMember } from '@/utils/joinIdentity'
 import { listLocalCards, saveLocalCard } from '@/utils/localCardVault'
 
 const route = useRoute()
 const router = useRouter()
-const { locale, t, options: localeOptions } = useAppLocale()
+const { locale, t } = useAppLocale()
 const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
 const { previews } = useThemeState()
 const toast = useToastStore()
-const peerSession = usePeerSessionStore()
 
 const gameKey = ref(String(route.query.game || ''))
 const seatToken = ref(String(route.query.seat || route.query.token || ''))
 const roomPassword = ref('')
 const needRoomPassword = ref(false)
 const returningUserId = ref('')
-const peerRestoring = ref(false)
 const game = ref<GameDetail | null>(null)
 const party = ref<PlayerSeat[]>([])
 const serverCards = ref<CharacterCard[]>([])
@@ -67,6 +58,8 @@ const reviewModalOpen = ref(false)
 const reviewSourceRule = ref('')
 const reviewPendingJoin = ref(false)
 const vaultPanelRef = ref<InstanceType<typeof LocalCardVaultPanel> | null>(null)
+const partySidebarEl = ref<HTMLElement | null>(null)
+const scrollToPartySidebar = () => partySidebarEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
 const draft = ref<CharacterFormDraft>({
   character_name: '', race: '', class: '', level: 1, hp: '', max_hp: '',
@@ -76,13 +69,25 @@ const draft = ref<CharacterFormDraft>({
 const loading = ref(false)
 const joining = ref(false)
 const errMsg = ref('')
-let stopPeerWatch: WatchStopHandle | null = null
 
 const isPeerJoin = computed(() => route.query.peer === '1')
+const { peerSession, peerRestoring, peerSlowHint, startPeerJoinFlow, retryPeerJoin, stopPeerFlow } = useJoinPeerFlow({
+  gameKey,
+  isPeerJoin,
+  errMsg,
+  router,
+  t,
+  loadRoom,
+})
+const inGuestRelay = computed(() => Boolean(activeGuestRelaySession()))
 const isExternalShareGuest = computed(() =>
-  !hasAccessToken()
+  (!hasAccessToken() || inGuestRelay.value)
   && (route.query.share === '1' || route.query.share === 'true' || route.query.share === 'yes' || isPeerJoin.value),
 )
+const desktopDeepLink = computed(() => {
+  if (typeof window === 'undefined' || isPeerJoin.value || inGuestRelay.value || !isExternalShareGuest.value) return ''
+  return buildDesktopDeepLink(window.location.href)
+})
 const allCards = computed<CharacterCard[]>(() => [...localVaultCards.value, ...serverCards.value])
 const returningSeat = computed<PlayerSeat | null>(() =>
   returningUserId.value ? (party.value.find(p => p.user_id === returningUserId.value) || null) : null,
@@ -289,8 +294,13 @@ async function joinTable() {
       const res = await gamesApi.joinAsPlayer(key, payload)
       userId = String(res.user_id || '')
       if (res.seat_token) storeSeatToken(key, res.seat_token)
+      if (isPeerJoin.value) peerSession.syncClientActor()
     }
     if (userId) { try { localStorage.setItem(`trpg_play_user_${key}`, userId) } catch { /* ignore */ } }
+    const relay = activeGuestRelaySession()
+    if (relay && relay.gameKey === key && draft.value.character_name.trim()) {
+      updateRecentFriendRoomActor(key, relay.remoteOrigin, draft.value.character_name.trim())
+    }
     setCurrentGameKey(key)
     toast.success(t('enterGame'))
     void router.push({ name: 'play', query: playRouteQuery(key, userId || undefined) })
@@ -327,25 +337,7 @@ onMounted(async () => {
     void router.replace({ name: 'join', query: nextQuery })
   }
 
-  if (isPeerJoin.value && !activePeerGameClient() && peerSession.hasPersistedSession()) {
-    peerRestoring.value = true
-    peerSession.restore(api)
-    const savedGameKey = peerSession.gameKey || key
-    if (!peerSession.isHost) {
-      stopPeerWatch = watch(() => peerSession.state, async (next) => {
-        if (next !== 'connected' && next !== 'error') return
-        stopPeerWatch?.(); stopPeerWatch = null; peerRestoring.value = false
-        if (next === 'connected') {
-          await peerSession.rebindIdentity()
-          setCurrentGameKey(savedGameKey)
-          void router.replace({ name: 'play', query: { game: savedGameKey, ...(peerSession.actorId ? { user: peerSession.actorId } : {}), share: '1', peer: '1' } })
-        } else { errMsg.value = peerSession.stateDetail || t('peerConnectionMissing') }
-      }, { immediate: true })
-    } else {
-      peerRestoring.value = false
-      setCurrentGameKey(savedGameKey)
-      void router.replace({ name: 'play', query: { game: savedGameKey, peer: '1' } })
-    }
+  if (startPeerJoinFlow()) {
     return
   }
 
@@ -361,8 +353,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener(ROOM_TOKEN_REJECTED_EVENT, onRoomTokenRejected)
-  stopPeerWatch?.()
-  stopPeerWatch = null
+  stopPeerFlow()
 })
 </script>
 
@@ -371,36 +362,39 @@ onBeforeUnmount(() => {
     <div class="pointer-events-none absolute inset-0 bg-cover bg-center scale-[1.03]" :style="{ backgroundImage: `url('${previews.login}')` }" />
     <div class="pointer-events-none absolute inset-0" style="background: var(--join-scrim);" />
 
-    <header class="df-on-media relative z-10 h-14 px-5 border-b border-white/10 bg-black/45 backdrop-blur-md flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 min-w-0">
-        <BrandLogo :size="28" />
-        <span v-if="game?.world_name" class="text-xs text-slate-300 truncate hidden sm:inline">· {{ game.world_name }}</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <select v-model="locale" class="h-8 rounded-lg border border-white/15 bg-black/45 px-2.5 py-0 leading-8 text-xs text-slate-200 outline-none">
-          <option v-for="opt in localeOptions" :key="opt.value" :value="opt.value" class="bg-[var(--join-select-bg)] text-slate-100">{{ opt.short }}</option>
-        </select>
-        <DfButton v-if="!isExternalShareGuest" size="xs" variant="outline" class="bg-black/45 text-slate-200 border-white/15" @click="router.push('/overview')">
-          <ArrowLeft class="h-3.5 w-3.5" /><span>{{ t('backToOverview') }}</span>
-        </DfButton>
-      </div>
-    </header>
+    <JoinPageHeader
+      :world-name="game?.world_name"
+      :desktop-deep-link="desktopDeepLink"
+      :is-external-share-guest="isExternalShareGuest"
+      @back="router.push('/overview')"
+    />
 
     <div class="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-8">
       <div class="w-full max-w-[1040px] grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
-        <div class="df-hero-frame df-liquid-glass rounded-3xl p-6 sm:p-7 space-y-5">
+        <div class="df-hero-frame df-liquid-glass rounded-3xl p-4 sm:p-7 space-y-5">
           <div class="space-y-1.5">
             <p v-if="showEyebrow" class="df-eyebrow">MULTIPLAYER TABLE</p>
             <h1 class="df-display text-2xl font-bold text-[var(--text-primary)]">{{ game?.world_name || t('joinTableTitle') }}</h1>
             <p class="text-xs text-[var(--text-muted)]">{{ game?.scene || t('joinTableSubtitle') }}</p>
           </div>
 
-          <div v-if="peerRestoring" class="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-5 text-xs text-[var(--accent-strong)]">
-            {{ t(`peerState_${peerSession.state}`) }}…
-          </div>
+          <DfButton size="sm" variant="outline" class="lg:hidden w-full justify-between" @click="scrollToPartySidebar">
+            <span>{{ t('mobileTakeoverOrParty', { count: party.length }) }}</span>
+            <ArrowRight class="h-3.5 w-3.5 shrink-0" />
+          </DfButton>
+
+          <JoinPeerStatusCard
+            v-if="peerRestoring || (isPeerJoin && errMsg && !game)"
+            :game-key="gameKey"
+            :restoring="peerRestoring"
+            :slow-hint="peerSlowHint"
+            :err-msg="errMsg"
+            @retry="retryPeerJoin"
+            @back="router.push('/overview')"
+          />
 
           <template v-else>
-            <div v-if="!isExternalShareGuest" class="space-y-1">
+            <div v-if="!isExternalShareGuest && !isPeerJoin" class="space-y-1">
               <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('gameKeyLabel') }}</label>
               <div class="flex gap-2">
                 <DfInput v-model="gameKey" :placeholder="t('gameKeyLabel')" />
@@ -454,7 +448,7 @@ onBeforeUnmount(() => {
 
               <p v-if="errMsg" class="rounded-lg bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] px-3 py-2 text-xs text-[var(--danger)]">{{ errMsg }}</p>
 
-              <DfButton variant="primary" size="lg" class="w-full" :loading="joining" :disabled="!canJoin" @click="joinTable">
+              <DfButton data-testid="join-enter-btn" variant="primary" size="lg" class="w-full" :loading="joining" :disabled="!canJoin" @click="joinTable">
                 <span>{{ t('enterGame') }}</span><ArrowRight class="h-4 w-4" />
               </DfButton>
 
@@ -473,13 +467,15 @@ onBeforeUnmount(() => {
           </template>
         </div>
 
-        <JoinPartySidebar
-          :party="party"
-          :rule-id="ruleId"
-          :rule-display-name="ruleDisplayName"
-          :busy="joining"
-          @claim-seat="handleClaimSeatFromSidebar"
-        />
+        <div ref="partySidebarEl">
+          <JoinPartySidebar
+            :party="party"
+            :rule-id="ruleId"
+            :rule-display-name="ruleDisplayName"
+            :busy="joining"
+            @claim-seat="handleClaimSeatFromSidebar"
+          />
+        </div>
       </div>
     </div>
 
