@@ -108,9 +108,9 @@ onMounted(() => { void loadRuntimeLogs() })
           <span class="block text-[10.5px] text-[var(--text-muted)]">{{ t('issueFeedback') }}</span>
           <strong class="block text-xs text-[var(--text-primary)] truncate">{{ t('submitIssue') }}</strong>
         </a>
-        <a href="https://github.com/diceframe/diceframe-mobile" target="_blank" rel="noopener" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
+        <a href="https://diceframe.com/#download" target="_blank" rel="noopener" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
           <span class="block text-[10.5px] text-[var(--text-muted)]">{{ t('androidClientLabel') }}</span>
-          <strong class="block text-xs text-[var(--text-primary)] truncate">diceframe-mobile</strong>
+          <strong class="block text-xs text-[var(--text-primary)] truncate">diceframe.com/#download</strong>
         </a>
         <a href="https://github.com/diceframe/diceframe/graphs/contributors" target="_blank" rel="noopener" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
           <span class="block text-[10.5px] text-[var(--text-muted)]">{{ t('honorsContributors') }}</span>

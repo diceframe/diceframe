@@ -337,7 +337,7 @@
   "analysisTokensHint": "用于生成分析、评估等内容的 Token 数",
   "andMore": " 等",
   "androidClient": "Android 客户端",
-  "androidClientLabel": "移动端",
+  "androidClientLabel": "多端下载",
   "announcementCached": "当前显示上次成功获取的缓存内容",
   "announcementOutline": "目录",
   "announcementsStaleHint": "正在显示本地缓存公告",
