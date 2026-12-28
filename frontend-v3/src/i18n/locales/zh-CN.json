@@ -7069,5 +7069,19 @@
   "personalEpilogueModalTitle": "个人视角结团复盘",
   "personalEpilogueStats": "个人亲历材料 {evidence} 份 · 亲手解开机关 {puzzles} 处",
   "puzzleLockedNotice": "尝试次数已耗尽，机关已锁定。",
-  "puzzleErrorNotice": "提交失败，请稍后重试。"
+  "puzzleErrorNotice": "提交失败，请稍后重试。",
+  "coc7TemporaryInsanity": "临时疯狂",
+  "coc7IndefiniteInsanity": "不定性疯狂",
+  "coc7PermanentInsanity": "永久疯狂",
+  "coc7OtherCondition": "其他理智状态",
+  "coc7OmitEvidence": "调查材料",
+  "coc7OmitNotes": "私人批注",
+  "coc7OmitHypotheses": "推测",
+  "coc7OmitFlags": "剧情进度",
+  "coc7OmitInventory": "物品隐藏信息",
+  "coc7OmitRound": "当前回合状态",
+  "coc7OmitOther": "其他本局数据",
+  "partyChannelTelegram": "电报",
+  "partyChannelMessage": "远程消息",
+  "playInvestigationTab": "调查"
 }

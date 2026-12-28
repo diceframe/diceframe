@@ -7069,5 +7069,19 @@
   "personalEpilogueModalTitle": "個人視点エピローグ・振り返り",
   "personalEpilogueStats": "確認した資料 {evidence} 件・解いた仕掛け {puzzles} 件",
   "puzzleLockedNotice": "試行回数の上限に達したためロックされました。",
-  "puzzleErrorNotice": "送信に失敗しました。しばらくして再試行してください。"
+  "puzzleErrorNotice": "送信に失敗しました。しばらくして再試行してください。",
+  "coc7TemporaryInsanity": "一時的狂気",
+  "coc7IndefiniteInsanity": "不定の狂気",
+  "coc7PermanentInsanity": "永久的狂気",
+  "coc7OtherCondition": "その他の精神状態",
+  "coc7OmitEvidence": "調査資料",
+  "coc7OmitNotes": "個人メモ",
+  "coc7OmitHypotheses": "仮説",
+  "coc7OmitFlags": "シナリオ進行状況",
+  "coc7OmitInventory": "アイテムの非公開情報",
+  "coc7OmitRound": "現在のラウンドの状態",
+  "coc7OmitOther": "その他のシナリオデータ",
+  "partyChannelTelegram": "電報",
+  "partyChannelMessage": "遠隔メッセージ",
+  "playInvestigationTab": "調査"
 }

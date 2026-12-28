@@ -12,7 +12,7 @@ export function useInvestigationEvidence(options: {
   gameKey: Ref<string>
   activeUserId?: Ref<string | undefined>
   viewerQuery?: Ref<PlayViewerQuery | undefined>
-  refreshVersion?: Ref<number | undefined>
+  refreshVersion?: Ref<number | string | undefined>
 }) {
   const items = ref<InvestigationItemView[]>([])
   const recipients = ref<InvestigationShareRecipient[]>([])
@@ -32,6 +32,8 @@ export function useInvestigationEvidence(options: {
   const lastSentRecipientName = ref('')
 
   let loadEpoch = 0
+  let shareEpoch = 0
+  let noteEpoch = 0
   let unmounted = false
 
   const selectedItem = computed(
@@ -39,6 +41,8 @@ export function useInvestigationEvidence(options: {
   )
 
   function clearShareState(preserveStatus = false) {
+    shareEpoch += 1
+    shareBusy.value = false
     shareOpen.value = false
     shareRecipientUid.value = ''
     shareFacetIds.value = []
@@ -50,6 +54,9 @@ export function useInvestigationEvidence(options: {
   }
 
   function clearAll() {
+    loadEpoch += 1
+    noteEpoch += 1
+    noteBusy.value = false
     items.value = []
     recipients.value = []
     selectedItemId.value = ''
@@ -64,6 +71,8 @@ export function useInvestigationEvidence(options: {
       clearAll()
       return
     }
+    // A refreshed projection can contain different grants or a reassigned recipient.
+    sharePreview.value = null
     const epoch = ++loadEpoch
     loading.value = true
     try {
@@ -90,6 +99,8 @@ export function useInvestigationEvidence(options: {
       clearShareState()
       return
     }
+    noteEpoch += 1
+    noteBusy.value = false
     selectedItemId.value = itemId
     noteDraft.value = ''
     noteError.value = false
@@ -126,6 +137,9 @@ export function useInvestigationEvidence(options: {
     const item = selectedItem.value
     if (!item || !shareRecipientUid.value || !shareFacetIds.value.length || shareBusy.value) return
     const epoch = loadEpoch
+    const op = ++shareEpoch
+    const facets = shareFacetIds.value
+    const recipient = shareRecipientUid.value
     shareBusy.value = true
     shareStatus.value = 'idle'
     try {
@@ -138,15 +152,16 @@ export function useInvestigationEvidence(options: {
         },
         options.viewerQuery?.value,
       )
-      if (unmounted || epoch !== loadEpoch) return
+      if (unmounted || epoch !== loadEpoch || op !== shareEpoch) return
+      if (facets !== shareFacetIds.value || recipient !== shareRecipientUid.value) return
       sharePreview.value = preview.ok ? preview : null
       if (!preview.ok) shareStatus.value = 'error'
     } catch {
-      if (unmounted || epoch !== loadEpoch) return
+      if (unmounted || epoch !== loadEpoch || op !== shareEpoch) return
       sharePreview.value = null
       shareStatus.value = 'error'
     } finally {
-      if (!unmounted && epoch === loadEpoch) shareBusy.value = false
+      if (!unmounted && op === shareEpoch) shareBusy.value = false
     }
   }
 
@@ -167,6 +182,7 @@ export function useInvestigationEvidence(options: {
       return
     }
     const epoch = loadEpoch
+    const op = ++shareEpoch
     shareBusy.value = true
     try {
       const res = await investigationApi.commitShare(
@@ -179,7 +195,7 @@ export function useInvestigationEvidence(options: {
         },
         options.viewerQuery?.value,
       )
-      if (unmounted || epoch !== loadEpoch) return
+      if (unmounted || epoch !== loadEpoch || op !== shareEpoch) return
       if (res.ok) {
         lastSentRecipientName.value = recipient.character_name
         shareStatus.value = 'sent'
@@ -193,8 +209,8 @@ export function useInvestigationEvidence(options: {
         shareStatus.value = 'error'
       }
     } catch (err) {
-      if (unmounted || epoch !== loadEpoch) return
-      if (err instanceof ApiError && (err.status === 409 || err.code === 'recipient_seat_changed')) {
+      if (unmounted || epoch !== loadEpoch || op !== shareEpoch) return
+      if (err instanceof ApiError && err.code === 'recipient_seat_changed') {
         shareStatus.value = 'seat_changed'
         shareRecipientUid.value = ''
         sharePreview.value = null
@@ -203,7 +219,7 @@ export function useInvestigationEvidence(options: {
         shareStatus.value = 'error'
       }
     } finally {
-      if (!unmounted && epoch === loadEpoch) shareBusy.value = false
+      if (!unmounted && op === shareEpoch) shareBusy.value = false
     }
   }
 
@@ -211,29 +227,32 @@ export function useInvestigationEvidence(options: {
     const item = selectedItem.value
     const text = noteDraft.value.trim()
     if (!item || !text || noteBusy.value) return
-    const epoch = loadEpoch
+    const epoch = ++noteEpoch
     noteBusy.value = true
     noteError.value = false
     try {
       const res = await investigationApi.addNote(options.gameKey.value, item.item_id, text, options.viewerQuery?.value)
-      if (unmounted || epoch !== loadEpoch) return
+      if (unmounted || epoch !== noteEpoch) return
       if (res.ok) {
-        noteDraft.value = ''
+        if (noteDraft.value.trim() === text) noteDraft.value = ''
         await refresh()
       } else {
         noteError.value = true
       }
     } catch {
-      if (unmounted || epoch !== loadEpoch) return
+      if (unmounted || epoch !== noteEpoch) return
       noteError.value = true
     } finally {
-      if (!unmounted && epoch === loadEpoch) noteBusy.value = false
+      if (!unmounted && epoch === noteEpoch) noteBusy.value = false
     }
   }
 
   // Clear stale views & pending previews whenever game or viewer seat switches (03-Architecture.md §2.1).
   watch(
-    [options.gameKey, () => options.activeUserId?.value, () => options.viewerQuery?.value?.user],
+    [
+      options.gameKey, () => options.activeUserId?.value, () => options.viewerQuery?.value?.user,
+      () => options.viewerQuery?.value?.share, () => options.viewerQuery?.value?.delegate,
+    ],
     () => {
       clearAll()
       void refresh()

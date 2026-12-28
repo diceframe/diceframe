@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { providePlayInvestigation, type PlaySidebarTab } from '@/features/play/usePlayInvestigation'
 import { computed, ref, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Compass, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next'
+import { Compass, MessageSquare, X } from 'lucide-vue-next'
+import PlayRail from './PlayRail.vue'
 import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
 import PlayComposer, { type ActionSubmitResult } from './PlayComposer.vue'
@@ -162,7 +164,7 @@ const emit = defineEmits<{
 
 const sidebarOpen = defineModel<boolean>('sidebarOpen', { required: true })
 const mobileDrawerOpen = defineModel<boolean>('mobileDrawerOpen', { required: true })
-const activeTab = defineModel<'character' | 'party' | 'scene' | 'gm'>('activeTab', { required: true })
+const activeTab = defineModel<PlaySidebarTab>('activeTab', { required: true })
 const unreadTableTalk = defineModel<number>('unreadTableTalk', { required: true })
 const partySplitOpposite = defineModel<boolean>('partySplitOpposite', { required: true })
 const boardOpen = defineModel<boolean>('boardOpen', { required: true })
@@ -179,14 +181,10 @@ const { drawerEl: mobileDrawerEl, dialogAttrs: mobileDrawerDialogAttrs } = usePl
 
 const chronicleRef = ref<{ scrollToRound?: (r: number) => void } | null>(null)
 
-const navTabs = computed(() => {
-  const base = [
-    { id: 'character' as const, label: t('character'), icon: User },
-    { id: 'party' as const, label: t('party'), icon: Users },
-    { id: 'scene' as const, label: t('scene'), icon: Compass },
-  ]
-  return props.isGm ? [...base, { id: 'gm' as const, label: t('gmWorkbenchTab'), icon: Sliders }] : base
-})
+const hasInvestigation = providePlayInvestigation(props, activeTab, computed(() =>
+  ['preparing_finale', 'ended', 'archived'].includes(String(props.game?.state || ''))
+    && props.players.some(p => p.user_id === props.activeUserId),
+))
 
 const diceRevealMode = computed(() => props.logDiceRevealMode
   || String((props.game as unknown as Record<string, unknown>)?.dice_reveal_mode || ''))
@@ -195,23 +193,11 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
 <template>
   <div class="relative z-10 flex-1 min-h-0 flex overflow-hidden" :class="dockSide === 'right' ? 'flex-row-reverse' : 'flex-row'">
     <template v-if="!cinemaMode">
-      <nav data-guide-target="play-rail" class="w-14 shrink-0 border-x border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex flex-col items-center py-2.5 gap-1.5 select-none">
-        <button
-          v-for="tab in navTabs"
-          :key="tab.id"
-          type="button"
-          :title="tab.label"
-          class="relative w-12 py-1.5 px-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer border"
-          :class="sidebarOpen && activeTab === tab.id
-            ? 'bg-[var(--bg-active)] border-[var(--accent-border)] text-[var(--accent-strong)]'
-            : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'"
-          @click="if (sidebarOpen && activeTab === tab.id) { sidebarOpen = false; mobileDrawerOpen = false } else { activeTab = tab.id; sidebarOpen = true; mobileDrawerOpen = true; if (tab.id === 'party') unreadTableTalk = 0 }"
-        >
-          <span v-if="tab.id === 'party' && unreadTableTalk > 0" class="absolute top-1 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
-          <component :is="tab.icon" class="h-[17px] w-[17px]" />
-          <span class="text-[9.5px] leading-none truncate max-w-[44px]">{{ tab.label }}</span>
-        </button>
-      </nav>
+      <PlayRail
+        v-model:active-tab="activeTab" v-model:sidebar-open="sidebarOpen"
+        v-model:mobile-drawer-open="mobileDrawerOpen" v-model:unread-table-talk="unreadTableTalk"
+        :has-investigation="hasInvestigation" :is-gm="isGm" :is-md-up="isMdUp"
+      />
 
       <div v-if="mobileDrawerOpen && game" class="md:hidden fixed inset-0 z-30 bg-[var(--bg-canvas)]/70 backdrop-blur-[2px]" @click="mobileDrawerOpen = false" />
       <aside

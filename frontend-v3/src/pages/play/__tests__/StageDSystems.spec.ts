@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import InteractivePuzzlePanel from '../InteractivePuzzlePanel.vue'
+import { ApiError } from '@/api/apiError'
 import { stageDApi } from '@/api/modules/stageD'
 
 vi.mock('@/api/modules/stageD', () => ({
@@ -47,6 +48,7 @@ describe('InteractivePuzzlePanel (Stage D puzzles & personal epilogue)', () => {
         },
       ],
     })
+    apiMock.attemptPuzzle.mockRejectedValueOnce(new ApiError('unavailable', 409, 'reward_unavailable'))
     apiMock.attemptPuzzle.mockResolvedValueOnce({
       ok: true,
       solved: true,
@@ -95,6 +97,11 @@ describe('InteractivePuzzlePanel (Stage D puzzles & personal epilogue)', () => {
     await flushPromises()
     await wrapper.get('form').trigger('submit')
     await flushPromises()
+    expect(wrapper.find('[data-testid="puzzle-error-safe_dial"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="puzzle-locked-safe_dial"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(apiMock.attemptPuzzle).toHaveBeenCalledTimes(2)
     expect(apiMock.attemptPuzzle).toHaveBeenCalledWith('ferry', 'safe_dial', '17B7', undefined)
     expect(wrapper.find('[data-testid="puzzle-solved-safe_dial"]').exists()).toBe(true)
 

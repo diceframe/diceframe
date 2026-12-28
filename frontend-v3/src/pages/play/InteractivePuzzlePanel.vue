@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, toRef } from 'vue'
+import { computed, inject, toRef } from 'vue'
 import { BookOpenCheck, KeyRound } from 'lucide-vue-next'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import type { PlayerSeat } from '@/api/types'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import { playPuzzlesKey } from '@/features/play/usePlayInvestigation'
 import { useInteractivePuzzles } from '@/features/play/useInteractivePuzzles'
 import { useAppLocale } from '@/lib/i18n'
 
@@ -33,7 +34,7 @@ const {
   epilogueBusy,
   submitAnswer,
   openPersonalEpilogue,
-} = useInteractivePuzzles({
+} = inject(playPuzzlesKey, null) ?? useInteractivePuzzles({
   gameKey: toRef(props, 'gameKey'),
   activeUserId: toRef(props, 'activeUserId'),
   viewerQuery: toRef(props, 'viewerQuery'),

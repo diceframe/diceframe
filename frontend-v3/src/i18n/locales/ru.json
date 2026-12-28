@@ -7069,5 +7069,19 @@
   "personalEpilogueModalTitle": "Личный эпилог и обзор сессии",
   "personalEpilogueStats": "Улик: {evidence} · Решено загадок: {puzzles}",
   "puzzleLockedNotice": "Попытки исчерпаны — загадка заблокирована.",
-  "puzzleErrorNotice": "Не удалось отправить ответ. Повторите попытку."
+  "puzzleErrorNotice": "Не удалось отправить ответ. Повторите попытку.",
+  "coc7TemporaryInsanity": "Временное безумие",
+  "coc7IndefiniteInsanity": "Бессрочное безумие",
+  "coc7PermanentInsanity": "Неизлечимое безумие",
+  "coc7OtherCondition": "Другое психическое состояние",
+  "coc7OmitEvidence": "Улики",
+  "coc7OmitNotes": "Личные заметки",
+  "coc7OmitHypotheses": "Гипотезы",
+  "coc7OmitFlags": "Прогресс сценария",
+  "coc7OmitInventory": "Скрытые сведения о предметах",
+  "coc7OmitRound": "Состояние текущего раунда",
+  "coc7OmitOther": "Другие данные сценария",
+  "partyChannelTelegram": "Телеграмма",
+  "partyChannelMessage": "Сообщение на расстоянии",
+  "playInvestigationTab": "Расследование"
 }

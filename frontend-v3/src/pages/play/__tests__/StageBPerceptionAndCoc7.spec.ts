@@ -136,7 +136,7 @@ describe('Coc7StatusPanel (Stage B sanity & carryover)', () => {
     })
     await flushPromises()
     expect(wrapper.find('[data-testid="coc7-status-panel"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="coc7-madness-state"]').text()).toContain('indefinite_insanity')
+    expect(wrapper.find('[data-testid="coc7-madness-state"]').text()).not.toContain('indefinite_insanity')
     expect(wrapper.text()).toContain('thalassophobia')
 
     await wrapper.get('[data-testid="coc7-carryover-btn"]').trigger('click')

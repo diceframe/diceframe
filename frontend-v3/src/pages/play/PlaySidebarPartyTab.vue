@@ -2,13 +2,9 @@
 import { computed } from 'vue'
 import { SplitSquareHorizontal, Users } from 'lucide-vue-next'
 import PartyMemberMenu from './PartyMemberMenu.vue'
-import InteractivePuzzlePanel from './InteractivePuzzlePanel.vue'
-import InvestigationEvidencePanel from './InvestigationEvidencePanel.vue'
 import PartySplitPanel from './PartySplitPanel.vue'
-import PersonalPerceptionBanner from './PersonalPerceptionBanner.vue'
 import PlayTableTalkSection from './PlayTableTalkSection.vue'
 import TableClocksAndClues from './TableClocksAndClues.vue'
-import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import type { GameDetail, PlayerSeat, PrivateMessage } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -88,10 +84,6 @@ function turnActionState(player: PlayerSeat): 'acted' | 'waiting' | '' {
 }
 
 const gmTitle = computed(() => props.game.gm_title || 'GM')
-const rulesetSidebarStatusPanel = computed(() => {
-  const runtimeId = String((props.game.ruleset_runtime as Record<string, unknown> | undefined)?.id || '')
-  return resolveRulesetUi(runtimeId, String(props.game.rule_id || ''))?.sidebarStatusPanel ?? null
-})
 </script>
 
 <template>
@@ -169,46 +161,6 @@ const rulesetSidebarStatusPanel = computed(() => {
     :viewer-query="viewerQuery"
     :refresh-version="tableTalkVersion"
     :readonly="readonly"
-  />
-
-  <!-- Rule-neutral Personal Perception Overlay (renders nothing when empty) -->
-  <PersonalPerceptionBanner
-    :game-key="gameKey"
-    :active-user-id="activeUserId"
-    :viewer-query="viewerQuery"
-    :refresh-version="tableTalkVersion"
-    :readonly="readonly"
-  />
-
-  <!-- Ruleset-registered Sidebar Status Panel (only when bound runtime registers one) -->
-  <component
-    :is="rulesetSidebarStatusPanel"
-    v-if="rulesetSidebarStatusPanel"
-    :game-key="gameKey"
-    :active-user-id="activeUserId"
-    :viewer-query="viewerQuery"
-    :refresh-version="tableTalkVersion"
-    enabled
-  />
-
-  <!-- Server-authorized Investigation Evidence (renders nothing when empty) -->
-  <InvestigationEvidencePanel
-    :game-key="gameKey"
-    :active-user-id="activeUserId"
-    :viewer-query="viewerQuery"
-    :refresh-version="tableTalkVersion"
-    :readonly="readonly"
-  />
-
-  <!-- Declarative Interactive Puzzles & Personal Epilogue (epilogue also reachable in finale/ended rooms) -->
-  <InteractivePuzzlePanel
-    :game-key="gameKey"
-    :players="players"
-    :active-user-id="activeUserId"
-    :viewer-query="viewerQuery"
-    :refresh-version="tableTalkVersion"
-    :readonly="readonly"
-    :show-epilogue-standalone="['preparing_finale', 'ended', 'archived'].includes(String(game.state || ''))"
   />
 
   <!-- Table Talk & Private Notes (migrated cleanly from retired PlayTableHubModal) -->

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowDown } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
@@ -11,6 +11,7 @@ import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayChronicleRoundEntry from './PlayChronicleRoundEntry.vue'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
+import { playEvidenceKey } from '@/features/play/usePlayInvestigation'
 import { useInvestigationEvidence } from '@/features/play/useInvestigationEvidence'
 import type { JsonRecord } from '@/features/rulesets/api'
 import type { CurrencySystem } from '@/lib/currency'
@@ -125,7 +126,7 @@ const standaloneManualRolls = computed(() => {
   })
 })
 
-const { items: investigationItems } = useInvestigationEvidence({
+const { items: investigationItems } = inject(playEvidenceKey, null) ?? useInvestigationEvidence({
   gameKey: computed(() => props.gameKey || ''),
   activeUserId: computed(() => props.actorId),
   viewerQuery: computed(() => props.viewerQuery),

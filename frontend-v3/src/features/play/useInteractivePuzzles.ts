@@ -42,7 +42,7 @@ export function useInteractivePuzzles(options: {
   gameKey: Ref<string>
   activeUserId?: Ref<string | undefined>
   viewerQuery?: Ref<PlayViewerQuery | undefined>
-  refreshVersion?: Ref<number | undefined>
+  refreshVersion?: Ref<number | string | undefined>
 }) {
   const puzzles = ref<InteractivePuzzleView[]>([])
   const answerDrafts = ref<Record<string, string>>({})
@@ -100,7 +100,7 @@ export function useInteractivePuzzles(options: {
       await refresh()
     } catch (err) {
       if (!unmounted && myCtx === contextEpoch) {
-        const isLocked = err instanceof ApiError && (err.status === 409 || err.code === 'puzzle_locked')
+        const isLocked = err instanceof ApiError && err.code === 'puzzle_locked'
         feedbackById.value = { ...feedbackById.value, [puzzle.puzzle_id]: isLocked ? 'locked' : 'error' }
         await refresh()
       }
@@ -128,7 +128,10 @@ export function useInteractivePuzzles(options: {
   }
 
   watch(
-    [options.gameKey, () => options.activeUserId?.value, () => options.viewerQuery?.value?.user],
+    [
+      options.gameKey, () => options.activeUserId?.value, () => options.viewerQuery?.value?.user,
+      () => options.viewerQuery?.value?.share, () => options.viewerQuery?.value?.delegate,
+    ],
     () => {
       contextEpoch += 1
       fetchSeq += 1

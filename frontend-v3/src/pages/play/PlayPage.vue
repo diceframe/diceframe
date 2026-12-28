@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PlaySidebarTab } from '@/features/play/usePlayInvestigation'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
@@ -107,7 +108,7 @@ const onMdChange = (ev: MediaQueryListEvent) => { isMdUp.value = ev.matches }
 const dockSide = ref<'left' | 'right'>('left')
 const { width: dockWidth, startResize } = useSidebarResize({ side: dockSide, initialWidth: 316, minWidth: 250, maxWidth: 460 })
 const sidebarOpen = ref(true)
-const activeTab = ref<'character' | 'party' | 'scene' | 'gm'>('character')
+const activeTab = ref<PlaySidebarTab>('character')
 const partySplitOpposite = ref(false)
 const cinemaMode = ref(false)
 try { cinemaMode.value = localStorage.getItem(CINEMA_STORAGE_KEY) === '1' } catch { /* ignore */ }
