@@ -149,3 +149,9 @@ View text lives in the pack's `locales/views/<lang>.json` (for example `en`, `zh
 **Projection / render**: `view_action_unauthorized`, `view_i18n_missing`, `view_hidden`, `view_target_missing`, `view_template_invalid`, `view_render_fallback` (client-side fallback to a text card for an unknown component).
 
 Codes are snake_case; a colon suffix carries the specific location (field name, key, view id, and so on).
+
+## 9. Relation to the legacy ruleset declarative panel (transition)
+
+- `frontend-v3/src/features/rulesets/GameplayDeclarativeNode.vue` and `GameplayProjectionPanel.vue` are the legacy 6-control renderer for ruleset `view.ui.surfaces`; `frontend-v3/src/features/views/ViewNode.vue` in this contract is the v1 declarative renderer (11 components, 8 surfaces) and already reads the legacy 6 controls compatibly.
+- Both coexist during the transition but **do not evolve in parallel**: the legacy renderer keeps only its 6 controls and gains no new components or surfaces; every new capability (plugin `views`, mechanics views) goes through `features/views/`. The legacy panel in `RulesetPlayDrawer` and the `action_bar` surface added here do not replace each other until the ruleset runtime projects `view.ui` through the `views` contract.
+- Convergence path: map `GameplayProjectionPanel` / `RulesetPlayDrawer` nodes to `views` templates (all 6 legacy controls are already readable by `ViewNode`), switch those call sites to `ViewNode`, then delete `GameplayDeclarativeNode.vue`. That migration is out of scope for v1 and will be done separately.

@@ -149,3 +149,9 @@
 **投影 / 渲染**：`view_action_unauthorized`、`view_i18n_missing`、`view_hidden`、`view_target_missing`、`view_template_invalid`、`view_render_fallback`（客户端未知组件回退为文本卡）。
 
 码均为 snake_case；带冒号后缀的部分为具体定位信息（字段名、键、视图 id 等）。
+
+## 9. 与旧规则集声明式面板的关系（过渡期）
+
+- `frontend-v3/src/features/rulesets/GameplayDeclarativeNode.vue` 与 `GameplayProjectionPanel.vue` 是规则集既有 `view.ui.surfaces` 的旧 6 控件渲染器；本契约的 `frontend-v3/src/features/views/ViewNode.vue` 是新声明式渲染器（11 组件 + 8 表面），已向下兼容旧 6 控件的读取。
+- 过渡期两者并存但**不再并行演化**：旧渲染器只保留现有 6 控件，不新增组件或表面；所有新能力（插件 `views`、机制视图）一律走 `features/views/`。`RulesetPlayDrawer` 中的旧面板与此处新增的 `action_bar` 表面互不替代，直到规则集运行时把 `view.ui` 投影到 `views` 契约。
+- 收口路径：先把 `GameplayProjectionPanel` / `RulesetPlayDrawer` 的节点映射到 `views` 模板（6 个旧控件已可由 `ViewNode` 读取），再切到 `ViewNode`，最后删除 `GameplayDeclarativeNode.vue`；该迁移不在 v1 范围内，后续单独完成。
