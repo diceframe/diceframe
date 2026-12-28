@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Download, Heart, Star, Trash2 } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -13,9 +13,20 @@ import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 import { formatRuntimeBytes } from './settingsFormat'
 
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const store = useSettingsStore()
 const toast = useToastStore()
+
+const officialDownloadsHref = computed(() => (
+  locale.value.startsWith('zh')
+    ? 'https://diceframe.com/#download'
+    : 'https://diceframe.com/en#download'
+))
+const officialDownloadsLabel = computed(() => (
+  locale.value.startsWith('zh')
+    ? 'diceframe.com/#download'
+    : 'diceframe.com/en#download'
+))
 
 const runtimeLogs = ref<{ retention_days: number; file_count: number; total_bytes: number } | null>(null)
 const busy = ref(false)
@@ -108,9 +119,9 @@ onMounted(() => { void loadRuntimeLogs() })
           <span class="block text-[10.5px] text-[var(--text-muted)]">{{ t('issueFeedback') }}</span>
           <strong class="block text-xs text-[var(--text-primary)] truncate">{{ t('submitIssue') }}</strong>
         </a>
-        <a href="https://diceframe.com/#download" target="_blank" rel="noopener" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
+        <a :href="officialDownloadsHref" target="_blank" rel="noopener" data-testid="about-official-downloads" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
           <span class="block text-[10.5px] text-[var(--text-muted)]">{{ t('androidClientLabel') }}</span>
-          <strong class="block text-xs text-[var(--text-primary)] truncate">diceframe.com/#download</strong>
+          <strong class="block text-xs text-[var(--text-primary)] truncate">{{ officialDownloadsLabel }}</strong>
         </a>
         <a href="https://github.com/diceframe/diceframe/graphs/contributors" target="_blank" rel="noopener" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
           <span class="block text-[10.5px] text-[var(--text-muted)]">{{ t('honorsContributors') }}</span>
