@@ -1,4 +1,4 @@
-"""Declarative hit/crit riders carried by a magic weapon (IT-20).
+"""Declarative hit/crit riders carried by a magic weapon (IT-20, extended IT-23).
 
 An item declares ``weapon_riders`` when its own hits carry extra damage, a
 save-or-condition, or a natural-20 extra effect.  Being a passive property of
@@ -6,6 +6,11 @@ the wielded item, ``worn_effects`` projects the rows into the actor payload;
 this module owns the closed shape and the pure readers shared by the load
 boundary and combat settlement.  Nothing here imports ``combat``: the combat
 package imports us, never the other way round.
+
+IT-23 adds two axes to the same rows: an optional ``attack_kinds`` filter (a
+ranged-only rider such as Dwarven Thrower's extra Force damage), and longer
+save lifetimes -- ``1_hour`` on the world clock plus an optional ``repeat_save``
+that rides the effect vocabulary's ``save_repeat`` upkeep (Sword of Wounding).
 """
 
 from __future__ import annotations
@@ -16,20 +21,39 @@ from typing import Any
 
 from ..character.primitives import ABILITY_IDS
 from ..statblock_schema import CREATURE_TYPES
+from ..timeunits import duration_turns, rounds_to_minutes
 from .errors import ItemActivationError
 from .worn import WORN_DAMAGE_TYPES
 
 #: ``on`` names the event on which the rider fires.
 WEAPON_RIDER_TRIGGERS = frozenset({"hit", "crit"})
 WEAPON_RIDER_KEYS = frozenset({
-    "on", "dice", "damage_type", "vs_creature_types",
+    "on", "dice", "damage_type", "attack_kinds", "vs_creature_types",
     "except_creature_types", "save", "gain_temp_hp",
 })
-WEAPON_RIDER_SAVE_KEYS = frozenset({"ability", "dc", "condition", "duration"})
+#: The attack forms a rider can be limited to: the three values
+#: ``combat.primitives.rider_attack_kind`` returns for a weapon.  ``weapon`` is
+#: the family name (melee and ranged); unarmed strikes and pact weapons are not
+#: weapon-item facts and are not accepted here.
+WEAPON_RIDER_ATTACK_KINDS = frozenset({
+    "weapon", "melee_weapon", "ranged_weapon",
+})
+WEAPON_RIDER_SAVE_KEYS = frozenset({
+    "ability", "dc", "condition", "duration", "repeat_save",
+})
 #: The lifetimes a save rider may carry.  ``until_stand`` is Prone's own end
-#: condition; anything else defaults to the combat lifetime of the condition
-#: registry rather than guessing a duration from the condition name.
-WEAPON_RIDER_SAVE_DURATIONS = frozenset({"combat", "until_stand"})
+#: condition; ``1_hour`` is the printed hour that runs on the world clock
+#: (``expires_at_minute``), not a turn counter.  Anything else defaults to the
+#: combat lifetime of the condition registry rather than guessing a duration
+#: from the condition name.
+WEAPON_RIDER_SAVE_DURATIONS = frozenset({"1_hour", "combat", "until_stand"})
+#: When the target repeats the same save.  Mirrors the effect vocabulary's
+#: ``save_repeat_at`` ticks: the holder is the target whose turn edge it is.
+WEAPON_RIDER_REPEAT_SAVE_AT = frozenset({"holder_turn_end", "holder_turn_start"})
+#: Engine-read condition codes with no catalog entry that a rider may name.
+#: A subset of ``combat.spell_condition_refs.LEGACY_CODE_ONLY_CONDITIONS``:
+#: ``cannot_regain_hp`` is the literal every healing path checks.
+RIDER_LITERAL_CONDITIONS = frozenset({"cannot_regain_hp"})
 #: ``weapon`` means "the damage type of the attack that landed this hit".
 WEAPON_RIDER_DAMAGE_TYPES = frozenset(WORN_DAMAGE_TYPES | {"weapon"})
 # Mirrors combat.catalog.DICE_RE / FLAT_DAMAGE_RE; pinned by an IT-20 test.
@@ -66,6 +90,21 @@ def _validate_creature_types(row: Mapping[str, Any], label: str) -> None:
             seen.add(kind)
 
 
+def _validate_attack_kinds(row: Mapping[str, Any], label: str) -> None:
+    declared = row.get("attack_kinds")
+    if declared is None:
+        return
+    if not isinstance(declared, list) or not declared:
+        raise ItemActivationError(f"{label}.attack_kinds must be a non-empty array")
+    seen: set[str] = set()
+    for kind in declared:
+        if not isinstance(kind, str) or kind not in WEAPON_RIDER_ATTACK_KINDS:
+            raise ItemActivationError(f"unknown weapon_rider attack kind: {kind!r}")
+        if kind in seen:
+            raise ItemActivationError(f"duplicate attack kind: {kind!r}")
+        seen.add(kind)
+
+
 def _validate_rider_save(
     save: Any, *, label: str, known_conditions: frozenset[str] | None,
 ) -> None:
@@ -94,6 +133,15 @@ def _validate_rider_save(
     duration = save.get("duration")
     if duration is not None and duration not in WEAPON_RIDER_SAVE_DURATIONS:
         raise ItemActivationError(f"{label}.save.duration is invalid")
+    repeat = save.get("repeat_save")
+    if repeat is not None:
+        if not isinstance(repeat, str) or repeat not in WEAPON_RIDER_REPEAT_SAVE_AT:
+            raise ItemActivationError(f"{label}.save.repeat_save is invalid")
+        if duration is None:
+            # A repeat is the early exit of a printed lifetime, not a lifetime
+            # of its own: without an explicit duration there is no far end to
+            # repeat toward, so refuse instead of guessing "combat".
+            raise ItemActivationError(f"{label}.save.repeat_save requires duration")
 
 
 def validate_weapon_riders_declaration(
@@ -112,7 +160,10 @@ def validate_weapon_riders_declaration(
     rows = item["weapon_riders"]
     if not isinstance(rows, list) or not rows:
         raise ItemActivationError("weapon_riders must be a non-empty array")
-    known_conditions = frozenset(condition_ids) if condition_ids is not None else None
+    known_conditions = (
+        frozenset(condition_ids) | RIDER_LITERAL_CONDITIONS
+        if condition_ids is not None else None
+    )
     for index, row in enumerate(rows):
         label = f"weapon_riders[{index}]"
         if not isinstance(row, Mapping):
@@ -139,6 +190,7 @@ def validate_weapon_riders_declaration(
             raise ItemActivationError(
                 f"unknown weapon_rider damage type: {damage_type!r}"
             )
+        _validate_attack_kinds(row, label)
         _validate_creature_types(row, label)
         save = row.get("save")
         if save is not None:
@@ -215,4 +267,24 @@ def rider_save_effect_item(save: Mapping[str, Any]) -> dict[str, Any]:
     duration = save.get("duration")
     if isinstance(duration, str) and duration:
         effect["lifetime"] = {"duration": duration}
+    repeat = save.get("repeat_save")
+    if isinstance(repeat, str) and repeat:
+        # The repeated save is the effect vocabulary's existing upkeep slot;
+        # the DC travels on ``EffectSource.save_dc`` from the emission site,
+        # so the renderer writes the self-contained ``save_repeat`` snapshot.
+        effect["upkeep"] = {
+            "repeat_save": str(save["ability"]),
+            "repeat_save_at": repeat,
+        }
     return effect
+
+
+def rider_save_world_minutes(save: Mapping[str, Any]) -> int:
+    """World-clock minutes a save rider's printed duration covers, else ``0``.
+
+    ``1_hour`` is the only length a rider save can carry that runs on the world
+    clock; ``combat`` and ``until_stand`` are not lengths and stamp no deadline.
+    """
+
+    turns = duration_turns(str(save.get("duration") or ""))
+    return rounds_to_minutes(turns) if turns else 0
