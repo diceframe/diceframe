@@ -1,0 +1,479 @@
+"""End-to-end tests for cross-device game handoff sync (LAN peer & encrypted WebDAV)."""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+from pathlib import Path
+from typing import Any
+import zipfile
+
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+import pytest
+
+from src.memory.delta import MemoryStore
+from src.webui.routes.handoff import HANDOFF_SERVICE_KEY, register_handoff
+from src.webui.services.handoff_sync import (
+    HandoffDependencies,
+    HandoffError,
+    HandoffSyncService,
+    decrypt_handoff_payload,
+    encrypt_handoff_payload,
+)
+
+
+class _FakeInstance:
+    def __init__(
+        self,
+        game_key: str,
+        world_name: str,
+        round_number: int = 1,
+        gm_uid: str = "gm_1",
+        run_id: str = "run_1",
+        notes: str = "",
+    ) -> None:
+        self.game_key = game_key
+        self.world_name = world_name
+        self.rule_name = "Freeform"
+        self.round_number = round_number
+        self.gm_uid = gm_uid
+        self.run_id = run_id
+        self.notes = notes
+
+
+class _FakeHost:
+    """In-memory DiceFrame host with real SQLite MemoryStore and portable save zip semantics."""
+
+    def __init__(self, tmp_path: Path, server_id: str, owner_uid: str) -> None:
+        self.data_dir = tmp_path / server_id
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.server_id = server_id
+        self.owner_uid = owner_uid
+        self.games: dict[str, _FakeInstance] = {}
+        self.chatlogs: dict[str, str] = {}
+        self.memory = MemoryStore(self.data_dir / "memory.db")
+        self.memory.open()
+        self._seq = 0
+        self.pairing_codes: dict[str, str] = {}
+        self.valid_tokens: set[str] = {"master-secret"}
+
+        self.service = HandoffSyncService(
+            HandoffDependencies(
+                data_dir=self.data_dir,
+                server_instance_id=lambda: self.server_id,
+                list_games=self.list_games,
+                get_game_instance=self.get_game_instance,
+                save_game_instance=self.save_game_instance,
+                export_game_package=self.export_game_package,
+                import_game_package=self.import_game_package,
+                delete_game=self.delete_game,
+                export_game_memories=self.export_game_memories,
+                replace_game_memories=self.replace_game_memories,
+            )
+        )
+
+    def close(self) -> None:
+        self.memory.close()
+
+    def create_game(self, world_name: str, round_number: int = 1, notes: str = "") -> str:
+        self._seq += 1
+        key = f"web|g_{self.server_id}_{self._seq}|web_bot"
+        self.games[key] = _FakeInstance(
+            game_key=key,
+            world_name=world_name,
+            round_number=round_number,
+            gm_uid=self.owner_uid,
+            run_id=f"run_{self.server_id}_{self._seq}",
+            notes=notes,
+        )
+        self.chatlogs[key] = f'{{"round": {round_number}, "text": "{notes}"}}\n'
+        return key
+
+    def list_games(self) -> dict[str, Any]:
+        return {
+            "games": [
+                {
+                    "game_key": inst.game_key,
+                    "world_name": inst.world_name,
+                    "rule_name": inst.rule_name,
+                    "round_number": inst.round_number,
+                }
+                for inst in self.games.values()
+            ]
+        }
+
+    def get_game_instance(self, game_key: str) -> _FakeInstance | None:
+        return self.games.get(game_key)
+
+    async def save_game_instance(self, instance: _FakeInstance) -> None:
+        self.games[instance.game_key] = instance
+
+    def export_game_package(self, game_key: str) -> dict[str, Any]:
+        inst = self.games.get(game_key)
+        if inst is None:
+            return {"ok": False, "error": "not found", "status": 404}
+        state = {
+            "game_key": inst.game_key,
+            "run_id": inst.run_id,
+            "gm_uid": inst.gm_uid,
+            "memory_namespace": inst.game_key,
+            "world_name": inst.world_name,
+            "rule_name": inst.rule_name,
+            "round_number": inst.round_number,
+            "notes": inst.notes,
+        }
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("state.json", json.dumps(state, ensure_ascii=False))
+            zf.writestr("chatlog.jsonl", self.chatlogs.get(game_key, "").encode("utf-8"))
+        return {"ok": True, "payload": buf.getvalue()}
+
+    async def import_game_package(self, payload: bytes) -> dict[str, Any]:
+        with zipfile.ZipFile(io.BytesIO(payload), "r") as zf:
+            state = json.loads(zf.read("state.json").decode("utf-8"))
+            chatlog = zf.read("chatlog.jsonl").decode("utf-8") if "chatlog.jsonl" in zf.namelist() else ""
+        self._seq += 1
+        # Simulate real import_save_zip rebinding game_key & run_id to new host-local values
+        new_key = f"web|import_{self.server_id}_{self._seq}|web_bot"
+        self.games[new_key] = _FakeInstance(
+            game_key=new_key,
+            world_name=state["world_name"],
+            round_number=int(state["round_number"]),
+            gm_uid=str(state.get("gm_uid") or ""),
+            run_id=f"run_import_{self._seq}",
+            notes=str(state.get("notes") or ""),
+        )
+        self.chatlogs[new_key] = chatlog
+        return {"ok": True, "game_key": new_key}
+
+    def delete_game(self, game_key: str) -> dict[str, Any]:
+        self.games.pop(game_key, None)
+        self.chatlogs.pop(game_key, None)
+        return {"ok": True}
+
+    def export_game_memories(self, game_key: str) -> list[dict[str, Any]]:
+        return self.memory.export_game_entries(game_key)
+
+    async def replace_game_memories(self, game_key: str, entries: list[dict[str, Any]]) -> int:
+        return await self.memory.replace_game_entries(game_key, entries)
+
+    def make_http_app(self) -> web.Application:
+        @web.middleware
+        async def auth_mw(request: web.Request, handler):
+            auth = request.headers.get("Authorization", "")
+            bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            if bearer in self.valid_tokens:
+                request["owner_authenticated"] = True
+                request["user_id"] = self.owner_uid
+            else:
+                request["owner_authenticated"] = False
+                request["user_id"] = ""
+            return await handler(request)
+
+        app = web.Application(middlewares=[auth_mw])
+        app[HANDOFF_SERVICE_KEY] = self.service
+
+        async def api_config(request: web.Request) -> web.Response:
+            return web.json_response({"ok": True, "server_instance_id": self.server_id})
+
+        async def api_pairing_claim(request: web.Request) -> web.Response:
+            body = await request.json()
+            code = str(body.get("code") or "")
+            token = self.pairing_codes.pop(code, None)
+            if not token:
+                return web.json_response({"ok": False, "error_code": "INVALID_CODE"}, status=400)
+            self.valid_tokens.add(token)
+            return web.json_response({"ok": True, "token": token})
+
+        app.router.add_get("/api/config", api_config)
+        app.router.add_post("/api/pairing/claim", api_pairing_claim)
+        register_handoff(app, data_dir=self.data_dir)
+        return app
+
+
+def _make_webdav_app(expected_user: str = "alice", expected_pass: str = "webdav-secret") -> web.Application:
+    storage: dict[str, bytes] = {}
+    dirs: set[str] = {""}
+
+    def _authorized(request: web.Request) -> bool:
+        hdr = request.headers.get("Authorization", "")
+        if not hdr.startswith("Basic "):
+            return False
+        decoded = base64.b64decode(hdr[6:]).decode("utf-8")
+        return decoded == f"{expected_user}:{expected_pass}"
+
+    async def handle_any(request: web.Request) -> web.Response:
+        if not _authorized(request):
+            return web.Response(status=401)
+        rel = request.match_info.get("path", "").strip("/")
+        if request.method == "MKCOL":
+            dirs.add(rel)
+            return web.Response(status=201)
+        if request.method == "PUT":
+            storage[rel] = await request.read()
+            return web.Response(status=201)
+        if request.method == "GET":
+            if rel not in storage:
+                return web.Response(status=404)
+            return web.Response(body=storage[rel], content_type="application/octet-stream")
+        if request.method == "DELETE":
+            storage.pop(rel, None)
+            return web.Response(status=204)
+        return web.Response(status=405)
+
+    app = web.Application()
+    app.router.add_route("*", "/dav/{path:.*}", handle_any)
+    app["storage"] = storage
+    return app
+
+
+def test_encrypt_decrypt_roundtrip_and_wrong_passphrase() -> None:
+    raw = b"PK\x03\x04fake-handoff-payload"
+    enc = encrypt_handoff_payload(raw, "top-secret-pass")
+    assert enc.startswith(b"DFHE1")
+    assert decrypt_handoff_payload(enc, "top-secret-pass") == raw
+
+    with pytest.raises(HandoffError) as exc_info:
+        decrypt_handoff_payload(enc, "wrong-pass")
+    assert exc_info.value.code == "HANDOFF_DECRYPT_FAILED"
+
+
+@pytest.mark.asyncio
+async def test_two_device_http_handoff_lifecycle_and_conflict_guard(tmp_path: Path) -> None:
+    pc = _FakeHost(tmp_path, "srv-pc", owner_uid="pc_owner")
+    phone = _FakeHost(tmp_path, "srv-phone", owner_uid="phone_owner")
+    try:
+        # 1. PC creates a campaign with long-term memories
+        pc_key = pc.create_game("Arkham Nights", round_number=10, notes="investigated library")
+        await pc.memory.apply_delta(
+            pc_key,
+            {"add": [{"entity": "Professor Armitage", "relation": "ally", "value": "trusted scholar", "visibility": "public"}]},
+            round_number=10,
+        )
+        pc.pairing_codes["PAIR-1234"] = "paired-device-token-xyz"
+
+        async with TestServer(pc.make_http_app()) as pc_server:
+            pc_url = str(pc_server.make_url("/")).rstrip("/")
+
+            # 2. Phone pairs with PC via /api/pairing/claim
+            paired = await phone.service.pair_with_peer(url=pc_url, code="PAIR-1234", label="Home PC")
+            assert paired["ok"] is True
+            assert paired["peer"]["supports_handoff"] is True
+            peer_id = paired["peer"]["id"]
+
+            # 3. Phone compares catalog -> sees PC-only game
+            cmp1 = await phone.service.compare_with_peer(peer_id)
+            assert cmp1["mode"] == "handoff"
+            assert len(cmp1["items"]) == 1
+            assert cmp1["items"][0]["status"] == "remote_only"
+            sync_id = cmp1["items"][0]["sync_id"]
+
+            # 4. Phone pulls game from PC -> gets state, memories, and local owner GM uid
+            pulled = await phone.service.pull_from_peer(peer_id, sync_id, owner_uid=phone.owner_uid)
+            assert pulled["action"] == "created"
+            assert pulled["memory_count"] == 1
+            phone_key = pulled["game_key"]
+            assert phone.games[phone_key].gm_uid == "phone_owner"
+            phone_mems = phone.export_game_memories(phone_key)
+            assert len(phone_mems) == 1 and phone_mems[0]["entity"] == "Professor Armitage"
+
+            # Immediately comparing again must be up_to_date despite different local game_key/run_id!
+            cmp2 = await phone.service.compare_with_peer(peer_id)
+            assert cmp2["items"][0]["status"] == "up_to_date"
+
+            # 5. Phone advances offline (round 10 -> 14 + new memory) and pushes back to PC
+            phone.games[phone_key].round_number = 14
+            phone.games[phone_key].notes = "escaped the cellar"
+            await phone.memory.apply_delta(
+                phone_key,
+                {"add": [{"entity": "Silver Key", "relation": "held_by", "value": "investigator", "visibility": "gm"}]},
+                round_number=14,
+            )
+
+            cmp3 = await phone.service.compare_with_peer(peer_id)
+            assert cmp3["items"][0]["status"] == "local_newer"
+
+            pushed = await phone.service.push_to_peer(peer_id, sync_id)
+            assert pushed["ok"] is True
+            assert pushed["remote"]["action"] == "overwritten"
+            assert pushed["remote"]["backup_file"].endswith(".zip")
+            assert (pc.data_dir / "handoff_backups" / pushed["remote"]["backup_file"]).is_file()
+
+            # PC now has exactly 1 game (no duplicate!) at round 14 with 2 memories and PC owner gm_uid
+            assert len(pc.games) == 1
+            new_pc_key = pushed["remote"]["game_key"]
+            assert pc.games[new_pc_key].round_number == 14
+            assert pc.games[new_pc_key].gm_uid == "pc_owner"
+            assert len(pc.export_game_memories(new_pc_key)) == 2
+
+            # 6. Simulate divergence on BOTH sides -> fast_forward must fail closed with 409 HANDOFF_CONFLICT
+            pc.games[new_pc_key].round_number = 15
+            pc.games[new_pc_key].notes = "pc branch"
+            phone.games[phone_key].round_number = 16
+            phone.games[phone_key].notes = "phone branch"
+
+            cmp4 = await phone.service.compare_with_peer(peer_id)
+            assert cmp4["items"][0]["status"] == "conflict"
+
+            with pytest.raises(HandoffError) as conflict_err:
+                await phone.service.push_to_peer(peer_id, sync_id, strategy="fast_forward")
+            assert conflict_err.value.code == "HANDOFF_CONFLICT"
+            assert conflict_err.value.status == 409
+
+            # Explicit copy strategy preserves both branches without clobbering PC
+            copied = await phone.service.push_to_peer(peer_id, sync_id, strategy="copy")
+            assert copied["remote"]["action"] == "copied"
+            assert len(pc.games) == 2
+    finally:
+        pc.close()
+        phone.close()
+
+
+@pytest.mark.asyncio
+async def test_webdav_encrypted_snapshot_relay(tmp_path: Path) -> None:
+    pc = _FakeHost(tmp_path, "srv-pc-dav", owner_uid="pc_owner")
+    phone = _FakeHost(tmp_path, "srv-phone-dav", owner_uid="phone_owner")
+    dav_app = _make_webdav_app()
+    try:
+        pc_key = pc.create_game("Sword Coast", round_number=5, notes="arrived at Phandalin")
+        await pc.memory.apply_delta(
+            pc_key,
+            {"add": [{"entity": "Gundren", "relation": "status", "value": "missing"}]},
+            round_number=5,
+        )
+
+        async with TestServer(dav_app) as dav_server:
+            dav_url = str(dav_server.make_url("/dav")).rstrip("/")
+            pc.service.save_webdav_config(
+                {
+                    "enabled": True,
+                    "url": dav_url,
+                    "username": "alice",
+                    "password": "webdav-secret",
+                    "remote_dir": "df-sync",
+                    "encrypted": True,
+                    "passphrase": "my-e2e-password",
+                }
+            )
+            push_res = await pc.service.push_to_webdav(pc_key)
+            assert push_res["ok"] is True
+            assert push_res["encrypted"] is True
+            sync_id = push_res["sync_id"]
+
+            # Verify stored blob on WebDAV is encrypted (not a raw zip)
+            stored_blob = dav_app["storage"][f"df-sync/saves/{sync_id}.dfhandoff.enc"]
+            assert stored_blob.startswith(b"DFHE1")
+
+            # Phone with wrong passphrase must fail closed
+            phone.service.save_webdav_config(
+                {
+                    "enabled": True,
+                    "url": dav_url,
+                    "username": "alice",
+                    "password": "webdav-secret",
+                    "remote_dir": "df-sync",
+                    "encrypted": True,
+                    "passphrase": "wrong-password",
+                }
+            )
+            with pytest.raises(HandoffError) as bad_pw:
+                await phone.service.pull_from_webdav(sync_id, owner_uid=phone.owner_uid)
+            assert bad_pw.value.code == "HANDOFF_DECRYPT_FAILED"
+
+            # Phone with correct passphrase pulls cleanly (even while PC is offline!)
+            phone.service.save_webdav_config(
+                {
+                    "enabled": True,
+                    "url": dav_url,
+                    "username": "alice",
+                    "password": "webdav-secret",
+                    "remote_dir": "df-sync",
+                    "encrypted": True,
+                    "passphrase": "my-e2e-password",
+                }
+            )
+            cmp = await phone.service.compare_with_webdav()
+            assert len(cmp["items"]) == 1 and cmp["items"][0]["status"] == "remote_only"
+
+            pulled = await phone.service.pull_from_webdav(sync_id, owner_uid=phone.owner_uid)
+            assert pulled["action"] == "created"
+            assert pulled["memory_count"] == 1
+            phone_key = pulled["game_key"]
+            assert phone.games[phone_key].round_number == 5
+            assert phone.games[phone_key].gm_uid == "phone_owner"
+
+            # Phone plays further & pushes encrypted snapshot back to WebDAV
+            phone.games[phone_key].round_number = 8
+            await phone.service.push_to_webdav(sync_id)
+
+            # PC comes back online and pulls round 8
+            pc_cmp = await pc.service.compare_with_webdav()
+            assert pc_cmp["items"][0]["status"] == "remote_newer"
+            pc_pulled = await pc.service.pull_from_webdav(sync_id, owner_uid=pc.owner_uid)
+            assert pc_pulled["action"] == "overwritten"
+            assert pc.games[pc_pulled["game_key"]].round_number == 8
+
+            # Both sides diverge offline -> WebDAV compare & push must detect conflict
+            pc.games[pc_pulled["game_key"]].round_number = 9
+            pc.games[pc_pulled["game_key"]].notes = "pc diverged"
+            phone.games[phone_key].round_number = 10
+            phone.games[phone_key].notes = "phone diverged"
+            await phone.service.push_to_webdav(sync_id)
+
+            pc_cmp_conflict = await pc.service.compare_with_webdav()
+            assert pc_cmp_conflict["items"][0]["status"] == "conflict"
+            with pytest.raises(HandoffError) as dav_conflict:
+                await pc.service.push_to_webdav(sync_id, strategy="fast_forward")
+            assert dav_conflict.value.code == "HANDOFF_CONFLICT"
+            assert dav_conflict.value.status == 409
+    finally:
+        pc.close()
+        phone.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_peer_fallback_compat(tmp_path: Path) -> None:
+    """Verify phone can still list and pull saves from an older PC without /api/sync/handoff/*."""
+    legacy_pc = _FakeHost(tmp_path, "srv-legacy-pc", owner_uid="legacy_owner")
+    phone = _FakeHost(tmp_path, "srv-phone-legacy", owner_uid="phone_owner")
+    try:
+        pc_key = legacy_pc.create_game("Legacy Dungeon", round_number=3, notes="torch lit")
+
+        app = web.Application()
+
+        async def api_config(request: web.Request) -> web.Response:
+            return web.json_response({"ok": True, "server_instance_id": legacy_pc.server_id})
+
+        async def api_games(request: web.Request) -> web.Response:
+            return web.json_response(legacy_pc.list_games())
+
+        async def api_export(request: web.Request) -> web.Response:
+            gk = request.match_info["game_key"]
+            res = legacy_pc.export_game_package(gk)
+            return web.Response(body=res["payload"], content_type="application/zip")
+
+        app.router.add_get("/api/config", api_config)
+        app.router.add_get("/api/games", api_games)
+        app.router.add_get("/api/games/{game_key}/export", api_export)
+
+        async with TestServer(app) as legacy_server:
+            url = str(legacy_server.make_url("/")).rstrip("/")
+            paired = await phone.service.pair_with_peer(url=url, access_password="master-secret", label="Old PC")
+            assert paired["ok"] is True
+            assert paired["peer"]["supports_handoff"] is False
+            peer_id = paired["peer"]["id"]
+
+            cmp = await phone.service.compare_with_peer(peer_id)
+            assert cmp["mode"] == "legacy_compat"
+            assert len(cmp["items"]) == 1
+            assert cmp["items"][0]["status"] == "remote_only"
+
+            pulled = await phone.service.pull_from_peer(peer_id, pc_key, owner_uid=phone.owner_uid)
+            assert pulled["ok"] is True
+            assert pulled["action"] == "created_legacy"
+            assert phone.games[pulled["game_key"]].world_name == "Legacy Dungeon"
+    finally:
+        legacy_pc.close()
+        phone.close()

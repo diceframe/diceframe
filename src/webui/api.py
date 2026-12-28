@@ -3581,6 +3581,12 @@ class WebAPI(RestApiMixin):
     async def delete_memory(self, game_key: str, entry_id: int) -> dict[str, Any]:
         return await self._memory_service.delete(game_key, entry_id)
 
+    def export_game_memories(self, game_key: str) -> list[dict[str, Any]]:
+        return self._memory_service.export_entries(game_key)
+
+    async def replace_game_memories(self, game_key: str, entries: list[dict[str, Any]]) -> int:
+        return await self._memory_service.replace_entries(game_key, entries)
+
     async def import_tavern_card(self, file_path: str = "", file_data: str = "",
                                  file_name: str = "card.png", game_key: str = "") -> dict[str, Any]:
         return await self._tavern_import.import_card(

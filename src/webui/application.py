@@ -39,6 +39,7 @@ from src.webui.routes.avatars import register_avatars
 from src.webui.routes.bot import register_bot
 from src.webui.routes.character_cards import register_character_cards
 from src.webui.routes.content import register_content
+from src.webui.routes.handoff import register_handoff
 from src.webui.routes.content_review import register as register_content_review
 from src.webui.routes.creator import register_creator
 from src.webui.routes.foundry import register_foundry
@@ -224,6 +225,7 @@ def register_routes(
     register_importer(application, data_dir=dependencies.data_dir)
     register_character_cards(application)
     register_content(application)
+    register_handoff(application, data_dir=dependencies.data_dir)
     register_creator(application)
     register_mcp(application)
     register_content_review(application)
