@@ -153,6 +153,17 @@ EXPECTED_RIDERS: dict[str, list[dict[str, Any]]] = {
             "charge_cost": {"min": 1, "max": 3},
         },
     ],
+    "dagger_of_venom": [
+        {
+            "on": "hit", "dice": "2d10", "damage_type": "poison",
+            "requires_state": "coated",
+            "save": {
+                "ability": "con", "dc": 15,
+                "condition": "poisoned", "duration": "1_minute",
+                "damage_on_success": "none",
+            },
+        },
+    ],
 }
 
 
@@ -260,7 +271,7 @@ def test_new_items_and_counts_after_it20(runtime, bundle) -> None:
     assert len(items) == 361
     assert len(magic) == 246
     assert len(scoped) == 246
-    assert tiers == {"deterministic": 154, "guided": 103, "reference": 104}
+    assert tiers == {"deterministic": 155, "guided": 102, "reference": 104}
 
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")
@@ -697,10 +708,11 @@ def test_weapon_rider_save_respects_condition_immunity(
         },
     }]}
 
-    events = engine._weapon_rider_save_events(
+    events, damage = engine._weapon_rider_save_events(
         instance, combat, "enemy:goblin-1", target, damage_event,
         SequenceRng([1]), events=[],
     )
+    assert damage == 0
 
     check = next(
         event for event in events

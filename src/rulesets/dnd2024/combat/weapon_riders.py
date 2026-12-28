@@ -20,12 +20,14 @@ from ..items.weapon_riders import (
     rider_matches_target,
     rider_save_effect_item,
     rider_save_world_minutes,
+    weapon_state_active,
 )
 from .effect_items import (
     ORDER_WEAPON_RIDER,
     EffectSource,
     declared_condition_codes,
     render_effect,
+    stamp_turn_duration_events,
 )
 from .primitives import attack_kind_matches, rider_attack_kind
 
@@ -38,7 +40,7 @@ class CombatWeaponRiderMixin:
     if TYPE_CHECKING:
         def _rider_damage_event(
             self, row: dict[str, Any], target: dict[str, Any],
-            critical: bool, rng: Any,
+            critical: bool, rng: Any, *, half: bool = False,
         ) -> tuple[dict[str, Any] | None, int]: ...
         def _saving_throw_check(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -91,6 +93,13 @@ class CombatWeaponRiderMixin:
                 # 耗充能行由命中触发窗口按玩家选择结算，被动通道绝不自动触发它；
                 # 否则每一次命中都会白送附伤而不扣充能。
                 continue
+            required_state = row.get("requires_state")
+            if required_state is not None and not weapon_state_active(
+                actor.get("conditions"), weapon, str(required_state),
+            ):
+                # 状态门控（IT-25）：只有本武器实例的该状态亮着才生效，如涂毒；
+                # 未涂毒或另一把实例上的状态都不触发。
+                continue
             if not rider_matches_target(row, target_kind):
                 continue
             declared_kinds = row.get("attack_kinds")
@@ -107,15 +116,22 @@ class CombatWeaponRiderMixin:
                 continue
             resolved_type = rider_damage_type(row, damage_type)
             if trigger == "hit":
-                hit_rows.append({
-                    "feature_id": "weapon_rider",
-                    "owner": item_ref,
-                    "dice": dice,
-                    "damage_type": resolved_type,
-                    "once_per_turn": False,
-                    "source_actor_id": actor_id,
-                })
                 save = row.get("save")
+                # 带 damage_on_success 的行把伤害本身也交给这次豁免：成功时
+                # 无伤/半伤，因此不再走无条件附伤的 hit_rows 通道。
+                gated = (
+                    isinstance(save, Mapping)
+                    and save.get("damage_on_success") is not None
+                )
+                if not gated:
+                    hit_rows.append({
+                        "feature_id": "weapon_rider",
+                        "owner": item_ref,
+                        "dice": dice,
+                        "damage_type": resolved_type,
+                        "once_per_turn": False,
+                        "source_actor_id": actor_id,
+                    })
                 if isinstance(save, Mapping):
                     carried: dict[str, Any] = {
                         "ability": str(save.get("ability") or ""),
@@ -125,7 +141,14 @@ class CombatWeaponRiderMixin:
                     }
                     if save.get("repeat_save"):
                         carried["repeat_save"] = str(save["repeat_save"])
-                    save_rows.append({"owner": item_ref, "save": carried})
+                    save_row: dict[str, Any] = {"owner": item_ref, "save": carried}
+                    if gated:
+                        save_row["damage"] = {
+                            "dice": dice,
+                            "damage_type": resolved_type,
+                            "on_success": str(save["damage_on_success"]),
+                        }
+                    save_rows.append(save_row)
             elif trigger == "crit":
                 # 原文是 "roll a 20 on the d20"：只看掷出的自然 20，不跟
                 # crit_threshold / 麻痹自动重击走。
@@ -180,15 +203,25 @@ class CombatWeaponRiderMixin:
     def _weapon_rider_save_events(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], damage_event: dict[str, Any], rng: Any,
-        *, events: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        """Saves attached to item hit riders, rendered as condition events."""
+        *, events: list[dict[str, Any]], multiplier: float = 1.0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Saves attached to item hit riders, rendered as condition events.
+
+        Returns ``(events, damage)``: a row carrying ``damage`` (declared via
+        ``save.damage_on_success``) gates its own damage instance on the same
+        save -- failure rolls the full dice, success rolls nothing
+        (``"none"``) or a fresh halved pool (``"half"``) and never applies the
+        condition.  Condition-immunity blockers stop only the condition, never
+        the damage that already landed.
+        """
 
         rows = damage_event.get("weapon_rider_saves")
         if not isinstance(rows, list) or not rows:
-            return []
+            return [], 0
         applied: list[dict[str, Any]] = []
+        total_damage = 0
         target_id = str(target["actor_id"])
+        critical = bool(damage_event.get("critical"))
         for row in rows:
             if not isinstance(row, Mapping):
                 continue
@@ -199,8 +232,8 @@ class CombatWeaponRiderMixin:
             minutes = rider_save_world_minutes(save)
             extra: tuple[tuple[str, Any], ...] = ()
             if minutes > 0:
-                # 1 小时是印出来的世界时钟期限：战斗回合不推进世界钟，到期由
-                # 世界时钟清扫（与法术的 1 小时 buff 同一个 `expires_at_minute`）。
+                # 1 小时/1 分钟是印出来的世界时钟期限：战斗回合不推进世界钟，
+                # 到期由世界时钟清扫（与法术同名 buff 同一个 `expires_at_minute`）。
                 extra = ((
                     "expires_at_minute",
                     self._logical_minutes(instance) + minutes,
@@ -212,7 +245,38 @@ class CombatWeaponRiderMixin:
                 purpose=declared_condition_codes([effect]),
             )
             applied.append(check)
-            if check.get("success"):
+            damage_row = row.get("damage")
+            if isinstance(damage_row, Mapping) and damage_row.get("dice"):
+                success = bool(check.get("success"))
+                on_success = str(damage_row.get("on_success") or "")
+                if success and on_success == "none":
+                    # 成功且“无伤”：不掷伤害骰、不发伤害事件，条件也不落。
+                    continue
+                # "half" 成功时另掷一份骰池再折半，绝不复用失败分支的骰值。
+                damage_events, dealt = self._rider_damage_event(
+                    {
+                        "feature_id": "weapon_rider",
+                        "owner": str(row.get("owner") or ""),
+                        "dice": str(damage_row["dice"]),
+                        "damage_type": str(damage_row.get("damage_type") or ""),
+                        "source_actor_id": attacker_id,
+                    },
+                    target, critical, rng,
+                    half=success and on_success == "half",
+                )
+                if damage_events is not None:
+                    if multiplier != 1.0:
+                        scaled = int(
+                            int(damage_events.get("amount", 0) or 0) * multiplier
+                        )
+                        damage_events["amount"] = scaled
+                        damage_events["delta"] = -scaled
+                        dealt = scaled
+                    applied.append(damage_events)
+                    total_damage += dealt
+                if success:
+                    continue
+            elif check.get("success"):
                 continue
             code = str(save.get("condition") or "")
             blocker = self._condition_immunity_blocker(
@@ -227,7 +291,7 @@ class CombatWeaponRiderMixin:
                     "blocked_by_aura" if scope == "aura" else "blocked_by_feature"
                 ] = {key: value for key, value in blocker.items() if key != "scope"}
                 continue
-            applied.extend(render_effect(
+            rendered = render_effect(
                 effect,
                 source=EffectSource(
                     source_rider="weapon_rider",
@@ -243,5 +307,11 @@ class CombatWeaponRiderMixin:
                 expires_after=self._expires_after(
                     combat, effect, target_id, attacker_id,
                 ),
-            ))
-        return applied
+            )
+            # 1 分钟条件在这里补回合计数并改写 duration（one_minute），与法术
+            # 施放路径同一张表；1 小时映射不到回合档，事件逐键不变。
+            stamp_turn_duration_events(
+                rendered, now_minute=self._logical_minutes(instance),
+            )
+            applied.extend(rendered)
+        return applied, total_damage

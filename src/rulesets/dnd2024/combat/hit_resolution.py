@@ -56,6 +56,7 @@ from .primitives import (
 from .check_modes import HUNTERS_MARK_REF, marked_target_id, owned_mark
 from .hit_mastery import CombatHitMasteryMixin
 from .weapon_riders import CombatWeaponRiderMixin
+from ..items.weapon_riders import weapon_states_consumed
 from src.rulesets.dnd2024.features.attack_declarations import (
     HELD_HIT_KEY,
     HURL,
@@ -469,6 +470,11 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             damage_event["weapon_crit_riders"] = item_crit_riders
         if item_save_rows:
             damage_event["weapon_rider_saves"] = item_save_rows
+        consumed_states = weapon_states_consumed(actor.get("conditions"), weapon)
+        if consumed_states:
+            # 延迟消耗：只有真正落地的命中才在 ``_submit_hit_damage`` 里发
+            # ``condition.removed``；被护盾术改判落空时随事件一起丢弃。
+            damage_event["weapon_state_consumed"] = consumed_states
         if cunning_skip:
             # 审计事件也随伤害事件走：Shield 把命中改判落空时这一击根本没
             # 造成伤害，没有什么要解释的。
@@ -851,7 +857,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
 
     def _rider_damage_event(
         self, row: dict[str, Any], target: dict[str, Any],
-        critical: bool, rng: Any,
+        critical: bool, rng: Any, *, half: bool = False,
     ) -> tuple[dict[str, Any] | None, int]:
         """One rider row as its own resisted damage instance.
 
@@ -864,7 +870,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
 
         event, damage = self._damage_instance_event(
             str(row["dice"]), str(row.get("damage_type") or ""), target,
-            critical, rng,
+            critical, rng, half=half,
         )
         if event is None:
             return None, 0
@@ -1096,10 +1102,11 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             instance, combat, attacker_id, target, damage_event, rng,
             events=events,
         ))
-        events.extend(self._weapon_rider_save_events(
+        save_events, save_damage = self._weapon_rider_save_events(
             instance, combat, attacker_id, target, damage_event, rng,
-            events=events,
-        ))
+            events=events, multiplier=multiplier,
+        )
+        events.extend(save_events)
         if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
             for event in events:
                 if (
@@ -1108,7 +1115,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                     and str(event.get("target_id") or "") == str(target["actor_id"])
                 ):
                     event[SPECIES_REACTION_HANDLED_KEY] = True
-        return events, extra_damage + rider_damage + crit_damage
+        return events, extra_damage + rider_damage + crit_damage + save_damage
 
     def _extra_damage_events(
         self, combat: dict[str, Any], target: dict[str, Any],
@@ -1288,6 +1295,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         event.pop("hit_condition_effects", None)
         event.pop("brutal_strike_effects", None)
         cunning_skip = event.pop("cunning_strike_skipped", None)
+        weapon_state_consumed = event.pop("weapon_state_consumed", None)
         # 第二段伤害与 stat block rider 由 ``_resolve_committed_hit`` 结算：
         # 它们是独立事件，不能混进主伤害的线上形状。
         event.pop("extra_damage_parts", None)
@@ -1306,6 +1314,15 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             for row in extra_feature_uses:
                 if isinstance(row, dict) and row.get("feature_id"):
                     events.append({"type": "dnd2024.feature.used", **row})
+        if isinstance(weapon_state_consumed, list) and attacker_id:
+            for code in weapon_state_consumed:
+                if isinstance(code, str) and code:
+                    events.append({
+                        "type": "condition.removed",
+                        "target_id": str(attacker_id),
+                        "condition": code,
+                        "reason": "weapon state hit",
+                    })
         if isinstance(mastery_effects, list):
             events.extend(self._mastery_commit_events(
                 instance, combat, attacker_id, target, event["target_id"],

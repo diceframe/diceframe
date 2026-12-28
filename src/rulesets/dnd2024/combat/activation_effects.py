@@ -31,12 +31,13 @@ from ..items.activation import (
     build_item_resistance_event,
     build_item_set_ability_event,
     build_item_temp_hp_event,
+    build_item_weapon_state_event,
 )
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .primitives import ONE_MINUTE_DURATION, ONE_MINUTE_ROUNDS
 
 _EffectBuilder = Callable[
-    [Mapping[str, Any], str, str, str, Mapping[str, Any], Any, int],
+    [Mapping[str, Any], str, str, str, Mapping[str, Any], Any, int, str],
     list[dict[str, Any]],
 ]
 
@@ -72,6 +73,7 @@ def _with_combat_duration(
 def _build_resistance_events(
     effect: Mapping[str, Any], item_ref: str, target_id: str,
     source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+    _instance_id: str = "",
 ) -> list[dict[str, Any]]:
     # 限时抗性落在条件通道上：``_resist_damage`` 已经读条件 meta 的
     # ``resist_damage_types``，所以这里只负责把"抗什么、抗到哪一分钟"写成
@@ -90,6 +92,7 @@ def _build_resistance_events(
 def _build_temp_hp_events(
     effect: Mapping[str, Any], item_ref: str, target_id: str,
     source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+    _instance_id: str = "",
 ) -> list[dict[str, Any]]:
     # 临时生命值不是恢复 HP：``cannot_regain_hp`` 拦的是"回血"，不拦"在血条
     # 前面垫一层缓冲"，所以这里不读那个条件。授予多少由归约侧按 ``max``
@@ -105,6 +108,7 @@ def _build_temp_hp_events(
 def _build_healing_events(
     effect: Mapping[str, Any], item_ref: str, target_id: str,
     source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+    _instance_id: str = "",
 ) -> list[dict[str, Any]]:
     node = formula_node_from_dice_formula(effect["healing"])
     healing, rolls = roll_damage_node(node, rng)
@@ -125,6 +129,7 @@ def _build_healing_events(
 def _build_condition_events(
     effect: Mapping[str, Any], item_ref: str, target_id: str,
     source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+    _instance_id: str = "",
 ) -> list[dict[str, Any]]:
     # 条件走与限时抗性同一条通道：状态码原样交给目录读取方，结束条件写进
     # meta（``expires_at_minute`` / ``ends_on`` / ``while_worn``），这里不解释
@@ -145,6 +150,7 @@ def _build_condition_events(
 def _build_set_ability_events(
     effect: Mapping[str, Any], item_ref: str, target_id: str,
     source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+    _instance_id: str = "",
 ) -> list[dict[str, Any]]:
     # 限时属性设定与限时抗性同一条条件通道：属性/分值写进事件的 meta，
     # 视图与对账器用 ``condition_set_ability`` 读出来、再交给同一个
@@ -160,6 +166,27 @@ def _build_set_ability_events(
     )]
 
 
+def _build_weapon_state_events(
+    effect: Mapping[str, Any], item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+    instance_id: str = "",
+) -> list[dict[str, Any]]:
+    # 武器状态落在持用者的条件通道上，条件码带物品与实例；同族限时效果
+    # 共用 ``_with_combat_duration``：1 分钟同时写 ``turns_remaining`` 与
+    # ``expires_at_minute``，世界时钟与回合末哪边先到都结束。
+    minutes = effect.get("duration_minutes")
+    return [_with_combat_duration(build_item_weapon_state_event(
+        item_ref=item_ref,
+        instance_id=instance_id,
+        state=str(effect["state"]),
+        minutes=minutes,
+        now_minute=now_minute,
+        target_id=target_id,
+        source_actor_id=source_actor_id,
+        ends_on=effect.get("ends_on") or (),
+    ), minutes)]
+
+
 #: Builders are named ``_build_<mode>_events`` on purpose: the effect-ownership
 #: guard treats ``_<kind>_events`` as a second implementation of a feature kind,
 #: and ``temp_hp`` is one (``features/activation_effects.py`` holds its entry).
@@ -169,6 +196,7 @@ _MODE_BUILDERS: dict[str, _EffectBuilder] = {
     "healing": _build_healing_events,
     "condition": _build_condition_events,
     "set_ability": _build_set_ability_events,
+    "weapon_state": _build_weapon_state_events,
 }
 
 
@@ -181,6 +209,7 @@ def activation_effect_events(
     target: Mapping[str, Any],
     rng: Any,
     now_minute: int,
+    instance_id: str = "",
 ) -> list[dict[str, Any]]:
     """Build the event(s) that carry the effect of one activation.
 
@@ -188,6 +217,8 @@ def activation_effect_events(
     an actor view and a canonical character can be handed in through a thin
     adapter at the call site. ``now_minute`` is the caller's world clock: 限时
     效果写成绝对分钟，工厂不该自己去读 instance 的形状来问时间。
+    ``instance_id`` names the activated instance so ``weapon_state`` can address
+    the exact weapon the state belongs to (older modes ignore it).
     """
 
     effect = declaration["effect"]
@@ -197,4 +228,5 @@ def activation_effect_events(
         raise ItemActivationError(f"unknown activation.effect.mode: {mode!r}")
     return builder(
         effect, item_ref, target_id, source_actor_id, target, rng, now_minute,
+        instance_id,
     )

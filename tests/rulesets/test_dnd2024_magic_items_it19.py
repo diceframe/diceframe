@@ -168,7 +168,7 @@ def test_reference_drop_leaves_guided_and_mechanics_counts_unchanged(bundle) -> 
         tiers[item["automation_level"]] = tiers.get(item["automation_level"], 0) + 1
     assert len(items) == 361
     assert len(magic) == 246
-    assert tiers == {"deterministic": 154, "guided": 103, "reference": 104}
+    assert tiers == {"deterministic": 155, "guided": 102, "reference": 104}
     scoped = [
         item for item in items
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
