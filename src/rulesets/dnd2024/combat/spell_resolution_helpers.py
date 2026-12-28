@@ -6,12 +6,15 @@ from typing import TYPE_CHECKING, Any
 
 from .action_adapter import roll_damage_node
 from .check_modes import apply_damage_roll_penalty
+from .effect_items import ORDER_INNATE_SORCERY, EffectSource, render_effect
 
 
 class CombatSpellResolutionHelpersMixin:
 
     if TYPE_CHECKING:
         catalog: Any
+
+        def _logical_minutes(self, instance: Any) -> int: ...
 
         def _effective_conditions(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -129,3 +132,29 @@ class CombatSpellResolutionHelpersMixin:
         )
         return damage, rolls, empowered, penalty
 
+    def _innate_sorcery_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        capability: Any,
+    ) -> list[dict[str, Any]]:
+        """Innate Sorcery: one minute of +1 DC and Advantage.
+
+        The price is not decided here: the capability declares it（1 次使用，
+        或次数用完后 2 点术法点），通用的成本块在本方法之前已经付掉。这里只
+        记录**付的是哪一种**，因为 Arcane Apotheosis 与审计都要区分两条路径。
+        """
+
+        actor_id = str(intent["actor_id"])
+        paid = "use" if capability.id == "innate_sorcery" else "points"
+        return render_effect(
+            {"condition": {"code": "innate_sorcery"},
+             # 没有 `duration` 词：它的结束由到期分钟判定，不是某个时点名词。
+             "lifetime": {"open_ended": True}},
+            target_id=actor_id, source_actor_id=actor_id,
+            source=EffectSource(
+                order=ORDER_INNATE_SORCERY,
+                extra=(
+                    ("paid_with", paid),
+                    ("expires_at_minute", self._logical_minutes(instance) + 1),
+                ),
+            ),
+        )

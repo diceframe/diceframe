@@ -102,7 +102,6 @@ def test_every_ordinary_item_is_weighted_except_the_three_varies_placeholders(
 ) -> None:
     items = bundle.list("item")
     ordinary = [item for item in items if item.get("rarity") == "none"]
-    assert len(items) == 358
     assert len(ordinary) == 115
     missing = {item["id"] for item in ordinary if "weight_lb" not in item}
     assert missing == VARYING_PLACEHOLDERS

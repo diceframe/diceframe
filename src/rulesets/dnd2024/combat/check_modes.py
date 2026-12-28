@@ -1198,3 +1198,27 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                                   ranged=not melee,
                                   ability=engine.attack_ability(actor, profile))})
     return result
+
+
+def check_window_total(check: dict[str, Any], natural: int) -> int:
+    """The total a check would have with ``natural`` as its d20 face.
+
+    Every component stays separate so the audit trail can still be read
+    piece by piece: modifier, per-check bonus dice, aura, a window's bonus
+    die and a window's penalty each remain their own field.
+    """
+
+    return (
+        int(natural)
+        + int(check.get("modifier", 0) or 0)
+        + int(check.get("check_bonus", 0) or 0)
+        + int(check.get("saving_throw_bonus", 0) or 0)
+        + int(check.get("aura_bonus", 0) or 0)
+        + int(check.get("window_bonus", 0) or 0)
+        - int(check.get("check_penalty", 0) or 0)
+        - int(check.get("revive_penalty", 0) or 0)
+        + int(check.get("reroll_bonus", 0) or 0)
+        # 破甲一击的 +5 不是 modifier 的一部分（事件里单独成项），所以重掷
+        # 或改骰重算总额时必须自己把它加回来；漏掉会让同一份事件前后差 5。
+        + int(check.get("sundering_bonus", 0) or 0)
+    )
