@@ -151,6 +151,7 @@ describe('CombatDecisionBanner hit trigger charge rows', () => {
       '1 点充能', '2 点充能',
     ])
     expect((select.element as HTMLSelectElement).value).toBe('1')
+    expect(row.text()).toContain('可用 2')
 
     await select.setValue('2')
     await row.find('button').trigger('click')

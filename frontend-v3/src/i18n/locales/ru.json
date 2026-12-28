@@ -1300,6 +1300,7 @@
   "combatDecisionHitTriggerTitle": "Эффекты при попадании",
   "combatDecisionChargeLabel": "Заряды",
   "combatDecisionChargeOption": "{count} заряд(а)",
+  "combatDecisionChargeAvailable": "доступно {available}",
   "combatDecisionReactionBlocks": "{name}: КД {baseAc} → {newAc} (блокирует {total})",
   "combatDecisionReactionCritical": "Критический удар: КД {baseAc} → {newAc} не спасёт",
   "combatDecisionReactionDice": "{name}: снижает урон на {dice}",

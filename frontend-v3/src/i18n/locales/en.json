@@ -1300,6 +1300,7 @@
   "combatDecisionHitTriggerTitle": "Hit Trigger Decision",
   "combatDecisionChargeLabel": "Charges",
   "combatDecisionChargeOption": "{count} charge(s)",
+  "combatDecisionChargeAvailable": "{available} available",
   "combatDecisionReactionBlocks": "{name}: AC {baseAc} → {newAc} (blocks hit {total})",
   "combatDecisionReactionCritical": "Critical hit: AC {baseAc} → {newAc} cannot block a critical",
   "combatDecisionReactionDice": "{name}: reduces damage by {dice}",

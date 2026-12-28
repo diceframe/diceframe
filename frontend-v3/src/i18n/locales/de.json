@@ -1300,6 +1300,7 @@
   "combatDecisionHitTriggerTitle": "Treffer-Auslöser",
   "combatDecisionChargeLabel": "Ladungen",
   "combatDecisionChargeOption": "{count} Ladung(en)",
+  "combatDecisionChargeAvailable": "{available} verfügbar",
   "combatDecisionReactionBlocks": "{name}: RK {baseAc} → {newAc} (blockt Treffer {total})",
   "combatDecisionReactionCritical": "Kritischer Treffer: RK {baseAc} → {newAc} blockt nicht",
   "combatDecisionReactionDice": "{name}: reduziert Schaden um {dice}",

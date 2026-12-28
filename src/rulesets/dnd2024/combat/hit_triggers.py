@@ -58,7 +58,11 @@ from .hit_trigger_candidates import (
     candidate_rows,
     effective_state,
 )
-from .item_triggers import ITEM_TRIGGER_PREFIX, item_trigger_pick_settlement
+from .item_triggers import (
+    ITEM_TRIGGER_PREFIX,
+    item_charge_state_key,
+    item_trigger_pick_settlement,
+)
 from ..items.charges import destroy_check_events
 from .primitives import (
     SPECIES_REACTION_HANDLED_KEY,
@@ -447,6 +451,7 @@ class CombatHitTriggersMixin:
         speed_picks: list[dict[str, Any]] = []
         heal_picks: list[dict[str, Any]] = []
         destroy_pending: list[dict[str, Any]] = []
+        charge_budget: dict[str, int] = {}
         weapon = (decision.get("attack") or {}).get("weapon") or {}
         # 2. Costs and casting frames in pick order.  Spell cost events read
         # the actor view as it stands after the earlier picks, so two picks
@@ -493,9 +498,14 @@ class CombatHitTriggersMixin:
                         "spell": spell, "effect": effect, "slot": slot,
                     })
             elif trigger_id.startswith(ITEM_TRIGGER_PREFIX):
-                charge_events, rider, pending = item_trigger_pick_settlement(
-                    self, instance, actor, weapon, pick, rng=rng,
+                state_key = item_charge_state_key(trigger_id)
+                charge_events, rider, pending, remaining_charges = (
+                    item_trigger_pick_settlement(
+                        self, instance, actor, weapon, pick, rng=rng,
+                        budget=charge_budget.get(state_key),
+                    )
                 )
+                charge_budget[state_key] = remaining_charges
                 events.extend(charge_events)
                 rider_rows.append(rider)
                 if pending is not None:
@@ -593,8 +603,8 @@ class CombatHitTriggersMixin:
             instance, combat, target, total,
             decision.get(SPECIES_RETALIATION_KEY), rng,
         ))
-        events.extend(self._ability_victory_events(instance, combat, ctx, target=target))
-        # 耗尽销毁判定永远排在本次命中全部效果之后（与物品激活同一顺序）。
+        # 耗尽销毁判定排在本次命中全部效果之后、胜负结算之前：致命一击
+        # 烧完最后一点充能时，销毁检定事件不能落到 combat.ended 后面。
         for pending in destroy_pending:
             events.extend(destroy_check_events(
                 pending["item"],
@@ -604,6 +614,7 @@ class CombatHitTriggersMixin:
                 remaining_charges=int(pending["remaining"]),
                 rng=rng,
             ))
+        events.extend(self._ability_victory_events(instance, combat, ctx, target=target))
         return events
 
     def _hit_trigger_feature_pick(

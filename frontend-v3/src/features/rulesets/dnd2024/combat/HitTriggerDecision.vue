@@ -84,9 +84,8 @@ function updatePick(row: RulesetHitTriggerOption, key: keyof TriggerPick, value:
 }
 
 function triggerLabel(row: RulesetHitTriggerOption): string {
-  return row.source === 'spell'
-    ? String(row.name || localizedTerm(row.spell_ref))
-    : String(row.name || localizedTerm(row.feature_id))
+  const fallback = row.source === 'spell' ? row.spell_ref : row.feature_id
+  return String(row.name || localizedTerm(fallback) || row.trigger_id || '')
 }
 
 function chooseTrigger(row: RulesetHitTriggerOption): void {
@@ -138,7 +137,7 @@ function chooseTrigger(row: RulesetHitTriggerOption): void {
         </option>
       </DfSelect>
       <DfSelect
-        v-if="row.charge_cost"
+        v-if="chargeOptions(row).length"
         size="xs"
         class="rounded-md font-mono"
         :aria-label="t('combatDecisionChargeLabel')"
@@ -149,6 +148,12 @@ function chooseTrigger(row: RulesetHitTriggerOption): void {
           {{ t('combatDecisionChargeOption', { count }) }}
         </option>
       </DfSelect>
+      <span
+        v-if="chargeOptions(row).length"
+        class="text-[10px] text-[var(--text-secondary)] tabular-nums"
+      >
+        {{ t('combatDecisionChargeAvailable', { available: Number(row.charge_cost?.available ?? 0) }) }}
+      </span>
       <label v-if="row.condition?.optional" class="inline-flex items-center gap-1 cursor-pointer">
         <DfSwitch
           :model-value="Boolean(pickOf(row).condition)"

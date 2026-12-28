@@ -1300,6 +1300,7 @@
   "combatDecisionHitTriggerTitle": "命中時トリガー選択",
   "combatDecisionChargeLabel": "チャージ消費",
   "combatDecisionChargeOption": "{count} チャージ",
+  "combatDecisionChargeAvailable": "残り {available}",
   "combatDecisionReactionBlocks": "{name}：AC {baseAc} → {newAc}（命中 {total} を防御）",
   "combatDecisionReactionCritical": "クリティカル必中：AC {baseAc} → {newAc} でも防げません",
   "combatDecisionReactionDice": "{name}：{dice} ダメージ軽減",

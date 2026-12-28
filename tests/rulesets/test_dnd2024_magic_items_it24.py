@@ -29,8 +29,10 @@ from src.rulesets.dnd2024.combat.hit_trigger_candidates import effective_state
 from src.rulesets.dnd2024.combat.hit_triggers import _normalize_hit_trigger_pick
 from src.rulesets.dnd2024.combat.item_triggers import (
     ITEM_TRIGGER_PREFIX,
+    item_charge_eligible,
     item_charge_remaining,
     item_hit_trigger_rows,
+    item_trigger_pick_settlement,
 )
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError
 from src.rulesets.dnd2024.combat.visibility import public_pending_decisions
@@ -159,8 +161,8 @@ def _refusal(resolved: dict[str, Any]) -> str:
     return " ".join(str(item) for item in resolved.get("errors") or [])
 
 
-def _attack(engine, instance, *, rolls=(15,)) -> dict[str, Any]:
-    resolved = _attack_events(engine, instance, STAFF, SequenceRng(list(rolls)))
+def _attack(engine, instance, *, rolls=(15,), weapon_ref: str = STAFF) -> dict[str, Any]:
+    resolved = _attack_events(engine, instance, weapon_ref, SequenceRng(list(rolls)))
     assert resolved["ok"] is True, resolved
     applied = engine.apply_batch(instance, resolved["event_batch"])
     assert applied["applied"] is True, applied
@@ -169,7 +171,7 @@ def _attack(engine, instance, *, rolls=(15,)) -> dict[str, Any]:
 
 def _resolve_decision(
     engine, instance, *, option: str, trigger: dict[str, Any] | None = None,
-    rolls=(),
+    rolls=(), submitted_by: str = "gm",
 ) -> dict[str, Any]:
     window = _window(instance)
     assert window is not None
@@ -178,7 +180,7 @@ def _resolve_decision(
         "intent_id": f"it24-decision-{version}",
         "type": "decision.resolve",
         "expected_version": version,
-        "submitted_by": "gm",
+        "submitted_by": submitted_by,
         "decision_id": window["decision_id"],
         "option": option,
     }
@@ -462,16 +464,32 @@ class _StubEngine:
 
     def __init__(
         self, bundle, *, distance: int = 5, creature_type: str = "humanoid",
-        canonical: dict[str, Any] | None = None,
+        canonical: dict[str, Any] | None = None, payload: dict[str, Any] | None = None,
+        charges: int = 10, attuned: bool = True, qty: int = 1, worn: bool = True,
     ) -> None:
         self.bundle = bundle
         self.distance = distance
         self.creature_type = creature_type
+        self.payload = payload or {
+            "equipment": (
+                [{
+                    "item_ref": STAFF, "instance_id": INSTANCE_ID, "qty": qty,
+                }] if worn else []
+            ),
+            "inventory": [],
+        }
         self.canonical = canonical or {
             "equipment": {
+                "items": (
+                    [{"instance_id": INSTANCE_ID, "item_ref": STAFF}]
+                    if worn else []
+                ),
                 "item_state": {
-                    INSTANCE_ID: {"charges": {"current": 10}},
+                    INSTANCE_ID: {"charges": {"current": charges}},
                 },
+            },
+            "attunement": {
+                "refs": [f"{STAFF}@{INSTANCE_ID}"] if attuned else [],
             },
         }
 
@@ -483,6 +501,9 @@ class _StubEngine:
 
     def _canonical_for_actor(self, instance, actor_id) -> dict[str, Any]:
         return self.canonical
+
+    def _activation_payload(self, instance, actor) -> dict[str, Any]:
+        return self.payload
 
 
 def _row_bucket(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -536,14 +557,21 @@ def test_item_rows_filter_attack_kind_creature_type_and_budget(bundle) -> None:
         melee, None, {}, _row_bucket([base]), picked_state,
         weapon=_stub_weapon(), target_id=GOBLIN,
     ) == []
-    empty = _StubEngine(
-        bundle,
-        canonical={"equipment": {"item_state": {INSTANCE_ID: {"charges": {"current": 0}}}}},
-    )
+    empty = _StubEngine(bundle, charges=0)
     assert item_hit_trigger_rows(
         empty, None, {}, _row_bucket([base]), state,
         weapon=_stub_weapon(), target_id=GOBLIN,
     ) == []
+    # Instance-level gates: unattuned copy, stacked row, unequipped instance.
+    for blocked in (
+        _StubEngine(bundle, attuned=False),
+        _StubEngine(bundle, qty=2),
+        _StubEngine(bundle, worn=False),
+    ):
+        assert item_hit_trigger_rows(
+            blocked, None, {}, _row_bucket([base]), state,
+            weapon=_stub_weapon(), target_id=GOBLIN,
+        ) == []
     preview = SimpleNamespace(picked=set(), item_charges={INSTANCE_ID: 2})
     reduced = item_hit_trigger_rows(
         melee, None, {}, _row_bucket([base]), preview,
@@ -969,3 +997,153 @@ def test_charge_events_land_in_the_shared_item_state(runtime) -> None:
     _choose(engine, instance, {"trigger_id": TRIGGER_ID, "charges": 3})
     assert charges_of(_state(instance), INSTANCE_ID) == 7
     assert ITEM_TRIGGER_PREFIX == "item:"
+
+
+# ---------------------------------------------------------------------------
+# 10. Review regressions: instance gate, stack gate, commit ledger, ordering
+# ---------------------------------------------------------------------------
+
+
+def _add_second_staff(instance) -> None:
+    sheet = instance.get_character_sheet("gm")
+    second = deepcopy(sheet["equipment"][0])
+    second["instance_id"] = "inst-2"
+    sheet["equipment"].append(second)
+    canonical = sheet["ruleset_character"]
+    canonical["equipment"]["items"].append({
+        "instance_id": "inst-2", "item_ref": STAFF, "slot": "main_hand",
+    })
+    state = deepcopy(canonical["equipment"]["item_state"][INSTANCE_ID])
+    state["charges"]["current"] = 10
+    canonical["equipment"]["item_state"]["inst-2"] = state
+
+
+def test_unattuned_second_copy_cannot_borrow_attunement_or_charges(runtime) -> None:
+    engine, instance = _combat_with(runtime, STAFF)
+    _add_second_staff(instance)
+    _attack(engine, instance, weapon_ref=f"{STAFF}@inst-2")
+    assert _window(instance) is None
+    assert _row(instance) is None
+    assert _state(instance)["equipment"]["item_state"]["inst-2"]["charges"]["current"] == 10
+
+    # The attuned instance still offers its own row in a fresh window.
+    engine2, instance2 = _combat_with(runtime, STAFF)
+    _add_second_staff(instance2)
+    _attack(engine2, instance2, weapon_ref=f"{STAFF}@{INSTANCE_ID}")
+    row = _row(instance2)
+    assert row is not None and row["trigger_id"] == TRIGGER_ID
+    assert row["charge_cost"]["available"] == 10
+
+
+def test_stacked_staff_row_offers_no_charge_row(runtime) -> None:
+    engine, instance = _combat_with(runtime, STAFF)
+    instance.get_character_sheet("gm")["equipment"][0]["qty"] = 2
+    _state(instance)["equipment"]["items"][0]["qty"] = 2
+    _attack(engine, instance)
+    assert _window(instance) is None
+    assert _row(instance) is None
+
+
+def test_out_of_band_unequip_invalidates_open_item_window(runtime) -> None:
+    engine, instance = _combat_with(runtime, STAFF)
+    _attack(engine, instance)
+    window = _window(instance)
+    weapon = deepcopy(window["attack"]["weapon"])
+    sheet = instance.get_character_sheet("gm")
+    sheet["equipment"] = []
+    sheet["ruleset_character"]["equipment"]["items"] = []
+    _assert_refused(
+        engine, instance, {"trigger_id": TRIGGER_ID, "charges": 1},
+        "this hit trigger is not available",
+    )
+    assert _charges(instance) == 10
+    # A frozen snapshot is not enough: settlement re-checks the instance.
+    combat = ruleset_runtime.state(instance)["combat"]
+    actor = engine._actor_view(instance, combat, PLAYER)
+    assert item_charge_eligible(
+        engine, instance, actor, item_ref=STAFF, instance_id=INSTANCE_ID,
+    ) is False
+    with pytest.raises(CombatIntentError, match="no longer wielded"):
+        item_trigger_pick_settlement(
+            engine, instance, actor, weapon,
+            {"trigger_id": TRIGGER_ID, "charges": 1}, rng=SequenceRng([]),
+        )
+    assert _charges(instance) == 10
+
+
+def test_charges_removed_after_window_bound_the_charge_pick(runtime) -> None:
+    engine, instance = _combat_with(runtime, STAFF)
+    _attack(engine, instance)
+    _set_charges(instance, 1)
+    _assert_refused(
+        engine, instance, {"trigger_id": TRIGGER_ID, "charges": 3},
+        "selected charge count is not available",
+    )
+    assert _charges(instance) == 1
+    events = _choose(engine, instance, {"trigger_id": TRIGGER_ID, "charges": 1})
+    assert [event["amount"] for event in
+            _of_type(events, "dnd2024.item.charge_spent")] == [1]
+    assert _charges(instance) == 0
+
+
+def test_non_owner_cannot_resolve_the_item_hit_trigger_window(runtime) -> None:
+    engine, instance = _combat_with(runtime, STAFF)
+    _attack(engine, instance)
+    window = _window(instance)
+    resolved = _resolve_decision(
+        engine, instance, option="choice",
+        trigger={"trigger_id": TRIGGER_ID, "charges": 2}, submitted_by="ally",
+    )
+    assert resolved["ok"] is False
+    assert "only the assigned actor" in _refusal(resolved)
+    assert _window(instance)["decision_id"] == window["decision_id"]
+    assert _charges(instance) == 10
+
+
+def test_settlement_respects_the_commit_charge_budget(runtime) -> None:
+    engine, instance = _combat_with(runtime, STAFF)
+    _attack(engine, instance)
+    combat = ruleset_runtime.state(instance)["combat"]
+    actor = engine._actor_view(instance, combat, PLAYER)
+    weapon = deepcopy(_window(instance)["attack"]["weapon"])
+    with pytest.raises(CombatIntentError, match="selected charge count is not available"):
+        item_trigger_pick_settlement(
+            engine, instance, actor, weapon,
+            {"trigger_id": TRIGGER_ID, "charges": 2},
+            rng=SequenceRng([]), budget=1,
+        )
+    events, rider, pending, remaining = item_trigger_pick_settlement(
+        engine, instance, actor, weapon,
+        {"trigger_id": TRIGGER_ID, "charges": 2},
+        rng=SequenceRng([]), budget=8,
+    )
+    assert remaining == 6
+    assert rider["dice"] == "2d6"
+    assert pending is not None and pending["remaining"] == 6
+    assert [event["amount"] for event in
+            _of_type(events, "dnd2024.item.charge_spent")] == [2]
+    assert _charges(instance) == 10
+
+
+def test_destroy_check_precedes_victory_event_on_lethal_last_charge(
+    runtime, bundle,
+) -> None:
+    engine, instance = _combat_with(runtime, STAFF, hp=2)
+
+    def mutate(item: dict[str, Any]) -> None:
+        item["destroy_on_empty"] = {"die": "1d20", "threshold": 1}
+
+    engine.bundle = _patched_item(bundle, STAFF_ID, mutate)
+    _set_charges(instance, 1)
+    _attack(engine, instance)
+    events = _choose(
+        engine, instance, {"trigger_id": TRIGGER_ID}, rolls=[1, 1, 1, 1],
+    )
+    types = [event["type"] for event in events]
+    assert "dnd2024.combat.ended" in types
+    assert "dnd2024.item.destroy_check" in types
+    assert types.index("dnd2024.item.destroy_check") < types.index(
+        "dnd2024.combat.ended",
+    )
+    destroyed = _of_type(events, "dnd2024.item.destroyed")
+    assert destroyed and destroyed[0]["instance_id"] == INSTANCE_ID

@@ -15,6 +15,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ..character.attunement import (
+    attuned_instances,
+    attuned_refs,
+    item_requires_attunement,
+)
+from ..character.item_targets import owned_item_instances
 from ..items.charges import charge_spend_events, charges_of
 from ..items.errors import ItemActivationError
 from ..items.weapon_riders import (
@@ -56,6 +62,49 @@ def item_charge_state_key(trigger_id: str) -> str:
     return f"item:{item_id}"
 
 
+def item_charge_eligible(
+    engine: Any, instance: Any, actor: Mapping[str, Any], *,
+    item_ref: str, instance_id: str,
+) -> bool:
+    """Instance-level gate shared by preview rows and settlement.
+
+    ``worn_effects`` aggregates ``weapon_riders`` by base item ref, so two
+    copies of one charged weapon share a bucket.  That bucket must not let an
+    unattuned copy borrow an attuned copy's row (attunement is per instance),
+    nor let an instance that left the equipped list keep spending from a
+    frozen window snapshot.  Stacked rows (``qty > 1``) stay closed: canonical
+    charges live per instance and one stack cannot name one pool.
+    """
+
+    actor_id = str(actor.get("actor_id") or "")
+    canonical = engine._canonical_for_actor(instance, actor_id)
+    payload = engine._activation_payload(instance, actor)
+    if item_requires_attunement(engine.bundle, item_ref):
+        if instance_id:
+            if instance_id not in attuned_instances(canonical):
+                return False
+        elif item_ref not in attuned_refs(canonical):
+            return False
+    entries = [
+        entry
+        for entry in owned_item_instances(payload, canonical)
+        if entry.get("item_ref") == item_ref
+        and (not instance_id or entry.get("instance_id") == instance_id)
+    ]
+    if not entries:
+        return False
+    if not instance_id and len(entries) > 1:
+        # Two instances of one ref without an id cannot say whose charges
+        # ``state_key = item_ref`` means; fail closed like the dock does.
+        return False
+    if any(int(entry.get("qty") or 0) > 1 for entry in entries):
+        return False
+    return any(
+        entry.get("container") in {"equipment", "canonical"}
+        for entry in entries
+    )
+
+
 def item_charge_remaining(
     engine: Any, instance: Any, actor: Mapping[str, Any],
     state: Any, state_key: str,
@@ -84,6 +133,10 @@ def item_hit_trigger_rows(
     if identity is None:
         return []
     item_ref, instance_id, item_id = identity
+    if not item_charge_eligible(
+        engine, instance, actor, item_ref=item_ref, instance_id=instance_id,
+    ):
+        return []
     rows = item_weapon_riders(actor.get("worn"), weapon)
     if not rows:
         return []
@@ -173,11 +226,18 @@ def apply_item_trigger_pick(
 def item_trigger_pick_settlement(
     engine: Any, instance: Any, actor: Mapping[str, Any],
     weapon: Mapping[str, Any], pick: Mapping[str, Any], *, rng: Any,
-) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any] | None]:
-    """Settle one item pick into ``(charge_events, rider_row, destroy_pending)``.
+    budget: int | None = None,
+) -> tuple[
+    list[dict[str, Any]], dict[str, Any], dict[str, Any] | None, int,
+]:
+    """Settle one item pick into ``(events, rider_row, destroy, remaining)``.
 
     Everything is re-derived from canonical state and the attacking weapon's
     data: the pick only supplies ``trigger_id`` and the chosen ``charges``.
+    ``budget`` is the remaining pool after earlier picks in the same commit
+    (maintained by ``_commit_hit_trigger``); canonical state is the ceiling,
+    the ledger can only tighten it.  ``remaining`` is the declared deduction
+    for the caller's ledger, independent of a Use Magic Device waiver.
     """
 
     actor_id = str(actor.get("actor_id") or "")
@@ -189,6 +249,10 @@ def item_trigger_pick_settlement(
         f"@{instance_id}" if instance_id else ""
     )
     if str(pick.get("trigger_id") or "") != expected_id:
+        raise CombatIntentError("this hit trigger item is no longer wielded")
+    if not item_charge_eligible(
+        engine, instance, actor, item_ref=item_ref, instance_id=instance_id,
+    ):
         raise CombatIntentError("this hit trigger item is no longer wielded")
     row = next(
         (
@@ -210,6 +274,8 @@ def item_trigger_pick_settlement(
     current = charges_of(canonical, state_key)
     if current is None:
         raise CombatIntentError("this hit trigger item has no charge state")
+    if budget is not None:
+        current = min(current, max(0, int(budget)))
     if not cost["min"] <= charges <= min(cost["max"], current):
         raise CombatIntentError("the selected charge count is not available")
     damage_type = rider_damage_type(row, str(weapon.get("damage_type") or ""))
@@ -248,4 +314,4 @@ def item_trigger_pick_settlement(
                 "instance_id": instance_id,
                 "remaining": current - spent,
             }
-    return charge_events, rider, pending
+    return charge_events, rider, pending, max(0, current - charges)
