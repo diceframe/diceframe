@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
+import { useGuidedTour } from '@/components/guide/useGuidedTour'
 import { i18n } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import InfraHandoffSection from '../InfraHandoffSection.vue'
@@ -201,6 +202,27 @@ describe('InfraHandoffSection', () => {
     expect(wrapper.text()).toContain('not supported by this server')
     expect(apiMocks.listPeers).not.toHaveBeenCalled()
     expect(apiMocks.getWebdavConfig).not.toHaveBeenCalled()
+  })
+
+  it('keeps the unified-channel explainer in the page guide instead of a persistent info banner', async () => {
+    const wrapper = mount(InfraHandoffSection, {
+      global: { plugins: [createPinia(), i18n] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('One handoff format')
+    expect(wrapper.find('[data-guide-target="handoff-tabs"]').exists()).toBe(true)
+
+    const tour = useGuidedTour()
+    expect(tour.currentGuideId.value).toBe('settings-handoff')
+    expect(tour.hasCurrentGuide.value).toBe(true)
+    expect(tour.startCurrent()).toBe(true)
+    expect(tour.active.value).toBe(true)
+    expect(tour.activeSteps.value.map(step => step.id)).toEqual(['tabs', 'panel', 'help'])
+    expect(tour.activeSteps.value[1].target).toBe('[data-guide-target="handoff-panel-files"]')
+
+    tour.stop()
+    wrapper.unmount()
   })
 
   it('exports full backup and inspects/restores an uploaded backup archive in the unified Backup tab', async () => {

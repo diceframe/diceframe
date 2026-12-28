@@ -7,6 +7,7 @@ import HandoffBackupPanel from './HandoffBackupPanel.vue'
 import HandoffFilesPanel from './HandoffFilesPanel.vue'
 import HandoffPeersPanel from './HandoffPeersPanel.vue'
 import HandoffWebdavPanel from './HandoffWebdavPanel.vue'
+import { useHandoffPageGuide } from './useHandoffPageGuide'
 import { handoffApi } from '@/api/endpoints'
 import { ApiError, errorMessage } from '@/api/client'
 import type { HandoffCatalogEntry, HandoffPeer } from '@/api/modules/handoff'
@@ -19,6 +20,7 @@ const { t } = useAppLocale()
 const toast = useToastStore()
 
 const activeTab = ref<HandoffChannel>('files')
+useHandoffPageGuide(() => activeTab.value)
 const webdavRef = ref<InstanceType<typeof HandoffWebdavPanel> | null>(null)
 const backendUnsupported = ref(false)
 
@@ -105,40 +107,40 @@ onMounted(async () => {
     </DfAlert>
 
     <template v-else>
-      <DfAlert variant="info" :title="t('handoffUnifiedNoticeTitle')">
-        {{ t('handoffUnifiedNoticeDesc') }}
-      </DfAlert>
+      <div data-guide-target="handoff-tabs">
+        <DfTabs v-model="activeTab" :items="tabItems" />
+      </div>
 
-      <DfTabs v-model="activeTab" :items="tabItems" />
+      <!-- Keep all channel panels mounted with v-show so unsaved WebDAV drafts and LAN comparison state survive tab switches. -->
+      <div v-show="activeTab === 'files'" data-guide-target="handoff-panel-files">
+        <HandoffFilesPanel
+          :catalog="catalog"
+          :loading="catalogLoading"
+          :loaded="catalogLoaded"
+          :error="catalogError"
+          @refresh="loadCatalog"
+        />
+      </div>
 
-      <!-- Keep all 3 channel panels mounted with v-show so unsaved WebDAV drafts and LAN comparison state survive tab switches. -->
-      <HandoffFilesPanel
-        v-show="activeTab === 'files'"
-        :catalog="catalog"
-        :loading="catalogLoading"
-        :loaded="catalogLoaded"
-        :error="catalogError"
-        @refresh="loadCatalog"
-      />
+      <div v-show="activeTab === 'peers'" data-guide-target="handoff-panel-peers">
+        <HandoffPeersPanel
+          :peers="peers"
+          :loading="peersLoading"
+          @reload-peers="loadPeers"
+          @reload-catalog="loadCatalog"
+        />
+      </div>
 
-      <HandoffPeersPanel
-        v-show="activeTab === 'peers'"
-        :peers="peers"
-        :loading="peersLoading"
-        @reload-peers="loadPeers"
-        @reload-catalog="loadCatalog"
-      />
+      <div v-show="activeTab === 'webdav'" data-guide-target="handoff-panel-webdav">
+        <HandoffWebdavPanel
+          ref="webdavRef"
+          @reload-catalog="loadCatalog"
+        />
+      </div>
 
-      <HandoffWebdavPanel
-        v-show="activeTab === 'webdav'"
-        ref="webdavRef"
-        @reload-catalog="loadCatalog"
-      />
-
-      <HandoffBackupPanel
-        v-show="activeTab === 'backup'"
-        @reload-catalog="loadCatalog"
-      />
+      <div v-show="activeTab === 'backup'" data-guide-target="handoff-panel-backup">
+        <HandoffBackupPanel @reload-catalog="loadCatalog" />
+      </div>
     </template>
   </div>
 </template>
