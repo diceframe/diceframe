@@ -6543,6 +6543,7 @@
   "pushQuickAiFailed": "AI からリスク案が返りませんでした。手入力してください。",
   "updateReadyApplyTitle": "更新の準備ができました",
   "updateReadyApplyBody": "バージョン v{version} をダウンロードして検証しました。今すぐ更新を適用しますか？",
+  "updateReadyApplyNotesTitle": "今回の更新内容",
   "createAiSeatTitle": "AI 席の設定",
   "createAiSeatInheritHint": "未入力の項目はこの卓の既定値を使用",
   "createAiSeatNoProviders": "利用可能なチャットモデルがありません。未入力の項目は既定設定に従います。",

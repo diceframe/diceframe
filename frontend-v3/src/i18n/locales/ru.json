@@ -6543,6 +6543,7 @@
   "pushQuickAiFailed": "ИИ не вернул вариант риска. Введите его вручную.",
   "updateReadyApplyTitle": "Обновление готово к установке",
   "updateReadyApplyBody": "Версия v{version} загружена и проверена. Применить обновление сейчас?",
+  "updateReadyApplyNotesTitle": "Что нового в обновлении",
   "createAiSeatTitle": "Настройки мест ИИ",
   "createAiSeatInheritHint": "Пустые поля наследуют настройки игры",
   "createAiSeatNoProviders": "Чат-модели ещё не настроены; пустые поля будут использовать настройки игры.",
