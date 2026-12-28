@@ -26,7 +26,7 @@ from src.engine.game_instance import GameInstance, GameState
 from src.engine.game_registry import GameRegistry
 from src.engine.health import record_health_event
 from src.engine.module_state import ModuleStateError
-from src.engine.modules import checks, gm_review, media, room_access
+from src.engine.modules import checks, media, room_access
 from src.compat.saves import normalize_save_payload
 from src.compat.save_paths import save_path
 from src.localization.messages import t
@@ -599,9 +599,19 @@ async def recover_all(registry: GameRegistry) -> list[GameInstance]:
                     and check_decisions.pending_any(instance)
                 )
                 kept_player_roll = checks.player_roll_waiting(instance)
+                raw_gm_review = instance.modules.get("gm_review")
+                gm_review_drafts = (
+                    raw_gm_review.get("drafts")
+                    if isinstance(raw_gm_review, dict)
+                    else None
+                )
                 kept_gm_review = (
                     instance.state == GameState.ACTIVE_JUDGMENT
-                    and gm_review.has_pending_draft(instance)
+                    and isinstance(gm_review_drafts, dict)
+                    and any(
+                        isinstance(draft, dict) and draft.get("status") == "pending"
+                        for draft in gm_review_drafts.values()
+                    )
                 )
                 if kept_player_roll:
                     pending_roll = checks.player_roll(instance)

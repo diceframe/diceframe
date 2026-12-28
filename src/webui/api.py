@@ -37,7 +37,7 @@ from src.rulesets.plugin_runtime_source import PluginRulesetRuntimeSource
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui import content_sources, rule_loading
 from src.webui.rest_api import RestApiMixin
-from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
+from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, gm_review_actions, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
 from src.webui.services import lorebook_usage
 from src.webui.services import foundry_import as foundry_import_service
 from src.webui.services import tactical_scene_read as tactical_scene_read_service
@@ -2076,24 +2076,21 @@ class WebAPI(RestApiMixin):
         )
 
     async def decide_gm_draft(self, game_key: str, draft_id: str, **kwargs) -> turns.TurnResult:
-        return await turns.decide_gm_draft(
-            self._turn_dependencies,
-            game_key,
-            draft_id,
+        return await gm_review_actions.decide_gm_draft(
+            self._turn_dependencies, game_key, draft_id,
+            post_settle=lambda inst, gk: turns.post_settle_round(self._turn_dependencies, inst, gk),
             **kwargs,
         )
 
     async def regenerate_gm_draft(self, game_key: str, *, guidance: str = "") -> turns.TurnResult:
-        return await turns.regenerate_gm_draft(
-            self._turn_dependencies,
-            game_key,
-            guidance=guidance,
+        return await gm_review_actions.regenerate_gm_draft(
+            self._turn_dependencies, game_key, guidance=guidance,
         )
 
     async def submit_manual_gm_turn(self, game_key: str, **kwargs) -> turns.TurnResult:
-        return await turns.submit_manual_gm_turn(
-            self._turn_dependencies,
-            game_key,
+        return await gm_review_actions.submit_manual_gm_turn(
+            self._turn_dependencies, game_key,
+            post_settle=lambda inst, gk: turns.post_settle_round(self._turn_dependencies, inst, gk),
             **kwargs,
         )
 
