@@ -1378,13 +1378,18 @@ def parse_save_action(action: dict) -> dict | None:
             "kind": "save_action",
             **breath,
         }
-    if _SAVE_TARGET_PRECONDITION_RE.search(text):
-        # 目标已经被某个状态占住才轮得到这条动作（"one creature … that has the
-        # Prone condition"）。前提既不能在意图里声明、也不在结算前验，所以整条
-        # 不解析——把 Elephant 的 Trample 当成"打谁都可以"比不导入更糟。
-        return None
     head = _SAVE_ACTION_RE.search(text)
     if head is None:
+        return None
+    # 目标已经被某个状态占住才轮得到这条动作（"one creature … that has the
+    # Prone condition" / "Grappled by the behir"）。前提既不能在意图里声明、
+    # 也不在结算前验，所以整条不解析——把 Elephant 的 Trample 或 Swallow
+    # 当成"打谁都可以"比不导入更糟。只看目标句（到 Failure: 为止）：动作
+    # 正文后半的"it can have only one creature Grappled by this action" 是
+    # 容量声明，不是选谁的前提。
+    scope_end = text.find("Failure:")
+    target_scope = text[head.start():scope_end] if scope_end >= 0 else text
+    if _SAVE_TARGET_PRECONDITION_RE.search(target_scope):
         return None
     if text.count("Saving Throw:") > 1 or any(
         word in text for word in ("repeats the save", "Failure by", "Second Failure")
@@ -3023,7 +3028,9 @@ def proficiency_bonus_for_cr(record: dict) -> int:
 #: condition"）。我们既不能在意图里声明这个前提，也不会在结算前验它，所以整条不
 #: 解析——否则 Elephant 的 Trample 会变成"打谁都可以"，比不导入更糟。
 _SAVE_TARGET_PRECONDITION_RE = re.compile(
-    r"one creature[^.]*?(?:that has the \w+ condition|that is \w+)", re.IGNORECASE,
+    r"one (?:[A-Za-z]+ or smaller )?creature[^.]*?"
+    r"(?:that has the \w+ condition|that is \w+|Grappled by\b)",
+    re.IGNORECASE,
 )
 
 
@@ -3403,6 +3410,19 @@ def unmapped(record: dict) -> list[str]:
                     continue
                 if not bonus_action_maps_to_save(action):
                     dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")
+                    continue
+                # S0-MM17 review：能解析成 save action 也要查 `_claimed_rider_gap`，
+                # 否则附赠动作里没落地的那半句原文会借"已映射"混成零缺口。
+                parsed_save = parse_save_action(action) or {}
+                riders = [
+                    row for row in
+                    [*(parsed_save.get("on_fail") or []),
+                     *(parsed_save.get("on_success") or [])]
+                    if "damage" not in row
+                ]
+                gap = _claimed_rider_gap(name, desc, riders)
+                if gap:
+                    dropped.append(gap)
                 continue
             dropped.append(f"{name} ({kind.replace(chr(95), chr(32)).title()})")
             continue

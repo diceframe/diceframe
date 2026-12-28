@@ -129,8 +129,9 @@ def release_grapples_of(
         if str((record or {}).get("by") or "") != grappler_id:
             continue
         conditions = conditions_of(snapshot, combat, str(target_id))
-        anchor = conditions.get("grappled")
-        for code in linked_grapple_condition_codes(conditions, anchor):
+        # 抓人者倒下后目标不再被擒抱：清掉所有 until_grapple_ends 依附条件，
+        # 不能只按当前 anchor 的 source 匹配（换源后旧来源会对不上）。
+        for code in linked_grapple_condition_codes(conditions, None):
             conditions.pop(code, None)
         conditions.pop("grappled", None)
         ledger.pop(target_id, None)

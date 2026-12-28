@@ -702,7 +702,11 @@ def linked_grapple_condition_codes(
     dependent row is eligible only when its duration is
     ``until_grapple_ends`` and it was applied by the same source (when the
     anchor still records one); a Restrained from an unrelated source is not
-    ours to remove.  Sorted for deterministic removal events/replay.
+    ours to remove.  Passing ``None`` means "the target has no grapple left"
+    and returns every ``until_grapple_ends`` row regardless of source, which
+    is the only safe answer once a second grappler replaced the first (the
+    single-slot ``grappled`` row no longer names the old source).  Sorted for
+    deterministic removal events/replay.
     """
 
     source = ""

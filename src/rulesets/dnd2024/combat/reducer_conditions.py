@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
@@ -226,7 +227,19 @@ def _reduce_condition_applied(
             stamp = death_condition(snapshot, str(incoming.get("source") or ""))
             if "died_at" in stamp:
                 incoming["died_at"] = stamp["died_at"]
+    previous_grappled = conditions.get("grappled") if code == "grappled" else None
     conditions[code] = prefer_condition_meta(conditions.get(code), incoming)
+    if code == "grappled" and isinstance(previous_grappled, Mapping):
+        kept = conditions.get(code)
+        kept_source = (
+            str(kept.get("source_actor_id") or "") if isinstance(kept, Mapping) else ""
+        )
+        old_source = str(previous_grappled.get("source_actor_id") or "")
+        if kept_source != old_source:
+            # 单槽 grappled 被另一名抓人者接管：旧来源的 until_grapple_ends
+            # 依附条件不能再挂着（否则挣脱新擒抱时按 source 匹配会漏掉它）。
+            for dependent in linked_grapple_condition_codes(conditions, previous_grappled):
+                conditions.pop(dependent, None)
     if str(event["condition"]) in {"incapacitated", "dead"}:
         # 抓人者失去行动能力就等于松手：Movable 是"抓人者带着它走"，
         # 没有抓人者就没有这条规则。受擒者的条件与账本一起清掉，
@@ -279,8 +292,9 @@ def _reduce_condition_removed(
         # 复合状态：挂在这次擒抱上的条件与擒抱同生共死。事件流里通常已经
         # 带了它们的 condition.removed；这里再兜一层，旧事件/缺事件的回放
         # 也不会留下一条无主的 Restrained。
-        anchor = conditions.get("grappled")
-        for code in linked_grapple_condition_codes(conditions, anchor):
+        # 目标失去 grappled 就没有可依附的擒抱了：清掉全部 until_grapple_ends
+        # （不按 source 过滤——单槽可能被换过源，非擒抱来源不会用这个时长）。
+        for code in linked_grapple_condition_codes(conditions, None):
             conditions.pop(code, None)
         (combat.get("grapples") or {}).pop(str(event["target_id"]), None)
     conditions.pop(str(event["condition"]), None)

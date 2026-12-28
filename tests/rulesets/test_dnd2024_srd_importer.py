@@ -1726,6 +1726,44 @@ def test_an_attach_effect_is_left_alone() -> None:
     ) == []
 
 
+def test_a_save_action_with_a_grappled_precondition_is_left_alone() -> None:
+    """Behir 的 Swallow：目标必须已被擒抱，不能当成无条件豁免（此前被误读）。"""
+
+    action = {
+        "name": "Swallow", "action_type": "BONUS_ACTION",
+        "desc": (
+            "Dexterity Saving Throw: DC 18, one Large or smaller creature Grappled "
+            "by the behir (the behir can have only one creature swallowed at a "
+            "time). Failure: The behir swallows the target, which is no longer "
+            "Grappled. While swallowed, a creature has the Blinded and Restrained "
+            "conditions, and takes 21 (6d6) Acid damage at the start of each of the "
+            "behir's turns."
+        ),
+    }
+
+    assert IMP.parse_save_action(action) is None
+    assert IMP.unmapped(_record(actions=[action])) == [
+        "Swallow (Bonus Action: save)",
+    ]
+
+
+def test_a_bonus_action_save_still_reports_its_unmodelled_rider_gap() -> None:
+    """附赠动作解析成 save action 后也要走 `_claimed_rider_gap`，不能混成零缺口。"""
+
+    action = {
+        "name": "Crush", "action_type": "BONUS_ACTION",
+        "desc": (
+            "Strength Saving Throw: DC 13, one Medium or smaller creature. "
+            "Failure: 7 (2d6) Bludgeoning damage, and the target has the "
+            "Grappled condition (escape DC 12). While Grappled, the target "
+            "can't regain Hit Points."
+        ),
+    }
+
+    assert IMP.parse_save_action(action) is not None
+    assert IMP.unmapped(_record(actions=[action])) == ["Crush (rider)"]
+
+
 def test_a_grappled_rider_with_escape_is_a_grapple_not_a_plain_condition() -> None:
     """带挣脱难度的 grappled 必须写成 kind:"grapple"，否则 rider 契约会整批拒绝。"""
 

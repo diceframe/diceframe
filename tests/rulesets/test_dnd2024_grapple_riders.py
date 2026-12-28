@@ -313,3 +313,231 @@ def test_blocked_grapple_suppresses_the_linked_condition() -> None:
 
     assert [row["type"] for row in events] == ["condition.blocked"]
     assert events[0]["condition"] == "grappled"
+
+
+# 4. Review fixes: source switching, remaining release paths, guards -------
+
+
+def _inject(engine, instance, events: list[dict]) -> dict:
+    from src.rulesets.events import stable_batch_id
+
+    version = int(ruleset_runtime.state(instance)["version"])
+    intent = {
+        "intent_id": f"inject-{version}", "type": "combat.message",
+        "expected_version": version, "submitted_by": "gm",
+    }
+    applied = engine.apply_batch(instance, {
+        "batch_id": stable_batch_id(intent, version),
+        "intent_id": intent["intent_id"], "intent_type": "combat.message",
+        "expected_version": version, "result_version": version + 1,
+        "events": events,
+    })
+    assert applied["applied"] is True, applied
+    return applied
+
+
+def _inject_ledger_grapple(engine, instance) -> None:
+    _inject(engine, instance, [
+        {
+            "type": "condition.applied", "target_id": "player:gm",
+            "condition": "grappled", "duration": "combat",
+            "escape_dc": 12, "source_actor_id": "enemy:croc-1",
+        },
+        {
+            "type": "condition.applied", "target_id": "player:gm",
+            "condition": "restrained", "duration": "until_grapple_ends",
+            "source_actor_id": "enemy:croc-1",
+        },
+        {
+            "type": "dnd2024.grapple.started", "target_id": "player:gm",
+            "by": "enemy:croc-1", "dc": 12,
+        },
+    ])
+
+
+def test_a_second_grappler_replacing_the_source_drops_the_old_linked_state() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(attacks=[_grapple_attack()]))
+    _bite(engine, instance)
+    assert {"grappled", "restrained"} <= set(_conditions(instance))
+
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "player:gm",
+        "condition": "grappled", "duration": "combat",
+        "escape_dc": 13, "source_actor_id": "enemy:ogre-1",
+    }])
+
+    conditions = _conditions(instance)
+    assert conditions["grappled"]["source_actor_id"] == "enemy:ogre-1"
+    assert "restrained" not in conditions
+
+
+def test_losing_the_grapple_clears_linked_state_even_when_sources_differ() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(attacks=[_grapple_attack()]))
+    _inject(engine, instance, [
+        {
+            "type": "condition.applied", "target_id": "player:gm",
+            "condition": "grappled", "duration": "combat",
+            "escape_dc": 12, "source_actor_id": "enemy:croc-1",
+        },
+        {
+            "type": "condition.applied", "target_id": "player:gm",
+            "condition": "restrained", "duration": "until_grapple_ends",
+            "source_actor_id": "enemy:other-1",
+        },
+    ])
+
+    _inject(engine, instance, [{
+        "type": "condition.removed", "target_id": "player:gm",
+        "condition": "grappled",
+    }])
+
+    assert "grappled" not in _conditions(instance)
+    assert "restrained" not in _conditions(instance)
+
+
+def test_walking_out_of_reach_releases_the_grapple_and_linked_state() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(attacks=[_grapple_attack()]))
+    _inject_ledger_grapple(engine, instance)
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    events = engine._grapple_release_events(
+        instance, combat, "enemy:croc-1", -20, "",
+    )
+
+    assert [row["condition"] for row in events] == ["grappled", "restrained"]
+    assert all(row["target_id"] == "player:gm" for row in events)
+
+
+def test_a_legendary_move_out_of_reach_releases_the_linked_state() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(attacks=[_grapple_attack()]))
+    _inject_ledger_grapple(engine, instance)
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    events = engine._legendary_move_grapple_release_events(
+        instance, combat, "enemy:croc-1", {"distance": -20},
+    )
+
+    assert [row["condition"] for row in events] == ["grappled", "restrained"]
+
+
+def test_an_incapacitated_grappler_releases_the_linked_state() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(attacks=[_grapple_attack()]))
+    _inject_ledger_grapple(engine, instance)
+
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "enemy:croc-1",
+        "condition": "incapacitated", "duration": "combat",
+    }])
+
+    assert "grappled" not in _conditions(instance)
+    assert "restrained" not in _conditions(instance)
+
+
+def test_auto_escape_movement_also_removes_the_linked_state() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(attacks=[_grapple_attack()]))
+    _end_turn(engine, instance, "enemy:croc-1")
+    _inject_ledger_grapple(engine, instance)
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "player:gm",
+        "condition": "freedom_of_movement", "duration": "combat",
+    }])
+    assert {"grappled", "restrained"} <= set(_conditions(instance))
+
+    events = _escape(engine, instance, resolve=True)
+
+    removed = [
+        (row["condition"], row.get("reason"))
+        for row in _of_type(events, "condition.removed")
+        if row.get("target_id") == "player:gm"
+    ]
+    assert removed == [("grappled", "auto_escape"), ("restrained", None)]
+    assert "grappled" not in _conditions(instance)
+    assert "restrained" not in _conditions(instance)
+
+
+def test_feature_immunity_to_grapple_suppresses_its_linked_condition(monkeypatch) -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(attacks=[_grapple_attack()]))
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    def blocker(self, instance, combat, target, condition):
+        if condition == "grappled":
+            return {"feature_id": "test_ward", "source_actor_id": "player:gm"}
+        return None
+
+    monkeypatch.setattr(type(engine), "_condition_immunity_blocker", blocker)
+    events = engine._feature_immunity_events(instance, combat, [
+        {
+            "type": "condition.applied", "target_id": "player:gm",
+            "condition": "grappled", "duration": "combat",
+            "source_actor_id": "enemy:croc-1",
+        },
+        {
+            "type": "condition.applied", "target_id": "player:gm",
+            "condition": "restrained", "duration": "until_grapple_ends",
+            "source_actor_id": "enemy:croc-1",
+        },
+    ])
+
+    assert [row["type"] for row in events] == ["condition.blocked"]
+    assert events[0]["condition"] == "grappled"
+    assert events[0]["blocked_by"] == "test_ward"
+
+
+def test_until_grapple_ends_cannot_be_tied_to_a_grappled_or_push_row() -> None:
+    engine, instance = _instance()
+    for row in (
+        {"condition": "grappled", "duration": "until_grapple_ends"},
+        {"push": 10, "condition": "restrained", "duration": "until_grapple_ends"},
+    ):
+        action = _constrict_action()
+        action["on_fail"][2] = row
+        resolved = engine.resolve_intent(instance, {
+            "intent_id": "start-bad", "type": "combat.start",
+            "expected_version": 0, "submitted_by": "gm",
+            "enemies": [_enemy(actions=[action])],
+        }, SequenceRng([1, 20]))
+        assert resolved["ok"] is False
+        assert "until_grapple_ends" in resolved["error"]
+
+
+def test_a_linked_condition_without_an_anchor_is_blocked_at_landing() -> None:
+    engine, instance = _instance()
+    attack = {
+        "id": "bite-0", "name": "Bite", "attack_bonus": 30,
+        "damage": [{"dice": "1d6+2", "type": "piercing"}],
+        "range": 5, "long_range": 5,
+        "riders": [{
+            "kind": "condition", "condition": "restrained",
+            "duration": "until_grapple_ends",
+        }],
+    }
+    _start(engine, instance, _enemy(attacks=[attack]))
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "bite", "type": "attack",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "enemy:croc-1",
+        "target_id": "player:gm", "attack_id": "bite-0",
+    }, SequenceRng([15, 4]))
+    assert resolved["ok"] is True, resolved
+    applied = engine.apply_batch(instance, resolved["event_batch"])
+
+    events = applied["event_batch"]["events"]
+    blocked = [
+        row for row in events
+        if row.get("type") == "condition.blocked"
+        and row.get("reason") == "no_grapple_anchor"
+    ]
+    assert blocked == [{
+        "type": "condition.blocked", "target_id": "player:gm",
+        "condition": "restrained", "reason": "no_grapple_anchor",
+        "source_actor_id": "enemy:croc-1",
+    }]
+    assert "restrained" not in _conditions(instance)

@@ -64,14 +64,16 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     # 把 CR_MAX 提到 30 后再收 39 只 CR 6–24；Weakening 片再把 Young / Adult /
     # Ancient Gold Dragon 3 只收进来；GAP-104/105 片再收 Allosaurus（爪击
     # 带体型门击倒）与 Minotaur of Baphomet（充能 Gore）= 240；复合状态片
-    # 收 Behir / Couatl（Constrict 的 Grappled + Restrained），并把三只仍藏
-    # 着未建模从句的条目（giant-crocodile / tyrannosaurus-rex / bone-devil）
-    # 退回 skipped = 239。只收零缺口条目。
-    assert len(entries) == 239
+    # 收 Couatl（Constrict 的 Grappled + Restrained），并把藏着未建模从句的
+    # 条目（giant-crocodile / tyrannosaurus-rex / bone-devil）退回 skipped；
+    # 复审修正 Behir / Purple Worm 的 Swallow 假零缺口（带 "Grappled by"
+    # 前提的附赠动作曾被误读成无条件 6d6 酸伤 + 倒地），两条也退回 skipped
+    # = 237。只收零缺口条目。
+    assert len(entries) == 237
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
-    assert len(high) == 104
+    assert len(high) == 102
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
         # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
@@ -91,8 +93,8 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
         "ancient-brass-dragon", "ancient-bronze-dragon", "ancient-copper-dragon",
         "ancient-gold-dragon", "ancient-green-dragon", "ancient-red-dragon",
         "ancient-silver-dragon", "ancient-white-dragon",
-        "behir", "chimera", "deva", "dragon-turtle", "drider",
-        "giant-ape", "ice-devil", "purple-worm", "spirit-naga", "stone-golem",
+        "chimera", "deva", "dragon-turtle", "drider",
+        "giant-ape", "ice-devil", "spirit-naga", "stone-golem",
         "wyvern", "young-black-dragon", "young-blue-dragon",
         "young-brass-dragon", "young-bronze-dragon", "young-copper-dragon",
         "young-gold-dragon", "young-green-dragon", "young-red-dragon",
@@ -164,8 +166,8 @@ def test_the_gap_tables_name_what_each_entry_is_missing(catalog) -> None:
 
 
 def test_compound_grapple_states_are_carried_as_linked_riders(catalog) -> None:
-    """Crocodile / Purple Worm 的 Restrained 要真的挂在 Grapple 上；Couatl 与
-    Behir 的 Constrict 用三行结果落地；藏着实干句的条目退回缺口表。"""
+    """Crocodile / Purple Worm 的 Restrained 要真的挂在 Grapple 上；Couatl 的
+    Constrict 用三行结果落地；藏着实干句或前置条件的条目退回缺口表。"""
 
     by_id = {entry["id"]: entry for entry in catalog.all()}
     croc = by_id["crocodile"]["attacks"][0]["riders"]
@@ -185,7 +187,6 @@ def test_compound_grapple_states_are_carried_as_linked_riders(catalog) -> None:
         "grappled", "restrained",
     ]
     assert constrict["on_fail"][2]["duration"] == "until_grapple_ends"
-    assert "behir" in by_id
     for missing in ("giant-crocodile", "tyrannosaurus-rex", "bone-devil"):
         assert missing not in by_id
         expected = (
@@ -193,6 +194,12 @@ def test_compound_grapple_states_are_carried_as_linked_riders(catalog) -> None:
             if missing == "bone-devil" else ["Bite (rider)"]
         )
         assert catalog.skipped()[missing] == expected
+    # Behir / Purple Worm 的 Swallow 曾是假零缺口：带 "Grappled by" 前提的
+    # 附赠动作被误读成"任意目标 6d6 酸伤 + 倒地"。现在如实退回 skipped；
+    # 吞下状态本身就是后续切片的工作。
+    for swallowed in ("behir", "purple-worm"):
+        assert swallowed not in by_id
+        assert catalog.skipped()[swallowed] == ["Swallow (Bonus Action: save)"]
 
 
 def test_a_catalog_without_gap_tables_still_loads() -> None:
