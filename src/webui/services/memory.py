@@ -27,6 +27,8 @@ class MemoryRepository(Protocol):
         self, game_key: str, entry_id: int, updates: dict[str, Any],
     ) -> bool: ...
     async def forget_entry(self, game_key: str, entry_id: int) -> bool: ...
+    def export_game_entries(self, game_key: str, *, max_entries: int = 10000) -> list[dict[str, Any]]: ...
+    async def replace_game_entries(self, game_key: str, entries: list[dict[str, Any]]) -> int: ...
 
 
 @dataclass(frozen=True)
@@ -107,3 +109,14 @@ class MemoryService:
 
     async def delete(self, game_key: str, entry_id: int) -> dict[str, Any]:
         return await delete_memory(self._dependencies, game_key, entry_id)
+
+    def export_entries(self, game_key: str) -> list[dict[str, Any]]:
+        return self._dependencies.repository.export_game_entries(
+            _memory_namespace(self._dependencies, game_key),
+        )
+
+    async def replace_entries(self, game_key: str, entries: list[dict[str, Any]]) -> int:
+        return await self._dependencies.repository.replace_game_entries(
+            _memory_namespace(self._dependencies, game_key),
+            entries,
+        )

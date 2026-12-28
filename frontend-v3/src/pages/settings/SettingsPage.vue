@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  ArrowLeftRight,
   Check,
   Cloud,
   Info,
@@ -30,7 +31,7 @@ import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
 import type { SettingsPaneHandle } from './settingsDirty'
 
-type SectionId = 'api' | 'models' | 'game' | 'general' | 'appearance' | 'network' | 'sharing' | 'security' | 'honors' | 'about'
+type SectionId = 'api' | 'models' | 'game' | 'general' | 'appearance' | 'network' | 'sharing' | 'handoff' | 'security' | 'honors' | 'about'
 
 const route = useRoute()
 const router = useRouter()
@@ -84,6 +85,7 @@ const categories = computed(() => [
     items: [
       { id: 'network' as SectionId, label: t('settingsNavNetworkMirrors'), desc: t('proxyHint'), icon: Cloud },
       { id: 'sharing' as SectionId, label: t('settingsGroupConnect'), desc: t('settingsGroupConnectDesc'), icon: Share2 },
+      { id: 'handoff' as SectionId, label: t('settingsNavHandoff'), desc: t('settingsNavHandoffDesc'), icon: ArrowLeftRight },
       { id: 'security' as SectionId, label: t('settingsGroupSecurity'), desc: t('settingsGroupSecurityDesc'), icon: ShieldCheck },
     ],
   },
@@ -108,6 +110,7 @@ const SEARCH_INDEX: Array<{ section: SectionId; keywords: string }> = [
   { section: 'appearance', keywords: 'theme dark light skin color background wallpaper login language ornaments effects 外观 皮肤 壁纸 登录 语言 纹样 动效' },
   { section: 'network', keywords: 'proxy mirror speed github 代理 镜像 测速 网络' },
   { section: 'sharing', keywords: 'public url cors bot token tunnel 公开地址 跨域 机器人 穿透 隧道' },
+  { section: 'handoff', keywords: 'handoff sync transfer peer lan webdav export import backup mobile 跨端 接力 同步 局域网 网盘 导出 导入 备份 手机' },
   { section: 'security', keywords: 'password login history device pairing qr revoke 密码 登录 历史 配对 设备 吊销 安全' },
   { section: 'honors', keywords: 'honor badge plaque trophy 荣誉 徽章 铭牌 激活' },
   { section: 'about', keywords: 'about update channel rollback restart runtime logs timeout github afdian 关于 更新 回滚 重启 日志 超时' },
