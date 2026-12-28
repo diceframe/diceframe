@@ -39,6 +39,8 @@ from src.webui.routes.avatars import register_avatars
 from src.webui.routes.bot import register_bot
 from src.webui.routes.character_cards import register_character_cards
 from src.webui.routes.content import register_content
+from src.webui.routes.handoff import RESTORE_CONFIG_RELOADER_KEY, register_handoff
+from src.webui.restore_admission import RESTORE_DATA_DIR_KEY, restore_admission_middleware
 from src.webui.routes.content_review import register as register_content_review
 from src.webui.routes.creator import register_creator
 from src.webui.routes.foundry import register_foundry
@@ -109,6 +111,7 @@ class ApplicationDependencies:
     activate_local_embedding: Handler
     test_proxy: Handler
     host_data_dir: Path | None = None
+    reload_config: Callable[[], None] | None = None
 
 
 def create_app(dependencies: ApplicationDependencies) -> web.Application:
@@ -127,6 +130,7 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
     application.middlewares.append(abuse_guard_middleware)
     application.middlewares.append(dependencies.auth_middleware)
     application.middlewares.append(error_code_middleware)
+    application.middlewares.append(restore_admission_middleware)
     application.middlewares.append(run_write_admission)
     application.on_response_prepare.append(add_response_security_headers)
     application["_config_reload_lock"] = asyncio.Lock()
@@ -152,6 +156,9 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
         "restart_task": None,
     }
     application[LAUNCHER_DATA_DIR_KEY] = Path(host_data)
+    application[RESTORE_DATA_DIR_KEY] = Path(dependencies.data_dir)
+    if dependencies.reload_config is not None:
+        application[RESTORE_CONFIG_RELOADER_KEY] = dependencies.reload_config
     configure_prompt_override_dir(Path(dependencies.data_dir) / "prompts_override")
     application["web_transport"] = dependencies.transport
     application["config_state"] = dependencies.config_state
@@ -224,6 +231,7 @@ def register_routes(
     register_importer(application, data_dir=dependencies.data_dir)
     register_character_cards(application)
     register_content(application)
+    register_handoff(application, data_dir=dependencies.data_dir)
     register_creator(application)
     register_mcp(application)
     register_content_review(application)

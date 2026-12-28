@@ -81,7 +81,11 @@ from .spell_healing import (
 )
 from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
 from .availability_helpers import usable_enemy_attacks
-from .multiattack_parts import multiattack_part_usage_keys, multiattack_usage_blocked, usable_pool_attack_ids
+from .multiattack_parts import (
+    multiattack_damage_type_rows, multiattack_part_usage_keys,
+    multiattack_usage_blocked, usable_pool_attack_ids,
+)
+from .spellcasting_intent import spell_choice_payload
 from .visibility import gm_pending_decisions, public_pending_decisions
 
 logger = logging.getLogger(__name__)
@@ -701,6 +705,8 @@ class CombatAvailabilityMixin:
                     ]
                     if blocked:
                         entry["unavailable_choice_ids"] = blocked
+                if kind == "multiattack":
+                    entry.update(multiattack_damage_type_rows(declaration, self.catalog.spell_effects))
                 actions.append(entry)
         if actor["kind"] == "enemy":
             actions.extend(enemy_spellcasting_rows(
@@ -1515,6 +1521,7 @@ class CombatAvailabilityMixin:
                 "spell_ref": str(row["spell_ref"]),
                 "slot_level": slots[0],
                 "target_ids": [str(target["actor_id"]) for target in pool[:count]],
+                **spell_choice_payload(row),
             }
             try:
                 self._validate(instance, cast)

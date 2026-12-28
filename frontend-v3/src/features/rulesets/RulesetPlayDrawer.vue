@@ -239,8 +239,8 @@ watch(() => props.open, (isOpen) => {
   <DfModal :open="open" :title="t('playRulesetTools')" size="xl" @update:open="emit('update:open', $event)">
     <div class="space-y-4">
       <!-- Tabs + Refresh -->
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
-        <div class="flex flex-wrap gap-1.5">
+      <div class="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
+        <div class="flex flex-nowrap overflow-x-auto df-no-scrollbar sm:flex-wrap gap-1.5 min-w-0 flex-1">
           <button
             v-for="tab in ([
               { id: 'combat', label: t('rulesetTabCombat'), icon: Swords },
@@ -251,7 +251,7 @@ watch(() => props.open, (isOpen) => {
             ] as const)"
             :key="tab.id"
             type="button"
-            class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+            class="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer transition-colors"
             :class="activeTab === tab.id ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)] border border-[var(--accent-border)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]'"
             @click="activeTab = tab.id"
           >
@@ -259,7 +259,7 @@ watch(() => props.open, (isOpen) => {
             <span>{{ tab.label }}</span>
           </button>
         </div>
-        <DfButton size="xs" variant="outline" :loading="loading" @click="loadAll">
+        <DfButton size="xs" variant="outline" class="shrink-0" :loading="loading" @click="loadAll">
           <RefreshCw class="h-3.5 w-3.5" />
           <span>{{ t('refresh') }}</span>
         </DfButton>

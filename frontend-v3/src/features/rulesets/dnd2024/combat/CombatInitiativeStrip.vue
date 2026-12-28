@@ -42,19 +42,19 @@ function hpPercent(unit: RulesetCombatActor): number {
 
 <template>
   <div
-    class="rounded-2xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-3 py-2 flex items-center gap-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.42)]"
+    class="rounded-2xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-2 sm:px-3 py-1.5 sm:py-2 flex items-center gap-1.5 sm:gap-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.42)]"
     data-testid="combat-initiative-strip"
   >
     <!-- Round Pill -->
-    <div class="shrink-0 flex items-center gap-2 pr-2.5 border-r border-[var(--border-subtle)]">
-      <span class="h-8 w-8 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent-border)] grid place-items-center text-[var(--accent-strong)]">
-        <Swords class="h-4 w-4" />
+    <div class="shrink-0 flex items-center gap-1.5 sm:gap-2 pr-2 sm:pr-2.5 border-r border-[var(--border-subtle)]">
+      <span class="h-7 w-7 sm:h-8 sm:w-8 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent-border)] grid place-items-center text-[var(--accent-strong)]">
+        <Swords class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
       </span>
       <div class="leading-tight">
-        <div class="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-strong)]">
+        <div class="hidden sm:block text-[10px] font-bold uppercase tracking-wider text-[var(--accent-strong)]">
           {{ t('rulesetTabCombat') }}
         </div>
-        <div class="df-display text-xs font-bold text-[var(--text-primary)] whitespace-nowrap">
+        <div class="df-display text-[11px] sm:text-xs font-bold text-[var(--text-primary)] whitespace-nowrap">
           {{ t('roundLabel', { round }) }}
         </div>
       </div>
@@ -123,24 +123,26 @@ function hpPercent(unit: RulesetCombatActor): number {
     </div>
 
     <!-- Stage Viewport & GM Controls -->
-    <div v-if="canEndCombat || canFullscreen || showClose" class="shrink-0 flex items-center gap-1 pl-2 border-l border-[var(--border-subtle)]">
+    <div v-if="canEndCombat || canFullscreen || showClose" class="shrink-0 flex items-center gap-1 pl-1.5 sm:pl-2 border-l border-[var(--border-subtle)]">
       <button
         v-if="canEndCombat"
         type="button"
         :disabled="busy"
-        class="h-8 px-2.5 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger-soft)]/70 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+        class="h-8 px-2 sm:px-2.5 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger-soft)]/70 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
         :title="t('combatEndBattle')"
+        :aria-label="t('combatEndBattle')"
         data-testid="combat-strip-end-btn"
         @click="emit('end-combat')"
       >
         <Square class="h-3 w-3 fill-current" />
-        <span>{{ t('combatEndBattle') }}</span>
+        <span class="hidden sm:inline">{{ t('combatEndBattle') }}</span>
       </button>
       <button
         v-if="canFullscreen"
         type="button"
-        class="h-8 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-strong)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 cursor-pointer"
+        class="h-8 px-2 sm:px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-strong)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 cursor-pointer"
         :title="fullscreen ? t('combatExitFullscreen') : t('combatEnterFullscreen')"
+        :aria-label="fullscreen ? t('combatExitFullscreen') : t('combatEnterFullscreen')"
         data-testid="combat-fullscreen-toggle"
         @click="emit('toggle-fullscreen')"
       >
@@ -153,6 +155,7 @@ function hpPercent(unit: RulesetCombatActor): number {
         type="button"
         class="h-8 w-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] hover:text-[var(--text-primary)] grid place-items-center cursor-pointer"
         :title="t('combatExitSplit')"
+        :aria-label="t('combatExitSplit')"
         @click="emit('close')"
       >
         <X class="h-4 w-4" />

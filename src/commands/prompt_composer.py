@@ -368,6 +368,9 @@ class PromptComposer:
                     "keine anderen Statusänderungen vorliegen, darf NONE erst nach der SCENE_PANEL-Zeile stehen."
                 ),
             })
+        from src.commands.investigation_round import keeper_instructions
+
+        gm_prompt += "\n\n" + keeper_instructions(instance)
         for section in module_hooks.read(instance, module_hooks.GM_PROMPT_SECTIONS):
             gm_prompt += "\n\n" + str(section)
         return gm_prompt
@@ -394,6 +397,12 @@ class PromptComposer:
         runtime = self.runtime(instance)
         if runtime is not None:
             state_view = runtime.build_llm_view(instance)
+        from src.commands.investigation_round import keeper_context
+
+        discoveries = keeper_context(instance)
+        if discoveries:
+            state_view = dict(state_view if state_view is not None else instance.to_llm_view())
+            state_view["investigation"] = discoveries
         return await build_context(
             instance,
             gm_prompt,

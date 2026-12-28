@@ -219,11 +219,19 @@ def validate_graph_v2(adventure: Any) -> dict[str, Any]:
         "recommended_level", "player_count", "world_policy",
         "recommended_world_id",
         # ADV2-03：初始世界种子（entity/relation/fact/process）。
-        "world_seed",
+        "world_seed", "investigation",
     }
     extra = sorted(set(adventure) - allowed)
     if extra:
         raise AdventureGraphV2Error(f"v2 adventure has unknown field: {extra[0]!r}")
+
+    if "investigation" in adventure:
+        from src.adventures.investigation_contract import validate_block
+
+        try:
+            validate_block(adventure["investigation"])
+        except (TypeError, ValueError) as exc:
+            raise AdventureGraphV2Error(f"invalid investigation: {exc}") from exc
 
     adventure_id = _required_id(adventure.get("id"), "v2 adventure id")
     schema = adventure.get("schema_version", 1)

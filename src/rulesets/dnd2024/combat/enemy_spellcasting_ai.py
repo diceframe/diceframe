@@ -16,6 +16,7 @@ from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .primitives import CombatIntentError, actor_kind, actor_side
 from .spatial import is_grid
 from .spell_shapes import Side, ZoneKind, shape_of
+from .spellcasting_intent import spell_choice_payload
 
 
 def _candidate_intent(base: Mapping[str, Any], row: Mapping[str, Any],
@@ -197,7 +198,7 @@ def automatic_enemy_spellcasting(
             ):
                 intent = _candidate_intent(
                     base, row, str(spell["spell_ref"]),
-                    placement_fields(chosen, effect),
+                    {**spell_choice_payload(effect), **placement_fields(chosen, effect)},
                 )
                 if _try_intent(engine, instance, intent):
                     return intent
@@ -226,7 +227,7 @@ def automatic_enemy_spellcasting(
                     continue
             intent = _candidate_intent(
                 base, row, str(spell["spell_ref"]),
-                {"target_ids": [target_id]},
+                {"target_ids": [target_id], **spell_choice_payload(effect)},
             )
             if _try_intent(engine, instance, intent):
                 return intent

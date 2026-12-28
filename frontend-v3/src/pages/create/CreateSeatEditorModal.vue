@@ -250,10 +250,10 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>, _optio
     <div v-if="seat" class="space-y-4">
       <!-- Mode switcher when ruleset supports Generic or Authoritative Character Builder -->
       <div v-if="hasAnyBuilder" class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
-        <div class="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 gap-1 text-xs">
+        <div class="inline-flex max-w-full overflow-x-auto df-no-scrollbar rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 gap-1 text-xs">
           <button
             type="button"
-            class="h-7 px-3 rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            class="h-9 sm:h-7 shrink-0 whitespace-nowrap px-3 rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             :class="editorTab === 'sheet' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'"
             @click="editorTab = 'sheet'"
           >
@@ -262,7 +262,7 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>, _optio
           </button>
           <button
             type="button"
-            class="h-7 px-3 rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            class="h-9 sm:h-7 shrink-0 whitespace-nowrap px-3 rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             :class="editorTab === 'builder' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'"
             @click="editorTab = 'builder'"
           >

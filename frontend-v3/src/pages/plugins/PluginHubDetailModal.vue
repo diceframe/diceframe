@@ -220,8 +220,9 @@ const distribution = computed(() => props.item?.rating_summary?.distribution || 
                     v-for="n in 5"
                     :key="n"
                     type="button"
-                    class="p-0.5 cursor-pointer transition-transform hover:scale-110"
+                    class="h-9 w-9 sm:h-7 sm:w-7 rounded-md grid place-items-center cursor-pointer transition-transform hover:scale-110"
                     :class="Number(item.own_rating || 0) >= n ? 'text-amber-400' : 'text-[var(--text-muted)]'"
+                    :aria-label="`${n}★`"
                     @click="emit('rate', item.id, n)"
                   >
                     <Star class="h-3.5 w-3.5" :class="Number(item.own_rating || 0) >= n ? 'fill-current' : ''" />
@@ -261,7 +262,7 @@ const distribution = computed(() => props.item?.rating_summary?.distribution || 
 
         <main class="md:col-span-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4">
           <div v-if="loading" class="py-10 text-center text-[var(--text-muted)]">{{ t('loading') }}</div>
-          <div v-else class="df-prose text-xs max-h-[55vh] overflow-y-auto" v-html="renderedReadme" />
+          <div v-else class="df-prose text-xs md:max-h-[55vh] md:overflow-y-auto" v-html="renderedReadme" />
         </main>
       </div>
     </div>
