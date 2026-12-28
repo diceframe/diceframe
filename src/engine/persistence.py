@@ -26,7 +26,7 @@ from src.engine.game_instance import GameInstance, GameState
 from src.engine.game_registry import GameRegistry
 from src.engine.health import record_health_event
 from src.engine.module_state import ModuleStateError
-from src.engine.modules import checks, media, room_access
+from src.engine.modules import checks, gm_review, media, room_access
 from src.compat.saves import normalize_save_payload
 from src.compat.save_paths import save_path
 from src.localization.messages import t
@@ -599,12 +599,16 @@ async def recover_all(registry: GameRegistry) -> list[GameInstance]:
                     and check_decisions.pending_any(instance)
                 )
                 kept_player_roll = checks.player_roll_waiting(instance)
+                kept_gm_review = (
+                    instance.state == GameState.ACTIVE_JUDGMENT
+                    and gm_review.has_pending_draft(instance)
+                )
                 if kept_player_roll:
                     pending_roll = checks.player_roll(instance)
                     instance.round_unpriced_purchase_intents = list(
                         (pending_roll or {}).get("unpriced_purchase_intents") or [],
                     )
-                if not kept_luck_pending and not kept_player_roll:
+                if not kept_luck_pending and not kept_player_roll and not kept_gm_review:
                     instance.state = GameState.PAUSED
                 elif kept_luck_pending:
                     # P2-F：重启后待幸运决定的局保持可处理，标记供前端提示

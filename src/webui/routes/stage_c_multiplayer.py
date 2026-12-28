@@ -284,6 +284,28 @@ async def api_decide_gm_draft(request: web.Request) -> web.Response:
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "gm_only"},
             status=403,
         )
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    draft_id = request.match_info["draft_id"]
+    decision = str(body.get("decision") or "")
+    edited_public = body.get("public_narration")
+    edited_private = body.get("private_deliveries") if isinstance(body.get("private_deliveries"), dict) else None
+    reason = str(body.get("reason") or "")
+    if hasattr(api, "decide_gm_draft"):
+        result = await api.decide_gm_draft(
+            game_key,
+            draft_id,
+            decision=decision,
+            edited_public_narration=edited_public,
+            edited_private_deliveries=edited_private,
+            reason=reason,
+        )
+        if result["status"] == 200 and result["payload"].get("ok"):
+            pool = request.app.get("connection_pool")
+            if pool is not None:
+                await pool.broadcast(game_key, {"type": "party_updated"})
+        return web.json_response(result["payload"], status=result["status"])
+
     try:
         async with inst.serialized_write() as writable:
             if not writable:
@@ -291,21 +313,85 @@ async def api_decide_gm_draft(request: web.Request) -> web.Response:
                                           "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
             res = gm_review.decide_draft(
                 inst,
-                draft_id=request.match_info["draft_id"],
-                decision=str(body.get("decision") or ""),
-                edited_public_narration=body.get("public_narration"),
-                edited_private_deliveries=body.get("private_deliveries") if isinstance(body.get("private_deliveries"), dict) else None,
-                reason=str(body.get("reason") or ""),
+                draft_id=draft_id,
+                decision=decision,
+                edited_public_narration=edited_public,
+                edited_private_deliveries=edited_private,
+                reason=reason,
             )
     except (ValueError, ModuleStateError):
         return web.json_response(
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_draft_decision"},
             status=400,
         )
-    if not res.get("ok"):
-        return web.json_response({**res, "error_code": str(res.get("reason") or "draft_rejected")}, status=409)
+    if not res.get("ok") or res.get("already_decided"):
+        code = "draft_already_resolved" if res.get("already_decided") else str(res.get("reason") or "draft_rejected")
+        status = 404 if code == "draft_not_found" else 409
+        return web.json_response({**res, "ok": False, "error_code": code}, status=status)
     await _save(request, inst)
     return web.json_response(res)
+
+
+async def api_regenerate_gm_draft(request: web.Request) -> web.Response:
+    body, err = await _read_json(request)
+    if err is not None:
+        return err
+    inst, viewer, denied = _resolve(request)
+    if denied is not None:
+        return denied
+    if not viewer.is_gm:
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "gm_only"},
+            status=403,
+        )
+    api = _get_api(request)
+    if not hasattr(api, "regenerate_gm_draft"):
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "gm_review_unavailable"},
+            status=503,
+        )
+    result = await api.regenerate_gm_draft(
+        request.match_info["game_key"],
+        guidance=str(body.get("guidance") or ""),
+    )
+    return web.json_response(result["payload"], status=result["status"])
+
+
+async def api_submit_manual_gm_turn(request: web.Request) -> web.Response:
+    body, err = await _read_json(request)
+    if err is not None:
+        return err
+    inst, viewer, denied = _resolve(request)
+    if denied is not None:
+        return denied
+    if not viewer.is_gm:
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "gm_only"},
+            status=403,
+        )
+    api = _get_api(request)
+    if not hasattr(api, "submit_manual_gm_turn"):
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "gm_review_unavailable"},
+            status=503,
+        )
+    game_key = request.match_info["game_key"]
+    result = await api.submit_manual_gm_turn(
+        game_key,
+        public_narration=str(body.get("public_narration") or ""),
+        private_deliveries=body.get("private_deliveries") if isinstance(body.get("private_deliveries"), dict) else None,
+        state_update=body.get("state_update") if isinstance(body.get("state_update"), dict) else None,
+        confirmed=body.get("confirmed") if isinstance(body.get("confirmed"), list) else None,
+        plot_update=body.get("plot_update") if isinstance(body.get("plot_update"), dict) else None,
+        quick_actions=body.get("quick_actions") if isinstance(body.get("quick_actions"), list) else None,
+        discoveries=body.get("discoveries") if isinstance(body.get("discoveries"), list) else None,
+        raw_text=str(body.get("raw_text") or ""),
+    )
+    if result["status"] == 200 and result["payload"].get("ok"):
+        pool = request.app.get("connection_pool")
+        if pool is not None:
+            await pool.broadcast(game_key, {"type": "party_updated"})
+    return web.json_response(result["payload"], status=result["status"])
 
 
 async def api_get_campaign_eval(request: web.Request) -> web.Response:
@@ -337,4 +423,6 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/games/{game_key}/gm-review", api_get_gm_review)
     app.router.add_post("/api/games/{game_key}/gm-review/mode", api_set_gm_review_mode)
     app.router.add_post("/api/games/{game_key}/gm-review/drafts/{draft_id}/decide", api_decide_gm_draft)
+    app.router.add_post("/api/games/{game_key}/gm-review/regenerate", api_regenerate_gm_draft)
+    app.router.add_post("/api/games/{game_key}/gm-review/manual-turn", api_submit_manual_gm_turn)
     app.router.add_get("/api/games/{game_key}/campaign-eval", api_get_campaign_eval)

@@ -19,6 +19,7 @@ from src.engine.modules import (
     adventure_runtime_state,
     checks,
     economy_state,
+    gm_review,
     progression_state,
     room_access,
     ruleset_runtime,
@@ -434,6 +435,7 @@ def game_detail(
         "rest_activity": rest_activity(instance),
         "run_lifecycle": module_hooks.read_value(instance, module_hooks.RUN_LIFECYCLE_VIEW) or {'status': 'playing'},
         "gm_workspace_revision": module_hooks.gm_workspace_revision(instance) if viewer_is_gm else None,
+        "gm_review": gm_review.project_for_gm(instance) if effective_gm else None,
         "plot_tracker": (
             instance.plot_tracker.to_dict() if instance.plot_tracker else None
         ),

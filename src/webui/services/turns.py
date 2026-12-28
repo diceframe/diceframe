@@ -36,6 +36,7 @@ from src.engine.modules import (
     adventure_runtime_state,
     checks,
     economy_state,
+    gm_review,
     progression_state,
     round_safety,
     ruleset_runtime,
@@ -161,6 +162,10 @@ class TurnDependencies:
     # AI 探索施法的结构化候选与提交（ruleset_gameplay）。None 表示不启用，行为不变。
     exploration_intent_options: Callable[[Any, str], Awaitable[list[dict[str, Any]]]] | None = None
     submit_exploration_intent: Callable[[str, str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
+    approve_gm_draft: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    reject_gm_draft: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    regenerate_gm_draft: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    submit_manual_gm_turn: Callable[..., Awaitable[dict[str, Any]]] | None = None
 
 
 class TurnResult(TypedDict):
@@ -562,6 +567,24 @@ def _not_processed_result(instance: "GameInstance", reason: str) -> TurnResult:
     """本轮未执行：区分"有人在生成中""已被 GM 抢占"和"状态已变化"。"""
     if reason == "player_roll_pending":
         return _player_roll_wait()
+    if reason == "gm_review_pending":
+        return _result({
+            "ok": True,
+            "phase": "gm_review",
+            "advanced": False,
+            "review_pending": True,
+            "narration": "",
+            "multiplayer": instance.multiplayer_status(),
+        })
+    if reason == "human_takeover":
+        return _result({
+            "ok": True,
+            "phase": "human_takeover",
+            "advanced": False,
+            "takeover_active": True,
+            "narration": "",
+            "multiplayer": instance.multiplayer_status(),
+        })
     if reason == "busy":
         return _result({
             "ok": False,
@@ -775,6 +798,9 @@ async def _advance_progression(
             # 否则会出现"控制权已保存、AI 行动却只在内存里"的状态。
             await dependencies.save_instance(instance)
         return None
+    if gm_review.takeover_mode(instance) == "human_full":
+        await dependencies.save_instance(instance)
+        return _not_processed_result(instance, "human_takeover")
     try:
         await _prepare_checks(dependencies, instance)
     except CheckPreparationError as exc:
@@ -1274,6 +1300,10 @@ async def advance_round(
         return _result(economy_decision_pending_payload(instance, actor_uid, viewer_is_gm=caller_is_gm), 409)
 
     if instance.state == GameState.ACTIVE_JUDGMENT and instance.action_queue:
+        if gm_review.takeover_mode(instance) == "human_full":
+            return _not_processed_result(instance, "human_takeover")
+        if gm_review.takeover_mode(instance) == "human_review" and gm_review.has_pending_draft(instance):
+            return _not_processed_result(instance, "gm_review_pending")
         try:
             await _prepare_checks(dependencies, instance)
         except CheckPreparationError as exc:
@@ -1344,6 +1374,9 @@ async def advance_round(
 
     advanced = await instance.advance_round() if force else await instance.try_advance()
     if advanced:
+        if gm_review.takeover_mode(instance) == "human_full":
+            await dependencies.save_instance(instance)
+            return _not_processed_result(instance, "human_takeover")
         try:
             await _prepare_checks(dependencies, instance)
         except CheckPreparationError as exc:
@@ -1389,3 +1422,131 @@ async def advance_round(
     waiting_text = "、".join(str(name) for name in waiting_names if name)
     message = f"推进失败：仍在等待 {waiting_text} 行动" if waiting_text else "推进失败：当前状态不能推进"
     return _result({"ok": False, "narration": message, "multiplayer": multiplayer})
+
+
+def _gm_review_error_status(code: str) -> int:
+    if code in {"game_not_found", "draft_not_found"}:
+        return 404
+    if code in {"gm_only"}:
+        return 403
+    if code in {
+        "draft_already_resolved",
+        "draft_already_decided",
+        "round_processing_busy",
+        "stale_run",
+        "economy_decision_pending",
+        "invalid_game_state",
+        "human_takeover_required",
+        "human_review_not_active",
+        "no_actions_to_regenerate",
+        "round_not_processed",
+        "draft_not_staged",
+    }:
+        return 409
+    return 400
+
+
+async def decide_gm_draft(
+    dependencies: TurnDependencies,
+    game_key: str,
+    draft_id: str,
+    *,
+    decision: str,
+    edited_public_narration: str | None = None,
+    edited_private_deliveries: dict[str, str] | None = None,
+    reason: str = "",
+) -> TurnResult:
+    """Approve or reject a staged GM draft via the unified settlement boundary."""
+    instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
+    if not instance:
+        return _result({"ok": False, "error": t(f"{_NS}.game_not_found"), "error_code": "game_not_found"}, 404)
+    clean_dec = str(decision or "").strip().casefold()
+    if clean_dec not in {"approve", "reject"}:
+        return _result({
+            "ok": False,
+            "error": t("webui.routes.table_chronicle.invalid_request"),
+            "error_code": "invalid_draft_decision",
+        }, 400)
+    if clean_dec == "approve":
+        approver = dependencies.approve_gm_draft
+        if approver is None:
+            return _result({
+                "ok": False,
+                "error": t("webui.routes.table_chronicle.invalid_request"),
+                "error_code": "gm_review_unavailable",
+            }, 503)
+        res = await approver(
+            instance,
+            draft_id,
+            edited_public_narration=edited_public_narration,
+            edited_private_deliveries=edited_private_deliveries,
+            reason=reason,
+        )
+        if not res.get("ok"):
+            code = str(res.get("error_code") or res.get("reason") or "draft_rejected")
+            return _result({**res, "error_code": code}, _gm_review_error_status(code))
+        await _auto_settle_rewards(dependencies, instance, game_key)
+        await _settle_adventure_completion(dependencies, instance, game_key)
+        return _result(res, 200)
+
+    rejector = dependencies.reject_gm_draft
+    if rejector is None:
+        return _result({
+            "ok": False,
+            "error": t("webui.routes.table_chronicle.invalid_request"),
+            "error_code": "gm_review_unavailable",
+        }, 503)
+    res = await rejector(instance, draft_id, reason=reason)
+    if not res.get("ok"):
+        code = str(res.get("error_code") or res.get("reason") or "draft_rejected")
+        return _result({**res, "error_code": code}, _gm_review_error_status(code))
+    return _result(res, 200)
+
+
+async def regenerate_gm_draft(
+    dependencies: TurnDependencies,
+    game_key: str,
+    *,
+    guidance: str = "",
+) -> TurnResult:
+    """Reject any open draft and generate a fresh GM review draft with optional guidance."""
+    instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
+    if not instance:
+        return _result({"ok": False, "error": t(f"{_NS}.game_not_found"), "error_code": "game_not_found"}, 404)
+    regenerator = dependencies.regenerate_gm_draft
+    if regenerator is None:
+        return _result({
+            "ok": False,
+            "error": t("webui.routes.table_chronicle.invalid_request"),
+            "error_code": "gm_review_unavailable",
+        }, 503)
+    res = await regenerator(instance, guidance=guidance)
+    if not res.get("ok"):
+        code = str(res.get("error_code") or res.get("reason") or "draft_regenerate_failed")
+        return _result({**res, "error_code": code}, _gm_review_error_status(code))
+    return _result(res, 200)
+
+
+async def submit_manual_gm_turn(
+    dependencies: TurnDependencies,
+    game_key: str,
+    **kwargs: Any,
+) -> TurnResult:
+    """Commit a human-authored turn during human_full takeover through the unified settlement boundary."""
+    instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
+    if not instance:
+        return _result({"ok": False, "error": t(f"{_NS}.game_not_found"), "error_code": "game_not_found"}, 404)
+    submitter = dependencies.submit_manual_gm_turn
+    if submitter is None:
+        return _result({
+            "ok": False,
+            "error": t("webui.routes.table_chronicle.invalid_request"),
+            "error_code": "gm_review_unavailable",
+        }, 503)
+    res = await submitter(instance, **kwargs)
+    if not res.get("ok"):
+        code = str(res.get("error_code") or res.get("reason") or "manual_turn_rejected")
+        return _result({**res, "error_code": code}, _gm_review_error_status(code))
+    await _auto_settle_rewards(dependencies, instance, game_key)
+    await _settle_adventure_completion(dependencies, instance, game_key)
+    return _result(res, 200)
