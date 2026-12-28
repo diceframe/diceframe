@@ -13,6 +13,7 @@ import { localizeAttrKey } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
 import { bookSkillFill, classSkillFill, parseStartingSkillsBook, rerollAttributeValue, rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
 import CharacterOriginPath from './CharacterOriginPath.vue'
+import CharacterGrants from './CharacterGrants.vue'
 
 export interface RuleAttrSpec {
   key: string
@@ -347,6 +348,7 @@ function removeSkill(idx: number) {
         </div>
       </section>
       <CharacterOriginPath v-model="draft" :rule-attributes="attrList" :skill-base-lookup="skillBaseLookup" :origin-path="originPath" />
+      <CharacterGrants v-model="draft" :origin-path="originPath" :rule-attributes="attrList" :skill-base-lookup="skillBaseLookup" />
 
       <!-- Skills List -->
       <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3.5 space-y-2.5">
