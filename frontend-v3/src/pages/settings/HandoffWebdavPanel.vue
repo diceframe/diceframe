@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { Cloud, Shield } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
@@ -156,9 +156,7 @@ async function transferRow(direction: 'pull' | 'push', row: HandoffCompareRow) {
   }
 }
 
-defineExpose({ isDirty, saving, save, resetDrafts })
-
-onMounted(() => { void loadConfig() })
+defineExpose({ isDirty, saving, save, resetDrafts, loadConfig })
 </script>
 
 <template>

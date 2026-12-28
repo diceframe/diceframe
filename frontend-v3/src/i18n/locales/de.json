@@ -7105,5 +7105,7 @@
   "handoffWebdavUserLabel": "Benutzername",
   "handoffWebdavUserPlaceholder": "WebDAV-Kontoname",
   "settingsNavHandoff": "Geräteübergreifende Übergabe",
-  "settingsNavHandoffDesc": "Ein einheitliches Übergabe-Paketformat (inkl. KI-Langzeitgedächtnis) für Offline-Dateien, LAN-Direktsync und verschlüsseltes WebDAV."
+  "settingsNavHandoffDesc": "Ein einheitliches Übergabe-Paketformat (inkl. KI-Langzeitgedächtnis) für Offline-Dateien, LAN-Direktsync und verschlüsseltes WebDAV.",
+  "handoffBackendUnsupportedTitle": "Dieser Server unterstützt noch keine geräteübergreifende Übergabe",
+  "handoffBackendUnsupportedDesc": "Du bist möglicherweise mit einem älteren DiceFrame-Server verbunden. Nach einem Server-Update stehen Offline-Pakete, LAN-Sync und WebDAV bereit."
 }

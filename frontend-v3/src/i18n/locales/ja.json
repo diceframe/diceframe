@@ -7105,5 +7105,7 @@
   "handoffWebdavUserLabel": "ユーザー名",
   "handoffWebdavUserPlaceholder": "WebDAV アカウント名",
   "settingsNavHandoff": "クロスデバイス引き継ぎ",
-  "settingsNavHandoffDesc": "AI 長期記憶を含む統一引き継ぎパッケージで、オフラインファイル送受信、LAN 直接同期、暗号化 WebDAV に対応します。"
+  "settingsNavHandoffDesc": "AI 長期記憶を含む統一引き継ぎパッケージで、オフラインファイル送受信、LAN 直接同期、暗号化 WebDAV に対応します。",
+  "handoffBackendUnsupportedTitle": "このサーバーはクロスデバイス引き継ぎに未対応です",
+  "handoffBackendUnsupportedDesc": "旧バージョンの DiceFrame サーバーに接続しています。サーバーを更新するとオフライン引き継ぎ・LAN 同期・暗号化 WebDAV が利用できます。"
 }

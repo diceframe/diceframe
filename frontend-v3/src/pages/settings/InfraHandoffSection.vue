@@ -7,7 +7,7 @@ import HandoffFilesPanel from './HandoffFilesPanel.vue'
 import HandoffPeersPanel from './HandoffPeersPanel.vue'
 import HandoffWebdavPanel from './HandoffWebdavPanel.vue'
 import { handoffApi } from '@/api/endpoints'
-import { errorMessage } from '@/api/client'
+import { ApiError, errorMessage } from '@/api/client'
 import type { HandoffCatalogEntry, HandoffPeer } from '@/api/modules/handoff'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -19,6 +19,7 @@ const toast = useToastStore()
 
 const activeTab = ref<HandoffChannel>('files')
 const webdavRef = ref<InstanceType<typeof HandoffWebdavPanel> | null>(null)
+const backendUnsupported = ref(false)
 
 const catalog = ref<HandoffCatalogEntry[]>([])
 const catalogLoading = ref(false)
@@ -37,26 +38,39 @@ const tabItems = computed(() => [
 const isDirty = computed(() => Boolean(webdavRef.value?.isDirty))
 const saving = computed(() => Boolean(webdavRef.value?.saving))
 
-async function loadCatalog() {
+async function loadCatalog(): Promise<boolean> {
   catalogLoading.value = true
   catalogError.value = ''
   try {
     const res = await handoffApi.catalog()
     catalog.value = res.games || []
     catalogLoaded.value = true
+    backendUnsupported.value = false
+    return true
   } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      backendUnsupported.value = true
+      catalogLoaded.value = true
+      return false
+    }
     catalogError.value = errorMessage(err)
+    return false
   } finally {
     catalogLoading.value = false
   }
 }
 
 async function loadPeers() {
+  if (backendUnsupported.value) return
   peersLoading.value = true
   try {
     const res = await handoffApi.listPeers()
     peers.value = res.peers || []
   } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      backendUnsupported.value = true
+      return
+    }
     toast.error(errorMessage(err))
   } finally {
     peersLoading.value = false
@@ -73,40 +87,51 @@ function resetDrafts() {
 
 defineExpose({ isDirty, saving, save, resetDrafts })
 
-onMounted(() => {
-  void Promise.all([loadCatalog(), loadPeers()])
+onMounted(async () => {
+  const ok = await loadCatalog()
+  if (ok) {
+    void loadPeers()
+    void webdavRef.value?.loadConfig()
+  }
 })
 </script>
 
 <template>
   <div class="space-y-4">
-    <DfAlert variant="info" :title="t('handoffUnifiedNoticeTitle')">
-      {{ t('handoffUnifiedNoticeDesc') }}
+    <DfAlert v-if="backendUnsupported" variant="warning" :title="t('handoffBackendUnsupportedTitle')">
+      {{ t('handoffBackendUnsupportedDesc') }}
     </DfAlert>
 
-    <DfTabs v-model="activeTab" :items="tabItems" />
+    <template v-else>
+      <DfAlert variant="info" :title="t('handoffUnifiedNoticeTitle')">
+        {{ t('handoffUnifiedNoticeDesc') }}
+      </DfAlert>
 
-    <HandoffFilesPanel
-      v-if="activeTab === 'files'"
-      :catalog="catalog"
-      :loading="catalogLoading"
-      :loaded="catalogLoaded"
-      :error="catalogError"
-      @refresh="loadCatalog"
-    />
+      <DfTabs v-model="activeTab" :items="tabItems" />
 
-    <HandoffPeersPanel
-      v-else-if="activeTab === 'peers'"
-      :peers="peers"
-      :loading="peersLoading"
-      @reload-peers="loadPeers"
-      @reload-catalog="loadCatalog"
-    />
+      <!-- Keep all 3 channel panels mounted with v-show so unsaved WebDAV drafts and LAN comparison state survive tab switches. -->
+      <HandoffFilesPanel
+        v-show="activeTab === 'files'"
+        :catalog="catalog"
+        :loading="catalogLoading"
+        :loaded="catalogLoaded"
+        :error="catalogError"
+        @refresh="loadCatalog"
+      />
 
-    <HandoffWebdavPanel
-      v-else
-      ref="webdavRef"
-      @reload-catalog="loadCatalog"
-    />
+      <HandoffPeersPanel
+        v-show="activeTab === 'peers'"
+        :peers="peers"
+        :loading="peersLoading"
+        @reload-peers="loadPeers"
+        @reload-catalog="loadCatalog"
+      />
+
+      <HandoffWebdavPanel
+        v-show="activeTab === 'webdav'"
+        ref="webdavRef"
+        @reload-catalog="loadCatalog"
+      />
+    </template>
   </div>
 </template>

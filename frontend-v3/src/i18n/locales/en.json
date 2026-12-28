@@ -7105,5 +7105,7 @@
   "handoffWebdavUserLabel": "Username",
   "handoffWebdavUserPlaceholder": "WebDAV account name",
   "settingsNavHandoff": "Cross-Device Handoff",
-  "settingsNavHandoffDesc": "One unified handoff package format (with AI long-term memory) across offline file transfer, LAN direct sync, and encrypted WebDAV relay."
+  "settingsNavHandoffDesc": "One unified handoff package format (with AI long-term memory) across offline file transfer, LAN direct sync, and encrypted WebDAV relay.",
+  "handoffBackendUnsupportedTitle": "Cross-device handoff is not supported by this server",
+  "handoffBackendUnsupportedDesc": "You may be connected to an older DiceFrame server. Upgrade the server to use offline handoff packages, LAN sync, and encrypted WebDAV relay."
 }

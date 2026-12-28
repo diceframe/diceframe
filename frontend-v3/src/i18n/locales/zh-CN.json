@@ -7105,5 +7105,7 @@
   "handoffWebdavUserLabel": "账号（用户名/邮箱）",
   "handoffWebdavUserPlaceholder": "WebDAV 登录账号",
   "settingsNavHandoff": "跨端接力同步",
-  "settingsNavHandoffDesc": "同一套接力包格式（含 AI 长期记忆），支持离线文件手传、局域网直连与 WebDAV 加密云中转。"
+  "settingsNavHandoffDesc": "同一套接力包格式（含 AI 长期记忆），支持离线文件手传、局域网直连与 WebDAV 加密云中转。",
+  "handoffBackendUnsupportedTitle": "当前服务端暂不支持跨端接力同步",
+  "handoffBackendUnsupportedDesc": "你当前连接的可能是旧版 DiceFrame 服务端，升级服务端后即可使用离线接力包、局域网直连与 WebDAV 加密中转。"
 }

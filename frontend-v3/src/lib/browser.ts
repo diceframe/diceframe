@@ -19,12 +19,17 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
+const MAX_ANDROID_BASE64_BRIDGE_BYTES = 48 * 1024 * 1024
+
 async function saveViaAndroidHost(
   bridge: AndroidFileSaveBridge,
   blob: Blob,
   filename: string,
 ): Promise<boolean> {
   if (typeof bridge.saveBase64File !== 'function') return false
+  if (blob.size > MAX_ANDROID_BASE64_BRIDGE_BYTES) {
+    throw new Error(`Export exceeds ${Math.round(MAX_ANDROID_BASE64_BRIDGE_BYTES / (1024 * 1024))}MB Android bridge limit`)
+  }
   const buffer = await blob.arrayBuffer()
   const base64 = bytesToBase64(new Uint8Array(buffer))
   bridge.saveBase64File(filename, blob.type || 'application/octet-stream', base64)

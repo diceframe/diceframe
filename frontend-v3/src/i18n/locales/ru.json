@@ -7105,5 +7105,7 @@
   "handoffWebdavUserLabel": "Имя пользователя",
   "handoffWebdavUserPlaceholder": "Учётная запись WebDAV",
   "settingsNavHandoff": "Перенос между устройствами",
-  "settingsNavHandoffDesc": "Единый формат пакета переноса (с долговременной памятью ИИ) для офлайн-файлов, синхронизации по LAN и зашифрованного WebDAV."
+  "settingsNavHandoffDesc": "Единый формат пакета переноса (с долговременной памятью ИИ) для офлайн-файлов, синхронизации по LAN и зашифрованного WebDAV.",
+  "handoffBackendUnsupportedTitle": "Текущий сервер ещё не поддерживает перенос между устройствами",
+  "handoffBackendUnsupportedDesc": "Возможно, вы подключены к старой версии сервера DiceFrame. Обновите сервер, чтобы использовать офлайн-пакеты, LAN и WebDAV."
 }

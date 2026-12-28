@@ -136,4 +136,40 @@ describe('InfraHandoffSection', () => {
     expect(apiMocks.importPackage).toHaveBeenNthCalledWith(1, file, 'fast_forward')
     expect(apiMocks.importPackage).toHaveBeenNthCalledWith(2, file, 'overwrite')
   })
+
+  it('preserves unsaved WebDAV drafts and dirty state when switching tabs', async () => {
+    const wrapper = mount(InfraHandoffSection, {
+      global: { plugins: [createPinia(), i18n] },
+    })
+    await flushPromises()
+
+    const webdavTab = wrapper.findAll('[role="tab"]').find(el => el.text().includes('WebDAV'))
+    expect(webdavTab).toBeDefined()
+    await webdavTab!.trigger('click')
+    await flushPromises()
+
+    const urlInput = wrapper.find('input[placeholder*="dav.example.com"]')
+    await urlInput.setValue('https://dav.example.com/dav/')
+    await flushPromises()
+    expect((wrapper.vm as unknown as { isDirty: boolean }).isDirty).toBe(true)
+
+    const filesTab = wrapper.findAll('[role="tab"]').find(el => el.text().includes('Offline Package'))
+    await filesTab!.trigger('click')
+    await flushPromises()
+
+    expect((wrapper.vm as unknown as { isDirty: boolean }).isDirty).toBe(true)
+    expect((urlInput.element as HTMLInputElement).value).toBe('https://dav.example.com/dav/')
+  })
+
+  it('shows a clean warning without spamming peer/WebDAV requests when connected to a legacy server (404)', async () => {
+    apiMocks.catalog.mockRejectedValueOnce(new ApiError('Not Found', 404))
+    const wrapper = mount(InfraHandoffSection, {
+      global: { plugins: [createPinia(), i18n] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('not supported by this server')
+    expect(apiMocks.listPeers).not.toHaveBeenCalled()
+    expect(apiMocks.getWebdavConfig).not.toHaveBeenCalled()
+  })
 })
