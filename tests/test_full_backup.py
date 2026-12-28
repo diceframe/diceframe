@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
+import threading
 import zipfile
 
 import aiohttp
@@ -13,8 +16,13 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 import pytest
 
+from src.engine.game_instance import GameInstance, GameRegistry, GameState
+from src.lorebook.store import LorebookStore
+from src.memory.delta import MemoryStore
+from src.webui.api import WebAPI
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.webui.routes.handoff import register_handoff
+import src.webui.services.full_backup as full_backup_mod
 from src.webui.services.full_backup import FullBackupService
 from src.webui.services.handoff_sync import HandoffError
 
@@ -244,3 +252,460 @@ async def test_http_backup_routes_owner_guard_and_roundtrip(tmp_path: Path) -> N
             assert rest_json["restart_required"] is True
     finally:
         conn.close()
+
+
+def _seed_transactional_fixture(
+    data_dir: Path,
+    *,
+    tag: str,
+    include_extra_save: bool = False,
+    include_legacy_save: bool = False,
+) -> tuple[sqlite3.Connection, sqlite3.Connection]:
+    """Seed two saves, config/secrets, and WAL SQLite DBs (`memory.db`, `lorebook.db`)."""
+    for slot, round_no in (("web#g1#web_bot", 1 if tag == "old" else 11), ("web#g2#web_bot", 2 if tag == "old" else 22)):
+        save_dir = data_dir / "saves" / slot
+        save_dir.mkdir(parents=True, exist_ok=True)
+        (save_dir / "state.json").write_text(
+            json.dumps(
+                {
+                    "game_key": slot.replace("#", "|"),
+                    "world_name": f"World-{slot}-{tag}",
+                    "rule_name": "Freeform",
+                    "round_number": round_no,
+                    "state": "paused",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    if include_extra_save:
+        extra_dir = data_dir / "saves" / "web#g3_new#web_bot"
+        extra_dir.mkdir(parents=True, exist_ok=True)
+        (extra_dir / "state.json").write_text(
+            json.dumps(
+                {
+                    "game_key": "web|g3_new|web_bot",
+                    "world_name": f"World-new-{tag}",
+                    "rule_name": "Freeform",
+                    "round_number": 33,
+                    "state": "paused",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    if include_legacy_save:
+        legacy_dir = data_dir / "saves" / "web#g_old_only#web_bot"
+        legacy_dir.mkdir(parents=True, exist_ok=True)
+        (legacy_dir / "state.json").write_text(
+            json.dumps(
+                {
+                    "game_key": "web|g_old_only|web_bot",
+                    "world_name": "Legacy-Only-World",
+                    "rule_name": "Freeform",
+                    "round_number": 7,
+                    "state": "paused",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+    (data_dir / "config.json").write_text(
+        json.dumps({"model": f"model-{tag}", "web_port": 18000 if tag == "old" else 19000}),
+        encoding="utf-8",
+    )
+    (data_dir / "secrets.json").write_text(
+        json.dumps({"ai_provider_key_openai": f"sk-{tag}-key"}),
+        encoding="utf-8",
+    )
+    (data_dir / "server_identity.json").write_text(
+        json.dumps({"instance_id": f"host-{tag}"}),
+        encoding="utf-8",
+    )
+
+    mem_conn = sqlite3.connect(str(data_dir / "memory.db"))
+    mem_conn.execute("PRAGMA journal_mode=WAL")
+    mem_conn.execute("CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY, content TEXT)")
+    mem_conn.execute("DELETE FROM memories")
+    mem_conn.execute("INSERT INTO memories (content) VALUES (?)", (f"mem-{tag}",))
+    mem_conn.commit()
+
+    lore_conn = sqlite3.connect(str(data_dir / "lorebook.db"))
+    lore_conn.execute("PRAGMA journal_mode=WAL")
+    lore_conn.execute("CREATE TABLE IF NOT EXISTS worlds (id TEXT PRIMARY KEY, name TEXT)")
+    lore_conn.execute("DELETE FROM worlds")
+    lore_conn.execute("INSERT INTO worlds (id, name) VALUES ('w1', ?)", (f"lore-{tag}",))
+    lore_conn.commit()
+
+    return mem_conn, lore_conn
+
+
+def _assert_no_restore_artifacts(data_dir: Path) -> None:
+    for entry in data_dir.rglob("*"):
+        name = entry.name
+        assert not name.startswith(".tmp-restore-"), f"leftover staging/rollback dir: {entry}"
+        assert not name.endswith(".restore.tmp"), f"leftover temp file: {entry}"
+
+
+@pytest.mark.parametrize("fail_target", ["first_save", "second_save", "sqlite_db"])
+def test_restore_failure_rolls_back_all_saves_config_and_sqlite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_target: str,
+) -> None:
+    """Injecting an error on save 1, save 2, or SQLite must roll back every file and leave no staging."""
+    src_dir = tmp_path / "src_tx"
+    dst_dir = tmp_path / "dst_tx"
+    src_mem, src_lore = _seed_transactional_fixture(src_dir, tag="new", include_extra_save=True)
+    dst_mem, dst_lore = _seed_transactional_fixture(dst_dir, tag="old", include_legacy_save=True)
+    try:
+        src_svc = FullBackupService(src_dir)
+        enc_bytes, _, _ = src_svc.export_full_backup(include_secrets=True, passphrase="tx-secret-pass")
+
+        real_replace = os.replace
+        real_sqlite_restore = full_backup_mod._sqlite_restore_live
+        save_writes_seen: list[str] = []
+        sqlite_failed_once = False
+
+        def flaky_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+            dst_path = Path(dst)
+            if "saves" in dst_path.parts and dst_path.name == "state.json":
+                save_key = dst_path.parent.name
+                # Only fail on forward restore writes, not rollback writes.
+                if save_key not in save_writes_seen:
+                    save_writes_seen.append(save_key)
+                    if fail_target == "first_save" and len(save_writes_seen) == 1:
+                        raise OSError("injected failure on first save write")
+                    if fail_target == "second_save" and len(save_writes_seen) == 2:
+                        raise OSError("injected failure on second save write")
+            real_replace(src, dst)
+
+        def flaky_sqlite_restore(src_staged: Path, dst_live: Path) -> None:
+            nonlocal sqlite_failed_once
+            if fail_target == "sqlite_db" and dst_live.name == "memory.db" and not sqlite_failed_once:
+                sqlite_failed_once = True
+                raise sqlite3.OperationalError("injected failure on SQLite restore")
+            real_sqlite_restore(src_staged, dst_live)
+
+        monkeypatch.setattr(full_backup_mod.os, "replace", flaky_replace)
+        monkeypatch.setattr(full_backup_mod, "_sqlite_restore_live", flaky_sqlite_restore)
+
+        dst_svc = FullBackupService(dst_dir)
+        with pytest.raises((HandoffError, OSError, sqlite3.OperationalError)):
+            dst_svc.restore_full_backup(
+                enc_bytes,
+                passphrase="tx-secret-pass",
+                restore_secrets=True,
+            )
+
+        # Every pre-existing file (both saves, legacy save, config, secrets, SQLite DBs) must be intact.
+        g1 = json.loads((dst_dir / "saves" / "web#g1#web_bot" / "state.json").read_text(encoding="utf-8"))
+        g2 = json.loads((dst_dir / "saves" / "web#g2#web_bot" / "state.json").read_text(encoding="utf-8"))
+        g_old = json.loads((dst_dir / "saves" / "web#g_old_only#web_bot" / "state.json").read_text(encoding="utf-8"))
+        assert g1["world_name"] == "World-web#g1#web_bot-old"
+        assert g1["round_number"] == 1
+        assert g2["world_name"] == "World-web#g2#web_bot-old"
+        assert g2["round_number"] == 2
+        assert g_old["world_name"] == "Legacy-Only-World"
+
+        # Newly introduced save from the aborted backup must be cleaned up.
+        assert not (dst_dir / "saves" / "web#g3_new#web_bot").exists()
+
+        # Config, secrets, and host identity must remain untouched.
+        assert json.loads((dst_dir / "config.json").read_text(encoding="utf-8"))["model"] == "model-old"
+        assert json.loads((dst_dir / "secrets.json").read_text(encoding="utf-8"))["ai_provider_key_openai"] == "sk-old-key"
+        assert json.loads((dst_dir / "server_identity.json").read_text(encoding="utf-8"))["instance_id"] == "host-old"
+
+        # Both SQLite databases must still hold pre-restore contents.
+        assert dst_mem.execute("SELECT content FROM memories").fetchall() == [("mem-old",)]
+        assert dst_lore.execute("SELECT name FROM worlds WHERE id='w1'").fetchall() == [("lore-old",)]
+
+        # No staging or temp files left behind.
+        _assert_no_restore_artifacts(dst_dir)
+    finally:
+        src_mem.close()
+        src_lore.close()
+        dst_mem.close()
+        dst_lore.close()
+
+
+def test_restore_rejects_corrupt_json_in_staging_without_touching_production(tmp_path: Path) -> None:
+    data_dir = tmp_path / "corrupt_json_data"
+    mem_conn, lore_conn = _seed_transactional_fixture(data_dir, tag="old")
+    try:
+        svc = FullBackupService(data_dir)
+        payload, _, _ = svc.export_full_backup(include_secrets=False)
+
+        # Build a valid-checksum archive whose state.json contains broken JSON.
+        bad_bytes = b"{not valid json"
+        bad_zip = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(payload), "r") as zin, zipfile.ZipFile(bad_zip, "w") as zout:
+            manifest = json.loads(zin.read("backup_manifest.json").decode("utf-8"))
+            for item in zin.infolist():
+                if item.filename == "backup_manifest.json":
+                    continue
+                raw = zin.read(item.filename)
+                if item.filename == "data/saves/web#g1#web_bot/state.json":
+                    raw = bad_bytes
+                    for entry in manifest["files"]:
+                        if entry["path"] == "saves/web#g1#web_bot/state.json":
+                            entry["size"] = len(raw)
+                            entry["sha256"] = full_backup_mod.hashlib.sha256(raw).hexdigest()
+                zout.writestr(item, raw)
+            zout.writestr("backup_manifest.json", json.dumps(manifest))
+
+        with pytest.raises(HandoffError) as exc_info:
+            svc.restore_full_backup(bad_zip.getvalue())
+        assert exc_info.value.code == "backup_corrupt_json"
+
+        # Production files remain untouched and no pre-restore backup or staging dir was left behind.
+        g1 = json.loads((data_dir / "saves" / "web#g1#web_bot" / "state.json").read_text(encoding="utf-8"))
+        assert g1["world_name"] == "World-web#g1#web_bot-old"
+        assert not (data_dir / "full_backups").exists()
+        _assert_no_restore_artifacts(data_dir)
+    finally:
+        mem_conn.close()
+        lore_conn.close()
+
+
+@pytest.mark.asyncio
+async def test_http_restore_refreshes_running_runtime_memory_and_keeps_snapshot(tmp_path: Path) -> None:
+    """Successful HTTP restore must refresh in-memory GameRegistry, MemoryStore, LorebookStore, and config."""
+    from src.webui.restore_admission import restore_admission_middleware
+
+    src_dir = tmp_path / "runtime_src"
+    dst_dir = tmp_path / "runtime_dst"
+    (src_dir / "saves").mkdir(parents=True)
+    (dst_dir / "saves").mkdir(parents=True)
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir(parents=True)
+
+    # Seed source runtime with real stores and two saved games.
+    src_reg = GameRegistry(src_dir / "saves")
+    src_g1 = GameInstance(game_key=("web", "g1", "web_bot"), world_name="Restored Arkham", rule_id="freeform_fantasy")
+    src_g1.round_number = 9
+    src_g1.state = GameState.PAUSED
+    src_reg.register(src_g1)
+    await src_reg.save(src_g1)
+
+    src_g2 = GameInstance(game_key=("web", "g2", "web_bot"), world_name="Restored Dunwich", rule_id="freeform_fantasy")
+    src_g2.round_number = 12
+    src_g2.state = GameState.PAUSED
+    src_reg.register(src_g2)
+    await src_reg.save(src_g2)
+
+    src_mem = MemoryStore(src_dir / "memory.db")
+    src_mem.open()
+    await src_mem.apply_delta(
+        "web|g1|web_bot",
+        {"add": [{"entity": "Necronomicon", "relation": "location", "value": "Miskatonic vault"}]},
+        round_number=9,
+    )
+    src_lore = LorebookStore(src_dir / "lorebook.db")
+    src_lore.open()
+    src_lore.create_world("w_restored", "Restored World")
+
+    (src_dir / "config.json").write_text(json.dumps({"model": "restored-model", "web_port": 18080}), encoding="utf-8")
+    (src_dir / "secrets.json").write_text(json.dumps({"ai_provider_key_p1": "sk-restored-123"}), encoding="utf-8")
+
+    # Seed destination running runtime with OLD in-memory state.
+    dst_reg = GameRegistry(dst_dir / "saves")
+    dst_g1 = GameInstance(game_key=("web", "g1", "web_bot"), world_name="Stale Arkham", rule_id="freeform_fantasy")
+    dst_g1.round_number = 1
+    dst_g1.state = GameState.PAUSED
+    dst_reg.register(dst_g1)
+    await dst_reg.save(dst_g1)
+
+    dst_old_only = GameInstance(game_key=("web", "g_stale", "web_bot"), world_name="Stale Ghost", rule_id="freeform_fantasy")
+    dst_old_only.round_number = 3
+    dst_old_only.state = GameState.PAUSED
+    dst_reg.register(dst_old_only)
+    await dst_reg.save(dst_old_only)
+
+    dst_mem = MemoryStore(dst_dir / "memory.db")
+    dst_mem.open()
+    await dst_mem.apply_delta(
+        "web|g1|web_bot",
+        {"add": [{"entity": "OldClue", "relation": "status", "value": "stale"}]},
+        round_number=1,
+    )
+    dst_lore = LorebookStore(dst_dir / "lorebook.db")
+    dst_lore.open()
+    dst_lore.create_world("w_stale", "Stale World")
+
+    (dst_dir / "config.json").write_text(json.dumps({"model": "stale-model", "web_port": 18000}), encoding="utf-8")
+    (dst_dir / "secrets.json").write_text(json.dumps({"ai_provider_key_p1": "sk-stale-000"}), encoding="utf-8")
+    config_state: dict[str, object] = {"model": "stale-model", "ai_provider_key_p1": "sk-stale-000"}
+
+    api = WebAPI(
+        registry=dst_reg,
+        lorebook=dst_lore,
+        memory=dst_mem,
+        rules_dir=rules_dir,
+        config_state=config_state,
+    )
+
+    try:
+        enc_bytes, _, _ = FullBackupService(src_dir).export_full_backup(
+            include_secrets=True,
+            passphrase="runtime-refresh-pass",
+        )
+
+        @web.middleware
+        async def auth_mw(request: web.Request, handler):
+            request[ACCESS_PASSWORD_CONFIGURED_KEY] = True
+            request["owner_authenticated"] = True
+            return await handler(request)
+
+        app = web.Application(middlewares=[auth_mw, restore_admission_middleware])
+        app["api"] = api
+        app["config_state"] = config_state
+        register_handoff(app, data_dir=dst_dir)
+
+        async with TestClient(TestServer(app)) as client:
+            form = aiohttp.FormData()
+            form.add_field("file", enc_bytes, filename="full.dfbackup.enc", content_type="application/octet-stream")
+            form.add_field("passphrase", "runtime-refresh-pass")
+            form.add_field("restore_secrets", "true")
+            resp = await client.post(
+                "/api/sync/handoff/backup/restore",
+                data=form,
+                headers={"X-TRPG-Confirm": "true"},
+            )
+            assert resp.status == 200
+            body = await resp.json()
+            assert body["ok"] is True
+            assert body["pre_restore_backup"].startswith("pre_restore_")
+            assert (dst_dir / "full_backups" / body["pre_restore_backup"]).is_file()
+
+        # In-memory GameRegistry must now hold the restored games and drop the stale one.
+        g1_live = dst_reg.get(("web", "g1", "web_bot"))
+        g2_live = dst_reg.get(("web", "g2", "web_bot"))
+        assert g1_live is not None and g1_live.world_name == "Restored Arkham" and g1_live.round_number == 9
+        assert g2_live is not None and g2_live.world_name == "Restored Dunwich" and g2_live.round_number == 12
+        assert dst_reg.get(("web", "g_stale", "web_bot")) is None
+
+        # MemoryStore and LorebookStore must reflect restored data without restart.
+        restored_mems = dst_mem.export_game_entries("web|g1|web_bot")
+        assert [m["entity"] for m in restored_mems] == ["Necronomicon"]
+        assert dst_lore.get_world("w_restored") is not None
+        assert dst_lore.get_world("w_stale") is None
+
+        # Runtime config_state must be reloaded from restored config/secrets.
+        assert config_state.get("model") == "restored-model"
+        assert config_state.get("ai_provider_key_p1") == "sk-restored-123"
+        _assert_no_restore_artifacts(dst_dir)
+    finally:
+        src_mem.close()
+        src_lore.close()
+        dst_mem.close()
+        dst_lore.close()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_restore_and_business_writes_blocked_with_409(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While a full restore is active, concurrent restore and write requests get HTTP 409 restore_in_progress."""
+    from src.webui.restore_admission import restore_admission_middleware
+
+    data_dir = tmp_path / "lock_data"
+    mem_conn, lore_conn = _seed_transactional_fixture(data_dir, tag="old")
+    try:
+        backup_bytes, _, _ = FullBackupService(data_dir).export_full_backup(include_secrets=False)
+
+        entered_restore = threading.Event()
+        allow_finish = threading.Event()
+        real_replace = full_backup_mod.os.replace
+        blocked_once = False
+
+        def slow_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+            nonlocal blocked_once
+            if not blocked_once and Path(dst).name == "state.json":
+                blocked_once = True
+                entered_restore.set()
+                assert allow_finish.wait(timeout=10.0), "timed out waiting for concurrent test assertions"
+            real_replace(src, dst)
+
+        monkeypatch.setattr(full_backup_mod.os, "replace", slow_replace)
+
+        @web.middleware
+        async def auth_mw(request: web.Request, handler):
+            request[ACCESS_PASSWORD_CONFIGURED_KEY] = True
+            request["owner_authenticated"] = True
+            return await handler(request)
+
+        write_called = 0
+
+        async def business_write(request: web.Request) -> web.Response:
+            nonlocal write_called
+            write_called += 1
+            return web.json_response({"ok": True})
+
+        async def health_read(request: web.Request) -> web.Response:
+            return web.json_response({"ok": True})
+
+        app = web.Application(middlewares=[auth_mw, restore_admission_middleware])
+        app.router.add_post("/api/test-write", business_write)
+        app.router.add_get("/api/test-read", health_read)
+        register_handoff(app, data_dir=data_dir)
+
+        async with TestClient(TestServer(app)) as client:
+            headers = {"X-TRPG-Confirm": "true"}
+
+            def _make_form() -> aiohttp.FormData:
+                form = aiohttp.FormData()
+                form.add_field("file", backup_bytes, filename="b.dfbackup.zip", content_type="application/zip")
+                form.add_field("restore_secrets", "false")
+                return form
+
+            first_task = asyncio.create_task(
+                client.post("/api/sync/handoff/backup/restore", data=_make_form(), headers=headers)
+            )
+            await asyncio.to_thread(entered_restore.wait, 5.0)
+            assert entered_restore.is_set()
+
+            # 1. Second concurrent restore request must be rejected with 409 restore_in_progress.
+            second_resp = await client.post(
+                "/api/sync/handoff/backup/restore",
+                data=_make_form(),
+                headers=headers,
+            )
+            assert second_resp.status == 409
+            second_body = await second_resp.json()
+            assert second_body["ok"] is False
+            assert second_body["error_code"] == "restore_in_progress"
+
+            # 2. Direct service-level re-entry from another instance must also fail with 409 restore_in_progress.
+            with pytest.raises(HandoffError) as svc_err:
+                FullBackupService(data_dir).restore_full_backup(backup_bytes)
+            assert svc_err.value.code == "restore_in_progress"
+            assert svc_err.value.status == 409
+
+            # 3. Business writes must be rejected while restore holds the lock.
+            write_resp = await client.post("/api/test-write", json={"x": 1}, headers=headers)
+            assert write_resp.status == 409
+            write_body = await write_resp.json()
+            assert write_body["ok"] is False
+            assert write_body["error_code"] == "restore_in_progress"
+            assert write_called == 0
+
+            # 4. Read-only GET requests remain allowed.
+            read_resp = await client.get("/api/test-read")
+            assert read_resp.status == 200
+
+            # Release first restore and verify completion + lock release.
+            allow_finish.set()
+            first_resp = await first_task
+            assert first_resp.status == 200
+
+            # Subsequent business write must succeed once restore finishes.
+            after_resp = await client.post("/api/test-write", json={"x": 2}, headers=headers)
+            assert after_resp.status == 200
+            assert write_called == 1
+    finally:
+        allow_finish.set()
+        mem_conn.close()
+        lore_conn.close()

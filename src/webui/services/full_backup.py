@@ -6,39 +6,52 @@ Provides a single portable backup format across Windows, Docker/Linux, and Andro
 - Excludes ephemeral caches, updater scratch, logs, login sessions, and per-host identity files.
 - Keeps sensitive credentials (`config.json`, `secrets.json`, `handoff_secrets.json`) opt-in and
   enforces end-to-end encryption (`DFHE1` PBKDF2-HMAC-SHA256 + AES-256-GCM) whenever secrets are included.
-- Verifies archive paths, total uncompressed bounds, and per-file SHA-256 before writing anything,
-  automatically writes a local pre-restore rollback snapshot, and restores SQLite databases safely
-  via `sqlite3.Connection.backup()` to avoid Windows file-lock errors.
+- Restores inside a single transactional boundary under a per-data-dir restore lock:
+  1. Decrypts, validates paths/SHA-256/JSON/SQLite integrity into an isolated staging directory
+     before touching any production files.
+  2. Writes a local pre-restore rollback snapshot (`full_backups/pre_restore_*.dfbackup.zip`).
+  3. Snapshots every existing file that will be overwritten or removed (including SQLite + WAL state).
+  4. Applies replacements and removes obsolete non-excluded files; on any exception during write or
+     replacement, rolls back every touched file, removes newly created files, and cleans up staging.
 """
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
 import io
 import json
+import logging
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import tempfile
-from typing import Any
+from typing import Any, Literal
 import zipfile
 
 from src.version import __version__
-from src.webui.services.handoff_sync import (
+from src.webui.handoff_common import (
+    DFHE1_MAGIC as _DFHE1_MAGIC,
     HandoffError,
     decrypt_handoff_payload,
     encrypt_handoff_payload,
+    utc_now_iso as _utc_now_iso,
 )
+from src.webui.restore_admission import acquire_restore_guard
 
+
+logger = logging.getLogger("trpg.full_backup")
 
 BACKUP_SCHEMA_VERSION = 1
 MAX_FULL_BACKUP_BYTES = 256 * 1024 * 1024  # 256 MiB
 MAX_FULL_BACKUP_FILES = 20_000
 MAX_PRE_RESTORE_BACKUPS = 3
-_DFHE1_MAGIC = b"DFHE1"
 _MANIFEST_NAME = "backup_manifest.json"
 _PAYLOAD_PREFIX = "data/"
+_SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 #: Top-level files that contain API keys, passwords, or host credentials.
 SENSITIVE_TOP_LEVEL_FILES = frozenset({
@@ -87,8 +100,16 @@ EXCLUDED_FILE_SUFFIXES = (
 )
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+@dataclass
+class _RollbackEntry:
+    rel: str
+    dst: Path
+    existed: bool
+    is_db: bool
+    rollback_path: Path | None = None
+    rollback_mode: Literal["none", "file", "sqlite", "raw_db"] = "none"
+    sidecar_backups: tuple[tuple[Path, Path], ...] = ()
+    created_dirs: list[Path] = field(default_factory=list)
 
 
 def _sha256_file(path: Path) -> str:
@@ -100,6 +121,10 @@ def _sha256_file(path: Path) -> str:
                 break
             h.update(chunk)
     return h.hexdigest()
+
+
+def _sqlite_sidecar_paths(db_path: Path) -> tuple[Path, ...]:
+    return tuple(db_path.with_name(f"{db_path.name}{sfx}") for sfx in _SQLITE_SIDECAR_SUFFIXES)
 
 
 def _sqlite_hot_copy(src: Path, dst: Path) -> None:
@@ -129,6 +154,17 @@ def _sqlite_verify_integrity(db_path: Path) -> None:
         conn.close()
 
 
+def _json_verify_integrity(json_path: Path, rel_posix: str) -> None:
+    try:
+        json.loads(json_path.read_text(encoding="utf-8-sig"))
+    except Exception as exc:
+        raise HandoffError(
+            "backup_corrupt_json",
+            f"Invalid JSON file in backup archive ({rel_posix}): {exc}",
+            status=400,
+        ) from exc
+
+
 def _sqlite_restore_live(src_staged: Path, dst_live: Path) -> None:
     """Restore a staged SQLite DB into a possibly open destination DB without file-lock failures."""
     dst_live.parent.mkdir(parents=True, exist_ok=True)
@@ -138,6 +174,10 @@ def _sqlite_restore_live(src_staged: Path, dst_live: Path) -> None:
         try:
             src_conn.backup(dst_conn)
             dst_conn.commit()
+            try:
+                dst_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.DatabaseError:
+                pass
         finally:
             dst_conn.close()
     finally:
@@ -152,6 +192,18 @@ def _normalize_rel_path(rel_posix: str) -> str:
     if ":" in parts[0]:
         raise HandoffError("BACKUP_INVALID_PATH", f"Absolute/drive path not allowed: {rel_posix}", status=400)
     return "/".join(parts)
+
+
+def _assert_path_within(base_dir: Path, target: Path, rel_posix: str) -> None:
+    base_resolved = base_dir.resolve()
+    target_resolved = target.resolve()
+    if not target_resolved.is_relative_to(base_resolved) or target_resolved == base_resolved:
+        raise HandoffError("BACKUP_INVALID_PATH", f"Path escapes target root: {rel_posix}", status=400)
+    cur = target
+    while cur != base_dir and cur != cur.parent:
+        if cur.is_symlink():
+            raise HandoffError("BACKUP_SYMLINK_FORBIDDEN", f"Symlink path not allowed: {rel_posix}", status=400)
+        cur = cur.parent
 
 
 def _is_excluded_rel_path(rel_posix: str) -> bool:
@@ -188,8 +240,45 @@ def _classify_category(rel_posix: str) -> str:
     return "other"
 
 
+def _missing_parent_dirs(base_dir: Path, dst: Path) -> list[Path]:
+    """Return parent directories between ``base_dir`` and ``dst`` that do not yet exist (top-down)."""
+    missing: list[Path] = []
+    cur = dst.parent
+    base_resolved = base_dir.resolve()
+    while cur.resolve() != base_resolved and cur != cur.parent:
+        if not cur.exists():
+            missing.append(cur)
+        cur = cur.parent
+    missing.reverse()
+    return missing
+
+
+def _prune_empty_dirs(start_dir: Path, stop_dir: Path) -> None:
+    stop_resolved = stop_dir.resolve()
+    cur = start_dir
+    while cur != cur.parent:
+        try:
+            if cur.resolve() == stop_resolved:
+                break
+        except OSError:
+            break
+        try:
+            cur.rmdir()
+        except OSError:
+            break
+        cur = cur.parent
+
+
+def _cleanup_db_sidecars(db_path: Path) -> None:
+    for sidecar in _sqlite_sidecar_paths(db_path):
+        try:
+            sidecar.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 class FullBackupService:
-    """Create, inspect, and atomically restore portable full-instance DiceFrame snapshots."""
+    """Create, inspect, and transactionally restore portable full-instance DiceFrame snapshots."""
 
     def __init__(self, data_dir: Path) -> None:
         self._data_dir = Path(data_dir)
@@ -366,6 +455,8 @@ class FullBackupService:
                 rel = _normalize_rel_path(info.filename[len(_PAYLOAD_PREFIX) :])
                 if rel not in expected_map:
                     raise HandoffError("BACKUP_UNDECLARED_FILE", f"Undeclared file in archive: {rel}", status=400)
+                if rel in seen:
+                    raise HandoffError("backup_duplicate_entry", f"Duplicate archive entry: {rel}", status=400)
                 total_uncompressed += info.file_size
                 if total_uncompressed > MAX_FULL_BACKUP_BYTES:
                     raise HandoffError("BACKUP_TOO_LARGE", "Uncompressed backup exceeds 256 MB limit", status=413)
@@ -416,10 +507,104 @@ class FullBackupService:
             os.chmod(out_path, 0o600)
         except OSError:
             pass
-        existing = sorted(self._backups_dir.glob("pre_restore_*.dfbackup.zip"), key=lambda p: p.stat().st_mtime, reverse=True)
+        existing = sorted(
+            self._backups_dir.glob("pre_restore_*.dfbackup.zip"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
         for stale in existing[MAX_PRE_RESTORE_BACKUPS:]:
             stale.unlink(missing_ok=True)
         return out_path.name
+
+    def _snapshot_for_rollback(self, rel: str, dst: Path, rollback_dir: Path) -> _RollbackEntry:
+        is_db = rel.lower().endswith(".db")
+        if not dst.exists():
+            return _RollbackEntry(rel=rel, dst=dst, existed=False, is_db=is_db)
+
+        backup_path = rollback_dir / rel
+        backup_path.parent.mkdir(parents=True, exist_ok=True)
+        if is_db:
+            try:
+                _sqlite_hot_copy(dst, backup_path)
+                return _RollbackEntry(
+                    rel=rel,
+                    dst=dst,
+                    existed=True,
+                    is_db=True,
+                    rollback_path=backup_path,
+                    rollback_mode="sqlite",
+                )
+            except sqlite3.DatabaseError:
+                shutil.copy2(dst, backup_path)
+                sidecars: list[tuple[Path, Path]] = []
+                for sidecar_src in _sqlite_sidecar_paths(dst):
+                    if sidecar_src.is_file():
+                        sidecar_dst = rollback_dir / sidecar_src.relative_to(self._data_dir)
+                        sidecar_dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(sidecar_src, sidecar_dst)
+                        sidecars.append((sidecar_src, sidecar_dst))
+                return _RollbackEntry(
+                    rel=rel,
+                    dst=dst,
+                    existed=True,
+                    is_db=True,
+                    rollback_path=backup_path,
+                    rollback_mode="raw_db",
+                    sidecar_backups=tuple(sidecars),
+                )
+
+        shutil.copy2(dst, backup_path)
+        return _RollbackEntry(
+            rel=rel,
+            dst=dst,
+            existed=True,
+            is_db=False,
+            rollback_path=backup_path,
+            rollback_mode="file",
+        )
+
+    @staticmethod
+    def _write_file_atomic(src: Path, dst: Path) -> None:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp_dst = dst.with_name(f".{dst.name}.restore.tmp")
+        try:
+            tmp_dst.write_bytes(src.read_bytes())
+            os.replace(tmp_dst, dst)
+        finally:
+            tmp_dst.unlink(missing_ok=True)
+
+    def _rollback_touched(self, touched: list[_RollbackEntry]) -> list[str]:
+        errors: list[str] = []
+        for entry in reversed(touched):
+            tmp_dst = entry.dst.with_name(f".{entry.dst.name}.restore.tmp")
+            try:
+                tmp_dst.unlink(missing_ok=True)
+            except OSError:
+                pass
+            try:
+                if entry.existed:
+                    entry.dst.parent.mkdir(parents=True, exist_ok=True)
+                    if entry.rollback_mode == "sqlite" and entry.rollback_path is not None:
+                        _sqlite_restore_live(entry.rollback_path, entry.dst)
+                    elif entry.rollback_mode == "raw_db" and entry.rollback_path is not None:
+                        self._write_file_atomic(entry.rollback_path, entry.dst)
+                        for sidecar_live, sidecar_bak in entry.sidecar_backups:
+                            self._write_file_atomic(sidecar_bak, sidecar_live)
+                    elif entry.rollback_mode == "file" and entry.rollback_path is not None:
+                        self._write_file_atomic(entry.rollback_path, entry.dst)
+                else:
+                    entry.dst.unlink(missing_ok=True)
+                    if entry.is_db:
+                        _cleanup_db_sidecars(entry.dst)
+                    for created in reversed(entry.created_dirs):
+                        try:
+                            created.rmdir()
+                        except OSError:
+                            pass
+            except Exception as rb_exc:
+                logger.exception("Rollback failed for %s", entry.rel)
+                errors.append(f"{entry.rel}: {rb_exc}")
+        return errors
 
     def restore_full_backup(
         self,
@@ -427,15 +612,34 @@ class FullBackupService:
         *,
         passphrase: str = "",
         restore_secrets: bool = False,
+        _lock_held: bool = False,
     ) -> dict[str, Any]:
-        """Restore a validated backup archive into `data_dir` with automatic pre-restore rollback snapshot."""
+        """Transactionally restore a validated backup archive into ``data_dir``."""
+        guard = nullcontext() if _lock_held else acquire_restore_guard(self._data_dir)
+        with guard:
+            return self._restore_full_backup_locked(
+                raw_bytes,
+                passphrase=passphrase,
+                restore_secrets=restore_secrets,
+            )
+
+    def _restore_full_backup_locked(
+        self,
+        raw_bytes: bytes,
+        *,
+        passphrase: str,
+        restore_secrets: bool,
+    ) -> dict[str, Any]:
         summary, zip_bytes = self._unpack_and_validate(raw_bytes, passphrase=passphrase)
         if summary is None or zip_bytes is None:
             raise HandoffError("BACKUP_PASSPHRASE_REQUIRED", "Encrypted backup requires passphrase", status=400)
 
-        with tempfile.TemporaryDirectory(prefix="df_restore_stage_") as stage_dir_str:
+        self._data_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".tmp-restore-stage-", dir=self._data_dir) as stage_dir_str:
             stage_dir = Path(stage_dir_str)
             staged_files: list[tuple[str, Path]] = []
+
+            # Phase 1: extract & verify every target file in staging without touching production.
             with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
                 for info in zf.infolist():
                     if info.is_dir() or info.filename == _MANIFEST_NAME:
@@ -443,29 +647,82 @@ class FullBackupService:
                     rel = _normalize_rel_path(info.filename[len(_PAYLOAD_PREFIX) :])
                     if _is_sensitive_rel_path(rel) and not restore_secrets:
                         continue
-                    target = stage_dir / rel
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(zf.read(info.filename))
-                    if rel.lower().endswith(".db"):
-                        _sqlite_verify_integrity(target)
-                    staged_files.append((rel, target))
+                    staged_target = stage_dir / rel
+                    _assert_path_within(stage_dir, staged_target, rel)
+                    live_target = self._data_dir / rel
+                    _assert_path_within(self._data_dir, live_target, rel)
+                    staged_target.parent.mkdir(parents=True, exist_ok=True)
+                    staged_target.write_bytes(zf.read(info.filename))
+                    lower_rel = rel.lower()
+                    if lower_rel.endswith(".db"):
+                        _sqlite_verify_integrity(staged_target)
+                    elif lower_rel.endswith(".json"):
+                        _json_verify_integrity(staged_target, rel)
+                    staged_files.append((rel, staged_target))
 
+            staged_files.sort(key=lambda item: item[0])
+            staged_rel_set = {rel for rel, _ in staged_files}
+
+            # Phase 2: write pre-restore safety snapshot before mutating anything.
             pre_backup_name = self._write_pre_restore_snapshot()
 
-            restored_count = 0
-            restored_secrets = False
-            for rel, staged_path in staged_files:
-                dst = self._data_dir / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                if rel.lower().endswith(".db"):
-                    _sqlite_restore_live(staged_path, dst)
-                else:
-                    tmp_dst = dst.with_name(f".{dst.name}.restore.tmp")
-                    tmp_dst.write_bytes(staged_path.read_bytes())
-                    os.replace(tmp_dst, dst)
-                if _is_sensitive_rel_path(rel):
-                    restored_secrets = True
-                restored_count += 1
+            # Phase 3: snapshot all existing files that will be overwritten or removed.
+            obsolete_rels = [
+                rel
+                for rel, _ in self._collect_source_files(include_secrets=False)
+                if rel not in staged_rel_set
+            ]
+
+            with tempfile.TemporaryDirectory(prefix=".tmp-restore-rollback-", dir=self._data_dir) as rollback_dir_str:
+                rollback_dir = Path(rollback_dir_str)
+                rollback_by_rel: dict[str, _RollbackEntry] = {}
+                for rel, _ in staged_files:
+                    dst = self._data_dir / rel
+                    rollback_by_rel[rel] = self._snapshot_for_rollback(rel, dst, rollback_dir)
+                for rel in obsolete_rels:
+                    dst = self._data_dir / rel
+                    rollback_by_rel[rel] = self._snapshot_for_rollback(rel, dst, rollback_dir)
+
+                # Phase 4: apply replacements and removals inside a single rollback boundary.
+                touched: list[_RollbackEntry] = []
+                restored_count = 0
+                restored_secrets = False
+                try:
+                    for rel, staged_path in staged_files:
+                        entry = rollback_by_rel[rel]
+                        if not entry.existed:
+                            entry.created_dirs = _missing_parent_dirs(self._data_dir, entry.dst)
+                        touched.append(entry)
+                        if entry.is_db:
+                            _sqlite_restore_live(staged_path, entry.dst)
+                        else:
+                            self._write_file_atomic(staged_path, entry.dst)
+                        if _is_sensitive_rel_path(rel):
+                            restored_secrets = True
+                        restored_count += 1
+
+                    for rel in obsolete_rels:
+                        entry = rollback_by_rel[rel]
+                        touched.append(entry)
+                        entry.dst.unlink(missing_ok=True)
+                        if entry.is_db:
+                            _cleanup_db_sidecars(entry.dst)
+                        _prune_empty_dirs(entry.dst.parent, self._data_dir)
+                except Exception as apply_exc:
+                    rollback_errors = self._rollback_touched(touched)
+                    if rollback_errors:
+                        raise HandoffError(
+                            "backup_rollback_failed",
+                            f"Restore failed ({apply_exc}) and rollback encountered errors: {'; '.join(rollback_errors)}",
+                            status=500,
+                        ) from apply_exc
+                    if isinstance(apply_exc, HandoffError):
+                        raise
+                    raise HandoffError(
+                        "backup_restore_failed",
+                        f"Full backup restore failed and was rolled back: {apply_exc}",
+                        status=500,
+                    ) from apply_exc
 
         return {
             "ok": True,

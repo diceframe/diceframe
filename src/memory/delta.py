@@ -136,6 +136,12 @@ class MemoryStore:
             self._conn = None
             _models_database.detach()
 
+    def reload(self) -> None:
+        """Close and reopen the SQLite connection so restored database contents are immediately visible."""
+        self._pending_embed_ids.clear()
+        self.close()
+        self.open()
+
     async def edit_entry(self, game_key: str, entry_id: int, updates: dict) -> bool:
         """Edit one active memory while preserving game ownership."""
         allowed = {key: updates[key] for key in ("entity", "relation", "value", "confidence") if key in updates}

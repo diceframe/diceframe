@@ -202,6 +202,12 @@ class LorebookStore(LorebookOperationsMixin):
             _models_database.detach()
             logger.info("Lorebook 数据库已关闭")
 
+    def reload(self) -> None:
+        """Close and reopen the SQLite connection so restored database contents are immediately visible."""
+        with self._lock:
+            self.close()
+            self.open()
+
     def _execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         assert self._conn, "数据库未打开"
         with self._lock:

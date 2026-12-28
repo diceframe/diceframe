@@ -33,6 +33,14 @@ import zipfile
 
 import aiohttp
 
+from src.webui.handoff_common import (
+    DFHE1_MAGIC as _ENCRYPTED_MAGIC,
+    HandoffError,
+    decrypt_handoff_payload,
+    encrypt_handoff_payload,
+    utc_now_iso as _utc_now_iso,
+)
+
 
 logger = logging.getLogger("trpg.handoff")
 
@@ -41,26 +49,8 @@ MAX_HANDOFF_BYTES = 128 * 1024 * 1024
 MAX_MEMORY_ENTRIES = 20000
 MAX_BACKUP_FILES = 20
 
-_ENCRYPTED_MAGIC = b"DFHE1"
 _SYNC_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,95}$")
 _VOLATILE_STATE_KEYS = frozenset({"game_key", "run_id", "gm_uid", "memory_namespace"})
-
-
-class HandoffError(Exception):
-    """Structured error raised by handoff sync operations."""
-
-    def __init__(
-        self,
-        code: str,
-        message: str,
-        *,
-        status: int = 400,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.code = code
-        self.status = status
-        self.details = details or {}
 
 
 @dataclass(frozen=True)
@@ -75,10 +65,6 @@ class HandoffDependencies:
     delete_game: Callable[[str], dict[str, Any]]
     export_game_memories: Callable[[str], list[dict[str, Any]]]
     replace_game_memories: Callable[[str, list[dict[str, Any]]], Awaitable[int]]
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -124,46 +110,6 @@ def _canonical_state_digest(save_zip_bytes: bytes, memory_entries: list[dict[str
     h.update(b"\n--MEMORY--\n")
     h.update(json.dumps(canonical_memories, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     return h.hexdigest(), raw_state
-
-
-def encrypt_handoff_payload(raw_bytes: bytes, passphrase: str) -> bytes:
-    """Encrypt handoff archive using PBKDF2-HMAC-SHA256 + AES-256-GCM (format DFHE1)."""
-    if not passphrase:
-        return raw_bytes
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-
-    salt = secrets.token_bytes(16)
-    nonce = secrets.token_bytes(12)
-    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=200_000)
-    key = kdf.derive(passphrase.encode("utf-8"))
-    ciphertext = AESGCM(key).encrypt(nonce, raw_bytes, _ENCRYPTED_MAGIC)
-    return _ENCRYPTED_MAGIC + salt + nonce + ciphertext
-
-
-def decrypt_handoff_payload(payload: bytes, passphrase: str) -> bytes:
-    """Decrypt a DFHE1 envelope or pass through unencrypted zip payloads."""
-    if not payload.startswith(_ENCRYPTED_MAGIC):
-        return payload
-    if not passphrase:
-        raise HandoffError("HANDOFF_PASSPHRASE_REQUIRED", "Encrypted handoff package requires passphrase", status=400)
-    if len(payload) < len(_ENCRYPTED_MAGIC) + 16 + 12 + 16:
-        raise HandoffError("HANDOFF_CORRUPT_ENVELOPE", "Encrypted handoff package is truncated", status=400)
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-
-    offset = len(_ENCRYPTED_MAGIC)
-    salt = payload[offset : offset + 16]
-    nonce = payload[offset + 16 : offset + 28]
-    ciphertext = payload[offset + 28 :]
-    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=200_000)
-    key = kdf.derive(passphrase.encode("utf-8"))
-    try:
-        return AESGCM(key).decrypt(nonce, ciphertext, _ENCRYPTED_MAGIC)
-    except Exception as exc:
-        raise HandoffError("HANDOFF_DECRYPT_FAILED", "Failed to decrypt handoff package (wrong passphrase or corrupted data)", status=400) from exc
 
 
 def parse_handoff_zip(payload: bytes) -> tuple[dict[str, Any], bytes, list[dict[str, Any]]]:
@@ -662,7 +608,7 @@ class HandoffSyncService:
         state = self._load_state()
         peer = state["peers"].get(peer_id)
         if not isinstance(peer, dict) or not peer.get("url"):
-            raise HandoffError("HANDOFF_PEER_NOT_FOUND", "Paired peer not found", status=404)
+            raise HandoffError("handoff_peer_not_found", "Paired peer not found", status=404)
         token = self._load_secrets().get(f"peer:{peer_id}", "")
         headers = {"X-TRPG-Confirm": "true"}
         if token:

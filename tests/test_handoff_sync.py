@@ -477,3 +477,22 @@ async def test_legacy_peer_fallback_compat(tmp_path: Path) -> None:
     finally:
         legacy_pc.close()
         phone.close()
+
+
+@pytest.mark.asyncio
+async def test_delete_missing_peer_returns_snake_case_error_code(tmp_path: Path) -> None:
+    from aiohttp.test_utils import TestClient
+
+    host = _FakeHost(tmp_path, "srv-peer-404", owner_uid="owner_1")
+    try:
+        async with TestClient(TestServer(host.make_http_app())) as client:
+            resp = await client.delete(
+                "/api/sync/handoff/peers/missing-peer-id",
+                headers={"Authorization": "Bearer master-secret", "X-TRPG-Confirm": "true"},
+            )
+            assert resp.status == 404
+            body = await resp.json()
+            assert body["ok"] is False
+            assert body["error_code"] == "handoff_peer_not_found"
+    finally:
+        host.close()

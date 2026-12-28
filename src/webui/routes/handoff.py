@@ -6,11 +6,15 @@ routes additionally require the ``X-TRPG-Confirm: true`` CSRF confirmation heade
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
+from src.webui.cors import parse_cors_origins
+from src.webui.handoff_common import HandoffError
+from src.webui.restore_admission import RESTORE_DATA_DIR_KEY, acquire_restore_guard
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.webui.server_identity import server_instance_id
@@ -21,13 +25,13 @@ from src.webui.services.full_backup import (
 from src.webui.services.handoff_sync import (
     MAX_HANDOFF_BYTES,
     HandoffDependencies,
-    HandoffError,
     HandoffSyncService,
 )
 
 
 HANDOFF_SERVICE_KEY = web.AppKey("handoff_sync_service", HandoffSyncService)
 HANDOFF_DATA_DIR_KEY = web.AppKey("handoff_data_dir", Path)
+RESTORE_CONFIG_RELOADER_KEY = web.AppKey("restore_config_reloader", Any)
 _HANDOFF_HOLDER_KEY = web.AppKey("handoff_service_holder", dict)
 
 
@@ -194,7 +198,7 @@ async def api_handoff_peer_delete(request: web.Request) -> web.Response:
         return denied
     removed = _get_service(request).delete_peer(request.match_info["peer_id"])
     if not removed:
-        return web.json_response({"ok": False, "error_code": "HANDOFF_PEER_NOT_FOUND", "error": "Peer not found"}, status=404)
+        return web.json_response({"ok": False, "error_code": "handoff_peer_not_found", "error": "Peer not found"}, status=404)
     return web.json_response({"ok": True}, headers={"Cache-Control": "no-store"})
 
 
@@ -383,19 +387,43 @@ async def api_handoff_backup_restore(request: web.Request) -> web.Response:
         return denied
     try:
         raw_bytes, passphrase, restore_secrets = await _read_backup_multipart(request)
-        service = FullBackupService(Path(request.app[HANDOFF_DATA_DIR_KEY]))
-        result = service.restore_full_backup(
-            raw_bytes,
-            passphrase=passphrase,
-            restore_secrets=restore_secrets,
-        )
+        data_dir = Path(request.app[HANDOFF_DATA_DIR_KEY])
+        service = FullBackupService(data_dir)
+        reload_config = request.app.get(RESTORE_CONFIG_RELOADER_KEY)
+        api = request.app.get("api")
+        with acquire_restore_guard(data_dir):
+            result = await asyncio.to_thread(
+                service.restore_full_backup,
+                raw_bytes,
+                passphrase=passphrase,
+                restore_secrets=restore_secrets,
+                _lock_held=True,
+            )
+            runtime_refreshed = False
+            if api is not None and callable(getattr(api, "refresh_after_restore", None)):
+                await api.refresh_after_restore(
+                    restore_secrets=bool(result.get("restored_secrets")),
+                    reload_config=reload_config,
+                )
+                runtime_refreshed = True
+            elif callable(reload_config):
+                reload_config()
+                runtime_refreshed = True
+            config_state = request.app.get("config_state")
+            if runtime_refreshed and isinstance(config_state, dict) and "cors_origins" in request.app:
+                request.app["cors_origins"] = parse_cors_origins(
+                    str(config_state.get("web_cors_origins") or "")
+                )
+            result["runtime_refreshed"] = runtime_refreshed
     except HandoffError as exc:
         return _handoff_error_response(exc)
     return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
 def register_handoff(app: web.Application, *, data_dir: Path) -> None:
-    app[HANDOFF_DATA_DIR_KEY] = Path(data_dir)
+    resolved_data_dir = Path(data_dir)
+    app[HANDOFF_DATA_DIR_KEY] = resolved_data_dir
+    app[RESTORE_DATA_DIR_KEY] = resolved_data_dir
     app[_HANDOFF_HOLDER_KEY] = {}
     app.router.add_get("/api/sync/handoff/catalog", api_handoff_catalog)
     app.router.add_get("/api/sync/handoff/packages/{sync_id}", api_handoff_export)
