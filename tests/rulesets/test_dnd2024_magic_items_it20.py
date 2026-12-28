@@ -808,12 +808,12 @@ def test_natural_20_crit_riders_ignore_expanded_or_auto_crit(
 
     hit_natural = engine._weapon_rider_declarations(
         actor, weapon, target, {"natural": 19, "critical": True},
-        damage_type="slashing",
+        damage_type="slashing", combat={},
     )
     assert hit_natural[1] == []
     natural_20 = engine._weapon_rider_declarations(
         actor, weapon, target, {"natural": 20, "critical": True},
-        damage_type="slashing",
+        damage_type="slashing", combat={},
     )
     assert len(natural_20[1]) == 1
     assert natural_20[1][0]["dice"] == "15"

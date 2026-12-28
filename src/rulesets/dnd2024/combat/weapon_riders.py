@@ -63,13 +63,15 @@ class CombatWeaponRiderMixin:
     def _weapon_rider_declarations(
         self, actor: dict[str, Any], weapon: dict[str, Any],
         target: dict[str, Any], check: dict[str, Any], *,
-        damage_type: str, combat: dict[str, Any] | None = None,
+        damage_type: str, combat: dict[str, Any],
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
         """Item rider rows for this hit as (hit rows, crit rows, save rows).
 
-        ``combat`` is only needed for the positional attack form (thrown at
-        range vs in hand).  Missing combat reads as the in-hand form, the same
-        fail-closed answer ``rider_attack_kind`` gives for an unknown distance.
+        ``combat`` is required (keyword-only): the positional attack form
+        (thrown at range vs in hand) is read from it.  A default of ``None``
+        would let a new caller forget the argument and silently downgrade a
+        ranged-weapon rider to the in-hand form; an explicit argument makes
+        that omission a TypeError instead of a quiet rules error.
         """
 
         actor_id = str(actor.get("actor_id") or "")
@@ -77,7 +79,7 @@ class CombatWeaponRiderMixin:
         target_kind = str(target.get("creature_type") or "").lower()
         distance = (
             self._distance(combat, actor_id, target_id)
-            if combat is not None and target_id else None
+            if target_id else None
         )
         attack_kind = rider_attack_kind(weapon, distance)
         pact_weapon = bool(weapon.get("pact_weapon"))

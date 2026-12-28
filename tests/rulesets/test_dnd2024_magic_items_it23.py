@@ -30,11 +30,13 @@ from typing import Any
 import pytest
 
 from src.engine.modules import ruleset_runtime
+from src.engine.world_state import apply_world_ops
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.primitives import (
     ATTACK_KINDS,
     attack_kind_matches,
     rider_attack_kind,
+    world_minutes,
 )
 from src.rulesets.dnd2024.combat.spell_condition_refs import (
     LEGACY_CODE_ONLY_CONDITIONS,
@@ -626,3 +628,143 @@ def test_sword_of_wounding_hit_points_stay_under_its_own_damage_style(
     assert hp[0].get("feature_id") is None
     assert hp[1]["damage_type"] == "necrotic"
     assert hp[1]["feature_id"] == "weapon_rider"
+
+
+def _goblin_payload() -> dict[str, Any]:
+    return {
+        "id": "goblin-1", "name": "Target", "hp": 100, "armor_class": 5,
+        "speed": 30, "position": 5, "initiative_modifier": 2,
+        "creature_type": "humanoid",
+        "abilities": {
+            "str": 8, "dex": 14, "con": 10, "int": 10, "wis": 8, "cha": 8,
+        },
+        "saving_throws": {"str": -1, "dex": 2, "wis": -1, "con": 0},
+        "attacks": [{
+            "id": "scimitar", "name": "Scimitar", "attack_bonus": 4,
+            "damage": "1d6+2", "damage_type": "slashing", "range": 5,
+        }],
+    }
+
+
+def _end_combat(engine: Any, instance: Any) -> dict[str, Any]:
+    version = int(ruleset_runtime.state(instance)["version"])
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"it23-end-combat-{version}",
+        "type": "combat.end",
+        "expected_version": version,
+        "submitted_by": "gm",
+    }, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    return resolved
+
+
+@pytest.mark.parametrize(("minutes", "expired"), [(59, False), (60, True)])
+def test_one_hour_cannot_regain_hp_survives_combat_end_until_world_clock_sweep(
+    runtime: Dnd2024Runtime, minutes: int, expired: bool,
+) -> None:
+    """1-hour world-clock condition is not a combat-scoped effect.
+
+    ``combat.end`` strips turn-scoped / ``combat`` / ``until_stand`` states;
+    the 1-hour ``cannot_regain_hp`` must survive it (still present on the
+    target view healing paths read), and the combat-side sweep must clear it
+    only once the world clock reaches the deadline (``now >= expires``).
+    """
+
+    engine, instance = _combat_with(runtime, "item:sword_of_wounding")
+    start_minute = world_minutes(instance)
+    attack = _attack_events(
+        engine, instance, "item:sword_of_wounding",
+        SequenceRng([15, 4, 3, 3, 1]),
+    )
+    assert engine.apply_batch(instance, attack["event_batch"])["applied"] is True
+    assert "cannot_regain_hp" in _wounded_target(engine, instance)["conditions"]
+
+    _end_combat(engine, instance)
+    state = ruleset_runtime.state(instance)
+    assert state["combat"]["status"] == "ended"
+    wounded = state["combat"]["enemies"]["goblin-1"]["conditions"]["cannot_regain_hp"]
+    assert wounded["duration"] == "1_hour"
+    assert wounded["expires_at_minute"] == start_minute + 60
+    # Healing producers read the same actor-view condition map: after
+    # combat.end the block is still in force.
+    view = engine._actor_view(instance, state["combat"], GOBLIN)
+    assert "cannot_regain_hp" in view["conditions"]
+
+    apply_world_ops(instance, [{"op": "advance_time", "minutes": minutes}])
+    assert world_minutes(instance) == start_minute + minutes
+    restart = engine.resolve_intent(instance, {
+        "intent_id": f"it23-restart-{minutes}",
+        "type": "combat.start",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm",
+        "enemies": [_goblin_payload()],
+    }, SequenceRng([20, 1]))
+    assert restart["ok"] is True, restart
+    removed = [
+        event for event in restart["event_batch"]["events"]
+        if event["type"] == "condition.removed"
+        and event.get("condition") == "cannot_regain_hp"
+    ]
+    if expired:
+        assert removed == [{
+            "type": "condition.removed",
+            "target_id": GOBLIN,
+            "condition": "cannot_regain_hp",
+            "reason": "duration expired",
+        }]
+    else:
+        assert removed == []
+
+
+def test_repeat_save_holder_turn_start_fires_when_the_target_turn_begins(
+    runtime: Dnd2024Runtime, bundle, monkeypatch,
+) -> None:
+    """The ``holder_turn_start`` timing is a real turn-start save, not end."""
+
+    def mutate(item: dict[str, Any]) -> None:
+        item["weapon_riders"][0]["save"]["repeat_save"] = "holder_turn_start"
+
+    patched = _patched_item(bundle, "sword_of_wounding", mutate)
+    original = runtime.load_bundle
+
+    def load(locale: str = ""):
+        if str(locale or "").replace("_", "-") in {"", "en"}:
+            return patched
+        return original(locale)
+
+    monkeypatch.setattr(runtime, "load_bundle", load)
+    engine, instance = _combat_with(runtime, "item:sword_of_wounding")
+    attack = _attack_events(
+        engine, instance, "item:sword_of_wounding",
+        SequenceRng([15, 4, 3, 3, 1]),
+    )
+    assert engine.apply_batch(instance, attack["event_batch"])["applied"] is True
+    wounded = _wounded_target(engine, instance)["conditions"]["cannot_regain_hp"]
+    assert wounded["save_repeat"] == {
+        "ability": "con", "dc": 15, "at": "holder_turn_start",
+    }
+
+    ended = _end_current_turn(engine, instance, SequenceRng([20]))
+    events = ended["event_batch"]["events"]
+    repeat = next(
+        event for event in events
+        if event["type"] == "check.resolved" and event.get("repeat_save")
+    )
+    assert repeat["actor_id"] == GOBLIN
+    assert repeat["ability"] == "con" and repeat["target"] == 15
+    assert repeat["success"] is True
+    removed = [
+        event for event in events
+        if event["type"] == "condition.removed"
+        and event.get("condition") == "cannot_regain_hp"
+    ]
+    assert removed == [{
+        "type": "condition.removed",
+        "target_id": GOBLIN,
+        "condition": "cannot_regain_hp",
+        "reason": "save_repeat",
+    }]
+    state = ruleset_runtime.state(instance)["combat"]
+    assert state["economy"]["actor_id"] == GOBLIN
+    assert "cannot_regain_hp" not in state["enemies"]["goblin-1"]["conditions"]
