@@ -20,16 +20,10 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const spellQuery = ref('')
+const activeSpell = ref<BuilderSpellOption | null>(null)
 const invocationBindDraft = ref<Record<string, string>>({})
-
-function strVal(key: string): string {
-  return String(props.draft[key] || '')
-}
-
-function arrVal(key: string): string[] {
-  const v = props.draft[key]
-  return Array.isArray(v) ? v.map(String) : []
-}
+const strVal = (key: string) => String(props.draft[key] || '')
+const arrVal = (key: string) => (Array.isArray(props.draft[key]) ? props.draft[key].map(String) : [])
 
 function toggleRefList(key: string, refId: string, max: number, lockedRef = '') {
   const cur = arrVal(key)
@@ -66,9 +60,7 @@ function featAnswers(featRef: string, specId: string): string[] {
 
 function toggleFeatAnswer(featRef: string, specId: string, val: string, max: number) {
   const cur = featAnswers(featRef, specId)
-  const next = cur.includes(val)
-    ? cur.filter(x => x !== val)
-    : (cur.length >= max ? [...cur.slice(1), val] : [...cur, val])
+  const next = cur.includes(val) ? cur.filter(x => x !== val) : (cur.length >= max ? [...cur.slice(1), val] : [...cur, val])
   emit('set-field', `feat_choice_answers.${featRef}.${specId}`, next)
 }
 
@@ -131,6 +123,7 @@ function selectedSpellRefs(key: SpellListKey): string[] {
 }
 
 function toggleSpell(key: SpellListKey, spell: BuilderSpellOption, max: number) {
+  activeSpell.value = spell
   const cur = selectedSpellRefs(key)
   const next = cur.includes(spell.ref)
     ? cur.filter(r => r !== spell.ref)
@@ -366,8 +359,8 @@ function humanizeSlug(slug: string): string {
         <h4 class="text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
           <Wand2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />{{ t('dossierTabSpells') }}
         </h4>
-        <div class="flex items-center gap-2">
-          <div class="relative w-44">
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div class="relative flex-1 min-w-[140px] sm:w-44 sm:flex-none">
             <Search class="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
             <DfInput v-model="spellQuery" :placeholder="t('search')" class="pl-7 h-7 text-xs" />
           </div>
@@ -377,12 +370,18 @@ function humanizeSlug(slug: string): string {
         </div>
       </div>
 
+      <p v-if="activeSpell && (activeSpell.description || activeSpell.school)" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/90 px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] leading-relaxed">
+        <strong class="text-[var(--text-primary)] mr-1.5">{{ activeSpell.name }}</strong>
+        <span v-if="activeSpell.school" class="text-[var(--accent-strong)] mr-1.5">[{{ activeSpell.school }}]</span>
+        <span>{{ activeSpell.description }}</span>
+      </p>
+
       <div v-if="catalog.class_spells.requirements.cantrip_count > 0" class="space-y-1.5">
         <div class="flex items-center justify-between text-xs">
           <span class="font-medium text-[var(--text-primary)]">{{ t('dossierCantrips') }} *</span>
           <span class="font-mono text-[var(--text-muted)]">{{ selectedSpellRefs('cantrip').length }} / {{ catalog.class_spells.requirements.cantrip_count }}</span>
         </div>
-        <div class="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1">
+        <div class="flex flex-wrap gap-1.5 lg:max-h-40 lg:overflow-y-auto pr-1">
           <button
             v-for="sp in filteredCantrips"
             :key="sp.ref"
@@ -402,7 +401,7 @@ function humanizeSlug(slug: string): string {
           <span class="font-medium text-[var(--text-primary)]">{{ t('builderSpellbookTitle') }} *</span>
           <span class="font-mono text-[var(--text-muted)]">{{ selectedSpellRefs('spellbook').length }} / {{ catalog.class_spells.requirements.spellbook_minimum }}</span>
         </div>
-        <div class="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
+        <div class="flex flex-wrap gap-1.5 lg:max-h-44 lg:overflow-y-auto pr-1">
           <button
             v-for="sp in filteredLeveledSpells"
             :key="`sb-${sp.ref}`"
@@ -422,7 +421,7 @@ function humanizeSlug(slug: string): string {
           <span class="font-medium text-[var(--text-primary)]">{{ t('dossierPreparedSpells') }} *</span>
           <span class="font-mono text-[var(--text-muted)]">{{ selectedSpellRefs('prepared_spell').length }} / {{ catalog.class_spells.requirements.prepared_spell_count }}</span>
         </div>
-        <div class="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
+        <div class="flex flex-wrap gap-1.5 lg:max-h-44 lg:overflow-y-auto pr-1">
           <button
             v-for="sp in (catalog.class_spells.requirements.spellbook_minimum > 0
               ? filteredLeveledSpells.filter(s => selectedSpellRefs('spellbook').includes(s.ref))

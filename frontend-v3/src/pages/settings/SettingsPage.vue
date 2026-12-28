@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  ArrowLeftRight,
   Check,
   Cloud,
   Info,
   Palette,
-  RefreshCw,
   RotateCcw,
   Search,
   Server,
@@ -24,13 +24,13 @@ import ProvidersPane from './ProvidersPane.vue'
 import ModelsPane from './ModelsPane.vue'
 import ExperiencePanes from './ExperiencePanes.vue'
 import InfraPanes from './InfraPanes.vue'
-import { useUnsavedGuard } from '@/composables'
+import { usePageRefresh, useUnsavedGuard } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
 import type { SettingsPaneHandle } from './settingsDirty'
 
-type SectionId = 'api' | 'models' | 'game' | 'general' | 'appearance' | 'network' | 'sharing' | 'security' | 'honors' | 'about'
+type SectionId = 'api' | 'models' | 'game' | 'general' | 'appearance' | 'network' | 'sharing' | 'handoff' | 'security' | 'honors' | 'about'
 
 const route = useRoute()
 const router = useRouter()
@@ -41,6 +41,7 @@ const updateStore = useUpdateStore()
 
 const activeSection = ref<SectionId>('api')
 const activePaneRef = ref<SettingsPaneHandle | null>(null)
+const mobileTabsRef = ref<HTMLElement | null>(null)
 const search = ref('')
 
 const hasUnsavedChanges = computed(() => Boolean(activePaneRef.value?.isDirty))
@@ -84,6 +85,7 @@ const categories = computed(() => [
     items: [
       { id: 'network' as SectionId, label: t('settingsNavNetworkMirrors'), desc: t('proxyHint'), icon: Cloud },
       { id: 'sharing' as SectionId, label: t('settingsGroupConnect'), desc: t('settingsGroupConnectDesc'), icon: Share2 },
+      { id: 'handoff' as SectionId, label: t('settingsNavHandoff'), desc: t('settingsNavHandoffDesc'), icon: ArrowLeftRight },
       { id: 'security' as SectionId, label: t('settingsGroupSecurity'), desc: t('settingsGroupSecurityDesc'), icon: ShieldCheck },
     ],
   },
@@ -108,6 +110,7 @@ const SEARCH_INDEX: Array<{ section: SectionId; keywords: string }> = [
   { section: 'appearance', keywords: 'theme dark light skin color background wallpaper login language ornaments effects 外观 皮肤 壁纸 登录 语言 纹样 动效' },
   { section: 'network', keywords: 'proxy mirror speed github 代理 镜像 测速 网络' },
   { section: 'sharing', keywords: 'public url cors bot token tunnel 公开地址 跨域 机器人 穿透 隧道' },
+  { section: 'handoff', keywords: 'handoff sync transfer peer lan webdav export import backup mobile 跨端 接力 同步 局域网 网盘 导出 导入 备份 手机' },
   { section: 'security', keywords: 'password login history device pairing qr revoke 密码 登录 历史 配对 设备 吊销 安全' },
   { section: 'honors', keywords: 'honor badge plaque trophy 荣誉 徽章 铭牌 激活' },
   { section: 'about', keywords: 'about update channel rollback restart runtime logs timeout github afdian 关于 更新 回滚 重启 日志 超时' },
@@ -148,9 +151,15 @@ watch(() => route.query.section, (val) => {
   if (allItems.value.some(i => i.id === s)) activeSection.value = s
 }, { immediate: true })
 
+watch(activeSection, async (id) => {
+  await nextTick()
+  mobileTabsRef.value?.querySelector<HTMLElement>(`[data-section-tab="${id}"]`)?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
+})
+
 onMounted(() => {
   if (!store.loaded) void store.load()
 })
+usePageRefresh(refreshSettings)
 </script>
 
 <template>
@@ -167,10 +176,11 @@ onMounted(() => {
             class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-9 pr-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)]"
           />
         </div>
-        <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div ref="mobileTabsRef" class="flex items-center gap-1.5 overflow-x-auto df-no-scrollbar pb-0.5">
           <button
             v-for="item in filteredCategories.flatMap(c => c.items)"
             :key="item.id"
+            :data-section-tab="item.id"
             type="button"
             class="h-8 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 border transition-colors cursor-pointer"
             :class="activeSection === item.id
@@ -233,10 +243,6 @@ onMounted(() => {
               <h1 class="df-display df-illuminated-text text-[26px] md:text-[32px] font-bold mt-0.5">{{ currentItem.label }}</h1>
               <p v-if="currentItem.desc" class="text-[13.5px] text-[var(--text-muted)] mt-1">{{ currentItem.desc }}</p>
             </div>
-            <DfButton size="sm" :loading="store.loading" @click="refreshSettings">
-              <RefreshCw class="h-4 w-4" />
-              <span>{{ t('refresh') }}</span>
-            </DfButton>
           </div>
           <div class="df-ornate-divider" />
         </header>
@@ -264,7 +270,7 @@ onMounted(() => {
           <div
             v-if="hasUnsavedChanges"
             role="status"
-            class="sticky bottom-4 z-20 df-glass-panel rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)]/95 px-4 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3"
+            class="sticky bottom-0 md:bottom-4 z-20 -mx-4 md:mx-0 rounded-t-2xl md:rounded-2xl df-glass-panel border border-[var(--accent-border)] bg-[var(--bg-surface-1)]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:py-3 shadow-lg flex flex-wrap items-center justify-between gap-3"
           >
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="h-2.5 w-2.5 rounded-full bg-[var(--accent)] shrink-0 animate-pulse" />

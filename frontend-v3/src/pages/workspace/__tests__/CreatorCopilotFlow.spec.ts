@@ -22,7 +22,7 @@ vi.mock('vue-router', async importOriginal => ({
   useRouter: () => ({}), useRoute: () => ({ params: { projectId: 'pid' }, query: {} }),
 }))
 vi.mock('../useCreatorStudioGuide', () => ({ useCreatorStudioGuide() {} }))
-vi.mock('@/composables', () => ({ useUnsavedGuard: () => ({}) }))
+vi.mock('@/composables', () => ({ useUnsavedGuard: () => ({}), usePageRefresh: () => () => {} }))
 
 enableAutoUnmount(afterEach)
 const send = vi.mocked(api.streamAssistantAgent)

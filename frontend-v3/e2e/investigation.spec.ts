@@ -40,7 +40,7 @@ test('investigation rail is content-driven and the party panel stays scrollable'
   await expect(page.getByTestId('personal-perception-banner')).toHaveCount(0)
   expect(await panel.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
   await page.setViewportSize({ width: 390, height: 844 })
-  if (!await panel.isVisible()) await rail.locator('button[title="' + t('party') + '"]').click()
+  if (!await panel.isVisible()) await page.getByTestId('play-mobile-drawer-trigger').click()
   await expect(panel).toBeVisible()
   expect(await panel.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
 })

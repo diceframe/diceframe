@@ -251,7 +251,7 @@ defineExpose({ ask, scrollToBottom })
   >
     <!-- Copilot Header -->
     <header class="shrink-0 px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 bg-[var(--bg-surface-2)]/50">
-      <div class="flex items-center gap-2 min-w-0">
+      <div class="flex items-center gap-2 min-w-0 flex-1">
         <AssistantOrbAvatar :mood="orbMood" :size="28" class="shrink-0" />
         <div class="min-w-0">
           <h3 class="text-xs font-semibold text-[var(--text-primary)] truncate">{{ t('creatorAiTitle') }}</h3>
@@ -264,13 +264,14 @@ defineExpose({ ask, scrollToBottom })
       <div class="flex items-center gap-1 shrink-0">
         <button
           type="button"
-          class="h-7 px-2 rounded-lg border text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
+          class="h-7 px-1.5 sm:px-2 rounded-lg border text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
           :class="isAuthorized ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
           :title="t('creatorAiAuthToggleTitle')"
+          :aria-label="t('creatorAiAuthToggleTitle')"
           @click="showAuthPanel = !showAuthPanel"
-        ><ShieldCheck class="h-3.5 w-3.5" /><span>{{ isAuthorized ? t('creatorAiAuthActive') : t('creatorAiAuthSuggest') }}</span></button>
-        <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('creatorAiNewChat')" @click="copilot.clearConversation()"><RotateCcw class="h-3.5 w-3.5" /></button>
-        <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('close')" @click="emit('collapse')"><PanelRightClose class="h-3.5 w-3.5" /></button>
+        ><ShieldCheck class="h-3.5 w-3.5 shrink-0" /><span class="max-w-[64px] sm:max-w-none truncate">{{ isAuthorized ? t('creatorAiAuthActive') : t('creatorAiAuthSuggest') }}</span></button>
+        <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('creatorAiNewChat')" :aria-label="t('creatorAiNewChat')" @click="copilot.clearConversation()"><RotateCcw class="h-3.5 w-3.5" /></button>
+        <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('close')" :aria-label="t('close')" @click="emit('collapse')"><PanelRightClose class="h-3.5 w-3.5" /></button>
       </div>
     </header>
 
@@ -415,7 +416,7 @@ defineExpose({ ask, scrollToBottom })
           <button
             v-if="activeFilePath"
             type="button"
-            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors cursor-pointer max-w-[140px] truncate"
+            class="h-8 sm:h-6 inline-flex items-center gap-1 px-2 rounded-md border transition-colors cursor-pointer max-w-[140px] truncate"
             :class="attachActiveFile
               ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/60 text-[var(--accent-strong)]'
               : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-muted)]'"
@@ -427,7 +428,7 @@ defineExpose({ ask, scrollToBottom })
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors cursor-pointer shrink-0"
+            class="h-8 sm:h-6 inline-flex items-center gap-1 px-2 rounded-md border transition-colors cursor-pointer shrink-0"
             :class="planFirst
               ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/60 text-[var(--accent-strong)] font-medium'
               : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-muted)]'"
@@ -440,8 +441,9 @@ defineExpose({ ask, scrollToBottom })
         <input ref="attachInput" type="file" class="hidden" @change="onAttachFile" />
         <button
           type="button"
-          class="h-6 px-1.5 rounded-md inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+          class="h-8 sm:h-6 px-2 sm:px-1.5 rounded-md inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
           :title="t('agentAttachServerFile')"
+          :aria-label="t('agentAttachServerFile')"
           @click="attachInput?.click()"
         >
           <Paperclip class="h-3 w-3" />
@@ -454,7 +456,7 @@ defineExpose({ ask, scrollToBottom })
           rows="2"
           :disabled="Boolean(pendingApproval) && !canSteerNow"
           :placeholder="canSteerNow ? t('creatorAiSteerPlaceholder') : (pendingApproval ? t('creatorAiWaitApproval') : t('creatorAiInputPlaceholder'))"
-          class="flex-1 resize-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)] disabled:opacity-60"
+          class="flex-1 resize-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-[16px] sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)] disabled:opacity-60"
           @keydown="onKeydown"
         />
         <DfButton v-if="(sending || actionBusy) && !draft.trim()" size="sm" variant="danger" class="shrink-0" :title="t('agentStopAction')" @click="copilot.stop()">

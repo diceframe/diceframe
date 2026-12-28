@@ -136,6 +136,12 @@ class MemoryStore:
             self._conn = None
             _models_database.detach()
 
+    def reload(self) -> None:
+        """Close and reopen the SQLite connection so restored database contents are immediately visible."""
+        self._pending_embed_ids.clear()
+        self.close()
+        self.open()
+
     async def edit_entry(self, game_key: str, entry_id: int, updates: dict) -> bool:
         """Edit one active memory while preserving game ownership."""
         allowed = {key: updates[key] for key in ("entity", "relation", "value", "confidence") if key in updates}
@@ -190,6 +196,92 @@ class MemoryStore:
             ).execute()
             self._conn.commit()
         return int(rowcount or 0)
+
+    def export_game_entries(self, game_key: str, *, max_entries: int = 10000) -> list[dict]:
+        """Export portable memory entries for one game namespace (without derived vectors)."""
+        if not self._conn:
+            return []
+        query = (
+            MemoryEntry.select()
+            .where(MemoryEntry.game_key == str(game_key))
+            .order_by(MemoryEntry.id.asc())
+            .limit(max(1, int(max_entries)))
+        )
+        exported: list[dict] = []
+        for row in query:
+            exported.append(
+                {
+                    "entity": str(row.entity or ""),
+                    "relation": str(row.relation or ""),
+                    "value": str(row.value or ""),
+                    "confidence": float(row.confidence if row.confidence is not None else 1.0),
+                    "status": str(row.status or "active"),
+                    "source_round": row.source_round if isinstance(row.source_round, int) else None,
+                    "memory_kind": row.memory_kind,
+                    "source_kind": row.source_kind,
+                    "source_id": row.source_id,
+                    "world_revision": row.world_revision if isinstance(row.world_revision, int) else None,
+                    "visibility": row.visibility,
+                    "created_at": str(row.created_at or ""),
+                    "updated_at": str(row.updated_at or ""),
+                }
+            )
+        return exported
+
+    async def replace_game_entries(self, game_key: str, entries: list[dict]) -> int:
+        """Atomically replace all memory entries for one game namespace from portable handoff data."""
+        if not self._conn:
+            return 0
+        gk = str(game_key)
+        valid_statuses = ("active", "pending", "forgotten")
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        normalized: list[dict] = []
+        for raw in entries:
+            if not isinstance(raw, dict):
+                continue
+            entity = str(raw.get("entity") or "").strip()
+            relation = str(raw.get("relation") or "").strip()
+            value = str(raw.get("value") or "").strip()
+            if not entity or not relation or not value:
+                continue
+            status = str(raw.get("status") or "active")
+            if status not in valid_statuses:
+                status = "active"
+            try:
+                confidence = float(raw.get("confidence", 1.0))
+            except (TypeError, ValueError):
+                confidence = 1.0
+            confidence = max(0.0, min(1.0, confidence))
+            src_round = raw.get("source_round")
+            if isinstance(src_round, bool) or not isinstance(src_round, int):
+                src_round = None
+            prov = _delta_provenance(raw)
+            normalized.append(
+                {
+                    "game_key": gk,
+                    "entity": entity,
+                    "relation": relation,
+                    "value": value,
+                    "confidence": confidence,
+                    "status": status,
+                    "source_round": src_round,
+                    "memory_kind": prov["memory_kind"],
+                    "source_kind": prov["source_kind"],
+                    "source_id": prov["source_id"],
+                    "world_revision": prov["world_revision"],
+                    "visibility": prov["visibility"],
+                    "created_at": str(raw.get("created_at") or now_iso),
+                    "updated_at": str(raw.get("updated_at") or now_iso),
+                }
+            )
+
+        async with self._lock:
+            MemoryEntry.delete().where(MemoryEntry.game_key == gk).execute()
+            MemoryEconomyDelivery.delete().where(MemoryEconomyDelivery.game_key == gk).execute()
+            for item in normalized:
+                MemoryEntry.insert(**item).execute()
+            self._conn.commit()
+        return len(normalized)
 
     # ---- Delta 处理 ----
 

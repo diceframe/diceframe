@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { usePinchPanGesture } from '@/composables/usePinchPanGesture'
 import type { MapData } from './types'
 
 export interface MapFocusPoint {
@@ -88,16 +89,16 @@ export function useMapViewport(options: {
     animateTo(target)
   }
 
-  function onWheel(e: WheelEvent) {
-    if (options.isStaticPreview.value) return
-    e.preventDefault()
-    const factor = Math.exp(-e.deltaY * 0.002)
+  function zoomAtClient(factor: number, clientX?: number, clientY?: number) {
     const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom.value * factor))
     if (next === zoom.value) return
     const rect = options.svgEl.value?.getBoundingClientRect()
-    if (!rect?.width || !rect.height) { zoom.value = next; return }
-    const localX = e.clientX - rect.left - rect.width / 2
-    const localY = e.clientY - rect.top - rect.height / 2
+    if (clientX === undefined || clientY === undefined || !rect?.width || !rect.height) {
+      zoom.value = next
+      return
+    }
+    const localX = clientX - rect.left - rect.width / 2
+    const localY = clientY - rect.top - rect.height / 2
     const scale = viewportScale()
     const mx = centerX.value + localX / scale
     const my = centerY.value + localY / scale
@@ -107,18 +108,48 @@ export function useMapViewport(options: {
     centerY.value = my - localY / nextScale
   }
 
+  function zoomBy(factor: number) {
+    if (options.isStaticPreview.value) return
+    if (resetAnim) { cancelAnimationFrame(resetAnim); resetAnim = 0 }
+    zoomAtClient(factor)
+  }
+
+  const pinch = usePinchPanGesture({
+    onPinchStart: () => {
+      dragging = false
+      moved = true
+    },
+    onPinch: ({ scale, centerX: clientX, centerY: clientY, dx, dy }) => {
+      if (options.isStaticPreview.value) return
+      zoomAtClient(scale, clientX, clientY)
+      if (dx || dy) {
+        const worldPerPixel = 1 / viewportScale()
+        centerX.value -= dx * worldPerPixel
+        centerY.value -= dy * worldPerPixel
+      }
+    },
+  })
+
+  function onWheel(e: WheelEvent) {
+    if (options.isStaticPreview.value) return
+    e.preventDefault()
+    zoomAtClient(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY)
+  }
+
   function onPointerDown(e: PointerEvent) {
     if (options.isStaticPreview.value) return
+    try {
+      ;(e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId)
+    } catch { /* ignore unsupported pointer capture */ }
+    if (pinch.trackDown(e)) return
     dragging = true
     moved = false
     lastX = e.clientX
     lastY = e.clientY
-    try {
-      ;(e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId)
-    } catch { /* ignore unsupported pointer capture */ }
   }
 
   function onPointerMove(e: PointerEvent) {
+    if (pinch.trackMove(e)) return
     if (!dragging) return
     const dx = e.clientX - lastX
     const dy = e.clientY - lastY
@@ -133,7 +164,8 @@ export function useMapViewport(options: {
     centerY.value -= dy * worldPerPixel
   }
 
-  function onPointerUp() {
+  function onPointerUp(e?: PointerEvent) {
+    pinch.trackUp(e)
     dragging = false
   }
 
@@ -143,7 +175,7 @@ export function useMapViewport(options: {
 
   watch(
     () => `${options.map.value?.active_map?.id || ''}:${options.map.value?.locations?.length || 0}`,
-    () => { resetToDefault() },
+    () => { pinch.reset(); resetToDefault() },
     { immediate: true },
   )
   watch(options.svgEl, (el, prev) => {
@@ -154,6 +186,7 @@ export function useMapViewport(options: {
     options.svgEl.value?.addEventListener('wheel', onWheel, { passive: false })
   })
   onBeforeUnmount(() => {
+    pinch.reset()
     if (resetAnim) { cancelAnimationFrame(resetAnim); resetAnim = 0 }
     options.svgEl.value?.removeEventListener('wheel', onWheel)
   })
@@ -164,6 +197,7 @@ export function useMapViewport(options: {
     centerY,
     resetToDefault,
     resetView,
+    zoomBy,
     onPointerDown,
     onPointerMove,
     onPointerUp,

@@ -24,8 +24,8 @@ const navTabs = computed(() => {
 
 function toggle(tab: PlaySidebarTab) {
   const opening = !isOpen.value || activeTab.value !== tab
-  sidebarOpen.value = opening
-  mobileDrawerOpen.value = opening
+  if (props.isMdUp) sidebarOpen.value = opening
+  else mobileDrawerOpen.value = opening
   if (!opening) return
   activeTab.value = tab
   if (tab === 'party') unreadTableTalk.value = 0
@@ -33,7 +33,7 @@ function toggle(tab: PlaySidebarTab) {
 </script>
 
 <template>
-  <nav data-guide-target="play-rail" class="w-14 shrink-0 border-x border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex flex-col items-center py-2.5 gap-1.5 select-none">
+  <nav data-guide-target="play-rail" class="hidden md:flex w-14 shrink-0 border-x border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex-col items-center py-2.5 gap-1.5 select-none">
     <button
       v-for="tab in navTabs"
       :key="tab.id"
