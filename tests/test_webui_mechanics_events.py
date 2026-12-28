@@ -328,3 +328,72 @@ def test_dispatch_skips_when_the_room_instance_was_replaced() -> None:
     assert summary.diagnostics == ()
     assert saved == []
     assert "mechanics" not in instance.modules
+
+# ---- review round 2: lock scope, entity port, failed-call budget ---------
+
+
+class _EntityEventBinding(_EventBinding):
+    def entity_resolver(self, _instance, *, actor_ref="", viewer_is_gm=False):
+        def resolve(ref: str):
+            if ref == "enemy:goblin":
+                return {"name": "Goblin", "health": {"hp": 7}}
+            return None
+
+        return resolve
+
+
+def test_dispatch_resolves_ruleset_enemy_subject_through_entity_resolver() -> None:
+    batches = [{
+        "batch_id": "batch_enemy",
+        "events": [{
+            "type": "damage_applied",
+            "payload": {"target": "enemy:goblin", "amount": 1},
+            "actor_ref": "enemy:goblin",
+        }],
+    }]
+    instance = _instance(with_player=False)
+    service = _service(_entry("guest_hook_event", plugin_id="alpha-pack"))
+    saved: list = []
+    # Without the entity resolver the ruleset-only subject is skipped.
+    skipped = _run(instance, service, _EventBinding(), saved, batches=batches)
+    assert skipped.outcomes == () and saved == []
+    # With the resolver the enemy is a real event subject.
+    resolved = _run(instance, service, _EntityEventBinding(), saved, batches=batches)
+    assert [item.plugin_id for item in resolved.outcomes] == ["alpha-pack"]
+    assert instance.modules["mechanics"]["alpha-pack"]["core-mechanics"]["scopes"] == {
+        "game": {"seen": 1},
+    }
+
+
+def test_dispatch_guest_execution_does_not_hold_instance_lock(monkeypatch) -> None:
+    instance = _instance()
+    service = _service(_entry("guest_hook_event", plugin_id="alpha-pack"))
+    lock_states: list[bool] = []
+    original = service.dispatch_event_entry
+
+    def wrapper(*args, **kwargs):
+        lock_states.append(instance._lock.locked())
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(service, "dispatch_event_entry", wrapper)
+    saved: list = []
+    summary = _run(instance, service, _EventBinding(), saved)
+    assert len(summary.outcomes) == 2
+    assert lock_states == [False, False]
+
+
+def test_failed_on_event_call_charges_round_budget_without_saving() -> None:
+    from src.plugin_host.mechanics.budget import read_instance_round_usage
+
+    instance = _instance()
+    service = _service(_entry("guest_hook_event_forbidden", plugin_id="alpha-pack"))
+    saved: list = []
+    summary = _run(instance, service, _EventBinding(), saved, batches=[_batches()[0] | {
+        "events": [_batches()[0]["events"][0]],
+    }])
+    assert [item.code for item in summary.diagnostics] == ["mechanics_payload_invalid"]
+    assert saved == []
+    assert "alpha-pack" not in instance.modules.get("mechanics", {})
+    used = read_instance_round_usage(instance, 2)
+    assert used.calls == 1
+    assert used.fuel > 0

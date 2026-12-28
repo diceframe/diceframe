@@ -486,6 +486,7 @@ class MechanicsHookService:
         budget_limits: Any | None = None,
         entity_resolver: EntityResolver | None = None,
         staged_transaction: Any | None = None,
+        on_failed_usage: Callable[[int, int], None] | None = None,
     ) -> tuple[MechanicsResolveOutcome | None, MechanicsDiagnostic | None]:
         """Deliver one event to one contribution; the caller owns its transaction."""
 
@@ -522,6 +523,16 @@ class MechanicsHookService:
                 staged_transaction=staged_transaction,
             )
         except MechanicsRuntimeError as exc:
+            if on_failed_usage is not None:
+                fuel = getattr(exc, "mechanics_fuel_used", None)
+                elapsed = getattr(exc, "mechanics_elapsed_ms", None)
+                if isinstance(fuel, int) and not isinstance(fuel, bool) and isinstance(
+                    elapsed, int
+                ) and not isinstance(elapsed, bool):
+                    try:
+                        on_failed_usage(fuel, elapsed)
+                    except Exception:
+                        pass
             diagnostics: list[MechanicsDiagnostic] = []
             self._diagnose(
                 diagnostics, entry, hook="on_event", action_id=action_id, error=exc,

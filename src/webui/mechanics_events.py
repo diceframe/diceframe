@@ -49,12 +49,29 @@ class MechanicsEventDispatchSummary:
     diagnostics: tuple[MechanicsDiagnostic, ...] = ()
 
 
-def _entity_exists(instance: Any, ref: str) -> bool:
+def _entity_resolver_for(binding: Any, instance: Any) -> Any:
+    factory = getattr(binding, "entity_resolver", None)
+    if not callable(factory):
+        return None
+    try:
+        return factory(instance, actor_ref="", viewer_is_gm=False)
+    except Exception:
+        return None
+
+
+def _entity_exists(instance: Any, ref: str, entity_resolver: Any = None) -> bool:
     if not isinstance(ref, str) or ":" not in ref:
         return False
     kind, identifier = ref.split(":", 1)
     if not identifier:
         return False
+    if entity_resolver is not None:
+        try:
+            resolved = entity_resolver(ref)
+        except Exception:
+            resolved = None
+        if isinstance(resolved, Mapping):
+            return True
     players = getattr(instance, "players", None)
     npcs = getattr(instance, "npcs", None)
     player_exists = isinstance(players, Mapping) and identifier in players
@@ -68,18 +85,52 @@ def _entity_exists(instance: Any, ref: str) -> bool:
     return False
 
 
-def _resolve_subject(instance: Any, preferred: str) -> str:
+def _resolve_subject(instance: Any, preferred: str, entity_resolver: Any = None) -> str:
     """Pick the deterministic event subject (never the triggering requester)."""
 
-    if preferred and _entity_exists(instance, preferred):
+    if preferred and _entity_exists(instance, preferred, entity_resolver):
         return preferred
     players = getattr(instance, "players", None)
     if isinstance(players, Mapping):
         for uid in sorted(str(key) for key in players):
             ref = f"player:{uid}"
-            if _entity_exists(instance, ref):
+            if _entity_exists(instance, ref, entity_resolver):
                 return ref
     return ""
+
+
+async def _charge_failed_usage(
+    instance: Any,
+    round_index: int,
+    failed: list[tuple[int, int]],
+    get_instance: Any = None,
+) -> None:
+    """Charge the round budget of failed on_event calls (host counters only).
+
+    The charge lives in the live instance's in-memory ``modules["mechanics"]``
+    slot and is persisted by the next successful save; a failed call never
+    triggers an extra disk write of its own.
+    """
+
+    if not failed:
+        return
+    from src.plugin_host.mechanics.budget import charge_failed_usage
+
+    try:
+        async with instance._lock:
+            if get_instance is not None:
+                try:
+                    current = get_instance(instance.game_key)
+                except Exception:
+                    current = None
+                if current is not instance:
+                    return
+            for fuel, elapsed in failed:
+                charge_failed_usage(
+                    instance, int(round_index), fuel=fuel, elapsed_ms=elapsed,
+                )
+    except Exception:
+        logger.debug("failed on_event budget charge skipped", exc_info=True)
 
 
 async def _dispatch_entry(
@@ -97,6 +148,84 @@ async def _dispatch_entry(
     get_instance: Any = None,
 ) -> tuple[MechanicsResolveOutcome | None, MechanicsDiagnostic | None]:
     action_id = f"on_event:{event.event_id}:{entry.plugin_id}:{entry.contribution_id}"
+    # Snapshot under the state lock, then release it: guest execution (up to
+    # its wall-clock budget per call) runs off the event loop and outside the
+    # room lock, and the commit phase re-validates an optimistic fence.
+    async with instance._lock:
+        if not instance.run_writable():
+            return None, None
+        if get_instance is not None:
+            try:
+                current = get_instance(instance.game_key)
+            except Exception:
+                current = None
+            if current is not instance:
+                # The room was reloaded/switched while waiting for the lock:
+                # never publish stale changes over the new instance.
+                return None, None
+        transaction = StagedGameTransaction(instance)
+        staged = transaction.staged
+
+    failed: list[tuple[int, int]] = []
+
+    def _note_failed_usage(fuel: int, elapsed: int) -> None:
+        failed.append((int(fuel), int(elapsed)))
+
+    def _deliver() -> tuple[Any, Any]:
+        entity_resolver = _entity_resolver_for(binding, staged)
+        return service.dispatch_event_entry(
+            staged,
+            entry=entry,
+            event_id=event.event_id,
+            event_type=event.event_type,
+            payload=dict(event.payload),
+            actor_ref=subject_ref,
+            matrix=binding.matrix(),
+            target_resolver=binding.target_resolver(
+                staged, actor_ref=subject_ref, viewer_is_gm=False,
+            ),
+            effect_applier=binding.effect_applier(),
+            locale=locale,
+            round_index=round_index,
+            turn_index=turn_index,
+            entity_resolver=entity_resolver,
+            staged_transaction=transaction,
+            on_failed_usage=_note_failed_usage,
+        )
+
+    try:
+        outcome, diagnostic = await asyncio.to_thread(_deliver)
+    except MechanicsRuntimeError as exc:
+        await _charge_failed_usage(instance, round_index, failed, get_instance)
+        return None, MechanicsDiagnostic(
+            code=exc.code,
+            hook="on_event",
+            plugin_id=entry.plugin_id,
+            contribution_id=entry.contribution_id,
+            detail=exc.detail,
+            action_id=action_id,
+        )
+    except Exception:
+        await _charge_failed_usage(instance, round_index, failed, get_instance)
+        logger.warning(
+            "mechanics on_event failed before commit: plugin=%s contribution=%s",
+            entry.plugin_id, entry.contribution_id, exc_info=True,
+        )
+        return None, MechanicsDiagnostic(
+            code="mechanics_guest_error",
+            hook="on_event",
+            plugin_id=entry.plugin_id,
+            contribution_id=entry.contribution_id,
+            detail="on_event dispatch failed before commit",
+            action_id=action_id,
+        )
+    await _charge_failed_usage(instance, round_index, failed, get_instance)
+    if diagnostic is not None or outcome is None:
+        return None, diagnostic
+    if not transaction.has_changes():
+        # Idempotent replay: the persisted action record already holds this
+        # event's outcome, so there is nothing new to publish.
+        return outcome, None
     async with instance.authoritative_write() as entered:
         if not entered:
             return None, None
@@ -109,62 +238,16 @@ async def _dispatch_entry(
                 except Exception:
                     current = None
                 if current is not instance:
-                    # The room was reloaded/switched while waiting for the
-                    # lock: never publish stale changes over the new instance.
                     return None, None
-            transaction = StagedGameTransaction(instance)
-            staged = transaction.staged
-
-            def _deliver() -> tuple[Any, Any]:
-                # Guest execution runs up to its wall-clock budget; keep it off
-                # the asyncio event-loop thread.
-                return service.dispatch_event_entry(
-                    staged,
-                    entry=entry,
-                    event_id=event.event_id,
-                    event_type=event.event_type,
-                    payload=dict(event.payload),
-                    actor_ref=subject_ref,
-                    matrix=binding.matrix(),
-                    target_resolver=binding.target_resolver(
-                        staged, actor_ref=subject_ref, viewer_is_gm=False,
-                    ),
-                    effect_applier=binding.effect_applier(),
-                    locale=locale,
-                    round_index=round_index,
-                    turn_index=turn_index,
-                )
-
-            try:
-                outcome, diagnostic = await asyncio.to_thread(_deliver)
-            except MechanicsRuntimeError as exc:
-                return None, MechanicsDiagnostic(
-                    code=exc.code,
-                    hook="on_event",
-                    plugin_id=entry.plugin_id,
-                    contribution_id=entry.contribution_id,
-                    detail=exc.detail,
-                    action_id=action_id,
-                )
-            except Exception:
-                logger.warning(
-                    "mechanics on_event failed before commit: plugin=%s contribution=%s",
-                    entry.plugin_id, entry.contribution_id, exc_info=True,
-                )
+            if not transaction.matches(instance):
                 return None, MechanicsDiagnostic(
                     code="mechanics_guest_error",
                     hook="on_event",
                     plugin_id=entry.plugin_id,
                     contribution_id=entry.contribution_id,
-                    detail="on_event dispatch failed before commit",
+                    detail="on_event staged fence rejected the commit",
                     action_id=action_id,
                 )
-            if diagnostic is not None or outcome is None:
-                return None, diagnostic
-            if not transaction.has_changes():
-                # Idempotent replay: the persisted action record already holds
-                # this event's outcome, so there is nothing new to publish.
-                return outcome, None
             try:
                 transaction.publish(instance, verified=True)
                 await save_instance(instance)
@@ -252,7 +335,8 @@ async def dispatch_committed_mechanics_events(
                 round_index = event.round_index
             if event.turn_index is not None:
                 turn_index = event.turn_index
-            subject_ref = _resolve_subject(instance, event.actor_ref)
+            event_resolver = _entity_resolver_for(binding, instance)
+            subject_ref = _resolve_subject(instance, event.actor_ref, event_resolver)
             if not subject_ref:
                 logger.debug(
                     "mechanics event skipped: no subject entity for event %s",

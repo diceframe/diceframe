@@ -515,7 +515,6 @@ async def execute_intent_transaction(
 
 async def _charge_failed_mechanics_call(
     instance: Any,
-    save_instance: Callable[[Any], Awaitable[None]],
     round_index: int,
     exc: Exception,
 ) -> None:
@@ -523,8 +522,10 @@ async def _charge_failed_mechanics_call(
 
     The failed call rolls back its staged transaction, so without this a pack
     could burn the full per-call fuel and return an invalid effect forever.
-    Only the cross-contribution round counters are written; no game state,
-    action record or pack state is touched.
+    Only the cross-contribution round counters are touched in the live
+    instance's in-memory slot (persisted by the next successful save); no game
+    state, action record or pack state is written and no extra disk write
+    happens on failure.
     """
 
     fuel = getattr(exc, "mechanics_fuel_used", None)
@@ -540,7 +541,6 @@ async def _charge_failed_mechanics_call(
             charge_failed_usage(
                 instance, int(round_index), fuel=fuel, elapsed_ms=elapsed,
             )
-            await save_instance(instance)
     except Exception:
         logger.debug("failed mechanics call budget charge skipped", exc_info=True)
 
@@ -633,9 +633,7 @@ async def execute_mechanics_action_transaction(
                 # every hook; keep it off the asyncio event-loop thread.
                 outcome = await asyncio.to_thread(_resolve_action)
             except MechanicsRuntimeError as exc:
-                await _charge_failed_mechanics_call(
-                    instance, save_instance, resolved_round, exc,
-                )
+                await _charge_failed_mechanics_call(instance, resolved_round, exc)
                 return _PlannedIntent(
                     "error",
                     intent,
