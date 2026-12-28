@@ -1528,6 +1528,7 @@
   "combatSpellBlockedRequiresDimLight": "Can only be cast in dim light or darkness",
   "combatSpellBlockedRequiresMeleeHit": "Available after a melee weapon or Unarmed Strike hits",
   "combatSpellBlockedSlotAlreadySpent": "A spell slot was already spent this turn",
+  "combatSpellDamageType": "Damage Type",
   "combatSpellLabel": "Spell & Slot",
   "combatSpellNeedsChosen": "This area spell also requires choosing targets.",
   "combatSpellOriginAt": "Origin",

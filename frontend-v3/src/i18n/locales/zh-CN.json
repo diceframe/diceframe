@@ -1528,6 +1528,7 @@
   "combatSpellBlockedRequiresDimLight": "只能在微光或黑暗环境中施放",
   "combatSpellBlockedRequiresMeleeHit": "近战武器或徒手攻击命中后可用",
   "combatSpellBlockedSlotAlreadySpent": "本回合已消耗过法术位",
+  "combatSpellDamageType": "伤害类型",
   "combatSpellLabel": "法术与环位",
   "combatSpellNeedsChosen": "该区域法术还需指定受影响的目标。",
   "combatSpellOriginAt": "落点",

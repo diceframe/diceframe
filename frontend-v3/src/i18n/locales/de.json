@@ -1528,6 +1528,7 @@
   "combatSpellBlockedRequiresDimLight": "Kann nur in gedämpftem Licht oder Dunkelheit gewirkt werden",
   "combatSpellBlockedRequiresMeleeHit": "Nach einem Nahkampf- oder waffenlosen Treffer verfügbar",
   "combatSpellBlockedSlotAlreadySpent": "Diese Runde wurde bereits ein Zauberplatz verbraucht",
+  "combatSpellDamageType": "Schadenstyp",
   "combatSpellLabel": "Spell & Slot",
   "combatSpellNeedsChosen": "Dieser Flächenzauber erfordert zusätzlich Zielauswahl.",
   "combatSpellOriginAt": "Ursprung",

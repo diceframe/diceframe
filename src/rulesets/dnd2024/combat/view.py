@@ -1320,6 +1320,8 @@ class CombatViewMixin(CombatFormViewMixin):
                     row["range_base"] = int(effect["range"])
                 if effect.get("resist_choice"):
                     row["resist_choice"] = list(effect["resist_choice"])
+                if effect.get("damage_type_choice"):
+                    row["damage_type_choice"] = list(effect["damage_type_choice"])
                 if shape.resolution is Resolution.ATTACK:
                     # Lucky is a feat resource, so it never appears in the
                     # actor's class-resource rows; ask the same authoritative
