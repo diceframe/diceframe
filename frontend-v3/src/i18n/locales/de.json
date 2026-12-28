@@ -1528,6 +1528,7 @@
   "combatSpellBlockedNotAutomated": "Noch keine automatische Kampfauflösung",
   "combatSpellBlockedNotYourTurn": "Du bist noch nicht am Zug",
   "combatSpellBlockedRaging": "Im Kampfrausch kannst du nicht zaubern",
+  "combatSpellBlockedRequiresAfterDamage": "Nach erlittenem Schaden als Reaktion wirken",
   "combatSpellBlockedRequiresBeingHit": "Als Reaktion wirken, wenn du getroffen wirst",
   "combatSpellBlockedRequiresDimLight": "Kann nur in gedämpftem Licht oder Dunkelheit gewirkt werden",
   "combatSpellBlockedRequiresMeleeHit": "Nach einem Nahkampf- oder waffenlosen Treffer verfügbar",

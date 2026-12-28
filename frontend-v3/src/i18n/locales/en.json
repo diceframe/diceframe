@@ -1528,6 +1528,7 @@
   "combatSpellBlockedNotAutomated": "Combat automation is not implemented",
   "combatSpellBlockedNotYourTurn": "It is not your turn",
   "combatSpellBlockedRaging": "You cannot cast spells while raging",
+  "combatSpellBlockedRequiresAfterDamage": "Cast as a reaction after taking damage",
   "combatSpellBlockedRequiresBeingHit": "Cast as a reaction when you are hit",
   "combatSpellBlockedRequiresDimLight": "Can only be cast in dim light or darkness",
   "combatSpellBlockedRequiresMeleeHit": "Available after a melee weapon or Unarmed Strike hits",

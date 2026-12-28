@@ -392,6 +392,7 @@ class CombatAvailabilityMixin:
                 SPECIES_DAMAGE_REACTION_DECISION,
                 TRIGGER_WINDOW_DECISION,
             } and item.get("assigned_to") == actor_id
+            and not (item.get("kind") == TRIGGER_WINDOW_DECISION and is_ai_controlled(instance, actor_id))
         ]
         if reactions:
             return [*communication, {

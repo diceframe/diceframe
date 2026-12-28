@@ -1528,6 +1528,7 @@
   "combatSpellBlockedNotAutomated": "尚未接入战斗自动结算",
   "combatSpellBlockedNotYourTurn": "尚未轮到你的角色",
   "combatSpellBlockedRaging": "狂暴期间不能施法",
+  "combatSpellBlockedRequiresAfterDamage": "受到伤害后可用反应施放",
   "combatSpellBlockedRequiresBeingHit": "被攻击命中时作为反应施放",
   "combatSpellBlockedRequiresDimLight": "只能在微光或黑暗环境中施放",
   "combatSpellBlockedRequiresMeleeHit": "近战武器或徒手攻击命中后可用",

@@ -193,6 +193,7 @@ export function localizeCombatTerm(
 }
 
 const SPELL_BLOCKED_REASON_KEYS: Record<string, string> = {
+  requires_after_damage: 'combatSpellBlockedRequiresAfterDamage',
   not_your_turn: 'combatSpellBlockedNotYourTurn',
   not_automated: 'combatSpellBlockedNotAutomated',
   requires_melee_hit: 'combatSpellBlockedRequiresMeleeHit',

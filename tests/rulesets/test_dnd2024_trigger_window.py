@@ -501,30 +501,32 @@ def test_non_infernal_tiefling_has_no_hellish_rebuke_offer() -> None:
     assert _pending(instance) == []
 
 
-def test_damage_that_drops_the_actor_to_zero_refuses_the_reaction() -> None:
+def test_fatal_damage_does_not_open_an_after_damage_spell_window() -> None:
     sheet = deepcopy(_tiefling_monk_base())
     sheet["ruleset_character"]["resources"]["hp"] = 5
     engine, instance = _combat(sheet, _save_enemy())
     enemy_before = _enemy_hp(instance)
-    _enemy_save_action(engine, instance, [1, 8])
-    decision = _trigger_decisions(instance)[0]
-    assert decision["offers"][0]["offer_id"] == "spell:hellish_rebuke"
+    events = _enemy_save_action(engine, instance, [1, 8])
 
-    refused = _resolve_intent(
-        engine, instance, decision, "use",
-        offer_id="spell:hellish_rebuke", slot_level=0, rolls=[1, 6, 7],
-    )
-    assert refused["ok"] is False
-    assert "0 hit points" in str(refused.get("error") or "")
-    assert _enemy_hp(instance) == enemy_before
-    assert len(_trigger_decisions(instance)) == 1
-
-    events = _resolve_ok(engine, instance, decision, "decline")
+    assert _trigger_decisions(instance) == []
     assert not any(event["type"] == "dnd2024.reaction.spent" for event in events)
     assert _hp(engine, instance) == 0
     assert _enemy_hp(instance) == enemy_before
     assert _species_pool(instance) == 1
     assert ruleset_runtime.state(instance)["combat"]["reactions"][_PLAYER] == 1
+
+
+def test_damage_reduction_does_not_require_a_damage_source() -> None:
+    engine, instance = _combat(_goliath_wizard_base(), _save_enemy())
+    hp_before = _hp(engine, instance)
+    _inject(engine, instance, [{
+        "type": "resource.changed", "resource": "hp", "target_id": _PLAYER,
+        "delta": -5, "amount": 5, "damage_type": "force",
+    }])
+    decision, = _trigger_decisions(instance)
+    reduction, = decision["offers"]
+    _resolve_ok(engine, instance, decision, "use", offer_id=reduction["offer_id"], rolls=[10])
+    assert _hp(engine, instance) == hp_before
 
 
 # ---------------------------------------------------------------------------

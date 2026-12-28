@@ -49,7 +49,7 @@ TRIGGER_REGISTRY: dict[str, dict[str, Any]] = {
     AFTER_DAMAGE_TRIGGER: {
         "phase": "after",
         "max_picks": 1,
-        "requires_source_actor": True,
+        "requires_source_actor": False,
         "public_offer_fields": (
             "offer_id", "kind", "source_ref", "name", "cost",
             "slot_options", "preview",
@@ -266,14 +266,14 @@ def _spell_slot_options(
         dict(actor_view), spell_ref, int(spell_level),
     ) is not None:
         options.append({"slot_level": 0, "free_cast": True})
-    slots = actor_view.get("slots") or {}
-    if isinstance(slots, Mapping):
-        levels = sorted({
-            int(level) for level, count in slots.items()
-            if int(count or 0) > 0 and int(level) >= spell_level
-        })
-        for level in levels:
-            options.append({"slot_level": level, "free_cast": False})
+    levels = {
+        int(level)
+        for pool in (actor_view.get("slots"), actor_view.get("font_slots"))
+        if isinstance(pool, Mapping)
+        for level, count in pool.items()
+        if int(count or 0) > 0 and int(level) >= spell_level
+    }
+    options.extend({"slot_level": level, "free_cast": False} for level in sorted(levels))
     return options
 
 
@@ -347,19 +347,35 @@ def build_after_damage_offers(
 
     combat = (snapshot.get("ruleset_state") or {}).get("combat") or {}
     source_actor_id = str(event.get("source_actor_id") or "")
-    if not source_actor_id or source_actor_id == target_id:
-        return []
-    if not combat_actor_exists(snapshot, combat, source_actor_id):
-        return []
-    distance = combat_distance(combat, target_id, source_actor_id)
+    has_source = (
+        bool(source_actor_id) and source_actor_id != target_id
+        and combat_actor_exists(snapshot, combat, source_actor_id)
+    )
+    distance = combat_distance(combat, target_id, source_actor_id) if has_source else None
+    resources = character.get("resources") or {}
+    damage = int(event.get("amount") or -int(event.get("delta", 0) or 0))
+    hp_with_temporary = int(resources.get("hp", 0) or 0) + int(resources.get("temp_hp", 0) or 0)
+    survives = damage < hp_with_temporary
     offers: list[dict[str, Any]] = []
     if not event.get(SPECIES_REACTION_HANDLED_KEY):
         offers.extend(_species_offers(
-            snapshot, target_id, character, source_actor_id, distance, bundle,
+            snapshot, target_id, character, source_actor_id,
+            distance if survives else None, bundle,
         ))
-    offers.extend(_spell_offers(
-        target_id, character, source_actor_id, distance, bundle,
-    ))
+    if has_source and survives:
+        spells = _spell_offers(target_id, character, source_actor_id, distance, bundle)
+        economy = combat.get("economy") or {}
+        if economy.get("actor_id") == target_id:
+            if economy.get("quickened_cast") or economy.get("slot_spell_cast"):
+                for spell in spells:
+                    spell["slot_options"] = [
+                        slot for slot in spell["slot_options"]
+                        if slot["slot_level"] == 0 and not economy.get("quickened_cast")
+                    ]
+                    spell["payload"]["slot_levels"] = [
+                        slot["slot_level"] for slot in spell["slot_options"]
+                    ]
+        offers.extend(spell for spell in spells if spell["slot_options"])
     return offers
 
 

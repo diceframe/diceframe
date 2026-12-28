@@ -1528,6 +1528,7 @@
   "combatSpellBlockedNotAutomated": "戦闘の自動処理は未対応",
   "combatSpellBlockedNotYourTurn": "まだあなたのターンではありません",
   "combatSpellBlockedRaging": "激怒中は呪文を発動できません",
+  "combatSpellBlockedRequiresAfterDamage": "ダメージを受けた後にリアクションとして発動",
   "combatSpellBlockedRequiresBeingHit": "攻撃が命中したときにリアクションで発動",
   "combatSpellBlockedRequiresDimLight": "薄暗い光または暗闇でのみ発動できます",
   "combatSpellBlockedRequiresMeleeHit": "近接武器か素手攻撃の命中後に使用可能",

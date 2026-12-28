@@ -1528,6 +1528,7 @@
   "combatSpellBlockedNotAutomated": "Автоматический расчёт в бою ещё не реализован",
   "combatSpellBlockedNotYourTurn": "Сейчас не ваш ход",
   "combatSpellBlockedRaging": "В ярости нельзя сотворять заклинания",
+  "combatSpellBlockedRequiresAfterDamage": "Накладывается реакцией после получения урона",
   "combatSpellBlockedRequiresBeingHit": "Сотворяется реакцией при попадании по вам",
   "combatSpellBlockedRequiresDimLight": "Можно сотворить только в тусклом свете или темноте",
   "combatSpellBlockedRequiresMeleeHit": "Доступно после попадания оружием ближнего боя или безоружной атакой",

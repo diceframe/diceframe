@@ -154,20 +154,22 @@ def validate_trigger_window(
         combat, defender, engine.catalog.conditions, cost,
     ):
         raise CombatIntentError("not enough uses for this reaction")
-    if not source_id:
+    kind = str(offer.get("kind") or "")
+    payload = _offer_payload(offer)
+    if kind == "feature" and payload.get("effect_kind") == "damage_reduction":
+        return
+    if not source_id or source_id == defender_id:
         raise CombatIntentError("the damage source is missing")
     try:
         source = engine._actor_view(instance, combat, source_id)
     except CombatIntentError as exc:
         raise CombatIntentError("the damage source is missing") from exc
-    kind = str(offer.get("kind") or "")
-    payload = _offer_payload(offer)
+    if int(source.get("hp", 0) or 0) <= 0:
+        raise CombatIntentError("the damage source is no longer active")
     damage_event = _event_damage(decision)
     total = _damage_total(damage_event)
     if kind == "feature":
         effect_kind = str(payload.get("effect_kind") or "")
-        if effect_kind == "damage_reduction":
-            return
         if effect_kind == "retaliate_damage":
             range_ft = int(
                 payload.get("retaliate_range_ft") or SPECIES_RETALIATE_RANGE_FT
@@ -188,6 +190,12 @@ def validate_trigger_window(
         refusal = _spell_slot_refusal(defender, offer, intent, spell)
         if refusal:
             raise CombatIntentError(refusal)
+        economy = combat.get("economy") or {}
+        if economy.get("actor_id") == defender_id and (
+            economy.get("quickened_cast")
+            or (economy.get("slot_spell_cast") and _intent_field(intent, "slot_level") > 0)
+        ):
+            raise CombatIntentError("a spell slot has already been used on this turn")
         if "rage" in (defender.get("conditions") or {}):
             raise CombatIntentError("the reaction is not available")
         effect = engine.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
@@ -200,6 +208,8 @@ def validate_trigger_window(
             raise CombatIntentError("the attacker is out of spell range")
         if "blinded" in (defender.get("conditions") or {}):
             raise CombatIntentError("you cannot see the creature that damaged you")
+        if engine.cover_level(instance, combat, source_id) == "total":
+            raise CombatIntentError("the attacker has total cover")
         if not engine._spell_target_visible(instance, combat, defender, source):
             raise CombatIntentError("you cannot see the creature that damaged you")
         if not _survives_damage(defender, total):
