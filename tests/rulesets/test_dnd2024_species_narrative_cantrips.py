@@ -88,7 +88,7 @@ def _available_rows(bundle: Any, sheet: dict[str, Any]) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize(("species_id", "answers", "spell_ref", "kind"), SPECIES_CASES)
 def test_species_granted_cantrip_opens_gm_text_request_and_resolves(
-    bundle: Any, runtime: Dnd2024Runtime,
+    bundle: Any,
     species_id: str, answers: dict[str, str], spell_ref: str, kind: str,
 ) -> None:
     sheet = species._wizard_sheet(species_id, answers, 1)
