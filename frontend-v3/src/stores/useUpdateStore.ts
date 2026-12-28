@@ -390,7 +390,10 @@ export const useUpdateStore = defineStore('update', () => {
 
   async function startAppDownload(explicitKind?: 'source' | 'portable' | 'docker') {
     if (isAndroidApkHost()) {
-      triggerAndroidApkUpdate()
+      const hostRes = await triggerAndroidApkUpdate()
+      if (!hostRes.ok) {
+        return { ok: false, error: hostRes.error || 'Android host update failed' }
+      }
       return { ok: true, managed_by_host: true }
     }
     if (isAppBusy.value) return { ok: true, already_running: true }
