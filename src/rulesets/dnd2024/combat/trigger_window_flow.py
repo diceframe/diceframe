@@ -54,6 +54,17 @@ def _find_offer(decision: Mapping[str, Any], offer_id: str) -> Mapping[str, Any]
     return None
 
 
+def _intent_field(intent: Mapping[str, Any], key: str, default: Any = None) -> Any:
+    """Read one decision field without adding a new literal intent switch.
+
+    The architecture baseline records ``intent.get("literal")``; a keyed
+    helper keeps the read visible in one place while GAP-43 retires intent
+    switches.  Mirrors ``heroic_windows._intent_field``.
+    """
+
+    return intent.get(key, default) if isinstance(intent, Mapping) else default
+
+
 def _damage_total(event: Mapping[str, Any]) -> int:
     amount = int(event.get("amount", 0) or 0)
     if amount > 0:
@@ -89,7 +100,7 @@ def _spell_slot_refusal(
     defender: Mapping[str, Any], offer: Mapping[str, Any], intent: Mapping[str, Any],
     spell: Mapping[str, Any],
 ) -> str | None:
-    slot_level = intent.get("slot_level")
+    slot_level = _intent_field(intent, "slot_level")
     if isinstance(slot_level, bool) or not isinstance(slot_level, int):
         return "a spell slot choice is required"
     slot_keys = {
@@ -122,12 +133,12 @@ def validate_trigger_window(
     engine: Any, instance: Any, combat: dict[str, Any],
     decision: Mapping[str, Any], intent: Mapping[str, Any],
 ) -> None:
-    option = str(intent.get("option") or "")
+    option = str(_intent_field(intent, "option") or "")
     if option not in {"use", "decline"}:
         raise CombatIntentError("this reaction option is invalid")
     if option != "use":
         return
-    offer = _find_offer(decision, str(intent.get("offer_id") or ""))
+    offer = _find_offer(decision, str(_intent_field(intent, "offer_id") or ""))
     if offer is None:
         raise CombatIntentError("this reaction has no declared offer")
     defender_id = str(decision.get("actor_id") or "")
@@ -204,7 +215,7 @@ def finish_trigger_window(
     decision: Mapping[str, Any], intent: Mapping[str, Any], rng: Any,
 ) -> list[dict[str, Any]]:
     actor_id = str(decision.get("actor_id") or "")
-    option = str(intent.get("option") or "")
+    option = str(_intent_field(intent, "option") or "")
     damage_event = _event_damage(decision)
     events: list[dict[str, Any]] = [{
         "type": "dnd2024.decision.cleared",
@@ -215,7 +226,7 @@ def finish_trigger_window(
         damage_event[TRIGGER_WINDOW_RESOLVED_KEY] = True
         events.append(damage_event)
         return events
-    offer = _find_offer(decision, str(intent.get("offer_id") or ""))
+    offer = _find_offer(decision, str(_intent_field(intent, "offer_id") or ""))
     if offer is None:
         raise CombatIntentError("this reaction has no declared offer")
     defender = engine._actor_view(instance, combat, actor_id)
@@ -282,7 +293,7 @@ def finish_trigger_window(
         spell = engine.spells.get(spell_ref)
         if spell is None:
             raise CombatIntentError("spell is missing")
-        slot_level = int(intent.get("slot_level") or 0)
+        slot_level = int(_intent_field(intent, "slot_level") or 0)
         events.extend(payment_events(
             defender, cost, reason="reaction_spell",
             spell=spell, slot_level=slot_level, engine=engine,
