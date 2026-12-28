@@ -68,9 +68,10 @@ def project_capability_action(
         )
     declared = engine._declared_capability(actor, capability.id)
     if declared is not None:
-        if any(action.kind == "clockwork_device_create" for action in declared.actions):
-            from .clockwork_devices import clockwork_create_limit_reason
+        # 上限检查读工程模块自带的 kind 常量，不再在投射层写具体特性名字面量。
+        from .clockwork_devices import CREATE_KIND, clockwork_create_limit_reason
 
+        if any(action.kind == CREATE_KIND for action in declared.actions):
             if clockwork_create_limit_reason(engine, instance, actor, capability.id):
                 return None
         if declared.requires_active_form and not str(actor.get("form_ref") or ""):
