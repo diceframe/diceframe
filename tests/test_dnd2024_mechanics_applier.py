@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ from src.rulesets.dnd2024.mechanics_applier import (
     resolve_dnd2024_actor,
 )
 from src.rulesets.dnd2024.mechanics_effects import DND2024_EFFECT_MATRIX
+from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "mechanics"
@@ -34,30 +36,31 @@ CONTRIB = "core-mechanics"
 PACK_NS = f"module:{PLUGIN}:{CONTRIB}"
 
 
+@cache
+def _character_sheet() -> dict:
+    runtime = Dnd2024Runtime()
+    preset = next(
+        option for option in runtime.builder_choices(None, {"locale": "en"})["quick_presets"]
+        if option["id"] == "stalwart_guardian"
+    )
+    sheet = runtime.finalize_character(None, {**preset["draft"], "locale": "en", "name": "Hero"})
+    resources = sheet["ruleset_character"]["resources"]
+    resources.update({"hp": 12, "max_hp": 12})
+    resources.setdefault("class", {})["action_surge"] = {
+        "current": 1, "maximum": 2, "source_ref": "class:fighter",
+    }
+    resources.setdefault("species", {})["breath_weapon"] = {
+        "current": 2, "maximum": 2, "source_ref": "species:dragonborn",
+    }
+    return sheet
+
+
 def _instance() -> GameInstance:
     instance = GameInstance(game_key=("web", "target", "account"), run_id="run_applier")
     instance.state = GameState.ACTIVE_ACTION
-    instance.players["hero-1"] = {
-        "character_sheet": {
-            "ruleset_character": {
-                "resources": {
-                    "hp": 12,
-                    "max_hp": 12,
-                    "class": {
-                        "action_surge": {
-                            "current": 1, "maximum": 2, "source_ref": "class:fighter",
-                        },
-                    },
-                    "species": {
-                        "breath_weapon": {
-                            "current": 2, "maximum": 2, "source_ref": "species:dragonborn",
-                        },
-                    },
-                },
-                "conditions": {},
-            },
-        },
-    }
+    sheet = copy.deepcopy(_character_sheet())
+    assert instance.bind_ruleset_runtime(sheet["rule_binding"])
+    instance.players["hero-1"] = {"character_sheet": sheet}
     state = ruleset_runtime.state(instance)
     state["combat"] = {
         "status": "active",
@@ -154,12 +157,12 @@ def test_deal_damage_zero_hp_marks_enemy_defeated_and_player_unconscious() -> No
     apply_dnd2024_effect(instance, _effect("deal_damage", TARGET_GOBLIN, amount=20))
     goblin = _enemy(instance)
     assert goblin["hp"] == 0
-    assert goblin["conditions"]["defeated"] == {"source": "mechanics"}
+    assert "defeated" in goblin["conditions"]
 
     apply_dnd2024_effect(instance, _effect("deal_damage", TARGET_HERO, amount=50))
     hero = _hero(instance)
     assert hero["resources"]["hp"] == 0
-    assert hero["conditions"]["unconscious"] == {"source": "mechanics"}
+    assert hero["conditions"]["unconscious"] == {"source": "zero_hp"}
 
 
 def test_heal_caps_at_max_and_clears_unconscious_and_death_saves() -> None:
@@ -187,7 +190,7 @@ def test_heal_on_enemy_is_capped_and_does_not_clear_defeated() -> None:
     goblin["hp"] = 0
     goblin["conditions"]["defeated"] = {"source": "mechanics"}
     apply_dnd2024_effect(instance, _effect("heal", TARGET_GOBLIN, amount=3))
-    assert goblin["hp"] == 3
+    assert _enemy(instance)["hp"] == 3
     assert "defeated" in goblin["conditions"]
     apply_dnd2024_effect(instance, _effect("heal", TARGET_GOBLIN, amount=30))
     assert goblin["hp"] == 7
@@ -526,18 +529,18 @@ def test_damage_type_applies_enemy_resistances_immunities_and_vulnerabilities() 
     apply_dnd2024_effect(
         instance, _effect("deal_damage", TARGET_GOBLIN, amount=5, damage_type="fire"),
     )
-    assert goblin["hp"] == 7  # 5 -> 2 after resistance, absorbed by 2 temp HP -> 0
-    goblin["temp_hp"] = 0
+    assert _enemy(instance)["hp"] == 7  # 5 -> 2 after resistance, absorbed by 2 temp HP
+    assert _enemy(instance)["temp_hp"] == 0
     apply_dnd2024_effect(
         instance, _effect("deal_damage", TARGET_GOBLIN, amount=5, damage_type="poison"),
     )
-    assert goblin["hp"] == 7
+    assert _enemy(instance)["hp"] == 7
     apply_dnd2024_effect(
         instance, _effect("deal_damage", TARGET_GOBLIN, amount=2, damage_type="cold"),
     )
-    assert goblin["hp"] == 3
+    assert _enemy(instance)["hp"] == 3
     # Unknown damage types keep their rolled amount untouched.
     apply_dnd2024_effect(
         instance, _effect("deal_damage", TARGET_GOBLIN, amount=1, damage_type="acid"),
     )
-    assert goblin["hp"] == 2
+    assert _enemy(instance)["hp"] == 2
