@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..combat.capability_projection import project_capability_action
+from ..combat.check_modes import condition_flags
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
 from ..spells.casting import free_cast_resource
@@ -28,6 +29,7 @@ from .expiry import (
     narrative_is_permanent,
     needs_deadline,
 )
+from .revive import REVIVE_SEMANTICS, is_fully_implemented, revive_definition
 from .scope import classify
 
 
@@ -50,9 +52,20 @@ def _item_field_allowed(engine: Any, item_ref: Any) -> bool:
     return str((declaration.get("effect") or {}).get("mode") or "") != "spell"
 
 
-def _field_targets(engine: Any, instance: Any, combat: dict[str, Any]) -> list[dict[str, Any]]:
-    """Only allies are offered: an enemy row is a shortcut to a refusal."""
+def _field_targets(
+    engine: Any, instance: Any, combat: dict[str, Any], *, include_dead: bool = False,
+) -> list[dict[str, Any]]:
+    """Only allies are offered: an enemy row is a shortcut to a refusal.
 
+    ``include_dead`` widens the party list to fallen allies so a revive spell
+    has someone to target; callers pass it only when a revive row exists.
+    """
+
+    if include_dead:
+        return [
+            target for target in engine._all_targets(instance, combat)
+            if target.get("side") == "party"
+        ]
     return engine._party_targets(instance, combat)
 
 
@@ -126,8 +139,14 @@ def _spell_text_fields(spell: Mapping[str, Any]) -> dict[str, Any]:
 def _field_spell_rows(
     engine: Any, instance: Any, actor: dict[str, Any], canonical: dict[str, Any],
 ) -> list[dict[str, Any]]:
+    if condition_flags(
+        engine.catalog.conditions, actor.get("conditions") or {},
+    )["blocks_spellcasting"]:
+        return []
     capabilities = engine._field_capability_table()
     adjudication_spells = spell_adjudication_ids(engine.bundle)
+    revive_refs = frozenset(REVIVE_SEMANTICS)
+    revive_ids = frozenset(key.removeprefix('spell:') for key in revive_refs)
     ritual = _ritual_refs(engine, actor, canonical)
     rows: list[dict[str, Any]] = []
     economy = {"action": 1, "bonus_action": 1, "reaction": 1}
@@ -141,6 +160,7 @@ def _field_spell_rows(
             spells=engine.spells,
             capabilities=capabilities,
             adjudication_spells=adjudication_spells,
+            revive_spells=revive_ids,
         )
         if not decision.allowed:
             continue
@@ -183,8 +203,27 @@ def _field_spell_rows(
             spells=engine.spells,
             capabilities=capabilities,
             adjudication_spells=adjudication_spells,
+            revive_spells=revive_ids,
         )
         if not decision.allowed:
+            continue
+        if spell_ref in revive_refs:
+            definition = revive_definition(spell_ref)
+            prepared = set(actor.get("spell_refs") or ())
+            levels = (
+                _spell_slot_levels(actor, spell_ref, spell)
+                if spell_ref in prepared else []
+            )
+            if definition is None or not is_fully_implemented(definition) or not levels:
+                continue
+            rows.append({
+                "spell_ref": spell_ref, "name": spell["name"],
+                "level": spell["level"], "casting_time": spell["casting_time"],
+                "available_slot_levels": levels, "mode": "revive",
+                "target_kind": "creature", "required_targets": True,
+                "target_side": "ally", "target_count": 1,
+                **_spell_text_fields(spell),
+            })
             continue
         entry = adjudication_entry(engine.bundle, spell_ref)
         if not isinstance(entry, dict):
@@ -256,10 +295,13 @@ def field_available_intents(
 
     spells = _field_spell_rows(engine, instance, actor, canonical)
     if spells:
+        revive_ready = any(str(row.get("mode") or "") == "revive" for row in spells)
         actions.append({
             "type": "cast_spell", "label": "Cast a spell", "actor_id": actor_ref,
             "expected_version": version, "spells": spells,
-            "targets": _field_targets(engine, instance, combat),
+            "targets": _field_targets(
+                engine, instance, combat, include_dead=revive_ready,
+            ),
         })
 
     items = engine._available_item_activations(instance, combat, actor, economy)

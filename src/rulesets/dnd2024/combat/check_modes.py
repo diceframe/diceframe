@@ -258,6 +258,7 @@ def condition_flags(
     cannot_take_reactions = False
     auto_fail_saves: set[str] = set()
     crit_on_hit_within_5 = False
+    blocks_spellcasting = False
     for condition_id, entry in registry.items():
         if condition_id not in conditions:
             continue
@@ -277,6 +278,9 @@ def condition_flags(
         crit_on_hit_within_5 = crit_on_hit_within_5 or bool(
             entry.get("crit_on_hit_within_5")
         )
+        blocks_spellcasting = blocks_spellcasting or bool(
+            entry.get("blocks_spellcasting")
+        )
         auto_fail_saves.update(
             str(ability) for ability in entry.get("auto_fail_saves") or []
         )
@@ -290,6 +294,7 @@ def condition_flags(
         "difficult_terrain_immune": difficult_terrain_immune,
         "speed_reduction_immune": speed_reduction_immune,
         "cannot_take_reactions": cannot_take_reactions,
+        "blocks_spellcasting": blocks_spellcasting,
     }
 
 

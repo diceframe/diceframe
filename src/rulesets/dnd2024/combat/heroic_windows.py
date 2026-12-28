@@ -873,6 +873,7 @@ class CombatHeroicInspirationMixin:
                 + int(check.get("check_bonus", 0) or 0)
                 + int(check.get("sundering_bonus", 0) or 0)
                 - int(check.get("check_penalty", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0)
             )
             crit_threshold = int(
                 settlement.get("crit_threshold") or check.get("crit_threshold") or 20
@@ -1016,6 +1017,7 @@ class CombatHeroicInspirationMixin:
             check["total"] = (
                 natural + int(check.get("modifier", 0) or 0)
                 - int(check.get("check_penalty", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0)
             )
             check["success"] = int(check["total"]) >= int(check.get("target", 0) or 0)
             self._heroic_stamp_reroll(check, reroll, old_roll_id)
@@ -1063,7 +1065,7 @@ class CombatHeroicInspirationMixin:
                 check.get("aura_bonus", 0) or 0
             ) + int(check.get("cover_bonus", 0) or 0) + int(
                 check.get("item_bonus", 0) or 0
-            )
+            ) - int(check.get("revive_penalty", 0) or 0)
             check["natural"] = natural
             replaced = bool(check.get("total_replaced"))
             check.pop("ordinary_total", None)
@@ -1170,6 +1172,7 @@ class CombatHeroicInspirationMixin:
                 + int(check.get("check_bonus", 0) or 0)
                 + int(check.get("aura_bonus", 0) or 0)
                 + int(check.get("item_bonus", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0)
             )
             crit_threshold = int(check.get("death_save_crit_threshold", 20) or 20)
             check["natural"] = natural
@@ -1251,7 +1254,10 @@ class CombatHeroicInspirationMixin:
                 suffix = str(reroll.get("stamp_suffix") or "hi")
                 row["rolls"] = rolls
                 row["roll"] = natural
-                row["total"] = natural + int(row.get("modifier", 0) or 0)
+                row["total"] = (
+                    natural + int(row.get("modifier", 0) or 0)
+                    - int(row.get("revive_penalty", 0) or 0)
+                )
                 row["roll_id"] = f"{old_roll_id}-{suffix}"
                 row["rerolled_from"] = old_roll_id
                 row["rerolled_rolls"] = old_rolls

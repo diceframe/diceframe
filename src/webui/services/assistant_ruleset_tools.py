@@ -48,6 +48,10 @@ DOOR_STATES = ('closed', 'open', 'locked')
 #: ``SURFACE_CONTACTS`` for the same boundary reason; a ruleset-side test holds
 #: the two equal.  ``none`` clears a previous declaration.
 SURFACE_CONTACTS = ('stone', 'air', 'other', 'none')
+#: Ceiling for a GM-declared corpse age in minutes (1000 years), mirrored
+#: from the ruleset's death-time validator; a ruleset-side test holds the
+#: two equal.
+DEATH_TIME_MAX_MINUTES = 525_600_000
 
 RULESET_DOMAIN_PREFIX = 'ruleset-'
 #: `register_source()` and `ApplicationAction.domain` both cap at 40 chars and
@@ -186,6 +190,57 @@ def _set_surface_schema() -> dict:
         'required': ['game_key', 'run_id', 'target_id', 'surface'],
         'additionalProperties': False,
     }
+
+
+def _set_death_time_schema() -> dict:
+    return {
+        'type': 'object',
+        'properties': {
+            'game_key': {'type': 'string', 'maxLength': 200},
+            'run_id': {'type': 'string', 'maxLength': 120},
+            'target_id': {'type': 'string', 'maxLength': 120},
+            'dead_minutes': {
+                'type': 'integer', 'minimum': 0, 'maximum': DEATH_TIME_MAX_MINUTES,
+            },
+            'note': {'type': 'string', 'maxLength': 200, 'minLength': 1},
+        },
+        'required': ['game_key', 'run_id', 'target_id', 'dead_minutes'],
+        'additionalProperties': False,
+    }
+
+
+def _death_time_rows(game: Any) -> list[dict]:
+    """Dead players with what the GM projection says about their death time."""
+
+    rows: list[dict] = []
+    players = getattr(game, 'players', {}) or {}
+    getter = getattr(game, 'get_character_sheet', None)
+    for uid in sorted(players):
+        sheet = None
+        if callable(getter):
+            try:
+                sheet = getter(uid)
+            except Exception:  # noqa: BLE001 - a missing sheet is simply not listed
+                sheet = None
+        if not isinstance(sheet, dict):
+            sheet = (players.get(uid) or {}).get('character_sheet')
+        if not isinstance(sheet, dict):
+            continue
+        canonical = sheet.get('ruleset_character')
+        canonical = canonical if isinstance(canonical, dict) else sheet
+        conditions = canonical.get('conditions')
+        dead = conditions.get('dead') if isinstance(conditions, dict) else None
+        if not isinstance(dead, dict):
+            continue
+        died_at = dead.get('died_at')
+        known = isinstance(died_at, int) and not isinstance(died_at, bool)
+        rows.append({
+            'target_id': f'player:{uid}',
+            'name': str((players.get(uid) or {}).get('character_name') or uid),
+            'known': known,
+            'died_at': died_at if known else None,
+        })
+    return rows
 
 
 def _board_doors(combat: dict) -> list[dict]:
@@ -499,6 +554,65 @@ def dnd2024_tools(
             getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
         )
 
+    async def set_death_time(args: dict, owner: str) -> Any:
+        game, viewer = _game(deps, args, owner)
+        if args['run_id'] != game.run_id:
+            raise ValueError('Run changed; refresh first')
+        if not is_game_gm(game, owner):
+            return {
+                'ok': False,
+                'error_code': 'FORBIDDEN',
+                'error': t("webui.services.assistant_ruleset_tools.death_time_gm_only"),
+            }
+        dead_times = _death_time_rows(game)
+        target_id = str(args.get('target_id') or '')
+        dead_minutes = args.get('dead_minutes')
+        if (
+            isinstance(dead_minutes, bool)
+            or not isinstance(dead_minutes, int)
+            or not 0 <= dead_minutes <= DEATH_TIME_MAX_MINUTES
+        ):
+            return {
+                'ok': False,
+                'error_code': 'death_time_invalid',
+                'error': t("webui.services.assistant_ruleset_tools.death_time_invalid"),
+                'dead_times': dead_times,
+            }
+        row = next(
+            (item for item in dead_times if item['target_id'] == target_id), None,
+        )
+        if row is None:
+            return {
+                'ok': False,
+                'error_code': 'death_time_invalid',
+                'error': t("webui.services.assistant_ruleset_tools.death_time_invalid"),
+                'dead_times': dead_times,
+            }
+        if row['known']:
+            return {
+                'ok': False,
+                'error_code': 'death_time_known',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.death_time_known",
+                    target=repr(target_id),
+                ),
+                'dead_times': dead_times,
+            }
+        intent = {
+            'type': 'character.death_time.set',
+            'intent_id': uuid.uuid4().hex,
+            'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
+            'submitted_by': str(getattr(viewer, 'uid', '') or ''),
+            'target_id': target_id,
+            'dead_minutes': dead_minutes,
+        }
+        if args.get('note'):
+            intent['note'] = str(args['note'])
+        return await _call(
+            submitter, args['game_key'],
+            getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
+        )
+
     return (
         ApplicationAction(
             'set_cover',
@@ -597,6 +711,27 @@ def dnd2024_tools(
                 'a stone floor, wall, or ceiling, natural or worked), air (in the '
                 'air and touching no surface), other (on or touching a non-stone '
                 'surface), none (clear the previous declaration).'
+            ),
+        ),
+        ApplicationAction(
+            'set_death_time',
+            'Declare how long a dead character has been dead when their death time is unknown',
+            _set_death_time_schema(),
+            set_death_time,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'Only the GM may call this. Use it when a revive spell was refused '
+                'with death_time_unknown, or when a module corpse\'s death time is '
+                'unknown: judge from the module and scene context how long the '
+                'target has been dead and pass dead_minutes (1 hour = 60, '
+                '1 day = 1440, 1 year = 525600 minutes). target_id must be a dead '
+                'player from gameplay.dead_times with known=false, e.g. '
+                'player:<uid>; an unknown target or a death time that is already '
+                'known is refused with dead_times showing the current list. Do not '
+                'guess when the context is silent - ask or narrate instead.'
             ),
         ),
     )

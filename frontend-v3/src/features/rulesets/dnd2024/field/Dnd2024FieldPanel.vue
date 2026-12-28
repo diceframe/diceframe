@@ -14,6 +14,7 @@ import CombatTreasurePanel from '../combat/CombatTreasurePanel.vue'
 import { extractTreasureRollResult } from '../combat/treasureResultFormat'
 import { capRowKey, extractCapabilityOptions, extractFieldActorOptions, FIELD_ACTION_TYPES } from './fieldPanelHelpers'
 import FieldAdjudications from './FieldAdjudications.vue'
+import FieldGmDeadTimes from './FieldGmDeadTimes.vue'
 import FieldSpellText from './FieldSpellText.vue'
 import {
   intentId,
@@ -27,6 +28,7 @@ import {
   itemTargetsFor,
 } from '../combat/combatSupport'
 import type { RulesetAdjudication, RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
+import type { RulesetDeadTime } from './deathTimeContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string
@@ -55,6 +57,7 @@ const treasureAction = ref<RulesetCombatAction | null>(null)
 const treasureTableRef = ref('')
 const treasureResult = ref('')
 const adjudications = ref<RulesetAdjudication[]>([])
+const deadTimes = ref<RulesetDeadTime[]>([])
 const version = ref(0)
 const mode = ref<FieldMode>('spell')
 const selectedActorId = ref('')
@@ -89,9 +92,11 @@ const capabilityRows = computed(() => scopedActions.value.filter(a => a.type ===
 const treasureTables = computed(() => (props.isGm ? treasureAction.value?.tables || [] : []))
 const spellRows = computed<RulesetCombatSpell[]>(() => spellAction.value?.spells || [])
 const itemRows = computed(() => itemAction.value?.items || [])
-const targets = computed(() => (
-  spellAction.value?.targets || itemAction.value?.targets || capabilityRows.value[0]?.targets || []
-))
+const targets = computed(() => {
+  const rows = spellAction.value?.targets || itemAction.value?.targets || capabilityRows.value[0]?.targets || []
+  return mode.value === 'spell' && selectedSpell.value?.mode !== 'revive'
+    ? rows.filter(tg => !tg.is_dead) : rows
+})
 const selectedSpell = computed(() => spellRows.value.find(r => r.spell_ref === spellRef.value) || null)
 const selectedItem = computed(() => itemRows.value.find(r => itemDockRef(r) === itemKey.value) || null)
 const legalItemTargets = computed(() => itemTargetsFor(itemAction.value?.targets, selectedItem.value))
@@ -140,6 +145,7 @@ async function load(): Promise<void> {
     adjudications.value = Array.isArray(gp.adjudications)
       ? (gp.adjudications as unknown as RulesetAdjudication[])
       : []
+    deadTimes.value = Array.isArray(gp.dead_times) ? (gp.dead_times as unknown as RulesetDeadTime[]) : []
     syncSelectionDefaults()
   } catch (err) {
     error.value = errorMessage(err)
@@ -237,6 +243,10 @@ function resolveAdjudication(payload: { adjudication_id: string; text: string })
     adjudication_id: payload.adjudication_id,
     text: payload.text,
   })
+}
+
+function submitDeadTime(payload: { target_id: string; dead_minutes: number; note?: string }): void {
+  void submit({ type: 'character.death_time.set', target_id: payload.target_id, dead_minutes: payload.dead_minutes, ...(payload.note ? { note: payload.note } : {}) })
 }
 
 function submitItem(): void {
@@ -472,6 +482,8 @@ function rollTreasure(): void {
       :busy="busy"
       @roll="rollTreasure"
     />
+
+    <FieldGmDeadTimes v-if="isGm" :dead-times="deadTimes" :busy="busy" @submit="submitDeadTime" />
 
     <FieldAdjudications
       :adjudications="adjudications"

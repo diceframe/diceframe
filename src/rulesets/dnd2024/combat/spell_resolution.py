@@ -54,6 +54,7 @@ from ..spells.adjudications import adjudication_entry
 from .adjudication_spells import resolve_combat_adjudication_fallback
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
+from .revive_penalty import penalized_total
 
 if TYPE_CHECKING:
     from ..features.resolver import Dnd2024ClassFeatureResolver
@@ -866,6 +867,7 @@ class CombatSpellResolutionMixin:
                     instance, strike_combat, target, observer_id=strike_space_id,
                 )
                 total = roll + bonus + check_bonus + sundering_bonus - check_penalty
+                total, revive_penalty = penalized_total(actor, total)
                 target_ac = effective_armor_class(
                     target, self.catalog.conditions,
                 ) + int(cover["armor_class_bonus"])
@@ -882,6 +884,7 @@ class CombatSpellResolutionMixin:
                             "modifier": bonus, "check_bonus": check_bonus,
                             "check_bonus_rolls": check_bonus_rolls,
                             "total": total, "target": target_ac,
+                            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                             "success": succeeded, "critical": roll == 20,
                         },
                         "spell_attack", defer_positions, defer_seq,
@@ -901,6 +904,7 @@ class CombatSpellResolutionMixin:
                     first = roll
                     roll = int(rng.randint(1, 20))
                     total = roll + bonus + check_bonus + sundering_bonus - check_penalty
+                    total, revive_penalty = penalized_total(actor, total)
                     succeeded = roll != 1 and (roll == 20 or total >= target_ac)
                     seeking = {"before": first, "after": roll}
                 critical = roll == 20
@@ -928,6 +932,7 @@ class CombatSpellResolutionMixin:
                     "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
                     "total": total,
                     **({"sundering_bonus": sundering_bonus} if sundering_bonus else {}),
+                    **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                     **penalty_fields,
                     "target": target_ac, "success": succeeded, "critical": critical,
                     **(
@@ -1363,16 +1368,19 @@ class CombatSpellResolutionMixin:
                             self._effective_conditions(instance, combat, actor),
                             "ability_check", rng,
                         )
-                        success = roll + modifier - penalty >= 10 + source_level
+                        total = roll + modifier - penalty
+                        total, revive_penalty = penalized_total(actor, total)
+                        success = total >= 10 + source_level
                         events.append({
                             "type": "check.resolved", "kind": "ability_check",
                             "actor_id": actor_id, "target_id": target_id,
                             "ability": actor["spell_ability"], "rolls": [roll],
                             "natural": roll, "modifier": modifier,
                             "check_bonus": 0, "check_bonus_rolls": [],
-                            "total": roll + modifier - penalty,
+                            "total": total,
                             "target": 10 + source_level,
                             "success": success, "condition": condition_id,
+                            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                             **penalty_fields,
                         })
                         if not success:

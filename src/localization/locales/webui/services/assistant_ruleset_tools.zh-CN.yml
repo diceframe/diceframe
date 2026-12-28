@@ -14,3 +14,6 @@
   surface_gm_only: "只有主持人可以声明战斗者所处或接触的表面"
   surface_combat_inactive: "只有在战斗中才能声明表面接触"
   surface_invalid: "表面必须是以下之一：%{allowed}"
+  death_time_gm_only: "只有主持人可以判定尸体的死亡时间"
+  death_time_known: "%{target} 已有记录在案的死亡时间"
+  death_time_invalid: "target_id 必须是已死亡的玩家角色，且 dead_minutes 必须在 0 到 525600000 之间"

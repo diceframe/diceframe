@@ -1355,6 +1355,7 @@ class CombatCheckWindowsMixin:
             + int(check.get("aura_bonus", 0) or 0)
             + int(check.get("window_bonus", 0) or 0)
             - int(check.get("check_penalty", 0) or 0)
+            - int(check.get("revive_penalty", 0) or 0)
             + int(check.get("reroll_bonus", 0) or 0)
             # 破甲一击的 +5 不是 modifier 的一部分（事件里单独成项），所以重掷
             # 或改骰重算总额时必须自己把它加回来；漏掉会让同一份事件前后差 5。
@@ -1422,7 +1423,7 @@ class CombatCheckWindowsMixin:
                 "type", "kind", "actor_id", "source_actor_id", "ability",
                 "modifier", "check_bonus", "check_bonus_rolls", "aura_bonus",
                 "aura_sources", "target", "repeat_save", "death_save_crit_threshold",
-                "check_penalty", "check_penalty_rolls",
+                "check_penalty", "check_penalty_rolls", "revive_penalty",
             ) if key in check
         }
         rerolled = {
@@ -1489,7 +1490,8 @@ class CombatCheckWindowsMixin:
                 "natural": natural,
                 "total": natural + int(check.get("modifier", 0) or 0)
                 + int(check.get("check_bonus", 0) or 0)
-                - int(check.get("check_penalty", 0) or 0),
+                - int(check.get("check_penalty", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0),
                 "critical": natural >= int(check.get("crit_threshold", 20) or 20),
             })
             check["success"] = self._attack_check_success(check)
@@ -2009,7 +2011,7 @@ class CombatCheckWindowsMixin:
                 check.get("check_bonus", 0) or 0
             ) + int(check.get("aura_bonus", 0) or 0) - int(
                 check.get("check_penalty", 0) or 0
-            )
+            ) - int(check.get("revive_penalty", 0) or 0)
             option = "spend" if best >= target else "decline"
         elif code == "stroke_of_luck_attack" and failed:
             option = "spend"
@@ -2023,6 +2025,7 @@ class CombatCheckWindowsMixin:
                 + int(check.get("aura_bonus", 0) or 0)
                 + int(decision.get("reroll_bonus", 0) or 0)
                 - int(check.get("check_penalty", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0)
             )
             option = "spend" if best >= target else "decline"
         return self._window_resolve_intent(instance, decision, version, option)

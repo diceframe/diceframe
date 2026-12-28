@@ -252,7 +252,9 @@ def test_the_effects_live_in_their_own_section_with_a_named_source():
     # + S0-MM14 C3 的六条龙类传奇动作条件效果（scorching_sands / freezing_burst /
     #   cloud_of_insects / giggling_magic_d6 / giggling_magic_d8 / noxious_miasma）
     #   → 40。
-    assert len(catalog.effects) == 40
+    # + R2 的一条：resurrection_tax（resurrection 的施法者代价：攻击/检定劣势、
+    #   长休前不能施法）→ 41。
+    assert len(catalog.effects) == 41
     for effect_id, entry in catalog.effects.items():
         assert entry["kind"] == "effect"
         assert str(entry.get("source_ref") or ""), effect_id
