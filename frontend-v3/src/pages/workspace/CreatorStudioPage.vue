@@ -34,7 +34,7 @@ import {
   buildBatchImportInjection, buildBatchModuleInjection, buildImportedCharacterInjection,
   buildImportedLorebookInjection, buildModuleInjection, type AddableModuleKind, type ModuleInjectionResult,
 } from '@/features/creator/moduleAdders'
-import { useUnsavedGuard } from '@/composables'
+import { usePageRefresh, useUnsavedGuard } from '@/composables'
 import { useResizablePane } from '@/composables/useResizablePane'
 import { downloadResponse } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
@@ -312,6 +312,7 @@ watch(projectId, () => {
 
 onMounted(() => { void load(false); window.addEventListener('keydown', onGlobalKeydown) })
 onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) })
+usePageRefresh(() => load(true, true))
 </script>
 
 <template>
@@ -322,11 +323,9 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
       :readiness-done="blueprint.readinessDoneCount"
       :readiness-total="blueprint.readiness.length"
       :running-action="runningAction"
-      :loading="loading"
       :ai-open="aiOpen"
       @back="router.push('/creator')"
       @action="runAction($event)"
-      @refresh="load(true, true)"
       @open-ai="aiOpen = true"
     />
 

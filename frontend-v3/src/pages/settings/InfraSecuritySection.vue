@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { QrCode, RefreshCw } from 'lucide-vue-next'
+import { QrCode } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DevicePairingPanel from '@/components/common/DevicePairingPanel.vue'
@@ -8,6 +8,7 @@ import HubPrivacyCard from './HubPrivacyCard.vue'
 import SecurityTlsCard from './SecurityTlsCard.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
@@ -63,6 +64,7 @@ function resetDrafts() {
 defineExpose({ isDirty, save: savePassword, resetDrafts })
 
 onMounted(() => { void loadSecurityData() })
+usePageRefresh(loadSecurityData)
 </script>
 
 <template>
@@ -102,7 +104,6 @@ onMounted(() => { void loadSecurityData() })
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
       <header class="px-4 py-3 flex items-center justify-between">
         <h3 class="text-sm font-semibold">{{ t('recentLogins') }} ({{ loginHistory.length }})</h3>
-        <DfButton size="xs" @click="loadSecurityData"><RefreshCw class="h-3 w-3" /><span>{{ t('refresh') }}</span></DfButton>
       </header>
       <div class="p-4 space-y-1.5">
         <p v-if="!loginHistory.length" class="text-xs text-[var(--text-muted)]">{{ t('noLoginHistory') }}</p>

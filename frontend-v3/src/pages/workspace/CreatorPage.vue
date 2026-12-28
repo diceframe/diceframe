@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ArrowRight, CheckCircle2, FileText, Hammer, Package, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { ArrowRight, CheckCircle2, FileText, Hammer, Package, Plus, Trash2 } from 'lucide-vue-next'
 import { RouterLink, useRouter } from 'vue-router'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -18,6 +18,7 @@ import {
 } from './creatorTemplates'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage, peekApiCache } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -139,6 +140,7 @@ async function removeProject(id: string, name: string) {
 }
 
 onMounted(load)
+usePageRefresh(load)
 </script>
 
 <template>
@@ -147,7 +149,6 @@ onMounted(load)
       <div data-guide-target="creator-actions" class="flex flex-wrap items-center gap-2.5">
         <DfButton size="sm" variant="outline" @click="exportOpen = true"><Package class="h-4 w-4" /><span>{{ t('creatorExportPackageBtn') }}</span></DfButton>
         <DfButton size="sm" variant="outline" @click="reviewOpen = true"><FileText class="h-4 w-4" /><span>{{ t('contentReviewTitle') }}</span></DfButton>
-        <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
         <DfButton size="sm" variant="primary" @click="createOpen = true"><Plus class="h-4 w-4" /><span>{{ t('create') }}</span></DfButton>
       </div>
     </template>

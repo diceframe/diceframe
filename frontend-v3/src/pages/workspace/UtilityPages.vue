@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Brain, Download, Edit3, FileText, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
+import { Brain, Download, Edit3, FileText, Search, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
@@ -15,6 +15,7 @@ import type { LogEntry, MemoryEntry, PrivateMessage } from '@/api/types'
 import { renderMarkdown } from '@/lib/markdown'
 import { stripNarrativeTags } from '@/lib/ruleDisplay'
 import { useAppLocale } from '@/lib/i18n'
+import { usePageRefresh } from '@/composables'
 import { useToastStore } from '@/stores/useToastStore'
 
 const props = defineProps<{ mode: 'memory' | 'logs' | 'legal'; document?: 'terms' | 'privacy' }>()
@@ -250,6 +251,7 @@ watch(gameKey, () => {
 })
 watch(() => [props.mode, props.document, gameKey.value, memPage.value, logPage.value, logPageSize.value], load)
 onMounted(load)
+usePageRefresh(load)
 </script>
 
 <template>
@@ -264,7 +266,6 @@ onMounted(load)
         <Download class="h-4 w-4" />
         <span>{{ t('export') }} JSON</span>
       </DfButton>
-      <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
     </template>
 
     <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="list" :count="5" @retry="load">

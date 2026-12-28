@@ -5,7 +5,7 @@ import { prefetchRouteByName } from '@/router'
 import {
   Bell, BookOpen, Brain, ChevronDown, Compass, FileText, FolderKanban, Gamepad2,
   Hammer, HelpCircle, LayoutGrid, Menu, Package, Palette, PanelLeftClose,
-  PanelLeftOpen, Plus, Puzzle, QrCode, Search, Settings, Shield, Users, X,
+  PanelLeftOpen, Plus, Puzzle, QrCode, RefreshCw, Search, Settings, Shield, Users, X,
 } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DevicePairingModal from '@/components/common/DevicePairingModal.vue'
@@ -21,7 +21,7 @@ import StartupPrivacyModal from './StartupPrivacyModal.vue'
 import ThemePanelDrawer from './ThemePanelDrawer.vue'
 import UpdatePromptModal from './UpdatePromptModal.vue'
 import V3UpgradeNoticeModal from './V3UpgradeNoticeModal.vue'
-import { useGlobalNetworkActivity, useStartupFlow, useUiPreferences } from '@/composables'
+import { useGlobalNetworkActivity, useGlobalPageRefresh, useStartupFlow, useUiPreferences } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { platformShortcut } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
@@ -38,6 +38,7 @@ const settingsStore = useSettingsStore()
 const updateStore = useUpdateStore()
 const { syncFromServer: syncUiPreferences } = useUiPreferences()
 const { visible: networkBusy } = useGlobalNetworkActivity(220)
+const { refreshing: pageRefreshing, triggerRefresh: triggerPageRefresh } = useGlobalPageRefresh(() => Promise.all([gamesStore.load(), settingsStore.load()]))
 
 const collapsed = ref(false)
 const mobileOpen = ref(false)
@@ -426,6 +427,10 @@ onBeforeUnmount(() => {
           <DfButton variant="outline" size="sm" class="hidden sm:inline-flex" @click="router.push('/town')">
             <Compass class="h-4 w-4 text-[var(--accent-strong)]" />
             <span>{{ t('navTownWorlds') }}</span>
+          </DfButton>
+
+          <DfButton variant="outline" size="icon" data-testid="global-page-refresh" :loading="pageRefreshing" :title="t('refresh')" :aria-label="t('refresh')" @click="triggerPageRefresh">
+            <RefreshCw class="h-4 w-4" />
           </DfButton>
 
           <DfButton variant="outline" size="icon" class="hidden sm:inline-flex" data-guide-target="help-button" :title="t('playbookTitle')" :aria-label="t('playbookTitle')" @click="playbookOpen = true">
