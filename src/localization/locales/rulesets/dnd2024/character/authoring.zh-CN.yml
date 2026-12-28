@@ -134,6 +134,7 @@
     class_tool_count: "请为职业选择恰好 %{count} 项工具熟练"
     feat_choice_required: "请完成已获得专长的附加选项"
     fighting_style_invalid: "所选战斗风格不可用，请重新选择"
+    fighting_style_class_unavailable: "当前职业没有战斗风格可选"
     languages_count: "请选择恰好 3 种不同的语言"
     languages_require_common: "角色必须掌握通用语（Common）"
     languages_standard_only: "初始语言必须从标准语言中选取"

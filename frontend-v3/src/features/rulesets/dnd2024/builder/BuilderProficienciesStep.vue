@@ -4,7 +4,14 @@ import { Search, Sparkles, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import { useAppLocale } from '@/lib/i18n'
-import { backgroundFeatFieldPatch, type BuilderChoicesCatalog, type BuilderInvocationOption, type BuilderInvocationSlot, type BuilderSpellOption } from './builderTypes'
+import {
+  backgroundFeatFieldPatch,
+  pruneFeatChoiceAnswers,
+  type BuilderChoicesCatalog,
+  type BuilderInvocationOption,
+  type BuilderInvocationSlot,
+  type BuilderSpellOption,
+} from './builderTypes'
 import BuilderBackgroundFeatPicker from './BuilderBackgroundFeatPicker.vue'
 
 const props = defineProps<{
@@ -41,6 +48,50 @@ function toggleRefList(key: string, refId: string, max: number, lockedRef = '') 
     return
   }
   emit('set-field', key, [...cur, refId])
+}
+
+function toggleClassSkill(refId: string) {
+  const cur = arrVal('class_skill_refs')
+  const max = props.catalog.class_skill_count
+  let next: string[]
+  if (cur.includes(refId)) {
+    next = cur.filter(x => x !== refId)
+  } else if (cur.length >= max) {
+    next = [...cur.slice(1), refId]
+  } else {
+    next = [...cur, refId]
+  }
+  emit('set-field', 'class_skill_refs', next)
+  if (next.includes(refId)) {
+    const speciesSkills = arrVal('species_skill_refs')
+    if (speciesSkills.includes(refId)) {
+      emit('set-field', 'species_skill_refs', speciesSkills.filter(x => x !== refId))
+    }
+  }
+}
+
+function toggleSpeciesFeat(refId: string) {
+  const cur = arrVal('species_feat_refs')
+  const max = props.catalog.species_feat_count
+  let next: string[]
+  if (cur.includes(refId)) {
+    next = cur.filter(x => x !== refId)
+  } else if (cur.length >= max) {
+    next = [...cur.slice(1), refId]
+  } else {
+    next = [...cur, refId]
+  }
+  emit('set-field', 'species_feat_refs', next)
+  const backgroundFeat = String(props.draft.background_feat_ref || '')
+    || props.catalog.default_background_feat_ref
+  const pruned = pruneFeatChoiceAnswers(
+    props.draft.feat_choice_answers,
+    [...next, ...(backgroundFeat ? [backgroundFeat] : [])],
+  )
+  const current = props.draft.feat_choice_answers
+  if (JSON.stringify(pruned) !== JSON.stringify(current && typeof current === 'object' && !Array.isArray(current) ? current : {})) {
+    emit('set-field', 'feat_choice_answers', pruned)
+  }
 }
 
 function speciesChoiceAns(choiceId: string): string {
@@ -217,9 +268,10 @@ function humanizeSlug(slug: string): string {
           v-for="opt in catalog.species_feats"
           :key="opt.ref"
           type="button"
+          :data-testid="`species-feat-${opt.ref}`"
           class="px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer"
           :class="arrVal('species_feat_refs').includes(opt.ref) ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'"
-          @click="toggleRefList('species_feat_refs', opt.ref, catalog.species_feat_count)"
+          @click="toggleSpeciesFeat(opt.ref)"
         >
           {{ opt.name }}
         </button>
@@ -270,9 +322,10 @@ function humanizeSlug(slug: string): string {
           v-for="opt in catalog.class_skills"
           :key="opt.ref"
           type="button"
+          :data-testid="`class-skill-${opt.ref}`"
           class="px-2.5 py-1 rounded-lg border text-xs cursor-pointer"
           :class="arrVal('class_skill_refs').includes(opt.ref) ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'"
-          @click="toggleRefList('class_skill_refs', opt.ref, catalog.class_skill_count)"
+          @click="toggleClassSkill(opt.ref)"
         >
           {{ opt.name }}
         </button>
