@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { defineComponent, h, KeepAlive, nextTick, ref } from 'vue'
 import PlayerRollPrompt from '../PlayerRollPrompt.vue'
 import { resetAndroidHostBridgeForTests, type AndroidHostBridge } from '@/lib/androidHostBridge'
 import type { PendingPlayerRoll } from '@/api/types'
@@ -165,4 +165,37 @@ describe('PlayerRollPrompt shake_commit integration', () => {
     expect(busyDock.emitted('roll')).toEqual([['roll-token-2']])
     busyDock.unmount()
   })
+})
+
+
+it('disarms and ignores shakes while the play route is cached, then rearms on return', async () => {
+  const bridge = installMessageBridge()
+  const onRoll = vi.fn()
+  const showPlay = ref(true)
+  const PlayPage = defineComponent({
+    name: 'PlayPage',
+    setup: () => () => h(PlayerRollPrompt, { pending: samplePending, dock: true, onRoll }),
+  })
+  const SettingsPage = defineComponent({ setup: () => () => h('div') })
+  const wrapper = mount(defineComponent({
+    setup: () => () => h(KeepAlive, { include: ['PlayPage'] }, {
+      default: () => h(showPlay.value ? PlayPage : SettingsPage),
+    }),
+  }))
+  try {
+    showPlay.value = false
+    await nextTick()
+    bridge.emitEvent('shake_commit', { event_id: 'while-hidden' })
+    expect(onRoll).not.toHaveBeenCalled()
+    expect(bridge.sent.at(-1)?.params?.enabled).toBe(false)
+    showPlay.value = true
+    await nextTick()
+    expect(bridge.sent.at(-1)?.params?.enabled).toBe(true)
+    bridge.emitEvent('shake_commit', { event_id: 'after-return' })
+    expect(onRoll).toHaveBeenCalledOnce()
+  } finally {
+    wrapper.unmount()
+    resetAndroidHostBridgeForTests()
+    delete window.__DF_ANDROID__
+  }
 })

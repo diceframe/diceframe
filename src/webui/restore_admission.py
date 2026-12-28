@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+import asyncio
+from collections.abc import Callable, Coroutine, Iterator
 from contextlib import contextmanager
 import logging
 import os
@@ -65,6 +66,26 @@ def acquire_restore_guard(data_dir: Path) -> Iterator[None]:
         with _LOCK_REGISTRY_GUARD:
             _ACTIVE_RESTORES.discard(key)
         lock.release()
+
+
+async def complete_restore(operation: Coroutine[Any, Any, dict[str, Any]]) -> dict[str, Any]:
+    """Keep the restore and its runtime refresh alive if the caller is cancelled."""
+    task = asyncio.create_task(operation)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        # The worker thread cannot be cancelled by cancelling its waiter. Keep
+        # the child task under supervision until it can release the write guard.
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not task.cancelled() and (error := task.exception()) is not None:
+            logger.error("Restore failed after the request was cancelled", exc_info=error)
+        raise
 
 
 def resolve_app_data_dir(app: web.Application) -> Path | None:

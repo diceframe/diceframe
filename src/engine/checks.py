@@ -391,7 +391,9 @@ def build_check_request(
     bound_action_id = str(
         action.get("action_id") or f"round:{progression_state.round_value(instance)}:{uid}"
     ).strip()
-    bound_target_ref = str(action.get("target_ref") or action.get("target_text") or "").strip()[:160]
+    from src.engine.investigation_targets import bind_check_target
+
+    bound_target_ref = bind_check_target(instance, action)
     request = {
         "check_id": uuid.uuid4().hex,
         "required": True,

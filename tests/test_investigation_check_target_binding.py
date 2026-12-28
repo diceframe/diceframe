@@ -192,9 +192,10 @@ def test_insufficient_difficulty_and_unsettled_checks_are_rejected():
     ]
 
 
+@pytest.mark.parametrize("explicit_target", [True, False])
 @pytest.mark.asyncio
 async def test_live_round_floor_check_cannot_unlock_cabinet_and_supports_rollback_and_rewrite(
-    web_api, tmp_path, monkeypatch
+    web_api, tmp_path, monkeypatch, explicit_target
 ):
     from shutil import copyfile
     from pathlib import Path
@@ -245,7 +246,7 @@ async def test_live_round_floor_check_cannot_unlock_cabinet_and_supports_rollbac
     monkeypatch.setattr(llm, "call", fake_respond_cross_target)
 
     # Round 1: player explicitly targets "floor" -> server binds check to "floor", NOT "cabinet"!
-    await game.add_action(uid, "Inspect the floor boards", target_text="floor")
+    await game.add_action(uid, "Inspect the floorboards", target_text="floor" if explicit_target else "")
     assert await game.try_advance()
     await api._handler.process_round(game)
 
@@ -298,7 +299,7 @@ async def test_live_round_floor_check_cannot_unlock_cabinet_and_supports_rollbac
         )
 
     monkeypatch.setattr(llm, "call", fake_respond_cabinet)
-    await game.add_action(uid, "Search the locked cabinet", target_text="cabinet")
+    await game.add_action(uid, "Search the locked cabinet", target_text="cabinet" if explicit_target else "")
     assert await game.try_advance()
     await api._handler.process_round(game)
     items_r2 = investigation.project_for_viewer(game, uid)["items"]
@@ -348,3 +349,18 @@ def test_two_seats_same_skill_different_targets_never_cross_wire():
     items_b = investigation.project_for_viewer(game, b)["items"]
     assert [(i["item_id"], [f["facet_id"] for f in i["facets"]]) for i in items_a] == [("floor", ["scratch"])]
     assert [(i["item_id"], [f["facet_id"] for f in i["facets"]]) for i in items_b] == [("cabinet", ["hidden_note"])]
+
+
+def test_free_text_target_is_unique_and_keeps_canonical_identity():
+    from src.engine.investigation_targets import bind_check_target
+
+    game, _, _ = _setup_coc7()
+    investigation.register_catalog(game, {
+        "cabinet": {"title": "档案柜", "facets": {"note": {"text": "A"}}},
+        "floor": {"title": "地板", "facets": {"scratch": {"text": "B"}}},
+    })
+    assert bind_check_target(game, {"text": "我仔细检查档案柜。"}) == "cabinet"
+    assert bind_check_target(game, {"text": "我检查地板和档案柜。"}) == ""
+    assert bind_check_target(game, {"text": "I look around", "target_text": "floor"}) == "floor"
+    assert bind_check_target(game, {"text": "I inspect a cabinetmaker's tools"}) == ""
+    assert bind_check_target(game, {"text": "I look around"}) == ""

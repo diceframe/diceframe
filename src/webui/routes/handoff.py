@@ -14,7 +14,7 @@ from aiohttp import web
 
 from src.webui.cors import parse_cors_origins
 from src.webui.handoff_common import HandoffError
-from src.webui.restore_admission import RESTORE_DATA_DIR_KEY, acquire_restore_guard
+from src.webui.restore_admission import RESTORE_DATA_DIR_KEY, acquire_restore_guard, complete_restore
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.webui.server_identity import server_instance_id
@@ -391,30 +391,35 @@ async def api_handoff_backup_restore(request: web.Request) -> web.Response:
         service = FullBackupService(data_dir)
         reload_config = request.app.get(RESTORE_CONFIG_RELOADER_KEY)
         api = request.app.get("api")
-        with acquire_restore_guard(data_dir):
-            result = await asyncio.to_thread(
-                service.restore_full_backup,
-                raw_bytes,
-                passphrase=passphrase,
-                restore_secrets=restore_secrets,
-                _lock_held=True,
-            )
-            runtime_refreshed = False
-            if api is not None and callable(getattr(api, "refresh_after_restore", None)):
-                await api.refresh_after_restore(
-                    restore_secrets=bool(result.get("restored_secrets")),
-                    reload_config=reload_config,
+
+        async def restore_and_refresh() -> dict[str, Any]:
+            with acquire_restore_guard(data_dir):
+                result = await asyncio.to_thread(
+                    service.restore_full_backup,
+                    raw_bytes,
+                    passphrase=passphrase,
+                    restore_secrets=restore_secrets,
+                    _lock_held=True,
                 )
-                runtime_refreshed = True
-            elif callable(reload_config):
-                reload_config()
-                runtime_refreshed = True
-            config_state = request.app.get("config_state")
-            if runtime_refreshed and isinstance(config_state, dict) and "cors_origins" in request.app:
-                request.app["cors_origins"] = parse_cors_origins(
-                    str(config_state.get("web_cors_origins") or "")
-                )
-            result["runtime_refreshed"] = runtime_refreshed
+                runtime_refreshed = False
+                if api is not None and callable(getattr(api, "refresh_after_restore", None)):
+                    await api.refresh_after_restore(
+                        restore_secrets=bool(result.get("restored_secrets")),
+                        reload_config=reload_config,
+                    )
+                    runtime_refreshed = True
+                elif callable(reload_config):
+                    reload_config()
+                    runtime_refreshed = True
+                config_state = request.app.get("config_state")
+                if runtime_refreshed and isinstance(config_state, dict) and "cors_origins" in request.app:
+                    request.app["cors_origins"] = parse_cors_origins(
+                        str(config_state.get("web_cors_origins") or "")
+                    )
+                result["runtime_refreshed"] = runtime_refreshed
+            return result
+
+        result = await complete_restore(restore_and_refresh())
     except HandoffError as exc:
         return _handoff_error_response(exc)
     return web.json_response(result, headers={"Cache-Control": "no-store"})

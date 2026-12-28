@@ -709,3 +709,48 @@ async def test_concurrent_restore_and_business_writes_blocked_with_409(
         allow_finish.set()
         mem_conn.close()
         lore_conn.close()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_restore_request_keeps_guard_until_runtime_refresh(tmp_path, monkeypatch):
+    import asyncio
+    from threading import Event
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from src.webui.restore_admission import is_restore_in_progress
+    from src.webui.routes import handoff
+
+    started, proceed, finished = Event(), Event(), Event()
+
+    def restore(*args, **kwargs):
+        started.set()
+        try:
+            assert proceed.wait(5)
+            return {"ok": True}
+        finally:
+            finished.set()
+
+    refresh = AsyncMock()
+    request = SimpleNamespace(app={handoff.HANDOFF_DATA_DIR_KEY: tmp_path,
+                                   "api": SimpleNamespace(refresh_after_restore=refresh)})
+    monkeypatch.setattr(handoff, "_owner_denied", lambda _: None)
+    monkeypatch.setattr(handoff, "_require_confirmed_request", lambda _: None)
+    monkeypatch.setattr(handoff, "_read_backup_multipart", AsyncMock(return_value=(b"", "", False)))
+    monkeypatch.setattr(handoff.FullBackupService, "restore_full_backup", restore)
+    task = asyncio.create_task(handoff.api_handoff_backup_restore(request))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert is_restore_in_progress(tmp_path)
+        refresh.assert_not_awaited()
+    finally:
+        proceed.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert await asyncio.to_thread(finished.wait, 5)
+    assert not is_restore_in_progress(tmp_path)
+    refresh.assert_awaited_once()
