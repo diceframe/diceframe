@@ -138,13 +138,17 @@ def swallow_target_eligible(
     return swallow_capacity_left(combat, actor, action)
 
 
+def _is_swallow_action(action: Any) -> bool:
+    return isinstance(action, dict) and action.get("kind") == "swallow"
+
+
 def automatic_swallow_intent(
     engine: Any, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
     targets: list[dict[str, Any]], base: dict[str, Any],
 ) -> dict[str, Any] | None:
     actor_id = str(actor["actor_id"])
     for action in actor.get("actions") or ():
-        if not isinstance(action, dict) or action.get("kind") != "swallow":
+        if not _is_swallow_action(action):
             continue
         for target in filter_swallow_target_rows(combat, actor_id, action, targets):
             intent = {
@@ -570,7 +574,7 @@ def swallow_intent_events(
     target_id = str(payload.get("target_id") or "")
     actor = engine._actor_view(instance, combat, actor_id)
     action = engine._declared_action(actor, dict(payload))
-    if action is None or str(action.get("kind") or "") != "swallow":
+    if action is None or not _is_swallow_action(action):
         raise CombatIntentError("swallow profile is not available to the actor")
     action_id = str(action.get("id") or "")
     events: list[dict[str, Any]] = [

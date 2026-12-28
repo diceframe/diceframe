@@ -191,6 +191,8 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/reaction_spells.py", "intent_switch", "slot_level"),
     DependencyDebt("src/rulesets/dnd2024/combat/reaction_spells.py", "intent_switch", "spell_ref"),
     DependencyDebt("src/rulesets/dnd2024/combat/reducer.py", "kind_branch", "attack"),
+    # A monster's declared swallow profile is identified inside its owning module.
+    DependencyDebt("src/rulesets/dnd2024/combat/swallows.py", "kind_branch", "swallow"),
     # 4.2 第二刀（resolution.py → attack_resolution / attack_riders / saving_throws）：
     # 同一条读取按新路径改登记，条目 65 → 76。多出的 11 条不是新增读取：7 个
     # (kind, target) 因为方法分居两个模块、按文件登记时在新边界两侧各记一次
