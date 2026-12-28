@@ -56,6 +56,18 @@ def _record_diagonal_steps(
         economy["diagonal_steps"] = int(economy.get("diagonal_steps", 0) or 0) + steps
 
 
+def _carry_attached_actor(combat: dict[str, Any], attached_id: str, host_id: str) -> None:
+    if spatial.is_grid(combat):
+        positions = combat.get("spatial_position") or {}
+        attached, host = positions.get(attached_id), positions.get(host_id)
+        if isinstance(attached, dict) and isinstance(host, dict):
+            attached.update(x=host["x"], y=host["y"])
+    else:
+        positions = combat.get("positions") or {}
+        if host_id in positions and attached_id in positions:
+            positions[attached_id] = positions[host_id]
+
+
 def _reduce_position_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -72,6 +84,9 @@ def _reduce_position_changed(
         combat["positions"][actor_id] = int(
             combat["positions"].get(actor_id, 0)
         ) + position_delta(combat, event)
+    for attached_id, attachment in (combat.get("attachments") or {}).items():
+        if isinstance(attachment, dict) and attachment.get("target_id") == actor_id:
+            _carry_attached_actor(combat, attached_id, actor_id)
     cost = int(event.get("movement_cost", 0) or 0)
     if cost:
         remaining = int(combat["economy"].get("movement", 0) or 0)
@@ -137,6 +152,9 @@ def _reduce_attached(
     target_id = str(event.get("target_id") or "")
     if not attacker_id or not target_id or attacker_id == target_id:
         return
+    conditions = _ctx.conditions_of(snapshot, combat, target_id)
+    if {"dead", "defeated"}.intersection(conditions):
+        return
     tick = [
         {"dice": str(part.get("dice") or ""), "type": str(part.get("type") or "")}
         for part in event.get("tick") or []
@@ -149,6 +167,7 @@ def _reduce_attached(
         "detach_movement_ft": int(event.get("detach_movement_ft") or 0),
         "detach_action": bool(event.get("detach_action")),
     }
+    _carry_attached_actor(combat, attacker_id, target_id)
 
 
 def _reduce_detached(

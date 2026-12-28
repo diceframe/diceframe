@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import Any
 
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
-from .check_modes import apply_damage_roll_penalty, damage_roll_penalty
+from .check_modes import apply_damage_roll_penalty, condition_flags, damage_roll_penalty
 from .effect_items import ORDER_RIDER, normalize_rider
 from .primitives import CombatIntentError
 
@@ -117,7 +117,7 @@ def attachment_tick_events(
         host = engine._actor_view(instance, combat, host_id)
     except CombatIntentError:
         return []
-    if int(host.get("hp", 0) or 0) <= 0:
+    if {"dead", "defeated"}.intersection(host.get("conditions") or {}):
         return []
     conditions = engine._effective_conditions(instance, combat, actor)
     penalty = damage_roll_penalty(engine.catalog.conditions, conditions)
@@ -157,6 +157,9 @@ def attachment_tick_events(
             event["resisted"] = True
             event["resistance"] = resistance
         events.append(event)
+    total_damage = sum(event["amount"] for event in events)
+    if total_damage:
+        events.extend(engine._concentration_events(instance, combat, host, total_damage, rng))
     return events
 
 
@@ -239,6 +242,7 @@ def attachment_rows(
         return []
     rows: list[dict[str, Any]] = []
     movement = int(economy.get("movement", 0) or 0)
+    flags = condition_flags(engine.catalog.conditions, actor.get("conditions") or {})
     own = attachment_of(combat, current)
     if own is not None:
         cost = int(own.get("detach_movement_ft") or 0)
@@ -251,9 +255,9 @@ def attachment_rows(
             "expected_version": version,
             "cost": "movement",
             "movement_cost": cost,
-            "available": cost > 0 and movement >= cost,
+            "available": cost > 0 and movement >= cost and not flags["speed_zero"],
         })
-    action_ready = int(economy.get("action", 0) or 0) > 0
+    action_ready = int(economy.get("action", 0) or 0) > 0 and not flags["incapacitated"]
     for attached_id, record in sorted(attachments.items()):
         if attached_id == current or not isinstance(record, dict):
             continue

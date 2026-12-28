@@ -65,7 +65,7 @@ from .targeting import (
     takes_chosen_targets,
 )
 from .area_settlement import anchored_on_target
-from .attachments import attached_attacks, attachment_rows
+from .attachments import attached_attacks, attachment_of, attachment_rows, filter_attached_attacks
 from .range_scope import attach_range_scopes
 from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
@@ -767,7 +767,7 @@ class CombatAvailabilityMixin:
                 continue
             actions.append(capability_entry)
         actions.extend(self._land_feature_actions(instance, combat, current, actor))
-        if int(economy.get("movement", 0) or 0) > 0:
+        if int(economy.get("movement", 0) or 0) > 0 and attachment_of(combat, current) is None:
             actions.append({
                 "type": "move", "label": "Move", "actor_id": current,
                 "expected_version": version, "movement_remaining": economy["movement"],
@@ -1265,7 +1265,7 @@ class CombatAvailabilityMixin:
                 return area_cast
             target = targets[0]
             distance = self._distance(combat, actor_id, str(target["actor_id"]))
-            usable_attacks = usable_enemy_attacks(actor)
+            usable_attacks = filter_attached_attacks(combat, actor_id, usable_enemy_attacks(actor))
             attacks = [
                 attack for attack in usable_attacks
                 if distance <= int(attack.get("long_range") or attack.get("range", 5) or 5)
@@ -1284,7 +1284,7 @@ class CombatAvailabilityMixin:
                     "attack_id": str(attacks[0]["id"]),
                 }
             movement = int(economy.get("movement", 0) or 0)
-            if movement > 0 and not flags["speed_zero"]:
+            if movement > 0 and not flags["speed_zero"] and attachment_of(combat, actor_id) is None:
                 if spatial.is_grid(combat):
                     target_id = str(target["actor_id"])
                     desired_range = max(

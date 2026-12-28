@@ -189,6 +189,7 @@ def _reduce_combat_ended(
         "granted_attacks", "surfaces",
     ):
         combat[key] = {}
+    combat.pop("attachments", None)
     # 英雄激励窗口的核销账本同样只属于"这一场"：窗口 id 含全局
     # state_version，跨场不会撞号；战斗结束后没有待决窗口，留着只会随
     # 场次单调增长。
