@@ -337,7 +337,7 @@
   "analysisTokensHint": "分析・評価などの生成に使用する Token 数",
   "andMore": " など",
   "androidClient": "Android クライアント",
-  "androidClientLabel": "Mobile",
+  "androidClientLabel": "ダウンロード",
   "announcementCached": "直近に正常取得したキャッシュ内容を表示しています",
   "announcementOutline": "目次",
   "announcementsStaleHint": "Showing cached announcement",
