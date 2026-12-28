@@ -16,6 +16,9 @@
     background: "背景"
     level: "等级"
     subclass: "子职"
+    carrying: "载重"
+    carrying_value: "%{carried} / %{capacity} 磅"
+    carrying_unknown: "%{count} 件随身物品没有列出重量；合计仅包含已知重量"
   spell:
     cantrip: "戏法"
     level: "%{n} 环"
