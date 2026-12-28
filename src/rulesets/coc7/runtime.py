@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2
+from src.rulesets.sanity import register_sanity_settler
 from src.engine import module_hooks
 from src.engine.dice_rules_coc import check_coc
 from src.engine.game_state import GameState
@@ -800,11 +801,32 @@ class Coc7AdvancedRuntime:
 
 # ---- Lifecycle hooks so rollback/abort/swipe cleanly rewind coc7 decisions & resolutions ----
 
+def _settle_sanity(instance: Any, uid: str, sheet: dict, loss: int, *, rng: Any = None) -> None:
+    from src.rulesets.coc7.sanity import apply_coc7_sanity_loss
+
+    if loss <= 0 and sheet.get("sanity", 1) > 0:
+        return
+    state = _require_coc7_state(instance)
+    _ensure_before_round(state)
+    day = (getattr(instance, "world_state", {}).get("clock") or {}).get("day")
+    apply_coc7_sanity_loss(
+        instance, state, actor_uid=uid, raw_loss=max(0, loss), debited_sheet=sheet,
+        game_day=day if type(day) is int else None,
+        d100_fn=(lambda: rng.randint(1, 100)) if rng is not None else None,
+    )
+
+
+register_sanity_settler(COC7_RUNTIME_ID, _settle_sanity)
+
+
 def _on_coc7_round_begin(instance: Any) -> None:
     if ruleset_runtime.bound_runtime_id(instance) != COC7_RUNTIME_ID:
         return
     coc_state = _require_coc7_state(instance)
     coc_state["_before_round"] = _coc7_slice(coc_state)
+    from src.rulesets.coc7.sanity import advance_bouts
+
+    advance_bouts(instance, coc_state)
 
 
 def _on_coc7_round_commit(instance: Any, entry: dict[str, Any], pre_snapshot: Any) -> None:
