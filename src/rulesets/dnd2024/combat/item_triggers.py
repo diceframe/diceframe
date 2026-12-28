@@ -42,11 +42,15 @@ def _item_identity(weapon: Mapping[str, Any]) -> tuple[str, str, str] | None:
     if not weapon_ref:
         return None
     item_ref = str(weapon.get("item_ref") or weapon_ref.split("@", 1)[0])
+    if not item_ref.startswith(ITEM_TRIGGER_PREFIX):
+        # Catalog weapons and unarmed strikes carry bare ids (for example
+        # ``unarmed_strike``): no item definition, no charge state, no row.
+        return None
     instance_id = str(
         weapon.get("instance_id")
         or (weapon_ref.partition("@")[2] if "@" in weapon_ref else "")
     )
-    item_id = item_ref.removeprefix("item:")
+    item_id = item_ref.removeprefix(ITEM_TRIGGER_PREFIX)
     if not item_id:
         return None
     return item_ref, instance_id, item_id

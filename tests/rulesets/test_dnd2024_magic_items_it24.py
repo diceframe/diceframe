@@ -1161,3 +1161,23 @@ def test_destroy_check_precedes_victory_event_on_lethal_last_charge(
     )
     destroyed = _of_type(events, "dnd2024.item.destroyed")
     assert destroyed and destroyed[0]["instance_id"] == INSTANCE_ID
+
+
+
+def test_unarmed_strike_and_catalog_weapons_offer_no_item_rows(runtime) -> None:
+    engine, instance = _combat_with(runtime, STAFF)
+    # An unarmed strike carries the bare ``unarmed_strike`` weapon ref: no
+    # item definition, no charge state, and no AttunementError from the
+    # eligibility gate.
+    _attack(engine, instance, weapon_ref="unarmed_strike")
+    assert _row(instance) is None
+
+    stub = _StubEngine(runtime.load_bundle("en"))
+    state = SimpleNamespace(picked=set(), item_charges={})
+    actor = {"kind": "player", "actor_id": PLAYER, "worn": {}}
+    for weapon_ref in ("unarmed_strike", "longsword", "", "item:"):
+        assert item_hit_trigger_rows(
+            stub, None, {}, actor, state,
+            weapon={"weapon_ref": weapon_ref, "damage_type": "slashing"},
+            target_id=GOBLIN,
+        ) == []
