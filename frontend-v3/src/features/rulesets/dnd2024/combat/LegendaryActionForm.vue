@@ -41,6 +41,7 @@ const distanceInput = ref<string | number>('')
 const selectedTargets = ref<string[]>([''])
 const targetCount = ref(1)
 const resistType = ref('')
+const damageType = ref('')
 
 const effectKind = computed(() => String(props.option.effect_kind || ''))
 const aliveTargets = computed<RulesetCombatActor[]>(() => (
@@ -199,6 +200,7 @@ const selectedPayload = computed<JsonRecord | null>(() => {
     if (row.area_aim === 'angle' && row.chosen_subject) return null
     if (row.area_aim === 'angle' && aimValue.value === null) return null
     if ((row.resist_choice?.length || 0) > 0 && !resistType.value) return null
+    if ((row.damage_type_choice?.length || 0) > 0 && !damageType.value) return null
     const payload: JsonRecord = { ...base }
     if (row.area_aim === 'angle') {
       payload.direction_deg = Number(aimValue.value)
@@ -209,6 +211,7 @@ const selectedPayload = computed<JsonRecord | null>(() => {
       payload.target_ids = ids
     }
     if (row.resist_choice?.length) payload.resist_type = resistType.value
+    if (row.damage_type_choice?.length) payload.damage_type = damageType.value
     if (row.displacement) {
       if (props.grid.isGrid) {
         if (!pickedCell.value) return null
@@ -234,6 +237,7 @@ function resetForm(): void {
   selectedTargets.value = [first]
   targetCount.value = 1
   resistType.value = String(props.option.resist_choice?.[0] || '')
+  damageType.value = String(props.option.damage_type_choice?.[0] || '')
 }
 
 function attackIdOptions() {
@@ -245,6 +249,13 @@ function attackIdOptions() {
 
 function resistOptions() {
   return (props.option.resist_choice || []).map(term => ({
+    value: String(term),
+    label: localizeCombatTerm(term, t),
+  }))
+}
+
+function damageTypeOptions() {
+  return (props.option.damage_type_choice || []).map(term => ({
     value: String(term),
     label: localizeCombatTerm(term, t),
   }))
@@ -361,6 +372,18 @@ resetForm()
         @toggle="togglePlacement"
         @clear="grid.clearPlacement()"
       />
+      <label
+        v-if="effectKind === 'spellcasting' && option.damage_type_choice?.length"
+        class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+      >
+        <span>{{ t('combatSpellDamageType') }}</span>
+        <DfSelect
+          v-model="damageType"
+          size="xs"
+          :options="damageTypeOptions()"
+          data-testid="legendary-damage-type"
+        />
+      </label>
       <label
         v-if="effectKind === 'spellcasting' && option.resist_choice?.length"
         class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"

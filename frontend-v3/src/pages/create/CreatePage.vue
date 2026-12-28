@@ -173,7 +173,7 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             @clear-map-background="mapBackgroundFile = null; mapBackgroundFileName = ''"
           />
 
-          <footer class="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)]">
+          <footer class="sticky bottom-0 z-10 bg-[var(--bg-canvas)]/95 backdrop-blur-md pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 -mx-4 px-4 sm:static sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-none sm:pb-0 sm:pt-4 flex items-center justify-between border-t border-[var(--border-subtle)]">
             <DfButton v-if="step > 1" variant="outline" @click="step = (step - 1) as 1 | 2 | 3"><ArrowLeft class="h-4 w-4" /><span>{{ t('previous') }}</span></DfButton>
             <DfButton v-else variant="ghost" @click="navigateBack">{{ t('cancel') }}</DfButton>
             <div class="flex items-center gap-2">

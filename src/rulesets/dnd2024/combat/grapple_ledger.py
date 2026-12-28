@@ -37,11 +37,12 @@ def grapple_started_event(
     if str(applied.get("condition") or "") != "grappled":
         return None
     by = str(applied.get("source_actor_id") or "")
-    if not by:
+    target_id = str(applied.get("target_id") or "")
+    if not by or not target_id or by == target_id:
         return None
     event: dict[str, Any] = {
         "type": "dnd2024.grapple.started",
-        "target_id": str(applied.get("target_id") or ""),
+        "target_id": target_id,
         "by": by,
         "dc": int(applied.get("escape_dc") or 0),
     }
@@ -106,7 +107,7 @@ def release_distant_grapples(
         if "grappled" not in conditions:
             # 账本有、条件早没了：清理残留行，不再发一条没发生过的移除。
             continue
-        linked = linked_grapple_condition_codes(conditions, None)
+        linked = linked_grapple_condition_codes(conditions, conditions["grappled"])
         for code in linked:
             conditions.pop(code, None)
         conditions.pop("grappled", None)

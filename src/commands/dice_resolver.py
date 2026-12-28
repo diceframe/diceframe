@@ -151,11 +151,17 @@ class DiceResolver:
             attribute = "dex" if "dex" in rule.attribute_keys else (
                 rule.attribute_keys[0] if rule.attribute_keys else "int"
             )
+        bound_action_id = str(
+            action.get("action_id") or f"round:{progression_state.round_value(instance)}:{uid}"
+        ).strip()
+        bound_target_ref = str(action.get("target_ref") or action.get("target_text") or "").strip()[:160]
         request = {
             "check_id": "",
             "required": True,
             "actor_uid": uid,
             "actor_name": str(instance.players.get(uid, {}).get("character_name") or uid),
+            "action_id": bound_action_id,
+            **({"target_ref": bound_target_ref} if bound_target_ref else {}),
             "dice_system": "d100" if rule.dice_system == "d100" else "d20",
             "label": "检定",
             "skill": str(action.get("selected_skill") or ""),

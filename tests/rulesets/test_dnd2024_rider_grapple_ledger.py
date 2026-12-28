@@ -268,8 +268,22 @@ def test_moving_out_of_reach_ends_a_real_rider_grapple() -> None:
     applied = engine.apply_batch(instance, resolved["event_batch"])
     assert applied["applied"] is True, applied
 
+    decision = resolved["pending_decision"]
+    assert decision["kind"] == "opportunity_attack"
+    assert "player:gm" in _ledger(instance)
+    assert _of_type(applied["event_batch"]["events"], "condition.removed") == []
+    follow_up = engine.resolve_intent(instance, {
+        "intent_id": "decline-opportunity", "type": "decision.resolve",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "decision_id": decision["decision_id"],
+        "option": "decline",
+    }, SequenceRng([]))
+    assert follow_up["ok"] is True, follow_up
+    applied = engine.apply_batch(instance, follow_up["event_batch"])
+    assert applied["applied"] is True, applied
+
     removed = [
-        row["condition"] for row in _of_type(resolved["event_batch"]["events"], "condition.removed")
+        row["condition"] for row in _of_type(applied["event_batch"]["events"], "condition.removed")
         if row.get("target_id") == "player:gm"
     ]
     assert removed == ["grappled", "restrained"]
@@ -389,3 +403,25 @@ def test_an_immune_target_gets_a_block_receipt_and_no_ledger_entry(monkeypatch) 
     assert not _of_type(events, "dnd2024.grapple.started")
     assert "grappled" not in _conditions(instance)
     assert _ledger(instance) == {}
+
+
+def test_dismissing_a_summon_releases_its_held_and_hosted_grapples() -> None:
+    from src.rulesets.dnd2024.combat.reducer_summons import dismiss_summon
+
+    conditions = {
+        "grappled": {"source_actor_id": "summon:servant"},
+        "restrained": {"duration": "until_grapple_ends", "source_actor_id": "summon:servant"},
+    }
+    combat = {
+        "status": "active",
+        "grapples": {"player:gm": {"by": "summon:servant"}, "summon:servant": {"by": "enemy:orc"}},
+    }
+    snapshot = {
+        "ruleset_state": {"combat": combat, "party": {"summons": {"servant": {"actor_id": "summon:servant"}}}},
+        "characters": {"gm": {"conditions": conditions}},
+    }
+
+    dismiss_summon(snapshot, combat, "servant")
+
+    assert combat["grapples"] == {}
+    assert conditions == {}

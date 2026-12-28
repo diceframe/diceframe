@@ -299,13 +299,14 @@ watch(activeTab, () => {
 <template>
   <DfModal :open="open" :title="t('playDeepWorkbench')" size="xl" @update:open="emit('update:open', $event)">
     <div class="space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
-        <div class="flex flex-wrap gap-1.5" role="tablist">
+      <div class="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
+        <div class="flex flex-nowrap overflow-x-auto df-no-scrollbar sm:flex-wrap gap-1.5 min-w-0 flex-1" role="tablist">
           <DfButton
             v-for="tab in visibleTabs"
             :key="tab.id"
             size="xs"
             :variant="activeTab === tab.id ? 'accent-soft' : 'ghost'"
+            class="shrink-0 whitespace-nowrap"
             role="tab"
             :aria-selected="activeTab === tab.id"
             :data-testid="`workbench-tab-${tab.id}`"
@@ -315,7 +316,7 @@ watch(activeTab, () => {
             <span>{{ tab.label }}</span>
           </DfButton>
         </div>
-        <DfButton size="xs" variant="outline" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="loadTab">
+        <DfButton size="xs" variant="outline" class="shrink-0" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="loadTab">
           <RefreshCw class="h-3.5 w-3.5" />
         </DfButton>
       </div>

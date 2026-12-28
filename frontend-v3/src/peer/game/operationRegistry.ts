@@ -24,6 +24,10 @@ export type PeerGameOperation =
   | 'character.rest' | 'character.rest.options'
   | 'character.ritual' | 'character.ritual.options' | 'character.spells'
   | 'character.advancement.preview' | 'character.advancement.apply'
+  | 'investigation.read' | 'investigation.notes' | 'investigation.hypotheses' | 'investigation.preview' | 'investigation.share'
+  | 'perception.read' | 'perception.mode' | 'coc7.status' | 'coc7.carryover' | 'coc7.combined' | 'coc7.contacts'
+  | 'party.read' | 'party.send'
+  | 'game.epilogue' | 'puzzle.read' | 'puzzle.attempt'
   | 'asset.read'
 
 export type PeerCapabilityGroup =
@@ -160,6 +164,22 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('character.spells', 'GET', '/character/:uid/spells', 'ruleset'),
   op('character.advancement.preview', 'POST', '/character/:uid/advancement/preview', 'ruleset', ['choices'], { mutating: false }),
   op('character.advancement.apply', 'POST', '/character/:uid/advancement/apply', 'ruleset', ['choices', 'expected_revision', 'operation_id']),
+  op('investigation.read', 'GET', '/investigation', 'core'),
+  op('investigation.notes', 'POST', '/investigation/notes', 'core', ['item_id', 'text']),
+  op('investigation.hypotheses', 'POST', '/investigation/hypotheses', 'core', ['text', 'supporting_item_ids']),
+  op('investigation.preview', 'POST', '/investigation/share/preview', 'core', ['recipient_uid', 'item_id', 'facet_ids'], { mutating: false }),
+  op('investigation.share', 'POST', '/investigation/share', 'core', ['recipient_uid', 'item_id', 'facet_ids', 'expected_recipient_character_id', 'delivery_id']),
+  op('perception.read', 'GET', '/perception', 'core'),
+  op('perception.mode', 'POST', '/perception/readable-mode', 'core', ['enabled']),
+  op('coc7.status', 'GET', '/coc7/status', 'ruleset'),
+  op('coc7.carryover', 'GET', '/coc7/carryover/:uid', 'ruleset'),
+  op('coc7.combined', 'POST', '/coc7/combined-roll', 'ruleset', ['skill_keys', 'mode', 'difficulty', 'label']),
+  op('coc7.contacts', 'POST', '/coc7/contacts', 'ruleset', ['domain', 'tier', 'preferred_skill', 'contact_name']),
+  op('party.read', 'GET', '/party-splits', 'core'),
+  op('party.send', 'POST', '/party-splits/messages', 'chat', ['recipient_uid', 'text', 'channel', 'delay_minutes']),
+  op('game.epilogue', 'GET', '/epilogue', 'core'),
+  op('puzzle.read', 'GET', '/puzzles', 'core'),
+  op('puzzle.attempt', 'POST', '/puzzles/:id/attempt', 'core', ['puzzle_id', 'answer']),
   op('asset.read', 'GET', '/_asset', 'assets', ['kind', 'asset_id'], { priority: 'low' }),
 ] as const
 

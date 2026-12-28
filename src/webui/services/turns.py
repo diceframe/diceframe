@@ -30,6 +30,7 @@ from src.webui.services.turn_failures import (
     round_failure_result as _round_failure_result,
     round_rollback_failed_result as _round_rollback_failed_result,
 )
+from src.commands import gm_review_flow
 from src.engine.round_failure_state import clear_last_round_failure
 from src.engine import check_decisions, progression
 from src.engine.modules import (
@@ -161,6 +162,10 @@ class TurnDependencies:
     # AI 探索施法的结构化候选与提交（ruleset_gameplay）。None 表示不启用，行为不变。
     exploration_intent_options: Callable[[Any, str], Awaitable[list[dict[str, Any]]]] | None = None
     submit_exploration_intent: Callable[[str, str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
+    approve_gm_draft: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    reject_gm_draft: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    regenerate_gm_draft: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    submit_manual_gm_turn: Callable[..., Awaitable[dict[str, Any]]] | None = None
 
 
 class TurnResult(TypedDict):
@@ -562,6 +567,24 @@ def _not_processed_result(instance: "GameInstance", reason: str) -> TurnResult:
     """本轮未执行：区分"有人在生成中""已被 GM 抢占"和"状态已变化"。"""
     if reason == "player_roll_pending":
         return _player_roll_wait()
+    if reason == "gm_review_pending":
+        return _result({
+            "ok": True,
+            "phase": "gm_review",
+            "advanced": False,
+            "review_pending": True,
+            "narration": "",
+            "multiplayer": instance.multiplayer_status(),
+        })
+    if reason == "human_takeover":
+        return _result({
+            "ok": True,
+            "phase": "human_takeover",
+            "advanced": False,
+            "takeover_active": True,
+            "narration": "",
+            "multiplayer": instance.multiplayer_status(),
+        })
     if reason == "busy":
         return _result({
             "ok": False,
@@ -775,6 +798,9 @@ async def _advance_progression(
             # 否则会出现"控制权已保存、AI 行动却只在内存里"的状态。
             await dependencies.save_instance(instance)
         return None
+    if gm_review_flow.is_human_takeover(instance):
+        await dependencies.save_instance(instance)
+        return _not_processed_result(instance, "human_takeover")
     try:
         await _prepare_checks(dependencies, instance)
     except CheckPreparationError as exc:
@@ -1274,6 +1300,10 @@ async def advance_round(
         return _result(economy_decision_pending_payload(instance, actor_uid, viewer_is_gm=caller_is_gm), 409)
 
     if instance.state == GameState.ACTIVE_JUDGMENT and instance.action_queue:
+        if gm_review_flow.is_human_takeover(instance):
+            return _not_processed_result(instance, "human_takeover")
+        if gm_review_flow.is_human_review_pending(instance):
+            return _not_processed_result(instance, "gm_review_pending")
         try:
             await _prepare_checks(dependencies, instance)
         except CheckPreparationError as exc:
@@ -1344,6 +1374,9 @@ async def advance_round(
 
     advanced = await instance.advance_round() if force else await instance.try_advance()
     if advanced:
+        if gm_review_flow.is_human_takeover(instance):
+            await dependencies.save_instance(instance)
+            return _not_processed_result(instance, "human_takeover")
         try:
             await _prepare_checks(dependencies, instance)
         except CheckPreparationError as exc:
@@ -1389,3 +1422,12 @@ async def advance_round(
     waiting_text = "、".join(str(name) for name in waiting_names if name)
     message = f"推进失败：仍在等待 {waiting_text} 行动" if waiting_text else "推进失败：当前状态不能推进"
     return _result({"ok": False, "narration": message, "multiplayer": multiplayer})
+
+
+async def post_settle_round(
+    dependencies: TurnDependencies,
+    instance: "GameInstance",
+    game_key: str,
+) -> None:
+    await _auto_settle_rewards(dependencies, instance, game_key)
+    await _settle_adventure_completion(dependencies, instance, game_key)

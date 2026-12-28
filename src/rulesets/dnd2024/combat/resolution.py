@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.features.resources import USAGE_SCOPE_LONG_REST, feature_usage_count
+from .attachments import attached_attacks
 from ..character.item_targets import ItemTargetError, item_definition_id, resolve_owned_item_target
 from . import statblock
 from .initiative import initiative_choices, roll_initiative
@@ -814,29 +815,6 @@ class CombatResolutionMixin(
             },
         ]
 
-    def _grapple_release_events(
-        self, instance: Any, combat: dict[str, Any], actor_id: str,
-        distance: int, drag_id: str,
-    ) -> list[dict[str, Any]]:
-        """Grapples that end because the grappler walked out of reach."""
-
-        events: list[dict[str, Any]] = []
-        for target_id, record in (combat.get("grapples") or {}).items():
-            if str(record.get("by") or "") != actor_id or str(target_id) == drag_id:
-                continue
-            reach = int(record.get("range_ft") or 5)
-            if self._distance_after_move(
-                combat, actor_id, str(target_id), distance,
-            ) > reach:
-                target = self._actor_view(instance, combat, str(target_id))
-                anchor = (target.get("conditions") or {}).get("grappled")
-                events.append({
-                    "type": "condition.removed", "target_id": str(target_id),
-                    "condition": "grappled",
-                })
-                events.extend(self._linked_grapple_removal_events(target, anchor))
-        return events
-
     def _movement_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         rng: Any,
@@ -879,7 +857,7 @@ class CombatResolutionMixin(
             # 装备链都携带 range，缺失 range 的档案按近战处理。
             if not any(
                 int(attack.get("range") or 0) <= 5
-                for attack in self._available_attacks(threat)
+                for attack in attached_attacks(self, combat, threat)
             ):
                 continue
             adjacent_hostiles.append(target)
@@ -944,8 +922,6 @@ class CombatResolutionMixin(
             return decision, [
                 *grant_spend_events,
                 {"type": "dnd2024.decision.pending", **decision},
-                # 机会攻击的窗口不改变"走出 5 尺就松手"这条事实。
-                *self._grapple_release_events(instance, combat, actor_id, distance, drag_id),
             ]
         events: list[dict[str, Any]] = [*grant_spend_events]
         moved = {
@@ -974,9 +950,6 @@ class CombatResolutionMixin(
             events.extend(move_entry_events(
                 self, instance, combat, dragged, rng=rng, staging=staging,
             ))
-        events.extend(
-            self._grapple_release_events(instance, combat, actor_id, distance, drag_id)
-        )
         return None, events
 
     def _move_grant(
@@ -1872,7 +1845,7 @@ class CombatResolutionMixin(
                 # 用作借机攻击（长弓等远程武器不构成威胁）；没有近战档案时
                 # 不发生攻击，也不臆造档案。敌方档案与玩家装备链都带 range。
                 melee_attacks = [
-                    attack for attack in self._available_attacks(threat)
+                    attack for attack in attached_attacks(self, combat, threat)
                     if int(attack.get("range") or 0) <= 5
                 ] if threat.get("can_attack") is not False else []
                 # 反应只有一次：用平均伤害最高的近战档案（稳定排序，同分保持原顺序），

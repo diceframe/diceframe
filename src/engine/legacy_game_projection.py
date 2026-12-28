@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.engine.game_context_projector import GameContextProjector
 from src.engine.game_state_contracts import CharacterSheetView, GameContextView
 from src.engine.persona_profile import persona_profile_excerpt
 
@@ -88,6 +87,8 @@ def project_legacy_character_sheet(character_sheet: dict[str, Any]) -> Character
 
 def project_legacy_game_context(instance: GameInstance) -> GameContextView:
     """Build generic context with explicit legacy mechanic fallbacks."""
+    from src.engine.game_context_projector import GameContextProjector
+
     return GameContextProjector.project(
         instance,
         character_sheet_projector=project_legacy_character_sheet,

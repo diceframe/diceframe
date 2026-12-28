@@ -268,7 +268,7 @@ watch(() => props.open, (isOpen) => {
 
 <template>
   <DfModal :open="open" :title="t('manualRollsTitle')" width="max-w-xl" @close="emit('update:open', false)">
-    <div class="space-y-4 max-h-[70vh] overflow-y-auto pr-1 text-xs">
+    <div class="space-y-4 md:max-h-[70vh] md:overflow-y-auto pr-1 text-xs">
       <!-- GM Request Composer -->
       <div v-if="isGm" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3.5 space-y-3">
         <div class="flex items-center justify-between">
@@ -297,7 +297,7 @@ watch(() => props.open, (isOpen) => {
           <DfField for-id="manual-roll-purpose" class="space-y-1">
             <template #default="{ id }">
               <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollPurpose') }}</label>
-              <DfSelect :id="id" :model-value="purpose" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="setPurpose">
+              <DfSelect :id="id" :model-value="purpose" class="bg-[var(--bg-surface-1)] pl-2.5 text-[16px] sm:text-xs" @update:model-value="setPurpose">
                 <option value="free">{{ t('freeRoll') }}</option>
                 <option value="check">{{ t('checkLabel') }}</option>
                 <option value="contest">{{ t('manualRollContest') }}</option>
@@ -307,7 +307,7 @@ watch(() => props.open, (isOpen) => {
           <DfField for-id="manual-roll-visibility" class="space-y-1">
             <template #default="{ id }">
               <label :for="id" class="text-[var(--text-muted)]">{{ t('rollVisibilityParty') }}</label>
-              <DfSelect :id="id" :model-value="visibility" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="setVisibility">
+              <DfSelect :id="id" :model-value="visibility" class="bg-[var(--bg-surface-1)] pl-2.5 text-[16px] sm:text-xs" @update:model-value="setVisibility">
                 <option value="party">{{ t('rollVisibilityParty') }}</option>
                 <option value="private">{{ t('rollVisibilityPrivate') }}</option>
               </DfSelect>
@@ -316,7 +316,7 @@ watch(() => props.open, (isOpen) => {
         </div>
 
         <div v-if="purpose === 'check'" class="space-y-2.5">
-          <div class="grid grid-cols-2 gap-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <DfField for-id="manual-roll-dc-target" class="space-y-1">
               <template #default="{ id }">
                 <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollDcTarget') }}</label>
@@ -327,7 +327,7 @@ watch(() => props.open, (isOpen) => {
                   :max="usesStructuredCheck ? 100 : 10000"
                   step="1"
                   :model-value="target ?? ''"
-                  class="h-9 bg-[var(--bg-surface-1)] px-2.5 font-mono text-xs"
+                  class="h-9 bg-[var(--bg-surface-1)] px-2.5 font-mono text-[16px] sm:text-xs"
                   @update:model-value="setTarget"
                 />
               </template>
@@ -335,7 +335,7 @@ watch(() => props.open, (isOpen) => {
             <DfField for-id="manual-roll-comparison" class="space-y-1">
               <template #default="{ id }">
                 <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollComparison') }}</label>
-                <DfSelect :id="id" :model-value="comparison" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="setComparison">
+                <DfSelect :id="id" :model-value="comparison" class="bg-[var(--bg-surface-1)] pl-2.5 text-[16px] sm:text-xs" @update:model-value="setComparison">
                   <option value="auto">{{ t('manualRollComparisonAuto') }}</option>
                   <option value="at_least">&gt;=</option>
                   <option value="at_most">&lt;=</option>
@@ -346,7 +346,7 @@ watch(() => props.open, (isOpen) => {
               <DfField for-id="manual-roll-ability" class="space-y-1">
                 <template #default="{ id }">
                   <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollAbilityLabel') }}</label>
-                  <DfSelect :id="id" :model-value="checkAbility" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="setCheckAbility">
+                  <DfSelect :id="id" :model-value="checkAbility" class="bg-[var(--bg-surface-1)] pl-2.5 text-[16px] sm:text-xs" @update:model-value="setCheckAbility">
                     <option value="">{{ t('manualRollUseFormulaOnly') }}</option>
                     <option v-for="ab in CHECK_ABILITY_IDS" :key="ab" :value="ab">
                       {{ localizeAttrKey(ab, t) }}
@@ -357,7 +357,7 @@ watch(() => props.open, (isOpen) => {
               <DfField for-id="manual-roll-skill" class="space-y-1">
                 <template #default="{ id }">
                   <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollSkillLabel') }}</label>
-                  <DfSelect :id="id" :model-value="checkSkill" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="setCheckSkill">
+                  <DfSelect :id="id" :model-value="checkSkill" class="bg-[var(--bg-surface-1)] pl-2.5 text-[16px] sm:text-xs" @update:model-value="setCheckSkill">
                     <option value="">{{ t('none') }}</option>
                     <option v-for="sk in CHECK_SKILL_IDS" :key="sk" :value="sk">
                       {{ localizedSkillLabel(sk) }}

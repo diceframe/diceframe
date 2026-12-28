@@ -87,6 +87,15 @@ export function buildAgentContext(route: RouteLocationNormalizedLoaded, activeGa
   return ctx
 }
 
+function clampLauncher(p: Point): Point {
+  const view = vp()
+  const size = view.width <= COMPACT_BP ? 48 : 60
+  return {
+    x: Math.min(Math.max(8, p.x), Math.max(8, view.width - size)),
+    y: Math.min(Math.max(8, p.y), Math.max(8, view.height - size)),
+  }
+}
+
 export function useAssistantGeometry(elevatedBottom?: Ref<boolean>) {
   const rect = ref<Rect>(clampRect(readRect() || defaultRect()))
   const compact = ref(vp().width <= COMPACT_BP)
@@ -171,18 +180,28 @@ export function useAssistantGeometry(elevatedBottom?: Ref<boolean>) {
   }
 
   // Draggable Floating Launcher
-  const launcherPos = ref<Point | null>(readLauncher())
+  const initialLauncher = readLauncher()
+  const launcherPos = ref<Point | null>(initialLauncher ? clampLauncher(initialLauncher) : null)
   const launcherDragging = ref(false)
   let lpId: number | null = null
   let lpStart = { px: 0, py: 0, x: 0, y: 0 }
   let lpMoved = false
   let lpSuppressClick = false
 
-  const launcherStyle = computed<CSSProperties>(() =>
-    launcherPos.value
-      ? { left: `${launcherPos.value.x}px`, top: `${launcherPos.value.y}px`, right: 'auto', bottom: 'auto' }
-      : { right: '20px', bottom: elevatedBottom?.value ? '132px' : '22px' },
-  )
+  const launcherStyle = computed<CSSProperties>(() => {
+    if (launcherPos.value) {
+      return { left: `${launcherPos.value.x}px`, top: `${launcherPos.value.y}px`, right: 'auto', bottom: 'auto' }
+    }
+    if (compact.value) {
+      return {
+        right: '10px',
+        bottom: elevatedBottom?.value
+          ? 'calc(148px + env(safe-area-inset-bottom))'
+          : 'calc(76px + env(safe-area-inset-bottom))',
+      }
+    }
+    return { right: '20px', bottom: elevatedBottom?.value ? '132px' : '22px' }
+  })
 
   function onLauncherDown(e: PointerEvent) {
     if (lpId !== null || (e.button !== 0 && e.pointerType === 'mouse')) return
@@ -203,11 +222,7 @@ export function useAssistantGeometry(elevatedBottom?: Ref<boolean>) {
     if (!lpMoved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
     lpMoved = true
     launcherDragging.value = true
-    const view = vp()
-    const next = {
-      x: Math.min(Math.max(8, lpStart.x + dx), view.width - 60),
-      y: Math.min(Math.max(8, lpStart.y + dy), view.height - 60),
-    }
+    const next = clampLauncher({ x: lpStart.x + dx, y: lpStart.y + dy })
     launcherPos.value = next
     try { localStorage.setItem(LAUNCHER_KEY, JSON.stringify(next)) } catch { /* ignore */ }
     e.preventDefault()
@@ -245,11 +260,7 @@ export function useAssistantGeometry(elevatedBottom?: Ref<boolean>) {
     compact.value = vp().width <= COMPACT_BP
     rect.value = clampRect(rect.value)
     if (launcherPos.value) {
-      const view = vp()
-      launcherPos.value = {
-        x: Math.min(Math.max(8, launcherPos.value.x), view.width - 60),
-        y: Math.min(Math.max(8, launcherPos.value.y), view.height - 60),
-      }
+      launcherPos.value = clampLauncher(launcherPos.value)
     }
   }
 

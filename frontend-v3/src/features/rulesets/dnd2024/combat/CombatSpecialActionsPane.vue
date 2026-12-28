@@ -8,6 +8,7 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import type { RulesetCombatAction, RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 import { useAppLocale } from '@/lib/i18n'
+import SpellChoiceSelect from './SpellChoiceSelect.vue'
 import { localizeCombatTerm } from './combatSupport'
 
 const TRUE_FORM_SENTINEL = '__true_form__'
@@ -38,6 +39,7 @@ const chosenTargetId = ref('')
 const chosenTargetIds = ref<string[]>([])
 const chosenEscapeCheck = ref('')
 const chosenMultiChoice = ref('')
+const chosenDamageType = ref('')
 const chosenSequence = ref<string[]>([])
 const chosenFormId = ref('')
 const landOriginFt = ref(0)
@@ -55,6 +57,14 @@ const multiChoices = computed<string[]>(() => {
   const all = Array.isArray(selected.value?.choice_ids) ? (selected.value!.choice_ids as string[]) : []
   const blocked = new Set(Array.isArray(selected.value?.unavailable_choice_ids) ? (selected.value!.unavailable_choice_ids as string[]) : [])
   return all.filter(id => !blocked.has(id))
+})
+const multiDamageTypes = computed(() => {
+  const row = selected.value
+  if (row?.type !== 'multiattack') return undefined
+  const options = chosenMultiChoice.value
+    ? row.choice_damage_type_choices?.[chosenMultiChoice.value]
+    : row.damage_type_choice
+  return Array.isArray(options) ? options : undefined
 })
 const multiPool = computed<{ attacks: Array<{ id: string; name: string }>; count: number } | null>(() => {
   const raw = selected.value?.pool as { attacks?: Array<{ id: string; name: string }>; count?: number } | undefined
@@ -103,7 +113,6 @@ watch([selected, () => props.targetId], ([row, extTarget]) => {
   chosenTargetIds.value = preferred ? [preferred] : []
   const checks = Array.isArray(row.checks) ? (row.checks as Array<{ ability?: string }>) : []
   chosenEscapeCheck.value = String(checks[0]?.ability || '')
-  chosenMultiChoice.value = multiChoices.value[0] || ''
   chosenSequence.value = multiPool.value
     ? Array.from({ length: multiPool.value.count }, () => multiPool.value!.attacks[0]!.id)
     : []
@@ -113,6 +122,23 @@ watch([selected, () => props.targetId], ([row, extTarget]) => {
   landDamageTargets.value = preferred && targetObj?.side !== props.currentActor?.side ? [preferred] : []
   landHealTarget.value = ''
 }, { immediate: true })
+
+watch([selectedKey, () => selected.value?.actor_id, multiChoices], ([key, actorId, options], [oldKey, oldActorId]) => {
+  if (key !== oldKey || actorId !== oldActorId || !options.includes(chosenMultiChoice.value)) {
+    chosenMultiChoice.value = options[0] || ''
+  }
+}, { immediate: true })
+
+watch(
+  [selectedKey, () => selected.value?.actor_id, chosenMultiChoice, multiDamageTypes],
+  ([key, actorId, branch, options], [oldKey, oldActorId, oldBranch]) => {
+    const sameCast = key === oldKey && actorId === oldActorId && branch === oldBranch
+    if (!sameCast || !options?.includes(chosenDamageType.value)) {
+      chosenDamageType.value = options?.[0] || ''
+    }
+  },
+  { immediate: true },
+)
 
 function toggleMultiTarget(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter(x => x !== id) : [...list, id]
@@ -124,7 +150,10 @@ const canStage = computed(() => {
   if (row.type === 'escape') return Boolean(row.auto_escape || chosenEscapeCheck.value)
   if (row.type === 'swallow_escape') return true
   if (row.type === 'swallow') return Boolean(row.action_id && chosenTargetId.value)
-  if (row.type === 'stabilize' || row.type === 'multiattack') return Boolean(chosenTargetId.value)
+  if (row.type === 'stabilize') return Boolean(chosenTargetId.value)
+  if (row.type === 'multiattack') {
+    return !!chosenTargetId.value && (multiDamageTypes.value?.includes(chosenDamageType.value) ?? true)
+  }
   if (row.type === 'save_action') return isAreaSaveAction.value ? chosenTargetIds.value.length > 0 : Boolean(chosenTargetId.value)
   if (row.type === 'form.change') return Boolean(chosenFormId.value)
   if (row.type === 'land_aid') return landDamageTargets.value.length > 0 || Boolean(landHealTarget.value)
@@ -193,6 +222,7 @@ function stageAction(): void {
       action_id: row.action_id,
       target_id: chosenTargetId.value,
       ...(chosenMultiChoice.value ? { choice: chosenMultiChoice.value } : {}),
+      ...(multiDamageTypes.value ? { damage_type: chosenDamageType.value } : {}),
       ...(chosenSequence.value.length ? { sequence: [...chosenSequence.value] } : {}),
     })
   }
@@ -243,6 +273,14 @@ function stageAction(): void {
         <option v-for="cid in multiChoices" :key="cid" :value="cid">{{ cid }}</option>
       </DfSelect>
     </DfField>
+
+    <SpellChoiceSelect
+      v-if="multiDamageTypes?.length"
+      v-model="chosenDamageType"
+      :label="t('combatSpellDamageType')"
+      :choices="multiDamageTypes"
+      test-id="multiattack-damage-type"
+    />
 
     <div v-if="selected.type === 'multiattack' && multiPool" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
       <DfField v-for="(_, idx) in chosenSequence" :key="idx" :label="`#${idx + 1}`" class="space-y-0.5">

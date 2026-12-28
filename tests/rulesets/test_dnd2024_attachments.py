@@ -174,6 +174,19 @@ def test_an_attached_creature_cannot_use_the_attack_that_attached_it() -> None:
     assert "attached creature cannot use the attack" in resolved["error"]
 
 
+def test_an_automatic_attached_monster_does_not_retry_its_blocked_attack() -> None:
+    engine, instance = _instance()
+    _start(engine, instance)
+    _attack(engine, instance)
+    _end_turn(engine, instance, "enemy:stirge-1")
+    _end_turn(engine, instance, "player:gm", rolls=[1, 1])
+
+    intent = engine.next_automatic_intent(instance)
+    assert intent is not None
+    assert intent["type"] not in {"attack", "move"}
+    assert engine.validate_intent(instance, intent)["ok"] is True
+
+
 def test_attachment_ticks_necrotic_damage_at_the_stirge_turn_start() -> None:
     engine, instance = _instance()
     _start(engine, instance)

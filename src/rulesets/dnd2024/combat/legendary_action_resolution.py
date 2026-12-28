@@ -59,8 +59,6 @@ class CombatLegendaryActionResolutionMixin:
         _available_attacks: Any
         _effective_conditions: Any
         _legendary_move_entry_events: Any
-        _linked_grapple_removal_events: Any
-        _grapple_release_events: Any
         _settle_save_action_for_target: Any
         _spell_events: Any
         _distance: Any
@@ -156,39 +154,6 @@ class CombatLegendaryActionResolutionMixin:
             return None
         return actor
 
-    def _legendary_move_grapple_release_events(
-        self, instance: Any, combat: Mapping[str, Any], actor_id: str,
-        plan: Mapping[str, Any],
-    ) -> list[dict[str, Any]]:
-        """Grapples that end because a legendary move left their 5-foot reach."""
-
-        events: list[dict[str, Any]] = []
-        grapples = combat.get("grapples") or {}
-        if plan.get("grid"):
-            board = combat.get("board") or {}
-            landing = plan["target_cell"]
-            for target_id, record in grapples.items():
-                if not isinstance(record, Mapping):
-                    continue
-                if str(record.get("by") or "") != actor_id:
-                    continue
-                target_pos = position_of(combat, str(target_id))
-                if distance_ft(board, target_pos, landing) <= int(
-                    record.get("range_ft") or 5
-                ):
-                    continue
-                target = self._actor_view(instance, combat, str(target_id))
-                anchor = (target.get("conditions") or {}).get("grappled")
-                events.append({
-                    "type": "condition.removed", "target_id": str(target_id),
-                    "condition": "grappled",
-                })
-                events.extend(self._linked_grapple_removal_events(target, anchor))
-            return events
-        return self._grapple_release_events(
-            instance, combat, actor_id, int(plan.get("distance") or 0), "",
-        )
-
     def _legendary_attack_allowed(
         self, instance: Any, combat: dict[str, Any],
         actor_id: str, target_id: str, attack_id: str,
@@ -269,9 +234,6 @@ class CombatLegendaryActionResolutionMixin:
             moved = displacement_event(actor_id, plan)
             events.append(moved)
             if str(plan.get("kind") or "") == "move":
-                events.extend(
-                    self._legendary_move_grapple_release_events(instance, combat, actor_id, plan)
-                )
                 entry_events = self._legendary_move_entry_events(
                     instance, combat, moved, rng,
                 )
