@@ -241,6 +241,14 @@ def _meta_int(meta: Mapping[str, Any], key: str) -> int | None:
     return value
 
 
+def action_usage_available(actor: Mapping[str, Any], action_id: str) -> bool:
+    """Whether an action/attack usage row still allows another use (GAP-104)."""
+
+    stored = (actor.get("usage") or {}).get(action_id)
+    stored = stored if isinstance(stored, Mapping) else {}
+    return bool(stored.get("available", True))
+
+
 def condition_sustain_rank(meta: Mapping[str, Any]) -> tuple[int, int, int, int, int]:
     """How hard one condition instance is to end, as a comparable tuple.
 
@@ -250,6 +258,9 @@ def condition_sustain_rank(meta: Mapping[str, Any]) -> tuple[int, int, int, int,
 
     * ``while_worn`` (an equipped item sustains it) outranks any pure timer;
       among worn sources the one with no clock outranks one that also expires;
+    * ``until_removed`` has no automatic ending at all, so it outranks every
+      finite timer: a one-turn source of the same condition must not shorten
+      a monster-inflicted condition that only an explicit removal clears;
     * a world-clock expiry (``expires_at_minute``) outranks a combat turn
       counter or ``duration: combat``; a later absolute minute wins, and for
       the same clock fewer ``ends_on`` triggers is more durable;
@@ -269,12 +280,14 @@ def condition_sustain_rank(meta: Mapping[str, Any]) -> tuple[int, int, int, int,
     triggers = len(ends_on) if isinstance(ends_on, list) else 0
     if while_worn:
         return (
-            3,
+            4,
             0 if expires is not None else 1,
             expires if expires is not None else 0,
             turns if turns is not None else 0,
             -triggers,
         )
+    if str(meta.get("duration") or "") == UNTIL_REMOVED_DURATION:
+        return (3, 0, 0, 0, 0)
     if expires is not None:
         return (2, expires, turns if turns is not None else 0, -triggers, 0)
     duration = str(meta.get("duration") or "")

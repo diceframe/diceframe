@@ -54,6 +54,7 @@ def turn_start_recharge_events(
     if not isinstance(usage, dict):
         return []
     events: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for group in ("actions", "attacks"):
         for action in actor.get(group) or []:
             if not isinstance(action, dict):
@@ -61,14 +62,20 @@ def turn_start_recharge_events(
             limits = action.get("usage_limits")
             if not isinstance(limits, dict) or "recharge" not in limits:
                 continue
-            row = usage.get(str(action.get("id") or ""))
+            action_id = str(action.get("id") or "")
+            if action_id in seen:
+                # 旧数据里同名档案可能出现在两张表里；一个 action id 一次回合
+                # 开始只掷一次充能，两份档案共用同一行 usage。
+                continue
+            seen.add(action_id)
+            row = usage.get(action_id)
             if not isinstance(row, dict) or row.get("available", True):
                 continue
             window = limits.get("recharge") or {}
             events.append({
                 "type": "dnd2024.action.recharge_rolled",
                 "actor_id": str(actor["actor_id"]),
-                "action_id": str(action.get("id") or ""),
+                "action_id": action_id,
                 "roll": int(rng.randint(1, 6)),
                 "from": int(window.get("from", 6)),
                 "to": int(window.get("to", 6)),

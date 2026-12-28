@@ -530,8 +530,16 @@ def _validate_enemy_actions(
         if not isinstance(action, dict):
             raise CombatIntentError(f"{label} action must be an object")
         action_id = str(action.get("id") or "")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", action_id) or action_id in seen:
-            raise CombatIntentError(f"{label} action id is invalid or duplicated")
+        if (
+            not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", action_id)
+            or action_id in seen
+            or action_id in attack_ids
+        ):
+            # action 与 attack 共用扁平的 ``enemy.usage`` 账本；同名会让一次
+            # 充能/日限记账同时消耗另一条档案，加载期就拒绝。
+            raise CombatIntentError(
+                f"{label} action id is invalid, duplicated or collides with an attack"
+            )
         seen.add(action_id)
         kind = str(action.get("kind") or "")
         if kind == "multiattack":

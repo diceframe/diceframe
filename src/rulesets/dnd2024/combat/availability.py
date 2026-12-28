@@ -80,7 +80,8 @@ from .spell_healing import (
     automatic_power_word_heal_intent,
 )
 from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
-from .multiattack_parts import multiattack_part_usage_keys
+from .availability_helpers import usable_enemy_attacks
+from .multiattack_parts import multiattack_part_usage_keys, multiattack_usage_blocked, usable_pool_attack_ids
 from .visibility import gm_pending_decisions, public_pending_decisions
 
 logger = logging.getLogger(__name__)
@@ -566,6 +567,8 @@ class CombatAvailabilityMixin:
                         continue
                 elif not has_action:
                     continue
+                if kind == "multiattack" and multiattack_usage_blocked(declaration, actor):
+                    continue
                 if kind == "convert_action":
                     # S0-MM10A：一次能力授予几个动词就列几条，type 用客户端真能发的
                     # 那个动词（不是 convert_action）。选中的永远是"哪一个动作"，
@@ -669,7 +672,7 @@ class CombatAvailabilityMixin:
                     entry["pool"] = {
                         "attacks": [
                             {"id": attack_id, "name": names.get(attack_id, attack_id)}
-                            for attack_id in pool.get("attacks") or []
+                            for attack_id in usable_pool_attack_ids(pool, actor)
                         ],
                         "count": int(pool.get("count") or 0),
                         **({"at_least": pool["at_least"]} if pool.get("at_least") else {}),
@@ -1260,13 +1263,10 @@ class CombatAvailabilityMixin:
                 return area_cast
             target = targets[0]
             distance = self._distance(combat, actor_id, str(target["actor_id"]))
+            usable_attacks = usable_enemy_attacks(actor)
             attacks = [
-                attack for attack in actor.get("attacks") or []
+                attack for attack in usable_attacks
                 if distance <= int(attack.get("long_range") or attack.get("range", 5) or 5)
-                and (
-                    not attack.get("usage_limits")
-                    or self._action_usage(actor, str(attack.get("id") or ""))["available"]
-                )
             ]
             attacks.sort(key=lambda attack: (
                 distance > int(attack.get("range", 5) or 5),
@@ -1286,7 +1286,7 @@ class CombatAvailabilityMixin:
                 if spatial.is_grid(combat):
                     target_id = str(target["actor_id"])
                     desired_range = max(
-                        (int(item.get("range", 5) or 5) for item in actor.get("attacks") or []),
+                        (int(item.get("range", 5) or 5) for item in usable_attacks),
                         default=5,
                     )
                     needed = max(
@@ -1308,7 +1308,7 @@ class CombatAvailabilityMixin:
                     actor_position = self._position(combat, actor_id)
                     target_position = self._position(combat, str(target["actor_id"]))
                     desired_range = max(
-                        (int(item.get("range", 5) or 5) for item in actor.get("attacks") or []),
+                        (int(item.get("range", 5) or 5) for item in usable_attacks),
                         default=5,
                     )
                     needed = max(0, abs(target_position - actor_position) - desired_range)

@@ -18,7 +18,11 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
-from .primitives import CombatIntentError, resolve_attack_ref
+from .primitives import (
+    CombatIntentError,
+    action_usage_available,
+    resolve_attack_ref,
+)
 from .spellcasting_intent import SPELLCASTING_CAST_PAYLOAD_KEYS, spellcasting_entry
 
 #: Intent keys that carry a replacement part's own targets and cast geometry.
@@ -100,6 +104,53 @@ def multiattack_part_usage_keys(part: Mapping[str, Any]) -> tuple[str, ...]:
     if spell_id:
         return (action_id, f"{action_id}:{spell_id}")
     return (action_id,)
+
+
+def multiattack_usage_blocked(
+    declaration: Mapping[str, Any], actor: Mapping[str, Any],
+) -> bool:
+    """Whether a spent action or attack leaves this Multiattack unusable.
+
+    ``repeat`` / ``combo`` name fixed parts, so any spent part ends the whole
+    action.  A ``pool`` only drops the spent attack from its pick list; it is
+    unusable only when nothing is left or an ``at_least`` row still demands a
+    spent attack.
+    """
+
+    parts: list[Mapping[str, Any]] = []
+    repeat = declaration.get("repeat")
+    if isinstance(repeat, Mapping):
+        parts.append(repeat)
+    combo = declaration.get("combo")
+    if isinstance(combo, list):
+        parts.extend(part for part in combo if isinstance(part, Mapping))
+    if any(
+        not action_usage_available(actor, key)
+        for part in parts
+        for key in multiattack_part_usage_keys(part)
+    ):
+        return True
+    pool = declaration.get("pool")
+    if not isinstance(pool, Mapping):
+        return False
+    usable = set(usable_pool_attack_ids(pool, actor))
+    required = {
+        str(row.get("attack_id") or "")
+        for row in pool.get("at_least") or []
+        if isinstance(row, Mapping)
+    }
+    return not usable or not required <= usable
+
+
+def usable_pool_attack_ids(
+    pool: Mapping[str, Any], actor: Mapping[str, Any],
+) -> list[str]:
+    """Pool attack ids whose usage ledger still allows them (GAP-104)."""
+
+    return [
+        str(attack_id) for attack_id in pool.get("attacks") or []
+        if action_usage_available(actor, str(attack_id))
+    ]
 
 
 def _cast_profile(

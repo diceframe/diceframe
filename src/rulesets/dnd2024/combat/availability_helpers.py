@@ -6,6 +6,7 @@ from typing import Any
 
 from src.rulesets.dnd2024.items.composition import resolve_weapon_profile
 from .equipment_view import equipped_base_ref, weapon_identity
+from .primitives import action_usage_available
 from .weapon_masteries import nick_active
 
 
@@ -77,4 +78,24 @@ class CombatAvailabilityHelpersMixin:
                 "unavailable_reason": "" if available else reason,
             })
         return rows
+
+
+def usable_enemy_attacks(actor: dict[str, Any]) -> list[dict[str, Any]]:
+    """The actor's attack profiles whose usage ledger still allows them.
+
+    GAP-104: a spent recharge / per-day attack must disappear from both the
+    candidate list and the movement goal, or a ranged attacker keeps walking
+    to a range only its exhausted attack could use.
+    """
+
+    attacks: list[dict[str, Any]] = []
+    for attack in actor.get("attacks") or []:
+        if not isinstance(attack, dict):
+            continue
+        if isinstance(attack.get("usage_limits"), dict) and not action_usage_available(
+            actor, str(attack.get("id") or ""),
+        ):
+            continue
+        attacks.append(attack)
+    return attacks
 

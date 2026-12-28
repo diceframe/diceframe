@@ -163,6 +163,25 @@ def _player_conditions(engine, instance) -> dict:
     return engine._actor_view(instance, combat, "player:gm")["conditions"]
 
 
+def _sheet_conditions(instance) -> dict:
+    sheet = instance.players["gm"]["character_sheet"]["ruleset_character"]
+    return sheet.get("conditions") or {}
+
+
+def _apply_gm_condition(
+    engine, instance, action: str, condition: str, *, duration: str | None = None,
+) -> list[dict]:
+    intent: dict = {
+        "intent_id": f"gm-condition-{condition}-{action}-{_version(instance)}",
+        "type": "gm_condition", "action": action, "condition": condition,
+        "target_id": "player:gm", "expected_version": _version(instance),
+        "submitted_by": "gm",
+    }
+    if duration is not None:
+        intent["duration"] = duration
+    return _events(engine, instance, intent, [])
+
+
 ROCK = _attack_profile("rock-0", usage={"recharge": {"from": 6, "to": 6}}, range_ft=25)
 
 
@@ -293,3 +312,191 @@ def test_an_until_removed_condition_survives_turn_ends() -> None:
     _end_turn(engine, instance, "player:gm")
 
     assert "poisoned" in _player_conditions(engine, instance)
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: sustain rank, movement goal, Multiattack projection, ledger
+# ---------------------------------------------------------------------------
+
+
+def test_until_removed_outranks_a_finite_source_of_the_same_condition() -> None:
+    from src.rulesets.dnd2024.combat.primitives import prefer_condition_meta
+
+    until_removed = {"duration": "until_removed"}
+    one_turn = {"duration": "target_turn_end", "turns_remaining": 1}
+    # 短时同名条件不能把 until_removed 换成会到期的那份，反之则可以。
+    assert prefer_condition_meta(until_removed, one_turn) == until_removed
+    assert prefer_condition_meta(one_turn, until_removed) == until_removed
+
+
+def test_a_short_poison_cannot_cut_an_until_removed_poison_short() -> None:
+    engine, instance = _instance()
+    poisoned = {"kind": "condition", "condition": "poisoned", "duration": "until_removed"}
+    _start(engine, instance, _enemy([_attack_profile("claw-0", riders=[poisoned])]))
+    _attack(engine, instance, "claw-0", rolls=[15, 2, 3])
+    assert _player_conditions(engine, instance)["poisoned"]["duration"] == "until_removed"
+
+    _apply_gm_condition(engine, instance, "apply", "poisoned", duration="target_turn_end")
+    assert _player_conditions(engine, instance)["poisoned"]["duration"] == "until_removed"
+
+    _end_turn(engine, instance, "enemy:fiend-1")
+    _end_turn(engine, instance, "player:gm")
+    assert "poisoned" in _player_conditions(engine, instance)
+
+
+def test_an_until_removed_condition_survives_combat_end_and_clears_when_removed() -> None:
+    engine, instance = _instance()
+    poisoned = {"kind": "condition", "condition": "poisoned", "duration": "until_removed"}
+    _start(engine, instance, _enemy([_attack_profile("claw-0", riders=[poisoned])]))
+    _attack(engine, instance, "claw-0", rolls=[15, 2, 3])
+
+    _events(engine, instance, {
+        "intent_id": "end-combat", "type": "combat.end",
+        "expected_version": _version(instance), "submitted_by": "gm",
+    }, [])
+    assert ruleset_runtime.state(instance)["combat"]["status"] == "ended"
+    assert "poisoned" in _sheet_conditions(instance)
+
+    # It is not a combat-scoped marker: a next fight starts with it still on
+    # the sheet, and only an explicit removal clears it.
+    _events(engine, instance, {
+        "intent_id": "start-2", "type": "combat.start",
+        "expected_version": _version(instance), "submitted_by": "gm",
+        "enemies": [_enemy([_attack_profile("claw-0")])],
+    }, [1, 20])
+    assert "poisoned" in _player_conditions(engine, instance)
+    removed = _apply_gm_condition(engine, instance, "remove", "poisoned")
+    assert any(
+        event.get("type") == "condition.removed" and event.get("condition") == "poisoned"
+        for event in removed
+    )
+    assert "poisoned" not in _sheet_conditions(instance)
+
+
+def test_a_spent_recharge_attack_is_not_the_movement_goal() -> None:
+    engine, instance = _instance()
+    enemy = _enemy([
+        _attack_profile("claw-0"),
+        _attack_profile("rock-0", usage={"recharge": {"from": 6, "to": 6}}, range_ft=25),
+    ])
+    enemy["position"] = 30
+    _start(engine, instance, enemy)
+
+    # Rock is still available and out of range: walk to its 25 ft range, not melee.
+    pending = engine.next_automatic_intent(instance)
+    assert pending is not None and pending["type"] == "move"
+    assert pending["distance"] == -5
+
+    # Rock is spent: the only usable attack is the 5 ft claw, so approach to 5 ft.
+    ruleset_runtime.state(instance)["combat"]["enemies"]["fiend-1"].setdefault(
+        "usage", {},
+    )["rock-0"] = {"used": 1, "available": False}
+    pending = engine.next_automatic_intent(instance)
+    assert pending is not None and pending["type"] == "move"
+    assert pending["distance"] == -25
+
+
+def test_exhausted_attacks_leave_repeat_pool_and_at_least_multiattacks_off_the_panel() -> None:
+    engine, instance = _instance()
+    actions = [
+        {
+            "id": "multiattack-0", "name": "Repeat Rock", "kind": "multiattack",
+            "repeat": {"attack_id": "rock-0", "count": 1},
+        },
+        {
+            "id": "multiattack-1", "name": "Pick", "kind": "multiattack",
+            "pool": {"attacks": ["rock-0", "claw-0"], "count": 1},
+        },
+        {
+            "id": "multiattack-2", "name": "Required Rock", "kind": "multiattack",
+            "pool": {
+                "attacks": ["rock-0", "claw-0"], "count": 1,
+                "at_least": [{"attack_id": "rock-0", "count": 1}],
+            },
+        },
+        {
+            "id": "multiattack-3", "name": "Combo Rock", "kind": "multiattack",
+            "combo": [
+                {"attack_id": "rock-0", "count": 1},
+                {"attack_id": "claw-0", "count": 1},
+            ],
+        },
+    ]
+    _start(engine, instance, _enemy([
+        _attack_profile("claw-0"),
+        _attack_profile("rock-0", usage={"recharge": {"from": 6, "to": 6}}, range_ft=25),
+    ], actions))
+    _attack(engine, instance, "rock-0")
+    _give_action_back(instance)
+
+    rows = engine.available_intents(instance, "gm")
+    multiattacks = [
+        row for row in rows
+        if row.get("type") == "multiattack" and row.get("actor_id") == "enemy:fiend-1"
+    ]
+    assert [row["action_id"] for row in multiattacks] == ["multiattack-1"]
+    assert [item["id"] for item in multiattacks[0]["pool"]["attacks"]] == ["claw-0"]
+
+    refused = engine.resolve_intent(instance, {
+        "intent_id": "ma-spent", "type": "multiattack",
+        "expected_version": _version(instance), "submitted_by": "gm",
+        "actor_id": "enemy:fiend-1", "target_id": "player:gm",
+        "action_id": "multiattack-0",
+    }, SequenceRng([15]))
+    assert refused["ok"] is False
+    assert "not available" in refused["error"]
+
+
+def test_an_action_id_that_collides_with_an_attack_id_is_refused_at_load() -> None:
+    engine, instance = _instance()
+    action = {
+        "id": "rock-0", "name": "Same Id", "kind": "multiattack",
+        "repeat": {"attack_id": "rock-0", "count": 1},
+    }
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": [_enemy([dict(ROCK)], [action])],
+    }, SequenceRng([1, 20]))
+
+    assert resolved["ok"] is False
+    assert "action id" in resolved["error"]
+
+
+def test_turn_start_rolls_a_shared_recharge_id_once() -> None:
+    from src.rulesets.dnd2024.combat.turn_start import turn_start_recharge_events
+
+    limits = {"recharge": {"from": 6, "to": 6}}
+    actor = {
+        "actor_id": "enemy:fiend-1",
+        "usage": {"spark-0": {"used": 1, "available": False}},
+        "actions": [{"id": "spark-0", "usage_limits": limits}],
+        "attacks": [{"id": "spark-0", "usage_limits": limits}],
+    }
+    events = turn_start_recharge_events(actor, SequenceRng([4, 5]))
+    assert events == [{
+        "type": "dnd2024.action.recharge_rolled",
+        "actor_id": "enemy:fiend-1", "action_id": "spark-0",
+        "roll": 4, "from": 6, "to": 6,
+    }]
+
+
+def test_a_per_day_attack_spends_its_budget_and_multiattack_refuses_overspend() -> None:
+    engine, instance = _instance()
+    limited = _attack_profile("rock-0", usage={"per_day": 1}, range_ft=25)
+    _start(engine, instance, _enemy([limited]))
+    _attack(engine, instance, "rock-0")
+    assert _enemy_usage(instance)["rock-0"] == {"used": 1, "available": False}
+    _give_action_back(instance)
+    refused = _attack(engine, instance, "rock-0", expect_ok=False)
+    assert refused["ok"] is False and "not available" in refused["error"]
+
+    engine, instance = _instance()
+    action = {
+        "id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+        "combo": [{"attack_id": "rock-0", "count": 2}],
+    }
+    _start(engine, instance, _enemy([limited], [action]))
+    resolved = _multiattack(engine, instance)
+    assert resolved["ok"] is False
+    assert "per-day" in resolved["error"]
