@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { SplitSquareHorizontal, Users } from 'lucide-vue-next'
 import PartyMemberMenu from './PartyMemberMenu.vue'
+import InvestigationEvidencePanel from './InvestigationEvidencePanel.vue'
 import PlayTableTalkSection from './PlayTableTalkSection.vue'
 import TableClocksAndClues from './TableClocksAndClues.vue'
 import type { PlayViewerQuery } from '@/api/modules/games'
@@ -151,6 +152,15 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
       </div>
     </article>
   </div>
+
+  <!-- Server-authorized Investigation Evidence (renders nothing when empty) -->
+  <InvestigationEvidencePanel
+    :game-key="gameKey"
+    :active-user-id="activeUserId"
+    :viewer-query="viewerQuery"
+    :refresh-version="tableTalkVersion"
+    :readonly="readonly"
+  />
 
   <!-- Table Talk & Private Notes (migrated cleanly from retired PlayTableHubModal) -->
   <PlayTableTalkSection

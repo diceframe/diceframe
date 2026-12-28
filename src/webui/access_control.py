@@ -620,6 +620,15 @@ class WebAccessControl:
         if len(parts) < 4:
             return ""
         tail = parts[3]
+        if tail == "investigation":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and (
+                (len(parts) == 5 and parts[4] in {"notes", "hypotheses", "share"})
+                or (len(parts) == 6 and parts[4] == "share" and parts[5] == "preview")
+            ):
+                return "seat"
+            return ""
         if tail == "gameplay-view":
             return "seat" if request.method == "GET" and len(parts) == 4 else ""
         if tail == "gameplay-actions":

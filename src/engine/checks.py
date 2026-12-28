@@ -806,6 +806,14 @@ def resolve_check_request(
         "planner_notes": list(request.get("planner_notes") or []),
     }
 
+    if skill_name:
+        matched_rows = [row for row in character_sheet.get("skills", []) if isinstance(row, dict)
+                        and str(row.get("name") or "").strip() == skill_name]
+        if len(matched_rows) == 1:
+            identity = matched_rows[0].get("id") or matched_rows[0].get("key")
+            if identity:
+                common["skill_key"] = str(identity)
+
     if dice_system == "d100":
         if rule and rule.advantage_mechanic.get("type") == "coc_bonus_penalty":
             from src.engine.dice_rules_coc import project_percentile_dice

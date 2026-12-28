@@ -176,6 +176,11 @@ export function matchPlayerRoute(
   if (method === 'GET' && tail === '/character-cards') return { operation: 'game.character_cards', payload: body }
   if (method === 'GET' && tail === '/log') return { operation: 'game.log', payload: Object.fromEntries(query) }
   if (method === 'GET' && tail === '/private-log') return { operation: 'game.private_log', payload: body }
+  if (method === 'GET' && tail === '/investigation') return { operation: 'investigation.read', payload: body }
+  if (method === 'POST' && tail === '/investigation/notes') return { operation: 'investigation.notes', payload: body }
+  if (method === 'POST' && tail === '/investigation/hypotheses') return { operation: 'investigation.hypotheses', payload: body }
+  if (method === 'POST' && tail === '/investigation/share/preview') return { operation: 'investigation.preview', payload: body }
+  if (method === 'POST' && tail === '/investigation/share') return { operation: 'investigation.share', payload: body }
   if (method === 'GET' && tail === '/table-talk') return { operation: 'game.table_talk', payload: body }
   if (method === 'GET' && tail === '/speech') {
     const since = query.get('since')

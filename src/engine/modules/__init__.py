@@ -15,6 +15,7 @@ from src.engine.modules import (  # noqa: F401
     check_presentation,
     check_policy,
     health,
+    investigation,
     lorebook_runtime,
     media,
     narrative_quality_metrics,

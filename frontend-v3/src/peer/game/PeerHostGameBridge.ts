@@ -226,6 +226,11 @@ export class PeerHostGameBridge {
       return read(`/log?page=${page}&per_page=${perPage}`)
     }
     if (operation === 'game.private_log') return read('/private-log')
+    if (operation === 'investigation.read') return read('/investigation')
+    if (operation === 'investigation.notes') return write('/investigation/notes', payload)
+    if (operation === 'investigation.hypotheses') return write('/investigation/hypotheses', payload)
+    if (operation === 'investigation.preview') return write('/investigation/share/preview', payload)
+    if (operation === 'investigation.share') return write('/investigation/share', payload)
     if (operation === 'game.table_talk') return read('/table-talk')
     if (operation === 'game.speech.read') {
       const since = typeof payload.since === 'string' && payload.since.length <= 128

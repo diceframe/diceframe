@@ -405,3 +405,5 @@ def register_games(app: web.Application) -> None:
     register_profiles(app)
     from src.webui.routes.table_chronicle import register as register_table_chronicle
     register_table_chronicle(app)
+    from src.webui.routes.investigation import register as register_investigation
+    register_investigation(app)

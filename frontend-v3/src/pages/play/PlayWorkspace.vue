@@ -384,7 +384,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
             ref="chronicleRef"
             :game-key="gameKey" :game="game" :log="gameLog" :log-total="logTotal" :loading-older-log="loadingOlderLog"
             :players="players" :npcs="npcs" :rule-id="String(game?.rule_id || '')"
-            :actor-id="authenticatedActorId || activeUserId" :is-gm="isGm"
+            :actor-id="authenticatedActorId || activeUserId" :viewer-query="viewerQuery" :is-gm="isGm"
             :push-quick-confirm="game?.push_quick_confirm !== false" :readonly="viewerReadonly"
             :optimistic-action="optimisticAction" :submitted-actions="game?.multiplayer?.submitted_actions || []"
             :gm-title="gmTitle" :compact="boardOpen || (combatSplitActive && combatActive)" :busy="submitting"

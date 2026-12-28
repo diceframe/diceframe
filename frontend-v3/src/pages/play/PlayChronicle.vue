@@ -9,7 +9,9 @@ import PlayLiveStreamCard from './PlayLiveStreamCard.vue'
 import PlayManualRollCard, { type ManualRollTimelineRecord } from './PlayManualRollCard.vue'
 import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayChronicleRoundEntry from './PlayChronicleRoundEntry.vue'
+import type { PlayViewerQuery } from '@/api/modules/games'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
+import { useInvestigationEvidence } from '@/features/play/useInvestigationEvidence'
 import type { JsonRecord } from '@/features/rulesets/api'
 import type { CurrencySystem } from '@/lib/currency'
 import {
@@ -37,6 +39,7 @@ const props = withDefaults(defineProps<{
   npcs?: Array<Record<string, unknown>>
   ruleId?: string
   actorId?: string
+  viewerQuery?: PlayViewerQuery
   isGm?: boolean
   pushQuickConfirm?: boolean
   readonly?: boolean
@@ -121,6 +124,15 @@ const standaloneManualRolls = computed(() => {
     return true
   })
 })
+
+const { items: investigationItems } = useInvestigationEvidence({
+  gameKey: computed(() => props.gameKey || ''),
+  activeUserId: computed(() => props.actorId),
+  viewerQuery: computed(() => props.viewerQuery),
+  refreshVersion: computed(() => props.log.length),
+})
+const investigationItemsForRound = (round: number) =>
+  investigationItems.value.filter(item => Number(item.source_round || 0) === round)
 
 const activeRoundNumber = computed(() => resolveActiveRoundNumber(props.game, props.log))
 const activeRoundChecks = computed(() => resolveActiveRoundChecks(props.game, props.log))
@@ -311,6 +323,7 @@ watch(
         :dice-reveal-mode="diceRevealMode"
         :check-reveals="checkReveals"
         :manual-rolls="manualRolls"
+        :investigation-items="investigationItemsForRound(roundNum(entry, idx))"
         :round-images="roundImages"
         :gm-title="gmTitle"
         :guided-presets="guidedPresets"

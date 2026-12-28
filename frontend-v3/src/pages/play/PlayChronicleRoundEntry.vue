@@ -9,6 +9,8 @@ import PortraitImage from '@/components/PortraitImage.vue'
 import HonorBadgePin from '@/components/common/HonorBadgePin.vue'
 import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
 import PlayManualRollCard, { type ManualRollTimelineRecord } from './PlayManualRollCard.vue'
+import InvestigationRoundStrip from './InvestigationRoundStrip.vue'
+import type { InvestigationItemView } from '@/api/modules/investigation'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat } from '@/api/types'
 import {
   entrySwipeCount,
@@ -45,6 +47,7 @@ const props = withDefaults(defineProps<{
   diceRevealMode?: string
   checkReveals?: Record<string, unknown>
   manualRolls?: ManualRollTimelineRecord[]
+  investigationItems?: InvestigationItemView[]
   roundImages?: Record<number, string[]>
   gmTitle: string
   guidedPresets: string[]
@@ -437,6 +440,9 @@ const mobileGmMenuItems = computed<DfMoreMenuItem[]>(() => {
         </button>
       </div>
     </article>
+
+    <!-- Server-authorized Investigation Discovery Strip (04-UX.md §2A) -->
+    <InvestigationRoundStrip v-if="investigationItems?.length" :items="investigationItems" />
 
     <!-- Published Story Recaps Attached to This Round -->
     <div v-if="roundRecaps(entry).length" class="space-y-2" data-testid="round-story-recaps">
