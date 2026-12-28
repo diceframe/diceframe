@@ -1,11 +1,13 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import { useGuidedTour } from '@/components/guide/useGuidedTour'
 import { i18n } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import InfraHandoffSection from '../InfraHandoffSection.vue'
+
+enableAutoUnmount(afterEach)
 
 const apiMocks = vi.hoisted(() => ({
   catalog: vi.fn(),
@@ -202,6 +204,51 @@ describe('InfraHandoffSection', () => {
     expect(wrapper.text()).toContain('not supported by this server')
     expect(apiMocks.listPeers).not.toHaveBeenCalled()
     expect(apiMocks.getWebdavConfig).not.toHaveBeenCalled()
+    expect(useGuidedTour().hasCurrentGuide.value).toBe(false)
+    expect(useGuidedTour().startCurrent()).toBe(false)
+  })
+
+  it('waits for the peer request and leaves the guide unavailable when it returns 404', async () => {
+    let rejectPeers!: (error: ApiError) => void
+    apiMocks.listPeers.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectPeers = reject }))
+    const wrapper = mount(InfraHandoffSection, {
+      global: { plugins: [createPinia(), i18n] },
+    })
+    await flushPromises()
+
+    expect(apiMocks.listPeers).toHaveBeenCalledOnce()
+    const guideWasAvailableDuringProbe = useGuidedTour().hasCurrentGuide.value
+    rejectPeers(new ApiError('Not Found', 404))
+    await flushPromises()
+
+    expect(guideWasAvailableDuringProbe).toBe(false)
+    expect(wrapper.text()).toContain('not supported by this server')
+    expect(useGuidedTour().startCurrent()).toBe(false)
+  })
+
+  it('stops an active guide when a peer reload removes its targets', async () => {
+    const wrapper = mount(InfraHandoffSection, {
+      global: { plugins: [createPinia(), i18n] },
+    })
+    await flushPromises()
+    const tour = useGuidedTour()
+    expect(tour.startCurrent()).toBe(true)
+
+    apiMocks.listPeers.mockRejectedValueOnce(new ApiError('Not Found', 404))
+    wrapper.getComponent({ name: 'HandoffPeersPanel' }).vm.$emit('reloadPeers')
+    await flushPromises()
+
+    expect(wrapper.find('[data-guide-target="handoff-tabs"]').exists()).toBe(false)
+    expect(tour.active.value).toBe(false)
+    expect(tour.hasCurrentGuide.value).toBe(false)
+  })
+
+  it.each(['zh-CN', 'en', 'ja', 'de', 'ru'] as const)('names the WebDAV encryption switch in %s', (locale) => {
+    expect(i18n.global.te('handoffGuideWebdavBody', locale)).toBe(true)
+    expect(i18n.global.te('handoffWebdavEncryptToggle', locale)).toBe(true)
+    const body = i18n.global.t('handoffGuideWebdavBody', {}, { locale })
+    const toggle = i18n.global.t('handoffWebdavEncryptToggle', {}, { locale })
+    expect(body).toContain(toggle)
   })
 
   it('keeps the unified-channel explainer in the page guide instead of a persistent info banner', async () => {
@@ -220,9 +267,6 @@ describe('InfraHandoffSection', () => {
     expect(tour.active.value).toBe(true)
     expect(tour.activeSteps.value.map(step => step.id)).toEqual(['tabs', 'panel', 'help'])
     expect(tour.activeSteps.value[1].target).toBe('[data-guide-target="handoff-panel-files"]')
-
-    tour.stop()
-    wrapper.unmount()
   })
 
   it('exports full backup and inspects/restores an uploaded backup archive in the unified Backup tab', async () => {

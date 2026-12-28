@@ -20,9 +20,9 @@ const { t } = useAppLocale()
 const toast = useToastStore()
 
 const activeTab = ref<HandoffChannel>('files')
-useHandoffPageGuide(() => activeTab.value)
 const webdavRef = ref<InstanceType<typeof HandoffWebdavPanel> | null>(null)
 const backendUnsupported = ref(false)
+const initialLoadComplete = ref(false)
 
 const catalog = ref<HandoffCatalogEntry[]>([])
 const catalogLoading = ref(false)
@@ -31,6 +31,11 @@ const catalogError = ref('')
 
 const peers = ref<HandoffPeer[]>([])
 const peersLoading = ref(false)
+
+useHandoffPageGuide(
+  () => activeTab.value,
+  () => initialLoadComplete.value && catalogLoaded.value && !backendUnsupported.value,
+)
 
 const tabItems = computed(() => [
   { id: 'files', label: t('handoffTabFiles'), icon: FileArchive, count: catalog.value.length },
@@ -92,10 +97,13 @@ function resetDrafts() {
 defineExpose({ isDirty, saving, save, resetDrafts })
 
 onMounted(async () => {
-  const ok = await loadCatalog()
-  if (ok) {
-    void loadPeers()
-    void webdavRef.value?.loadConfig()
+  try {
+    if (await loadCatalog()) {
+      void webdavRef.value?.loadConfig()
+      await loadPeers()
+    }
+  } finally {
+    initialLoadComplete.value = true
   }
 })
 </script>

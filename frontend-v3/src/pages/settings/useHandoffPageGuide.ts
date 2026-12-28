@@ -1,5 +1,6 @@
+import { watch } from 'vue'
 import type { ContextualGuideStep } from '@/components/guide/guideTypes'
-import { usePageGuide } from '@/components/guide/useGuidedTour'
+import { registerPageGuide } from '@/components/guide/useGuidedTour'
 
 export type HandoffGuideTab = 'files' | 'peers' | 'webdav' | 'backup'
 
@@ -10,10 +11,10 @@ const TAB_GUIDE_KEYS: Record<HandoffGuideTab, { titleKey: string; bodyKey: strin
   backup: { titleKey: 'handoffGuideBackupTitle', bodyKey: 'handoffGuideBackupBody' },
 }
 
-export function useHandoffPageGuide(getTab: () => HandoffGuideTab) {
-  usePageGuide(
-    'settings-handoff',
-    (): ContextualGuideStep[] => {
+export function useHandoffPageGuide(getTab: () => HandoffGuideTab, isAvailable: () => boolean) {
+  watch(isAvailable, (available, _previous, onCleanup) => {
+    if (!available) return
+    onCleanup(registerPageGuide('settings-handoff', (): ContextualGuideStep[] => {
       const tab = getTab()
       const tabGuide = TAB_GUIDE_KEYS[tab] || TAB_GUIDE_KEYS.files
       return [
@@ -39,7 +40,6 @@ export function useHandoffPageGuide(getTab: () => HandoffGuideTab) {
           placement: 'bottom',
         },
       ]
-    },
-    { delayMs: 650 },
-  )
+    }))
+  }, { flush: 'post' })
 }
