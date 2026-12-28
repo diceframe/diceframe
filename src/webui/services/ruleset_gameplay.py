@@ -1255,7 +1255,6 @@ async def submit_intent(
             await _narrate_combat_beats(dependencies, runtime, instance, planned.get("batches") or [])
             await _dispatch_mechanics_events(
                 dependencies, instance, runtime, planned.get("batches") or [],
-                requester_id, requester_is_gm,
             )
         return await _response_for_live_instance(
             dependencies, rule, runtime, instance, effective_requester,
@@ -1292,7 +1291,6 @@ async def submit_intent(
         await _narrate_combat_beats(dependencies, runtime, instance, list(outcome.memory_batches or []))
         await _dispatch_mechanics_events(
             dependencies, instance, runtime, list(outcome.memory_batches or []),
-            requester_id, requester_is_gm,
         )
     return await _response_for_live_instance(
         dependencies, rule, runtime, instance, effective_requester,
@@ -1392,7 +1390,6 @@ async def resume_authoritative_combat(
             await _narrate_combat_beats(dependencies, runtime, instance, planned.get("batches") or [])
             await _dispatch_mechanics_events(
                 dependencies, instance, runtime, planned.get("batches") or [],
-                seat_uid, False,
             )
             return {"ok": True, "handled": True, "resumed": True,
                     "automatic_event_batches": planned["result"]["automatic_event_batches"],
@@ -1432,7 +1429,7 @@ async def resume_authoritative_combat(
     )
     await _narrate_combat_beats(dependencies, runtime, instance, automatic_batches)
     await _dispatch_mechanics_events(
-        dependencies, instance, runtime, automatic_batches, seat_uid, False,
+        dependencies, instance, runtime, automatic_batches,
     )
     # Seat-control callers are not necessarily the GM: project as that seat.
     return {

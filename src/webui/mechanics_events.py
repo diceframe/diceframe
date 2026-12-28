@@ -27,7 +27,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from src.engine.modules import ruleset_runtime
 from src.engine.staged_transaction import StagedGameTransaction
 from src.plugin_host.mechanics.diagnostics import MechanicsRuntimeError
 from src.plugin_host.mechanics.events import MechanicsEvent, map_committed_events
@@ -69,10 +68,11 @@ def _entity_exists(instance: Any, ref: str) -> bool:
     return False
 
 
-def _resolve_subject(instance: Any, preferred: str, fallback: str) -> str:
-    for candidate in (preferred, fallback):
-        if candidate and _entity_exists(instance, candidate):
-            return candidate
+def _resolve_subject(instance: Any, preferred: str) -> str:
+    """Pick the deterministic event subject (never the triggering requester)."""
+
+    if preferred and _entity_exists(instance, preferred):
+        return preferred
     players = getattr(instance, "players", None)
     if isinstance(players, Mapping):
         for uid in sorted(str(key) for key in players):
@@ -82,21 +82,6 @@ def _resolve_subject(instance: Any, preferred: str, fallback: str) -> str:
     return ""
 
 
-def _combat_indices(instance: Any) -> tuple[int, int]:
-    try:
-        state = ruleset_runtime.read_state(instance)
-    except Exception:
-        state = {}
-    combat = state.get("combat") if isinstance(state, Mapping) else None
-    if not isinstance(combat, Mapping) or combat.get("status") != "active":
-        return 0, 0
-    raw_round = combat.get("round", 0)
-    raw_turn = combat.get("turn_index", 0)
-    round_index = raw_round if isinstance(raw_round, int) and not isinstance(raw_round, bool) else 0
-    turn_index = raw_turn if isinstance(raw_turn, int) and not isinstance(raw_turn, bool) else 0
-    return int(round_index), int(turn_index)
-
-
 async def _dispatch_entry(
     instance: Any,
     service: MechanicsHookService,
@@ -104,12 +89,12 @@ async def _dispatch_entry(
     event: MechanicsEvent,
     *,
     subject_ref: str,
-    viewer_is_gm: bool,
     locale: str,
     round_index: int,
     turn_index: int,
     binding: Any,
     save_instance: Any,
+    get_instance: Any = None,
 ) -> tuple[MechanicsResolveOutcome | None, MechanicsDiagnostic | None]:
     action_id = f"on_event:{event.event_id}:{entry.plugin_id}:{entry.contribution_id}"
     async with instance.authoritative_write() as entered:
@@ -118,10 +103,22 @@ async def _dispatch_entry(
         async with instance._lock:
             if not instance.run_writable():
                 return None, None
+            if get_instance is not None:
+                try:
+                    current = get_instance(instance.game_key)
+                except Exception:
+                    current = None
+                if current is not instance:
+                    # The room was reloaded/switched while waiting for the
+                    # lock: never publish stale changes over the new instance.
+                    return None, None
             transaction = StagedGameTransaction(instance)
             staged = transaction.staged
-            try:
-                outcome, diagnostic = service.dispatch_event_entry(
+
+            def _deliver() -> tuple[Any, Any]:
+                # Guest execution runs up to its wall-clock budget; keep it off
+                # the asyncio event-loop thread.
+                return service.dispatch_event_entry(
                     staged,
                     entry=entry,
                     event_id=event.event_id,
@@ -129,13 +126,17 @@ async def _dispatch_entry(
                     payload=dict(event.payload),
                     actor_ref=subject_ref,
                     matrix=binding.matrix(),
-                    target_resolver=binding.target_resolver(staged),
+                    target_resolver=binding.target_resolver(
+                        staged, actor_ref=subject_ref, viewer_is_gm=False,
+                    ),
                     effect_applier=binding.effect_applier(),
-                    viewer_is_gm=viewer_is_gm,
                     locale=locale,
                     round_index=round_index,
                     turn_index=turn_index,
                 )
+
+            try:
+                outcome, diagnostic = await asyncio.to_thread(_deliver)
             except MechanicsRuntimeError as exc:
                 return None, MechanicsDiagnostic(
                     code=exc.code,
@@ -193,14 +194,14 @@ async def dispatch_committed_mechanics_events(
     runtime: Any,
     *,
     batches: Sequence[Mapping[str, Any]] | None,
-    requester_id: str = "",
-    requester_is_gm: bool = False,
 ) -> MechanicsEventDispatchSummary:
     """Map committed batches and deliver ``on_event`` to enabled packs.
 
     Does nothing when no hook service / binding is wired, when the runtime
     binding exposes no event mapper, when no ``on_event`` contribution is
-    enabled, or when nothing maps from the committed batches.
+    enabled, or when nothing maps from the committed batches.  Dispatch is
+    deterministic: the event view is always non-GM and the subject fallback
+    never depends on who triggered the settlement.
     """
 
     service = getattr(dependencies, "mechanics", None)
@@ -223,23 +224,35 @@ async def dispatch_committed_mechanics_events(
         return MechanicsEventDispatchSummary()
 
     locale = str(getattr(instance, "language", "") or "en")
-    round_index, turn_index = _combat_indices(instance)
-    players = getattr(instance, "players", None)
-    default_subject = (
-        f"player:{requester_id}"
-        if requester_id and isinstance(players, Mapping) and requester_id in players
-        else ""
-    )
+    fallback_round, fallback_turn = 0, 0
+    combat_indices = getattr(binding, "combat_indices", None)
+    if callable(combat_indices):
+        try:
+            raw_round, raw_turn = combat_indices(instance)
+        except Exception:
+            raw_round, raw_turn = 0, 0
+        if isinstance(raw_round, int) and not isinstance(raw_round, bool):
+            fallback_round = int(raw_round)
+        if isinstance(raw_turn, int) and not isinstance(raw_turn, bool):
+            fallback_turn = int(raw_turn)
     save_instance = getattr(dependencies, "save_instance", None)
     if not callable(save_instance):
         return MechanicsEventDispatchSummary(events=events)
+    get_instance = getattr(dependencies, "get_instance", None)
+    if not callable(get_instance):
+        get_instance = None
 
     outcomes: list[MechanicsResolveOutcome] = []
     diagnostics: list[MechanicsDiagnostic] = []
 
     async def run_locked() -> None:
+        round_index, turn_index = fallback_round, fallback_turn
         for event in events:
-            subject_ref = _resolve_subject(instance, event.actor_ref, default_subject)
+            if event.round_index is not None:
+                round_index = event.round_index
+            if event.turn_index is not None:
+                turn_index = event.turn_index
+            subject_ref = _resolve_subject(instance, event.actor_ref)
             if not subject_ref:
                 logger.debug(
                     "mechanics event skipped: no subject entity for event %s",
@@ -254,12 +267,12 @@ async def dispatch_committed_mechanics_events(
                         entry,
                         event,
                         subject_ref=subject_ref,
-                        viewer_is_gm=bool(requester_is_gm),
                         locale=locale,
                         round_index=round_index,
                         turn_index=turn_index,
                         binding=binding,
                         save_instance=save_instance,
+                        get_instance=get_instance,
                     )
                 except asyncio.CancelledError:
                     raise
@@ -292,8 +305,6 @@ async def dispatch_after_commit(
     instance: Any,
     runtime: Any,
     batches: Sequence[Mapping[str, Any]] | None,
-    requester_id: str = "",
-    requester_is_gm: bool = False,
 ) -> MechanicsEventDispatchSummary:
     """Short positional wrapper used by gameplay services after a commit."""
 
@@ -302,8 +313,6 @@ async def dispatch_after_commit(
         instance,
         runtime,
         batches=batches,
-        requester_id=requester_id,
-        requester_is_gm=requester_is_gm,
     )
 
 

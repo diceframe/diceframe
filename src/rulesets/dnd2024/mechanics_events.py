@@ -24,8 +24,10 @@ ENABLED_DND2024_MECHANICS_EVENTS = frozenset({
     "condition_applied",
 })
 
-_REF_PASSTHROUGH = frozenset({"player", "npc", "actor"})
-_REF_COMBAT_ALIASES = frozenset({"enemy", "companion", "summon"})
+# Actor kinds that the bound dnd2024 resolver accepts as effect targets.  The
+# original kind prefix is preserved verbatim: the ruleset-side resolver needs
+# it to route a target back to the right authoritative container.
+_REF_KINDS = frozenset({"player", "companion", "summon", "enemy", "npc", "monster"})
 
 
 def _entity_ref(raw: Any) -> str:
@@ -37,10 +39,8 @@ def _entity_ref(raw: Any) -> str:
     prefix, identifier = value.split(":", 1)
     if not identifier or identifier != identifier.strip():
         return ""
-    if prefix in _REF_PASSTHROUGH:
+    if prefix in _REF_KINDS:
         return f"{prefix}:{identifier}"
-    if prefix in _REF_COMBAT_ALIASES:
-        return f"actor:{identifier}"
     return ""
 
 
@@ -58,6 +58,9 @@ def _turn_events(
     event: Mapping[str, Any], base_id: str,
 ) -> list[MechanicsEvent]:
     events: list[MechanicsEvent] = []
+    round_value = _int_value(event.get("round"))
+    turn_value = _int_value(event.get("turn_index"))
+    context = (round_value, turn_value) if round_value is not None and turn_value is not None else (None, None)
     previous = _entity_ref(event.get("previous_actor_id"))
     if previous:
         events.append(
@@ -66,11 +69,11 @@ def _turn_events(
                 event_type="turn_ended",
                 payload={"actor": previous},
                 actor_ref=previous,
+                round_index=context[0],
+                turn_index=context[1],
             )
         )
     current = _entity_ref(event.get("actor_id"))
-    round_value = _int_value(event.get("round"))
-    turn_value = _int_value(event.get("turn_index"))
     if current and round_value is not None and turn_value is not None:
         events.append(
             MechanicsEvent(
@@ -82,12 +85,52 @@ def _turn_events(
                     "turn_index": turn_value,
                 },
                 actor_ref=current,
+                round_index=round_value,
+                turn_index=turn_value,
             )
         )
     return events
 
 
-def _damage_event(event: Mapping[str, Any], base_id: str) -> MechanicsEvent | None:
+def _combat_started_event(
+    event: Mapping[str, Any], base_id: str,
+) -> MechanicsEvent | None:
+    """``combat.started`` already names the first actor; emit its turn start."""
+
+    round_value = _int_value(event.get("round"))
+    turn_value = _int_value(event.get("turn_index"))
+    slots = event.get("turn_slots")
+    if round_value is None or round_value < 1 or turn_value is None:
+        return None
+    if not isinstance(slots, list) or not 0 <= turn_value < len(slots):
+        return None
+    slot = slots[turn_value]
+    if not isinstance(slot, Mapping):
+        return None
+    current = _entity_ref(slot.get("actor_id"))
+    if not current:
+        return None
+    return MechanicsEvent(
+        event_id=f"{base_id}:started",
+        event_type="turn_started",
+        payload={
+            "actor": current,
+            "round": round_value,
+            "turn_index": turn_value,
+        },
+        actor_ref=current,
+        round_index=round_value,
+        turn_index=turn_value,
+    )
+
+
+def _damage_event(
+    event: Mapping[str, Any],
+    base_id: str,
+    *,
+    round_index: int | None,
+    turn_index: int | None,
+) -> MechanicsEvent | None:
     if event.get("resource") != "hp" or event.get("healing"):
         return None
     delta = _int_value(event.get("delta"))
@@ -106,11 +149,17 @@ def _damage_event(event: Mapping[str, Any], base_id: str) -> MechanicsEvent | No
         event_type="damage_applied",
         payload=payload,
         actor_ref=actor,
+        round_index=round_index,
+        turn_index=turn_index,
     )
 
 
 def _condition_event(
-    event: Mapping[str, Any], base_id: str,
+    event: Mapping[str, Any],
+    base_id: str,
+    *,
+    round_index: int | None,
+    turn_index: int | None,
 ) -> MechanicsEvent | None:
     target = _entity_ref(event.get("target_id"))
     condition = _str_value(event.get("condition"))
@@ -131,30 +180,56 @@ def _condition_event(
         event_type="condition_applied",
         payload=payload,
         actor_ref=actor,
+        round_index=round_index,
+        turn_index=turn_index,
     )
 
 
 def map_dnd2024_batch(batch: Mapping[str, Any]) -> tuple[MechanicsEvent, ...]:
-    """Return the neutral mechanics events derived from one recorded batch."""
+    """Return the neutral mechanics events derived from one recorded batch.
+
+    Events carry the round/turn slot in force at that point of the batch when
+    the batch itself establishes it (``combat.started`` / ``turn.advanced``);
+    later events inherit the latest established context so a multi-turn
+    automatic batch never borrows the final post-state indices for every hit.
+    """
 
     batch_id = str(batch.get("batch_id") or "")
     raw_events = batch.get("events")
     if not batch_id or not isinstance(raw_events, list):
         return ()
     mapped: list[MechanicsEvent] = []
+    current_round: int | None = None
+    current_turn: int | None = None
     for index, raw in enumerate(raw_events):
         if not isinstance(raw, Mapping):
             continue
         event_type = str(raw.get("type") or "")
         base_id = f"{batch_id}:{index}"
-        if event_type == "dnd2024.turn.advanced":
-            mapped.extend(_turn_events(raw, base_id))
+        if event_type == "dnd2024.combat.started":
+            started = _combat_started_event(raw, base_id)
+            if started is not None:
+                mapped.append(started)
+                current_round = started.round_index
+                current_turn = started.turn_index
+        elif event_type == "dnd2024.turn.advanced":
+            turn_events = _turn_events(raw, base_id)
+            mapped.extend(turn_events)
+            for item in turn_events:
+                if item.round_index is not None:
+                    current_round = item.round_index
+                if item.turn_index is not None:
+                    current_turn = item.turn_index
         elif event_type == "resource.changed":
-            damage = _damage_event(raw, base_id)
+            damage = _damage_event(
+                raw, base_id, round_index=current_round, turn_index=current_turn,
+            )
             if damage is not None:
                 mapped.append(damage)
         elif event_type == "condition.applied":
-            condition = _condition_event(raw, base_id)
+            condition = _condition_event(
+                raw, base_id, round_index=current_round, turn_index=current_turn,
+            )
             if condition is not None:
                 mapped.append(condition)
     return tuple(mapped)

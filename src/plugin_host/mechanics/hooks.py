@@ -480,7 +480,6 @@ class MechanicsHookService:
         matrix: EffectMatrix,
         target_resolver: TargetResolver,
         effect_applier: EffectApplier | None = None,
-        viewer_is_gm: bool = False,
         locale: str = "en",
         round_index: int = 0,
         turn_index: int = 0,
@@ -497,14 +496,12 @@ class MechanicsHookService:
         context = MechanicsActionContext(
             subject_ref=actor_ref,
             action_id=action_id,
-            viewer_is_gm=viewer_is_gm,
+            # Game-level determinism: the event view must not depend on who
+            # happened to trigger the settlement, and never exposes GM view.
+            viewer_is_gm=False,
             round_index=round_index,
             turn_index=turn_index,
             locale=locale,
-        )
-        supplier = seeded_rng_supplier(
-            run_seed(instance).hex(),
-            f"{entry.plugin_id}:{entry.contribution_id}:on_event:{action_id}",
         )
         try:
             outcome = run_mechanics_action(
@@ -520,7 +517,7 @@ class MechanicsHookService:
                 target_resolver=target_resolver,
                 effect_applier=effect_applier,
                 budget_limits=budget_limits,
-                rng_supplier=supplier,
+                rng_scope_key=f"{entry.plugin_id}:{entry.contribution_id}:on_event:{action_id}",
                 entity_resolver=entity_resolver,
                 staged_transaction=staged_transaction,
             )
@@ -561,7 +558,6 @@ class MechanicsHookService:
         matrix: EffectMatrix,
         target_resolver: TargetResolver,
         effect_applier: EffectApplier | None = None,
-        viewer_is_gm: bool = False,
         locale: str = "en",
         round_index: int = 0,
         turn_index: int = 0,
@@ -583,7 +579,6 @@ class MechanicsHookService:
                 matrix=matrix,
                 target_resolver=target_resolver,
                 effect_applier=effect_applier,
-                viewer_is_gm=viewer_is_gm,
                 locale=locale,
                 round_index=round_index,
                 turn_index=turn_index,

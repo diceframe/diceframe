@@ -146,7 +146,16 @@ def test_attack_settlement_dispatches_mapped_events_to_enabled_packs() -> None:
         "type": "combat.start", "intent_id": "start-1", "enemies": [_goblin()],
     }, rolls=[20, 1]))
     assert started["ok"] is True, started
-    assert "mechanics" not in table.instance.modules
+    ledger = ruleset_runtime.read_event_ledger(table.instance)
+    start_batch = str(ledger[-1].get("batch_id") or "")
+    start_slot = table.instance.modules["mechanics"][PLUGIN][CONTRIB]
+    # combat.started announces the first actor as a turn_started event.
+    assert start_slot["scopes"] == {"game": {"seen": 1}}
+    assert any(
+        key.startswith(f"on_event:{start_batch}:")
+        and key.endswith(f":started:{PLUGIN}:{CONTRIB}")
+        for key in start_slot["actions"]
+    )
     saves_before_attack = len(table.saved)
 
     hit = asyncio.run(_submit(table, {
@@ -157,10 +166,37 @@ def test_attack_settlement_dispatches_mapped_events_to_enabled_packs() -> None:
     ledger = ruleset_runtime.read_event_ledger(table.instance)
     batch_id = str(ledger[-1].get("batch_id") or "")
     slot = table.instance.modules["mechanics"][PLUGIN][CONTRIB]
-    assert slot["scopes"] == {"game": {"seen": 1}}
-    assert f"on_event:{batch_id}:" in next(iter(slot["actions"]))
+    assert len(slot["actions"]) == 2
+    assert any(key.startswith(f"on_event:{batch_id}:") for key in slot["actions"])
     assert len(table.saved) > saves_before_attack
     persisted = table.saved[-1]
-    assert persisted["modules"]["mechanics"][PLUGIN][CONTRIB]["scopes"] == {
-        "game": {"seen": 1},
-    }
+    assert len(persisted["modules"]["mechanics"][PLUGIN][CONTRIB]["actions"]) == 2
+
+
+def test_resume_authoritative_combat_dispatches_automatic_batches() -> None:
+    from src.engine.player_control import set_control
+    from src.webui.services.ruleset_gameplay import resume_authoritative_combat
+
+    from dataclasses import replace
+
+    class _MaxRng:
+        def randint(self, minimum: int, maximum: int) -> int:
+            return maximum
+
+    table = _table()
+    started = asyncio.run(_submit(table, {
+        "type": "combat.start", "intent_id": "start-1", "enemies": [_goblin()],
+    }, rolls=[20, 1]))
+    assert started["ok"] is True, started
+    table.deps = replace(table.deps, rng_factory=lambda: _MaxRng())
+    set_control(table.instance, "gm", "ai")
+    actions_before = set(table.instance.modules["mechanics"][PLUGIN][CONTRIB]["actions"])
+    saves_before = len(table.saved)
+
+    resumed = asyncio.run(resume_authoritative_combat(table.deps, "game", "gm"))
+
+    assert resumed["ok"] is True, resumed
+    assert resumed.get("resumed") is True, resumed
+    assert len(table.saved) > saves_before
+    slot = table.instance.modules["mechanics"][PLUGIN][CONTRIB]
+    assert set(slot["actions"]) - actions_before, "automatic resume batches must reach on_event"

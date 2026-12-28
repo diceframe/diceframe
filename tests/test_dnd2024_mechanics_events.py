@@ -35,12 +35,14 @@ def test_turn_advanced_maps_to_ended_and_started_events() -> None:
     ended, started = mapped
     assert ended.payload == {"actor": "player:hero-1"}
     assert ended.actor_ref == "player:hero-1"
+    assert ended.round_index == 2 and ended.turn_index == 1
     assert started.payload == {
-        "actor": "actor:goblin",
+        "actor": "enemy:goblin",
         "round": 2,
         "turn_index": 1,
     }
-    assert started.actor_ref == "actor:goblin"
+    assert started.actor_ref == "enemy:goblin"
+    assert started.round_index == 2 and started.turn_index == 1
 
 
 def test_turn_advanced_skips_missing_previous_actor_or_non_integer_indices() -> None:
@@ -65,7 +67,8 @@ def test_turn_advanced_skips_missing_previous_actor_or_non_integer_indices() -> 
         "previous_actor_id": "enemy:goblin",
     }))
     assert [item.event_type for item in boolean_round] == ["turn_ended"]
-    assert boolean_round[0].payload == {"actor": "actor:goblin"}
+    assert boolean_round[0].payload == {"actor": "enemy:goblin"}
+    assert boolean_round[0].round_index is None and boolean_round[0].turn_index is None
 
 
 def test_damage_applied_maps_only_hp_loss_events() -> None:
@@ -91,11 +94,11 @@ def test_damage_applied_maps_only_hp_loss_events() -> None:
     assert [item.event_type for item in mapped] == ["damage_applied", "damage_applied"]
     first, second = mapped
     assert first.event_id == "batch_abcdef:0"
-    assert first.payload == {"target": "actor:goblin", "amount": 7, "damage_type": "fire"}
+    assert first.payload == {"target": "enemy:goblin", "amount": 7, "damage_type": "fire"}
     assert first.actor_ref == "player:hero-1"
     assert second.event_id == "batch_abcdef:6"
     assert second.payload == {"target": "player:hero-1", "amount": 4}
-    assert second.actor_ref == "actor:goblin"
+    assert second.actor_ref == "enemy:goblin"
 
 
 def test_condition_applied_maps_optional_duration_and_rounds() -> None:
@@ -120,7 +123,7 @@ def test_condition_applied_maps_optional_duration_and_rounds() -> None:
     ]
     first, second = mapped
     assert first.payload == {
-        "target": "actor:goblin",
+        "target": "enemy:goblin",
         "condition": "frightened",
         "duration": "target_turn_end",
         "rounds": 2,
@@ -139,3 +142,54 @@ def test_mapping_is_deterministic_and_ignores_invalid_batches() -> None:
     assert map_dnd2024_batch({"events": []}) == ()
     assert map_dnd2024_batch({"batch_id": "batch_x", "events": "nope"}) == ()
     assert map_dnd2024_batch(_batch("bad", {"type": "dnd2024.combat.started"})) == ()
+
+
+def test_combat_started_emits_first_turn_started() -> None:
+    mapped = map_dnd2024_batch(_batch({
+        "type": "dnd2024.combat.started",
+        "round": 1,
+        "turn_index": 1,
+        "turn_slots": [
+            {"actor_id": "player:hero-1", "slot_id": "player:hero-1#1"},
+            {"actor_id": "enemy:goblin", "slot_id": "enemy:goblin#1"},
+        ],
+    }))
+    assert len(mapped) == 1
+    event = mapped[0]
+    assert (event.event_id, event.event_type) == ("batch_abcdef:0:started", "turn_started")
+    assert event.payload == {"actor": "enemy:goblin", "round": 1, "turn_index": 1}
+    assert event.actor_ref == "enemy:goblin"
+    assert (event.round_index, event.turn_index) == (1, 1)
+
+
+def test_preserves_companion_and_summon_refs_in_events() -> None:
+    mapped = map_dnd2024_batch(_batch(
+        {
+            "type": "resource.changed", "resource": "hp", "target_id": "companion:wolf",
+            "delta": -3, "source_actor_id": "enemy:goblin",
+        },
+        {
+            "type": "condition.applied", "target_id": "summon:spirit",
+            "condition": "prone", "source_actor_id": "player:hero-1",
+        },
+    ))
+    assert mapped[0].payload["target"] == "companion:wolf"
+    assert mapped[0].actor_ref == "enemy:goblin"
+    assert mapped[1].payload["target"] == "summon:spirit"
+
+
+def test_batch_tracks_turn_context_for_later_events() -> None:
+    mapped = map_dnd2024_batch(_batch(
+        {"type": "dnd2024.turn.advanced", "round": 2, "turn_index": 0,
+         "actor_id": "player:hero-1", "previous_actor_id": "enemy:goblin"},
+        {"type": "resource.changed", "resource": "hp", "target_id": "enemy:goblin",
+         "delta": -4, "source_actor_id": "player:hero-1"},
+        {"type": "dnd2024.turn.advanced", "round": 2, "turn_index": 1,
+         "actor_id": "enemy:goblin", "previous_actor_id": "player:hero-1"},
+        {"type": "condition.applied", "target_id": "player:hero-1",
+         "condition": "prone", "source_actor_id": "enemy:goblin"},
+    ))
+    damage = next(item for item in mapped if item.event_type == "damage_applied")
+    condition = next(item for item in mapped if item.event_type == "condition_applied")
+    assert (damage.round_index, damage.turn_index) == (2, 0)
+    assert (condition.round_index, condition.turn_index) == (2, 1)

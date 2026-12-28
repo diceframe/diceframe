@@ -36,6 +36,8 @@ class MechanicsEvent:
     event_type: str
     payload: Mapping[str, Any]
     actor_ref: str = ""
+    round_index: int | None = None
+    turn_index: int | None = None
 
 
 def _invalid(detail: str) -> MechanicsRuntimeError:
@@ -57,6 +59,12 @@ def validate_mechanics_event(event: MechanicsEvent) -> None:
         raise _invalid("mechanics event payload must be an object")
     if event.actor_ref and not isinstance(event.actor_ref, str):
         raise _invalid("mechanics event actor_ref must be a string")
+    for field in ("round_index", "turn_index"):
+        value = getattr(event, field)
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 0
+        ):
+            raise _invalid(f"mechanics event {field} must be a non-negative integer")
 
 
 def map_committed_events(

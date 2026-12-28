@@ -96,8 +96,11 @@ class _EventBinding:
 
         return apply
 
-    def target_resolver(self, _instance):
+    def target_resolver(self, _instance, *, actor_ref="", viewer_is_gm=False):
         return lambda _ref: True
+
+    def combat_indices(self, _instance):
+        return 2, 3
 
 
 def _dependencies(service, binding, saved: list, *, save=None) -> SimpleNamespace:
@@ -131,13 +134,14 @@ def _batches() -> list[dict]:
 
 def _run(instance, service, binding, saved, batches=None, **kwargs):
     dependencies = _dependencies(service, binding, saved, save=kwargs.pop("save", None))
+    if "get_instance" in kwargs:
+        dependencies.get_instance = kwargs.pop("get_instance")
     return asyncio.run(
         dispatch_committed_mechanics_events(
             dependencies,
             instance,
             RUNTIME,
             batches=_batches() if batches is None else batches,
-            requester_id=kwargs.pop("requester_id", "hero-1"),
             **kwargs,
         )
     )
@@ -280,7 +284,7 @@ def test_dispatch_does_not_map_when_no_on_event_contribution_is_enabled() -> Non
     assert saved == []
 
 
-def test_dispatch_falls_back_to_requester_actor_when_event_actor_is_not_a_subject() -> None:
+def test_dispatch_falls_back_to_first_player_when_event_actor_is_not_a_subject() -> None:
     instance = _instance()
     service = _service(_entry("guest_hook_event", plugin_id="alpha-pack"))
     saved: list = []
@@ -303,6 +307,22 @@ def test_dispatch_without_subject_entity_is_a_noop() -> None:
     service = _service(_entry("guest_hook_event", plugin_id="alpha-pack"))
     saved: list = []
     summary = _run(instance, service, _EventBinding(), saved)
+    assert summary.events
+    assert summary.outcomes == ()
+    assert summary.diagnostics == ()
+    assert saved == []
+    assert "mechanics" not in instance.modules
+
+
+def test_dispatch_skips_when_the_room_instance_was_replaced() -> None:
+    instance = _instance()
+    service = _service(_entry("guest_hook_event", plugin_id="alpha-pack"))
+    saved: list = []
+    stale = _instance()
+    summary = _run(
+        instance, service, _EventBinding(), saved,
+        get_instance=lambda _key: stale,
+    )
     assert summary.events
     assert summary.outcomes == ()
     assert summary.diagnostics == ()

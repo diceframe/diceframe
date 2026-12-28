@@ -98,3 +98,17 @@ def test_map_committed_events_rejects_non_callable_or_invalid_mapped_event() -> 
         )
     with pytest.raises(MechanicsRuntimeError):
         map_committed_events(lambda _batch: ["not-an-event"], [{"batch_id": "batch_a"}])
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"round_index": -1},
+        {"turn_index": True},
+        {"round_index": "2"},
+    ],
+)
+def test_validate_mechanics_event_rejects_invalid_turn_context(overrides) -> None:
+    with pytest.raises(MechanicsRuntimeError) as excinfo:
+        validate_mechanics_event(_event(**overrides))
+    assert excinfo.value.code == "mechanics_payload_invalid"
