@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .assistant_agent_contracts import safe_data
+from .assistant_agent_contracts import coded_error, safe_data
 
 _PATTERNS_PATH = Path(__file__).with_name("assistant_task_patterns.json")
 
@@ -86,9 +86,11 @@ def enforce_creator_project_scope(
         return
     target_pid = str(args.get("project_id") or "").strip()
     if target_pid != bound_project_id:
-        raise PermissionError(
+        raise coded_error(
+            PermissionError,
+            "AGENT_PROJECT_SCOPE_MISMATCH",
             f"Current Creator Studio task is bound to project {bound_project_id}; "
-            f"cannot operate on {target_pid or 'unknown project'}"
+            f"cannot operate on {target_pid or 'unknown project'}",
         )
 
 
@@ -192,7 +194,7 @@ def begin_task(data: dict, context: dict, continuing: bool, goal: str) -> tuple[
     if "creator_task" in previous["context"]:
         context = {**context, "creator_task": previous["context"]["creator_task"]}
     if previous["context"] != context:
-        raise ValueError("Task context changed")
+        raise coded_error(ValueError, "AGENT_TASK_CONTEXT_CHANGED", "Task context changed")
     previous.setdefault("contract", classify_task_contract(previous.get("goal", goal), context))
     previous.setdefault("project_reads", [])
     previous.setdefault("validations", [])

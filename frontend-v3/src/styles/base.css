@@ -15,3 +15,19 @@ html, body, #app {
   -webkit-font-smoothing: antialiased;
 }
 body, #app { font-size: 15px; }
+
+.df-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.df-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 767px) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}

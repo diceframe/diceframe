@@ -2,6 +2,7 @@
 import { Dices } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import type { PendingPlayerRoll } from '@/api/types'
+import { useAndroidShakeRoll } from '@/composables/useAndroidShakeRoll'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = defineProps<{ pending: PendingPlayerRoll; busy?: boolean; dock?: boolean }>()
@@ -13,6 +14,14 @@ function roll() {
   if (props.dock) document.getElementById('current-player-roll')?.scrollIntoView({ block: 'nearest' })
   emit('roll', props.pending.token)
 }
+
+useAndroidShakeRoll({
+  canRoll: () => Boolean(props.dock && !props.busy && props.pending?.token),
+  rollKey: () => String(props.pending?.token || ''),
+  onCommit: () => {
+    roll()
+  },
+})
 </script>
 
 <template>

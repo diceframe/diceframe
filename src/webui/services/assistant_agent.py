@@ -26,6 +26,7 @@ from src.tool_arguments import validate_arguments
 from src.webui.services.assistant_agent_contracts import (
     AgentTool,
     _digest,
+    coded_error,
     safe_data,
     wants_runtime_log_context,
 )
@@ -222,7 +223,7 @@ class AgentRuntime:
     def authorize(self, owner, session_id='', mode='suggest', scope=None, domains=None, max_steps=32):
         session = self._session(owner, session_id)
         if session.lock.locked():
-            raise ValueError('Wait for the current operation before changing authorization')
+            raise coded_error(ValueError, "AGENT_SESSION_BUSY", 'Wait for the current operation before changing authorization')
         grant = make_authorization(mode, {} if scope is None else scope,
                                    [] if domains is None else domains, max_steps, self.deps.clock())
         known = {tool.domain for tool in self.registry.values()}
@@ -295,14 +296,14 @@ class AgentRuntime:
         if not isinstance(owner, str) or not owner:
             raise PermissionError("Owner session required")
         if not isinstance(session_id, str) or (session_id and not re.fullmatch(r"[a-f0-9]{32}", session_id)):
-            raise ValueError("Invalid agent session")
+            raise coded_error(ValueError, "AGENT_SESSION_EXPIRED", "Invalid agent session")
         if not session_id:
             # Bound live memory; durable files are only loaded by an exact ID.
             for key, value in list(self.sessions.items()):
                 if not value.lock.locked() and value.data["updated_at"] + self.SESSION_TTL < self.deps.clock():
                     self.sessions.pop(key)
             if len(self.sessions) >= 128:
-                raise ValueError("Too many active agent sessions; try again later")
+                raise coded_error(ValueError, "AGENT_TOO_MANY_SESSIONS", "Too many active agent sessions; try again later")
             session_id = uuid.uuid4().hex
             session = _Session({"schema": 1, "session_id": session_id, "owner": _digest(owner),
                 "scope": list(scope) if scope is not None else None,
@@ -312,14 +313,14 @@ class AgentRuntime:
         elif session_id not in self.sessions:
             path = self.deps.storage_dir / f"{session_id}.json"
             if not path.is_file():
-                raise ValueError("Agent session expired or does not exist")
+                raise coded_error(ValueError, "AGENT_SESSION_EXPIRED", "Agent session expired or does not exist")
             data = json.loads(path.read_text(encoding="utf-8"))
             if data.get("schema") != 1 or data.get("session_id") != session_id:
-                raise ValueError("Unsupported agent session")
+                raise coded_error(ValueError, "AGENT_SESSION_EXPIRED", "Unsupported agent session")
             if data.get("owner") != _digest(owner):
-                raise PermissionError("Agent session belongs to another owner session")
+                raise coded_error(PermissionError, "AGENT_SESSION_OWNER_MISMATCH", "Agent session belongs to another owner session")
             if data.get("updated_at", 0) + self.SESSION_TTL < self.deps.clock():
-                raise ValueError("Agent session expired")
+                raise coded_error(ValueError, "AGENT_SESSION_EXPIRED", "Agent session expired")
             # A process died between dispatch and recording the result. Do not
             # retry an operation that may already have created a resource.
             if data.get("status") == "executing":
@@ -342,9 +343,9 @@ class AgentRuntime:
             self.sessions[session_id] = _Session(data)
         session = self.sessions[session_id]
         if session.data.get("owner") != _digest(owner):
-            raise PermissionError("Agent session belongs to another owner session")
+            raise coded_error(PermissionError, "AGENT_SESSION_OWNER_MISMATCH", "Agent session belongs to another owner session")
         if session.data["updated_at"] + self.SESSION_TTL < self.deps.clock():
-            raise ValueError("Agent session expired")
+            raise coded_error(ValueError, "AGENT_SESSION_EXPIRED", "Agent session expired")
         self._bind_scope(session, scope)
         return session
 
@@ -363,7 +364,7 @@ class AgentRuntime:
             session.data['scope'] = list(scope)
             return
         if _scope_conflict(recorded, scope):
-            raise PermissionError("Agent session belongs to another project scope")
+            raise coded_error(PermissionError, "AGENT_SESSION_SCOPE_MISMATCH", "Agent session belongs to another project scope")
 
     def snapshot(self, owner: str, session_id: str) -> dict:
         data = self._session(owner, session_id).data
@@ -386,7 +387,7 @@ class AgentRuntime:
         content = str(text or '')
         session = self._session(owner, session_id)
         if session.lock.locked():
-            raise ValueError('Wait for the current operation before uploading attachments')
+            raise coded_error(ValueError, "AGENT_SESSION_BUSY", 'Wait for the current operation before uploading attachments')
         result = attach_session_document(
             session.data, clean_name, content,
             max_files=self.ATTACHMENT_MAX_FILES,
@@ -407,9 +408,9 @@ class AgentRuntime:
             raise ValueError('Content management capability unavailable')
         args = validate_arguments(arguments, tool.schema)
         session = self._session(owner, session_id)
-        if session.lock.locked(): raise ValueError('Agent session is busy')
+        if session.lock.locked(): raise coded_error(ValueError, "AGENT_SESSION_BUSY", 'Agent session is busy')
         async with session.lock:
-            if session.data.get('pending'): raise ValueError('Review or cancel the pending plan first')
+            if session.data.get('pending'): raise coded_error(ValueError, "AGENT_PENDING_APPROVAL", 'Review or cancel the pending plan first')
             approval = self._proposal(session, tool, args, owner)
             return {'ok': True, 'session_id': session.data['session_id'], 'approval': approval}
 
@@ -446,7 +447,7 @@ class AgentRuntime:
         self.registry.refresh_sources()
         session = self._session(owner, session_id, scope=_session_scope(context))
         if session.lock.locked():
-            raise ValueError("Agent is already working in this session")
+            raise coded_error(ValueError, "AGENT_SESSION_BUSY", "Agent is already working in this session")
         async with session.lock:
             # 服务端会话记忆：先并入本轮用户消息，再由记忆构建模型上下文；
             # 全部 delta 汇入 transcript，结束时把本轮问答落进会话文件。
@@ -454,7 +455,7 @@ class AgentRuntime:
             context = dict(context)
             continuing = context.pop("task_action", None) == "continue"
             if continuing and (session.data.get("task") or {}).get("status") != "budget_reached":
-                raise ValueError("No budget-paused task in this session")
+                raise coded_error(ValueError, "AGENT_NO_PAUSED_TASK", "No budget-paused task in this session")
             goal = next((m["content"] for m in reversed(memory if continuing else messages)
                          if m.get("role") == "user"), "")
             _merge_memory(memory, messages)
@@ -728,7 +729,7 @@ class AgentRuntime:
                 result = deepcopy(raw) if tool.creates_draft and isinstance(raw, dict) and "draft" in raw else safe_data(raw)
                 if tool.creates_draft and result.get("ok") and "draft" in result:
                     if len(session.data["drafts"]) >= 16:
-                        raise ValueError("Draft limit reached; start a new conversation")
+                        raise coded_error(ValueError, "AGENT_DRAFT_LIMIT_REACHED", "Draft limit reached; start a new conversation")
                     draft_id = uuid.uuid4().hex
                     session.data["drafts"][draft_id] = result
                     self._write(session)
@@ -980,12 +981,12 @@ class AgentRuntime:
 
         if isinstance(output, DeferredToolRequests):
             if not output.approvals or len(output.approvals) > 8 or output.calls:
-                raise ValueError("Agent must propose one application mutation or a valid batch")
+                raise coded_error(ValueError, "MODEL_RESPONSE_INVALID", "Agent must propose one application mutation or a valid batch")
             validated_items: list[tuple[AgentTool, dict]] = []
             for deferred in output.approvals:
                 tool = self.tools.get(deferred.tool_name)
                 if tool is None or not tool.mutation:
-                    raise ValueError("Unknown approval tool")
+                    raise coded_error(ValueError, "MODEL_RESPONSE_INVALID", "Unknown approval tool")
                 args = validate_arguments(deferred.args_as_dict(), tool.schema)
                 enforce_creator_project_scope(
                     tool.name, tool.domain, args, bound_project_id=bound_project_id,
@@ -1059,7 +1060,7 @@ class AgentRuntime:
     async def review(self, owner: str, session_id: str, draft_id: str, draft: dict) -> dict:
         session = self._session(owner, session_id)
         if session.lock.locked():
-            raise ValueError("Agent is working; wait before editing")
+            raise coded_error(ValueError, "AGENT_SESSION_BUSY", "Agent is working; wait before editing")
         async with session.lock:
             previous = session.data["drafts"].get(draft_id)
             if not previous or not self.deps.review_content:
@@ -1278,7 +1279,7 @@ class AgentRuntime:
                 plan = session.data.get('pending') or {}
                 if (not plan.get('resumable') or plan.get('approval_id') != approval_id
                         or not isinstance(plan.get('execution_state'), dict)):
-                    raise ValueError('No paused execution matches this plan')
+                    raise coded_error(ValueError, "AGENT_NO_PAUSED_TASK", 'No paused execution matches this plan')
                 session.stop.clear()
                 response = await self._execute_plan(session, owner, approval_id, plan_digest, True, resume=True)
                 if emit and response.get('ok') and self.deps.llm_client() is not None:
@@ -1300,17 +1301,17 @@ class AgentRuntime:
         for receipt in session.data["receipts"] if not resume and not discard_paused else ():
             if receipt["approval_id"] == approval_id:
                 if receipt["plan_digest"] != plan_digest:
-                    raise ValueError("Approval digest changed")
+                    raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Approval digest changed")
                 return deepcopy(receipt["response"])
         if session.data['status'] == 'executing':
-            raise ValueError('Execution is still in progress; inspect its receipt before retrying')
+            raise coded_error(ValueError, "AGENT_SESSION_BUSY", 'Execution is still in progress; inspect its receipt before retrying')
         if not plan or plan.get("approval_id") != approval_id or plan.get("plan_digest") != plan_digest:
-            raise ValueError("Approval plan is stale")
+            raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Approval plan is stale")
         signed = signed_plan(plan)
         if _digest({**signed, "session_id": session.data["session_id"], "owner": session.data["owner"]}) != plan_digest:
-            raise ValueError("Approval integrity check failed")
+            raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Approval integrity check failed")
         if approved and plan.get("recovery_required"):
-            raise ValueError("Execution outcome uncertain; inspect the library/game before retrying")
+            raise coded_error(ValueError, "AGENT_RECOVERY_REQUIRED", "Execution outcome uncertain; inspect the library/game before retrying")
         if not approved:
             response = {"ok": True, "cancelled": True}
             if discard_paused:
@@ -1322,16 +1323,16 @@ class AgentRuntime:
             # of an already dispatched command. Resume is fresh owner consent
             # to the same sealed remaining targets, never a renewed Task grant.
             if not resume and plan["expires_at"] <= self.deps.clock():
-                raise ValueError("Approval expired; cancel it and create a new plan")
+                raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Approval expired; cancel it and create a new plan")
             if plan.get("tool") == "__batch__" and isinstance(plan.get("batch_items"), list):
                 return await self._execute_batch_plan(session, owner, approval_id, plan_digest, plan)
             tool = self.tools.get(plan["tool"])
             if tool is None or not tool.mutation:
-                raise ValueError("Approval tool unavailable")
+                raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Approval tool unavailable")
             if resume and not tool.resumable:
-                raise ValueError('Action does not support receipt-based resume')
+                raise coded_error(ValueError, "AGENT_NO_PAUSED_TASK", 'Action does not support receipt-based resume')
             if plan.get('contract_digest') != tool.contract_digest:
-                raise ValueError('Action contract changed; cancel and plan again')
+                raise coded_error(ValueError, "AGENT_APPROVAL_STALE", 'Action contract changed; cancel and plan again')
             args = validate_arguments(plan["arguments"], tool.schema)
             enforce_creator_project_scope(
                 tool.name, tool.domain, args,
@@ -1343,13 +1344,13 @@ class AgentRuntime:
             prepared = prepare_action(tool, args, owner) if not resume else None
             if prepared is not None and (prepared.guard != plan['guard']
                     or prepared.assessment.to_dict() != plan.get('assessment')):
-                raise ValueError('Game/content state changed; cancel and plan again')
+                raise coded_error(ValueError, "AGENT_APPROVAL_STALE", 'Game/content state changed; cancel and plan again')
             if tool.prepare is None and tool.guard and tool.guard(args, owner) != plan["guard"]:
-                raise ValueError("Game/content state changed; cancel and plan again")
+                raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Game/content state changed; cancel and plan again")
             if tool.uses_draft:
                 checked = session.data["drafts"].get(args["draft_id"])
                 if not checked or checked.get("plan_digest") != plan["guard"]:
-                    raise ValueError("Draft changed; review it again")
+                    raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Draft changed; review it again")
                 args = deepcopy(checked)
             # Authorization callbacks may yield. Cancellation can discard a
             # still-undispatched plan during that wait; only crossing this
@@ -1357,7 +1358,7 @@ class AgentRuntime:
             if (check_cancelled and session.stop.is_set()) or session.data.get('pending') is not plan:
                 if session.stop.is_set():
                     raise asyncio.CancelledError()
-                raise ValueError('Approval plan is stale')
+                raise coded_error(ValueError, "AGENT_APPROVAL_STALE", 'Approval plan is stale')
             if check_cancelled and has_queued_steering(session.data, (session.data.get("task") or {}).get("task_id")):
                 self._discard_unstarted_plan(session)
                 session.data["status"] = "running"
@@ -1368,7 +1369,7 @@ class AgentRuntime:
                 grant = session.data.get('authorization')
                 if (not grant or grant.get("remaining_steps", 0) <= 0 or grant.get('expires_at', 0) <= self.deps.clock()
                         or not permits(grant, tool, args, stored_assessment(plan))):
-                    raise PermissionError('Task authorization no longer covers this prepared command')
+                    raise coded_error(PermissionError, "AGENT_AUTHORIZATION_EXPIRED", 'Task authorization no longer covers this prepared command')
                 grant["remaining_steps"] -= 1
             execution_deadline = self.deps.clock() + self.EXECUTION_TTL
             session.data["status"] = "executing"

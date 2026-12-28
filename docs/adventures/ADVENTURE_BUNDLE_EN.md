@@ -33,3 +33,54 @@ Narration receives both the current adventure step and the actually selected Wor
 The runtime catalogue is `data/templates/adventures/`. Bundled packages are synchronized from installation templates at startup and remain read-only; editing starts by copying one to a new canonical identity in the `user:` namespace. Custom packages support advanced JSON editing, ZIP import/export, and deletion, with every write fully revalidated in a staging directory.
 
 As soon as any save references an `adventure_id`, that package becomes read-only. Further authoring should create a copy with a new identity or a new version package rather than mutating bound content in place. This preserves deterministic restart against the save's pinned digest.
+
+## Optional investigation materials and puzzles
+
+Add investigation to the root object in a v2 adventure.json. In this example, the person opening the cabinet receives the arrival stamp. Give players a way to infer the date from another clue or the scene.
+
+```json
+{
+  "investigation": {
+    "catalog": {
+      "manifest": {
+        "title": "Manifest",
+        "visibility": "recipient_only",
+        "facets": {
+          "stamp": {
+            "label": "Arrival stamp",
+            "text": "Received one day before shipment."
+          }
+        }
+      }
+    },
+    "puzzles": [
+      {
+        "puzzle_id": "archive",
+        "kind": "code_lock",
+        "title": "Records cabinet",
+        "prompt": "Enter the arrival month and day.",
+        "solution": "0816",
+        "reward": {
+          "grant_item_id": "manifest",
+          "grant_facet_id": "stamp"
+        }
+      }
+    ],
+    "agendas": [
+      {
+        "npc_id": "clerk",
+        "location": "Harbor",
+        "start_minute": 480,
+        "end_minute": 720,
+        "action_label": "Check the manifest"
+      }
+    ]
+  }
+}
+```
+
+New runs and restarts load the bound package’s catalogue, public puzzles and NPC agendas. Existing saves keep their state. The puzzle prompt and options are visible from the start. Keep secrets out of both. Puzzle rewards cannot be claimed through a narrator reveal. A granted recipient_only item is visible to its recipient. A public item becomes visible to everyone after discovery. The package source itself contains the answers.
+
+Use stable IDs for items and facets. The prerequisite_facets array contains "item_id:facet_id" references. For checked discoveries set requires_check to true and provide the stable required_skill ID. The optional required_difficulty can be regular, hard or extreme. The server requires a uniquely matching finalized check from the acting character this turn. When requires_action and required_action_tag are set, the action target_text must match the tag. Deadlines and agenda times count minutes from midnight on day one.
+
+During play the narrator may use a DISCOVERY tag to propose an exact public excerpt, a catalogue reveal or a public code lock without rewards. Proposals cannot supply check outcomes or overwrite existing puzzles. Newly received key items also create records. Prose alone does not guarantee a card. Private notes stay out of companion prompts.

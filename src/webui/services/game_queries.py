@@ -11,6 +11,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from src.commands import gm_review_flow
 from src.engine.game_instance import GameState
 from src.engine.health import health_payload
 from src.engine.language import DEFAULT_LANGUAGE, normalize_language
@@ -434,6 +435,7 @@ def game_detail(
         "rest_activity": rest_activity(instance),
         "run_lifecycle": module_hooks.read_value(instance, module_hooks.RUN_LIFECYCLE_VIEW) or {'status': 'playing'},
         "gm_workspace_revision": module_hooks.gm_workspace_revision(instance) if viewer_is_gm else None,
+        "gm_review": gm_review_flow.project_for_gm(instance) if effective_gm else None,
         "plot_tracker": (
             instance.plot_tracker.to_dict() if instance.plot_tracker else None
         ),

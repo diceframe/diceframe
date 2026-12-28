@@ -16,7 +16,7 @@ from typing import Any, Callable
 from src.localization.messages import t
 from src.tool_arguments import validate_arguments
 from src.webui.services.assistant_action_plans import prepare_action, signed_plan
-from src.webui.services.assistant_agent_contracts import AgentTool, _digest, safe_data
+from src.webui.services.assistant_agent_contracts import AgentTool, _digest, coded_error, safe_data
 from src.webui.services.assistant_creator_reads import creator_write_observation
 from src.webui.services.assistant_task_checkpoint import (
     enforce_creator_project_scope,
@@ -109,7 +109,28 @@ async def execute_batch_plan(
     """Execute a signed batch of owner-approved mutations sequentially with per-item receipts."""
     items = plan.get("batch_items") or []
     if not items:
-        raise ValueError("Batch approval plan has no items")
+        raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Batch approval plan has no items")
+    bound_pid = scoped_creator_project_id(session_data=session.data)
+    # Pre-validate every batch item BEFORE transitioning status to "executing"
+    # so a stale contract/draft/permission error never leaves the session stuck.
+    validated_steps: list[tuple[dict[str, Any], Any, dict[str, Any]]] = []
+    for entry in items:
+        tool = runtime.tools.get(entry.get("tool", ""))
+        if tool is None or not tool.mutation:
+            raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Approval tool unavailable")
+        if entry.get("contract_digest") != tool.contract_digest:
+            raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Action contract changed; cancel and plan again")
+        args = validate_arguments(entry.get("arguments", {}), tool.schema)
+        enforce_creator_project_scope(tool.name, tool.domain, args, bound_project_id=bound_pid)
+        if tool.authorize and await _invoke(tool.authorize, args, owner) is False:
+            raise PermissionError("Action is not authorized")
+        if tool.uses_draft:
+            checked = session.data["drafts"].get(args["draft_id"])
+            if not checked or checked.get("plan_digest") != entry.get("guard"):
+                raise coded_error(ValueError, "AGENT_APPROVAL_STALE", "Draft changed; review it again")
+            args = deepcopy(checked)
+        validated_steps.append((entry, tool, args))
+
     session.data["status"] = "executing"
     runtime._write(session)
     targets: list[dict[str, Any]] = []
@@ -117,23 +138,8 @@ async def execute_batch_plan(
     succeeded = 0
     failed = 0
     last_navigation = None
-    bound_pid = scoped_creator_project_id(session_data=session.data)
-    for entry in items:
-        tool = runtime.tools.get(entry.get("tool", ""))
-        if tool is None or not tool.mutation:
-            raise ValueError("Approval tool unavailable")
-        if entry.get("contract_digest") != tool.contract_digest:
-            raise ValueError("Action contract changed; cancel and plan again")
-        args = validate_arguments(entry.get("arguments", {}), tool.schema)
-        enforce_creator_project_scope(tool.name, tool.domain, args, bound_project_id=bound_pid)
-        if tool.authorize and await _invoke(tool.authorize, args, owner) is False:
-            raise PermissionError("Action is not authorized")
+    for entry, tool, args in validated_steps:
         try:
-            if tool.uses_draft:
-                checked = session.data["drafts"].get(args["draft_id"])
-                if not checked or checked.get("plan_digest") != entry.get("guard"):
-                    raise ValueError("Draft changed; review it again")
-                args = deepcopy(checked)
             res = safe_data(await _invoke(tool.handler, args, owner))
             ok = res.get("ok", True) is not False
             if ok:

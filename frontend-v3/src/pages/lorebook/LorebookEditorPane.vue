@@ -117,7 +117,7 @@ function setDraftNumber(key: string, value: unknown) {
           </DfField>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <DfField for-id="lore-entry-trigger" :label="t('loreFieldTrigger')" class="space-y-1">
             <template #default="{ id }">
               <DfSelect
@@ -203,7 +203,7 @@ function setDraftNumber(key: string, value: unknown) {
             <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="showAdvanced ? 'rotate-180' : ''" />
           </button>
           <div v-if="showAdvanced" class="p-3 border-t border-[var(--border-subtle)] space-y-2.5">
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <DfField for-id="lore-entry-order" class="space-y-1">
                 <template #default="{ id }">
                   <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldOrder') }}</label>
@@ -277,7 +277,7 @@ function setDraftNumber(key: string, value: unknown) {
                 </template>
               </DfField>
             </div>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <DfField for-id="lore-entry-secondary-keys" class="space-y-1">
                 <template #default="{ id }">
                   <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldSecondaryKeys') }}</label>
@@ -357,7 +357,7 @@ function setDraftNumber(key: string, value: unknown) {
         </DfButton>
       </div>
 
-      <p class="text-[13px] text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap max-h-[48vh] overflow-y-auto">
+      <p class="text-[13px] text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap lg:max-h-[48vh] lg:overflow-y-auto">
         {{ selectedEntry.content || t('noContent') }}
       </p>
 

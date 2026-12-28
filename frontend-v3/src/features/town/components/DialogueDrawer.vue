@@ -253,4 +253,57 @@ function onSend() {
   display: flex;
   gap: 8px;
 }
+
+@media (max-width: 640px) {
+  .dialogue-stage {
+    inset: auto 0 max(8px, env(safe-area-inset-bottom)) 0;
+    padding: 0 8px;
+  }
+
+  .dialogue-box {
+    flex-direction: column;
+    max-height: 84dvh;
+    width: 100%;
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .dialogue-left {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dialogue-left :deep(.town-portrait-frame) {
+    width: 48px !important;
+    height: 48px !important;
+    border-width: 2px;
+    border-radius: 10px;
+  }
+
+  .npc-plate {
+    text-align: left;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .npc-plate strong {
+    font-size: 14px;
+  }
+
+  .dialogue-right {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .dialogue-messages {
+    max-height: none;
+    min-height: 110px;
+  }
+
+  .dialogue-input-row .town-input {
+    font-size: 16px;
+  }
+}
 </style>

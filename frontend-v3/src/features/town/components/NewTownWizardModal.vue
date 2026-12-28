@@ -141,5 +141,19 @@ const { store, activeTab, castList } = wizard
     height: 92vh;
     overflow-y: auto;
   }
+  .folio-scroll {
+    flex: none;
+    overflow-y: visible;
+    padding-right: 0;
+  }
+}
+@media (max-width: 640px) {
+  .folio-bookmarks {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .folio-pages {
+    padding: 12px 14px;
+  }
 }
 </style>
