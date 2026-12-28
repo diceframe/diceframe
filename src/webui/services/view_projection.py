@@ -9,15 +9,20 @@ path, no browser code, no ruleset import.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
+from src.engine.modules import ruleset_runtime
 from src.knowledge.visibility import entry_visible_to_viewer
 from src.plugin_host.views import (
+    VIEW_ACTION_RE,
+    VIEW_SURFACES,
     VIEW_VISIBILITIES,
     VIEW_VISIBILITY_RANK,
     ViewRenderContext,
+    load_view_locales,
     manifest_declared_mechanics_ids,
     parse_views_contributions,
     render_view_root,
@@ -28,6 +33,13 @@ from src.plugin_host.views import (
 logger = logging.getLogger("trpg")
 
 MODULE_NOT_FOUND_ERROR = "installed content module not found"
+MECHANICS_DEFAULT_SURFACES: dict[str, str] = {
+    "derive": "character_sheet_block",
+    "available_actions": "action_bar",
+    "action": "action_bar",
+    "resolve": "ledger_card",
+    "on_event": "ledger_card",
+}
 
 
 def _role_rank(role: str) -> int:
@@ -125,6 +137,7 @@ def project_module_views(
     target_id: str = "",
     language: str = "",
     viewer_role: str = "player",
+    authorize_action: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
     """Project one module's declared views for a viewer role (read-only)."""
 
@@ -177,6 +190,22 @@ def project_module_views(
             }
     mechanics_ids = manifest_declared_mechanics_ids(manifest)
     default_locale = str(manifest.get("default_locale") or "zh-CN")
+    record_cache: dict[str, dict[str, Any] | None] = {}
+
+    def record_for(kind: str) -> dict[str, Any] | None:
+        if target_kind:
+            return record
+        if kind not in record_cache:
+            record_cache[kind] = _load_record(
+                resources,
+                module_id,
+                target_kind=kind,
+                target_id="",
+                language=language,
+                viewer_role=role,
+            )
+        return record_cache[kind]
+
     surfaces: list[dict[str, Any]] = []
     for contribution in validation.contributions:
         for binding in sorted(contribution.bindings, key=lambda item: (item.order, item.view_id)):
@@ -211,7 +240,8 @@ def project_module_views(
                 locales=contribution.locales,
                 language=language,
                 default_locale=default_locale,
-                record=record,
+                record=record_for(binding.target_kind),
+                authorize_action=authorize_action,
             )
             root = render_view_root(template, context)
             if root is None:
@@ -233,4 +263,359 @@ def project_module_views(
     }
 
 
-__all__ = ["MODULE_NOT_FOUND_ERROR", "project_module_views"]
+def _installed_views_modules(resources: Any) -> tuple[str, ...]:
+    deps = getattr(resources, "deps", None)
+    modules = getattr(deps, "modules", None)
+    host = getattr(modules, "plugin_host", None)
+    plugins = getattr(host, "plugins", None)
+    if not isinstance(plugins, Mapping):
+        return ()
+    ids: list[str] = []
+    for module_id, runtime in sorted(plugins.items(), key=lambda pair: str(pair[0])):
+        manifest = getattr(runtime, "manifest", None)
+        if not isinstance(manifest, Mapping) or manifest.get("plugin_type") != "content-pack":
+            continue
+        if getattr(runtime, "enabled", True) is False:
+            continue
+        entries = manifest.get("declared_contributions")
+        if isinstance(entries, list) and any(
+            isinstance(entry, Mapping) and entry.get("kind") == "views" for entry in entries
+        ):
+            ids.append(str(module_id))
+    return tuple(ids)
+
+
+def _split_pack_namespace(pack_ns: str) -> tuple[str, str] | None:
+    parts = str(pack_ns or "").split(":")
+    if len(parts) != 3 or parts[0] != "module" or not parts[1] or not parts[2]:
+        return None
+    return parts[1], parts[2]
+
+
+def _local_derived(derived: Mapping[str, Any], pack_ns: str) -> dict[str, Any]:
+    prefix = f"{pack_ns}."
+    return {
+        str(key)[len(prefix):]: value
+        for key, value in derived.items()
+        if isinstance(key, str) and key.startswith(prefix)
+    }
+
+
+def _render_mechanics_view(
+    raw_view: Any,
+    *,
+    hook: str,
+    plugin_id: str,
+    contribution_id: str,
+    view_id: str,
+    viewer_role: str,
+    locales: Mapping[str, Mapping[str, str]],
+    language: str,
+    default_locale: str,
+    derived_local: Mapping[str, Any],
+    authorize_action: Callable[[Mapping[str, Any]], bool] | None,
+    diagnostics: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    if not isinstance(raw_view, Mapping):
+        return None
+    if "surface" in raw_view:
+        raw_surface = raw_view.get("surface")
+        if not isinstance(raw_surface, str) or raw_surface not in VIEW_SURFACES:
+            diagnostics.append(view_diagnostic(
+                "view_template_invalid", "surface", view_id=view_id, plugin_id=plugin_id,
+            ))
+            return None
+        surface = raw_surface
+    else:
+        surface = MECHANICS_DEFAULT_SURFACES.get(hook, "ledger_card")
+    root_template = {str(key): value for key, value in raw_view.items() if key != "surface"}
+    blockers = validate_view_template(
+        root_template,
+        plugin_id=plugin_id,
+        mechanics_contribution_ids=(contribution_id,),
+    )
+    if blockers:
+        diagnostics.append(view_diagnostic(
+            "view_template_invalid", blockers[0], view_id=view_id, plugin_id=plugin_id,
+        ))
+        return None
+    context = ViewRenderContext(
+        plugin_id=plugin_id,
+        viewer_role=viewer_role,
+        locales=locales,
+        language=language,
+        default_locale=default_locale,
+        derived=derived_local,
+        authorize_action=authorize_action,
+    )
+    root = render_view_root(root_template, context)
+    if root is None:
+        return None
+    return {
+        "surface": surface,
+        "view_id": view_id,
+        "target": {"kind": "mechanics", "contribution_id": contribution_id},
+        "root": root,
+        "diagnostics": list(context.diagnostics),
+    }
+
+
+async def project_game_views(
+    dependencies: Any,
+    resources: Any,
+    game_key: str,
+    *,
+    requester_id: str,
+    requester_is_gm: bool = False,
+    surface: str = "",
+    language: str = "",
+) -> dict[str, Any]:
+    """Project static module views plus mechanics hook views for one game viewer."""
+
+    from src.rulesets.remote_adapter import RemoteRulesetRuntimeAdapter
+
+    try:
+        parsed_key = dependencies.parse_game_key(game_key)
+        instance = dependencies.get_instance(parsed_key)
+    except Exception:
+        instance = None
+    if instance is None:
+        return {"ok": False, "error_code": "GAME_NOT_FOUND", "error": "game not found"}
+    requester_id = str(requester_id or "")
+    if not requester_id:
+        return {"ok": False, "error_code": "AUTH_REQUIRED", "error": "requester is required"}
+    viewer_role = "gm" if requester_is_gm else "player"
+    effective_requester = str(getattr(instance, "gm_uid", "") or "") if requester_is_gm else requester_id
+    locale = str(language or getattr(instance, "language", "") or "en")
+    diagnostics: list[dict[str, Any]] = []
+
+    runtime = None
+    try:
+        rule = dependencies.load_rule_for_game(instance)
+        if rule is not None:
+            runtime = dependencies.ruleset_registry.resolve(rule.template)
+    except Exception:
+        runtime = None
+
+    allowed_intents: set[str] = set()
+    if runtime is not None:
+        call = getattr(runtime, "available_intents", None)
+        if callable(call):
+            try:
+                if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+                    available = await asyncio.to_thread(call, instance, effective_requester)
+                else:
+                    available = call(instance, effective_requester)
+            except Exception:
+                available = []
+            if isinstance(available, list):
+                allowed_intents = {
+                    str(item.get("type") or "")
+                    for item in available
+                    if isinstance(item, Mapping) and item.get("type")
+                }
+
+    service = getattr(dependencies, "mechanics", None)
+    binding_factory = getattr(dependencies, "mechanics_binding", None)
+    runtime_id = ruleset_runtime.bound_runtime_id(instance)
+    binding = binding_factory(runtime_id) if callable(binding_factory) and runtime_id else None
+    players = getattr(instance, "players", None)
+    subject_uid = ""
+    if isinstance(players, Mapping):
+        if effective_requester in players:
+            subject_uid = effective_requester
+        elif requester_id in players:
+            subject_uid = requester_id
+
+    derived_local_by_pack: dict[str, dict[str, Any]] = {}
+    derive_views: Mapping[str, Any] = {}
+    actions_views: Mapping[str, Any] = {}
+    offered: list[Mapping[str, Any]] = []
+    offered_ids: set[str] = set()
+    admit_ok = False
+    if service is not None and binding is not None and subject_uid:
+        subject_ref = f"player:{subject_uid}"
+        round_index, turn_index = binding.combat_indices(instance)
+        derived_overlay = None
+        actions_overlay = None
+        try:
+            derived_overlay = service.derive_overlay(
+                instance,
+                subject_ref=subject_ref,
+                viewer_is_gm=requester_is_gm,
+                locale=locale,
+                round_index=round_index,
+                turn_index=turn_index,
+            )
+        except Exception:
+            logger.debug("mechanics derive overlay skipped for views", exc_info=True)
+        try:
+            actions_overlay = service.available_actions(
+                instance,
+                subject_ref=subject_ref,
+                viewer_is_gm=requester_is_gm,
+                locale=locale,
+                scope="actor",
+                round_index=round_index,
+                turn_index=turn_index,
+            )
+        except Exception:
+            logger.debug("mechanics actions overlay skipped for views", exc_info=True)
+        derived_map = getattr(derived_overlay, "derived", {}) if derived_overlay is not None else {}
+        if derived_overlay is not None:
+            derive_views = getattr(derived_overlay, "views", {}) or {}
+            for pack_ns in derive_views:
+                derived_local_by_pack[pack_ns] = _local_derived(derived_map or {}, pack_ns)
+        if actions_overlay is not None:
+            actions_views = getattr(actions_overlay, "views", {}) or {}
+            offered = [
+                item for item in (getattr(actions_overlay, "actions", ()) or ())
+                if isinstance(item, Mapping)
+            ]
+            offered_ids = {str(item.get("id") or "") for item in offered if item.get("id")}
+            for pack_ns in actions_views:
+                derived_local_by_pack.setdefault(
+                    pack_ns, _local_derived(derived_map or {}, pack_ns),
+                )
+        try:
+            admission = binding.admit_action(
+                instance, requester_id=effective_requester, requester_is_gm=requester_is_gm,
+            )
+            admit_ok = not str(getattr(admission, "error_code", "") or "")
+        except Exception:
+            admit_ok = False
+
+    def authorize_action(action: Mapping[str, Any]) -> bool:
+        kind = action.get("type")
+        if kind == "mechanics.action":
+            raw = str(action.get("action") or "")
+            match = VIEW_ACTION_RE.fullmatch(raw)
+            return bool(admit_ok and match is not None and raw in offered_ids)
+        if kind == "intent":
+            return str(action.get("name") or "") in allowed_intents
+        return False
+
+    def pack_locales(plugin_id: str) -> tuple[Mapping[str, Mapping[str, str]], str]:
+        default_locale = "zh-CN"
+        locales: Mapping[str, Mapping[str, str]] = {}
+        if resources is None:
+            return locales, default_locale
+        try:
+            runtime_obj = resources.runtime(plugin_id)
+            manifest = dict(getattr(runtime_obj, "manifest", {}) or {})
+            default_locale = str(manifest.get("default_locale") or "zh-CN")
+            directory = getattr(runtime_obj, "directory", None)
+            if directory is not None:
+                loaded, _blockers = load_view_locales(directory)
+                locales = loaded
+        except Exception:
+            pass
+        return locales, default_locale
+
+    rendered_mechanics: list[dict[str, Any]] = []
+    for pack_ns, raw_view in derive_views.items():
+        split = _split_pack_namespace(str(pack_ns))
+        if split is None:
+            continue
+        plugin_id, contribution_id = split
+        locales, default_locale = pack_locales(plugin_id)
+        entry = _render_mechanics_view(
+            raw_view,
+            hook="derive",
+            plugin_id=plugin_id,
+            contribution_id=contribution_id,
+            view_id=f"{pack_ns}.derive",
+            viewer_role=viewer_role,
+            locales=locales,
+            language=locale,
+            default_locale=default_locale,
+            derived_local=derived_local_by_pack.get(str(pack_ns), {}),
+            authorize_action=authorize_action,
+            diagnostics=diagnostics,
+        )
+        if entry is not None:
+            rendered_mechanics.append(entry)
+    for pack_ns, raw_view in actions_views.items():
+        split = _split_pack_namespace(str(pack_ns))
+        if split is None:
+            continue
+        plugin_id, contribution_id = split
+        locales, default_locale = pack_locales(plugin_id)
+        entry = _render_mechanics_view(
+            raw_view,
+            hook="available_actions",
+            plugin_id=plugin_id,
+            contribution_id=contribution_id,
+            view_id=f"{pack_ns}.available_actions",
+            viewer_role=viewer_role,
+            locales=locales,
+            language=locale,
+            default_locale=default_locale,
+            derived_local=derived_local_by_pack.get(str(pack_ns), {}),
+            authorize_action=authorize_action,
+            diagnostics=diagnostics,
+        )
+        if entry is not None:
+            rendered_mechanics.append(entry)
+    for action in offered:
+        raw_view = action.get("view")
+        if not isinstance(raw_view, Mapping):
+            continue
+        action_id = str(action.get("id") or "")
+        source = str(action.get("source") or "")
+        split = _split_pack_namespace(source)
+        if split is None or not action_id:
+            continue
+        plugin_id, contribution_id = split
+        locales, default_locale = pack_locales(plugin_id)
+        entry = _render_mechanics_view(
+            raw_view,
+            hook="action",
+            plugin_id=plugin_id,
+            contribution_id=contribution_id,
+            view_id=action_id,
+            viewer_role=viewer_role,
+            locales=locales,
+            language=locale,
+            default_locale=default_locale,
+            derived_local=derived_local_by_pack.get(source, {}),
+            authorize_action=authorize_action,
+            diagnostics=diagnostics,
+        )
+        if entry is not None:
+            rendered_mechanics.append(entry)
+
+    if surface:
+        rendered_mechanics = [item for item in rendered_mechanics if item["surface"] == surface]
+    rendered_mechanics.sort(key=lambda item: (item["surface"], item["view_id"]))
+
+    static_surfaces: list[dict[str, Any]] = []
+    if resources is not None:
+        for module_id in _installed_views_modules(resources):
+            projected = project_module_views(
+                resources,
+                module_id,
+                surface=surface,
+                language=locale,
+                viewer_role=viewer_role,
+                authorize_action=authorize_action,
+            )
+            if projected.get("ok"):
+                static_surfaces.extend(projected.get("surfaces") or [])
+                diagnostics.extend(projected.get("diagnostics") or [])
+
+    return {
+        "ok": True,
+        "game_key": str(game_key),
+        "viewer_role": viewer_role,
+        "language": locale,
+        "surfaces": [*static_surfaces, *rendered_mechanics],
+        "diagnostics": diagnostics,
+    }
+
+
+__all__ = [
+    "MODULE_NOT_FOUND_ERROR",
+    "project_game_views",
+    "project_module_views",
+]

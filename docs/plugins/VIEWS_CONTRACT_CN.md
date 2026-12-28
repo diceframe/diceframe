@@ -131,7 +131,8 @@
 ## 7. 投影 API 与作者工具
 
 - `GET /api/modules/{module_id}/views?surface=&target_kind=&target_id=&language=`：只读投影已安装模组的视图。查看者角色由服务端判定（`owner` 预览 / `gm` / `player`）；`target_id` 缺省时取该 kind 的第一条记录作为预览。
-- 响应：`{"ok": true, "module_id", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}`；未知模组 `404`（`ok: false`, `error_code: "MODULE_NOT_FOUND"`）。
+- `GET /api/games/{game_key}/views?surface=&language=`：游戏内只读投影。合并已安装模组的静态 `views` 与 `mechanics` 贡献各 hook 返回的 `view`（默认表面见 `MECHANICS_ABI_CN.md` §6.5）；查看者角色为 `gm` 或 `player`；动作按当前查看者的 `admit_action`、`available_actions` 与 `available_intents` 再鉴权。该接口只读，按钮提交仍走正式 intent 路由。
+- 响应：`{"ok": true, "module_id" | "game_key", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}`；未知模组/游戏 `404`（`ok: false`）。
 - 作者工具：`python scripts/content_contract.py describe-views` 输出词表/表面/上限/诊断码；`describe-views --module <dir>` 输出该包声明的视图摘要；`views-conformance [--json]` 运行一致性夹具。
 
 ## 8. 诊断码

@@ -131,7 +131,8 @@ View text lives in the pack's `locales/views/<lang>.json` (for example `en`, `zh
 ## 7. Projection API and author tooling
 
 - `GET /api/modules/{module_id}/views?surface=&target_kind=&target_id=&language=`: read-only projection of an installed module's views. The viewer role is derived by the server (`owner` preview / `gm` / `player`); without `target_id` the first record of the kind is used as a preview.
-- Response: `{"ok": true, "module_id", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}`; unknown modules return `404` (`ok: false`, `error_code: "MODULE_NOT_FOUND"`).
+- `GET /api/games/{game_key}/views?surface=&language=`: read-only in-game projection. It merges static `views` of installed modules with the `view` output of each `mechanics` hook (default surfaces are listed in `MECHANICS_ABI_EN.md` §6.5); the viewer role is `gm` or `player`; actions are re-authorized for the current viewer via `admit_action`, `available_actions` and `available_intents`. The endpoint is read-only; button submissions still go through the regular intent route.
+- Response: `{"ok": true, "module_id" | "game_key", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}`; an unknown module/game returns `404` (`ok: false`).
 - Author tooling: `python scripts/content_contract.py describe-views` prints the vocabulary/surfaces/limits/diagnostic codes; `describe-views --module <dir>` prints the pack's declared view summary; `views-conformance [--json]` runs the conformance fixtures.
 
 ## 8. Diagnostic codes

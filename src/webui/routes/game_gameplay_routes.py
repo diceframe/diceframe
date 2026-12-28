@@ -337,6 +337,25 @@ async def api_ruleset_available_actions(request: web.Request) -> web.Response:
     return web.json_response(result, status=_ruleset_gameplay_status(result))
 
 
+async def api_ruleset_views(request: web.Request) -> web.Response:
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    try:
+        inst = api.get_game_instance(game_key)
+    except Exception:
+        inst = None
+    requester_id = str(request.get("user_id", "") or "")
+    requester_is_gm = _ruleset_requester_is_gm(request, inst) if inst is not None else False
+    result = await api.game_views(
+        game_key,
+        requester_id,
+        requester_is_gm,
+        surface=request.query.get("surface", ""),
+        language=request.query.get("language", ""),
+    )
+    return web.json_response(result, status=_ruleset_gameplay_status(result))
+
+
 async def api_ruleset_temporary_encounter(request: web.Request) -> web.Response:
     """GM-only AI 临时遭遇提案：只读生成，不改任何游戏状态。"""
     api = _get_api(request)

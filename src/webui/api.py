@@ -705,24 +705,13 @@ class WebAPI(RestApiMixin):
             viewer_is_gm=viewer_is_gm,
         )
 
-    def module_views(
-        self,
-        module_id: str,
-        *,
-        surface: str = "",
-        target_kind: str = "",
-        target_id: str = "",
-        language: str = "",
-        viewer_role: str = "player",
-    ) -> dict[str, Any]:
-        return view_projection.project_module_views(
-            self.module_resources_service,
-            module_id,
-            surface=surface,
-            target_kind=target_kind,
-            target_id=target_id,
-            language=language,
-            viewer_role=viewer_role,
+    def module_views(self, module_id: str, **kwargs: Any) -> dict[str, Any]:
+        return view_projection.project_module_views(self.module_resources_service, module_id, **kwargs)
+
+    async def game_views(self, game_key: str, requester_id: str, requester_is_gm: bool = False, **kwargs: Any) -> dict[str, Any]:
+        return await view_projection.project_game_views(
+            self._ruleset_gameplay_dependencies, self.module_resources_service,
+            game_key, requester_id=requester_id, requester_is_gm=requester_is_gm, **kwargs,
         )
 
     def module_compatibility(self, module_id: str) -> dict[str, Any]:
