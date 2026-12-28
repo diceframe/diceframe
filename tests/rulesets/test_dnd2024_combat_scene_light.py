@@ -26,6 +26,7 @@ import test_dnd2024_field_actions as field
 import test_dnd2024_spellbook_items as spellbook
 from dnd2024_monk_common import SequenceRng
 from src.rulesets.dnd2024.combat import light, obscurement, spatial
+from src.rulesets.dnd2024.combat.visibility import public_combat_state
 from src.rulesets.dnd2024.field import facts as facts_mod
 from src.rulesets.dnd2024.field.engine import Dnd2024FieldEngine
 from src.rulesets.dnd2024.field.facts_schema import (
@@ -231,6 +232,28 @@ def test_sync_scene_light_only_runs_in_active_combat_and_drops_empty_key() -> No
 
 
 # ---- combat_ambient -------------------------------------------------------
+
+
+def test_combat_light_snapshot_filters_gm_facts_for_players() -> None:
+    scene = {
+        "active": True,
+        "facts": {
+            "ambient_light": {"level": "dark", "visibility": "gm"},
+            "light_sources": {
+                "torch": {"level": "bright", "visibility": "public"},
+                "unrevealed": {"level": "dim", "visibility": "gm"},
+            },
+        },
+    }
+    combat = {"scene_light": facts_mod.scene_light_projection({"scenes": {"current": scene}})}
+    player = public_combat_state(combat, viewer_id="player")
+    gm = public_combat_state(combat, viewer_is_gm=True)
+    assert player["scene_light"] == {
+        "ambient": None, "sources": {"torch": scene["facts"]["light_sources"]["torch"]},
+    }
+    assert gm["scene_light"]["ambient"] == "dark"
+    assert "unrevealed" in gm["scene_light"]["sources"]
+    assert gm["scene_light"] == combat["scene_light"]
 
 
 def test_scene_ambient_overrides_the_board_and_bad_tier_falls_back() -> None:

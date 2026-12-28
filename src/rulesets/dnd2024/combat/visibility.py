@@ -194,6 +194,15 @@ def public_combat_state(
     if not isinstance(combat, dict):
         return combat
     projected = deepcopy(combat)
+    scene_light = projected.get("scene_light")
+    if isinstance(scene_light, dict) and not viewer_is_gm:
+        if scene_light.pop("ambient_visibility", None) == "gm":
+            scene_light["ambient"] = None
+        for key, source in list((scene_light.get("sources") or {}).items()):
+            if isinstance(source, dict) and source.get("visibility") == "gm":
+                del scene_light["sources"][key]
+        if scene_light.get("ambient") is None and not scene_light.get("sources"):
+            projected.pop("scene_light", None)
     if "enemies" in projected:
         projected["enemies"] = _public_enemies(projected["enemies"])
     if "pending_decisions" in projected:

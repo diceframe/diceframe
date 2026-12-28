@@ -189,7 +189,10 @@ def scene_light_projection(state: Mapping[str, Any] | None) -> dict[str, Any]:
         for key, light in lights.items():
             if isinstance(light, Mapping):
                 sources[str(key)] = deepcopy(dict(light))
-    return {"ambient": ambient, "sources": sources}
+    return {
+        "ambient": ambient, "sources": sources,
+        **({"ambient_visibility": "gm"} if ambient and ambient_row.get("visibility") == "gm" else {}),
+    }
 
 
 def sync_scene_light(state: dict[str, Any]) -> None:

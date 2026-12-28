@@ -266,7 +266,7 @@ def _scene_lamps(combat: Mapping[str, Any]) -> list[dict[str, Any]]:
             dim = dim_extra if dim_extra is not None else bright
         elif level == "dim":
             bright = 0.0
-            dim = dim_extra if dim_extra is not None else float(radius)
+            dim = max(float(radius), dim_extra or 0.0)
         else:
             continue
         if bright <= 0.0 and dim <= 0.0:
