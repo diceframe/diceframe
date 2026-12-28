@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router'
+import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { CloudDownload, ExternalLink, Package, Palette, Play, Power, RefreshCw, Search, Settings2, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
@@ -20,6 +23,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { BUILTIN_SKINS } from '@/lib/theme'
 import { usePluginsPage } from './usePluginsPage'
 
+const router = useRouter()
 const { t } = useAppLocale()
 const {
   skin, setSkin, activeTab, installed, market, contentItems, lorebooks, targetBookId, pluginThemes,
@@ -33,31 +37,33 @@ const {
   importPluginContentItem, runPluginTool, refreshTunnelStatus, togglePlugin, installItem,
   enablePostInstallPlugin, configurePostInstallPlugin, openUninstallModal, confirmUninstallPlugin,
 } = usePluginsPage()
+
+const headerMoreItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'mirrors', label: t('pluginMirrorSettingsLink'), icon: ExternalLink, onSelect: () => { void router.push('/settings?section=network') } },
+  { id: 'rescan', label: t('rescanPlugins'), icon: Wrench, disabled: loading.value, onSelect: rescanAll },
+  { id: 'refresh', label: t('refresh'), icon: RefreshCw, disabled: loading.value, dividerBefore: true, onSelect: loadAll },
+])
 </script>
 
 <template>
   <DfPageShell eyebrow="EXTENSIONS & PLUGINS" :title="t('settingsSectionPlugins')" :subtitle="t('pluginsLead')">
     <template #actions>
       <DfButton size="sm" variant="outline" @click="localInstallOpen = true"><Upload class="h-4 w-4" /><span>{{ t('pluginInstallLocal') }}</span></DfButton>
-      <RouterLink to="/settings?section=network">
-        <DfButton size="sm" variant="outline"><span>{{ t('pluginMirrorSettingsLink') }}</span><ExternalLink class="h-3.5 w-3.5" /></DfButton>
-      </RouterLink>
-      <DfButton size="sm" variant="outline" :loading="loading" @click="rescanAll"><Wrench class="h-4 w-4" /><span>{{ t('rescanPlugins') }}</span></DfButton>
-      <DfButton size="sm" :loading="loading" @click="loadAll"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
+      <DfMoreMenu :items="headerMoreItems" size="sm" width="w-48" :busy="loading" />
     </template>
 
     <!-- 5 Segmented Tabs + Search -->
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="inline-flex flex-wrap items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
-        <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5" :class="activeTab === 'installed' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'installed'">
+      <div class="inline-flex flex-nowrap overflow-x-auto df-no-scrollbar max-w-full sm:flex-wrap items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
+        <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5" :class="activeTab === 'installed' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'installed'">
           <span>{{ t('pluginsInstalledTab') }} ({{ installed.length }})</span>
           <span v-if="updatableCount" class="px-1.5 py-0.25 rounded-full bg-[var(--warning-soft)] text-[var(--warning)] text-[10.5px] font-bold">{{ updatableCount }}</span>
         </button>
-        <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'marketplace' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'marketplace'">{{ t('pluginMarketplaceTab') }} ({{ market.length }})</button>
-        <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'content' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'content'">{{ t('pluginContentTab') }} ({{ contentItems.length }})</button>
-        <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'themes' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'themes'">{{ t('pluginThemesTab') }}</button>
-        <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'tools' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'tools'">{{ t('pluginToolsTab') }} ({{ tools.length }})</button>
-        <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'ui' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'ui'">{{ t('pluginUiTab') }} ({{ uiExtensions.length }})</button>
+        <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'marketplace' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'marketplace'">{{ t('pluginMarketplaceTab') }} ({{ market.length }})</button>
+        <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'content' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'content'">{{ t('pluginContentTab') }} ({{ contentItems.length }})</button>
+        <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'themes' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'themes'">{{ t('pluginThemesTab') }}</button>
+        <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'tools' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'tools'">{{ t('pluginToolsTab') }} ({{ tools.length }})</button>
+        <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'ui' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'ui'">{{ t('pluginUiTab') }} ({{ uiExtensions.length }})</button>
       </div>
 
       <div class="relative w-full sm:w-64">
@@ -69,7 +75,7 @@ const {
     <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
 
       <!-- Category Filter Pills for Installed & Marketplace -->
-      <div v-if="activeTab === 'installed' || activeTab === 'marketplace'" class="flex flex-wrap items-center gap-1.5">
+      <div v-if="activeTab === 'installed' || activeTab === 'marketplace'" class="flex flex-nowrap overflow-x-auto df-no-scrollbar max-w-full sm:flex-wrap items-center gap-1.5">
         <button
           v-for="cat in ([
             { id: 'all', label: t('pluginCatAll') },
@@ -81,7 +87,7 @@ const {
           ] as const)"
           :key="cat.id"
           type="button"
-          class="h-7 px-3 rounded-lg border text-xs transition-colors cursor-pointer"
+          class="h-7 px-3 shrink-0 whitespace-nowrap rounded-lg border text-xs transition-colors cursor-pointer"
           :class="categoryFilter === cat.id
             ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
             : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
@@ -148,9 +154,9 @@ const {
       <!-- TAB 3: Plugin Content with Target Lorebook & Import All -->
       <div v-else-if="activeTab === 'content'" class="space-y-3.5">
         <div v-if="contentItems.length" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 text-xs">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <span class="text-[var(--text-secondary)]">{{ t('pluginTargetBook') }}:</span>
-            <div class="w-52">
+            <div class="flex-1 min-w-0 sm:flex-none sm:w-52">
               <DfSelect v-model="targetBookId" size="xs" :aria-label="t('pluginTargetBook')">
                 <option value="">{{ t('optional') }}</option>
                 <option v-for="b in lorebooks" :key="b.id" :value="b.id">{{ b.name }}</option>

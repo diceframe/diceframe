@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Check,
@@ -41,6 +41,7 @@ const updateStore = useUpdateStore()
 
 const activeSection = ref<SectionId>('api')
 const activePaneRef = ref<SettingsPaneHandle | null>(null)
+const mobileTabsRef = ref<HTMLElement | null>(null)
 const search = ref('')
 
 const hasUnsavedChanges = computed(() => Boolean(activePaneRef.value?.isDirty))
@@ -148,6 +149,11 @@ watch(() => route.query.section, (val) => {
   if (allItems.value.some(i => i.id === s)) activeSection.value = s
 }, { immediate: true })
 
+watch(activeSection, async (id) => {
+  await nextTick()
+  mobileTabsRef.value?.querySelector<HTMLElement>(`[data-section-tab="${id}"]`)?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
+})
+
 onMounted(() => {
   if (!store.loaded) void store.load()
 })
@@ -167,10 +173,11 @@ onMounted(() => {
             class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-9 pr-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)]"
           />
         </div>
-        <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div ref="mobileTabsRef" class="flex items-center gap-1.5 overflow-x-auto df-no-scrollbar pb-0.5">
           <button
             v-for="item in filteredCategories.flatMap(c => c.items)"
             :key="item.id"
+            :data-section-tab="item.id"
             type="button"
             class="h-8 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 border transition-colors cursor-pointer"
             :class="activeSection === item.id
@@ -264,7 +271,7 @@ onMounted(() => {
           <div
             v-if="hasUnsavedChanges"
             role="status"
-            class="sticky bottom-4 z-20 df-glass-panel rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)]/95 px-4 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3"
+            class="sticky bottom-0 md:bottom-4 z-20 -mx-4 md:mx-0 rounded-t-2xl md:rounded-2xl df-glass-panel border border-[var(--accent-border)] bg-[var(--bg-surface-1)]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:py-3 shadow-lg flex flex-wrap items-center justify-between gap-3"
           >
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="h-2.5 w-2.5 rounded-full bg-[var(--accent)] shrink-0 animate-pulse" />

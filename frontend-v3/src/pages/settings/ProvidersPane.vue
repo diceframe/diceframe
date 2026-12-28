@@ -292,12 +292,12 @@ defineExpose({
           />
         </div>
 
-        <div class="flex-1 min-h-0 space-y-1 overflow-y-auto">
+        <div class="flex lg:flex-col gap-1.5 lg:gap-1 overflow-x-auto lg:overflow-x-visible lg:overflow-y-auto df-no-scrollbar pb-1 lg:pb-0 lg:flex-1 lg:min-h-0">
           <button
             v-for="p in filteredDrafts"
             :key="p.id"
             type="button"
-            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer border"
+            class="shrink-0 lg:shrink lg:w-full flex items-center gap-2 lg:gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer border"
             :class="activeId === p.id
               ? 'bg-[var(--bg-surface-2)] border-[var(--accent-border)] text-[var(--text-primary)]'
               : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'"
@@ -306,7 +306,7 @@ defineExpose({
             <span class="h-7 w-7 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-strong)] font-bold text-xs grid place-items-center shrink-0">
               {{ (p.name || p.id).slice(0, 1).toUpperCase() }}
             </span>
-            <span class="min-w-0 flex-1">
+            <span class="min-w-0 lg:flex-1">
               <strong class="block text-[12.5px] font-semibold truncate">{{ p.name || p.id }}</strong>
               <small class="block text-[11px] text-[var(--text-muted)]">{{ t('providerCatalogCount', { count: p.models.length }) }}</small>
             </span>
@@ -389,19 +389,17 @@ defineExpose({
 
         <!-- Models Section -->
         <div class="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 class="text-[13px] font-semibold text-[var(--text-primary)]">{{ t('providerModels') }}</h4>
               <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('providerModelsHint') }}</p>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
               <DfButton size="xs" variant="outline" @click="openCatalog">
-                <Search class="h-3.5 w-3.5" />
-                <span>{{ t('providerSelectModels') }}</span>
+                <Search class="h-3.5 w-3.5" /><span>{{ t('providerSelectModels') }}</span>
               </DfButton>
               <DfButton size="xs" :loading="fetching" @click="fetchModels">
-                <CloudDownload class="h-3.5 w-3.5" />
-                <span>{{ t('providerRefreshCatalog') }}</span>
+                <CloudDownload class="h-3.5 w-3.5" /><span>{{ t('providerRefreshCatalog') }}</span>
               </DfButton>
             </div>
           </div>
@@ -412,24 +410,24 @@ defineExpose({
           </div>
 
           <!-- Selected Models with Per-Model Capability Override -->
-          <div v-if="activeProvider.models.length" class="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+          <div v-if="activeProvider.models.length" class="space-y-1.5 lg:max-h-56 lg:overflow-y-auto pr-1">
             <div
               v-for="m in activeProvider.models"
               :key="m"
-              class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs"
+              class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-2.5 py-2 sm:py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs"
             >
-              <span class="font-mono text-[var(--text-primary)] truncate flex-1">{{ m }}</span>
-              <select
-                :value="activeProvider.model_capabilities?.[m] || 'auto'"
-                class="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[11px] text-[var(--text-secondary)] outline-none"
-                @change="setModelCap(m, ($event.target as HTMLSelectElement).value)"
-              >
-                <option value="auto">{{ t('modelCapabilityAuto') }}</option>
-                <option v-for="cap in MODEL_CAPABILITIES" :key="cap" :value="cap">
-                  {{ t(`modelCapability${cap.charAt(0).toUpperCase()}${cap.slice(1)}`) }}
-                </option>
-              </select>
-              <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer px-1" @click="toggleModel(m)">×</button>
+              <span class="font-mono text-[var(--text-primary)] truncate sm:flex-1">{{ m }}</span>
+              <div class="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
+                <select
+                  :value="activeProvider.model_capabilities?.[m] || 'auto'"
+                  class="h-8 sm:h-7 flex-1 sm:flex-none rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[11px] text-[var(--text-secondary)] outline-none"
+                  @change="setModelCap(m, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="auto">{{ t('modelCapabilityAuto') }}</option>
+                  <option v-for="cap in MODEL_CAPABILITIES" :key="cap" :value="cap">{{ t(`modelCapability${cap.charAt(0).toUpperCase()}${cap.slice(1)}`) }}</option>
+                </select>
+                <button type="button" class="h-8 w-8 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)]/50 cursor-pointer shrink-0" :aria-label="t('delete')" @click="toggleModel(m)">×</button>
+              </div>
             </div>
           </div>
         </div>
@@ -459,8 +457,8 @@ defineExpose({
             <DfButton size="sm" variant="primary" :loading="saving" @click="saveAll(false)">
               {{ t('providerSave') }}
             </DfButton>
-            <div v-if="activeChatModels.length" class="flex items-center gap-1.5">
-              <DfSelect v-model="primaryModelDraft" size="xs" class="w-44">
+            <div v-if="activeChatModels.length" class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+              <DfSelect v-model="primaryModelDraft" size="xs" class="flex-1 min-w-0 sm:flex-none sm:w-44">
                 <option v-for="m in activeChatModels" :key="m" :value="m">{{ m }}</option>
               </DfSelect>
               <DfButton size="sm" variant="outline" :loading="saving" :disabled="!primaryModelDraft" @click="saveAll(true)">

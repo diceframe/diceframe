@@ -7023,5 +7023,22 @@
   "roundFailureDiagTime": "Время",
   "roundFailureDiagMessage": "Сообщение",
   "roundFailureDiagUpstream": "Ответ прокси/апстрима",
-  "roundFailureDiagDetails": "Детали"
+  "roundFailureDiagDetails": "Детали",
+  "mobileDesktopRecommendedTactical": "Подробное редактирование тактических сцен рекомендуется на ПК или планшете в альбомной ориентации; на телефоне доступны просмотр и перемещение токенов.",
+  "mobileDesktopRecommendedStudio": "Сложную сборку модулей рекомендуется вести на ПК; на телефоне доступны просмотр структуры, правка текстов и работа с ИИ.",
+  "mobileStudioTabFiles": "Файлы",
+  "mobileStudioTabEditor": "Редактор",
+  "mobileStudioTabAi": "ИИ",
+  "mobileBackToList": "К списку",
+  "mobilePreviewTab": "Предпросмотр",
+  "mobileOpenComposer": "Ввести действие…",
+  "mobileInspectToken": "Свойства",
+  "mobileZoomIn": "Приблизить",
+  "mobileZoomOut": "Отдалить",
+  "mobileToggleLegend": "Легенда",
+  "mobileCombatIntel": "Цель и лог",
+  "mobileTakeoverOrParty": "Занять существующее место / Отряд ({count})",
+  "mobileConfirmPlace": "Разместить",
+  "mobileRotatePlace": "Повернуть",
+  "mobileSceneTools": "Инструменты сцены"
 }

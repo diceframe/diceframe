@@ -9,6 +9,8 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.vue'
@@ -243,6 +245,13 @@ async function updateAll() {
   else toast.success(t('saved'))
 }
 
+const headerMoreItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'creator', label: t('creatorStudio'), icon: Hammer, onSelect: () => { void router.push('/creator') } },
+  { id: 'compendium', label: t('modCompendiumImport'), icon: BookOpen, onSelect: () => { compendiumOpen.value = true } },
+  { id: 'guide-import', label: t('modImportGuideEntry'), icon: Sparkles, onSelect: () => { void router.push('/modules/import') } },
+  { id: 'refresh', label: t('refresh'), icon: RefreshCw, disabled: loading.value, dividerBefore: true, onSelect: () => { invalidateApiCache(); void loadAll() } },
+])
+
 onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
 watch(() => installTasks.completionTick, () => { void loadAll() })
 </script>
@@ -254,24 +263,12 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
         <CloudDownload class="h-4 w-4" />
         <span>{{ t('modUpdateAll') }} ({{ updatableCount }})</span>
       </DfButton>
-      <DfButton size="sm" variant="outline" @click="router.push('/creator')">
-        <Hammer class="h-4 w-4" />
-        <span>{{ t('creatorStudio') }}</span>
-      </DfButton>
-      <ModuleSubmissionGuide />
-      <DfButton size="sm" variant="outline" @click="compendiumOpen = true">
-        <BookOpen class="h-4 w-4" />
-        <span>{{ t('modCompendiumImport') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
-      <DfButton size="sm" variant="outline" @click="importOpen = true">
+      <DfButton size="sm" variant="primary" @click="importOpen = true">
         <Upload class="h-4 w-4" />
         <span>{{ t('import') }}</span>
       </DfButton>
-      <DfButton size="sm" :loading="loading" @click="invalidateApiCache(); loadAll()">
-        <RefreshCw class="h-4 w-4" />
-        <span>{{ t('refresh') }}</span>
-      </DfButton>
+      <ModuleSubmissionGuide />
+      <DfMoreMenu :items="headerMoreItems" size="sm" width="w-48" :busy="loading" />
     </template>
 
     <!-- Archive Missing Module Recovery Mode Banner -->
@@ -356,10 +353,10 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="relative w-52 sm:w-56">
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div class="relative w-full sm:w-56">
             <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input v-model="search" type="search" :placeholder="`${t('search')}…`" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]">
+            <input v-model="search" type="search" :placeholder="`${t('search')}…`" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-9 pr-3 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]">
           </div>
           <template v-if="activeTab === 'store'">
             <div class="w-36 shrink-0">

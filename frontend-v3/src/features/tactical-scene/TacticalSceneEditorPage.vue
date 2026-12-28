@@ -15,10 +15,14 @@ import {
   RefreshCw,
   Undo2,
   Upload,
+  X,
 } from 'lucide-vue-next'
+import DfAlert from '@/components/ui/DfAlert.vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import TacticalBoardPanel from '@/pages/play/TacticalBoardPanel.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage, getCurrentGameKey } from '@/api/client'
@@ -79,6 +83,15 @@ const bindDialogOpen = ref(false)
 const createSceneOpen = ref(false)
 const importModalOpen = ref(false)
 const importInitialMode = ref<'portable' | 'foundry'>('portable')
+const showMobileNotice = ref(true)
+
+const mobileActionItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'undo', label: t('tacticalUndo'), icon: Undo2, disabled: !canUndo.value || busy.value, onSelect: () => undo() },
+  { id: 'redo', label: t('tacticalRedo'), icon: Redo2, disabled: !canRedo.value || busy.value, onSelect: () => redo() },
+  { id: 'convert', label: t('tacticalConvertFromMap'), icon: MapIcon, disabled: !gameKey.value || busy.value, dividerBefore: true, onSelect: () => convertMapBackground() },
+  { id: 'import-json', label: t('tacticalImportJson'), icon: FileJson, onSelect: () => openImport('portable') },
+  { id: 'import-fvtt', label: t('tacticalImportFvtt'), icon: Upload, onSelect: () => openImport('foundry') },
+])
 
 const LAYERS = ['background', 'grid', 'tiles', 'drawings', 'walls', 'doors', 'lights', 'tokens', 'notes'] as const
 
@@ -169,33 +182,40 @@ onMounted(() => void loadGamesAndScenes())
   >
     <template #actions>
       <div class="flex flex-wrap items-center gap-2">
-        <div class="w-56">
+        <div class="min-w-0 flex-1 sm:flex-none sm:w-56">
           <DfSelect v-model="gameKey" :options="gameOptions" @update:model-value="() => loadTacticalScene(undefined, true)" />
         </div>
-        <DfButton size="sm" variant="outline" :disabled="!canUndo || busy" @click="undo">
-          <Undo2 class="h-3.5 w-3.5" />
-          <span>{{ t('tacticalUndo') }}</span>
-        </DfButton>
-        <DfButton size="sm" variant="outline" :disabled="!canRedo || busy" @click="redo">
-          <Redo2 class="h-3.5 w-3.5" />
-          <span>{{ t('tacticalRedo') }}</span>
-        </DfButton>
+        <div class="hidden md:contents">
+          <DfButton size="sm" variant="outline" :disabled="!canUndo || busy" @click="undo">
+            <Undo2 class="h-3.5 w-3.5" />
+            <span>{{ t('tacticalUndo') }}</span>
+          </DfButton>
+          <DfButton size="sm" variant="outline" :disabled="!canRedo || busy" @click="redo">
+            <Redo2 class="h-3.5 w-3.5" />
+            <span>{{ t('tacticalRedo') }}</span>
+          </DfButton>
+        </div>
         <DfButton size="sm" variant="outline" :disabled="!gameKey" @click="createSceneOpen = true">
           <FolderPlus class="h-3.5 w-3.5" />
           <span>{{ t('tacticalCreateSceneTitle') }}</span>
         </DfButton>
-        <DfButton size="sm" variant="outline" :disabled="!gameKey || busy" @click="convertMapBackground">
-          <MapIcon class="h-3.5 w-3.5" />
-          <span>{{ t('tacticalConvertFromMap') }}</span>
-        </DfButton>
-        <DfButton size="sm" variant="outline" @click="openImport('portable')">
-          <FileJson class="h-3.5 w-3.5" />
-          <span>{{ t('tacticalImportJson') }}</span>
-        </DfButton>
-        <DfButton size="sm" variant="primary" @click="openImport('foundry')">
-          <Upload class="h-3.5 w-3.5" />
-          <span>{{ t('tacticalImportFvtt') }}</span>
-        </DfButton>
+        <div class="hidden md:contents">
+          <DfButton size="sm" variant="outline" :disabled="!gameKey || busy" @click="convertMapBackground">
+            <MapIcon class="h-3.5 w-3.5" />
+            <span>{{ t('tacticalConvertFromMap') }}</span>
+          </DfButton>
+          <DfButton size="sm" variant="outline" @click="openImport('portable')">
+            <FileJson class="h-3.5 w-3.5" />
+            <span>{{ t('tacticalImportJson') }}</span>
+          </DfButton>
+          <DfButton size="sm" variant="primary" @click="openImport('foundry')">
+            <Upload class="h-3.5 w-3.5" />
+            <span>{{ t('tacticalImportFvtt') }}</span>
+          </DfButton>
+        </div>
+        <div class="md:hidden">
+          <DfMoreMenu :items="mobileActionItems" size="sm" :label="t('mobileSceneTools')" :busy="busy" />
+        </div>
         <DfButton v-if="gameKey" size="sm" variant="ghost" @click="router.push({ name: 'play', query: { game: gameKey } })">
           <ArrowLeft class="h-3.5 w-3.5" />
           <span>{{ t('navPlay') }}</span>
@@ -203,8 +223,19 @@ onMounted(() => void loadGamesAndScenes())
       </div>
     </template>
 
-    <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-4 min-h-[70vh]">
-      <div class="min-h-[620px] rounded-2xl overflow-hidden border border-[var(--border-subtle)]">
+    <div v-if="showMobileNotice" class="md:hidden mb-3">
+      <DfAlert variant="info">
+        {{ t('mobileDesktopRecommendedTactical') }}
+        <template #action>
+          <DfButton size="xs" variant="ghost" :aria-label="t('close')" :title="t('close')" @click="showMobileNotice = false">
+            <X class="h-3.5 w-3.5" />
+          </DfButton>
+        </template>
+      </DfAlert>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-4 md:min-h-[70vh]">
+      <div class="h-[52dvh] min-h-[300px] md:min-h-[620px] md:h-auto rounded-2xl overflow-hidden border border-[var(--border-subtle)]">
         <TacticalBoardPanel
           :scene="activeScene"
           :scenes="scenes"
@@ -285,7 +316,7 @@ onMounted(() => void loadGamesAndScenes())
               v-model="newNoteText"
               type="text"
               :placeholder="t('tacticalAddNote')"
-              class="flex-1 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs"
+              class="flex-1 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[16px] sm:text-xs"
             >
             <DfButton size="xs" variant="outline" :disabled="!activeScene" :loading="busy" :title="t('tacticalAddNote')" :aria-label="t('tacticalAddNote')" @click="addNotePlaceable">
               <MapPin class="h-3.5 w-3.5" />

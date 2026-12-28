@@ -14,3 +14,4 @@ export { useUiPreferences, syncUiPreferencesFromServer, pushUiPreferences } from
 export { useUnsavedGuard, type UnsavedGuardOptions, type UnsavedGuardPrompt, type UseUnsavedGuardReturn } from './useUnsavedGuard'
 export { useOverlayA11y, type OverlayA11yOptions } from './useOverlayA11y'
 export { useOverlayLayer } from './useOverlayLayer'
+export { usePinchPanGesture, type PinchGestureEvent, type PinchPoint, type UsePinchPanGestureOptions } from './usePinchPanGesture'

@@ -7023,5 +7023,22 @@
   "roundFailureDiagTime": "Time",
   "roundFailureDiagMessage": "Message",
   "roundFailureDiagUpstream": "Upstream / relay response",
-  "roundFailureDiagDetails": "Details"
+  "roundFailureDiagDetails": "Details",
+  "mobileDesktopRecommendedTactical": "Detailed tactical scene editing is recommended on desktop or landscape tablet; on mobile you can inspect the scene and move tokens.",
+  "mobileDesktopRecommendedStudio": "Complex module authoring is recommended on desktop; on mobile you can browse blueprints, tweak copy, and collaborate with AI.",
+  "mobileStudioTabFiles": "Files",
+  "mobileStudioTabEditor": "Editor",
+  "mobileStudioTabAi": "AI",
+  "mobileBackToList": "Back to list",
+  "mobilePreviewTab": "Preview",
+  "mobileOpenComposer": "Write action…",
+  "mobileInspectToken": "Inspect",
+  "mobileZoomIn": "Zoom in",
+  "mobileZoomOut": "Zoom out",
+  "mobileToggleLegend": "Legend",
+  "mobileCombatIntel": "Target & Log",
+  "mobileTakeoverOrParty": "Take over a seat / View party ({count})",
+  "mobileConfirmPlace": "Place here",
+  "mobileRotatePlace": "Rotate",
+  "mobileSceneTools": "Scene tools"
 }

@@ -168,7 +168,7 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
 <template>
   <div
     class="rounded-2xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-3 space-y-2.5 shadow-[0_16px_42px_rgba(0,0,0,0.42)]"
-    :class="fullscreen ? 'max-h-[42vh] overflow-y-auto' : ''"
+    :class="fullscreen ? 'max-h-[42dvh] overflow-y-auto' : ''"
     data-testid="combat-action-dock"
   >
     <!-- Unified Game HUD Actor + Action Economy + Turn Controls Strip -->

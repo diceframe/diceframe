@@ -7023,5 +7023,22 @@
   "roundFailureDiagTime": "Zeitpunkt",
   "roundFailureDiagMessage": "Meldung",
   "roundFailureDiagUpstream": "Upstream-/Relay-Antwort",
-  "roundFailureDiagDetails": "Details"
+  "roundFailureDiagDetails": "Details",
+  "mobileDesktopRecommendedTactical": "Die detaillierte Bearbeitung taktischer Szenen wird auf dem Desktop oder Tablet im Querformat empfohlen; mobil lassen sich Szene ansehen und Token bewegen.",
+  "mobileDesktopRecommendedStudio": "Komplexe Modulerstellung wird auf dem Desktop empfohlen; mobil können Sie Blaupausen durchsuchen, Texte anpassen und mit KI zusammenarbeiten.",
+  "mobileStudioTabFiles": "Dateien",
+  "mobileStudioTabEditor": "Editor",
+  "mobileStudioTabAi": "KI",
+  "mobileBackToList": "Zurück zur Liste",
+  "mobilePreviewTab": "Vorschau",
+  "mobileOpenComposer": "Aktion eingeben…",
+  "mobileInspectToken": "Prüfen",
+  "mobileZoomIn": "Vergrößern",
+  "mobileZoomOut": "Verkleinern",
+  "mobileToggleLegend": "Legende",
+  "mobileCombatIntel": "Ziel & Log",
+  "mobileTakeoverOrParty": "Platz übernehmen / Gruppe ansehen ({count})",
+  "mobileConfirmPlace": "Hier platzieren",
+  "mobileRotatePlace": "Drehen",
+  "mobileSceneTools": "Szenen-Tools"
 }

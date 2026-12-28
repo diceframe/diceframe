@@ -145,7 +145,7 @@ watch(() => [props.open, canManageServerPrefs.value] as const, ([isOpen]) => { i
             <DfSelect
               :id="id"
               size="md"
-              class="text-xs"
+              class="text-[16px] sm:text-xs"
               :model-value="prefString('narrative_perspective')"
               @update:model-value="setPref('narrative_perspective', $event)"
             >
@@ -160,7 +160,7 @@ watch(() => [props.open, canManageServerPrefs.value] as const, ([isOpen]) => { i
             <DfSelect
               :id="id"
               size="md"
-              class="text-xs"
+              class="text-[16px] sm:text-xs"
               :model-value="prefString('dice_reveal_mode')"
               @update:model-value="setPref('dice_reveal_mode', $event)"
             >
@@ -174,7 +174,7 @@ watch(() => [props.open, canManageServerPrefs.value] as const, ([isOpen]) => { i
             <DfSelect
               :id="id"
               size="md"
-              class="text-xs"
+              class="text-[16px] sm:text-xs"
               :model-value="prefString('story_mode')"
               @update:model-value="setPref('story_mode', $event)"
             >
@@ -235,7 +235,7 @@ watch(() => [props.open, canManageServerPrefs.value] as const, ([isOpen]) => { i
               type="number"
               min="0"
               max="3600"
-              class="h-8 rounded-lg px-2 text-center font-mono text-xs"
+              class="h-8 rounded-lg px-2 text-center font-mono text-[16px] sm:text-xs"
               :model-value="Number(prefs.luck_timeout_seconds ?? 60)"
               @update:model-value="setLuckTimeout($event)"
             />

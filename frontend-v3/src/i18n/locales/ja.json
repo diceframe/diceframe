@@ -7023,5 +7023,22 @@
   "roundFailureDiagTime": "発生時刻",
   "roundFailureDiagMessage": "メッセージ",
   "roundFailureDiagUpstream": "中継・上流の応答",
-  "roundFailureDiagDetails": "詳細"
+  "roundFailureDiagDetails": "詳細",
+  "mobileDesktopRecommendedTactical": "戦術シーンの詳細編集はデスクトップまたは横向きタブレットを推奨します。モバイルでは閲覧とトークン移動が可能です。",
+  "mobileDesktopRecommendedStudio": "複雑なモジュール制作はデスクトップを推奨します。モバイルでは設計図の閲覧、文言調整、AI 協業が可能です。",
+  "mobileStudioTabFiles": "ファイル",
+  "mobileStudioTabEditor": "編集",
+  "mobileStudioTabAi": "AI",
+  "mobileBackToList": "一覧へ戻る",
+  "mobilePreviewTab": "プレビュー",
+  "mobileOpenComposer": "行動を入力…",
+  "mobileInspectToken": "詳細",
+  "mobileZoomIn": "拡大",
+  "mobileZoomOut": "縮小",
+  "mobileToggleLegend": "凡例",
+  "mobileCombatIntel": "目標とログ",
+  "mobileTakeoverOrParty": "既存シートを引き継ぐ / パーティを見る（{count}）",
+  "mobileConfirmPlace": "ここに配置",
+  "mobileRotatePlace": "回転",
+  "mobileSceneTools": "シーンツール"
 }
