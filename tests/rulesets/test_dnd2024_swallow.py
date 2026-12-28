@@ -213,6 +213,19 @@ def test_behir_swallows_a_grappled_target_and_opens_the_ledger() -> None:
     assert "condition.removed" in types
 
 
+def test_automatic_monster_uses_swallow_after_its_grappling_attack() -> None:
+    engine, instance = _instance()
+    _start(engine, instance)
+    _bite(engine, instance)
+    action = engine.next_automatic_intent(instance)
+    assert action is not None
+    assert action["type"] == "swallow"
+    assert action["target_id"] == "player:gm"
+    assert action["action_id"] == "swallow-0"
+    _events(engine, instance, action, [1])
+    assert swallow_of(_combat(instance), "player:gm") is not None
+
+
 def test_swallow_requires_a_grapple_by_this_creature() -> None:
     engine, instance = _instance()
     _start(engine, instance)

@@ -6893,6 +6893,8 @@
   "ruleSourceBuiltin": "Integriert",
   "ruleSourceCommunity": "Eigene & Pakete",
   "ruleSourceCustomTag": "Eigene",
+  "combatSwallowAction": "Verschlingen",
+  "combatSwallowEscape": "Aus dem Kadaver entkommen",
   "combatEscape": "Befreien",
   "combatEscapeCheckLabel": "Befreiungswurf",
   "combatFormChangeLabel": "Zielgestalt",

@@ -6893,6 +6893,8 @@
   "ruleSourceBuiltin": "Built-in",
   "ruleSourceCommunity": "Custom & Packs",
   "ruleSourceCustomTag": "Custom",
+  "combatSwallowAction": "Swallow",
+  "combatSwallowEscape": "Escape the corpse",
   "combatEscape": "Escape",
   "combatEscapeCheckLabel": "Escape Check",
   "combatFormChangeLabel": "Target Form",

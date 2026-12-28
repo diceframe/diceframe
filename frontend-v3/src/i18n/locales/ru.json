@@ -6893,6 +6893,8 @@
   "ruleSourceBuiltin": "Встроенные",
   "ruleSourceCommunity": "Свои и паки",
   "ruleSourceCustomTag": "Свои",
+  "combatSwallowAction": "Проглотить",
+  "combatSwallowEscape": "Выбраться из тела",
   "combatEscape": "Вырваться",
   "combatEscapeCheckLabel": "Проверка освобождения",
   "combatFormChangeLabel": "Целевая форма",

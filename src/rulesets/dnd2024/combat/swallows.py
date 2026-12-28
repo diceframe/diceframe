@@ -138,6 +138,27 @@ def swallow_target_eligible(
     return swallow_capacity_left(combat, actor, action)
 
 
+def automatic_swallow_intent(
+    engine: Any, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+    targets: list[dict[str, Any]], base: dict[str, Any],
+) -> dict[str, Any] | None:
+    actor_id = str(actor["actor_id"])
+    for action in actor.get("actions") or ():
+        if not isinstance(action, dict) or action.get("kind") != "swallow":
+            continue
+        for target in filter_swallow_target_rows(combat, actor_id, action, targets):
+            intent = {
+                **base,
+                "intent_id": f"{base['intent_id']}:swallow",
+                "type": "swallow",
+                "action_id": action["id"],
+                "target_id": target["actor_id"],
+            }
+            if engine.validate_intent(instance, intent)["ok"]:
+                return intent
+    return None
+
+
 def filter_swallow_target_rows(
     combat: Mapping[str, Any], actor_id: str, action: Mapping[str, Any],
     targets: list[dict[str, Any]],

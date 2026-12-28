@@ -6893,6 +6893,8 @@
   "ruleSourceBuiltin": "内置规则",
   "ruleSourceCommunity": "玩家 / 模组",
   "ruleSourceCustomTag": "玩家创建",
+  "combatSwallowAction": "吞下",
+  "combatSwallowEscape": "逃出尸体",
   "combatEscape": "挣脱",
   "combatEscapeCheckLabel": "挣脱检定",
   "combatFormChangeLabel": "目标形态",

@@ -66,7 +66,7 @@ from .targeting import (
 )
 from .area_settlement import anchored_on_target
 from .attachments import attached_attacks, attachment_rows
-from .swallows import fill_swallow_entry, swallow_escape_rows
+from .swallows import automatic_swallow_intent, fill_swallow_entry, swallow_escape_rows
 from .range_scope import attach_range_scopes
 from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
@@ -1251,6 +1251,9 @@ class CombatAvailabilityMixin:
         )
         can_attack = bool(actor.get("can_attack", True))
         if actor_kind == "enemy" and can_attack and targets:
+            swallow_intent = automatic_swallow_intent(self, instance, combat, actor, targets, base)
+            if swallow_intent is not None:
+                return swallow_intent
             spell_intent = automatic_enemy_spellcasting(
                 self, instance, combat, base, actor,
                 {"area_sides": area_sides, "safe_area_candidates": safe_area_candidates,

@@ -6893,6 +6893,8 @@
   "ruleSourceBuiltin": "内蔵ルール",
   "ruleSourceCommunity": "自作・パック",
   "ruleSourceCustomTag": "自作",
+  "combatSwallowAction": "飲み込む",
+  "combatSwallowEscape": "死体から脱出",
   "combatEscape": "脱出",
   "combatEscapeCheckLabel": "脱出判定",
   "combatFormChangeLabel": "変身先形態",
