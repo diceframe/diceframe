@@ -244,3 +244,34 @@ def change(inst: Any, check_id: str, uid: str, operation: str, *, run_id: str,
     _sync(inst)
     session_stats.touch(inst)
     return deepcopy(check)
+
+
+async def change_locked(
+    inst: Any,
+    check_id: str,
+    uid: str,
+    operation: str,
+    *,
+    run_id: str,
+    round_number: int,
+    expected_revision: int,
+    reason: Any = None,
+    consequence: Any = None,
+    rng: Any = None,
+    viewer_is_gm: bool = False,
+) -> dict:
+    """Async lock-serialized Push transition sharing ``inst._lock`` with Luck."""
+    async with inst._lock:
+        return change(
+            inst,
+            check_id,
+            uid,
+            operation,
+            run_id=run_id,
+            round_number=round_number,
+            expected_revision=expected_revision,
+            reason=reason,
+            consequence=consequence,
+            rng=rng,
+            viewer_is_gm=viewer_is_gm,
+        )

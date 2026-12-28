@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.features.resources import USAGE_SCOPE_LONG_REST, feature_usage_count
+from .attachments import attached_attacks
 from ..character.item_targets import ItemTargetError, item_definition_id, resolve_owned_item_target
 from . import statblock
 from .initiative import initiative_choices, roll_initiative
@@ -855,7 +856,7 @@ class CombatResolutionMixin(
             # 装备链都携带 range，缺失 range 的档案按近战处理。
             if not any(
                 int(attack.get("range") or 0) <= 5
-                for attack in self._available_attacks(threat)
+                for attack in attached_attacks(self, combat, threat)
             ):
                 continue
             adjacent_hostiles.append(target)
@@ -1839,7 +1840,7 @@ class CombatResolutionMixin(
                 # 用作借机攻击（长弓等远程武器不构成威胁）；没有近战档案时
                 # 不发生攻击，也不臆造档案。敌方档案与玩家装备链都带 range。
                 melee_attacks = [
-                    attack for attack in self._available_attacks(threat)
+                    attack for attack in attached_attacks(self, combat, threat)
                     if int(attack.get("range") or 0) <= 5
                 ] if threat.get("can_attack") is not False else []
                 # 反应只有一次：用平均伤害最高的近战档案（稳定排序，同分保持原顺序），

@@ -82,9 +82,22 @@ export interface RulesetSubmitResult {
   message?: string
 }
 
+/** True only when the server-declared game detail exposes a ruleset runtime supporting authoritative intents. */
+export function supportsAuthoritativeIntents(
+  game: { ruleset_runtime?: Record<string, unknown> } | null | undefined,
+): boolean {
+  if (!game) return false
+  const runtime = game.ruleset_runtime
+  if (!runtime || typeof runtime !== 'object') return false
+  const caps = (runtime as { capabilities?: unknown }).capabilities
+  if (!caps || typeof caps !== 'object') return true
+  return Boolean((caps as Record<string, unknown>).authoritative_intents)
+}
+
 export function usePlayRulesetGameplay(
   gameKey: Ref<string>,
   onRefresh: () => void | Promise<void>,
+  options?: { supportsIntents?: Ref<boolean> },
 ) {
   const toast = useToastStore()
   const { t } = useAppLocale()
@@ -160,7 +173,7 @@ export function usePlayRulesetGameplay(
 
   async function loadGameplay(explicitKey?: string): Promise<void> {
     const target = explicitKey || gameKey.value
-    if (!target) {
+    if (!target || (options?.supportsIntents && !options.supportsIntents.value)) {
       gameplayRes.value = null
       return
     }

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.engine.player_control import is_ai_controlled
 
+from .attachments import attachment_of
 from ..character.attunement import attuned_instances, item_requires_attunement
 from ..character.item_targets import (
     ItemTargetError, item_definition_id, owned_instance_is_worn,
@@ -650,8 +651,10 @@ class CombatValidationMixin(
             "dash", "dodge", "disengage", "hide", "stabilize", "land_aid",
         } or detach_by_action):
             raise CombatIntentError("an incapacitated actor cannot take actions")
-        if flags["speed_zero"] and intent_type == "move":
+        if flags["speed_zero"] and (intent_type == "move" or (intent_type == "detach" and not detach_by_action)):
             raise CombatIntentError("an actor with speed zero cannot move")
+        if intent_type == "move" and attachment_of(combat, str(actor["actor_id"])) is not None:
+            raise CombatIntentError("an attached creature must detach before moving")
         economy = combat.get("economy") or {}
         if intent_type in {"dash", "dodge", "disengage", "hide"}:
             # 先验"这条能力到底授不授予这个动词"，再进入三选一与执行条件：

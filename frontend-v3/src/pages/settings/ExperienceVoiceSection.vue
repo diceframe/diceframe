@@ -193,9 +193,9 @@ onBeforeUnmount(() => {
         </div>
         <DfSwitch :model-value="autoSpeak" @update:model-value="toggleAutoSpeak" />
       </div>
-      <div class="px-4 py-3 flex items-center justify-between gap-4">
+      <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <strong class="text-[13px] font-medium">{{ t('ttsSpeedLabel') }} ({{ ttsRate.toFixed(1) }}×)</strong>
-        <input type="range" min="0.5" max="2.5" step="0.1" :value="ttsRate" class="w-40 accent-[var(--accent)]" @input="updateTtsRate(Number(($event.target as HTMLInputElement).value))" />
+        <input type="range" min="0.5" max="2.5" step="0.1" :value="ttsRate" class="w-full sm:w-40 accent-[var(--accent)]" @input="updateTtsRate(Number(($event.target as HTMLInputElement).value))" />
       </div>
       <div
         v-for="field in voiceRoleFields"
@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <footer class="px-4 py-3 bg-[var(--bg-canvas)]/35 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <DfButton size="sm" variant="outline" :loading="testingVoice" @click="previewTtsVoice">
             <Volume2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
             <span>{{ t('previewVoice') }}</span>

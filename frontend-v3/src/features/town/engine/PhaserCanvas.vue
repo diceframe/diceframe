@@ -28,6 +28,9 @@ onMounted(() => {
     backgroundColor: '#25392c',
     pixelArt: false,
     antialias: true,
+    input: {
+      activePointers: 3,
+    },
     scale: {
       mode: Phaser.Scale.NONE,
     },
@@ -79,5 +82,6 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  touch-action: none;
 }
 </style>

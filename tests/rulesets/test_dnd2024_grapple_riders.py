@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
+from src.rulesets.dnd2024.combat.legendary_displacement import displacement_event
 from src.rulesets.dnd2024.play import EncounterAccess
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
@@ -401,27 +402,33 @@ def test_walking_out_of_reach_releases_the_grapple_and_linked_state() -> None:
     engine, instance = _instance()
     _start(engine, instance, _enemy(attacks=[_grapple_attack()]))
     _inject_ledger_grapple(engine, instance)
-    combat = ruleset_runtime.state(instance)["combat"]
-
-    events = engine._grapple_release_events(
-        instance, combat, "enemy:croc-1", -20, "",
-    )
-
-    assert [row["condition"] for row in events] == ["grappled", "restrained"]
-    assert all(row["target_id"] == "player:gm" for row in events)
+    events = _events(engine, instance, {
+        "intent_id": "move-away", "type": "move",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "enemy:croc-1", "distance": -20,
+    }, [])
+    window = next(row for row in events if row.get("kind") == "opportunity_attack")
+    assert {"grappled", "restrained"} <= set(_conditions(instance))
+    _events(engine, instance, {
+        "intent_id": "decline-reaction", "type": "decision.resolve",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "decision_id": window["decision_id"], "option": "decline",
+    }, [])
+    assert not {"grappled", "restrained"}.intersection(_conditions(instance))
 
 
 def test_a_legendary_move_out_of_reach_releases_the_linked_state() -> None:
     engine, instance = _instance()
     _start(engine, instance, _enemy(attacks=[_grapple_attack()]))
     _inject_ledger_grapple(engine, instance)
-    combat = ruleset_runtime.state(instance)["combat"]
-
-    events = engine._legendary_move_grapple_release_events(
-        instance, combat, "enemy:croc-1", {"distance": -20},
-    )
-
-    assert [row["condition"] for row in events] == ["grappled", "restrained"]
+    applied = _inject(engine, instance, [displacement_event(
+        "enemy:croc-1", {"kind": "move", "grid": False, "distance": 10},
+    )])
+    removed = [
+        row["condition"] for row in applied["event_batch"]["events"]
+        if row["type"] == "condition.removed" and row["target_id"] == "player:gm"
+    ]
+    assert removed == ["grappled", "restrained"]
 
 
 def test_an_incapacitated_grappler_releases_the_linked_state() -> None:

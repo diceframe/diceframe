@@ -250,7 +250,7 @@ function onPickSt(e: Event) {
               v-for="preset in ruleBuilder.quickPresets"
               :key="preset.id"
               type="button"
-              class="h-6 px-2 rounded-md border text-[11px] cursor-pointer transition-colors"
+              class="h-8 sm:h-6 px-2.5 sm:px-2 rounded-md border text-[11px] cursor-pointer transition-colors"
               :class="seat.preset_id === preset.id
                 ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'"
@@ -259,7 +259,7 @@ function onPickSt(e: Event) {
               {{ preset.name }}
             </button>
           </div>
-          <div class="flex items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
             <button
               type="button"
               class="shrink-0 rounded-full cursor-pointer focus:outline-none ring-2 ring-[var(--border-subtle)] hover:ring-[var(--accent-strong)] transition-all"
@@ -329,7 +329,7 @@ function onPickSt(e: Event) {
             <button
               v-if="party.length > 1"
               type="button"
-              class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+              class="ml-1 sm:ml-0 h-9 w-9 sm:h-7 sm:w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
               :aria-label="t('createPartyRemoveSeat')"
               @click="emit('remove-seat', idx)"
             >

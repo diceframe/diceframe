@@ -125,7 +125,7 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
       />
     </div>
 
-    <div v-if="filteredWorlds.length" class="flex flex-wrap gap-2 max-h-36 overflow-y-auto pr-1">
+    <div v-if="filteredWorlds.length" class="flex flex-wrap gap-2 lg:max-h-36 lg:overflow-y-auto pr-1">
       <button
         v-for="w in filteredWorlds"
         :key="String(w.id || w.world_id)"
@@ -190,7 +190,7 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
       />
     </div>
 
-    <div v-if="filteredRules.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[260px] overflow-y-auto pr-1">
+    <div v-if="filteredRules.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 lg:max-h-[260px] lg:overflow-y-auto pr-1">
       <button
         v-for="rule in filteredRules"
         :key="rule.rule_id"

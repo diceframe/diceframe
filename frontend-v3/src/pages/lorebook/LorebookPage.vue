@@ -1,22 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
-  Copy,
-  Download,
-  Edit3,
-  FlaskConical,
-  FolderInput,
-  History,
-  Link2,
-  Lock,
-  MoreHorizontal,
-  Plus,
-  RefreshCw,
-  Search,
-  Settings2,
-  Sparkles,
-  Trash2,
-  Upload,
+  ArrowLeft, Copy, Download, Edit3, FlaskConical, FolderInput, History, Link2, Lock, MoreHorizontal,
+  Plus, RefreshCw, Search, Settings2, Sparkles, Trash2, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
@@ -66,33 +52,53 @@ const {
 } = useLorebookWorkspace()
 
 const loreMoreItems = computed<DfMoreMenuItem[]>(() => [
-  {
-    id: 'recovery',
-    label: t('loreRecoveryAction'),
-    icon: History,
-    onSelect: () => { recoveryOpen.value = true },
-  },
-  {
-    id: 'refresh',
-    label: t('refresh'),
-    icon: RefreshCw,
-    disabled: loading.value,
-    dividerBefore: true,
-    onSelect: loadWorldsAndBooks,
-  },
+  { id: 'recovery', label: t('loreRecoveryAction'), icon: History, onSelect: () => { recoveryOpen.value = true } },
+  { id: 'refresh', label: t('refresh'), icon: RefreshCw, disabled: loading.value, dividerBefore: true, onSelect: loadWorldsAndBooks },
+])
+
+const worldMoreItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'edit', label: t('worldsActionEdit'), icon: Edit3, onSelect: () => openWorldModal(true) },
+  { id: 'clone', label: t('worldsActionClone'), icon: Copy, onSelect: cloneCurrentWorld },
+  ...(!currentWorldReadOnly.value
+    ? [{ id: 'delete', label: t('worldsActionDelete'), icon: Trash2, danger: true, dividerBefore: true, onSelect: deleteCurrentWorld }]
+    : []),
 ])
 
 const bookMoreItems = computed<DfMoreMenuItem[]>(() => [
   { id: 'create', label: t('createLorebook'), icon: Plus, onSelect: () => { createBookOpen.value = true } },
   { id: 'import', label: t('import'), icon: Upload, onSelect: () => { importBookInput.value?.click() } },
-  {
-    id: 'export',
-    label: t('export'),
-    icon: Download,
-    disabled: !selectedBookId.value,
-    onSelect: exportCurrentBook,
-  },
+  { id: 'export', label: t('export'), icon: Download, disabled: !selectedBookId.value, onSelect: exportCurrentBook },
+  { id: 'delete', label: t('delete'), icon: Trash2, danger: true, dividerBefore: true, disabled: !selectedBookId.value, onSelect: deleteCurrentBook },
 ])
+
+const mobileView = ref<'list' | 'detail'>('list')
+const showMobileDetail = computed(() => mobileView.value === 'detail' || Boolean(editing.value))
+watch(() => [selectedEntry.value, editing.value] as const, ([entry, ed]) => {
+  if (!entry && !ed) mobileView.value = 'list'
+})
+
+function openEntryDetail(id: string) {
+  selectEntry(id)
+  mobileView.value = 'detail'
+}
+
+function openNewEntry() {
+  startNew()
+  mobileView.value = 'detail'
+}
+
+function openEditEntry(entry: Parameters<typeof startEdit>[0]) {
+  startEdit(entry)
+  mobileView.value = 'detail'
+}
+
+function backToMobileList() {
+  if (editing.value) {
+    cancelEdit()
+    if (editing.value) return
+  }
+  mobileView.value = 'list'
+}
 
 async function onWorldSelectChange(event: Event) {
   const select = event.target as HTMLSelectElement
@@ -129,7 +135,7 @@ function setBookNumber(key: 'scan_depth' | 'token_budget', raw: string | number)
           <FlaskConical class="h-4 w-4 text-[var(--accent-strong)]" />
           <span>{{ t('activationPreview') }}</span>
         </DfButton>
-        <DfButton size="sm" variant="primary" :disabled="!selectedBookId" @click="startNew">
+        <DfButton size="sm" variant="primary" :disabled="!selectedBookId" @click="openNewEntry">
           <Plus class="h-4 w-4" />
           <span>{{ t('addLoreEntry') }}</span>
         </DfButton>
@@ -173,10 +179,14 @@ function setBookNumber(key: 'scan_depth' | 'token_budget', raw: string | number)
           <div class="flex items-center justify-between">
             <label class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('worldsTitle') }}</label>
             <div class="flex items-center gap-1">
-              <button type="button" class="text-[11px] text-[var(--accent-strong)] hover:underline cursor-pointer" :aria-label="t('newWorld')" @click="openWorldModal(false)"><Plus class="h-3 w-3 inline" /></button>
-              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('worldsActionEdit')" @click="openWorldModal(true)"><Edit3 class="h-3 w-3 inline" /></button>
-              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('worldsActionClone')" @click="cloneCurrentWorld"><Copy class="h-3 w-3 inline" /></button>
-              <button v-if="!currentWorldReadOnly" type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('worldsActionDelete')" @click="deleteCurrentWorld"><Trash2 class="h-3 w-3 inline" /></button>
+              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer" :aria-label="t('newWorld')" :title="t('newWorld')" @click="openWorldModal(false)"><Plus class="h-3.5 w-3.5" /></button>
+              <DfMoreMenu :items="worldMoreItems" width="w-44">
+                <template #trigger>
+                  <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('moreActions')" :title="t('moreActions')">
+                    <MoreHorizontal class="h-4 w-4" />
+                  </button>
+                </template>
+              </DfMoreMenu>
             </div>
           </div>
           <DfSelect
@@ -193,14 +203,13 @@ function setBookNumber(key: 'scan_depth' | 'token_budget', raw: string | number)
         <div class="space-y-1">
           <div class="flex items-center justify-between">
             <label class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('lorebook') }}</label>
-            <div class="flex items-center gap-1.5">
-              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" :aria-label="t('loreBookSettings')" @click="openBookSettings"><Settings2 class="h-3 w-3 inline" /></button>
-              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" :aria-label="t('loreBindingsAria')" @click="openBindings"><Link2 class="h-3 w-3 inline" /></button>
-              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :title="t('delete')" @click="deleteCurrentBook"><Trash2 class="h-3 w-3 inline" /></button>
+            <div class="flex items-center gap-1">
+              <button type="button" :disabled="!selectedBookId" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--accent-strong)] disabled:opacity-40 cursor-pointer" :aria-label="t('loreBookSettings')" :title="t('loreBookSettings')" @click="openBookSettings"><Settings2 class="h-3.5 w-3.5" /></button>
+              <button type="button" :disabled="!selectedBookId" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--accent-strong)] disabled:opacity-40 cursor-pointer" :aria-label="t('loreBindingsAria')" :title="t('loreBindingsAria')" @click="openBindings"><Link2 class="h-3.5 w-3.5" /></button>
               <DfMoreMenu :items="bookMoreItems" width="w-44">
                 <template #trigger>
-                  <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('moreActions')" :title="t('moreActions')">
-                    <MoreHorizontal class="h-3.5 w-3.5 inline" />
+                  <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('moreActions')" :title="t('moreActions')">
+                    <MoreHorizontal class="h-4 w-4" />
                   </button>
                 </template>
               </DfMoreMenu>
@@ -287,7 +296,7 @@ function setBookNumber(key: 'scan_depth' | 'token_budget', raw: string | number)
     <!-- Master-Detail Workbench -->
     <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="split" @retry="loadWorldsAndBooks">
       <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] gap-4 items-start">
-        <div data-guide-target="lore-entries" class="space-y-2">
+        <div data-guide-target="lore-entries" class="space-y-2" :class="showMobileDetail ? 'hidden lg:block' : ''">
           <p v-if="!filteredEntries.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-14 text-center text-xs text-[var(--text-muted)]">
             {{ t('noLoreEntries') }}
           </p>
@@ -296,7 +305,7 @@ function setBookNumber(key: 'scan_depth' | 'token_budget', raw: string | number)
             :key="e.id || e.name"
             class="rounded-xl border p-3.5 cursor-pointer transition-colors"
             :class="selectedEntryId === e.id ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/45' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] hover:border-[var(--border-default)]'"
-            @click="selectEntry(e.id || '')"
+            @click="openEntryDetail(e.id || '')"
           >
             <div class="flex items-start gap-2.5">
               <input type="checkbox" :checked="Boolean(e.id && selectedEntryIds.includes(e.id))" class="mt-1 accent-[var(--accent)]" @click.stop="toggleEntrySelect(e.id)" />
@@ -314,27 +323,35 @@ function setBookNumber(key: 'scan_depth' | 'token_budget', raw: string | number)
                 <p class="text-xs text-[var(--text-secondary)] line-clamp-2 mt-1 leading-relaxed">{{ e.content }}</p>
               </div>
               <div class="flex gap-1 shrink-0" @click.stop>
-                <DfButton size="xs" variant="ghost" :title="`${t('edit')} ${e.name}`" :aria-label="`${t('edit')} ${e.name}`" @click="startEdit(e)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
+                <DfButton size="xs" variant="ghost" :title="`${t('edit')} ${e.name}`" :aria-label="`${t('edit')} ${e.name}`" @click="openEditEntry(e)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
                 <DfButton size="xs" variant="ghost" :title="`${t('delete')} ${e.name}`" :aria-label="`${t('delete')} ${e.name}`" @click="removeEntry(e)"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
               </div>
             </div>
           </article>
         </div>
 
-        <LorebookEditorPane
-          v-model:editing="editing"
-          v-model:show-advanced="showAdvanced"
-          :canonical-types="CANONICAL_TYPES"
-          :selected-entry="selectedEntry"
-          :books="books"
-          :selected-book-id="selectedBookId"
-          :saving="saving"
-          :dirty="entryDirty"
-          @start-edit="startEdit"
-          @save-entry="saveEntry"
-          @cancel-edit="cancelEdit"
-          @move-entry="moveSelectedEntry"
-        />
+        <div class="space-y-2.5" :class="showMobileDetail ? '' : 'hidden lg:block'">
+          <div class="lg:hidden">
+            <DfButton size="sm" variant="outline" @click="backToMobileList">
+              <ArrowLeft class="h-4 w-4" />
+              <span>{{ t('mobileBackToList') }}</span>
+            </DfButton>
+          </div>
+          <LorebookEditorPane
+            v-model:editing="editing"
+            v-model:show-advanced="showAdvanced"
+            :canonical-types="CANONICAL_TYPES"
+            :selected-entry="selectedEntry"
+            :books="books"
+            :selected-book-id="selectedBookId"
+            :saving="saving"
+            :dirty="entryDirty"
+            @start-edit="openEditEntry"
+            @save-entry="saveEntry"
+            @cancel-edit="cancelEdit"
+            @move-entry="moveSelectedEntry"
+          />
+        </div>
       </div>
     </DfLoadingState>
 

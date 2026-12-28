@@ -207,8 +207,9 @@ async function setRating(stars: number | null) {
               :key="s"
               type="button"
               :disabled="actionBusy === 'rate'"
-              class="h-7 w-7 rounded-md grid place-items-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+              class="h-9 w-9 sm:h-7 sm:w-7 rounded-md grid place-items-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
               :class="(ownRating || 0) >= s ? 'text-[var(--accent-strong)]' : 'text-[var(--text-muted)]'"
+              :aria-label="`${s}★`"
               @click="setRating(s)"
             >
               <Star class="h-4 w-4" :fill="(ownRating || 0) >= s ? 'currentColor' : 'none'" />
@@ -272,7 +273,7 @@ async function setRating(stars: number | null) {
           <span>README</span>
           <span v-if="loadingHub" class="inline-flex items-center gap-1"><Loader2 class="h-3 w-3 animate-spin" />{{ t('loading') }}</span>
         </div>
-        <div class="df-prose text-[13px] max-h-[38vh] overflow-y-auto pr-1" v-html="renderedReadme" />
+        <div class="df-prose text-[13px] md:max-h-[38vh] md:overflow-y-auto pr-1" v-html="renderedReadme" />
       </section>
 
       <div v-if="busy && item" class="space-y-1">

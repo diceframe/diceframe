@@ -14,6 +14,7 @@ from typing import Any
 
 from src.rulesets.events import EventBatchError
 
+from .attachments import release_attachments
 from .reducer_common import EventHandler, ReduceContext, conditions_for_actor, release_grapples_of
 from .spatial import fits_board, footprint_for_size
 from .summon_presence import LINKED_MODES, owner_initiative_total
@@ -151,6 +152,7 @@ def dismiss_summon(
         summons.pop(str(summon_id), None)
         return
     actor_id = str(record.get("actor_id") or "")
+    release_attachments(combat, actor_id)
     release_grapples_of(snapshot, combat, actor_id, conditions_for_actor)
     (combat.get("grapples") or {}).pop(actor_id, None)
     summons.pop(str(summon_id), None)

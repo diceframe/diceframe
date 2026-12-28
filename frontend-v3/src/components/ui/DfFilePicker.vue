@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { FileUp, X } from 'lucide-vue-next'
 import DfButton from './DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
@@ -54,6 +54,10 @@ function clear() {
   if (inputRef.value) inputRef.value.value = ''
   pickFile(null)
 }
+
+watch(() => props.file, (next) => {
+  if (!next && inputRef.value) inputRef.value.value = ''
+})
 </script>
 
 <template>
