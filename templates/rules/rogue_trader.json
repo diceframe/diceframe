@@ -3681,9 +3681,18 @@
       },
       {
         "name": "Dark Voyage",
-        "traits": [
-          "Things Man Was Not Meant to Know — one Forbidden Lore Skill pertaining to the experiences (or +1 level) or Resistance (Fear)",
-          "Marked by Darkness — 1d5 Insanity Points"
+        "grants": [
+          {
+            "type": "choice-of-n",
+            "label": "Things Man Was Not Meant to Know",
+            "source": "RT Core §6.7 Dark Voyage",
+            "options": [
+              { "type": "skill-descriptor", "params": { "family": "Forbidden Lore", "descriptor": "free", "governing": "int", "training": "trained" }, "source": "…gain one Forbidden Lore Skill pertaining to the character's experiences" },
+              { "type": "skill-level-up", "params": { "family": "Forbidden Lore", "delta": 1 }, "source": "…or increase one already held by one level" },
+              { "type": "talent", "params": { "name": "Resistance (Fear)" }, "source": "…or gain the Resistance (Fear) Talent" }
+            ]
+          },
+          { "type": "points", "params": { "resource": "insanity", "amount": "1d5", "timing": "award-before-play" }, "source": "RT Core §6.7 Dark Voyage · Marked by Darkness" }
         ]
       },
       {
