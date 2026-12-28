@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import {
   ArrowLeft, CheckCircle2, FileCode2, Package, PanelRightOpen,
-  Play, RefreshCw, RotateCcw, Upload, Wrench,
+  Play, RotateCcw, Upload, Wrench,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
@@ -16,14 +16,12 @@ const props = defineProps<{
   readinessDone: number
   readinessTotal: number
   runningAction: string
-  loading: boolean
   aiOpen: boolean
 }>()
 
 const emit = defineEmits<{
   back: []
   action: [action: StudioToolbarAction]
-  refresh: []
   'open-ai': []
 }>()
 
@@ -37,7 +35,6 @@ const mobileOverflowItems = computed<DfMoreMenuItem[]>(() => {
     { id: 'build', label: t('buildProject'), icon: Package, disabled, busy: props.runningAction === 'build', onSelect: () => emit('action', 'build') },
     { id: 'submission', label: t('creatorSubmissionBtn'), icon: FileCode2, disabled, busy: props.runningAction === 'submission', onSelect: () => emit('action', 'submission') },
     { id: 'undo', label: t('undoChange'), icon: RotateCcw, disabled, busy: props.runningAction === 'undo', dividerBefore: true, onSelect: () => emit('action', 'undo') },
-    { id: 'refresh', label: t('refresh'), icon: RefreshCw, busy: props.loading, onSelect: () => emit('refresh') },
   ]
 })
 </script>
@@ -68,13 +65,12 @@ const mobileOverflowItems = computed<DfMoreMenuItem[]>(() => {
         <DfButton size="xs" variant="outline" :disabled="Boolean(runningAction)" :loading="runningAction === 'build'" @click="emit('action', 'build')"><Package class="h-3.5 w-3.5" /><span>{{ t('buildProject') }}</span></DfButton>
         <DfButton size="xs" variant="outline" :disabled="Boolean(runningAction)" :loading="runningAction === 'submission'" @click="emit('action', 'submission')"><FileCode2 class="h-3.5 w-3.5" /><span>{{ t('creatorSubmissionBtn') }}</span></DfButton>
         <DfButton size="xs" variant="ghost" :disabled="Boolean(runningAction)" :loading="runningAction === 'undo'" :title="t('undoChange')" :aria-label="t('undoChange')" @click="emit('action', 'undo')"><RotateCcw class="h-3.5 w-3.5" /></DfButton>
-        <DfButton size="xs" variant="ghost" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="emit('refresh')"><RefreshCw class="h-3.5 w-3.5" /></DfButton>
       </div>
       <DfButton size="xs" variant="accent-soft" :class="aiOpen ? 'md:hidden' : ''" data-testid="creator-open-ai-btn" @click="emit('open-ai')">
         <PanelRightOpen class="h-3.5 w-3.5" /><span>{{ t('creatorAiTitle') }}</span>
       </DfButton>
       <div class="md:hidden">
-        <DfMoreMenu :items="mobileOverflowItems" size="xs" :busy="Boolean(runningAction) || loading" />
+        <DfMoreMenu :items="mobileOverflowItems" size="xs" :busy="Boolean(runningAction)" />
       </div>
     </div>
   </header>

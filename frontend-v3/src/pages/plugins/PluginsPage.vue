@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { CloudDownload, ExternalLink, Package, Palette, Play, Power, RefreshCw, Search, Settings2, Trash2, Upload, Wrench } from 'lucide-vue-next'
+import { CloudDownload, ExternalLink, Package, Palette, Play, Power, Search, Settings2, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -20,6 +20,7 @@ import PluginThemesPicker from '@/components/common/PluginThemesPicker.vue'
 import TunnelStatusCard from '@/components/common/TunnelStatusCard.vue'
 import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
+import { usePageRefresh } from '@/composables'
 import { BUILTIN_SKINS } from '@/lib/theme'
 import { usePluginsPage } from './usePluginsPage'
 
@@ -37,12 +38,11 @@ const {
   importPluginContentItem, runPluginTool, refreshTunnelStatus, togglePlugin, installItem,
   enablePostInstallPlugin, configurePostInstallPlugin, openUninstallModal, confirmUninstallPlugin,
 } = usePluginsPage()
-
 const headerMoreItems = computed<DfMoreMenuItem[]>(() => [
   { id: 'mirrors', label: t('pluginMirrorSettingsLink'), icon: ExternalLink, onSelect: () => { void router.push('/settings?section=network') } },
   { id: 'rescan', label: t('rescanPlugins'), icon: Wrench, disabled: loading.value, onSelect: rescanAll },
-  { id: 'refresh', label: t('refresh'), icon: RefreshCw, disabled: loading.value, dividerBefore: true, onSelect: loadAll },
 ])
+usePageRefresh(() => Promise.all([loadAll(), refreshTunnelStatus()]))
 </script>
 
 <template>
@@ -204,7 +204,7 @@ const headerMoreItems = computed<DfMoreMenuItem[]>(() => [
 
       <!-- TAB 5: Plugin Tools + Tunnel Status Card -->
       <div v-else-if="activeTab === 'tools'" class="space-y-4">
-        <TunnelStatusCard :tunnel-info="tunnelInfo" :loading="busyId === 'tunnel'" surface="glass" @refresh="refreshTunnelStatus" />
+        <TunnelStatusCard :tunnel-info="tunnelInfo" surface="glass" />
 
         <p v-if="!tools.length" class="df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)]">{{ t('pluginNoToolsHint') }}</p>
         <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3.5">

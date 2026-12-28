@@ -79,7 +79,7 @@ const { t } = useAppLocale()
 
 const draft = ref('')
 const selectedSkill = ref('')
-const showSuggestions = ref(true)
+const showSuggestions = ref(typeof window === 'undefined' ? true : window.innerWidth >= 640)
 const localBusy = ref(false)
 const firstTurnDone = ref(false)
 try { firstTurnDone.value = localStorage.getItem(FIRST_TURN_KEY) === 'done' } catch { /* ignore */ }
@@ -286,8 +286,8 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div data-guide-target="play-composer" class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-3 sm:px-4 md:px-6 pt-2.5 sm:pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-    <div class="mx-auto w-full max-w-[840px] space-y-2.5">
+  <div data-guide-target="play-composer" class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-3 sm:px-4 md:px-6 pt-2 sm:pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div class="mx-auto w-full max-w-[840px] space-y-1.5 sm:space-y-2.5">
       <!-- Director Steer Armed Banner (GM-visible) -->
       <div
         v-if="isGm && directorArmed"
@@ -308,12 +308,12 @@ function onKeydown(e: KeyboardEvent) {
         </button>
       </div>
 
-      <!-- High-Frequency Turn Controls Bar (P0-10 clean toolbar) -->
-      <div class="flex items-center justify-between gap-2 flex-nowrap overflow-x-auto df-no-scrollbar sm:flex-wrap">
-        <div class="flex items-center gap-2 shrink-0">
+      <!-- High-Frequency Turn Controls Bar (single-row scrollable on narrow screens, wrapped on desktop) -->
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-nowrap sm:flex-wrap sm:justify-between overflow-x-auto sm:overflow-visible df-no-scrollbar">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <span
             v-if="combatActive"
-            class="shrink-0 h-7 px-2.5 rounded-lg border border-[var(--danger)]/45 bg-[var(--danger-soft)] text-[11px] font-bold text-[var(--danger)] inline-flex items-center gap-1.5 whitespace-nowrap"
+            class="h-7 px-2.5 rounded-lg border border-[var(--danger)]/45 bg-[var(--danger-soft)] text-[11px] font-bold text-[var(--danger)] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
           >
             <Swords class="h-3.5 w-3.5" />
             <span>{{ t('combatModeTitle') }}</span>
@@ -321,7 +321,8 @@ function onKeydown(e: KeyboardEvent) {
           <button
             v-else
             type="button"
-            class="shrink-0 h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            :aria-pressed="showSuggestions"
+            class="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
             @click="showSuggestions = !showSuggestions"
           >
             <span>{{ t('quickActions') }}</span>
@@ -331,14 +332,14 @@ function onKeydown(e: KeyboardEvent) {
           <select
             v-if="skills?.length && !combatActive"
             v-model="selectedSkill"
-            class="shrink-0 h-8 max-w-[160px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-[16px] sm:text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-border)]"
+            class="h-8 max-w-[128px] sm:max-w-[160px] shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-[16px] sm:text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-border)]"
           >
             <option value="">{{ t('selectedSkillAuto') }}</option>
             <option v-for="sk in skills" :key="sk.name" :value="sk.name">
               {{ sk.name }}{{ sk.value !== undefined ? ` (${sk.value})` : '' }}
             </option>
           </select>
-          <span v-if="paused" class="shrink-0 whitespace-nowrap text-xs text-[var(--warning)] font-medium">
+          <span v-if="paused" class="text-xs text-[var(--warning)] font-medium shrink-0 whitespace-nowrap">
             {{ t('gamePausedHint') }}
           </span>
         </div>
@@ -347,7 +348,7 @@ function onKeydown(e: KeyboardEvent) {
           <button
             v-if="showCombatBtn && !combatActive"
             type="button"
-            class="shrink-0 h-8 px-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)] hover:brightness-110 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            class="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)] hover:brightness-110 inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             @click="emit('open-ruleset')"
           >
             <Swords class="h-3.5 w-3.5" />
@@ -355,7 +356,7 @@ function onKeydown(e: KeyboardEvent) {
           </button>
           <button
             type="button"
-            class="shrink-0 h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            class="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             @click="emit('free-roll')"
           >
             <Dices class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
@@ -363,7 +364,7 @@ function onKeydown(e: KeyboardEvent) {
           </button>
           <button
             type="button"
-            class="shrink-0 h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            class="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             @click="emit('ask-gm')"
           >
             <MessageCircleQuestion class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
@@ -372,7 +373,7 @@ function onKeydown(e: KeyboardEvent) {
           <button
             v-if="isGm"
             type="button"
-            class="hidden sm:inline-flex shrink-0 h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            class="hidden sm:inline-flex h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             @click="emit('open-director')"
           >
             <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />

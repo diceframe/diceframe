@@ -11,7 +11,6 @@ import {
   Package,
   Play,
   Power,
-  RefreshCw,
   ScrollText,
   ShieldCheck,
   Trash2,
@@ -24,6 +23,7 @@ import { modulesFeatureApi, type ModuleDetail } from '@/features/modules/api'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 import { useToastStore } from '@/stores/useToastStore'
@@ -228,6 +228,7 @@ watch(moduleId, () => {
   resetForRoute()
   void load()
 }, { immediate: true })
+usePageRefresh(load)
 </script>
 
 <template>
@@ -279,7 +280,6 @@ watch(moduleId, () => {
         <Trash2 class="h-4 w-4" />
         <span>{{ t('delete') }}</span>
       </DfButton>
-      <DfButton size="sm" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="load"><RefreshCw class="h-4 w-4" /></DfButton>
     </template>
 
     <!-- Module Cover Hero Banner (when pack ships assets/ cover) -->

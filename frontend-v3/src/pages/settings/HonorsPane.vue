@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, KeyRound, Lock, RefreshCw, Sparkles, Star, Trash2, Trophy } from 'lucide-vue-next'
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, KeyRound, Lock, Sparkles, Star, Trash2, Trophy } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
@@ -19,6 +19,7 @@ import {
   type HonorsWallResponse,
 } from '@/features/honors/badgeArtwork'
 import { useHonorsDisplay } from '@/composables/useHonorsDisplay'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -195,6 +196,7 @@ async function clearCredential() {
 }
 
 onMounted(load)
+usePageRefresh(load)
 </script>
 
 <template>
@@ -256,7 +258,6 @@ onMounted(load)
                 <KeyRound class="h-3.5 w-3.5" />
                 <ChevronDown class="h-3 w-3 transition-transform" :class="tokenEditorOpen ? 'rotate-180' : ''" />
               </DfButton>
-              <DfButton size="xs" variant="outline" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="load"><RefreshCw class="h-3.5 w-3.5" /></DfButton>
               <DfButton v-if="active" size="xs" variant="danger" :loading="busy" :title="t('clear')" :aria-label="t('clear')" @click="clearCredential">
                 <Trash2 class="h-3.5 w-3.5" />
               </DfButton>

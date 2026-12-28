@@ -30,7 +30,7 @@ import { usePlayActions, type OptimisticPlayAction } from './usePlayActions'
 import { usePlayGameLoader } from './usePlayGameLoader'
 import { usePlayBackdrop } from './usePlayBackdrop'
 import { usePlayPeerRecovery } from './usePlayPeerRecovery'
-import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
+import { supportsAuthoritativeIntents, usePlayRulesetGameplay } from './usePlayRulesetGameplay'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
 const CINEMA_STORAGE_KEY = 'df_play_cinema_mode'
@@ -145,12 +145,13 @@ function openPaymentFromQuote(quote: PendingQuoteAction) {
 }
 const peerRepairModalOpen = ref(false)
 const adventureChoice = ref<InlineAdventureChoice | null>(null)
+const authoritativeIntentsSupported = computed(() => supportsAuthoritativeIntents(game.value))
 const {
   gameplayRes, rulesetGameplay, combatSplitActive, combatFullscreen, openCombatFullscreen,
   toggleCombatFullscreen, closeCombatStage, rulesetBusy, hasAuthoritativeCombat,
   combatActive, combatStateVersion, rulesetRuntimeId, combatActors, pendingDecisions, openScene,
   encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, submitCombatMessage, resolveCombatDecision,
-} = usePlayRulesetGameplay(gameKey, () => loadGame())
+} = usePlayRulesetGameplay(gameKey, () => loadGame(), { supportsIntents: authoritativeIntentsSupported })
 const directorProposal = computed<JsonRecord | null>(() => {
   const raw = (game.value as unknown as JsonRecord | null)?.director_proposal || rulesetGameplay.value?.director_proposal
   return raw && typeof raw === 'object' ? (raw as JsonRecord) : null

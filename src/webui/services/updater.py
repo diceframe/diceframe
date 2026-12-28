@@ -44,6 +44,14 @@ _UPDATER_DIR_NAME = "_updater"
 _STATE_FILE_NAME = "state.json"
 _RESTART_SIGNAL_NAME = "restart_signal.json"
 _ROLLBACK_LAUNCHER_PREFIX = "launcher-rollback-"
+MAX_RELEASE_NOTES_CHARS = 32_768
+
+
+def _normalize_release_notes(value: Any) -> str:
+    """Keep release notes bounded and clean for state.json persistence."""
+    if not isinstance(value, str):
+        return ""
+    return value.strip()[:MAX_RELEASE_NOTES_CHARS]
 
 _ASSET_PATTERNS = {
     "source": re.compile(r"DiceFrame-v.+windows\.zip$", re.IGNORECASE),
@@ -582,6 +590,7 @@ class UpdaterService:
             version=version,
             kind=mode,
             candidate_dir=str(target_dir),
+            release_notes="",
             error="",
             restart_needed=False,
         )
@@ -635,8 +644,11 @@ class UpdaterService:
             size = int(asset.get("size", 0) or 0)
             if size <= 0 or size > MAX_APP_UPDATE_BYTES:
                 return {"ok": False, "error": t("webui.services.updater.docker_package_size_invalid"), "error_code": "updater_docker_package_size_invalid"}
+        release_notes = _normalize_release_notes(
+            latest.get("body") if isinstance(latest, dict) else ""
+        ) or _normalize_release_notes(check.get("release_notes"))
         self._task = asyncio.create_task(
-            self._run_download(asset, sha_asset, version, kind)
+            self._run_download(asset, sha_asset, version, kind, release_notes=release_notes)
         )
         return {
             "ok": True,
@@ -651,6 +663,8 @@ class UpdaterService:
         sha_asset: dict[str, Any] | None,
         version: str,
         kind: str,
+        *,
+        release_notes: str = "",
     ) -> None:
         asset_name = str(asset.get("name", ""))
         asset_url = str(asset.get("download_url", ""))
@@ -665,6 +679,7 @@ class UpdaterService:
             "downloaded_bytes": 0,
             "total_bytes": expected_size,
             "mirror_used": "",
+            "release_notes": _normalize_release_notes(release_notes),
             "error": "",
             "restart_needed": False,
         }
@@ -776,7 +791,7 @@ class UpdaterService:
             # 自己杀掉重启。直接短路，清掉滞留的暂存状态。
             self._state.update(
                 state="done", applied_at=int(time.time()), error="",
-                restart_needed=False,
+                release_notes="", restart_needed=False,
             )
             self._save_state()
             logger.info("已处于目标版本 %s，忽略重复的应用请求", version)

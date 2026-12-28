@@ -12,7 +12,6 @@ import {
   MapPin,
   Plus,
   Redo2,
-  RefreshCw,
   Undo2,
   Upload,
   X,
@@ -27,7 +26,7 @@ import TacticalBoardPanel from '@/pages/play/TacticalBoardPanel.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage, getCurrentGameKey } from '@/api/client'
 import type { GameSummary } from '@/api/types'
-import { useTacticalSceneState } from '@/composables'
+import { usePageRefresh, useTacticalSceneState } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { buildGameOptions } from '@/features/play/gameOptions'
 import { useToastStore } from '@/stores/useToastStore'
@@ -172,6 +171,7 @@ function openImport(mode: 'portable' | 'foundry') {
 }
 
 onMounted(() => void loadGamesAndScenes())
+usePageRefresh(() => loadTacticalScene(activeScene.value?.canonical_id))
 </script>
 
 <template>
@@ -278,9 +278,6 @@ onMounted(() => void loadGamesAndScenes())
         <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-3">
           <div class="flex items-center justify-between">
             <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--accent-strong)]">{{ t('tacticalGridType') }}</h2>
-            <DfButton size="xs" variant="ghost" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="loadTacticalScene(activeScene?.canonical_id)">
-              <RefreshCw class="h-3.5 w-3.5" />
-            </DfButton>
           </div>
           <DfSelect
             :model-value="currentGridType"

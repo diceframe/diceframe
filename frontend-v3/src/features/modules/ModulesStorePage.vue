@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle, BookOpen, CloudDownload, Hammer, Heart, Play,
-  RefreshCw, Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
+  Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
@@ -23,7 +23,8 @@ import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './
 import { useModuleLocalImport } from './useModuleLocalImport'
 import { pickSpotlightPool, sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
-import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
+import { errorMessage, peekApiCache } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
 import { useToastStore } from '@/stores/useToastStore'
@@ -249,11 +250,11 @@ const headerMoreItems = computed<DfMoreMenuItem[]>(() => [
   { id: 'creator', label: t('creatorStudio'), icon: Hammer, onSelect: () => { void router.push('/creator') } },
   { id: 'compendium', label: t('modCompendiumImport'), icon: BookOpen, onSelect: () => { compendiumOpen.value = true } },
   { id: 'guide-import', label: t('modImportGuideEntry'), icon: Sparkles, onSelect: () => { void router.push('/modules/import') } },
-  { id: 'refresh', label: t('refresh'), icon: RefreshCw, disabled: loading.value, dividerBefore: true, onSelect: () => { invalidateApiCache(); void loadAll() } },
 ])
 
 onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
 watch(() => installTasks.completionTick, () => { void loadAll() })
+usePageRefresh(loadAll)
 </script>
 
 <template>

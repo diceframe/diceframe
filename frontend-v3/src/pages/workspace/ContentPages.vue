@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, Plus, RefreshCw, Sparkles, Upload } from 'lucide-vue-next'
+import { BookOpen, Plus, Sparkles, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
@@ -19,7 +19,7 @@ import ContentRulesGallery from './ContentRulesGallery.vue'
 import ContentWorldsGrid from './ContentWorldsGrid.vue'
 import RuleVisualModal from './RuleVisualModal.vue'
 import { useContentPages } from './useContentPages'
-import { invalidateApiCache } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = defineProps<{ mode: 'library' | 'worlds' | 'rules' | 'adventures' }>()
@@ -73,13 +73,12 @@ const {
 function startGameplay(gp: Record<string, unknown>) {
   void router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : gp.mode_id === 'adventure' ? { mode: 'adventure' } : {} })
 }
-
 const adventureHeaderMoreItems = computed<DfMoreMenuItem[]>(() => [
   { id: 'guide-import', label: t('modImportGuideEntry'), icon: Sparkles, onSelect: () => { void router.push('/modules/import') } },
   { id: 'script-import', label: t('advScriptImportTitle'), icon: BookOpen, onSelect: () => { advScriptImportOpen.value = true } },
   { id: 'file-import', label: t('importAdventure'), icon: Upload, onSelect: () => { advImportInput.value?.click() } },
-  { id: 'refresh', label: t('refresh'), icon: RefreshCw, disabled: loading.value, dividerBefore: true, onSelect: () => { invalidateApiCache(); void load() } },
 ])
+usePageRefresh(load)
 </script>
 
 <template>
@@ -103,7 +102,6 @@ const adventureHeaderMoreItems = computed<DfMoreMenuItem[]>(() => [
       <template v-else-if="props.mode === 'rules'">
         <DfButton size="sm" variant="primary" @click="openRuleModal()"><Plus class="h-4 w-4" /><span>{{ t('createCustomRule') }}</span></DfButton>
       </template>
-      <DfButton v-if="props.mode !== 'adventures'" size="sm" :loading="loading" @click="invalidateApiCache(); load()"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
     </template>
 
     <ContentFilterBar
