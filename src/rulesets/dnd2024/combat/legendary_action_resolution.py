@@ -173,7 +173,9 @@ class CombatLegendaryActionResolutionMixin:
                 if str(record.get("by") or "") != actor_id:
                     continue
                 target_pos = position_of(combat, str(target_id))
-                if distance_ft(board, target_pos, landing) <= 5:
+                if distance_ft(board, target_pos, landing) <= int(
+                    record.get("range_ft") or 5
+                ):
                     continue
                 target = self._actor_view(instance, combat, str(target_id))
                 anchor = (target.get("conditions") or {}).get("grappled")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import Any
 
@@ -34,6 +34,8 @@ from .reducer_common import (
     ReduceContext,
     canonical_actor_character,
     clear_enemy_concentration,
+    condition_registry,
+    release_grapples_of,
 )
 from .reducer_scene_objects import (
     record_remains_on_death,
@@ -189,27 +191,6 @@ def _declares_swarm(enemy: dict[str, Any]) -> bool:
     return "swarm" in trait_ids(enemy.get("traits"))
 
 
-def _condition_registry(bundle: Any) -> dict[str, Any]:
-    """The merged runtime condition registry, cached on the loaded bundle."""
-
-    if bundle is None:
-        return {}
-
-    def build() -> dict[str, Any]:
-        raw = bundle.get("combat_catalog", "srd_combat_core") or {}
-        if not isinstance(raw, Mapping):
-            return {}
-        return {
-            **dict(raw.get("conditions") or {}),
-            **dict(raw.get("condition_effects") or {}),
-        }
-
-    derived = getattr(bundle, "derived", None)
-    if callable(derived):
-        return derived("dnd2024.reducer.conditions", build)
-    return build()
-
-
 def _combat_distance(
     combat: Mapping[str, Any], first: str, second: str,
 ) -> int | None:
@@ -287,7 +268,7 @@ def _species_damage_reaction_choice(
     conditions = character.get("conditions") or {}
     if "dead" in conditions or "reaction_blocked" in conditions:
         return None
-    flags = condition_flags(_condition_registry(bundle), conditions)
+    flags = condition_flags(condition_registry(bundle), conditions)
     if flags["incapacitated"] or flags["cannot_take_reactions"]:
         return None
     pending = combat.get("pending_decisions") or []
@@ -414,6 +395,7 @@ def _maybe_open_species_damage_reaction(
 
 def apply_hp_change(
     snapshot: dict[str, Any], event: dict[str, Any], bundle: Any,
+    conditions_of: Callable[[dict[str, Any], dict[str, Any], str], dict[str, Any]] | None = None,
 ) -> None:
     target_id = str(event["target_id"])
     kind, raw_id = _actor_kind(target_id)
@@ -518,6 +500,11 @@ def apply_hp_change(
                     release_attachments(
                         snapshot["ruleset_state"].get("combat") or {}, target_id,
                     )
+            combat_state = snapshot["ruleset_state"].get("combat")
+            if conditions_of is not None and isinstance(combat_state, dict):
+                # S0-MM18：0 HP 即昏迷（失能）；抓人者失能就松手，账本与受擒者
+                # 的依附条件一起清掉——不能等字面的 Incapacitated 事件。
+                release_grapples_of(snapshot, combat_state, target_id, conditions_of)
         elif delta > 0:
             conditions.pop("unconscious", None)
             conditions.pop("stable", None)
@@ -561,6 +548,9 @@ def apply_hp_change(
             clear_enemy_concentration(snapshot, combat, target_id, raw_id)
             # S0-MM17：倒下的怪物脱落/被宿主脱落（尸体不是宿主）。
             release_attachments(combat, target_id)
+            if conditions_of is not None:
+                # S0-MM18：倒下的怪物也松手——死尸不能继续擒抱。
+                release_grapples_of(snapshot, combat, target_id, conditions_of)
         if "defeated" in (enemy.get("conditions") or {}):
             record_remains_on_death(snapshot, combat, bundle, target_id)
     elif kind == "summon":
@@ -614,7 +604,9 @@ def _reduce_resource_changed(
     if str(event.get("resource") or "hp") == "temp_hp":
         apply_temp_hp_change(snapshot, event)
     else:
-        apply_hp_change(snapshot, event, _ctx.bundle)
+        apply_hp_change(
+            snapshot, event, _ctx.bundle, conditions_of=_ctx.conditions_of,
+        )
 
 
 def _reduce_character_revived(

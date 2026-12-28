@@ -44,6 +44,7 @@ from .effect_legacy import (
     looks_like_v2 as _looks_like_v2,
     valid_ends_on_damage,
 )
+from .grapple_ledger import grapple_started_event
 from .modifier_values import validate_modifier_values
 from .healing_declarations import FULL_HEALING
 from .primitives import CombatIntentError, stamp_expiry_tier
@@ -218,6 +219,10 @@ class EffectSource:
     #: 生产方声明的 rider 种类（`condition` / `prone` / ...）。武器精通与
     #: save_action 结果行没有种类，留空，事件里就不出现这个键。
     source_rider: str = ""
+    #: S0-MM18：怪物攻击的触及或存档动作的 `range_ft`，只在产物是擒抱关系时
+    #: 写进 `dnd2024.grapple.started`。0 表示发射点没有射程事实（徒手擒抱固定
+    #: 5 尺，reducer 缺省同上）。
+    grapple_range_ft: int = 0
     #: item 的 `lifetime.rounds` 该落成哪个事件键。两套历史写法都有人读：
     #: Intimidating Presence 用 `turns_remaining`，Superior Defense 用
     #: `duration_rounds`。"还能撑几轮"只有一个语义，键名由发射点定。
@@ -1268,11 +1273,15 @@ def render_effect(
         })
     condition = item.get("condition")
     if isinstance(condition, dict) and condition.get("code"):
-        events.append(_condition_applied(
+        applied_condition = _condition_applied(
             item, condition, src,
             target_id=target_id, source_actor_id=source_actor_id,
             expires_after=expires_after,
-        ))
+        )
+        events.append(applied_condition)
+        started = grapple_started_event(applied_condition, src.grapple_range_ft)
+        if started is not None:
+            events.append(started)
     return events
 
 

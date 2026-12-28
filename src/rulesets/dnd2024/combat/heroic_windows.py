@@ -1141,6 +1141,7 @@ class CombatHeroicInspirationMixin:
                     instance, combat, actor_id, target, [("save_action", item)], rng,
                     events=events, order=ORDER_APPLICATION,
                     save_dc=int(action.get("dc") or 0),
+                    grapple_range_ft=int(action.get("range_ft") or 5),
                 )
                 stamp_turn_duration_events(applied, now_minute=self._logical_minutes(instance))
                 events.extend(applied)

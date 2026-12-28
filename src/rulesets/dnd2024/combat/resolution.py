@@ -823,9 +823,10 @@ class CombatResolutionMixin(
         for target_id, record in (combat.get("grapples") or {}).items():
             if str(record.get("by") or "") != actor_id or str(target_id) == drag_id:
                 continue
+            reach = int(record.get("range_ft") or 5)
             if self._distance_after_move(
                 combat, actor_id, str(target_id), distance,
-            ) > 5:
+            ) > reach:
                 target = self._actor_view(instance, combat, str(target_id))
                 anchor = (target.get("conditions") or {}).get("grappled")
                 events.append({

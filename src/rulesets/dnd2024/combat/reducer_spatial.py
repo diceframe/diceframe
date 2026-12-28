@@ -8,6 +8,7 @@ from typing import Any
 from src.rulesets.events import EventBatchError
 
 from . import spatial
+from .grapple_ledger import DEFAULT_GRAPPLE_RANGE_FT
 from .primitives import SURFACE_CONTACTS
 from .reducer_common import EventHandler, ReduceContext
 from .zone_walls import WALL_CHANNEL_FIELDS
@@ -94,6 +95,9 @@ def _reduce_position_changed(
         combat["economy"].pop("move_allowance", None)
         combat["economy"]["crit_move"] = 0
         combat["economy"].pop("brutal_move", None)
+    # S0-MM18：本批位移过位置；擒抱的距离规则在整批落完后再量（见
+    # `CombatReducerMixin.finalize_batch`）。
+    snapshot["_positions_moved"] = True
 
 
 def _reduce_cover_declared(
@@ -124,6 +128,7 @@ def _reduce_grapple_started(
         "dc": int(event.get("dc") or 0),
         "round": int(combat.get("round", 0) or 0),
         "turn_index": int(combat.get("turn_index", 0) or 0),
+        "range_ft": int(event.get("range_ft") or DEFAULT_GRAPPLE_RANGE_FT),
     }
 
 

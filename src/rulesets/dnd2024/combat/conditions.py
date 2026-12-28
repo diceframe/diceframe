@@ -199,6 +199,13 @@ class CombatConditionsMixin:
         filtered: list[dict[str, Any]] = []
         blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
+            if (
+                event.get("type") == "dnd2024.grapple.started"
+                and (str(event.get("target_id") or ""), str(event.get("by") or ""))
+                in blocked_grapples
+            ):
+                # S0-MM18：擒抱被免疫挡下时账本也不能开户。
+                continue
             if event.get("type") == "condition.applied":
                 target_id = str(event.get("target_id") or "")
                 source = str(event.get("source_actor_id") or "")
@@ -243,6 +250,13 @@ class CombatConditionsMixin:
         filtered: list[dict[str, Any]] = []
         blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
+            if (
+                event.get("type") == "dnd2024.grapple.started"
+                and (str(event.get("target_id") or ""), str(event.get("by") or ""))
+                in blocked_grapples
+            ):
+                # S0-MM18：同一批里 grappled 被特性免疫挡下，账本也不开户。
+                continue
             if event.get("type") == "condition.applied":
                 target_id = str(event.get("target_id") or "")
                 source = str(event.get("source_actor_id") or "")

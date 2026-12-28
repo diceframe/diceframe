@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,6 +36,27 @@ def companion_character(snapshot: dict[str, Any], companion_id: str) -> dict[str
     ):
         raise EventBatchError("companion canonical character is missing")
     return companion["ruleset_character"]
+
+
+def condition_registry(bundle: Any) -> dict[str, Any]:
+    """The merged runtime condition registry, cached on the loaded bundle."""
+
+    if bundle is None:
+        return {}
+
+    def build() -> dict[str, Any]:
+        raw = bundle.get("combat_catalog", "srd_combat_core") or {}
+        if not isinstance(raw, Mapping):
+            return {}
+        return {
+            **dict(raw.get("conditions") or {}),
+            **dict(raw.get("condition_effects") or {}),
+        }
+
+    derived = getattr(bundle, "derived", None)
+    if callable(derived):
+        return derived("dnd2024.reducer.conditions", build)
+    return build()
 
 
 def canonical_actor_character(

@@ -280,13 +280,15 @@ def attachment_rows(
 def apply_statblock_riders(
     engine: Any, instance: Any, combat: dict[str, Any], attacker_id: str,
     target: dict[str, Any], riders: list[Any], rng: Any,
-    events: list[dict[str, Any]],
+    events: list[dict[str, Any]], *, reach_ft: int = 0,
 ) -> list[dict[str, Any]]:
     """Settle a stat-block hit's riders in declaration order.
 
     S0-MM17: ``attach`` is a relationship, not an effect-item payload, so it
     emits its own event here.  Every other rider still goes through the one
     application point, one at a time, so the declaration order is preserved.
+    S0-MM18: ``reach_ft`` is the attack's reach, handed to the renderer so a
+    landed grapple opens its ledger entry with the right range.
     """
 
     target_id = str(target["actor_id"])
@@ -298,5 +300,6 @@ def apply_statblock_riders(
             applied.extend(engine._apply_effect_items(
                 instance, combat, attacker_id, target, [pair], rng,
                 events=[*events, *applied], order=ORDER_RIDER,
+                grapple_range_ft=reach_ft,
             ))
     return applied
