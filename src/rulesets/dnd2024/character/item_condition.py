@@ -162,6 +162,9 @@ def sync_live_row_conditions(sheet: Mapping[str, Any]) -> bool:
             if not instance_id:
                 continue
             entry = state.get(instance_id) if state is not None else None
+            if entry is None and not row.get("item_ref"):
+                # Narrative inventory rows do not participate in canonical item state.
+                continue
             broken = isinstance(entry, Mapping) and entry.get(BROKEN_KEY) is True
             reason = (
                 str(entry.get(BROKEN_REASON_KEY) or "")

@@ -1813,6 +1813,8 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         return [str(item) for item in proposal.get("action_ids") or [] if str(item)]
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
+        from src.commands.item_instances import ItemIdentityError, ensure_item_instance_ids
+
         state = project_legacy_game_context(instance)
         bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
         for uid, player in state.get("players", {}).items():
@@ -1829,6 +1831,15 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             sheet["conditions"] = deepcopy(canonical.get("conditions") or {})
             sheet["spellcasting"] = deepcopy(canonical.get("spellcasting") or {})
             sheet["derived"] = deepcopy(canonical.get("derived") or {})
+            # The prompt projection owns a detached sheet. Allocate ids in
+            # the same order and from the same counter as the live rows that
+            # the context builder will use to settle a selected handle.
+            sheet["item_instance_sequence"] = source.get("item_instance_sequence", 0)
+            try:
+                ensure_item_instance_ids(sheet)
+            except ItemIdentityError:
+                logger.warning("Invalid item identity in the ruleset prompt projection", exc_info=True)
+            sheet.pop("item_instance_sequence", None)
             enrich_llm_item_rows(sheet, canonical, bundle)
             narrative = narrative_profile_excerpt(source)
             if narrative:

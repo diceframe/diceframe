@@ -8,6 +8,7 @@ from src.engine.player_control import is_ai_controlled
 
 from ..character.attunement import attuned_instances, item_requires_attunement
 from ..character.clockwork import is_clockwork_function
+from ..character.item_condition import is_instance_broken
 from ..character.item_targets import (
     ItemTargetError, item_definition_id, owned_instance_is_worn,
     resolve_owned_item_target, split_target,
@@ -1297,6 +1298,8 @@ class CombatValidationMixin(
             and instance_id not in attuned_instances(canonical)
         ):
             raise CombatIntentError("item requires attunement")
+        if is_instance_broken(canonical, instance_id):
+            raise CombatIntentError(t("rulesets.dnd2024.item_activation.item_broken", instance.language))
         if activation_requires_worn(declaration) and not owned_instance_is_worn(
             payload, canonical, instance_id, item_ref,
         ):

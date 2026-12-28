@@ -261,6 +261,20 @@ def test_llm_view_exposes_broken_flag_and_item_description_without_touching_live
     assert "inventory" not in view_sheet and "equipment" not in view_sheet
 
 
+def test_reconciling_catalog_conditions_keeps_narrative_item_damage() -> None:
+    from src.rulesets.dnd2024.character.item_condition import sync_live_row_conditions
+
+    narrative = {"instance_id": "inst-1", "name": "Cracked family seal", "broken": True}
+    catalog = {"instance_id": "inst-2", "item_ref": "item:shield"}
+    sheet = {
+        "ruleset_character": {"equipment": {"item_state": {"inst-2": {"broken": True}}}},
+        "inventory": [narrative, catalog],
+    }
+    assert sync_live_row_conditions(sheet)
+    assert narrative["broken"] is True
+    assert catalog["broken"] is True
+
+
 def test_gm_can_consume_broken_item_and_grant_result_in_one_batch(runtime) -> None:
     """No recipe engine: once the condition is met the GM settles with primitives."""
 
