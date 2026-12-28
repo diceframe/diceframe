@@ -458,7 +458,8 @@ class SwipeGenerator:
 
         settle_discoveries(instance, data, narration, target_entry.get("actions") or [],
                            public_state_before, allowed_uids, deferred=bool(deferred_effects),
-                           opening=round_num == 0, replay_checks=list(target_entry.get("check_results") or []))
+                           opening=round_num == 0, replay_checks=list(target_entry.get("check_results") or []),
+                           round_number=int(round_num))
         # Re-apply generic XP-level growth for this rewritten non-opening round
         # only when pre_state_snapshot actually restored XP (legacy saves
         # without xp snapshots must not double-grant) and the run is not bound

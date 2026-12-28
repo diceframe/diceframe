@@ -25,6 +25,8 @@ class ActionRecord(TypedDict, total=False):
     selected_attribute: str
     selected_skill: str
     target_text: str
+    action_id: str
+    target_ref: str
     source: str
     dice_pending: bool
     dice_system: str
@@ -44,6 +46,8 @@ class CheckRequest(TypedDict, total=False):
     required: bool
     actor_uid: str
     actor_name: str
+    action_id: str
+    target_ref: str
     dice_system: Literal["d20", "d100"]
     label: str
     intent: str
@@ -88,6 +92,8 @@ class CheckResult(TypedDict, total=False):
     label: str
     actor_uid: str
     actor_name: str
+    action_id: str
+    target_ref: str
     dice: str
     attribute: str | None
     skill: str
@@ -137,6 +143,8 @@ class TableTalkExchange(TypedDict, total=False):
     id: str
     actor_uid: str
     actor_name: str
+    action_id: str
+    target_ref: str
     question: str
     answer: str
     round: int
@@ -161,6 +169,8 @@ class TableUtterance(TypedDict, total=False):
     seq: int
     actor_uid: str
     actor_name: str
+    action_id: str
+    target_ref: str
     text: str
     mode: Literal["in_character", "out_of_character"]
     # "table" | "gm" | "player:<uid>"

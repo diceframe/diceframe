@@ -184,16 +184,22 @@ def test_actor_check_is_final_and_consumed_once():
         "dock": {"facets": {key: {"text": key, "requires_check": True, "required_skill": "spot"}
                             for key in ("one", "two")}}})
     row = {"op": "reveal", "uid": a, "item": "dock", "facet": "one", "verdict": "success"}
-    actions = [{"user_id": a, "text": "Search"}]
-    check = {"actor_uid": a, "skill_key": "spot", "skill": "spot", "check_id": "test", "verdict_code": "regular_success",
-             "roll": 35, "threshold": 50, "dice": "d100"}
+    actions = [{"user_id": a, "action_id": "act_dock", "target_text": "dock", "text": "Search"}]
+    check = {
+        "actor_uid": a, "action_id": "act_dock", "target_ref": "dock",
+        "skill_key": "spot", "skill": "spot", "check_id": "test", "verdict_code": "regular_success",
+        "roll": 35, "threshold": 50, "dice": "d100",
+    }
 
     def submit(*proposals):
         settle_discoveries(game, {"discoveries": proposals}, "Search", actions, {}, {a})
         return investigation.project_for_viewer(game, a)["items"]
 
-    for change in ({"actor_uid": b}, {"skill_key": "listen"}, {"verdict_code": "failure"},
-                   {"luck_decision": "pending"}, {"push": {"status": "requested"}}, {"target_ref": "other"}):
+    for change in (
+        {"actor_uid": b}, {"skill_key": "listen"}, {"verdict_code": "failure"},
+        {"luck_decision": "pending"}, {"push": {"status": "requested"}},
+        {"target_ref": "other"}, {"target_ref": ""}, {"action_id": ""}, {"action_id": "other_act"},
+    ):
         checks.replace_last_checks(game, [{**check, **change}])
         assert not submit(row)
     checks.replace_last_checks(game, [check])

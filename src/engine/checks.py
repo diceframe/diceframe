@@ -388,6 +388,10 @@ def build_check_request(
     subject = skill or _attribute_name(rule, attribute)
     label = _localized_check_label(instance.language, subject)
     actor_name = str(instance.players.get(uid, {}).get("character_name") or uid)
+    bound_action_id = str(
+        action.get("action_id") or f"round:{progression_state.round_value(instance)}:{uid}"
+    ).strip()
+    bound_target_ref = str(action.get("target_ref") or action.get("target_text") or "").strip()[:160]
     request = {
         "check_id": uuid.uuid4().hex,
         "required": True,
@@ -395,6 +399,8 @@ def build_check_request(
         # 确定性回退只针对行动玩家本人；companion 委派只来自 LLM planner。
         "actor_ref": f"player:{uid}",
         "actor_name": actor_name,
+        "action_id": bound_action_id,
+        **({"target_ref": bound_target_ref} if bound_target_ref else {}),
         "dice_system": "d100" if dice_system == "d100" else "d20",
         "label": label,
         "intent": intent or "generic",
@@ -782,12 +788,22 @@ def resolve_check_request(
         if isinstance(opponent_state.get("attributes"), dict)
         else {}
     )
+    bound_action_id = str(
+        request.get("action_id")
+        or action.get("action_id")
+        or f"round:{progression_state.round_value(instance)}:{uid}"
+    ).strip()
+    bound_target_ref = str(
+        request.get("target_ref") or action.get("target_ref") or action.get("target_text") or ""
+    ).strip()[:160]
     common = {
         "check_id": str(request.get("check_id") or ""),
         "label": str(request.get("label") or ""),
         "actor_uid": uid,
         "actor_ref": actor_ref or None,
         "actor_name": actor_name,
+        "action_id": bound_action_id,
+        "target_ref": bound_target_ref,
         "dice": dice_system,
         "skill": skill_name,
         "roll": roll_value,

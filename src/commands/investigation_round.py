@@ -6,7 +6,11 @@ from typing import Any
 
 from src.commands.state_recap import item_counts
 from src.engine import module_hooks
-from src.engine.check_resolution import build_check_resolution_ref, resolution_meets_requirement
+from src.engine.check_resolution import (
+    build_check_resolution_ref,
+    resolution_meets_requirement,
+    target_ref_matches_expected,
+)
 from src.engine.investigation_projection import validate_keeper_candidate_grants
 from src.engine.module_state import read_module_state
 from src.engine.modules import checks, investigation, npc_schedules, party_splits, progression_state, puzzles
@@ -63,23 +67,63 @@ def keeper_context(game: Any) -> dict:
     return {key: rows for key, rows in info.items() if rows}
 
 
-def _checked_ref(game: Any, uid: str, facet: dict, target: str, action_id: str, results: list) -> dict | None:
-    """Never trust rolls, success, actor, or a resolution id in model output."""
+def _check_target_matches_facet(
+    bound_target: str,
+    canonical_target: str,
+    *,
+    item: dict[str, Any],
+    facet: dict[str, Any],
+) -> bool:
+    """Strictly verify a server-bound check target matches the proposed clue target."""
+    got = str(bound_target or "").strip()
+    if not got:
+        return False
+    facet_target = str(facet.get("target_ref") or "").strip()
+    if facet_target:
+        return got.casefold() in {canonical_target.casefold(), facet_target.casefold()}
+    if target_ref_matches_expected(got, canonical_target):
+        return True
+    item_target = str(item.get("target_ref") or "").strip()
+    return bool(item_target and got.casefold() == item_target.casefold())
+
+
+def _checked_ref(
+    game: Any,
+    uid: str,
+    item: dict[str, Any],
+    facet: dict[str, Any],
+    target: str,
+    action_id: str,
+    results: list,
+    *,
+    round_number: int | None = None,
+) -> dict | None:
+    """Never trust rolls, success, actor, or target in model output.
+
+    Requires an explicit server-bound (actor_uid, action_id, target_ref) triple on
+    the settled check; NEVER matches an unbound check merely by actor + skill and
+    NEVER overwrites target_ref/action_id from the proposal.
+    """
+    clean_action_id = str(action_id or "").strip()
+    if not clean_action_id:
+        return None
     matches = []
     for check in results:
         if check.get("actor_uid") != uid or not check.get("check_id"):
             continue
         if str(check.get("actor_ref") or "").startswith("companion:"):
             continue
-        if check.get("target_ref") and check["target_ref"] != target:
+        bound_action_id = str(check.get("action_id") or "").strip()
+        if not bound_action_id or bound_action_id != clean_action_id:
             continue
-        if check.get("action_id") and check["action_id"] != action_id:
+        bound_target = str(check.get("target_ref") or "").strip()
+        if not bound_target or not _check_target_matches_facet(
+            bound_target, target, item=item, facet=facet,
+        ):
             continue
         if facet.get("required_skill") and not check.get("skill_key"):
             continue
-        if not check.get("target_ref") and not facet.get("required_skill"):
-            continue
-        ref = build_check_resolution_ref(game, check, action_id=action_id, target_ref=target)
+        ref = build_check_resolution_ref(game, check, round_number=round_number)
         if ref["finalized"] and resolution_meets_requirement(
             ref, required_skill=str(facet.get("required_skill", "")),
             required_difficulty=str(facet.get("required_difficulty", "")),
@@ -89,17 +133,31 @@ def _checked_ref(game: Any, uid: str, facet: dict, target: str, action_id: str, 
     return matches[0] if len(matches) == 1 else None
 
 
-def _reveal(game: Any, row: dict, uid: str, action_id: str, action: dict, results: list) -> None:
+def _reveal(
+    game: Any,
+    row: dict,
+    uid: str,
+    action_id: str,
+    action: dict,
+    results: list,
+    *,
+    round_number: int | None = None,
+) -> None:
     iid, fid = row.get("item"), row.get("facet")
     if not isinstance(iid, str) or not isinstance(fid, str) or (iid, fid) in _reserved(game):
         return
     catalog = read_module_state(game, investigation.MODULE_NAME)["catalog"]
-    facet = catalog.get(iid, {}).get("facets", {}).get(fid)
-    if not facet:
+    item = catalog.get(iid)
+    if not isinstance(item, dict):
+        return
+    facet = (item.get("facets") or {}).get(fid)
+    if not isinstance(facet, dict):
         return
     ref = None
     if facet.get("requires_check"):
-        ref = _checked_ref(game, uid, facet, f"{iid}:{fid}", action_id, results)
+        ref = _checked_ref(
+            game, uid, item, facet, f"{iid}:{fid}", action_id, results, round_number=round_number,
+        )
         if not ref:
             return
     cid = ref["check_id"] if ref else ""
@@ -149,13 +207,13 @@ def _party_change(game: Any, row: dict, actions: dict, narration: str) -> None:
 
 def settle_discoveries(game: Any, data: dict, narration: str, actions: list, before: dict,
                        allowed: set[str] | None, *, opening: bool = False, deferred: bool = False,
-                       replay_checks: list | None = None) -> None:
+                       replay_checks: list | None = None, round_number: int | None = None) -> None:
     if deferred or not isinstance(getattr(game, "modules", None), dict):
         return
     rows = {a["user_id"]: a for a in actions if a.get("user_id") in game.players
             and (allowed is None or a["user_id"] in allowed)}
     scene = str(module_hooks.narrative_view(game).get("scene") or "")[:128]
-    turn = progression_state.round_value(game)
+    turn = int(round_number) if round_number is not None else progression_state.round_value(game)
     remembered: set[tuple[str, str]] = set()
     for row in data.get("discoveries", []):
         uid, op = row.get("uid"), row.get("op")
@@ -168,7 +226,7 @@ def settle_discoveries(game: Any, data: dict, narration: str, actions: list, bef
         aid = str(action.get("action_id") or f"round:{turn}:{uid}")
         if op == "reveal" and not opening:
             results = replay_checks if replay_checks is not None else list(checks.last_checks(game))
-            _reveal(game, row, uid, aid, action, results)
+            _reveal(game, row, uid, aid, action, results, round_number=round_number)
             continue
         quote, title = row.get("quote"), row.get("title")
         if (not isinstance(title, str) or not 1 <= len(title.strip()) <= 120

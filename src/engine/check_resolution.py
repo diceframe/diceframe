@@ -159,6 +159,23 @@ def build_check_resolution_ref(
     }
 
 
+def target_ref_matches_expected(bound_target: str, expected_target: str) -> bool:
+    """Return True only when a non-empty bound target matches the expected target.
+
+    Accepts either an exact ``item:facet`` match or an item-level binding
+    (``item`` without ``:`` matching ``item:facet``). Empty targets NEVER match.
+    """
+    got = str(bound_target or "").strip().casefold()
+    exp = str(expected_target or "").strip().casefold()
+    if not got or not exp:
+        return False
+    if got == exp:
+        return True
+    if ":" not in got and ":" in exp and exp.startswith(f"{got}:"):
+        return True
+    return False
+
+
 def validate_resolution_for_instance(
     instance: Any,
     ref: Mapping[str, Any] | None,
@@ -167,6 +184,7 @@ def validate_resolution_for_instance(
     expected_character_id: str = "",
     expected_target_ref: str = "",
     expected_action_id: str = "",
+    allowed_target_refs: tuple[str, ...] = (),
 ) -> tuple[bool, str]:
     """Verify a resolution reference belongs to the live run & active branch."""
     from src.engine.modules.checks import branch_epoch as _branch_epoch
@@ -192,9 +210,17 @@ def validate_resolution_for_instance(
         return False, "actor_mismatch"
     if expected_character_id and str(ref.get("character_id") or "") != expected_character_id:
         return False, "character_mismatch"
-    if expected_target_ref and str(ref.get("target_ref") or "") != expected_target_ref:
-        return False, "target_mismatch"
-    if expected_action_id and str(ref.get("action_id") or "") != expected_action_id:
+    if expected_target_ref or allowed_target_refs:
+        got_target = str(ref.get("target_ref") or "").strip()
+        candidates = [expected_target_ref, *allowed_target_refs]
+        matched = any(
+            target_ref_matches_expected(got_target, candidate)
+            for candidate in candidates
+            if str(candidate or "").strip()
+        )
+        if not matched:
+            return False, "target_mismatch"
+    if expected_action_id and str(ref.get("action_id") or "").strip() != expected_action_id:
         return False, "action_mismatch"
     return True, ""
 
@@ -231,5 +257,6 @@ __all__ = [
     "build_check_resolution_ref",
     "is_check_finalized",
     "resolution_meets_requirement",
+    "target_ref_matches_expected",
     "validate_resolution_for_instance",
 ]
