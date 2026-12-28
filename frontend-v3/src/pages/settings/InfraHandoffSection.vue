@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Cloud, FileArchive, Laptop } from 'lucide-vue-next'
+import { Cloud, FileArchive, HardDrive, Laptop } from 'lucide-vue-next'
 import DfAlert from '@/components/ui/DfAlert.vue'
 import DfTabs from '@/components/ui/DfTabs.vue'
+import HandoffBackupPanel from './HandoffBackupPanel.vue'
 import HandoffFilesPanel from './HandoffFilesPanel.vue'
 import HandoffPeersPanel from './HandoffPeersPanel.vue'
 import HandoffWebdavPanel from './HandoffWebdavPanel.vue'
@@ -12,7 +13,7 @@ import type { HandoffCatalogEntry, HandoffPeer } from '@/api/modules/handoff'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
-type HandoffChannel = 'files' | 'peers' | 'webdav'
+type HandoffChannel = 'files' | 'peers' | 'webdav' | 'backup'
 
 const { t } = useAppLocale()
 const toast = useToastStore()
@@ -33,6 +34,7 @@ const tabItems = computed(() => [
   { id: 'files', label: t('handoffTabFiles'), icon: FileArchive, count: catalog.value.length },
   { id: 'peers', label: t('handoffTabPeers'), icon: Laptop, count: peers.value.length },
   { id: 'webdav', label: t('handoffTabWebdav'), icon: Cloud },
+  { id: 'backup', label: t('handoffTabBackup'), icon: HardDrive },
 ])
 
 const isDirty = computed(() => Boolean(webdavRef.value?.isDirty))
@@ -130,6 +132,11 @@ onMounted(async () => {
       <HandoffWebdavPanel
         v-show="activeTab === 'webdav'"
         ref="webdavRef"
+        @reload-catalog="loadCatalog"
+      />
+
+      <HandoffBackupPanel
+        v-show="activeTab === 'backup'"
         @reload-catalog="loadCatalog"
       />
     </template>

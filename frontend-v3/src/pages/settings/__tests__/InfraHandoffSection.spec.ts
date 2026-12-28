@@ -21,6 +21,13 @@ const apiMocks = vi.hoisted(() => ({
   compareWebdav: vi.fn(),
   pushWebdav: vi.fn(),
   pullWebdav: vi.fn(),
+  exportFullBackup: vi.fn(),
+  inspectFullBackup: vi.fn(),
+  restoreFullBackup: vi.fn(),
+}))
+
+const systemMocks = vi.hoisted(() => ({
+  restart: vi.fn(async () => ({ ok: true })),
 }))
 
 const browserMocks = vi.hoisted(() => ({
@@ -29,6 +36,7 @@ const browserMocks = vi.hoisted(() => ({
 
 vi.mock('@/api/endpoints', () => ({
   handoffApi: apiMocks,
+  systemApi: systemMocks,
 }))
 
 vi.mock('@/lib/browser', () => ({
@@ -81,6 +89,28 @@ function resetDefaultMocks() {
     },
   }))
   apiMocks.compareWebdav.mockResolvedValue({ ok: true, mode: 'webdav', items: [] })
+  apiMocks.exportFullBackup.mockResolvedValue(new Response(new Uint8Array([80, 75, 3, 4])))
+  apiMocks.inspectFullBackup.mockResolvedValue({
+    ok: true,
+    needs_passphrase: false,
+    backup: {
+      schema_version: 1,
+      app_version: '5.0.8',
+      created_at: '2026-12-28T05:00:00Z',
+      include_secrets: false,
+      encrypted: false,
+      file_count: 6,
+      total_bytes: 20480,
+      categories: { saves: 3, databases: 2, plugins: 1 },
+    },
+  })
+  apiMocks.restoreFullBackup.mockResolvedValue({
+    ok: true,
+    restored_files: 6,
+    restored_secrets: false,
+    pre_restore_backup: 'pre_restore_20261228.dfbackup.zip',
+    restart_required: true,
+  })
 }
 
 describe('InfraHandoffSection', () => {
@@ -171,5 +201,45 @@ describe('InfraHandoffSection', () => {
     expect(wrapper.text()).toContain('not supported by this server')
     expect(apiMocks.listPeers).not.toHaveBeenCalled()
     expect(apiMocks.getWebdavConfig).not.toHaveBeenCalled()
+  })
+
+  it('exports full backup and inspects/restores an uploaded backup archive in the unified Backup tab', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const toast = useToastStore()
+    vi.spyOn(toast, 'confirm').mockResolvedValue(true)
+
+    const wrapper = mount(InfraHandoffSection, {
+      global: { plugins: [pinia, i18n] },
+    })
+    await flushPromises()
+
+    const backupTab = wrapper.findAll('[role="tab"]').find(el => el.text().includes('Full Backup'))
+    expect(backupTab).toBeDefined()
+    await backupTab!.trigger('click')
+    await flushPromises()
+
+    const exportBtn = wrapper.findAll('button').find(b => b.text().includes('Export full backup'))
+    expect(exportBtn).toBeDefined()
+    await exportBtn!.trigger('click')
+    await flushPromises()
+    expect(apiMocks.exportFullBackup).toHaveBeenCalledWith({ include_secrets: false, passphrase: undefined })
+
+    const file = new File([new Uint8Array([80, 75, 3, 4])], 'DiceFrame-backup.dfbackup.zip', { type: 'application/zip' })
+    const backupPanel = wrapper.findComponent({ name: 'HandoffBackupPanel' })
+    const picker = backupPanel.findComponent({ name: 'DfFilePicker' })
+    picker.vm.$emit('update:file', file)
+    await flushPromises()
+
+    expect(apiMocks.inspectFullBackup).toHaveBeenCalledWith(file, '')
+    expect(wrapper.text()).toContain('6 files')
+
+    const restoreBtn = wrapper.findAll('button').find(b => b.text().includes('Restore to this device'))
+    expect(restoreBtn).toBeDefined()
+    await restoreBtn!.trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.restoreFullBackup).toHaveBeenCalledWith(file, { passphrase: undefined, restore_secrets: false })
+    expect(wrapper.text()).toContain('Restart DiceFrame now')
   })
 })

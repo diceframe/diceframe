@@ -14,6 +14,10 @@ from aiohttp import web
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.webui.server_identity import server_instance_id
+from src.webui.services.full_backup import (
+    MAX_FULL_BACKUP_BYTES,
+    FullBackupService,
+)
 from src.webui.services.handoff_sync import (
     MAX_HANDOFF_BYTES,
     HandoffDependencies,
@@ -301,6 +305,95 @@ async def api_handoff_webdav_pull(request: web.Request) -> web.Response:
     return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
+async def _read_backup_multipart(request: web.Request) -> tuple[bytes, str, bool]:
+    if request.content_type != "multipart/form-data":
+        raise HandoffError("BACKUP_FILE_MISSING", "Multipart form-data with field 'file' is required", status=400)
+    reader = await request.multipart()
+    file_buf = bytearray()
+    has_file = False
+    passphrase = ""
+    restore_secrets = False
+    async for part in reader:
+        if part.name in ("file", "backup", "package"):
+            has_file = True
+            while True:
+                chunk = await part.read_chunk()
+                if not chunk:
+                    break
+                if len(file_buf) + len(chunk) > MAX_FULL_BACKUP_BYTES:
+                    raise HandoffError("BACKUP_TOO_LARGE", "Uploaded backup exceeds 256 MB limit", status=413)
+                file_buf.extend(chunk)
+        elif part.name == "passphrase":
+            passphrase = (await part.text()).strip()
+        elif part.name == "restore_secrets":
+            raw_flag = (await part.text()).strip().lower()
+            restore_secrets = raw_flag in ("1", "true", "yes", "on")
+    if not has_file or not file_buf:
+        raise HandoffError("BACKUP_FILE_MISSING", "Multipart field 'file' is required", status=400)
+    return bytes(file_buf), passphrase, restore_secrets
+
+
+async def api_handoff_backup_export(request: web.Request) -> web.Response:
+    if denied := _owner_denied(request):
+        return denied
+    if denied := _require_confirmed_request(request):
+        return denied
+    try:
+        body = await _read_json_body(request)
+        include_secrets = bool(body.get("include_secrets", False))
+        passphrase = str(body.get("passphrase") or "")
+        service = FullBackupService(Path(request.app[HANDOFF_DATA_DIR_KEY]))
+        payload, manifest, filename = service.export_full_backup(
+            include_secrets=include_secrets,
+            passphrase=passphrase,
+        )
+    except HandoffError as exc:
+        return _handoff_error_response(exc)
+    content_type = "application/octet-stream" if manifest["encrypted"] else "application/zip"
+    return web.Response(
+        body=payload,
+        content_type=content_type,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Backup-Encrypted": "true" if manifest["encrypted"] else "false",
+            "X-Backup-File-Count": str(manifest["file_count"]),
+        },
+    )
+
+
+async def api_handoff_backup_inspect(request: web.Request) -> web.Response:
+    if denied := _owner_denied(request):
+        return denied
+    if denied := _require_confirmed_request(request):
+        return denied
+    try:
+        raw_bytes, passphrase, _ = await _read_backup_multipart(request)
+        service = FullBackupService(Path(request.app[HANDOFF_DATA_DIR_KEY]))
+        result = service.inspect_full_backup(raw_bytes, passphrase=passphrase)
+    except HandoffError as exc:
+        return _handoff_error_response(exc)
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+
+async def api_handoff_backup_restore(request: web.Request) -> web.Response:
+    if denied := _owner_denied(request):
+        return denied
+    if denied := _require_confirmed_request(request):
+        return denied
+    try:
+        raw_bytes, passphrase, restore_secrets = await _read_backup_multipart(request)
+        service = FullBackupService(Path(request.app[HANDOFF_DATA_DIR_KEY]))
+        result = service.restore_full_backup(
+            raw_bytes,
+            passphrase=passphrase,
+            restore_secrets=restore_secrets,
+        )
+    except HandoffError as exc:
+        return _handoff_error_response(exc)
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+
 def register_handoff(app: web.Application, *, data_dir: Path) -> None:
     app[HANDOFF_DATA_DIR_KEY] = Path(data_dir)
     app[_HANDOFF_HOLDER_KEY] = {}
@@ -318,3 +411,6 @@ def register_handoff(app: web.Application, *, data_dir: Path) -> None:
     app.router.add_get("/api/sync/handoff/webdav/compare", api_handoff_webdav_compare)
     app.router.add_post("/api/sync/handoff/webdav/push", api_handoff_webdav_push)
     app.router.add_post("/api/sync/handoff/webdav/pull", api_handoff_webdav_pull)
+    app.router.add_post("/api/sync/handoff/backup/export", api_handoff_backup_export)
+    app.router.add_post("/api/sync/handoff/backup/inspect", api_handoff_backup_inspect)
+    app.router.add_post("/api/sync/handoff/backup/restore", api_handoff_backup_restore)

@@ -77,6 +77,40 @@ export interface HandoffWebdavConfig {
   passphrase_configured: boolean
 }
 
+export interface FullBackupSummary {
+  schema_version: number
+  app_version: string
+  created_at: string
+  include_secrets: boolean
+  encrypted: boolean
+  file_count: number
+  total_bytes: number
+  categories: {
+    saves?: number
+    databases?: number
+    plugins?: number
+    media?: number
+    config_and_secrets?: number
+    other?: number
+  }
+}
+
+export interface FullBackupInspectResponse {
+  ok: boolean
+  encrypted?: boolean
+  needs_passphrase: boolean
+  backup?: FullBackupSummary
+}
+
+export interface FullBackupRestoreResponse {
+  ok: boolean
+  restored_files: number
+  restored_secrets: boolean
+  pre_restore_backup: string
+  restart_required: boolean
+  backup?: FullBackupSummary
+}
+
 export const handoffApi = {
   catalog: () => api<HandoffCatalogResponse>('/sync/handoff/catalog'),
 
@@ -153,4 +187,31 @@ export const handoffApi = {
       method: 'POST',
       body: JSON.stringify({ sync_id: syncId, strategy }),
     }),
+
+  exportFullBackup: (payload: { include_secrets: boolean; passphrase?: string }) =>
+    apiBlob('/sync/handoff/backup/export', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  inspectFullBackup: (file: File, passphrase = '') => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    if (passphrase) form.append('passphrase', passphrase)
+    return api<FullBackupInspectResponse>('/sync/handoff/backup/inspect', {
+      method: 'POST',
+      body: form,
+    })
+  },
+
+  restoreFullBackup: (file: File, options: { passphrase?: string; restore_secrets?: boolean } = {}) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    if (options.passphrase) form.append('passphrase', options.passphrase)
+    form.append('restore_secrets', options.restore_secrets ? 'true' : 'false')
+    return api<FullBackupRestoreResponse>('/sync/handoff/backup/restore', {
+      method: 'POST',
+      body: form,
+    })
+  },
 }
