@@ -768,6 +768,20 @@ def test_combat_activation_spends_charge_and_paints_addressed_state(runtime) -> 
     assert meta["ends_on"] == ["hit"]
 
 
+def test_weapon_coating_survives_combat_end_until_world_expiry(runtime) -> None:
+    engine, instance = _combat_with(runtime, DAGGER)
+    instance.world_state = {"clock": {"day": 1, "minute": 0}}
+    _activate(engine, instance)
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "it25-end-with-coated-weapon", "type": "combat.end",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm",
+    }, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    assert _conditions(instance)[STATE_CODE]["expires_at_minute"] == 1
+
+
 def test_activation_refused_when_no_charges_remain(runtime) -> None:
     engine, instance = _combat_with(runtime, DAGGER)
     _activate(engine, instance)
@@ -1318,7 +1332,8 @@ def test_a_parry_that_turns_the_hit_into_a_miss_keeps_the_state(runtime) -> None
     assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 100
 
 
-def test_deflect_to_zero_still_consumes_the_coated_state() -> None:
+@pytest.mark.parametrize("save_succeeds", [False, True])
+def test_deflect_to_zero_still_consumes_the_coated_state(save_succeeds: bool) -> None:
     from test_dnd2024_damage_reactions import (
         _deflect_choice,
         _deflect_decision,
@@ -1345,7 +1360,7 @@ def test_deflect_to_zero_still_consumes_the_coated_state() -> None:
             },
         }],
     })
-    rng = SequenceRng([10, 1, 4, 4])
+    rng = SequenceRng([10, 20] if save_succeeds else [10, 1, 4, 4])
 
     events = engine._damage_reduction_events(
         instance, combat, decision, _deflect_choice(), [], rng,
@@ -1375,9 +1390,19 @@ def test_deflect_to_zero_still_consumes_the_coated_state() -> None:
         and event.get("resource") == "hp"
         and event.get("feature_id") == "weapon_rider"
     ]
-    assert len(poison) == 1
-    assert poison[0]["damage_type"] == "poison"
-    assert poison[0]["rolls"] == [4, 4]
+    redirects = [
+        event for event in events
+        if event["type"] == "dnd2024.decision.pending"
+        and event.get("options") == ["redirect", "decline"]
+    ]
+    if save_succeeds:
+        assert poison == []
+        assert len(redirects) == 1
+    else:
+        assert redirects == []
+        assert len(poison) == 1
+        assert poison[0]["damage_type"] == "poison"
+        assert poison[0]["rolls"] == [4, 4]
 
 
 def test_public_projection_hides_the_consumption_marker(runtime) -> None:
