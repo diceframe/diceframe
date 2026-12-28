@@ -49,9 +49,27 @@ def _unknown_kind(kind: Any) -> SceneFactError:
     )
 
 
-def scene_id_from(raw: Any) -> str:
-    if raw is None:
+def active_scene_id(state: Mapping[str, Any] | None) -> str:
+    """The scene a projection shows: the active one, or the derived fallback."""
+
+    scenes = state.get("scenes") if isinstance(state, Mapping) else None
+    if not isinstance(scenes, Mapping) or not scenes:
         return DEFAULT_SCENE_ID
+    scene_id = next(
+        (
+            str(key) for key, value in scenes.items()
+            if isinstance(value, Mapping) and value.get("active") is True
+        ),
+        "",
+    )
+    if not scene_id:
+        scene_id = DEFAULT_SCENE_ID if DEFAULT_SCENE_ID in scenes else str(next(iter(scenes)))
+    return scene_id
+
+
+def scene_id_from(raw: Any, *, default: str = DEFAULT_SCENE_ID) -> str:
+    if raw is None:
+        return default
     if not isinstance(raw, str) or not SCENE_ID_RE.fullmatch(raw):
         raise _invalid("scene_id must match [a-z0-9][a-z0-9_.-]*")
     return raw
@@ -164,7 +182,10 @@ def _normalize_fact(instance: Any, fact: Any) -> tuple[str, str, dict[str, Any],
             allowed.add("radius_ft")
         _reject_extra(fact, allowed)
         effect_id = fact.get("id")
-        if not isinstance(effect_id, str) or not SCENE_ID_RE.fullmatch(effect_id):
+        if (
+            not isinstance(effect_id, str) or len(effect_id) > MAX_FACT_ID
+            or not SCENE_ID_RE.fullmatch(effect_id)
+        ):
             raise _invalid(f"{kind}.id must match [a-z0-9][a-z0-9_.-]*")
         effect = _text(fact.get("effect"), f"{kind}.effect", max_len=64)
         if not SCENE_ID_RE.fullmatch(effect):
@@ -246,7 +267,10 @@ def _normalize_reason(raw: Any) -> str:
     return _text(raw, "reason", max_len=MAX_REASON)
 
 
-def normalize_scene_action(instance: Any, intent: Mapping[str, Any]) -> dict[str, Any]:
+def normalize_scene_action(
+    instance: Any, intent: Mapping[str, Any], *,
+    default_scene_id: str = DEFAULT_SCENE_ID,
+) -> dict[str, Any]:
     intent_type = str(intent.get("type") or "")
     if intent_type == "scene.fact.set":
         allowed = {
@@ -259,7 +283,9 @@ def normalize_scene_action(instance: Any, intent: Mapping[str, Any]) -> dict[str
         kind, fact_id, value, visibility = _normalize_fact(instance, intent.get("fact"))
         return {
             "type": intent_type,
-            "scene_id": scene_id_from(intent.get("scene_id")),
+            "scene_id": scene_id_from(
+                intent.get("scene_id"), default=default_scene_id,
+            ),
             "label": _normalize_label(intent.get("label")),
             "fact_kind": kind,
             "fact_id": fact_id,
@@ -289,7 +315,9 @@ def normalize_scene_action(instance: Any, intent: Mapping[str, Any]) -> dict[str
                 raise _invalid("fact_id is only valid for stored per-id facts")
         return {
             "type": intent_type,
-            "scene_id": scene_id_from(intent.get("scene_id")),
+            "scene_id": scene_id_from(
+                intent.get("scene_id"), default=default_scene_id,
+            ),
             "fact_kind": fact_kind,
             "fact_id": fact_id,
             "reason": _normalize_reason(intent.get("reason")),
@@ -298,6 +326,7 @@ def normalize_scene_action(instance: Any, intent: Mapping[str, Any]) -> dict[str
 
 __all__ = [
     "DEFAULT_SCENE_ID",
+    "active_scene_id",
     "DICT_FACT_KINDS",
     "FACT_KINDS",
     "MAX_FACT_ID",

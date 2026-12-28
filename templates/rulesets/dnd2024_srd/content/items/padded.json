@@ -9,5 +9,6 @@
   "category": "light",
   "stealth_disadvantage": true,
   "ac_base": 11,
-  "use_dex": true
+  "use_dex": true,
+  "weight_lb": 8
 }

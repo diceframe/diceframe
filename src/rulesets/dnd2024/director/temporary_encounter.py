@@ -8,6 +8,7 @@ encounter catalog、不改任何游戏状态；失败时完全无副作用。
 from __future__ import annotations
 
 from src.engine import module_hooks
+from src.engine.round_recovery import canonical_gm_response
 
 import json
 import re
@@ -187,14 +188,14 @@ def generation_context(
         dialogue.append({
             "round": int(entry.get("round", 0) or 0),
             "actions": [item for item in actions if item["text"]],
-            "gm": str(entry.get("gm_response") or "")[:800],
+            "gm": canonical_gm_response(entry)[:800],
         })
     return {
         "scene": str(module_hooks.narrative_view(instance)["scene"] or "")[:500],
         "recent_narration": [
-            str(item.get("gm_response") or "")[:800]
+            text[:800]
             for item in (getattr(instance, "log", []) or [])[-2:]
-            if isinstance(item, dict) and item.get("gm_response")
+            if isinstance(item, dict) and (text := canonical_gm_response(item))
         ],
         "recent_dialogue": dialogue,
         "adventure": adventure,

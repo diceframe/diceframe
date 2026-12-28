@@ -7,15 +7,18 @@ import { rulesetGameplayApi, type JsonRecord, type RestVote } from '@/api/module
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   gameKey: string
   targetUid: string
   restType: 'short' | 'long'
   revision: number
   session: JsonRecord | null
   plans: JsonRecord[]
+  isGm?: boolean
   busy: boolean
-}>()
+}>(), {
+  isGm: false,
+})
 
 const emit = defineEmits<{ agree: []; refresh: [] }>()
 
@@ -155,7 +158,7 @@ async function togglePlan(userId: string, resume: boolean): Promise<void> {
         class="flex flex-wrap items-center justify-between gap-2 text-xs"
       >
         <span class="font-semibold text-[var(--accent-strong)]">{{ t('restVoteAwaitingApproval') }}</span>
-        <div class="flex gap-1.5">
+        <div v-if="isGm" class="flex gap-1.5">
           <DfButton
             size="xs"
             variant="primary"

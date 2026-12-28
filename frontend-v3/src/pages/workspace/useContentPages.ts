@@ -7,6 +7,7 @@ import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleDescription, resolveRuleTitle } from '@/lib/ruleDisplay'
 import { useToastStore } from '@/stores/useToastStore'
+import type { GmStyleValue } from '@/components/common/GmStyleEditor.vue'
 
 export type ContentPageMode = 'library' | 'worlds' | 'rules' | 'adventures'
 export type ContentLibraryTab = 'all' | 'adventures' | 'worlds' | 'lorebooks' | 'modules'
@@ -17,7 +18,25 @@ export interface ContentWorldDraft {
   name: string
   description: string
   starter_scene: string
-  gm_style: string
+  gm_style: GmStyleValue | null
+}
+
+function parseWorldGmStyle(raw: unknown): GmStyleValue {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const rec = raw as Record<string, unknown>
+    return {
+      tone: String(rec.tone || ''),
+      verbosity: rec.verbosity === 'brief' || rec.verbosity === 'detailed' ? rec.verbosity : 'normal',
+      pace: rec.pace === 'slow' || rec.pace === 'fast' ? rec.pace : 'normal',
+      custom_instructions: String(rec.custom_instructions || ''),
+    }
+  }
+  return {
+    tone: '',
+    verbosity: 'normal',
+    pace: 'normal',
+    custom_instructions: typeof raw === 'string' ? raw : '',
+  }
 }
 
 export function useContentPages(mode: () => ContentPageMode) {
@@ -57,7 +76,7 @@ export function useContentPages(mode: () => ContentPageMode) {
     name: '',
     description: '',
     starter_scene: '',
-    gm_style: '',
+    gm_style: parseWorldGmStyle(null),
   })
 
   // Visual Adventures & Rules Modals
@@ -165,7 +184,7 @@ export function useContentPages(mode: () => ContentPageMode) {
       name: String(w?.name || w?.world_name || ''),
       description: String(w?.description || rec.world_setting || ''),
       starter_scene: String(rec.starter_scene || ''),
-      gm_style: String(rec.gm_style || ''),
+      gm_style: parseWorldGmStyle(rec.gm_style),
     }
     worldModalOpen.value = true
   }
@@ -174,7 +193,13 @@ export function useContentPages(mode: () => ContentPageMode) {
     if (!worldDraft.value.name.trim()) return
     saving.value = true
     try {
-      const gmStyleRaw = worldDraft.value.gm_style.trim()
+      const style = parseWorldGmStyle(worldDraft.value.gm_style)
+      const hasStyle = Boolean(
+        style.tone.trim()
+        || style.verbosity !== 'normal'
+        || style.pace !== 'normal'
+        || style.custom_instructions.trim(),
+      )
       const payload = {
         name: worldDraft.value.name.trim(),
         description: worldDraft.value.description.trim(),
@@ -188,10 +213,10 @@ export function useContentPages(mode: () => ContentPageMode) {
         const created = await lorebookApi.createWorld(payload)
         savedWorldId = String(created.world_id || created.world?.id || created.world?.world_id || '')
       }
-      if (savedWorldId && (gmStyleRaw || worldDraft.value.id)) {
+      if (savedWorldId && (hasStyle || worldDraft.value.id)) {
         await lorebookApi.updateWorldGmStyle(
           savedWorldId,
-          gmStyleRaw ? { custom_instructions: gmStyleRaw } : null,
+          hasStyle ? { ...style } : null,
         ).catch(() => {})
       }
       worldModalOpen.value = false

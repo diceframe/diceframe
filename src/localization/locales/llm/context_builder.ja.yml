@@ -1,0 +1,9 @@
+# src/llm/context_builder.py
+"ja":
+  lore_vis_character: " [%{targets}のみに表示]"
+  lore_vis_gm_surface: " [GM 表層ヒントのみ；真相は封印中]"
+  lore_vis_gm_secret: " [GM秘匿情報 — プレイヤー未把握、直接開示禁止]"
+  lore_section_public: "### 【公開設定・一般知識】"
+  lore_section_character: "### 【特定キャラクター限定知識（公開禁止・PRIVATE使用）】"
+  lore_section_gm_secret: "### 【GM 秘匿情報（プレイヤー未把握・直接ネタバレ厳禁）】"
+  lore_rule_spoiler: "- 秘密保持ルール：【GM 秘匿情報】はプレイヤー未把握の真相です。プレイヤーの直接質問に対して語りや無関係な NPC から安易に真相を明かさず、調査・判定・手がかりを通じて段階的に開示してください。特定キャラクター限定情報は PRIVATE タグを使ってください。"

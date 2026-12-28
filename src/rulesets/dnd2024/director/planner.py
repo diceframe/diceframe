@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.engine import module_hooks
+from src.engine.round_recovery import canonical_gm_response
 
 import json
 from typing import Any
@@ -136,9 +137,9 @@ async def plan_encounter_preset(
     context = json.dumps({
         "scene": str(module_hooks.narrative_view(instance)["scene"] or "")[:500],
         "recent_narration": [
-            str(item.get("gm_response") or "")[:1000]
+            text[:1000]
             for item in (getattr(instance, "log", []) or [])[-2:]
-            if isinstance(item, dict) and item.get("gm_response")
+            if isinstance(item, dict) and (text := canonical_gm_response(item))
         ],
         "actions": actions,
         "encounter_presets": list(allowed.values()),

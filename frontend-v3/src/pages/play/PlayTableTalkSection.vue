@@ -9,9 +9,11 @@ import { errorMessage } from '@/api/client'
 import type { PlayerSeat, PrivateMessage } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import { playerColorStyle } from '@/utils/playerColor'
 
 interface TalkFeedItem {
   id: string
+  actorUid?: string
   speaker: string
   text: string
   reply?: string
@@ -64,6 +66,7 @@ async function loadTalk() {
         if (!u.text) continue
         items.push({
           id: u.id || `sp-${items.length}`,
+          actorUid: u.actor_uid || '',
           speaker: u.actor_name || u.actor_uid || t('player'),
           text: u.text,
           mode: u.mode,
@@ -76,6 +79,7 @@ async function loadTalk() {
         if (!ex.question && !ex.answer) continue
         items.push({
           id: ex.id || `tt-${items.length}`,
+          actorUid: ex.actor_uid || '',
           speaker: ex.actor_name || ex.actor_uid || t('player'),
           text: ex.question || '',
           reply: ex.answer || '',
@@ -109,6 +113,7 @@ async function sendTalk() {
           ...talkMessages.value,
           {
             id: u.id || `sp-${Date.now()}`,
+            actorUid: u.actor_uid || props.activeUserId || '',
             speaker: u.actor_name || u.actor_uid || t('player'),
             text: u.text || text,
             mode: u.mode,
@@ -140,6 +145,17 @@ async function sendPrivate() {
   } finally {
     busy.value = false
   }
+}
+
+function privateMessageHeader(m: PrivateMessage): { sender: string; recipient: string } {
+  const source = String(m.source || '').trim().toLowerCase()
+  const targetName = String(m.recipient || m.character_name || m.user_id || '').trim()
+  if (source === 'gm') {
+    return { sender: props.gmTitle, recipient: targetName }
+  }
+  const sender = String(m.speaker || (source === 'system' ? props.gmTitle : m.character_name || props.gmTitle)).trim()
+  const recipient = sender !== targetName ? targetName : ''
+  return { sender, recipient }
 }
 
 watch(() => [props.gameKey, props.refreshVersion], () => { void loadTalk() }, { immediate: true })
@@ -178,13 +194,18 @@ watch(() => props.players, (list) => {
     <template v-if="activeSub === 'talk'">
       <div ref="talkFeedEl" class="max-h-44 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 space-y-2">
         <p v-if="!talkMessages.length" class="text-[11px] text-[var(--text-muted)]">{{ t('none') }}</p>
-        <div v-for="m in talkMessages.slice(-30)" :key="m.id" class="text-[11.5px] leading-snug space-y-0.5">
+        <div
+          v-for="m in talkMessages.slice(-30)"
+          :key="m.id"
+          :style="playerColorStyle(m.actorUid || m.speaker, players)"
+          class="text-[11.5px] leading-snug space-y-0.5"
+        >
           <div>
             <span
               v-if="m.mode === 'in_character'"
               class="mr-1 px-1 py-0.5 rounded bg-[var(--accent-soft)] text-[9.5px] font-semibold text-[var(--accent-strong)]"
             >IC</span>
-            <strong class="text-[var(--accent-strong)]">{{ m.speaker }}: </strong>
+            <strong class="df-player-speaker-text">{{ m.speaker }}: </strong>
             <span class="text-[var(--text-primary)] whitespace-pre-wrap break-words">{{ m.text }}</span>
           </div>
           <div v-if="m.reply" class="pl-2 border-l-2 border-[var(--info)]/45 text-[11px] text-[var(--text-secondary)] whitespace-pre-wrap break-words">
@@ -216,7 +237,7 @@ watch(() => props.players, (list) => {
           </button>
         </div>
         <div class="flex gap-1.5">
-          <DfInput v-model="talkDraft" :placeholder="t('sendTalkPlaceholder')" @keydown.enter.prevent="sendTalk" />
+          <DfInput v-model="talkDraft" class="text-[16px] sm:text-xs" :placeholder="t('sendTalkPlaceholder')" @keydown.enter.prevent="sendTalk" />
           <DfButton size="sm" variant="primary" :loading="busy" :disabled="!talkDraft.trim()" :title="t('send')" :aria-label="t('send')" @click="sendTalk">
             <Send class="h-3.5 w-3.5" />
           </DfButton>
@@ -229,7 +250,7 @@ watch(() => props.players, (list) => {
         <span class="text-[11px] text-[var(--text-muted)]">{{ t('party') }}</span>
         <select
           v-model="privateRecipient"
-          class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[11px] text-[var(--text-primary)] outline-none"
+          class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[16px] sm:text-[11px] text-[var(--text-primary)] outline-none"
         >
           <option v-for="p in players" :key="p.user_id" :value="p.user_id">{{ p.character_name }}</option>
         </select>
@@ -237,12 +258,14 @@ watch(() => props.players, (list) => {
       <div class="max-h-36 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 space-y-1.5">
         <p v-if="!privateMessages.length" class="text-[11px] text-[var(--text-muted)]">{{ t('none') }}</p>
         <div v-for="(m, i) in privateMessages.slice(-15)" :key="m.id || i" class="text-[11.5px] leading-snug">
-          <strong class="text-[var(--info)]">{{ m.character_name || m.speaker || gmTitle }}: </strong>
+          <strong class="text-[var(--info)]">
+            {{ privateMessageHeader(m).sender }}<template v-if="privateMessageHeader(m).recipient"> → {{ privateMessageHeader(m).recipient }}</template>:
+          </strong>
           <span class="text-[var(--text-primary)]">{{ m.text }}</span>
         </div>
       </div>
       <div v-if="isGm && !readonly" class="flex gap-1.5">
-        <DfInput v-model="privateDraft" :placeholder="t('privateNotesTitle')" @keydown.enter.prevent="sendPrivate" />
+        <DfInput v-model="privateDraft" class="text-[16px] sm:text-xs" :placeholder="t('privateNotesTitle')" @keydown.enter.prevent="sendPrivate" />
         <DfButton size="sm" variant="outline" :loading="busy" :disabled="!privateDraft.trim()" :title="t('send')" :aria-label="t('send')" @click="sendPrivate">
           <Send class="h-3.5 w-3.5" />
         </DfButton>

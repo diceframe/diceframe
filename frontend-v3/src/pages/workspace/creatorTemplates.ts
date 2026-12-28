@@ -10,21 +10,7 @@ export const CREATOR_SCAFFOLD_KINDS: readonly CreatorScaffoldKind[] = [
   'toolkit',
 ]
 
-export const SUBMISSION_REPOSITORY = 'https://github.com/diceframe/diceframe-plugins'
-const SUBMISSION_TITLE_PREFIX = '[Plugin Submission]'
-const SUBMISSION_TEMPLATE = 'add-plugin.yml'
-
 export const CONTENT_PACK_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-
-export function contentPackSubmissionUrl(pluginId = '', repositoryUrl = ''): string {
-  const query = new URLSearchParams({ template: SUBMISSION_TEMPLATE })
-  const id = pluginId.trim()
-  query.set('title', id ? `${SUBMISSION_TITLE_PREFIX} ${id}` : SUBMISSION_TITLE_PREFIX)
-  if (id) query.set('plugin_id', id)
-  const repository = repositoryUrl.trim()
-  if (repository) query.set('repository', repository)
-  return `${SUBMISSION_REPOSITORY}/issues/new?${query.toString()}`
-}
 
 export function parseGithubRepository(repoUrl: string): { owner: string; repo: string } | null {
   const match = repoUrl

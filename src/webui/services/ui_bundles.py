@@ -22,7 +22,13 @@ import zipfile
 import aiohttp
 
 from src.net.downloads import small_fetch_timeout, ui_bundle_direct_timeout
-from src.version import DEFAULT_UPDATE_REPOSITORY, semver_below, version_below
+from src.version import DEFAULT_UPDATE_REPOSITORY, semver_below
+from src.webui.ui_bundle_cache import (
+    UiBundleRemoteCache,
+    asset_fingerprint as _asset_fingerprint,
+    parse_manifest_api_contract_version as _manifest_api_contract_version,
+    parse_manifest_min_app_version as _manifest_min_app_version,
+)
 
 logger = logging.getLogger("trpg")
 
@@ -38,7 +44,12 @@ AUTO_SYNC_INTERVAL_SEC = 6 * 3600.0
 AUTO_SYNC_RETRY_BACKOFFS: tuple[float, ...] = (120.0, 600.0, 1800.0)
 _SHA256_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
 _BUNDLE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$")
-_MIN_APP_VERSION_RE = re.compile(r"^\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.]+)?$")
+_UI_NUMBER = r"(?:0|[1-9][0-9]*)"
+_UI_PRE = rf"(?:{_UI_NUMBER}|[0-9]*[a-zA-Z-][a-zA-Z0-9-]*)"
+_UI_VERSION_RE = re.compile(
+    rf"[vV]?{_UI_NUMBER}\.{_UI_NUMBER}\.{_UI_NUMBER}(?:-{_UI_PRE}(?:\.{_UI_PRE})*)?"
+    r"(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?"
+)
 _CHECKSUM_FILE = "sha256sums.json"
 _MANIFEST_FILE = "ui-manifest.json"
 _ACTIVE_FILE = "active.json"
@@ -154,9 +165,37 @@ class UiBundleManager:
         manifest = self._read_manifest(directory, target_id)
         try:
             min_app_version = _manifest_min_app_version(manifest)
+            contract_version = _manifest_api_contract_version(manifest)
         except ValueError:
             return False
+        if contract_version is not None and contract_version > self._api_contract_version:
+            return False
         return self.supports_min_app_version(min_app_version)
+
+    def bundle_min_app_version(self, bundle_id: str) -> str:
+        """Return a local bundle's validated ``min_app_version``, or ``""``."""
+        target_id = str(bundle_id or "").strip()
+        if not target_id or target_id == "builtin":
+            return ""
+        try:
+            directory = self._bundle_dir(target_id)
+        except UiBundleError:
+            return ""
+        if not (directory / "index.html").is_file():
+            return ""
+        manifest = self._read_manifest(directory, target_id)
+        try:
+            return _manifest_min_app_version(manifest)
+        except ValueError:
+            return ""
+
+    def _builtin_version(self) -> str:
+        version = str(
+            self._read_manifest(self._builtin_dir, "builtin").get("version") or "",
+        ).strip()
+        if not version or version.lower() == "builtin":
+            return _FALLBACK_BUILTIN_UI_VERSION
+        return version
 
     def _active_pointer_path(self) -> Path:
         return self._bundles_root / _ACTIVE_FILE
@@ -167,12 +206,13 @@ class UiBundleManager:
             return {"active_id": "builtin", "previous_id": "builtin"}
         try:
             data = json.loads(pointer.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
+            if isinstance(data, dict) and isinstance(data.get("active_id"), str) and data["active_id"]:
                 return {
                     "active_id": str(data.get("active_id") or "builtin"),
                     "previous_id": str(data.get("previous_id") or "builtin"),
                     "updated_at": data.get("updated_at"),
                     "app_version": str(data.get("app_version") or ""),
+                    "builtin_version": str(data.get("builtin_version") or ""),
                 }
         except (OSError, ValueError):
             pass
@@ -180,19 +220,27 @@ class UiBundleManager:
 
     def _write_pointer(self, active_id: str, previous_id: str) -> None:
         self._bundles_root.mkdir(parents=True, exist_ok=True)
+        builtin_version = self._builtin_version()
         payload = {
             "active_id": active_id,
             "previous_id": previous_id,
             "updated_at": int(time.time()),
             **({"app_version": self._app_version} if self._app_version else {}),
+            **({"builtin_version": builtin_version} if builtin_version else {}),
         }
         tmp = self._bundles_root / f".{_ACTIVE_FILE}.{time.time_ns()}.tmp"
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(self._active_pointer_path())
+        try:
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self._active_pointer_path())
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def _prune_old_bundles(self) -> list[str]:
         """Keep active/previous/backups/modified bundles; remove stale clean copies."""
         pointer = self._read_pointer()
+        if "app_version" not in pointer:  # Never prune from the serving fallback.
+            return []
         keep = {"builtin", pointer["active_id"], pointer["previous_id"]}
         if not self._bundles_root.is_dir():
             return []
@@ -208,71 +256,107 @@ class UiBundleManager:
             manifest = self._read_manifest(child, child.name)
             if str(manifest.get("source") or "") != "official":
                 continue
-            report = self.inspect_modifications(child)
-            if not report.tracked or report.dirty:
+            if not _UI_VERSION_RE.fullmatch(str(manifest.get("version") or "")):
                 continue
             try:
+                report = self.inspect_modifications(child)
+                if not report.tracked or report.dirty:
+                    continue
                 shutil.rmtree(child)
             except OSError:
                 continue
             removed.append(child.name)
         return removed
 
+    def _usable_builtin_version(self) -> str:
+        """Only a stamped, readable, host-compatible build can replace a working UI."""
+        manifest = self._read_manifest(self._builtin_dir, "builtin")
+        version = str(manifest.get("version") or "").strip()
+        contract = manifest.get("api_contract_version")
+        if (
+            not _UI_VERSION_RE.fullmatch(version)
+            or type(contract) is not int
+            or not 0 < contract <= self._api_contract_version
+            or not self.supports_min_app_version(_manifest_min_app_version(manifest))
+        ):
+            return ""
+        with (self._builtin_dir / "index.html").open("rb") as entry:
+            return version if entry.read(1) else ""
+
     def reconcile_app_version(self) -> str:
-        """Reset a stale external UI bundle when the app itself was updated."""
+        """Startup maintenance must not prevent serving an existing installation."""
         if not self._app_version or not self._active_pointer_path().is_file():
             return "unchanged"
-        pointer = self._read_pointer()
-        if str(pointer.get("app_version") or "") == self._app_version:
-            self._prune_old_bundles()
+        try:
+            pointer = self._read_pointer()
+            if "app_version" not in pointer:
+                return "unchanged"
+            builtin = self._usable_builtin_version()
+            if not builtin:
+                return "unchanged"
+            result = self._reconcile_pointer(pointer, builtin)
+        except (OSError, ValueError) as exc:
+            logger.warning("Deferring UI bundle reconciliation: %s", exc)
             return "unchanged"
-        active_id = pointer["active_id"]
-        if active_id != "builtin":
-            builtin_version = str(
-                self._read_manifest(self._builtin_dir, "builtin").get("version") or "",
-            ).strip()
-            if not builtin_version or builtin_version.lower() == "builtin":
-                builtin_version = _FALLBACK_BUILTIN_UI_VERSION
-            keep_old = False
-            try:
-                old_dir = self._bundle_dir(active_id)
-                if old_dir.is_dir():
-                    manifest = self._read_manifest(old_dir, active_id)
-                    active_version = str(manifest.get("version") or "").strip()
-                    host_compatible = self.bundle_supports_host(active_id)
-                    if (
-                        host_compatible
-                        and active_version
-                        and not version_below(builtin_version, active_version)
-                    ):
-                        self._write_pointer(active_id, pointer["previous_id"])
-                        self._prune_old_bundles()
-                        logger.info(
-                            "App version changed (%s); kept newer-or-equal UI bundle %s",
-                            self._app_version, active_id,
-                        )
-                        return "kept_external"
-                    report = self.inspect_modifications(old_dir)
-                    is_backup = (
-                        active_id.startswith("custom-backup-")
-                        or str(manifest.get("source") or "") == "backup"
-                    )
-                    if host_compatible and report.tracked and not report.dirty and not is_backup:
-                        shutil.rmtree(old_dir)
-                    else:
-                        keep_old = True
-            except (UiBundleError, OSError):
-                keep_old = False
-            self._write_pointer("builtin", active_id if keep_old else "builtin")
+
+        # Only prune after the pointer commit. Re-read both slots before removal.
+        try:
             self._prune_old_bundles()
-            logger.info(
-                "App version changed (%s); switched active UI bundle %s back to builtin",
-                self._app_version, active_id,
-            )
+        except OSError as exc:
+            logger.warning("Deferring UI bundle cleanup: %s", exc)
+        return result
+
+    def _reconcile_pointer(self, pointer: dict[str, Any], builtin: str) -> str:
+        active = pointer["active_id"]
+        previous = pointer["previous_id"]
+        recorded = pointer["builtin_version"].strip()
+        app_changed = pointer["app_version"] != self._app_version
+        if recorded and not _UI_VERSION_RE.fullmatch(recorded):
+            return "unchanged"
+        if active != "builtin" and not self.bundle_supports_host(active):
+            self._write_pointer("builtin", active)
             return "reset_to_builtin"
-        self._write_pointer("builtin", pointer["previous_id"])
-        self._prune_old_bundles()
-        return "recorded"
+        if not app_changed and recorded and not semver_below(builtin, recorded):
+            return "unchanged"
+
+        migrating = not recorded
+        if active == "builtin":
+            self._write_pointer(active, previous)
+            return "unchanged" if migrating else "recorded"
+
+        if not self.bundle_supports_host(active):
+            self._write_pointer("builtin", active)
+            return "reset_to_builtin"
+
+        directory = self._bundle_dir(active)
+        manifest = self._read_manifest(directory, active)
+        version = str(manifest.get("version") or "").strip()
+        if not _UI_VERSION_RE.fullmatch(version):
+            return "unchanged"
+        if not semver_below(builtin, version):
+            self._write_pointer(active, previous)
+            return "unchanged" if migrating else "kept_external"
+
+        report = self.inspect_modifications(directory)
+        clean_official = (
+            manifest.get("source") == "official"
+            and not active.startswith("custom-backup-")
+            and report.tracked and not report.dirty
+        )
+        # A newer previous slot suggests a rollback. Without a recorded
+        # baseline we cannot infer that the user wants to undo it.
+        if migrating and (not clean_official or self._possible_rollback(previous, version)):
+            self._write_pointer(active, previous)
+            return "unchanged"
+        self._write_pointer("builtin", active if migrating or not clean_official else previous)
+        return "reset_to_builtin"
+
+    def _possible_rollback(self, previous: str, active_version: str) -> bool:
+        if previous == "builtin":
+            return False
+        manifest = self._read_manifest(self._bundle_dir(previous), previous)
+        version = str(manifest.get("version") or "").strip()
+        return not _UI_VERSION_RE.fullmatch(version) or semver_below(version, active_version)
 
     def _bundle_dir(self, bundle_id: str) -> Path:
         if bundle_id == "builtin":
@@ -607,6 +691,12 @@ def _strip_ui_tag_prefix(tag: str) -> str:
     return raw.lstrip("vV")
 
 
+def _normalize_ui_version(raw: Any) -> str:
+    """Normalize a UI version string for equality comparison (SemVer ignores +build)."""
+    version = _strip_ui_tag_prefix(str(raw or ""))
+    return version.split("+", 1)[0].strip()
+
+
 def _select_ui_zip_asset(
     release: dict[str, Any],
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
@@ -635,18 +725,6 @@ def _select_ui_zip_asset(
         None,
     )
     return preferred, sha_asset, manifest_asset
-
-
-def _manifest_min_app_version(manifest: dict[str, Any]) -> str:
-    raw = manifest.get("min_app_version")
-    if raw is None or raw == "":
-        return ""
-    if not isinstance(raw, str):
-        raise ValueError("min_app_version must be a string")
-    normalized = raw.strip().lstrip("vV")
-    if _MIN_APP_VERSION_RE.fullmatch(normalized) is None:
-        raise ValueError(f"invalid min_app_version: {raw!r}")
-    return normalized
 
 
 def _parse_sha256_text(text: str, filename: str) -> str:
@@ -687,7 +765,10 @@ class UiBundleRemoteUpdater:
         self._mirrors = mirrors
         self._task: asyncio.Task[None] | None = None
         self._last_check: dict[str, Any] | None = None
-        self._incompatible_tags: set[str] = set()
+        self._last_check_fp: str = ""
+        self._last_check_incompat_code: str = ""
+        self._cache = UiBundleRemoteCache(manager.bundles_root)
+        self._inflight_checks: dict[bool, asyncio.Task[tuple[dict[str, Any], str, str]]] = {}
         self._state: dict[str, Any] = {
             "state": "idle",
             "version": "",
@@ -729,23 +810,55 @@ class UiBundleRemoteUpdater:
         return payload
 
     async def check_update(self, include_prerelease: bool | None = None) -> dict[str, Any]:
+        res, _fp, _incompat = await self._check_update_with_meta(include_prerelease=include_prerelease)
+        return dict(res)
+
+    async def _check_update_with_meta(
+        self,
+        include_prerelease: bool | None = None,
+    ) -> tuple[dict[str, Any], str, str]:
+        if include_prerelease is None:
+            cfg = self._config_state() or {}
+            resolved_pre = str(cfg.get("update_channel") or "stable") == "preview"
+        else:
+            resolved_pre = bool(include_prerelease)
+
+        inflight = self._inflight_checks.get(resolved_pre)
+        if inflight is not None and not inflight.done():
+            res, fp, incompat = await asyncio.shield(inflight)
+            return dict(res), fp, incompat
+
+        task = asyncio.create_task(
+            self._perform_check_update(resolved_pre),
+            name=f"ui-bundle-check-{resolved_pre}",
+        )
+        self._inflight_checks[resolved_pre] = task
+        try:
+            res, fp, incompat = await task
+            return dict(res), fp, incompat
+        finally:
+            if self._inflight_checks.get(resolved_pre) is task:
+                self._inflight_checks.pop(resolved_pre, None)
+
+    async def _perform_check_update(self, include_prerelease: bool) -> tuple[dict[str, Any], str, str]:
         status = self._manager.status()
         current_version = self._current_ui_version(status)
         repo, require_ui_prefix = self._resolve_repo()
         if not repo or "/" not in repo:
-            return {
-                "ok": False,
-                "error_code": "ui_update_repo_invalid",
-                "error": "UI update repository is invalid",
-                "current_version": current_version,
-                "update_available": False,
-                "repository": repo,
-                "tag_prefix": UI_RELEASE_TAG_PREFIX if require_ui_prefix else "v",
-            }
+            return (
+                {
+                    "ok": False,
+                    "error_code": "ui_update_repo_invalid",
+                    "error": "UI update repository is invalid",
+                    "current_version": current_version,
+                    "update_available": False,
+                    "repository": repo,
+                    "tag_prefix": UI_RELEASE_TAG_PREFIX if require_ui_prefix else "v",
+                },
+                "",
+                "",
+            )
 
-        if include_prerelease is None:
-            cfg = self._config_state() or {}
-            include_prerelease = str(cfg.get("update_channel") or "stable") == "preview"
         channel = "preview" if include_prerelease else "stable"
 
         try:
@@ -771,31 +884,28 @@ class UiBundleRemoteUpdater:
                     "download": self.download_status(),
                 }
                 self._last_check = res
-                return res
+                self._last_check_fp = ""
+                self._last_check_incompat_code = ""
+                return res, "", ""
             logger.warning("Remote UI bundle update check failed: %s", exc)
-            return {
-                "ok": False,
-                "error_code": "ui_update_check_failed",
-                "error": str(exc),
-                "current_version": current_version,
-                "repository": repo,
-                "update_available": False,
-            }
+            return (
+                {
+                    "ok": False,
+                    "error_code": "ui_update_check_failed",
+                    "error": str(exc),
+                    "current_version": current_version,
+                    "repository": repo,
+                    "update_available": False,
+                },
+                "",
+                "",
+            )
 
         tag_name = str(release.get("tag_name") or "")
         latest_version = _strip_ui_tag_prefix(tag_name)
+        normalized_latest = _normalize_ui_version(latest_version)
         zip_asset, sha_asset, manifest_asset = _select_ui_zip_asset(release)
-        min_app_version = ""
-        if manifest_asset is not None:
-            manifest_url = str(manifest_asset.get("browser_download_url") or "")
-            if manifest_url:
-                try:
-                    manifest_payload = json.loads(await self._fetch_text_with_fallback(manifest_url))
-                    if isinstance(manifest_payload, dict):
-                        min_app_version = _manifest_min_app_version(manifest_payload)
-                except Exception as exc:
-                    logger.warning("Remote UI bundle manifest check failed; relying on install-time gate: %s", exc)
-        host_supports_bundle = self._manager.supports_min_app_version(min_app_version)
+        zip_fp = _asset_fingerprint(zip_asset)
         # A build already installed locally (e.g. after switching back to builtin) must not be
         # reported as a new update, otherwise auto-sync would download and re-activate it.
         installed_bundle_id = next(
@@ -805,16 +915,87 @@ class UiBundleRemoteUpdater:
                 if str(bundle.get("id") or "") != "builtin"
                 and not str(bundle.get("id") or "").startswith("custom-backup-")
                 and str(bundle.get("source") or "") != "backup"
-                and str(bundle.get("version") or "") == latest_version
+                and _normalize_ui_version(bundle.get("version")) == normalized_latest
             ),
             "",
         )
-        update_available = (
-            bool(zip_asset)
-            and host_supports_bundle
-            and not installed_bundle_id
-            and self._is_newer(latest_version, current_version)
-        )
+        remote_is_newer = bool(zip_asset) and self._is_newer(latest_version, current_version)
+        candidate_update = remote_is_newer and not installed_bundle_id
+
+        min_app_version = ""
+        manifest_contract_version: int | None = None
+        incompat_code = ""
+        if candidate_update and manifest_asset is not None:
+            manifest_url = str(manifest_asset.get("browser_download_url") or "")
+            manifest_fp = _asset_fingerprint(manifest_asset)
+            if manifest_url:
+                cached = self._cache.get_manifest(repo, tag_name, manifest_fp)
+                if cached is not None:
+                    min_app_version, manifest_contract_version = cached
+                else:
+                    try:
+                        manifest_payload = json.loads(await self._fetch_text_with_fallback(manifest_url))
+                        if not isinstance(manifest_payload, dict):
+                            raise ValueError("remote UI manifest payload must be a JSON object")
+                        parsed_min_app = _manifest_min_app_version(manifest_payload)
+                        parsed_contract = _manifest_api_contract_version(manifest_payload)
+                        min_app_version = parsed_min_app
+                        manifest_contract_version = parsed_contract
+                        self._cache.put_manifest(
+                            repo,
+                            tag_name,
+                            manifest_fp,
+                            min_app_version,
+                            manifest_contract_version,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Remote UI bundle manifest check failed; relying on install-time gate: %s",
+                            exc,
+                        )
+        elif installed_bundle_id:
+            min_app_version = self._manager.bundle_min_app_version(installed_bundle_id)
+
+        if installed_bundle_id:
+            if remote_is_newer:
+                host_supports_bundle = self._manager.bundle_supports_host(installed_bundle_id)
+                if not host_supports_bundle:
+                    incompat_code = (
+                        "HOST_VERSION_TOO_OLD"
+                        if not self._manager.supports_min_app_version(min_app_version)
+                        else "INCOMPATIBLE_API_CONTRACT"
+                    )
+            else:
+                host_supports_bundle = True
+        else:
+            min_app_supported = self._manager.supports_min_app_version(min_app_version)
+            contract_supported = (
+                manifest_contract_version is None
+                or manifest_contract_version <= self._manager.api_contract_version
+            )
+            if not min_app_supported:
+                host_supports_bundle = False
+                incompat_code = "HOST_VERSION_TOO_OLD"
+            elif not contract_supported:
+                host_supports_bundle = False
+                incompat_code = "INCOMPATIBLE_API_CONTRACT"
+            elif candidate_update:
+                persisted_error = self._cache.get_incompatible_error(
+                    repo,
+                    tag_name,
+                    zip_fp,
+                    app_version=self._manager.app_version,
+                    api_contract_version=self._manager.api_contract_version,
+                )
+                if persisted_error:
+                    host_supports_bundle = False
+                    incompat_code = persisted_error
+                else:
+                    host_supports_bundle = True
+            else:
+                host_supports_bundle = True
+
+        update_available = candidate_update and host_supports_bundle
         res = {
             "ok": True,
             "current_version": current_version,
@@ -842,15 +1023,19 @@ class UiBundleRemoteUpdater:
             "download": self.download_status(),
         }
         self._last_check = res
-        return res
+        self._last_check_fp = zip_fp
+        self._last_check_incompat_code = incompat_code
+        return res, zip_fp, incompat_code
 
     async def start_download(self, *, on_conflict: str = "prompt", silent: bool = False) -> dict[str, Any]:
         if self._task is not None and not self._task.done():
             return {"ok": True, "already_running": True, "download": self.download_status()}
 
         check = self._last_check
+        asset_fp = self._last_check_fp
+        incompat_code = self._last_check_incompat_code
         if not check or not check.get("ok") or not check.get("asset_url"):
-            check = await self.check_update()
+            check, asset_fp, incompat_code = await self._check_update_with_meta()
         if not check.get("ok") or not check.get("asset_url"):
             raise UiBundleError(
                 "NO_REMOTE_UI_RELEASE",
@@ -858,10 +1043,35 @@ class UiBundleRemoteUpdater:
                 status=404,
             )
 
+        repo_name = str(check.get("repository") or "")
+        tag_name = str(check.get("tag_name") or "")
+        persisted_error = self._cache.get_incompatible_error(
+            repo_name,
+            tag_name,
+            asset_fp,
+            app_version=self._manager.app_version,
+            api_contract_version=self._manager.api_contract_version,
+        )
+        if check.get("host_supports_bundle") is False or persisted_error:
+            code = persisted_error or incompat_code or "HOST_VERSION_TOO_OLD"
+            raise UiBundleError(
+                code,
+                f"UI bundle {tag_name or check.get('latest_version') or ''} is incompatible with this host",
+                status=409,
+                details={
+                    "min_app_version": str(check.get("min_app_version") or ""),
+                    "host_app_version": self._manager.app_version,
+                    "host_api_contract_version": self._manager.api_contract_version,
+                },
+            )
+
+        if on_conflict == "prompt" and self._restore_staged_conflict(check, asset_fp):
+            return {"ok": True, "download": self.download_status()}
+
         self._state.update(
             state="downloading",
             version=str(check.get("latest_version") or ""),
-            tag_name=str(check.get("tag_name") or ""),
+            tag_name=tag_name,
             downloaded_bytes=0,
             total_bytes=int(check.get("asset_size") or 0),
             mirror_used="",
@@ -876,7 +1086,12 @@ class UiBundleRemoteUpdater:
             updated_at=int(time.time()),
         )
         self._task = asyncio.create_task(
-            self._run_download(check, on_conflict=on_conflict, silent=silent),
+            self._run_download(
+                dict(check),
+                on_conflict=on_conflict,
+                silent=silent,
+                asset_fingerprint=asset_fp,
+            ),
             name="ui-bundle-remote-download",
         )
         return {"ok": True, "download": self.download_status()}
@@ -923,11 +1138,19 @@ class UiBundleRemoteUpdater:
                         fh.write(chunk)
                         self._record_download_progress(downloaded, 0)
 
-    async def _run_download(self, check: dict[str, Any], *, on_conflict: str, silent: bool = False) -> None:
+    async def _run_download(
+        self,
+        check: dict[str, Any],
+        *,
+        on_conflict: str,
+        silent: bool = False,
+        asset_fingerprint: str = "",
+    ) -> None:
         dl_dir = self._manager.bundles_root / ".downloads"
         dl_dir.mkdir(parents=True, exist_ok=True)
         asset_name = Path(str(check.get("asset_name") or "ui-bundle.zip")).name
         tag_name = str(check.get("tag_name") or "")
+        repo_name = str(check.get("repository") or "")
         partial = dl_dir / f"{asset_name}.part"
         staged = dl_dir / f"staged-{int(time.time())}-{asset_name}"
         asset_url = str(check.get("asset_url") or "")
@@ -980,6 +1203,8 @@ class UiBundleRemoteUpdater:
                 result = self._manager.install_zip(raw, on_conflict=on_conflict)
             except UiBundleError as exc:
                 if exc.code == "LOCAL_MODIFICATIONS_DETECTED":
+                    if repo_name and tag_name and asset_fingerprint:
+                        self._cache.put_staged_conflict(repo_name, tag_name, asset_fingerprint, staged)
                     self._state.update(
                         state="conflict",
                         auto_applied=False,
@@ -992,11 +1217,19 @@ class UiBundleRemoteUpdater:
                     )
                     return
                 if exc.code in {"INCOMPATIBLE_API_CONTRACT", "HOST_VERSION_TOO_OLD"} and tag_name:
-                    self._incompatible_tags.add(tag_name)
+                    self._cache.put_incompatible(
+                        repo_name,
+                        tag_name,
+                        asset_fingerprint,
+                        app_version=self._manager.app_version,
+                        api_contract_version=self._manager.api_contract_version,
+                        error_code=exc.code,
+                    )
                 staged.unlink(missing_ok=True)
                 raise
 
             staged.unlink(missing_ok=True)
+            self._cache.clear_staged_conflict(remove_file=True)
             self._state.update(
                 state="done",
                 installed_id=str(result.get("installed_id") or ""),
@@ -1041,26 +1274,53 @@ class UiBundleRemoteUpdater:
                     updated_at=int(time.time()),
                 )
 
+    def _restore_staged_conflict(self, check: dict[str, Any], asset_fp: str) -> bool:
+        repo_name = str(check.get("repository") or "")
+        tag_name = str(check.get("tag_name") or "")
+        staged_existing = self._cache.get_staged_conflict(repo_name, tag_name, asset_fp)
+        if staged_existing is None:
+            return False
+        status = self._manager.status()
+        if not bool(status.get("modification_check", {}).get("dirty")):
+            self._cache.clear_staged_conflict(remove_file=True)
+            return False
+        self._state.update(
+            state="conflict",
+            version=str(check.get("latest_version") or ""),
+            tag_name=tag_name,
+            auto_applied=False,
+            needs_conflict_confirm=True,
+            modification_report=status.get("modification_check"),
+            staged_path=str(staged_existing),
+            error_code="LOCAL_MODIFICATIONS_DETECTED",
+            error="",
+            updated_at=int(time.time()),
+        )
+        return True
+
     async def auto_sync_once(self) -> str:
         """Check for newer UI bundle and silently force-apply unless local checksums are dirty."""
         if self._task is not None and not self._task.done():
             return "busy"
-        check = await self.check_update()
+        check, asset_fp, _incompat_code = await self._check_update_with_meta()
         if not check.get("ok"):
             self._state["last_auto_error"] = str(check.get("error") or "update check failed")
             return "retryable_error"
         if not check.get("update_available") or not check.get("asset_url"):
+            if check.get("host_supports_bundle") is False:
+                return "incompatible"
             return "up_to_date"
 
         tag_name = str(check.get("tag_name") or "")
-        if tag_name and tag_name in self._incompatible_tags:
-            return "incompatible"
         if (
             self._state.get("state") == "conflict"
             and self._state.get("tag_name") == tag_name
             and str(self._state.get("staged_path") or "")
             and Path(str(self._state["staged_path"])).is_file()
         ):
+            return "conflict"
+
+        if self._restore_staged_conflict(check, asset_fp):
             return "conflict"
 
         try:
@@ -1116,6 +1376,7 @@ class UiBundleRemoteUpdater:
         payload = staged.read_bytes()
         result = self._manager.install_zip(payload, on_conflict=on_conflict)
         staged.unlink(missing_ok=True)
+        self._cache.clear_staged_conflict(remove_file=False)
         self._state.update(
             state="done",
             installed_id=str(result.get("installed_id") or ""),

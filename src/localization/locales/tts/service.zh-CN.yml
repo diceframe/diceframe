@@ -32,6 +32,7 @@ zh-CN:
   local_runtime_unusable: "已安装的离线语音运行时不可用（%{stage}）：%{detail}"
   local_runtime_restart_required: "离线语音运行时 %{version} 已就绪，重启本地语音引擎后生效"
   local_runtime_install_advice: "%{detail}。请运行 `%{hint}` 安装后重试，或改用免费的 Edge 在线语音 / 云端语音。"
+  local_runtime_install_advice_oneclick: "%{detail}。请在设置页点击「一键安装离线运行时」，或改用免费的 Edge 在线语音 / 云端语音。"
   local_model_not_downloaded: "离线 Kokoro 语音模型尚未下载，请先在设置页点击「下载离线语音模型」"
   local_model_integrity_failed: "离线 Kokoro 语音模型文件未通过完整性校验（%{files}），请在设置页重新下载模型"
   local_worker_failed: "离线语音引擎启动失败：%{detail}"

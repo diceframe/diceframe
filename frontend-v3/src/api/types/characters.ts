@@ -5,6 +5,8 @@ export interface CharacterSkill {
   value?: number
   effect?: string
   id?: string
+  improvable?: boolean
+  [key: string]: unknown
 }
 
 export interface CharacterItem {

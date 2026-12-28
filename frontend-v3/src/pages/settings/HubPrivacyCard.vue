@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { RefreshCw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -65,6 +65,7 @@ async function clearIdentity() {
 }
 
 onMounted(() => { void refresh() })
+usePageRefresh(refresh)
 </script>
 
 <template>
@@ -74,10 +75,6 @@ onMounted(() => { void refresh() })
         <h3 class="text-sm font-semibold">{{ t('hubPrivacyTitle') }}</h3>
         <p class="text-xs text-[var(--text-muted)]">{{ t('hubTelemetryChoiceSummary') }}</p>
       </div>
-      <DfButton size="xs" variant="outline" :loading="busy" @click="refresh">
-        <RefreshCw class="h-3 w-3" />
-        <span>{{ t('refresh') }}</span>
-      </DfButton>
     </header>
     <div class="px-4 py-3 flex items-center justify-between gap-4">
       <div>

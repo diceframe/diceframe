@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { AlertTriangle, CheckCircle2, Copy, Lock, RefreshCw, ShieldCheck } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, Copy, Lock, ShieldCheck } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { systemApi, type SecurityPrepareResponse, type SecurityTransportStatus } from '@/api/modules/system'
 import { errorMessage } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -211,6 +212,7 @@ async function triggerRestart() {
 
 onMounted(() => { void loadStatus() })
 onBeforeUnmount(() => { pollCancelled = true })
+usePageRefresh(loadStatus)
 </script>
 
 <template>
@@ -233,9 +235,6 @@ onBeforeUnmount(() => { pollCancelled = true })
           {{ status?.scheme ? status.scheme.toUpperCase() : (isHttpsActive ? 'HTTPS' : 'HTTP') }}
           · {{ status?.tls_mode === 'lets_encrypt' ? t('securityModeLetsEncrypt') : status?.tls_mode === 'self_signed' ? t('securityModeSelfSigned') : t('securityModeHttp') }}
         </span>
-        <DfButton size="xs" variant="ghost" :loading="busy === 'load'" :title="t('refresh')" :aria-label="t('refresh')" @click="loadStatus">
-          <RefreshCw class="h-3.5 w-3.5" />
-        </DfButton>
       </div>
     </header>
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { contentPackRegistryGuideUrl, contentPackSubmissionUrl } from '@/lib/contentPackSubmission'
 import {
   buildCreatorScaffold,
   CONTENT_PACK_ID_PATTERN,
-  contentPackSubmissionUrl,
   CREATOR_SCAFFOLD_KINDS,
   creatorSlug,
   parseGithubRepository,
@@ -38,4 +38,12 @@ describe('creatorTemplates and submission helpers', () => {
     expect(url).toContain('plugin_id=my-pack')
     expect(url).toContain('repository=https')
   })
+})
+
+it('links the guide to the official docs and opens a blank issue template for first submissions', () => {
+  expect(contentPackRegistryGuideUrl('zh-CN')).toBe('https://diceframe.com/docs/plugin-registry')
+  expect(contentPackRegistryGuideUrl('ja')).toBe('https://diceframe.com/en/docs/plugin-registry')
+  const submission = new URL(contentPackSubmissionUrl())
+  expect(submission.searchParams.get('template')).toBe('add-plugin.yml')
+  expect(submission.searchParams.has('repository')).toBe(false)
 })

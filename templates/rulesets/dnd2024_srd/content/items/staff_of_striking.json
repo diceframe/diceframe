@@ -5,7 +5,7 @@
   "source_ref": "dmg-2024:treasure:staff-of-striking",
   "srd_scope": "srd-5.2.1:p246:magic-item:216",
   "automation_level": "guided",
-  "guided_choice": "player: track the 10 charges and the expend-up-to-3-charges extra 1d6 Force damage by hand",
+  "guided_choice": "player: when expending the last charge, roll 1d20; on a 1, the staff becomes a nonmagical Quarterstaff",
   "item_type": "weapon",
   "damage": "1d6",
   "worn": [
@@ -20,6 +20,27 @@
       "applies_to": "this_weapon"
     }
   ],
+  "weapon_riders": [
+    {
+      "on": "hit",
+      "dice": "1d6",
+      "damage_type": "force",
+      "attack_kinds": [
+        "melee_weapon"
+      ],
+      "charge_cost": {
+        "min": 1,
+        "max": 3
+      }
+    }
+  ],
+  "charges": {
+    "max": 10
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+4"
+  },
   "rarity": "very_rare",
   "requires_attunement": true
 }

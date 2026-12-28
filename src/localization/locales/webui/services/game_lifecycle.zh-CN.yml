@@ -22,3 +22,4 @@
   system_not_ready: "系统未就绪"
   world_has_active_game: "该世界已有进行中的游戏"
   world_id_invalid: "非法 world_id"
+  player_roll_mode_invalid: "单人检定方式无效。"

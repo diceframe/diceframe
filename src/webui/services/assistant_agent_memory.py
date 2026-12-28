@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Callable
 
 
 def _bounded_conversation(messages: list, *, recent: int = 2, recent_chars: int = 6000,
@@ -93,7 +93,11 @@ def _memory_conversation(session_memory: list, *, recent: int | None = None) -> 
             "user_requests": [t["content"][:160] for t in older if t["role"] == "user"][-12:],
             "assistant_outcomes": [line[:160] for line in outcomes if line][-12:],
         }
-    return _bounded_conversation(window), card
+    # Keep the complete current turn (already capped at 8000 by _memory_turn).
+    bounded = _bounded_conversation(window)
+    if window and window[-1]["role"] == "user":
+        bounded[-1] = window[-1]
+    return bounded, card
 
 
 def _session_scope(context: Any) -> tuple[str, str]:
@@ -107,6 +111,52 @@ def _session_scope(context: Any) -> tuple[str, str]:
     if context.get('route') == 'creator':
         return ('creator', str(context.get('project_id') or ''))
     return ('global', '')
+
+
+def compact_task_payload(data: dict, fits: Callable[[str], bool]) -> str:
+    """Keep the actual request and live identifiers ahead of optional context."""
+    turns = data["conversation"]
+    index = max(i for i, m in enumerate(turns) if isinstance(m, dict) and m.get("role") == "user")
+    latest = turns[index]
+    core = {"conversation": [latest], "page_context": data.get("page_context", {})}
+    if "goal" in data:
+        core["goal"] = data["goal"]
+    project = data.get("project")
+    if isinstance(project, dict):
+        core["project"] = {k: v for k, v in project.items() if k not in ("files", "note")}
+        if "files" in project:
+            core["project"]["files_omitted"] = project.get("file_count", len(project["files"]))
+    if data.get("attachments"):
+        core["attachments"] = [{k: v for k, v in a.items() if k != "excerpt"} for a in data["attachments"]]
+
+    def encode(obj):
+        return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+    # Pathological escape-heavy requests can exceed the wire budget by themselves.
+    if not fits(encode(core)):
+        text = str(latest.get("content", ""))
+        for size in (4000, 2000, 1000, 500, 200):
+            core["conversation"] = [{**latest, "content": text[:size] + "…" + text[-size:]}]
+            if fits(encode(core)):
+                break
+
+    def include(key, value):
+        if fits(encode({**core, key: value})):
+            core[key] = value
+            return True
+        return False
+
+    for key in ("execution_policy", "receipts", "task_plan", "drafts"):
+        if key in data:
+            include(key, data[key])
+    # Prefer nearby dialogue. Never split a turn or substitute a JSON preview.
+    for turn in reversed(turns[:index]):
+        if not include("conversation", [turn, *core["conversation"]]):
+            break
+    for key in ("project", "attachments", "memory_card", "capability_domains", "capability_catalog"):
+        if key in data:
+            include(key, data[key])
+    return encode(core)
 
 
 def _scope_conflict(recorded: Any, incoming: tuple[str, str]) -> bool:

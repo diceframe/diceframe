@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 APP_NAME = "DiceFrame"
-__version__ = "5.0.6"
+__version__ = "5.1.0-beta.1"
 DEFAULT_UPDATE_REPOSITORY = "diceframe/diceframe"
 # 服务器仍能正确服务的最低客户端（移动端 App）版本；出现不兼容契约变更时上调。
 # 经 /api/config 的 min_client_version 下发，客户端据此提示升级 App。
@@ -30,7 +30,7 @@ def version_below(minimum: str, current: str) -> bool:
 
 def _semver_key(value: str) -> tuple[tuple[int, int, int, int], int, tuple[tuple[int, int, str], ...]]:
     text = str(value or "").strip().lstrip("vV")
-    core, _, prerelease = text.partition("-")
+    core, _, prerelease = text.partition("+")[0].partition("-")
     numbers = []
     for chunk in core.split("."):
         try:
@@ -47,7 +47,7 @@ def _semver_key(value: str) -> tuple[tuple[int, int, int, int], int, tuple[tuple
             else:
                 identifiers.append((1, 0, part))
     # A release ranks above any prerelease with the same core version.
-    return (tuple(numbers[:4]), 0 if identifiers else 1, tuple(identifiers))
+    return ((numbers[0], numbers[1], numbers[2], numbers[3]), 0 if identifiers else 1, tuple(identifiers))
 
 
 def semver_below(minimum: str, current: str) -> bool:

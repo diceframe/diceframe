@@ -69,12 +69,18 @@ describe('RestVoteBar', () => {
 
   it('shows disagreement as blocking and offers the GM verdict only once the vote passes', async () => {
     const decide = vi.spyOn(rulesetGameplayApi, 'decideRest').mockResolvedValue({ ok: true })
-    const blocked = mountBar({ session: session({ blocked: true, disagree_count: 1 }) })
+    const blocked = mountBar({ session: session({ blocked: true, disagree_count: 1 }), isGm: true })
     expect(blocked.text()).toContain('有成员不同意')
     expect(blocked.find('[data-testid="rest-decide-approve"]').exists()).toBe(false)
     blocked.unmount()
 
-    const waiting = mountBar({ session: session({ status: 'awaiting_approval' }) })
+    const playerWaiting = mountBar({ session: session({ status: 'awaiting_approval' }), isGm: false })
+    expect(playerWaiting.text()).toContain('等待 GM 裁决')
+    expect(playerWaiting.find('[data-testid="rest-decide-approve"]').exists()).toBe(false)
+    expect(playerWaiting.find('[data-testid="rest-decide-reject"]').exists()).toBe(false)
+    playerWaiting.unmount()
+
+    const waiting = mountBar({ session: session({ status: 'awaiting_approval' }), isGm: true })
     expect(waiting.find('[data-testid="rest-vote-abstain"]').exists()).toBe(false)
     expect(waiting.text()).toContain('等待 GM 裁决')
     await waiting.find('[data-testid="rest-decide-approve"]').trigger('click')
