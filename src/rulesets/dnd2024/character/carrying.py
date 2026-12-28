@@ -168,11 +168,11 @@ def carried_weight_lb(
             continue
         weight = _valid_weight(resolved.get("weight_lb"))
         if weight is None:
-            if canonical:
-                unknown.add(canonical)
-            base_canonical = _canonical_item_ref(base_ref)
-            if base_canonical:
-                unknown.add(base_canonical)
+            # 一行是一件随身物品：附魔层与基座都没印重量时只报一次，
+            # 否则展示层会把 1 件物品数成 2 件。
+            unknown_ref = canonical or _canonical_item_ref(base_ref)
+            if unknown_ref:
+                unknown.add(unknown_ref)
             continue
         total += weight * qty
     return total, sorted(unknown)

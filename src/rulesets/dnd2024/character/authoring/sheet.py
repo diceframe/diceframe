@@ -371,6 +371,11 @@ def _canonical_carrying(
                 }
                 for grant in grants if isinstance(grant, Mapping)
             ]
+    # 显示边界：旧卡（尚未经过首次 reconcile、无 ``derived.carrying``）若已有
+    # ``equipment.items``，它只保存已穿戴项；背包里的 ``item_grants`` 不会补进
+    # 这里的载重总数，因此首次 reconcile 前该数字是「已装备物品 + 金币」的下界，
+    # 与本区块上方列出的全部 item_grants 条目口径不同。reconcile 写回完整
+    # carrying 后两边一致；此回退路径不回写 canonical。
     abilities = canonical.get("abilities")
     return carrying_state(
         bundle,

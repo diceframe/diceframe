@@ -345,6 +345,52 @@ def _compat_alias_index(known_ids: frozenset[str]) -> dict[str, str]:
     }
 
 
+def character_worn_effects(
+    canonical: Mapping[str, Any], item_refs: Sequence[str], bundle: Any,
+) -> Any:
+    """Passive worn effects for one canonical record (one call site)."""
+
+    # 函数内 import：``items.worn`` 反向依赖 ``character.attunement``，
+    # 模块级 import 会把本模块拉进架构审计的 import cycle（IT-1 同一手法）。
+    from src.rulesets.dnd2024.items.worn import worn_effects
+
+    return worn_effects(
+        {
+            "equipment_refs": list(item_refs),
+            "attuned_refs": sorted(attuned_refs(canonical)),
+        },
+        bundle,
+    )
+
+
+def effective_ability_scores(
+    canonical: Mapping[str, Any], item_refs: Sequence[str], bundle: Any,
+) -> dict[str, Any]:
+    """Ability scores after worn set-ability items and timed conditions.
+
+    Shared by both reconciliation paths and the GM-adjustment refresh so a
+    strength belt or potion cannot be silently dropped from derived numbers
+    (carrying, AC, saves) just because a caller forgot the worn projection.
+    """
+
+    abilities = canonical.get("abilities")
+    if not isinstance(abilities, Mapping):
+        return {}
+    from src.rulesets.dnd2024.items.worn import (
+        condition_set_ability,
+        effective_abilities,
+    )
+
+    worn = character_worn_effects(canonical, item_refs, bundle)
+    # 静态穿戴（护手/力量腰带设值、矮人腰带的属性加值带上限）与限时
+    # 条件（力量药水）走同一个属性求值函数；条件 meta 从 canonical 读，
+    # 与战斗视图同一份事实。
+    return effective_abilities(
+        effective_abilities(abilities, worn.set_ability, worn.ability_bonus),
+        condition_set_ability(canonical.get("conditions")),
+    )
+
+
 class Dnd2024CharacterStateReconciler:
     """Project live equipment onto canonical D&D 2024 mechanics.
 
@@ -638,28 +684,10 @@ class Dnd2024CharacterStateReconciler:
         feat_state = canonical.get("features")
         owned_feats = feat_state.get("feat_refs") if isinstance(feat_state, dict) else ()
         # 属性设定是"装备经由属性间接影响派生"的入口：先算出穿戴后的属性，
-        # 之后每一项派生都用它，而不是 canonical 原值。``item_refs`` 与
-        # ``bound`` 正好是 ``worn_effects`` 的两个输入，所以这里不必再拼一次
-        # 装备事实——这也是两条 reconcile 路径能共用同一份结论的原因。
-        #
-        # 函数内 import：``items.worn`` 反向依赖 ``character.attunement``，
-        # 模块级 import 会把本模块拉进架构审计的 import cycle（IT-1 同一手法）。
-        from src.rulesets.dnd2024.items.worn import (
-            condition_set_ability,
-            effective_abilities,
-            worn_effects,
-        )
-
-        worn = worn_effects(
-            {"equipment_refs": list(item_refs), "attuned_refs": bound}, self.bundle,
-        )
-        # 静态穿戴（护手/力量腰带设值、矮人腰带的属性加值带上限）与限时
-        # 条件（力量药水）走同一个属性求值函数；条件 meta 从 canonical 读，
-        # 与战斗视图同一份事实。
-        effective = effective_abilities(
-            effective_abilities(abilities, worn.set_ability, worn.ability_bonus),
-            condition_set_ability(canonical.get("conditions")),
-        )
+        # 之后每一项派生都用它，而不是 canonical 原值。GM 调整刷新载重也
+        # 读同一个 helper，避免只按基础力量重算而把护手/药水加成洗掉。
+        worn = character_worn_effects(canonical, item_refs, self.bundle)
+        effective = effective_ability_scores(canonical, item_refs, self.bundle)
         # 装备实例条目（带通用附魔层的 base_item_ref）优先于去重的 ref 视图：
         # 同款层的两件不同基座不能塌成同一个 ref。
         equipped = list(equipped_items or ()) or list(item_refs)

@@ -447,6 +447,53 @@ def test_gm_adjustment_refreshes_carrying(runtime) -> None:
 # 4. sheet projection and table summary
 
 
+def test_gm_adjustment_preserves_worn_and_condition_strength_for_carrying(runtime) -> None:
+    current = _sheet(runtime, "goliath")
+    canonical = current["ruleset_character"]
+    canonical["equipment"]["item_refs"] = [
+        *canonical["equipment"]["item_refs"],
+        "item:gauntlets_of_ogre_power",
+    ]
+    canonical["attunement"]["refs"] = [
+        *canonical["attunement"].get("refs", []),
+        "item:gauntlets_of_ogre_power",
+    ]
+    current["equipment"] = [
+        *current["equipment"],
+        {
+            "name": "Gauntlets of Ogre Power", "type": "wondrous", "qty": 1,
+            "item_ref": "item:gauntlets_of_ogre_power", "rarity": "uncommon",
+            "requires_attunement": True, "slot": "hands",
+        },
+    ]
+    updated, _summary = ruleset_characters._apply_gm_adjustment(
+        runtime, deepcopy(current), {"gold": 100},
+    )
+    carrying = updated["ruleset_character"]["derived"]["carrying"]
+    # Gauntlets set Strength to 19; Powerful Build doubles the medium capacity.
+    assert carrying["carrying_capacity_lb"] == 570
+    assert carrying["push_drag_lift_lb"] == 570
+    assert carrying["carried_weight_lb"] == 150
+    assert carrying["unknown_weight_item_refs"] == ["item:gauntlets_of_ogre_power"]
+
+    potion = _sheet(runtime, "goliath")
+    potion["ruleset_character"]["conditions"] = {
+        "potion_of_giant_strength_hill": {"set_ability": {"str": 21}},
+    }
+    updated, _summary = ruleset_characters._apply_gm_adjustment(
+        runtime, deepcopy(potion), {"hp": 5},
+    )
+    carrying = updated["ruleset_character"]["derived"]["carrying"]
+    assert carrying["carrying_capacity_lb"] == 630
+    assert carrying["push_drag_lift_lb"] == 630
+
+
+def test_spellbook_weight_matches_its_own_srd_item(runtime) -> None:
+    bundle = runtime.load_bundle("en")
+    assert bundle.get("item", "spellbook")["weight_lb"] == 3
+    assert bundle.get("item", "history_book")["weight_lb"] == 5
+
+
 def test_sheet_projection_lists_carrying_entry_in_both_locales(runtime) -> None:
     canonical = _sheet(runtime, "goliath")["ruleset_character"]
     bundle_en = runtime.load_bundle("en")

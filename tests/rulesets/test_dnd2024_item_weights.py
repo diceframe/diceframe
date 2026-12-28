@@ -225,7 +225,7 @@ def test_enchantment_layer_cannot_declare_weight_and_inherits_the_base(bundle) -
     assert unknown == []
 
 
-def test_base_without_weight_is_reported_for_both_layer_and_base(bundle) -> None:
+def test_base_without_weight_is_reported_once_per_item(bundle) -> None:
     def drop(item: dict) -> None:
         item.pop("weight_lb", None)
 
@@ -236,7 +236,7 @@ def test_base_without_weight_is_reported_for_both_layer_and_base(bundle) -> None
         [{"item_ref": "item:armor_plus_1", "base_item_ref": "item:chain_mail", "qty": 1}],
     )
     assert total == Decimal(0)
-    assert unknown == ["item:armor_plus_1", "item:chain_mail"]
+    assert unknown == ["item:armor_plus_1"]
 
     # A layer whose base is missing resolves to None and is reported, not crashed.
     total, unknown = carried_weight_lb(
