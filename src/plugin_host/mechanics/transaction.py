@@ -247,6 +247,7 @@ def run_mechanics_action(
             "mechanics_effect_rejected",
             "response contains effects but no effect applier was provided",
         )
+    new_scopes: Mapping[str, Any]
     if has_state:
         new_scopes = apply_state_updates(state.scopes, response.get("state"))
         new_digest = pack_state_digest(new_scopes)
