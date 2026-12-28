@@ -247,7 +247,11 @@ export function swapAbilityValue(
 export function stepForIssueField(field?: string | null, requirementId?: string | null): BuilderStep {
   const key = String(field || requirementId || '').toLowerCase()
   if (!key) return 4
-  if (key.includes('name') || key.includes('class_ref') || key.includes('species_ref') || key.includes('background_ref') || key.includes('alignment')) {
+  if (
+    key.includes('name') || key.includes('class_ref') || key.includes('species_ref')
+    || key.includes('background_ref') || key.includes('alignment')
+    || key.includes('class_feature_feat_choices') || key.includes('fighting_style')
+  ) {
     return 1
   }
   if (key.includes('abilit') || key.includes('background_ability') || key.includes('roll')) {
@@ -261,6 +265,81 @@ export function stepForIssueField(field?: string | null, requirementId?: string 
     return 3
   }
   return 4
+}
+
+export function classSwitchPatch(refId: string): Record<string, unknown> {
+  return {
+    class_ref: refId,
+    class_skill_refs: [],
+    class_tool_refs: [],
+    equipment_package_ref: '',
+    class_spell_choices: {},
+    class_feature_feat_choices: undefined,
+    feature_choices: undefined,
+    known_form_refs: undefined,
+  }
+}
+
+export function backgroundSwitchPatch(refId: string): Record<string, unknown> {
+  return {
+    background_ref: refId,
+    class_skill_refs: [],
+    class_tool_refs: [],
+    species_skill_refs: [],
+    background_equipment_package_ref: '',
+    background_feat_ref: undefined,
+    feat_choice_answers: {},
+  }
+}
+
+/**
+ * Patch for applying a quick preset. A preset is a complete character, so every
+ * class/species/background-scoped choice from the previous draft is reset before
+ * the preset fields are applied. Merging preset drafts directly left stale fields
+ * such as `class_feature_feat_choices` (fighting style from a Fighter preset)
+ * blocking validation after switching to a class that does not have that slot.
+ */
+export function presetDraftPatch(
+  current: Record<string, unknown>,
+  preset: BuilderQuickPreset,
+  contentLocale: string,
+): Record<string, unknown> {
+  const currentName = String(current.name || '').trim()
+  return {
+    class_feature_feat_choices: undefined,
+    class_spell_choices: {},
+    class_skill_refs: [],
+    class_tool_refs: [],
+    feature_choices: undefined,
+    known_form_refs: undefined,
+    species_choice_answers: {},
+    species_skill_refs: [],
+    species_feat_refs: [],
+    species_size: undefined,
+    background_feat_ref: undefined,
+    feat_choice_answers: {},
+    equipment_package_ref: '',
+    background_equipment_package_ref: '',
+    ...preset.draft,
+    locale: contentLocale,
+    name: currentName || String(preset.draft.name || preset.name || ''),
+  }
+}
+
+/**
+ * Keep only guided feat answers for feats the draft currently owns. Stale keys
+ * are rejected by validation and their editor is no longer rendered once the
+ * feat is removed, so leaving them behind makes the draft unfixable.
+ */
+export function pruneFeatChoiceAnswers(
+  answers: unknown,
+  acquiredFeatRefs: readonly string[],
+): Record<string, unknown> {
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return {}
+  const keep = new Set(acquiredFeatRefs)
+  return Object.fromEntries(
+    Object.entries(answers as Record<string, unknown>).filter(([ref]) => keep.has(ref)),
+  )
 }
 
 export function backgroundFeatFieldPatch(
