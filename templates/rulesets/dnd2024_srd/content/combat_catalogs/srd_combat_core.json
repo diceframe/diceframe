@@ -19,6 +19,7 @@
     "dragon_slayer": {"base_weapon": "longsword"},
     "dwarven_thrower": {"base_weapon": "warhammer", "thrown_range": 20, "long_range": 60},
     "energy_bow": {"base_weapon": "longbow", "damage_type": "force", "ammunition_item_ref": null},
+    "flame_tongue": {"base_weapon": "longsword"},
     "flail": {"category": "martial", "damage": "1d8", "damage_type": "bludgeoning", "two_handed": false, "loading": false, "range": 5, "mastery": "sap"},
     "frost_brand": {"base_weapon": "longsword"},
     "giant_slayer": {"base_weapon": "longsword"},

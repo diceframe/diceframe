@@ -57,6 +57,7 @@ MAGIC_WEAPONS = (
     "dragon_slayer",
     "dwarven_thrower",
     "energy_bow",
+    "flame_tongue",
     "frost_brand",
     "giant_slayer",
     "hammer_of_thunderbolts",

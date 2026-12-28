@@ -554,10 +554,10 @@ def test_bundles_validate_and_counts_after_it25(runtime, bundle) -> None:
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
 
-    assert len(items) == 361
-    assert len(magic) == 246
-    assert len(scoped) == 246
-    assert tiers == {"deterministic": 155, "guided": 102, "reference": 104}
+    assert len(items) == 362
+    assert len(magic) == 247
+    assert len(scoped) == 247
+    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
     assert len(I0B_IDS) == 93
     assert DAGGER_ID not in I0B_IDS
 
@@ -566,7 +566,7 @@ def test_weapon_state_vocabulary_is_pinned() -> None:
     assert "requires_state" in WEAPON_RIDER_KEYS
     assert "damage_on_success" in WEAPON_RIDER_SAVE_KEYS
     assert "1_minute" in WEAPON_RIDER_SAVE_DURATIONS
-    assert WEAPON_STATE_ENDS_ON == {"hit"}
+    assert WEAPON_STATE_ENDS_ON == {"hit", "drop", "stow"}
     assert WEAPON_STATE_SAVE_DAMAGE_ON_SUCCESS == {"none", "half"}
     assert WEAPON_STATE_NAME_RE.fullmatch("coated")
     assert WEAPON_STATE_NAME_RE.fullmatch("Coated") is None
@@ -653,13 +653,13 @@ def test_weapon_state_declaration_accepts_valid_shapes() -> None:
     (lambda item: item["activation"]["effect"].__setitem__("duration_minutes", "1"),
      "duration_minutes must be a positive integer"),
     (lambda item: item["activation"]["effect"].__setitem__("ends_on", []),
-     "ends_on must list hit"),
+     "ends_on must list hit, drop or stow"),
     (lambda item: item["activation"]["effect"].__setitem__("ends_on", ["attack_roll"]),
-     "ends_on must list hit"),
-    (lambda item: item["activation"]["effect"].__setitem__("ends_on", ["drop"]),
-     "ends_on must list hit"),
+     "ends_on must list hit, drop or stow"),
+    (lambda item: item["activation"]["effect"].__setitem__("ends_on", ["sheathe"]),
+     "ends_on must list hit, drop or stow"),
     (lambda item: item["activation"]["effect"].__setitem__("ends_on", "hit"),
-     "ends_on must list hit"),
+     "ends_on must list hit, drop or stow"),
     (lambda item: (
         item["activation"]["effect"].pop("duration_minutes"),
         item["activation"]["effect"].pop("ends_on"),

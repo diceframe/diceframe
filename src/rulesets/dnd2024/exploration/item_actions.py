@@ -137,6 +137,7 @@ def available_activation_items(
         active_condition = (
             activation_condition_is_active(
                 canonical.get("conditions"), item_ref, declaration,
+                instance_id=instance_id,
             )
             if deactivate else ""
         )
@@ -239,6 +240,7 @@ def validate_item_activation(
     deactivate = activation_deactivate_declaration(declaration)
     if deactivate and activation_condition_is_active(
         canonical.get("conditions"), item_ref, declaration,
+        instance_id=instance_id,
     ):
         return
     charge_cost = declaration.get("charge_cost")
@@ -283,6 +285,7 @@ def item_activation_events(
     active_condition = (
         activation_condition_is_active(
             canonical.get("conditions"), item_ref, declaration,
+            instance_id=instance_id,
         )
         if deactivate else ""
     )

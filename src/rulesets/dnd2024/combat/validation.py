@@ -1261,10 +1261,25 @@ class CombatValidationMixin(
             raise CombatIntentError(
                 "companion consumable activation requires an authoritative backpack"
             )
+        canonical = self._canonical_actor(instance, actor)
+        payload = self._activation_payload(instance, actor)
+        # Consumables are removed from the live inventory when the batch is
+        # applied, so a consumable must prove an inventory instance here
+        # instead of passing validation and failing after the roll.
+        # 先解析实例再判停用：weapon_state 的状态按武器实例寻址（IT-26），
+        # 不解析实例就分不清点亮的是不是这一把。
+        try:
+            instance_id, item_ref = resolve_owned_item_target(
+                payload, canonical, intent.get("item_ref"),
+                inventory_only=bool(consumable and actor["kind"] == "player"),
+            )
+        except ItemTargetError as exc:
+            raise CombatIntentError(str(exc)) from None
         deactivate = activation_deactivate_declaration(declaration)
         active_condition = (
             activation_condition_is_active(
-                actor.get("conditions"), base_ref, declaration,
+                actor.get("conditions"), item_ref, declaration,
+                instance_id=instance_id,
             )
             if deactivate else ""
         )
@@ -1274,19 +1289,6 @@ class CombatValidationMixin(
             raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
         # Quickened 的双向互斥都靠这一条：本回合只要施放过 1 环+ 法术（含免费
         # 施法与专长来源），就不能再 Quickened，也不能在被 Quickened 之后放。
-
-        canonical = self._canonical_actor(instance, actor)
-        payload = self._activation_payload(instance, actor)
-        # Consumables are removed from the live inventory when the batch is
-        # applied, so a consumable must prove an inventory instance here
-        # instead of passing validation and failing after the roll.
-        try:
-            instance_id, item_ref = resolve_owned_item_target(
-                payload, canonical, intent.get("item_ref"),
-                inventory_only=bool(consumable and actor["kind"] == "player"),
-            )
-        except ItemTargetError as exc:
-            raise CombatIntentError(str(exc)) from None
         if (
             item_requires_attunement(self.bundle, item_ref)
             and instance_id not in attuned_instances(canonical)

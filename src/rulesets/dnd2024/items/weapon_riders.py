@@ -23,6 +23,11 @@ rider row can be gated on it with ``requires_state``.  A save row may also gate
 its own damage on the save via ``save.damage_on_success`` (``"none"`` /
 ``"half"``), so "save or take 2d10 and be Poisoned" can be expressed without
 always-dealing damage.
+
+IT-26 adds the shed axis: a weapon state may also end when its weapon leaves
+the wielder's grip or equipped list (``ends_on`` ``drop`` / ``stow``) instead
+of running out on a timer or a hit, and the state's light declaration is read
+off the same activation effect.
 """
 
 from __future__ import annotations
@@ -82,9 +87,14 @@ WEAPON_STATE_MODE = "weapon_state"
 #: A weapon state's name is a slug because it is part of the synthetic
 #: condition code ``weapon_state_<item>_<state>[@<instance>]``.
 WEAPON_STATE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-#: What ends a weapon state early.  Only ``hit`` exists in this slice; a state
-#: without ``duration_minutes`` must still name one, or it would never end.
-WEAPON_STATE_ENDS_ON = frozenset({"hit"})
+#: What ends a weapon state early: ``hit`` is consumed by the first landed hit
+#: (IT-25); ``drop`` / ``stow`` end when the weapon leaves the wielder's grip or
+#: equipped list (IT-26).  A state without ``duration_minutes`` must still name
+#: one, or it would never end.
+WEAPON_STATE_ENDS_ON = frozenset({"hit", "drop", "stow"})
+#: The subset of ``ends_on`` values that end a state because the weapon itself
+#: is no longer held (dropped, transferred, stowed or sheathed).
+WEAPON_STATE_SHED_ENDS_ON = frozenset({"drop", "stow"})
 #: What a save-gated rider does to its own damage when the save succeeds:
 #: ``none`` rolls no dice at all, ``half`` rolls a fresh pool and halves it.
 WEAPON_STATE_SAVE_DAMAGE_ON_SUCCESS = frozenset({"none", "half"})
@@ -416,6 +426,75 @@ def weapon_state_active(
         if str(meta.get("weapon_ref") or "") == addressed:
             return True
     return False
+
+
+def weapon_state_held_refs(
+    equipment_items: Any,
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Addressed and base refs currently sitting in the equipped list.
+
+    The addressed form keeps the instance id (``item:x@inst-1``) so two copies
+    of the same magic weapon are told apart; a legacy row without an instance id
+    contributes its base ref to both sets.
+    """
+
+    addressed: set[str] = set()
+    bases: set[str] = set()
+    if not isinstance(equipment_items, (list, tuple)):
+        return frozenset(), frozenset()
+    for entry in equipment_items:
+        if not isinstance(entry, Mapping):
+            continue
+        base = str(entry.get("item_ref") or entry.get("base_item_ref") or "")
+        base = base.split("@", 1)[0]
+        if not base:
+            continue
+        if not base.startswith("item:"):
+            base = f"item:{base}"
+        bases.add(base)
+        instance_id = str(entry.get("instance_id") or "")
+        addressed.add(f"{base}@{instance_id}" if instance_id else base)
+    return frozenset(addressed), frozenset(bases)
+
+
+def weapon_states_shed(
+    conditions: Any, equipment_items: Any,
+) -> dict[str, str]:
+    """Weapon states ended because their weapon left the equipped list.
+
+    Only states whose ``ends_on`` names ``drop`` or ``stow`` are shed; a state
+    that ends on its own timer or on a hit is untouched.  The addressed
+    ``weapon_ref`` must still sit in the equipped list: a state with no recorded
+    weapon cannot be proven still held (fail closed), and a bare ref is kept
+    only while its base ref is still equipped.  Returns a sorted map of code to
+    the reason the state ended.
+    """
+
+    if not isinstance(conditions, Mapping):
+        return {}
+    addressed, bases = weapon_state_held_refs(equipment_items)
+    expired: dict[str, str] = {}
+    for code in sorted(conditions):
+        meta = conditions.get(code)
+        if not isinstance(meta, Mapping):
+            continue
+        state = meta.get("weapon_state")
+        if not isinstance(state, str) or not state:
+            continue
+        ends_on = meta.get("ends_on")
+        if not isinstance(ends_on, list) or not any(
+            isinstance(trigger, str) and trigger in WEAPON_STATE_SHED_ENDS_ON
+            for trigger in ends_on
+        ):
+            continue
+        weapon_ref = str(meta.get("weapon_ref") or "")
+        if not weapon_ref:
+            expired[str(code)] = "weapon dropped or stowed"
+            continue
+        held = weapon_ref in addressed if "@" in weapon_ref else weapon_ref in bases
+        if not held:
+            expired[str(code)] = "weapon dropped or stowed"
+    return expired
 
 
 def weapon_states_consumed(

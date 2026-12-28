@@ -83,6 +83,7 @@ def project_item_activation_rows(
         active_condition = (
             activation_condition_is_active(
                 canonical.get("conditions"), item_ref, declaration,
+                instance_id=instance_id,
             )
             if deactivate else ""
         )

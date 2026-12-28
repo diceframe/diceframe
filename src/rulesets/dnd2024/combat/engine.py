@@ -51,6 +51,7 @@ from .availability_helpers import CombatAvailabilityHelpersMixin
 from .availability_minor import CombatAvailabilityMinorMixin
 from .ability_rules import CombatAbilityRulesMixin
 from .conditions import CombatConditionsMixin
+from .hands import weapon_swap_events
 from .environment import CombatEnvironmentMixin
 from . import spatial
 from .chain_familiar import familiar_attack_events
@@ -469,13 +470,11 @@ class Dnd2024CombatEngine(
             if intent.get("weapon_swap") is not None:
                 base = self._actor_view(instance, combat, str(intent["actor_id"]))
                 hands = self._weapon_swap_hands(base, intent) or base.get("hands") or {}
-                actor_view = {**base, "hands": hands}
-                events.append({
-                    "type": "dnd2024.weapon.swapped",
-                    "actor_id": str(intent["actor_id"]),
-                    "left": hands.get("left"),
-                    "right": hands.get("right"),
-                })
+                swap_events = weapon_swap_events(base, base.get("hands"), hands)
+                events.extend(swap_events)
+                shed = {e["condition"] for e in swap_events if e["type"] == "condition.removed"}
+                kept = {k: v for k, v in (base.get("conditions") or {}).items() if k not in shed}
+                actor_view = {**base, "hands": hands, "conditions": kept}
             second_target_of = str(intent.get("second_target_of") or "")
             events.extend(self._attack_events(
                 instance, combat, intent, rng, actor_view=actor_view,

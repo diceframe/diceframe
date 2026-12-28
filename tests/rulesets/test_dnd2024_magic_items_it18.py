@@ -51,13 +51,15 @@ ENERGY_BOW = "item:energy_bow"
 SUN_BLADE = "item:sun_blade"
 ACROBAT_STAFF = "item:quarterstaff_of_the_acrobat"
 
-#: 22 件 DMG 魔法武器 + 本片前已存在、这次改成继承的 ``longsword_plus_1``。
+#: 22 件 DMG 魔法武器 + 本片前已存在、这次改成继承的 ``longsword_plus_1``
+#: + IT-26 的 flame_tongue。
 MAGIC_WEAPONS = {
     "berserker_axe": ("battleaxe", {}, ()),
     "dagger_of_venom": ("dagger", {}, ()),
     "defender": ("longsword", {}, ()),
     "dragon_slayer": ("longsword", {}, ()),
     "energy_bow": ("longbow", {"damage_type": "force"}, ("ammunition_item_ref",)),
+    "flame_tongue": ("longsword", {}, ()),
     "frost_brand": ("longsword", {}, ()),
     "giant_slayer": ("longsword", {}, ()),
     "hammer_of_thunderbolts": ("maul", {}, ()),

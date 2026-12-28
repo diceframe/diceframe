@@ -256,7 +256,8 @@ def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
     # + IT-19 的 54 件 D 类 reference 魔法物品（纯叙事物品，无机制通道）
     # + IT-20 的 2 件附伤魔法武器（vicious_weapon / sword_of_life_stealing）
     # + IT-21 的 2 件矮人魔法物品（belt_of_dwarvenkind / dwarven_thrower）
-    assert len(scoped) == 246
+    # + IT-26 的 1 件状态附伤魔法武器（flame_tongue）
+    assert len(scoped) == 247
     for item in scoped:
         scope = item.get("srd_scope")
         assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]

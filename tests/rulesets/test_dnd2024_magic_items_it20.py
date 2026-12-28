@@ -164,6 +164,12 @@ EXPECTED_RIDERS: dict[str, list[dict[str, Any]]] = {
             },
         },
     ],
+    "flame_tongue": [
+        {
+            "on": "hit", "dice": "2d6", "damage_type": "fire",
+            "requires_state": "lit",
+        },
+    ],
 }
 
 
@@ -245,8 +251,8 @@ def test_new_magic_weapons_inherit_longsword_profiles(bundle) -> None:
     equipment = Dnd2024EquipmentCatalog.from_bundle(bundle)
 
     # IT-21 又加了一条 dwarven_thrower 档案（继承 warhammer）。
-    assert len(catalog.weapons) == 67
-    assert len(equipment.weapons) == 67
+    assert len(catalog.weapons) == 68
+    assert len(equipment.weapons) == 68
     for weapon_id in ("vicious_weapon", "sword_of_life_stealing"):
         profile = catalog.weapons[weapon_id]
         assert profile["base_weapon"] == "longsword"
@@ -268,10 +274,10 @@ def test_new_items_and_counts_after_it20(runtime, bundle) -> None:
     ]
 
     # IT-21 新落的两件矮人魔法物品均为 guided。
-    assert len(items) == 361
-    assert len(magic) == 246
-    assert len(scoped) == 246
-    assert tiers == {"deterministic": 155, "guided": 102, "reference": 104}
+    assert len(items) == 362
+    assert len(magic) == 247
+    assert len(scoped) == 247
+    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
 
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")

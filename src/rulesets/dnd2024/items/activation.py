@@ -50,6 +50,7 @@ ACTIVATION_EFFECT_MODES = frozenset({
 _EFFECT_KEYS = frozenset({
     "mode", "healing", "temp_hp", "resistance", "duration_minutes",
     "condition", "ends_on", "while_worn", "ability", "score", "state",
+    "bright_light_radius", "dim_light_beyond",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
@@ -67,11 +68,15 @@ _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
 _CONDITION_EFFECT_KEYS = frozenset({
     "condition", "duration_minutes", "ends_on", "while_worn",
 })
-#: ``weapon_state`` 与 ``condition`` 同型：时长与“命中即止”至少给一种，键闭集
-#: 在这里，必填在分支里判。
+#: ``weapon_state`` 与 ``condition`` 同型：时长与结束方式至少给一种，键闭集
+#: 在这里，必填在分支里判。``bright_light_radius`` / ``dim_light_beyond`` 是
+#: 随状态一起消失的光照事实（与 Sacred Weapon / 法术光同键名，只报不判）。
 WEAPON_STATE_EFFECT_KEYS = frozenset({
     "state", "duration_minutes", "ends_on",
+    "bright_light_radius", "dim_light_beyond",
 })
+#: 光照半径的声明上限（尺）：与 field light_sources 的半径上界同一档。
+WEAPON_STATE_LIGHT_MAX = 120
 #: 每个 mode 允许出现的全部键：先查"有没有写错字段"（报 unknown activation.
 #: effect field），再查"该给的给齐了没有"（报 payload 不匹配）。两步分开，才
 #: 不会把"在 healing 上写了 condition"说成载荷不匹配。
@@ -133,6 +138,7 @@ def activation_deactivate_declaration(
 
 def activation_condition_is_active(
     conditions: Any, item_ref: Any, declaration: Mapping[str, Any] | None,
+    *, instance_id: str = "",
 ) -> str:
     """The condition code this item currently sustains on its wearer, or ``""``.
 
@@ -141,12 +147,44 @@ def activation_condition_is_active(
     Invisible (a Hide, a potion) with the ring's Bonus Action would be a free
     disengage from an unrelated effect.  Instance suffixes are dropped because
     the condition meta stores the base ref.
+
+    A ``weapon_state`` effect (IT-26) sustains one state per weapon instance,
+    stored under the addressed code ``weapon_state_<item>_<state>@<inst>``;
+    without an ``instance_id`` that state cannot be told apart from a second
+    copy of the same weapon, so the lookup fails closed.
     """
 
     if not isinstance(declaration, Mapping) or not isinstance(conditions, Mapping):
         return ""
     effect = declaration.get("effect")
-    if not isinstance(effect, Mapping) or effect.get("mode") != "condition":
+    if not isinstance(effect, Mapping):
+        return ""
+    base_ref = str(item_ref or "").split("@", 1)[0]
+    if not base_ref:
+        return ""
+    if effect.get("mode") == WEAPON_STATE_MODE:
+        state = str(effect.get("state") or "")
+        if not state or not instance_id:
+            return ""
+        from ..character.item_targets import target_for_instance
+        from .weapon_riders import weapon_state_condition_code
+
+        code = weapon_state_condition_code(base_ref, state, instance_id)
+        meta = conditions.get(code)
+        if not isinstance(meta, Mapping):
+            return ""
+        source_ref = str(meta.get("item_ref") or "").split("@", 1)[0]
+        if source_ref != base_ref:
+            return ""
+        weapon_ref = meta.get("weapon_ref")
+        if (
+            isinstance(weapon_ref, str)
+            and weapon_ref
+            and weapon_ref != target_for_instance(base_ref, instance_id)
+        ):
+            return ""
+        return code
+    if effect.get("mode") != "condition":
         return ""
     code = str(effect.get("condition") or "")
     if not code:
@@ -155,8 +193,7 @@ def activation_condition_is_active(
     if not isinstance(meta, Mapping):
         return ""
     source_ref = str(meta.get("item_ref") or "").split("@", 1)[0]
-    base_ref = str(item_ref or "").split("@", 1)[0]
-    if not source_ref or not base_ref or source_ref != base_ref:
+    if not source_ref or source_ref != base_ref:
         return ""
     return code
 
@@ -871,6 +908,8 @@ def build_item_weapon_state_event(
     target_id: str,
     source_actor_id: str,
     ends_on: Iterable[str] = (),
+    bright_light_radius: int | None = None,
+    dim_light_beyond: int | None = None,
 ) -> dict[str, Any]:
     """Build the shared weapon-state activation event for combat and exploration.
 
@@ -900,6 +939,10 @@ def build_item_weapon_state_event(
     event["item_ref"] = item_ref
     event["instance_id"] = instance_id
     event["weapon_ref"] = target_for_instance(item_ref, instance_id)
+    if bright_light_radius is not None:
+        event["bright_light_radius"] = int(bright_light_radius)
+    if dim_light_beyond is not None:
+        event["dim_light_beyond"] = int(dim_light_beyond)
     event["source_actor_id"] = source_actor_id
     return event
 
@@ -927,6 +970,7 @@ def build_item_deactivation_events(
         return None
     active_condition = activation_condition_is_active(
         actor.get("conditions"), item_ref, declaration,
+        instance_id=instance_id,
     )
     if not active_condition:
         return None
@@ -1030,12 +1074,12 @@ def validate_activation_declaration(
     if deactivate_raw is not None and (
         spells is not None
         or not isinstance(effect, Mapping)
-        or effect.get("mode") != "condition"
+        or effect.get("mode") not in {"condition", WEAPON_STATE_MODE}
     ):
         # 只能结束同一份 effect 声明的状态；法术清单与其它 mode 没有"这个物品
-        # 维持的状态"可结束。
+        # 维持的状态"可结束。weapon_state 挂的同样是本物品发起的状态（IT-26）。
         raise ItemActivationError(
-            "activation.deactivate requires a condition effect"
+            "activation.deactivate requires a condition or weapon_state effect"
         )
     if spells is not None:
         return _normalise_spell_activation(
@@ -1154,10 +1198,32 @@ def validate_activation_declaration(
                 for trigger in ends_on
             )
         ):
-            raise ItemActivationError("activation.effect.ends_on must list hit")
+            raise ItemActivationError(
+                "activation.effect.ends_on must list hit, drop or stow"
+            )
         if minutes is None and ends_on is None:
             raise ItemActivationError(
                 "activation.effect must declare duration_minutes or ends_on"
+            )
+        for key in ("bright_light_radius", "dim_light_beyond"):
+            radius = effect.get(key)
+            if radius is None:
+                continue
+            if isinstance(radius, bool) or not isinstance(radius, int) or radius < 1:
+                raise ItemActivationError(
+                    f"activation.effect.{key} must be a positive integer"
+                )
+            if radius > WEAPON_STATE_LIGHT_MAX:
+                raise ItemActivationError(
+                    f"activation.effect.{key} must be at most "
+                    f"{WEAPON_STATE_LIGHT_MAX}"
+                )
+        if (
+            effect.get("dim_light_beyond") is not None
+            and effect.get("bright_light_radius") is None
+        ):
+            raise ItemActivationError(
+                "activation.effect.dim_light_beyond requires bright_light_radius"
             )
         if target != "self":
             raise ItemActivationError(
@@ -1180,6 +1246,9 @@ def validate_activation_declaration(
             normalised["duration_minutes"] = minutes
         if ends_on is not None:
             normalised["ends_on"] = list(dict.fromkeys(ends_on))
+        for key in ("bright_light_radius", "dim_light_beyond"):
+            if effect.get(key) is not None:
+                normalised[key] = int(effect[key])
     elif payload_keys != _EFFECT_PAYLOAD_KEYS[mode]:
         # 两轴同给、或 mode 与载荷对不上：两种都是"读的一方必须猜"的写法。
         raise ItemActivationError(
