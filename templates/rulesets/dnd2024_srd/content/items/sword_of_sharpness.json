@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "sword_of_sharpness",
+  "source_ref": "dmg-2024:treasure:sword-of-sharpness",
+  "srd_scope": "srd-5.2.1:p248:magic-item:227",
+  "automation_level": "guided",
+  "guided_choice": "player: maximize the weapon damage dice against objects and add 1 Exhaustion level on a natural 20 by hand",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "weapon_riders": [
+    {
+      "on": "crit",
+      "dice": "14",
+      "damage_type": "slashing"
+    }
+  ],
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

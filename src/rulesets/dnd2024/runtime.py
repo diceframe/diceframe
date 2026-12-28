@@ -38,7 +38,7 @@ import src.rulesets.dnd2024.projections as projections
 from src.rulesets.dnd2024.binding import rule_binding
 from src.rulesets.dnd2024.character.attunement import attunement_state_for_projection
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
-from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterWorkbenchRuntimeMixin
+from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterRuntimeMixin
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.character.species_rules import species_rest_duration_minutes
@@ -171,7 +171,7 @@ class _Dnd2024Capabilities(RulesetCapabilities):
     combat_spatial_modes: tuple[str, ...] = ("theater", "zone", "grid")
 
 
-class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
+class Dnd2024Runtime(CharacterRuntimeMixin):
     def scene_objective_context(self, instance: Any, *, viewer_is_gm: bool) -> dict[str, Any]:
         from src.engine.staged_transaction import fork_domain_state
         snapshot = fork_domain_state(instance)

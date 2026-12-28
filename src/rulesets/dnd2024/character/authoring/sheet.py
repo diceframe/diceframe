@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 from src.localization.messages import t
@@ -327,6 +329,94 @@ def _spells_section(
     return _section(SheetSectionKind.SPELLS, entries, [], locale)
 
 
+def _format_weight(value: Any) -> str:
+    """Display a derived weight number without a trailing ``.0``."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "0"
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation:
+        return "0"
+    if number == number.to_integral_value():
+        return str(int(number))
+    rounded = number.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return f"{rounded:.2f}".rstrip("0").rstrip(".")
+
+
+def _canonical_carrying(
+    canonical: dict[str, Any], bundle: LoadedRulesetBundle,
+) -> Mapping[str, Any]:
+    """``derived.carrying`` for display; recompute old cards without writing."""
+
+    derived = canonical.get("derived")
+    carrying = derived.get("carrying") if isinstance(derived, dict) else None
+    if isinstance(carrying, Mapping):
+        return carrying
+    from ..carrying import carrying_state
+    from ..item_targets import owned_item_instances
+    from ..species_rules import SpeciesTraitResolver
+    from ...features.resources import effective_character_size
+
+    equipment = canonical.get("equipment")
+    equipment = equipment if isinstance(equipment, Mapping) else {}
+    rows = owned_item_instances(canonical, canonical)
+    if not isinstance(equipment.get("items"), list):
+        grants = equipment.get("item_grants")
+        if isinstance(grants, list):
+            rows = [
+                {
+                    "item_ref": str(grant.get("item_ref") or ""),
+                    "qty": grant.get("quantity", 1),
+                }
+                for grant in grants if isinstance(grant, Mapping)
+            ]
+    # 显示边界：旧卡（尚未经过首次 reconcile、无 ``derived.carrying``）若已有
+    # ``equipment.items``，它只保存已穿戴项；背包里的 ``item_grants`` 不会补进
+    # 这里的载重总数，因此首次 reconcile 前该数字是「已装备物品 + 金币」的下界，
+    # 与本区块上方列出的全部 item_grants 条目口径不同。reconcile 写回完整
+    # carrying 后两边一致；此回退路径不回写 canonical。
+    abilities = canonical.get("abilities")
+    return carrying_state(
+        bundle,
+        strength=(
+            abilities.get("str") if isinstance(abilities, Mapping) else None
+        ),
+        size=effective_character_size(canonical),
+        size_steps=SpeciesTraitResolver(bundle).carrying_capacity_size_steps(
+            canonical,
+        ),
+        rows=rows,
+        coins_gp=equipment.get("coins_gp"),
+    )
+
+
+def _carrying_entry(
+    canonical: dict[str, Any], bundle: LoadedRulesetBundle, locale: str,
+) -> SheetEntry:
+    carrying = _canonical_carrying(canonical, bundle)
+    unknown = carrying.get("unknown_weight_item_refs")
+    unknown_count = (
+        len([ref for ref in unknown if isinstance(ref, str)])
+        if isinstance(unknown, list) else 0
+    )
+    return SheetEntry(
+        id="equipment:carrying",
+        label=_text("entry.carrying", locale),
+        value=_text(
+            "entry.carrying_value",
+            locale,
+            carried=_format_weight(carrying.get("carried_weight_lb")),
+            capacity=_format_weight(carrying.get("carrying_capacity_lb")),
+        ),
+        detail=(
+            _text("entry.carrying_unknown", locale, count=unknown_count)
+            if unknown_count else None
+        ),
+        source_ref="derived:carrying",
+    )
+
+
 def _equipment_section(
     canonical: dict[str, Any], bundle: LoadedRulesetBundle, locale: str,
 ) -> SheetSection:
@@ -358,6 +448,7 @@ def _equipment_section(
             source_ref=f"item:{item_id}",
             detail=item_description(bundle, f"item:{item_id}"),
         ))
+    entries.append(_carrying_entry(canonical, bundle, locale))
     return _section(SheetSectionKind.EQUIPMENT, entries, [], locale)
 
 

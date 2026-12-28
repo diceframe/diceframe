@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { KeyRound, RotateCcw } from 'lucide-vue-next'
+import { RotateCcw } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import PlayerRollPreference from '@/features/play/dice/PlayerRollPreference.vue'
@@ -29,7 +29,6 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:open': [value: boolean]
   refresh: []
-  'open-room-password': []
 }>()
 
 const { t } = useAppLocale()
@@ -205,7 +204,7 @@ watch(() => [props.open, canManageServerPrefs.value] as const, ([isOpen]) => { i
         />
       </div>
 
-      <!-- GM-only Narration Style, Check/Action Switches & Room Password -->
+      <!-- GM-only Narration Style & Check/Action Switches -->
       <div v-if="canManageServerPrefs" class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
         <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-3.5 space-y-2">
           <strong class="block text-xs font-semibold text-[var(--accent-strong)]">{{ t('gmStyleSectionTitle') }}</strong>
@@ -258,13 +257,6 @@ watch(() => [props.open, canManageServerPrefs.value] as const, ([isOpen]) => { i
             <DfSwitch :model-value="prefs.push_quick_confirm !== false" :label="t('pushQuickConfirm')" @update:model-value="setPref('push_quick_confirm', $event)" />
           </div>
         </template>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('roomPassword') }}</span>
-          <DfButton size="xs" variant="outline" @click="emit('update:open', false); emit('open-room-password')">
-            <KeyRound class="h-3.5 w-3.5" />
-            <span>{{ t('roomPassword') }}</span>
-          </DfButton>
-        </div>
       </div>
 
       <div v-if="canManageServerPrefs && contextTrace" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3.5 space-y-2 text-xs">

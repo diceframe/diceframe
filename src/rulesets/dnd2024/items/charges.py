@@ -268,6 +268,60 @@ def charge_waiver_roll(
     return int(rng.randint(1, 6)), threshold
 
 
+def charge_spend_events(
+    *,
+    character: Any,
+    features: Any,
+    actor_id: str,
+    item_ref: str,
+    instance_id: str,
+    declared: int,
+    rng: Any,
+) -> tuple[int, list[dict[str, Any]]]:
+    """Spend a declared charge price, with the Use Magic Device waiver roll.
+
+    Returns ``(spent, events)``.  ``spent`` is 0 when the waiver waived the
+    charge and equals ``declared`` otherwise; callers pass it on to the later
+    destroy check and never re-derive it.  This is the only implementation of
+    the waiver roll plus the ``charge_roll`` / ``charge_spent`` event pair, so
+    combat activation, exploration activation and hit-trigger item riders can
+    never disagree about how much was actually spent.
+
+    ``declared <= 0`` is a free use of the property: it rolls no dice and emits
+    nothing, so a table without the feat keeps its RNG stream unchanged.
+    """
+
+    if declared <= 0:
+        return 0, []
+    spent = int(declared)
+    events: list[dict[str, Any]] = []
+    waiver = charge_waiver_roll(character, features, rng)
+    if waiver is not None:
+        roll, threshold = waiver
+        waived = roll >= threshold
+        if waived:
+            spent = 0
+        # 掷了就要留骰迹：1–5 与 6 的区别必须能从事件流里读出来，
+        # 否则"每次只掷一次"和"根本没掷"无法区分。
+        events.append({
+            "type": "dnd2024.item.charge_roll",
+            "actor_id": actor_id,
+            "item_ref": item_ref, "instance_id": instance_id,
+            "declared": int(declared),
+            "roll": roll,
+            "threshold": threshold,
+            "waived": waived,
+        })
+    if spent:
+        events.append({
+            "type": "dnd2024.item.charge_spent",
+            "actor_id": actor_id,
+            "item_ref": item_ref, "instance_id": instance_id,
+            "amount": spent,
+        })
+    return spent, events
+
+
 def _held_pairs(
     canonical: Mapping[str, Any], held: Any,
 ) -> list[tuple[str, str]]:
