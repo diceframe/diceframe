@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, Plus, RefreshCw, Sparkles, Upload } from 'lucide-vue-next'
+import { BookOpen, Plus, Sparkles, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
@@ -17,7 +17,7 @@ import ContentRulesGallery from './ContentRulesGallery.vue'
 import ContentWorldsGrid from './ContentWorldsGrid.vue'
 import RuleVisualModal from './RuleVisualModal.vue'
 import { useContentPages } from './useContentPages'
-import { invalidateApiCache } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = defineProps<{ mode: 'library' | 'worlds' | 'rules' | 'adventures' }>()
@@ -71,6 +71,7 @@ const {
 function startGameplay(gp: Record<string, unknown>) {
   void router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : gp.mode_id === 'adventure' ? { mode: 'adventure' } : {} })
 }
+usePageRefresh(load)
 </script>
 
 <template>
@@ -96,7 +97,6 @@ function startGameplay(gp: Record<string, unknown>) {
       <template v-else-if="props.mode === 'rules'">
         <DfButton size="sm" variant="primary" @click="openRuleModal()"><Plus class="h-4 w-4" /><span>{{ t('createCustomRule') }}</span></DfButton>
       </template>
-      <DfButton size="sm" :loading="loading" @click="invalidateApiCache(); load()"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
     </template>
 
     <ContentFilterBar

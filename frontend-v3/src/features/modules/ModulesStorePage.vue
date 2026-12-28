@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle, BookOpen, CloudDownload, Hammer, Heart, Play,
-  RefreshCw, Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
+  Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
@@ -21,7 +21,8 @@ import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './
 import { useModuleLocalImport } from './useModuleLocalImport'
 import { pickSpotlightPool, sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
-import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
+import { errorMessage, peekApiCache } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
 import { useToastStore } from '@/stores/useToastStore'
@@ -245,6 +246,7 @@ async function updateAll() {
 
 onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
 watch(() => installTasks.completionTick, () => { void loadAll() })
+usePageRefresh(loadAll)
 </script>
 
 <template>
@@ -267,10 +269,6 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
       <DfButton size="sm" variant="outline" @click="importOpen = true">
         <Upload class="h-4 w-4" />
         <span>{{ t('import') }}</span>
-      </DfButton>
-      <DfButton size="sm" :loading="loading" @click="invalidateApiCache(); loadAll()">
-        <RefreshCw class="h-4 w-4" />
-        <span>{{ t('refresh') }}</span>
       </DfButton>
     </template>
 

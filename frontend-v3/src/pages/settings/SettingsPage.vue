@@ -6,7 +6,6 @@ import {
   Cloud,
   Info,
   Palette,
-  RefreshCw,
   RotateCcw,
   Search,
   Server,
@@ -24,7 +23,7 @@ import ProvidersPane from './ProvidersPane.vue'
 import ModelsPane from './ModelsPane.vue'
 import ExperiencePanes from './ExperiencePanes.vue'
 import InfraPanes from './InfraPanes.vue'
-import { useUnsavedGuard } from '@/composables'
+import { usePageRefresh, useUnsavedGuard } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
@@ -151,6 +150,7 @@ watch(() => route.query.section, (val) => {
 onMounted(() => {
   if (!store.loaded) void store.load()
 })
+usePageRefresh(refreshSettings)
 </script>
 
 <template>
@@ -233,10 +233,6 @@ onMounted(() => {
               <h1 class="df-display df-illuminated-text text-[26px] md:text-[32px] font-bold mt-0.5">{{ currentItem.label }}</h1>
               <p v-if="currentItem.desc" class="text-[13.5px] text-[var(--text-muted)] mt-1">{{ currentItem.desc }}</p>
             </div>
-            <DfButton size="sm" :loading="store.loading" @click="refreshSettings">
-              <RefreshCw class="h-4 w-4" />
-              <span>{{ t('refresh') }}</span>
-            </DfButton>
           </div>
           <div class="df-ornate-divider" />
         </header>

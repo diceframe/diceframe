@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   ArrowLeft, CheckCircle2, FileCode2, Package, PanelRightOpen,
-  Play, RefreshCw, RotateCcw, Upload, Wrench,
+  Play, RotateCcw, Upload, Wrench,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
@@ -13,14 +13,12 @@ defineProps<{
   readinessDone: number
   readinessTotal: number
   runningAction: string
-  loading: boolean
   aiOpen: boolean
 }>()
 
 const emit = defineEmits<{
   back: []
   action: [action: StudioToolbarAction]
-  refresh: []
   'open-ai': []
 }>()
 
@@ -50,7 +48,6 @@ const { t } = useAppLocale()
       <DfButton size="xs" variant="outline" :disabled="Boolean(runningAction)" :loading="runningAction === 'build'" @click="emit('action', 'build')"><Package class="h-3.5 w-3.5" /><span>{{ t('buildProject') }}</span></DfButton>
       <DfButton size="xs" variant="outline" :disabled="Boolean(runningAction)" :loading="runningAction === 'submission'" @click="emit('action', 'submission')"><FileCode2 class="h-3.5 w-3.5" /><span>{{ t('creatorSubmissionBtn') }}</span></DfButton>
       <DfButton size="xs" variant="ghost" :disabled="Boolean(runningAction)" :loading="runningAction === 'undo'" :title="t('undoChange')" @click="emit('action', 'undo')"><RotateCcw class="h-3.5 w-3.5" /></DfButton>
-      <DfButton size="xs" variant="ghost" :loading="loading" :title="t('refresh')" @click="emit('refresh')"><RefreshCw class="h-3.5 w-3.5" /></DfButton>
       <DfButton v-if="!aiOpen" size="xs" variant="accent-soft" data-testid="creator-open-ai-btn" @click="emit('open-ai')">
         <PanelRightOpen class="h-3.5 w-3.5" /><span>{{ t('creatorAiTitle') }}</span>
       </DfButton>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  Link2, Play, Plus, RefreshCw, Sparkles, Upload,
+  Link2, Play, Plus, Sparkles, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
@@ -16,7 +16,6 @@ const props = defineProps<{
   gamesCount: number
   activeCount: number
   totalRounds: number
-  gamesLoading: boolean
   settingsLoaded: boolean
   hasConfiguredProvider: boolean
   gameRound: (game: GameSummary) => number
@@ -26,7 +25,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   join: []
   import: []
-  refresh: []
   create: []
   continue: [game: GameSummary]
   'quick-ai': []
@@ -89,16 +87,6 @@ function onAiStatusClick() {
         >
           <Upload class="h-4 w-4" />
           <span>{{ t('importSave') }}</span>
-        </DfButton>
-        <DfButton
-          size="sm"
-          variant="outline"
-          :class="mode === 'dark' ? 'bg-black/45 text-slate-100 border-white/15 hover:text-white' : 'bg-white/80 text-[var(--text-primary)] border-[var(--border-default)] hover:bg-white'"
-          :loading="gamesLoading"
-          @click="emit('refresh')"
-        >
-          <RefreshCw class="h-4 w-4" />
-          <span>{{ t('refresh') }}</span>
         </DfButton>
       </div>
     </div>
