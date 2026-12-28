@@ -198,4 +198,56 @@ describe('PluginConfigModal sandbox confirmation', () => {
     )
     expect(wrapper.emitted('saved')).toBeUndefined()
   })
+
+  it('closes the sandbox confirmation and drops the pending payload when the config switches', async () => {
+    const wrapper = mountModal(modalState())
+    await setEnabledAndSave(wrapper)
+    expect(wrapper.find('[data-testid="plugin-sandbox-confirm"]').exists()).toBe(true)
+
+    await wrapper.setProps({
+      config: modalState({ id: 'other-plugin', name: 'Other Plugin' }),
+    })
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="plugin-sandbox-confirm"]').exists()).toBe(false)
+    expect(updateConfig).not.toHaveBeenCalled()
+  })
+
+  it('keeps the confirmation busy until the enable request settles', async () => {
+    let resolveRequest: (value: { ok: boolean }) => void = () => {}
+    updateConfig.mockReturnValueOnce(new Promise((resolve) => {
+      resolveRequest = resolve
+    }))
+    const wrapper = mountModal(modalState())
+    await setEnabledAndSave(wrapper)
+
+    await wrapper.find('[data-testid="plugin-sandbox-confirm"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="plugin-sandbox-confirm"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="plugin-sandbox-cancel"]').attributes('disabled')).toBeDefined()
+
+    resolveRequest({ ok: true })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="plugin-sandbox-confirm"]').exists()).toBe(false)
+    expect(wrapper.emitted('saved')).toBeTruthy()
+  })
+
+  it('treats a 200 response with ok: false as a rejected save', async () => {
+    updateConfig.mockResolvedValueOnce({ ok: false, error: 'gate rejected' })
+    const wrapper = mountModal(modalState({ riskLevel: 'declarative' }))
+    await setEnabledAndSave(wrapper)
+
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    expect(wrapper.emitted('close')).toBeUndefined()
+    const toast = useToastStore()
+    expect(toast.items.at(-1)?.kind).toBe('error')
+  })
+
+  it('hides the declarative hint for sandbox packs', () => {
+    const sandbox = mountModal(modalState())
+    expect(sandbox.text()).not.toContain(i18n.global.t('declarativePluginHint'))
+    const declarative = mountModal(modalState({ riskLevel: 'declarative' }))
+    expect(declarative.text()).toContain(i18n.global.t('declarativePluginHint'))
+  })
 })

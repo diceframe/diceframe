@@ -5,10 +5,16 @@ adds the aggregate ceilings ADR-0019 asks for: a single action cannot fan out
 into unbounded hook calls, and one round cannot accumulate unbounded total
 fuel or wall time across contributions.  Defaults were backfilled from the
 scene benchmark (``scripts/bench_mechanics_scene.py`` over the synthetic
-``mechanics-demo`` pack): a resolve/on_event call needed at most ~90k fuel
-and ~30 ms, a full 4-player round ~619k fuel and ~21 ms across 8 budgeted
-calls.  ``ACTION_MAX_FUEL`` stays at one default per-call allowance so a
-single call using its full manifest budget is not rejected by the aggregate.
+``mechanics-demo`` pack, 3 rounds x 4 players):
+
+* per call: at most ~90k fuel; a typical call is ~5 ms, with a cold-start
+  outlier of ~43 ms in the measured run;
+* one 4-player combat round (8 budgeted calls: 4 x available_actions +
+  4 x resolve, plus on_event side calls): 618,500 fuel and 24 ms in total;
+* the single-turn scene (4 calls): 219,710 fuel and 16 ms in total.
+
+``ACTION_MAX_FUEL`` stays at one default per-call allowance so a single call
+using its full manifest budget is not rejected by the aggregate.
 
 D7: exceeding fuel or call ceilings maps to ``mechanics_fuel_exhausted``;
 exceeding the wall-clock ceiling maps to ``mechanics_timeout`` (the 18-code

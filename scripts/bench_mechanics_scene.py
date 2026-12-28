@@ -77,8 +77,10 @@ def _instance(run_id: str) -> GameInstance:
     state = ruleset_runtime.state(instance)
     state["dice"] = {"seed": "d" * 64}
     state["combat"] = {
+        "status": "active",
         "round": 1,
         "turn_index": 0,
+        "initiative": [f"player:{hero}" for hero in PLAYERS] + ["enemy:goblin", "enemy:orc"],
         "enemies": {
             "goblin": {"hp": 60, "max_hp": 60, "temp_hp": 0, "conditions": {}},
             "orc": {"hp": 30, "max_hp": 30, "temp_hp": 0, "conditions": {}},
@@ -162,7 +164,7 @@ def _resolve(service: MechanicsHookService, instance: GameInstance, *,
         },
         actor_ref=hero,
         matrix=binding.matrix(),
-        target_resolver=binding.target_resolver(instance),
+        target_resolver=binding.target_resolver(instance, actor_ref=hero),
         effect_applier=binding.effect_applier(),
         round_index=round_index,
     )
@@ -178,7 +180,7 @@ def _event(service: MechanicsHookService, instance: GameInstance, *,
         payload=payload,
         actor_ref=hero,
         matrix=binding.matrix(),
-        target_resolver=binding.target_resolver(instance),
+        target_resolver=binding.target_resolver(instance, actor_ref=hero),
         effect_applier=binding.effect_applier(),
         round_index=round_index,
     )

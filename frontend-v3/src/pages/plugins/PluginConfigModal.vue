@@ -27,6 +27,7 @@ import {
   type PluginSchemaField,
 } from './pluginConfigSchema'
 import PluginSandboxConfirmModal from './PluginSandboxConfirmModal.vue'
+import PluginSandboxRiskNotice from './PluginSandboxRiskNotice.vue'
 
 export type { PluginConfigModalState }
 
@@ -83,6 +84,8 @@ async function ensureDocsLoaded(pluginId: string) {
 watch(
   () => props.config,
   (cfg) => {
+    // A pending sandbox confirmation belongs to the previous plugin only.
+    closeSandboxConfirm()
     if (!cfg) return
     const nextValues: Record<string, unknown> = { ...cfg.values }
     for (const field of parseSchemaFields(cfg.schema, nextValues, locale.value)) {
@@ -163,7 +166,10 @@ async function submitConfig(payload: Record<string, unknown>) {
   if (!props.config) return
   saving.value = true
   try {
-    await pluginsApi.updateConfig(props.config.id, payload)
+    const response = await pluginsApi.updateConfig(props.config.id, payload)
+    if (response && response.ok === false) {
+      throw new Error(response.error || t('requestFailed'))
+    }
     toast.success(t('saved'))
     emit('saved')
     emit('close')
@@ -182,8 +188,12 @@ function closeSandboxConfirm() {
 async function confirmSandboxEnable() {
   const payload = pendingSandboxPayload.value
   if (!payload) return
-  closeSandboxConfirm()
-  await submitConfig(withSandboxConfirmation(payload))
+  try {
+    await submitConfig(withSandboxConfirmation(payload))
+  } finally {
+    // Keep the confirmation open (and busy) until the server answered.
+    closeSandboxConfirm()
+  }
 }
 
 async function save() {
@@ -303,13 +313,7 @@ async function restartNow() {
         </section>
 
         <!-- Sandbox mechanics risk disclosure -->
-        <section v-if="sandboxRisk" data-testid="plugin-sandbox-notice" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-1.5">
-          <div class="flex items-center gap-1.5 font-semibold text-[var(--accent-strong)]">
-            <Shield class="h-3.5 w-3.5" />
-            <span>{{ t('pluginSandboxRiskTitle') }}</span>
-          </div>
-          <p class="text-[11.5px] text-[var(--text-muted)] leading-relaxed">{{ t('pluginSandboxRiskNotice') }}</p>
-        </section>
+        <PluginSandboxRiskNotice v-if="sandboxRisk" />
 
         <div v-if="!rawMode && sections.length" class="space-y-5">
           <section v-for="section in sections" :key="section.key" class="space-y-3">
@@ -449,7 +453,7 @@ async function restartNow() {
           class="p-3 font-mono text-xs"
         />
 
-        <p class="text-[11px] text-[var(--text-muted)] pt-1">
+        <p v-if="config.hasEntrypoint || !sandboxRisk" class="text-[11px] text-[var(--text-muted)] pt-1">
           {{ config.hasEntrypoint ? t('pluginRestartHint') : t('declarativePluginHint') }}
         </p>
       </template>

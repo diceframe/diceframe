@@ -51,7 +51,7 @@ Declare one entry in the manifest's `declared_contributions` array (the legacy `
 | `sha256` | `sha256:<64 lowercase hex>`; must match the file bytes; verified again before execution. |
 | `api_version` | Integer `1`; any other value fails with `mechanics_unsupported_api_version`. |
 | `hooks` | Non-empty array of distinct names from the closed set `derive`, `available_actions`, `resolve`, `on_event`. |
-| `capabilities` | Array of distinct names from `rng`, `state`. `rng` is required to import `df.rng_i32`; `state` is required to write pack state. |
+| `capabilities` | Array of distinct names from `rng`, `state`. `rng` is required to import `df.rng_i32`; pack state is injected and persisted only when `state` is declared (otherwise the request's `pack` is always `{}` and a response containing `state` fails with `mechanics_payload_invalid`). |
 | `state_schema_version` | Positive integer; an existing save whose stored version differs fails closed with `mechanics_state_version_mismatch`. |
 | `limits` | Optional object with `fuel_per_call` in `[10000, 10000000]` and `timeout_ms` in `[10, 250]`. Values may only lower the host defaults. |
 
@@ -82,8 +82,8 @@ The package also needs the effective `mechanics.execute` permission (usually lis
   - `memory` (required): linear memory; declare at most 256 pages.
   - `df_alloc(size: i32) -> i32` (required): returns the input buffer address; `0` or out-of-bounds fails with `mechanics_payload_invalid`.
   - `df_dispatch(ptr: i32, len: i32) -> i64` (required): returns `(response_ptr << 32) | response_len`; `0` (empty response) fails with `mechanics_payload_invalid`.
-  - `df_free(ptr: i32, len: i32)` (**optional**): when present it must have exactly this signature; the host calls it after reading the response. A missing `df_free` is valid; a wrong signature fails with `mechanics_guest_error`.
-- Call flow: validate the request → `df_alloc` → write canonical request bytes → `df_dispatch` → check response bounds/size → read bytes → validate canonical JSON and the envelope → `df_free`.
+  - `df_free(ptr: i32, len: i32)` (**optional**): when present it must have exactly this signature; after `df_dispatch` returns and the host has read the response bytes, the host calls it with `(req_ptr, req_len)` to free the **host-allocated input buffer for this request**, not the response buffer. A missing `df_free` is valid; a wrong signature fails with `mechanics_guest_error`.
+- Call flow: validate the request → `df_alloc` → write canonical request bytes → `df_dispatch` → check response bounds/size → read response bytes → `df_free(req_ptr, req_len)` → validate canonical JSON and the envelope.
 - Trap mapping: out of fuel → `mechanics_fuel_exhausted`; epoch interrupt (wall clock) → `mechanics_timeout`; any other trap, missing/incompatible export, invalid module or a guest `{"ok": false}` envelope → `mechanics_guest_error`.
 
 ## 6. Request envelope and hooks
@@ -182,7 +182,7 @@ The 17-name effect vocabulary is ruleset-neutral. For `core:dnd2024` the enabled
 | `consume_resource` | `resource`, `amount` | Subtracts from a class/species pool, clamped at 0. |
 | `restore_resource` | `resource`, `amount` (shape-checked) | Restores the pool to `maximum`. |
 
-The five ruleset-bound ops (`force_save`, `make_attack`, `set_concentration`, `grant_action`, `grant_reaction`) are not enabled in v1. The remaining neutral ops (`grant_proficiency`, `grant_language`, `grant_item`, `modify_ability`, `modify_derived_stat`) are not enabled either. Targets must resolve to a writable actor (`player`, `companion`, `summon`, `npc`, `monster`, `enemy`); unknown targets or resource pools reject the whole batch. Condition metadata records `source: "mechanics"`; effect provenance is kept in the persisted action record.
+The five ruleset-bound ops (`force_save`, `make_attack`, `set_concentration`, `grant_action`, `grant_reaction`) are not enabled in v1. The remaining neutral ops (`grant_proficiency`, `grant_language`, `grant_item`, `modify_ability`, `modify_derived_stat`) are not enabled either. Targets must resolve to a writable actor (`player`, `companion`, `summon`, `npc`, `monster`, `enemy`); for a non-GM request the target must also be visible to the acting actor (party-side actors, or enemies in an active combat); unknown targets, invisible targets or unknown resource pools reject the whole batch. Condition metadata records `source: "mechanics"`; effect provenance is kept in the persisted action record.
 
 ## 9. RNG
 

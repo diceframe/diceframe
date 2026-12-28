@@ -51,7 +51,7 @@ guest 永远不直接修改宿主状态；所有变更经 effect envelope 与宿
 | `sha256` | `sha256:<64 位小写十六进制>`；必须与文件字节一致，执行前会再次校验。 |
 | `api_version` | 整数 `1`；其它值报 `mechanics_unsupported_api_version`。 |
 | `hooks` | 非空且不重复的数组，元素只能来自闭集 `derive`、`available_actions`、`resolve`、`on_event`。 |
-| `capabilities` | 不重复的数组，元素只能来自 `rng`、`state`；导入 `df.rng_i32` 需要 `rng`，写 pack state 需要 `state`。 |
+| `capabilities` | 不重复的数组，元素只能来自 `rng`、`state`；导入 `df.rng_i32` 需要 `rng`；只有声明 `state` 才注入与持久化 pack state（未声明时请求里的 `pack` 恒为 `{}`，响应出现 `state` 字段以 `mechanics_payload_invalid` 拒绝）。 |
 | `state_schema_version` | 正整数；已存存档中的版本与 manifest 不一致时以 `mechanics_state_version_mismatch` 拒绝。 |
 | `limits` | 可选对象：`fuel_per_call` ∈ `[10000, 10000000]`、`timeout_ms` ∈ `[10, 250]`，只能调低宿主默认值。 |
 
@@ -82,8 +82,8 @@ guest 永远不直接修改宿主状态；所有变更经 effect envelope 与宿
   - `memory`（必需）：线性内存；声明上限不超过 256 页。
   - `df_alloc(size: i32) -> i32`（必需）：返回输入缓冲地址；返回 `0` 或越界报 `mechanics_payload_invalid`。
   - `df_dispatch(ptr: i32, len: i32) -> i64`（必需）：返回 `(response_ptr << 32) | response_len`；返回 `0`（空响应）报 `mechanics_payload_invalid`。
-  - `df_free(ptr: i32, len: i32)`（**可选**）：存在时签名必须完全一致，宿主读取响应后调用；缺少 `df_free` 合法，签名不符报 `mechanics_guest_error`。
-- 调用流程：校验请求 → `df_alloc` → 写入 canonical 请求字节 → `df_dispatch` → 检查响应边界与大小 → 读取字节 → 校验 canonical JSON 与信封 → `df_free`。
+  - `df_free(ptr: i32, len: i32)`（**可选**）：存在时签名必须完全一致；宿主在 `df_dispatch` 返回并读回响应字节后以 `(req_ptr, req_len)` 调用它，释放的是**宿主为本次请求分配的输入缓冲**，不是响应缓冲。缺少 `df_free` 合法，签名不符报 `mechanics_guest_error`。
+- 调用流程：校验请求 → `df_alloc` → 写入 canonical 请求字节 → `df_dispatch` → 检查响应边界与大小 → 读取响应字节 → `df_free(req_ptr, req_len)` → 校验 canonical JSON 与信封。
 - trap 映射：fuel 耗尽 → `mechanics_fuel_exhausted`；epoch 中断（墙钟）→ `mechanics_timeout`；其它 trap、导出缺失/不兼容、模块非法，或 guest 返回 `{"ok": false}` 信封 → `mechanics_guest_error`。
 
 ## 6. 请求信封与 hook
