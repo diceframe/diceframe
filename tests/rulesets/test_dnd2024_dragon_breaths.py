@@ -759,3 +759,12 @@ def test_form_attack_ability_is_empty_for_preview_and_settlement() -> None:
     form_profile = {"source": "form", "ranged": False, "damage_modifier": 4, "attack_bonus": 6}
     assert Dnd2024CombatEngine.attack_ability(actor, form_profile) == ""
     assert Dnd2024CombatEngine.attack_ability(actor, {"ranged": False}) == "str"
+
+
+def test_damage_roll_modifier_regex_requires_a_signed_pure_dice_term() -> None:
+    from src.rulesets.dnd2024.combat.catalog import DAMAGE_ROLL_MODIFIER_RE
+
+    for good in ("-1d6", "+1d4", "-2d8"):
+        assert DAMAGE_ROLL_MODIFIER_RE.fullmatch(good), good
+    for bad in ("1d6", "-1d6+2", "1d6-1d4", "-0d6", "-1d0", "-1d6 "):
+        assert DAMAGE_ROLL_MODIFIER_RE.fullmatch(bad) is None, bad
