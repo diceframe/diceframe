@@ -262,3 +262,99 @@ def test_gm_override_catalogue_lists_only_undeclared_spells(bundle, wizard) -> N
     assert excluded <= expected
     assert len(listed) == len(set(listed)) == len(expected) - len(excluded)
     assert {ref.removeprefix("spell:") for ref in listed} == expected - excluded
+    assert all(item["spell_ref"].startswith("spell:") for item in row["spells"])
+    assert all(item["name"] and item["casting_time"] for item in row["spells"])
+    assert row["spells"] == sorted(
+        row["spells"], key=lambda item: (item["level"], item["name"], item["spell_ref"]),
+    )
+    actors = {item["actor_id"] for item in row["actors"]}
+    assert actors == {"player:gm", "player:hero"}
+
+    hero_actions = engine.available_intents(instance, "hero")
+    assert not any(item.get("type") == "gm_spell_override" for item in hero_actions)
+
+
+def test_combat_has_no_override_and_no_override_row(bundle, wizard) -> None:
+    engine, instance = field._setup(bundle, wizard)
+    combat_tests._start(engine, instance)
+    actions = engine.available_intents(instance, "gm")
+    assert not any(item.get("type") == "gm_spell_override" for item in actions)
+    refused = _cast(engine, instance, "spell:zone_of_truth", slot_level=2)
+    assert refused["ok"] is False
+
+
+def test_gm_may_override_a_cast_for_another_player(bundle, wizard) -> None:
+    engine, instance = field._setup(
+        bundle, wizard, uid="gm", others={"hero": deepcopy(wizard)},
+    )
+    before = int(
+        field._canonical(instance, "hero")["spellcasting"]["class"]["slots_current"]["2"]
+    )
+    resolved = field._resolve(engine, instance, {
+        "intent_id": "override-hero", "type": "cast_spell",
+        "expected_version": field._version(instance),
+        "submitted_by": "gm", "actor_id": "player:hero",
+        "spell_ref": "spell:zone_of_truth", "slot_level": 2,
+        "gm_override": True, "reason": "the hero's trial",
+    })
+    assert resolved["ok"] is True, resolved
+    events = field._apply(engine, instance, resolved)
+    audit = field._of_type(events, OVERRIDE_EVENT)[0]
+    assert audit["actor_id"] == "player:hero"
+    after = int(
+        field._canonical(instance, "hero")["spellcasting"]["class"]["slots_current"]["2"]
+    )
+    assert after == before - 1
+
+
+def test_gm_override_false_does_not_bypass_actor_ownership(bundle, wizard) -> None:
+    engine, instance = field._setup(
+        bundle, wizard, uid="gm", others={"hero": deepcopy(wizard)},
+    )
+    before = int(
+        field._canonical(instance, "hero")["spellcasting"]["class"]["slots_current"]["1"]
+    )
+    refused = field._resolve(engine, instance, {
+        "intent_id": "override-false", "type": "cast_spell",
+        "expected_version": field._version(instance),
+        "submitted_by": "gm", "actor_id": "player:hero",
+        "spell_ref": "spell:cure_wounds", "slot_level": 1,
+        "gm_override": False, "reason": "not an override",
+    })
+    assert refused["ok"] is False
+    assert refused["code"] == "INVALID_INTENT"
+    assert "only for their own character" in str(refused.get("error") or refused)
+    after = int(
+        field._canonical(instance, "hero")["spellcasting"]["class"]["slots_current"]["1"]
+    )
+    assert after == before
+
+
+def test_override_refuses_companion_targets(bundle, wizard) -> None:
+    engine, instance = field._setup(bundle, wizard)
+    combat_tests._seed_companion(instance, combat_tests._companion("mira", "Mira"))
+    resolved = field._resolve(engine, instance, {
+        "intent_id": "override-companion", "type": "cast_spell",
+        "expected_version": field._version(instance),
+        "submitted_by": "gm", "actor_id": "companion:mira",
+        "spell_ref": "spell:zone_of_truth", "slot_level": 2,
+        "gm_override": True, "reason": "the wolf's trial",
+    })
+    assert resolved["ok"] is False
+    assert resolved["code"] == "override_invalid"
+    assert "player character" in str(resolved.get("error") or resolved)
+
+
+def test_override_refuses_when_no_gm_identity_is_configured(bundle, wizard) -> None:
+    engine, instance = field._setup(bundle, wizard)
+    instance.gm_uid = ""
+    combat_tests._seed_companion(instance, combat_tests._companion("mira", "Mira"))
+    resolved = field._resolve(engine, instance, {
+        "intent_id": "override-no-gm", "type": "cast_spell",
+        "expected_version": field._version(instance),
+        "submitted_by": "", "actor_id": "companion:mira",
+        "spell_ref": "spell:zone_of_truth", "slot_level": 2,
+        "gm_override": True, "reason": "no gm configured",
+    })
+    assert resolved["ok"] is False
+    assert resolved["code"] == "only_gm_can_override"
