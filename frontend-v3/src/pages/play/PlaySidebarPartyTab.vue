@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { SplitSquareHorizontal, Users } from 'lucide-vue-next'
 import PartyMemberMenu from './PartyMemberMenu.vue'
+import PartySplitPanel from './PartySplitPanel.vue'
 import PlayTableTalkSection from './PlayTableTalkSection.vue'
 import TableClocksAndClues from './TableClocksAndClues.vue'
 import type { PlayViewerQuery } from '@/api/modules/games'
@@ -47,9 +48,39 @@ function ratio(cur?: number, max?: number): number {
   return Math.max(0, Math.min(100, Math.round((c / m) * 100)))
 }
 
+function extractUidSet(raw: unknown): Set<string> {
+  const out = new Set<string>()
+  if (!Array.isArray(raw)) return out
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim()) {
+      out.add(item.trim())
+    } else if (item && typeof item === 'object') {
+      const uid = String((item as Record<string, unknown>).user_id || '').trim()
+      if (uid) out.add(uid)
+    }
+  }
+  return out
+}
+
+const awayPlayerIds = computed(() => extractUidSet(props.game.multiplayer?.away_players))
+const submittedPlayerIds = computed(() => {
+  const out = extractUidSet(props.game.multiplayer?.submitted_actions)
+  for (const uid of extractUidSet(props.game.multiplayer?.ready_players)) out.add(uid)
+  return out
+})
+const waitingPlayerIds = computed(() => extractUidSet(props.game.multiplayer?.waiting_players))
+
 function isAway(player: PlayerSeat): boolean {
+  if (awayPlayerIds.value.has(player.user_id)) return true
   const rec = player as unknown as Record<string, unknown>
   return Boolean(rec.away || rec.is_away || (player.control as Record<string, unknown> | undefined)?.away)
+}
+
+function turnActionState(player: PlayerSeat): 'acted' | 'waiting' | '' {
+  if (isAway(player)) return ''
+  if (submittedPlayerIds.value.has(player.user_id) || player.has_acted || player.acted) return 'acted'
+  if (waitingPlayerIds.value.has(player.user_id)) return 'waiting'
+  return ''
 }
 
 const gmTitle = computed(() => props.game.gm_title || 'GM')
@@ -85,6 +116,16 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <span v-if="isAway(p)" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] font-semibold">{{ t('away') }}</span>
+          <span
+            v-else-if="turnActionState(p) === 'acted'"
+            data-testid="party-member-acted"
+            class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--success-soft)] text-[var(--success)] font-semibold"
+          >{{ t('acted') }}</span>
+          <span
+            v-else-if="turnActionState(p) === 'waiting'"
+            data-testid="party-member-waiting"
+            class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-3)] text-[var(--text-muted)] font-medium"
+          >{{ t('waitingAction') }}</span>
           <span v-if="p.control?.mode && p.control.mode !== 'human'" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--info-soft)] text-[var(--info)] font-mono uppercase">{{ p.control.mode }}</span>
           <span v-if="p.character_sheet?.level" class="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold">Lv.{{ p.character_sheet.level }}</span>
           <PartyMemberMenu
@@ -111,6 +152,16 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
       </div>
     </article>
   </div>
+
+  <!-- Rule-neutral Split-Party Clocks & Remote Messaging (renders nothing when together) -->
+  <PartySplitPanel
+    :game-key="gameKey"
+    :players="players"
+    :active-user-id="activeUserId"
+    :viewer-query="viewerQuery"
+    :refresh-version="tableTalkVersion"
+    :readonly="readonly"
+  />
 
   <!-- Table Talk & Private Notes (migrated cleanly from retired PlayTableHubModal) -->
   <PlayTableTalkSection

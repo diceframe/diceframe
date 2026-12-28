@@ -58,6 +58,8 @@ const reviewModalOpen = ref(false)
 const reviewSourceRule = ref('')
 const reviewPendingJoin = ref(false)
 const vaultPanelRef = ref<InstanceType<typeof LocalCardVaultPanel> | null>(null)
+const partySidebarEl = ref<HTMLElement | null>(null)
+const scrollToPartySidebar = () => partySidebarEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
 const draft = ref<CharacterFormDraft>({
   character_name: '', race: '', class: '', level: 1, hp: '', max_hp: '',
@@ -369,12 +371,17 @@ onBeforeUnmount(() => {
 
     <div class="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-8">
       <div class="w-full max-w-[1040px] grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
-        <div class="df-hero-frame df-liquid-glass rounded-3xl p-6 sm:p-7 space-y-5">
+        <div class="df-hero-frame df-liquid-glass rounded-3xl p-4 sm:p-7 space-y-5">
           <div class="space-y-1.5">
             <p v-if="showEyebrow" class="df-eyebrow">MULTIPLAYER TABLE</p>
             <h1 class="df-display text-2xl font-bold text-[var(--text-primary)]">{{ game?.world_name || t('joinTableTitle') }}</h1>
             <p class="text-xs text-[var(--text-muted)]">{{ game?.scene || t('joinTableSubtitle') }}</p>
           </div>
+
+          <DfButton size="sm" variant="outline" class="lg:hidden w-full justify-between" @click="scrollToPartySidebar">
+            <span>{{ t('mobileTakeoverOrParty', { count: party.length }) }}</span>
+            <ArrowRight class="h-3.5 w-3.5 shrink-0" />
+          </DfButton>
 
           <JoinPeerStatusCard
             v-if="peerRestoring || (isPeerJoin && errMsg && !game)"
@@ -460,13 +467,15 @@ onBeforeUnmount(() => {
           </template>
         </div>
 
-        <JoinPartySidebar
-          :party="party"
-          :rule-id="ruleId"
-          :rule-display-name="ruleDisplayName"
-          :busy="joining"
-          @claim-seat="handleClaimSeatFromSidebar"
-        />
+        <div ref="partySidebarEl">
+          <JoinPartySidebar
+            :party="party"
+            :rule-id="ruleId"
+            :rule-display-name="ruleDisplayName"
+            :busy="joining"
+            @claim-seat="handleClaimSeatFromSidebar"
+          />
+        </div>
       </div>
     </div>
 

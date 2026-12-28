@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from src.engine.modules import game_config
 
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 import logging
+import re
 from typing import Any
 
 from src.commands.round_helpers import default_quick_actions_by_class
-from src.commands.state_recap import build_state_change_messages
+from src.commands.state_recap import build_state_change_messages, snapshot_public_player_state
+from src.engine import module_hooks
 from src.engine.character_utils import revive_character
 from src.engine.difficulty import EASY as EASY_DIFFICULTY
 from src.engine.difficulty import HARD as HARD_DIFFICULTY
@@ -16,6 +19,7 @@ from src.engine.game_instance import GameInstance
 from src.engine.health import record_health_event
 from src.engine.modules import progression_state
 from src.engine.puzzle import PuzzleState
+from src.engine.state_mutation_legality import parse_consumable_hp_recovery, parse_item_qty
 from src.rulesets.contracts import (
     CharacterRevivalRuntime,
     NarrativeAdvancementRuntime,
@@ -23,6 +27,95 @@ from src.rulesets.contracts import (
 )
 
 logger = logging.getLogger("trpg")
+
+
+def _name_matches_text(item_name: str, text_folded: str) -> bool:
+    """Match an item name against folded text using word boundaries for Latin/ASCII names."""
+    needle = item_name.strip().casefold()
+    if len(needle) < 2 or not text_folded:
+        return False
+    if needle.isascii() and any(ch.isalnum() for ch in needle):
+        return bool(re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", text_folded))
+    return needle in text_folded
+
+
+def filter_unbacked_confirmed_items(
+    instance: GameInstance,
+    data: dict[str, Any],
+    *,
+    public_state_before: Mapping[str, Any],
+    rejected_ops: Sequence[Mapping[str, Any]] = (),
+    allowed_player_uids: AbstractSet[str] | None = None,
+    actions: Sequence[Mapping[str, Any]] | None = None,
+) -> list[str]:
+    """Compare each affected item with its own before-image.
+
+    A scene change cannot establish consumption, nor does reading an owned
+    document require an inventory delta. Preserve unrelated observations.
+    """
+    confirmed = data.get("confirmed")
+    if not isinstance(confirmed, list) or not confirmed:
+        return []
+    denied: set[tuple[str, str]] = set()
+    action_rows = actions if actions is not None else instance.action_queue
+    for action in action_rows:
+        uid = str(action.get("user_id") or "")
+        if uid not in instance.players:
+            continue
+        text = str(action.get("text") or "").casefold()
+        for item in instance.get_character_sheet(uid).get("inventory", []) or []:
+            if not isinstance(item, Mapping) or parse_item_qty(item) <= 0:
+                continue
+            name = str(item.get("name") or "").strip()
+            if _name_matches_text(name, text) and (
+                item.get("category") == "consumable"
+                or parse_consumable_hp_recovery(str(item.get("effect") or ""))
+            ):
+                denied.add((uid, name))
+
+    for op in rejected_ops:
+        uid = str(op.get("uid"))
+        if allowed_player_uids is not None and uid not in allowed_player_uids:
+            continue
+        name = str(op.get("item") or "").strip()
+        if name:
+            denied.add((uid, name))
+            if op.get("kind") == "equipment_op":
+                # Equipment labels may include a qualifier missing from the
+                # player's original action. Restrict aliases to that actor.
+                for action in action_rows:
+                    if action.get("user_id") != uid:
+                        continue
+                    text = str(action.get("text") or "").casefold()
+                    for start in range(len(name) - 1):
+                        if _name_matches_text(name[start:], text):
+                            denied.add((uid, name[start:]))
+    for row in module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []:
+        if not isinstance(row, Mapping) or row.get("status") != "rejected":
+            continue
+        uid = str(row.get("player"))
+        if allowed_player_uids is not None and uid not in allowed_player_uids:
+            continue
+        if row.get("kind") in ("inventory_consume", "inventory_add"):
+            denied.add((uid, str(row.get("item") or "").strip()))
+    if not denied:
+        return []
+    after = snapshot_public_player_state(instance)
+    for uid, name in tuple(denied):
+        original = public_state_before.get(uid, {})
+        current = after.get(uid, {})
+        for bucket in ("inventory", "equipment", "key_items"):
+            if original.get(bucket, {}).get(name, 0) != current.get(bucket, {}).get(name, 0):
+                denied.discard((uid, name))
+                break
+
+    def unsupported(fact: Any) -> bool:
+        folded = str(fact).casefold()
+        return any(_name_matches_text(name, folded) for _, name in denied)
+
+    dropped = [fact for fact in confirmed if unsupported(fact)]
+    data["confirmed"] = [fact for fact in confirmed if fact not in dropped]
+    return dropped
 
 
 def apply_confirmed_items(instance: GameInstance, data: dict) -> None:

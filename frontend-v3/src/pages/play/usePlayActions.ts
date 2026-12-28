@@ -68,6 +68,9 @@ export function usePlayActions(deps: PlayActionsDeps) {
       optimisticAction.value = null
       const msg = errorMessage(err)
       toast.error(msg)
+      if (!(err instanceof ApiError) || [409, 500, 502].includes(err.status)) {
+        void loadGame(['detail'])
+      }
       return { ok: false, code: err instanceof ApiError ? err.code : undefined, message: msg }
     } finally {
       submitting.value = false
@@ -78,11 +81,22 @@ export function usePlayActions(deps: PlayActionsDeps) {
     if (!gameKey.value) return
     submitting.value = true
     try {
-      await fn()
+      const res = await fn()
+      if (res && typeof res === 'object') {
+        const rec = res as Record<string, unknown>
+        if (rec.ok === false || ('narration' in rec && rec.narration === null)) {
+          const msg = String(rec.error || (typeof rec.narration === 'string' && rec.narration.trim() ? rec.narration : '') || t('requestFailed'))
+          toast.error(msg)
+          return
+        }
+      }
       await loadGame()
       if (successKey) toast.success(t(successKey))
     } catch (err) {
       toast.error(errorMessage(err))
+      if (!(err instanceof ApiError) || [409, 500, 502].includes(err.status)) {
+        void loadGame(['detail'])
+      }
     } finally {
       submitting.value = false
     }

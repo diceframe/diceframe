@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowDown } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
 import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
-import PlayInlineProposals from './PlayInlineProposals.vue'
+import PlayInlineProposals, { type PendingQuoteAction } from './PlayInlineProposals.vue'
 import PlayLiveStreamCard from './PlayLiveStreamCard.vue'
 import PlayManualRollCard, { type ManualRollTimelineRecord } from './PlayManualRollCard.vue'
 import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayChronicleRoundEntry from './PlayChronicleRoundEntry.vue'
+import type { PlayViewerQuery } from '@/api/modules/games'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
+import { playEvidenceKey } from '@/features/play/usePlayInvestigation'
+import { useInvestigationEvidence } from '@/features/play/useInvestigationEvidence'
 import type { JsonRecord } from '@/features/rulesets/api'
+import type { CurrencySystem } from '@/lib/currency'
 import {
   extractGmText,
   mergePendingRoundActions,
@@ -30,10 +34,13 @@ const props = withDefaults(defineProps<{
   gameKey?: string
   game?: GameDetail | null
   log: LogEntry[]
+  logTotal?: number
+  loadingOlderLog?: boolean
   players?: PlayerSeat[]
   npcs?: Array<Record<string, unknown>>
   ruleId?: string
   actorId?: string
+  viewerQuery?: PlayViewerQuery
   isGm?: boolean
   pushQuickConfirm?: boolean
   readonly?: boolean
@@ -57,6 +64,8 @@ const props = withDefaults(defineProps<{
     options: Array<{ choice_id: string; choice_label?: string }>
   } | null
   directorProposal?: JsonRecord | null
+  currencySystem?: CurrencySystem | null
+  currencyFallbackLabel?: string
 }>(), {
   isGm: false,
   pushQuickConfirm: true,
@@ -75,8 +84,10 @@ const emit = defineEmits<{
   'luck-decision': [check: CheckResult, spend: boolean]
   'clear-live': []
   refresh: []
+  'load-older': []
   'open-combat': []
   'open-adventure': []
+  'open-payment-quote': [quote: PendingQuoteAction]
 }>()
 
 const { t } = useAppLocale()
@@ -100,6 +111,8 @@ const guidedPresets = computed(() => [
 ])
 
 const hiddenCount = computed(() => Math.max(0, props.log.length - visibleCount.value))
+const serverRemainingCount = computed(() => Math.max(0, Number(props.logTotal || 0) - props.log.length))
+const totalHiddenCount = computed(() => hiddenCount.value + serverRemainingCount.value)
 const visibleLog = computed(() => (hiddenCount.value > 0 ? props.log.slice(-visibleCount.value) : props.log))
 
 const standaloneManualRolls = computed(() => {
@@ -112,6 +125,15 @@ const standaloneManualRolls = computed(() => {
     return true
   })
 })
+
+const { items: investigationItems } = inject(playEvidenceKey, null) ?? useInvestigationEvidence({
+  gameKey: computed(() => props.gameKey || ''),
+  activeUserId: computed(() => props.actorId),
+  viewerQuery: computed(() => props.viewerQuery),
+  refreshVersion: computed(() => props.log.length),
+})
+const investigationItemsForRound = (round: number) =>
+  investigationItems.value.filter(item => Number(item.source_round || 0) === round)
 
 const activeRoundNumber = computed(() => resolveActiveRoundNumber(props.game, props.log))
 const activeRoundChecks = computed(() => resolveActiveRoundChecks(props.game, props.log))
@@ -157,14 +179,37 @@ function portraitOf(rawKey: string) {
 const normalizedActions = (entry: LogEntry) => normalizeChronicleActions(entry, props.players, t('player'))
 
 function loadEarlier() {
+  if (props.loadingOlderLog) return
   const el = scroller.value
   const prevHeight = el?.scrollHeight || 0
   const prevTop = el?.scrollTop || 0
-  visibleCount.value += 20
-  void nextTick(() => {
-    if (el) el.scrollTop = prevTop + (el.scrollHeight - prevHeight)
-  })
+  if (hiddenCount.value > 0) {
+    visibleCount.value += 20
+    void nextTick(() => {
+      if (el) el.scrollTop = prevTop + (el.scrollHeight - prevHeight)
+    })
+    return
+  }
+  if (serverRemainingCount.value > 0) {
+    visibleCount.value += 50
+    emit('load-older')
+  }
 }
+
+watch(
+  () => props.log[0]?.round,
+  (_nextFirst, prevFirst) => {
+    if (prevFirst === undefined || !scroller.value) return
+    const el = scroller.value
+    const prevHeight = el.scrollHeight
+    const prevTop = el.scrollTop
+    void nextTick(() => {
+      if (el.scrollHeight > prevHeight) {
+        el.scrollTop = prevTop + (el.scrollHeight - prevHeight)
+      }
+    })
+  },
+)
 
 function onScroll() {
   const el = scroller.value
@@ -232,13 +277,15 @@ watch(
       @scroll="onScroll"
     >
       <!-- Load Earlier Rounds Pagination -->
-      <div v-if="hiddenCount > 0" class="flex justify-center">
+      <div v-if="totalHiddenCount > 0" class="flex justify-center">
         <button
           type="button"
-          class="h-8 px-4 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-strong)] cursor-pointer"
+          data-testid="chronicle-load-earlier"
+          :disabled="loadingOlderLog"
+          class="h-8 px-4 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-strong)] disabled:opacity-50 cursor-pointer"
           @click="loadEarlier"
         >
-          + {{ hiddenCount }}
+          {{ loadingOlderLog ? `${t('loading')}…` : t('loadEarlierRounds', { count: totalHiddenCount }) }}
         </button>
       </div>
 
@@ -277,6 +324,7 @@ watch(
         :dice-reveal-mode="diceRevealMode"
         :check-reveals="checkReveals"
         :manual-rolls="manualRolls"
+        :investigation-items="investigationItemsForRound(roundNum(entry, idx))"
         :round-images="roundImages"
         :gm-title="gmTitle"
         :guided-presets="guidedPresets"
@@ -383,9 +431,12 @@ watch(
           :is-gm="isGm"
           :adventure-choices="adventureChoices"
           :director-proposal="directorProposal"
+          :currency-system="currencySystem"
+          :currency-fallback-label="currencyFallbackLabel"
           @refresh="emit('refresh')"
           @open-combat="emit('open-combat')"
           @open-adventure="emit('open-adventure')"
+          @open-payment-quote="emit('open-payment-quote', $event)"
         />
       </div>
     </div>

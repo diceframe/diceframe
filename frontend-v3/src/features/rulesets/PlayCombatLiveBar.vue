@@ -116,7 +116,7 @@ const latestDefenseBadge = computed<string>(() => {
           </div>
           <div
             v-if="transcriptLines.length"
-            class="mt-1.5 space-y-0.5 max-h-20 overflow-y-auto pr-1"
+            class="hidden sm:block mt-1.5 space-y-0.5 max-h-20 overflow-y-auto pr-1"
             role="log"
             data-testid="combat-live-transcript"
           >

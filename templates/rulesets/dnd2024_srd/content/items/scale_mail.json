@@ -10,5 +10,6 @@
   "stealth_disadvantage": true,
   "ac_base": 14,
   "use_dex": true,
-  "dex_cap": 2
+  "dex_cap": 2,
+  "weight_lb": 45
 }

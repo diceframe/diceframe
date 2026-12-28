@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import SettingsPage from '../SettingsPage.vue'
+import { useGlobalPageRefresh } from '@/composables'
 
 const mocks = vi.hoisted(() => ({
   storeLoad: vi.fn(async () => {}),
@@ -141,18 +142,18 @@ describe('SettingsPage unsaved guard', () => {
     wrapper.unmount()
   })
 
-  it('confirms before refreshing settings when the pane is dirty', async () => {
+  it('confirms before refreshing settings via the unified header refresh when the pane is dirty', async () => {
     const { wrapper, toast } = await mountSettings()
     paneState.dirty = true
 
-    const refresh = wrapper.findAll('button').find(btn => btn.text().includes(i18n.global.t('refresh')))
-    expect(refresh).toBeTruthy()
-    await refresh!.trigger('click')
+    const { triggerRefresh } = useGlobalPageRefresh()
+    const pendingRefresh = triggerRefresh()
     await flushPromises()
     expect(toast.confirmReq?.title).toBe(i18n.global.t('unsavedLeaveTitle'))
     expect(mocks.storeLoad).not.toHaveBeenCalled()
 
     toast.settleConfirm(true)
+    await pendingRefresh
     await flushPromises()
     expect(paneState.discard).toHaveBeenCalledTimes(1)
     expect(mocks.storeLoad).toHaveBeenCalledTimes(1)

@@ -1,5 +1,6 @@
 """D&D attack-mode authority shared by pre-roll projection and resolution."""
 from __future__ import annotations
+import re
 from src.engine.modules import ruleset_runtime
 
 from collections.abc import Iterable, Mapping
@@ -219,21 +220,177 @@ def cap_attack_budget(
 
 
 def damage_roll_penalty(
-    registry: dict[str, dict[str, Any]], conditions: dict[str, Any],
-) -> str:
-    """The dice a condition subtracts from every damage roll, or ``""``.
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+) -> list[tuple[str, str]]:
+    """Every active condition that subtracts dice from damage rolls.
 
-    Enfeebled is "-1d8"; the caller keeps the sign, because "subtract 1d8" and
-    "add 1d8" are different rules and both may exist one day.
+    Returns ``(condition_id, dice)`` pairs sorted by condition id: conditions
+    stack additively, and sorting keeps the aggregate independent of catalog
+    key order.  Each ``dice`` keeps its sign, because "subtract 1d8" and "add
+    1d8" are different rules and both may exist one day.
     """
 
-    for condition_id, entry in registry.items():
+    penalties: list[tuple[str, str]] = []
+    for condition_id in sorted(registry):
         if condition_id not in conditions:
             continue
-        modifier = entry.get("damage_roll_modifier")
-        if isinstance(modifier, dict) and modifier.get("dice"):
-            return str(modifier["dice"])
-    return ""
+        entry = registry[condition_id]
+        modifier = entry.get("damage_roll_modifier") if isinstance(entry, Mapping) else None
+        if isinstance(modifier, Mapping) and modifier.get("dice"):
+            penalties.append((str(condition_id), str(modifier["dice"])))
+    return penalties
+
+
+def damage_penalty_terms(
+    evidence: Mapping[str, Any] | None,
+) -> list[tuple[str, str]]:
+    """Recover the ``(condition_id, dice)`` terms recorded on a damage event.
+
+    Later damage instances of the same hit (extra parts, riders, marks) re-roll
+    the same terms; reading them off the recorded evidence keeps the condition
+    attribution instead of parsing the combined expression back into ids.
+    """
+
+    if not isinstance(evidence, Mapping):
+        return []
+    sources = evidence.get("sources")
+    if isinstance(sources, Iterable):
+        terms = [
+            (str(source.get("condition_id") or ""), str(source.get("dice") or ""))
+            for source in sources
+            if isinstance(source, Mapping) and source.get("dice")
+        ]
+        if terms:
+            return terms
+    dice = str(evidence.get("dice") or "")
+    return [("", dice)] if dice else []
+
+
+def damage_penalty_amount(evidence: Mapping[str, Any] | None) -> int:
+    """The signed total already rolled for a damage event's penalty (or 0).
+
+    Used when a window (Savage Attacker) recomputes the damage total without
+    rerolling the penalty dice: the subtraction was rolled with the first set
+    and stays frozen across the reroll.
+    """
+
+    if not isinstance(evidence, Mapping):
+        return 0
+    total = evidence.get("total")
+    if not isinstance(total, int):
+        return 0
+    if "sources" in evidence:
+        return total
+    # Older events stored ``total`` as the positive roll sum and carried the
+    # direction only in the dice string.
+    dice = str(evidence.get("dice") or "")
+    return -total if dice.startswith("-") else total
+
+
+_DAMAGE_ROLL_DICE_RE = re.compile(r"(?P<sign>[+-]?)(?P<count>\d*)d(?P<sides>\d+)")
+
+
+def _damage_roll_penalty_terms(
+    penalty: str | Iterable[tuple[str, str]],
+) -> list[tuple[str, str]]:
+    """Normalise a dice expression or penalty pairs into single terms."""
+
+    if isinstance(penalty, str):
+        expression = penalty.strip()
+        if not expression:
+            return []
+        terms: list[tuple[str, str]] = []
+        position = 0
+        while position < len(expression):
+            match = _DAMAGE_ROLL_DICE_RE.match(expression, position)
+            if match is None or match.end() == position:
+                raise CombatIntentError(
+                    f"damage roll modifier dice is invalid: {penalty}"
+                )
+            if position > 0 and not match.group("sign"):
+                raise CombatIntentError(
+                    f"damage roll modifier dice is invalid: {penalty}"
+                )
+            terms.append(("", match.group(0)))
+            position = match.end()
+        return terms
+    return [
+        (str(condition_id), str(dice))
+        for condition_id, dice in penalty
+        if str(dice).strip()
+    ]
+
+
+def roll_damage_roll_penalty(
+    penalty: str | Iterable[tuple[str, str]], rng: Any,
+) -> tuple[int, dict[str, Any] | None]:
+    """Roll a damage-roll subtraction expression or a list of condition terms.
+
+    ``penalty`` is either a signed dice expression such as ``"-1d6"`` (or the
+    combined ``"-1d6-1d4"``) or the ``(condition_id, dice)`` pairs returned by
+    ``damage_roll_penalty``.  Every term is rolled independently and summed in
+    order.  Returns the signed amount to add to the damage total and the
+    evidence the damage event records.  Empty input rolls nothing and consumes
+    no RNG.  Count and sides are re-checked here so a caller that forgot the
+    catalog gate still refuses a malformed expression instead of crashing.
+    """
+
+    terms = _damage_roll_penalty_terms(penalty)
+    if not terms:
+        return 0, None
+    signed_total = 0
+    rolls: list[int] = []
+    sources: list[dict[str, Any]] = []
+    dice_parts: list[str] = []
+    for condition_id, raw in terms:
+        text = raw.strip()
+        match = _DAMAGE_ROLL_DICE_RE.fullmatch(text)
+        if match is None:
+            raise CombatIntentError(
+                f"damage roll modifier dice is invalid: {raw}"
+            )
+        sign = -1 if match.group("sign") == "-" else 1
+        count = int(match.group("count") or 1)
+        sides = int(match.group("sides"))
+        if count < 1 or sides < 1:
+            raise CombatIntentError(
+                f"damage roll modifier dice is invalid: {raw}"
+            )
+        term_rolls = [int(rng.randint(1, sides)) for _ in range(count)]
+        term_total = sign * sum(term_rolls)
+        signed_total += term_total
+        rolls.extend(term_rolls)
+        dice_parts.append(text)
+        sources.append({
+            "condition_id": condition_id,
+            "dice": text,
+            "rolls": term_rolls,
+            "total": term_total,
+        })
+    return signed_total, {
+        "dice": "".join(dice_parts),
+        "rolls": rolls,
+        "total": signed_total,
+        "sources": sources,
+    }
+
+
+def apply_damage_roll_penalty(
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+    amount: int, rng: Any,
+) -> tuple[int, dict[str, Any] | None]:
+    """Subtract every active condition's damage-roll dice from one damage roll.
+
+    The floor is zero: a roll that cannot pay the subtraction deals no damage,
+    it never turns into healing.
+    """
+
+    signed, evidence = roll_damage_roll_penalty(
+        damage_roll_penalty(registry, conditions), rng,
+    )
+    if evidence is None:
+        return int(amount), None
+    return max(0, int(amount) + signed), evidence
 
 
 def condition_flags(
@@ -527,6 +684,7 @@ def attack_sources(
     *, actor_senses: frozenset[str] = frozenset(),
     target_senses: frozenset[str] = frozenset(),
     distance: int | None = None,
+    ability: str = "",
 ) -> list[dict]:
     """Collect the registry-declared attack modifiers for this attack roll.
 
@@ -562,6 +720,12 @@ def attack_sources(
             observer = target if on_actor else actor
             senses = target_senses if on_actor else actor_senses
             if condition_id not in holder["conditions"]:
+                continue
+            # "Strength-based D20 Test"（Weakening Breath）按本次攻击所用属性
+            # 收窄；查询没给属性时按不匹配处理（与 check_modes 的口径一致）：
+            # 宁可漏掉来源也不把劣势错加到敏捷/施法属性攻击上。
+            scoped = declaration.get("abilities")
+            if scoped and (not ability or ability not in scoped):
                 continue
             within = declaration.get("within_ft")
             beyond = declaration.get("beyond_ft")
@@ -872,7 +1036,8 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
                 combat: dict[str, Any] | None = None,
                 ranged: bool = False,
                 space: dict[str, Any] | None = None,
-                observer: dict[str, Any] | None = None) -> dict:
+                observer: dict[str, Any] | None = None,
+                ability: str = "") -> dict:
     """Both sides of the roll, with suppressed conditions already removed.
 
     ``combat`` is optional so the pure pre-roll callers can keep passing just
@@ -920,6 +1085,7 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
     sources = attack_sources(
         engine.catalog.conditions, actor, target, range_disadvantage,
         actor_senses=actor_senses, target_senses=target_senses, distance=distance,
+        ability=ability,
     )
     if ranged and ranged_in_close_combat(engine, instance, combat, actor, space=geometry):
         sources.append({"code": "ranged_in_close_combat", "mode": "disadvantage"})
@@ -999,7 +1165,7 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                     if engine.validate_intent(instance, intent).get("ok"):
                         result["previews"].append({"spell_ref": spell["spell_ref"], "target_id": target["actor_id"],
                             "label": f"{spell['name']} → {target.get('name') or target['actor_id']}",
-                            **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]), False, combat=combat, ranged=spell_ranged)})
+                            **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]), False, combat=combat, ranged=spell_ranged, ability=str(actor.get("spell_ability") or ""))})
         if available["type"] != "attack":
             continue
         for weapon in available.get("weapons", []):
@@ -1024,5 +1190,6 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                     **attack_mode(engine, instance, actor, target_view,
                                   engine.attack_range_disadvantage(profile, distance),
                                   extra_sources=tuple(flanking), combat=combat,
-                                  ranged=not melee)})
+                                  ranged=not melee,
+                                  ability=engine.attack_ability(actor, profile))})
     return result

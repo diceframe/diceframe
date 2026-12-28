@@ -118,6 +118,8 @@ def issue_from_validation_error(raw: str, locale: str) -> Issue:
         field, msg = "class_tool_refs", text
     elif low.startswith("feat_choice_answers") or (low.startswith("feat ") and "choice" in low):
         field, msg = "feat_choice_answers", _text("draft_error.feat_choice_required", locale)
+    elif low.startswith("class_feature_feat_choices is not available"):
+        field, msg = "class_feature_feat_choices", _text("draft_error.fighting_style_class_unavailable", locale)
     elif "fighting style" in low or low.startswith("class_feature_feat_choices"):
         field, msg = "class_feature_feat_choices", _text("draft_error.fighting_style_invalid", locale)
     elif "choose exactly three different languages" in low or low.startswith("language_refs"):

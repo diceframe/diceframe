@@ -28,6 +28,7 @@ from src.engine.checks import (
 from src.engine.character_utils import is_conscious
 from src.engine.currency import legacy_currency_spec, parse_currency_amount
 from src.engine.currency.validation import CurrencySystemError
+from src.engine.round_recovery import canonical_gm_response
 from src.engine.dice import d20_dc_cap
 from src.engine.dice_rules_coc import normalize_difficulty
 from src.engine.economy import MAX_ECONOMY_AMOUNT
@@ -45,6 +46,7 @@ from src.engine.intent.parser import (
     purchase_target_suffix_pattern,
 )
 from src.engine.intent.locale_messages import locale_message
+from src.engine.investigation_targets import bind_check_target
 from src.engine.language import localized_text
 from src.engine.modules import economy_state, progression_state, ruleset_runtime
 from src.engine.modules.check_modes import apply_grant
@@ -121,9 +123,9 @@ def _economy_repair_context(instance: GameInstance, rule: RuleSystem | None) -> 
             if str(action.get("user_id") or "") in instance.players
         ],
         "recent_narration": [
-            sanitize_narration(str(entry.get("gm_response") or ""))[:1000]
+            text[:1000]
             for entry in instance.log[-2:]
-            if entry.get("gm_response")
+            if (text := sanitize_narration(canonical_gm_response(entry)))
         ],
         "currency_units": [
             {
@@ -488,12 +490,20 @@ def normalize_check_specs(
         assistance_grant = str(rule.advantage_mechanic.get("assistance_grants") or "") if rule else ""
         if assistants and not advantage_mode and dice_system == "d20" and assistance_grant:
             advantage_mode = assistance_grant
+        action_obj = action_by_uid[uid]
+        bound_action_id = str(
+            action_obj.get("action_id") or f"round:{progression_state.round_value(instance)}:{uid}"
+        ).strip()
+        bound_target_ref = bind_check_target(instance, action_obj)
+
         request = {
             "check_id": uuid.uuid4().hex,
             "required": True,
             "actor_uid": uid,
             "actor_ref": actor_ref,
             "actor_name": actor_name,
+            "action_id": bound_action_id,
+            **({"target_ref": bound_target_ref} if bound_target_ref else {}),
             "dice_system": "d100" if dice_system == "d100" else "d20",
             "label": _label(instance, rule, attribute, skill, kind),
             "intent": "ai_planned",

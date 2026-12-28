@@ -176,6 +176,25 @@ export function matchPlayerRoute(
   if (method === 'GET' && tail === '/character-cards') return { operation: 'game.character_cards', payload: body }
   if (method === 'GET' && tail === '/log') return { operation: 'game.log', payload: Object.fromEntries(query) }
   if (method === 'GET' && tail === '/private-log') return { operation: 'game.private_log', payload: body }
+  if (method === 'GET' && tail === '/investigation') return { operation: 'investigation.read', payload: body }
+  if (method === 'POST' && tail === '/investigation/notes') return { operation: 'investigation.notes', payload: body }
+  if (method === 'POST' && tail === '/investigation/hypotheses') return { operation: 'investigation.hypotheses', payload: body }
+  if (method === 'POST' && tail === '/investigation/share/preview') return { operation: 'investigation.preview', payload: body }
+  if (method === 'POST' && tail === '/investigation/share') return { operation: 'investigation.share', payload: body }
+  if (method === 'GET' && tail === '/perception') return { operation: 'perception.read', payload: body }
+  if (method === 'POST' && tail === '/perception/readable-mode') return { operation: 'perception.mode', payload: body }
+  if (method === 'GET' && /^\/coc7\/carryover\/[^/]+$/u.test(tail)) return { operation: 'coc7.carryover', payload: {} }
+  if (method === 'GET' && tail === '/coc7/status') return { operation: 'coc7.status', payload: body }
+  if (method === 'POST' && tail === '/coc7/combined-roll') return { operation: 'coc7.combined', payload: body }
+  if (method === 'POST' && tail === '/coc7/contacts') return { operation: 'coc7.contacts', payload: body }
+  if (method === 'GET' && tail === '/party-splits') return { operation: 'party.read', payload: body }
+  if (method === 'POST' && tail === '/party-splits/messages') return { operation: 'party.send', payload: body }
+  if (method === 'GET' && tail === '/epilogue') return { operation: 'game.epilogue', payload: body }
+  const puzzleAttempt = /^\/puzzles\/([^/]+)\/attempt$/u.exec(tail)
+  if (method === 'POST' && puzzleAttempt?.[1]) {
+    return { operation: 'puzzle.attempt', payload: { answer: body.answer, puzzle_id: decodeURIComponent(puzzleAttempt[1]) } }
+  }
+  if (method === 'GET' && tail === '/puzzles') return { operation: 'puzzle.read', payload: body }
   if (method === 'GET' && tail === '/table-talk') return { operation: 'game.table_talk', payload: body }
   if (method === 'GET' && tail === '/speech') {
     const since = query.get('since')
@@ -186,6 +205,7 @@ export function matchPlayerRoute(
   if (method === 'GET' && tail === '/multiplayer') return { operation: 'game.multiplayer', payload: body }
   if (method === 'GET' && tail === '/player-context') return { operation: 'game.player_context', payload: body }
   if (method === 'GET' && tail === '/adventure') return { operation: 'game.adventure', payload: body }
+  if (method === 'GET' && tail === '/run-story') return { operation: 'game.run_story', payload: body }
   if (method === 'GET' && tail === '/gameplay-view') return { operation: 'game.gameplay_view', payload: body }
   if (method === 'GET' && tail === '/generated-images') return { operation: 'game.generated_images', payload: body }
   if (method === 'GET' && tail === '/generated-images/storyboard') return { operation: 'game.storyboard', payload: body }
@@ -268,6 +288,7 @@ export function matchPlayerRoute(
   if (method === 'POST' && reveal) {
     return { operation: 'check.reveal', payload: { check_id: decodeURIComponent(reveal[1]) } }
   }
+  if (method === 'POST' && tail === '/payments') return { operation: 'payment.create', payload: body }
   const payment = /^\/payments\/([^/]+)$/u.exec(tail)
   if (method === 'POST' && payment) {
     return { operation: 'payment.resolve', payload: { ...body, payment_id: decodeURIComponent(payment[1]) } }

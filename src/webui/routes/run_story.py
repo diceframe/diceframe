@@ -20,6 +20,38 @@ def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Res
     return web.json_response(error_payload(key, code=code), status=status)
 
 
+def _classify_generate_error(exc: BaseException) -> tuple[str, str]:
+    """Map expected run-story generation errors to (error_code, message)."""
+    if isinstance(exc, PermissionError):
+        return "run_story_forbidden", t("webui.routes.run_story.run_story_generate_forbidden")
+    if isinstance(exc, TimeoutError):
+        return "run_story_timeout", t("webui.routes.run_story.run_story_timeout")
+    raw = str(exc or "").strip()
+    lower = raw.lower()
+    if "token consumption" in lower:
+        return "run_story_token_unconfirmed", t("webui.routes.run_story.run_story_token_unconfirmed")
+    if "stale run" in lower:
+        return "STALE_RUN", t("webui.routes.run_story.run_story_stale_run")
+    if "ai provider is not configured" in lower:
+        return "AI_NOT_CONFIGURED", t("webui.routes.run_story.run_story_ai_not_configured")
+    if "only a writable free game can create a plan" in lower:
+        return "RUN_STORY_PLAN_UNAVAILABLE", t("webui.routes.run_story.run_story_plan_unavailable")
+    if "instructions exceed" in lower:
+        return "RUN_STORY_INSTRUCTIONS_TOO_LONG", t("webui.routes.run_story.run_story_instructions_too_long")
+    if "stale finale preparation" in lower or "frozen run changed" in lower:
+        return "RUN_STORY_FINALE_NOT_PREPARED", t("webui.routes.run_story.run_story_finale_not_prepared")
+    if "changed during generation" in lower or "read-only during generation" in lower:
+        return "run_story_conflict", t("webui.routes.run_story.run_story_conflict")
+    if (
+        isinstance(exc, json.JSONDecodeError)
+        or "no usable text" in lower
+        or "exceeded the bounded draft" in lower
+        or "public epilogue and recap" in lower
+    ):
+        return "RUN_STORY_AI_INVALID_DRAFT", t("webui.routes.run_story.run_story_ai_invalid_draft")
+    return "run_story_rejected", raw or t("webui.routes.run_story.run_story_failed")
+
+
 def _context(request):
     api = request.app['api']
     key = request.match_info['game_key']
@@ -139,6 +171,16 @@ async def generate(request: web.Request) -> web.StreamResponse:
         pass
     except asyncio.CancelledError:
         raise
+    except (ValueError, PermissionError, TimeoutError) as exc:
+        error_code, message = _classify_generate_error(exc)
+        logger.warning("run-story generation rejected (%s): %s", error_code, exc)
+        if request.transport is not None and not request.transport.is_closing():
+            with suppress(ConnectionResetError, BrokenPipeError):
+                await write({
+                    'type': 'error',
+                    'error': message,
+                    'error_code': error_code,
+                })
     except Exception:
         logger.exception("run-story generation failed")
         if request.transport is not None and not request.transport.is_closing():

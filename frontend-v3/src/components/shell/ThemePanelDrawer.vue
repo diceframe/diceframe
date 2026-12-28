@@ -31,7 +31,7 @@ const { mode, skin, ornaments, effects, skins, setThemeMode, setSkin, setOrnamen
       </span>
       <button
         type="button"
-        class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+        class="h-9 w-9 sm:h-7 sm:w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
         :aria-label="t('close')"
         @click="emit('close')"
       >

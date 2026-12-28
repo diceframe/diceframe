@@ -41,28 +41,28 @@ function setSort(raw: string | number) {
 <template>
   <!-- 3 Tabs & Filter/Sort/Batch Toolbar -->
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
-      <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="tab === 'library' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="tab = 'library'">
+    <div class="inline-flex max-w-full overflow-x-auto df-no-scrollbar items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
+      <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="tab === 'library' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="tab = 'library'">
         {{ t('sharedCharacterLibrary') }} ({{ cardsCount }})
       </button>
-      <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="tab === 'current' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="tab = 'current'">
+      <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="tab === 'current' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="tab = 'current'">
         {{ t('currentGameCharacters') }} ({{ currentPlayersCount }})
       </button>
-      <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="tab === 'vault' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="tab = 'vault'">
+      <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="tab === 'vault' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="tab = 'vault'">
         {{ t('localCardVault') }}
       </button>
     </div>
 
-    <div v-if="tab === 'library'" class="flex flex-wrap items-center gap-2">
-      <div class="relative w-48 sm:w-56">
+    <div v-if="tab === 'library'" class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+      <div class="relative w-full sm:w-56">
         <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
         <DfInput v-model="search" type="search" :placeholder="t('characterLibrarySearch')" :aria-label="t('search')" class="h-8 rounded-lg pl-8 pr-3 text-xs" />
       </div>
-      <DfSelect :model-value="rule" size="xs" class="h-8 w-auto rounded-lg pl-2 text-xs" :aria-label="t('rulesFilterLabel')" @update:model-value="setRule">
+      <DfSelect :model-value="rule" size="xs" class="h-8 min-w-0 max-w-full flex-1 sm:flex-none sm:w-auto rounded-lg pl-2 text-xs" :aria-label="t('rulesFilterLabel')" @update:model-value="setRule">
         <option value="">{{ t('all') }}</option>
         <option v-for="r in rules" :key="r.rule_id" :value="r.rule_id">{{ resolveRuleTitle(r as unknown as Record<string, unknown>, locale, r.rule_id) }}</option>
       </DfSelect>
-      <DfSelect :model-value="sort" size="xs" class="h-8 w-auto rounded-lg pl-2 text-xs" :aria-label="t('characterSortLabel')" @update:model-value="setSort">
+      <DfSelect :model-value="sort" size="xs" class="h-8 min-w-0 max-w-full flex-1 sm:flex-none sm:w-auto rounded-lg pl-2 text-xs" :aria-label="t('characterSortLabel')" @update:model-value="setSort">
         <option value="recent">{{ t('sortRecent') }}</option>
         <option value="name">{{ t('sortName') }}</option>
         <option value="level">{{ t('cardSortLevel') }}</option>

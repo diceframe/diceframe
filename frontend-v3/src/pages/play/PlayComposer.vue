@@ -1,26 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
-  ChevronDown,
-  ChevronUp,
-  Compass,
-  Dices,
-  Eye,
-  MessageCircleQuestion,
-  MessageSquare,
-  Mic,
-  MicOff,
-  Send,
-  Shield,
-  Sparkles,
-  Swords,
-  X,
+  ChevronDown, ChevronUp, Compass, Dices, Eye, MessageCircleQuestion, MessageSquare,
+  Mic, MicOff, Send, Shield, Sparkles, Swords, X,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import { ApiError, errorMessage } from '@/api/client'
 import type { TableSurfaceProjection } from '@/api/types'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import {
-  classifyRecoveryCode,
   clearActionRecovery,
   useActionRecovery,
   writeActionRecovery,
@@ -28,7 +16,7 @@ import {
   type ActionRecoveryRecord,
 } from '@/features/play/recovery/useActionRecovery'
 import PlayPreviewBanner from './PlayPreviewBanner.vue'
-import { composerDraftKey, composerIdentityKey } from './composerDraft'
+import { composerDraftKey, composerRecoveryRecord, isSameComposerSeat } from './composerDraft'
 import PartyCommandPopover from '@/features/play/PartyCommandPopover.vue'
 import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
@@ -57,6 +45,7 @@ const props = withDefaults(defineProps<{
   isPreview?: boolean
   delegate?: boolean
   paused?: boolean
+  lifecycleLocked?: boolean
   submitting?: boolean
   boardOpen?: boolean
   showCombatBtn?: boolean
@@ -79,6 +68,8 @@ const emit = defineEmits<{
   'ask-gm': []
   'open-director': []
   'open-ruleset': []
+  'open-workbench': []
+  'open-payment': []
   'open-preferences': []
   'toggle-delegate': []
 }>()
@@ -88,7 +79,7 @@ const { t } = useAppLocale()
 
 const draft = ref('')
 const selectedSkill = ref('')
-const showSuggestions = ref(true)
+const showSuggestions = ref(typeof window === 'undefined' ? true : window.innerWidth >= 640)
 const localBusy = ref(false)
 const firstTurnDone = ref(false)
 try { firstTurnDone.value = localStorage.getItem(FIRST_TURN_KEY) === 'done' } catch { /* ignore */ }
@@ -113,7 +104,7 @@ const recovery = computed(() => snapshot.value?.recovery || null)
 const requiresRefresh = computed(() => recovery.value?.kind === 'refresh')
 const readOnlyPreview = computed(() => Boolean(props.isPreview && !props.delegate))
 const isBusy = computed(() => Boolean(props.submitting || localBusy.value))
-const inputDisabled = computed(() => readOnlyPreview.value || isBusy.value || requiresRefresh.value)
+const inputDisabled = computed(() => readOnlyPreview.value || Boolean(props.lifecycleLocked) || isBusy.value || requiresRefresh.value)
 
 const voice = useVoiceInput((transcript) => {
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${transcript}` : transcript
@@ -127,7 +118,7 @@ watch(
       return
     }
     const snap = readRecovery()
-    if (snap?.draft) {
+    if (snap?.recovery && snap?.draft) {
       draft.value = snap.draft
       return
     }
@@ -198,17 +189,31 @@ function removeDraftStorage(identity: ActionRecoveryIdentity) {
 function clearDraftAndRecovery() {
   draft.value = ''; selectedSkill.value = ''; clearRecovery(); removeDraftStorage(recoveryIdentity.value)
 }
+function prepareSubmission(submittedText: string) {
+  clearRecovery()
+  if (draft.value.trim() === submittedText) draft.value = ''
+}
 function settleSubmittedSuccess(submittedIdentity: ActionRecoveryIdentity, submittedText: string) {
-  const same = composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)
+  const current = recoveryIdentity.value
   clearActionRecovery(submittedIdentity); removeDraftStorage(submittedIdentity)
-  if (!same) return
+  if (!isSameComposerSeat(current, submittedIdentity)) return
   dismissFirstTurnTip()
-  if (draft.value === submittedText) clearDraftAndRecovery()
+  // The draft is normally already cleared on submit; keep an untouched draft intact
+  // only if it still equals what was sent (round may have advanced meanwhile).
+  if (!draft.value.trim() || draft.value.trim() === submittedText) clearDraftAndRecovery()
   else saveRecovery(draft.value, recovery.value)
 }
 function settleSubmittedFailure(submittedIdentity: ActionRecoveryIdentity, submittedText: string, record: ActionRecoveryRecord) {
-  if (composerIdentityKey(recoveryIdentity.value) === composerIdentityKey(submittedIdentity)) saveRecovery(submittedText, record)
-  else writeActionRecovery(submittedIdentity, submittedText, record)
+  if (isSameComposerSeat(recoveryIdentity.value, submittedIdentity)) {
+    if (recoveryIdentity.value.round !== submittedIdentity.round) clearActionRecovery(submittedIdentity)
+    if (!draft.value.trim()) draft.value = submittedText
+    saveRecovery(submittedText, record)
+  } else {
+    writeActionRecovery(submittedIdentity, submittedText, record)
+  }
+}
+function failSubmission(submittedIdentity: ActionRecoveryIdentity, submittedText: string, code?: string, message?: string) {
+  settleSubmittedFailure(submittedIdentity, submittedText, composerRecoveryRecord(code, message, t('requestFailed')))
 }
 
 async function send() {
@@ -222,42 +227,29 @@ async function send() {
   if (props.combatActive) {
     if (!props.combatSubmitHandler) return
     localBusy.value = true
+    prepareSubmission(submittedText)
     try {
       const result = await props.combatSubmitHandler(val)
-      if (result.ok) {
-        settleSubmittedSuccess(submittedIdentity, submittedText)
-      } else {
-        const code = classifyRecoveryCode(result.code)
-        settleSubmittedFailure(submittedIdentity, submittedText, {
-          code,
-          message: result.message || t('requestFailed'),
-          kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
-          createdAt: Date.now(),
-        })
-      }
+      if (result.ok) settleSubmittedSuccess(submittedIdentity, submittedText)
+      else failSubmission(submittedIdentity, submittedText, result.code, result.message)
+    } catch (err) {
+      failSubmission(submittedIdentity, submittedText, err instanceof ApiError ? err.code : undefined, errorMessage(err))
     } finally {
       localBusy.value = false
     }
     return
   }
 
-  // P0-12: NEVER clear draft synchronously; clear ONLY after confirmed success!
+  // P0-12: keep the submitted text recoverable, but clear the composer immediately.
   if (props.submitHandler) {
     localBusy.value = true
+    prepareSubmission(submittedText)
     try {
       const result = await props.submitHandler(val, selectedSkillAtSend)
-      if (result.ok) {
-        settleSubmittedSuccess(submittedIdentity, submittedText)
-      } else {
-        const code = classifyRecoveryCode(result.code)
-        const rec: ActionRecoveryRecord = {
-          code,
-          message: result.message || t('requestFailed'),
-          kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
-          createdAt: Date.now(),
-        }
-        settleSubmittedFailure(submittedIdentity, submittedText, rec)
-      }
+      if (result.ok) settleSubmittedSuccess(submittedIdentity, submittedText)
+      else failSubmission(submittedIdentity, submittedText, result.code, result.message)
+    } catch (err) {
+      failSubmission(submittedIdentity, submittedText, err instanceof ApiError ? err.code : undefined, errorMessage(err))
     } finally {
       localBusy.value = false
     }
@@ -279,9 +271,10 @@ function focusInput() {
 
 function useCard(text: string, skillKey = '') {
   if (inputDisabled.value) return
-  if (skillKey) selectedSkill.value = skillKey
-  if (!draft.value.trim()) draft.value = text
-  else if (!draft.value.includes(text)) draft.value = `${draft.value.trim()}；${text}`
+  selectedSkill.value = skillKey
+  // Quick actions prefill the composer: the latest clicked action replaces the
+  // previous prefill instead of appending to it.
+  draft.value = text
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -293,8 +286,8 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div data-guide-target="play-composer" class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 md:px-6 py-3">
-    <div class="mx-auto w-full max-w-[840px] space-y-2.5">
+  <div data-guide-target="play-composer" class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-3 sm:px-4 md:px-6 pt-2 sm:pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div class="mx-auto w-full max-w-[840px] space-y-1.5 sm:space-y-2.5">
       <!-- Director Steer Armed Banner (GM-visible) -->
       <div
         v-if="isGm && directorArmed"
@@ -315,12 +308,12 @@ function onKeydown(e: KeyboardEvent) {
         </button>
       </div>
 
-      <!-- High-Frequency Turn Controls Bar (P0-10 clean toolbar) -->
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex items-center gap-2">
+      <!-- High-Frequency Turn Controls Bar (single-row scrollable on narrow screens, wrapped on desktop) -->
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-nowrap sm:flex-wrap sm:justify-between overflow-x-auto sm:overflow-visible df-no-scrollbar">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <span
             v-if="combatActive"
-            class="h-7 px-2.5 rounded-lg border border-[var(--danger)]/45 bg-[var(--danger-soft)] text-[11px] font-bold text-[var(--danger)] inline-flex items-center gap-1.5"
+            class="h-7 px-2.5 rounded-lg border border-[var(--danger)]/45 bg-[var(--danger-soft)] text-[11px] font-bold text-[var(--danger)] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
           >
             <Swords class="h-3.5 w-3.5" />
             <span>{{ t('combatModeTitle') }}</span>
@@ -328,7 +321,8 @@ function onKeydown(e: KeyboardEvent) {
           <button
             v-else
             type="button"
-            class="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer"
+            :aria-pressed="showSuggestions"
+            class="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
             @click="showSuggestions = !showSuggestions"
           >
             <span>{{ t('quickActions') }}</span>
@@ -338,23 +332,23 @@ function onKeydown(e: KeyboardEvent) {
           <select
             v-if="skills?.length && !combatActive"
             v-model="selectedSkill"
-            class="h-8 max-w-[160px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-border)]"
+            class="h-8 max-w-[128px] sm:max-w-[160px] shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-[16px] sm:text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-border)]"
           >
             <option value="">{{ t('selectedSkillAuto') }}</option>
             <option v-for="sk in skills" :key="sk.name" :value="sk.name">
               {{ sk.name }}{{ sk.value !== undefined ? ` (${sk.value})` : '' }}
             </option>
           </select>
-          <span v-if="paused" class="text-xs text-[var(--warning)] font-medium">
+          <span v-if="paused" class="text-xs text-[var(--warning)] font-medium shrink-0 whitespace-nowrap">
             {{ t('gamePausedHint') }}
           </span>
         </div>
 
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 shrink-0">
           <button
             v-if="showCombatBtn && !combatActive"
             type="button"
-            class="h-8 px-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)] hover:brightness-110 inline-flex items-center gap-1.5 cursor-pointer"
+            class="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)] hover:brightness-110 inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             @click="emit('open-ruleset')"
           >
             <Swords class="h-3.5 w-3.5" />
@@ -362,7 +356,7 @@ function onKeydown(e: KeyboardEvent) {
           </button>
           <button
             type="button"
-            class="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 cursor-pointer"
+            class="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             @click="emit('free-roll')"
           >
             <Dices class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
@@ -370,7 +364,7 @@ function onKeydown(e: KeyboardEvent) {
           </button>
           <button
             type="button"
-            class="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 cursor-pointer"
+            class="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             @click="emit('ask-gm')"
           >
             <MessageCircleQuestion class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
@@ -379,15 +373,18 @@ function onKeydown(e: KeyboardEvent) {
           <button
             v-if="isGm"
             type="button"
-            class="hidden sm:inline-flex h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] items-center gap-1.5 cursor-pointer"
+            class="hidden sm:inline-flex h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             @click="emit('open-director')"
           >
             <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
             <span>{{ t('directorSteer') }}</span>
           </button>
-          <PartyCommandPopover v-if="!combatActive && aiTeammates?.length" :teammates="aiTeammates" :game-language="gameLanguage" :disabled="inputDisabled" @add="draft = [draft.trim(), $event].filter(Boolean).join('\n')" />
+          <PartyCommandPopover v-if="!combatActive && aiTeammates?.length" class="shrink-0" :teammates="aiTeammates" :game-language="gameLanguage" :disabled="inputDisabled" @add="draft = [draft.trim(), $event].filter(Boolean).join('\n')" />
           <PlayComposerToolsMenu
+            class="shrink-0"
             :is-gm="isGm"
+            @open-workbench="emit('open-workbench')"
+            @open-payment="emit('open-payment')"
             @open-ruleset="emit('open-ruleset')"
             @open-director="emit('open-director')"
             @open-preferences="emit('open-preferences')"
@@ -421,7 +418,7 @@ function onKeydown(e: KeyboardEvent) {
       <!-- Single-Row Action Hand Deck / Quick Suggestions -->
       <div
         v-if="!combatActive && showSuggestions && handCards.length"
-        class="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+        class="flex items-center gap-1.5 flex-nowrap overflow-x-auto df-no-scrollbar sm:flex-wrap pb-0.5"
       >
         <button
           v-for="item in handCards"
@@ -464,13 +461,14 @@ function onKeydown(e: KeyboardEvent) {
           rows="2"
           :disabled="inputDisabled"
           :placeholder="combatActive ? t('combatModePlaceholder') : (showFirstTurnTip ? t('firstTurnActionPlaceholder') : t('actionInputPlaceholder'))"
-          class="flex-1 min-w-0 min-h-[44px] bg-transparent px-1.5 py-1 text-[13.5px] sm:text-[14px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none resize-none max-h-36 disabled:opacity-60"
+          class="flex-1 min-w-0 min-h-[44px] bg-transparent px-1.5 py-1 text-[16px] sm:text-[13.5px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none resize-none max-h-36 disabled:opacity-60"
           @keydown="onKeydown"
         />
         <button
           type="button"
           :disabled="inputDisabled && !voice.recording.value"
           :title="voice.recording.value ? t('voiceInputStop') : t('voiceInputStart')"
+          :aria-label="voice.recording.value ? t('voiceInputStop') : t('voiceInputStart')"
           class="h-10 px-2.5 rounded-xl border transition-colors inline-flex items-center gap-1 text-xs cursor-pointer shrink-0 disabled:opacity-50"
           :class="voice.recording.value
             ? 'border-[var(--danger)] bg-[var(--danger-soft)] text-[var(--danger)]'
@@ -482,9 +480,18 @@ function onKeydown(e: KeyboardEvent) {
           <span v-if="voice.recording.value" class="font-mono tabular-nums">{{ voice.seconds.value }}s</span>
           <span v-else-if="voice.transcribing.value">{{ t('voiceTranscribing') }}</span>
         </button>
-        <DfButton variant="primary" size="md" :loading="isBusy" :disabled="!draft.trim() || inputDisabled" @click="send">
+        <DfButton
+          variant="primary"
+          size="md"
+          class="shrink-0"
+          :title="combatActive ? t('send') : t('actAction')"
+          :aria-label="combatActive ? t('send') : t('actAction')"
+          :loading="isBusy"
+          :disabled="!draft.trim() || inputDisabled"
+          @click="send"
+        >
           <Send class="h-4 w-4" />
-          <span>{{ combatActive ? t('send') : t('actAction') }}</span>
+          <span class="hidden sm:inline">{{ combatActive ? t('send') : t('actAction') }}</span>
         </DfButton>
       </div>
     </div>

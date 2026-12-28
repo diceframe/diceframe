@@ -24,6 +24,14 @@ from src.commands.round_processor import (
     RoundProcessingFailure,
     classify_round_failure,
 )
+from src.webui.services.turn_failures import (
+    check_model_result as _check_model_result,
+    notify_round_failed as _notify_round_failed,
+    round_failure_result as _round_failure_result,
+    round_rollback_failed_result as _round_rollback_failed_result,
+)
+from src.commands import gm_review_flow
+from src.engine.round_failure_state import clear_last_round_failure
 from src.engine import check_decisions, progression
 from src.engine.modules import (
     adventure_runtime_state,
@@ -64,7 +72,7 @@ from src.engine import module_hooks
 from src.engine.modules import progression_state
 from src.engine.player_control import SUBMISSION_BLOCK_CODES
 from src.engine.visibility_rules import proposal_visible_to
-from src.webui.services._common import MAX_ACTIONS_PER_TURN
+from src.webui.services._common import MAX_ACTIONS_PER_TURN, is_game_gm
 from src.localization.messages import t
 
 if TYPE_CHECKING:
@@ -154,6 +162,10 @@ class TurnDependencies:
     # AI 探索施法的结构化候选与提交（ruleset_gameplay）。None 表示不启用，行为不变。
     exploration_intent_options: Callable[[Any, str], Awaitable[list[dict[str, Any]]]] | None = None
     submit_exploration_intent: Callable[[str, str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
+    approve_gm_draft: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    reject_gm_draft: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    regenerate_gm_draft: Callable[..., Awaitable[dict[str, Any]]] | None = None
+    submit_manual_gm_turn: Callable[..., Awaitable[dict[str, Any]]] | None = None
 
 
 class TurnResult(TypedDict):
@@ -167,41 +179,33 @@ def _result(payload: dict[str, Any], status: int = 200) -> TurnResult:
     return {"payload": payload, "status": status}
 
 
-def _visible_economy_proposals(instance: "GameInstance", viewer_uid: str = "") -> list[dict[str, Any]]:
+def _visible_economy_proposals(
+    instance: "GameInstance", viewer_uid: str = "", *, viewer_is_gm: bool | None = None,
+) -> list[dict[str, Any]]:
+    is_gm = (bool(viewer_uid) and viewer_uid == instance.gm_uid) if viewer_is_gm is None else bool(viewer_is_gm)
     return [
-        proposal
-        for proposal in pending_economy_proposals(instance)
-        if proposal_visible_to(
-            proposal, viewer_uid=viewer_uid,
-            viewer_is_gm=bool(viewer_uid) and viewer_uid == instance.gm_uid,
-        )
+        p for p in pending_economy_proposals(instance)
+        if proposal_visible_to(p, viewer_uid=viewer_uid, viewer_is_gm=is_gm)
     ]
 
 
 def economy_decision_pending_payload(
-    instance: "GameInstance",
-    viewer_uid: str = "",
+    instance: "GameInstance", viewer_uid: str = "", *, viewer_is_gm: bool | None = None,
 ) -> dict[str, Any]:
     """Build a non-leaking progression barrier response for one viewer."""
-
+    is_gm = (bool(viewer_uid) and viewer_uid == instance.gm_uid) if viewer_is_gm is None else bool(viewer_is_gm)
     unresolved = blocking_economy_proposals(instance)
     visible = [
-        proposal
-        for proposal in unresolved
-        if proposal_visible_to(
-            proposal, viewer_uid=viewer_uid,
-            viewer_is_gm=bool(viewer_uid) and viewer_uid == instance.gm_uid,
-        )
+        p for p in unresolved
+        if proposal_visible_to(p, viewer_uid=viewer_uid, viewer_is_gm=is_gm)
     ]
     return {
         "ok": False,
         "error_code": "ECONOMY_DECISION_PENDING",
         "error": t("webui.services.turns.economy_proposal_pending"),
         "pending_count": (
-            len(unresolved)
-            or len(pending_effect_groups(instance))
-            or len(pending_memory_deliveries(instance))
-            or len(pending_memory_reversals(instance))
+            len(unresolved) or len(pending_effect_groups(instance))
+            or len(pending_memory_deliveries(instance)) or len(pending_memory_reversals(instance))
         ),
         "economy_proposals": visible,
     }
@@ -291,11 +295,12 @@ def _round_payload(
     ok: bool | None = None,
     include_recap: bool = False,
     viewer_uid: str = "",
+    viewer_is_gm: bool | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "narration": narration,
         "quick_actions": list(module_hooks.read(instance, module_hooks.QUICK_ACTIONS)),
-        "economy_proposals": _visible_economy_proposals(instance, viewer_uid),
+        "economy_proposals": _visible_economy_proposals(instance, viewer_uid, viewer_is_gm=viewer_is_gm),
         "check_result": checks.last_check(instance),
         "check_results": list(checks.last_checks(instance)),
     }
@@ -441,37 +446,37 @@ async def _process_round(
     except RoundProcessingFailure as exc:
         # 回滚、落盘与重置广播已由处理边界（RoundProcessor.process_round）完成，
         # 覆盖了幸运超时/CLI 等不经过本服务的入口，这里只做结果翻译。
-        raise RoundProcessingError(
-            _round_failure_result(
-                instance,
-                rolled_back=exc.rolled_back,
-                failure_reason=exc.failure_reason,
-            ),
+        result = _round_failure_result(
+            instance,
             rolled_back=exc.rolled_back,
-        ) from exc
+            failure_reason=exc.failure_reason,
+            exc=exc.__cause__ or exc,
+        )
+        await _notify_round_failed(on_delta)
+        raise RoundProcessingError(result, rolled_back=exc.rolled_back) from exc
     except CheckPreparationError as exc:
         # ``RoundProcessor.process_round`` owns recovery for direct callers;
         # older/injected processors may still raise before doing so.  Preserve
         # the typed configuration response and never report a retryable 409 if
         # recovery was not confirmed.
         if getattr(exc, "rollback_failed", False):
-            raise RoundProcessingError(
-                _round_rollback_failed_result(instance), rolled_back=False,
-            ) from exc
+            result = _round_rollback_failed_result(instance, exc=exc)
+            await _notify_round_failed(on_delta)
+            raise RoundProcessingError(result, rolled_back=False) from exc
         if getattr(exc, "rolled_back", None) is True:
-            raise RoundProcessingError(
-                _check_model_result(instance, exc), rolled_back=True,
-            ) from exc
+            result = _check_model_result(instance, exc)
+            await _notify_round_failed(on_delta)
+            raise RoundProcessingError(result, rolled_back=True) from exc
         rolled_back = await _rollback_failed_round(
             dependencies, instance, game_key, on_reset=on_reset,
         )
         if not rolled_back:
-            raise RoundProcessingError(
-                _round_rollback_failed_result(instance), rolled_back=False,
-            ) from exc
-        raise RoundProcessingError(
-            _check_model_result(instance, exc), rolled_back=True,
-        ) from exc
+            result = _round_rollback_failed_result(instance, exc=exc)
+            await _notify_round_failed(on_delta)
+            raise RoundProcessingError(result, rolled_back=False) from exc
+        result = _check_model_result(instance, exc)
+        await _notify_round_failed(on_delta)
+        raise RoundProcessingError(result, rolled_back=True) from exc
     except Exception as exc:
         if run_changed is not None and run_changed():
             raise RoundProcessingError(_gate_rejection(instance, "", RUN_CHANGED)) from exc
@@ -480,14 +485,14 @@ async def _process_round(
         rolled_back = await _rollback_failed_round(
             dependencies, instance, game_key, on_reset=on_reset,
         )
-        raise RoundProcessingError(
-            _round_failure_result(
-                instance,
-                rolled_back=rolled_back,
-                failure_reason=classify_round_failure(exc),
-            ),
+        result = _round_failure_result(
+            instance,
             rolled_back=rolled_back,
-        ) from exc
+            failure_reason=classify_round_failure(exc),
+            exc=exc,
+        )
+        await _notify_round_failed(on_delta)
+        raise RoundProcessingError(result, rolled_back=rolled_back) from exc
     if run_changed is not None and run_changed():
         raise RoundProcessingError(_gate_rejection(instance, "", RUN_CHANGED))
     await _auto_settle_rewards(dependencies, instance, game_key, run_changed=run_changed)
@@ -558,91 +563,28 @@ def _round_message(instance: "GameInstance", texts: dict[str, str]) -> str:
     return localized_text(getattr(instance, "language", ""), texts, fallback=texts["zh-CN"])
 
 
-_ROLLED_BACK_FAILURE_KEYS: dict[str, str] = {
-    "output_truncated": f"{_NS}.failure_output_truncated",
-    "story_format": f"{_NS}.failure_story_format",
-    "quality_gate": f"{_NS}.failure_quality_gate",
-    "llm_timeout": f"{_NS}.failure_llm_timeout",
-    "llm_rate_limit": f"{_NS}.failure_llm_rate_limit",
-    "llm_auth": f"{_NS}.failure_llm_auth",
-    "llm_network": f"{_NS}.failure_llm_network",
-}
-
-
-def _round_failure_result(
-    instance: "GameInstance",
-    *,
-    rolled_back: bool,
-    failure_reason: str = "",
-) -> TurnResult:
-    """叙事/判定失败：区分"已回滚可重试"和"提交点之后失败"。
-
-    两种情况的客户端动作不同——前者可以改行动重试，后者必须刷新查看结果，
-    所以不能共用同一句文案和同一个 error_code。
-    """
-    if rolled_back:
-        reason_key = _ROLLED_BACK_FAILURE_KEYS.get(failure_reason)
-        if reason_key:
-            message = t(reason_key, getattr(instance, "language", "") or None)
-        else:
-            message = _round_message(instance, {
-                "zh-CN": "剧情生成失败，本轮已退回行动阶段，可修改行动后重试",
-                "en": "Narration generation failed. This round was rolled back to the action phase; "
-                      "revise your actions and try again.",
-                "ja": "物語の生成に失敗しました。このターンは行動フェーズに戻りました。"
-                      "行動を修正して再試行してください。",
-                "de": "Die Erzählungsgenerierung ist fehlgeschlagen. Diese Runde wurde in die Aktionsphase "
-                      "zurückgesetzt; überarbeite deine Aktionen und versuche es erneut.",
-            })
-        error_code = "ROUND_PROCESSING_FAILED"
-    else:
-        message = _round_message(instance, {
-            "zh-CN": "本轮已推进完成，但收尾步骤失败，请刷新查看",
-            "en": "The round advanced, but a follow-up step failed. Refresh to see the result.",
-            "ja": "このターンは進行しましたが、後処理に失敗しました。再読み込みして確認してください。",
-            "de": "Die Runde wurde fortgesetzt, aber ein Folgeschritt ist fehlgeschlagen. Aktualisiere die "
-                  "Seite, um das Ergebnis zu sehen.",
-        })
-        error_code = "ROUND_POST_COMMIT_FAILED"
-    payload: dict[str, Any] = {
-        "ok": False,
-        "error_code": error_code,
-        "error": message,
-        "phase": "error",
-        "rolled_back": rolled_back,
-    }
-    if failure_reason:
-        payload["failure_reason"] = failure_reason
-    return _result(payload, 502)
-
-
-def _round_rollback_failed_result(instance: "GameInstance") -> TurnResult:
-    """Return an explicit failure when recovery itself could not be persisted.
-
-    A failed abort/save leaves the phase uncertain.  Reporting the original
-    check-model configuration error would suggest that the user can safely
-    retry, even though the action may still be in ``ACTIVE_JUDGMENT``.  Keep
-    this response non-retryable until the server state has been inspected.
-    """
-    return _result({
-        "ok": False,
-        "error_code": "ROUND_ROLLBACK_FAILED",
-        "error": _round_message(instance, {
-            "zh-CN": "回合恢复失败，请刷新后检查对局状态",
-            "en": "The round could not be safely rolled back. Refresh and check the game state.",
-            "ja": "ターンの安全なロールバックに失敗しました。再読み込みして状態を確認してください。",
-            "de": "Die Runde konnte nicht sicher zurückgesetzt werden. Aktualisiere die Seite und prüfe den Spielstatus.",
-        }),
-        "advanced": False,
-        "rolled_back": False,
-        "phase": "error",
-    }, 500)
-
-
 def _not_processed_result(instance: "GameInstance", reason: str) -> TurnResult:
     """本轮未执行：区分"有人在生成中""已被 GM 抢占"和"状态已变化"。"""
     if reason == "player_roll_pending":
         return _player_roll_wait()
+    if reason == "gm_review_pending":
+        return _result({
+            "ok": True,
+            "phase": "gm_review",
+            "advanced": False,
+            "review_pending": True,
+            "narration": "",
+            "multiplayer": instance.multiplayer_status(),
+        })
+    if reason == "human_takeover":
+        return _result({
+            "ok": True,
+            "phase": "human_takeover",
+            "advanced": False,
+            "takeover_active": True,
+            "narration": "",
+            "multiplayer": instance.multiplayer_status(),
+        })
     if reason == "busy":
         return _result({
             "ok": False,
@@ -711,40 +653,6 @@ async def _rollback_failed_round(
     except Exception:
         logger.exception("回滚失败回合状态异常: game=%s", game_key)
     return rolled_back
-
-
-def _check_model_result(instance: "GameInstance", exc: CheckPreparationError) -> TurnResult:
-    """Translate the failure after the action queue has been restored."""
-    if isinstance(exc, InvalidCheckPlan):
-        language = getattr(instance, "language", "") or None
-        details = [str(item)[:240] for item in getattr(exc, "details", ()) if str(item).strip()][:8]
-        message = t(f"{_NS}.invalid_check_plan", language)
-        if details:
-            message = f"{message} {t(f'{_NS}.invalid_check_plan_details', language, details='；'.join(details))}"
-        return _result({
-            "ok": False,
-            "error_code": "ROUND_PROCESSING_FAILED",
-            "error": message,
-            "error_details": details,
-            "advanced": False,
-            "rolled_back": True,
-            "phase": "error",
-        }, 502)
-    return _result({
-        "ok": False,
-        "error_code": CheckModelNotConfigured.error_code,
-        "error": _round_message(instance, {
-            "zh-CN": "独立检定模型未配置，请前往设置选择有效服务商和模型，或关闭独立检定模型",
-            "en": "The dedicated check model is not configured. Pick a valid provider and model in "
-                  "Settings, or turn off the dedicated check model.",
-            "ja": "独立判定モデルが未設定です。設定で有効なプロバイダーとモデルを選択するか、"
-                  "独立判定モデルをオフにしてください。",
-            "de": "Das separate Prüfungsmodell ist nicht konfiguriert. Wähle in den Einstellungen einen "
-                  "gültigen Anbieter und ein Modell oder deaktiviere das separate Prüfungsmodell.",
-        }),
-        "advanced": False,
-        "phase": "error",
-    }, 409)
 
 
 async def _rollback_unprocessed_advance(
@@ -890,14 +798,20 @@ async def _advance_progression(
             # 否则会出现"控制权已保存、AI 行动却只在内存里"的状态。
             await dependencies.save_instance(instance)
         return None
+    if gm_review_flow.is_human_takeover(instance):
+        await dependencies.save_instance(instance)
+        return _not_processed_result(instance, "human_takeover")
     try:
         await _prepare_checks(dependencies, instance)
     except CheckPreparationError as exc:
         # The instance just entered judgment.  Roll it back before reporting a
         # retryable configuration error so the same action queue can be reused.
         if not await _rollback_unprocessed_advance(dependencies, instance, game_key):
-            return _round_rollback_failed_result(instance)
-        return _check_model_result(instance, exc)
+            res = _round_rollback_failed_result(instance, exc=exc)
+        else:
+            res = _check_model_result(instance, exc)
+        await _notify_round_failed(on_delta)
+        return res
     if run_changed is not None and run_changed():
         return _gate_rejection(instance, viewer_uid, RUN_CHANGED)
     if checks.player_roll_waiting(instance):
@@ -1325,6 +1239,8 @@ async def advance_round(
     *,
     force: bool = False,
     roll_token: str = "",
+    owner_authenticated: bool = False,
+    is_gm: bool | None = None,
     on_delta: NarrationDelta | None = None,
     on_reset: NarrationReset | None = None,
     _allow_preempt: bool = True,
@@ -1335,12 +1251,13 @@ async def advance_round(
     （取消 + 回滚 + 落盘），再按正常流程重新处理本回合。只允许抢占一次，
     避免与另一个推进入口互相抢占成环。
     """
-    instance = dependencies.get_instance(
-        dependencies.parse_game_key(game_key)
-    )
+    instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
         return _result({"error": t(f"{_NS}.game_not_found"), "error_code": "game_not_found"}, 404)
-    if actor_uid != instance.gm_uid:
+    caller_is_gm = bool(is_gm) if is_gm is not None else (
+        is_game_gm(instance, actor_uid, owner_authenticated) or (not actor_uid and owner_authenticated)
+    )
+    if not caller_is_gm:
         return _result({"ok": False, "error": t("webui.services.turns.advance_gm_only"), "error_code": "turns_advance_gm_only"}, 403)
     progression.require_writable(instance)
     session_stats.require_writable(instance)
@@ -1356,7 +1273,10 @@ async def advance_round(
         pending_roll = checks.player_roll(instance)
         if force and pending_roll is not None and not _player_roll_resolvable(dependencies, instance, pending_roll):
             if not await _rollback_unprocessed_advance(dependencies, instance, game_key):
-                return _round_rollback_failed_result(instance)
+                res = _round_rollback_failed_result(instance)
+                await _notify_round_failed(on_delta)
+                return res
+            clear_last_round_failure(instance)
             await _notify_checks_changed(on_delta)
             return _result({
                 "ok": True,
@@ -1371,34 +1291,38 @@ async def advance_round(
         if await instance.cancel_round_processing():
             logger.warning("GM 强制推进：已中止在飞生成 - game_key=%s", game_key)
             return await advance_round(
-                dependencies, game_key, actor_uid,
-                force=True, on_delta=on_delta, on_reset=on_reset,
-                _allow_preempt=False,
+                dependencies, game_key, actor_uid, force=True,
+                owner_authenticated=owner_authenticated, is_gm=is_gm,
+                on_delta=on_delta, on_reset=on_reset, _allow_preempt=False,
             )
     await _retry_external_economy_effects(dependencies, instance)
-    if has_blocking_economy_decision(
-        instance, auto_reward_gold_cap=_auto_reward_cap(dependencies, instance),
-    ):
-        return _result(economy_decision_pending_payload(instance, actor_uid), 409)
+    if has_blocking_economy_decision(instance, auto_reward_gold_cap=_auto_reward_cap(dependencies, instance)):
+        return _result(economy_decision_pending_payload(instance, actor_uid, viewer_is_gm=caller_is_gm), 409)
 
     if instance.state == GameState.ACTIVE_JUDGMENT and instance.action_queue:
+        if gm_review_flow.is_human_takeover(instance):
+            return _not_processed_result(instance, "human_takeover")
+        if gm_review_flow.is_human_review_pending(instance):
+            return _not_processed_result(instance, "gm_review_pending")
         try:
             await _prepare_checks(dependencies, instance)
         except CheckPreparationError as exc:
-            # A legacy RuntimeError could leave the instance in judgment before
-            # check preparation completed.  That state is safe to abort and
-            # must not remain a permanent "stuck" round.  Once checks were
-            # prepared, the normal path above would have returned early.
             if not checks.round_checks_prepared(instance):
                 if not await _rollback_unprocessed_advance(dependencies, instance, game_key):
-                    return _round_rollback_failed_result(instance)
-            return _check_model_result(instance, exc)
+                    res = _round_rollback_failed_result(instance, exc=exc)
+                    await _notify_round_failed(on_delta)
+                    return res
+            res = _check_model_result(instance, exc)
+            await _notify_round_failed(on_delta)
+            return res
         if checks.player_roll_waiting(instance):
+            clear_last_round_failure(instance)
             await dependencies.save_instance(instance)
             await _notify_checks_changed(on_delta)
             return _player_roll_wait()
         pending_luck = check_decisions.pending_any(instance)
         if pending_luck and not force:
+            clear_last_round_failure(instance)
             _arm_decision_timeouts(dependencies, instance)
             return _result(_pending_luck_payload(instance), 409)
         advanced_declined_luck: list[dict[str, Any]] = []
@@ -1412,7 +1336,7 @@ async def advance_round(
             )
         except RoundProcessingError as exc:
             return exc.result
-        payload = _round_payload(instance, narration, viewer_uid=actor_uid)
+        payload = _round_payload(instance, narration, viewer_uid=actor_uid, viewer_is_gm=caller_is_gm)
         if advanced_declined_luck:
             payload["declined_luck_decisions"] = advanced_declined_luck
         return _result(payload)
@@ -1450,12 +1374,18 @@ async def advance_round(
 
     advanced = await instance.advance_round() if force else await instance.try_advance()
     if advanced:
+        if gm_review_flow.is_human_takeover(instance):
+            await dependencies.save_instance(instance)
+            return _not_processed_result(instance, "human_takeover")
         try:
             await _prepare_checks(dependencies, instance)
         except CheckPreparationError as exc:
             if not await _rollback_unprocessed_advance(dependencies, instance, game_key):
-                return _round_rollback_failed_result(instance)
-            return _check_model_result(instance, exc)
+                res = _round_rollback_failed_result(instance, exc=exc)
+            else:
+                res = _check_model_result(instance, exc)
+            await _notify_round_failed(on_delta)
+            return res
         if checks.player_roll_waiting(instance):
             await dependencies.save_instance(instance)
             await _notify_checks_changed(on_delta)
@@ -1475,7 +1405,7 @@ async def advance_round(
             )
         except RoundProcessingError as exc:
             return exc.result
-        payload = _round_payload(instance, narration, ok=True, viewer_uid=actor_uid)
+        payload = _round_payload(instance, narration, ok=True, viewer_uid=actor_uid, viewer_is_gm=caller_is_gm)
         if forced_waiting:
             payload["forced_waiting"] = forced_waiting
         if auto_rolls:
@@ -1492,3 +1422,12 @@ async def advance_round(
     waiting_text = "、".join(str(name) for name in waiting_names if name)
     message = f"推进失败：仍在等待 {waiting_text} 行动" if waiting_text else "推进失败：当前状态不能推进"
     return _result({"ok": False, "narration": message, "multiplayer": multiplayer})
+
+
+async def post_settle_round(
+    dependencies: TurnDependencies,
+    instance: "GameInstance",
+    game_key: str,
+) -> None:
+    await _auto_settle_rewards(dependencies, instance, game_key)
+    await _settle_adventure_completion(dependencies, instance, game_key)

@@ -25,6 +25,26 @@ def _get_api(request: web.Request) -> WebAPI:
     return request.app["api"]
 
 
+def is_owner_or_local_host(request: web.Request) -> bool:
+    """Allow authenticated owners, or local non-share requests when no access password is set."""
+    from src.webui.access_control import SEAT_TOKEN_HEADER
+    from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
+
+    if request.get("player_preview"):
+        return False
+    if request.get("owner_authenticated"):
+        return True
+    return (
+        request.get(ACCESS_PASSWORD_CONFIGURED_KEY) is False
+        and not request.get("bot_authenticated")
+        and not request.headers.get("X-Bot-Token")
+        and not request.headers.get(SEAT_TOKEN_HEADER)
+        and not request.get("seat_token_uid")
+        and not request.query.get("user")
+        and request.query.get("share", "") not in {"1", "true", "yes"}
+    )
+
+
 def require_content_owner(request: web.Request) -> web.Response | None:
     """Owner-only private content, with the existing open local-server mode."""
     from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY

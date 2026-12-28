@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { GameDetail, LogEntry, PlayerSeat } from '@/api/types'
 import type { JsonRecord } from '@/features/rulesets/api'
+import type { CurrencySystem } from '@/lib/currency'
 import PlayAuxModals from './PlayAuxModals.vue'
 import PlayToolsModals from './PlayToolsModals.vue'
 import RulesetPlayDrawer from '@/features/rulesets/RulesetPlayDrawer.vue'
-import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
+import PlayDeepPanelsModal, { type DeepWorkbenchTab } from '@/features/play-panels/PlayDeepPanelsModal.vue'
+import PlayPaymentProposalModal from '@/features/play-panels/PlayPaymentProposalModal.vue'
 
 defineProps<{
   gameKey: string
@@ -13,17 +15,27 @@ defineProps<{
   gameLog: LogEntry[]
   players: PlayerSeat[]
   activeUserId: string
+  authenticatedActorId?: string
   isGm: boolean
+  readonly?: boolean
+  roundNumber?: number
   roomPasswordMode: 'verify' | 'manage'
   sceneBackdropUrl: string
   gmTitle: string
-  deepWorkbenchTab: 'economy' | 'adventure' | 'runStory' | 'recovery' | 'media' | 'room'
+  deepWorkbenchTab: DeepWorkbenchTab
+  currencySystem?: CurrencySystem | null
+  currencyFallbackLabel?: string
+  latestRound?: number
+  paymentModalConfig?: {
+    selfCheckout?: boolean
+    payerUid?: string
+    items?: string[]
+  }
   applyGameplayPayload: (gp: JsonRecord | null) => void
 }>()
 
 const emit = defineEmits<{
   refresh: []
-  'open-room-password': []
   'password-verified': []
   'open-fullscreen': []
 }>()
@@ -44,6 +56,7 @@ const editingPlayer = defineModel<PlayerSeat | null>('editingPlayer', { required
 const dossierPlayer = defineModel<PlayerSeat | null>('dossierPlayer', { required: true })
 const rulesetDrawerOpen = defineModel<boolean>('rulesetDrawerOpen', { required: true })
 const deepWorkbenchOpen = defineModel<boolean>('deepWorkbenchOpen', { required: true })
+const paymentModalOpen = defineModel<boolean>('paymentModalOpen', { required: true })
 </script>
 
 <template>
@@ -59,6 +72,9 @@ const deepWorkbenchOpen = defineModel<boolean>('deepWorkbenchOpen', { required: 
     :gm-title="gmTitle"
     :active-user-id="activeUserId"
     :is-gm="isGm"
+    :readonly="readonly"
+    :round-number="roundNumber"
+    :log="gameLog"
     :has-room-password="Boolean(game?.has_room_password)"
     :solo-mode="Boolean(game?.solo_mode)"
     @refresh="emit('refresh')"
@@ -80,10 +96,10 @@ const deepWorkbenchOpen = defineModel<boolean>('deepWorkbenchOpen', { required: 
     :players="players"
     :active-user-id="activeUserId"
     :is-gm="isGm"
+    :readonly="readonly"
     :room-password-mode="roomPasswordMode"
     :scene-backdrop-url="sceneBackdropUrl"
     @refresh="emit('refresh')"
-    @open-room-password="emit('open-room-password')"
     @password-verified="emit('password-verified')"
   />
 
@@ -106,10 +122,26 @@ const deepWorkbenchOpen = defineModel<boolean>('deepWorkbenchOpen', { required: 
     :game-key="gameKey"
     :game="game"
     :players="players"
-    :active-user-id="activeUserId"
+    :active-user-id="authenticatedActorId || activeUserId"
     :is-gm="isGm"
     :initial-tab="deepWorkbenchTab"
+    :currency-system="currencySystem"
+    :currency-fallback-label="currencyFallbackLabel"
+    :latest-round="latestRound"
     @refresh="emit('refresh')"
     @open-storyboard="storyboardOpen = true"
+  />
+
+  <PlayPaymentProposalModal
+    v-model:open="paymentModalOpen"
+    :game-key="gameKey"
+    :players="players"
+    :active-user-id="activeUserId"
+    :currency-system="currencySystem"
+    :currency-fallback-label="currencyFallbackLabel"
+    :self-checkout="Boolean(paymentModalConfig?.selfCheckout)"
+    :initial-payer-uid="paymentModalConfig?.payerUid || ''"
+    :initial-items="paymentModalConfig?.items || []"
+    @refresh="emit('refresh')"
   />
 </template>

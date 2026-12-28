@@ -11,7 +11,6 @@ import {
   Package,
   Play,
   Power,
-  RefreshCw,
   ScrollText,
   ShieldCheck,
   Trash2,
@@ -24,6 +23,7 @@ import { modulesFeatureApi, type ModuleDetail } from '@/features/modules/api'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 import { useToastStore } from '@/stores/useToastStore'
@@ -228,6 +228,7 @@ watch(moduleId, () => {
   resetForRoute()
   void load()
 }, { immediate: true })
+usePageRefresh(load)
 </script>
 
 <template>
@@ -279,7 +280,6 @@ watch(moduleId, () => {
         <Trash2 class="h-4 w-4" />
         <span>{{ t('delete') }}</span>
       </DfButton>
-      <DfButton size="sm" :loading="loading" :title="t('refresh')" :aria-label="t('refresh')" @click="load"><RefreshCw class="h-4 w-4" /></DfButton>
     </template>
 
     <!-- Module Cover Hero Banner (when pack ships assets/ cover) -->
@@ -335,7 +335,7 @@ watch(moduleId, () => {
         <BookOpen class="h-4 w-4 text-[var(--accent-strong)]" />
         <span>README</span>
       </h2>
-      <div class="df-prose text-[13px] max-h-[360px] overflow-y-auto pr-1" v-html="renderMarkdown(readmeMarkdown)" />
+      <div class="df-prose text-[13px] md:max-h-[360px] md:overflow-y-auto pr-1" v-html="renderMarkdown(readmeMarkdown)" />
     </section>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -384,7 +384,7 @@ watch(moduleId, () => {
           <span class="text-[11px] font-mono text-[var(--accent-strong)] shrink-0">{{ lb.entry_count ?? '' }}</span>
         </button>
 
-        <div v-if="lorebookPreview" class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)] p-3.5 space-y-2 text-xs max-h-64 overflow-y-auto">
+        <div v-if="lorebookPreview" class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)] p-3.5 space-y-2 text-xs md:max-h-64 md:overflow-y-auto">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <strong class="text-[var(--accent-strong)]">{{ lorebookPreview.name }} ({{ lorebookPreview.entries.length }})</strong>
             <span v-if="lorebookPreview.hiddenCount > 0" class="px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[var(--warning)] text-[10.5px] font-medium">
@@ -421,7 +421,7 @@ watch(moduleId, () => {
 
     <!-- Resource Preview + Fork to Local Copy Modal -->
     <DfModal :open="Boolean(activeResource)" :title="activeResource?.path || ''" width="max-w-2xl" @close="activeResource = null">
-      <pre v-if="activeResource" class="max-h-[55vh] overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 p-3.5 font-mono text-xs text-[var(--text-secondary)] whitespace-pre-wrap">{{ activeResource.content }}</pre>
+      <pre v-if="activeResource" class="md:max-h-[55vh] md:overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 p-3.5 font-mono text-xs text-[var(--text-secondary)] whitespace-pre-wrap">{{ activeResource.content }}</pre>
       <template #footer>
         <DfButton variant="ghost" @click="activeResource = null">{{ t('cancel') }}</DfButton>
         <DfButton variant="primary" @click="openForkReview">

@@ -248,3 +248,32 @@ def test_a_character_without_the_feat_is_never_asked() -> None:
         event.get("type") == "dnd2024.decision.pending" for event in events_of(result)
     )
     assert _damage(result)["rolls"] == [5]
+
+
+def test_savage_attacker_freezes_the_weakening_penalty_die_across_the_reroll() -> None:
+    from test_dnd2024_channel_control import _inject
+
+    engine, instance = _combat(only=(LONGSWORD,))
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "player:gm",
+        "condition": "weakening_breath_d6", "duration": "combat",
+        "source_actor_id": "enemy:goblin-1",
+    }])
+    before = _hp(instance)
+
+    # Weakening makes the Strength attack roll at Disadvantage: 15/15,
+    # longsword 1d8=5, weakening penalty 1d6=4.
+    decision = _decision(_attack(engine, instance, rolls=[15, 15, 5, 4]))
+    result = _finish(engine, instance, decision, "spend", rolls=[8])
+
+    event = _damage(result)
+    assert event["damage_rerolls"] == [[5], [8]]
+    assert event["damage_roll_penalty"]["sources"] == [{
+        "condition_id": "weakening_breath_d6",
+        "dice": "-1d6", "rolls": [4], "total": -4,
+    }]
+    # The rerolled weapon dice 8 + Strength 3 minus the *original* penalty 4:
+    # the reroll does not draw a fresh penalty die.
+    assert event["rolls"] == [8]
+    assert event["amount"] == 7
+    assert before - _hp(instance) == 7

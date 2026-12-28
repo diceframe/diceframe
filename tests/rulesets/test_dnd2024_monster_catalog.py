@@ -59,14 +59,15 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     # 135 只 CR 0–1（S0-MM2 的全部）+ 50 只 CR 2–4
     # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10B/MM10C/MM11A + MC-S0 的 druid
     # + S0-MM13 的 6 只 + S0-MM14 的 Bronze/Silver 雏龙 2 只）+ 10 只 CR 5
-    # （S0-MM7/MM8a/MM8f/MM11A + S0-MM13 的 3 只 + 并集后转正的 unicorn）
-    # = 195 只 CR<=5；S0-MM14 C2 把 CR_MAX 提到 30 后再收 39 只 CR 6–24。
-    # 只收零缺口的条目。
-    assert len(entries) == 234
+    # （S0-MM7/MM8a/MM8f/MM11A + S0-MM13 的 3 只 + 并集后转正的 unicorn
+    # + 后续 Weakening 片的 Gold Dragon Wyrmling）= 196 只 CR<=5；S0-MM14 C2
+    # 把 CR_MAX 提到 30 后再收 39 只 CR 6–24；Weakening 片再把 Young / Adult /
+    # Ancient Gold Dragon 3 只收进来。只收零缺口的条目。
+    assert len(entries) == 238
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
-    assert len(high) == 99
+    assert len(high) == 103
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
         # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
@@ -80,20 +81,21 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     }
     assert beyond == {
         "adult-black-dragon", "adult-blue-dragon", "adult-brass-dragon",
-        "adult-bronze-dragon", "adult-copper-dragon", "adult-green-dragon",
-        "adult-red-dragon", "adult-silver-dragon", "adult-white-dragon",
-        "ancient-black-dragon", "ancient-blue-dragon", "ancient-brass-dragon",
-        "ancient-bronze-dragon", "ancient-copper-dragon", "ancient-green-dragon",
-        "ancient-red-dragon", "ancient-silver-dragon", "ancient-white-dragon",
+        "adult-bronze-dragon", "adult-copper-dragon", "adult-gold-dragon",
+        "adult-green-dragon", "adult-red-dragon", "adult-silver-dragon",
+        "adult-white-dragon", "ancient-black-dragon", "ancient-blue-dragon",
+        "ancient-brass-dragon", "ancient-bronze-dragon", "ancient-copper-dragon",
+        "ancient-gold-dragon", "ancient-green-dragon", "ancient-red-dragon",
+        "ancient-silver-dragon", "ancient-white-dragon",
         "bone-devil", "chimera", "deva", "dragon-turtle", "drider",
         "giant-ape", "ice-devil", "purple-worm", "spirit-naga", "stone-golem",
         "tyrannosaurus-rex", "wyvern", "young-black-dragon", "young-blue-dragon",
         "young-brass-dragon", "young-bronze-dragon", "young-copper-dragon",
-        "young-green-dragon", "young-red-dragon", "young-silver-dragon",
-        "young-white-dragon",
+        "young-gold-dragon", "young-green-dragon", "young-red-dragon",
+        "young-silver-dragon", "young-white-dragon",
     }, sorted(beyond)
-    assert "adult-gold-dragon" not in {entry["id"] for entry in entries}
-    assert "adult-gold-dragon" in catalog.skipped()
+    assert "gold-dragon-wyrmling" in {entry["id"] for entry in entries}
+    assert not any("gold" in key for key in catalog.skipped())
     kinds = {entry["creature_type"] for entry in entries}
     assert {"beast", "humanoid", "undead", "fiend", "dragon"} <= kinds
 
@@ -138,14 +140,15 @@ def test_the_gap_tables_name_what_each_entry_is_missing(catalog) -> None:
     }
     assert spellcasters == {
         "adult-black-dragon", "adult-blue-dragon", "adult-brass-dragon",
-        "adult-bronze-dragon", "adult-copper-dragon", "adult-green-dragon",
-        "adult-red-dragon", "adult-silver-dragon", "ancient-black-dragon",
-        "ancient-blue-dragon", "ancient-brass-dragon", "ancient-bronze-dragon",
-        "ancient-copper-dragon", "ancient-green-dragon", "ancient-red-dragon",
-        "ancient-silver-dragon", "cultist-fanatic", "deva", "drider", "druid",
-        "dryad", "dust-mephit", "giant-owl", "ice-devil", "ice-mephit", "imp",
-        "priest", "priest-acolyte", "quasit", "spirit-naga", "sprite",
-        "stone-golem", "unicorn",
+        "adult-bronze-dragon", "adult-copper-dragon", "adult-gold-dragon",
+        "adult-green-dragon", "adult-red-dragon", "adult-silver-dragon",
+        "ancient-black-dragon", "ancient-blue-dragon", "ancient-brass-dragon",
+        "ancient-bronze-dragon", "ancient-copper-dragon", "ancient-gold-dragon",
+        "ancient-green-dragon", "ancient-red-dragon", "ancient-silver-dragon",
+        "cultist-fanatic", "deva", "drider", "druid", "dryad", "dust-mephit",
+        "giant-owl", "ice-devil", "ice-mephit", "imp", "priest",
+        "priest-acolyte", "quasit", "spirit-naga", "sprite", "stone-golem",
+        "unicorn",
     }
     # 两张表互斥，且与 entries 的关系是结构性的，不是数字巧合。
     assert not set(incomplete) & set(skipped)
@@ -207,8 +210,8 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
     """
 
-    assert len(catalog.find(cr_max="5")) == 195
-    assert len(catalog.find(cr_max="4")) == 185
+    assert len(catalog.find(cr_max="5")) == 196
+    assert len(catalog.find(cr_max="4")) == 186
     by_id = {entry["id"]: entry for entry in catalog.all()}
     for monster_id in ("giant-shark", "hill-giant", "triceratops"):
         entry = by_id[monster_id]
@@ -625,7 +628,19 @@ def test_s0mm14_c2_dragon_replacements_are_declared_in_the_catalog(catalog) -> N
     assert silver["replace_b"][-1] == {
         "action_id": "spellcasting", "spell_id": "ice_knife", "count": 1,
     }
-    assert "Multiattack" in catalog.skipped()["adult-gold-dragon"]
+    # 后续 Weakening 片：金龙成/古转正，替换分支同时含施法（环阶）与龙息。
+    gold = branches("adult-gold-dragon")
+    assert set(gold) == {"attacks_only", "replace_a", "replace_b"}
+    assert gold["replace_a"][-1] == {
+        "action_id": "spellcasting", "spell_id": "guiding_bolt",
+        "count": 1, "slot_level": 2,
+    }
+    assert gold["replace_b"][-1] == {"action_id": "save-1", "count": 1}
+    assert branches("ancient-gold-dragon")["replace_a"][-1]["slot_level"] == 4
+    assert branches("young-gold-dragon")["replace_with_action"] == [
+        {"attack_id": "rend-0", "count": 2},
+        {"action_id": "save-1", "count": 1},
+    ]
 
 
 def test_s0mm14_c3_dragon_legendary_actions_are_typed_in_the_catalog(catalog) -> None:
@@ -645,7 +660,11 @@ def test_s0mm14_c3_dragon_legendary_actions_are_typed_in_the_catalog(catalog) ->
         for row in entry.get("legendary_actions") or []
         if row["effect"]["kind"] == "not_automated"
     ]
-    assert remaining == [("unicorn", "Shimmering Shield")]
+    assert remaining == [
+        ("adult-gold-dragon", "Banish"),
+        ("ancient-gold-dragon", "Banish"),
+        ("unicorn", "Shimmering Shield"),
+    ]
 
     scorching = option("adult-brass-dragon", "scorching-sands")["effect"]
     assert scorching == {

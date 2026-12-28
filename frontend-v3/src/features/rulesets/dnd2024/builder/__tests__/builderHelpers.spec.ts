@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  backgroundSwitchPatch,
+  classSwitchPatch,
   computePointBuySpent,
   parseBuilderChoicesResponse,
+  presetDraftPatch,
+  pruneFeatChoiceAnswers,
   STANDARD_ARRAY_VALUES,
   stepForIssueField,
   swapAbilityValue,
@@ -57,5 +61,100 @@ describe('dnd2024 builder helpers', () => {
     expect(stepForIssueField('class_skill_refs')).toBe(3)
     expect(stepForIssueField(null, 'cantrips')).toBe(3)
     expect(stepForIssueField('persona.backstory')).toBe(4)
+    expect(stepForIssueField('class_feature_feat_choices')).toBe(1)
+    expect(stepForIssueField('fighting_style')).toBe(1)
+  })
+
+  it('class switch clears fighting style and other class-scoped draft choices', () => {
+    const patch = classSwitchPatch('class:paladin')
+    expect(patch.class_ref).toBe('class:paladin')
+    expect(patch.class_feature_feat_choices).toBeUndefined()
+    expect(patch.feature_choices).toBeUndefined()
+    expect(patch.class_spell_choices).toEqual({})
+    expect(patch.class_skill_refs).toEqual([])
+    expect(patch.class_tool_refs).toEqual([])
+    expect(patch.known_form_refs).toBeUndefined()
+  })
+
+  it('background switch clears class tools that the new background excludes', () => {
+    const patch = backgroundSwitchPatch('background:soldier')
+    expect(patch.class_tool_refs).toEqual([])
+    expect(patch.class_skill_refs).toEqual([])
+    expect(patch.feat_choice_answers).toEqual({})
+  })
+
+  it('preset switch resets previous class/species/background choices before applying preset draft', () => {
+    const previous = {
+      name: '  Aria  ',
+      class_feature_feat_choices: { fighting_style: 'feat:defense' },
+      species_feat_refs: ['feat:alert'],
+      species_skill_refs: ['skill:acrobatics'],
+      species_choice_answers: { gnomish_lineage: 'forest_gnome' },
+      feat_choice_answers: { 'feat:magic_initiate_wizard': { cantrips: ['mage_hand'] } },
+      class_spell_choices: { cantrip_ids: ['light'] },
+      class_tool_refs: ['tool:lute'],
+      feature_choices: [{ owner: 'class:warlock', feature_id: 'eldritch_invocations', choice_id: 'invocation', selected_refs: [] }],
+      known_form_refs: ['form:wolf'],
+    }
+    const patch = presetDraftPatch(previous, {
+      id: 'lucky_scout',
+      name: 'Lucky Scout',
+      draft: {
+        class_ref: 'class:rogue',
+        species_ref: 'species:halfling',
+        background_ref: 'background:criminal',
+        class_skill_refs: ['skill:stealth'],
+        species_size: 'small',
+      },
+    }, 'zh-CN')
+    for (const key of [
+      'class_feature_feat_choices',
+      'feature_choices',
+      'known_form_refs',
+    ]) {
+      expect(patch).toHaveProperty(key)
+      expect(patch[key]).toBeUndefined()
+    }
+    for (const key of ['species_feat_refs', 'species_skill_refs', 'class_tool_refs']) {
+      expect(patch[key]).toEqual([])
+    }
+    for (const key of ['species_choice_answers', 'feat_choice_answers', 'class_spell_choices']) {
+      expect(patch[key]).toEqual({})
+    }
+    expect(patch.class_ref).toBe('class:rogue')
+    expect(patch.class_skill_refs).toEqual(['skill:stealth'])
+    expect(patch.locale).toBe('zh-CN')
+    expect(patch.name).toBe('Aria')
+  })
+
+  it('preset switch keeps preset-supplied species and feat answers', () => {
+    const patch = presetDraftPatch({}, {
+      id: 'curious_arcanist',
+      name: 'Curious Arcanist',
+      draft: {
+        class_ref: 'class:wizard',
+        species_choice_answers: { gnomish_lineage: 'forest_gnome' },
+        feat_choice_answers: { 'feat:magic_initiate_wizard': { spellcasting_ability: ['int'] } },
+        class_spell_choices: { cantrip_ids: ['light'] },
+      },
+    }, 'en')
+    expect(patch.species_choice_answers).toEqual({ gnomish_lineage: 'forest_gnome' })
+    expect(patch.feat_choice_answers).toEqual({
+      'feat:magic_initiate_wizard': { spellcasting_ability: ['int'] },
+    })
+    expect(patch.class_spell_choices).toEqual({ cantrip_ids: ['light'] })
+    expect(patch.name).toBe('Curious Arcanist')
+  })
+
+  it('prunes guided answers for feats the draft no longer owns', () => {
+    const answers = {
+      'feat:magic_initiate_wizard': { cantrips: ['mage_hand'] },
+      'feat:skilled': { skills: ['skill:arcana'] },
+    }
+    expect(pruneFeatChoiceAnswers(answers, ['feat:alert'])).toEqual({})
+    expect(pruneFeatChoiceAnswers(answers, ['feat:magic_initiate_wizard'])).toEqual({
+      'feat:magic_initiate_wizard': { cantrips: ['mage_hand'] },
+    })
+    expect(pruneFeatChoiceAnswers(undefined, ['feat:alert'])).toEqual({})
   })
 })

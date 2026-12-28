@@ -4,6 +4,7 @@ import {
   authorizeAssistantAgent,
   cancelAssistantAgent,
   getAssistantAgentSession,
+  isRecoverableAgentSessionError,
   reviewAssistantAgent,
   steerAssistantAgent,
   streamAssistantAgent,
@@ -19,7 +20,7 @@ import {
   type AgentTaskState,
 } from './api'
 import { dispatchAgentDomainRefresh, normalizeApproval, safeAgentNavigation } from './agentNavigation'
-import { applyAgentEvent, type AgentEventContext } from './agentEvents'
+import { applyAgentEvent, createEventSeqTracker, settleApprovalCard, type AgentEventContext } from './agentEvents'
 import { createStoredThread, findLastUserMessageIndex, loadStoredThreads, persistStoredThreads, type StoredThread, type UiMessage } from './agentThreads'
 import { ProgressiveTextQueue } from './progressiveTextQueue'
 import { buildAgentContext } from './useAssistantShell'
@@ -61,6 +62,8 @@ export function useAgentChat(options: AgentChatOptions) {
   const actionBusy = ref(false)
 
   let activeQueue: ProgressiveTextQueue | null = null
+  let sessionHasAttachment = false
+  const seqTracker = createEventSeqTracker()
 
   const activeThread = computed(() => threads.value.find(th => th.id === activeThreadId.value) || threads.value[0])
   const messages = computed(() => activeThread.value?.messages || [])
@@ -72,6 +75,8 @@ export function useAgentChat(options: AgentChatOptions) {
   }
 
   function resetSessionState() {
+    seqTracker.reset()
+    sessionHasAttachment = false
     authorization.value = null
     taskState.value = null
     taskPlan.value = null
@@ -113,8 +118,10 @@ export function useAgentChat(options: AgentChatOptions) {
       resetSessionState()
       return
     }
+    seqTracker.reset()
     try {
       const snap = await getAssistantAgentSession(sid)
+      seqTracker.sync(snap.last_event_seq)
       authorization.value = snap.authorization || null
       taskState.value = snap.task || null
       taskPlan.value = snap.task_plan || null
@@ -128,13 +135,24 @@ export function useAgentChat(options: AgentChatOptions) {
         activeDraftId.value = ''
         activeDraftReview.value = null
       }
-    } catch { /* session may have expired */ }
+    } catch {
+      seqTracker.reset()
+    }
   }
 
   function openWorkspacePane(tab: 'task' | 'capabilities' = 'task') {
     options.workspaceTab.value = tab
     if (options.wide.value) options.showWorkspace.value = true
     else options.narrowPane.value = tab
+  }
+
+  function handleStreamEvent(thread: StoredThread, msg: UiMessage, ev: string, payload: Record<string, unknown>) {
+    const active = activeThreadId.value === thread.id
+    if (ev === 'session' && typeof payload.session_id === 'string' && payload.session_id !== thread.sessionId) {
+      if (active) seqTracker.reset()
+    }
+    if (active && !seqTracker.accept(payload)) return
+    applyAgentEvent(eventContext(thread, msg), ev, payload)
   }
 
   function eventContext(thread: StoredThread, msg: UiMessage): AgentEventContext {
@@ -206,17 +224,38 @@ export function useAgentChat(options: AgentChatOptions) {
         .filter(m => m.id !== replyMsg.id)
         .slice(-16)
         .map(m => ({ role: m.role, content: m.content }))
-      await streamAssistantAgent(
+      const runStream = (sid: string | undefined) => streamAssistantAgent(
         history,
         locale.value,
         {
           onDelta: (delta) => { queue.push(delta) },
           onSources: (sources) => { replyMsg.sources = sources },
           onReset: () => { queue.resetPending(); replyMsg.content = '' },
-          onAgentEvent: (ev, payload) => { applyAgentEvent(eventContext(th, replyMsg), ev, payload); void options.scrollBottom() },
+          onAgentEvent: (ev, payload) => { handleStreamEvent(th, replyMsg, ev, payload); void options.scrollBottom() },
         },
-        { signal: ac.signal, sessionId: th.sessionId, context: continuing ? { ...agentContext.value, task_action: 'continue' } : agentContext.value },
+        { signal: ac.signal, sessionId: sid, context: continuing ? { ...agentContext.value, task_action: 'continue' } : agentContext.value },
       )
+      try {
+        await runStream(th.sessionId)
+      } catch (firstErr) {
+        const hasElevatedAuth = Boolean(authorization.value?.mode && authorization.value.mode !== 'suggest')
+        const canRecover = Boolean(
+          th.sessionId && !continuing && !ac.signal.aborted
+          && !sessionHasAttachment && !hasElevatedAuth
+          && activeThread.value?.id === th.id && isRecoverableAgentSessionError(firstErr),
+        )
+        if (!canRecover) throw firstErr
+        th.sessionId = ''
+        resetSessionState()
+        queue.resetPending()
+        statusText.value = ''
+        replyMsg.content = ''
+        replyMsg.tools = []
+        replyMsg.sources = []
+        replyMsg.navigateTo = undefined
+        persistThreads()
+        await runStream(undefined)
+      }
       queue.closeInput()
       await displayComplete
       if (!replyMsg.content.trim() && !replyMsg.tools?.length) replyMsg.content = t('done')
@@ -308,10 +347,10 @@ export function useAgentChat(options: AgentChatOptions) {
       let confirmResult: AgentConfirmResult | null = null
       const handlers = {
         onDelta: (d: string) => { logMsg.content += d; void options.scrollBottom() },
-        onAgentEvent: (ev: string, p: Record<string, unknown>) => applyAgentEvent(eventContext(th, logMsg), ev, p),
+        onAgentEvent: (ev: string, p: Record<string, unknown>) => handleStreamEvent(th, logMsg, ev, p),
         onConfirmResult: (res: AgentConfirmResult) => {
           confirmResult = res
-          pendingApproval.value = res.pending ? normalizeApproval(res.pending) : null
+          pendingApproval.value = settleApprovalCard(pendingApproval.value, ap, res)
           const nav = safeAgentNavigation(res.navigation)
           if (nav) logMsg.navigateTo = nav
           if (!res.ok && res.error) toast.error(res.error)
@@ -373,6 +412,7 @@ export function useAgentChat(options: AgentChatOptions) {
       const res = await uploadAssistantAttachment(file, activeThread.value?.sessionId)
       if (typeof res.session_id === 'string' && res.session_id && activeThread.value) {
         activeThread.value.sessionId = res.session_id
+        sessionHasAttachment = true
       }
       const att = res.attachment && typeof res.attachment === 'object' ? (res.attachment as Record<string, unknown>) : null
       const refId = String(att?.id || res.attachment_id || res.id || file.name)

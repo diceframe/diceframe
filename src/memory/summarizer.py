@@ -13,6 +13,7 @@ from src.engine.contracts import RoundLogEntry
 from src.engine.game_instance import GameInstance
 from src.engine.language import language_name, localized_text
 from src.engine.modules import progression_state
+from src.engine.round_recovery import canonical_gm_response
 from src.llm.parser import sanitize_narration
 
 logger = logging.getLogger("trpg")
@@ -194,7 +195,7 @@ def _format_summary_entries(recent: Sequence[RoundLogEntry]) -> str:
             a.get("text", "") for a in entry.get("actions", [])
             if a.get("user_id") != "system"
         )
-        gm = sanitize_narration(entry.get("gm_response", ""))
+        gm = sanitize_narration(canonical_gm_response(entry))
         lines.append(f"Round {entry.get('round','?')}\n玩家: {actions}\nGM: {gm}")
     return "\n\n".join(lines)
 
@@ -305,7 +306,7 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
         summary = module_hooks.narrative_view(instance)["summary"]
         if not (summary and summary.get("narrative")):
             recent_gm = [
-                sanitize_narration(e.get("gm_response", ""))
+                sanitize_narration(canonical_gm_response(e))
                 for e in instance.log[-3:]
             ]
             instance.set_summary_narrative(" ... ".join(recent_gm)[:300])

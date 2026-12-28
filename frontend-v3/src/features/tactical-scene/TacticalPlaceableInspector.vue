@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { DoorClosed, DoorOpen, Flame, Link2, Shield, Trash2, User } from 'lucide-vue-next'
+import { DoorClosed, DoorOpen, Flame, Link2, Shield, Trash2, User, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -17,11 +17,15 @@ import {
 
 export type SelectedPlaceableKind = 'token' | 'wall' | 'light'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   kind: SelectedPlaceableKind
   item: Record<string, unknown>
   gameKey?: string
-}>()
+  readonly?: boolean
+}>(), {
+  gameKey: '',
+  readonly: false,
+})
 
 const emit = defineEmits<{
   close: []
@@ -188,7 +192,7 @@ function saveLight() {
 </script>
 
 <template>
-  <div class="df-on-media absolute top-3 right-3.5 z-20 w-72 max-h-[80%] overflow-y-auto rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface-1)]/95 p-3.5 shadow-2xl space-y-3 text-xs text-[var(--text-primary)]">
+  <div class="df-on-media absolute inset-x-2 bottom-2 top-auto z-20 w-auto max-h-[55dvh] overflow-y-auto md:inset-x-auto md:bottom-auto md:top-3 md:right-3.5 md:w-72 md:max-h-[80%] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface-1)]/95 p-3.5 shadow-2xl space-y-3 text-xs text-[var(--text-primary)]">
     <div class="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
       <div class="flex items-center gap-1.5 min-w-0">
         <User v-if="kind === 'token'" class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
@@ -198,7 +202,9 @@ function saveLight() {
           {{ kind === 'token' ? (tokName || itemId) : kind === 'wall' ? (wallDoor > 0 ? t('tacticalDoorInspector') : t('tacticalWallInspector')) : t('tacticalLightInspector') }}
         </strong>
       </div>
-      <button type="button" class="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="emit('close')">×</button>
+      <DfButton size="icon" variant="ghost" class="h-9 w-9 sm:h-7 sm:w-7 shrink-0" :title="t('close')" :aria-label="t('close')" @click="emit('close')">
+        <X class="h-4 w-4" />
+      </DfButton>
     </div>
 
     <!-- TOKEN INSPECTOR (Portrait, Size, Faction, Actor Binding, Transform) -->
@@ -212,7 +218,7 @@ function saveLight() {
           <DfInput v-model="tokName" :aria-label="t('name')" class="h-7 rounded-lg bg-[var(--bg-surface-2)] px-2 text-xs" />
           <div class="flex items-center justify-between gap-1 text-[10.5px] text-[var(--text-muted)]">
             <span class="truncate">{{ tokenActorSummary || t('tacticalActorUnbound') }}</span>
-            <button type="button" class="inline-flex items-center gap-0.5 text-[var(--accent-strong)] hover:underline cursor-pointer shrink-0" @click="emit('bind-token', item)">
+            <button v-if="!readonly" type="button" class="inline-flex items-center gap-0.5 text-[var(--accent-strong)] hover:underline cursor-pointer shrink-0" @click="emit('bind-token', item)">
               <Link2 class="h-3 w-3" />{{ t('tacticalActorBind') }}
             </button>
           </div>
@@ -261,7 +267,7 @@ function saveLight() {
         <label class="inline-flex items-center gap-1.5"><DfSwitch :model-value="tokLocked" :label="t('tacticalLocked')" @update:model-value="tokLocked = $event" /><span>{{ t('tacticalLocked') }}</span></label>
         <label class="inline-flex items-center gap-1.5"><DfSwitch :model-value="tokHidden" :label="t('tacticalHidden')" @update:model-value="tokHidden = $event" /><span>{{ t('tacticalHidden') }}</span></label>
       </div>
-      <div class="flex gap-1.5 pt-1">
+      <div v-if="!readonly" class="flex gap-1.5 pt-1">
         <DfButton size="xs" variant="primary" class="flex-1" @click="saveToken">{{ t('saveAction') }}</DfButton>
         <DfButton size="xs" variant="danger" :title="`${t('delete')} ${itemId}`" :aria-label="`${t('delete')} ${itemId}`" @click="emit('delete-token', itemId)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
       </div>
@@ -295,7 +301,7 @@ function saveLight() {
       <div v-if="wallDoor > 0" class="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-2.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] font-medium">{{ t('tacticalDoorState') }}</span>
-          <DfButton size="xs" variant="outline" @click="toggleDoorQuick">
+          <DfButton v-if="!readonly" size="xs" variant="outline" @click="toggleDoorQuick">
             <DoorOpen v-if="wallDoorState !== 1" class="h-3.5 w-3.5" />
             <DoorClosed v-else class="h-3.5 w-3.5" />
             <span>{{ wallDoorState === 1 ? t('tacticalDoorCloseAction') : t('tacticalDoorOpenAction') }}</span>
@@ -318,7 +324,7 @@ function saveLight() {
         <label class="inline-flex items-center gap-1.5"><DfSwitch :model-value="wallBlocksSight" :label="t('tacticalWallBlocksSight')" @update:model-value="wallBlocksSight = $event" /><span>{{ t('tacticalWallBlocksSight') }}</span></label>
       </div>
 
-      <div class="flex gap-1.5 pt-1">
+      <div v-if="!readonly" class="flex gap-1.5 pt-1">
         <DfButton size="xs" variant="primary" class="flex-1" @click="saveWall">{{ t('saveAction') }}</DfButton>
         <DfButton size="xs" variant="danger" :title="`${t('delete')} ${itemId}`" :aria-label="`${t('delete')} ${itemId}`" @click="emit('delete-wall', itemId)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
       </div>
@@ -373,7 +379,7 @@ function saveLight() {
 
       <label class="inline-flex items-center gap-1.5"><DfSwitch :model-value="lightHidden" :label="t('tacticalHidden')" @update:model-value="lightHidden = $event" /><span>{{ t('tacticalHidden') }}</span></label>
 
-      <div class="flex gap-1.5 pt-1">
+      <div v-if="!readonly" class="flex gap-1.5 pt-1">
         <DfButton size="xs" variant="primary" class="flex-1" @click="saveLight">{{ t('saveAction') }}</DfButton>
         <DfButton size="xs" variant="danger" :title="`${t('delete')} ${itemId}`" :aria-label="`${t('delete')} ${itemId}`" @click="emit('delete-light', itemId)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
       </div>
