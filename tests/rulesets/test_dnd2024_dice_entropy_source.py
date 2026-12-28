@@ -85,11 +85,11 @@ def _combat(runtime: Dnd2024Runtime, sheet: dict) -> tuple[object, object]:
     return engine, instance
 
 
-def _enroll(runtime: Dnd2024Runtime, sheet: dict, rng=None):
+def _enroll(runtime: Dnd2024Runtime, sheet: dict, rng=None, *, joining: dict | None = None):
     engine, instance = _combat(runtime, sheet)
     instance.players["late"] = {
         "character_name": "Latecomer",
-        "character_sheet": deepcopy(sheet),
+        "character_sheet": deepcopy(joining) if joining is not None else _sheet(runtime, 1, "stalwart_guardian"),
     }
     result = engine.add_player_to_active_combat(instance, "late", rng=rng)
     assert result["ok"] is True, result
@@ -127,6 +127,21 @@ def test_late_join_initiative_uses_the_injected_source(
     assert source.calls == 1
     assert row["roll"] == 20
     assert row["joined_late"] is True
+
+
+def test_late_join_preserves_disadvantage_dice_and_revive_penalty(runtime, sheet) -> None:
+    joining = _sheet(runtime, 1, "stalwart_guardian")
+    conditions = joining["ruleset_character"].setdefault("conditions", {})
+    conditions["resurrection_tax"] = {"duration": "until_long_rest"}
+    joining["ruleset_character"]["revive_penalty"] = 4
+    dice = SequenceRng([17, 8])
+    row = _enroll(runtime, sheet, dice, joining=joining)
+    assert dice.values == []
+    assert row["rolls"] == [17, 8]
+    assert row["advantage_mode"] == "disadvantage"
+    assert row["roll"] == 8
+    assert row["total"] == 8 + row["modifier"] - 4
+    assert row["revive_penalty"] == 4
 
 
 def test_late_join_does_not_drop_a_falsy_source(

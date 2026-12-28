@@ -295,7 +295,7 @@ def field_available_intents(
 
     spells = _field_spell_rows(engine, instance, actor, canonical)
     if spells:
-        revive_ready = any(str(row.get("mode") or "") == "revive" for row in spells)
+        revive_ready = any(revive_definition(row["spell_ref"]) is not None for row in spells)
         actions.append({
             "type": "cast_spell", "label": "Cast a spell", "actor_id": actor_ref,
             "expected_version": version, "spells": spells,

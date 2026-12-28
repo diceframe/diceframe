@@ -647,10 +647,11 @@ class Dnd2024CombatEngine(
         turn_index = int(combat.get("turn_index", 0) or 0)
         insert_index = max(0, min(len(order), turn_index + 1))
         canonical = _canonical(instance.get_character_sheet(str(user_id)))
-        modifier = self._initiative_modifier(
-            canonical, self._initiative_view(instance, str(user_id), canonical))
+        view = self._initiative_view(instance, str(user_id), canonical)
+        modifier = self._initiative_modifier(canonical, view)
         rolled = self._initiative_roll(
-            canonical, modifier, rng if rng is not None else server_rng())
+            canonical, modifier, rng if rng is not None else server_rng(), worn=view.get("worn"),
+        )
         expected_version = int(state.get("version", 0) or 0)
         intent = {
             "intent_id": f"player-join:{expected_version}:{user_id}",
@@ -675,9 +676,8 @@ class Dnd2024CombatEngine(
                     "type": "dnd2024.combat.player_joined",
                     "actor_id": actor_id,
                     "insert_index": insert_index,
-                    "roll": rolled["roll"],
                     "modifier": modifier,
-                    "total": rolled["total"],
+                    **rolled,
                     "position": 0,
                     # 中途加入的席位没有提交过 intent，这颗先攻骰是服务端替他掷的。
                     # 这个 hook 绕开四个 apply 边界（引擎在 on_player_join 内部自行

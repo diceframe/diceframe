@@ -84,6 +84,11 @@ def _reduce_combat_player_joined(
         "total": int(event.get("total", 0) or 0),
         "kind": "player",
         "joined_late": True,
+        **{
+            key: deepcopy(event[key])
+            for key in ("revive_penalty", "advantage_sources", "rolls", "advantage_mode", "cancelled")
+            if key in event
+        },
     })
     combat.setdefault("positions", {})[actor_id] = int(event.get("position", 0) or 0)
     combat.setdefault("reactions", {})[actor_id] = 1
