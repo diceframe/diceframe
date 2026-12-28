@@ -1,10 +1,13 @@
 """Candidates and effective state for the unified hit-trigger window (S0-HT1).
 
-Two option providers feed one window:
+Option providers feed one window:
 
 * feature triggers -- owned features whose declaration passes the pure
   hit-trigger contract (``features.hit_trigger_contract``), qualified by the
   attack's declared ``attack_kinds``;
+* species triggers -- active species ``on_hit`` rules backed by their shared
+  species resource pool;
+* item triggers -- ``weapon_riders`` rows carrying ``charge_cost`` (IT-24);
 * spell triggers -- known spells whose shape window is ``Window.ON_HIT`` and
   whose effect row's ``trigger`` predicate matches this attack.
 
@@ -35,6 +38,11 @@ from src.rulesets.dnd2024.features.hit_trigger_contract import (
 )
 from src.rulesets.dnd2024.spells.casting import free_cast_resource, spell_cost_events
 from .invocation_effects import spell_slot_route
+from .item_triggers import (
+    ITEM_TRIGGER_PREFIX,
+    apply_item_trigger_pick,
+    item_hit_trigger_rows,
+)
 from .primitives import attack_kind_matches, rider_attack_kind, size_at_most, slot_available
 from .spell_shapes import Window, shape_of
 
@@ -100,6 +108,9 @@ class EffectiveState:
     hit_dice: dict[str, int]
     species_resources: dict[str, Any] = field(default_factory=dict)
     picked: set[str] = field(default_factory=set)
+    #: 物品充能行的预览余额（state_key -> 剩余充能）；lazy 初值取自 canonical，
+    #: 同一窗口多次 pick 从这里扣减，重算候选时余额不足的行直接消失。
+    item_charges: dict[str, int] = field(default_factory=dict)
 
     def actor_view(self, base: Mapping[str, Any]) -> dict[str, Any]:
         return {
@@ -162,6 +173,8 @@ def effective_state(
             _apply_spell_pick(engine, state, pick, trigger_id, actor)
         elif trigger_id.startswith(SPECIES_TRIGGER_PREFIX):
             _apply_species_pick(engine, state, trigger_id, actor)
+        elif trigger_id.startswith(ITEM_TRIGGER_PREFIX):
+            apply_item_trigger_pick(engine, instance, actor, state, pick)
     return state
 
 
@@ -321,6 +334,10 @@ def candidate_rows(
     )
     rows.extend(_species_rows(
         engine, instance, combat, character, state, target_id=target_id,
+    ))
+    rows.extend(item_hit_trigger_rows(
+        engine, instance, combat, actor, state,
+        weapon=weapon, target_id=target_id,
     ))
     rows.extend(_spell_rows(engine, combat, actor, state, weapon, target_id))
     return rows
