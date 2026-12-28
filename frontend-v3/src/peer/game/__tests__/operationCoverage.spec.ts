@@ -47,7 +47,7 @@ function discoverBackendPlayerRoutes(): Array<{ method: 'GET' | 'POST' | 'PUT' |
   const shareGetTails = new Set([
     'adventure', 'characters', 'character-cards', 'log', 'private-log', 'table-talk',
     'speech', 'multiplayer', 'sse', 'map', 'tactical-scenes', 'tactical-scene',
-    'player-context', 'available-actions', 'avatars', 'scene-image',
+    'player-context', 'available-actions', 'views', 'avatars', 'scene-image',
     'map-background-asset', 'generated-images', 'roll-requests', 'sheet-proposals',
     'gameplay-view', 'gameplay-slots', 'profile', 'recovery', 'ai-seats', 'check-modes',
   ])
@@ -148,6 +148,15 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
         bridge.handle('p_guest', op as never, payload),
     } as unknown as MultiPeerConnectionSession
     const client = new PeerRemoteGameClient(fakeSession, 'h_host', 'g1', 'u1')
+
+    const views = await client.tryApi<{ ok: boolean }>('/games/g1/views?surface=action_bar&language=zh-CN')
+    expect(views.handled).toBe(true)
+    const viewsCall = calls.find(call => call.path.startsWith('/games/g1/views?'))
+    expect(viewsCall?.method).toBe('GET')
+    const viewsQuery = new URL(viewsCall!.path, 'http://localhost').searchParams
+    expect(Object.fromEntries(viewsQuery)).toEqual({
+      surface: 'action_bar', language: 'zh-CN', user: 'u1', share: '1', delegate: '1',
+    })
 
     const quickRoll = await client.tryApi<{ ok: boolean }>('/games/g1/roll-requests/quick', {
       method: 'POST',
