@@ -91,7 +91,7 @@ function formatClock(minutes: number): string {
           :data-testid="`remote-msg-${msg.message_id}`"
         >
           <div class="flex items-center justify-between gap-2 text-[10.5px] text-[var(--text-muted)]">
-            <span>{{ msg.channel }}</span>
+            <span>{{ msg.channel === 'telegram' ? t('partyChannelTelegram') : t('partyChannelMessage') }}</span>
             <span>{{ msg.delivered ? t('partySplitDelivered') : t('partySplitInTransit') }}</span>
           </div>
           <p class="text-[var(--text-primary)] whitespace-pre-wrap">{{ msg.text }}</p>

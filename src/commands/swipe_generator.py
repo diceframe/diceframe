@@ -458,7 +458,8 @@ class SwipeGenerator:
 
         settle_discoveries(instance, data, narration, target_entry.get("actions") or [],
                            public_state_before, allowed_uids, deferred=bool(deferred_effects),
-                           opening=round_num == 0, replay_checks=list(target_entry.get("check_results") or []))
+                           opening=round_num == 0, replay_checks=list(target_entry.get("check_results") or []),
+                           round_number=int(round_num))
         # Re-apply generic XP-level growth for this rewritten non-opening round
         # only when pre_state_snapshot actually restored XP (legacy saves
         # without xp snapshots must not double-grant) and the run is not bound
@@ -466,6 +467,9 @@ class SwipeGenerator:
         # economy rounds already moved bonus XP out of data["xp_rewards"], so
         # base +10 XP still applies immediately just like a normal round.
         growth_system = rule_ctx.rule.growth_system if rule_ctx.rule else "xp_level"
+        if snapshot and round_num > 0 and growth_system == "skill_improvement":
+            module_hooks.run(module_hooks.SETTLED_SKILL_USE, instance, rule_ctx.rule,
+                             list(target_entry.get("check_results") or []))
         is_authoritative_ruleset = bool(ruleset_runtime.bound_runtime_id(instance)) or (
             bool(rule_ctx.rule)
             and isinstance(getattr(rule_ctx.rule, "template", None), dict)

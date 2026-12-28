@@ -1,6 +1,6 @@
 {
   "en": {
-    "instructions": "When an actor receives a document or clue add a proposal on a separate line after ---. Use an acting seat ID, an exact quote of public prose and a title inside it. For a new lock use puzzle with a secret solution string outside the prose. Respect held items and seat privacy. DISCOVERY:{\"op\":\"record\",\"uid\":\"…\",\"title\":\"…\",\"quote\":\"…\"}",
+    "instructions": "For a newly acquired document or clue add a proposal on a separate line after ---. Use an acting seat ID, an exact quote of public prose and a title inside it. For a new lock use puzzle with a secret solution string outside the prose. Respect held items and seat privacy. DISCOVERY:{\"op\":\"record\",\"uid\":\"…\",\"title\":\"…\",\"quote\":\"…\"}",
     "catalog": "Match catalog entries by item, facet, place, target and skill. Propose only actual discoveries, never rolls or verdicts. DISCOVERY:{\"op\":\"reveal\",\"uid\":\"…\",\"item\":\"…\",\"facet\":\"…\"}",
     "groups": "Only propose splitting or meeting when every actor explicitly names their destination in both action and public narration. DISCOVERY:{\"op\":\"party\",\"destinations\":{\"uid1\":\"…\",\"uid2\":\"…\"}}"
   }

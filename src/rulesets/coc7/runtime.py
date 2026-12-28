@@ -15,15 +15,16 @@ from __future__ import annotations
 import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2
 from src.rulesets.sanity import register_sanity_settler
 from src.engine import module_hooks
+from src.engine.character_utils import mark_character_dead, set_hp
 from src.engine.dice_rules_coc import check_coc
 from src.engine.game_state import GameState
 from src.engine.legacy_game_projection import project_legacy_game_context
-from src.engine.modules import checks, progression_state, ruleset_runtime
+from src.engine.modules import checks, progression_state, ruleset_runtime, skill_growth
 from src.rulesets.contracts import RulesetCapabilities
 
 COC7_RUNTIME_ID = "coc7:advanced"
@@ -73,6 +74,9 @@ def _require_coc7_state(instance: Any) -> dict[str, Any]:
         "combined_rolls": [],
         "group_luck_rolls": [],
         "growth_evaluations": [],
+        "combat": None,
+        "chase": None,
+        "mythos": {"studied": {}, "known_spells": {}, "casts": []},
         "_before_round": None,
         "_round_snapshots": {},
     })
@@ -84,6 +88,8 @@ def _require_coc7_state(instance: Any) -> dict[str, Any]:
     for list_key in ("contacts", "combined_rolls", "group_luck_rolls", "growth_evaluations"):
         if not isinstance(coc_state.get(list_key), list):
             coc_state[list_key] = []
+    if not isinstance(coc_state.get("mythos"), dict):
+        coc_state["mythos"] = {"studied": {}, "known_spells": {}, "casts": []}
     return coc_state
 
 
@@ -101,6 +107,9 @@ def _coc7_slice(coc_state: Mapping[str, Any]) -> dict[str, Any]:
         "combined_rolls": deepcopy(coc_state.get("combined_rolls") or []),
         "group_luck_rolls": deepcopy(coc_state.get("group_luck_rolls") or []),
         "growth_evaluations": deepcopy(coc_state.get("growth_evaluations") or []),
+        "combat": deepcopy(coc_state.get("combat")),
+        "chase": deepcopy(coc_state.get("chase")),
+        "mythos": deepcopy(coc_state.get("mythos") or {"studied": {}, "known_spells": {}, "casts": []}),
     }
 
 
@@ -112,6 +121,9 @@ def _restore_coc7_slice(instance: Any, coc_state: dict[str, Any], snap: Mapping[
     coc_state["combined_rolls"] = deepcopy(snap.get("combined_rolls") or [])
     coc_state["group_luck_rolls"] = deepcopy(snap.get("group_luck_rolls") or [])
     coc_state["growth_evaluations"] = deepcopy(snap.get("growth_evaluations") or [])
+    coc_state["combat"] = deepcopy(snap.get("combat"))
+    coc_state["chase"] = deepcopy(snap.get("chase"))
+    coc_state["mythos"] = deepcopy(snap.get("mythos") or {"studied": {}, "known_spells": {}, "casts": []})
     # Prune ledger batches for resolutions that were rewound out of coc_state.
     surviving_batch_ids = {
         f"coc7:{ref['resolution_id']}"
@@ -154,6 +166,111 @@ def _matches_external_decision(target: Mapping[str, Any], decision: str) -> bool
     if decision == "decline":
         return luck_dec in {"", "declined"} and push_status in {"", "declined", "rejected"}
     return False
+
+
+def _with_sheet_hp(instance: Any, actor: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(actor, Mapping):
+        raise ValueError("invalid combatant")
+    uid = str(actor.get("actor_id") or "").strip()
+    if uid not in instance.players:
+        return dict(actor)
+    sheet = instance.get_character_sheet(uid)
+    if not all(type(sheet.get(key)) is int for key in ("hp", "max_hp")):
+        raise ValueError("player HP missing")
+    return {**actor, "hp": sheet["hp"], "max_hp": sheet["max_hp"], "dead": bool(sheet.get("deceased"))}
+
+
+def _combat_action(instance: Any, action: Callable[..., dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+    """Stage combat separately so failed actions cannot spend ammo or change sheets."""
+    state = _require_coc7_state(instance)
+    combat = state.get("combat")
+    if not isinstance(combat, dict) or not combat.get("active"):
+        raise ValueError("no active combat")
+    roster = {uid: _with_sheet_hp(instance, actor) for uid, actor in combat["participants"].items()}
+    staged = {**combat, "participants": roster, "log": list(combat.get("log", []))}
+    result = action({"combat": staged}, **kwargs)
+    if result.get("ok") is False:
+        return result
+    _ensure_before_round(state)
+    for uid in roster.keys() & instance.players.keys():
+        sheet = instance.get_character_sheet(uid)
+        if sheet["hp"] != roster[uid]["hp"]:
+            updated = deepcopy(sheet)
+            set_hp(updated, roster[uid]["hp"])
+            if roster[uid]["dead"]:
+                mark_character_dead(updated, progression_state.round_value(instance))
+            instance.set_character_sheet(uid, updated)
+    state["combat"] = staged
+    return result
+
+
+def _project_combat_for_viewer(combat: Any, viewer_id: str, viewer_is_gm: bool) -> dict[str, Any] | None:
+    if not isinstance(combat, Mapping):
+        return None
+    if viewer_is_gm:
+        return deepcopy(dict(combat))
+    out = deepcopy(dict(combat))
+    participants = out.get("participants")
+    if isinstance(participants, dict):
+        scrubbed: dict[str, Any] = {}
+        for cid, p in participants.items():
+            if not isinstance(p, Mapping):
+                continue
+            if p.get("side") == "player" or cid == viewer_id:
+                scrubbed[cid] = deepcopy(dict(p))
+            else:
+                scrubbed[cid] = {
+                    "actor_id": p.get("actor_id", cid),
+                    "name": p.get("name", cid),
+                    "side": p.get("side", "enemy"),
+                    "major_wound": bool(p.get("major_wound", False)),
+                    "unconscious": bool(p.get("unconscious", False)),
+                    "dying": bool(p.get("dying", False)),
+                    "dead": bool(p.get("dead", False)),
+                }
+        out["participants"] = scrubbed
+    return out
+
+
+def _project_chase_for_viewer(chase: Any, viewer_id: str, viewer_is_gm: bool) -> dict[str, Any] | None:
+    if not isinstance(chase, Mapping):
+        return None
+    if viewer_is_gm:
+        return deepcopy(dict(chase))
+    out = deepcopy(dict(chase))
+    participants = out.get("participants")
+    max_revealed_slot = -1
+    if isinstance(participants, dict):
+        scrubbed: dict[str, Any] = {}
+        for pid, p in participants.items():
+            if not isinstance(p, Mapping):
+                continue
+            pos = int(p.get("position", 0))
+            if p.get("role") == "quarry" or pid == viewer_id:
+                max_revealed_slot = max(max_revealed_slot, pos)
+                scrubbed[pid] = deepcopy(dict(p))
+            else:
+                scrubbed[pid] = {
+                    "actor_id": p.get("actor_id", pid),
+                    "name": p.get("name", pid),
+                    "role": p.get("role", "pursuer"),
+                    "position": pos,
+                    "status": p.get("status", "active"),
+                }
+        out["participants"] = scrubbed
+    revealed_from_log = {
+        str(entry["hazard"]["slot"])
+        for entry in (out.get("log") or [])
+        if isinstance(entry, Mapping) and isinstance(entry.get("hazard"), Mapping) and "slot" in entry["hazard"]
+    }
+    hazards = out.get("hazards")
+    if isinstance(hazards, dict):
+        out["hazards"] = {
+            k: v
+            for k, v in hazards.items()
+            if k in revealed_from_log or (k.isdigit() and int(k) <= max_revealed_slot)
+        }
+    return out
 
 
 class Coc7AdvancedRuntime:
@@ -211,8 +328,8 @@ class Coc7AdvancedRuntime:
             "profile": "coc7_advanced",
             "rule_id": str(getattr(rule, "rule_id", "") or "coc7_advanced"),
             "builder_mode": "coc7_formal",
-            "stage": "B",
-            "experimental": True,
+            "stage": "D",
+            "experimental": False,
         }
 
     def builder_choices(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
@@ -307,6 +424,8 @@ class Coc7AdvancedRuntime:
             "combined_rolls": combined[-10:],
             "group_luck_rolls": group_luck[-10:],
             "growth_evaluations": growth_evals[-20:],
+            "combat": _project_combat_for_viewer(coc_state.get("combat"), viewer_id, viewer_is_gm),
+            "chase": _project_chase_for_viewer(coc_state.get("chase"), viewer_id, viewer_is_gm),
         }
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
@@ -784,6 +903,21 @@ class Coc7AdvancedRuntime:
         coc_state["growth_evaluations"].append(entry)
         return deepcopy(entry)
 
+    def finale_preflight(self, instance: Any) -> list[str]:
+        from src.localization.messages import t
+
+        state = _read_coc7_state(instance) or {}
+        if any((state.get(key) or {}).get("active") for key in ("combat", "chase")):
+            return [t("rulesets.coc7.encounter_active", instance.language)]
+        return []
+
+    def settle_finale(self, instance: Any, receipt_id: str) -> dict[str, Any]:
+        # The host owns skill rolls and private dossiers. Never copy them to a public receipt.
+        blockers = self.finale_preflight(instance)
+        if blockers:
+            raise ValueError(blockers[0])
+        return {"id": receipt_id, "runtime_id": self.runtime_id}
+
     def export_carryover(
         self,
         instance: Any,
@@ -797,6 +931,72 @@ class Coc7AdvancedRuntime:
         return build_carryover_investigator(
             instance, coc_state, actor_uid, target_campaign_id=target_campaign_id,
         )
+
+    # ---- Stage D Combat, Chase, and Mythos Tomes/Spells ----
+
+    def start_combat(self, instance: Any, participants: list[Mapping[str, Any]]) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import start_combat as _start
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return _start(coc_state, [_with_sheet_hp(instance, actor) for actor in participants])
+
+    def resolve_melee(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import resolve_melee_exchange
+
+        return _combat_action(instance, resolve_melee_exchange, **kwargs)
+
+    def resolve_firearm(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import resolve_firearm_attack
+
+        return _combat_action(instance, resolve_firearm_attack, **kwargs)
+
+    def stabilize_combatant(self, instance: Any, *, target_id: str, check_passed: bool) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import stabilize_dying
+
+        return _combat_action(instance, stabilize_dying, target_id=target_id, check_passed=check_passed)
+
+    def finish_combat_encounter(self, instance: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import finish_combat_encounter as _end
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return _end(coc_state)
+
+    def start_chase(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.chase import start_chase as _start
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return _start(coc_state, **kwargs)
+
+    def move_chase(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.chase import move_chase_participant
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return move_chase_participant(coc_state, **kwargs)
+
+    def end_chase(self, instance: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.chase import end_chase as _end
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return _end(coc_state)
+
+    def study_tome(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.mythos import study_mythos_tome
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return study_mythos_tome(instance, coc_state, **kwargs)
+
+    def cast_spell(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.mythos import cast_mythos_spell
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return cast_mythos_spell(instance, coc_state, **kwargs)
 
 
 # ---- Lifecycle hooks so rollback/abort/swipe cleanly rewind coc7 decisions & resolutions ----
@@ -816,7 +1016,26 @@ def _settle_sanity(instance: Any, uid: str, sheet: dict, loss: int, *, rng: Any 
     )
 
 
+def _qualify_growth(instance: Any, check: dict, excluded: list, pending: list) -> bool:
+    from src.engine.check_resolution import is_check_finalized
+
+    if not is_check_finalized(check):
+        return False
+    uid = check["actor_uid"]
+    state = _require_coc7_state(instance)
+    previous = next((row for row in reversed(state["growth_evaluations"])
+                     if row["actor_uid"] == uid and row["check_id"] == check["check_id"]), None)
+    if previous is not None:
+        return bool(previous["eligible"])
+    marked = [m["skill_id"] for m in pending if m["actor_uid"] == uid]
+    result = Coc7AdvancedRuntime().evaluate_growth_check(
+        instance, actor_uid=uid, check=check, excluded_skill_ids=excluded, already_marked_ids=marked,
+    )
+    return bool(result["eligible"])
+
+
 register_sanity_settler(COC7_RUNTIME_ID, _settle_sanity)
+skill_growth.register_growth_filter(COC7_RUNTIME_ID, _qualify_growth)
 
 
 def _on_coc7_round_begin(instance: Any) -> None:
@@ -866,6 +1085,9 @@ def _on_coc7_round_rewind(instance: Any, entry: Any, target_round: int, source: 
     if isinstance(snap, Mapping):
         _restore_coc7_slice(instance, coc_state, snap)
         coc_state["_before_round"] = deepcopy(dict(snap))
+    else:
+        _restore_coc7_slice(instance, coc_state, {})
+        coc_state["_before_round"] = _coc7_slice(coc_state)
     if source != module_hooks.REWIND_SOURCE_SWIPE:
         for key in list(coc_state.get("_round_snapshots", {}).keys()):
             try:

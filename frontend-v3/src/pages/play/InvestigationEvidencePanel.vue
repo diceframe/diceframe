@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, toRef } from 'vue'
+import { computed, inject, toRef } from 'vue'
 import { ChevronRight, FileText, Share2 } from 'lucide-vue-next'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import { playEvidenceKey } from '@/features/play/usePlayInvestigation'
 import { useInvestigationEvidence } from '@/features/play/useInvestigationEvidence'
 import { useAppLocale } from '@/lib/i18n'
 
@@ -40,7 +41,7 @@ const {
   requestSharePreview,
   confirmShare,
   submitPrivateNote,
-} = useInvestigationEvidence({
+} = inject(playEvidenceKey, null) ?? useInvestigationEvidence({
   gameKey: toRef(props, 'gameKey'),
   activeUserId: toRef(props, 'activeUserId'),
   viewerQuery: toRef(props, 'viewerQuery'),

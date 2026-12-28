@@ -152,6 +152,15 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
     expect((await client.tryApi('/games/g1/investigation')).handled).toBe(true)
     expect((await client.tryApi('/games/g1/coc7/carryover/u1')).handled).toBe(true)
     expect(calls.some(c => c.path.startsWith('/games/g1/coc7/carryover/u1?user=u1&share=1&delegate=1'))).toBe(true)
+    expect((await client.tryApi('/games/g1/party-splits')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/epilogue')).handled).toBe(true)
+    expect((await client.tryApi('/games/g1/puzzles')).handled).toBe(true)
+    const attempt = await client.tryApi('/games/g1/puzzles/safe/attempt', {
+      method: 'POST', body: JSON.stringify({ answer: ['a', 'b'], puzzle_id: 'wrong', actor_uid: 'gm' }),
+    })
+    expect(attempt.handled).toBe(true)
+    const sent = calls.find(c => c.path.startsWith('/games/g1/puzzles/safe/attempt?user=u1&share=1&delegate=1'))
+    expect(JSON.parse(sent?.body || '{}')).toEqual({ answer: ['a', 'b'] })
     const quickRoll = await client.tryApi<{ ok: boolean }>('/games/g1/roll-requests/quick', {
       method: 'POST',
       body: JSON.stringify({ expression: '1d20+3', label: 'Perception', visibility: 'public', evil_field: 'stripped' }),

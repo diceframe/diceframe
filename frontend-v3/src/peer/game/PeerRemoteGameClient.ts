@@ -189,6 +189,12 @@ export function matchPlayerRoute(
   if (method === 'POST' && tail === '/coc7/contacts') return { operation: 'coc7.contacts', payload: body }
   if (method === 'GET' && tail === '/party-splits') return { operation: 'party.read', payload: body }
   if (method === 'POST' && tail === '/party-splits/messages') return { operation: 'party.send', payload: body }
+  if (method === 'GET' && tail === '/epilogue') return { operation: 'game.epilogue', payload: body }
+  const puzzleAttempt = /^\/puzzles\/([^/]+)\/attempt$/u.exec(tail)
+  if (method === 'POST' && puzzleAttempt?.[1]) {
+    return { operation: 'puzzle.attempt', payload: { answer: body.answer, puzzle_id: decodeURIComponent(puzzleAttempt[1]) } }
+  }
+  if (method === 'GET' && tail === '/puzzles') return { operation: 'puzzle.read', payload: body }
   if (method === 'GET' && tail === '/table-talk') return { operation: 'game.table_talk', payload: body }
   if (method === 'GET' && tail === '/speech') {
     const since = query.get('since')

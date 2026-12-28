@@ -239,6 +239,13 @@ export class PeerHostGameBridge {
     if (operation === 'coc7.contacts') return write('/coc7/contacts', payload)
     if (operation === 'party.read') return read('/party-splits')
     if (operation === 'party.send') return write('/party-splits/messages', payload)
+    if (operation === 'game.epilogue') return read('/epilogue')
+    if (operation === 'puzzle.attempt') {
+      const id = requiredIdentifier(payload.puzzle_id, 'puzzle_id')
+      if (id === '.' || id === '..' || /[/\\]/u.test(id)) throw new Error('invalid_puzzle_id')
+      return write(`/puzzles/${encodeURIComponent(id)}/attempt`, { answer: payload.answer })
+    }
+    if (operation === 'puzzle.read') return read('/puzzles')
     if (operation === 'game.table_talk') return read('/table-talk')
     if (operation === 'game.speech.read') {
       const since = typeof payload.since === 'string' && payload.since.length <= 128

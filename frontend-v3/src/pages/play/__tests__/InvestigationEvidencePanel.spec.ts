@@ -98,7 +98,7 @@ describe('InvestigationEvidencePanel (04-UX.md UX-01 / UX-03 / UX-06)', () => {
         { uid: 'player_b', character_id: 'char_beta', character_name: 'Investigator B' },
       ],
     })
-    apiMock.previewShare.mockResolvedValueOnce({
+    apiMock.previewShare.mockResolvedValue({
       ok: true,
       item_id: 'ticket_stub_17',
       title: 'Ticket Stub #17',
@@ -143,6 +143,21 @@ describe('InvestigationEvidencePanel (04-UX.md UX-01 / UX-03 / UX-06)', () => {
     await wrapper.get('[data-testid="share-facet-toggle-front"]').trigger('change')
     await flushPromises()
 
+    // A late preview for front must not enable a commit after adding the back.
+    const first = apiMock.previewShare.getMockImplementation()!
+    let release!: () => void
+    const hold = new Promise<void>(resolve => { release = resolve })
+    apiMock.previewShare.mockImplementation(async (...args) => {
+      await hold
+      return first(...args)
+    })
+    await wrapper.get('[data-testid="evidence-share-preview-btn"]').trigger('click')
+    await wrapper.get('[data-testid="share-facet-toggle-back"]').trigger('change')
+    release()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="evidence-share-confirm-btn"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="share-facet-toggle-back"]').trigger('change')
+
     // Request preview -> preview shows front only and excludes CANARY-B7 & private note.
     await wrapper.get('[data-testid="evidence-share-preview-btn"]').trigger('click')
     await flushPromises()
@@ -165,6 +180,13 @@ describe('InvestigationEvidencePanel (04-UX.md UX-01 / UX-03 / UX-06)', () => {
       undefined,
     )
     expect(wrapper.find('[data-testid="evidence-share-sent"]').exists()).toBe(true)
+    apiMock.addNote.mockResolvedValue({ ok: true, note: { note_id: 'n', operator_uid: 'player_a', item_id: 'ticket_stub_17', text: 'one', created_at: '' } })
+    for (const text of ['one', 'two']) {
+      await wrapper.get('form input').setValue(text)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+    }
+    expect(apiMock.addNote).toHaveBeenCalledTimes(2)
   })
 
   it('invalidates stale share preview immediately when switching recipient (P0-1)', async () => {

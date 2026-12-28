@@ -85,6 +85,7 @@ describe('PartySplitPanel (Stage C split-party clocks & remote messaging)', () =
     expect(wrapper.find('[data-testid="party-subgroup-dock_team"]').text()).toContain('Harbor Dock')
     expect(wrapper.find('[data-testid="party-subgroup-dock_team"]').text()).toContain('17:55')
     expect(wrapper.find('[data-testid="remote-msg-m1"]').text()).toContain('Check cargo bay B7')
+    expect(wrapper.text()).not.toContain('telegram')
 
     // Review P0-1: sending two consecutive messages must NOT deadlock busy=true.
     apiMock.sendMessage.mockResolvedValueOnce({

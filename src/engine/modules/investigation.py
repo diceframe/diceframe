@@ -305,6 +305,13 @@ def grant_evidence_facet(
         if resolution_ref is None:
             return _reject("check_required")
         target_key = f"{item_id}:{facet_id}"
+        allowed_targets: list[str] = []
+        facet_target = str(facet.get("target_ref") or "").strip()
+        item_target = str(item.get("target_ref") or "").strip()
+        if facet_target:
+            allowed_targets.append(facet_target)
+        elif item_target:
+            allowed_targets.append(item_target)
         ok_ref, ref_reason = validate_resolution_for_instance(
             instance,
             resolution_ref,
@@ -312,6 +319,7 @@ def grant_evidence_facet(
             expected_target_ref=target_key,
             expected_action_id=str(source_action_id or "").strip(),
             expected_character_id=character_id if visibility != "public" else "",
+            allowed_target_refs=tuple(allowed_targets),
         )
         if not ok_ref:
             return _reject(ref_reason)

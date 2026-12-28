@@ -18,6 +18,27 @@ const props = withDefaults(defineProps<{
 })
 
 const { t } = useAppLocale()
+function conditionLabel(state: string) {
+  switch (state) {
+    case 'temporary_insanity': return t('coc7TemporaryInsanity')
+    case 'indefinite_insanity': return t('coc7IndefiniteInsanity')
+    case 'permanent_insanity': return t('coc7PermanentInsanity')
+    default: return t('coc7OtherCondition')
+  }
+}
+
+function categoryLabel(category: string) {
+  switch (category) {
+    case 'investigation_grants': return t('coc7OmitEvidence')
+    case 'private_notes': return t('coc7OmitNotes')
+    case 'hypotheses': return t('coc7OmitHypotheses')
+    case 'scenario_flags': return t('coc7OmitFlags')
+    case 'scenario_inventory_secrets': return t('coc7OmitInventory')
+    case 'active_round_state': return t('coc7OmitRound')
+    default: return t('coc7OmitOther')
+  }
+}
+
 const sanityMap = ref<Record<string, Coc7SanityStatus>>({})
 const carryoverOpen = ref(false)
 const carryoverData = ref<Coc7CarryoverExport | null>(null)
@@ -130,7 +151,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="activeSanity.madness_state !== 'sane'" class="text-[11px] font-medium text-[var(--danger)]" data-testid="coc7-madness-state">
-        {{ t('coc7MadnessStateLabel', { state: activeSanity.madness_state }) }}
+        {{ t('coc7MadnessStateLabel', { state: conditionLabel(activeSanity.madness_state) }) }}
       </div>
 
       <div v-if="activeSanity.phobias.length || activeSanity.manias.length" class="flex flex-wrap gap-1">
@@ -166,7 +187,7 @@ onBeforeUnmount(() => {
         <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 space-y-1">
           <div class="font-semibold text-[var(--text-primary)]">{{ t('coc7CarryoverStrippedTitle') }}</div>
           <div class="text-[11px] text-[var(--text-muted)]">
-            {{ carryoverData.stripped_categories.join(' · ') }}
+            {{ carryoverData.stripped_categories.map(categoryLabel).join(' · ') }}
           </div>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import type { PlaySidebarTab } from '@/features/play/usePlayInvestigation'
 import type { ComputedRef, Ref } from 'vue'
 import { catalogApi, gamesApi } from '@/api/endpoints'
 import { activePeerGameClient } from '@/peer/game/bridge'
@@ -60,7 +61,7 @@ export interface PlayGameLoaderDeps {
   optimisticAction: Ref<OptimisticPlayAction | null>
   isPreview: Ref<boolean>
   delegate: Ref<boolean>
-  activeTab: Ref<'character' | 'party' | 'scene' | 'gm'>
+  activeTab: Ref<PlaySidebarTab>
   sidebarOpen: Ref<boolean>
   mobileDrawerOpen: Ref<boolean>
   tableTalkVersion: Ref<number>
