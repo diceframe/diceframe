@@ -466,7 +466,6 @@ onBeforeUnmount(() => {
       :latest-round="activeRoundNumber" :payment-modal-config="paymentModalConfig"
       :apply-gameplay-payload="applyGameplayPayload"
       @refresh="loadGame()"
-      @open-room-password="roomPasswordMode = 'manage'; roomPasswordOpen = true"
       @password-verified="loadGame().then(() => reconnectNow())"
       @open-fullscreen="boardOpen = false; openCombatFullscreen()"
     />
