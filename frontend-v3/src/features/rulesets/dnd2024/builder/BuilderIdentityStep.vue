@@ -100,8 +100,8 @@ const alignmentOptions = computed(() => {
           @click="portraitPickerOpen = true"
         >
           <PortraitImage :portrait="portrait" :rule-id="ruleId" :seed="name || classRef || 'hero'" :name="name || t('characterName')" :size="56" />
-          <span class="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity grid place-items-center">
-            <ImagePlus class="h-4 w-4 text-white" />
+          <span class="absolute bottom-0.5 right-0.5 sm:inset-0 sm:bottom-auto sm:right-auto h-5 w-5 sm:h-auto sm:w-auto rounded-md sm:rounded-none bg-black/70 sm:bg-black/45 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity grid place-items-center">
+            <ImagePlus class="h-3 w-3 sm:h-4 sm:w-4 text-white" />
           </span>
         </button>
 

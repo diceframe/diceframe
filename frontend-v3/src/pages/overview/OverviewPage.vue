@@ -17,7 +17,7 @@ import QuickAiSetupModal from './QuickAiSetupModal.vue'
 import SetupChecklistBanner from './SetupChecklistBanner.vue'
 import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
 import type { GameSummary } from '@/api/types'
-import { useOverviewWorkspace, usePeerEntryVisibility } from '@/composables'
+import { useOverviewWorkspace, usePageRefresh, usePeerEntryVisibility } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
 import { useGamesStore } from '@/stores/useGamesStore'
@@ -119,6 +119,7 @@ function refreshOverview() {
 watch(() => route.query.open_invite, consumeDeepLinkInvite)
 onMounted(refreshOverview)
 onActivated(refreshOverview)
+usePageRefresh(refreshOverview)
 </script>
 
 <template>
@@ -188,14 +189,12 @@ onActivated(refreshOverview)
         :games-count="gamesStore.games.length"
         :active-count="activeCount"
         :total-rounds="totalRounds"
-        :games-loading="gamesStore.loading"
         :settings-loaded="settingsStore.loaded"
         :has-configured-provider="settingsStore.hasConfiguredProvider"
         :game-round="gameRound"
         :game-cover="gameCover"
         @join="joinInitialInput = ''; joinFriendOpen = true"
         @import="importInput?.click()"
-        @refresh="gamesStore.load()"
         @create="router.push('/create')"
         @continue="enterGame"
         @quick-ai="quickAiOpen = true"

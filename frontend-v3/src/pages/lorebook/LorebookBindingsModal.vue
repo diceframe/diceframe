@@ -107,14 +107,14 @@ watch(
   <DfModal :open="open" :title="dialogTitle" width="max-w-lg" @close="emit('close')">
     <div class="space-y-4 text-xs">
       <!-- Existing Bindings Table -->
-      <div class="rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+      <div class="rounded-xl border border-[var(--border-subtle)] overflow-x-auto">
         <div class="px-3 py-2 bg-[var(--bg-surface-2)]/80 border-b border-[var(--border-subtle)] flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
           <Link2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
           <span>{{ t('loreBindingsCurrentList') }}</span>
         </div>
         <p v-if="loading" class="p-4 text-center text-[var(--text-muted)]">{{ t('loading') }}</p>
         <p v-else-if="!bindings.length" class="p-4 text-center text-[var(--text-muted)]">{{ t('loreBindingsEmpty') }}</p>
-        <table v-else class="w-full text-left border-collapse">
+        <table v-else class="w-full min-w-[440px] text-left border-collapse">
           <thead>
             <tr class="border-b border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] bg-[var(--bg-surface-2)]/40">
               <th class="px-3 py-2 font-medium">{{ t('loreBindingsScopeTh') }}</th>

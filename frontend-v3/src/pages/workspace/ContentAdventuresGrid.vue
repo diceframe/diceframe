@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Copy, Download, Edit3, Play, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = defineProps<{
@@ -21,6 +23,16 @@ const { t } = useAppLocale()
 function adventureLabel(adv: Record<string, unknown>): string {
   return String(adv.title || adv.name || adv.id || adv.adventure_id || '')
 }
+
+function adventureMoreItems(adv: Record<string, unknown>): DfMoreMenuItem[] {
+  const id = String(adv.id || adv.adventure_id || '')
+  const label = adventureLabel(adv)
+  return [
+    { id: 'copy', label: t('copyAdventure'), icon: Copy, onSelect: () => emit('copy', id) },
+    { id: 'download', label: t('download'), icon: Download, onSelect: () => emit('download', id, label) },
+    { id: 'delete', label: t('delete'), icon: Trash2, danger: true, dividerBefore: true, onSelect: () => emit('remove', id, label) },
+  ]
+}
 </script>
 
 <template>
@@ -37,13 +49,11 @@ function adventureLabel(adv: Record<string, unknown>): string {
         </div>
         <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ adv.description || adv.summary || t('noDescription') }}</p>
       </div>
-      <div class="flex items-center justify-between gap-1.5 pt-3 border-t border-[var(--border-subtle)]">
+      <div class="flex flex-wrap items-center justify-between gap-1.5 pt-3 border-t border-[var(--border-subtle)]">
         <DfButton size="xs" variant="primary" @click="emit('launch', adv)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
         <div class="flex items-center gap-1">
-          <DfButton size="xs" variant="outline" :title="`${t('edit')} ${adventureLabel(adv)}`" :aria-label="`${t('edit')} ${adventureLabel(adv)}`" @click="emit('edit', adv)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
-          <DfButton size="xs" variant="outline" :title="`${t('copyAdventure')} ${adventureLabel(adv)}`" :aria-label="`${t('copyAdventure')} ${adventureLabel(adv)}`" @click="emit('copy', String(adv.id || adv.adventure_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
-          <DfButton size="xs" variant="outline" :title="`${t('download')} ${adventureLabel(adv)}`" :aria-label="`${t('download')} ${adventureLabel(adv)}`" @click="emit('download', String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Download class="h-3.5 w-3.5" /></DfButton>
-          <DfButton size="xs" variant="danger" :title="`${t('delete')} ${adventureLabel(adv)}`" :aria-label="`${t('delete')} ${adventureLabel(adv)}`" @click="emit('remove', String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+          <DfButton size="xs" variant="outline" :title="`${t('edit')} ${adventureLabel(adv)}`" :aria-label="`${t('edit')} ${adventureLabel(adv)}`" @click="emit('edit', adv)"><Edit3 class="h-3.5 w-3.5" /><span>{{ t('edit') }}</span></DfButton>
+          <DfMoreMenu :items="adventureMoreItems(adv)" size="xs" icon-only width="w-40" />
         </div>
       </div>
     </article>

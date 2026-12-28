@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  Link2, Play, Plus, RefreshCw, Sparkles, Upload,
+  Link2, Play, Plus, Sparkles, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
@@ -16,7 +16,6 @@ const props = defineProps<{
   gamesCount: number
   activeCount: number
   totalRounds: number
-  gamesLoading: boolean
   settingsLoaded: boolean
   hasConfiguredProvider: boolean
   gameRound: (game: GameSummary) => number
@@ -26,7 +25,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   join: []
   import: []
-  refresh: []
   create: []
   continue: [game: GameSummary]
   'quick-ai': []
@@ -47,7 +45,7 @@ function onAiStatusClick() {
 <template>
   <!-- Cinematic Full-Bleed Hero Banner (Adaptive Dark Obsidian / Light Luminous Parchment) -->
   <section
-    class="df-hero-frame df-corner-ornaments relative rounded-2xl overflow-hidden min-h-[240px] md:min-h-[262px] flex flex-col justify-between p-6 md:p-7"
+    class="df-hero-frame df-corner-ornaments relative rounded-2xl overflow-hidden min-h-[240px] md:min-h-[262px] flex flex-col justify-between p-4 sm:p-6 md:p-7"
     :class="mode === 'dark' ? 'df-on-media' : 'border border-[var(--border-default)]'"
   >
     <div
@@ -64,7 +62,7 @@ function onAiStatusClick() {
 
     <!-- Top Hero Bar -->
     <div class="relative z-10 flex flex-wrap items-center justify-between gap-3">
-      <div class="inline-flex items-center gap-2.5">
+      <div class="inline-flex flex-wrap items-center gap-2.5">
         <span v-if="showEyebrow" class="df-eyebrow">CAMPAIGN SANCTUARY</span>
         <span v-if="featuredGame" class="df-liquid-pill px-3 py-1 rounded-full text-[11.5px] font-medium text-[var(--accent-strong)]">
           {{ featuredGame.rule_name || featuredGame.rule_id }} · {{ t('roundLabel', { round: gameRound(featuredGame) }) }}
@@ -89,16 +87,6 @@ function onAiStatusClick() {
         >
           <Upload class="h-4 w-4" />
           <span>{{ t('importSave') }}</span>
-        </DfButton>
-        <DfButton
-          size="sm"
-          variant="outline"
-          :class="mode === 'dark' ? 'bg-black/45 text-slate-100 border-white/15 hover:text-white' : 'bg-white/80 text-[var(--text-primary)] border-[var(--border-default)] hover:bg-white'"
-          :loading="gamesLoading"
-          @click="emit('refresh')"
-        >
-          <RefreshCw class="h-4 w-4" />
-          <span>{{ t('refresh') }}</span>
         </DfButton>
       </div>
     </div>
@@ -163,22 +151,22 @@ function onAiStatusClick() {
       </div>
 
       <!-- Liquid Glass Telemetry Strip -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
-        <div class="df-liquid-pill rounded-2xl px-4 py-3 min-w-[108px]">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 shrink-0">
+        <div class="df-liquid-pill rounded-2xl p-2.5 sm:p-3.5 sm:min-w-[108px]">
           <div class="text-[11px] uppercase tracking-wider" :class="mode === 'dark' ? 'text-slate-200/80' : 'text-[var(--text-muted)]'">{{ t('statsCampaigns') }}</div>
           <div class="df-display text-2xl font-bold tabular-nums mt-0.5" :class="mode === 'dark' ? 'df-illuminated-text' : 'text-[var(--text-primary)]'">{{ gamesCount }}</div>
         </div>
-        <div class="df-liquid-pill rounded-2xl px-4 py-3 min-w-[108px]">
+        <div class="df-liquid-pill rounded-2xl p-2.5 sm:p-3.5 sm:min-w-[108px]">
           <div class="text-[11px] uppercase tracking-wider" :class="mode === 'dark' ? 'text-slate-200/80' : 'text-[var(--text-muted)]'">{{ t('statsActive') }}</div>
           <div class="df-display text-2xl font-bold tabular-nums mt-0.5" :class="mode === 'dark' ? 'text-emerald-300' : 'text-emerald-700'">{{ activeCount }}</div>
         </div>
-        <div class="df-liquid-pill rounded-2xl px-4 py-3 min-w-[108px]">
+        <div class="df-liquid-pill rounded-2xl p-2.5 sm:p-3.5 sm:min-w-[108px]">
           <div class="text-[11px] uppercase tracking-wider" :class="mode === 'dark' ? 'text-slate-200/80' : 'text-[var(--text-muted)]'">{{ t('statsTotalRounds') }}</div>
           <div class="df-display text-2xl font-bold text-[var(--accent-strong)] tabular-nums mt-0.5">{{ totalRounds }}</div>
         </div>
         <button
           type="button"
-          class="df-liquid-pill rounded-2xl hover:border-[var(--accent-strong)] px-4 py-3 min-w-[122px] text-left cursor-pointer transition-colors"
+          class="df-liquid-pill rounded-2xl hover:border-[var(--accent-strong)] p-2.5 sm:p-3.5 sm:min-w-[122px] text-left cursor-pointer transition-colors"
           @click="onAiStatusClick"
         >
           <div class="text-[11px] uppercase tracking-wider" :class="mode === 'dark' ? 'text-slate-200/80' : 'text-[var(--text-muted)]'">{{ t('statsAiStatus') }}</div>
