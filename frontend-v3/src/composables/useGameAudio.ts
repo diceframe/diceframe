@@ -60,7 +60,11 @@ export function useGameAudio(gameKey: Ref<string>, log?: Ref<LogEntry[]>) {
     }
   }
 
-  async function speak(key: string, text: string) {
+  async function speak(
+    key: string,
+    text: string,
+    opts?: { voice?: string; language?: string; speed?: number },
+  ) {
     if (speakingKey.value === key) {
       speakEpoch += 1
       stopAudio()
@@ -72,7 +76,7 @@ export function useGameAudio(gameKey: Ref<string>, log?: Ref<LogEntry[]>) {
     speakingKey.value = key
     const snippet = text.slice(0, 1200)
     try {
-      const res = await gamesApi.speech(gameKey.value, snippet)
+      const res = await gamesApi.speech(gameKey.value, snippet, opts)
       if (epoch !== speakEpoch) return
       const ct = res.headers.get('content-type') || ''
       if (ct.includes('audio')) {

@@ -13,9 +13,12 @@ export interface RuleSummary {
   tags?: string[]
   mechanics?: string
   dice?: string
+  dice_system?: string
   combat_model?: string
   currency_name?: string
   custom?: boolean
+  plugin_id?: string
+  plugin_name?: string
   attributes?: Array<Record<string, unknown>> | Record<string, unknown>
   ruleset_runtime?: { id?: string; version?: string; capabilities?: Record<string, unknown> } | null
   experience?: {

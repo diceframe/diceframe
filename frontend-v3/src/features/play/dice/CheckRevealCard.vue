@@ -209,7 +209,6 @@ const plannerSources = computed(() => {
 })
 
 const canPushAct = computed(() => !props.readonly && Boolean(props.gameKey && props.check.check_id))
-const isOwnCheck = computed(() => !props.check.actor_uid || props.check.actor_uid === props.actorId)
 const pushPerms = computed(() => pushDecisionPermissions(
   props.check as Record<string, unknown>, props.actorId || '', Boolean(props.isGm), props.pushQuickConfirm !== false,
 ))
@@ -330,7 +329,7 @@ onBeforeUnmount(stopTimers)
           <template #trigger>
             <button
               type="button"
-              class="h-6 w-6 rounded-full grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              class="h-8 w-8 sm:h-6 sm:w-6 rounded-full grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer"
               :title="t('checkExplainTitle')"
             >
               <HelpCircle class="h-3.5 w-3.5" />
@@ -409,13 +408,13 @@ onBeforeUnmount(stopTimers)
           v-model="pushDraft"
           type="text"
           :placeholder="t('pushReasonLabel')"
-          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
+          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none"
         >
         <textarea
           v-model="pushRiskDraft"
           rows="2"
           :placeholder="t('pushRiskLabel')"
-          class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none resize-y"
+          class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none resize-y"
         />
         <div class="flex flex-wrap gap-1.5">
           <DfButton size="xs" variant="outline" :loading="pushAiBusy" :disabled="pushBusy || !pushDraft.trim()" @click="suggestRisk">
@@ -429,25 +428,28 @@ onBeforeUnmount(stopTimers)
           </DfButton>
         </div>
       </div>
-      <div v-else-if="canPushAct" class="space-y-1.5">
+      <div v-else-if="canPushAct && pushPerms.actionable" class="space-y-1.5">
         <input
+          v-if="pushPerms.canDraft"
           v-model="pushDraft"
           type="text"
-          :placeholder="check.push.status === 'pending' ? t('pushReasonLabel') : t('pushRiskLabel')"
-          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
+          :placeholder="pushPerms.canRequest ? t('pushReasonLabel') : t('pushRiskLabel')"
+          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none"
         >
         <div class="flex flex-wrap gap-1.5">
-          <DfButton v-if="check.push.status === 'pending' && (isOwnCheck || isGm)" size="xs" variant="primary" :loading="pushBusy" @click="runPushOp('request')">
+          <DfButton v-if="pushPerms.canRequest" size="xs" variant="primary" :loading="pushBusy" :disabled="!pushDraft.trim()" @click="runPushOp('request')">
             {{ t('pushRequestBtn') }}
           </DfButton>
-          <template v-if="isGm && ['requested', 'offered'].includes(String(check.push.status))">
-            <DfButton size="xs" variant="outline" :loading="pushBusy" @click="runPushOp('offer')">{{ t('pushOfferBtn') }}</DfButton>
-            <DfButton size="xs" variant="danger" :loading="pushBusy" @click="runPushOp('reject')">{{ t('pushRejectBtn') }}</DfButton>
-          </template>
-          <DfButton v-if="check.push.status === 'offered' && (isOwnCheck || isGm)" size="xs" variant="primary" :loading="pushBusy" @click="runPushOp('confirm')">
+          <DfButton v-if="pushPerms.canOffer" size="xs" variant="outline" :loading="pushBusy" :disabled="!pushDraft.trim()" @click="runPushOp('offer')">
+            {{ t('pushOfferBtn') }}
+          </DfButton>
+          <DfButton v-if="pushPerms.canReject" size="xs" variant="danger" :loading="pushBusy" :disabled="!pushDraft.trim()" @click="runPushOp('reject')">
+            {{ t('pushRejectBtn') }}
+          </DfButton>
+          <DfButton v-if="pushPerms.canConfirm" size="xs" variant="primary" :loading="pushBusy" @click="runPushOp('confirm')">
             {{ t('pushConfirmBtn') }}
           </DfButton>
-          <DfButton v-if="isOwnCheck || isGm" size="xs" variant="ghost" :loading="pushBusy" @click="runPushOp('decline')">
+          <DfButton v-if="pushPerms.canDecline" size="xs" variant="ghost" :loading="pushBusy" @click="runPushOp('decline')">
             {{ t('pushDeclineBtn') }}
           </DfButton>
         </div>

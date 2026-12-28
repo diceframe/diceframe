@@ -19,6 +19,7 @@ from src.engine import module_hooks
 from src.webui.character_contracts import MAX_BIO_CHARS
 from src.webui.character_sheet_authority import adopt_requires_gm_failure
 from src.localization.messages import t
+from src.rulesets.contracts import CharacterAdjustmentRefreshRuntime
 
 if TYPE_CHECKING:
     from src.rulesets.registry import RulesetRuntimeRegistry
@@ -722,6 +723,8 @@ def _apply_gm_adjustment(
                         profs["saving_throws"][ab_k] = int(profs["saving_throws"][ab_k]) + delta_v
             summary["abilities"] = changed_abilities
 
+    if isinstance(runtime, CharacterAdjustmentRefreshRuntime):
+        runtime.refresh_adjusted_character(canonical, current)
     try:
         projected = runtime.project_legacy_character(canonical)
     except (TypeError, ValueError) as exc:

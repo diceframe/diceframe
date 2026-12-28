@@ -26,6 +26,7 @@ export interface RulesetEnemySpellcastingSpell {
   length_ft?: number
   width_ft?: number
   resist_choice?: string[]
+  damage_type_choice?: string[]
 }
 
 export interface RulesetEnemySpellcastingAction {
@@ -91,6 +92,7 @@ export interface RulesetLegendaryActionRow {
   length_ft?: number
   width_ft?: number
   resist_choice?: string[]
+  damage_type_choice?: string[]
 }
 
 /** The window's single skip verb (GM only). */

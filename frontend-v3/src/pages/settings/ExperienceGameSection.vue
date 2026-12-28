@@ -5,6 +5,8 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import GmStyleEditor, { type GmStyleValue } from '@/components/common/GmStyleEditor.vue'
+import SystemPromptsSection from './SystemPromptsSection.vue'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
@@ -24,6 +26,18 @@ function gameDefault(key: string, fallback: unknown) {
 function setGameDefault(key: string, val: unknown) {
   if (!store.config.game_defaults) store.config.game_defaults = {}
   store.config.game_defaults[key] = val
+}
+
+function defaultGmStyle(): GmStyleValue | null {
+  const raw = store.config.game_defaults?.gm_style_override
+  if (!raw || typeof raw !== 'object') return null
+  const rec = raw as Record<string, unknown>
+  return {
+    tone: String(rec.tone || ''),
+    verbosity: rec.verbosity === 'brief' || rec.verbosity === 'detailed' ? rec.verbosity : 'normal',
+    pace: rec.pace === 'slow' || rec.pace === 'fast' ? rec.pace : 'normal',
+    custom_instructions: String(rec.custom_instructions || ''),
+  }
 }
 
 async function saveGameDefaults(): Promise<boolean> {
@@ -100,6 +114,16 @@ defineExpose({ saving, save: saveGameDefaults })
         </div>
         <DfSwitch :model-value="Boolean(gameDefault('push_quick_confirm', true))" @update:model-value="setGameDefault('push_quick_confirm', $event)" />
       </div>
+      <div class="p-4 space-y-2">
+        <strong class="block text-[13px] font-medium">{{ t('gmStyleSectionTitle') }}</strong>
+        <GmStyleEditor
+          :model-value="defaultGmStyle()"
+          allow-inherit
+          :inherit-label="t('gmStyleFollowWorld')"
+          id-prefix="settings-default-gm-style"
+          @update:model-value="setGameDefault('gm_style_override', $event)"
+        />
+      </div>
     </section>
 
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
@@ -107,21 +131,21 @@ defineExpose({ saving, save: saveGameDefaults })
         <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('assistantAgentTokens') }}</h3>
         <p class="text-xs text-[var(--text-muted)]">{{ t('assistantAgentTokensHint') }}</p>
       </header>
-      <div class="px-4 py-3 flex items-center justify-between gap-4">
+      <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
           <strong class="block text-[13px] font-medium">{{ t('assistantAgentReplyBudget') }}</strong>
           <small class="text-xs text-[var(--text-muted)]">{{ t('assistantAgentReplyBudgetHint') }}</small>
         </div>
-        <div class="w-36">
+        <div class="w-full sm:w-36">
           <DfInput type="number" :model-value="Number(store.config.assistant_agent_max_tokens ?? 0)" @update:model-value="store.config.assistant_agent_max_tokens = Number($event) || 0" />
         </div>
       </div>
-      <div class="px-4 py-3 flex items-center justify-between gap-4">
+      <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
           <strong class="block text-[13px] font-medium">{{ t('assistantAgentTaskBudget') }}</strong>
           <small class="text-xs text-[var(--text-muted)]">{{ t('assistantAgentTaskBudgetHint') }}</small>
         </div>
-        <div class="w-36">
+        <div class="w-full sm:w-36">
           <DfInput type="number" :model-value="Number(store.config.assistant_agent_task_max_tokens ?? 256000)" @update:model-value="store.config.assistant_agent_task_max_tokens = Number($event) || 0" />
         </div>
       </div>
@@ -145,5 +169,7 @@ defineExpose({ saving, save: saveGameDefaults })
         </DfButton>
       </div>
     </section>
+
+    <SystemPromptsSection />
   </div>
 </template>

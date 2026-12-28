@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Copy, Globe, RefreshCw } from 'lucide-vue-next'
+import { Copy, Globe } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
@@ -8,16 +8,10 @@ import { useToastStore } from '@/stores/useToastStore'
 
 const props = withDefaults(defineProps<{
   tunnelInfo: Record<string, unknown> | null
-  loading?: boolean
   surface?: 'panel' | 'glass'
 }>(), {
-  loading: false,
   surface: 'panel',
 })
-
-const emit = defineEmits<{
-  refresh: []
-}>()
 
 const { t } = useAppLocale()
 const toast = useToastStore()
@@ -50,10 +44,6 @@ async function copyUrl() {
         >
           {{ publicUrl ? t('tunnelStatusActive') : t('tunnelStatusIdle') }}
         </span>
-        <DfButton size="xs" variant="outline" :loading="loading" @click="emit('refresh')">
-          <RefreshCw class="h-3.5 w-3.5" />
-          <span>{{ t('refresh') }}</span>
-        </DfButton>
       </div>
     </div>
     <p class="text-xs text-[var(--text-muted)] leading-relaxed">{{ t('tunnelPluginManagedHint') }}</p>

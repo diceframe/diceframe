@@ -14,6 +14,7 @@ import type { GameSummary, PlayerSeat, RendezvousRoomResponse } from '@/api/type
 import { classifyJoinInvitation } from '@/features/peer/joinInvitation'
 import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
+import { peerErrorI18nKey } from '@/peer/errorText'
 import {
   STUN_PRESETS,
   decodePeerInvite,
@@ -135,12 +136,20 @@ function requestCreateHostRoom() {
   void executeCreateHostRoom(false)
 }
 
+function formatPeerErrorDetail(detail: string): string {
+  const peerKey = peerErrorI18nKey(detail)
+  return peerKey ? t(peerKey) : detail
+}
+
 function formatPeerError(err: unknown): string {
   if (err instanceof ApiError && err.code === 'rendezvous_busy') {
     return t('peerBusyRetry', { seconds: err.retryAfter || hubRetryAfter.value })
   }
   if (err instanceof Error && err.message === 'invalid_stun_url') return t('peerStunInvalid')
   if (err instanceof Error && err.message === 'too_many_stun_urls') return t('peerStunTooMany')
+  const raw = err instanceof Error ? err.message : ''
+  const peerKey = peerErrorI18nKey(raw)
+  if (peerKey) return t(peerKey)
   return errorMessage(err)
 }
 
@@ -267,7 +276,7 @@ onMounted(load)
         <div>
           <strong class="text-[var(--text-primary)]">{{ peerSession.isHost ? t('peerHostTab') : t('peerGuestTab') }} · {{ peerSession.roomCode || activeRoomCode }}</strong>
           <span class="block text-[11px] text-[var(--text-secondary)]">{{ t(`peerState_${peerSession.state}`) }} · {{ peerSession.gameKey }}</span>
-          <span v-if="peerSession.stateDetail" class="block text-[11px] text-[var(--danger)]">{{ peerSession.stateDetail }}</span>
+          <span v-if="peerSession.stateDetail" class="block text-[11px] text-[var(--danger)]">{{ formatPeerErrorDetail(peerSession.stateDetail) }}</span>
         </div>
       </div>
       <div class="flex gap-2">

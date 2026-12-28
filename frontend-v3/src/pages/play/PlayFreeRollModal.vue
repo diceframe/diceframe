@@ -25,8 +25,9 @@ const props = withDefaults(defineProps<{
   runId?: string
   activeUserId?: string
   isGm?: boolean
+  readonly?: boolean
   open: boolean
-}>(), { isGm: false })
+}>(), { isGm: false, readonly: false })
 
 const emit = defineEmits<{
   close: []
@@ -71,6 +72,7 @@ async function loadPendingRolls() {
 }
 
 async function doFreeRoll(overrideFormula?: string, overrideReason?: string) {
+  if (props.readonly) return
   const formula = (overrideFormula ?? rollFormula.value).trim()
   const reason = (overrideReason ?? rollReason.value).trim()
   if (!props.gameKey || !formula) return
@@ -110,10 +112,12 @@ function pendingRollTarget(req: PendingRollRequest): string {
 }
 
 function canRollPending(req: PendingRollRequest): boolean {
+  if (props.readonly) return false
   return canResolveManualRoll(req, props.activeUserId || '', Boolean(props.isGm))
 }
 
 async function resolvePending(req: PendingRollRequest) {
+  if (props.readonly) return
   const targetUid = pendingRollTarget(req)
   if (!targetUid) return
   try {
@@ -129,11 +133,13 @@ async function resolvePending(req: PendingRollRequest) {
 }
 
 async function cancelPending(id: string) {
+  if (props.readonly) return
   try {
     await gamesApi.cancelRoll(props.gameKey, id, {
       ...(props.runId ? { run_id: props.runId } : {}),
     })
     await loadPendingRolls()
+    emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))
   }
@@ -154,16 +160,16 @@ watch(() => props.open, (v) => { if (v) void loadPendingRolls() })
           class="flex items-center justify-between gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2"
         >
           <div class="min-w-0">
-            <strong class="block text-xs text-[var(--text-primary)] truncate">{{ req.label || req.skill || req.formula }}</strong>
+            <strong class="block text-xs text-[var(--text-primary)] truncate">{{ req.label || req.skill || req.check?.skill || req.check?.ability || req.formula }}</strong>
             <span v-if="req.reason" class="text-[11px] text-[var(--text-muted)]">{{ req.reason }}</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <DfButton v-if="canRollPending(req)" size="xs" variant="primary" @click="resolvePending(req)">
+            <DfButton v-if="canRollPending(req)" size="xs" variant="primary" :disabled="readonly" @click="resolvePending(req)">
               <Dices class="h-3.5 w-3.5" />
               <span>{{ t('rollAction') }}</span>
             </DfButton>
             <span v-else class="text-[11px] text-[var(--text-muted)]">{{ t('waiting') }}</span>
-            <button v-if="isGm" type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('cancel')" @click="cancelPending(req.id)">
+            <button v-if="isGm && !readonly" type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('cancel')" @click="cancelPending(req.id)">
               <X class="h-3.5 w-3.5" />
             </button>
           </div>
@@ -273,6 +279,7 @@ watch(() => props.open, (v) => { if (v) void loadPendingRolls() })
               <span v-if="item.reason" class="font-sans text-[var(--text-muted)] ml-1.5">{{ item.reason }}</span>
             </span>
             <button
+              v-if="!readonly"
               type="button"
               class="shrink-0 text-[11px] text-[var(--accent-strong)] hover:underline cursor-pointer"
               @click="doFreeRoll(item.formula, item.reason)"
@@ -285,7 +292,7 @@ watch(() => props.open, (v) => { if (v) void loadPendingRolls() })
     </div>
     <template #footer>
       <DfButton variant="ghost" @click="emit('close')">{{ t('close') }}</DfButton>
-      <DfButton variant="primary" :loading="rollBusy" @click="doFreeRoll()">
+      <DfButton variant="primary" :loading="rollBusy" :disabled="readonly" @click="doFreeRoll()">
         <Dices class="h-3.5 w-3.5" />
         <span>{{ t('rollAction') }}</span>
       </DfButton>

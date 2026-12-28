@@ -3,7 +3,7 @@ import logging
 
 from aiohttp import web
 from src.webui.errors import error_payload
-from src.webui.routes._common import _get_api
+from src.webui.routes._common import _get_api, is_owner_or_local_host
 from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
@@ -15,7 +15,7 @@ def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Res
 
 
 async def api_game_lorebooks(request):
-    if not request.get('owner_authenticated') or not request.get('user_id'):
+    if not is_owner_or_local_host(request) or not request.get('user_id'):
         return web.json_response({'ok': False, 'error': t("webui.routes.game_lorebooks.host_only"), "error_code": "route_game_lorebooks_host_only"}, status=403)
     try:
         return web.json_response(_get_api(request).game_lorebook_selection(request['user_id'], request.match_info['game_key']))

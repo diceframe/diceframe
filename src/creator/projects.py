@@ -696,6 +696,77 @@ class CreatorProjectStore:
         return {**updated, "path": path, "file_hash": _file_hash(updated_text),
                 "total_chars": len(updated_text)}
 
+    def patch_file_by_search(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        expected_revision: int,
+        path: str,
+        file_hash: str,
+        replacements: Any,
+        check_only: bool = False,
+        allow_path: Callable[[str], bool] | None = None,
+        allow_text: Callable[[str], bool] | None = None,
+    ) -> dict[str, Any]:
+        """Apply exact search-and-replace hunks to any owned project file.
+
+        Requires matching ``expected_revision`` and ``file_hash``. Each hunk's
+        ``old_text`` must match uniquely in the current file so partial/ambiguous
+        edits never silently corrupt structured JSON/YAML/Markdown assets.
+        """
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        if not isinstance(replacements, list) or not 1 <= len(replacements) <= 32:
+            raise ValueError("replacements must contain 1-32 search/replace objects")
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
+            self._require_revision(project, expected_revision)
+            path = self._file_path(path)
+            if allow_path is not None and not allow_path(path):
+                raise PermissionError("Agent cannot write to this project path")
+            files = project.get("files") or {}
+            if path not in files:
+                raise KeyError("Creator project file does not exist")
+            text = files[path]
+            if allow_text is not None and not allow_text(text):
+                raise PermissionError("Project file may contain sensitive content; edit it in Creator Studio")
+            if file_hash != _file_hash(text):
+                raise ValueError("Project file content changed; re-read target range before editing")
+            updated_text = text
+            for idx, item in enumerate(replacements):
+                if not isinstance(item, dict):
+                    raise ValueError(f"replacement #{idx + 1} must be an object")
+                old_text = item.get("old_text")
+                new_text = item.get("new_text")
+                if not isinstance(old_text, str) or not old_text:
+                    raise ValueError(f"replacement #{idx + 1} old_text must be a nonempty string")
+                if not isinstance(new_text, str):
+                    raise ValueError(f"replacement #{idx + 1} new_text must be a string")
+                occurrences = updated_text.count(old_text)
+                if occurrences == 0:
+                    raise ValueError(f"replacement #{idx + 1} old_text not found in {path}")
+                if occurrences > 1:
+                    raise ValueError(
+                        f"replacement #{idx + 1} old_text matched {occurrences} times in {path}; include more surrounding context"
+                    )
+                updated_text = updated_text.replace(old_text, new_text, 1)
+            if allow_text is not None and not allow_text(updated_text):
+                raise PermissionError("Patched output may contain sensitive content; write rejected")
+            if check_only:
+                # The actual write always repeats all checks under the same project lock.
+                return {"ok": True, "path": path, "revision": expected_revision}
+            updated = self.update(
+                owner_id, normalized_id, expected_revision=expected_revision,
+                files={path: updated_text},
+            )
+        return {
+            **updated,
+            "path": path,
+            "file_hash": _file_hash(updated_text),
+            "total_chars": len(updated_text),
+        }
+
     def mark_checkpoint(self, owner_id: str, project_id: str, *, revision: int,
                         label: str = "task") -> dict[str, Any]:
         """Record where a run started so a whole writing task can be undone."""
@@ -752,6 +823,7 @@ class CreatorProjectStore:
         files: dict[str, str] | None = None,
         remove: list[str] | None = None,
         name: str | None = None,
+        check_only: bool = False,
     ) -> dict[str, Any]:
         if type(expected_revision) is not int or expected_revision < 0:
             raise ValueError(_REVISION_INVALID)
@@ -778,6 +850,8 @@ class CreatorProjectStore:
             # 不能绕过总文件数 / 总大小上限（P2-01）。校验失败时在写入前抛出，
             # 项目内容与 revision 完全不变。
             current = self._normalize_files(current)
+            if check_only:
+                return {"ok": True, "project_id": normalized_id, "revision": current_revision}
             project["files"] = current
             changed_paths = {self._file_path(path) for path in (files or {})}
             if remove is not None:

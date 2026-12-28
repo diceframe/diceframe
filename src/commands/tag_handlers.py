@@ -25,7 +25,7 @@ WORLD_TAGS = frozenset({
     "AFFECTION",
 })
 LOOT_TAGS = frozenset({"LOOT", "KEY_ITEM", "FREE_GRANT"})
-ACTION_TAGS = frozenset({"PUZZLE", "SPELL", "QUICK_ACTIONS", "COMBAT"})
+ACTION_TAGS = frozenset({"PUZZLE", "SPELL", "QUICK_ACTIONS", "DISCOVERY", "COMBAT"})
 ADVENTURE_TAGS = frozenset({"ADVENTURE_COMPLETE"})
 
 __all__ = [

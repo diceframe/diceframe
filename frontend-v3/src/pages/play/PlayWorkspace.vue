@@ -1,12 +1,22 @@
 <script setup lang="ts">
-import { computed, ref, type Component } from 'vue'
+import { providePlayInvestigation, type PlaySidebarTab } from '@/features/play/usePlayInvestigation'
+import { computed, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Compass, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next'
+import { ChevronDown, Compass, FolderSearch, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import DfTabs, { type DfTabItem } from '@/components/ui/DfTabs.vue'
+import PlayRail from './PlayRail.vue'
 import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
 import PlayComposer, { type ActionSubmitResult } from './PlayComposer.vue'
+import type { PendingQuoteAction } from './PlayInlineProposals.vue'
+import PlayLifecycleBanner from './PlayLifecycleBanner.vue'
 import PlayOppositePartyDock from './PlayOppositePartyDock.vue'
+import type { CurrencySystem } from '@/lib/currency'
+import { rollRoundChecks } from '@/features/play/dice/rollRoundChecks'
+import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
+import PlayRoundFailureBanner from './PlayRoundFailureBanner.vue'
 import PlaySidebar from './PlaySidebar.vue'
 import TacticalBoardPanel from './TacticalBoardPanel.vue'
 import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
@@ -34,15 +44,16 @@ const props = defineProps<{
   ruleAttrs: Array<Record<string, unknown>>
   privateMessages: PrivateMessage[]
   gameLog: LogEntry[]
-  activeUserId: string
+  logTotal?: number; loadingOlderLog?: boolean
+  activeUserId: string; authenticatedActorId?: string; viewingUserId?: string
   viewerQuery: PlayViewerQuery
   scenesList: TacticalSceneProjection[]
   activeScene: TacticalSceneProjection | null
+  activeSceneRevision?: number
   playBackdropUrl: string
-  isGm: boolean
-  viewerReadonly: boolean
-  submitting: boolean
-  optimisticAction: { user_id: string; character_name: string; text: string } | null
+  isGm: boolean; viewerReadonly: boolean; lifecycleLocked?: boolean; submitting: boolean
+  currencySystem?: CurrencySystem | null; currencyFallbackLabel?: string
+  optimisticAction: { user_id: string; character_name: string; text: string; round_number?: number } | null
   tableTalkVersion: number
   openScene: RulesetGameplayScene | null
   combatActive: boolean
@@ -98,6 +109,7 @@ const props = defineProps<{
   setPlayerControl: SeatOps['setPlayerControl']
   kickPlayer: SeatOps['kickPlayer']
   runGmAction: (fn: () => Promise<unknown>, successKey?: string) => Promise<void>
+  clearLiveNarration: () => void
   handleRollbackRound: () => Promise<void>
   handleForceAdvance: () => Promise<void>
   handleEndCombat: () => Promise<void>
@@ -114,31 +126,47 @@ const props = defineProps<{
   toggleDelegate: () => void
 }>()
 
+async function handlePlayerRoll(token: string) {
+  if (props.submitting || props.viewerReadonly) return
+  props.clearLiveNarration()
+  await props.runGmAction(() => rollRoundChecks(props.gameKey, token))
+}
+
+const eligibleAiTeammates = computed(() => {
+  if (!props.isGm || !props.game?.solo_mode) return []
+  const mp = props.game?.multiplayer as Record<string, unknown> | undefined
+  const awayIds = new Set(
+    Array.isArray(mp?.away_players)
+      ? mp.away_players.map((p: unknown) => String((p as Record<string, unknown>)?.user_id || ''))
+      : [],
+  )
+  return props.players.filter((seat) => {
+    if (seat.control?.mode !== 'ai' || seat.user_id === props.activeUserId) return false
+    const rec = seat as unknown as Record<string, unknown>
+    if (rec.away || rec.is_away || (seat.control as Record<string, unknown> | undefined)?.away || awayIds.has(seat.user_id)) return false
+    const sheet = seat.character_sheet as Record<string, unknown> | undefined
+    if (sheet?.deceased) return false
+    const status = String(sheet?.status || seat.status || '')
+    if (status === 'downed' || status === 'stable' || status === 'dead' || status === 'unconscious') return false
+    if (typeof sheet?.hp === 'number' && Number.isFinite(sheet.hp) && sheet.hp <= 0) return false
+    return true
+  })
+})
+
 const emit = defineEmits<{
-  refresh: []
+  refresh: []; 'load-older-log': []
   'open-edit-char': [player: PlayerSeat]
   'open-dossier': [player: PlayerSeat]
-  'open-recap': []
-  'open-invite': []
-  'open-workbench': []
-  'open-preferences': []
-  'open-room-password': []
-  'open-lorebook-select': []
-  'open-storyboard': []
-  'open-manual-rolls': []
-  'open-story-portraits': []
-  'open-scene-image': []
-  'open-combat': []
-  'open-adventure': []
-  'free-roll': []
-  'ask-gm': []
-  'open-director': []
-  'open-ruleset': []
+  'open-recap': []; 'open-invite': []; 'open-workbench': []; 'open-payment': []; 'open-finale': []
+  'open-payment-quote': [quote: PendingQuoteAction]; 'open-preferences': []; 'open-room-password': []
+  'open-lorebook-select': []; 'open-storyboard': []; 'open-manual-rolls': []; 'open-story-portraits': []
+  'open-scene-image': []; 'open-combat': []; 'open-adventure': []; 'free-roll': []; 'ask-gm': []
+  'open-director': []; 'open-ruleset': []
 }>()
 
 const sidebarOpen = defineModel<boolean>('sidebarOpen', { required: true })
 const mobileDrawerOpen = defineModel<boolean>('mobileDrawerOpen', { required: true })
-const activeTab = defineModel<'character' | 'party' | 'scene' | 'gm'>('activeTab', { required: true })
+const activeTab = defineModel<PlaySidebarTab>('activeTab', { required: true })
 const unreadTableTalk = defineModel<number>('unreadTableTalk', { required: true })
 const partySplitOpposite = defineModel<boolean>('partySplitOpposite', { required: true })
 const boardOpen = defineModel<boolean>('boardOpen', { required: true })
@@ -155,14 +183,31 @@ const { drawerEl: mobileDrawerEl, dialogAttrs: mobileDrawerDialogAttrs } = usePl
 
 const chronicleRef = ref<{ scrollToRound?: (r: number) => void } | null>(null)
 
-const navTabs = computed(() => {
-  const base = [
-    { id: 'character' as const, label: t('character'), icon: User },
-    { id: 'party' as const, label: t('party'), icon: Users },
-    { id: 'scene' as const, label: t('scene'), icon: Compass },
+const hasInvestigation = providePlayInvestigation(props, activeTab, computed(() =>
+  ['preparing_finale', 'ended', 'archived'].includes(String(props.game?.state || ''))
+    && props.players.some(p => p.user_id === props.activeUserId),
+))
+const drawerTabItems = computed<DfTabItem[]>(() => {
+  const base: DfTabItem[] = [
+    { id: 'character', label: t('character'), icon: User },
+    { id: 'party', label: t('party'), icon: Users, count: unreadTableTalk.value > 0 ? unreadTableTalk.value : undefined },
+    { id: 'scene', label: t('scene'), icon: Compass },
+    ...(hasInvestigation.value ? [{ id: 'investigation', label: t('playInvestigationTab'), icon: FolderSearch }] : []),
   ]
-  return props.isGm ? [...base, { id: 'gm' as const, label: t('gmWorkbenchTab'), icon: Sliders }] : base
+  return props.isGm ? [...base, { id: 'gm', label: t('gmWorkbenchTab'), icon: Sliders }] : base
 })
+const drawerActiveTab = computed<string>({
+  get: () => activeTab.value,
+  set: (val) => {
+    if (val === 'character' || val === 'party' || val === 'scene' || val === 'investigation' || val === 'gm') {
+      activeTab.value = val
+      if (val === 'party') unreadTableTalk.value = 0
+    }
+  },
+})
+const mobileBoardComposerOpen = ref(false)
+watch(() => [boardOpen.value, mobileStageTab.value], () => { mobileBoardComposerOpen.value = false })
+const collapseMobileBoardComposer = computed(() => boardOpen.value && mobileStageTab.value === 'board' && !mobileBoardComposerOpen.value)
 
 const diceRevealMode = computed(() => props.logDiceRevealMode
   || String((props.game as unknown as Record<string, unknown>)?.dice_reveal_mode || ''))
@@ -171,63 +216,40 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
 <template>
   <div class="relative z-10 flex-1 min-h-0 flex overflow-hidden" :class="dockSide === 'right' ? 'flex-row-reverse' : 'flex-row'">
     <template v-if="!cinemaMode">
-      <nav data-guide-target="play-rail" class="w-14 shrink-0 border-x border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex flex-col items-center py-2.5 gap-1.5 select-none">
-        <button
-          v-for="tab in navTabs"
-          :key="tab.id"
-          type="button"
-          :title="tab.label"
-          class="relative w-12 py-1.5 px-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer border"
-          :class="sidebarOpen && activeTab === tab.id
-            ? 'bg-[var(--bg-active)] border-[var(--accent-border)] text-[var(--accent-strong)]'
-            : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'"
-          @click="if (sidebarOpen && activeTab === tab.id) { sidebarOpen = false; mobileDrawerOpen = false } else { activeTab = tab.id; sidebarOpen = true; mobileDrawerOpen = true; if (tab.id === 'party') unreadTableTalk = 0 }"
-        >
-          <span v-if="tab.id === 'party' && unreadTableTalk > 0" class="absolute top-1 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
-          <component :is="tab.icon" class="h-[17px] w-[17px]" />
-          <span class="text-[9.5px] leading-none truncate max-w-[44px]">{{ tab.label }}</span>
-        </button>
-      </nav>
+      <PlayRail
+        v-model:active-tab="activeTab" v-model:sidebar-open="sidebarOpen"
+        v-model:mobile-drawer-open="mobileDrawerOpen" v-model:unread-table-talk="unreadTableTalk"
+        :has-investigation="hasInvestigation" :is-gm="isGm" :is-md-up="isMdUp"
+      />
 
       <div v-if="mobileDrawerOpen && game" class="md:hidden fixed inset-0 z-30 bg-[var(--bg-canvas)]/70 backdrop-blur-[2px]" @click="mobileDrawerOpen = false" />
       <aside
         v-if="(sidebarOpen || mobileDrawerOpen) && game" ref="mobileDrawerEl" v-bind="mobileDrawerDialogAttrs"
         class="min-h-0 flex-col bg-[var(--glass-bg)] backdrop-blur-xl border-[var(--border-subtle)]"
         :class="[
-          mobileDrawerOpen ? 'fixed inset-y-0 left-0 z-40 flex w-[84vw] max-w-[340px] bg-[var(--bg-surface-1)] border-r shadow-2xl md:static md:z-auto md:w-auto md:max-w-none md:shadow-none md:bg-[var(--glass-bg)]' : 'hidden md:flex',
+          mobileDrawerOpen ? 'fixed inset-y-0 left-0 z-40 flex w-[84vw] max-w-[340px] bg-[var(--bg-surface-1)] border-r shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:pt-0 md:pb-0 md:static md:z-auto md:w-auto md:max-w-none md:shadow-none md:bg-[var(--glass-bg)]' : 'hidden md:flex',
           sidebarOpen ? 'md:flex' : 'md:hidden',
           dockSide === 'left' ? 'md:border-r' : 'md:border-l',
         ]"
         :style="isMdUp && sidebarOpen ? { width: `${dockWidth}px` } : undefined"
       >
-        <div class="md:hidden h-11 px-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
-          <strong class="text-xs font-bold text-[var(--accent-strong)] truncate">{{ game.world_name || gameKey }}</strong>
-          <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)]" :aria-label="t('close')" @click="mobileDrawerOpen = false">
-            <X class="h-4 w-4" />
-          </button>
+        <div class="md:hidden shrink-0 border-b border-[var(--border-subtle)]">
+          <div class="h-11 px-3.5 flex items-center justify-between gap-2">
+            <strong class="text-xs font-bold text-[var(--accent-strong)] truncate">{{ game.world_name || gameKey }}</strong>
+            <DfButton size="icon" variant="ghost" :title="t('close')" :aria-label="t('close')" @click="mobileDrawerOpen = false"><X class="h-4 w-4" /></DfButton>
+          </div>
+          <div class="px-2.5 pb-2">
+            <DfTabs v-model="drawerActiveTab" :items="drawerTabItems" size="xs" class="w-full" />
+          </div>
         </div>
         <PlaySidebar
-          :game="game"
-          :players="players"
-          :npcs="npcs"
-          :rule-attrs="ruleAttrs"
-          :private-messages="privateMessages"
-          :scenes="scenesList"
-          :active-scene-id="activeScene?.canonical_id"
-          :scene-backdrop-url="playBackdropUrl"
-          :active-user-id="activeUserId"
-          :viewer-query="viewerQuery"
-          :game-key="gameKey"
-          :active-tab="activeTab"
-          :party-split-opposite="partySplitOpposite"
-          :is-gm="isGm"
-          :readonly="viewerReadonly"
-          :busy="submitting"
-          :table-talk-version="tableTalkVersion"
-          :open-scene="openScene"
-          :combat-active="combatActive"
-          :combat-state-version="combatStateVersion"
-          :encounter-pending="encounterPending"
+          :game="game" :players="players" :npcs="npcs" :rule-attrs="ruleAttrs" :private-messages="privateMessages"
+          :scenes="scenesList" :active-scene-id="activeScene?.canonical_id" :scene-backdrop-url="playBackdropUrl"
+          :active-user-id="activeUserId" :viewing-user-id="viewingUserId" :viewer-query="viewerQuery"
+          :game-key="gameKey" :active-tab="activeTab" :party-split-opposite="partySplitOpposite"
+          :is-gm="isGm" :readonly="viewerReadonly" :busy="submitting" :table-talk-version="tableTalkVersion"
+          :open-scene="openScene" :combat-active="combatActive" :combat-state-version="combatStateVersion"
+          :encounter-pending="encounterPending" :currency-system="currencySystem" :currency-fallback-label="currencyFallbackLabel"
           @scene-combat-started="onSceneCombatStarted"
           @open-board="mobileDrawerOpen = false; toggleBoard()"
           @select-scene="mobileDrawerOpen = false; boardOpen = true; handleSelectScene($event)"
@@ -239,17 +261,12 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
           @toggle-party-split="partySplitOpposite = !partySplitOpposite"
           @toggle-pause="runGmAction(() => game?.state === 'paused' ? gamesApi.resume(gameKey) : gamesApi.pause(gameKey))"
           @advance-round="runGmAction(() => gamesApi.advance(gameKey))"
-          @force-advance="handleForceAdvance"
-          @rollback-round="handleRollbackRound"
-          @open-recap="mobileDrawerOpen = false; emit('open-recap')"
-          @open-invite="mobileDrawerOpen = false; emit('open-invite')"
-          @open-workbench="mobileDrawerOpen = false; emit('open-workbench')"
-          @open-preferences="mobileDrawerOpen = false; emit('open-preferences')"
-          @open-room-password="mobileDrawerOpen = false; emit('open-room-password')"
-          @open-lorebook-select="mobileDrawerOpen = false; emit('open-lorebook-select')"
-          @open-storyboard="mobileDrawerOpen = false; emit('open-storyboard')"
-          @open-manual-rolls="mobileDrawerOpen = false; emit('open-manual-rolls')"
-          @open-story-portraits="mobileDrawerOpen = false; emit('open-story-portraits')"
+          @force-advance="handleForceAdvance" @rollback-round="handleRollbackRound"
+          @open-recap="mobileDrawerOpen = false; emit('open-recap')" @open-invite="mobileDrawerOpen = false; emit('open-invite')"
+          @open-workbench="mobileDrawerOpen = false; emit('open-workbench')" @open-payment="mobileDrawerOpen = false; emit('open-payment')"
+          @open-preferences="mobileDrawerOpen = false; emit('open-preferences')" @open-room-password="mobileDrawerOpen = false; emit('open-room-password')"
+          @open-lorebook-select="mobileDrawerOpen = false; emit('open-lorebook-select')" @open-storyboard="mobileDrawerOpen = false; emit('open-storyboard')"
+          @open-manual-rolls="mobileDrawerOpen = false; emit('open-manual-rolls')" @open-story-portraits="mobileDrawerOpen = false; emit('open-story-portraits')"
           @generate-scene-art="runGmAction(() => gamesApi.generateSceneImage(gameKey, String(game?.scene || game?.world_name || '')), 'generateSceneArt')"
           @open-scene-image="mobileDrawerOpen = false; emit('open-scene-image')"
           @open-memory="router.push({ name: 'memory', query: { game: gameKey } })"
@@ -258,11 +275,8 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
           @jump-round="mobileDrawerOpen = false; chronicleRef?.scrollToRound?.($event)"
           @add-pin="(txt, rn) => runGmAction(() => gamesApi.pinMemory(gameKey, txt, rn), 'pinned')"
           @delete-pin="(pid) => runGmAction(() => gamesApi.deletePin(gameKey, pid))"
-          @copy-seat-link="copySeatLink"
-          @set-player-away="setPlayerAway"
-          @set-player-control="setPlayerControl"
-          @kick-player="kickPlayer"
-          @refresh="emit('refresh')"
+          @copy-seat-link="copySeatLink" @set-player-away="setPlayerAway" @set-player-control="setPlayerControl"
+          @kick-player="kickPlayer" @refresh="emit('refresh')"
         />
       </aside>
 
@@ -271,6 +285,7 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
 
     <!-- Center Stage -->
     <div class="flex-1 min-w-0 min-h-0 flex flex-col">
+      <PlayLifecycleBanner :game-key="gameKey" :game="game" @open-finale="emit('open-finale')" />
       <!-- Sticky Pending Authoritative Combat Decisions (P0-19) -->
       <div v-if="decisionBanner && pendingDecisions.length && !combatSplitActive" class="shrink-0 px-3 md:px-5 pt-2 space-y-2 z-20">
         <div class="mx-auto w-full max-w-[840px] space-y-2">
@@ -328,25 +343,14 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
 
         <div v-else-if="boardOpen" class="flex-1 min-w-0 min-h-0 p-2 sm:p-3" :class="mobileStageTab === 'board' ? 'flex flex-col' : 'hidden lg:flex lg:flex-col'">
           <TacticalBoardPanel
-            :scene="activeScene"
-            :scenes="scenesList"
-            :game-key="gameKey"
-            :rule-id="String(game?.rule_id || '')"
-            :scene-name="String(game?.scene || game?.world_name || '')"
+            :scene="activeScene" :revision="activeSceneRevision" :scenes="scenesList"
+            :game-key="gameKey" :rule-id="String(game?.rule_id || '')" :scene-name="String(game?.scene || game?.world_name || '')"
             :creating="creatingBoard" :is-gm="isGm" :show-manual-turn="!hasAuthoritativeCombat" :show-encounter-cr="hasAuthoritativeCombat" :active-user-id="activeUserId"
-            @quick-battle="createQuickBattle"
-            @select-scene="handleSelectScene"
-            @import-scene="handleImportScene"
-            @delete-scene="handleDeleteScene"
-            @move-token="handleMoveToken"
-            @update-token="handleUpdateToken"
-            @add-token="handleAddToken"
-            @delete-token="handleDeleteToken"
-            @add-wall="handleAddWall"
-            @add-light="handleAddLight"
-            @update-scene="handleUpdateScene"
-            @add-encounter="handleAddEncounter" @set-turn="setTurn"
-            @close="boardOpen = false"
+            @quick-battle="createQuickBattle" @select-scene="handleSelectScene" @import-scene="handleImportScene"
+            @delete-scene="handleDeleteScene" @move-token="handleMoveToken" @update-token="handleUpdateToken"
+            @add-token="handleAddToken" @delete-token="handleDeleteToken" @add-wall="handleAddWall"
+            @add-light="handleAddLight" @update-scene="handleUpdateScene"
+            @add-encounter="handleAddEncounter" @set-turn="setTurn" @close="boardOpen = false"
           />
         </div>
 
@@ -358,41 +362,27 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         >
           <PlayChronicle
             ref="chronicleRef"
-            :game-key="gameKey"
-            :game="game"
-            :log="gameLog"
-            :players="players"
-            :npcs="npcs"
-            :rule-id="String(game?.rule_id || '')"
-            :actor-id="activeUserId"
-            :is-gm="isGm"
-            :push-quick-confirm="game?.push_quick_confirm !== false"
-            :readonly="viewerReadonly"
-            :optimistic-action="optimisticAction"
-            :submitted-actions="game?.multiplayer?.submitted_actions || []"
-            :gm-title="gmTitle"
-            :compact="boardOpen || (combatSplitActive && combatActive)"
-            :busy="submitting"
-            :speaking-key="speakingKey"
-            :dice-reveal-mode="diceRevealMode"
-            :check-reveals="checkReveals"
+            :game-key="gameKey" :game="game" :log="gameLog" :log-total="logTotal" :loading-older-log="loadingOlderLog"
+            :players="players" :npcs="npcs" :rule-id="String(game?.rule_id || '')"
+            :actor-id="authenticatedActorId || activeUserId" :viewer-query="viewerQuery" :is-gm="isGm"
+            :push-quick-confirm="game?.push_quick_confirm !== false" :readonly="viewerReadonly"
+            :optimistic-action="optimisticAction" :submitted-actions="game?.multiplayer?.submitted_actions || []"
+            :gm-title="gmTitle" :compact="boardOpen || (combatSplitActive && combatActive)" :busy="submitting"
+            :speaking-key="speakingKey" :dice-reveal-mode="diceRevealMode" :check-reveals="checkReveals"
             :manual-rolls="(game?.manual_rolls || []) as Array<Record<string, unknown>>"
             :live-narration="liveNarration" :live-story="liveStory" :stream-reset-reason="streamResetReason"
-            :round-images="roundImages"
-            :adventure-choices="adventureChoice"
-            :director-proposal="directorProposal"
-            @reroll="(r, g, tOff) => runGmAction(() => gamesApi.rerollRound(gameKey, r, g || '', tOff || 0))"
+            :round-images="roundImages" :adventure-choices="adventureChoice" :director-proposal="directorProposal"
+            :currency-system="currencySystem" :currency-fallback-label="currencyFallbackLabel"
+            @reroll="(r, g, tOff) => { clearLiveNarration(); void runGmAction(() => gamesApi.rerollRound(gameKey, r, g || '', tOff || 0)) }"
             @select-swipe="(r, idx) => runGmAction(() => gamesApi.selectSwipe(gameKey, r, idx))"
-            @continue="(r) => runGmAction(() => gamesApi.continueStory(gameKey, r))"
+            @continue="(r) => { clearLiveNarration(); void runGmAction(() => gamesApi.continueStory(gameKey, r)) }"
             @edit="(r, txt) => runGmAction(() => gamesApi.editNarration(gameKey, r, txt), 'saved')"
             @pin="(txt, r) => runGmAction(() => gamesApi.pinMemory(gameKey, txt, r), 'pinned')"
             @fact="(txt, r) => runGmAction(() => gamesApi.addFact(gameKey, txt, r), 'factRecorded')"
-            @speak="handleSpeak"
-            @reveal-check="(cid) => runGmAction(() => playDeepApi.revealCheck(gameKey, cid))"
-            @luck-decision="handleLuckDecision"
-            @refresh="emit('refresh')"
-            @open-combat="emit('open-combat')"
-            @open-adventure="emit('open-adventure')"
+            @speak="handleSpeak" @reveal-check="(cid) => runGmAction(() => playDeepApi.revealCheck(gameKey, cid))"
+            @luck-decision="handleLuckDecision" @clear-live="clearLiveNarration"
+            @refresh="emit('refresh')" @load-older="emit('load-older-log')"
+            @open-combat="emit('open-combat')" @open-adventure="emit('open-adventure')" @open-payment-quote="emit('open-payment-quote', $event)"
           />
         </div>
       </div>
@@ -412,38 +402,51 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         @open-combat="emit('open-combat')" @toggle-split="toggleCombatSplit"
         @open-fullscreen="boardOpen = false; openCombatFullscreen()" @end-combat="handleEndCombat"
       />
-      <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
-
-      <PlayComposer
+      <PlayRoundFailureBanner
         :game-key="gameKey"
-        :run-id="game?.run_id"
-        :actor-id="activeUserId"
-        :round-number="game?.round_number || 0"
-        :quick-actions="game?.quick_actions || []"
-        :action-deck="game?.table_surface?.action_deck || []"
-        :skills="activePlayerSkills"
-        :director-armed="Boolean(game?.table_chronicle?.director?.armed)"
-        :director-text="game?.table_chronicle?.director?.text || ''"
-        :gm-title="gmTitle"
+        :failure="game?.last_round_failure"
         :is-gm="isGm"
-        :is-preview="isPreview"
-        :delegate="delegate"
-        :paused="game?.state === 'paused'"
+        :readonly="viewerReadonly"
         :submitting="submitting"
-        :board-open="boardOpen"
-        :show-combat-btn="hasAuthoritativeCombat"
-        :combat-active="combatActive"
-        :combat-state-version="combatStateVersion"
-        :submit-handler="submitAction"
-        :combat-submit-handler="submitCombatMessage"
-        @refresh="emit('refresh')"
-        @clear-director="runGmAction(() => gamesApi.directorClear(gameKey))"
-        @free-roll="emit('free-roll')"
-        @ask-gm="emit('ask-gm')"
-        @open-director="emit('open-director')"
-        @open-ruleset="emit('open-ruleset')"
-        @open-preferences="emit('open-preferences')"
-        @toggle-delegate="toggleDelegate"
+        :has-submitted-actions="Boolean(game?.multiplayer?.submitted_actions?.length && !(game?.multiplayer?.waiting_players?.length))"
+        @retry-advance="clearLiveNarration(); void runGmAction(() => gamesApi.advance(gameKey))"
+      />
+      <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="authenticatedActorId || activeUserId" :is-gm="isGm" :readonly="viewerReadonly" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
+
+      <PlayerRollPrompt v-if="game?.pending_player_roll && !viewerReadonly" :pending="game.pending_player_roll" :busy="submitting" dock @roll="handlePlayerRoll" />
+
+      <div
+        v-if="collapseMobileBoardComposer && (!game?.pending_player_roll || viewerReadonly)"
+        data-testid="mobile-board-composer-bar"
+        class="lg:hidden shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center gap-2"
+      >
+        <DfButton variant="outline" size="sm" class="flex-1 justify-start text-[var(--text-muted)]" @click="mobileBoardComposerOpen = true">
+          <MessageSquare class="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" />
+          <span class="truncate">{{ t('mobileOpenComposer') }}</span>
+        </DfButton>
+        <DfButton variant="ghost" size="xs" @click="mobileStageTab = 'chat'">{{ t('navPlay') }}</DfButton>
+      </div>
+      <div
+        v-if="boardOpen && mobileStageTab === 'board' && mobileBoardComposerOpen && (!game?.pending_player_roll || viewerReadonly)"
+        class="lg:hidden shrink-0 px-3 pt-1.5 flex justify-end bg-[var(--glass-bg-strong)] border-t border-[var(--border-subtle)]"
+      >
+        <DfButton size="xs" variant="ghost" @click="mobileBoardComposerOpen = false"><ChevronDown class="h-3.5 w-3.5" /><span>{{ t('close') }}</span></DfButton>
+      </div>
+      <PlayComposer
+        v-show="!game?.pending_player_roll || viewerReadonly"
+        :class="collapseMobileBoardComposer ? 'hidden lg:block' : ''"
+        :game-key="gameKey" :run-id="game?.run_id" :actor-id="activeUserId" :round-number="game?.round_number || 0"
+        :quick-actions="game?.quick_actions || []" :action-deck="game?.table_surface?.action_deck || []"
+        :skills="activePlayerSkills" :ai-teammates="eligibleAiTeammates" :game-language="game?.language || ''"
+        :director-armed="Boolean(game?.table_chronicle?.director?.armed)" :director-text="game?.table_chronicle?.director?.text || ''"
+        :gm-title="gmTitle" :is-gm="isGm" :is-preview="isPreview" :delegate="delegate"
+        :paused="game?.state === 'paused'" :lifecycle-locked="lifecycleLocked" :submitting="submitting"
+        :board-open="boardOpen" :show-combat-btn="hasAuthoritativeCombat" :combat-active="combatActive"
+        :combat-state-version="combatStateVersion" :submit-handler="submitAction" :combat-submit-handler="submitCombatMessage"
+        @refresh="emit('refresh')" @clear-director="runGmAction(() => gamesApi.directorClear(gameKey))"
+        @free-roll="emit('free-roll')" @ask-gm="emit('ask-gm')" @open-director="emit('open-director')"
+        @open-workbench="emit('open-workbench')" @open-payment="emit('open-payment')"
+        @open-ruleset="emit('open-ruleset')" @open-preferences="emit('open-preferences')" @toggle-delegate="toggleDelegate"
       />
     </div>
 

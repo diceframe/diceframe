@@ -10,6 +10,7 @@ import CombatCapabilityPane from './CombatCapabilityPane.vue'
 import CombatMoveDock from './CombatMoveDock.vue'
 import CombatSpellPane from './CombatSpellPane.vue'
 import CombatItemPanel from './CombatItemPanel.vue'
+import CombatSpecialActionsPane from './CombatSpecialActionsPane.vue'
 import EnemySpellcastingPane from './EnemySpellcastingPane.vue'
 import type { BattleToken } from './battleView'
 import { lightRowsForTab } from './combatSupport'
@@ -35,12 +36,13 @@ const props = defineProps<{
   fullscreen?: boolean
 }>()
 
-const activeTab = defineModel<'attack' | 'spell' | 'move' | 'item' | 'feature' | 'enemy_spellcasting'>('tab', { required: true })
+const activeTab = defineModel<'attack' | 'spell' | 'move' | 'item' | 'feature' | 'special' | 'enemy_spellcasting'>('tab', { required: true })
 const spellRef = defineModel<string>('spellRef', { required: true })
 const castOriginId = defineModel<string>('castOriginId', { required: true })
 
 const emit = defineEmits<{
   stage: [payload: JsonRecord]
+  'end-combat': []
   'update:targetId': [id: string]
   'preview-affected': [ids: string[]]
   'enemy-placeable': [value: PlaceableArea | null]
@@ -77,11 +79,19 @@ const actionLightRows = computed(() => [
   ...lightRowsForTab(lightActions.value, 'bonus'),
 ])
 
+const SIMPLE_ACTION_TYPES = new Set(['dash', 'dodge', 'disengage', 'hide', 'death_save', 'stand_up'])
+const SPECIAL_ACTION_TYPES = new Set(['escape', 'stabilize', 'land_aid', 'multiattack', 'save_action', 'form.change'])
+
 const simpleActions = computed(() => (
-  (['dash', 'dodge', 'disengage', 'hide', 'death_save'] as const)
-    .map(type => ({ type, row: findAction(type) }))
-    .filter((entry): entry is { type: 'dash' | 'dodge' | 'disengage' | 'hide' | 'death_save'; row: RulesetCombatAction } => Boolean(entry.row))
+  props.actions
+    .filter(row => SIMPLE_ACTION_TYPES.has(String(row.type || '')))
+    .map((row, idx) => ({
+      key: `${row.type}:${String(row.action_id || row.cost || idx)}`,
+      type: String(row.type),
+      row,
+    }))
 ))
+const specialActions = computed(() => props.actions.filter(row => SPECIAL_ACTION_TYPES.has(String(row.type || ''))))
 
 // Entering/leaving enemy spellcasting or the feature tab drops stale preview ids.
 watch(activeTab, (tab, prev) => {
@@ -110,13 +120,28 @@ function stageMove(): void {
   })
 }
 
-function simpleLabel(type: string): string {
-  if (type === 'dash') return t('combatDash')
-  if (type === 'dodge') return t('combatDodge')
-  if (type === 'disengage') return t('combatDisengage')
-  if (type === 'hide') return t('combatHide')
-  if (type === 'death_save') return t('combatDeathSave')
-  return type
+function simpleLabel(row: RulesetCombatAction): string {
+  const type = String(row.type || '')
+  let base = type
+  if (type === 'dash') base = t('combatDash')
+  else if (type === 'dodge') base = t('combatDodge')
+  else if (type === 'disengage') base = t('combatDisengage')
+  else if (type === 'hide') base = t('combatHide')
+  else if (type === 'death_save') base = t('combatDeathSave')
+  else if (type === 'stand_up') {
+    const ft = Number(row.movement_cost || 0)
+    base = ft > 0 ? `${t('combatStandUp')} (${ft} ${t('combatFeetUnit')})` : t('combatStandUp')
+  }
+  return row.cost === 'bonus_action' ? `${base} · ${t('combatBonusEcon')}` : base
+}
+
+function stageSimpleAction(row: RulesetCombatAction): void {
+  if (row.available === false) return
+  emit('stage', {
+    type: row.type,
+    actor_id: row.actor_id,
+    ...(row.action_id ? { action_id: row.action_id } : {}),
+  })
 }
 
 const tabs = computed(() => [
@@ -127,6 +152,7 @@ const tabs = computed(() => [
   { id: 'move' as const, label: t('combatMoveBtn'), icon: Footprints, show: Boolean(moveAction.value) },
   { id: 'item' as const, label: t('combatItemTab'), icon: Backpack, show: Boolean(itemAction.value?.items?.length) },
   { id: 'feature' as const, label: t('combatCapabilityLabel'), icon: Sparkles, show: Boolean(capabilityActions.value.length || hasCapabilityForm.value) },
+  { id: 'special' as const, label: t('combatSpecialActionsTab'), icon: Shield, show: Boolean(specialActions.value.length) },
 ].filter(tab => tab.show))
 
 watch(tabs, visible => {
@@ -142,7 +168,7 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
 <template>
   <div
     class="rounded-2xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-3 space-y-2.5 shadow-[0_16px_42px_rgba(0,0,0,0.42)]"
-    :class="fullscreen ? 'max-h-[42vh] overflow-y-auto' : ''"
+    :class="fullscreen ? 'max-h-[42dvh] overflow-y-auto' : ''"
     data-testid="combat-action-dock"
   >
     <!-- Unified Game HUD Actor + Action Economy + Turn Controls Strip -->
@@ -216,7 +242,8 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
           size="xs"
           variant="danger"
           :loading="busy"
-          @click="emit('stage', { type: 'combat.end' })"
+          data-testid="combat-dock-end-battle"
+          @click="emit('end-combat')"
         >
           <Square class="h-3 w-3" />
           <span>{{ t('combatEndBattle') }}</span>
@@ -245,14 +272,17 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       <div v-if="simpleActions.length" class="flex flex-wrap gap-1.5">
         <DfButton
           v-for="item in simpleActions"
-          :key="item.type"
+          :key="item.key"
           size="xs"
           variant="outline"
+          :disabled="busy || item.row.available === false"
+          :title="item.row.unavailable_reason ? String(item.row.unavailable_reason) : undefined"
           :loading="busy"
-          @click="emit('stage', { type: item.type, actor_id: item.row.actor_id })"
+          :data-testid="`combat-simple-${item.type}${item.row.cost === 'bonus_action' ? '-bonus' : ''}`"
+          @click="stageSimpleAction(item.row)"
         >
           <Shield class="h-3 w-3" />
-          <span>{{ simpleLabel(item.type) }}</span>
+          <span>{{ simpleLabel(item.row) }}</span>
         </DfButton>
       </div>
     </div>
@@ -340,6 +370,16 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       @stage="emit('stage', $event)"
       @preview-affected="emit('preview-affected', $event)"
       @capability-placeable="emit('capability-placeable', $event)"
+    />
+
+    <!-- Special Actions (Escape, Stabilize, Land's Aid, Multiattack, Save Action, Form Change) -->
+    <CombatSpecialActionsPane
+      v-else-if="activeTab === 'special' && specialActions.length"
+      :actions="specialActions"
+      :current-actor="currentActor"
+      :target-id="targetId"
+      :busy="busy"
+      @stage="emit('stage', $event)"
     />
   </div>
 </template>

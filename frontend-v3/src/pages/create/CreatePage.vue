@@ -52,11 +52,11 @@ const launch = useCreateLaunch(state, {
 const {
   step, launchMode, rules, worlds, loading, loadError, catalogueReady, hasSavedDraft, starterOpen,
   showStarterSection, creating, craftingWorld, craftingRule, selectedRuleId, selectedRule, lorebookPolicy,
-  selectedLorebookIds, excludedDefaultLorebookIds, aiSeed, seedCode, creatingFromSeed, soloMode,
+  selectedLorebookIds, excludedDefaultLorebookIds, aiSeed, seedCode, creatingFromSeed, soloMode, playerRollMode,
   openRoom, roomPassword, party, importEmbeddedLore, ruleBuilder, difficulty, narrativePerspective,
   storyMode, advancementMode, advancementAuthority, gmStyleFollowWorld, gmTone, gmVerbosity, gmPace,
   gmCustomInstructions, coverFileName, coverPreview, mapBackgroundChoice, mapBackgroundFile, mapBackgroundFileName,
-  bindQqGroup, launchSuccessModal, reviewModal, partyStepRef, requiresAuthoritativeRule, isGalRule,
+  bindQqGroup, launchSuccessModal, reviewModal, partyStepRef, requiresAuthoritativeRule, isGalRule, isDicelessRule,
   supportsAdvancement, adventureCatalogue, adventureSelectedKey, selectedAdventure, adventureIssue,
   adventureLoading, activeWorldName, activeWorldDesc, activeWorldId, hasWorldDefaultLore, aiConfigured,
   displayedLorebooks, canAdvanceStep1, loreSummaryLabel, reviewSeat, activeRuleDisplayName,
@@ -151,6 +151,11 @@ onMounted(() => { restoreDraft(); void loadOptions() })
 
           <CreatePrefsStep
             v-else
+            v-model:player-roll-mode="playerRollMode"
+            :show-player-roll="soloMode && launchMode !== 'seed' && !isDicelessRule"
+            :has-ai="party.some(seat => seat.control === 'ai')"
+            :adventure-content-locale="launchMode === 'adventure' ? selectedAdventure?.content_locale : undefined"
+            :adventure-supported-locales="launchMode === 'adventure' ? selectedAdventure?.supported_locales : undefined"
             :game-language="gameLanguage" :difficulty="difficulty" :narrative-perspective="narrativePerspective" :story-mode="storyMode"
             :supports-advancement="supportsAdvancement" :advancement-mode="advancementMode" :advancement-authority="advancementAuthority"
             :gm-style-follow-world="gmStyleFollowWorld" :gm-tone="gmTone" :gm-verbosity="gmVerbosity" :gm-pace="gmPace"
@@ -168,7 +173,7 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             @clear-map-background="mapBackgroundFile = null; mapBackgroundFileName = ''"
           />
 
-          <footer class="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)]">
+          <footer class="sticky bottom-0 z-10 bg-[var(--bg-canvas)]/95 backdrop-blur-md pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 -mx-4 px-4 sm:static sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-none sm:pb-0 sm:pt-4 flex items-center justify-between border-t border-[var(--border-subtle)]">
             <DfButton v-if="step > 1" variant="outline" @click="step = (step - 1) as 1 | 2 | 3"><ArrowLeft class="h-4 w-4" /><span>{{ t('previous') }}</span></DfButton>
             <DfButton v-else variant="ghost" @click="navigateBack">{{ t('cancel') }}</DfButton>
             <div class="flex items-center gap-2">

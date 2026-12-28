@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -17,13 +17,15 @@ import {
   VolumeX,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
 import PlayPageGuide from './PlayPageGuide.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 
-defineProps<{
+const props = defineProps<{
   game: GameDetail | null
   gameKey: string
   players: PlayerSeat[]
@@ -50,28 +52,71 @@ const emit = defineEmits<{
   'toggle-auto-speak': []
   'stop-audio': []
   'open-table-talk': []
+  'open-mobile-drawer': []
   reconnect: []
   'force-advance': []
 }>()
 
 const { t } = useAppLocale()
 const playbookOpen = ref(false)
+
+const mobileMoreItems = computed<DfMoreMenuItem[]>(() => [
+  {
+    id: 'auto-speak',
+    label: t('ttsAutoSpeak'),
+    icon: props.autoSpeak ? Volume2 : VolumeX,
+    iconClass: props.autoSpeak ? 'text-[var(--accent-strong)]' : 'text-[var(--text-muted)]',
+    onSelect: () => emit('toggle-auto-speak'),
+  },
+  {
+    id: 'cinema-mode',
+    label: t('cinemaMode'),
+    icon: props.cinemaMode ? Minimize2 : Maximize2,
+    iconClass: props.cinemaMode ? 'text-[var(--accent-strong)]' : '',
+    onSelect: () => emit('toggle-cinema'),
+  },
+  {
+    id: 'playbook',
+    label: t('playbookTitle'),
+    icon: HelpCircle,
+    onSelect: () => { playbookOpen.value = true },
+  },
+  {
+    id: 'theme',
+    label: props.mode === 'dark' ? t('lightMode') : t('darkMode'),
+    icon: props.mode === 'dark' ? Sun : Moon,
+    onSelect: () => emit('toggle-theme'),
+  },
+])
 </script>
 
 <template>
   <!-- Play Header -->
-  <header data-guide-target="play-header" class="relative z-10 h-[54px] shrink-0 px-3.5 md:px-5 border-b border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex items-center justify-between gap-3">
-    <div class="flex items-center gap-3 min-w-0">
-      <DfButton size="icon" variant="outline" :title="t('back')" :aria-label="t('back')" @click="emit('back')">
+  <header data-guide-target="play-header" class="relative z-10 min-h-[54px] shrink-0 px-3 md:px-5 pt-[env(safe-area-inset-top)] border-b border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex items-center justify-between gap-2 sm:gap-3">
+    <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 py-1.5">
+      <DfButton size="icon" variant="outline" class="shrink-0" :title="t('back')" :aria-label="t('back')" @click="emit('back')">
         <ArrowLeft class="h-4 w-4" />
       </DfButton>
-      <div class="min-w-0">
+      <DfButton
+        v-if="game && !cinemaMode"
+        size="icon"
+        variant="outline"
+        class="md:hidden relative shrink-0"
+        data-testid="play-mobile-drawer-trigger"
+        :title="t('playRailAriaLabel')"
+        :aria-label="t('playRailAriaLabel')"
+        @click="emit('open-mobile-drawer')"
+      >
+        <PanelLeft class="h-4 w-4" />
+        <span v-if="unreadTableTalk && unreadTableTalk > 0" class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
+      </DfButton>
+      <div class="min-w-0 flex-1">
         <h1 class="df-display text-[17px] font-bold text-[var(--text-primary)] truncate leading-tight">{{ game?.world_name || gameKey || t('navPlay') }}</h1>
         <p v-if="game" class="text-[11px] text-[var(--text-muted)] truncate">{{ ruleDisplayName }} · {{ t('roundLabel', { round: game.round_number || 1 }) }}</p>
       </div>
     </div>
 
-    <div v-if="game?.table_surface?.turn_strip?.length" class="hidden lg:flex items-center gap-1.5 px-2">
+    <div v-if="game?.table_surface?.turn_strip?.length" class="hidden lg:flex items-center gap-1.5 px-2 shrink-0">
       <span
         v-for="item in game.table_surface.turn_strip.slice(0, 8)"
         :key="item.id"
@@ -88,13 +133,14 @@ const playbookOpen = ref(false)
       </span>
     </div>
 
-    <div class="flex items-center gap-1.5">
+    <div class="flex items-center gap-1.5 shrink-0 py-1.5">
       <DfButton
         v-if="speakingKey"
         size="xs"
         variant="outline"
         class="!border-[var(--accent-border)] !bg-[var(--accent-soft)] !text-[var(--accent-strong)]"
         :title="t('stopSpeaking')"
+        :aria-label="t('stopSpeaking')"
         @click="emit('stop-audio')"
       >
         <Square class="h-3 w-3 fill-current" />
@@ -103,6 +149,7 @@ const playbookOpen = ref(false)
       <DfButton
         size="icon"
         variant="ghost"
+        class="hidden sm:inline-flex"
         :title="t('ttsAutoSpeak')"
         :aria-label="t('ttsAutoSpeak')"
         :aria-pressed="Boolean(autoSpeak)"
@@ -116,6 +163,7 @@ const playbookOpen = ref(false)
         :variant="unreadTableTalk ? 'accent-soft' : 'outline'"
         class="relative"
         :title="t('tabTableTalk')"
+        :aria-label="t('tabTableTalk')"
         @click="emit('open-table-talk')"
       >
         <MessageSquare class="h-3.5 w-3.5" />
@@ -127,13 +175,14 @@ const playbookOpen = ref(false)
           {{ unreadTableTalk > 9 ? '9+' : unreadTableTalk }}
         </span>
       </DfButton>
-      <DfButton data-guide-target="play-board-toggle" size="xs" :variant="boardOpen ? 'primary' : 'outline'" @click="emit('toggle-board')">
+      <DfButton data-guide-target="play-board-toggle" size="xs" :variant="boardOpen ? 'primary' : 'outline'" :title="t('tacticalBoard')" :aria-label="t('tacticalBoard')" @click="emit('toggle-board')">
         <Compass class="h-3.5 w-3.5" />
         <span class="hidden sm:inline">{{ t('tacticalBoard') }}</span>
       </DfButton>
       <DfButton
         size="icon"
         variant="ghost"
+        class="hidden sm:inline-flex"
         :title="t('cinemaMode')"
         :aria-label="t('cinemaMode')"
         @click="emit('toggle-cinema')"
@@ -145,6 +194,7 @@ const playbookOpen = ref(false)
         v-if="!cinemaMode"
         size="icon"
         variant="ghost"
+        class="hidden md:inline-flex"
         :title="t('mirrorDock')"
         :aria-label="t('mirrorDock')"
         @click="emit('toggle-dock')"
@@ -152,12 +202,13 @@ const playbookOpen = ref(false)
         <PanelRight v-if="dockSide === 'left'" class="h-4 w-4" />
         <PanelLeft v-else class="h-4 w-4" />
       </DfButton>
-      <DfButton size="icon" variant="ghost" data-guide-target="help-button" :title="t('playbookTitle')" :aria-label="t('playbookTitle')" @click="playbookOpen = true">
+      <DfButton size="icon" variant="ghost" class="hidden sm:inline-flex" data-guide-target="help-button" :title="t('playbookTitle')" :aria-label="t('playbookTitle')" @click="playbookOpen = true">
         <HelpCircle class="h-4 w-4" />
       </DfButton>
       <DfButton
         size="icon"
         variant="ghost"
+        class="hidden sm:inline-flex"
         :title="mode === 'dark' ? t('lightMode') : t('darkMode')"
         :aria-label="mode === 'dark' ? t('lightMode') : t('darkMode')"
         @click="emit('toggle-theme')"
@@ -165,6 +216,9 @@ const playbookOpen = ref(false)
         <Sun v-if="mode === 'dark'" class="h-4 w-4" />
         <Moon v-else class="h-4 w-4" />
       </DfButton>
+      <div class="sm:hidden">
+        <DfMoreMenu :items="mobileMoreItems" icon-only size="xs" variant="ghost" :label="t('moreActions')" />
+      </div>
     </div>
   </header>
   <PlayPageGuide v-if="game" />
@@ -190,7 +244,7 @@ const playbookOpen = ref(false)
         <button type="button" class="underline font-semibold cursor-pointer" @click="emit('reconnect')">{{ t('reconnectNow') }}</button>
       </span>
       <button
-        v-if="isGm && game.state === 'active_judgment'"
+        v-if="isGm && game.state === 'active_judgment' && !game.pending_player_roll"
         type="button"
         class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--warning-soft)] border border-[var(--warning)]/50 text-[var(--warning)] hover:brightness-110 cursor-pointer"
         @click="emit('force-advance')"

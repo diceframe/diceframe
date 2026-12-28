@@ -36,9 +36,11 @@ def infer_command_language(text: object, fallback: str = DEFAULT_LANGUAGE) -> st
     first = value.split(" ", 1)[0] if value else ""
     if first in {
         "help", "bind", "unbind", "join", "invite", "status", "recap", "summary",
-        "map", "roll", "advance", "next", "pay", "confirm", "reject", "rejectpay",
-        "sense", "log", "away", "return", "back", "ping", "character", "create",
-        "luck", "spend", "no", "keep",
+        "map", "roll", "rolls", "checks", "rollcheck", "checkroll", "advance", "next",
+        "pay", "confirm", "reject", "rejectpay", "sense", "log", "away", "return",
+        "back", "ping", "character", "create", "luck", "spend", "no", "keep",
+        "say", "ic", "ooc", "attributes", "stats", "add", "host", "unhost",
+        "gm", "rollback",
     }:
         return "en"
     return bridge_language(fallback)

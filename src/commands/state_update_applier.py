@@ -8,13 +8,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Set as AbstractSet
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Callable
 
 from src.compat.callbacks import load_world_template as load_world_template_compat
 from src.commands.affection_effects import settle_affection
-from src.engine import check_verdict
 from src.engine.game_instance import GameInstance
 from src.commands.item_category_resolver import ItemCategoryResolver
 from src.commands.madness_tracker import MadnessTracker
@@ -32,7 +32,16 @@ from src.rulesets.contracts import (
     NarrativeHealthRuntime,
 )
 from src.engine.economy import queue_proposal
-from src.engine.modules import checks, economy_state, game_config, progression_state
+from src.engine.modules import economy_state, game_config, progression_state
+from src.engine.state_mutation_legality import (
+    applied_healing_consume_uids,
+    failed_check_player_uids,
+    planned_item_add_budget,
+    planned_item_consume_budget,
+    planned_item_heal_budget,
+    rejected_item_consume_uids,
+    remove_bare_inventory_qty,
+)
 
 logger = logging.getLogger("trpg")
 
@@ -44,36 +53,46 @@ _MAX_LOOT_PER_ROUND = 20
 _LIVE_ITEM_FIELDS = ("equipment", "inventory", "key_items", "cyberware")
 
 
-def discard_unresolved_player_damage(instance: GameInstance, update: dict) -> None:
+def discard_unresolved_player_damage(
+    instance: GameInstance,
+    update: dict,
+    *,
+    check_results: list[dict[str, Any]] | None = None,
+    allowed_player_uids: AbstractSet[str] | None = None,
+) -> list[dict[str, Any]]:
     """丢弃没有服务端失败检定依据的模型伤害标签。
 
     战斗伤害由战斗结算器直接写入 HP；环境、陷阱等不确定伤害则必须先有
     服务端 CheckResult。模型仍可负责叙事，但不能在玩家未失败、甚至没有
     检定时凭空把 HP 扣到 0。函数原地修改解析结果，确保实际状态、日志摘要
-    与前端展示一致。
+    与前端展示一致，并返回被丢弃的伤害记录供调用方感知。
     """
+    discarded: list[dict[str, Any]] = []
     if not isinstance(update, dict):
-        return
-    failed_uids = {
-        str(check.get("actor_uid") or "")
-        for check in (checks.last_checks(instance) or [])
-        if check_verdict.is_failure(check_verdict.code_of(check))
-    }
+        return discarded
+    failed_uids = failed_check_player_uids(instance, check_results=check_results)
     players_update = update.get("players")
     if not isinstance(players_update, dict):
-        return
+        return discarded
     for uid, player_update in list(players_update.items()):
         if not isinstance(player_update, dict):
             continue
+        uid_str = str(uid)
         hp_change = player_update.get("hp_change")
-        if isinstance(hp_change, (int, float)) and hp_change < 0 and uid not in failed_uids:
+        if isinstance(hp_change, (int, float)) and hp_change < 0 and uid_str not in failed_uids:
             player_update.pop("hp_change", None)
+            discarded.append({
+                "uid": uid_str,
+                "hp_change": hp_change,
+                "authorized": allowed_player_uids is None or uid_str in allowed_player_uids,
+            })
             logger.warning(
                 "模型伤害缺少失败检定依据，已丢弃: uid=%s change=%s round=%d",
                 uid, hp_change, progression_state.round_value(instance),
             )
         if not player_update:
             players_update.pop(uid, None)
+    return discarded
 
 
 class StateUpdateApplier:
@@ -229,6 +248,7 @@ class StateUpdateApplier:
         authorized_receipt_id: str = "",
         allow_unsettled_item_grants: bool = False,
         settlement_effects: bool = False,
+        rejected_ops_out: list[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         """将 LLM 输出的 state_update 应用到游戏状态。
 
@@ -268,6 +288,15 @@ class StateUpdateApplier:
         snapshots = (
             self._snapshot_live_items(instance, update) if reconciler is not None else {}
         )
+        # Reconcile live narrative item events against already-applied planner
+        # mutations so one action cannot double-consume or double-grant items.
+        # Deferred economy settlements run in a separate commit and never share
+        # planner budgets.
+        consume_budget = None if settlement_effects else planned_item_consume_budget(instance)
+        add_budget = None if settlement_effects else planned_item_add_budget(instance)
+        heal_budget = None if settlement_effects else planned_item_heal_budget(instance)
+        rejected_consumes = frozenset() if settlement_effects else rejected_item_consume_uids(instance)
+        applied_healing_consumes = frozenset() if settlement_effects else applied_healing_consume_uids(instance)
         # 玩家状态更新（带当前规则，供 STAT 资源结算与阈值触发器使用）
         changed_domains: dict[str, set[str]] = {
             uid: set(domains)
@@ -277,6 +306,12 @@ class StateUpdateApplier:
                 rule=rule,
                 allowed_player_uids=allowed_player_uids,
                 health_runtime=health_runtime,
+                planned_consume_budget=consume_budget,
+                planned_add_budget=add_budget,
+                planned_heal_budget=heal_budget,
+                rejected_consume_uids=rejected_consumes,
+                applied_healing_consume_uids=applied_healing_consumes,
+                rejected_ops_out=rejected_ops_out,
             ).items()
         }
 
@@ -317,6 +352,20 @@ class StateUpdateApplier:
                 quantity = max(1, min(99, int(loot.get("qty", 1) or 1)))
             except (TypeError, ValueError):
                 quantity = 1
+            if add_budget:
+                add_key = (str(uid), str(item_name or "").strip().casefold())
+                already = int(add_budget.get(add_key, 0) or 0)
+                if already > 0:
+                    covered = min(already, quantity)
+                    add_budget[add_key] = already - covered
+                    if category in ("key_item", "quest", "clue", "credential", "artifact", "cyberware", "equipment"):
+                        # Promote bare planner inventory row into the classified bucket.
+                        remove_bare_inventory_qty(cs, item_name, covered)
+                    else:
+                        quantity -= covered
+                        if quantity <= 0:
+                            changed_domains.setdefault(str(uid), set()).add("inventory")
+                            continue
             grant_classified_item(cs, item_name, category, qty=quantity)
             # 战利品同样是 live inventory mutation，且不经过 PlayerStateApplier；
             # 汇总在这里，保证同角色同轮仍然只 reconcile 一次。
