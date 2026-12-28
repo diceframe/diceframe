@@ -10,12 +10,12 @@ from copy import deepcopy
 import json
 import random
 import secrets
-from typing import Any
+from typing import Any, Callable
 from uuid import uuid4
 
 from src.engine import dice_rng, module_hooks
 from src.engine.module_state import ModuleStateError, ModuleStateSpec, get_module_state, register_module_state
-from src.engine.modules import progression_state
+from src.engine.modules import progression_state, ruleset_runtime
 
 MODULE_NAME = 'skill_growth'
 
@@ -78,11 +78,19 @@ def reserve_entropy(instance: Any) -> None:
         instance.modules[MODULE_NAME] = state
 
 
-def _canonical_skill_ids(rule: Any, name: Any) -> list[str]:
+def canonical_skill_ids(rule: Any, name: Any) -> list[str]:
     """Rule-declared identities a skill label may stand for, in declaration order."""
-    definitions = rule.template.get('skills') or {}
-    canonical_names = rule.template.get('canonical_skill_names') or {}
-    aliases = rule.template['skill_improvement'].get('identity_aliases') or {}
+    template = getattr(rule, 'template', {}) or {}
+    definitions = template.get('skills') or {}
+    if not isinstance(definitions, dict):
+        return []
+    canonical_names = template.get('canonical_skill_names') or {}
+    policy = template.get('skill_improvement')
+    aliases = policy.get('identity_aliases') if isinstance(policy, dict) else {}
+    if not isinstance(aliases, dict):
+        aliases = {}
+    if not isinstance(canonical_names, dict):
+        canonical_names = {}
     return list(dict.fromkeys(
         [sid for sid, definition in definitions.items() if isinstance(definition, dict)
          and name in {sid, definition.get('name'), canonical_names.get(sid)}]
@@ -107,9 +115,17 @@ def _restore_marked_identities(rule: Any, sheet: dict, marks: list[dict]) -> Non
             continue
         label = mark.get('label')
         rows = [s for s in skills if isinstance(s, dict) and not s.get('id')
-                and ((label and s.get('name') == label) or _canonical_skill_ids(rule, s.get('name')) == [sid])]
+                and ((label and s.get('name') == label) or canonical_skill_ids(rule, s.get('name')) == [sid])]
         if len(rows) == 1:
             rows[0]['id'] = sid
+
+
+_growth_filters: dict[str, Callable[..., bool]] = {}
+
+
+def register_growth_filter(runtime_id: str, predicate: Callable[..., bool]) -> None:
+    """Optional stricter qualification before the shared intermission ledger is written."""
+    _growth_filters[runtime_id] = predicate
 
 
 def mark_checks(instance: Any, rule: Any, checks: list[dict]) -> None:
@@ -120,6 +136,7 @@ def mark_checks(instance: Any, rule: Any, checks: list[dict]) -> None:
     excluded = rule.template['skill_improvement'].get('excluded_skill_ids', [])
     settled_checks = {(change['actor_uid'], change['check_id']) for receipt in slot['receipts'].values()
                       for change in receipt['changes']}
+    qualify = _growth_filters.get(ruleset_runtime.bound_runtime_id(instance))
     for check in checks:
         uid = check.get('actor_uid')
         value = check.get('roll')
@@ -129,6 +146,8 @@ def mark_checks(instance: Any, rule: Any, checks: list[dict]) -> None:
                 or not check.get('skill') or check.get('attribute_key') or check.get('luck_decision') == 'spent'
                 or type(value) is not int or type(threshold) is not int or not 1 <= value <= 100
                 or value > threshold or check.get('is_fumble')):
+            continue
+        if qualify is not None and not qualify(instance, check, excluded, slot["pending"]):
             continue
         sheet = instance.get_character_sheet(uid)
         # A row that lost its identity must get the pending mark's id back, not
@@ -144,7 +163,7 @@ def mark_checks(instance: Any, rule: Any, checks: list[dict]) -> None:
         # Mint an identity once at the authoritative sheet boundary. Localized
         # names remain labels and never become persisted growth identities.
         if not skill.get('id'):
-            candidates = _canonical_skill_ids(rule, skill['name'])
+            candidates = canonical_skill_ids(rule, skill['name'])
             if len(candidates) > 1:
                 continue
             sid = candidates[0] if candidates else f'skill_{uuid4().hex}'

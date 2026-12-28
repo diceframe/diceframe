@@ -1333,7 +1333,9 @@ async def build_player_safe_context(
         parts.append(manual_rolls_text)
         sec_idx["manual_rolls"] = len(parts) - 1
 
-    own_private = []
+    from src.engine.investigation_projection import seat_context
+
+    own_private = [sanitize_narration(line) for line in seat_context(instance, actor_uid)] if visibility == "private" else []
     for item in (
         (module_hooks.read_value(instance, module_hooks.PRIVATE_LOG) or {}).get(actor_uid, []) if visibility == "private" else []
     ):

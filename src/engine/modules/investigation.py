@@ -295,6 +295,7 @@ def grant_evidence_facet(
     )
 
     resolution_id = ""
+    source_check = ""
     if bool(facet.get("requires_check")):
         from src.engine.check_resolution import (
             resolution_meets_requirement,
@@ -324,6 +325,12 @@ def grant_evidence_facet(
             return _reject(req_reason)
         source_action_id = str(resolution_ref.get("action_id") or "").strip()
         resolution_id = str(resolution_ref["resolution_id"])
+        # Resolution IDs contain the target. A second proposal for another target
+        # must not turn a single settled roll into two independent unlocks.
+        source_check = f"{resolution_ref['branch_epoch']}:{resolution_ref.get('round')}:{resolution_ref['check_id']}"
+        if any(g.get("source_check") == source_check and g.get("resolution_id") != resolution_id
+               for g in slot["grants"]):
+            return _reject("resolution_already_consumed")
         consumed_grant = slot["consumed_resolutions"].get(resolution_id)
         if consumed_grant:
             if existing and existing.get("grant_id") == consumed_grant:
@@ -333,6 +340,32 @@ def grant_evidence_facet(
     if existing is not None:
         return {"ok": True, "granted": True, "already_granted": True, "grant": existing}
 
+    return _store_grant(instance, slot, item_id, facet_id, item, facet, visibility,
+                        character_id, recipient_uid, source_action_id, source_location, resolution_id,
+                        source_check=source_check)
+
+
+def record_excerpt(instance: Any, uid: str, title: str, quote: str, location: str,
+                   action_id: str) -> None:
+    """Remember verified public prose, without editing the immutable authored catalogue."""
+    if uid not in instance.players or not title or not quote:
+        return
+    require_writable(instance)
+    slot = get_module_state(instance, MODULE_NAME)
+    key = json.dumps([title, quote], ensure_ascii=False).encode("utf-8")
+    iid = "excerpt:" + hashlib.sha256(key).hexdigest()[:32]
+    cid = _character_id_for_uid(instance, uid)
+    if _find_existing_grant(slot, item_id=iid, facet_id="excerpt", recipient_character_id=cid,
+                            visibility="recipient_only"):
+        return
+    _store_grant(instance, slot, iid, "excerpt", {"title": title}, {"text": quote, "label": title},
+                 "recipient_only", cid, uid, action_id, location, "")
+
+
+def _store_grant(instance: Any, slot: dict, item_id: str, facet_id: str, item: Mapping,
+                 facet: Mapping, visibility: str, character_id: str, recipient_uid: str,
+                 source_action_id: str, source_location: str, resolution_id: str,
+                 *, source_check: str = "") -> dict[str, Any]:
     _ensure_before_round_captured(slot)
     epoch = _branch_epoch(instance)
     current_round = _round_value(instance)
@@ -366,6 +399,8 @@ def grant_evidence_facet(
         "snapshot_text": str(facet.get("text") or ""),
         "delivered_at": datetime.now(timezone.utc).isoformat(),
     }
+    if source_check:
+        grant["source_check"] = source_check
     slot["grants"].append(grant)
     if resolution_id:
         slot["consumed_resolutions"][resolution_id] = grant_id

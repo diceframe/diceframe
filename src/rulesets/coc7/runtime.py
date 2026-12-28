@@ -18,12 +18,13 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2
+from src.rulesets.sanity import register_sanity_settler
 from src.engine import module_hooks
 from src.engine.character_utils import mark_character_dead, set_hp
 from src.engine.dice_rules_coc import check_coc
 from src.engine.game_state import GameState
 from src.engine.legacy_game_projection import project_legacy_game_context
-from src.engine.modules import checks, progression_state, ruleset_runtime
+from src.engine.modules import checks, progression_state, ruleset_runtime, skill_growth
 from src.rulesets.contracts import RulesetCapabilities
 
 COC7_RUNTIME_ID = "coc7:advanced"
@@ -902,6 +903,21 @@ class Coc7AdvancedRuntime:
         coc_state["growth_evaluations"].append(entry)
         return deepcopy(entry)
 
+    def finale_preflight(self, instance: Any) -> list[str]:
+        from src.localization.messages import t
+
+        state = _read_coc7_state(instance) or {}
+        if any((state.get(key) or {}).get("active") for key in ("combat", "chase")):
+            return [t("rulesets.coc7.encounter_active", instance.language)]
+        return []
+
+    def settle_finale(self, instance: Any, receipt_id: str) -> dict[str, Any]:
+        # The host owns skill rolls and private dossiers. Never copy them to a public receipt.
+        blockers = self.finale_preflight(instance)
+        if blockers:
+            raise ValueError(blockers[0])
+        return {"id": receipt_id, "runtime_id": self.runtime_id}
+
     def export_carryover(
         self,
         instance: Any,
@@ -985,11 +1001,51 @@ class Coc7AdvancedRuntime:
 
 # ---- Lifecycle hooks so rollback/abort/swipe cleanly rewind coc7 decisions & resolutions ----
 
+def _settle_sanity(instance: Any, uid: str, sheet: dict, loss: int, *, rng: Any = None) -> None:
+    from src.rulesets.coc7.sanity import apply_coc7_sanity_loss
+
+    if loss <= 0 and sheet.get("sanity", 1) > 0:
+        return
+    state = _require_coc7_state(instance)
+    _ensure_before_round(state)
+    day = (getattr(instance, "world_state", {}).get("clock") or {}).get("day")
+    apply_coc7_sanity_loss(
+        instance, state, actor_uid=uid, raw_loss=max(0, loss), debited_sheet=sheet,
+        game_day=day if type(day) is int else None,
+        d100_fn=(lambda: rng.randint(1, 100)) if rng is not None else None,
+    )
+
+
+def _qualify_growth(instance: Any, check: dict, excluded: list, pending: list) -> bool:
+    from src.engine.check_resolution import is_check_finalized
+
+    if not is_check_finalized(check):
+        return False
+    uid = check["actor_uid"]
+    state = _require_coc7_state(instance)
+    previous = next((row for row in reversed(state["growth_evaluations"])
+                     if row["actor_uid"] == uid and row["check_id"] == check["check_id"]), None)
+    if previous is not None:
+        return bool(previous["eligible"])
+    marked = [m["skill_id"] for m in pending if m["actor_uid"] == uid]
+    result = Coc7AdvancedRuntime().evaluate_growth_check(
+        instance, actor_uid=uid, check=check, excluded_skill_ids=excluded, already_marked_ids=marked,
+    )
+    return bool(result["eligible"])
+
+
+register_sanity_settler(COC7_RUNTIME_ID, _settle_sanity)
+skill_growth.register_growth_filter(COC7_RUNTIME_ID, _qualify_growth)
+
+
 def _on_coc7_round_begin(instance: Any) -> None:
     if ruleset_runtime.bound_runtime_id(instance) != COC7_RUNTIME_ID:
         return
     coc_state = _require_coc7_state(instance)
     coc_state["_before_round"] = _coc7_slice(coc_state)
+    from src.rulesets.coc7.sanity import advance_bouts
+
+    advance_bouts(instance, coc_state)
 
 
 def _on_coc7_round_commit(instance: Any, entry: dict[str, Any], pre_snapshot: Any) -> None:

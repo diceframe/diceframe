@@ -248,4 +248,22 @@ __all__ = [
     "prepare_translation_payload",
     "rebind_seat_operator",
     "validate_keeper_candidate_grants",
+    "seat_context",
 ]
+
+
+def seat_context(instance: Any, uid: str) -> list[str]:
+    """Private player/companion context. Never include the operator's notes or the GM catalogue."""
+    from src.engine.modules import party_splits, perception
+
+    if uid not in instance.players or not isinstance(getattr(instance, "modules", None), dict):
+        return []
+    facts = build_authorized_prompt_facts(instance, uid, role="companion")["facts"]
+    lines = [f"{f['title']} · {f['label']}: {f['text'][:600]}" for f in facts[-12:]]
+    view = perception.project_for_viewer(instance, uid)
+    lines.extend((ov.get("reality_anchor") if view["readable_mode"] else "")
+                 or ov["distorted_text"] for ov in view["overlays"][-3:])
+    split = party_splits.project_for_viewer(instance, uid)
+    lines.extend(group["location"] for group in split["groups"].values())
+    lines.extend(m["text"] for m in split["messages"][-4:] if m.get("delivered"))
+    return lines

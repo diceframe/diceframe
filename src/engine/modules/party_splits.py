@@ -342,6 +342,16 @@ def _on_round_commit(instance: Any, entry: dict[str, Any], _pre: Any) -> None:
     before = slot.get("_before_round") if isinstance(slot.get("_before_round"), dict) else _slice(slot)
     if before == _slice(slot) and before == _slice(fresh()):
         return
+    if slot["split_active"]:
+        # Only groups with a committed action progress to the authoritative world
+        # clock. Never move a separately advanced subgroup backwards.
+        actors = {a.get("user_id") for a in entry.get("actions", []) if isinstance(a, dict)}
+        now = clock_minutes(instance.world_state.get("clock"))
+        if now is not None:
+            for group in slot["groups"].values():
+                if actors.intersection(group["member_uids"]):
+                    group["clock_minute"] = max(group["clock_minute"], now)
+            _deliver_due_messages_unlocked(slot)
     if not slot["split_active"] and slot["messages"]:
         now = clock_minutes(instance.world_state.get("clock"))
         if now is not None:

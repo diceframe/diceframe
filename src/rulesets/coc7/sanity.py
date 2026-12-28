@@ -89,6 +89,7 @@ def apply_coc7_sanity_loss(
     mania: str = "",
     game_day: int | None = None,
     d100_fn: Callable[[], int] | None = None,
+    debited_sheet: dict | None = None,
 ) -> dict[str, Any]:
     """Apply authoritative CoC 7e SAN loss with habituation, daily threshold, and bout state."""
     if actor_uid not in (getattr(instance, "players", None) or {}):
@@ -96,7 +97,11 @@ def apply_coc7_sanity_loss(
     if int(raw_loss) < 0:
         raise ValueError("raw_loss must be non-negative")
 
-    sheet = deepcopy(instance.get_character_sheet(actor_uid))
+    sheet = deepcopy(instance.get_character_sheet(actor_uid)) if debited_sheet is None else debited_sheet
+    if debited_sheet is not None:
+        # The caller owns this draft, including unrelated edits and the resource ledger.
+        # Reconstruct only the before-value for the daily threshold and history.
+        sheet = {**debited_sheet, "sanity": int(debited_sheet["sanity"]) + raw_loss}
     state = get_actor_sanity_state(coc_state, actor_uid, sheet, game_day=game_day)
 
     clean_source = str(source_key or "").strip().casefold()
@@ -179,7 +184,10 @@ def apply_coc7_sanity_loss(
 
     # Sync non-lethal madness summary onto sheet without touching `deceased`.
     sheet["madness_state"] = state["madness_state"]
-    instance.set_character_sheet(actor_uid, sheet)
+    if debited_sheet is None:
+        instance.set_character_sheet(actor_uid, sheet)
+    else:
+        debited_sheet.update(sheet)
 
     event = {
         "event_id": f"san_{uuid.uuid4().hex[:12]}",
@@ -202,6 +210,19 @@ def apply_coc7_sanity_loss(
         "at": datetime.now(timezone.utc).isoformat(),
     }
     state.setdefault("history", []).append(event)
+    if triggered != "none":
+        from src.engine.modules import perception
+        from src.localization.messages import t
+
+        state["bout"]["started_round"] = progression_state.round_value(instance)
+        previous = state.pop("bout_overlay", "")
+        if previous:
+            perception.resolve_overlay(instance, previous)
+        overlay = perception.add_personal_overlay(
+            instance, actor_uid=actor_uid, source_reason=event["event_id"],
+            distorted_text=symptom or t("rulesets.coc7.bout", getattr(instance, "language", "")),
+        )
+        state["bout_overlay"] = overlay["overlay_id"]
     return {
         "event": deepcopy(event),
         "state": deepcopy(state),
@@ -265,6 +286,11 @@ def apply_psychotherapy_recovery(
         if state.get("madness_state") == "indefinite_insanity":
             state["madness_state"] = "sane"
             state["bout"] = None
+            overlay = state.pop("bout_overlay", "")
+            if overlay:
+                from src.engine.modules import perception
+
+                perception.resolve_overlay(instance, overlay)
             cleared_indefinite = True
         if clear_phobia and clear_phobia in state.get("phobias", []):
             state["phobias"].remove(clear_phobia)
@@ -332,3 +358,28 @@ def project_sanity_for_viewer(
     if viewer_uid and viewer_uid in players:
         return {viewer_uid: _entry_for(viewer_uid)}
     return {}
+
+
+def advance_bouts(instance: Any, coc_state: dict) -> None:
+    from src.engine.modules import perception
+
+    day = (getattr(instance, "world_state", {}).get("clock") or {}).get("day")
+    for uid, state in coc_state.get("sanity_states", {}).items():
+        if uid not in instance.players:
+            continue
+        sheet = instance.get_character_sheet(uid)
+        if type(day) is int and day > state.get("game_day", 1):
+            advance_game_day(coc_state, uid, sheet, day)
+        bout = state.get("bout") or {}
+        if not bout.get("active") or bout.get("kind") == "permanent":
+            continue
+        turn = progression_state.round_value(instance)
+        if bout.get("started_round") == turn or bout.get("last_tick") == turn:
+            continue
+        bout["last_tick"] = turn
+        bout["remaining_rounds"] = max(0, int(bout.get("remaining_rounds", 0)) - 1)
+        if not bout["remaining_rounds"]:
+            bout["active"] = False
+            overlay = state.pop("bout_overlay", "")
+            if overlay:
+                perception.resolve_overlay(instance, overlay)

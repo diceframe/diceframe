@@ -1078,6 +1078,10 @@ class RoundProcessor:
         )
         apply_confirmed_items(instance, data)
         apply_puzzle_updates(instance, data)
+        from src.commands.investigation_round import settle_discoveries
+
+        settle_discoveries(instance, data, response.narration, instance.action_queue,
+                           public_state_before, allowed_uids, deferred=bool(deferred_effects))
         combat_requested = apply_ruleset_combat_signal(
             instance, data, runtime, director_proposal_data,
         )
