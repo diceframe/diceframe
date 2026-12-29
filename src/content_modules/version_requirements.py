@@ -1,8 +1,4 @@
-"""Pure version and requirement normalization shared by host and composition.
-
-All errors raised here use ASCII machine tokens; the host wrapper maps them back
-to its established Chinese ``ValueError`` messages so plugin_host text stays exact.
-"""
+"""Pure version and requirement normalization shared by host and composition."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -10,6 +6,12 @@ import re
 from typing import Any
 
 _PLUGIN_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def _positive_int(value: Any, error: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(error)
+    return value
 
 
 def normalize_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -31,7 +33,7 @@ def normalize_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str
     for entry in rulesets:
         if not isinstance(entry, dict):
             raise ValueError("rulesets_entry_not_object")
-        extra = sorted(set(entry) - {"id", "minimum_version"})
+        extra = sorted(set(entry) - {"id", "minimum_version", "maximum_version"})
         if extra:
             raise ValueError(f"requires.rulesets entry has unknown field: {extra[0]!r}")
         runtime_id = str(entry.get("id") or "").strip()
@@ -39,14 +41,29 @@ def normalize_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str
             raise ValueError("requires.rulesets entry id is required")
         if len(runtime_id) > 160:
             raise ValueError("requires.rulesets entry id is too long")
-        minimum = entry.get("minimum_version", 1)
-        if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 1:
-            raise ValueError("requires.rulesets minimum_version must be a positive integer")
+        minimum = _positive_int(entry.get("minimum_version", 1), "requires.rulesets minimum_version must be a positive integer")
         if runtime_id in seen:
             raise ValueError(f"requires.rulesets contains duplicate id: {runtime_id}")
         seen.add(runtime_id)
-        parsed.append({"id": runtime_id, "minimum_version": minimum})
+        requirement = {"id": runtime_id, "minimum_version": minimum}
+        if "maximum_version" in entry:
+            maximum = _positive_int(entry["maximum_version"], "requires.rulesets maximum_version must be a positive integer")
+            if maximum < minimum:
+                raise ValueError("requires.rulesets maximum_version must be >= minimum_version")
+            requirement["maximum_version"] = maximum
+        parsed.append(requirement)
     return parsed
+
+
+def ruleset_version_satisfies(requirement: Mapping[str, Any], current_version: int) -> bool:
+    """Check the inclusive bounds of a normalized runtime requirement."""
+    minimum = requirement.get("minimum_version", 1)
+    if type(minimum) is not int or current_version < minimum:
+        return False
+    if "maximum_version" not in requirement:
+        return True
+    maximum = requirement["maximum_version"]
+    return type(maximum) is int and current_version <= maximum
 
 
 def normalize_plugin_requirements(manifest: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -93,8 +110,6 @@ def version_tuple(value: Any) -> tuple[int, ...]:
         if not number.isdigit():
             raise ValueError("plugin version is not numeric")
         parts.append(int(number))
-    if not parts:
-        raise ValueError("plugin version is invalid")
     return tuple(parts)
 
 
@@ -109,8 +124,6 @@ def plugin_version_satisfies(minimum: str, current: str) -> bool:
 
 
 __all__ = [
-    "normalize_plugin_requirements",
-    "normalize_ruleset_requirements",
-    "plugin_version_satisfies",
-    "version_tuple",
+    "normalize_plugin_requirements", "normalize_ruleset_requirements",
+    "plugin_version_satisfies", "ruleset_version_satisfies", "version_tuple",
 ]
