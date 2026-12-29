@@ -393,15 +393,16 @@ export function buildFullDossierModel(
   }
 
   const rp = asObj(sheet.roleplay_profile)
+  const sheetProfile = asObj(sheet.profile)
   const profile: FullDossierProfile = {
-    pronouns: String(canonicalProfile.pronouns || '').trim(),
-    appearance: String(canonicalProfile.appearance || '').trim(),
-    personality: String(canonicalProfile.personality || '').trim(),
-    backstory: String(canonicalProfile.backstory || sheet.background || '').trim(),
-    ideals: String(canonicalProfile.ideals || '').trim(),
-    bonds: String(canonicalProfile.bonds || '').trim(),
-    flaws: String(canonicalProfile.flaws || '').trim(),
-    notes: String(canonicalProfile.notes || '').trim(),
+    pronouns: String(canonicalProfile.pronouns || sheetProfile.pronouns || '').trim(),
+    appearance: String(canonicalProfile.appearance || sheetProfile.appearance || '').trim(),
+    personality: String(canonicalProfile.personality || sheetProfile.personality || '').trim(),
+    backstory: String(canonicalProfile.backstory || sheetProfile.backstory || sheet.background || '').trim(),
+    ideals: String(canonicalProfile.ideals || sheetProfile.ideals || '').trim(),
+    bonds: String(canonicalProfile.bonds || sheetProfile.bonds || '').trim(),
+    flaws: String(canonicalProfile.flaws || sheetProfile.flaws || '').trim(),
+    notes: String(canonicalProfile.notes || sheetProfile.notes || '').trim(),
     voiceProfile: String(sheet.voice_profile || '').trim(),
     roleplaySpeechStyles: asArr<unknown>(rp.speech_styles)
       .filter((item): item is string => typeof item === 'string')

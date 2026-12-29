@@ -1,5 +1,4 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
-import type { WishBranchOption } from './wishContract'
 
 /**
  * Ruleset-agnostic gameplay projection contracts shared by generic play pages
@@ -133,6 +132,15 @@ export interface CastOriginOption {
   senses?: unknown[]
 }
 
+/** Ruleset-neutral spell branch option (`branch` part projection). */
+export interface RulesetBranchOption {
+  id: string
+  route: string
+  cost?: string
+  max_spell_level?: number
+  player_text?: string
+}
+
 export interface RulesetCombatSpell {
   spell_ref: string
   name: string
@@ -159,7 +167,7 @@ export interface RulesetCombatSpell {
   origin_range_scopes?: Record<string, RulesetRangeScope | null>
   resist_choice?: string[]
   damage_type_choice?: string[]
-  branches?: WishBranchOption[]
+  branches?: RulesetBranchOption[]
   replicate_options?: RulesetCombatSpell[]
   armor_class_bonus?: number
   ritual?: boolean
@@ -235,7 +243,7 @@ export interface RulesetAdjudication {
   components?: string[]
   material_text?: string
   branch?: string
-  wish_text?: string
+  request_text?: string
   hint?: string
   material_check?: string
   actions?: { resolve?: Record<string, unknown> }
@@ -264,7 +272,7 @@ export interface ItemSpellRow {
   charge_cost: number
   slot_level?: number
   self_only?: boolean
-  branches?: WishBranchOption[]
+  branches?: RulesetBranchOption[]
   replicate_options?: RulesetCombatSpell[]
 }
 
@@ -306,6 +314,8 @@ export interface RulesetHitTriggerOption {
   heal?: boolean
   hit_dice_available?: number
   condition?: { code?: string; optional?: boolean }
+  /** Item charge riders: pick min..min(max, available) charges for this hit. */
+  charge_cost?: { min?: number; max?: number; available?: number }
 }
 
 export interface RulesetPendingDecision {
@@ -367,6 +377,9 @@ export interface RulesetCombatAction {
   targets?: RulesetCombatActor[]
   spells?: RulesetCombatSpell[]
   unavailable_spells?: Array<{ spell_ref: string; name: string; blocked_reason: string }>
+  /** Cast-time damage types for a fixed Multiattack combo or each named branch. */
+  damage_type_choice?: string[]
+  choice_damage_type_choices?: Record<string, string[]>
   origins?: CastOriginOption[]
   items?: RulesetActivatableItem[]
   tables?: RulesetTreasureTable[]

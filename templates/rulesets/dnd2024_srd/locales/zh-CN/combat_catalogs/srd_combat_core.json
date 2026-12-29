@@ -8,6 +8,7 @@
   "fields": {
     "labels": {
       "unarmed_strike": "徒手打击",
+      "condition.resurrection_tax": "复生代价",
       "condition.enfeebled": "衰弱",
       "condition.enfeebled.summary": "以力量为基础的属性检定与豁免具有劣势。",
       "condition.blinded": "目盲",

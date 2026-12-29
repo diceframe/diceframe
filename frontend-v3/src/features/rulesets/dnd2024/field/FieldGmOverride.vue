@@ -61,16 +61,23 @@ watch(selectedSpell, spell => {
   slotLevel.value = spell.level
 }, { immediate: true })
 
+function slotValue(raw: number | string | null | undefined, fallback: number): number {
+  if (raw === null || raw === undefined) return fallback
+  if (typeof raw === 'string' && raw.trim() === '') return fallback
+  const parsed = Number(raw)
+  return Number.isInteger(parsed) ? parsed : fallback
+}
+
 function submit(): void {
   const spell = selectedSpell.value
   if (!canSubmit.value || !spell) return
   const asRitual = ritual.value && Boolean(spell.ritual)
-  const level = asRitual ? 0 : Number(slotLevel.value)
+  const level = asRitual ? 0 : slotValue(slotLevel.value, spell.level)
   emit('submit', {
     type: 'cast_spell',
     actor_id: actorId.value,
     spell_ref: spell.spell_ref,
-    slot_level: Number.isFinite(level) ? level : spell.level,
+    slot_level: level,
     gm_override: true,
     reason: reason.value.trim(),
     ...(asRitual ? { ritual: true } : {}),

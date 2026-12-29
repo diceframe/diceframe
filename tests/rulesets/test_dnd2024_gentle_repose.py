@@ -37,6 +37,7 @@ from src.rulesets.dnd2024.combat.spell_shapes import (
 )
 from src.rulesets.dnd2024.combat.revive_window import (
     DEAD_TOO_LONG_ERROR,
+    DEATH_TIME_UNKNOWN_ERROR,
     effective_dead_minutes,
 )
 from src.rulesets.events import stable_batch_id
@@ -400,7 +401,8 @@ def test_gentle_repose_rejects_consumed_and_out_of_range_remains() -> None:
 
 def test_preserve_payload_is_refused_on_other_spells() -> None:
     engine, instance = new_combat()
-    _clock(instance, 100)
+    # Keep the death inside Revivify's window so the payload check is what fails.
+    _clock(instance, 0)
     error = _cast_error(
         engine, instance, spell="spell:revivify", slot=3, targets=[ALLY],
         preserve_remains=REMAINS,
@@ -520,15 +522,17 @@ def test_expired_gentle_repose_no_longer_pauses_the_revivify_window() -> None:
     assert result["error"] == DEAD_TOO_LONG_ERROR
 
 
-def test_revivify_accepts_legacy_dead_without_died_at() -> None:
+def test_revivify_refuses_legacy_dead_without_died_at() -> None:
     engine, instance = new_combat()
-    _clock(instance, 100000)  # 很久之后，但旧状态没有 died_at → 未追踪放行
+    _clock(instance, 100000)  # 很久之后，旧状态没有 died_at → 未知，不再放行
+    _canonical(instance, "ally")["conditions"]["dead"].pop("died_at", None)
     assert "died_at" not in _canonical(instance, "ally")["conditions"]["dead"]
     result = validate(
         engine, instance,
         **cast_intent(targets=[ALLY], slot=3, spell_ref="spell:revivify"),
     )
-    assert result["ok"] is True
+    assert result["ok"] is False
+    assert result["error"] == DEATH_TIME_UNKNOWN_ERROR
 
 
 def test_field_revivify_enforces_the_same_window() -> None:

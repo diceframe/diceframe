@@ -3,8 +3,9 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { BookOpen, Check, Lock } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
-import { api, errorMessage } from '@/api/client'
+import { api, apiBlob, errorMessage } from '@/api/client'
 import { gamesApi } from '@/api/endpoints'
+import { parseAgentConfirmResponse } from './agentConfirmParser'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -118,12 +119,22 @@ async function planSelection() {
 }
 
 async function confirmPlan(approved: boolean) {
-  if (!approval.value || busy.value) return
+  if (!approval.value) {
+    if (!approved) emit('update:open', false)
+    return
+  }
+  if (busy.value) {
+    if (!approved) {
+      approval.value = null
+      emit('update:open', false)
+    }
+    return
+  }
   const current = approval.value
   busy.value = true
   error.value = ''
   try {
-    const res = await api<{ ok: boolean; result?: { ok?: boolean; error?: string } }>('/assistant/agent/confirm', {
+    const response = await apiBlob('/assistant/agent/confirm', {
       method: 'POST',
       body: JSON.stringify({
         session_id: current.session_id,
@@ -132,7 +143,11 @@ async function confirmPlan(approved: boolean) {
         approved,
       }),
     })
-    if (!res.ok || res.result?.ok === false) throw new Error(res.result?.error || t('requestFailed'))
+    const rawText = await response.text()
+    const res = parseAgentConfirmResponse(rawText, t('requestFailed'))
+    if (res.ok === false || res.result?.ok === false) {
+      throw new Error(res.result?.error || res.error || t('requestFailed'))
+    }
     if (approved) {
       toast.success(t('saved'))
       emit('changed')
@@ -140,16 +155,24 @@ async function confirmPlan(approved: boolean) {
     approval.value = null
     emit('update:open', false)
   } catch (err) {
-    error.value = errorMessage(err)
+    if (approved) {
+      error.value = errorMessage(err)
+    }
   } finally {
     busy.value = false
+    if (!approved) {
+      approval.value = null
+      emit('update:open', false)
+    }
   }
 }
 
 function handleClose() {
-  if (busy.value) return
-  if (approval.value) void confirmPlan(false)
-  else emit('update:open', false)
+  if (approval.value) {
+    void confirmPlan(false)
+    return
+  }
+  emit('update:open', false)
 }
 
 watch(

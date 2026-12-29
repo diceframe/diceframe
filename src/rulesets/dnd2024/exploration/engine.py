@@ -49,6 +49,7 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
+from src.rulesets.dnd2024.combat.revive_window import revive_window_refusal
 from src.rulesets.dnd2024.combat.conditions import (
     worn_item_expired_codes,
     world_clock_expired_codes,
@@ -506,7 +507,11 @@ class Dnd2024ExplorationEngine:
         try:
             self._validate(instance, intent)
         except ExplorationIntentError as exc:
-            return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
+            return {
+                "ok": False,
+                "code": getattr(exc, "code", "") or "INVALID_INTENT",
+                "error": str(exc),
+            }
         return {"ok": True}
 
     def _validate(self, instance: Any, intent: dict[str, Any]) -> None:
@@ -575,8 +580,15 @@ class Dnd2024ExplorationEngine:
                 "the spellcaster cannot cast while dead, at 0 HP, or incapacitated"
             )
         if str(intent.get("type") or "") == "exploration.activate_item":
+            # 物品激活不全是施法（治疗药水照常能用）：阻断施法只约束法术动作。
             validate_item_activation(self, instance, intent, actor_id, uid, canonical)
             return
+        if condition_flags(
+            self.catalog.conditions, canonical.get("conditions") or {},
+        )["blocks_spellcasting"]:
+            raise ExplorationIntentError(
+                "you cannot cast spells until you finish a long rest"
+            )
         spell_ref = str(intent.get("spell_ref") or "")
         spell = self.spells.get(spell_ref)
         if spell is None:
@@ -636,6 +648,17 @@ class Dnd2024ExplorationEngine:
             conditions = self._canonical_of(instance, target_id).get("conditions") or {}
             if "dead" not in conditions:
                 raise ExplorationIntentError(f"{spell_name} requires a dead ally")
+            max_dead = effect.get("max_dead_minutes") if isinstance(effect, dict) else None
+            if max_dead is None:
+                max_dead = revive.get("max_dead_minutes")
+            if isinstance(max_dead, int) and not isinstance(max_dead, bool):
+                refusal = revive_window_refusal(
+                    conditions.get("dead") or {},
+                    combat=state.get("combat") or {}, actor_id=target_id,
+                    now_minute=world_minutes(instance), max_dead_minutes=max_dead,
+                )
+                if refusal:
+                    raise ExplorationIntentError(refusal[1], code=refusal[0])
         elif effect is not None and str(effect.get("mode")) not in _SUPPORTED_EFFECT_MODES:
             # 伤害/豁免类确定性效果需要敌对目标，探索态不存在；这类请求拒绝，
             # 而不是让叙事层自行决定数值。
@@ -854,7 +877,11 @@ class Dnd2024ExplorationEngine:
         try:
             self._validate(instance, intent)
         except ExplorationIntentError as exc:
-            return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
+            return {
+                "ok": False,
+                "code": getattr(exc, "code", "") or "INVALID_INTENT",
+                "error": str(exc),
+            }
         if str(intent.get("type") or "") == "exploration.roll_treasure":
             expected = int(intent["expected_version"])
             intent_id = str(intent.get("intent_id") or "")

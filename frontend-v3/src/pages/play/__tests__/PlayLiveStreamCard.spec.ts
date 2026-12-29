@@ -30,4 +30,35 @@ describe('PlayLiveStreamCard image preview', () => {
     ])
     expect(wrapper.emitted('flush')).toBeUndefined()
   })
+
+  it('patches dialogue segments in place when story_sync finalizes segment IDs', async () => {
+    const wrapper = mount(PlayLiveStreamCard, {
+      props: {
+        gmTitle: 'GM',
+        liveStory: {
+          version: 1,
+          segments: [
+            { id: 'live-1', kind: 'dialogue', speaker_id: 'new:keeper', speaker_name: '守钟人', text: '请进。' },
+          ],
+        },
+        smoothLiveNarration: '',
+        isLiveProseTyping: false,
+        smoothLiveSegText: '请进。',
+        isLiveSegTyping: false,
+      },
+      global: { plugins: [i18n] },
+    })
+
+    const bubbleEl = wrapper.find('.df-chronicle-enter > .space-y-2\\.5 > div').element
+    await wrapper.setProps({
+      liveStory: {
+        version: 1,
+        segments: [
+          { id: 'final-1', kind: 'dialogue', speaker_id: 'npc_keeper', speaker_name: '守钟人', text: '请进。' },
+        ],
+      },
+    })
+    expect(wrapper.find('.df-chronicle-enter > .space-y-2\\.5 > div').element).toBe(bubbleEl)
+    wrapper.unmount()
+  })
 })

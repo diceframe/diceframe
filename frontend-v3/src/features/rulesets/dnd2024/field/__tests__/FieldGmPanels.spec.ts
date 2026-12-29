@@ -84,12 +84,14 @@ describe('FieldGmFacts', () => {
     await wrapper.find('[data-testid="field-gm-facts-set"]').trigger('click')
     expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
       type: 'scene.fact.set',
+      scene_id: 'hall',
       fact: { kind: 'ambient_light', level: 'dark', visibility: 'public' },
     })
 
     await wrapper.find('[data-testid="field-gm-facts-clear"]').trigger('click')
     expect(wrapper.emitted('submit')?.[1]?.[0]).toEqual({
       type: 'scene.fact.clear',
+      scene_id: 'hall',
       fact_kind: 'ambient_light',
     })
   })
@@ -104,6 +106,7 @@ describe('FieldGmFacts', () => {
     await wrapper.find('[data-testid="field-gm-facts-set"]').trigger('click')
     expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
       type: 'scene.fact.set',
+      scene_id: 'hall',
       fact: {
         kind: 'object_effects', id: 'lock-2', label: 'back gate',
         effect: 'arcane_lock', visibility: 'public',
@@ -119,6 +122,7 @@ describe('FieldGmFacts', () => {
     await wrapper.find('[data-testid="field-gm-facts-set"]').trigger('click')
     expect(wrapper.emitted('submit')?.[1]?.[0]).toEqual({
       type: 'scene.fact.set',
+      scene_id: 'hall',
       fact: {
         kind: 'area_effects', id: 'hut-2', label: 'Tiny Hut',
         effect: 'tiny_hut', radius_ft: 15, visibility: 'public',
@@ -131,6 +135,23 @@ describe('FieldGmFacts', () => {
       props: { sceneFacts: { scene_id: 'current', label: '', facts: {} } },
     })
     expect(wrapper.find('[data-testid="field-gm-facts-empty"]').exists()).toBe(true)
+  })
+
+  it('treats an empty number input as missing, not as zero', async () => {
+    const wrapper = mount(FieldGmFacts, {
+      props: { sceneFacts: { scene_id: 'hall', label: 'Hall', facts: {} } },
+    })
+    await wrapper.findAll('select')[0]!.setValue('discovery_dc')
+    const numbers = wrapper.findAll('input[type="number"]')
+    expect(numbers.length).toBe(1)
+    await numbers[0]!.setValue('12')
+    const reason = wrapper.findAll('input').find(row => row.attributes('type') !== 'number')
+    expect(reason).toBeTruthy()
+    await reason!.setValue('locked vault')
+    const button = wrapper.find('[data-testid="field-gm-facts-set"]')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await numbers[0]!.setValue('')
+    expect(button.attributes('disabled')).toBeDefined()
   })
 })
 
@@ -156,6 +177,18 @@ describe('FieldGmOverride', () => {
       slot_level: 2,
       gm_override: true,
       reason: 'table ruling',
+    })
+  })
+
+  it('falls back to the spell level when the slot field is cleared', async () => {
+    const wrapper = mount(FieldGmOverride, { props: { action: OVERRIDE } })
+    await wrapper.find('[data-testid="gm-override-slot"]').setValue('')
+    await wrapper.find('[data-testid="gm-override-reason"]').setValue('table ruling')
+    await wrapper.find('[data-testid="gm-override-submit"]').trigger('click')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
+      type: 'cast_spell',
+      spell_ref: 'spell:zone_of_truth',
+      slot_level: 2,
     })
   })
 })

@@ -2,11 +2,14 @@
 import { computed } from 'vue'
 import { SplitSquareHorizontal, Users } from 'lucide-vue-next'
 import PartyMemberMenu from './PartyMemberMenu.vue'
+import PartySplitPanel from './PartySplitPanel.vue'
 import PlayTableTalkSection from './PlayTableTalkSection.vue'
 import TableClocksAndClues from './TableClocksAndClues.vue'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import type { GameDetail, PlayerSeat, PrivateMessage } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { playerColorStyle } from '@/utils/playerColor'
+import './playChronicle.css'
 
 const props = withDefaults(defineProps<{
   game: GameDetail
@@ -45,9 +48,39 @@ function ratio(cur?: number, max?: number): number {
   return Math.max(0, Math.min(100, Math.round((c / m) * 100)))
 }
 
+function extractUidSet(raw: unknown): Set<string> {
+  const out = new Set<string>()
+  if (!Array.isArray(raw)) return out
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim()) {
+      out.add(item.trim())
+    } else if (item && typeof item === 'object') {
+      const uid = String((item as Record<string, unknown>).user_id || '').trim()
+      if (uid) out.add(uid)
+    }
+  }
+  return out
+}
+
+const awayPlayerIds = computed(() => extractUidSet(props.game.multiplayer?.away_players))
+const submittedPlayerIds = computed(() => {
+  const out = extractUidSet(props.game.multiplayer?.submitted_actions)
+  for (const uid of extractUidSet(props.game.multiplayer?.ready_players)) out.add(uid)
+  return out
+})
+const waitingPlayerIds = computed(() => extractUidSet(props.game.multiplayer?.waiting_players))
+
 function isAway(player: PlayerSeat): boolean {
+  if (awayPlayerIds.value.has(player.user_id)) return true
   const rec = player as unknown as Record<string, unknown>
   return Boolean(rec.away || rec.is_away || (player.control as Record<string, unknown> | undefined)?.away)
+}
+
+function turnActionState(player: PlayerSeat): 'acted' | 'waiting' | '' {
+  if (isAway(player)) return ''
+  if (submittedPlayerIds.value.has(player.user_id) || player.has_acted || player.acted) return 'acted'
+  if (waitingPlayerIds.value.has(player.user_id)) return 'waiting'
+  return ''
 }
 
 const gmTitle = computed(() => props.game.gm_title || 'GM')
@@ -66,16 +99,33 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
   </div>
 
   <div class="space-y-2.5">
-    <article v-for="p in players" :key="p.user_id" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-2">
+    <article
+      v-for="p in players"
+      :key="p.user_id"
+      :style="playerColorStyle(p.user_id, players)"
+      class="df-party-card rounded-xl border bg-[var(--bg-surface-2)]/70 p-3 space-y-2 transition-colors"
+    >
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <strong class="block df-display text-[14px] font-bold text-[var(--text-primary)] truncate">{{ p.character_name }}</strong>
+          <strong class="flex items-center gap-2 df-display text-[14px] font-bold text-[var(--text-primary)] truncate">
+            <span class="truncate">{{ p.character_name }}</span>
+          </strong>
           <span class="text-[11px] text-[var(--text-muted)] truncate">
             {{ game.table_surface?.actor_summaries?.[p.user_id]?.subtitle || [p.character_sheet?.race, p.character_sheet?.class].filter(Boolean).join(' · ') }}
           </span>
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <span v-if="isAway(p)" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] font-semibold">{{ t('away') }}</span>
+          <span
+            v-else-if="turnActionState(p) === 'acted'"
+            data-testid="party-member-acted"
+            class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--success-soft)] text-[var(--success)] font-semibold"
+          >{{ t('acted') }}</span>
+          <span
+            v-else-if="turnActionState(p) === 'waiting'"
+            data-testid="party-member-waiting"
+            class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-3)] text-[var(--text-muted)] font-medium"
+          >{{ t('waitingAction') }}</span>
           <span v-if="p.control?.mode && p.control.mode !== 'human'" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--info-soft)] text-[var(--info)] font-mono uppercase">{{ p.control.mode }}</span>
           <span v-if="p.character_sheet?.level" class="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold">Lv.{{ p.character_sheet.level }}</span>
           <PartyMemberMenu
@@ -102,6 +152,16 @@ const gmTitle = computed(() => props.game.gm_title || 'GM')
       </div>
     </article>
   </div>
+
+  <!-- Rule-neutral Split-Party Clocks & Remote Messaging (renders nothing when together) -->
+  <PartySplitPanel
+    :game-key="gameKey"
+    :players="players"
+    :active-user-id="activeUserId"
+    :viewer-query="viewerQuery"
+    :refresh-version="tableTalkVersion"
+    :readonly="readonly"
+  />
 
   <!-- Table Talk & Private Notes (migrated cleanly from retired PlayTableHubModal) -->
   <PlayTableTalkSection

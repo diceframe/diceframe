@@ -10,16 +10,44 @@ import { effectiveUiLocale, reviewedCatalog } from './policy'
 
 export type AppLocale = 'zh-CN' | 'en' | 'ja' | 'de' | 'ru'
 
-export const LOCALE_OPTIONS: Array<{ value: AppLocale; label: string; short: string }> = [
-  { value: 'zh-CN', label: '简体中文', short: '中' },
-  { value: 'en', label: 'English', short: 'EN' },
-  { value: 'ja', label: '日本語', short: '日' },
-  { value: 'de', label: 'Deutsch', short: 'DE' },
-  { value: 'ru', label: 'Русский', short: 'RU' },
+export interface LocaleOption {
+  value: AppLocale
+  label: string
+  short: string
+  /** First-line paragraph indent for narrative prose (CSS length, e.g. '2em', '1em', '0'). */
+  narrativeIndent: string
+}
+
+/**
+ * Single source of truth for registered UI locales and their typography rules.
+ * When contributing a new locale, declare `narrativeIndent` here so CSS and
+ * narrative renderers pick it up automatically without per-locale CSS patches.
+ */
+export const LOCALE_OPTIONS: LocaleOption[] = [
+  { value: 'zh-CN', label: '简体中文', short: '中', narrativeIndent: '2em' },
+  { value: 'en', label: 'English', short: 'EN', narrativeIndent: '0' },
+  { value: 'ja', label: '日本語', short: '日', narrativeIndent: '1em' },
+  { value: 'de', label: 'Deutsch', short: 'DE', narrativeIndent: '0' },
+  { value: 'ru', label: 'Русский', short: 'RU', narrativeIndent: '0' },
 ]
 
 const uiLocaleOptions = LOCALE_OPTIONS.filter(option => effectiveUiLocale(option.value) === option.value)
 
+export function resolveNarrativeIndent(rawLocale: string): string {
+  const normalized = normalizeLocale(rawLocale)
+  const registered = normalized ? LOCALE_OPTIONS.find(opt => opt.value === normalized) : undefined
+  if (registered) return registered.narrativeIndent
+  const primary = String(rawLocale || '').trim().toLowerCase().split(/[-_]/)[0]
+  if (primary === 'zh') return '2em'
+  if (primary === 'ja') return '1em'
+  return '0'
+}
+
+function applyDocumentLocale(loc: AppLocale): void {
+  if (typeof document === 'undefined') return
+  document.documentElement.lang = loc
+  document.documentElement.style.setProperty('--df-narrative-indent', resolveNarrativeIndent(loc))
+}
 export const LOCALE_STORAGE_KEY = 'diceframe_locale'
 export const LOCALE_CHOSEN_KEY = 'diceframe_locale_chosen_v1'
 
@@ -73,9 +101,7 @@ function resolveInitialLocale(): AppLocale {
 }
 
 const initialLocale = resolveInitialLocale()
-if (typeof document !== 'undefined') {
-  document.documentElement.lang = initialLocale
-}
+applyDocumentLocale(initialLocale)
 
 export const i18n = createI18n({
   legacy: false,
@@ -100,7 +126,7 @@ export function useAppLocale() {
         localStorage.setItem(LOCALE_STORAGE_KEY, next)
         localStorage.setItem('trpg_locale', next)
       } catch { /* ignore */ }
-      if (typeof document !== 'undefined') document.documentElement.lang = display
+      applyDocumentLocale(display)
     },
   })
 

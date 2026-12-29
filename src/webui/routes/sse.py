@@ -14,6 +14,7 @@ from src.engine.economy import has_blocking_economy_decision, pending_economy_pr
 from src.engine.game_instance import GameState
 from src.engine import module_hooks
 from src.engine.modules import checks, progression_state, room_access, session_stats
+from src.engine.round_failure_state import get_last_round_failure
 from src.engine.visibility_rules import proposal_visible_to
 from src.llm.parser import sanitize_narration
 from src.webui.connection_pool import ConnectionPool
@@ -347,6 +348,7 @@ def _play_public_signature(inst, user_id: str) -> str:
             checks.last_checks(inst)
             if inst.state == GameState.ACTIVE_JUDGMENT else []
         ),
+        "last_round_failure_id": (get_last_round_failure(inst) or {}).get("failure_id", ""),
         "character_sheet": inst.get_character_sheet(user_id),
     }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
@@ -419,6 +421,11 @@ def _ticket_grant(
     """
     if request.get("bot_authenticated"):
         return request.get(BOT_GRANT_KEY)
+    if request.get("player_delegate") and user_id != inst.gm_uid:
+        return SseGrant(
+            seat_credential="",
+            room_password_hash=_room_password_marker(inst),
+        )
     if request.get("owner_authenticated"):
         return _owner_grant(request)
     share_request = bool(

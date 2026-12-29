@@ -1312,6 +1312,10 @@ class CombatValidationMixin(
             except ItemActivationError as exc:
                 raise CombatIntentError(str(exc)) from None
             self._validate_item_charges(maximum, charge_cost, canonical, instance_id)
+        if selected is not None and condition_flags(
+            self.catalog.conditions, actor.get("conditions") or {},
+        )["blocks_spellcasting"]:
+            raise CombatIntentError("you cannot cast spells until you finish a long rest")
         branch_entry = (
             adjudication_entry(self.bundle, str(selected.get("spell") or ""))
             if selected is not None else None

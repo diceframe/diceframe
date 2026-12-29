@@ -43,7 +43,7 @@ from src.rulesets.dnd2024.features.resources import resource_state
 
 from .action_adapter import roll_damage_node_with_trace
 
-from .check_modes import mode_from_sources
+from .check_modes import check_window_total, damage_penalty_amount, mode_from_sources
 from .effect_items import ORDER_HIDE, EffectSource, render_effect
 from .primitives import (
     SPECIES_RETALIATION_KEY,
@@ -1339,27 +1339,7 @@ class CombatCheckWindowsMixin:
             })
         return events
 
-    def _check_total(self, check: dict[str, Any], natural: int) -> int:
-        """The total a check would have with ``natural`` as its d20 face.
-
-        Every component stays separate so the audit trail can still be read
-        piece by piece: modifier, per-check bonus dice, aura, a window's bonus
-        die and a window's penalty each remain their own field.
-        """
-
-        return (
-            int(natural)
-            + int(check.get("modifier", 0) or 0)
-            + int(check.get("check_bonus", 0) or 0)
-            + int(check.get("saving_throw_bonus", 0) or 0)
-            + int(check.get("aura_bonus", 0) or 0)
-            + int(check.get("window_bonus", 0) or 0)
-            - int(check.get("check_penalty", 0) or 0)
-            + int(check.get("reroll_bonus", 0) or 0)
-            # 破甲一击的 +5 不是 modifier 的一部分（事件里单独成项），所以重掷
-            # 或改骰重算总额时必须自己把它加回来；漏掉会让同一份事件前后差 5。
-            + int(check.get("sundering_bonus", 0) or 0)
-        )
+    _check_total = staticmethod(check_window_total)
 
     def _replace_natural(
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
@@ -1422,7 +1402,7 @@ class CombatCheckWindowsMixin:
                 "type", "kind", "actor_id", "source_actor_id", "ability",
                 "modifier", "check_bonus", "check_bonus_rolls", "aura_bonus",
                 "aura_sources", "target", "repeat_save", "death_save_crit_threshold",
-                "check_penalty", "check_penalty_rolls",
+                "check_penalty", "check_penalty_rolls", "revive_penalty",
             ) if key in check
         }
         rerolled = {
@@ -1489,7 +1469,8 @@ class CombatCheckWindowsMixin:
                 "natural": natural,
                 "total": natural + int(check.get("modifier", 0) or 0)
                 + int(check.get("check_bonus", 0) or 0)
-                - int(check.get("check_penalty", 0) or 0),
+                - int(check.get("check_penalty", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0),
                 "critical": natural >= int(check.get("crit_threshold", 20) or 20),
             })
             check["success"] = self._attack_check_success(check)
@@ -1900,6 +1881,11 @@ class CombatCheckWindowsMixin:
                     + int(plan.get("modifier") or 0)
                     + int(plan.get("rage_damage") or 0)
                 )
+                # 罚骰随初掷一起掷定，不随 Savage Attacker 重掷重洗：按
+                # 记录下来的同一个生效值扣减，否则重掷白赚一次罚骰结果。
+                total = max(0, total + damage_penalty_amount(
+                    damage_event.get("damage_roll_penalty"),
+                ))
                 target = self._actor_view(
                     instance, combat, str(decision["target_id"]),
                 )
@@ -1939,10 +1925,8 @@ class CombatCheckWindowsMixin:
                 held["delta"] = -int(damage_event["amount"])
                 if "rolls" in damage_event:
                     held["rolls"] = list(damage_event["rolls"])
-                for key in (
-                    "damage_rerolls", "damage_reroll_picked",
-                    "damage_reroll_source", "feature_uses",
-                ):
+                for key in ("damage_rerolls", "damage_reroll_picked",
+                            "damage_reroll_source", "feature_uses", "damage_roll_penalty"):
                     if key in damage_event:
                         held[key] = deepcopy(damage_event[key])
             events.append({
@@ -2009,7 +1993,7 @@ class CombatCheckWindowsMixin:
                 check.get("check_bonus", 0) or 0
             ) + int(check.get("aura_bonus", 0) or 0) - int(
                 check.get("check_penalty", 0) or 0
-            )
+            ) - int(check.get("revive_penalty", 0) or 0)
             option = "spend" if best >= target else "decline"
         elif code == "stroke_of_luck_attack" and failed:
             option = "spend"
@@ -2023,6 +2007,7 @@ class CombatCheckWindowsMixin:
                 + int(check.get("aura_bonus", 0) or 0)
                 + int(decision.get("reroll_bonus", 0) or 0)
                 - int(check.get("check_penalty", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0)
             )
             option = "spend" if best >= target else "decline"
         return self._window_resolve_intent(instance, decision, version, option)

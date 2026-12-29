@@ -20,8 +20,11 @@ import BuilderProficienciesStep from './BuilderProficienciesStep.vue'
 import BuilderReviewAndPersonaStep from './BuilderReviewAndPersonaStep.vue'
 import BuilderPreviewSidebar from './BuilderPreviewSidebar.vue'
 import {
+  backgroundSwitchPatch,
+  classSwitchPatch,
   emptyBuilderChoices,
   parseBuilderChoicesResponse,
+  presetDraftPatch,
   type BuilderChoicesCatalog,
   type BuilderMode,
   type BuilderQuickPreset,
@@ -66,6 +69,7 @@ if (props.initialBackground) wb.setPersonaField('backstory', props.initialBackgr
 
 const mode = ref<BuilderMode>('guided')
 const step = ref<BuilderStep>(1)
+const mobilePane = ref<'edit' | 'preview'>('edit')
 const catalog = ref<BuilderChoicesCatalog>(emptyBuilderChoices())
 const catalogLoading = ref(false)
 const selectedPresetId = ref('')
@@ -144,14 +148,7 @@ function recommendedBonusesFromCatalog(): Record<string, number> {
 
 async function handleSelectClass(refId: string) {
   selectedPresetId.value = ''
-  wb.patchDraft({
-    class_ref: refId,
-    class_skill_refs: [],
-    class_tool_refs: [],
-    equipment_package_ref: '',
-    class_spell_choices: {},
-    feature_choices: undefined,
-  })
+  wb.patchDraft(classSwitchPatch(refId))
   await refreshCatalog()
   const rec = catalog.value.recommended_base_abilities
   if (Object.keys(rec).length >= 6 && Object.keys(baseAbilities.value).length === 0) {
@@ -178,14 +175,7 @@ async function handleSelectSpecies(refId: string) {
 
 async function handleSelectBackground(refId: string) {
   selectedPresetId.value = ''
-  wb.patchDraft({
-    background_ref: refId,
-    class_skill_refs: [],
-    species_skill_refs: [],
-    background_equipment_package_ref: '',
-    background_feat_ref: undefined,
-    feat_choice_answers: {},
-  })
+  wb.patchDraft(backgroundSwitchPatch(refId))
   await refreshCatalog()
   const bonuses = recommendedBonusesFromCatalog()
   if (Object.keys(bonuses).length) wb.setDraftField('background_ability_bonuses', bonuses)
@@ -193,13 +183,7 @@ async function handleSelectBackground(refId: string) {
 
 async function handleApplyPreset(preset: BuilderQuickPreset) {
   selectedPresetId.value = preset.id
-  const currentName = String(draftObj.value.name || '').trim()
-  const patch: Record<string, unknown> = {
-    ...preset.draft,
-    locale: contentLocale,
-    name: currentName || String(preset.draft.name || preset.name || ''),
-  }
-  wb.patchDraft(patch)
+  wb.patchDraft(presetDraftPatch(draftObj.value, preset, contentLocale))
   await refreshCatalog()
   if (mode.value === 'quick') step.value = 4
 }
@@ -365,7 +349,7 @@ const errorMessageText = computed(() =>
     </div>
 
     <!-- Step Progress Rail (Guided / Quick mode) -->
-    <div v-if="mode !== 'expert'" class="grid grid-cols-4 gap-1.5">
+    <div v-if="mode !== 'expert'" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
       <button
         v-for="s in stepItems"
         :key="s.id"
@@ -380,9 +364,15 @@ const errorMessageText = computed(() =>
       </button>
     </div>
 
+    <!-- Mobile Edit / Live Preview Switcher -->
+    <div class="grid grid-cols-2 gap-1.5 lg:hidden">
+      <DfButton size="xs" :variant="mobilePane === 'edit' ? 'accent-soft' : 'outline'" @click="mobilePane = 'edit'">{{ t('edit') }}</DfButton>
+      <DfButton size="xs" :variant="mobilePane === 'preview' ? 'accent-soft' : 'outline'" @click="mobilePane = 'preview'">{{ t('mobilePreviewTab') }}</DfButton>
+    </div>
+
     <!-- Main 2-Column Workspace: Builder Steps + Sticky Live Preview -->
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_270px] gap-4 min-h-0">
-      <div class="space-y-4 max-h-[max(16rem,min(52vh,calc(88vh-22rem)))] overflow-y-auto pr-1">
+      <div class="space-y-4 lg:max-h-[max(16rem,min(52vh,calc(88vh-22rem)))] lg:overflow-y-auto lg:pr-1" :class="mobilePane === 'preview' ? 'hidden lg:block' : ''">
         <BuilderIdentityStep
           v-if="mode === 'expert' || step === 1"
           :rule-id="ruleId"
@@ -454,7 +444,7 @@ const errorMessageText = computed(() =>
         </p>
       </div>
 
-      <div class="max-h-[max(16rem,min(52vh,calc(88vh-22rem)))]">
+      <div class="lg:max-h-[max(16rem,min(52vh,calc(88vh-22rem)))]" :class="mobilePane === 'edit' ? 'hidden lg:block' : ''">
         <BuilderPreviewSidebar
           :sheet="wb.evaluation.value?.sheet || null"
           :is-ready="isReady"

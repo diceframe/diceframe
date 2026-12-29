@@ -38,6 +38,7 @@ from .reducer_scene_objects import (
     record_remains_on_death,
     remove_remains_on_revive,
 )
+from .revive_penalty import apply_revive_penalty
 from .revive_window import death_condition
 from .reducer_summons import dismiss_owned, dismiss_summon
 
@@ -647,6 +648,7 @@ def _reduce_character_revived(
     conditions = character.setdefault("conditions", {})
     for condition in ("dead", "unconscious", "stable", "death_saves"):
         conditions.pop(condition, None)
+    apply_revive_penalty(character, event)
     remove_remains_on_revive(snapshot, str(event["actor_id"]))
 
 

@@ -10,11 +10,12 @@ import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGamepl
 import { useAppLocale } from '@/lib/i18n'
 import CastOriginSelect from './CastOriginSelect.vue'
 import FieldSpellText from '../field/FieldSpellText.vue'
+import SpellChoiceSelect from './SpellChoiceSelect.vue'
 import SpellPlacementPanel from './SpellPlacementPanel.vue'
 import SummonControls from './SummonControls.vue'
 import TeleportControls from './TeleportControls.vue'
 import { tokenAnchor, type BattleToken } from './battleView'
-import { formatCombatError, formatSpellBlockedReason, localizeCombatTerm } from './combatSupport'
+import { formatCombatError, formatSpellBlockedReason } from './combatSupport'
 import { aimDegrees } from './spellAim'
 import { buildCastPayload, fallbackAnchorName, remainsCountLimit, remainsTargetKind } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
@@ -27,7 +28,7 @@ import {
   initialWishBranchState,
   isWishDuplicate,
   type WishBranchState,
-} from '@/features/rulesets/contracts/wishContract'
+} from '@/features/rulesets/dnd2024/wish/wishContract'
 import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell, RulesetSceneObject } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
@@ -55,6 +56,7 @@ const selectedSlot = ref(0)
 const selectedTargets = ref<string[]>([''])
 const selectedTargetCount = ref(1)
 const selectedResistType = ref('')
+const selectedDamageType = ref('')
 const selectedSummonForm = ref('')
 const selectedSummonCreatureType = ref('')
 const declareLuck = ref(false)
@@ -158,7 +160,7 @@ const spellNeedsTargets = computed(() => {
   return legalTargets.value.length > 0
 })
 
-watch(effectiveSpell, spell => {
+watch([effectiveSpell, () => props.spellAction?.actor_id], ([spell, actorId], [previous, previousActorId]) => {
   if (!spell) return
   if (!isWish.value && selectedSpellRef.value !== spell.spell_ref) selectedSpellRef.value = spell.spell_ref
   if (!isWish.value && !spell.available_slot_levels.includes(selectedSlot.value)) {
@@ -166,6 +168,10 @@ watch(effectiveSpell, spell => {
   }
   declarationLabel.value = ''
   selectedResistType.value = spell.resist_choice?.[0] || ''
+  const sameCast = actorId === previousActorId && spell.spell_ref === previous?.spell_ref
+  if (!sameCast || !spell.damage_type_choice?.includes(selectedDamageType.value)) {
+    selectedDamageType.value = spell.damage_type_choice?.[0] || ''
+  }
   selectedSummonCreatureType.value = spell.summon_creature_types?.[0] || ''
   const firstLegal = legalTargets.value[0]?.actor_id || ''
   selectedTargetCount.value = 1
@@ -206,6 +212,7 @@ const spellTargetsValid = computed(() => {
   if (spell.area_aim === 'angle' && spell.chosen_subject) return false
   if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
+  if (spell.damage_type_choice?.length && !selectedDamageType.value) return false
   if (spell.mode === 'teleport' && !tp.value.valid) return false
   if (spell.mode === 'summon' && !isRemainsSpell.value) {
     const form = spell.summon_forms?.find(item => item.id === selectedSummonForm.value)
@@ -232,7 +239,7 @@ const castPayload = computed<JsonRecord | null>(() => {
     origin: props.grid.originPoint,
     degrees: spellAimDegrees.value,
     resistType: isWish.value ? (wishState.value.resistType || selectedResistType.value) : selectedResistType.value,
-    damageType: isWish.value ? wishState.value.damageType : '',
+    damageType: isWish.value ? (wishState.value.damageType || selectedDamageType.value) : selectedDamageType.value,
     teleportDistance: tp.value.distance,
     grid: props.grid.isGrid,
     teleportCell: tp.value.usableCell,
@@ -443,25 +450,22 @@ function stageSpell(): void {
         :grid="grid.isGrid"
         :placement="tp"
       />
-
       <!-- Extra spell parameters: resist type, luck, overchannel -->
       <div v-if="!selectedSpell?.adjudication && !isWish" class="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
-        <div v-if="selectedSpell?.resist_choice?.length" class="inline-flex items-center gap-1.5">
-          <span>{{ t('combatSpellResistType') }}</span>
-          <div class="w-32 shrink-0">
-            <DfSelect
-              size="xs"
-              class="h-7 rounded pl-2 text-xs"
-              :aria-label="t('combatSpellResistType')"
-              :model-value="selectedResistType"
-              @update:model-value="selectedResistType = String($event)"
-            >
-              <option v-for="rt in selectedSpell.resist_choice" :key="rt" :value="rt">
-                {{ localizeCombatTerm(rt, t) }}
-              </option>
-            </DfSelect>
-          </div>
-        </div>
+        <SpellChoiceSelect
+          v-if="selectedSpell?.damage_type_choice?.length"
+          v-model="selectedDamageType"
+          :label="t('combatSpellDamageType')"
+          :choices="selectedSpell.damage_type_choice"
+          test-id="combat-spell-damage-type"
+        />
+        <SpellChoiceSelect
+          v-if="selectedSpell?.resist_choice?.length"
+          v-model="selectedResistType"
+          :label="t('combatSpellResistType')"
+          :choices="selectedSpell.resist_choice"
+          test-id="combat-spell-resist"
+        />
         <label v-if="spellAction?.lucky_available" class="inline-flex items-center gap-1.5 cursor-pointer">
           <DfSwitch v-model="declareLuck" :label="t('combatSpendLuck')" />
           <span>{{ t('combatSpendLuck') }}</span>

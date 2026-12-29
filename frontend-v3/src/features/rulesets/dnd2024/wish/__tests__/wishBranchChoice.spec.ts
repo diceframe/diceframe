@@ -4,6 +4,7 @@ import { reactive } from 'vue'
 import { i18n } from '@/lib/i18n'
 import CombatSpellPane from '../../combat/CombatSpellPane.vue'
 import CombatItemPanel from '../../combat/CombatItemPanel.vue'
+import FieldSpellForm from '../../field/FieldSpellForm.vue'
 import FieldAdjudications from '../../field/FieldAdjudications.vue'
 import WishBranchControls from '../WishBranchControls.vue'
 import type { GridCombat } from '../../combat/useGridCombat'
@@ -19,7 +20,7 @@ import {
   initialWishBranchState,
   wishBranchStateValid,
   type WishBranchOption,
-} from '@/features/rulesets/contracts/wishContract'
+} from '@/features/rulesets/dnd2024/wish/wishContract'
 import en from '@/i18n/locales/en.json'
 import zhCN from '@/i18n/locales/zh-CN.json'
 import ja from '@/i18n/locales/ja.json'
@@ -300,7 +301,7 @@ describe('wish V3 contracts and UI', () => {
       level: 9,
       slot_level: 9,
       branch: 'reshape_reality',
-      wish_text: 'Rebuild the tower',
+      request_text: 'Rebuild the tower',
     }
     const gm = mount(FieldAdjudications, {
       global: { plugins: [i18n] },
@@ -322,4 +323,40 @@ describe('wish V3 contracts and UI', () => {
     expect(player.find('[data-testid="adjudication-player-card"] [data-testid="adjudication-wish-text"]').text()).toContain('Rebuild the tower')
     player.unmount()
   })
+
+  it('FieldSpellForm emits field wish duplicate payload after extraction', async () => {
+    const action: RulesetCombatAction = {
+      type: 'cast_spell',
+      actor_id: 'player:u1',
+      spells: [WISH_SPELL],
+      targets: ACTORS,
+    }
+    const wrapper = mount(FieldSpellForm, {
+      global: { plugins: [i18n] },
+      props: {
+        spellAction: action,
+        selectedSpell: WISH_SPELL,
+        targets: ACTORS,
+        busy: false,
+        spellRef: 'spell:wish',
+        targetId: '',
+      },
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="wish-replicate-spell-select"]').setValue('spell:cure_wounds')
+    await wrapper.find('[data-testid="wish-replicate-target-select"]').setValue('player:u2')
+    const button = wrapper.findAll('button').find(b => b.text().includes(i18n.global.t('rulesetExecuteAction')))!
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+    expect(wrapper.emitted('submit')?.at(-1)?.[0]).toEqual({
+      type: 'cast_spell',
+      actor_id: 'player:u1',
+      spell_ref: 'spell:wish',
+      slot_level: 9,
+      branch: 'duplicate_spell',
+      replicate: { spell_ref: 'spell:cure_wounds', target_id: 'player:u2' },
+    })
+    wrapper.unmount()
+  })
+
 })

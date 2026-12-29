@@ -1,12 +1,7 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
+import type { RulesetBranchOption } from '@/features/rulesets/contracts/playContract'
 
-export interface WishBranchOption {
-  id: string
-  route: 'duplicate_spell' | 'gm_text' | string
-  cost?: string
-  max_spell_level?: number
-  player_text?: string
-}
+export type WishBranchOption = RulesetBranchOption
 
 export interface WishReplicateOption {
   spell_ref: string

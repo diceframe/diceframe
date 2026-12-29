@@ -8,8 +8,8 @@ import { useAppLocale } from '@/lib/i18n'
 import type {
   WishBranchOption,
   WishBranchState,
-} from '@/features/rulesets/contracts/wishContract'
-import { isWishDuplicate, wishBranchLabelKey } from '@/features/rulesets/contracts/wishContract'
+} from '@/features/rulesets/dnd2024/wish/wishContract'
+import { isWishDuplicate, wishBranchLabelKey } from '@/features/rulesets/dnd2024/wish/wishContract'
 import type { RulesetCombatActor, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{

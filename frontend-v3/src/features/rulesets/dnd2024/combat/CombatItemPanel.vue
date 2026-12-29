@@ -8,7 +8,7 @@ import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from './ItemSpellSelect.vue'
 import WishBranchControls from '../wish/WishBranchControls.vue'
-import { buildWishPayloadFields, initialWishBranchState, wishBranchStateValid, type WishBranchState } from '@/features/rulesets/contracts/wishContract'
+import { buildWishPayloadFields, initialWishBranchState, wishBranchStateValid, type WishBranchState } from '@/features/rulesets/dnd2024/wish/wishContract'
 import {
   itemActivationPayload,
   itemDockRef,

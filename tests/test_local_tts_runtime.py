@@ -657,19 +657,23 @@ async def test_install_skips_inference_probe_without_downloaded_model(tmp_path: 
 
 
 @pytest.mark.asyncio
-async def test_install_without_pip_fails_closed_with_manual_install_message(tmp_path: Path, monkeypatch):
+async def test_install_without_pip_fails_closed_when_direct_wheel_fallback_fails(tmp_path: Path, monkeypatch):
     class _MissingPip:
         returncode = 1
         stdout = ""
         stderr = "No module named pip"
 
+    async def _offline_wheels(*_args, **_kwargs):
+        raise RuntimeError("offline mirror error")
+
     monkeypatch.setattr(runtime_install.subprocess, "run", lambda *_args, **_kwargs: _MissingPip())
+    monkeypatch.setattr("src.tts.wheel_installer.install_wheels_direct", _offline_wheels)
     owner = LocalTtsRuntimeOwner(tmp_path / "rt", plan_builder=None, probe_fn=_ok_probe)
 
     with pytest.raises(LocalTtsRuntimeError) as excinfo:
         await owner.install()
 
-    assert "pip" in str(excinfo.value)
+    assert "offline mirror error" in str(excinfo.value)
     assert owner.read_pointer() == {}
     assert owner.read_install_state()["status"] == STATE_FAILED
     assert not owner.version_dir().exists()
@@ -749,12 +753,26 @@ async def test_manager_install_runtime_skips_inference_until_model_is_installed(
     assert probed_models == [None], "no weights means no inference self-test"
 
 @pytest.mark.asyncio
-async def test_status_marks_runtime_uninstallable_when_pip_is_missing(tmp_path: Path, monkeypatch):
+async def test_status_remains_installable_when_pip_is_missing_on_supported_platform(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(runtime_install, "pip_available", lambda: False)
     owner = LocalTtsRuntimeOwner(tmp_path / "rt", probe_fn=lambda *_: _ok_probe())
 
     status = owner.status()
 
     assert status.state == STATE_MISSING
+    assert status.installable is True
+
+
+@pytest.mark.asyncio
+async def test_status_marks_runtime_uninstallable_on_unsupported_platform(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        runtime_install,
+        "platform_support",
+        lambda **_: runtime_install.PlatformSupport(False, "linux-musl-cp311", "libc"),
+    )
+    owner = LocalTtsRuntimeOwner(tmp_path / "rt", probe_fn=lambda *_: _ok_probe())
+
+    status = owner.status()
+
+    assert status.state == STATE_MISSING
     assert status.installable is False
-    assert "pip" in status.detail

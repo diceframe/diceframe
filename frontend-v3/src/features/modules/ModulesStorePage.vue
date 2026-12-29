@@ -3,30 +3,35 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle, BookOpen, CloudDownload, Hammer, Heart, Play,
-  RefreshCw, Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
+  Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.vue'
 import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
+import ModuleMarketHotShelves from './ModuleMarketHotShelves.vue'
+import ModuleSubmissionGuide from './ModuleSubmissionGuide.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
 import { useModuleLocalImport } from './useModuleLocalImport'
-import { sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
+import { pickSpotlightPool, sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
-import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
+import { errorMessage, peekApiCache } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
 const router = useRouter()
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const toast = useToastStore()
 const installTasks = useInstallTaskStore()
 
@@ -88,11 +93,8 @@ const tagOptions = computed(() => {
   return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
 })
 
-// Randomized spotlight candidates (official/verified preferred, falls back to all market packs)
-const spotlightPool = computed(() => {
-  const quality = market.value.filter(m => m.trust_level === 'official' || m.trust_level === 'verified' || (m.stats?.downloads_total || 0) > 0)
-  return quality.length >= 2 ? quality : market.value
-})
+// Randomized spotlight candidates (current language & official/verified preferred)
+const spotlightPool = computed(() => pickSpotlightPool(market.value, locale.value))
 
 const featuredPack = computed(() => {
   const pool = spotlightPool.value
@@ -139,8 +141,21 @@ const filteredMarket = computed(() => {
     if (!q) return true
     return `${m.name} ${m.id} ${m.description} ${m.author || ''} ${(m.tags || []).join(' ')}`.toLowerCase().includes(q)
   })
-  return sortModuleMarketItems(list, sortMode.value)
+  return sortModuleMarketItems(list, sortMode.value, locale.value)
 })
+
+const showHotShelves = computed(() =>
+  activeTab.value === 'store'
+  && !hasActiveFilter.value
+  && sortMode.value === 'recommended'
+  && market.value.length >= 2,
+)
+
+const catalogSectionEl = ref<HTMLElement | null>(null)
+function viewAllBySort(nextMode: ModuleSortMode) {
+  sortMode.value = nextMode
+  catalogSectionEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 
 const featuredCoverUrl = computed(() => {
   const fp = featuredPack.value
@@ -231,8 +246,15 @@ async function updateAll() {
   else toast.success(t('saved'))
 }
 
+const headerMoreItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'creator', label: t('creatorStudio'), icon: Hammer, onSelect: () => { void router.push('/creator') } },
+  { id: 'compendium', label: t('modCompendiumImport'), icon: BookOpen, onSelect: () => { compendiumOpen.value = true } },
+  { id: 'guide-import', label: t('modImportGuideEntry'), icon: Sparkles, onSelect: () => { void router.push('/modules/import') } },
+])
+
 onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
 watch(() => installTasks.completionTick, () => { void loadAll() })
+usePageRefresh(loadAll)
 </script>
 
 <template>
@@ -242,23 +264,12 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
         <CloudDownload class="h-4 w-4" />
         <span>{{ t('modUpdateAll') }} ({{ updatableCount }})</span>
       </DfButton>
-      <DfButton size="sm" variant="outline" @click="router.push('/creator')">
-        <Hammer class="h-4 w-4" />
-        <span>{{ t('creatorStudio') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" @click="compendiumOpen = true">
-        <BookOpen class="h-4 w-4" />
-        <span>{{ t('modCompendiumImport') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
-      <DfButton size="sm" variant="outline" @click="importOpen = true">
+      <DfButton size="sm" variant="primary" @click="importOpen = true">
         <Upload class="h-4 w-4" />
         <span>{{ t('import') }}</span>
       </DfButton>
-      <DfButton size="sm" :loading="loading" @click="invalidateApiCache(); loadAll()">
-        <RefreshCw class="h-4 w-4" />
-        <span>{{ t('refresh') }}</span>
-      </DfButton>
+      <ModuleSubmissionGuide />
+      <DfMoreMenu :items="headerMoreItems" size="sm" width="w-48" :busy="loading" />
     </template>
 
     <!-- Archive Missing Module Recovery Mode Banner -->
@@ -343,10 +354,10 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="relative w-52 sm:w-56">
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div class="relative w-full sm:w-56">
             <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input v-model="search" type="search" :placeholder="`${t('search')}…`" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]">
+            <input v-model="search" type="search" :placeholder="`${t('search')}…`" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-9 pr-3 text-[16px] sm:text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]">
           </div>
           <template v-if="activeTab === 'store'">
             <div class="w-36 shrink-0">
@@ -418,7 +429,23 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
     </div>
 
     <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
-      <ModuleStoreCardGrid v-if="activeTab === 'store'" :items="filteredMarket" :cover-urls="coverUrls" :loading="loading" :busy-ids="moduleRunningIds" @detail="detailItem = $event" @install="installOrUpdate" />
+      <div v-if="activeTab === 'store'" class="space-y-6">
+        <ModuleMarketHotShelves
+          v-if="showHotShelves"
+          :items="market"
+          :cover-urls="coverUrls"
+          :busy-ids="moduleRunningIds"
+          @detail="detailItem = $event"
+          @install="installOrUpdate"
+          @see-all="viewAllBySort"
+        />
+        <div ref="catalogSectionEl" class="space-y-3">
+          <div v-if="showHotShelves" class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+            <h3 class="text-sm font-bold text-[var(--text-primary)]">{{ t('modAllPacksTitle') }} ({{ filteredMarket.length }})</h3>
+          </div>
+          <ModuleStoreCardGrid :items="filteredMarket" :cover-urls="coverUrls" :loading="loading" :busy-ids="moduleRunningIds" @detail="detailItem = $event" @install="installOrUpdate" />
+        </div>
+      </div>
       <ModuleInstalledGrid v-else :items="filteredInstalled" :cover-urls="coverUrls" :loading="loading" />
     </DfLoadingState>
 

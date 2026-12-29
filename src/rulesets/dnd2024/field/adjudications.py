@@ -463,8 +463,13 @@ def adjudication_effect_events(
                 "radius_ft": int(value.get("radius_ft") or 0),
                 "level": str(value.get("level") or ""),
                 "ref": str(value.get("ref") or f"spell:{spell_id}"),
+                # The item is touched by the caster, so combat anchors the
+                # light at the caster's seat until the GM clears the fact.
+                "anchor_actor_id": str(actor_id),
                 "visibility": "public",
             }
+            if value.get("dim_radius_ft") is not None:
+                row["dim_radius_ft"] = int(value["dim_radius_ft"])
             if deadline is not None:
                 row["expires_at_minute"] = deadline
             events.append({
@@ -812,7 +817,7 @@ def reduce_adjudication_event(
         "material_check": str(event.get("material_check") or "ok"),
         "created_at_minute": int(event.get("created_at_minute") or 0),
         "branch": str(event.get("branch") or ""),
-        "wish_text": str(event.get("wish_text") or ""),
+        "request_text": str(event.get("wish_text") or ""),
         "status": "pending",
     }
     records[adjudication_id] = record

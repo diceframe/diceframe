@@ -20,6 +20,7 @@ export interface CastPayloadSpell {
   area_aim?: 'point' | 'angle'
   chosen_subject?: boolean
   resist_choice?: string[]
+  damage_type_choice?: string[]
   area_anchor?: string
   /** Teleport declarations (S0-MV S3); absent on spells without companions. */
   companions?: { max: number; within_ft: number; arrival_ft: number }
@@ -45,6 +46,7 @@ export interface CastPayloadInput {
   origin: GridPoint | null
   degrees: number | null
   resistType: string
+  /** Chosen damage type when the spell declares `damage_type_choice`. */
   damageType?: string
   teleportDistance: number | string
   /** Board combat: the cast names a destination cell instead of a distance. */
@@ -204,8 +206,12 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
     payload.target_id = ids[0]
   }
   if (input.originActorId) payload.origin_actor_id = input.originActorId
-  if (input.damageType) payload.damage_type = input.damageType
   if (spell.resist_choice?.length) payload.resist_type = input.resistType
+  if (spell.damage_type_choice?.length) {
+    const chosenType = String(input.damageType || '').trim()
+    if (!chosenType || !spell.damage_type_choice.includes(chosenType)) return null
+    payload.damage_type = chosenType
+  }
   if (spell.mode === 'teleport' && !addTeleportFields(payload, input)) return null
   if (spell.mode === 'summon' && spell.summon_kind === 'remains') {
     if (!addRemainsFields(payload, spell, input)) return null

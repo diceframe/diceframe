@@ -11,9 +11,8 @@ from src.rulesets.dnd2024.character.attunement import AttunementError
 from src.rulesets.dnd2024.character.attunement import apply_short_rest_attunement
 from src.rulesets.dnd2024.character.item_targets import owned_item_instances
 from src.rulesets.dnd2024.character.builder import ability_modifier
-from src.rulesets.dnd2024.character.heroic_inspiration import (
-    grant_species_long_rest_inspiration,
-)
+from src.rulesets.dnd2024.character.heroic_inspiration import grant_species_long_rest_inspiration
+import src.rulesets.dnd2024.projections as projections
 from src.rulesets.dnd2024.combat.catalog import DAMAGE_TYPES
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.features.models import Dnd2024ClassFeatureCatalog
@@ -24,9 +23,8 @@ from src.rulesets.dnd2024.spells.feat_spells import concentration_holder, restor
 from src.rulesets.dnd2024.spells.font_of_magic import clear_font_slots
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
-from .book_of_shadows import (
-    apply_conjure, plan_conjure, plan_rest_conjure, rest_book_of_shadows_options,
-)
+from ..combat.revive_penalty import LONG_REST_DECAY, revive_penalty_of
+from .book_of_shadows import apply_conjure, plan_conjure, plan_rest_conjure, rest_book_of_shadows_options
 from .rituals import (
     RestError as RestError,
     RestingRitualsMixin,
@@ -452,6 +450,19 @@ class Dnd2024RestEngine(
                 "before": exhaustion,
                 "after": conditions["exhaustion"],
             })
+        # R2：复活惩罚每次长休结束 +1 直至 0（raise_dead / resurrection）。
+        penalty = revive_penalty_of(character)
+        if penalty > 0:
+            remaining = max(0, penalty - LONG_REST_DECAY)
+            if remaining > 0:
+                character["revive_penalty"] = remaining
+            else:
+                character.pop("revive_penalty", None)
+            events.append({
+                "type": "reduce_revive_penalty",
+                "before": penalty,
+                "after": remaining,
+            })
         resources["ability_score_reductions"] = {}
         # 造的临时槽先作废，再按普通规则恢复：顺序反过来，"长休后槽位
         # 总数"就会在一瞬间把临时槽算成普通槽。
@@ -499,10 +510,15 @@ class Dnd2024RestEngine(
             events.append({"type": "lose_temp_hp", "before": temp_hp})
         from ..spells.wish import apply_wish_long_rest
         events.extend(apply_wish_long_rest(conditions))
+        catalog_conditions = projections.combat_catalog(self.bundle, validated=True).conditions
+        clears_on_long_rest = {
+            key for key, entry in catalog_conditions.items()
+            if entry.get("clears_on_long_rest")
+        }
         expired = sorted(
             key for key, value in conditions.items()
-            if key == "rage" or (isinstance(value, dict) and value.get("source_spell_ref"))
-        )
+            if key == "rage" or key in clears_on_long_rest
+            or (isinstance(value, dict) and value.get("source_spell_ref")))
         for key in expired:
             conditions.pop(key, None)
         if expired:

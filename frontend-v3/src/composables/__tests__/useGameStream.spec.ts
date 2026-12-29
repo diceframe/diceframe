@@ -133,9 +133,34 @@ describe('useGameStream', () => {
     expect(streamApi.streamResetReason.value).toBe('')
     expect(streamApi.liveNarration.value).toBe('Rewritten.')
 
+    // narration_reset with story_sync keeps liveStory onscreen and replaces narration on next delta
+    // without collapsing dialogue cards into a skeleton or flat prose block
+    streamApi.clearLiveNarration()
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'story_update', story: validStory }) })
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_delta', text: 'Innkeeper: Welcome in.' }) })
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_reset', reason: 'story_sync' }) })
+    expect(streamApi.liveStory.value).toEqual(validStory)
+    expect(streamApi.liveNarration.value).toBe('Innkeeper: Welcome in.')
+    expect(streamApi.streamResetReason.value).toBe('')
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_delta', text: 'Innkeeper: Welcome in, traveler.' }) })
+    expect(streamApi.liveNarration.value).toBe('Innkeeper: Welcome in, traveler.')
+    const syncedStory = {
+      version: 1,
+      segments: [{ ...validStory.segments[0], id: 'seg-final-1', text: 'Welcome in, traveler.' }],
+    }
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'story_update', story: syncedStory }) })
+    expect(streamApi.liveStory.value).toEqual(syncedStory)
+
+    // P2-4: story_sync followed by empty delta + story_update must clear replace flag
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_reset', reason: 'story_sync' }) })
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'story_update', story: syncedStory }) })
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_delta', text: ' Next line.' }) })
+    expect(streamApi.liveNarration.value).toBe('Innkeeper: Welcome in, traveler. Next line.')
+
     // narration_reset with rollback clears narration and keeps streamResetReason empty
     fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_reset', reason: 'rollback' }) })
     expect(streamApi.liveNarration.value).toBe('')
+    expect(streamApi.liveStory.value).toBeNull()
     expect(streamApi.streamResetReason.value).toBe('')
 
     wrapper.unmount()
@@ -153,6 +178,37 @@ describe('useGameStream', () => {
     vi.advanceTimersByTime(100)
     expect(onRefresh).toHaveBeenCalledExactlyOnceWith(['detail', 'players', 'log', 'private', 'gameplay'])
     wrapper.unmount()
+  })
+
+  it('backs off repeated connection failures until the stream actually opens', async () => {
+    const sources: FakeEventSource[] = []
+    const openSource = vi.fn(async () => {
+      const source = new FakeEventSource()
+      sources.push(source)
+      return source as unknown as EventSource
+    })
+    const { wrapper, streamApi } = mountStream({ onRefresh: vi.fn(), openSource })
+    try {
+      await streamApi.connectStream()
+      sources[0]!.onerror?.()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(openSource).toHaveBeenCalledTimes(2)
+
+      sources[1]!.onerror?.()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(openSource).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(openSource).toHaveBeenCalledTimes(3)
+      expect(streamApi.disconnected.value).toBe(true)
+
+      sources[2]!.onopen?.()
+      expect(streamApi.disconnected.value).toBe(false)
+      sources[2]!.onerror?.()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(openSource).toHaveBeenCalledTimes(4)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('merges narrow domain refresh scopes and upgrades to full refresh on unknown events', async () => {

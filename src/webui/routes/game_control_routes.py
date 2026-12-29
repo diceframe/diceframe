@@ -182,7 +182,7 @@ async def api_set_dice_reveal_mode(request: web.Request) -> web.Response:
             error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
             status=404,
         )
-    if request.get("user_id", "") != inst.gm_uid:
+    if not viewer_for(request, inst).is_gm:
         return web.json_response(error_payload("webui.routes.game_control_routes.gm_only", code="gm_only"), status=403)
     body = await request.json()
     try:
@@ -211,7 +211,7 @@ async def api_set_luck_timeout(request: web.Request) -> web.Response:
             error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
             status=404,
         )
-    if request.get("user_id", "") != inst.gm_uid:
+    if not viewer_for(request, inst).is_gm:
         return web.json_response(error_payload("webui.routes.game_control_routes.gm_only", code="gm_only"), status=403)
     body = await request.json()
     try:
@@ -247,7 +247,7 @@ async def api_set_reward_policy(request: web.Request) -> web.Response:
             error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
             status=404,
         )
-    if request.get("user_id", "") != inst.gm_uid:
+    if not viewer_for(request, inst).is_gm:
         return web.json_response(error_payload("webui.routes.game_control_routes.gm_only", code="gm_only"), status=403)
     body = await request.json()
     policy = {
@@ -269,7 +269,11 @@ async def api_set_player_away(request: web.Request) -> web.Response:
             status=404,
         )
     actor = request.get("user_id", "")
-    if actor != inst.gm_uid and actor != uid:
+    viewer = viewer_for(request, inst)
+    preview_blocked = bool(
+        request.get("player_preview", False) and not request.get("player_delegate", False)
+    )
+    if preview_blocked or (not viewer.is_gm and actor != uid):
         return web.json_response(
             error_payload("webui.routes.game_control_routes.gm_or_self_only"), status=403
         )
@@ -291,7 +295,7 @@ async def api_set_player_control(request: web.Request) -> web.Response:
             error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
             status=404,
         )
-    if request.get("user_id", "") != inst.gm_uid:
+    if not viewer_for(request, inst).is_gm:
         return web.json_response(error_payload("webui.routes.game_control_routes.gm_only", code="gm_only"), status=403)
     body = await request.json()
     result = await api.set_player_control(gk, uid, str(body.get("mode") or ""))
@@ -310,7 +314,7 @@ async def api_set_away_control_policy(request: web.Request) -> web.Response:
             error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
             status=404,
         )
-    if request.get("user_id", "") != inst.gm_uid:
+    if not viewer_for(request, inst).is_gm:
         return web.json_response(error_payload("webui.routes.game_control_routes.gm_only", code="gm_only"), status=403)
     body = await request.json()
     result = await api.set_away_control_policy(gk, str(body.get("away_control_policy") or ""))
@@ -326,7 +330,7 @@ async def api_set_player_access(request: web.Request) -> web.Response:
             error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
             status=404,
         )
-    if request.get("user_id", "") != inst.gm_uid:
+    if not viewer_for(request, inst).is_gm:
         return web.json_response(error_payload("webui.routes.game_control_routes.gm_only", code="gm_only"), status=403)
     body = await request.json()
     result = await api.set_player_access(gk, bool(body.get("open")))
@@ -342,7 +346,7 @@ async def api_set_room_password(request: web.Request) -> web.Response:
             error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
             status=404,
         )
-    if request.get("user_id", "") != inst.gm_uid:
+    if not viewer_for(request, inst).is_gm:
         return web.json_response(error_payload("webui.routes.game_control_routes.gm_only", code="gm_only"), status=403)
     body = await request.json()
     password = str(body.get("password", "") or "")

@@ -5,7 +5,7 @@
   "source_ref": "dmg-2024:treasure:dwarven-thrower",
   "srd_scope": "srd-5.2.1:p219:magic-item:67",
   "automation_level": "guided",
-  "guided_choice": "player: apply the extra 1d8 Force damage (2d8 against Giants) on ranged hits and the return to hand by hand",
+  "guided_choice": "player: track the return to hand after the attack by hand",
   "item_type": "weapon",
   "damage": "1d8",
   "worn": [
@@ -18,6 +18,30 @@
       "mode": "damage_bonus",
       "value": 3,
       "applies_to": "this_weapon"
+    }
+  ],
+  "weapon_riders": [
+    {
+      "on": "hit",
+      "dice": "1d8",
+      "damage_type": "force",
+      "attack_kinds": [
+        "ranged_weapon"
+      ],
+      "except_creature_types": [
+        "giant"
+      ]
+    },
+    {
+      "on": "hit",
+      "dice": "2d8",
+      "damage_type": "force",
+      "attack_kinds": [
+        "ranged_weapon"
+      ],
+      "vs_creature_types": [
+        "giant"
+      ]
     }
   ],
   "rarity": "very_rare",

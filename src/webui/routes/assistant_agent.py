@@ -11,10 +11,10 @@ from aiohttp import web
 from src.engine.language import normalize_language
 from src.webui.errors import error_payload
 from src.webui.routes._assistant_validation import _validated_messages
-from src.webui.routes._common import _get_api, _require_confirmed_request
+from src.webui.routes._common import _get_api, _require_confirmed_request, is_owner_or_local_host
 from src.webui.services.assistant_agent_application import ROUTES
 from src.webui.session import apply_session_cookie
-from src.localization.messages import t
+from src.localization.messages import request_language, t
 
 logger = logging.getLogger("trpg")
 
@@ -25,6 +25,33 @@ _AGENT_ERROR_KEYS = {
     "MODEL_BALANCE_INSUFFICIENT": "webui.services.assistant_agent_framework.provider_insufficient_balance",
     "MODEL_ACCESS_DENIED": "webui.services.assistant_agent_framework.provider_access_denied",
     "MODEL_RATE_LIMITED": "webui.services.assistant_agent_framework.provider_rate_limited",
+    "MODEL_UNAVAILABLE": "webui.services.assistant_agent_framework.provider_temporarily_unavailable",
+    "AGENT_SESSION_EXPIRED": "webui.routes.assistant_agent.agent_session_expired",
+    "AGENT_SESSION_OWNER_MISMATCH": "webui.routes.assistant_agent.agent_session_owner_mismatch",
+    "AGENT_SESSION_SCOPE_MISMATCH": "webui.routes.assistant_agent.agent_session_scope_mismatch",
+    "AGENT_SESSION_BUSY": "webui.routes.assistant_agent.agent_session_busy",
+    "AGENT_PENDING_APPROVAL": "webui.routes.assistant_agent.agent_pending_approval",
+    "AGENT_APPROVAL_STALE": "webui.routes.assistant_agent.agent_approval_stale",
+    "AGENT_RECOVERY_REQUIRED": "webui.routes.assistant_agent.agent_recovery_required",
+    "AGENT_NO_PAUSED_TASK": "webui.routes.assistant_agent.agent_no_paused_task",
+    "AGENT_TOO_MANY_SESSIONS": "webui.routes.assistant_agent.agent_too_many_sessions",
+    "AGENT_PROJECT_SCOPE_MISMATCH": "webui.routes.assistant_agent.agent_project_scope_mismatch",
+    "AGENT_TASK_CONTEXT_CHANGED": "webui.routes.assistant_agent.agent_task_context_changed",
+    "AGENT_DRAFT_LIMIT_REACHED": "webui.routes.assistant_agent.agent_draft_limit_reached",
+    "AGENT_AUTHORIZATION_EXPIRED": "webui.routes.assistant_agent.agent_authorization_expired",
+}
+
+_AGENT_ERROR_HTTP_STATUS = {
+    "AGENT_SESSION_EXPIRED": 410,
+    "AGENT_SESSION_OWNER_MISMATCH": 403,
+    "AGENT_SESSION_SCOPE_MISMATCH": 403,
+    "AGENT_PROJECT_SCOPE_MISMATCH": 403,
+    "AGENT_AUTHORIZATION_EXPIRED": 403,
+    "AGENT_SESSION_BUSY": 409,
+    "AGENT_PENDING_APPROVAL": 409,
+    "AGENT_APPROVAL_STALE": 409,
+    "AGENT_RECOVERY_REQUIRED": 409,
+    "AGENT_TOO_MANY_SESSIONS": 429,
 }
 
 
@@ -46,8 +73,24 @@ def _json_failure(
     return web.json_response(error_payload(key, code=code), status=status)
 
 
+def _json_rejection(
+    exc: BaseException,
+    default_key: str,
+    *,
+    default_code: str,
+    default_status: int,
+) -> web.Response:
+    code = str(getattr(exc, "code", "") or "")
+    key = _AGENT_ERROR_KEYS.get(code)
+    if key:
+        status = _AGENT_ERROR_HTTP_STATUS.get(code, default_status)
+        logger.warning("DF Agent route rejected (%s): %s", code, exc)
+        return web.json_response(error_payload(key, code=code.lower()), status=status)
+    return _json_failure(default_key, exc, code=default_code, status=default_status)
+
+
 def _owner(request):
-    if not request.get("owner_authenticated") or not request.get("user_id"):
+    if not is_owner_or_local_host(request) or not request.get("user_id"):
         raise web.HTTPUnauthorized(
             text=json.dumps({
                 "ok": False,
@@ -74,10 +117,18 @@ def _id(value, optional=False):
 
 
 def _context(value):
-    if not isinstance(value, dict) or set(value) - {"route", "game_key", "world_id", "adventure_id", "book_id", "project_id"}:
+    if not isinstance(value, dict) or set(value) - {"route", "game_key", "world_id", "adventure_id", "book_id", "project_id", "task_action", "creator_task"}:
         raise ValueError("Invalid page context")
     if any(not isinstance(v, str) or len(v) > 500 for v in value.values()):
         raise ValueError("Invalid page context value")
+    if "creator_task" in value and (
+        value.get("route") != "creator" or not value.get("project_id")
+        or value["creator_task"] not in {"edit", "fill_manifest", "validate_fix"}
+        or "task_action" in value
+    ):
+        raise ValueError("Invalid creator task")
+    if "task_action" in value and value["task_action"] != "continue":
+        raise ValueError("Invalid task action")
     if value.get("route") and value["route"] not in ROUTES:
         raise ValueError("Unknown page context")
     if value.get("project_id") and not re.fullmatch(r"project-[A-Za-z0-9_-]{1,60}", value["project_id"]):
@@ -90,7 +141,8 @@ async def api_agent_run(request):
     try:
         body = _body(await request.json(), ("messages", "language", "context", "session_id"))
         messages, _ = _validated_messages(body)
-        language = normalize_language(body.get("language"))
+        raw_lang = body.get("language")
+        language = normalize_language(raw_lang if raw_lang is not None else (request_language() or None))
         context = _context(body.get("context", {}))
         sid = _id(body.get("session_id", ""), optional=True)
     except (ValueError, TypeError) as exc:
@@ -123,10 +175,14 @@ async def api_agent_run(request):
 async def api_agent_confirm(request):
     owner = _owner(request)
     try:
-        body = _body(await request.json(), ("session_id", "approval_id", "plan_digest", "approved"))
+        body = _body(await request.json(), ("session_id", "approval_id", "plan_digest", "approved", "continue_task", "language"))
         sid, aid = _id(body.get("session_id")), _id(body.get("approval_id"))
         digest = body.get("plan_digest")
-        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest) or not isinstance(body.get("approved"), bool):
+        continue_task = body.get("continue_task", False)
+        raw_lang = body.get("language")
+        language = normalize_language(raw_lang) if isinstance(raw_lang, str) and raw_lang.strip() else None
+        if (not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest)
+                or not isinstance(body.get("approved"), bool) or not isinstance(continue_task, bool)):
             raise ValueError("Invalid confirmation")
     except (ValueError, TypeError) as exc:
         logger.warning("Invalid DF Agent confirmation request: %s", exc)
@@ -145,22 +201,21 @@ async def api_agent_confirm(request):
         await response.write(f"event: {wire_event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode())
 
     try:
-        result = await _get_api(request).assistant_agent_confirm(owner, sid, aid, digest, body["approved"], emit=emit)
+        result = await _get_api(request).assistant_agent_confirm(
+            owner, sid, aid, digest, body["approved"], emit=emit, continue_task=continue_task,
+        )
         # Send the JSON result as a special event so the client can update state
         await response.write(f"event: confirm_result\ndata: {json.dumps(result, ensure_ascii=False)}\n\n".encode())
         await response.write(b"event: done\ndata: complete\n\n")
-    except PermissionError as exc:
-        logger.warning("DF Agent confirmation rejected: %s", exc)
-        await emit("error", {"code": "AGENT_REJECTED", "error_code": "AGENT_REJECTED", "error": t("webui.routes.assistant_agent.agent_rejected")})
-    except (ValueError, TypeError) as exc:
-        await emit("error", _rejection_event(exc))
+    except (PermissionError, ValueError, TypeError) as exc:
+        await emit("error", _rejection_event(exc, language))
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         raise
     except Exception:
         logger.exception("DF Agent confirmed operation failed")
         await emit("error", {"code": "AGENT_FAILED",
             "error_code": "AGENT_FAILED",
-            "error": t("webui.routes.assistant_agent.agent_run_interrupted")})
+            "error": t("webui.routes.assistant_agent.agent_run_interrupted", language)})
     return response
 
 
@@ -171,23 +226,25 @@ async def api_agent_review(request):
         return web.json_response(await _get_api(request).assistant_agent_review(owner, _id(body.get("session_id")),
             _id(body.get("draft_id")), body.get("draft")))
     except PermissionError as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.agent_forbidden", exc,
-            code="agent_forbidden", status=403,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.agent_forbidden",
+            default_code="agent_forbidden", default_status=403,
         )
     except (ValueError, TypeError) as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.invalid_agent_request", exc,
-            code="invalid_agent_request", status=400,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.invalid_agent_request",
+            default_code="invalid_agent_request", default_status=400,
         )
 
 
 async def api_agent_resume(request):
     owner = _owner(request)
     try:
-        body = _body(await request.json(), ('session_id', 'approval_id', 'plan_digest'))
+        body = _body(await request.json(), ('session_id', 'approval_id', 'plan_digest', 'language'))
         sid, aid = _id(body.get('session_id')), _id(body.get('approval_id'))
         digest = body.get('plan_digest')
+        raw_lang = body.get('language')
+        language = normalize_language(raw_lang) if isinstance(raw_lang, str) and raw_lang.strip() else None
         if not isinstance(digest, str) or not re.fullmatch(r'sha256:[a-f0-9]{64}', digest):
             raise ValueError('Invalid execution digest')
     except (ValueError, TypeError) as exc:
@@ -209,18 +266,15 @@ async def api_agent_resume(request):
         result = await _get_api(request).assistant_agent_resume(owner, sid, aid, digest, emit=emit)
         await response.write(f"event: confirm_result\ndata: {json.dumps(result, ensure_ascii=False)}\n\n".encode())
         await response.write(b"event: done\ndata: complete\n\n")
-    except PermissionError as exc:
-        logger.warning("DF Agent resume rejected: %s", exc)
-        await emit("error", {"code": "AGENT_REJECTED", "error_code": "AGENT_REJECTED", "error": t("webui.routes.assistant_agent.agent_rejected")})
-    except (ValueError, TypeError) as exc:
-        await emit("error", _rejection_event(exc))
+    except (PermissionError, ValueError, TypeError) as exc:
+        await emit("error", _rejection_event(exc, language))
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         raise
     except Exception:
         logger.exception("DF Agent resume failed")
         await emit("error", {"code": "AGENT_FAILED",
             "error_code": "AGENT_FAILED",
-            "error": t("webui.routes.assistant_agent.agent_run_interrupted")})
+            "error": t("webui.routes.assistant_agent.agent_run_interrupted", language)})
     return response
 
 
@@ -247,14 +301,14 @@ async def api_agent_plan(request):
         sid = _id(body.get('session_id', ''), optional=True)
         return web.json_response(await _get_api(request).assistant_agent_plan(owner, body.get('tool'), body.get('arguments'), sid))
     except PermissionError as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.agent_forbidden", exc,
-            code="agent_forbidden", status=403,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.agent_forbidden",
+            default_code="agent_forbidden", default_status=403,
         )
     except (ValueError, TypeError) as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.invalid_agent_request", exc,
-            code="invalid_agent_request", status=400,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.invalid_agent_request",
+            default_code="invalid_agent_request", default_status=400,
         )
 
 
@@ -317,14 +371,14 @@ async def api_agent_attachments(request):
         result = _get_api(request).assistant_agent_attach(
             owner, sid, name, bytes(payload).decode('utf-8', errors='replace'))
     except (ValueError, TypeError, UnicodeError) as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.invalid_agent_request", exc,
-            code="invalid_agent_request", status=400,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.invalid_agent_request",
+            default_code="invalid_agent_request", default_status=400,
         )
     except PermissionError as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.agent_forbidden", exc,
-            code="agent_forbidden", status=403,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.agent_forbidden",
+            default_code="agent_forbidden", default_status=403,
         )
     return web.json_response(result)
 
@@ -337,14 +391,14 @@ async def api_agent_authorization(request):
         return web.json_response(_get_api(request).assistant_agent_authorize(owner, sid,
             body.get('mode'), body.get('scope', {}), body.get('domains', []), body.get('max_steps', 32)))
     except PermissionError as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.agent_forbidden", exc,
-            code="agent_forbidden", status=403,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.agent_forbidden",
+            default_code="agent_forbidden", default_status=403,
         )
     except (ValueError, TypeError) as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.invalid_agent_request", exc,
-            code="invalid_agent_request", status=400,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.invalid_agent_request",
+            default_code="invalid_agent_request", default_status=400,
         )
 
 
@@ -354,19 +408,41 @@ async def api_agent_cancel(request):
         body = _body(await request.json(), ('session_id',))
         return web.json_response(_get_api(request).assistant_agent_cancel(owner, _id(body.get('session_id'))))
     except PermissionError as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.agent_forbidden", exc,
-            code="agent_forbidden", status=403,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.agent_forbidden",
+            default_code="agent_forbidden", default_status=403,
         )
     except (ValueError, TypeError) as exc:
-        return _json_failure(
-            "webui.routes.assistant_agent.invalid_agent_request", exc,
-            code="invalid_agent_request", status=400,
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.invalid_agent_request",
+            default_code="invalid_agent_request", default_status=400,
+        )
+
+
+async def api_agent_steer(request):
+    owner = _owner(request)
+    try:
+        body = _body(await request.json(), ('session_id', 'text'))
+        return web.json_response(
+            _get_api(request).assistant_agent_steer(
+                owner, _id(body.get('session_id')), str(body.get('text') or ''),
+            )
+        )
+    except PermissionError as exc:
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.agent_forbidden",
+            default_code="agent_forbidden", default_status=403,
+        )
+    except (ValueError, TypeError) as exc:
+        return _json_rejection(
+            exc, "webui.routes.assistant_agent.invalid_agent_request",
+            default_code="invalid_agent_request", default_status=400,
         )
 
 
 def register_agent(app):
     app.router.add_get('/api/assistant/agent/capabilities', api_agent_capabilities)
+    app.router.add_post('/api/assistant/agent/steer', api_agent_steer)
     app.router.add_post('/api/assistant/agent/attachments', api_agent_attachments)
     app.router.add_post('/api/assistant/agent/authorization', api_agent_authorization)
     app.router.add_post('/api/assistant/agent/cancel', api_agent_cancel)

@@ -22,7 +22,7 @@ const emit = defineEmits<{
 const content = defineModel<string>({ required: true })
 const { t } = useAppLocale()
 
-const mode = ref<'canvas' | 'list' | 'source'>('canvas')
+const mode = ref<'canvas' | 'list' | 'source'>(typeof window !== 'undefined' && window.innerWidth < 768 ? 'list' : 'canvas')
 const selectedNodeId = ref('')
 const doc = ref<Record<string, unknown>>({})
 const parseError = ref('')
@@ -158,10 +158,10 @@ function typeBadgeClass(type: string): string {
   <div class="space-y-3 text-xs" data-testid="creator-scene-flow-canvas">
     <!-- Toolbar -->
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-0.5 gap-0.5">
+      <div class="inline-flex max-w-full overflow-x-auto df-no-scrollbar rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-0.5 gap-0.5">
         <button
           type="button"
-          class="h-7 px-2.5 rounded-md inline-flex items-center gap-1 cursor-pointer"
+          class="h-7 px-2.5 rounded-md inline-flex shrink-0 whitespace-nowrap items-center gap-1 cursor-pointer"
           :class="mode === 'canvas' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'"
           @click="mode = 'canvas'"
         >
@@ -170,7 +170,7 @@ function typeBadgeClass(type: string): string {
         </button>
         <button
           type="button"
-          class="h-7 px-2.5 rounded-md inline-flex items-center gap-1 cursor-pointer"
+          class="h-7 px-2.5 rounded-md inline-flex shrink-0 whitespace-nowrap items-center gap-1 cursor-pointer"
           :class="mode === 'list' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'"
           @click="mode = 'list'"
         >
@@ -179,7 +179,7 @@ function typeBadgeClass(type: string): string {
         </button>
         <button
           type="button"
-          class="h-7 px-2.5 rounded-md inline-flex items-center gap-1 cursor-pointer"
+          class="h-7 px-2.5 rounded-md inline-flex shrink-0 whitespace-nowrap items-center gap-1 cursor-pointer"
           :class="mode === 'source' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'"
           @click="mode = 'source'"
         >
@@ -409,9 +409,9 @@ function typeBadgeClass(type: string): string {
             <div
               v-for="tr in selectedNode.transitions"
               :key="tr.to"
-              class="flex items-center gap-2"
+              class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2"
             >
-              <span class="font-mono text-[11px] text-[var(--text-muted)] shrink-0">→ {{ tr.to }}</span>
+              <span class="font-mono text-[11px] text-[var(--text-muted)] shrink-0 truncate max-w-full">→ {{ tr.to }}</span>
               <DfInput
                 :model-value="tr.label || tr.condition || ''"
                 :placeholder="t('creatorSceneTransitionConditionPlaceholder')"

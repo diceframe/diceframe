@@ -16,7 +16,7 @@ import DossierBuildTab from './dossier/DossierBuildTab.vue'
 import DossierSpellsTab from './dossier/DossierSpellsTab.vue'
 import DossierProfileTab from './dossier/DossierProfileTab.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   open: boolean
   gameKey: string
   game: GameDetail | null
@@ -24,7 +24,10 @@ const props = defineProps<{
   ruleAttrs?: Array<Record<string, unknown>>
   activeUserId: string
   isGm: boolean
-}>()
+  readonly?: boolean
+}>(), {
+  readonly: false,
+})
 
 const emit = defineEmits<{
   close: []
@@ -46,7 +49,7 @@ const model = computed(() => {
   })
 })
 
-const canEdit = computed(() => Boolean(
+const canEdit = computed(() => !props.readonly && Boolean(
   props.player && (props.isGm || props.player.user_id === props.activeUserId),
 ))
 
@@ -60,7 +63,7 @@ const tabs = computed<DfTabItem[]>(() => {
   if (m.spellcasting.hasSpells) {
     list.push({ id: 'spells', label: t('dossierTabSpells'), icon: Sparkles })
   }
-  if (m.isAuthoritative && props.gameKey) {
+  if (m.isAuthoritative && props.gameKey && canEdit.value) {
     list.push({ id: 'rest', label: t('dossierTabRest'), icon: Flame })
   }
   list.push({ id: 'profile', label: t('dossierTabProfile'), icon: UserRound })
@@ -88,7 +91,7 @@ watch(tabs, (items) => {
     width="max-w-4xl"
     @close="emit('close')"
   >
-    <div v-if="player && game && model" class="space-y-4 max-h-[76vh] flex flex-col min-h-0" data-testid="character-full-dossier-modal">
+    <div v-if="player && game && model" class="space-y-4 md:max-h-[76vh] flex flex-col min-h-0" data-testid="character-full-dossier-modal">
       <!-- Hero Identity Bar -->
       <header class="shrink-0 flex flex-wrap items-center gap-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/75 p-3.5">
         <PortraitImage
@@ -130,7 +133,7 @@ watch(tabs, (items) => {
       </div>
 
       <!-- Tab Body -->
-      <div class="flex-1 min-h-0 overflow-y-auto pr-1">
+      <div class="flex-1 min-h-0 md:overflow-y-auto pr-1">
         <DossierOverviewTab v-if="activeTab === 'overview'" :key="player.user_id" :model="model" />
         <DossierBuildTab v-else-if="activeTab === 'build'" :key="player.user_id" :model="model" />
         <DossierSpellsTab v-else-if="activeTab === 'spells'" :spellcasting="model.spellcasting" />
@@ -140,6 +143,7 @@ watch(tabs, (items) => {
           :rule-id="String(game.rule_id || '')"
           :players="[player]"
           :active-user-id="player.user_id"
+          :is-gm="isGm"
           @refresh="emit('refresh')"
         />
         <DossierProfileTab

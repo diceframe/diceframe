@@ -229,6 +229,9 @@ def _no_runtime() -> dict[str, Any]:
         "ok": False, "code": "RULESET_RUNTIME_UNAVAILABLE",
         "error_code": "RULESET_RUNTIME_UNAVAILABLE",
         "error": "ruleset runtime is not available",
+        "destinations": [],
+        "unreachable": [],
+        "request": None,
     }
 
 

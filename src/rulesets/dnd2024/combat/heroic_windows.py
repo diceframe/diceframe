@@ -52,6 +52,7 @@ from .primitives import (
     world_minutes,
 )
 from .check_windows import CHECK_WINDOW_DECISION
+from .check_modes import damage_roll_penalty
 from .initiative import initiative_choices
 from .reaction_spells import attack_is_ranged
 from .visibility import public_pending_decisions
@@ -113,6 +114,8 @@ class CombatHeroicInspirationMixin:
         _actor_view: Any
         _actor_view_from_data: Any
         _apply_effect_items: Any
+        catalog: Any
+        _effective_conditions: Any
         _attack_check_window_offer: Any
         _condition_realignment_events: Any
         _consume_attack_conditions: Any
@@ -873,6 +876,7 @@ class CombatHeroicInspirationMixin:
                 + int(check.get("check_bonus", 0) or 0)
                 + int(check.get("sundering_bonus", 0) or 0)
                 - int(check.get("check_penalty", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0)
             )
             crit_threshold = int(
                 settlement.get("crit_threshold") or check.get("crit_threshold") or 20
@@ -1016,6 +1020,7 @@ class CombatHeroicInspirationMixin:
             check["total"] = (
                 natural + int(check.get("modifier", 0) or 0)
                 - int(check.get("check_penalty", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0)
             )
             check["success"] = int(check["total"]) >= int(check.get("target", 0) or 0)
             self._heroic_stamp_reroll(check, reroll, old_roll_id)
@@ -1063,7 +1068,7 @@ class CombatHeroicInspirationMixin:
                 check.get("aura_bonus", 0) or 0
             ) + int(check.get("cover_bonus", 0) or 0) + int(
                 check.get("item_bonus", 0) or 0
-            )
+            ) - int(check.get("revive_penalty", 0) or 0)
             check["natural"] = natural
             replaced = bool(check.get("total_replaced"))
             check.pop("ordinary_total", None)
@@ -1105,6 +1110,12 @@ class CombatHeroicInspirationMixin:
         *, rule_ctx: Any = None,
     ) -> None:
         del action_id
+        penalty_terms = damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(
+                instance, combat, self._actor_view(instance, combat, actor_id),
+            ),
+        )
         branch = action.get("on_fail") if not check["success"] else action.get("on_success")
         for row in branch or []:
             if not isinstance(row, dict):
@@ -1116,6 +1127,7 @@ class CombatHeroicInspirationMixin:
                         str(damage["dice"]), str(damage.get("type") or ""), target,
                         False, rng,
                         half=bool(check["success"] and damage.get("half_on_success")),
+                        penalty_terms=penalty_terms,
                     )
                     if event is not None:
                         event["source_actor_id"] = actor_id
@@ -1170,6 +1182,7 @@ class CombatHeroicInspirationMixin:
                 + int(check.get("check_bonus", 0) or 0)
                 + int(check.get("aura_bonus", 0) or 0)
                 + int(check.get("item_bonus", 0) or 0)
+                - int(check.get("revive_penalty", 0) or 0)
             )
             crit_threshold = int(check.get("death_save_crit_threshold", 20) or 20)
             check["natural"] = natural
@@ -1251,7 +1264,10 @@ class CombatHeroicInspirationMixin:
                 suffix = str(reroll.get("stamp_suffix") or "hi")
                 row["rolls"] = rolls
                 row["roll"] = natural
-                row["total"] = natural + int(row.get("modifier", 0) or 0)
+                row["total"] = (
+                    natural + int(row.get("modifier", 0) or 0)
+                    - int(row.get("revive_penalty", 0) or 0)
+                )
                 row["roll_id"] = f"{old_roll_id}-{suffix}"
                 row["rerolled_from"] = old_roll_id
                 row["rerolled_rolls"] = old_rolls

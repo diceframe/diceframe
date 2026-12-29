@@ -19,8 +19,8 @@ from . import statblock
 from .initiative import initiative_choices, roll_initiative
 from ..surprise import surprise_actor_ids, surprise_event, surprise_sources
 from .activation_effects import activation_effect_events
-from .item_cast import item_cast_events, wish_item_cast_events
-from ..spells.adjudications import adjudication_entry, branch_spell_ids, has_branch
+from .item_cast import selected_item_spell_events
+from ..spells.adjudications import branch_spell_ids
 from ..forms import wild_shape_state
 from ..items.activation import (
     ItemActivationError,
@@ -31,7 +31,7 @@ from ..items.activation_spells import resolve_item_activation
 from ..items.worn import worn_advantage_sources
 from ..items.charges import (
     ChargesError,
-    charge_waiver_roll,
+    charge_spend_events,
     charges_of,
     destroy_check_events,
     validate_charges_declaration,
@@ -83,6 +83,7 @@ from .primitives import (
     stand_up_declaration,
     trait_params,
 )
+from .revive_penalty import penalized_total, revive_penalty_of
 from .check_modes import (
     HUNTERS_MARK_REF,
     check_disadvantage_sources,
@@ -191,41 +192,22 @@ class CombatResolutionMixin(
         # 选了哪条法术、这条要几充能：与校验层**同一个函数**。分两份写会得到
         # "校验按 3 充能放行、结算按 1 充能扣"的两套账（变异 M1 就死在这里）。
         selected, charge_cost = resolve_item_activation(
-            declaration, intent, self.catalog.spell_effects,
-            branch_spells=branch_spell_ids(self.bundle),
+            declaration, intent, self.catalog.spell_effects, branch_spells=branch_spell_ids(self.bundle),
         )
         # 实际扣费：Use Magic Device 掷出阈值时本次为 0。后续的事件与销毁判定
         # 都读这个值，否则会出现"事件说免收、销毁检查照扣"的两套账。
         spent: int | None = None
         if maximum is not None and charge_cost is not None:
-            declared = int(charge_cost)
-            spent = declared
-            waiver = charge_waiver_roll(
-                self._feature_character(actor), self.features, rng,
+            spent, charge_events = charge_spend_events(
+                character=self._feature_character(actor),
+                features=self.features,
+                actor_id=actor_id,
+                item_ref=item_ref,
+                instance_id=instance_id,
+                declared=int(charge_cost),
+                rng=rng,
             )
-            if waiver is not None:
-                roll, threshold = waiver
-                waived = roll >= threshold
-                if waived:
-                    spent = 0
-                # 掷了就要留骰迹：1–5 与 6 的区别必须能从事件流里读出来，
-                # 否则"每次只掷一次"和"根本没掷"无法区分。
-                events.append({
-                    "type": "dnd2024.item.charge_roll",
-                    "actor_id": actor_id,
-                    "item_ref": item_ref, "instance_id": instance_id,
-                    "declared": declared,
-                    "roll": roll,
-                    "threshold": threshold,
-                    "waived": waived,
-                })
-            if spent:
-                events.append({
-                    "type": "dnd2024.item.charge_spent",
-                    "actor_id": actor_id,
-                    "item_ref": item_ref, "instance_id": instance_id,
-                    "amount": spent,
-                })
+            events.extend(charge_events)
         if bool(item.get("consumable")):
             events.append({
                 "type": "dnd2024.item.consumed",
@@ -233,18 +215,10 @@ class CombatResolutionMixin(
                 "item_ref": item_ref, "instance_id": instance_id,
                 "amount": 1,
             })
-        branch_entry = (
-            adjudication_entry(self.bundle, str(selected.get("spell") or ""))
-            if selected is not None else None
-        )
-        if selected is not None and isinstance(branch_entry, dict) and has_branch(branch_entry):
-            events.extend(wish_item_cast_events(
-                self, instance, combat, intent, actor_id, selected, branch_entry, rng,
-            ))
-        elif selected is not None:
-            events.extend(item_cast_events(
-                self, instance, combat, actor_id, selected, target_id, rng,
-                cast_fixed=declaration.get("cast_fixed"),
+        if selected is not None:
+            events.extend(selected_item_spell_events(
+                self, instance, combat, intent, actor_id, selected, target_id, rng,
+                cast_fixed=declaration.get("cast_fixed"), bundle=self.bundle,
             ))
         else:
             events.extend(activation_effect_events(
@@ -646,9 +620,13 @@ class CombatResolutionMixin(
                 continue
             if entry.get("initiative_advantage") is True:
                 sources.append({"code": condition_id, "mode": "advantage"})
+        for condition_id in check_disadvantage_sources(
+            self.catalog.conditions, conditions, surface="ability_check", ability="dex",
+        ):
+            sources.append({"code": condition_id, "mode": "disadvantage"})
         sources.extend(worn_advantage_sources(worn, "initiative"))
         sources.extend(dict(row) for row in (extra_sources or ()))
-        return roll_initiative(modifier, sources, rng)
+        return roll_initiative(modifier, sources, rng, revive_penalty_of(character))
 
     def _natures_ward_source(self, target: dict[str, Any], damage_type: str) -> str:
         """Nature's Ward, on the owner or shared inside their Sanctuary.
@@ -777,6 +755,7 @@ class CombatResolutionMixin(
         ]
         rolls, natural, mode = d20_check_roll(declared, rng)
         total = natural + bonus
+        total, revive_penalty = penalized_total(actor, total)
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
             "ability": ability, "skill": "", "rolls": rolls, "natural": natural,
@@ -784,6 +763,8 @@ class CombatResolutionMixin(
             "success": total >= dc,
             "roll_id": self._roll_id(events, "escape", actor_id),
         }
+        if revive_penalty:
+            check["revive_penalty"] = revive_penalty
         if mode:
             check["advantage_mode"] = mode
             check["advantage_sources"] = declared

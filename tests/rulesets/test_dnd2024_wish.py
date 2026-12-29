@@ -344,6 +344,19 @@ def test_field_duplicate_cure_wounds_pays_only_wish_slot_and_no_stress(runtime, 
 def test_field_duplicate_revivify_and_identify_routes(runtime, bundle) -> None:
     engine = _field_engine(bundle)
     instance = _field_instance(runtime, dead_ally=True)
+    refused, _ = _run(engine, instance, _wish_intent(
+        instance, branch="duplicate_spell",
+        replicate={"spell_ref": "spell:revivify", "target_id": "player:ally"},
+    ), apply=False)
+    assert refused.get("ok") is False and refused.get("code") == "death_time_unknown"
+
+    declared, _ = _run(engine, instance, {
+        "intent_id": f"death-time-{next(_IDS)}", "type": "character.death_time.set",
+        "expected_version": field._version(instance),
+        "submitted_by": str(getattr(instance, "gm_uid", "") or "gm"),
+        "target_id": "player:ally", "dead_minutes": 1,
+    })
+    assert declared.get("ok") is True, declared
     res, events = _run(engine, instance, _wish_intent(
         instance, branch="duplicate_spell",
         replicate={"spell_ref": "spell:revivify", "target_id": "player:ally"},
@@ -624,11 +637,11 @@ def test_gm_text_branches_open_request_and_apply_stress(runtime, bundle, branch_
     state = field._state(instance)
     records = state.get("adjudications") or {}
     rec = next(r for r in records.values() if r["status"] == "pending")
-    assert rec["branch"] == branch_id and rec["wish_text"] == text
+    assert rec["branch"] == branch_id and rec["request_text"] == text
     gm_view = adjudications_view(state, bundle, engine.spells, viewer_id="gm", viewer_is_gm=True)
-    assert gm_view[0]["branch"] == branch_id and gm_view[0]["wish_text"] == text
+    assert gm_view[0]["branch"] == branch_id and gm_view[0]["request_text"] == text
     gm_tools = _pending_adjudications(instance)
-    assert any(row.get("branch") == branch_id and row.get("wish_text") == text for row in gm_tools)
+    assert any(row.get("branch") == branch_id and row.get("request_text") == text for row in gm_tools)
 
 
 @pytest.mark.parametrize("fields,code", [

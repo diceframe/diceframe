@@ -14,7 +14,7 @@ from ..character.primitives import ability_modifier
 from ..items.activation_spells import item_spell_effect, spell_reach
 from ..items.charges import charges_of
 from .primitives import designated_unaffected, slot_available, CombatIntentError, world_minutes
-from .check_modes import owned_mark, vision_codes
+from .check_modes import condition_flags, owned_mark, vision_codes
 from .environment import wall_cover_row
 from .spell_origin import resolve_spell_origin
 from .obscurement import actor_light_tier
@@ -30,7 +30,7 @@ from .polymorph import carries_form_ref, validate_form_target
 from .summoning import has_summon_cast_input, validate_summon_cast
 from .spell_constructs import validate_construct_cast
 from .preserve_remains import has_preserve_cast_input, validate_preserve_cast
-from .revive_window import revive_window_error
+from .revive_window import revive_window_refusal
 from .adjudication_spells import (
     REFUSAL_MODIFIER_KEYS,
     AdjudicationCombatRefusal,
@@ -185,14 +185,15 @@ class CombatValidationSpellsMixin:
                 max_dead = effect.get("max_dead_minutes")
                 if isinstance(max_dead, int) and not isinstance(max_dead, bool):
                     # S0-SP revive：有效死亡时长要扣掉遗体防腐暂停的分钟数。
-                    error = revive_window_error(
+                    # R2：死亡时间未知（缺 died_at）不再放行，报 death_time_unknown。
+                    refusal = revive_window_refusal(
                         (target.get("conditions") or {}).get("dead") or {},
                         combat=combat, actor_id=target_id,
                         now_minute=world_minutes(instance),
                         max_dead_minutes=max_dead,
                     )
-                    if error:
-                        raise CombatIntentError(error)
+                    if refusal:
+                        raise CombatIntentError(refusal[1], code=refusal[0])
             elif "dead" in target.get("conditions", {}):
                 raise CombatIntentError("dead targets require a resurrection effect")
         elif target_side == actor_side and not (
@@ -605,6 +606,10 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("enemy spell profiles are not enabled for this actor")
         if "rage" in actor["conditions"]:
             raise CombatIntentError("you cannot cast spells while raging")
+        if condition_flags(
+            self.catalog.conditions, actor.get("conditions") or {},
+        )["blocks_spellcasting"]:
+            raise CombatIntentError("you cannot cast spells until you finish a long rest")
         if bool((actor.get("armor_training") or {}).get("untrained_armor_worn")):
             raise CombatIntentError("armor you are not trained in blocks spellcasting")
         origin = resolve_spell_origin(self, instance, combat, actor, intent)

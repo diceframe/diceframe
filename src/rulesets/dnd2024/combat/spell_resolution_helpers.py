@@ -2,12 +2,28 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .action_adapter import roll_damage_node
+from .check_modes import apply_damage_roll_penalty
+from .effect_items import ORDER_INNATE_SORCERY, EffectSource, render_effect
 
 
 class CombatSpellResolutionHelpersMixin:
+
+    if TYPE_CHECKING:
+        catalog: Any
+
+        def _logical_minutes(self, instance: Any) -> int: ...
+
+        def _effective_conditions(
+            self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        ) -> dict[str, Any]: ...
+
+        def _damage_roll(
+            self, damage_node: Any, plan: Any, rng: Any,
+            *, allow_metamagic: bool = True,
+        ) -> tuple[int, list[int], dict[str, Any] | None]: ...
     def _consume_save_markers(
         self, target_id: str, target: dict[str, Any],
     ) -> list[dict[str, Any]]:
@@ -95,3 +111,49 @@ class CombatSpellResolutionHelpersMixin:
         }
         return damage + (sum(updated) - sum(rolls)), updated, empowered
 
+    def _spell_damage_roll(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        damage_node: Any, plan: Any, rng: Any, *, allow_metamagic: bool = True,
+    ) -> tuple[int, list[int], dict[str, Any] | None, dict[str, Any] | None]:
+        """``_damage_roll`` plus the dealer's damage-roll subtraction, if any.
+
+        Weakening Breath subtracts a rolled die from the caster's damage rolls;
+        the subtraction is applied after Empowered Spell has finished its
+        rerolls and before any half-on-success or resistance step.
+        """
+
+        damage, rolls, empowered = self._damage_roll(
+            damage_node, plan, rng, allow_metamagic=allow_metamagic,
+        )
+        damage, penalty = apply_damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, actor),
+            damage, rng,
+        )
+        return damage, rolls, empowered, penalty
+
+    def _innate_sorcery_events(
+        self, instance: Any, actor_id: str,
+        capability: Any,
+    ) -> list[dict[str, Any]]:
+        """Innate Sorcery: one minute of +1 DC and Advantage.
+
+        The price is not decided here: the capability declares it（1 次使用，
+        或次数用完后 2 点术法点），通用的成本块在本方法之前已经付掉。这里只
+        记录**付的是哪一种**，因为 Arcane Apotheosis 与审计都要区分两条路径。
+        """
+
+        paid = "use" if capability.id == "innate_sorcery" else "points"
+        return render_effect(
+            {"condition": {"code": "innate_sorcery"},
+             # 没有 `duration` 词：它的结束由到期分钟判定，不是某个时点名词。
+             "lifetime": {"open_ended": True}},
+            target_id=actor_id, source_actor_id=actor_id,
+            source=EffectSource(
+                order=ORDER_INNATE_SORCERY,
+                extra=(
+                    ("paid_with", paid),
+                    ("expires_at_minute", self._logical_minutes(instance) + 1),
+                ),
+            ),
+        )

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..items.activation_spells import item_spell_effect, spell_is_offered
-from ..spells.adjudications import adjudication_entry
+from ..spells.adjudications import adjudication_entry, has_branch
 from ..spells.wish import (
     GM_TEXT_ROUTE,
     MAX_REPLICATE_LEVEL,
@@ -291,6 +291,27 @@ def item_wish_row_projection(
         out["branches"] = project_branch_options(entry_decl)
     out["replicate_options"] = options
     return out
+
+
+def selected_item_spell_events(
+    settler: Any, instance: Any, combat: dict[str, Any], payload: Mapping[str, Any],
+    actor_id: str, selected: dict[str, Any], target_id: str, rng: Any,
+    *, cast_fixed: Mapping[str, Any] | None = None, bundle: Any = None,
+) -> list[dict[str, Any]]:
+    """Settle one selected item spell row (branch Wish or ordinary item spell)."""
+
+    entry = (
+        adjudication_entry(bundle, str(selected.get("spell") or ""))
+        if bundle is not None else None
+    )
+    if isinstance(entry, dict) and has_branch(entry):
+        return wish_item_cast_events(
+            settler, instance, combat, payload, actor_id, selected, entry, rng,
+        )
+    return item_cast_events(
+        settler, instance, combat, actor_id, selected, target_id, rng,
+        cast_fixed=cast_fixed,
+    )
 
 
 def item_cast_events(

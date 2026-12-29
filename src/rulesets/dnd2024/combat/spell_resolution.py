@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
@@ -10,7 +11,7 @@ from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_FEATURE_ID, OVERCHANNEL_OWNER, USAGE_SCOPE_LONG_REST, feature_usage_count,
 )
 from .effect_items import (
-    ORDER_INNATE_SORCERY, ORDER_PLAIN, ORDER_SPELL, EffectSource,
+    ORDER_PLAIN, ORDER_SPELL, EffectSource,
     damage_item, declared_condition_codes, normalize_spell_effect, render_effect,
 )
 from .d20_defer import defer_context_of, mark_rng
@@ -30,7 +31,7 @@ from .primitives import (
 from .revive import revive_spell_events, stabilize_spell_events
 from .check_modes import (
     HUNTERS_MARK_REF, condition_check_bonus_rolls, condition_check_penalty_fields,
-    condition_flags, effective_speed, owned_mark,
+    condition_flags, damage_penalty_terms, effective_speed, owned_mark,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
     committed_hit_events, held_hit_declarations,
@@ -54,6 +55,7 @@ from ..spells.adjudications import adjudication_entry
 from .adjudication_spells import resolve_combat_adjudication_fallback
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
+from .revive_penalty import penalized_total
 
 if TYPE_CHECKING:
     from ..features.resolver import Dnd2024ClassFeatureResolver
@@ -95,6 +97,7 @@ class CombatSpellResolutionMixin:
         bundle: Any
         def _consume_save_markers(self, target_id: str, target: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _damage_roll(self, damage_node: Any, plan: Any, rng: Any, *, allow_metamagic: bool = True) -> Any: ...
+        def _spell_damage_roll(self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], damage_node: Any, plan: Any, rng: Any, *, allow_metamagic: bool = True) -> Any: ...
         def _duration_for(self, effect: dict[str, Any], spell: dict[str, Any] | None, slot_level: int, plan: Any) -> Any: ...
         def _mark_duration_hours(self, effect: dict[str, Any], slot_level: int) -> int: ...
         _ability_rule_context: Any
@@ -152,6 +155,7 @@ class CombatSpellResolutionMixin:
         def _rider_damage_event(
             self, row: dict[str, Any], target: dict[str, Any],
             critical: bool, rng: Any,
+            *, penalty_terms: Sequence[tuple[str, str]] = (),
         ) -> tuple[dict[str, Any] | None, int]: ...
         def _saving_throw_check(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -163,7 +167,8 @@ class CombatSpellResolutionMixin:
         def _spell_caster(actor: dict[str, Any], spell_ref: str) -> dict[str, Any]: ...
         def _spell_cost_events(self, actor, spell, slot_level, *, spend_action=True, quickened=False): ...
         def _spell_miss_half_event(
-            self, effect: dict[str, Any], spell: dict[str, Any], actor: dict[str, Any],
+            self, instance: Any, combat: dict[str, Any],
+            effect: dict[str, Any], spell: dict[str, Any], actor: dict[str, Any],
             target: dict[str, Any], slot_level: int, rng: Any, *, damage_type: str = "",
         ) -> dict[str, Any] | None: ...
         def _stamp_persistent_effect(
@@ -830,6 +835,7 @@ class CombatSpellResolutionMixin:
                     extra_sources=extra_sources, combat=strike_combat,
                     ranged=spell_attack_is_ranged(effect),
                     space=strike_space, observer=origin.observer,
+                    ability=str(visible_actor.get("spell_ability") or ""),
                 )
                 defer_ctx = defer_context_of(rng)
                 defer_seq = None
@@ -866,6 +872,7 @@ class CombatSpellResolutionMixin:
                     instance, strike_combat, target, observer_id=strike_space_id,
                 )
                 total = roll + bonus + check_bonus + sundering_bonus - check_penalty
+                total, revive_penalty = penalized_total(actor, total)
                 target_ac = effective_armor_class(
                     target, self.catalog.conditions,
                 ) + int(cover["armor_class_bonus"])
@@ -882,6 +889,7 @@ class CombatSpellResolutionMixin:
                             "modifier": bonus, "check_bonus": check_bonus,
                             "check_bonus_rolls": check_bonus_rolls,
                             "total": total, "target": target_ac,
+                            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                             "success": succeeded, "critical": roll == 20,
                         },
                         "spell_attack", defer_positions, defer_seq,
@@ -901,6 +909,7 @@ class CombatSpellResolutionMixin:
                     first = roll
                     roll = int(rng.randint(1, 20))
                     total = roll + bonus + check_bonus + sundering_bonus - check_penalty
+                    total, revive_penalty = penalized_total(actor, total)
                     succeeded = roll != 1 and (roll == 20 or total >= target_ac)
                     seeking = {"before": first, "after": roll}
                 critical = roll == 20
@@ -928,6 +937,7 @@ class CombatSpellResolutionMixin:
                     "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
                     "total": total,
                     **({"sundering_bonus": sundering_bonus} if sundering_bonus else {}),
+                    **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                     **penalty_fields,
                     "target": target_ac, "success": succeeded, "critical": critical,
                     **(
@@ -960,8 +970,8 @@ class CombatSpellResolutionMixin:
                         actor, spell, spell_ref, damage_node,
                     )
                     damage_node = self._maybe_overchannel(intent, damage_node)
-                    damage, rolls, empowered = self._damage_roll(
-                        damage_node, metamagic_plan, rng,
+                    damage, rolls, empowered, damage_penalty = self._spell_damage_roll(
+                        instance, combat, actor, damage_node, metamagic_plan, rng,
                         allow_metamagic=not empowered_spent,
                     )
                     empowered_spent = empowered_spent or bool(empowered)
@@ -980,6 +990,7 @@ class CombatSpellResolutionMixin:
                         "damage_type": damage_type,
                         "critical": critical, "rolls": rolls,
                         "source_actor_id": actor_id,
+                        **({"damage_roll_penalty": damage_penalty} if damage_penalty else {}),
                     }
                     if overchannel:
                         damage_event["overchannel"] = True
@@ -1026,7 +1037,10 @@ class CombatSpellResolutionMixin:
                     # 独立实例、独立抗性，但只算一次专注豁免。
                     mark_row = self._mark_rider_row(actor, target_id)
                     mark_event, mark_damage = (
-                        self._rider_damage_event(mark_row, target, critical, rng)
+                        self._rider_damage_event(
+                            mark_row, target, critical, rng,
+                            penalty_terms=damage_penalty_terms(damage_penalty),
+                        )
                         if mark_row is not None else (None, 0)
                     )
                     if mark_event is not None:
@@ -1061,6 +1075,7 @@ class CombatSpellResolutionMixin:
                     # 一半，仅此而已"）。只有初始段：延迟 tick 在命中路径上才盖，
                     # 所以未命中不留任何状态。
                     miss = self._spell_miss_half_event(
+                        instance, combat,
                         effect, spell, actor, target, slot_level, rng,
                         damage_type=str(intent.get("damage_type") or ""),
                     )
@@ -1175,8 +1190,8 @@ class CombatSpellResolutionMixin:
                         actor, spell, spell_ref, damage_node,
                     )
                     damage_node = self._maybe_overchannel(intent, damage_node)
-                    damage, rolls, empowered = self._damage_roll(
-                        damage_node, metamagic_plan, rng,
+                    damage, rolls, empowered, damage_penalty = self._spell_damage_roll(
+                        instance, combat, actor, damage_node, metamagic_plan, rng,
                         allow_metamagic=not empowered_spent,
                     )
                     empowered_spent = empowered_spent or bool(empowered)
@@ -1207,6 +1222,7 @@ class CombatSpellResolutionMixin:
                             "damage_type": damage_type,
                             "critical": False, "rolls": rolls,
                             "source_actor_id": actor_id,
+                            **({"damage_roll_penalty": damage_penalty} if damage_penalty else {}),
                         }
                         if overchannel:
                             damage_event["overchannel"] = True
@@ -1250,8 +1266,8 @@ class CombatSpellResolutionMixin:
                         actor, spell, spell_ref, damage_node,
                     )
                 damage_node = self._maybe_overchannel(intent, damage_node)
-                damage, rolls, empowered = self._damage_roll(
-                    damage_node, metamagic_plan, rng,
+                damage, rolls, empowered, damage_penalty = self._spell_damage_roll(
+                    instance, combat, actor, damage_node, metamagic_plan, rng,
                     allow_metamagic=not empowered_spent,
                 )
                 empowered_spent = empowered_spent or bool(empowered)
@@ -1268,6 +1284,7 @@ class CombatSpellResolutionMixin:
                     "damage_type": damage_type,
                     "critical": False, "rolls": rolls,
                     "source_actor_id": actor_id,
+                    **({"damage_roll_penalty": damage_penalty} if damage_penalty else {}),
                 }
                 if overchannel:
                     damage_event["overchannel"] = True
@@ -1363,16 +1380,19 @@ class CombatSpellResolutionMixin:
                             self._effective_conditions(instance, combat, actor),
                             "ability_check", rng,
                         )
-                        success = roll + modifier - penalty >= 10 + source_level
+                        total = roll + modifier - penalty
+                        total, revive_penalty = penalized_total(actor, total)
+                        success = total >= 10 + source_level
                         events.append({
                             "type": "check.resolved", "kind": "ability_check",
                             "actor_id": actor_id, "target_id": target_id,
                             "ability": actor["spell_ability"], "rolls": [roll],
                             "natural": roll, "modifier": modifier,
                             "check_bonus": 0, "check_bonus_rolls": [],
-                            "total": roll + modifier - penalty,
+                            "total": total,
                             "target": 10 + source_level,
                             "success": success, "condition": condition_id,
+                            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                             **penalty_fields,
                         })
                         if not success:
@@ -1565,30 +1585,3 @@ class CombatSpellResolutionMixin:
         if any(int(e.get("hp", 0) or 0) > 0 for e in combat.get("enemies", {}).values()):
             events.extend(self._ability_victory_events(instance, combat, rule_ctx))
         return events
-
-    def _innate_sorcery_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-        capability: Any,
-    ) -> list[dict[str, Any]]:
-        """Innate Sorcery: one minute of +1 DC and Advantage.
-
-        The price is not decided here: the capability declares it（1 次使用，
-        或次数用完后 2 点术法点），通用的成本块在本方法之前已经付掉。这里只
-        记录**付的是哪一种**，因为 Arcane Apotheosis 与审计都要区分两条路径。
-        """
-
-        actor_id = str(intent["actor_id"])
-        paid = "use" if capability.id == "innate_sorcery" else "points"
-        return render_effect(
-            {"condition": {"code": "innate_sorcery"},
-             # 没有 `duration` 词：它的结束由到期分钟判定，不是某个时点名词。
-             "lifetime": {"open_ended": True}},
-            target_id=actor_id, source_actor_id=actor_id,
-            source=EffectSource(
-                order=ORDER_INNATE_SORCERY,
-                extra=(
-                    ("paid_with", paid),
-                    ("expires_at_minute", self._logical_minutes(instance) + 1),
-                ),
-            ),
-        )
