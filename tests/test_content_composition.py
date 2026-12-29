@@ -874,3 +874,21 @@ def test_non_optional_cross_package_patch_still_requires_plugins() -> None:
 
     alone = compose_definitions(_request((beta_hard,)))
     assert not alone.ok
+
+
+
+@pytest.mark.parametrize(("maximum", "expected"), [(None, True), (2, True), (1, False)])
+def test_composition_checks_declared_ruleset_version_bounds(maximum, expected):
+    from dataclasses import replace
+
+    from src.content_modules.version_requirements import normalize_ruleset_requirements
+
+    entry = {"id": RUNTIME_META.id, "minimum_version": 1}
+    if maximum is not None:
+        entry["maximum_version"] = maximum
+    requirements = normalize_ruleset_requirements({"requires": {"rulesets": [entry]}})
+    pkg = _package("pack-alpha", [("ember", {"relic_id": "ember", "tier": 1})])
+    result = compose_definitions(_request((replace(pkg, requires_rulesets=tuple(requirements)),)))
+    assert result.ok is expected
+    if not expected:
+        assert any("definition_runtime_unavailable" in item for item in result.blockers)

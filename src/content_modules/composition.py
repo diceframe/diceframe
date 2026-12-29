@@ -7,6 +7,7 @@ from dataclasses import replace
 import hashlib
 from typing import Any
 
+from src.content_modules.version_requirements import ruleset_version_satisfies
 from src.content_modules.composition_diagnostics import (
     DEFINITION_DIAGNOSTIC_CODES,
     blocker_token,
@@ -466,6 +467,17 @@ def _compose_strict(request: CompositionRequest) -> CompositionResult:
                     participating.add(package.package_id)
 
         package_order, _ = topological_packages(packages, participating)
+        if request.target.scope == "ruleset":
+            for package_id in package_order:
+                for requirement in packages[package_id].requires_rulesets:
+                    if requirement.get("id") == request.runtime.id and not ruleset_version_satisfies(
+                        requirement, request.runtime.version,
+                    ):
+                        raise CompositionFailure(
+                            "definition_runtime_unavailable",
+                            request.runtime.id,
+                            package_id=package_id,
+                        )
         selected_ids = set(package_order)
         for package_id in package_order:
             if not packages[package_id].enabled:

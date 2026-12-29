@@ -31,7 +31,7 @@ def normalize_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str
     for entry in rulesets:
         if not isinstance(entry, dict):
             raise ValueError("rulesets_entry_not_object")
-        extra = sorted(set(entry) - {"id", "minimum_version"})
+        extra = sorted(set(entry) - {"id", "minimum_version", "maximum_version"})
         if extra:
             raise ValueError(f"requires.rulesets entry has unknown field: {extra[0]!r}")
         runtime_id = str(entry.get("id") or "").strip()
@@ -45,8 +45,27 @@ def normalize_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str
         if runtime_id in seen:
             raise ValueError(f"requires.rulesets contains duplicate id: {runtime_id}")
         seen.add(runtime_id)
-        parsed.append({"id": runtime_id, "minimum_version": minimum})
+        requirement = {"id": runtime_id, "minimum_version": minimum}
+        if "maximum_version" in entry:
+            maximum = entry["maximum_version"]
+            if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 1:
+                raise ValueError("requires.rulesets maximum_version must be a positive integer")
+            if maximum < minimum:
+                raise ValueError("requires.rulesets maximum_version must be >= minimum_version")
+            requirement["maximum_version"] = maximum
+        parsed.append(requirement)
     return parsed
+
+
+def ruleset_version_satisfies(requirement: Mapping[str, Any], current_version: int) -> bool:
+    """Check the inclusive bounds of a normalized runtime requirement."""
+    minimum = requirement.get("minimum_version", 1)
+    if type(minimum) is not int or current_version < minimum:
+        return False
+    if "maximum_version" not in requirement:
+        return True
+    maximum = requirement["maximum_version"]
+    return type(maximum) is int and current_version <= maximum
 
 
 def normalize_plugin_requirements(manifest: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -112,5 +131,6 @@ __all__ = [
     "normalize_plugin_requirements",
     "normalize_ruleset_requirements",
     "plugin_version_satisfies",
+    "ruleset_version_satisfies",
     "version_tuple",
 ]
