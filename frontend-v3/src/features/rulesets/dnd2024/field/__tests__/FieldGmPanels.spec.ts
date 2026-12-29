@@ -106,6 +106,7 @@ describe('FieldGmFacts', () => {
     await wrapper.find('[data-testid="field-gm-facts-set"]').trigger('click')
     expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
       type: 'scene.fact.set',
+      scene_id: 'hall',
       fact: {
         kind: 'object_effects', id: 'lock-2', label: 'back gate',
         effect: 'arcane_lock', visibility: 'public',
@@ -121,6 +122,7 @@ describe('FieldGmFacts', () => {
     await wrapper.find('[data-testid="field-gm-facts-set"]').trigger('click')
     expect(wrapper.emitted('submit')?.[1]?.[0]).toEqual({
       type: 'scene.fact.set',
+      scene_id: 'hall',
       fact: {
         kind: 'area_effects', id: 'hut-2', label: 'Tiny Hut',
         effect: 'tiny_hut', radius_ft: 15, visibility: 'public',
