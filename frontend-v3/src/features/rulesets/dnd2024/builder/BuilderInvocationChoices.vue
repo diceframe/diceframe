@@ -71,7 +71,7 @@ function toggleInvocation(slot: BuilderInvocationSlot, opt: BuilderInvocationOpt
       >
         <div class="flex items-center justify-between gap-2">
           <strong class="text-xs text-[var(--text-primary)]">{{ opt.name }}</strong>
-          <DfButton size="xs" :variant="isInvSelected(slot, opt) ? 'accent-soft' : 'outline'" :disabled="opt.available === false" @click="toggleInvocation(slot, opt)">
+          <DfButton size="xs" :variant="isInvSelected(slot, opt) ? 'accent-soft' : 'outline'" :data-testid="`invocation-opt-${opt.value}`" :disabled="opt.available === false && !isInvSelected(slot, opt)" @click="toggleInvocation(slot, opt)">
             {{ isInvSelected(slot, opt) ? t('selected') : t('select') }}
           </DfButton>
         </div>

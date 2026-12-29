@@ -25,6 +25,7 @@ import {
   emptyBuilderChoices,
   parseBuilderChoicesResponse,
   presetDraftPatch,
+  speciesSwitchPatch,
   type BuilderChoicesCatalog,
   type BuilderMode,
   type BuilderQuickPreset,
@@ -100,6 +101,10 @@ const personaObj = computed<Record<string, string>>(() => {
   const raw = getDraftPath(draftObj.value, 'persona')
   return raw && typeof raw === 'object' ? (raw as Record<string, string>) : {}
 })
+const fightingStyleRef = computed(() => {
+  const raw = getDraftPath(draftObj.value, 'class_feature_feat_choices.fighting_style')
+  return typeof raw === 'string' ? raw : ''
+})
 
 const stepItems = computed<Array<{ id: BuilderStep; label: string }>>(() => [
   { id: 1, label: t('builderStepIdentity') },
@@ -114,7 +119,11 @@ async function refreshCatalog(): Promise<void> {
   try {
     const res = await charactersApi.builderChoices(props.ruleId, draftObj.value, contentLocale)
     if (seq === choicesSeq) {
-      catalog.value = parseBuilderChoicesResponse(res)
+      const parsed = parseBuilderChoicesResponse(res)
+      catalog.value = parsed
+      if (!parsed.fighting_styles.length && draftObj.value.class_feature_feat_choices !== undefined) {
+        wb.patchDraft({ class_feature_feat_choices: undefined })
+      }
     }
   } catch (err) {
     if (seq === choicesSeq) {
@@ -159,18 +168,15 @@ async function handleSelectClass(refId: string) {
 
 async function handleSelectSpecies(refId: string) {
   selectedPresetId.value = ''
-  wb.patchDraft({
-    species_ref: refId,
-    species_size: undefined,
-    species_choice_answers: {},
-    species_skill_refs: [],
-    species_feat_refs: [],
-    feat_choice_answers: {},
-  })
+  wb.patchDraft(speciesSwitchPatch(refId))
   await refreshCatalog()
   if (catalog.value.species_sizes.length === 1) {
     wb.setDraftField('species_size', catalog.value.species_sizes[0])
   }
+}
+
+function handleSelectFightingStyle(refId: string | undefined) {
+  wb.patchDraft({ class_feature_feat_choices: refId ? { fighting_style: refId } : undefined })
 }
 
 async function handleSelectBackground(refId: string) {
@@ -202,7 +208,8 @@ async function handleApplyRecommendedChoices() {
   const c = catalog.value
   const patch: Record<string, unknown> = {}
   if (c.species_feat_count > 0 && !(Array.isArray(draftObj.value.species_feat_refs) && draftObj.value.species_feat_refs.length)) {
-    const firstFeat = c.species_feats[0]?.ref
+    const bgFeat = String(draftObj.value.background_feat_ref || '') || c.default_background_feat_ref
+    const firstFeat = (c.species_feats.find(f => f.ref !== bgFeat) || c.species_feats[0])?.ref
     if (firstFeat) {
       wb.setDraftField('species_feat_refs', [firstFeat])
       await refreshCatalog()
@@ -327,6 +334,7 @@ const errorMessageText = computed(() =>
           v-for="m in (['quick', 'guided', 'expert'] as const)"
           :key="m"
           type="button"
+          :data-testid="`builder-mode-${m}`"
           class="h-7 px-2.5 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-colors"
           :class="mode === m ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
           @click="mode = m"
@@ -354,6 +362,7 @@ const errorMessageText = computed(() =>
         v-for="s in stepItems"
         :key="s.id"
         type="button"
+        :data-testid="`builder-step-${s.id}`"
         class="h-8 rounded-xl border px-2 text-[11.5px] font-semibold transition-colors cursor-pointer truncate"
         :class="step === s.id
           ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
@@ -384,6 +393,7 @@ const errorMessageText = computed(() =>
           :class-ref="String(draftObj.class_ref || '')"
           :species-ref="String(draftObj.species_ref || '')"
           :background-ref="String(draftObj.background_ref || '')"
+          :fighting-style-ref="fightingStyleRef"
           :selected-preset-id="selectedPresetId"
           :portrait="portrait"
           :voice-profile="voiceProfile"
@@ -398,6 +408,7 @@ const errorMessageText = computed(() =>
           @select-class="handleSelectClass"
           @select-species="handleSelectSpecies"
           @select-background="handleSelectBackground"
+          @select-fighting-style="handleSelectFightingStyle"
           @apply-preset="handleApplyPreset"
         />
 
