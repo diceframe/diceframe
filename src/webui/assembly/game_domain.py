@@ -760,7 +760,22 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             rule_id=rule_id,
         )
 
+    def _custom_view_records_provider() -> tuple[dict[str, Any], bool]:
+        from src.webui.content_sources import build_composed_dnd_sources
+
+        host = get_plugin_host()
+        plugins = getattr(host, "plugins", None) if host is not None else None
+        runtimes = tuple(plugins.values()) if isinstance(plugins, dict) else ()
+        sink: dict[str, Any] = {}
+        _sources, core_composed = build_composed_dnd_sources(
+            runtimes, ruleset_registry=ruleset_registry, custom_records_out=sink,
+        )
+        if core_composed is None:
+            return {}, False
+        return sink, True
+
     ruleset_gameplay_deps = ruleset_gameplay.RulesetGameplayDependencies(
+        custom_view_records_provider=_custom_view_records_provider,
         get_instance=deps.registry.get,
         parse_game_key=_parse_game_key,
         load_rule_for_game=load_rule_for_game,

@@ -80,12 +80,17 @@ def module_catalog(
 
 
 def build_composed_dnd_sources(
-    runtimes: Iterable[PluginRuntime], *, ruleset_registry: Any = None,
+    runtimes: Iterable[PluginRuntime], *,
+    ruleset_registry: Any = None,
+    custom_records_out: dict[str, dict[str, dict[str, dict[str, Any]]]] | None = None,
 ) -> tuple[list[Any], list[Any] | None]:
     """Two-tier runtime source projection; ``core:srd`` never enters module sources.
 
     Fast path (no enabled L5b pack) or strict failure returns
     ``(legacy_module_sources, None)`` so callers keep default core sources.
+    When ``custom_records_out`` is passed, a successful composition also fills
+    ``{owner_module_id: {custom_kind: {record_id: record}}}`` from the same kernel
+    result; any fallback clears it.
     """
     from copy import deepcopy
 
@@ -111,6 +116,8 @@ def build_composed_dnd_sources(
 
     runtimes_list = list(runtimes)
     enabled = [r for r in runtimes_list if runtime_is_enabled(r)]
+    if custom_records_out is not None:
+        custom_records_out.clear()
     if not any(has_l5b_composition(getattr(r, "manifest", {}) or {}) for r in enabled):
         return load_module_catalogs(runtimes_list), None
     try:
@@ -196,25 +203,36 @@ def build_composed_dnd_sources(
                     "L5b runtime composition failed for %s (%s); falling back to base catalogs",
                     target.runtime_id, ",".join(str(b) for b in result.blockers[:8]) or "not_ok",
                 )
+                if custom_records_out is not None:
+                    custom_records_out.clear()
                 return load_module_catalogs(runtimes_list), None
             for src in result.resolved_sources:
                 for item in src.records:
                     if item.kind in CATALOG_KINDS:
                         merged.setdefault(src.label, {}).setdefault(item.kind, {})[item.record_id] = deepcopy(dict(item.value))
+                    elif custom_records_out is not None and src.label.startswith("module:"):
+                        owner_id = src.label.removeprefix("module:")
+                        custom_records_out.setdefault(owner_id, {}).setdefault(item.kind, {})[str(item.record_id)] = deepcopy(dict(item.value))
         module_sources = [(label, rows) for label, rows in sorted(merged.items()) if label.startswith("module:") and rows]
         core_composed = [(label, rows) for label, rows in sorted(merged.items()) if not label.startswith("module:") and rows]
         return module_sources, core_composed
     except Exception as exc:
         logger.warning("L5b runtime composition error (%s); falling back to base catalogs", exc)
+        if custom_records_out is not None:
+            custom_records_out.clear()
         return load_module_catalogs(runtimes_list), None
 
 
 def composed_catalog_sources(
-    runtimes: Iterable[PluginRuntime], *, ruleset_registry: Any = None,
+    runtimes: Iterable[PluginRuntime], *,
+    ruleset_registry: Any = None,
+    custom_records_out: dict[str, dict[str, dict[str, dict[str, Any]]]] | None = None,
 ) -> tuple[list[Any], list[Any] | None]:
     """Public ``(module_sources, composed_core_sources_or_None)`` entry point."""
 
-    return build_composed_dnd_sources(runtimes, ruleset_registry=ruleset_registry)
+    return build_composed_dnd_sources(
+        runtimes, ruleset_registry=ruleset_registry, custom_records_out=custom_records_out,
+    )
 
 
 def ordered_module_sources(

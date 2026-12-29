@@ -103,6 +103,7 @@ def _load_record(
     target_id: str,
     language: str,
     viewer_role: str,
+    custom_kind_records_override: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     if not target_kind:
         return None
@@ -110,7 +111,11 @@ def _load_record(
         parts = target_kind.split(":")
         if len(parts) != 3 or parts[1] != module_id:
             return None
-        records = _custom_kind_records(resources, module_id, parts[2])
+        if custom_kind_records_override is not None:
+            override_rows = custom_kind_records_override.get(parts[2]) or {}
+            records = dict(override_rows) if isinstance(override_rows, Mapping) else {}
+        else:
+            records = _custom_kind_records(resources, module_id, parts[2])
         if target_id:
             row = records.get(target_id)
             return dict(row) if isinstance(row, Mapping) else None
@@ -145,6 +150,7 @@ def project_module_views(
     language: str = "",
     viewer_role: str = "player",
     authorize_action: Callable[[Mapping[str, Any]], bool] | None = None,
+    custom_kind_records_override: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Project one module's declared views for a viewer role (read-only)."""
 
@@ -183,6 +189,7 @@ def project_module_views(
             target_id=target_id,
             language=language,
             viewer_role=role,
+            custom_kind_records_override=custom_kind_records_override,
         )
         if target_id and record is None:
             return {
@@ -210,6 +217,7 @@ def project_module_views(
                 target_id="",
                 language=language,
                 viewer_role=role,
+                custom_kind_records_override=custom_kind_records_override,
             )
         return record_cache[kind]
 
@@ -312,6 +320,33 @@ def _installed_views_modules(
     return tuple(ids)
 
 
+def _custom_override_for_module(
+    resources: Any,
+    module_id: str,
+    composed: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Mapping[str, Any]]:
+    """Normalize composed custom rows to ``{kind: {record_id_field_value: row}}``."""
+
+    result: dict[str, Mapping[str, Any]] = {
+        str(kind): dict(rows) for kind, rows in composed.items()
+        if isinstance(rows, Mapping)
+    }
+    try:
+        declarations = getattr(resources.content_kinds(module_id), "declarations", ()) or ()
+    except Exception:
+        declarations = ()
+    for declaration in declarations:
+        kind = str(getattr(declaration, "content_kind", "") or "")
+        rid_field = str(getattr(declaration, "record_id_field", "") or "")
+        rows = result.get(kind)
+        if kind and rid_field and isinstance(rows, Mapping):
+            result[kind] = {
+                str(rec.get(rid_field) or rid): dict(rec)
+                for rid, rec in rows.items() if isinstance(rec, Mapping)
+            }
+    return result
+
+
 def _split_pack_namespace(pack_ns: str) -> tuple[str, str] | None:
     parts = str(pack_ns or "").split(":")
     if len(parts) != 3 or parts[0] != "module" or not parts[1] or not parts[2]:
@@ -396,6 +431,7 @@ async def project_game_views(
     requester_is_gm: bool = False,
     surface: str = "",
     language: str = "",
+    custom_kind_records_provider: Callable[[], tuple[Mapping[str, Any], bool]] | None = None,
 ) -> dict[str, Any]:
     """Project static module views plus mechanics hook views for one game viewer."""
 
@@ -691,9 +727,26 @@ async def project_game_views(
 
     static_surfaces: list[dict[str, Any]] = []
     if resources is not None:
-        for module_id in _installed_views_modules(
+        installed_ids = _installed_views_modules(
             resources, runtime_id=runtime_id, adventure_source_id=adventure_source_id,
-        ):
+        )
+        custom_sink: Mapping[str, Any] = {}
+        custom_ok = False
+        if installed_ids:
+            provider = custom_kind_records_provider or getattr(
+                dependencies, "custom_view_records_provider", None,
+            )
+            if callable(provider):
+                try:
+                    custom_sink, custom_ok = provider()
+                except Exception as exc:
+                    logger.warning("custom view records provider failed (%s); using raw module records", exc)
+                    custom_sink, custom_ok = {}, False
+        for module_id in installed_ids:
+            custom_override = (
+                _custom_override_for_module(resources, module_id, custom_sink.get(module_id, {}))
+                if custom_ok else None
+            )
             projected = project_module_views(
                 resources,
                 module_id,
@@ -701,6 +754,7 @@ async def project_game_views(
                 language=locale,
                 viewer_role=viewer_role,
                 authorize_action=authorize_action,
+                custom_kind_records_override=custom_override,
             )
             if projected.get("ok"):
                 for item in projected.get("surfaces") or []:
