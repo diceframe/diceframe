@@ -302,3 +302,64 @@ def test_mechanics_action_transaction_rolls_back_when_save_fails() -> None:
     with pytest.raises(RuntimeError):
         asyncio.run(_run(instance, service, _intent(), save=broken_save))
     assert instance.to_dict() == before
+
+
+def test_mechanics_overlay_receives_forked_snapshot_without_holding_lock(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from src.webui.services import ruleset_gameplay
+
+    instance = _instance()
+    instance.modules["ruleset_runtime"]["binding"] = {"id": RUNTIME.runtime_id}
+    seen: list[tuple[bool, bool]] = []
+
+    def fake_overlay(deps, target, requester_id, requester_is_gm):
+        seen.append((target is instance, instance._lock.locked()))
+        return {"mechanics_derived": {"demo.ok": 1}, "mechanics_actions": []}
+
+    monkeypatch.setattr(ruleset_gameplay, "mechanics_response_overlay", fake_overlay)
+    monkeypatch.setattr(
+        ruleset_gameplay,
+        "_ensure_compatible_adventure_binding",
+        lambda *a, **kw: _async_none(),
+    )
+
+    class _DummyRuntime:
+        runtime_id = RUNTIME.runtime_id
+        capabilities = SimpleNamespace(authoritative_intents=True)
+
+        def gameplay_view(self, inst, requester_id, requester_is_gm):
+            return {"ok": True}
+
+        def available_intents(self, inst, requester_id):
+            return []
+
+    class _DummyRegistry:
+        def resolve(self, template):
+            return _DummyRuntime()
+
+        def describe(self, template):
+            return SimpleNamespace(to_dict=lambda: {"runtime_id": RUNTIME.runtime_id})
+
+    rule = SimpleNamespace(rule_id="rule-1", template="dnd2024")
+    deps = ruleset_gameplay.RulesetGameplayDependencies(
+        get_instance=lambda key: instance,
+        parse_game_key=lambda key: instance.game_key,
+        load_rule_for_game=lambda inst: rule,
+        ruleset_registry=_DummyRegistry(),  # type: ignore[arg-type]
+        resolve_adventure_binding=lambda *a, **kw: {},
+        save_instance=lambda inst: _async_none(),
+        apply_memory_delta=None,
+        mechanics=object(),
+    )
+
+    resp1 = asyncio.run(ruleset_gameplay._response_for_live_instance(
+        deps, rule, _DummyRuntime(), instance, "hero-1", requester_is_gm=False,
+    ))
+    assert resp1["mechanics_derived"] == {"demo.ok": 1}
+
+    resp2 = asyncio.run(ruleset_gameplay.available_actions(
+        deps, "|".join(instance.game_key), "hero-1", requester_is_gm=False,
+    ))
+    assert resp2["ok"] is True, resp2
+    assert resp2["mechanics_derived"] == {"demo.ok": 1}
+    assert seen == [(False, False), (False, False)]
