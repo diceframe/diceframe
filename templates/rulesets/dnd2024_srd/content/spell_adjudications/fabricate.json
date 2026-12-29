@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "fabricate",
+  "source_ref": "srd-5.2.1:p129:fabricate",
+  "automation_level": "guided",
+  "spell": "fabricate",
+  "hint": "The cast is paid; nothing persists mechanically. Judge whether the declared raw material suffices: a Large or smaller product within a 10-foot Cube (or eight connected 5-foot Cubes), but Medium within a 5-foot Cube for mineral matter. Creatures and magic items cannot be created; weapons and armor need proficiency with the relevant Artisan's Tools. Describe the product and its quality.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

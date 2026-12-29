@@ -48,9 +48,7 @@ _DEFLECT_DICE_RE = NDM_DICE_RE
 #: 只在这一次伤害本身就是全部伤害时才成立。
 _CARRYING_TAIL_KEYS = frozenset({
     "hit_riders", "extra_damage_parts", "brutal_strike_effects",
-    # IT-20 的自然 20 附伤与其豁免：只有这些行的武器被拨挡减到 0 时，
-    # 命中仍拖着没结算的尾巴，不能开重定向窗口，也不能跳过 ``_hit_tail_events``。
-    "weapon_crit_riders", "weapon_rider_saves",
+    "weapon_crit_riders",
 })
 
 
@@ -906,14 +904,9 @@ class CombatReactionSpellsMixin:
         events.extend(self._multiattack_mark_events(
             self._actor_view(instance, combat, attacker_id), defender,
         ))
-        redirect = choice.get("redirect") or {}
-        if final == 0 and not _CARRYING_TAIL_KEYS.intersection(damage_event):
-            window = self._redirect_window(
-                instance, combat, decision, choice, redirect, attacker_id, defender_id,
-            )
-            if window is not None:
-                events.append({"type": "dnd2024.decision.pending", **window})
-                return events
+        # 命中即消耗的武器状态（涂毒等）此刻落地：伤害被减到 0 也是命中，
+        # 不能因为跳过 ``_commit_hit_damage`` 就留着状态下次再用。
+        events.extend(self._consume_weapon_states(damage_event, attacker_id))
         damage_event["amount"] = final
         damage_event["delta"] = -final
         if final > 0:
@@ -927,6 +920,18 @@ class CombatReactionSpellsMixin:
         )
         events.extend(tail_events)
         total = final + tail_damage
+        redirect = choice.get("redirect") or {}
+        applied_weapon_condition = any(
+            event.get("type") == "condition.applied" and event.get("source_rider") == "weapon_rider"
+            for event in tail_events
+        )
+        if total == 0 and not applied_weapon_condition and not _CARRYING_TAIL_KEYS.intersection(damage_event):
+            window = self._redirect_window(
+                instance, combat, decision, choice, redirect, attacker_id, defender_id,
+            )
+            if window is not None:
+                events.append({"type": "dnd2024.decision.pending", **window})
+                return events
         events.extend(self._concentration_events(instance, combat, defender, total, rng))
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, attacker_id, defender, total,

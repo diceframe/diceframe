@@ -79,6 +79,7 @@ MASTERY_BY_WEAPON = {
     "dragon_slayer": "sap",
     "dwarven_thrower": "push",
     "energy_bow": "slow",
+    "flame_tongue": "sap",
     "frost_brand": "sap",
     "giant_slayer": "sap",
     "hammer_of_thunderbolts": "topple",

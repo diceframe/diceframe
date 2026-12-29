@@ -6,6 +6,6 @@
     "id": "arcanist_s_magic_aura"
   },
   "fields": {
-    "hint": "The caster touches a willing creature or an object not worn or carried. Record the chosen effect for 24 hours: Mask (treat the creature as another creature type) or False Aura (make an object appear magical, nonmagical, or of a different school). Casting it on the same target daily for 30 days makes it last until dispelled. Note how aura-reading magic sees it."
+    "hint": "The declared target gains a magic aura for 24 hours (recorded). GM: record the chosen effect — Mask (treat the creature as another creature type) or False Aura (an object appears magical, nonmagical, or of another school) — and how aura-reading magic sees it. Daily casts for 30 days make it last until dispelled."
   }
 }

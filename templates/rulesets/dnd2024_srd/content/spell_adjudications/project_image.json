@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "project_image",
+  "source_ref": "srd-5.2.1:p156:project_image",
+  "automation_level": "guided",
+  "spell": "project_image",
+  "hint": "The cast is paid; the double is recorded as a long effect (concentration, up to 1 day). It appears at any seen spot within 500 miles, looks and sounds like the caster, is intangible, and vanishes if damaged. The caster sees and hears through it; moving it 60 feet takes a Magic action. Physical interaction or a Study action (Intelligence, Investigation) vs the save DC sees through it.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "caster.long_effect",
+      "target": "caster",
+      "id": "project_image",
+      "value": {
+        "detail": {
+          "double": true,
+          "range_miles": 500
+        },
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

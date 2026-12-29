@@ -54,6 +54,7 @@ from src.rulesets.dnd2024.combat.conditions import (
     worn_item_expired_codes,
     world_clock_expired_codes,
 )
+from src.rulesets.dnd2024.items.weapon_riders import weapon_states_shed
 from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available, free_cast_offered, spell_slot_route
 from src.rulesets.dnd2024.combat.ongoing_effects import (
     drop_world_clock_conditions,
@@ -323,6 +324,10 @@ class Dnd2024ExplorationEngine:
             for code, reason in worn_item_expired_codes(
                 conditions, worn_refs,
                 attuned_refs=attuned_refs(canonical), bundle=self.bundle,
+            ).items():
+                rows.setdefault(code, reason)
+            for code, reason in weapon_states_shed(
+                conditions, canonical_equipment_items(canonical),
             ).items():
                 rows.setdefault(code, reason)
             if rows:

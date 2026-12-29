@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "mirage_arcane",
+  "source_ref": "srd-5.2.1:p149:mirage_arcane",
+  "automation_level": "guided",
+  "spell": "mirage_arcane",
+  "hint": "The cast is paid; the mirage is recorded as a 10-day long effect on the caster. Up to a 1-mile square looks, sounds, smells, and feels like another terrain; structures can appear or change, but creatures cannot be disguised or added. It can make Difficult Terrain or block movement; pieces leaving vanish. Truesight sees the true terrain; the rest stays interactive. Describe the false terrain.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "caster.long_effect",
+      "target": "caster",
+      "id": "mirage_arcane",
+      "value": {
+        "detail": {
+          "terrain_illusion": true,
+          "area": "1-mile square"
+        },
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 """I0-B: packaged guided SRD magic items (C-bucket declarations).
 
-The 97 items landed here are the guided (``automation_level: guided``) entries
-from the SRD 5.2.1 magic-item triage that were not already in the bundle.  The
+The items landed here are the guided (``automation_level: guided``) entries
+from the SRD 5.2.1 magic-item triage that were not already in the bundle (IT-25
+moved Dagger of Venom out to deterministic).  The
 English fallback lives in the item JSON (``guided_choice``) and both packaged
 locales carry the localized name and guided note.  Items whose header prints a
 class / spellcaster requirement declare it structurally so IT-11's short-rest
@@ -32,7 +33,7 @@ I0B_IDS = (
     "brooch_of_shielding", "cape_of_the_mountebank", "chime_of_opening",
     "cloak_of_arachnida", "crystal_ball", "crystal_ball_of_mind_reading",
     "crystal_ball_of_telepathy", "crystal_ball_of_true_seeing", "cube_of_force",
-    "cubic_gate", "dagger_of_venom", "defender", "demon_armor",
+    "cubic_gate", "defender", "demon_armor",
     "dragon_scale_mail_black", "dragon_scale_mail_blue",
     "dragon_scale_mail_brass", "dragon_scale_mail_bronze",
     "dragon_scale_mail_copper", "dragon_scale_mail_gold",
@@ -137,7 +138,6 @@ _CITATIONS = {
     "crystal_ball_of_true_seeing": ("dmg-2024:treasure:crystal-ball-of-true-seeing", "srd-5.2.1:p216:magic-item:50"),
     "cube_of_force": ("dmg-2024:treasure:cube-of-force", "srd-5.2.1:p216:magic-item:51"),
     "cubic_gate": ("dmg-2024:treasure:cubic-gate", "srd-5.2.1:p216:magic-item:52"),
-    "dagger_of_venom": ("dmg-2024:treasure:dagger-of-venom", "srd-5.2.1:p216:magic-item:53"),
     "defender": ("dmg-2024:treasure:defender", "srd-5.2.1:p218:magic-item:57"),
     "demon_armor": ("dmg-2024:treasure:demon-armor", "srd-5.2.1:p218:magic-item:58"),
     "dragon_scale_mail_black": ("dmg-2024:treasure:dragon-scale-mail:black", "srd-5.2.1:p218:magic-item:61"),
@@ -260,8 +260,9 @@ def _attunement_events(result: dict) -> list[dict]:
 
 def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
     # IT-20 起 dragon_slayer / giant_slayer 已转 deterministic，IT-22 起
-    # potion_of_speed 已转 deterministic，余 94 件仍 guided。
-    assert len(I0B_IDS) == 94
+    # potion_of_speed 已转 deterministic，IT-25 起 dagger_of_venom 已转
+    # deterministic，余 93 件仍 guided。
+    assert len(I0B_IDS) == 93
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")
     validate_item_declarations(en)
@@ -270,9 +271,10 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
         item["id"] for item in en.list("item")
         if item.get("automation_level") == "guided"
     ]
-    # 4 golden items + the 94 remaining landed here + ring_of_free_action (IT-17)
+    # 4 golden items + the 93 remaining landed here + ring_of_free_action (IT-17)
     # + IT-21 的 belt_of_dwarvenkind / dwarven_thrower（2 件 guided）
-    assert len(guided) == 103
+    # + 其余 IT 线 guided 件，合计本片后 102。
+    assert len(guided) == 102
     assert set(I0B_IDS) <= set(guided)
     for item_id in I0B_IDS:
         item = en.get("item", item_id)

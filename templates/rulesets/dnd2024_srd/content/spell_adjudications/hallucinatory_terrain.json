@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "hallucinatory_terrain",
+  "source_ref": "srd-5.2.1:p139:hallucinatory_terrain",
+  "automation_level": "guided",
+  "spell": "hallucinatory_terrain",
+  "hint": "The cast is paid; the illusion is recorded as a scene area (150-foot Cube) for 24 hours. Natural terrain in it looks, sounds, and smells like another natural terrain; structures, equipment, and creatures are unchanged. Touch is unchanged, so entering creatures may notice; a Study action (Intelligence, Investigation) vs the save DC lets a creature disbelieve, seeing a vague image over the terrain.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "scene.area_effects",
+      "target": "declared",
+      "id": "hallucinatory_terrain",
+      "value": {
+        "effect": "hallucinatory_terrain",
+        "radius_ft": 75,
+        "detail": {
+          "cube_ft": 150
+        },
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}
