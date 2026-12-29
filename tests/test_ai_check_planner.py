@@ -1915,3 +1915,61 @@ def test_price_source_none_keeps_unpriced_behavior() -> None:
     assert offers == []
     assert unpriced == [{"payer_uid": "p1", "target": "面包", "quantity": 1}]
     assert errors == []
+
+
+def test_planner_item_context_carries_instance_handles_without_mutation() -> None:
+    instance = make_instance()
+    sheet = instance.get_character_sheet("p1")
+    sheet["inventory"] = [
+        {"name": "长剑", "qty": 1, "item_ref": "item:longsword", "instance_id": "inst-4"},
+    ]
+    sheet["equipment"] = [
+        {"name": "链甲", "type": "armor", "slot": "body",
+         "instance_id": "inst-2", "item_ref": "item:chain_mail"},
+    ]
+    before = deepcopy(instance.players)
+
+    items = json.loads(_planner_context(instance, make_rule()))["players"][0]["item_context"]["items"]
+
+    by_source = {row["source"]: row for row in items}
+    assert by_source["inventory"]["instance_id"] == "inst-4"
+    assert by_source["equipment"]["instance_id"] == "inst-2"
+    assert instance.players == before
+
+
+@pytest.mark.asyncio
+async def test_planner_normalizes_item_handle_fields_in_state_mutations() -> None:
+    instance = make_instance()
+    instance.action_queue = [
+        {"user_id": "p1", "text": "我在大厅坐着休息"},
+        {"user_id": "p2", "text": "我翻看任务板"},
+    ]
+
+    planned, metadata = await plan_round_checks(
+        instance, make_rule(),
+        _client_returning({
+            "checks": [],
+            "state_mutations": [
+                {"player": "阿岚", "kind": "inventory_consume", "item_instance_id": "inst-4",
+                 "quantity": 1, "reason": "剑断了"},
+                {"player": "p1", "kind": "inventory_consume", "item": "长剑",
+                 "item_instance_id": "inst-4", "quantity": 1},
+                {"player": "p2", "kind": "inventory_add", "item_ref": "item:longsword", "quantity": 1},
+                {"player": "p1", "kind": "inventory_consume", "item_ref": "item:longsword", "quantity": 1},
+                {"player": "p1", "kind": "inventory_consume", "quantity": 1},
+                {"player": "p2", "kind": "inventory_add", "item_ref": "item:longsword",
+                 "item": "长剑", "item_instance_id": "inst-9", "quantity": 2},
+            ],
+        }),
+    )
+
+    assert planned == []
+    assert metadata["state_mutations"] == [
+        {"kind": "inventory_consume", "reason": "剑断了", "player": "p1",
+         "item_instance_id": "inst-4", "quantity": 1},
+        {"kind": "inventory_consume", "player": "p1", "item": "长剑",
+         "item_instance_id": "inst-4", "quantity": 1},
+        {"kind": "inventory_add", "player": "p2", "item_ref": "item:longsword", "quantity": 1},
+        {"kind": "inventory_add", "player": "p2", "item": "长剑",
+         "item_instance_id": "inst-9", "item_ref": "item:longsword", "quantity": 2},
+    ]

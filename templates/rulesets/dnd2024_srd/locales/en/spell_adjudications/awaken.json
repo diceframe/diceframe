@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "awaken"
+  },
+  "fields": {
+    "hint": "The 8-hour cast is paid and the awakened target is recorded permanently. GM: the target must be a Beast or Plant with Intelligence 3 or less, or a natural plant; set Intelligence to 10, grant one language you know, and choose awakened-shrub or tree-like stats for a plant; it is Charmed 30 days or until damaged. Clear when needed."
+  }
+}

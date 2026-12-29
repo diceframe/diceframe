@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "mending"
+  },
+  "fields": {
+    "hint": "确认施法者触碰的一件物件上的单处破损或裂口：只要该破损或裂口任一方向的尺寸不超过 1 尺，就被修复且不留痕迹。修复术可以物理修复一件魔法物品，但不能为它恢复魔力。"
+  }
+}

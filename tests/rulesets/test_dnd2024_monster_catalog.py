@@ -202,6 +202,20 @@ def test_compound_grapple_states_are_carried_as_linked_riders(catalog) -> None:
         assert catalog.skipped()[swallowed] == ["Swallow (Bonus Action: save)"]
 
 
+def test_stirge_attachment_rider_is_shipped_and_darkmantle_stays_a_gap(catalog) -> None:
+    stirge = _entry(catalog, "stirge")
+    assert stirge["attacks"][0]["riders"] == [{
+        "kind": "attach",
+        "tick": [{"dice": "2d4", "type": "necrotic"}],
+        "tick_at": "attacker_turn_start",
+        "detach_movement_ft": 5,
+        "detach_action": True,
+    }]
+    assert "stirge" not in catalog.incomplete()
+    # Darkmantle 的附着带"covers the target"等未建模从句：不半解析，记缺口。
+    assert catalog.incomplete()["darkmantle"] == ["Crush (rider)", "Darkness Aura"]
+
+
 def test_a_catalog_without_gap_tables_still_loads() -> None:
     """旧目录没有这两个键：加载照旧，两张表退化为空。"""
 

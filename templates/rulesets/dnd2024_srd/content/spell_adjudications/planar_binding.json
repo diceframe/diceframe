@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "planar_binding",
+  "source_ref": "srd-5.2.1:p154:planar_binding",
+  "automation_level": "guided",
+  "spell": "planar_binding",
+  "hint": "The cast is paid and the binding is recorded with a duration by slot (5-9). GM: the target makes a Charisma save; on a failure it serves, twisting hostile commands; a summoned creature's duration extends to match. Clear the record when the binding ends.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "world_effect",
+      "effect": "planar_binding",
+      "visibility": "public",
+      "duration_by_slot": {
+        "5": 1440,
+        "6": 14400,
+        "7": 43200,
+        "8": 259200,
+        "9": 527040
+      },
+      "detail": {
+        "save": "charisma"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

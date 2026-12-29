@@ -17,6 +17,7 @@ from .primitives import (
 from src.rulesets.dnd2024.features.resources import effective_character_size
 from .footprints import space_available
 from .spatial import fits_board, footprint_for_size, is_grid
+from .attachments import release_attachments
 from .reducer_common import (
     EventHandler,
     ReduceContext,
@@ -259,6 +260,8 @@ def _reduce_condition_applied(
                 "death_saves"
             ] = {"successes": 3, "failures": 0}
     if code in {"dead", "defeated"}:
+        # S0-MM17：倒下的生物不再是附着者，也不再是宿主。
+        release_attachments(combat, str(event["target_id"]))
         record_remains_on_death(
             snapshot, combat, ctx.bundle, str(event["target_id"]),
         )
@@ -424,10 +427,15 @@ def _reduce_concentration_ended(
         active = holder.get("concentration")
         if isinstance(active, dict) and active.get("adjudication_id"):
             from ..field.facts import end_adjudication_scene_facts
+            from ..field.world_effects import end_adjudication_world_effects
 
             adjudication_id = str(active["adjudication_id"])
             _end_adjudication_long_effects(character, adjudication_id)
             end_adjudication_scene_facts(snapshot, adjudication_id)
+            end_adjudication_world_effects(
+                snapshot, adjudication_id, reason="concentration_ended",
+                expired=str(event.get("reason") or "") in {"duration expired", "expired"},
+            )
         holder["concentration"] = None
     ctx.remove_concentration_conditions(snapshot, combat, owner)
     # 专注结束即回原形：形态的来源（`source_actor_id`）记在 active 上，所以

@@ -225,6 +225,12 @@ export function matchPlayerRoute(
   if (method === 'POST' && tail === '/kp-question') return { operation: 'kp.question', payload: body }
   if (method === 'POST' && tail === '/kp-negotiate') return { operation: 'kp.negotiate', payload: body }
   if (method === 'POST' && tail === '/kp-negotiate/adopt') return { operation: 'kp.negotiate_adopt', payload: body }
+  if (method === 'GET' && tail === '/views') {
+    return {
+      operation: 'ruleset.views',
+      payload: { surface: query.get('surface'), language: query.get('language') },
+    }
+  }
   if (method === 'GET' && tail === '/available-actions') return { operation: 'ruleset.actions', payload: body }
   if (method === 'POST' && tail === '/intents') return { operation: 'ruleset.intent', payload: body }
   if (method === 'POST' && tail === '/combat/action') return { operation: 'combat.action', payload: body }

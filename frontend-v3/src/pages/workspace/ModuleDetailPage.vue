@@ -19,6 +19,7 @@ import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import ModuleForkReviewModal from './ModuleForkReviewModal.vue'
+import ModuleViewsSection from '@/features/views/ModuleViewsSection.vue'
 import { modulesFeatureApi, type ModuleDetail } from '@/features/modules/api'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { pluginsApi } from '@/api/endpoints'
@@ -337,6 +338,8 @@ usePageRefresh(load)
       </h2>
       <div class="df-prose text-[13px] md:max-h-[360px] md:overflow-y-auto pr-1" v-html="renderMarkdown(readmeMarkdown)" />
     </section>
+
+    <ModuleViewsSection :module-id="moduleId" />
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
       <!-- Adventures with Direct Deep-Link Launch -->

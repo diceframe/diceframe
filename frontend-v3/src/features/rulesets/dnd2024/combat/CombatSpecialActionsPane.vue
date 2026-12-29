@@ -27,7 +27,7 @@ const emit = defineEmits<{
 const { t } = useAppLocale()
 
 function rowKey(row: RulesetCombatAction, idx: number): string {
-  return `${row.type}:${String(row.action_id || row.condition || idx)}`
+  return `${row.type}:${String(row.action_id || row.condition || row.target_id || idx)}`
 }
 
 const indexedActions = computed(() => props.actions.map((row, idx) => ({ key: rowKey(row, idx), row })))
@@ -85,11 +85,15 @@ const isAreaSaveAction = computed(() => Boolean(selected.value?.type === 'save_a
 function actionOptionLabel(row: RulesetCombatAction): string {
   const base = row.type === 'escape'
     ? `${t('combatEscape')} (${localizeCombatTerm(row.condition, t)})`
-    : row.type === 'stabilize'
-      ? t('combatStabilize')
-      : row.type === 'land_aid'
-        ? t('combatLandAid')
-        : row.label || row.name || row.type
+    : row.type === 'detach'
+      ? (row.cost === 'movement' && Number(row.movement_cost || 0) > 0
+        ? `${t('combatDetach')} (${Number(row.movement_cost)} ${t('combatFeetUnit')})`
+        : (row.target_id ? `${t('combatDetach')} · ${row.target_id}` : t('combatDetach')))
+      : row.type === 'stabilize'
+        ? t('combatStabilize')
+        : row.type === 'land_aid'
+          ? t('combatLandAid')
+          : row.label || row.name || row.type
   return row.cost === 'bonus_action' ? `${base} · ${t('combatBonusEcon')}` : base
 }
 
@@ -142,6 +146,7 @@ const canStage = computed(() => {
   const row = selected.value
   if (!row || props.busy || row.available === false) return false
   if (row.type === 'escape') return Boolean(row.auto_escape || chosenEscapeCheck.value)
+  if (row.type === 'detach') return Boolean(row.target_id)
   if (row.type === 'stabilize') return Boolean(chosenTargetId.value)
   if (row.type === 'multiattack') {
     return !!chosenTargetId.value && (multiDamageTypes.value?.includes(chosenDamageType.value) ?? true)
@@ -161,6 +166,14 @@ function stageAction(): void {
       actor_id: row.actor_id,
       condition: row.condition,
       ...(row.auto_escape ? {} : { check: chosenEscapeCheck.value }),
+    })
+    return
+  }
+  if (row.type === 'detach') {
+    emit('stage', {
+      type: 'detach',
+      actor_id: row.actor_id,
+      target_id: row.target_id,
     })
     return
   }

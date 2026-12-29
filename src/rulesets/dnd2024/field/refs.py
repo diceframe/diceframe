@@ -18,7 +18,7 @@ MAX_LABEL = 80
 MAX_ANCHOR = 80
 MAX_REFS = 8
 _SCENE_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
-_FIELDS = frozenset({"kind", "label", "scene", "anchor", "gm_confirmed"})
+_FIELDS = frozenset({"kind", "label", "scene", "anchor", "gm_confirmed", "item_instance_id"})
 
 
 class DeclarationRefError(ValueError):
@@ -68,6 +68,17 @@ def normalize_declaration_ref(raw: Any) -> dict[str, Any]:
     if not isinstance(gm_confirmed, bool):
         raise DeclarationRefError("gm_confirmed must be a boolean")
     normalized["gm_confirmed"] = gm_confirmed
+    item_instance_id = raw.get("item_instance_id")
+    if item_instance_id is not None:
+        if kind != "object":
+            raise DeclarationRefError(
+                "item_instance_id is only allowed for object references"
+            )
+        from src.commands.item_instances import is_item_instance_id
+
+        if not isinstance(item_instance_id, str) or not is_item_instance_id(item_instance_id.strip()):
+            raise DeclarationRefError("item_instance_id must be an instance id like inst-1")
+        normalized["item_instance_id"] = item_instance_id.strip()
     return normalized
 
 
@@ -85,6 +96,7 @@ def validate_declaration_refs(raw_list: Any, *, limit: int = MAX_REFS) -> list[d
         key = (
             row["kind"], row["label"], row["scene"],
             row.get("anchor", ""), row["gm_confirmed"],
+            row.get("item_instance_id", ""),
         )
         if key in seen:
             continue

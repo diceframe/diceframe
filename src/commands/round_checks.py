@@ -41,9 +41,9 @@ from src.commands.state_recap import snapshot_public_player_state
 from src.engine.state_mutation_legality import (
     allowed_narrative_player_uids,
     applied_player_mutation_uids,
-    apply_planned_state_mutations,
 )
 from src.rulesets import resource_recovery
+from src.commands.state_mutation_settlement import apply_planned_state_mutations
 from src.engine.world_events import advance_game_time
 from src.engine.world_legality import evaluate_world_requirements
 from src.llm.client import LLMToolCallError
@@ -468,6 +468,12 @@ async def _prepare_round_checks_ai(
         pre_mutation_public_state = (
             snapshot_public_player_state(instance) if raw_state_mutations else None
         )
+        runtime_getter = getattr(ctx._prompt, "runtime", None)
+        try:
+            bound_runtime = runtime_getter(instance) if callable(runtime_getter) else None
+        except Exception:
+            logger.warning("bound ruleset runtime resolution failed for state mutations", exc_info=True)
+            bound_runtime = None
         mutation_receipts = apply_planned_state_mutations(
             instance,
             raw_state_mutations,
@@ -476,6 +482,7 @@ async def _prepare_round_checks_ai(
             allowed_player_uids=allowed_narrative_player_uids(instance),
             recovery_policy_active=recovery_policy is not None,
             managed_recovery_resources=managed_recovery,
+            runtime=bound_runtime,
         )
         module_hooks.record(instance, module_hooks.STATE_MUTATIONS, mutation_receipts)
         module_hooks.record(

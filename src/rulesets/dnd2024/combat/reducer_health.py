@@ -12,6 +12,9 @@ from src.rulesets.dnd2024.character.book_of_shadows import clear_book_of_shadows
 from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
 from src.rulesets.events import EventBatchError
 
+from .attachments import release_attachments
+from .spatial import SpatialError, distance_between, is_grid
+from .check_modes import condition_flags
 from .effect_items import CAST_OR_ALLIES
 from .primitives import (
     RELENTLESS_RAGE_DECISION,
@@ -284,6 +287,9 @@ def apply_hp_change(
                         snapshot, snapshot["ruleset_state"].get("combat"),
                         target_id, "caster_death",
                     )
+                    release_attachments(
+                        snapshot["ruleset_state"].get("combat") or {}, target_id,
+                    )
         elif delta > 0:
             conditions.pop("unconscious", None)
             conditions.pop("stable", None)
@@ -325,6 +331,8 @@ def apply_hp_change(
             # 死亡终止专注：与 concentration.ended 同一份状态清理（区域、
             # 条件、专注实例），否则倒下怪物的区域与定身会留在场上。
             clear_enemy_concentration(snapshot, combat, target_id, raw_id)
+            # S0-MM17：倒下的怪物脱落/被宿主脱落（尸体不是宿主）。
+            release_attachments(combat, target_id)
         if "defeated" in (enemy.get("conditions") or {}):
             record_remains_on_death(snapshot, combat, bundle, target_id)
     elif kind == "summon":
@@ -441,6 +449,9 @@ def _reduce_death_save_resolved(
     if event.get("dead"):
         character["conditions"]["dead"] = death_condition(snapshot, "death_saves")
         character["conditions"].pop("unconscious", None)
+        release_attachments(
+            snapshot["ruleset_state"].get("combat") or {}, str(event["actor_id"]),
+        )
         # 死亡终止全部同调与契约刃绑定；复活不会把它们还回来。
         clear_attunement_on_death(character)
         clear_pact_weapon(character)
