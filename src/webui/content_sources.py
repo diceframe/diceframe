@@ -81,6 +81,7 @@ def module_catalog(
 
 def build_composed_dnd_sources(
     runtimes: Iterable[PluginRuntime], *, ruleset_registry: Any = None,
+    raise_on_composition_failure: bool = False,
 ) -> tuple[list[Any], list[Any] | None]:
     """Two-tier runtime source projection; ``core:srd`` never enters module sources.
 
@@ -192,19 +193,20 @@ def build_composed_dnd_sources(
                 strategy=CompositionStrategy(require_expected=True), post_validate=validate_composed_catalog_records,
             ))
             if not result.ok or result.blockers:
-                logger.warning(
-                    "L5b runtime composition failed for %s (%s); falling back to base catalogs",
-                    target.runtime_id, ",".join(str(b) for b in result.blockers[:8]) or "not_ok",
-                )
-                return load_module_catalogs(runtimes_list), None
+                blockers = ",".join(str(b) for b in result.blockers[:8]) or "not_ok"
+                raise ValueError(f"{target.runtime_id}: {blockers}")
             for src in result.resolved_sources:
                 for item in src.records:
                     if item.kind in CATALOG_KINDS:
                         merged.setdefault(src.label, {}).setdefault(item.kind, {})[item.record_id] = deepcopy(dict(item.value))
+        if not any(t.scope == "ruleset" and t.runtime_id == default_rt for t in targets):
+            return load_module_catalogs(runtimes_list), None
         module_sources = [(label, rows) for label, rows in sorted(merged.items()) if label.startswith("module:") and rows]
         core_composed = [(label, rows) for label, rows in sorted(merged.items()) if not label.startswith("module:") and rows]
         return module_sources, core_composed
     except Exception as exc:
+        if raise_on_composition_failure:
+            raise
         logger.warning("L5b runtime composition error (%s); falling back to base catalogs", exc)
         return load_module_catalogs(runtimes_list), None
 

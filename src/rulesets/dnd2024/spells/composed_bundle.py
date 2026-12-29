@@ -16,7 +16,11 @@ from typing import Any
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.content.contracts import build_core_spell_records
 from src.rulesets.dnd2024.content.provider import ordered_sources
-from src.rulesets.dnd2024.projections import _SPELL_CATALOG
+from src.rulesets.dnd2024.projections import (
+    _COMBAT_CATALOG,
+    _COMBAT_CATALOG_VALIDATED,
+    _SPELL_CATALOG,
+)
 
 from .catalog import Dnd2024SpellCatalog
 from .descriptions import spell_descriptions
@@ -35,7 +39,8 @@ def build_composed_spell_bundle(
     owning_module_id: str = "",
 ) -> LoadedRulesetBundle:
     """Return a derived bundle whose spell catalog and ``spell_effects`` match composition."""
-    from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
+    from src.rulesets.dnd2024.combat.catalog import CombatCatalogError, Dnd2024CombatCatalog
+    from src.rulesets.dnd2024.combat.spell_condition_refs import first_undeclared_spell_condition
 
     chain = ordered_sources(
         [*(module_sources or []), *(core_composed or [])],
@@ -50,46 +55,91 @@ def build_composed_spell_bundle(
     labels: dict[str, str] = {}
     descs: dict[str, str] = {}
     effects: dict[str, dict[str, Any]] = {}
+    provider_sources: dict[str, str] = {}
+    scoped_spells: dict[tuple[str, str], dict[str, Any]] = {}
+    scoped_effects: dict[tuple[str, str], dict[str, Any]] = {}
     for item in chain:
         label, nested = (item.label, item.records) if hasattr(item, "label") else (item[0], item[1])
+        source_label = str(label or "")
         spell_bucket = nested.get("spell", {}) if isinstance(nested, Mapping) else {}
-        if isinstance(label, str) and label == "core:srd":
+        if source_label == "core:srd":
             for sid, rec in sorted(spell_bucket.items()):
-                if sid in rows:
+                if not isinstance(rec, Mapping):
                     continue
                 row = {k: deepcopy(v) for k, v in rec.items() if k not in _NON_ROW_KEYS}
-                rows[sid] = row
                 name_val = str(rec.get("name") or sid)
                 if name_val == defaults.get(sid, {}).get("name") and sid in base_labels:
                     name_val = str(base_labels[sid])
-                labels[sid] = name_val
                 desc_val = rec.get("description")
                 if desc_val == defaults.get(sid, {}).get("description"):
                     desc_val = base_descs.get(sid)
-                if isinstance(desc_val, str) and desc_val.strip():
-                    descs[sid] = desc_val
-                if rec.get("effect") is not None:
-                    effects[sid] = deepcopy(rec["effect"])
-        else:
-            for sid, rec in spell_bucket.items():
-                if sid in rows or not isinstance(rec, Mapping):
+                clean_desc = desc_val if isinstance(desc_val, str) and desc_val.strip() else None
+                eff_val = deepcopy(rec["effect"]) if rec.get("effect") is not None else None
+                if (source_label, sid) not in scoped_spells:
+                    scoped_spells[(source_label, sid)] = {
+                        **deepcopy(row), "ref": f"spell:{sid}",
+                        "name": name_val, "description": clean_desc,
+                    }
+                    if eff_val is not None:
+                        scoped_effects[(source_label, sid)] = deepcopy(eff_val)
+                if sid in rows:
                     continue
-                rows[sid] = {k: deepcopy(v) for k, v in rec.items() if k not in _NON_ROW_KEYS}
-                labels[sid] = str(rec.get("name") or sid)
-                if isinstance(rec.get("description"), str) and rec["description"].strip():
-                    descs[sid] = rec["description"]
-                if rec.get("effect") is not None:
-                    effects[sid] = deepcopy(rec["effect"])
+                rows[sid] = row
+                labels[sid] = name_val
+                if clean_desc is not None:
+                    descs[sid] = clean_desc
+                if eff_val is not None:
+                    effects[sid] = eff_val
+                provider_sources[sid] = source_label
+        else:
+            for sid, rec in sorted(spell_bucket.items()):
+                if not isinstance(rec, Mapping):
+                    continue
+                row = {k: deepcopy(v) for k, v in rec.items() if k not in _NON_ROW_KEYS}
+                name_val = str(rec.get("name") or sid)
+                raw_desc = rec.get("description")
+                clean_desc = raw_desc if isinstance(raw_desc, str) and raw_desc.strip() else None
+                eff_val = deepcopy(rec["effect"]) if rec.get("effect") is not None else None
+                if source_label and (source_label, sid) not in scoped_spells:
+                    scoped_spells[(source_label, sid)] = {
+                        **deepcopy(row), "ref": f"spell:{sid}",
+                        "name": name_val, "description": clean_desc,
+                    }
+                    if eff_val is not None:
+                        scoped_effects[(source_label, sid)] = deepcopy(eff_val)
+                if sid in rows:
+                    continue
+                rows[sid] = row
+                labels[sid] = name_val
+                if clean_desc is not None:
+                    descs[sid] = clean_desc
+                if eff_val is not None:
+                    effects[sid] = eff_val
+                if source_label:
+                    provider_sources[sid] = source_label
 
     # Core spells from fast-path (core_composed is None) not present above fill from SRD base.
     for sid, rec in defaults.items():
+        row = {k: deepcopy(v) for k, v in rec.items() if k not in _NON_ROW_KEYS}
+        name_val = str(base_labels.get(sid) or rec["name"])
+        raw_desc = base_descs.get(sid)
+        clean_desc = raw_desc if isinstance(raw_desc, str) else None
+        eff_val = deepcopy(rec["effect"]) if rec.get("effect") is not None else None
+        if ("core:srd", sid) not in scoped_spells:
+            scoped_spells[("core:srd", sid)] = {
+                **deepcopy(row), "ref": f"spell:{sid}",
+                "name": name_val, "description": clean_desc,
+            }
+            if eff_val is not None:
+                scoped_effects[("core:srd", sid)] = deepcopy(eff_val)
         if sid not in rows:
-            rows[sid] = {k: deepcopy(v) for k, v in rec.items() if k not in _NON_ROW_KEYS}
-            labels[sid] = str(base_labels.get(sid) or rec["name"])
-            if isinstance(base_descs.get(sid), str):
-                descs[sid] = base_descs[sid]
-            if rec.get("effect") is not None:
-                effects[sid] = deepcopy(rec["effect"])
+            rows[sid] = row
+            labels[sid] = name_val
+            if clean_desc is not None:
+                descs[sid] = clean_desc
+            if eff_val is not None:
+                effects[sid] = eff_val
+            provider_sources[sid] = "core:srd"
 
     new_entities = dict(base_bundle.entities)
     spell_entity = deepcopy(new_entities["spell_catalog"]["srd_spells"])
@@ -107,14 +157,41 @@ def build_composed_spell_bundle(
     }
     composed = replace(base_bundle, entities=new_entities)
 
-    # Cross-record hard gate on the derived view (mode shapes, conditions, summon, scaling).
-    Dnd2024CombatCatalog.from_bundle(composed, validate_items=False)
+    # Cross-record hard gate on the derived view (mode shapes, conditions, summon, scaling),
+    # including shadowed source-scoped spell effects so no non-winning pack bypasses validation.
+    combat_cat = Dnd2024CombatCatalog.from_bundle(composed, validate_items=False)
+    for (src_label, sid), eff in sorted(scoped_effects.items()):
+        if provider_sources.get(sid) == src_label:
+            continue
+        scoped_row = scoped_spells.get((src_label, sid))
+        if not isinstance(scoped_row, dict):
+            continue
+        Dnd2024CombatCatalog.validate_spell_effect(
+            sid, eff,
+            summon_templates=combat_cat.summon_templates,
+            conditions=combat_cat.conditions,
+            spell_entries=[scoped_row],
+            allowed_spell_ids={sid},
+        )
+        Dnd2024CombatCatalog._validate_tick_save_alignment({sid: eff}, combat_cat.conditions)
+        undeclared = first_undeclared_spell_condition({sid: eff}, combat_cat.conditions)
+        if undeclared:
+            raise CombatCatalogError(f"combat spell condition is not declared: {undeclared}")
+    enriched_combat_cat = replace(
+        combat_cat,
+        scoped_spell_effects=deepcopy(scoped_effects),
+        spell_provider_sources=dict(provider_sources),
+    )
+    composed.derived(_COMBAT_CATALOG_VALIDATED, lambda: enriched_combat_cat)
+    composed.derived(_COMBAT_CATALOG, lambda: enriched_combat_cat)
     spell_cat = Dnd2024SpellCatalog(
         content_version=composed.manifest.content_version,
         source_ref=str(spell_entity.get("source_ref") or ""),
         labels={str(k): str(v) for k, v in spell_entity["labels"].items()},
         spells={str(r["id"]): deepcopy(r) for r in spell_entity["spells"]},
         descriptions={sid: descs[sid] for sid in sorted(descs)},
+        provider_sources=dict(provider_sources),
+        scoped_spells=deepcopy(scoped_spells),
     )
     composed.derived(_SPELL_CATALOG, lambda: spell_cat)
     composed.derived(_SPELL_DESCRIPTIONS_CACHE_KEY, lambda: dict(descs))

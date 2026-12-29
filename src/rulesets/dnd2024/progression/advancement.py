@@ -46,6 +46,7 @@ from src.rulesets.dnd2024.spells.metamagic import (
 )
 from src.rulesets.dnd2024.spells.preparation import PreparationPolicy
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
+from src.rulesets.dnd2024.spells.sources import all_class_spell_refs, character_spell_sources, merge_spell_sources
 from .choices import (
     AdvancementChoicesMixin,
     PLAIN_ABILITY_FEAT_REF as PLAIN_ABILITY_FEAT_REF,
@@ -1210,12 +1211,20 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
                 "progression.history must advance one level at a time: "
                 f"{previous_level} is not below {target_level}"
             )
+        history_choices = self._first_level_pool_choices(
+            original, preview, deepcopy(preview["choices"]),
+        )
+        diff_spell_sources = (preview["diff"].get("class_spell_choices") or {}).get("spell_sources")
+        if (
+            isinstance(diff_spell_sources, dict)
+            and diff_spell_sources
+            and isinstance(history_choices.get("class_spell_choices"), dict)
+        ):
+            history_choices["class_spell_choices"]["spell_sources"] = deepcopy(diff_spell_sources)
         history.append({
             "from_level": preview["from_level"],
             "to_level": target_level,
-            "choices": self._first_level_pool_choices(
-                original, preview, deepcopy(preview["choices"]),
-            ),
+            "choices": history_choices,
             "diff": deepcopy(preview["diff"]),
             "source_ref": preview["source_ref"],
         })
@@ -1456,6 +1465,17 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             merged_free = deepcopy(previous.get("free_cast_slots") or {})
             merged_free.update(deepcopy(free_cast))
             next_magic["free_cast_slots"] = merged_free
+        diff_sources = (preview["diff"].get("class_spell_choices") or {}).get("spell_sources")
+        bound_sources = merge_spell_sources(
+            Dnd2024SpellSelection(self.bundle).catalog,
+            all_class_spell_refs(next_magic),
+            existing=character_spell_sources(character),
+            explicit=diff_sources if isinstance(diff_sources, dict) else None,
+        )
+        if bound_sources:
+            next_magic["spell_sources"] = bound_sources
+        else:
+            next_magic.pop("spell_sources", None)
         spellcasting["class"] = next_magic
 
     def refresh_derived(self, character: dict[str, Any]) -> None:
