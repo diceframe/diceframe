@@ -15,6 +15,12 @@ export interface UseCreatorDraftPreviewOptions {
   savedRevision: Ref<number | undefined>
   language: Ref<string>
   active: Ref<boolean>
+  activeFilePath?: Ref<string>
+}
+
+function fileStem(path: string): string {
+  const seg = String(path || '').replace(/\\/g, '/').split('/').pop() || ''
+  return seg.replace(/\.json$/i, '').trim()
 }
 
 export function encodeRecordKey(targetKind: string, recordId: string): string {
@@ -102,6 +108,22 @@ export function useCreatorDraftPreview(opts: UseCreatorDraftPreviewOptions) {
         surfaces.value = Array.isArray(res.surfaces) ? res.surfaces : []
       }
 
+      if (!selectedKey.value && opts.activeFilePath?.value) {
+        const stem = fileStem(opts.activeFilePath.value)
+        const matched = stem ? nextRecords.find(r => r.record_id === stem) : undefined
+        if (matched) {
+          const matchedKey = encodeRecordKey(matched.target_kind, matched.record_id)
+          const resolvedKey = res.selected_target?.target_kind && res.selected_target?.target_id
+            ? encodeRecordKey(res.selected_target.target_kind, res.selected_target.target_id)
+            : ''
+          selectedKey.value = matchedKey
+          if (matchedKey !== resolvedKey) {
+            void refresh()
+            return
+          }
+        }
+      }
+
       if (res.selected_target?.target_kind && res.selected_target?.target_id) {
         const resolvedKey = encodeRecordKey(res.selected_target.target_kind, res.selected_target.target_id)
         if (!selectedKey.value && nextRecords.some(r => encodeRecordKey(r.target_kind, r.record_id) === resolvedKey)) {
@@ -156,6 +178,24 @@ export function useCreatorDraftPreview(opts: UseCreatorDraftPreviewOptions) {
     },
     { immediate: true },
   )
+
+  if (opts.activeFilePath) {
+    watch(
+      () => opts.activeFilePath?.value || '',
+      (path) => {
+        if (!opts.active.value || !records.value.length) return
+        const stem = fileStem(path)
+        if (!stem) return
+        const matched = records.value.find(r => r.record_id === stem)
+        if (!matched) return
+        const nextKey = encodeRecordKey(matched.target_kind, matched.record_id)
+        if (nextKey !== selectedKey.value) {
+          selectedKey.value = nextKey
+          void refresh()
+        }
+      },
+    )
+  }
 
   onBeforeUnmount(() => {
     seq += 1

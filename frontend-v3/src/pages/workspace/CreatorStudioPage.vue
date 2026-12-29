@@ -357,54 +357,59 @@ usePageRefresh(() => load(true, true))
       />
 
       <section data-guide-target="studio-workspace" :class="mobileTab === 'editor' ? 'flex' : 'hidden lg:flex'" class="flex-1 min-w-0 flex-col min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden">
-        <div v-if="activeView !== 'overview' && activeView !== 'assets' && activeView !== 'toolkit'" class="shrink-0 px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface-2)]/40">
-          <h3 class="text-xs font-mono font-semibold text-[var(--text-primary)] truncate">
-            {{ selectedFileKey }}<span v-if="isDirty" class="text-[var(--accent-strong)]"> *</span>
-          </h3>
-          <div class="flex items-center gap-1.5">
-            <DfButton size="xs" variant="accent-soft" @click="askAiPrompt(t('creatorAiImproveFilePrompt', { path: selectedFileKey }), true)">
-              <Sparkles class="h-3.5 w-3.5" /><span>{{ t('creatorAiEditFileBtn') }}</span>
-            </DfButton>
-            <DfButton size="xs" variant="primary" :disabled="Boolean(runningAction) || !isDirty" :loading="runningAction === 'save'" @click="saveCurrentFile">
-              {{ t('saveAction') }}
-            </DfButton>
+        <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+          <div class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+            <div v-if="activeView !== 'overview' && activeView !== 'assets' && activeView !== 'toolkit'" class="shrink-0 px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface-2)]/40">
+              <h3 class="text-xs font-mono font-semibold text-[var(--text-primary)] truncate">
+                {{ selectedFileKey }}<span v-if="isDirty" class="text-[var(--accent-strong)]"> *</span>
+              </h3>
+              <div class="flex items-center gap-1.5">
+                <DfButton size="xs" variant="accent-soft" @click="askAiPrompt(t('creatorAiImproveFilePrompt', { path: selectedFileKey }), true)">
+                  <Sparkles class="h-3.5 w-3.5" /><span>{{ t('creatorAiEditFileBtn') }}</span>
+                </DfButton>
+                <DfButton size="xs" variant="primary" :disabled="Boolean(runningAction) || !isDirty" :loading="runningAction === 'save'" @click="saveCurrentFile">
+                  {{ t('saveAction') }}
+                </DfButton>
+              </div>
+            </div>
+
+            <div v-if="externalUpdateConflict" class="shrink-0 px-3.5 py-2 border-b border-[var(--accent-border)] bg-[var(--accent-soft)]/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="text-[var(--accent-strong)]">{{ t('creatorAiFileConflictHint') }}</span>
+              <div class="flex items-center gap-1.5">
+                <DfButton size="xs" variant="primary" @click="selectFile(selectedFileKey, true)">{{ t('creatorAiReloadLatest') }}</DfButton>
+                <DfButton size="xs" variant="ghost" @click="externalUpdateConflict = false">{{ t('cancel') }}</DfButton>
+              </div>
+            </div>
+
+            <div class="flex-1 min-h-0 overflow-y-auto p-4">
+              <CreatorOverviewDashboard
+                v-if="activeView === 'overview'"
+                :blueprint="blueprint"
+                :busy="Boolean(runningAction)"
+                @navigate="navigateToView"
+                @ask-ai="(prompt, operation) => askAiPrompt(prompt, false, true, operation)"
+                @quick-add="handleAddModule($event, '')"
+                @open-add-modal="addModuleOpen = true"
+                @validate="runAction('validate')"
+                @playtest="runAction('playtest')"
+                @publish="runAction('submission')"
+              />
+              <CreatorSceneFlowCanvas v-else-if="activeView === 'scenes'" v-model="editorContent" @ask-ai="askAiPrompt($event, true)" />
+              <CreatorRuleDesigner v-else-if="activeView === 'rule'" v-model="editorContent" @ask-ai="askAiPrompt($event, true)" />
+              <CreatorAssetsGallery v-else-if="activeView === 'assets'" :content="assetsContent" :busy="Boolean(runningAction)" @save="handleSaveAssets" />
+              <CreatorToolkitPanel v-else-if="activeView === 'toolkit'" :project-id="projectId" :revision="typeof project?.revision === 'number' ? project.revision : undefined" :manifest-content="manifestContent" />
+              <CreatorVisualEditor v-else v-model="editorContent" :file-path="selectedFileKey" />
+            </div>
           </div>
-        </div>
 
-        <div v-if="externalUpdateConflict" class="shrink-0 px-3.5 py-2 border-b border-[var(--accent-border)] bg-[var(--accent-soft)]/50 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span class="text-[var(--accent-strong)]">{{ t('creatorAiFileConflictHint') }}</span>
-          <div class="flex items-center gap-1.5">
-            <DfButton size="xs" variant="primary" @click="selectFile(selectedFileKey, true)">{{ t('creatorAiReloadLatest') }}</DfButton>
-            <DfButton size="xs" variant="ghost" @click="externalUpdateConflict = false">{{ t('cancel') }}</DfButton>
-          </div>
-        </div>
-
-        <CreatorDraftPreviewPanel
-          :project-id="projectId"
-          :saved-revision="typeof project?.revision === 'number' ? project.revision : undefined"
-          :is-dirty="isDirty"
-          :open="draftPreviewOpen"
-          @close="draftPreviewOpen = false"
-        />
-
-        <div class="flex-1 min-h-0 overflow-y-auto p-4">
-          <CreatorOverviewDashboard
-            v-if="activeView === 'overview'"
-            :blueprint="blueprint"
-            :busy="Boolean(runningAction)"
-            @navigate="navigateToView"
-            @ask-ai="(prompt, operation) => askAiPrompt(prompt, false, true, operation)"
-            @quick-add="handleAddModule($event, '')"
-            @open-add-modal="addModuleOpen = true"
-            @validate="runAction('validate')"
-            @playtest="runAction('playtest')"
-            @publish="runAction('submission')"
+          <CreatorDraftPreviewPanel
+            :project-id="projectId"
+            :saved-revision="typeof project?.revision === 'number' ? project.revision : undefined"
+            :is-dirty="isDirty"
+            :open="draftPreviewOpen"
+            :active-file-path="selectedFileKey"
+            @close="draftPreviewOpen = false"
           />
-          <CreatorSceneFlowCanvas v-else-if="activeView === 'scenes'" v-model="editorContent" @ask-ai="askAiPrompt($event, true)" />
-          <CreatorRuleDesigner v-else-if="activeView === 'rule'" v-model="editorContent" @ask-ai="askAiPrompt($event, true)" />
-          <CreatorAssetsGallery v-else-if="activeView === 'assets'" :content="assetsContent" :busy="Boolean(runningAction)" @save="handleSaveAssets" />
-          <CreatorToolkitPanel v-else-if="activeView === 'toolkit'" :project-id="projectId" :revision="typeof project?.revision === 'number' ? project.revision : undefined" :manifest-content="manifestContent" />
-          <CreatorVisualEditor v-else v-model="editorContent" :file-path="selectedFileKey" />
         </div>
 
         <!-- Collapsible Bottom Diagnostics Drawer -->

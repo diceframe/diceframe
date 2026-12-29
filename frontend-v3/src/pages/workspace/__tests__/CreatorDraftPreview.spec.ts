@@ -241,4 +241,34 @@ describe('CreatorDraftPreviewPanel (W04-W05)', () => {
     expect(wrapper.find('[data-testid="creator-draft-preview-surfaces"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="creator-draft-preview-surfaces"]').text()).toContain('1 / 3')
   })
+
+  it('auto-selects matching record when activeFilePath points to a custom record file', async () => {
+    const moonCard = relicProjection(1, '遗物', 1)
+    moonCard.selected_target = { target_kind: 'pack:views-demo:relic', target_id: 'moon_relic' }
+    creatorDraftViews
+      .mockResolvedValueOnce(relicProjection(2, '遗物', 1))
+      .mockResolvedValueOnce(moonCard)
+
+    const wrapper = mount(CreatorDraftPreviewPanel, {
+      props: {
+        projectId: 'proj-1',
+        savedRevision: 1,
+        isDirty: false,
+        open: true,
+        activeFilePath: 'content/relics/moon_relic.json',
+      },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+
+    expect(creatorDraftViews).toHaveBeenLastCalledWith(
+      'proj-1',
+      expect.objectContaining({
+        targetKind: 'pack:views-demo:relic',
+        targetId: 'moon_relic',
+      }),
+      expect.any(Object),
+    )
+    expect(wrapper.find('[data-testid="creator-draft-preview-surfaces"]').text()).toContain('1 / 3')
+  })
 })
