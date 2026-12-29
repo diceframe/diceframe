@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">DiceFrame</h1>
 <p align="center">English | <a href="README_zh-CN.md">简体中文</a></p>
-<p align="center"><a href="https://github.com/diceframe/diceframe/stargazers"><img src="https://img.shields.io/github/stars/diceframe/diceframe?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a> <a href="https://github.com/diceframe/diceframe/releases"><img src="https://img.shields.io/github/v/release/diceframe/diceframe?style=flat-square&logo=github&label=Release" alt="GitHub Release"></a> <a href="https://github.com/diceframe/diceframe/blob/main/LICENSE"><img src="https://img.shields.io/github/license/diceframe/diceframe?style=flat-square&logo=github&label=License" alt="License"></a></p>
+<p align="center"><a href="https://github.com/diceframe/diceframe/stargazers"><img src="https://img.shields.io/github/stars/diceframe/diceframe?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a> <a href="https://github.com/diceframe/diceframe/releases"><img src="https://img.shields.io/github/v/release/diceframe/diceframe?style=flat-square&logo=github&label=Release" alt="GitHub Release"></a> <a href="https://github.com/diceframe/diceframe-android/releases"><img src="https://img.shields.io/github/v/release/diceframe/diceframe-android?style=flat-square&logo=android&label=Android" alt="Android Release"></a> <a href="https://github.com/diceframe/diceframe/blob/main/LICENSE"><img src="https://img.shields.io/github/license/diceframe/diceframe?style=flat-square&logo=github&label=License" alt="License"></a></p>
 
 ![DiceFrame Web UI preview](docs/assets/diceframe-readme-hero.jpg)
 
@@ -28,6 +28,13 @@ DiceFrame is a self-hostable **AI tabletop RPG engine** supporting **D&D / CoC /
 
 Download the installer `DiceFrame-vX.Y.Z-windows-setup.exe` (no administrator rights needed) or the portable `DiceFrame-vX.Y.Z-windows-portable.zip` (extract it and run `DiceFrame.exe`) from [Releases](https://github.com/diceframe/diceframe/releases/latest).
 Add a provider under **System → Settings → Model API**, then assign the main model under **Model Routing**. [Installation details](docs/en/install.md#windows-portable) · [First game](docs/en/content-and-play.md#first-game)
+
+</details>
+<details>
+<summary>Android app</summary>
+
+Run DiceFrame offline on your phone or connect to a self-hosted server.
+Download the latest stable or preview APK from [Android Releases](https://github.com/diceframe/diceframe-android/releases). Source code, native features and issue tracking live in [diceframe/diceframe-android](https://github.com/diceframe/diceframe-android).
 
 </details>
 <details>
