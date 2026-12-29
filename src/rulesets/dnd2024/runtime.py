@@ -381,6 +381,18 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
 
         return list(core_catalog_sources())
 
+    def core_content_sources(self) -> list[Any]:
+        """Public wrapper exposing built-in core content sources for composition validation."""
+
+        return self._core_content_sources()
+
+    def composed_catalog_validator(self) -> Any:
+        """Public post-composition validator hook for composed D&D catalog records."""
+
+        from src.rulesets.dnd2024.content.catalog import validate_composed_catalog_records
+
+        return validate_composed_catalog_records
+
     def adventure_rules_evaluator(self, instance: Any) -> Any:
         """FIX-04 §6.4：``rules.*`` gate 的 D&D adapter（证据不足 = 不放行）。
 
