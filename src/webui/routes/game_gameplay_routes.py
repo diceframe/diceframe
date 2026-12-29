@@ -354,13 +354,14 @@ async def api_ruleset_views(request: web.Request) -> web.Response:
     read_only = bool(request.get("player_preview", False)) and not bool(
         request.get("player_delegate", False)
     )
+    extra: dict[str, bool] = {"read_only": True} if read_only else {}
     result = await api.game_views(
         game_key,
         requester_id,
         requester_is_gm,
         surface=request.query.get("surface", ""),
         language=request.query.get("language", ""),
-        read_only=read_only,
+        **extra,
     )
     return web.json_response(result, status=_ruleset_gameplay_status(result))
 
