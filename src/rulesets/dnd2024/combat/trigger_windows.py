@@ -373,8 +373,12 @@ def build_after_damage_offers(
             distance if survives else None, bundle,
         ))
     if has_source and survives:
-        cover_map = combat.get("cover") if isinstance(combat.get("cover"), Mapping) else {}
-        raw_cover = cover_map.get(source_actor_id)
+        raw_cover_map = combat.get("cover")
+        raw_cover = (
+            raw_cover_map.get(source_actor_id)
+            if isinstance(raw_cover_map, Mapping)
+            else None
+        )
         source_cover = (
             str(raw_cover.get("level") or "none")
             if isinstance(raw_cover, Mapping)
