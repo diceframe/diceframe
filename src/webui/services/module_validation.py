@@ -481,8 +481,8 @@ def validate_module_package(
         has_l5b_composition,
         run_local_validation_composition,
     )
-    if has_l5b_composition(manifest):
-        comp_provider = getattr(deps, "composition_provider", None)
+    comp_provider = getattr(deps, "composition_provider", None)
+    if is_module and (callable(comp_provider) or has_l5b_composition(manifest)):
         try:
             if callable(comp_provider):
                 comp_blockers, definition_composition = comp_provider(manifest, directory)
