@@ -10,8 +10,6 @@ import pytest
 pytest.importorskip("wasmtime")
 
 from src.engine.game_instance import GameInstance
-from src.engine.game_state import GameState
-from src.engine.modules import ruleset_runtime
 from src.plugin_host.mechanics import (
     MechanicsCatalog,
     MechanicsCatalogEntry,
@@ -22,6 +20,8 @@ from src.rulesets.dnd2024.mechanics_applier import (
     dnd2024_target_resolver,
 )
 from src.rulesets.dnd2024.mechanics_effects import DND2024_EFFECT_MATRIX
+
+from test_dnd2024_mechanics_applier import _instance
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "mechanics"
 PLUGIN = "example-pack"
@@ -43,41 +43,6 @@ def _entry(name: str) -> MechanicsCatalogEntry:
         entry_path=FIXTURES / f"{name}.wasm",
         guest=guest,
     )
-
-
-def _instance() -> GameInstance:
-    instance = GameInstance(game_key=("web", "target", "account"), run_id="run_event_fx")
-    instance.state = GameState.ACTIVE_ACTION
-    instance.players["hero-1"] = {
-        "character_sheet": {
-            "ruleset_character": {
-                "resources": {"hp": 12, "max_hp": 12},
-                "conditions": {},
-            },
-        },
-    }
-    state = ruleset_runtime.state(instance)
-    state["combat"] = {
-        "status": "active",
-        "round": 1,
-        "turn_index": 0,
-        "initiative": ["player:hero-1", "enemy:goblin"],
-        "enemies": {
-            "goblin": {"hp": 7, "max_hp": 7, "temp_hp": 2, "conditions": {}},
-        },
-    }
-    state["party"] = {
-        "companions": {
-            "wolf": {
-                "ruleset_character": {
-                    "resources": {"hp": 11, "max_hp": 11},
-                    "conditions": {},
-                },
-            },
-        },
-        "summons": {},
-    }
-    return instance
 
 
 def _enemy(instance: GameInstance) -> dict:
