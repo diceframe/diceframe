@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "required": ["enabled"],
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "title": "启用轮换商城",
+      "description": "群聊发 /商店、/询价 商品编号 或 /买 商品编号，查看货架、报价或创建待付款账单。",
+      "default": true,
+      "ui": {"control": "switch", "order": 10}
+    },
+    "shop_name": {
+      "type": "string",
+      "title": "商店名称",
+      "description": "显示在价目表标题里的店名。",
+      "default": "石桥镇·杂货铺",
+      "ui": {"control": "text", "env": "SHOP_NAME", "order": 20}
+    },
+    "catalog_path": {
+      "type": "string",
+      "title": "价目表文件路径（可选）",
+      "description": "留空则使用插件数据目录下的 catalog.json（首次启动自动生成）。也可填绝对路径指向自己的 JSON 价目表。",
+      "default": "",
+      "ui": {"control": "text", "env": "SHOP_CATALOG_PATH", "order": 30}
+    }
+  }
+}

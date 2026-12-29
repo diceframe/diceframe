@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "dnd5e-rules-qq",
+  "name": "D&D 5e QQ 查规",
+  "version": "1.5.0",
+  "description": "在 QQ 私聊或群聊按名称查规；群内须 @机器人。支持种族、血统、来源过滤及名称翻页，无需认领角色。" ,
+  "plugin_type": "bot-extension",
+  "entrypoint": ["{python}", "{plugin_dir}/main.py"],
+  "config_schema": "config.schema.json",
+  "capabilities": ["bridge.command"],
+  "permissions": ["process.spawn", "plugin.config", "bot.extend"]
+}

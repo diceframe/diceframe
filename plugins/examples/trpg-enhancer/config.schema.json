@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "required": ["enabled"],
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "title": "启用跑团增强包",
+      "description": "启用后，帮助/指令/菜单等触发词由本插件的模板卡片接管；“角色列表”“生成头像”“增强包状态”指令同时生效。",
+      "default": true,
+      "ui": {"control": "switch", "order": 10}
+    },
+    "help_file": {
+      "type": "string",
+      "title": "帮助模板文件（可选）",
+      "description": "留空则使用插件数据目录下的 help.json（首次运行自动从插件包复制）。可指向自己的 JSON 模板；改完保存即生效，无需重启。",
+      "default": "",
+      "ui": {"control": "text", "env": "ENHANCER_HELP_FILE", "order": 20}
+    },
+    "status_command": {
+      "type": "boolean",
+      "title": "启用“增强包状态”指令",
+      "description": "允许在群内发送“增强包状态 / 补丁状态”查看插件与核心补丁状态。",
+      "default": true,
+      "ui": {"control": "switch", "env": "ENHANCER_STATUS", "order": 30}
+    },
+    "avatar_command": {
+      "type": "boolean",
+      "title": "启用“生成头像”指令",
+      "description": "允许在群内发送“@我 生成头像 [角色名]”调用图像生成并写入角色卡头像（消耗模型额度）。玩家仅可为自己的角色生成，GM 可为任意角色生成。",
+      "default": true,
+      "ui": {"control": "switch", "env": "ENHANCER_AVATAR", "order": 40}
+    },
+    "avatar_style": {
+      "type": "string",
+      "title": "头像生成风格附加词",
+      "description": "拼接在角色外貌描述之前，用于统一头像风格。留空使用内置默认（单人角色头像，胸像，居中构图，面部清晰，无文字，无边框，电影感柔光，细节丰富）。",
+      "default": "",
+      "ui": {"control": "text", "env": "ENHANCER_AVATAR_STYLE", "order": 50}
+    }
+  }
+}

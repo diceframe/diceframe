@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "dnd5e-rules",
+  "name": "D&D 5e 本地规则速查",
+  "version": "1.1.0",
+  "description": "检索本地 D&D 全库，带来源；回合自动取证仍使用修订版玩家手册。",
+  "plugin_type": "tool",
+  "entrypoint": ["{python}", "{plugin_dir}/main.py"],
+  "config_schema": "config.schema.json",
+  "capabilities": ["tool.dnd5e-rules"],
+  "permissions": ["process.spawn", "plugin.config", "tool.execute"]
+}

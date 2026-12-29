@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "shop-catalog",
+  "name": "轮换商城（QQ）",
+  "version": "1.2.0",
+  "description": "QQ 轮换货架、程序化开单与 GM 私聊管理；仅显式商城建议查三宝书并调用模型。",
+  "plugin_type": "bot-extension",
+  "entrypoint": ["{python}", "{plugin_dir}/main.py"],
+  "config_schema": "config.schema.json",
+  "capabilities": ["bridge.command"],
+  "permissions": ["process.spawn", "plugin.config", "plugin.data", "bot.extend", "diceframe.http"],
+  "docs": "README_CN.md"
+}

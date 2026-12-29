@@ -1,0 +1,1 @@
+{"type":"object","properties":{"rules_root":{"type":"string","title":"Local rule index directory","ui":{"env":"DICEFRAME_DND_RULES_ROOT"}}}}

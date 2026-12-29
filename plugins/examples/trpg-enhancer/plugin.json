@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "trpg-enhancer",
+  "name": "跑团增强包（帮助卡片 / 角色名单 / 头像生成 / 状态体检）",
+  "version": "1.5.0",
+  "description": "提供 QQ 帮助、名单、头像与网页入口；配合 trpg-plus 提供私聊制卡、稀有度预览与草稿管理。" ,
+  "plugin_type": "bot-extension",
+  "entrypoint": [
+    "{python}",
+    "{plugin_dir}/main.py"
+  ],
+  "config_schema": "config.schema.json",
+  "capabilities": [
+    "bridge.command"
+  ],
+  "permissions": [
+    "process.spawn",
+    "plugin.config",
+    "plugin.data",
+    "bot.extend",
+    "diceframe.http"
+  ],
+  "docs": "README_CN.md"
+}
