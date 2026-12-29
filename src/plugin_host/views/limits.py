@@ -1,0 +1,50 @@
+"""Central limits for declarative views (L4).
+
+All numbers live here so later slices only adjust one module; the vocabulary
+export and conformance fixtures read the same constants.
+"""
+
+from __future__ import annotations
+
+MAX_VIEW_NODES = 256
+MAX_VIEW_DEPTH = 8
+MAX_VIEW_TEXT_CHARS = 2000
+#: Total rendered text characters allowed per surface (bounds $ref amplification).
+MAX_VIEW_RENDER_TEXT_CHARS = 64 * 1024
+MAX_VIEW_LIST_ITEMS = 100
+MAX_VIEW_TABLE_ROWS = 50
+MAX_VIEW_TABLE_COLS = 12
+MAX_VIEW_SELECT_OPTIONS = 32
+MAX_VIEW_TEMPLATES = 32
+MAX_VIEW_BINDINGS = 64
+MAX_VIEW_BYTES = 64 * 1024
+MAX_VIEW_LOCALE_KEYS = 500
+MAX_VIEW_LOCALE_VALUE_CHARS = 300
+MAX_VIEW_LOCALE_BYTES = 64 * 1024
+MAX_VIEW_REF_DEPTH = 4
+MAX_VIEW_ORDER = 100
+MIN_VIEW_ORDER = -100
+MAX_VIEW_ACTION_PARAM_DEPTH = 4
+MAX_SAFE_INTEGER = 2**53 - 1
+
+__all__ = [
+    "MAX_SAFE_INTEGER",
+    "MAX_VIEW_ACTION_PARAM_DEPTH",
+    "MAX_VIEW_BINDINGS",
+    "MAX_VIEW_BYTES",
+    "MAX_VIEW_DEPTH",
+    "MAX_VIEW_LIST_ITEMS",
+    "MAX_VIEW_LOCALE_BYTES",
+    "MAX_VIEW_LOCALE_KEYS",
+    "MAX_VIEW_LOCALE_VALUE_CHARS",
+    "MAX_VIEW_NODES",
+    "MAX_VIEW_RENDER_TEXT_CHARS",
+    "MAX_VIEW_ORDER",
+    "MAX_VIEW_REF_DEPTH",
+    "MAX_VIEW_SELECT_OPTIONS",
+    "MAX_VIEW_TABLE_COLS",
+    "MAX_VIEW_TABLE_ROWS",
+    "MAX_VIEW_TEMPLATES",
+    "MAX_VIEW_TEXT_CHARS",
+    "MIN_VIEW_ORDER",
+]

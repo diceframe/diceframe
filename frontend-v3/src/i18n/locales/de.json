@@ -7339,5 +7339,17 @@
   "fieldDeadTimesDays": "Tage",
   "fieldDeadTimesYears": "Jahre",
   "fieldDeadTimesNote": "Notiz (optional)",
-  "fieldDeadTimesSubmit": "Todeszeit festlegen"
+  "fieldDeadTimesSubmit": "Todeszeit festlegen",
+  "views": {
+    "sectionTitle": "Inhaltsbibliothek-Ansichten",
+    "sectionHint": "Von diesem Paket deklarierte deklarative Ansichten (schreibgeschützte Vorschau)",
+    "unsupportedComponent": "Nicht unterstützte Ansichtskomponente: {component}",
+    "previewActionHint": "Diese Aktion ist im Spiel verfügbar",
+    "actionFailed": "Übermittlung der Ansichtsaktion fehlgeschlagen",
+    "emptySurface": "Diese Ansicht ist derzeit nicht sichtbar",
+    "loading": "Ansichten werden geladen…",
+    "depthLimit": "Die Verschachtelung der Ansicht überschreitet das Limit",
+    "selectLabel": "Auswählen",
+    "selectPlaceholder": "Auswählen…"
+  }
 }
