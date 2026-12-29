@@ -498,7 +498,7 @@ def parse_content_contributions(
         if not isinstance(entry, Mapping):
             continue
         raw_kind = entry.get("kind")
-        if not (isinstance(raw_kind, str) and raw_kind.strip() == CONTRIBUTION_KIND):
+        if raw_kind != CONTRIBUTION_KIND:
             continue
         declaration, entry_blockers = validate_content_contribution(
             entry,
