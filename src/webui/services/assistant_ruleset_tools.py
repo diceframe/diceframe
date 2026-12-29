@@ -48,9 +48,14 @@ DOOR_STATES = ('closed', 'open', 'locked')
 #: ``SURFACE_CONTACTS`` for the same boundary reason; a ruleset-side test holds
 #: the two equal.  ``none`` clears a previous declaration.
 SURFACE_CONTACTS = ('stone', 'air', 'other', 'none')
-#: Ceiling for a GM-declared corpse age in minutes (1000 years), mirrored
-#: from the ruleset's death-time validator; a ruleset-side test holds the
-#: two equal.
+#: Scene fact kinds a GM may set out of combat, mirrored from the ruleset's
+#: ``facts_schema.FACT_KINDS`` for the same boundary reason; a ruleset-side
+#: test holds the two equal.
+SCENE_FACT_KINDS = (
+    'ambient_light', 'light_sources', 'discovery_dc', 'special_senses',
+)
+
+#: Maximum GM-declared corpse age, in minutes.
 DEATH_TIME_MAX_MINUTES = 525_600_000
 
 RULESET_DOMAIN_PREFIX = 'ruleset-'
@@ -192,53 +197,103 @@ def _set_surface_schema() -> dict:
     }
 
 
-def _set_death_time_schema() -> dict:
+def _scene_fact_props() -> dict:
+    return {
+        'game_key': {'type': 'string', 'maxLength': 200},
+        'run_id': {'type': 'string', 'maxLength': 120},
+        'scene_id': {'type': 'string', 'maxLength': 120},
+    }
+
+
+def _set_scene_fact_schema() -> dict:
+    props = _scene_fact_props()
+    props['label'] = {'type': 'string', 'maxLength': 200}
+    props['fact'] = {
+        'type': 'object',
+        'properties': {'kind': {'type': 'string', 'enum': list(SCENE_FACT_KINDS)}},
+        'required': ['kind'],
+        'additionalProperties': True,
+    }
+    return {
+        'type': 'object',
+        'properties': props,
+        'required': ['game_key', 'run_id', 'fact'],
+        'additionalProperties': False,
+    }
+
+
+def _clear_scene_fact_schema() -> dict:
+    props = _scene_fact_props()
+    props['fact_kind'] = {'type': 'string', 'enum': list(SCENE_FACT_KINDS)}
+    props['fact_id'] = {'type': 'string', 'maxLength': 160}
+    props['reason'] = {'type': 'string', 'maxLength': 200}
+    return {
+        'type': 'object',
+        'properties': props,
+        'required': ['game_key', 'run_id', 'fact_kind'],
+        'additionalProperties': False,
+    }
+
+
+def _resolve_spell_adjudication_schema() -> dict:
     return {
         'type': 'object',
         'properties': {
             'game_key': {'type': 'string', 'maxLength': 200},
             'run_id': {'type': 'string', 'maxLength': 120},
-            'target_id': {'type': 'string', 'maxLength': 120},
-            'dead_minutes': {
-                'type': 'integer', 'minimum': 0, 'maximum': DEATH_TIME_MAX_MINUTES,
-            },
-            'note': {'type': 'string', 'maxLength': 200, 'minLength': 1},
+            'adjudication_id': {'type': 'string', 'maxLength': 120, 'minLength': 1},
+            'text': {'type': 'string', 'maxLength': 2000},
         },
-        'required': ['game_key', 'run_id', 'target_id', 'dead_minutes'],
+        'required': ['game_key', 'run_id', 'adjudication_id'],
         'additionalProperties': False,
     }
 
 
-def _death_time_rows(game: Any) -> list[dict]:
-    """Dead players with what the GM projection says about their death time."""
+def _override_spell_cast_schema() -> dict:
+    return {
+        'type': 'object',
+        'properties': {
+            'game_key': {'type': 'string', 'maxLength': 200},
+            'run_id': {'type': 'string', 'maxLength': 120},
+            'actor_id': {'type': 'string', 'maxLength': 120},
+            'spell_ref': {'type': 'string', 'maxLength': 120},
+            'slot_level': {'type': 'integer', 'minimum': 0, 'maximum': 9},
+            'ritual': {'type': 'boolean'},
+            'reason': {'type': 'string', 'maxLength': 200, 'minLength': 1},
+        },
+        'required': ['game_key', 'run_id', 'actor_id', 'spell_ref', 'reason'],
+        'additionalProperties': False,
+    }
 
-    rows: list[dict] = []
+
+def _player_actors(game: Any) -> list[dict]:
     players = getattr(game, 'players', {}) or {}
-    getter = getattr(game, 'get_character_sheet', None)
-    for uid in sorted(players):
-        sheet = None
-        if callable(getter):
-            try:
-                sheet = getter(uid)
-            except Exception:  # noqa: BLE001 - a missing sheet is simply not listed
-                sheet = None
-        if not isinstance(sheet, dict):
-            sheet = (players.get(uid) or {}).get('character_sheet')
-        if not isinstance(sheet, dict):
-            continue
-        canonical = sheet.get('ruleset_character')
-        canonical = canonical if isinstance(canonical, dict) else sheet
-        conditions = canonical.get('conditions')
-        dead = conditions.get('dead') if isinstance(conditions, dict) else None
-        if not isinstance(dead, dict):
-            continue
-        died_at = dead.get('died_at')
-        known = isinstance(died_at, int) and not isinstance(died_at, bool)
-        rows.append({
-            'target_id': f'player:{uid}',
+    return [
+        {
+            'actor_id': f'player:{uid}',
             'name': str((players.get(uid) or {}).get('character_name') or uid),
-            'known': known,
-            'died_at': died_at if known else None,
+        }
+        for uid in sorted(players)
+    ]
+
+
+def _pending_adjudications(game: Any) -> list[dict]:
+    """Pending spell adjudications a GM may answer, as a model-facing summary."""
+
+    records = _ruleset_state(game).get('adjudications') or {}
+    rows: list[dict] = []
+    for record in records.values() if isinstance(records, dict) else ():
+        if not isinstance(record, dict) or str(record.get('status') or '') != 'pending':
+            continue
+        rows.append({
+            'adjudication_id': str(record.get('adjudication_id') or ''),
+            'actor_id': str(record.get('actor_id') or ''),
+            'spell_ref': str(record.get('spell_ref') or ''),
+            'slot_level': int(record.get('slot_level') or 0),
+            'declarations': deepcopy(record.get('declarations') or []),
+            'auto_facts': deepcopy(record.get('auto_facts') or []),
+            'material_check': str(record.get('material_check') or 'ok'),
+            'created_at_minute': int(record.get('created_at_minute') or 0),
         })
     return rows
 
@@ -320,6 +375,57 @@ def _state_guard(deps: RulesetToolDependencies):
         })
 
     return guard
+
+
+def _set_death_time_schema() -> dict:
+    return {
+        'type': 'object',
+        'properties': {
+            'game_key': {'type': 'string', 'maxLength': 200},
+            'run_id': {'type': 'string', 'maxLength': 120},
+            'target_id': {'type': 'string', 'maxLength': 120},
+            'dead_minutes': {
+                'type': 'integer', 'minimum': 0, 'maximum': DEATH_TIME_MAX_MINUTES,
+            },
+            'note': {'type': 'string', 'maxLength': 200, 'minLength': 1},
+        },
+        'required': ['game_key', 'run_id', 'target_id', 'dead_minutes'],
+        'additionalProperties': False,
+    }
+
+
+def _death_time_rows(game: Any) -> list[dict]:
+    """Dead players with what the GM projection says about their death time."""
+
+    rows: list[dict] = []
+    players = getattr(game, 'players', {}) or {}
+    getter = getattr(game, 'get_character_sheet', None)
+    for uid in sorted(players):
+        sheet = None
+        if callable(getter):
+            try:
+                sheet = getter(uid)
+            except Exception:  # noqa: BLE001 - a missing sheet is simply not listed
+                sheet = None
+        if not isinstance(sheet, dict):
+            sheet = (players.get(uid) or {}).get('character_sheet')
+        if not isinstance(sheet, dict):
+            continue
+        canonical = sheet.get('ruleset_character')
+        canonical = canonical if isinstance(canonical, dict) else sheet
+        conditions = canonical.get('conditions')
+        dead = conditions.get('dead') if isinstance(conditions, dict) else None
+        if not isinstance(dead, dict):
+            continue
+        died_at = dead.get('died_at')
+        known = isinstance(died_at, int) and not isinstance(died_at, bool)
+        rows.append({
+            'target_id': f'player:{uid}',
+            'name': str((players.get(uid) or {}).get('character_name') or uid),
+            'known': known,
+            'died_at': died_at if known else None,
+        })
+    return rows
 
 
 def dnd2024_tools(
@@ -554,6 +660,184 @@ def dnd2024_tools(
             getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
         )
 
+    async def set_scene_fact(args: dict, owner: str) -> Any:
+        game, viewer = _game(deps, args, owner)
+        if args['run_id'] != game.run_id:
+            raise ValueError('Run changed; refresh first')
+        if not is_game_gm(game, owner):
+            return {
+                'ok': False,
+                'error_code': 'FORBIDDEN',
+                'error': t("webui.services.assistant_ruleset_tools.scene_fact_gm_only"),
+            }
+        combat = _ruleset_state(game).get('combat') or {}
+        if str(combat.get('status') or '') == 'active':
+            return {
+                'ok': False,
+                'error_code': 'combat_active',
+                'error': t("webui.services.assistant_ruleset_tools.scene_facts_combat_active"),
+            }
+        fact = args.get('fact')
+        kind = str(fact.get('kind') or '') if isinstance(fact, dict) else ''
+        if kind not in SCENE_FACT_KINDS:
+            return {
+                'ok': False,
+                'error_code': 'unknown_fact_kind',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.unknown_fact_kind",
+                    kind=repr(kind),
+                    allowed=', '.join(SCENE_FACT_KINDS),
+                ),
+                'fact_kinds': list(SCENE_FACT_KINDS),
+            }
+        intent = {
+            'type': 'scene.fact.set',
+            'intent_id': uuid.uuid4().hex,
+            'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
+            'fact': deepcopy(fact),
+        }
+        if args.get('scene_id'):
+            intent['scene_id'] = str(args['scene_id'])
+        if args.get('label'):
+            intent['label'] = str(args['label'])
+        return await _call(
+            submitter, args['game_key'],
+            getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
+        )
+
+    async def clear_scene_fact(args: dict, owner: str) -> Any:
+        game, viewer = _game(deps, args, owner)
+        if args['run_id'] != game.run_id:
+            raise ValueError('Run changed; refresh first')
+        if not is_game_gm(game, owner):
+            return {
+                'ok': False,
+                'error_code': 'FORBIDDEN',
+                'error': t("webui.services.assistant_ruleset_tools.scene_fact_gm_only"),
+            }
+        combat = _ruleset_state(game).get('combat') or {}
+        if str(combat.get('status') or '') == 'active':
+            return {
+                'ok': False,
+                'error_code': 'combat_active',
+                'error': t("webui.services.assistant_ruleset_tools.scene_facts_combat_active"),
+            }
+        fact_kind = str(args.get('fact_kind') or '')
+        if fact_kind not in SCENE_FACT_KINDS:
+            return {
+                'ok': False,
+                'error_code': 'unknown_fact_kind',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.unknown_fact_kind",
+                    kind=repr(fact_kind),
+                    allowed=', '.join(SCENE_FACT_KINDS),
+                ),
+                'fact_kinds': list(SCENE_FACT_KINDS),
+            }
+        intent = {
+            'type': 'scene.fact.clear',
+            'intent_id': uuid.uuid4().hex,
+            'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
+            'fact_kind': fact_kind,
+        }
+        for key in ('scene_id', 'fact_id', 'reason'):
+            if args.get(key):
+                intent[key] = str(args[key])
+        return await _call(
+            submitter, args['game_key'],
+            getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
+        )
+
+    async def resolve_spell_adjudication(args: dict, owner: str) -> Any:
+        game, viewer = _game(deps, args, owner)
+        if args['run_id'] != game.run_id:
+            raise ValueError('Run changed; refresh first')
+        if not is_game_gm(game, owner):
+            return {
+                'ok': False,
+                'error_code': 'FORBIDDEN',
+                'error': t("webui.services.assistant_ruleset_tools.adjudication_gm_only"),
+            }
+        records = _ruleset_state(game).get('adjudications') or {}
+        adjudication_id = str(args.get('adjudication_id') or '')
+        record = records.get(adjudication_id) if isinstance(records, dict) else None
+        if not isinstance(record, dict):
+            return {
+                'ok': False,
+                'error_code': 'adjudication_missing',
+                'error': t("webui.services.assistant_ruleset_tools.adjudication_missing"),
+                'pending': _pending_adjudications(game),
+            }
+        if str(record.get('status') or '') != 'pending':
+            return {
+                'ok': False,
+                'error_code': 'adjudication_not_pending',
+                'error': t("webui.services.assistant_ruleset_tools.adjudication_not_pending"),
+                'pending': _pending_adjudications(game),
+            }
+        intent = {
+            'type': 'spell.adjudication.resolve',
+            'intent_id': uuid.uuid4().hex,
+            'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
+            'adjudication_id': adjudication_id,
+        }
+        if args.get('text') is not None:
+            intent['text'] = str(args['text'])
+        return await _call(
+            submitter, args['game_key'],
+            getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
+        )
+
+    async def override_spell_cast(args: dict, owner: str) -> Any:
+        game, viewer = _game(deps, args, owner)
+        if args['run_id'] != game.run_id:
+            raise ValueError('Run changed; refresh first')
+        if not is_game_gm(game, owner):
+            return {
+                'ok': False,
+                'error_code': 'FORBIDDEN',
+                'error': t("webui.services.assistant_ruleset_tools.override_gm_only"),
+            }
+        combat = _ruleset_state(game).get('combat') or {}
+        if str(combat.get('status') or '') == 'active':
+            return {
+                'ok': False,
+                'error_code': 'combat_active',
+                'error': t("webui.services.assistant_ruleset_tools.override_combat_active"),
+            }
+        actor_id = str(args.get('actor_id') or '')
+        players = getattr(game, 'players', {}) or {}
+        if (
+            not actor_id.startswith('player:')
+            or actor_id.removeprefix('player:') not in players
+        ):
+            return {
+                'ok': False,
+                'error_code': 'unknown_actor',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.unknown_actor",
+                    actor=repr(actor_id),
+                ),
+                'actors': _player_actors(game),
+            }
+        intent = {
+            'type': 'cast_spell',
+            'intent_id': uuid.uuid4().hex,
+            'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
+            'actor_id': actor_id,
+            'spell_ref': str(args.get('spell_ref') or ''),
+            'gm_override': True,
+            'reason': str(args.get('reason') or ''),
+        }
+        if args.get('slot_level') is not None:
+            intent['slot_level'] = int(args['slot_level'])
+        if args.get('ritual') is True:
+            intent['ritual'] = True
+        return await _call(
+            submitter, args['game_key'],
+            getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
+        )
+
     async def set_death_time(args: dict, owner: str) -> Any:
         game, viewer = _game(deps, args, owner)
         if args['run_id'] != game.run_id:
@@ -614,6 +898,27 @@ def dnd2024_tools(
         )
 
     return (
+        ApplicationAction(
+            'set_death_time',
+            'Declare how long a dead character has been dead when their death time is unknown',
+            _set_death_time_schema(),
+            set_death_time,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'Only the GM may call this. Use it when a revive spell was refused '
+                'with death_time_unknown, or when a module corpse\'s death time is '
+                'unknown: judge from the module and scene context how long the '
+                'target has been dead and pass dead_minutes (1 hour = 60, '
+                '1 day = 1440, 1 year = 525600 minutes). target_id must be a dead '
+                'player from gameplay.dead_times with known=false, e.g. '
+                'player:<uid>; an unknown target or a death time that is already '
+                'known is refused with dead_times showing the current list. Do not '
+                'guess when the context is silent - ask or narrate instead.'
+            ),
+        ),
         ApplicationAction(
             'set_cover',
             'Declare the cover level of one combatant',
@@ -714,24 +1019,100 @@ def dnd2024_tools(
             ),
         ),
         ApplicationAction(
-            'set_death_time',
-            'Declare how long a dead character has been dead when their death time is unknown',
-            _set_death_time_schema(),
-            set_death_time,
+            'set_scene_fact',
+            'Record one out-of-combat scene fact (ambient light, light source, discovery DC or special sense)',
+            _set_scene_fact_schema(),
+            set_scene_fact,
             mutation=True,
             guard=guard,
             domain=domain,
             effect='write',
             instructions=(
-                'Only the GM may call this. Use it when a revive spell was refused '
-                'with death_time_unknown, or when a module corpse\'s death time is '
-                'unknown: judge from the module and scene context how long the '
-                'target has been dead and pass dead_minutes (1 hour = 60, '
-                '1 day = 1440, 1 year = 525600 minutes). target_id must be a dead '
-                'player from gameplay.dead_times with known=false, e.g. '
-                'player:<uid>; an unknown target or a death time that is already '
-                'known is refused with dead_times showing the current list. Do not '
-                'guess when the context is silent - ask or narrate instead.'
+                'Record one out-of-combat scene fact the table has agreed on '
+                '(the GM\'s judgement, not a roll). Only the GM may call this, '
+                'and only while combat is inactive; during a fight use the '
+                'combat board tools instead. fact.kind is one of: '
+                'ambient_light (level bright|dim|dark, optional visibility '
+                'public|gm); light_sources (id, optional label, radius_ft 5-120, '
+                'level bright|dim, optional ref spell:<id> and '
+                'expires_at_minute, visibility); discovery_dc (dc 1-100, reason, '
+                'visibility defaults to gm); special_senses (actor_id '
+                'player:<uid>, code, range_ft 5-300, optional label, '
+                'visibility). The ruleset validates the shape; an unknown kind '
+                'or bad field comes back as an error. Use clear_scene_fact to '
+                'remove a fact later; do not write player-facing narration here.'
+            ),
+        ),
+        ApplicationAction(
+            'clear_scene_fact',
+            'Remove one out-of-combat scene fact',
+            _clear_scene_fact_schema(),
+            clear_scene_fact,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'Remove a scene fact in the active out-of-combat scene. Only the '
+                'GM may call this, and only while combat is inactive. fact_kind '
+                'is one of the scene fact kinds (ambient_light, light_sources, '
+                'discovery_dc, special_senses); fact_kind must exist or the '
+                'current list comes back. For stored per-id kinds '
+                '(light_sources, special_senses) pass fact_id to remove one '
+                'entry, or omit it to clear the whole kind. reason is optional.'
+            ),
+        ),
+        ApplicationAction(
+            'resolve_spell_adjudication',
+            'Answer one pending spell adjudication in the GM\'s own words',
+            _resolve_spell_adjudication_schema(),
+            resolve_spell_adjudication,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'Answer one pending spell adjudication (an open-cast spell that '
+                'left the GM to decide what happens). Only the GM may call this; '
+                'it works both in and out of combat. Call '
+                'get_ruleset_available_actions first and read gameplay.'
+                'adjudications: each pending entry carries the spell text, the '
+                'player\'s declarations, the auto facts already settled and the '
+                'material advisory; the ready action id is '
+                'actions.resolve.adjudication_id, also in the pending list here. '
+                'Pass that adjudication_id and the GM\'s free-text answer in '
+                'text (optional, up to 2000 characters). Costs, concentration '
+                'and automatic facts were already settled when the spell was '
+                'cast: answering never changes them. A missing or already '
+                'answered adjudication comes back with the current pending list.'
+            ),
+        ),
+        ApplicationAction(
+            'override_spell_cast',
+            'Allow one out-of-combat cast of a spell with no declaration',
+            _override_spell_cast_schema(),
+            override_spell_cast,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'Allow one out-of-combat cast of a catalog spell that has no '
+                'deterministic effect and no spell adjudication declaration (a '
+                'GM ruling for a spell the ruleset cannot settle itself). Only '
+                'the GM may call this, and only while combat is inactive; '
+                'spells that already have an effect or adjudication declaration '
+                'are refused. actor_id is player:<uid> from the top-level '
+                'available_actions entry with type gm_spell_override (its '
+                'actors list) returned by get_ruleset_available_actions, '
+                'spell_ref is e.g. spell:<id>, and '
+                'reason is the table ruling (1-200 characters). slot_level is '
+                'optional (defaults to the spell level; use 0 only for a cantrip, '
+                'ritual or available free cast) and ritual is optional (the '
+                'spell must carry a Ritual tag, spends no slot and adds ten '
+                'minutes). The cast still pays its slot, time and concentration '
+                'like any other cast, but writes no scene facts or effects; a '
+                'dnd2024.spell.override audit event records the reason.'
             ),
         ),
     )

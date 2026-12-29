@@ -20,8 +20,11 @@ import BuilderProficienciesStep from './BuilderProficienciesStep.vue'
 import BuilderReviewAndPersonaStep from './BuilderReviewAndPersonaStep.vue'
 import BuilderPreviewSidebar from './BuilderPreviewSidebar.vue'
 import {
+  backgroundSwitchPatch,
+  classSwitchPatch,
   emptyBuilderChoices,
   parseBuilderChoicesResponse,
+  presetDraftPatch,
   type BuilderChoicesCatalog,
   type BuilderMode,
   type BuilderQuickPreset,
@@ -145,14 +148,7 @@ function recommendedBonusesFromCatalog(): Record<string, number> {
 
 async function handleSelectClass(refId: string) {
   selectedPresetId.value = ''
-  wb.patchDraft({
-    class_ref: refId,
-    class_skill_refs: [],
-    class_tool_refs: [],
-    equipment_package_ref: '',
-    class_spell_choices: {},
-    feature_choices: undefined,
-  })
+  wb.patchDraft(classSwitchPatch(refId))
   await refreshCatalog()
   const rec = catalog.value.recommended_base_abilities
   if (Object.keys(rec).length >= 6 && Object.keys(baseAbilities.value).length === 0) {
@@ -179,14 +175,7 @@ async function handleSelectSpecies(refId: string) {
 
 async function handleSelectBackground(refId: string) {
   selectedPresetId.value = ''
-  wb.patchDraft({
-    background_ref: refId,
-    class_skill_refs: [],
-    species_skill_refs: [],
-    background_equipment_package_ref: '',
-    background_feat_ref: undefined,
-    feat_choice_answers: {},
-  })
+  wb.patchDraft(backgroundSwitchPatch(refId))
   await refreshCatalog()
   const bonuses = recommendedBonusesFromCatalog()
   if (Object.keys(bonuses).length) wb.setDraftField('background_ability_bonuses', bonuses)
@@ -194,13 +183,7 @@ async function handleSelectBackground(refId: string) {
 
 async function handleApplyPreset(preset: BuilderQuickPreset) {
   selectedPresetId.value = preset.id
-  const currentName = String(draftObj.value.name || '').trim()
-  const patch: Record<string, unknown> = {
-    ...preset.draft,
-    locale: contentLocale,
-    name: currentName || String(preset.draft.name || preset.name || ''),
-  }
-  wb.patchDraft(patch)
+  wb.patchDraft(presetDraftPatch(draftObj.value, preset, contentLocale))
   await refreshCatalog()
   if (mode.value === 'quick') step.value = 4
 }
