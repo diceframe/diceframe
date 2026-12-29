@@ -6,3 +6,5 @@ en:
   token_management_forbidden: "Scoped external AI tokens cannot manage tokens; use an owner session"
   token_request_invalid: "Invalid external AI token or request payload"
   token_not_found: "External AI token not found or already revoked"
+  origin_forbidden: "MCP request origin or host is not permitted"
+  payload_too_large: "MCP request body exceeds the 1 MiB limit"

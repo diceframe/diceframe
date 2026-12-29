@@ -446,10 +446,9 @@ usePageRefresh(loadData)
       </section>
 
       <ExternalAiTokenModal
-        :open="createOpen"
+        v-model:open="createOpen"
         :available-domains="availableDomains"
         :submitting="creating"
-        @update:open="createOpen = $event"
         @close="createOpen = false"
         @submit="handleCreate"
       />

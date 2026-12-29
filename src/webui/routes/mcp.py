@@ -16,8 +16,11 @@ behavior.
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import shlex
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -31,16 +34,23 @@ from src.mcp.protocol import (
 )
 from src.mcp.skill import render_skill_markdown
 from src.mcp.tokens import (
+    FORBIDDEN_MCP_ACTIONS,
+    FORBIDDEN_MCP_DOMAINS,
     McpTokenGrant,
     normalize_domains,
     readonly_session_grant,
 )
-from src.webui.access_control import MCP_TOKEN_GRANT_KEY, MCP_TOKENS_KEY
+from src.webui.abuse_guard import ABUSE_GUARD_KEY
+from src.webui.access_control import MCP_TOKEN_GRANT_KEY, MCP_TOKENS_KEY, SEAT_TOKEN_HEADER
 from src.webui.errors import error_payload, jsonrpc_error
 from src.webui.routes._common import _get_api, _require_confirmed_request, is_owner_or_local_host
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 
 SERVER_INFO = {'name': 'diceframe-creator', 'version': '1.0.0'}
+MAX_MCP_REQUEST_BYTES = 1024 * 1024
+_DEFAULT_MCP_HOST = '127.0.0.1:18000'
+_LOOPBACK_HOSTNAMES = frozenset({'localhost', '127.0.0.1', '::1'})
+_UNSAFE_HOST_CHARS = frozenset('\r\n\t /\\@?#"\'`$&|;<>()[]{}')
 
 _INSPECT_SCHEMA = {
     'type': 'object',
@@ -89,7 +99,174 @@ TOOLS: tuple[dict[str, Any], ...] = (
 _TOOL_NAMES = frozenset(tool['name'] for tool in TOOLS)
 
 
+class _PayloadTooLargeError(Exception):
+    """Raised when an MCP HTTP request body exceeds MAX_MCP_REQUEST_BYTES."""
+
+
+def _is_loopback_remote(remote: str | None) -> bool:
+    raw = str(remote or '').strip().lower()
+    if not raw:
+        return False
+    if raw == 'localhost':
+        return True
+    try:
+        addr = ipaddress.ip_address(raw.split('%', 1)[0])
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped.is_loopback
+    return addr.is_loopback
+
+
+def _parse_valid_host(raw_host: str | None) -> tuple[str, int | None] | None:
+    host = str(raw_host or '').strip()
+    if not host:
+        return None
+    # Allow bracketed IPv6 literals ([::1]:18000) while rejecting all other unsafe characters.
+    if any(ch in _UNSAFE_HOST_CHARS and ch not in '[]' for ch in host):
+        return None
+    if ('[' in host or ']' in host) and not host.startswith('['):
+        return None
+    try:
+        parsed = urlsplit(f'http://{host}')
+    except ValueError:
+        return None
+    if parsed.netloc != host or parsed.username is not None or parsed.password is not None:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    hostname = str(parsed.hostname or '').strip().lower()
+    if not hostname:
+        return None
+    return hostname, port
+
+
+def _is_loopback_host(request: web.Request) -> bool:
+    parsed = _parse_valid_host(request.host)
+    if parsed is None:
+        return False
+    hostname, _ = parsed
+    if hostname in _LOOPBACK_HOSTNAMES:
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def _parse_clean_origin(raw_origin: str | None) -> tuple[str, str, int] | None:
+    origin = str(raw_origin or '').strip().rstrip('/')
+    if not origin:
+        return None
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    if scheme not in {'http', 'https'} or not parsed.netloc:
+        return None
+    if parsed.path or parsed.query or parsed.fragment:
+        return None
+    host_info = _parse_valid_host(parsed.netloc)
+    if host_info is None:
+        return None
+    hostname, port = host_info
+    effective_port = port if port is not None else (443 if scheme == 'https' else 80)
+    return scheme, hostname, effective_port
+
+
+def _is_allowed_mcp_origin(request: web.Request, raw_origin: str) -> bool:
+    origin_text = str(raw_origin or '').strip().rstrip('/')
+    parsed_origin = _parse_clean_origin(origin_text)
+    if parsed_origin is None:
+        return False
+    cors_origins = request.app.get('cors_origins', frozenset())
+    if origin_text in cors_origins:
+        return True
+    for configured in cors_origins:
+        if _parse_clean_origin(configured) == parsed_origin:
+            return True
+    req_scheme = str(request.scheme or 'http').lower()
+    req_host_info = _parse_valid_host(request.host)
+    if req_host_info is not None:
+        req_hostname, req_port = req_host_info
+        req_effective_port = req_port if req_port is not None else (443 if req_scheme == 'https' else 80)
+        if parsed_origin == (req_scheme, req_hostname, req_effective_port):
+            return True
+    cfg = request.app.get('config_state')
+    if isinstance(cfg, dict):
+        public_origin = _parse_clean_origin(cfg.get('public_base_url'))
+        if public_origin is not None and parsed_origin == public_origin:
+            return True
+    return False
+
+
+def _check_mcp_origin_and_host(request: web.Request) -> web.Response | None:
+    """Enforce Origin and loopback Host checks to prevent cross-origin & DNS Rebinding attacks."""
+    if not request.get(ACCESS_PASSWORD_CONFIGURED_KEY, False) and _is_loopback_remote(request.remote):
+        if not _is_loopback_host(request):
+            return web.json_response(
+                error_payload('webui.routes.mcp.origin_forbidden'),
+                status=403,
+            )
+    raw_origin = request.headers.get('Origin')
+    if raw_origin is not None and str(raw_origin).strip():
+        if not _is_allowed_mcp_origin(request, str(raw_origin)):
+            return web.json_response(
+                error_payload('webui.routes.mcp.origin_forbidden'),
+                status=403,
+            )
+    return None
+
+
+def _is_share_or_delegate_request(request: web.Request) -> bool:
+    return bool(
+        request.get('player_preview')
+        or request.get('bot_authenticated')
+        or request.headers.get('X-Bot-Token')
+        or request.headers.get(SEAT_TOKEN_HEADER)
+        or request.get('seat_token_uid')
+        or request.query.get('user')
+        or str(request.query.get('share') or '').strip().lower() in {'1', 'true', 'yes'}
+    )
+
+
+async def _read_json_body(
+    request: web.Request,
+    *,
+    max_bytes: int = MAX_MCP_REQUEST_BYTES,
+    allow_empty: bool = False,
+) -> Any:
+    content_length = request.content_length
+    if content_length is not None and content_length > max_bytes:
+        raise _PayloadTooLargeError()
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.content.iter_chunked(65536):
+        total += len(chunk)
+        if total > max_bytes:
+            raise _PayloadTooLargeError()
+        chunks.append(chunk)
+    raw = b''.join(chunks)
+    if not raw.strip():
+        if allow_empty:
+            return {}
+        raise ValueError('Empty JSON body')
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError as exc:
+        raise ValueError('Request body must be valid UTF-8') from exc
+    return json.loads(text)
+
+
 def _owner_id(request: web.Request) -> str:
+    grant = request.get(MCP_TOKEN_GRANT_KEY)
+    if grant is not None:
+        if not grant.owner_id:
+            raise web.HTTPUnauthorized()
+        return grant.owner_id
     if not request.get('owner_authenticated') or not request.get('user_id'):
         raise web.HTTPUnauthorized()
     return str(request.get('user_id'))
@@ -99,8 +276,18 @@ def _management_owner_id(request: web.Request) -> str:
     """Resolve owner identity for token management; strictly rejects scoped dfmcp_ tokens."""
     if request.get(MCP_TOKEN_GRANT_KEY) is not None:
         raise web.HTTPForbidden()
-    if request.get(ACCESS_PASSWORD_CONFIGURED_KEY, False) and not request.get('owner_authenticated', False):
-        raise web.HTTPUnauthorized()
+    if _is_share_or_delegate_request(request):
+        raise web.HTTPForbidden()
+    if request.get(ACCESS_PASSWORD_CONFIGURED_KEY, False):
+        if not request.get('owner_authenticated', False):
+            raise web.HTTPUnauthorized()
+        if not is_owner_or_local_host(request):
+            raise web.HTTPForbidden()
+    else:
+        if not is_owner_or_local_host(request):
+            raise web.HTTPForbidden()
+        if not _is_loopback_remote(request.remote) or not _is_loopback_host(request):
+            raise web.HTTPForbidden()
     uid = str(request.get('user_id') or '').strip()
     if not uid:
         raise web.HTTPUnauthorized()
@@ -134,10 +321,13 @@ def _request_origin(request: web.Request) -> str:
     cfg = request.app.get('config_state')
     if isinstance(cfg, dict):
         public_url = str(cfg.get('public_base_url') or '').strip().rstrip('/')
-        if public_url.startswith(('http://', 'https://')):
+        if _parse_clean_origin(public_url) is not None:
             return public_url
-    scheme = str(request.scheme or 'http')
-    host = str(request.host or '127.0.0.1:8080')
+    scheme = str(request.scheme or 'http').lower()
+    if scheme not in {'http', 'https'}:
+        scheme = 'http'
+    raw_host = str(request.host or '').strip()
+    host = raw_host if _parse_valid_host(raw_host) is not None else _DEFAULT_MCP_HOST
     return f'{scheme}://{host}'
 
 
@@ -152,6 +342,8 @@ def _build_execution_context(request: web.Request, api: Any, owner: str) -> McpE
     resolver = getattr(api, 'visible_ruleset_domains', None)
     if not callable(resolver):
         resolver = lambda _owner, _ctx: frozenset()  # noqa: E731
+    abuse_guard = request.app.get(ABUSE_GUARD_KEY)
+    acquire_ai_slot = abuse_guard.acquire_ai_slot if abuse_guard is not None else None
     return McpExecutionContext(
         registry=api.application_actions,
         grant=grant,
@@ -159,6 +351,7 @@ def _build_execution_context(request: web.Request, api: Any, owner: str) -> McpE
         requested_domains=requested_domains,
         default_game_key=default_game_key,
         expand_all_tools=expand_all,
+        acquire_ai_slot=acquire_ai_slot,
     )
 
 
@@ -196,6 +389,8 @@ async def _handle_legacy_mcp(api: Any, owner: str, body: Any) -> web.Response:
     if not isinstance(body, dict):
         return _error(None, -32600, 'Batch requests are not supported', status=400)
     request_id = body.get('id')
+    if body.get('jsonrpc') != '2.0':
+        return _error(request_id, -32600, "Invalid Request: jsonrpc must be '2.0'", status=400)
     method = str(body.get('method') or '')
     if method == 'initialize':
         return _result(request_id, {
@@ -238,12 +433,16 @@ async def _handle_legacy_mcp(api: Any, owner: str, body: Any) -> web.Response:
 
 
 async def api_mcp(request: web.Request) -> web.Response:
+    if denied := _check_mcp_origin_and_host(request):
+        return denied
     try:
         owner = _owner_id(request)
     except web.HTTPUnauthorized:
         return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
     try:
-        body = await request.json()
+        body = await _read_json_body(request, max_bytes=MAX_MCP_REQUEST_BYTES)
+    except _PayloadTooLargeError:
+        return _error(None, -32600, 'Request payload too large', status=413)
     except (json.JSONDecodeError, ValueError):
         return _error(None, -32700, 'Parse error', status=400)
 
@@ -263,6 +462,8 @@ async def api_mcp(request: web.Request) -> web.Response:
 
 
 async def api_mcp_capabilities_search(request: web.Request) -> web.Response:
+    if denied := _check_mcp_origin_and_host(request):
+        return denied
     try:
         owner = _owner_id(request)
     except web.HTTPUnauthorized:
@@ -289,6 +490,8 @@ async def api_mcp_capabilities_search(request: web.Request) -> web.Response:
 
 
 async def api_mcp_capability_describe(request: web.Request) -> web.Response:
+    if denied := _check_mcp_origin_and_host(request):
+        return denied
     try:
         owner = _owner_id(request)
     except web.HTTPUnauthorized:
@@ -296,13 +499,18 @@ async def api_mcp_capability_describe(request: web.Request) -> web.Response:
     api = _get_api(request)
     if getattr(api, 'application_actions', None) is None:
         return web.json_response(error_payload('webui.routes.mcp.registry_unavailable'), status=503)
-    ctx = _build_execution_context(request, api, owner)
+    try:
+        ctx = _build_execution_context(request, api, owner)
+    except ValueError:
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
     name = str(request.match_info.get('name') or '').strip()
     ok, payload = describe_capability(ctx, name, game_key=str(request.query.get('game_key') or ''))
     return web.json_response(payload, status=200 if ok else 404, headers={'Cache-Control': 'no-store'})
 
 
 async def api_mcp_capability_invoke(request: web.Request) -> web.Response:
+    if denied := _check_mcp_origin_and_host(request):
+        return denied
     try:
         owner = _owner_id(request)
     except web.HTTPUnauthorized:
@@ -311,7 +519,9 @@ async def api_mcp_capability_invoke(request: web.Request) -> web.Response:
     if getattr(api, 'application_actions', None) is None:
         return web.json_response(error_payload('webui.routes.mcp.registry_unavailable'), status=503)
     try:
-        body = await request.json() if request.can_read_body else {}
+        body = await _read_json_body(request, max_bytes=MAX_MCP_REQUEST_BYTES, allow_empty=True)
+    except _PayloadTooLargeError:
+        return web.json_response(error_payload('webui.routes.mcp.payload_too_large'), status=413)
     except (json.JSONDecodeError, ValueError):
         return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
     if not isinstance(body, dict):
@@ -322,34 +532,54 @@ async def api_mcp_capability_invoke(request: web.Request) -> web.Response:
     if not isinstance(arguments, dict):
         return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
     game_key = str(body.get('game_key') or request.query.get('game_key') or '').strip()
-    ctx = _build_execution_context(request, api, owner)
+    try:
+        ctx = _build_execution_context(request, api, owner)
+    except ValueError:
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
     name = str(request.match_info.get('name') or '').strip()
     is_err, payload = await invoke_capability(ctx, name, arguments, game_key=game_key)
     status = 200
+    headers: dict[str, str] = {'Cache-Control': 'no-store'}
     if is_err and isinstance(payload, dict):
         code = str(payload.get('error_code') or '')
-        if code in {'mcp_scope_denied', 'mcp_ruleset_scope_denied'}:
+        if code in {'mcp_scope_denied', 'mcp_ruleset_scope_denied', 'mcp_action_forbidden'}:
             status = 403
         elif code == 'mcp_action_not_found':
             status = 404
         elif code in {'mcp_invalid_arguments', 'mcp_session_draft_required'}:
             status = 400
-    return web.json_response(payload, status=status, headers={'Cache-Control': 'no-store'})
+        elif code == 'mcp_ai_concurrency_limited':
+            status = 429
+            retry_after = payload.get('retry_after')
+            if isinstance(retry_after, int) and retry_after > 0:
+                headers['Retry-After'] = str(retry_after)
+    return web.json_response(payload, status=status, headers=headers)
 
 
 async def api_mcp_skill(request: web.Request) -> web.Response:
+    if denied := _check_mcp_origin_and_host(request):
+        return denied
     owner = ''
     try:
         owner = _owner_id(request)
     except web.HTTPUnauthorized:
-        if is_owner_or_local_host(request) and request.get('user_id'):
+        if (
+            is_owner_or_local_host(request)
+            and not _is_share_or_delegate_request(request)
+            and _is_loopback_remote(request.remote)
+            and _is_loopback_host(request)
+            and request.get('user_id')
+        ):
             owner = str(request.get('user_id'))
         else:
             return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
     api = _get_api(request)
     if getattr(api, 'application_actions', None) is None:
         return web.json_response(error_payload('webui.routes.mcp.registry_unavailable'), status=503)
-    ctx = _build_execution_context(request, api, owner)
+    try:
+        ctx = _build_execution_context(request, api, owner)
+    except ValueError:
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
     catalog = search_capabilities(ctx, game_key=str(request.query.get('game_key') or ''), limit=1)
     markdown = render_skill_markdown(
         base_url=_request_origin(request),
@@ -366,6 +596,7 @@ async def api_mcp_skill(request: web.Request) -> web.Response:
 
 def _client_config_snippets(origin: str) -> dict[str, Any]:
     mcp_url = f'{origin}/api/mcp'
+    quoted_origin = shlex.quote(origin)
     return {
         'http_mcp': {
             'mcpServers': {
@@ -390,13 +621,15 @@ def _client_config_snippets(origin: str) -> dict[str, Any]:
                 'DICEFRAME_URL': origin,
                 'DICEFRAME_MCP_TOKEN': '<YOUR_DFMCP_TOKEN>',
             },
-            'fetch_skill_command': f'python -m src.mcp.cli --url {origin} skill --out SKILL.md',
-            'search_command': f'python -m src.mcp.cli --url {origin} search --domain creator',
+            'fetch_skill_command': f'python -m src.mcp.cli --url {quoted_origin} skill --out SKILL.md',
+            'search_command': f'python -m src.mcp.cli --url {quoted_origin} search --domain creator',
         },
     }
 
 
 async def api_mcp_tokens_list(request: web.Request) -> web.Response:
+    if denied := _check_mcp_origin_and_host(request):
+        return denied
     try:
         owner = _management_owner_id(request)
     except web.HTTPForbidden:
@@ -412,7 +645,13 @@ async def api_mcp_tokens_list(request: web.Request) -> web.Response:
     registry = getattr(api, 'application_actions', None)
     if registry is not None:
         registry.refresh_sources()
-        available_domains = sorted({action.domain for action in registry.values()})
+        available_domains = sorted({
+            action.domain
+            for action in registry.values()
+            if not action.uses_draft
+            and action.domain not in FORBIDDEN_MCP_DOMAINS
+            and action.name not in FORBIDDEN_MCP_ACTIONS
+        })
 
     origin = _request_origin(request)
     return web.json_response(
@@ -430,6 +669,8 @@ async def api_mcp_tokens_list(request: web.Request) -> web.Response:
 
 
 async def api_mcp_tokens_create(request: web.Request) -> web.Response:
+    if denied := _check_mcp_origin_and_host(request):
+        return denied
     if denied := _require_confirmed_request(request):
         return denied
     try:
@@ -442,7 +683,9 @@ async def api_mcp_tokens_create(request: web.Request) -> web.Response:
     if store is None:
         return web.json_response(error_payload('webui.routes.mcp.token_store_unavailable'), status=503)
     try:
-        body = await request.json()
+        body = await _read_json_body(request, max_bytes=MAX_MCP_REQUEST_BYTES)
+    except _PayloadTooLargeError:
+        return web.json_response(error_payload('webui.routes.mcp.payload_too_large'), status=413)
     except (json.JSONDecodeError, ValueError):
         return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
     if not isinstance(body, dict):
@@ -482,6 +725,8 @@ async def api_mcp_tokens_create(request: web.Request) -> web.Response:
 
 
 async def api_mcp_tokens_delete(request: web.Request) -> web.Response:
+    if denied := _check_mcp_origin_and_host(request):
+        return denied
     if denied := _require_confirmed_request(request):
         return denied
     try:

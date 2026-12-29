@@ -23,6 +23,27 @@ from urllib import request as urllib_request
 DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
+class _NoRedirectHandler(urllib_request.HTTPRedirectHandler):
+    """Refuse HTTP 3xx redirects so Bearer tokens are never forwarded elsewhere."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if fp is not None:
+            try:
+                fp.close()
+            except OSError:
+                pass
+        raise urllib_error.HTTPError(
+            req.full_url,
+            code,
+            f"Refusing HTTP redirect ({code}) to prevent credential leakage",
+            headers,
+            None,
+        )
+
+
+_HTTP_OPENER = urllib_request.build_opener(_NoRedirectHandler())
+
+
 def build_endpoint_url(base_url: str, *, domains: str = "", game_key: str = "", all_tools: bool = False) -> str:
     parsed = urllib_parse.urlsplit(str(base_url or "").strip())
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -66,6 +87,13 @@ def forward_jsonrpc_message(
         }, ensure_ascii=False)
 
     request_id = parsed.get("id") if isinstance(parsed, dict) else None
+    parsed_url = urllib_parse.urlsplit(str(endpoint_url or "").strip())
+    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+        return json.dumps({
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {"code": -32001, "message": "Bridge transport error: unsupported URL scheme"},
+        }, ensure_ascii=False)
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if token.strip():
         headers["Authorization"] = f"Bearer {token.strip()}"
@@ -77,13 +105,13 @@ def forward_jsonrpc_message(
         method="POST",
     )
     try:
-        with urllib_request.urlopen(req, timeout=timeout) as resp:
+        with _HTTP_OPENER.open(req, timeout=timeout) as resp:
             if resp.status == 202:
                 return None
             body = resp.read().decode("utf-8").strip()
             return body or None
     except urllib_error.HTTPError as exc:
-        raw_err = exc.read().decode("utf-8", errors="replace").strip()
+        raw_err = exc.read().decode("utf-8", errors="replace").strip() if exc.fp else ""
         try:
             err_json = json.loads(raw_err)
             if isinstance(err_json, dict) and err_json.get("jsonrpc") == "2.0":

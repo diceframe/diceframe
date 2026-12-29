@@ -31,6 +31,18 @@ MAX_LABEL_CHARS = 64
 LAST_SEEN_FLUSH_SECONDS = 60
 _DOMAIN_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 
+# Host-administration domains and arbitrary host execution actions are never
+# exposed across the external MCP / CLI boundary, regardless of token flags.
+FORBIDDEN_MCP_DOMAINS: frozenset[str] = frozenset({"settings", "plugins"})
+FORBIDDEN_MCP_ACTIONS: frozenset[str] = frozenset({
+    "creator_project_worker_run",
+    "set_plugin_enabled",
+    "invoke_plugin_tool",
+    "diagnose_runtime",
+    "read_settings",
+    "patch_settings",
+})
+
 
 def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
@@ -75,6 +87,8 @@ def normalize_domains(domains: Iterable[object] | None) -> tuple[str, ...]:
             continue
         if not _DOMAIN_RE.fullmatch(item):
             raise ValueError(f"invalid MCP domain: {item!r}")
+        if item in FORBIDDEN_MCP_DOMAINS:
+            raise ValueError(f"MCP domain is not permitted for external clients: {item!r}")
         if item not in seen:
             seen.append(item)
     return tuple(seen)
@@ -96,6 +110,8 @@ class McpTokenGrant:
     is_scoped_token: bool = True
 
     def allows_domain(self, domain: str) -> bool:
+        if domain in FORBIDDEN_MCP_DOMAINS:
+            return False
         if not self.domains:
             return True
         return domain in self.domains
@@ -115,6 +131,8 @@ class McpTokenGrant:
 
     def allows(self, action: ApplicationAction) -> bool:
         if action.uses_draft:
+            return False
+        if action.name in FORBIDDEN_MCP_ACTIONS:
             return False
         if not self.allows_domain(action.domain):
             return False
@@ -328,6 +346,8 @@ class McpTokenStore:
 
 
 __all__ = [
+    "FORBIDDEN_MCP_ACTIONS",
+    "FORBIDDEN_MCP_DOMAINS",
     "MCP_TOKEN_PREFIX",
     "McpTokenGrant",
     "McpTokenStore",

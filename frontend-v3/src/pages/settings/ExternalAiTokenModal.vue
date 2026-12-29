@@ -11,15 +11,15 @@ import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { McpTokenCreatePayload } from '@/api/endpoints'
 
+const open = defineModel<boolean>('open', { required: true })
+
 const props = defineProps<{
-  open: boolean
   availableDomains: string[]
   submitting: boolean
 }>()
 
 const emit = defineEmits<{
   close: []
-  'update:open': [value: boolean]
   submit: [payload: McpTokenCreatePayload]
 }>()
 
@@ -45,7 +45,7 @@ const visibleDomains = computed(() =>
   props.availableDomains.filter(d => !d.startsWith('ruleset-')),
 )
 
-watch(() => props.open, (isOpen) => {
+watch(open, (isOpen) => {
   if (!isOpen) return
   label.value = ''
   selectedDomains.value = []
@@ -82,11 +82,10 @@ function onSubmit() {
 
 <template>
   <DfModal
-    :open="open"
+    v-model:open="open"
     size="lg"
     :title="t('extAiCreateModalTitle')"
     :subtitle="t('extAiCreateModalSubtitle')"
-    @update:open="emit('update:open', $event)"
     @close="emit('close')"
   >
     <div class="space-y-5">

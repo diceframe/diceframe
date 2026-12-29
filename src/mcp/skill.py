@@ -20,7 +20,7 @@ def render_skill_markdown(
 ) -> str:
     """Render a ready-to-save ``SKILL.md`` for external coding agents."""
 
-    origin = str(base_url or "http://127.0.0.1:8080").rstrip("/")
+    origin = str(base_url or "http://127.0.0.1:18000").rstrip("/")
     allowed_effects = ["read"]
     for flag, label in (
         ("allow_write", "write"),

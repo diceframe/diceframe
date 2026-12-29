@@ -4,7 +4,7 @@ Works on Windows, Linux, macOS, Docker, and Android/Termux using only the Python
 standard library. Talks to the same scoped-token capability surface as ``/api/mcp``.
 
 Examples:
-    export DICEFRAME_URL=http://127.0.0.1:8080
+    export DICEFRAME_URL=http://127.0.0.1:18000
     export DICEFRAME_MCP_TOKEN=dfmcp_...
     python -m src.mcp.cli search --domain creator
     python -m src.mcp.cli describe creator_project_patch_file
@@ -15,6 +15,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+from io import TextIOWrapper
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,38 @@ from typing import Any
 from urllib import error as url_error
 from urllib import parse as url_parse
 from urllib import request as url_request
+
+DEFAULT_BASE_URL = "http://127.0.0.1:18000"
+
+
+class _NoRedirectHandler(url_request.HTTPRedirectHandler):
+    """Refuse HTTP 3xx redirects so Bearer tokens are never leaked cross-origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if fp is not None:
+            try:
+                fp.close()
+            except OSError:
+                pass
+        raise url_error.HTTPError(
+            req.full_url,
+            code,
+            f"Refusing HTTP redirect ({code}) to prevent credential leakage",
+            headers,
+            None,
+        )
+
+
+_HTTP_OPENER = url_request.build_opener(_NoRedirectHandler())
+
+
+def _configure_utf8_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, TextIOWrapper):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (AttributeError, OSError, ValueError):
+                pass
 
 
 def _request_http(
@@ -33,6 +66,9 @@ def _request_http(
     json_body: dict[str, Any] | None = None,
     timeout: float = 60.0,
 ) -> tuple[int, str, str]:
+    parsed = url_parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return 0, "application/json", json.dumps({"ok": False, "error": "Unsupported URL scheme; expected http:// or https://"})
     headers = {"Accept": "application/json, text/markdown;q=0.9"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -42,16 +78,18 @@ def _request_http(
         headers["Content-Type"] = "application/json"
     req = url_request.Request(url, data=data, headers=headers, method=method)
     try:
-        with url_request.urlopen(req, timeout=timeout) as resp:
+        with _HTTP_OPENER.open(req, timeout=timeout) as resp:
             ctype = str(resp.headers.get("Content-Type") or "")
             body = resp.read().decode("utf-8", errors="replace")
             return resp.status, ctype, body
     except url_error.HTTPError as exc:
         ctype = str(exc.headers.get("Content-Type") or "") if exc.headers else ""
-        body = exc.read().decode("utf-8", errors="replace") if exc.fp else str(exc)
+        raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        body = raw or json.dumps({"ok": False, "error": f"HTTP {exc.code}: {exc.reason}"})
         return exc.code, ctype, body
-    except url_error.URLError as exc:
-        return 0, "application/json", json.dumps({"ok": False, "error": f"Connection failed: {exc.reason}"})
+    except (url_error.URLError, TimeoutError, OSError) as exc:
+        reason = exc.reason if isinstance(exc, url_error.URLError) else exc
+        return 0, "application/json", json.dumps({"ok": False, "error": f"Connection failed: {reason}"})
 
 
 def _load_json_args(args_str: str | None, args_file: str | None) -> dict[str, Any]:
@@ -74,8 +112,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--url",
-        default=os.environ.get("DICEFRAME_URL", "http://127.0.0.1:8080"),
-        help="DiceFrame base URL (default: $DICEFRAME_URL or http://127.0.0.1:8080)",
+        default=os.environ.get("DICEFRAME_URL", DEFAULT_BASE_URL),
+        help=f"DiceFrame base URL (default: $DICEFRAME_URL or {DEFAULT_BASE_URL})",
     )
     parser.add_argument(
         "--token",
@@ -116,16 +154,25 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _normalize_base_url(raw_url: str) -> str:
-    base = str(raw_url or "").strip().rstrip("/")
+    raw = str(raw_url or "").strip()
+    parsed = url_parse.urlsplit(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("url must be a valid http:// or https:// base URL")
+    base = raw.rstrip("/")
     if base.endswith("/api/mcp"):
         base = base[: -len("/api/mcp")].rstrip("/")
     return base
 
 
 def run_cli(argv: list[str] | None = None) -> int:
+    _configure_utf8_streams()
     parser = build_parser()
     ns = parser.parse_args(argv)
-    base = _normalize_base_url(ns.url)
+    try:
+        base = _normalize_base_url(ns.url)
+    except ValueError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        return 2
     token = str(ns.token or "").strip()
 
     if ns.command == "search":

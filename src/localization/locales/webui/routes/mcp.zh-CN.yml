@@ -6,3 +6,5 @@
   token_management_forbidden: "作用域令牌不能管理外部 AI 令牌，请使用房主会话操作"
   token_request_invalid: "外部 AI 令牌或调用参数无效"
   token_not_found: "未找到指定的外部 AI 令牌或已吊销"
+  origin_forbidden: "不允许当前来源或主机头访问 MCP 接口"
+  payload_too_large: "MCP 请求体超过 1 MiB 上限"

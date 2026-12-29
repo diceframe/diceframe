@@ -11,6 +11,7 @@ redaction, and output-bounding boundary.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractAsyncContextManager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
 import inspect
@@ -18,6 +19,7 @@ import json
 import re
 import secrets
 from typing import Any
+from urllib.parse import unquote
 
 from src.application_action_execution import ActionExecutionContext, ActionExecutionStopped
 from src.application_actions import (
@@ -26,7 +28,11 @@ from src.application_actions import (
     PreparedAction,
     visible_domain,
 )
-from src.mcp.tokens import McpTokenGrant
+from src.mcp.tokens import (
+    FORBIDDEN_MCP_ACTIONS,
+    FORBIDDEN_MCP_DOMAINS,
+    McpTokenGrant,
+)
 from src.runtime_diagnostics import redact_runtime_log_text
 from src.tool_arguments import validate_arguments
 
@@ -35,9 +41,15 @@ SERVER_INFO = {"name": "diceframe", "version": "2.0.0"}
 MAX_TOOL_RESULT_CHARS = 256 * 1024
 
 _CREDENTIAL_KEY_RE = re.compile(
-    r"password|passphrase|api.?key|private.?key|access.?key|client.?secret|webhook.?secret|secret.?key|token|credential|authorization|cookie",
+    r"(?:password|passphrase|api[_-]?key|private[_-]?key|access[_-]?key|"
+    r"client[_-]?secret|webhook[_-]?secret|secret[_-]?key|shared[_-]?secret|signing[_-]?secret|"
+    r"(?:access|auth|bearer|refresh|id|session|csrf|xsrf|seat|room|bot|device|mcp|relay|stream|api|"
+    r"napcat|invite|join|reset|verify|secret|oauth|pairing|webhook|app|client|user|host|admin|owner|"
+    r"service|signing)[_-]?tokens?|"
+    r"credential|authorization|cookie)",
     re.I,
 )
+_EXACT_SECRET_KEYS = frozenset({"secret", "secrets"})
 _DFMCP_TOKEN_VALUE_RE = re.compile(r"dfmcp_[A-Za-z0-9_-]{8,}")
 _PUBLIC_BUDGET_FIELDS = frozenset({
     "max_tokens", "total_tokens", "input_tokens", "output_tokens",
@@ -177,6 +189,20 @@ class McpExecutionContext:
     requested_domains: tuple[str, ...] = ()
     default_game_key: str = ""
     expand_all_tools: bool = False
+    acquire_ai_slot: Callable[[], AbstractAsyncContextManager[None]] | None = None
+
+
+def _should_redact_key(key: str, value: Any) -> bool:
+    if key in _PUBLIC_BUDGET_FIELDS and type(value) in {int, float}:
+        return False
+    lowered = key.lower()
+    if lowered in _EXACT_SECRET_KEYS:
+        return True
+    if lowered == "token":
+        # Bare string "token" is treated as a credential; non-string structures
+        # (such as a tactical scene piece object) are preserved and recursed into.
+        return isinstance(value, str)
+    return bool(_CREDENTIAL_KEY_RE.search(key))
 
 
 def redact_mcp_payload(value: Any) -> Any:
@@ -186,8 +212,7 @@ def redact_mcp_payload(value: Any) -> Any:
         return {
             str(k): redact_mcp_payload(v)
             for k, v in value.items()
-            if (str(k) in _PUBLIC_BUDGET_FIELDS and type(v) in {int, float})
-            or not _CREDENTIAL_KEY_RE.search(str(k))
+            if not _should_redact_key(str(k), v)
         }
     if isinstance(value, list):
         return [redact_mcp_payload(v) for v in value]
@@ -228,6 +253,16 @@ def _scope_for_game(ctx: McpExecutionContext, game_key: str) -> frozenset[str]:
         return frozenset()
 
 
+def _is_forbidden_action(action: ApplicationAction) -> bool:
+    return action.name in FORBIDDEN_MCP_ACTIONS or action.domain in FORBIDDEN_MCP_DOMAINS
+
+
+def _uses_ai_slot(action: ApplicationAction, assessed_effect: str = "") -> bool:
+    if action.effective_effect == "external" or assessed_effect == "external":
+        return True
+    return action.name.startswith("generate_")
+
+
 def _allowed_actions(
     ctx: McpExecutionContext,
     *,
@@ -238,7 +273,7 @@ def _allowed_actions(
     visible_rulesets = _scope_for_game(ctx, game_key)
     allowed: list[ApplicationAction] = []
     for action in sorted(ctx.registry.values(), key=lambda a: (a.domain, a.name)):
-        if action.uses_draft:
+        if action.uses_draft or _is_forbidden_action(action):
             continue
         if not ctx.grant.allows(action):
             continue
@@ -378,6 +413,12 @@ async def invoke_capability(
             "error_code": "mcp_action_not_found",
             "error": f"Unknown capability: {action_name}",
         }
+    if _is_forbidden_action(action):
+        return True, {
+            "ok": False,
+            "error_code": "mcp_action_forbidden",
+            "error": f"Capability is not exposed to external MCP clients: {action.name}",
+        }
     if action.uses_draft:
         return True, {
             "ok": False,
@@ -430,6 +471,9 @@ async def invoke_capability(
             if permitted is False:
                 raise PermissionError("Action authorization denied")
 
+        if action.mutation and action.guard is not None:
+            await _invoke_callable(action.guard, validated_args, owner)
+
         if action.mutation and action.prepare is not None:
             prepared = await _invoke_callable(action.prepare, validated_args, owner)
             if not isinstance(prepared, PreparedAction):
@@ -444,28 +488,42 @@ async def invoke_capability(
                 raise PermissionError(
                     f"Prepared action escalated to effect={assessed_effect}, which is not permitted by this token"
                 )
-            if action.execute is not None:
-                exec_ctx = ActionExecutionContext(
-                    plan_id=f"mcp-{secrets.token_hex(8)}",
-                    state={},
-                    persist=lambda _state: None,
-                    check_access=lambda: None,
-                )
-                result = await _invoke_callable(
-                    action.execute, deepcopy(prepared.payload), owner, exec_ctx,
-                )
-            else:
-                result = await _invoke_callable(action.handler, validated_args, owner)
+            slot_cm = (
+                ctx.acquire_ai_slot()
+                if ctx.acquire_ai_slot is not None and _uses_ai_slot(action, assessed_effect)
+                else nullcontext()
+            )
+            async with slot_cm:
+                if action.execute is not None:
+                    exec_ctx = ActionExecutionContext(
+                        plan_id=f"mcp-{secrets.token_hex(8)}",
+                        state={},
+                        persist=lambda _state: None,
+                        check_access=lambda: None,
+                    )
+                    result = await _invoke_callable(
+                        action.execute, deepcopy(prepared.payload), owner, exec_ctx,
+                    )
+                else:
+                    result = await _invoke_callable(action.handler, validated_args, owner)
         else:
-            if action.mutation and action.guard is not None:
-                await _invoke_callable(action.guard, validated_args, owner)
-            result = await _invoke_callable(action.handler, validated_args, owner)
+            slot_cm = (
+                ctx.acquire_ai_slot()
+                if ctx.acquire_ai_slot is not None and _uses_ai_slot(action)
+                else nullcontext()
+            )
+            async with slot_cm:
+                result = await _invoke_callable(action.handler, validated_args, owner)
     except (KeyError, ValueError, TypeError, PermissionError, RuntimeError, ActionExecutionStopped) as exc:
-        return True, {
+        err_payload: dict[str, Any] = {
             "ok": False,
             "error_code": getattr(exc, "code", "mcp_execution_failed"),
             "error": str(exc),
         }
+        retry_after = getattr(exc, "retry_after", None)
+        if isinstance(retry_after, int) and retry_after > 0:
+            err_payload["retry_after"] = retry_after
+        return True, err_payload
 
     is_err = isinstance(result, Mapping) and result.get("ok") is False
     safe, _ = _bound_payload(result, is_error=is_err)
@@ -526,16 +584,23 @@ def _list_tools(ctx: McpExecutionContext) -> list[dict[str, Any]]:
     return tools
 
 
+def _decode_resource_segment(raw: str, label: str) -> str:
+    decoded = unquote(raw.strip("/")).strip()
+    if not decoded or "\x00" in decoded or ".." in decoded or "/" in decoded or "\\" in decoded:
+        raise ValueError(f"Invalid resource {label}")
+    return decoded
+
+
 async def _read_resource(ctx: McpExecutionContext, uri: str) -> dict[str, Any]:
     text = str(uri or "").strip()
     if text.startswith("diceframe://creator/"):
-        project_id = text[len("diceframe://creator/"):].strip("/")
+        project_id = _decode_resource_segment(text[len("diceframe://creator/"):], "project_id")
         is_err, payload = await invoke_capability(ctx, "creator_project_read", {"project_id": project_id})
     elif text.startswith("diceframe://games/"):
-        game_key = text[len("diceframe://games/"):].strip("/")
+        game_key = _decode_resource_segment(text[len("diceframe://games/"):], "game_key")
         is_err, payload = await invoke_capability(ctx, "read_game", {"game_key": game_key}, game_key=game_key)
     elif text.startswith("diceframe://lorebooks/"):
-        book_id = text[len("diceframe://lorebooks/"):].strip("/")
+        book_id = _decode_resource_segment(text[len("diceframe://lorebooks/"):], "book_id")
         is_err, payload = await invoke_capability(ctx, "export_lorebook", {"book_id": book_id})
     else:
         raise ValueError(f"Unsupported resource URI: {text}")
@@ -629,6 +694,8 @@ async def handle_mcp_request(
     if not isinstance(body, dict):
         return _rpc_error(None, -32600, "Batch requests are not supported", http_status=400)
     request_id = body.get("id")
+    if body.get("jsonrpc") != "2.0":
+        return _rpc_error(request_id, -32600, "Invalid Request: jsonrpc must be '2.0'", http_status=400)
     method = str(body.get("method") or "")
 
     if method == "initialize":
