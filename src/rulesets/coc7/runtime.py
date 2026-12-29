@@ -157,7 +157,8 @@ def _find_skill_entry(sheet: dict[str, Any], skill_key: str) -> dict[str, Any] |
 def _matches_external_decision(target: Mapping[str, Any], decision: str) -> bool:
     """Check whether an already-finalized check matches the requested decision."""
     luck_dec = str(target.get("luck_decision") or "")
-    push = target.get("push") if isinstance(target.get("push"), Mapping) else {}
+    raw_push = target.get("push")
+    push: Mapping[str, Any] = raw_push if isinstance(raw_push, Mapping) else {}
     push_status = str(push.get("status") or "")
     if decision == "spend_luck":
         return luck_dec == "spent"
@@ -166,6 +167,23 @@ def _matches_external_decision(target: Mapping[str, Any], decision: str) -> bool
     if decision == "decline":
         return luck_dec in {"", "declined"} and push_status in {"", "declined", "rejected"}
     return False
+
+
+def _sheet_attr(sheet: Mapping[str, Any], key: str, default: int) -> int:
+    attrs = sheet.get("attributes")
+    if isinstance(attrs, Mapping):
+        val = attrs.get(key) if key in attrs else attrs.get(key.lower())
+        if type(val) is int:
+            return val
+    return default
+
+
+def _sheet_skill(sheet: Mapping[str, Any], keys: tuple[str, ...], default: int) -> int:
+    for key in keys:
+        entry = _find_skill_entry(dict(sheet), key)
+        if isinstance(entry, Mapping) and type(entry.get("value")) is int:
+            return max(1, min(99, int(entry["value"])))
+    return default
 
 
 def _with_sheet_hp(instance: Any, actor: Mapping[str, Any]) -> dict[str, Any]:
@@ -177,7 +195,43 @@ def _with_sheet_hp(instance: Any, actor: Mapping[str, Any]) -> dict[str, Any]:
     sheet = instance.get_character_sheet(uid)
     if not all(type(sheet.get(key)) is int for key in ("hp", "max_hp")):
         raise ValueError("player HP missing")
-    return {**actor, "hp": sheet["hp"], "max_hp": sheet["max_hp"], "dead": bool(sheet.get("deceased"))}
+    dex = _sheet_attr(sheet, "DEX", 50)
+    con = _sheet_attr(sheet, "CON", 50)
+    player_row = instance.players.get(uid) or {}
+    merged = dict(actor)
+    merged.setdefault("name", str(player_row.get("character_name") or uid))
+    merged.setdefault("side", "player")
+    merged.setdefault("dex", dex)
+    merged.setdefault("con", con)
+    merged.setdefault("melee_skill", _sheet_skill(sheet, ("fighting_brawl", "brawl", "fighting"), 25))
+    merged.setdefault("dodge_skill", _sheet_skill(sheet, ("dodge",), max(1, dex // 2)))
+    merged.setdefault("firearm_skill", _sheet_skill(sheet, ("firearms_handgun", "firearms_rifle", "firearms", "handgun"), 20))
+    merged.setdefault("first_aid_skill", _sheet_skill(sheet, ("first_aid", "medicine"), 30))
+    merged["hp"] = sheet["hp"]
+    merged["max_hp"] = sheet["max_hp"]
+    merged["dead"] = bool(sheet.get("deceased"))
+    return merged
+
+
+def _with_chase_sheet_defaults(instance: Any, actor: Mapping[str, Any], mode: str) -> dict[str, Any]:
+    if not isinstance(actor, Mapping):
+        raise ValueError("invalid chase participant")
+    uid = str(actor.get("actor_id") or "").strip()
+    if uid not in instance.players:
+        return dict(actor)
+    sheet = instance.get_character_sheet(uid)
+    player_row = instance.players.get(uid) or {}
+    dex = _sheet_attr(sheet, "DEX", 50)
+    derived = sheet.get("derived") if isinstance(sheet.get("derived"), Mapping) else {}
+    mov = int(derived.get("mov", 8)) if type(derived.get("mov")) is int else 8
+    skill_keys = ("drive_auto", "pilot") if str(mode).strip().casefold() == "vehicle" else ("climb", "jump", "dodge")
+    merged = dict(actor)
+    merged.setdefault("name", str(player_row.get("character_name") or uid))
+    merged.setdefault("role", "quarry")
+    merged.setdefault("dex", dex)
+    merged.setdefault("mov", max(1, mov))
+    merged.setdefault("hazard_skill", _sheet_skill(sheet, skill_keys, 20))
+    return merged
 
 
 def _combat_action(instance: Any, action: Callable[..., dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
@@ -194,7 +248,7 @@ def _combat_action(instance: Any, action: Callable[..., dict[str, Any]], **kwarg
     _ensure_before_round(state)
     for uid in roster.keys() & instance.players.keys():
         sheet = instance.get_character_sheet(uid)
-        if sheet["hp"] != roster[uid]["hp"]:
+        if sheet["hp"] != roster[uid]["hp"] or (roster[uid]["dead"] and not sheet.get("deceased")):
             updated = deepcopy(sheet)
             set_hp(updated, roster[uid]["hp"])
             if roster[uid]["dead"]:
@@ -207,8 +261,24 @@ def _combat_action(instance: Any, action: Callable[..., dict[str, Any]], **kwarg
 def _project_combat_for_viewer(combat: Any, viewer_id: str, viewer_is_gm: bool) -> dict[str, Any] | None:
     if not isinstance(combat, Mapping):
         return None
+    from src.rulesets.coc7.combat import available_combat_actions
+
+    actions = available_combat_actions(combat, viewer_id, is_gm=viewer_is_gm)
+    pending = combat.get("pending_defense")
     if viewer_is_gm:
-        return deepcopy(dict(combat))
+        viewer_role = "gm"
+    elif isinstance(pending, Mapping) and str(pending.get("defender_id") or "") == viewer_id:
+        viewer_role = "defending"
+    elif not isinstance(pending, Mapping) and str(combat.get("current_actor_id") or "") == viewer_id:
+        viewer_role = "acting"
+    else:
+        viewer_role = "waiting"
+
+    if viewer_is_gm:
+        out = deepcopy(dict(combat))
+        out["available_actions"] = actions
+        out["viewer_role"] = viewer_role
+        return out
     out = deepcopy(dict(combat))
     participants = out.get("participants")
     if isinstance(participants, dict):
@@ -227,16 +297,39 @@ def _project_combat_for_viewer(combat: Any, viewer_id: str, viewer_is_gm: bool) 
                     "unconscious": bool(p.get("unconscious", False)),
                     "dying": bool(p.get("dying", False)),
                     "dead": bool(p.get("dead", False)),
+                    "jammed": bool(p.get("jammed", False)),
                 }
         out["participants"] = scrubbed
+    if isinstance(out.get("pending_defense"), dict):
+        pd = out["pending_defense"]
+        attacker_id = str(pd.get("attacker_id") or "")
+        attacker_row = (combat.get("participants") or {}).get(attacker_id)
+        if isinstance(attacker_row, Mapping) and attacker_row.get("side") != "player" and attacker_id != viewer_id:
+            pd.pop("attacker_skill", None)
+            pd.pop("attacker_damage", None)
+    out["available_actions"] = actions
+    out["viewer_role"] = viewer_role
     return out
 
 
 def _project_chase_for_viewer(chase: Any, viewer_id: str, viewer_is_gm: bool) -> dict[str, Any] | None:
     if not isinstance(chase, Mapping):
         return None
+    from src.rulesets.coc7.chase import available_chase_actions
+
+    actions = available_chase_actions(chase, viewer_id, is_gm=viewer_is_gm)
     if viewer_is_gm:
-        return deepcopy(dict(chase))
+        viewer_role = "gm"
+    elif str(chase.get("current_actor_id") or "") == viewer_id:
+        viewer_role = "acting"
+    else:
+        viewer_role = "waiting"
+
+    if viewer_is_gm:
+        out = deepcopy(dict(chase))
+        out["available_actions"] = actions
+        out["viewer_role"] = viewer_role
+        return out
     out = deepcopy(dict(chase))
     participants = out.get("participants")
     max_revealed_slot = -1
@@ -270,6 +363,8 @@ def _project_chase_for_viewer(chase: Any, viewer_id: str, viewer_is_gm: bool) ->
             for k, v in hazards.items()
             if k in revealed_from_log or (k.isdigit() and int(k) <= max_revealed_slot)
         }
+    out["available_actions"] = actions
+    out["viewer_role"] = viewer_role
     return out
 
 
@@ -941,6 +1036,16 @@ class Coc7AdvancedRuntime:
         _ensure_before_round(coc_state)
         return _start(coc_state, [_with_sheet_hp(instance, actor) for actor in participants])
 
+    def declare_melee(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import declare_melee_attack
+
+        return _combat_action(instance, declare_melee_attack, **kwargs)
+
+    def defend_melee(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import respond_melee_defense
+
+        return _combat_action(instance, respond_melee_defense, **kwargs)
+
     def resolve_melee(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
         from src.rulesets.coc7.combat import resolve_melee_exchange
 
@@ -951,10 +1056,42 @@ class Coc7AdvancedRuntime:
 
         return _combat_action(instance, resolve_firearm_attack, **kwargs)
 
-    def stabilize_combatant(self, instance: Any, *, target_id: str, check_passed: bool) -> dict[str, Any]:
+    def clear_weapon_jam(self, instance: Any, *, actor_id: str) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import clear_weapon_jam as _clear
+
+        return _combat_action(instance, _clear, actor_id=actor_id)
+
+    def reload_weapon(self, instance: Any, *, actor_id: str) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import reload_weapon as _reload
+
+        return _combat_action(instance, _reload, actor_id=actor_id)
+
+    def pass_combat_turn(self, instance: Any, *, actor_id: str) -> dict[str, Any]:
+        from src.rulesets.coc7.combat import pass_combat_turn as _pass
+
+        return _combat_action(instance, _pass, actor_id=actor_id)
+
+    def stabilize_combatant(
+        self,
+        instance: Any,
+        *,
+        target_id: str,
+        check_passed: bool | None = None,
+        actor_id: str | None = None,
+        skill_value: int | None = None,
+        roll_value: int | None = None,
+    ) -> dict[str, Any]:
         from src.rulesets.coc7.combat import stabilize_dying
 
-        return _combat_action(instance, stabilize_dying, target_id=target_id, check_passed=check_passed)
+        return _combat_action(
+            instance,
+            stabilize_dying,
+            target_id=target_id,
+            check_passed=check_passed,
+            actor_id=actor_id,
+            skill_value=skill_value,
+            roll_value=roll_value,
+        )
 
     def finish_combat_encounter(self, instance: Any) -> dict[str, Any]:
         from src.rulesets.coc7.combat import finish_combat_encounter as _end
@@ -968,14 +1105,41 @@ class Coc7AdvancedRuntime:
 
         coc_state = _require_coc7_state(instance)
         _ensure_before_round(coc_state)
-        return _start(coc_state, **kwargs)
+        mode = str(kwargs.get("mode") or "on_foot")
+        raw_participants = kwargs.get("participants") or []
+        hydrated = [_with_chase_sheet_defaults(instance, actor, mode) for actor in raw_participants]
+        return _start(coc_state, **{**kwargs, "participants": hydrated})
 
     def move_chase(self, instance: Any, **kwargs: Any) -> dict[str, Any]:
         from src.rulesets.coc7.chase import move_chase_participant
 
         coc_state = _require_coc7_state(instance)
         _ensure_before_round(coc_state)
-        return move_chase_participant(coc_state, **kwargs)
+        call_kwargs = dict(kwargs)
+        actor_id = str(call_kwargs.get("actor_id") or "")
+        if call_kwargs.get("hazard_skill_value") is None and actor_id in instance.players:
+            chase = coc_state.get("chase")
+            if isinstance(chase, Mapping):
+                actor = (chase.get("participants") or {}).get(actor_id)
+                hazards = chase.get("hazards") or {}
+                if isinstance(actor, Mapping):
+                    next_slot = min(int(chase.get("track_length", 8)), int(actor.get("position", 0)) + 1)
+                    hz = hazards.get(str(next_slot))
+                    if isinstance(hz, Mapping) and hz.get("skill_key"):
+                        sheet = instance.get_character_sheet(actor_id)
+                        call_kwargs["hazard_skill_value"] = _sheet_skill(
+                            sheet,
+                            (str(hz["skill_key"]),),
+                            int(actor.get("hazard_skill", 20)),
+                        )
+        return move_chase_participant(coc_state, **call_kwargs)
+
+    def pass_chase_turn(self, instance: Any, *, actor_id: str) -> dict[str, Any]:
+        from src.rulesets.coc7.chase import pass_chase_turn as _pass
+
+        coc_state = _require_coc7_state(instance)
+        _ensure_before_round(coc_state)
+        return _pass(coc_state, actor_id=actor_id)
 
     def end_chase(self, instance: Any) -> dict[str, Any]:
         from src.rulesets.coc7.chase import end_chase as _end

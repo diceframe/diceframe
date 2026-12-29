@@ -395,6 +395,9 @@ files = [
     "src/webui/services/ruleset_builder.py",
     "src/engine/table_speech.py",
     "src/webui/services/table_speech.py",
+    "src/rulesets/coc7/combat.py",
+    "src/rulesets/coc7/chase.py",
+    "src/webui/routes/stage_d_systems.py",
 ]
 
 [tool.coverage.run]

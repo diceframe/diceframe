@@ -22,6 +22,8 @@ export interface RulesetUiRegistration {
   authoritativeBuilder?: Component
   /** Optional play sidebar status panel (e.g. sanity/madness/carryover). */
   sidebarStatusPanel?: Component
+  /** Optional play-stage live encounter dock (rendered above PlayComposer). */
+  playEncounterDock?: Component
   /** Optional default battlemap resolver for a rule id. */
   defaultBattlemap?: (ruleId?: string) => string
 }

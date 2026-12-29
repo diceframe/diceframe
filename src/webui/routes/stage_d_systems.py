@@ -175,26 +175,112 @@ async def api_get_personal_epilogue(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "epilogue": dossier})
 
 
+_GM_ONLY_COC7_ACTIONS = frozenset({
+    "combat_start",
+    "combat_end",
+    "chase_start",
+    "chase_end",
+    "mythos_study",
+    "mythos_cast",
+})
+_PLAYER_TURN_COC7_ACTIONS = frozenset({
+    "combat_melee",
+    "combat_defend",
+    "combat_firearm",
+    "combat_clear_jam",
+    "combat_reload",
+    "combat_stabilize",
+    "combat_pass",
+    "chase_move",
+    "chase_pass",
+})
+
+
+def _sanitize_player_encounter_payload(action: str, payload: dict[str, Any], player_uid: str) -> dict[str, Any]:
+    """Strip client-supplied dice/skill overrides and bind actor identity to the seated player."""
+    if action == "combat_melee":
+        return {
+            "attacker_id": player_uid,
+            "defender_id": str(payload.get("defender_id") or ""),
+        }
+    if action == "combat_defend":
+        return {
+            "defender_id": player_uid,
+            "defense_mode": str(payload.get("defense_mode") or "fight_back"),
+        }
+    if action == "combat_firearm":
+        raw_shots = payload.get("shots", 1)
+        shots = max(1, min(3, int(raw_shots))) if type(raw_shots) is int else 1
+        return {
+            "attacker_id": player_uid,
+            "defender_id": str(payload.get("defender_id") or ""),
+            "shots": shots,
+        }
+    if action in {"combat_clear_jam", "combat_reload", "combat_pass", "chase_pass"}:
+        return {"actor_id": player_uid}
+    if action == "combat_stabilize":
+        return {
+            "actor_id": player_uid,
+            "target_id": str(payload.get("target_id") or ""),
+            "check_passed": None,
+        }
+    if action == "chase_move":
+        raw_steps = payload.get("steps", 1)
+        if type(raw_steps) is not int or raw_steps < 1:
+            raise ValueError("steps must be a positive integer")
+        return {
+            "actor_id": player_uid,
+            "steps": raw_steps,
+        }
+    raise ValueError(f"unsupported player encounter action: {action}")
+
+
 async def api_coc7_encounter_action(request: web.Request) -> web.Response:
-    """GM-authoritative CoC 7e Combat / Chase / Mythos endpoint."""
+    """CoC 7e Combat / Chase / Mythos endpoint with GM & seated-player turn enforcement."""
     body, err = await _read_json(request)
     if err is not None:
         return err
     inst, viewer, denied = _resolve(request)
     if denied is not None:
         return denied
-    if not viewer.is_gm:
-        return web.json_response(
-            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "gm_only"},
-            status=403,
-        )
+    pv = _preview_blocked(request)
+    if pv is not None:
+        return pv
     if ruleset_runtime.bound_runtime_id(inst) != COC7_RUNTIME_ID:
         return web.json_response(
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "ruleset_not_bound"},
             status=400,
         )
     action = str(body.get("action") or "").strip().casefold()
-    payload = body.get("payload") if isinstance(body.get("payload"), dict) else {}
+    raw_payload = body.get("payload")
+    payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
+
+    if action in _GM_ONLY_COC7_ACTIONS:
+        if not viewer.is_gm:
+            return web.json_response(
+                {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "gm_only"},
+                status=403,
+            )
+    elif action in _PLAYER_TURN_COC7_ACTIONS:
+        if not viewer.is_gm:
+            if not viewer.is_member or not viewer.uid or viewer.uid not in (inst.players or {}):
+                return web.json_response(
+                    {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "player_not_in_game"},
+                    status=403,
+                )
+            try:
+                payload = _sanitize_player_encounter_payload(action, payload, viewer.uid)
+            except (ValueError, TypeError):
+                return web.json_response(
+                    {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_encounter_action"},
+                    status=400,
+                )
+    else:
+        return web.json_response(
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_encounter_action"},
+            status=400,
+        )
+
     try:
         async with inst.serialized_write() as writable:
             if not writable:
@@ -203,14 +289,29 @@ async def api_coc7_encounter_action(request: web.Request) -> web.Response:
             if action == "combat_start":
                 res = _RUNTIME.start_combat(inst, payload.get("participants") or [])
             elif action == "combat_melee":
-                res = _RUNTIME.resolve_melee(inst, **payload)
+                if viewer.is_gm and payload.get("defense_mode"):
+                    res = _RUNTIME.resolve_melee(inst, **payload)
+                else:
+                    res = _RUNTIME.declare_melee(inst, **payload)
+            elif action == "combat_defend":
+                res = _RUNTIME.defend_melee(inst, **payload)
             elif action == "combat_firearm":
                 res = _RUNTIME.resolve_firearm(inst, **payload)
+            elif action == "combat_clear_jam":
+                res = _RUNTIME.clear_weapon_jam(inst, actor_id=str(payload.get("actor_id") or ""))
+            elif action == "combat_reload":
+                res = _RUNTIME.reload_weapon(inst, actor_id=str(payload.get("actor_id") or ""))
+            elif action == "combat_pass":
+                res = _RUNTIME.pass_combat_turn(inst, actor_id=str(payload.get("actor_id") or ""))
             elif action == "combat_stabilize":
+                raw_passed = payload.get("check_passed")
                 res = _RUNTIME.stabilize_combatant(
                     inst,
                     target_id=str(payload.get("target_id") or ""),
-                    check_passed=bool(payload.get("check_passed", False)),
+                    check_passed=bool(raw_passed) if raw_passed is not None else None,
+                    actor_id=str(payload.get("actor_id") or "") or None,
+                    skill_value=payload.get("skill_value"),
+                    roll_value=payload.get("roll_value"),
                 )
             elif action == "combat_end":
                 res = _RUNTIME.finish_combat_encounter(inst)
@@ -218,6 +319,8 @@ async def api_coc7_encounter_action(request: web.Request) -> web.Response:
                 res = _RUNTIME.start_chase(inst, **payload)
             elif action == "chase_move":
                 res = _RUNTIME.move_chase(inst, **payload)
+            elif action == "chase_pass":
+                res = _RUNTIME.pass_chase_turn(inst, actor_id=str(payload.get("actor_id") or ""))
             elif action == "chase_end":
                 res = _RUNTIME.end_chase(inst)
             elif action == "mythos_study":
@@ -231,11 +334,24 @@ async def api_coc7_encounter_action(request: web.Request) -> web.Response:
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_encounter_action"},
             status=400,
         )
+    projected = _RUNTIME.gameplay_view(
+        inst,
+        viewer_id=viewer.uid if viewer.is_member else "",
+        viewer_is_gm=viewer.is_gm,
+    )
     if res.get("ok") is False:
-        return web.json_response({"ok": False, "result": res, "error_code": str(res.get("reason") or "encounter_rejected"),
-                                  "error": t("webui.routes.table_chronicle.invalid_request")}, status=409)
+        return web.json_response(
+            {
+                "ok": False,
+                "result": res,
+                "coc7": projected,
+                "error_code": str(res.get("reason") or "encounter_rejected"),
+                "error": t("webui.routes.table_chronicle.invalid_request"),
+            },
+            status=409,
+        )
     await _save(request, inst)
-    return web.json_response({"ok": True, "result": res})
+    return web.json_response({"ok": True, "result": res, "coc7": projected})
 
 
 def register(app: web.Application) -> None:

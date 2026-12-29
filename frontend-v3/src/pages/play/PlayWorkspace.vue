@@ -21,6 +21,7 @@ import PlaySidebar from './PlaySidebar.vue'
 import TacticalBoardPanel from './TacticalBoardPanel.vue'
 import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
 import SceneCard from '@/features/rulesets/SceneCard.vue'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { gamesApi } from '@/api/endpoints'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, PrivateMessage, StorySequence, TacticalSceneProjection } from '@/api/types'
@@ -211,6 +212,12 @@ const collapseMobileBoardComposer = computed(() => boardOpen.value && mobileStag
 
 const diceRevealMode = computed(() => props.logDiceRevealMode
   || String((props.game as unknown as Record<string, unknown>)?.dice_reveal_mode || ''))
+
+const rulesetEncounterDock = computed(() => {
+  const runtimeId = props.rulesetRuntimeId
+    || String((props.game?.ruleset_runtime as Record<string, unknown> | undefined)?.id || '')
+  return resolveRulesetUi(runtimeId, String(props.game?.rule_id || ''))?.playEncounterDock ?? null
+})
 </script>
 
 <template>
@@ -396,6 +403,19 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
           />
         </div>
       </div>
+
+      <component
+        :is="rulesetEncounterDock"
+        v-if="rulesetEncounterDock && game"
+        :game-key="gameKey"
+        :players="players"
+        :active-user-id="authenticatedActorId || activeUserId"
+        :viewer-query="viewerQuery"
+        :is-gm="isGm"
+        :readonly="viewerReadonly || lifecycleLocked"
+        :refresh-version="tableTalkVersion"
+        @refresh="emit('refresh')"
+      />
 
       <PlayCombatLiveBar
         :gameplay="rulesetGameplay" :active-user-id="activeUserId" :split-active="combatSplitActive" :is-gm="isGm" :busy="rulesetBusy"
