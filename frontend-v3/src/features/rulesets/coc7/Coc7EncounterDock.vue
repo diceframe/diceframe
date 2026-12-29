@@ -23,10 +23,14 @@ const props = withDefaults(defineProps<{
   isGm?: boolean
   readonly?: boolean
   refreshVersion?: number
+  roundNumber?: number
+  command?: { id: string; seq: number } | null
 }>(), {
   isGm: false,
   readonly: false,
   refreshVersion: 0,
+  roundNumber: 0,
+  command: null,
 })
 
 const emit = defineEmits<{
@@ -41,36 +45,70 @@ const chase = ref<Coc7ChaseState | null>(null)
 const busy = ref(false)
 const collapsed = ref(false)
 const activeTab = ref('combat')
-const dismissedEndedId = ref('')
+const dismissedCombatId = ref('')
+const dismissedChaseId = ref('')
 const startCombatOpen = ref(false)
 const startChaseOpen = ref(false)
+const lastHandledCommandSeq = ref(0)
 
 let epoch = 0
 let unmounted = false
+
+function dismissStorageKey(gameKey: string): string {
+  return `diceframe:coc7:dismissed:${gameKey}`
+}
+
+function loadDismissedIds(gameKey: string) {
+  dismissedCombatId.value = ''
+  dismissedChaseId.value = ''
+  if (!gameKey) return
+  try {
+    const raw = localStorage.getItem(dismissStorageKey(gameKey))
+    if (!raw) return
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (typeof parsed.combatId === 'string') dismissedCombatId.value = parsed.combatId
+    if (typeof parsed.chaseId === 'string') dismissedChaseId.value = parsed.chaseId
+  } catch { /* ignore storage errors */ }
+}
+
+function saveDismissedIds() {
+  if (!props.gameKey) return
+  try {
+    localStorage.setItem(dismissStorageKey(props.gameKey), JSON.stringify({
+      combatId: dismissedCombatId.value,
+      chaseId: dismissedChaseId.value,
+    }))
+  } catch { /* ignore storage errors */ }
+}
 
 const combatActive = computed(() => Boolean(combat.value?.active))
 const chaseActive = computed(() => Boolean(chase.value?.active))
 const hasActiveEncounter = computed(() => combatActive.value || chaseActive.value)
 
-const hasRecentSummary = computed(() => {
-  if (hasActiveEncounter.value) return false
-  const cId = combat.value?.combat_id ? `c:${combat.value.combat_id}` : ''
-  const chId = chase.value?.chase_id ? `ch:${chase.value.chase_id}` : ''
-  if (cId && cId !== dismissedEndedId.value && (combat.value?.log?.length || combat.value?.outcome)) return true
-  if (chId && chId !== dismissedEndedId.value && (chase.value?.log?.length || chase.value?.outcome)) return true
-  return false
+const showEndedCombat = computed(() => {
+  const c = combat.value
+  if (!c || c.active || !c.combat_id) return false
+  if (c.combat_id === dismissedCombatId.value) return false
+  return Boolean(c.log?.length || c.outcome)
 })
 
-const showDock = computed(() =>
-  hasActiveEncounter.value
-  || hasRecentSummary.value
-  || (props.isGm && !props.readonly),
-)
+const showEndedChase = computed(() => {
+  const ch = chase.value
+  if (!ch || ch.active || !ch.chase_id) return false
+  if (ch.chase_id === dismissedChaseId.value) return false
+  return Boolean(ch.log?.length || ch.outcome)
+})
+
+const showCombatPanel = computed(() => combatActive.value || showEndedCombat.value)
+const showChasePanel = computed(() => chaseActive.value || showEndedChase.value)
+const hasRecentSummary = computed(() => !hasActiveEncounter.value && (showEndedCombat.value || showEndedChase.value))
+const showConsole = computed(() => showCombatPanel.value || showChasePanel.value)
+const activeTabIsLive = computed(() => (activeTab.value === 'chase' ? chaseActive.value : combatActive.value))
 
 const tabItems = computed(() => {
   const items: Array<{ id: string; label: string; icon: typeof Swords }> = []
-  if (combat.value) items.push({ id: 'combat', label: t('coc7EncounterTabCombat'), icon: Swords })
-  if (chase.value) items.push({ id: 'chase', label: t('coc7EncounterTabChase'), icon: Flag })
+  if (showCombatPanel.value) items.push({ id: 'combat', label: t('coc7EncounterTabCombat'), icon: Swords })
+  if (showChasePanel.value) items.push({ id: 'chase', label: t('coc7EncounterTabChase'), icon: Flag })
   return items
 })
 
@@ -79,9 +117,9 @@ function syncActiveTab() {
     activeTab.value = 'combat'
   } else if (chaseActive.value && !combatActive.value) {
     activeTab.value = 'chase'
-  } else if (activeTab.value === 'combat' && !combat.value && chase.value) {
+  } else if (activeTab.value === 'combat' && !showCombatPanel.value && showChasePanel.value) {
     activeTab.value = 'chase'
-  } else if (activeTab.value === 'chase' && !chase.value && combat.value) {
+  } else if (activeTab.value === 'chase' && !showChasePanel.value && showCombatPanel.value) {
     activeTab.value = 'combat'
   }
 }
@@ -108,7 +146,14 @@ async function runAction(action: string, payload: Record<string, unknown> = {}) 
     if (res.coc7) {
       combat.value = res.coc7.combat ?? null
       chase.value = res.coc7.chase ?? null
-      dismissedEndedId.value = ''
+      if (action === 'combat_start' && combat.value?.combat_id && dismissedCombatId.value === combat.value.combat_id) {
+        dismissedCombatId.value = ''
+        saveDismissedIds()
+      }
+      if (action === 'chase_start' && chase.value?.chase_id && dismissedChaseId.value === chase.value.chase_id) {
+        dismissedChaseId.value = ''
+        saveDismissedIds()
+      }
       syncActiveTab()
     } else {
       await refresh()
@@ -143,10 +188,28 @@ async function handleEndCurrent() {
 }
 
 function dismissSummary() {
-  if (activeTab.value === 'chase' && chase.value?.chase_id) {
-    dismissedEndedId.value = `ch:${chase.value.chase_id}`
-  } else if (combat.value?.combat_id) {
-    dismissedEndedId.value = `c:${combat.value.combat_id}`
+  if (activeTab.value === 'chase' && chase.value && !chase.value.active && chase.value.chase_id) {
+    dismissedChaseId.value = chase.value.chase_id
+  } else if (combat.value && !combat.value.active && combat.value.combat_id) {
+    dismissedCombatId.value = combat.value.combat_id
+  }
+  saveDismissedIds()
+  syncActiveTab()
+}
+
+function dismissEndedEncounters() {
+  let changed = false
+  if (combat.value && !combat.value.active && combat.value.combat_id && dismissedCombatId.value !== combat.value.combat_id) {
+    dismissedCombatId.value = combat.value.combat_id
+    changed = true
+  }
+  if (chase.value && !chase.value.active && chase.value.chase_id && dismissedChaseId.value !== chase.value.chase_id) {
+    dismissedChaseId.value = chase.value.chase_id
+    changed = true
+  }
+  if (changed) {
+    saveDismissedIds()
+    syncActiveTab()
   }
 }
 
@@ -190,11 +253,13 @@ watch(highlightActive, (active) => {
 
 watch(
   [() => props.gameKey, () => props.viewerQuery?.user, () => props.viewerQuery?.share],
-  () => {
+  ([nextGameKey]) => {
     epoch += 1
     combat.value = null
     chase.value = null
-    dismissedEndedId.value = ''
+    startCombatOpen.value = false
+    startChaseOpen.value = false
+    loadDismissedIds(nextGameKey)
     void refresh()
   },
   { immediate: true },
@@ -204,6 +269,35 @@ watch(() => props.refreshVersion, (next, prev) => {
   if (next !== prev) void refresh()
 })
 
+watch(() => props.roundNumber, (next, prev) => {
+  if (typeof prev === 'number' && prev > 0 && typeof next === 'number' && next > prev) {
+    dismissEndedEncounters()
+  }
+})
+
+watch(
+  () => props.command?.seq,
+  () => {
+    const cmd = props.command
+    if (!cmd || cmd.seq <= lastHandledCommandSeq.value) return
+    lastHandledCommandSeq.value = cmd.seq
+    if (!props.isGm || props.readonly) return
+    if (cmd.id === 'open_combat') startCombatOpen.value = true
+    else if (cmd.id === 'open_chase') startChaseOpen.value = true
+  },
+  { immediate: true },
+)
+
+watch(
+  () => !props.isGm || props.readonly,
+  (locked) => {
+    if (locked) {
+      startCombatOpen.value = false
+      startChaseOpen.value = false
+    }
+  },
+)
+
 onBeforeUnmount(() => {
   unmounted = true
   epoch += 1
@@ -211,41 +305,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="showDock" class="shrink-0 px-4 md:px-6 pt-2" data-testid="coc7-encounter-dock">
-    <!-- Idle KP Launcher Strip -->
-    <div
-      v-if="!hasActiveEncounter && !hasRecentSummary"
-      class="mx-auto w-full max-w-[840px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/80 px-3.5 py-2 pr-16 flex flex-wrap items-center justify-between gap-2"
-      data-testid="coc7-encounter-launcher"
-    >
-      <span class="text-xs font-medium text-[var(--text-secondary)]">
-        {{ t('coc7EncounterIdleBar') }}
-      </span>
-      <div class="flex flex-wrap items-center gap-2">
-        <DfButton
-          size="xs"
-          variant="accent-soft"
-          data-testid="coc7-open-start-combat"
-          @click="startCombatOpen = true"
-        >
-          <Swords class="h-3.5 w-3.5" />
-          <span>{{ t('coc7StartCombatBtn') }}</span>
-        </DfButton>
-        <DfButton
-          size="xs"
-          variant="outline"
-          data-testid="coc7-open-start-chase"
-          @click="startChaseOpen = true"
-        >
-          <Flag class="h-3.5 w-3.5" />
-          <span>{{ t('coc7StartChaseBtn') }}</span>
-        </DfButton>
-      </div>
-    </div>
-
+  <div v-if="showConsole" class="shrink-0 px-4 md:px-6 pt-2" data-testid="coc7-encounter-dock">
     <!-- Active or Recently Ended Encounter Console -->
     <section
-      v-else
       class="mx-auto w-full max-w-[840px] rounded-2xl border shadow-sm overflow-hidden"
       :class="highlightActive
         ? 'border-[var(--accent-strong)] bg-[var(--bg-surface-1)]'
@@ -253,8 +315,8 @@ onBeforeUnmount(() => {
     >
       <header class="px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0 flex-1">
-          <DfBadge :variant="hasActiveEncounter ? (highlightActive ? 'accent' : 'info') : 'neutral'" dot>
-            {{ hasActiveEncounter ? t('coc7EncounterLiveBadge') : t('coc7EncounterEndedBadge') }}
+          <DfBadge :variant="activeTabIsLive ? (highlightActive ? 'accent' : 'info') : 'neutral'" dot>
+            {{ activeTabIsLive ? t('coc7EncounterLiveBadge') : t('coc7EncounterEndedBadge') }}
           </DfBadge>
           <span class="text-xs font-semibold text-[var(--text-primary)] truncate">{{ currentHeadline }}</span>
         </div>
@@ -297,10 +359,11 @@ onBeforeUnmount(() => {
           </template>
 
           <DfButton
-            v-if="!hasActiveEncounter && hasRecentSummary"
+            v-if="hasRecentSummary || (activeTab === 'combat' && showEndedCombat) || (activeTab === 'chase' && showEndedChase)"
             size="xs"
             variant="ghost"
             :aria-label="t('close')"
+            data-testid="coc7-dismiss-summary"
             @click="dismissSummary"
           >
             <X class="h-3.5 w-3.5" />
@@ -320,7 +383,7 @@ onBeforeUnmount(() => {
 
       <div v-if="!collapsed" class="p-3.5 max-h-[38vh] overflow-y-auto">
         <Coc7CombatPanel
-          v-if="activeTab === 'combat' && combat"
+          v-if="activeTab === 'combat' && combat && showCombatPanel"
           :combat="combat"
           :active-user-id="activeUserId"
           :is-gm="isGm"
@@ -329,7 +392,7 @@ onBeforeUnmount(() => {
           @act="runAction"
         />
         <Coc7ChasePanel
-          v-else-if="activeTab === 'chase' && chase"
+          v-else-if="activeTab === 'chase' && chase && showChasePanel"
           :chase="chase"
           :active-user-id="activeUserId"
           :is-gm="isGm"
@@ -339,23 +402,23 @@ onBeforeUnmount(() => {
         />
       </div>
     </section>
-
-    <Coc7StartCombatModal
-      :open="startCombatOpen"
-      :players="players"
-      :submitting="busy"
-      @update:open="startCombatOpen = $event"
-      @close="startCombatOpen = false"
-      @submit="participants => runAction('combat_start', { participants })"
-    />
-
-    <Coc7StartChaseModal
-      :open="startChaseOpen"
-      :players="players"
-      :submitting="busy"
-      @update:open="startChaseOpen = $event"
-      @close="startChaseOpen = false"
-      @submit="payload => runAction('chase_start', payload)"
-    />
   </div>
+
+  <Coc7StartCombatModal
+    :open="startCombatOpen"
+    :players="players"
+    :submitting="busy"
+    @update:open="startCombatOpen = $event"
+    @close="startCombatOpen = false"
+    @submit="participants => runAction('combat_start', { participants })"
+  />
+
+  <Coc7StartChaseModal
+    :open="startChaseOpen"
+    :players="players"
+    :submitting="busy"
+    @update:open="startChaseOpen = $event"
+    @close="startChaseOpen = false"
+    @submit="payload => runAction('chase_start', payload)"
+  />
 </template>

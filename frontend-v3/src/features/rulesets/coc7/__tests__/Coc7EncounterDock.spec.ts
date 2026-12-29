@@ -5,6 +5,8 @@ import { i18n } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { coc7Api } from '@/api/modules/coc7'
 import type { PlayerSeat } from '@/api/types'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
+import '@/features/rulesets/coc7/registerUi'
 import Coc7EncounterDock from '../Coc7EncounterDock.vue'
 
 vi.mock('@/api/modules/coc7', () => ({
@@ -35,6 +37,7 @@ describe('Coc7EncounterDock (Issue #1515 Play UI Combat & Chase flows)', () => {
   beforeEach(() => {
     i18n.global.locale.value = 'zh-CN'
     setActivePinia(createPinia())
+    localStorage.clear()
     vi.resetAllMocks()
   })
 
@@ -188,15 +191,20 @@ describe('Coc7EncounterDock (Issue #1515 Play UI Combat & Chase flows)', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const wrapper = mount(Coc7EncounterDock, {
-      props: { gameKey: 'arkham', players: PLAYERS, activeUserId: 'player_a', isGm: true },
+      props: { gameKey: 'arkham', players: PLAYERS, activeUserId: 'player_a', isGm: true, roundNumber: 3 },
       global: { plugins: [pinia, i18n] },
     })
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="coc7-encounter-launcher"]').exists()).toBe(true)
+    // Idle state renders zero visible encounter dock (start actions live in PlayComposerToolsMenu)
+    expect(wrapper.find('[data-testid="coc7-encounter-dock"]').exists()).toBe(false)
+
+    // Opening via ruleset tool menu command opens Start Combat modal
+    await wrapper.setProps({ command: { id: 'open_combat', seq: 1 } })
+    const startModal = wrapper.findComponent({ name: 'Coc7StartCombatModal' })
+    expect(startModal.props('open')).toBe(true)
 
     // Submit start combat via modal event
-    const startModal = wrapper.findComponent({ name: 'Coc7StartCombatModal' })
     startModal.vm.$emit('submit', [
       { actor_id: 'player_a', name: '林雾', side: 'player', dex: 70 },
       { actor_id: 'enemy_1', name: '邪教徒', side: 'enemy', dex: 55, hp: 10, max_hp: 10 },
@@ -219,13 +227,18 @@ describe('Coc7EncounterDock (Issue #1515 Play UI Combat & Chase flows)', () => {
     expect(coc7Mock.encounterAction).toHaveBeenNthCalledWith(3, 'arkham', 'combat_defend', { defender_id: 'enemy_1', defense_mode: 'dodge' }, undefined)
     expect(wrapper.find('[data-testid="coc7-combat-log"]').text()).toContain('4')
 
-    // KP ends combat
+    // KP ends combat -> shows ended summary, clicking X dismisses it completely
     await wrapper.get('[data-testid="coc7-end-encounter-btn"]').trigger('click')
     await flushPromises()
     useToastStore().settleConfirm(true)
     await flushPromises()
     expect(coc7Mock.encounterAction).toHaveBeenNthCalledWith(4, 'arkham', 'combat_end', {}, undefined)
     expect(wrapper.text()).toContain(i18n.global.t('coc7CombatEndedHeadline'))
+
+    await wrapper.get('[data-testid="coc7-dismiss-summary"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="coc7-encounter-dock"]').exists()).toBe(false)
+    expect(localStorage.getItem('diceframe:coc7:dismissed:arkham')).toContain('cbt_1')
   })
 
   it('runs a complete Chase encounter with AP display, move, hazard resolution, and escape outcome', async () => {
@@ -312,12 +325,14 @@ describe('Coc7EncounterDock (Issue #1515 Play UI Combat & Chase flows)', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const wrapper = mount(Coc7EncounterDock, {
-      props: { gameKey: 'arkham', players: PLAYERS, activeUserId: 'player_a', isGm: true },
+      props: { gameKey: 'arkham', players: PLAYERS, activeUserId: 'player_a', isGm: true, roundNumber: 3 },
       global: { plugins: [pinia, i18n] },
     })
     await flushPromises()
 
+    await wrapper.setProps({ command: { id: 'open_chase', seq: 1 } })
     const chaseModal = wrapper.findComponent({ name: 'Coc7StartChaseModal' })
+    expect(chaseModal.props('open')).toBe(true)
     chaseModal.vm.$emit('submit', {
       mode: 'on_foot',
       track_length: 4,
@@ -338,9 +353,17 @@ describe('Coc7EncounterDock (Issue #1515 Play UI Combat & Chase flows)', () => {
     expect(coc7Mock.encounterAction).toHaveBeenNthCalledWith(2, 'arkham', 'chase_move', { actor_id: 'player_a', steps: 1 }, undefined)
     expect(wrapper.text()).toContain(i18n.global.t('coc7ChaseOutcomeEscaped'))
     expect(wrapper.find('[data-testid="coc7-chase-log"]').text()).toContain('码头铁门')
+
+    // Advancing to the next story round auto-dismisses the ended summary completely
+    await wrapper.setProps({ roundNumber: 4 })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="coc7-encounter-dock"]').exists()).toBe(false)
   })
 
-  it('hides KP launcher when idle for non-GM players', async () => {
+  it('registers CoC 7e start tools in uiRegistry and ignores tool commands for non-GM or readonly viewers', async () => {
+    const reg = resolveRulesetUi('coc7:advanced')
+    expect(reg?.playToolsActions?.map(a => a.id)).toEqual(['open_combat', 'open_chase'])
+
     coc7Mock.getStatus.mockResolvedValueOnce({
       ok: true,
       coc7: { runtime_id: 'coc7:advanced', runtime_version: 1, branch_epoch: 0, sanity: {}, combat: null, chase: null },
@@ -348,10 +371,11 @@ describe('Coc7EncounterDock (Issue #1515 Play UI Combat & Chase flows)', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const wrapper = mount(Coc7EncounterDock, {
-      props: { gameKey: 'arkham', players: PLAYERS, activeUserId: 'player_a', isGm: false },
+      props: { gameKey: 'arkham', players: PLAYERS, activeUserId: 'player_a', isGm: false, command: { id: 'open_combat', seq: 1 } },
       global: { plugins: [pinia, i18n] },
     })
     await flushPromises()
     expect(wrapper.find('[data-testid="coc7-encounter-dock"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'Coc7StartCombatModal' }).props('open')).toBe(false)
   })
 })
