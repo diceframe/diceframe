@@ -8,6 +8,7 @@ from typing import Any
 from src.rulesets.dnd2024.items.composition import resolve_weapon_profile
 from .equipment_view import equipped_base_ref, weapon_identity
 from .primitives import action_usage_available
+from .spell_shapes import SPELL_MODE_SHAPES, shape_of
 from .weapon_masteries import nick_active
 
 
@@ -127,7 +128,7 @@ def companion_healing_options(
     for spell_ref in actor.get("spell_refs") or []:
         spell = spells.get(spell_ref)
         effect = effects.get(str(spell_ref).removeprefix("spell:"))
-        if spell is None or effect is None or str(effect.get("mode")) != "healing":
+        if spell is None or effect is None or shape_of(effect) is not SPELL_MODE_SHAPES["healing"]:
             continue
         level = int(spell.get("level") or 0)
         if level == 0:
