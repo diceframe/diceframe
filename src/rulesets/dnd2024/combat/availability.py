@@ -1558,10 +1558,13 @@ class CombatAvailabilityMixin:
         §8.1 测到的自伤坑。判据只有 `apex` 一处，不在这里另写一份。
         """
 
+        from ..spells.sources import actor_spell_source
+
         options: list[tuple[str, int]] = []
         for spell_ref in actor.get("spell_refs") or []:
-            spell = self.spells.get(spell_ref)
-            effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
+            source = actor_spell_source(actor, str(spell_ref))
+            spell = self.spells.get(spell_ref, source=source)
+            effect = self.catalog.spell_effect(str(spell_ref), source=source)
             if spell is None or not isinstance(effect, Mapping):
                 continue
             if str(effect.get("mode") or "") != "area" or takes_chosen_targets(effect):
@@ -1599,8 +1602,12 @@ class CombatAvailabilityMixin:
         if len(hostiles) < 2:
             return None
 
+        from ..spells.sources import actor_spell_source
+
         for spell_ref, slot_level in self._area_spell_options(actor):
-            effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
+            effect = self.catalog.spell_effect(
+                str(spell_ref), source=actor_spell_source(actor, str(spell_ref)),
+            )
             if not isinstance(effect, Mapping):
                 continue
             # 候选表只知道几何，按"安全、命中多、离施法者近"排好序；射程与行动预算
