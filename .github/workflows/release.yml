@@ -31,7 +31,9 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: frontend-v2/package-lock.json
+          cache-dependency-path: |
+            frontend-v2/package-lock.json
+            frontend-v3/package-lock.json
 
       - name: Build release zip
         run: python scripts/build_release.py
@@ -68,7 +70,9 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: frontend-v2/package-lock.json
+          cache-dependency-path: |
+            frontend-v2/package-lock.json
+            frontend-v3/package-lock.json
 
       - name: Build portable zip
         run: python scripts/build_portable.py
@@ -118,7 +122,9 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: frontend-v2/package-lock.json
+          cache-dependency-path: |
+            frontend-v2/package-lock.json
+            frontend-v3/package-lock.json
 
       - name: Build managed Docker update
         shell: bash
