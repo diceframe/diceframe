@@ -7340,5 +7340,17 @@
   "fieldDeadTimesYears": "Годы",
   "fieldDeadTimesNote": "Заметка (необязательно)",
   "fieldDeadTimesSubmit": "Определить время смерти",
+  "views": {
+    "sectionTitle": "Представления библиотеки контента",
+    "sectionHint": "Декларативные представления этого пакета (предпросмотр только для чтения)",
+    "unsupportedComponent": "Неподдерживаемый компонент представления: {component}",
+    "previewActionHint": "Это действие доступно в игре",
+    "actionFailed": "Не удалось отправить действие представления",
+    "emptySurface": "Это представление сейчас недоступно",
+    "loading": "Загрузка представлений…",
+    "depthLimit": "Вложенность представления превышает предел",
+    "selectLabel": "Выбрать",
+    "selectPlaceholder": "Выберите…"
+  },
   "combatDetach": "Отцепить"
 }

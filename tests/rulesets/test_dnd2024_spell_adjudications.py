@@ -59,6 +59,8 @@ S2_IDS = frozenset({
     "minor_illusion", "disguise_self", "arcanist_s_magic_aura", "arcane_lock",
     "tiny_hut",
 })
+# GNOME: the two Rock Gnome cantrips share the same open-cast narrative channel.
+GNOME_IDS = frozenset({"mending", "prestidigitation"})
 COMM_IDS = frozenset({"sending", "telepathic_bond"})
 E1_IDS = frozenset({
     "silent_image", "major_image", "programmed_illusion", "project_image",
@@ -67,7 +69,7 @@ E1_IDS = frozenset({
 })
 SPECIES_NARRATIVE_IDS = frozenset({"dancing_lights", "druidcraft", "thaumaturgy"})
 ALL_ADJUDICATION_IDS = (
-    frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS | SPECIES_NARRATIVE_IDS | COMM_IDS
+    frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS | SPECIES_NARRATIVE_IDS | GNOME_IDS | COMM_IDS
 )
 
 

@@ -26,7 +26,8 @@ from typing import Any, TypeGuard
 
 from src.rulesets.bundle import LoadedRulesetBundle
 
-from .primitives import ABILITY_IDS, DAMAGE_TYPES, proficiency_bonus, ref_id
+from .clockwork import clockwork_device_problem
+from .primitives import ABILITY_IDS, DAMAGE_TYPES, proficiency_bonus, ref_id, save_purpose_conditions
 
 __all__ = [
     "EFFECT_KINDS",
@@ -93,6 +94,7 @@ SPECIES_TRAIT_TRIGGERS = frozenset({
     "on_reduced_to_0",
     "on_long_rest",
     "d20_test",
+    "activity",
 })
 
 TRAIT_RULE_FIELDS = frozenset({
@@ -171,6 +173,10 @@ EFFECT_FIELDS: dict[str, frozenset[str]] = {
     "rest_awareness": frozenset(),
     "magic_sleep_immunity": frozenset(),
     "tremorsense": frozenset({"range_ft", "minutes"}),
+    "clockwork_device": frozenset({
+        "minutes", "lifetime_minutes", "max_devices", "size",
+        "armor_class", "hit_points",
+    }),
     "creature_space_passage": frozenset(),
     "creature_obscurement": frozenset(),
     "carrying_capacity": frozenset({"size_steps"}),
@@ -455,6 +461,10 @@ def _validate_effect(
             raise _error(species_id, f"{label}.range_ft must be a positive integer")
         if not _is_positive_int(effect.get("minutes")):
             raise _error(species_id, f"{label}.minutes must be a positive integer")
+    elif kind == "clockwork_device":
+        problem = clockwork_device_problem(effect)
+        if problem:
+            raise _error(species_id, f"{label}.{problem}")
     elif kind == "carrying_capacity":
         if not _is_positive_int(effect.get("size_steps")):
             raise _error(species_id, f"{label}.size_steps must be a positive integer")
@@ -638,6 +648,10 @@ def validate_trait_rules(species: Mapping[str, Any]) -> None:
             raise _error(
                 species_id, f"{label}.reroll_natural_one requires trigger 'd20_test'",
             )
+        if "clockwork_device" in effect_kinds and trigger != "activity":
+            raise _error(species_id, f"{label}.clockwork_device requires trigger 'activity'")
+        if trigger == "activity" and "clockwork_device" not in effect_kinds:
+            raise _error(species_id, f"{label} with trigger 'activity' needs a clockwork_device")
 
         if "uses" in rule and rule["uses"] is not None:
             _validate_uses(rule["uses"], rule, label, species_id, seen_resource_uses)
@@ -802,27 +816,6 @@ def _resistance_types_by_choice(rules: Any) -> dict[tuple[str, str], list[str]]:
                     str(effect.get("damage_type") or "")
                 )
     return result
-
-
-def _purpose_conditions(purpose: Any) -> set[str]:
-    """Normalize a save purpose into the condition codes it is avoiding/ending."""
-
-    if purpose is None:
-        return set()
-    if isinstance(purpose, str):
-        return {purpose} if purpose else set()
-    if isinstance(purpose, Mapping):
-        for key in ("condition", "against_condition", "code"):
-            value = purpose.get(key)
-            if isinstance(value, str) and value:
-                return {value}
-        return set()
-    if isinstance(purpose, (list, tuple, set, frozenset)):
-        codes: set[str] = set()
-        for item in purpose:
-            codes.update(_purpose_conditions(item))
-        return codes
-    return set()
 
 
 def species_rest_duration_minutes(
@@ -1048,7 +1041,7 @@ class SpeciesTraitResolver:
 
         if ability not in ABILITY_IDS:
             return []
-        conditions = _purpose_conditions(purpose)
+        conditions = save_purpose_conditions(purpose)
         rows: list[dict[str, Any]] = []
         for rule in self.active_rules(character):
             for effect in self._effects(rule, "save_advantage"):

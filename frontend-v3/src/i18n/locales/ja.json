@@ -7340,5 +7340,17 @@
   "fieldDeadTimesYears": "年",
   "fieldDeadTimesNote": "メモ（任意）",
   "fieldDeadTimesSubmit": "死亡時刻を裁定",
+  "views": {
+    "sectionTitle": "コンテンツライブラリビュー",
+    "sectionHint": "このパックが宣言した宣言的ビュー（読み取り専用プレビュー）",
+    "unsupportedComponent": "未対応のビューコンポーネント：{component}",
+    "previewActionHint": "このアクションはゲーム内で利用できます",
+    "actionFailed": "ビューアクションの送信に失敗しました",
+    "emptySurface": "このビューは現在表示できません",
+    "loading": "ビューを読み込み中…",
+    "depthLimit": "ビューの入れ子が上限を超えています",
+    "selectLabel": "選択",
+    "selectPlaceholder": "選択してください…"
+  },
   "combatDetach": "引き剥がす"
 }
