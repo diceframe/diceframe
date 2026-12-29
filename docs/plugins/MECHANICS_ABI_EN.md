@@ -175,7 +175,7 @@ The 17-name effect vocabulary is ruleset-neutral. For `core:dnd2024` the enabled
 
 | `op` | Fields | Semantics |
 |---|---|---|
-| `deal_damage` | `amount` (1..1000000), optional `damage_type` (snake_case) | When `damage_type` is given and the target is an enemy record carrying defense lists, the amount is adjusted by immunity → resistance (half, rounded down) → vulnerability (double); then `temp_hp` absorbs first, HP floors at 0, and reaching 0 adds `unconscious` (players/companions) or `defeated` (other actors). |
+| `deal_damage` | `amount` (1..1000000), optional `damage_type` (snake_case) | Settled via a D&D 2024 combat event batch: when `damage_type` is given, adjusts damage using the target's derived and stat-block defenses (immunity → resistance half rounded down → vulnerability double), then runs the HP reducer (`temp_hp` first, HP floored at 0, 0-HP status handling), applicable concentration checks, and the combat event ledger. |
 | `heal` | `amount` (1..1000000) | HP capped at `max_hp`; healing from 0 clears `unconscious`/`stable` and resets death saves. |
 | `apply_condition` | `condition` (known dnd2024 condition), optional `duration_rounds` (1..1000) | Writes the condition entry (`turns_remaining` set from `duration_rounds`). |
 | `remove_condition` | `condition` | Removes the condition entry. |

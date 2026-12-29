@@ -175,7 +175,7 @@ effect 会先按所属规则集的启用矩阵校验；任一条失败整批拒�
 
 | `op` | 字段 | 语义 |
 |---|---|---|
-| `deal_damage` | `amount`（1..1000000），可选 `damage_type`（snake_case） | 若给出 `damage_type` 且目标为携带防御列表的敌人记录，按免疫 → 抗性（减半向下取整）→ 易伤（翻倍）调整伤害；随后先扣 `temp_hp`，再扣 HP（下限 0）；HP 归 0 时添加 `unconscious`（玩家/伙伴）或 `defeated`（其它角色）。 |
+| `deal_damage` | `amount`（1..1000000），可选 `damage_type`（snake_case） | 通过 D&D 2024 战斗事件批次结算：若给出 `damage_type`，按目标派生与面板防御（免疫 → 抗性减半向下取整 → 易伤翻倍）调整伤害；复用 HP reducer（先扣 `temp_hp` 再扣 HP 至下限 0，处理 0 HP 状态）、适用的专注检定与战斗事件账本。 |
 | `heal` | `amount`（1..1000000） | HP 不超过 `max_hp`；从 0 恢复时清除 `unconscious`/`stable` 并重置死亡豁免。 |
 | `apply_condition` | `condition`（已知 dnd2024 条件），可选 `duration_rounds`（1..1000） | 写入条件条目（`turns_remaining` 取 `duration_rounds`）。 |
 | `remove_condition` | `condition` | 移除条件条目。 |
