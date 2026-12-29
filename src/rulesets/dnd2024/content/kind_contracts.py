@@ -17,7 +17,10 @@ routing behaviour.
 
 from __future__ import annotations
 
+from typing import Any
+
 from src.content_modules.kind_contracts import (
+    CompositionPolicy,
     DEFAULT_REGISTRY,
     KindContract,
     KindContractRegistry,
@@ -28,6 +31,7 @@ from src.rulesets.dnd2024.content.contracts import (
     ENCOUNTER_PROFILE_KEYS,
     EVENT_TABLE_RECORD_KEYS,
     ITEM_CATEGORIES,
+    build_variant_statblock,
     ITEM_RECORD_KEYS,
     validate_encounter_profile,
     validate_event_table,
@@ -83,6 +87,26 @@ _CREATURE_TYPE_ENUM = tuple(sorted(CREATURE_TYPES))
 _ITEM_CATEGORY_ENUM = tuple(sorted(ITEM_CATEGORIES))
 _ENCOUNTER_DIFFICULTY_ENUM = tuple(sorted(ENCOUNTER_DIFFICULTIES))
 
+
+def _patch_policy(
+    kind: str,
+    fields: tuple[str, ...],
+    author_validator: Any = None,
+) -> CompositionPolicy:
+    def _variant_builder(base: dict, variant: dict, _kind: str = kind) -> dict:
+        return build_variant_statblock(base, variant, kind=_kind)
+
+    is_statblock = kind in {"monster", "npc_statblock"}
+    return CompositionPolicy(
+        patch_fields=tuple(sorted(set(fields))),
+        patch_operations=("set", "unset"),
+        variant_builder=_variant_builder if is_statblock else None,
+        variant_author_validator=author_validator if is_statblock else None,
+    )
+
+
+_STATBLOCK_PATCH_FIELDS = tuple(sorted(set(STATBLOCK_OVERRIDE_KEYS) | {"name", "description"}))
+
 _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
     KindContract(
         kind="monster",
@@ -98,6 +122,7 @@ _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
             override_keys=_OVERRIDE_KEYS,
         ),
         validator=validate_monster_profile,
+        composition=_patch_policy("monster", _STATBLOCK_PATCH_FIELDS, validate_monster_profile),
     ),
     KindContract(
         kind="npc_statblock",
@@ -113,6 +138,7 @@ _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
             override_keys=_OVERRIDE_KEYS,
         ),
         validator=validate_npc_statblock,
+        composition=_patch_policy("npc_statblock", _STATBLOCK_PATCH_FIELDS, validate_npc_statblock),
     ),
     KindContract(
         kind="item",
@@ -122,6 +148,9 @@ _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
         required_keys=("item_id", "name", "category"),
         enums=(("category", _ITEM_CATEGORY_ENUM),),
         validator=validate_item_record,
+        composition=_patch_policy(
+            "item", tuple(key for key in ITEM_RECORD_KEYS if key not in {"item_id", "source_ref"}),
+        ),
     ),
     KindContract(
         kind="encounter_profile",
@@ -131,6 +160,10 @@ _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
         required_keys=("encounter_id", "name", "difficulty", "enemies"),
         enums=(("difficulty", _ENCOUNTER_DIFFICULTY_ENUM),),
         validator=validate_encounter_profile,
+        composition=_patch_policy(
+            "encounter_profile",
+            tuple(key for key in ENCOUNTER_PROFILE_KEYS if key not in {"encounter_id", "source_ref"}),
+        ),
     ),
     KindContract(
         kind="event_table",
@@ -139,6 +172,10 @@ _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
         keys=tuple(sorted(EVENT_TABLE_RECORD_KEYS)),
         required_keys=("event_id", "environments"),
         validator=validate_event_table,
+        composition=_patch_policy(
+            "event_table",
+            tuple(key for key in EVENT_TABLE_RECORD_KEYS if key not in {"event_id", "source_ref"}),
+        ),
     ),
 )
 
