@@ -17,9 +17,9 @@ import ensure_runtime_deps
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FRONTEND_DIR = ROOT / "frontend-v2"
-STATIC_DIR = ROOT / "static-v2"
-ASSET_REF_RE = re.compile(r"""(?:src|href)=["'](/v2-assets/[^"']+)["']""")
+FRONTEND_DIR = ROOT / "frontend-v3"
+STATIC_DIR = ROOT / "static-v3"
+ASSET_REF_RE = re.compile(r"""(?:src|href)=["'](?:\./)?assets/([^"']+)["']""")
 
 
 def _frontend_source_mtime() -> float:
@@ -44,8 +44,7 @@ def frontend_built() -> bool:
         return False
     html = index_path.read_text(encoding="utf-8", errors="ignore")
     for ref in ASSET_REF_RE.findall(html):
-        relative = ref.removeprefix("/v2-assets/")
-        if not (STATIC_DIR / relative).exists():
+        if not (assets_dir / ref).exists():
             return False
     if _frontend_source_mtime() > index_path.stat().st_mtime:
         return False
@@ -80,7 +79,7 @@ def frontend_dependencies_ready() -> bool:
 def ensure_frontend() -> int:
     if frontend_built():
         return 0
-    print("\n未检测到前端构建产物，正在构建 frontend-v2...", flush=True)
+    print("\n未检测到前端构建产物，正在构建 frontend-v3...", flush=True)
     npm = shutil.which("npm.cmd") or shutil.which("npm")
     if not npm:
         print(
@@ -90,7 +89,7 @@ def ensure_frontend() -> int:
         )
         return 1
     if not frontend_dependencies_ready():
-        code = run([npm, "ci", "--include=dev"], FRONTEND_DIR)
+        code = run([npm, "ci", "--legacy-peer-deps", "--include=dev"], FRONTEND_DIR)
         if code:
             return code
     return run([npm, "run", "build"], FRONTEND_DIR)

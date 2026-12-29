@@ -48,7 +48,7 @@ def _default_license_text(name: str) -> str:
         "（换用别的许可请整体替换本文件；索引只要求仓库里存在 LICENSE 或 LICENSE.md。）\n"
     )
 
-# 内容语言 ≠ 引擎可运行语言：引擎只有 zh-CN/en/ja/de/ru 的语义支持，
+# 内容语言 ≠ 引擎可运行语言：引擎支持 zh-CN/en/pt-BR/ja/de/ru 的语义处理，
 # 但内容可以用任何语言写。这里按 BCP-47 宽松校验，只用来给商店标注与筛选。
 _LOCALE_TAG = re.compile(r"^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$")
 MAX_SUPPORTED_LOCALES = 12

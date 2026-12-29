@@ -133,7 +133,14 @@ def _system_prompt(
     lang = "zh" if norm_lang == "zh-CN" else norm_lang
     from src.content.prompt_overrides import resolve_prompt_text
     filename = f"assistant_system_{lang}.md"
-    base = resolve_prompt_text(PROMPTS_DIR, filename) or (PROMPTS_DIR / filename).read_text(encoding="utf-8")
+    base = resolve_prompt_text(PROMPTS_DIR, filename)
+    if base is None and norm_lang != "en":
+        filename = "assistant_system_en.md"
+        base = resolve_prompt_text(PROMPTS_DIR, filename)
+    if base is None:
+        raise FileNotFoundError(PROMPTS_DIR / filename)
+    if norm_lang == "pt-BR":
+        base = base.replace("- Answer in English.", "- Answer in natural Brazilian Portuguese.")
     documents = knowledge or t("webui.services.assistant.no_documents", norm_lang)
     docs_title = t("webui.services.assistant.documents", norm_lang)
     plugins_title = t("webui.services.assistant.plugins", norm_lang)

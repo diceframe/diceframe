@@ -229,7 +229,7 @@ class GameInstance:
     round_unpriced_purchase_intents: list[dict] = field(default_factory=list)
 
     # 叙事语言
-    language: str = DEFAULT_LANGUAGE  # "zh-CN" / "en"
+    language: str = DEFAULT_LANGUAGE
 
     # 内部：并发锁
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)

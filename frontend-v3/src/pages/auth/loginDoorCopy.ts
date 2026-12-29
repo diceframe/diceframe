@@ -1,3 +1,5 @@
+import ptBRLocale from '@/i18n/locales/pt-BR.json'
+
 export interface LoginDoorScene {
   id: string
   index: string
@@ -250,6 +252,7 @@ const ru: LoginDoorCopy = {
 const COPY: Record<string, LoginDoorCopy> = { 'zh-CN': zhCN, en, ja, de, ru }
 
 export function loginDoorCopy(locale: string): LoginDoorCopy {
+  if (locale === 'pt-BR') return ptBRLocale.loginDoor
   return COPY[locale] || en
 }
 

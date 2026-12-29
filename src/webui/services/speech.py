@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from src.engine.language import DEFAULT_LANGUAGE, recognized_tag
+from src.llm.parser import sanitize_narration
 from src.tts import (
     SpeechRequest,
     VoiceProfile,
@@ -14,7 +16,6 @@ from src.tts import (
     list_archetypes,
     preview_sample_text,
 )
-from src.llm.parser import sanitize_narration
 from src.localization.messages import t
 
 _OPENAI_BUILTIN_VOICES = (
@@ -276,9 +277,6 @@ async def test_synthesis(
     )
 
 
-_ALLOWED_PREVIEW_LANGUAGES = frozenset({"zh-CN", "zh", "en", "en-US", "ja", "ja-JP", "de", "de-DE", "ru", "ru-RU"})
-
-
 async def preview_voice(
     dependencies: SpeechDependencies,
     voice: str = "",
@@ -288,9 +286,9 @@ async def preview_voice(
     include_personal: bool = True,
 ):
     """Synthesize a fixed server-owned short sample sentence for voice picking."""
-    clean_lang = str(language or "zh-CN").strip()
-    if clean_lang not in _ALLOWED_PREVIEW_LANGUAGES:
-        clean_lang = "zh-CN"
+    clean_lang = str(language or DEFAULT_LANGUAGE).strip()
+    if not recognized_tag(clean_lang):
+        clean_lang = DEFAULT_LANGUAGE
     clean_speed = round(min(2.0, max(0.5, float(speed or 1.0))), 1)
     clean_voice = str(voice or "").strip()
     if clean_voice:

@@ -646,7 +646,7 @@ The architecture intent is: **routes own HTTP shape, services own use cases, Web
 
 The default frontend lives under `frontend-v3/` (built to `static-v3/`, served at `/`, and supporting signed frontend hot-update bundles via `src/webui/ui_bundles.py` and [ADR-0018](adr/0018-frontend-bundle-hot-update.md)). The legacy `frontend-v2/` codebase (`static-v2/`) is retained as a frozen compatibility snapshot at `/legacy/` and receives no new features.
 
-`frontend-v3/` uses Vue 3 + TypeScript + Tailwind CSS + `reka-ui` primitives with independent five-locale catalogs (no `@v2-i18n` coupling):
+`frontend-v3/` uses Vue 3 + TypeScript + Tailwind CSS + `reka-ui` primitives with independent six-locale catalogs (zh-CN / en / pt-BR / ja / de / ru, no `@v2-i18n` coupling); pt-BR is the default UI locale and English is the fallback:
 
 ```text
 frontend-v3/src/
@@ -654,7 +654,7 @@ frontend-v3/src/
 ├─ components/          reka-ui based primitives (DfModal/DfSwitch/DfPopover/DfTabs, etc.)
 ├─ composables/         lifecycle-safe side effects & cross-page reactive logic
 ├─ features/            cross-page domain modules (create / rulesets / tactical-scene / creator / df-agent, etc.)
-├─ i18n/locales/        independent five-locale JSON catalogs (zh-CN / en / ja / de / ru)
+├─ i18n/locales/        independent six-locale JSON catalogs (zh-CN / en / pt-BR / ja / de / ru); pt-BR is the default UI locale and English is the fallback
 ├─ layout/              AppShell (3-group left sidebar + top bar tools)
 ├─ pages/               route pages (overview / create / play / join / characters / lorebook / library / modules / rules / creator / memory / logs / plugins / settings / town / peer)
 ├─ peer/                experimental WebRTC player direct-connect protocol & host bridge

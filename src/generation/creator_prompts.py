@@ -631,6 +631,35 @@ def build_character_prompt(rule, language: str = DEFAULT_LANGUAGE) -> str:
   "equipment": [{{"name": "Предмет", "type": "weapon", "damage": 6, "slot": "main_hand", "quality": "common"}}],
   "inventory": [{{"name": "Предмет", "qty": 1, "effect": "Эффект"}}]
 }}""",
+        "pt-BR": f"""Você é uma pessoa especialista em criação de personagens para RPG de mesa. Crie uma ficha seguindo rigorosamente o modelo de regras atual e escreva todo texto destinado aos jogadores em português brasileiro natural.
+
+Regra: {rule_display_name}
+Atributos ({total_points} pontos no total): {attrs_desc}
+Chaves dos atributos: {{{attr_keys}}}
+Papéis disponíveis: {classes_desc}
+Perícias disponíveis: {skills_desc}{ss_desc}
+
+Retorne somente JSON válido:
+{{
+  "character_name": "Nome do personagem",
+  "race": "Origem ou identidade",
+  "class": "Papel ou arquétipo",
+  "level": 1,
+  "attributes": {{{attrs_example}}},
+  "hp": 50, "max_hp": 50,
+  "skills": [{{"name": "nome da perícia", "value": 20}}],
+  "background": "história em até 50 palavras",
+  "equipment": [{{"name": "nome do equipamento", "type": "weapon", "damage": 6, "slot": "main_hand", "quality": "common"}}],
+  "inventory": [{{"name": "nome do item", "qty": 1, "effect": "efeito"}}]
+}}
+
+Requisitos:
+- Distribua {total_points} pontos de atributo e mantenha cada valor dentro dos limites da regra.
+- Prefira os papéis disponíveis; papéis próprios adequados ao gênero também são permitidos.
+- Escolha {rule.max_skills} perícias, cada uma com os campos name e value.
+- Mantenha a história de fundo concisa, com menos de 50 palavras.
+- Use apenas equipamentos de qualidade comum.
+- Não aceite espécies, poderes ou conceitos desproporcionais.""",
         "en": f"""You are a TRPG character generator. Create a character sheet strictly following the current rule template.
 
 Rule: {rule_display_name}
@@ -753,6 +782,7 @@ Anforderungen:
 def world_prompts(language: str, prompt: str, rule_id: str) -> tuple[str, str]:
     lang = normalize_language(language)
     system_template = localized_text(lang, {
+        "pt-BR": _WORLD_SYSTEM_TEMPLATE.replace("{output_language}", "Brazilian Portuguese"),
         "en": _WORLD_SYSTEM_TEMPLATE.replace("{output_language}", "English"),
         "ru": _WORLD_SYSTEM_TEMPLATE.replace("{output_language}", "Russian"),
         "zh-CN": _WORLD_SYSTEM_PROMPT,
@@ -761,6 +791,7 @@ def world_prompts(language: str, prompt: str, rule_id: str) -> tuple[str, str]:
     })
     system = system_template.replace("{rule_id}", rule_id).replace("{world_prefix}", prompt.replace(" ", "_")[:12])
     user_message = localized_text(lang, {
+        "pt-BR": f"Crie o seguinte cenário de mundo:\n{prompt}\nRegra: {rule_id}",
         "ru": f"Создай мир на русском языке:\n{prompt}\nПравила: {rule_id}",
         "en": f"Create the following world setting:\n{prompt}\nRule: {rule_id}",
         "zh-CN": f"创建以下世界观：{prompt}\n使用规则：{rule_id}",
@@ -779,6 +810,7 @@ def rule_prompts(
 ) -> tuple[str, str]:
     lang = normalize_language(language)
     system_prompt = localized_text(lang, {
+        "pt-BR": _RULE_SYSTEM_TEMPLATE.replace("{output_language}", "Brazilian Portuguese"),
         "en": _RULE_SYSTEM_TEMPLATE.replace("{output_language}", "English"),
         "ru": _RULE_SYSTEM_TEMPLATE.replace("{output_language}", "Russian"),
         "zh-CN": _RULE_SYSTEM_PROMPT,
@@ -787,6 +819,12 @@ def rule_prompts(
     })
     dumped = json.dumps(source_rule, ensure_ascii=False, indent=2)
     user_prompt = localized_text(lang, {
+        "pt-BR": (
+            f"Descrição do gênero fornecida pela pessoa usuária:\n{prompt}\n\n"
+            f"rule_id de destino: {rule_id}\n"
+            f"ID da regra base: {source_rule_id}\n"
+            f"JSON da regra base:\n{dumped}"
+        ),
         "ru": (
             f"Создай правила на русском языке. Описание жанра:\n{prompt}\n\n"
             f"Целевой rule_id: {rule_id}\nИсходные правила: {source_rule_id}\n"
@@ -829,6 +867,7 @@ def lorebook_prompts(
 ) -> tuple[str, str]:
     lang = normalize_language(language)
     existing = localized_text(lang, {
+        "pt-BR": ", ".join((existing_names or [])[:80]),
         "ru": "; ".join((existing_names or [])[:80]),
         "en": "; ".join((existing_names or [])[:80]),
         "zh-CN": "、".join((existing_names or [])[:80]),
@@ -836,6 +875,11 @@ def lorebook_prompts(
         "de": "; ".join((existing_names or [])[:80]),
     })
     user_prompt = localized_text(lang, {
+        "pt-BR": (
+            f"Caderno do mundo: {world_name or 'Mundo sem nome'}\n"
+            f"Nomes de entradas existentes: {existing or 'Nenhum'}\n"
+            f"Descrição fornecida:\n{prompt}"
+        ),
         "ru": (
             f"Создай записи на русском языке для мира «{world_name or 'Без названия'}».\n"
             f"Существующие записи: {existing or 'нет'}\nОписание:\n{prompt}"
@@ -862,6 +906,7 @@ def lorebook_prompts(
         ),
     })
     system_prompt = localized_text(lang, {
+        "pt-BR": _LOREBOOK_ENTRIES_SYSTEM_TEMPLATE.replace("{output_language}", "Brazilian Portuguese"),
         "en": _LOREBOOK_ENTRIES_SYSTEM_TEMPLATE.replace("{output_language}", "English"),
         "ru": _LOREBOOK_ENTRIES_SYSTEM_TEMPLATE.replace("{output_language}", "Russian"),
         "zh-CN": _LOREBOOK_ENTRIES_SYSTEM_PROMPT,
@@ -877,6 +922,7 @@ def character_prompts(language: str, prompt: str, *, rule=None) -> tuple[str, st
         system_prompt = build_character_prompt(rule, lang)
     else:
         system_prompt = localized_text(lang, {
+            "pt-BR": _CHARACTER_SYSTEM_TEMPLATE.replace("{output_language}", "Brazilian Portuguese"),
             "en": _CHARACTER_SYSTEM_TEMPLATE.replace("{output_language}", "English"),
             "ru": _CHARACTER_SYSTEM_TEMPLATE.replace("{output_language}", "Russian"),
             "zh-CN": _CHARACTER_SYSTEM_PROMPT,
@@ -884,6 +930,7 @@ def character_prompts(language: str, prompt: str, *, rule=None) -> tuple[str, st
             "ja": _CHARACTER_SYSTEM_PROMPT_JA,
         })
     user_message = localized_text(lang, {
+        "pt-BR": f"Crie este personagem:\n{prompt}",
         "ru": f"Создай персонажа на русском языке:\n{prompt}",
         "en": f"Create this character:\n{prompt}",
         "zh-CN": f"创建以下角色：{prompt}",

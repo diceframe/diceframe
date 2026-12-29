@@ -15,11 +15,10 @@
 --------
 - **接口提示**（返回给当前请求方的错误 / 提示）：不传语言，取请求语言——按标准的
   ``Accept-Language`` 协商，由 ``request_language_middleware`` 写入上下文（前端把它
-  显式设为界面语言）。没带这个头或没有受支持语言时按 zh-CN 处理，机器人、脚本拿到
-  的仍是原来的中文。
+  显式设为界面语言）。没带这个头或没有受支持语言时按默认语言处理。
 - **对局内容**（写进存档、时间线，或发给模型的文字）：显式传对局语言。
 
-回退链与 ``src.engine.language.localized_text`` 一致：目标语言 → en → zh-CN；
+回退链与 ``src.engine.language.localized_text`` 一致：目标语言 → en；
 暂停维护的社区语言按 ``src.localization.policy`` 回退英文。
 
 文案文件约定

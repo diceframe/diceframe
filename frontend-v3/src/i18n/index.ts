@@ -2,13 +2,14 @@ import { computed } from 'vue'
 import { createI18n } from 'vue-i18n'
 import zhCN from './locales/zh-CN.json'
 import en from './locales/en.json'
+import ptBR from './locales/pt-BR.json'
 import ja from './locales/ja.json'
 import de from './locales/de.json'
 import ru from './locales/ru.json'
 import sourceReview from './source-review.json'
 import { effectiveUiLocale, reviewedCatalog } from './policy'
 
-export type AppLocale = 'zh-CN' | 'en' | 'ja' | 'de' | 'ru'
+export type AppLocale = 'zh-CN' | 'en' | 'pt-BR' | 'ja' | 'de' | 'ru'
 
 export interface LocaleOption {
   value: AppLocale
@@ -26,6 +27,7 @@ export interface LocaleOption {
 export const LOCALE_OPTIONS: LocaleOption[] = [
   { value: 'zh-CN', label: '简体中文', short: '中', narrativeIndent: '2em' },
   { value: 'en', label: 'English', short: 'EN', narrativeIndent: '0' },
+  { value: 'pt-BR', label: 'Português (Brasil)', short: 'PT-BR', narrativeIndent: '0' },
   { value: 'ja', label: '日本語', short: '日', narrativeIndent: '1em' },
   { value: 'de', label: 'Deutsch', short: 'DE', narrativeIndent: '0' },
   { value: 'ru', label: 'Русский', short: 'RU', narrativeIndent: '0' },
@@ -55,6 +57,7 @@ export function normalizeLocale(raw: unknown): AppLocale | null {
   const text = String(raw || '').trim().toLowerCase()
   if (!text) return null
   if (text === 'zh' || text.startsWith('zh-') || text.startsWith('zh_')) return 'zh-CN'
+  if (text === 'pt' || text.startsWith('pt-') || text.startsWith('pt_')) return 'pt-BR'
   if (text === 'ja' || text.startsWith('ja-') || text.startsWith('ja_')) return 'ja'
   if (text === 'de' || text.startsWith('de-') || text.startsWith('de_')) return 'de'
   if (text === 'ru' || text.startsWith('ru-') || text.startsWith('ru_')) return 'ru'
@@ -84,7 +87,7 @@ export function markLocaleChosen(
   try { storage.setItem(LOCALE_CHOSEN_KEY, '1') } catch { /* ignore */ }
 }
 
-export const DEFAULT_LOCALE: AppLocale = 'en'
+export const DEFAULT_LOCALE: AppLocale = 'pt-BR'
 
 function resolveInitialLocale(): AppLocale {
   try {
@@ -112,6 +115,7 @@ export const i18n = createI18n({
   messages: {
     'zh-CN': zhCN,
     en,
+    'pt-BR': ptBR,
     ja: reviewedCatalog(en, ja, { ...sourceReview.baseline, ...sourceReview.reviews.ja }),
     de: reviewedCatalog(en, de, { ...sourceReview.baseline, ...sourceReview.reviews.de }),
     ru: reviewedCatalog(en, ru, { ...sourceReview.baseline, ...sourceReview.reviews.ru }),

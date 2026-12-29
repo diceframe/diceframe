@@ -2,9 +2,9 @@
 """Locale Integrity & Missing-Key Audit for frontend-v3.
 
 Verifies:
-1. All 5 standalone locale catalogs (`zh-CN`, `en`, `ja`, `de`, `ru`) exist and parse as JSON objects.
+1. All 6 standalone locale catalogs (`zh-CN`, `en`, `pt-BR`, `ja`, `de`, `ru`) exist and parse as JSON objects.
 2. `zh-CN` and `en` have 100% key parity (no missing keys on either side).
-3. `ja`, `de`, `ru` may omit entries, which vue-i18n resolves through English.
+3. `pt-BR`, `ja`, `de`, and `ru` may omit entries, which vue-i18n resolves through English.
 4. Zero `@v2-i18n` references remain in `frontend-v3/src`.
 5. Every static `t('key')` call in `frontend-v3/src` (outside `features/town/` & tests) resolves in `zh-CN` and `en`.
 """
@@ -20,7 +20,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 V3_SRC = ROOT / "frontend-v3" / "src"
 LOCALES_DIR = V3_SRC / "i18n" / "locales"
-REQUIRED_LOCALES = ("zh-CN", "en", "ja", "de", "ru")
+REQUIRED_LOCALES = ("zh-CN", "en", "pt-BR", "ja", "de", "ru")
 
 # Matches `t('someKey')` or `$t('some.key')` with single/double quotes (avoids `emit('...')`, `get('...')`, etc.)
 STATIC_T_RE = re.compile(r"(?<![A-Za-z0-9_$])\$?t\(\s*(['\"])([A-Za-z0-9_.-]+)\1")
@@ -100,7 +100,7 @@ def main() -> int:
         if len(errors) > 50:
             print(f"  ... and {len(errors) - 50} more")
         return 1
-    print(f"frontend-v3 Locales Audit OK (5 locales verified, {checked_refs} static key refs checked, 0 violations)")
+    print(f"frontend-v3 Locales Audit OK (6 locales verified, {checked_refs} static key refs checked, 0 violations)")
     return 0
 
 

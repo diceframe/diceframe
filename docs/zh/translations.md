@@ -42,7 +42,7 @@ purchase_balance
 
 ## 前端语言目录（V3 默认前端与 V2 冻结快照）
 
-默认前端 `frontend-v3/` 使用独立的五语 JSON 目录：`frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`，**禁止**耦合回旧版 `frontend-v2` 的词条。改动 V3 界面文案后需运行：
+默认前端 `frontend-v3/` 使用独立的六语 JSON 目录：`frontend-v3/src/i18n/locales/{zh-CN,en,pt-BR,ja,de,ru}.json`，其中 pt-BR 是默认界面语言、英文是回退语言；**禁止**耦合回旧版 `frontend-v2` 的词条。改动 V3 界面文案后需运行：
 
 ```bash
 cd frontend-v3

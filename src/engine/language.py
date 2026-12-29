@@ -5,21 +5,22 @@ from __future__ import annotations
 from src.localization.policy import display_language
 
 
-DEFAULT_LANGUAGE = "zh-CN"
+DEFAULT_LANGUAGE = "pt-BR"
 # Keep saved/game locale identities stable, independently of display catalog
 # maintenance. Core/community status lives in src.localization.registry.json.
-SUPPORTED_LANGUAGES = {"zh-CN", "en", "ja", "de", "ru"}
+SUPPORTED_LANGUAGES = {"zh-CN", "en", "pt-BR", "ja", "de", "ru"}
 
 # 本地化字段后缀登记：中文（zh-*）无后缀（直接用原字段）；
 # 新增语言在此登记后缀后，{key}_{suffix} 式字段即可被 localized_field 查到。
 # 字段可选，缺失时回退原字段，不强制维护。
-_LANG_FIELD_SUFFIXES = {"en": "en", "ja": "ja", "de": "de", "ru": "ru"}
+_LANG_FIELD_SUFFIXES = {"en": "en", "pt-BR": "pt_br", "ja": "ja", "de": "de", "ru": "ru"}
 
 
 _PRIMARY_TAGS = {tag.split("-", 1)[0].lower(): tag for tag in SUPPORTED_LANGUAGES}
 _LANGUAGE_ALIASES = {
     "english": "en", "jp": "ja", "japanese": "ja", "日本語": "ja",
     "german": "de", "deutsch": "de", "russian": "ru", "русский": "ru",
+    "portuguese": "pt-BR", "português": "pt-BR", "portugues": "pt-BR",
     "cn": "zh-CN", "chinese": "zh-CN", "简体中文": "zh-CN", "中文": "zh-CN",
 }
 
@@ -49,11 +50,11 @@ def localized_text(language: object, texts: dict[str, str], fallback: str = "") 
     """按语言查表取文案（P3-A n-way 重构的核心 helper）。
 
     texts = {"zh-CN": "...", "en": "...", "ja": "...", "de": "..."}；未命中
-    当前语言时回退 en，再回退 zh-CN，最后回退 fallback。逐步替代
+    当前语言时回退 en，再回退 fallback。逐步替代
     `if english: A else B` 的二元分叉。第三/四语言（ja/de）缺失时优先回退英文。
     """
     lang = display_language(normalize_language(language))
-    return texts.get(lang) or texts.get("en") or texts.get("zh-CN") or fallback
+    return texts.get(lang) or texts.get("en") or fallback
 
 
 def content_locale_candidates(locale: object) -> list[str]:
@@ -124,6 +125,8 @@ def language_name(value: object) -> str:
         return "Deutsch"
     if lang == "ru":
         return "Русский"
+    if lang == "pt-BR":
+        return "Português (Brasil)"
     return "简体中文"
 
 
@@ -161,6 +164,20 @@ def gm_language_instruction(value: object) -> str:
             "notation. Translate only prose meant for players.\n"
             "- Never narrate a fee or reward as completed without its explicit "
             "server-side proposal; purchases are issued through the GM order flow."
+        )
+    if lang == "pt-BR":
+        return (
+            "## Idioma de saída\n"
+            "- A narração do Mestre, as descrições de cena, as mensagens privadas e "
+            "as opções QUICK_ACTIONS destinadas aos jogadores devem ser escritas em "
+            "português brasileiro natural.\n"
+            "- Mantenha o protocolo estrutural inalterado: o separador `---` e tags "
+            "como HP, REWARD, GOLD, LOOT, SCENE, PRIVATE, QUICK_ACTIONS e NONE devem "
+            "permanecer exatamente no formato maiúsculo exigido.\n"
+            "- Não traduza IDs de personagens, nomes de tags, chaves JSON ou notação "
+            "de dados. Traduza apenas o texto corrido destinado aos jogadores.\n"
+            "- Nunca narre uma cobrança ou recompensa como concluída sem a proposta "
+            "explícita do servidor; compras devem seguir o fluxo de pedidos ao Mestre."
         )
     if lang == "ja":
         return (

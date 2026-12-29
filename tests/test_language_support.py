@@ -4,6 +4,7 @@ import src.commands.prompt_composer as prompt_module
 from src.commands.prompt_composer import PromptComposer
 from src.engine.game_instance import GameInstance
 from src.engine.language import (
+    DEFAULT_LANGUAGE,
     content_locale_candidates,
     gm_language_instruction,
     localized_field,
@@ -13,10 +14,13 @@ from src.engine.language import (
 
 
 def test_language_normalization_accepts_english_aliases():
+    assert DEFAULT_LANGUAGE == "pt-BR"
     assert normalize_language("en-US") == "en"
     assert normalize_language("english") == "en"
     assert normalize_language("zh_CN") == "zh-CN"
-    assert normalize_language("unknown") == "zh-CN"
+    assert normalize_language("unknown") == "pt-BR"
+    assert normalize_language("pt_BR") == "pt-BR"
+    assert normalize_language("pt") == "pt-BR"
 
 
 def test_game_instance_persists_language_roundtrip():
@@ -82,14 +86,24 @@ def test_language_instruction_keeps_protocol_tags_in_english_mode():
     assert "SCENE" in instruction
 
 
-def test_localized_text_falls_back_to_english_for_ja_missing():
+def test_portuguese_instruction_keeps_protocol_tags_stable():
+    instruction = gm_language_instruction("pt-BR")
+
+    assert "português brasileiro" in instruction
+    for tag in ("HP", "REWARD", "GOLD", "LOOT", "SCENE", "PRIVATE", "QUICK_ACTIONS", "NONE"):
+        assert tag in instruction
+
+
+def test_localized_text_falls_back_to_english_for_missing_locale_text():
     texts = {"zh-CN": "中文", "en": "English"}
     # ja 缺失时回退 en，而非 zh-CN。
     assert localized_text("ja", texts) == "English"
-    # en 缺失时回退 zh-CN。
-    assert localized_text("en", {"zh-CN": "中文"}) == "中文"
-    # zh-CN 缺失时回退 fallback。
+    # English is the official fallback; Chinese is not used as a fallback.
+    assert localized_text("en", {"zh-CN": "中文"}, "Fallback") == "Fallback"
+    # A missing Chinese entry also falls back to English.
     assert localized_text("zh-CN", {"en": "English"}, "兜底") == "English"
+    # A locale without an entry falls back to English.
+    assert localized_text("pt-BR", {"en": "English", "zh-CN": "中文"}) == "English"
 
 
 def test_localized_field_falls_back_to_english_suffix_for_ja():

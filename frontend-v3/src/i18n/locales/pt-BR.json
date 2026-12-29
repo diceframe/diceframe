@@ -1,0 +1,65 @@
+{
+  "aboutDiceFrame": "Sobre o DiceFrame",
+  "accessPassword": "Senha de acesso",
+  "action": "Agir",
+  "activeGames": "Ativas",
+  "add": "Adicionar",
+  "cancel": "Cancelar",
+  "characters": "Personagens",
+  "close": "Fechar",
+  "confirm": "Confirmar",
+  "create": "Criar",
+  "delete": "Excluir",
+  "error": "Erro",
+  "language": "Idioma",
+  "loginDoor": {
+    "eyebrow": "QUAL PORTA VOCÊ VAI ABRIR ESTA NOITE?",
+    "welcomeTitle": "Boas-vindas de volta à mesa",
+    "customTag": "Arte personalizada",
+    "customTitle": "A abertura da sua aventura",
+    "customDescription": "Exibindo o fundo de login personalizado nas configurações de aparência. Você pode trocá-lo quando quiser ou ver os cenários incluídos.",
+    "scenes": [
+      {
+        "id": "citadel",
+        "index": "01",
+        "tag": "Cidadela nas alturas",
+        "title": "Onde lanternas guardam os picos",
+        "description": "Atravesse a ponte de pedra. Regras, memórias vivas e jornadas de personagens ganham forma à mesma mesa.",
+        "image": "/v2-assets/ui/campaign-mountain-city.jpg",
+        "focusPosition": "center center"
+      },
+      {
+        "id": "harbor",
+        "index": "02",
+        "tag": "Porto enevoado",
+        "title": "Além da névoa e do lampião do cais",
+        "description": "A maré guarda segredos em silêncio. Cada rolagem e pergunta traz mais uma pista à luz.",
+        "image": "/v2-assets/ui/rules/rule-freeform-coc-harbor.webp",
+        "focusPosition": "38% center"
+      },
+      {
+        "id": "mountains",
+        "index": "03",
+        "tag": "Picos entre as nuvens",
+        "title": "Pavilhão acima da névoa",
+        "description": "Suba os degraus molhados até o lampião no penhasco. Juramentos, rivalidades e lendas aguardam.",
+        "image": "/v2-assets/ui/rules/rule-freeform-wuxia-mountains.webp",
+        "focusPosition": "32% center"
+      },
+      {
+        "id": "skyline",
+        "index": "04",
+        "tag": "Horizonte de neon",
+        "title": "Chuva sobre as torres",
+        "description": "Sinais brilham no aço molhado e sob as nuvens baixas. Reúna seu grupo e conquiste a noite.",
+        "image": "/v2-assets/ui/rules/rule-freeform-cyberpunk-rooftops.webp",
+        "focusPosition": "36% center"
+      }
+    ]
+  },
+  "loading": "Carregando…",
+  "refresh": "Atualizar",
+  "save": "Salvar",
+  "search": "Buscar",
+  "settings": "Configurações"
+}

@@ -638,7 +638,7 @@ src/webui/
 
 当前默认前端位于 `frontend-v3/`（构建输出至 `static-v3/`，由根路径 `/` 托管，并支持经 `src/webui/ui_bundles.py` 与 [ADR-0018](adr/0018-frontend-bundle-hot-update.md) 签名的前端热更新包）。旧版 `frontend-v2/`（输出 `static-v2/`）已作为冻结兼容快照保留在 `/legacy/`，不再承接新功能开发。
 
-`frontend-v3/` 采用 Vue 3 + TypeScript + Tailwind CSS + `reka-ui` 原语架构，并维护独立五语目录（禁止耦合 `@v2-i18n`）：
+`frontend-v3/` 采用 Vue 3 + TypeScript + Tailwind CSS + `reka-ui` 原语架构，并维护独立六语目录（zh-CN / en / pt-BR / ja / de / ru，禁止耦合 `@v2-i18n`）；pt-BR 是默认界面语言，英文是回退语言：
 
 ```text
 frontend-v3/src/
@@ -646,7 +646,7 @@ frontend-v3/src/
 ├─ components/          基于 reka-ui 的通用 UI 原语（DfModal/DfSwitch/DfPopover/DfTabs 等）
 ├─ composables/         带完整清理生命周期的副作用与跨页复用逻辑
 ├─ features/            跨页领域模块（create / rulesets / tactical-scene / creator / df-agent 等）
-├─ i18n/locales/        独立五语 JSON 目录（zh-CN / en / ja / de / ru）
+├─ i18n/locales/        独立六语 JSON 目录（zh-CN / en / pt-BR / ja / de / ru）
 ├─ layout/              全局 AppShell（左侧三分组导航 + 顶栏工具）
 ├─ pages/               路由级页面（overview / create / play / join / characters / lorebook / library / modules / rules / creator / memory / logs / plugins / settings / town / peer）
 ├─ peer/                实验性 WebRTC 玩家直连协议与房主桥接

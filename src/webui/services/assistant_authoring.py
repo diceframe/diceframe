@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from src.application_actions import ActionAssessment, PreparedAction
+from src.engine.language import SUPPORTED_LANGUAGES
 from src.knowledge.visibility import classify_audience
 
 from src.webui.services.assistant_agent_contracts import AgentTool, _digest, obj, string
@@ -311,7 +312,9 @@ def authoring_tools(deps: AuthoringDependencies) -> tuple[AgentTool, ...]:
         AgentTool("read_content", "Read an existing world, book, character, adventure or rule", obj({
             "kind": string(30, ("world", "lorebook", "character_template", "adventure", "rule")), "id": string(minimum=1)}, ("kind", "id")), read),
         AgentTool("edit_world", "Update the name and public setting of your world", obj({"world_id": string(minimum=1),
-            "name": string(minimum=1), "description": string(16000), "language": string(16, ("zh-CN", "en", "de", "ja", "ru")),
+            "name": string(minimum=1),
+            "description": string(16000),
+            "language": string(16, sorted(SUPPORTED_LANGUAGES)),
             "world_setting": string(16000), "starter_scene": string(8192)},
             ("world_id",)), edit_world, mutation=True,
             guard=lambda args, owner: _digest(deps.world_snapshot(args['world_id']) if deps.world_snapshot else world(args["world_id"])),
