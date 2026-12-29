@@ -594,5 +594,5 @@ def innate_sorcery(
     # two prices was paid, because Arcane Apotheosis and the audit both
     # distinguish "one use" from "two sorcery points".
     return context.operations._innate_sorcery_events(
-        context.instance, context.combat, context.intent, capability,
+        context.instance, context.actor_id, capability,
     )

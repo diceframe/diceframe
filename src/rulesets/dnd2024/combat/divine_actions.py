@@ -23,6 +23,7 @@ from .effect_items import (
     render_effect,
     render_effect_items,
 )
+from .revive_penalty import penalized_total
 from .primitives import (
     DIVINE_SENSE_CONDITION,
     DIVINE_SENSE_DURATION,
@@ -424,6 +425,7 @@ class CombatDivineActionsMixin:
         roll = int(rng.randint(1, 20))
         modifier = int((target.get("saving_throws") or {}).get(save_ability, 0) or 0)
         total = roll + modifier
+        total, revive_penalty = penalized_total(target, total)
         total, replacement = self._strength_total_replacement(
             target, save_ability, total,
         )
@@ -434,6 +436,7 @@ class CombatDivineActionsMixin:
             "rolls": [roll], "natural": roll, "modifier": modifier,
             "total": total, "target": dc, "success": saved,
             "feature_id": feature_id, "channel_effect": "divine_spark",
+            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
             **replacement,
         }]
         if saved:
@@ -520,6 +523,7 @@ class CombatDivineActionsMixin:
                 (target.get("saving_throws") or {}).get(save_ability, 0) or 0
             )
             total = roll + modifier
+            total, revive_penalty = penalized_total(target, total)
             total, replacement = self._strength_total_replacement(
                 target, save_ability, total,
             )
@@ -530,6 +534,7 @@ class CombatDivineActionsMixin:
                 "rolls": [roll], "natural": roll, "modifier": modifier,
                 "total": total, "target": dc, "success": saved,
                 "feature_id": feature_id, "channel_effect": "turn_undead",
+                **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                 **replacement,
             })
             if saved:
@@ -680,6 +685,7 @@ class CombatDivineActionsMixin:
                 (target.get("saving_throws") or {}).get(save_ability, 0) or 0
             )
             total = roll + modifier
+            total, revive_penalty = penalized_total(target, total)
             total, replacement = self._strength_total_replacement(
                 target, save_ability, total,
             )
@@ -691,6 +697,7 @@ class CombatDivineActionsMixin:
                 "rolls": [roll], "natural": roll, "modifier": modifier,
                 "total": total, "target": dc, "success": saved,
                 "feature_id": feature_id, "channel_effect": "abjure_foes",
+                **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                 **replacement,
             })
             if saved:

@@ -165,7 +165,7 @@ def _exploration_instance() -> tuple[Dnd2024Runtime, GameInstance, Dnd2024Explor
     ally = _character(runtime, "stalwart_guardian", "Fallen Ally")
     ally["ruleset_character"]["resources"]["hp"] = 0
     ally["ruleset_character"]["conditions"] = {
-        "dead": {"source": "death_saves"},
+        "dead": {"source": "death_saves", "died_at": 0},
         "death_saves": {"successes": 0, "failures": 3},
     }
     instance.players["ally"] = {"character_name": "Fallen Ally", "character_sheet": ally}
