@@ -29,7 +29,7 @@ class RestingSpellPreparationMixin:
 
     def parse_prepared_spells(
         self, payload: dict[str, Any], request: Any, context: str = "long_rest",
-    ) -> dict[str, list[str]]:
+    ) -> dict[str, Any]:
         """Validate a rest preparation change without mutating anything.
 
         One budget per rest: the class policy decides whether the change is
@@ -100,14 +100,19 @@ class RestingSpellPreparationMixin:
             # 填不出改动的请求是调用方错误，不是一次成功的休息（同 S0-G3
             # 对空补齐的处理）。
             raise RestError("prepared_spells would not change anything")
-        change = {"prepared_spell_refs": list(parsed["prepared_spell_refs"])}
+        change: dict[str, Any] = {"prepared_spell_refs": list(parsed["prepared_spell_refs"])}
         if raw_cantrips is not None:
             change["cantrip_refs"] = list(parsed["cantrip_refs"])
+        if parsed.get("spell_sources"):
+            change["spell_sources"] = dict(parsed["spell_sources"])
+        elif block.get("spell_sources"):
+            # All custom spells were swapped out for pure SRD spells: clear stale bindings.
+            change["spell_sources"] = {}
         return change
 
     @staticmethod
     def _apply_prepared_spells(
-        character: dict[str, Any], change: dict[str, list[str]],
+        character: dict[str, Any], change: dict[str, Any],
     ) -> list[dict[str, Any]]:
         block = character.setdefault("spellcasting", {}).get("class")
         if not isinstance(block, dict):
@@ -117,4 +122,10 @@ class RestingSpellPreparationMixin:
         block["prepared_spell_refs"] = after
         if "cantrip_refs" in change:
             block["cantrip_refs"] = list(change["cantrip_refs"])
+        if "spell_sources" in change:
+            sources = change["spell_sources"]
+            if isinstance(sources, dict) and sources:
+                block["spell_sources"] = dict(sources)
+            else:
+                block.pop("spell_sources", None)
         return [{"type": "prepared_spells_changed", "before": before, "after": after}]

@@ -82,6 +82,16 @@ def resolve(
     return {"ok": True, "rule_id": rule.rule_id, **result}
 
 
+def _accepts_instance_kwarg(fn: Any) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return "instance" in params or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+
+
 def _failure(code: str, message: str, **extra: Any) -> dict[str, Any]:
     return {"ok": False, "error_code": code, "code": code, "error": message, **extra}
 
@@ -145,7 +155,12 @@ def prepared_spell_options(
             },
         }
     character = instance.get_character_sheet(user_id)
-    return {"ok": True, "spells": method(rule, character)}
+    spells = (
+        method(rule, character, instance=instance)
+        if _accepts_instance_kwarg(method)
+        else method(rule, character)
+    )
+    return {"ok": True, "spells": spells}
 
 
 async def submit_live(
@@ -443,6 +458,8 @@ async def _resolve_live_authority(
             character, parsed.get("hit_dice") if rest == "short" else None,
         )
         rest_kwargs = _rest_options(runtime, parsed)
+        if _accepts_instance_kwarg(method):
+            rest_kwargs["instance"] = instance
         if "now_minute" in inspect.signature(method).parameters:
             rest_kwargs["now_minute"] = _rest_tick(instance)
         result = method(

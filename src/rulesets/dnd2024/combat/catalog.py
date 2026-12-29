@@ -222,6 +222,28 @@ class Dnd2024CombatCatalog:
     labels: dict[str, str] = field(default_factory=dict)
     #: 召唤模板目录（`summon_template_catalog`）：随环阶派生的 stat block。
     summon_templates: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: 来源作用域法术效果表（`(provider_source, spell_id) -> effect`），
+    #: 用于同名法术在不同来源间按角色绑定来源稳定结算（缺源即 fail closed）。
+    scoped_spell_effects: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    spell_provider_sources: dict[str, str] = field(default_factory=dict)
+
+    def spell_effect(self, spell_ref: str, *, source: str = "") -> dict[str, Any] | None:
+        """Resolve one spell's automation effect, honoring an explicit provider source."""
+
+        spell_id = str(spell_ref or "").removeprefix("spell:")
+        if not spell_id:
+            return None
+        if source:
+            scoped = self.scoped_spell_effects.get((source, spell_id))
+            if scoped is not None:
+                return scoped
+            active = self.spell_provider_sources.get(spell_id)
+            if active:
+                return self.spell_effects.get(spell_id) if active == source else None
+            if source == "core:srd":
+                return self.spell_effects.get(spell_id)
+            return None
+        return self.spell_effects.get(spell_id)
 
     def gm_appliable_conditions(self) -> dict[str, dict[str, Any]]:
         """The states a GM may hand out, i.e. the rulebook conditions.

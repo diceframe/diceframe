@@ -81,6 +81,7 @@ def module_catalog(
 
 def build_composed_dnd_sources(
     runtimes: Iterable[PluginRuntime], *, ruleset_registry: Any = None,
+    raise_on_composition_failure: bool = False,
 ) -> tuple[list[Any], list[Any] | None]:
     """Two-tier runtime source projection; ``core:srd`` never enters module sources.
 
@@ -102,7 +103,8 @@ def build_composed_dnd_sources(
     )
     from src.rulesets.builtin import default_module_runtime_requirement
     from src.rulesets.dnd2024.content.catalog import (
-        CATALOG_KINDS, core_catalog_sources, validate_composed_catalog_records,
+        CATALOG_KINDS, core_catalog_sources, core_spell_catalog_source,
+        validate_composed_catalog_records,
     )
     from src.webui.services.module_composition import (
         has_l5b_composition, load_package_material, runtime_is_enabled,
@@ -132,7 +134,7 @@ def build_composed_dnd_sources(
             key=lambda t: canonical_record_bytes(t.to_dict()),
         )
         extra_kinds = tuple(sorted({s.content_kind for m in materials for s in m.declarations}))
-        core_sources = list(core_catalog_sources())
+        core_sources = [*core_catalog_sources(), core_spell_catalog_source()]
         base_sources = tuple(DefinitionSource(
             label=str(src.label), package_id="",
             records=tuple(
@@ -191,11 +193,8 @@ def build_composed_dnd_sources(
                 strategy=CompositionStrategy(require_expected=True), post_validate=validate_composed_catalog_records,
             ))
             if not result.ok or result.blockers:
-                logger.warning(
-                    "L5b runtime composition failed for %s (%s); falling back to base catalogs",
-                    target.runtime_id, ",".join(str(b) for b in result.blockers[:8]) or "not_ok",
-                )
-                return load_module_catalogs(runtimes_list), None
+                blockers = ",".join(str(b) for b in result.blockers[:8]) or "not_ok"
+                raise ValueError(f"{target.runtime_id}: {blockers}")
             for src in result.resolved_sources:
                 for item in src.records:
                     if item.kind in CATALOG_KINDS:
@@ -206,6 +205,8 @@ def build_composed_dnd_sources(
         core_composed = [(label, rows) for label, rows in sorted(merged.items()) if not label.startswith("module:") and rows]
         return module_sources, core_composed
     except Exception as exc:
+        if raise_on_composition_failure:
+            raise
         logger.warning("L5b runtime composition error (%s); falling back to base catalogs", exc)
         return load_module_catalogs(runtimes_list), None
 

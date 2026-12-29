@@ -205,8 +205,16 @@ def _settle_one(
     rolls = server_hit_die_rolls(character, hit_dice)
     options = plan.get("options")
     options = dict(options) if isinstance(options, dict) else {}
-    if "now_minute" in inspect.signature(finish).parameters:
-        options["now_minute"] = now
+    try:
+        params = inspect.signature(finish).parameters
+        if "instance" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        ):
+            options["instance"] = instance
+        if "now_minute" in params:
+            options["now_minute"] = now
+    except (TypeError, ValueError):
+        pass
     result = finish(rule, character, rest, rolls, **options)
     events = deepcopy(result.get("events") or [])
     updated = deepcopy(character)
