@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 from src.engine.modules import ruleset_runtime
+from src.rulesets.events import EventBatchError
 from ..abilities.resolver import passive_facts
 from ..timeunits import ROUNDS_PER_MINUTE, rounds_to_minutes_ceil
 from .check_modes import condition_flags
@@ -145,10 +146,6 @@ class CombatConditionsMixin:
         def _combat_actor_ids(
             self, instance: Any, combat: dict[str, Any],
         ) -> list[str]: ...
-        @staticmethod
-        def _conditions(
-            snapshot: dict[str, Any], combat: dict[str, Any], actor_id: str,
-        ) -> dict[str, Any]: ...
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
@@ -156,7 +153,6 @@ class CombatConditionsMixin:
         def _projected_auras(
             self, instance: Any, combat: dict[str, Any],
         ) -> list[dict[str, Any]]: ...
-        def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool: ...
         bundle: Any
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
@@ -1052,3 +1048,42 @@ class CombatConditionsMixin:
                         rage["sustained_this_turn"] = False
                 else:
                     previous_conditions.pop("rage", None)
+
+    @staticmethod
+    def _conditions(
+        snapshot: dict[str, Any], combat: dict[str, Any], actor_id: str,
+    ) -> dict[str, Any]:
+        kind, raw_id = _actor_kind(actor_id)
+        if kind == "player":
+            return snapshot["characters"][raw_id].setdefault("conditions", {})
+        if kind == "companion":
+            companions = snapshot["ruleset_state"].setdefault("party", {}).setdefault("companions", {})
+            companion = companions[raw_id]["ruleset_character"]
+            return companion.setdefault("conditions", {})
+        if kind == "enemy":
+            return combat["enemies"][raw_id].setdefault("conditions", {})
+        if kind == "summon":
+            summons = snapshot["ruleset_state"].setdefault("party", {}).setdefault("summons", {})
+            return summons[raw_id].setdefault("conditions", {})
+        raise EventBatchError("condition target actor is invalid")
+
+    def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool:
+        """Whether this actor's canonical equipment includes Heavy armor.
+
+        Read through the equipment catalogue instead of a client flag, so a
+        stale sheet cannot keep Persistent Rage alive by claiming light armor.
+        """
+
+        kind, raw_id = _actor_kind(actor_id)
+        if kind == "player":
+            character = snapshot["characters"].get(raw_id) or {}
+        elif kind == "companion":
+            companions = snapshot["ruleset_state"].get("party", {}).get("companions", {})
+            character = (companions.get(raw_id) or {}).get("ruleset_character") or {}
+        else:
+            return False
+        equipment = self.features.equipment
+        return any(
+            equipment.armor_category(ref, base) == "heavy"
+            for ref, base in equipment.equipped_entries(character)
+        )

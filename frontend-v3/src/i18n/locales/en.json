@@ -7351,5 +7351,6 @@
     "depthLimit": "View nesting exceeds the depth limit",
     "selectLabel": "Select",
     "selectPlaceholder": "Choose…"
-  }
+  },
+  "combatDetach": "Detach"
 }

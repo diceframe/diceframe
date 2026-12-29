@@ -7351,5 +7351,6 @@
     "depthLimit": "Вложенность представления превышает предел",
     "selectLabel": "Выбрать",
     "selectPlaceholder": "Выберите…"
-  }
+  },
+  "combatDetach": "Отцепить"
 }

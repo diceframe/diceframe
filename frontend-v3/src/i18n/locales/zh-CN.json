@@ -7351,5 +7351,6 @@
     "depthLimit": "视图嵌套层级超出上限",
     "selectLabel": "选择",
     "selectPlaceholder": "请选择…"
-  }
+  },
+  "combatDetach": "脱离附着"
 }

@@ -17,6 +17,7 @@ from .primitives import (
 from src.rulesets.dnd2024.features.resources import effective_character_size
 from .footprints import space_available
 from .spatial import fits_board, footprint_for_size, is_grid
+from .attachments import release_attachments
 from .reducer_common import (
     EventHandler,
     ReduceContext,
@@ -259,6 +260,8 @@ def _reduce_condition_applied(
                 "death_saves"
             ] = {"successes": 3, "failures": 0}
     if code in {"dead", "defeated"}:
+        # S0-MM17：倒下的生物不再是附着者，也不再是宿主。
+        release_attachments(combat, str(event["target_id"]))
         record_remains_on_death(
             snapshot, combat, ctx.bundle, str(event["target_id"]),
         )

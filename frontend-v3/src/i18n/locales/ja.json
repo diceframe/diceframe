@@ -7351,5 +7351,6 @@
     "depthLimit": "ビューの入れ子が上限を超えています",
     "selectLabel": "選択",
     "selectPlaceholder": "選択してください…"
-  }
+  },
+  "combatDetach": "引き剥がす"
 }

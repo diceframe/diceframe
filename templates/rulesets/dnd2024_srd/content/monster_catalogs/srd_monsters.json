@@ -9462,7 +9462,21 @@
           ],
           "range": 5,
           "long_range": 5,
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage, and the stirge attaches to the target. While attached, the stirge can't make Proboscis attacks, and the target takes 5 (2d4) Necrotic damage at the start of each of the stirge's turns. The stirge can detach itself by spending 5 feet of its movement. The target or a creature within 5 feet of it can detach the stirge as an action."
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage, and the stirge attaches to the target. While attached, the stirge can't make Proboscis attacks, and the target takes 5 (2d4) Necrotic damage at the start of each of the stirge's turns. The stirge can detach itself by spending 5 feet of its movement. The target or a creature within 5 feet of it can detach the stirge as an action.",
+          "riders": [
+            {
+              "kind": "attach",
+              "tick": [
+                {
+                  "dice": "2d4",
+                  "type": "necrotic"
+                }
+              ],
+              "tick_at": "attacker_turn_start",
+              "detach_movement_ft": 5,
+              "detach_action": true
+            }
+          ]
         }
       ],
       "actions": [],
@@ -24220,6 +24234,7 @@
       "Petrifying Bite (condition without a stated duration)"
     ],
     "darkmantle": [
+      "Crush (rider)",
       "Darkness Aura"
     ],
     "death-dog": [
@@ -24326,9 +24341,6 @@
     ],
     "steam-mephit": [
       "Blurred Form"
-    ],
-    "stirge": [
-      "Proboscis (rider)"
     ],
     "swarm-of-ravens": [
       "Cacophony"

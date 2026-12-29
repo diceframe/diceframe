@@ -7351,5 +7351,6 @@
     "depthLimit": "Die Verschachtelung der Ansicht überschreitet das Limit",
     "selectLabel": "Auswählen",
     "selectPlaceholder": "Auswählen…"
-  }
+  },
+  "combatDetach": "Ablösen"
 }

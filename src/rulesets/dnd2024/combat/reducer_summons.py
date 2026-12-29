@@ -14,6 +14,7 @@ from typing import Any
 
 from src.rulesets.events import EventBatchError
 
+from .attachments import release_attachments
 from .reducer_common import EventHandler, ReduceContext
 from .spatial import fits_board, footprint_for_size
 from .summon_presence import LINKED_MODES, owner_initiative_total
@@ -150,6 +151,7 @@ def dismiss_summon(
     if not isinstance(combat, dict) or str(combat.get("status") or "") != "active":
         return
     actor_id = str(record.get("actor_id") or "")
+    release_attachments(combat, actor_id)
     initiative = combat.get("initiative")
     if isinstance(initiative, list):
         combat["initiative"] = [

@@ -67,6 +67,7 @@ from .targeting import (
     takes_chosen_targets,
 )
 from .area_settlement import anchored_on_target
+from .attachments import attached_attacks, attachment_of, attachment_rows, filter_attached_attacks
 from .range_scope import attach_range_scopes
 from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
@@ -500,7 +501,7 @@ class CombatAvailabilityMixin:
             or int(economy.get("attacks_remaining", 0) or 0) > 0
         )
         if has_action:
-            weapons = self._available_attacks(actor) if actor.get("can_attack", True) else []
+            weapons = attached_attacks(self, combat, actor) if actor.get("can_attack", True) else []
             # GAP-104：充能/每日限次的攻击耗尽后不再出现在攻击候选里，
             # 与 save_action 用尽即隐藏同一口径。
             weapons = [
@@ -777,7 +778,7 @@ class CombatAvailabilityMixin:
                 continue
             actions.append(capability_entry)
         actions.extend(self._land_feature_actions(instance, combat, current, actor))
-        if int(economy.get("movement", 0) or 0) > 0:
+        if int(economy.get("movement", 0) or 0) > 0 and attachment_of(combat, current) is None:
             actions.append({
                 "type": "move", "label": "Move", "actor_id": current,
                 "expected_version": version, "movement_remaining": economy["movement"],
@@ -809,6 +810,7 @@ class CombatAvailabilityMixin:
                     "available": int(economy.get("movement", 0) or 0) >= grant["movement_ft"],
                 })
             actions.append(action)
+        actions.extend(attachment_rows(self, combat, actor, current, version, economy))
         stand_up = stand_up_declaration(self.catalog.conditions, actor["conditions"])
         if stand_up is not None:
             effective_speed = economy.get("speed")
@@ -1051,7 +1053,7 @@ class CombatAvailabilityMixin:
             and int(granted.get("turn_index", -1)) == turn_index
         ):
             return None
-        weapons = [w for w in self._available_attacks(actor) if cleave_grant(w)]
+        weapons = [w for w in attached_attacks(self, combat, actor) if cleave_grant(w)]
         if not weapons:
             return None
         hits = [
@@ -1277,7 +1279,7 @@ class CombatAvailabilityMixin:
                 return area_cast
             target = targets[0]
             distance = self._distance(combat, actor_id, str(target["actor_id"]))
-            usable_attacks = usable_enemy_attacks(actor)
+            usable_attacks = filter_attached_attacks(combat, actor_id, usable_enemy_attacks(actor))
             attacks = [
                 attack for attack in usable_attacks
                 if distance <= int(attack.get("long_range") or attack.get("range", 5) or 5)
@@ -1296,7 +1298,7 @@ class CombatAvailabilityMixin:
                     "attack_id": str(attacks[0]["id"]),
                 }
             movement = int(economy.get("movement", 0) or 0)
-            if movement > 0 and not flags["speed_zero"]:
+            if movement > 0 and not flags["speed_zero"] and attachment_of(combat, actor_id) is None:
                 if spatial.is_grid(combat):
                     target_id = str(target["actor_id"])
                     desired_range = max(
@@ -1431,7 +1433,7 @@ class CombatAvailabilityMixin:
                 target = targets[0]
                 distance = self._distance(combat, actor_id, str(target["actor_id"]))
                 weapons = [
-                    weapon for weapon in self._available_attacks(actor)
+                    weapon for weapon in attached_attacks(self, combat, actor)
                     if distance <= int(weapon.get("long_range") or weapon.get("range", 5) or 5)
                 ]
                 weapons.sort(key=lambda weapon: (
@@ -1464,7 +1466,7 @@ class CombatAvailabilityMixin:
                     desired_range = max(
                         (
                             int(weapon.get("range", 5) or 5)
-                            for weapon in self._available_attacks(actor)
+                            for weapon in attached_attacks(self, combat, actor)
                         ),
                         default=5,
                     )

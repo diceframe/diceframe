@@ -262,6 +262,72 @@ def _with_grapple_links(riders: list[dict], desc: str) -> list[dict]:
     return [*riders, *linked]
 
 
+#: S0-MM17：附着骑乘项的完整句式。Stirge 的四句恰好覆盖引擎支持的每件事；
+#: 任何一句缺失、多出未建模从句、或主语对不上，整条都不解析（留下缺口）。
+_ATTACH_START_RE = re.compile(
+    r"\band the (?P<creature>[A-Za-z][A-Za-z' -]{0,40}?) attaches to the target\.",
+    re.IGNORECASE,
+)
+_ATTACH_TICK_RE = re.compile(
+    r"While attached, the (?P<actor>[A-Za-z][A-Za-z' -]{0,40}?) can't make "
+    r"(?P<attack>[A-Za-z][A-Za-z' -]{0,40}?) attacks, and the target takes "
+    r"\d+ \((?P<dice>\d+d\d+)\) (?P<type>[A-Za-z]+) damage at the start of "
+    r"each of the (?P<owner>[A-Za-z][A-Za-z' -]{0,40}?)'s turns\.",
+    re.IGNORECASE,
+)
+_ATTACH_SELF_DETACH_RE = re.compile(
+    r"The (?P<actor>[A-Za-z][A-Za-z' -]{0,40}?) can detach itself by spending "
+    r"(?P<feet>\d+) feet of its movement\.",
+    re.IGNORECASE,
+)
+_ATTACH_HOST_DETACH_RE = re.compile(
+    r"The target or a creature within 5 feet of it can detach the "
+    r"(?P<actor>[A-Za-z][A-Za-z' -]{0,40}?) as an action\.",
+    re.IGNORECASE,
+)
+
+
+def _parse_attach_rider(desc: str) -> dict | None:
+    """S0-MM17: "and the stirge attaches to the target" 及其四句承诺。
+
+    只有整段都是引擎能兑现的句子才产出一条 ``attach`` rider：主语必须同一个
+    生物，四句（附着、每回合伤害、自己花移动脱身、宿主或 5 尺内生物花动作
+    拉开）都在，且句号之后没有剩下任何未建模文字。Darkmantle / Cloaker 的
+    附着带额外从句（覆盖、减伤转移、灌死等），整条留作缺口而不是半解析。
+    """
+
+    start = _ATTACH_START_RE.search(desc)
+    if start is None:
+        return None
+    creature = start.group("creature").strip().lower()
+    tail = " ".join(desc[start.end():].split())
+    tick = _ATTACH_TICK_RE.match(tail)
+    if tick is None or tick.group("actor").strip().lower() != creature:
+        return None
+    if tick.group("owner").strip().lower() != creature:
+        return None
+    rest = tail[tick.end():].strip()
+    own = _ATTACH_SELF_DETACH_RE.match(rest)
+    if own is None or own.group("actor").strip().lower() != creature:
+        return None
+    rest = rest[own.end():].strip()
+    host = _ATTACH_HOST_DETACH_RE.match(rest)
+    if host is None or host.group("actor").strip().lower() != creature:
+        return None
+    if rest[host.end():].strip():
+        return None
+    return {
+        "kind": "attach",
+        "tick": [{
+            "dice": tick.group("dice").lower(),
+            "type": tick.group("type").lower(),
+        }],
+        "tick_at": "attacker_turn_start",
+        "detach_movement_ft": int(own.group("feet")),
+        "detach_action": True,
+    }
+
+
 #: 引擎会兑现的 rider 时长（与 ``combat/primitives.RIDER_DURATIONS`` 同一闭集）。
 #: 导入器不 import 引擎（它是离线生成器），所以在这里复述一次；两处若分叉，
 #: `tests/rulesets/test_dnd2024_srd_importer.py` 会红。
@@ -311,6 +377,12 @@ def parse_riders(desc: str) -> list[dict]:
     """The riders this prose states, in the order it states them."""
 
     riders: list[dict] = []
+    attach = _parse_attach_rider(desc)
+    if attach is not None:
+        return [attach]
+    if _ATTACH_START_RE.search(desc):
+        # 附着措辞认得但不完整：不半解析，由 `_claimed_rider_gap` 记缺口。
+        return riders
     if re.search(r"that isn't an? (?:Undead|elf|Construct)", desc):
         # "isn't an Undead or elf" 是"对谁生效"的生物类型前提，本片没有这个
         # 谓词；不解析比默默对所有目标生效安全。
@@ -2895,6 +2967,14 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     """
 
     body = desc[exclude:]
+    if _ATTACH_START_RE.search(body) or re.search(
+        r"\battaches to (?:the target|it)\b", body, re.IGNORECASE,
+    ):
+        if not any(
+            isinstance(rider, dict) and str(rider.get("kind") or "") == "attach"
+            for rider in riders
+        ):
+            return f"{name} (rider)"
     if not _CLAIMS_A_RIDER.search(body):
         return ""
     # GAP-105：otyugh 这类"Whenever the Poisoned target finishes a Long Rest…"
@@ -2939,7 +3019,7 @@ def _has_engine_fallbacks(riders: list[dict]) -> bool:
     """
 
     for rider in riders:
-        if "save" in rider or rider.get("kind") in {"push", "grapple"} or "push" in rider:
+        if "save" in rider or rider.get("kind") in {"push", "grapple", "attach"} or "push" in rider:
             return True
         # S0-MM14：v2 效果项结果行（龙息的两阶段链/条件效果）。有轮数或
         # 按回合计数的时长、或有"受伤结束"都说明结束条件已落地。

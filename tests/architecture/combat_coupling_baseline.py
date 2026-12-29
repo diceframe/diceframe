@@ -451,6 +451,9 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "dash",
     "death_save",
     "decision.resolve",
+    # S0-MM17: detach an attached creature (movement by the attached creature,
+    # or an action by its host / a creature within 5 feet).
+    "detach",
     "disengage",
     "dodge",
     # The GM declines a requested encounter. Registered together with the

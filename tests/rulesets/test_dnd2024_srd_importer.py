@@ -1726,6 +1726,61 @@ def test_an_attach_effect_is_left_alone() -> None:
     ) == []
 
 
+def test_a_complete_attach_clause_becomes_an_attach_rider() -> None:
+    """S0-MM17：Stirge 的附着四句都完整时，落成一条 attach rider。"""
+
+    desc = (
+        "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage, and the "
+        "stirge attaches to the target. While attached, the stirge can't make "
+        "Proboscis attacks, and the target takes 5 (2d4) Necrotic damage at the "
+        "start of each of the stirge's turns. The stirge can detach itself by "
+        "spending 5 feet of its movement. The target or a creature within 5 feet "
+        "of it can detach the stirge as an action."
+    )
+    rider = {
+        "kind": "attach",
+        "tick": [{"dice": "2d4", "type": "necrotic"}],
+        "tick_at": "attacker_turn_start",
+        "detach_movement_ft": 5,
+        "detach_action": True,
+    }
+
+    assert IMP.parse_riders(desc) == [rider]
+    record = _record(actions=[{
+        "name": "Proboscis", "action_type": "ACTION", "desc": desc,
+        "attacks": [{
+            "name": "Proboscis attack", "to_hit_mod": 5, "reach": 5,
+            "damage_die_count": 1, "damage_die_type": "D6", "damage_bonus": 3,
+            "damage_type": {"key": "piercing"},
+        }],
+    }])
+    assert IMP.unmapped(record) == []
+    assert IMP.map_attacks(record["actions"])[0]["riders"] == [rider]
+
+
+def test_an_attach_with_unmodelled_extra_clauses_is_a_gap() -> None:
+    """Darkmantle 的附着还带覆盖/窒息等从句：整条不半解析，记缺口。"""
+
+    desc = (
+        "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage, and the "
+        "darkmantle attaches to the target. If the target is a Medium or smaller "
+        "creature and the darkmantle had Advantage on the attack roll, it covers "
+        "the target, which has the Blinded condition and is suffocating while the "
+        "darkmantle is attached in this way."
+    )
+
+    assert IMP.parse_riders(desc) == []
+    record = _record(actions=[{
+        "name": "Crush", "action_type": "ACTION", "desc": desc,
+        "attacks": [{
+            "name": "Crush attack", "to_hit_mod": 5, "reach": 5,
+            "damage_die_count": 1, "damage_die_type": "D6", "damage_bonus": 3,
+            "damage_type": {"key": "bludgeoning"},
+        }],
+    }])
+    assert IMP.unmapped(record) == ["Crush (rider)"]
+
+
 def test_a_save_action_with_a_grappled_precondition_is_left_alone() -> None:
     """Behir 的 Swallow：目标必须已被擒抱，不能当成无条件豁免（此前被误读）。"""
 
