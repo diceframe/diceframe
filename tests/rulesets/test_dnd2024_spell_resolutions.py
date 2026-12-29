@@ -41,7 +41,7 @@ RUNTIME = Dnd2024Runtime()
 #: 但"哪些 mode 落哪一格"必须与旧写法逐字相同，否则这不是收口而是改语义。
 LEGACY_SPLIT = {
     Resolution.ATTACK: {"spell_attack"},
-    Resolution.SAVE: {"saving_throw", "form"},
+    Resolution.SAVE: {"saving_throw", "form", "damage_reaction"},
     Resolution.AUTOMATIC: {
         "automatic_damage", "healing", "temp_hp", "buff", "debuff",
         "triggered_damage", "reaction_defense", "dispel", "revive",
@@ -85,20 +85,21 @@ def test_the_resolution_split_says_exactly_what_the_mode_comparisons_said() -> N
         assert _modes_at(resolution) == expected, resolution
 
 
-def test_only_two_modes_are_offered_outside_the_cast_window() -> None:
-    """窗口是一格修饰，不是第五种分辨率：Shield 的结算与别的自动效应同形。
+def test_only_triggered_modes_are_offered_outside_the_cast_window() -> None:
+    """窗口是一格修饰，不是新的分辨率：反应/触发法术的结算仍按 resolution 分派。
 
     消费者此前逐个比 `mode == "reaction_defense"` / `"triggered_damage"`；
-    现在读 `window`，而这一格只允许那两个值出现在非施放窗口里。
+    现在读 `window`，非施放窗口只允许注册的这三个触发模式。
     """
 
     off_cast = {
         mode for mode, shape in SPELL_MODE_SHAPES.items()
         if shape.window is not Window.CAST
     }
-    assert off_cast == {"triggered_damage", "reaction_defense"}
+    assert off_cast == {"triggered_damage", "reaction_defense", "damage_reaction"}
     assert SPELL_MODE_SHAPES["triggered_damage"].window is Window.ON_HIT
     assert SPELL_MODE_SHAPES["reaction_defense"].window is Window.ON_BEING_HIT
+    assert SPELL_MODE_SHAPES["damage_reaction"].window is Window.AFTER_DAMAGE
 
 
 def test_the_target_side_split_replaces_the_two_copies_of_the_beneficial_set() -> None:
@@ -188,6 +189,8 @@ def test_damage_only_lives_in_the_shapes_that_roll_it() -> None:
         # strike rolls damage on an attack roll: presence of `damage` is what
         # says the shape rolls it.
         "construct",
+        # 受伤后反应（Hellish Rebuke）走豁免伤害，只经 after_damage 窗口施放。
+        "damage_reaction",
     }
 
 

@@ -731,7 +731,8 @@ class CombatSpeciesEffectsMixin:
 
     def _species_retaliate_damage_events(
         self, instance: Any, combat: dict[str, Any], defender_id: str,
-        attacker_id: str, choice: Mapping[str, Any], rng: Any,
+        attacker_id: str, choice: Mapping[str, Any], rng: Any, *,
+        pay_costs: bool = True,
     ) -> list[dict[str, Any]]:
         """Spend the reaction and shared pool, roll the retaliation dice."""
 
@@ -752,17 +753,19 @@ class CombatSpeciesEffectsMixin:
             max(0, sum(rolls)), rng,
         )
         amount, resistance = self._resist_damage(target, raw, damage_type)
-        events: list[dict[str, Any]] = [{
-            "type": "dnd2024.reaction.spent", "actor_id": defender_id,
-            "reason": "reaction_feature",
-        }]
-        resource_id = str(choice.get("resource_id") or "")
-        if resource_id:
+        events: list[dict[str, Any]] = []
+        if pay_costs:
             events.append({
-                "type": "dnd2024.class_resource.spent", "actor_id": defender_id,
-                "resource_id": resource_id,
-                "amount": int(choice.get("resource_amount") or 1),
+                "type": "dnd2024.reaction.spent", "actor_id": defender_id,
+                "reason": "reaction_feature",
             })
+            resource_id = str(choice.get("resource_id") or "")
+            if resource_id:
+                events.append({
+                    "type": "dnd2024.class_resource.spent", "actor_id": defender_id,
+                    "resource_id": resource_id,
+                    "amount": int(choice.get("resource_amount") or 1),
+                })
         event: dict[str, Any] = {
             "type": "resource.changed", "resource": "hp", "target_id": attacker_id,
             "delta": -amount, "amount": amount, "damage_type": damage_type,
@@ -785,7 +788,8 @@ class CombatSpeciesEffectsMixin:
 
     def _species_retaliation_after_damage_events(
         self, instance: Any, combat: dict[str, Any], defender: dict[str, Any],
-        total_damage: int, choice: Mapping[str, Any], rng: Any,
+        total_damage: int, choice: Mapping[str, Any], rng: Any, *,
+        pay_costs: bool = True,
     ) -> list[dict[str, Any]]:
         """Storm's Thunder after the triggering damage has been committed.
 
@@ -808,6 +812,7 @@ class CombatSpeciesEffectsMixin:
             return []
         return self._species_retaliate_damage_events(
             instance, combat, defender_id, attacker_id, choice, rng,
+            pay_costs=pay_costs,
         )
 
     def _species_retaliation_payload(

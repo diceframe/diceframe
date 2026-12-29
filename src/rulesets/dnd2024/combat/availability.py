@@ -42,6 +42,7 @@ from .primitives import (
     OPPORTUNITY_ATTACK_DECISION,
     SAVE_ACTION_MAX_TARGETS,
     SPECIES_DAMAGE_REACTION_DECISION,
+    TRIGGER_WINDOW_DECISION,
     slot_available,
     CombatIntentError,
     action_available_in_form,
@@ -88,6 +89,7 @@ from .multiattack_parts import (
 )
 from .spellcasting_intent import spell_choice_payload
 from .visibility import gm_pending_decisions, public_pending_decisions
+from .trigger_window_flow import automatic_trigger_window_intent
 
 logger = logging.getLogger(__name__)
 
@@ -397,7 +399,9 @@ class CombatAvailabilityMixin:
                 HIT_REACTION_DECISION, CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION,
                 POWER_WORD_HEAL_DECISION,
                 SPECIES_DAMAGE_REACTION_DECISION,
+                TRIGGER_WINDOW_DECISION,
             } and item.get("assigned_to") == actor_id
+            and not (item.get("kind") == TRIGGER_WINDOW_DECISION and is_ai_controlled(instance, actor_id))
         ]
         if reactions:
             return [*communication, {
@@ -1133,6 +1137,8 @@ class CombatAvailabilityMixin:
                 return self._automatic_check_window(instance, combat, decision, version)
             if decision.get("kind") == DAMAGE_WINDOW_DECISION:
                 return self._automatic_damage_window(instance, combat, decision, version)
+            if decision.get("kind") == TRIGGER_WINDOW_DECISION:
+                return automatic_trigger_window_intent(instance, decision, version)
             if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
                 return self._automatic_species_damage_reaction(instance, combat, decision, version)
             if decision.get("kind") == COUNTER_SPELL_DECISION:

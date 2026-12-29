@@ -184,7 +184,6 @@
     "hallucinatory_terrain": "narrative",
     "harm": "direct_fill",
     "heat_metal": "direct_fill",
-    "hellish_rebuke": "direct_fill",
     "heroes_feast": "narrative",
     "hideous_laughter": "control",
     "holy_aura": "zone",
@@ -368,9 +367,6 @@
     ],
     "heat_metal": [
       "object_premise"
-    ],
-    "hellish_rebuke": [
-      "reaction_cast"
     ],
     "holy_aura": [
       "attack_sources",
