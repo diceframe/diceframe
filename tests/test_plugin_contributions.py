@@ -80,7 +80,7 @@ def write_content_pack(root: Path, manifest: dict) -> Path:
 
 def test_registry_has_all_tier_descriptors() -> None:
     assert TRUST_TIERS == ("static", "sandbox", "trusted-process")
-    assert len(CONTRIBUTION_TYPES) == 11
+    assert len(CONTRIBUTION_TYPES) == 12
     assert CONTRIBUTION_TYPES["mechanics"].trust_tier == "sandbox"
     assert CONTRIBUTION_TYPES["views"].support == "supported"
     assert CONTRIBUTION_TYPES["views"].validator == "views_manifest"

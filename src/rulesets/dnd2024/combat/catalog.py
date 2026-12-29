@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
@@ -364,291 +365,12 @@ class Dnd2024CombatCatalog:
         # S0-HT1：Eldritch Smite 不再被法术化，`spell_effects` 只剩 339 条
         # 目录法术（与 `spell_catalog` 同一集合）。
         for spell_id, effect in effects.items():
-            if spell_id not in spell_ids or not isinstance(effect, dict):
-                raise CombatCatalogError(f"combat spell is not in the spell catalog: {spell_id}")
-            if effect.get("mode") not in SPELL_MODES:
-                raise CombatCatalogError(f"combat spell mode is invalid: {spell_id}")
-            # 这个 mode 收哪些键、缺哪个键它就不成立——一张表，见
-            # `spell_shapes.SPELL_MODE_SHAPES`。放在所有逐键校验之前：一条
-            # 串味的声明（`healing` 带 `damage`）在这里就被拒，不会走到后面
-            # 那些"看起来校验过了"的类型检查。
-            _check_mode_shape(effect, spell_id)
-            # S0-MV S3：teleport 的同行者与失败落点（`companions` /
-            # `failed_arrival`）是嵌套声明，形状表只能管键名，值在这里校验。
-            validate_teleport_declaration(effect, spell_id)
-            validate_summon_declaration(effect, spell_id, summon_templates)
-            validate_healing_declaration(effect, spell_id, conditions)
-            validate_construct_declaration(effect, spell_id)
-            validate_revive_declaration(effect, spell_id)
-            validate_preserve_declaration(effect, spell_id)
-            # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
-            # 不再参与机制判定，缺键不能靠猜默认值补上。
-            range_kind = effect.get("range_kind")
-            if range_kind not in SPELL_RANGE_KINDS:
-                raise CombatCatalogError(
-                    f"combat spell range kind is invalid: {spell_id}"
-                )
-            # 后面每一条校验问的都是形状而不是 mode 名：分辨率、窗口、区域
-            # 种类各是一格，写错在装载期就报，不会静默落到别的分支。
-            shape = shape_of(effect)
-            # 本批只支持缺省与 self；显式 null、空串或未来语义都在装载时
-            # fail closed，避免未实现的声明在前端伪装成合法约束。
-            if "target_scope" in effect and effect["target_scope"] != "self":
-                raise CombatCatalogError(
-                    f"combat spell target scope is invalid: {spell_id}"
-                )
-            # S0-SP10：施放当刻顺带一次 Dash。它只对"我自己"有意义，也只能有
-            # 一个目标——否则一条 buff 会给同一次施放发出好几份移动，而原文
-            # 从头到尾只有一个受益者（你自己）。
-            if "cast_dash" in effect:
-                if not isinstance(effect["cast_dash"], bool):
-                    raise CombatCatalogError(
-                        f"combat spell cast_dash must be a boolean: {spell_id}"
-                    )
-                if effect["cast_dash"] and (
-                    effect.get("mode") != "buff"
-                    or effect.get("target_scope") != "self"
-                    or int(effect.get("target_count", 1) or 1) != 1
-                ):
-                    raise CombatCatalogError(
-                        "combat spell cast_dash needs a single self buff: "
-                        f"{spell_id}"
-                    )
-            # `healing` takes dice/flat/"all" and is checked by
-            # `validate_healing_declaration` above; the rest stay dice.
-            for dice_field in ("damage", "upcast_damage", "upcast_healing", "extra_damage"):
-                dice = effect.get(dice_field)
-                if dice is not None and not DICE_RE.fullmatch(str(dice)):
-                    raise CombatCatalogError(
-                        f"combat spell {dice_field} is invalid: {spell_id}"
-                    )
-            # S0-SP2：`condition` 允许字符串或 {choices, picked} 对象。对象形态
-            # 只服务"二选一"（Blindness/Deafness），所以只允许这两个键。
-            condition = effect.get("condition")
-            if isinstance(condition, dict):
-                if set(condition) - {"choices", "picked"}:
-                    raise CombatCatalogError(
-                        f"combat spell condition object has unknown fields: {spell_id}"
-                    )
-                choices = condition.get("choices")
-                # 与字符串形态一致：只校验形状，不校验候选项是否在当前
-                # catalog 里登记过。字符串 `condition` 从来不做存在性校验，
-                # 对象形态更严格会让"删掉 conditions 的最小 catalog"装不上。
-                if (
-                    not isinstance(choices, list) or not choices
-                    or any(not isinstance(c, str) or not c for c in choices)
-                ):
-                    raise CombatCatalogError(
-                        f"combat spell condition choices are invalid: {spell_id}"
-                    )
-                picked = condition.get("picked", 0)
-                if isinstance(picked, bool) or not isinstance(picked, int) or not 0 <= picked < len(choices):
-                    raise CombatCatalogError(
-                        f"combat spell condition picked is out of range: {spell_id}"
-                    )
-            elif condition is not None and not isinstance(condition, str):
-                raise CombatCatalogError(
-                    f"combat spell condition is invalid: {spell_id}"
-                )
-            # S0-SP3：成功豁免后仍施加的条件。只接受对象——成功分支的时长
-            # 几乎总与失败分支不同，裸字符串会逼出"时长从哪来"的猜测。
-            success_condition = effect.get("condition_on_success")
-            if success_condition is not None:
-                if (
-                    not isinstance(success_condition, dict)
-                    or set(success_condition) != {"condition", "duration"}
-                ):
-                    raise CombatCatalogError(
-                        f"combat spell condition_on_success must be "
-                        f"{{condition, duration}}: {spell_id}"
-                    )
-                if not str(success_condition.get("condition") or ""):
-                    raise CombatCatalogError(
-                        f"combat spell condition_on_success names no condition: {spell_id}"
-                    )
-                if not str(success_condition.get("duration") or ""):
-                    raise CombatCatalogError(
-                        f"combat spell condition_on_success has no duration: {spell_id}"
-                    )
-            # S0-SP5：`ongoing` 已删。它曾是一段只有校验、没有消费方的声明
-            # ——`src` 里零读取、内容里零使用，看起来像"持续伤害已支持"，
-            # 实际什么也不做。持续效应现在归 `condition_effects` 的 `tick`。
-            # `trigger` 与 `damage` 的存在性已由 `SPELL_MODE_SHAPES` 的
-            # `required` 表达；这里只剩"必须是命中触发"这个值域。
-            if (shape.window is Window.ON_HIT and effect.get("trigger") != "melee_hit") or (shape.window is Window.AFTER_DAMAGE and effect.get("trigger") != "after_damage"):
-                raise CombatCatalogError(f"combat spell trigger is invalid: {spell_id}")
-            # S0-SP5：攻击法术未命中时受初始伤害的一半（Acid Arrow 的
-            # "On a miss … half as much of the initial damage only"）。
-            # 只对攻击成立：豁免法术的"半"由 `half_on_success` 表达，两者
-            # 不是同一件事，写错位置会变成"命中反而减半"。允许它出现的 mode
-            # 由 `SPELL_MODE_SHAPES` 决定（攻击法术表内有这个键，其余没有），
-            # 这里只剩类型。
-            if "half_on_miss" in effect and not isinstance(effect["half_on_miss"], bool):
-                raise CombatCatalogError(
-                    f"combat spell half_on_miss must be a boolean: {spell_id}"
-                )
-            # 三项的存在性由 `required` 表达；这里只剩"必须是挨打触发"与
-            # AC 加值的值域——两者都是值域，不是键的归属。
-            if shape.window is Window.ON_BEING_HIT and (
-                effect.get("trigger") != "hit_by_attack"
-                or not 1 <= int(effect.get("armor_class_bonus", 0) or 0) <= 10
-            ):
-                raise CombatCatalogError(f"combat reaction spell is invalid: {spell_id}")
-            if shape.zone is ZoneKind.SETTLED:
-                cls._validate_area_effect(effect, spell_id)
-            # S0-TERRAIN1：困难地形是区域落在地上的一份场地事实。除 `area`
-            # 之外的模式在施放路径上不经过区域校验，这个键会被归一成效应项
-            # 然后没人读——"声明了没人读"正是 #905 的形态，所以在这里拒绝，
-            # 而不是等桌上发现"泥地法术不泥"。
-            if "difficult_terrain" in effect:
-                cls._validate_difficult_terrain(effect, spell_id)
-            # S0-SP7：法术授予一个重复动作 / 一次按伤害派生的自愈。
-            if "repeat" in effect:
-                cls._validate_repeat(effect, spell_id)
-            if "heal_self_fraction" in effect:
-                cls._validate_heal_self_fraction(effect, spell_id)
-            if "extra_damage_creature_types" in effect and (
-                not isinstance(effect["extra_damage_creature_types"], list)
-                or any(
-                    not isinstance(kind, str) or kind not in CREATURE_TYPES
-                    for kind in effect["extra_damage_creature_types"]
-                )
-            ):
-                raise CombatCatalogError(f"combat spell creature types are invalid: {spell_id}")
-            upcast_targets = effect.get("upcast_target_count")
-            if upcast_targets is not None and (
-                isinstance(upcast_targets, bool)
-                or not isinstance(upcast_targets, int)
-                or not 0 < upcast_targets <= 10
-            ):
-                raise CombatCatalogError(f"combat spell upcast target count is invalid: {spell_id}")
-            # S0-SP-MB：戏法多束与关闭伤害骰缩放（判据与值域在 spell_scaling）。
-            scaling_error = spell_scaling_error(effect, spell_id, spell_entries)
-            if scaling_error:
-                raise CombatCatalogError(scaling_error)
-            # S0-SP9：法术帧只写**一个**标记（`mark_target_id` 取 `target_ids[0]`）。
-            # 声明了 `marks_target` 却允许多个目标，"标记了谁"就成了一个没人回答
-            # 的问题：帧会静默只记第一个。升环加目标同理——所以目标数必须是那个
-            # 整数 1，且不许有加目标的键。放在 `upcast_target_count` 校验之后，
-            # 这样这里读到的值已经是"要么没有、要么是合法整数"。
-            if effect.get("marks_target"):
-                declared = effect.get("target_count", 1)
-                if (
-                    isinstance(declared, bool) or not isinstance(declared, int)
-                    or declared != 1 or upcast_targets is not None
-                ):
-                    raise CombatCatalogError(
-                        f"combat spell marks exactly one target: {spell_id}"
-                    )
-            resist_choice = effect.get("resist_choice")
-            if resist_choice is not None and (
-                not isinstance(resist_choice, list)
-                or not resist_choice
-                or any(not isinstance(kind, str) or kind not in DAMAGE_TYPES for kind in resist_choice)
-                or len(set(resist_choice)) != len(resist_choice)
-            ):
-                raise CombatCatalogError(f"combat spell resist choice is invalid: {spell_id}")
-            removes_conditions = effect.get("removes_conditions")
-            if removes_conditions is not None and (
-                not isinstance(removes_conditions, list)
-                or not removes_conditions
-                or any(
-                    not isinstance(code, str) or not re.fullmatch(r"[a-z0-9_]{1,64}", code)
-                    for code in removes_conditions
-                )
-                or len(set(removes_conditions)) != len(removes_conditions)
-            ):
-                raise CombatCatalogError(
-                    f"combat spell removed conditions are invalid: {spell_id}"
-                )
-            if removes_conditions is not None and conditions:
-                unknown = next(
-                    (code for code in removes_conditions if code not in conditions),
-                    None,
-                )
-                if unknown is not None:
-                    raise CombatCatalogError(
-                        "combat spell removed condition is not declared: "
-                        f"{spell_id} -> {unknown}"
-                    )
-            ends_on = effect.get("ends_on")
-            if ends_on is not None and (
-                not isinstance(ends_on, list)
-                or any(code not in {"attack_roll", "damage_dealt", "spell_cast"} for code in ends_on)
-            ):
-                raise CombatCatalogError(f"combat spell end triggers are invalid: {spell_id}")
-            # "受到伤害就结束"的两种口径：`true`（任何伤害）与
-            # `"caster_or_allies"`（只有施法者那一方打的）。别的字符串会让
-            # `end_damage_conditions` 把一条没人认识的规则当成"任何伤害"或
-            # "永不结束"，两种都是静默地改规则，所以装载期拒绝。
-            if "ends_on_damage" in effect and not valid_ends_on_damage(
-                effect["ends_on_damage"]
-            ):
-                raise CombatCatalogError(
-                    f"combat spell ends_on_damage is invalid: {spell_id}"
-                )
-            if effect.get("condition") and not effect.get("condition_duration"):
-                # 没有时长就没有结束路径：状态会永久挂着，带 tick 的还会
-                # 每回合付款。这不是"默认值没填"，是语义上缺了一半。
-                raise CombatCatalogError(
-                    f"combat spell condition needs a duration: {spell_id}"
-                )
-            save_repeat = effect.get("save_repeat")
-            if save_repeat is not None and save_repeat not in SAVE_ABILITIES:
-                raise CombatCatalogError(f"combat spell repeat save is invalid: {spell_id}")
-            # S0-SP8：重复豁免的时点。缺省是回合结束（既有法术全是这个），
-            # 只有显式声明才改成回合开始（灼热斩"先受伤、再豁免"）。
-            save_repeat_at = effect.get("save_repeat_at")
-            if save_repeat_at is not None:
-                if save_repeat is None:
-                    # 时点属于豁免这条维护方式，没有豁免就没有时点可谈；
-                    # 写了就是一条永远不生效的声明。
-                    raise CombatCatalogError(
-                        f"combat spell repeat save at needs a repeat save: {spell_id}"
-                    )
-                if str(save_repeat_at) not in TICK_TRIGGERS:
-                    raise CombatCatalogError(
-                        f"combat spell repeat save at is invalid: {spell_id}"
-                    )
-                if not effect.get("condition"):
-                    # 重复豁免挂在条件实例上；没有条件，豁免无处记录
-                    # "成功就结束"这件事。
-                    raise CombatCatalogError(
-                        f"combat spell repeat save at needs a condition: {spell_id}"
-                    )
-            target_creature_types = effect.get("target_creature_types")
-            if target_creature_types is not None and (
-                not isinstance(target_creature_types, list)
-                or not target_creature_types
-                or any(not isinstance(kind, str) or not kind for kind in target_creature_types)
-            ):
-                raise CombatCatalogError(
-                    f"combat spell target creature types are invalid: {spell_id}"
-                )
-            if "repeat_targets" in effect and not isinstance(effect["repeat_targets"], bool):
-                raise CombatCatalogError(
-                    f"combat spell repeat targets flag is invalid: {spell_id}"
-                )
-            # 公式的类型：`temp_hp` 只出现在 `temp_hp` 这一族（表已经把这条
-            # 键关在那一格里），所以判据是"声明了临时血公式"，不是 mode 名。
-            if "temp_hp" in effect and not isinstance(effect.get("temp_hp"), str):
-                # 公式本身由 spell_formula_node 在结算时 fail closed；这里只锁类型。
-                raise CombatCatalogError(f"combat spell temp HP formula is invalid: {spell_id}")
-            upcast_flat = effect.get("upcast_flat")
-            if upcast_flat is not None and (
-                isinstance(upcast_flat, bool)
-                or not isinstance(upcast_flat, int)
-                or not 0 < upcast_flat <= 50
-            ):
-                raise CombatCatalogError(
-                    f"combat spell upcast flat bonus is invalid: {spell_id}"
-                )
-            if not 5 <= int(effect.get("range", 0) or 0) <= 600:
-                raise CombatCatalogError(f"combat spell range is invalid: {spell_id}")
-            if range_kind == "touch" and int(effect.get("range", 0) or 0) != 5:
-                raise CombatCatalogError(
-                    f"combat spell touch range must be 5 feet: {spell_id}"
-                )
+            cls.validate_spell_effect(
+                spell_id, effect, summon_templates=summon_templates,
+                conditions=conditions, spell_entries=spell_entries,
+                allowed_spell_ids=spell_ids,
+            )
+
         cls._validate_tick_save_alignment(effects, conditions)
         validate_suppression_targets(conditions)
         undeclared = first_undeclared_spell_condition(effects, conditions)
@@ -674,6 +396,306 @@ class Dnd2024CombatCatalog:
             labels={str(key): str(value) for key, value in labels.items()},
             summon_templates=deepcopy(summon_templates),
         )
+
+    @classmethod
+    def validate_spell_effect(
+        cls, spell_id: str, effect: Any, *,
+        summon_templates: Mapping[str, Any] | None = None,
+        conditions: Mapping[str, Any] | None = None,
+        spell_entries: Sequence[Mapping[str, Any]] = (),
+        allowed_spell_ids: AbstractSet[str] | None = None,
+    ) -> None:
+        """Validate one ``spell_effects`` entry; standalone mode also checks condition refs."""
+
+        if (allowed_spell_ids is not None and spell_id not in allowed_spell_ids) or not isinstance(effect, dict):
+            raise CombatCatalogError(f"combat spell is not in the spell catalog: {spell_id}")
+        if effect.get("mode") not in SPELL_MODES:
+            raise CombatCatalogError(f"combat spell mode is invalid: {spell_id}")
+        # 这个 mode 收哪些键、缺哪个键它就不成立——一张表，见
+        # `spell_shapes.SPELL_MODE_SHAPES`。放在所有逐键校验之前：一条
+        # 串味的声明（`healing` 带 `damage`）在这里就被拒，不会走到后面
+        # 那些"看起来校验过了"的类型检查。
+        _check_mode_shape(effect, spell_id)
+        # S0-MV S3：teleport 的同行者与失败落点（`companions` /
+        # `failed_arrival`）是嵌套声明，形状表只能管键名，值在这里校验。
+        validate_teleport_declaration(effect, spell_id)
+        validate_summon_declaration(effect, spell_id, summon_templates)
+        validate_healing_declaration(effect, spell_id, conditions)
+        validate_construct_declaration(effect, spell_id)
+        validate_revive_declaration(effect, spell_id)
+        validate_preserve_declaration(effect, spell_id)
+        # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
+        # 不再参与机制判定，缺键不能靠猜默认值补上。
+        range_kind = effect.get("range_kind")
+        if range_kind not in SPELL_RANGE_KINDS:
+            raise CombatCatalogError(
+                f"combat spell range kind is invalid: {spell_id}"
+            )
+        # 后面每一条校验问的都是形状而不是 mode 名：分辨率、窗口、区域
+        # 种类各是一格，写错在装载期就报，不会静默落到别的分支。
+        shape = shape_of(effect)
+        # 本批只支持缺省与 self；显式 null、空串或未来语义都在装载时
+        # fail closed，避免未实现的声明在前端伪装成合法约束。
+        if "target_scope" in effect and effect["target_scope"] != "self":
+            raise CombatCatalogError(
+                f"combat spell target scope is invalid: {spell_id}"
+            )
+        # S0-SP10：施放当刻顺带一次 Dash。它只对"我自己"有意义，也只能有
+        # 一个目标——否则一条 buff 会给同一次施放发出好几份移动，而原文
+        # 从头到尾只有一个受益者（你自己）。
+        if "cast_dash" in effect:
+            if not isinstance(effect["cast_dash"], bool):
+                raise CombatCatalogError(
+                    f"combat spell cast_dash must be a boolean: {spell_id}"
+                )
+            if effect["cast_dash"] and (
+                effect.get("mode") != "buff"
+                or effect.get("target_scope") != "self"
+                or int(effect.get("target_count", 1) or 1) != 1
+            ):
+                raise CombatCatalogError(
+                    "combat spell cast_dash needs a single self buff: "
+                    f"{spell_id}"
+                )
+        # `healing` takes dice/flat/"all" and is checked by
+        # `validate_healing_declaration` above; the rest stay dice.
+        for dice_field in ("damage", "upcast_damage", "upcast_healing", "extra_damage"):
+            dice = effect.get(dice_field)
+            if dice is not None and not DICE_RE.fullmatch(str(dice)):
+                raise CombatCatalogError(
+                    f"combat spell {dice_field} is invalid: {spell_id}"
+                )
+        # S0-SP2：`condition` 允许字符串或 {choices, picked} 对象。对象形态
+        # 只服务"二选一"（Blindness/Deafness），所以只允许这两个键。
+        condition = effect.get("condition")
+        if isinstance(condition, dict):
+            if set(condition) - {"choices", "picked"}:
+                raise CombatCatalogError(
+                    f"combat spell condition object has unknown fields: {spell_id}"
+                )
+            choices = condition.get("choices")
+            # 与字符串形态一致：只校验形状，不校验候选项是否在当前
+            # catalog 里登记过。字符串 `condition` 从来不做存在性校验，
+            # 对象形态更严格会让"删掉 conditions 的最小 catalog"装不上。
+            if (
+                not isinstance(choices, list) or not choices
+                or any(not isinstance(c, str) or not c for c in choices)
+            ):
+                raise CombatCatalogError(
+                    f"combat spell condition choices are invalid: {spell_id}"
+                )
+            picked = condition.get("picked", 0)
+            if isinstance(picked, bool) or not isinstance(picked, int) or not 0 <= picked < len(choices):
+                raise CombatCatalogError(
+                    f"combat spell condition picked is out of range: {spell_id}"
+                )
+        elif condition is not None and not isinstance(condition, str):
+            raise CombatCatalogError(
+                f"combat spell condition is invalid: {spell_id}"
+            )
+        # S0-SP3：成功豁免后仍施加的条件。只接受对象——成功分支的时长
+        # 几乎总与失败分支不同，裸字符串会逼出"时长从哪来"的猜测。
+        success_condition = effect.get("condition_on_success")
+        if success_condition is not None:
+            if (
+                not isinstance(success_condition, dict)
+                or set(success_condition) != {"condition", "duration"}
+            ):
+                raise CombatCatalogError(
+                    f"combat spell condition_on_success must be "
+                    f"{{condition, duration}}: {spell_id}"
+                )
+            if not str(success_condition.get("condition") or ""):
+                raise CombatCatalogError(
+                    f"combat spell condition_on_success names no condition: {spell_id}"
+                )
+            if not str(success_condition.get("duration") or ""):
+                raise CombatCatalogError(
+                    f"combat spell condition_on_success has no duration: {spell_id}"
+                )
+        # S0-SP5：`ongoing` 已删。它曾是一段只有校验、没有消费方的声明
+        # ——`src` 里零读取、内容里零使用，看起来像"持续伤害已支持"，
+        # 实际什么也不做。持续效应现在归 `condition_effects` 的 `tick`。
+        # `trigger` 与 `damage` 的存在性已由 `SPELL_MODE_SHAPES` 的
+        # `required` 表达；这里只剩"必须是命中触发"这个值域。
+        if (shape.window is Window.ON_HIT and effect.get("trigger") != "melee_hit") or (shape.window is Window.AFTER_DAMAGE and effect.get("trigger") != "after_damage"):
+            raise CombatCatalogError(f"combat spell trigger is invalid: {spell_id}")
+        # S0-SP5：攻击法术未命中时受初始伤害的一半（Acid Arrow 的
+        # "On a miss … half as much of the initial damage only"）。
+        # 只对攻击成立：豁免法术的"半"由 `half_on_success` 表达，两者
+        # 不是同一件事，写错位置会变成"命中反而减半"。允许它出现的 mode
+        # 由 `SPELL_MODE_SHAPES` 决定（攻击法术表内有这个键，其余没有），
+        # 这里只剩类型。
+        if "half_on_miss" in effect and not isinstance(effect["half_on_miss"], bool):
+            raise CombatCatalogError(
+                f"combat spell half_on_miss must be a boolean: {spell_id}"
+            )
+        # 三项的存在性由 `required` 表达；这里只剩"必须是挨打触发"与
+        # AC 加值的值域——两者都是值域，不是键的归属。
+        if shape.window is Window.ON_BEING_HIT and (
+            effect.get("trigger") != "hit_by_attack"
+            or not 1 <= int(effect.get("armor_class_bonus", 0) or 0) <= 10
+        ):
+            raise CombatCatalogError(f"combat reaction spell is invalid: {spell_id}")
+        if shape.zone is ZoneKind.SETTLED:
+            cls._validate_area_effect(effect, spell_id)
+        # S0-TERRAIN1：困难地形是区域落在地上的一份场地事实。除 `area`
+        # 之外的模式在施放路径上不经过区域校验，这个键会被归一成效应项
+        # 然后没人读——"声明了没人读"正是 #905 的形态，所以在这里拒绝，
+        # 而不是等桌上发现"泥地法术不泥"。
+        if "difficult_terrain" in effect:
+            cls._validate_difficult_terrain(effect, spell_id)
+        # S0-SP7：法术授予一个重复动作 / 一次按伤害派生的自愈。
+        if "repeat" in effect:
+            cls._validate_repeat(effect, spell_id)
+        if "heal_self_fraction" in effect:
+            cls._validate_heal_self_fraction(effect, spell_id)
+        if "extra_damage_creature_types" in effect and (
+            not isinstance(effect["extra_damage_creature_types"], list)
+            or any(
+                not isinstance(kind, str) or kind not in CREATURE_TYPES
+                for kind in effect["extra_damage_creature_types"]
+            )
+        ):
+            raise CombatCatalogError(f"combat spell creature types are invalid: {spell_id}")
+        upcast_targets = effect.get("upcast_target_count")
+        if upcast_targets is not None and (
+            isinstance(upcast_targets, bool)
+            or not isinstance(upcast_targets, int)
+            or not 0 < upcast_targets <= 10
+        ):
+            raise CombatCatalogError(f"combat spell upcast target count is invalid: {spell_id}")
+        # S0-SP-MB：戏法多束与关闭伤害骰缩放（判据与值域在 spell_scaling）。
+        scaling_error = spell_scaling_error(effect, spell_id, spell_entries)
+        if scaling_error:
+            raise CombatCatalogError(scaling_error)
+        # S0-SP9：法术帧只写**一个**标记（`mark_target_id` 取 `target_ids[0]`）。
+        # 声明了 `marks_target` 却允许多个目标，"标记了谁"就成了一个没人回答
+        # 的问题：帧会静默只记第一个。升环加目标同理——所以目标数必须是那个
+        # 整数 1，且不许有加目标的键。放在 `upcast_target_count` 校验之后，
+        # 这样这里读到的值已经是"要么没有、要么是合法整数"。
+        if effect.get("marks_target"):
+            declared = effect.get("target_count", 1)
+            if (
+                isinstance(declared, bool) or not isinstance(declared, int)
+                or declared != 1 or upcast_targets is not None
+            ):
+                raise CombatCatalogError(
+                    f"combat spell marks exactly one target: {spell_id}"
+                )
+        resist_choice = effect.get("resist_choice")
+        if resist_choice is not None and (
+            not isinstance(resist_choice, list)
+            or not resist_choice
+            or any(not isinstance(kind, str) or kind not in DAMAGE_TYPES for kind in resist_choice)
+            or len(set(resist_choice)) != len(resist_choice)
+        ):
+            raise CombatCatalogError(f"combat spell resist choice is invalid: {spell_id}")
+        removes_conditions = effect.get("removes_conditions")
+        if removes_conditions is not None and (
+            not isinstance(removes_conditions, list)
+            or not removes_conditions
+            or any(
+                not isinstance(code, str) or not re.fullmatch(r"[a-z0-9_]{1,64}", code)
+                for code in removes_conditions
+            )
+            or len(set(removes_conditions)) != len(removes_conditions)
+        ):
+            raise CombatCatalogError(
+                f"combat spell removed conditions are invalid: {spell_id}"
+            )
+        if removes_conditions is not None and conditions:
+            unknown = next(
+                (code for code in removes_conditions if code not in conditions),
+                None,
+            )
+            if unknown is not None:
+                raise CombatCatalogError(
+                    "combat spell removed condition is not declared: "
+                    f"{spell_id} -> {unknown}"
+                )
+        ends_on = effect.get("ends_on")
+        if ends_on is not None and (
+            not isinstance(ends_on, list)
+            or any(code not in {"attack_roll", "damage_dealt", "spell_cast"} for code in ends_on)
+        ):
+            raise CombatCatalogError(f"combat spell end triggers are invalid: {spell_id}")
+        # "受到伤害就结束"的两种口径：`true`（任何伤害）与
+        # `"caster_or_allies"`（只有施法者那一方打的）。别的字符串会让
+        # `end_damage_conditions` 把一条没人认识的规则当成"任何伤害"或
+        # "永不结束"，两种都是静默地改规则，所以装载期拒绝。
+        if "ends_on_damage" in effect and not valid_ends_on_damage(
+            effect["ends_on_damage"]
+        ):
+            raise CombatCatalogError(
+                f"combat spell ends_on_damage is invalid: {spell_id}"
+            )
+        if effect.get("condition") and not effect.get("condition_duration"):
+            # 没有时长就没有结束路径：状态会永久挂着，带 tick 的还会
+            # 每回合付款。这不是"默认值没填"，是语义上缺了一半。
+            raise CombatCatalogError(
+                f"combat spell condition needs a duration: {spell_id}"
+            )
+        save_repeat = effect.get("save_repeat")
+        if save_repeat is not None and save_repeat not in SAVE_ABILITIES:
+            raise CombatCatalogError(f"combat spell repeat save is invalid: {spell_id}")
+        # S0-SP8：重复豁免的时点。缺省是回合结束（既有法术全是这个），
+        # 只有显式声明才改成回合开始（灼热斩"先受伤、再豁免"）。
+        save_repeat_at = effect.get("save_repeat_at")
+        if save_repeat_at is not None:
+            if save_repeat is None:
+                # 时点属于豁免这条维护方式，没有豁免就没有时点可谈；
+                # 写了就是一条永远不生效的声明。
+                raise CombatCatalogError(
+                    f"combat spell repeat save at needs a repeat save: {spell_id}"
+                )
+            if str(save_repeat_at) not in TICK_TRIGGERS:
+                raise CombatCatalogError(
+                    f"combat spell repeat save at is invalid: {spell_id}"
+                )
+            if not effect.get("condition"):
+                # 重复豁免挂在条件实例上；没有条件，豁免无处记录
+                # "成功就结束"这件事。
+                raise CombatCatalogError(
+                    f"combat spell repeat save at needs a condition: {spell_id}"
+                )
+        target_creature_types = effect.get("target_creature_types")
+        if target_creature_types is not None and (
+            not isinstance(target_creature_types, list)
+            or not target_creature_types
+            or any(not isinstance(kind, str) or not kind for kind in target_creature_types)
+        ):
+            raise CombatCatalogError(
+                f"combat spell target creature types are invalid: {spell_id}"
+            )
+        if "repeat_targets" in effect and not isinstance(effect["repeat_targets"], bool):
+            raise CombatCatalogError(
+                f"combat spell repeat targets flag is invalid: {spell_id}"
+            )
+        # 公式的类型：`temp_hp` 只出现在 `temp_hp` 这一族（表已经把这条
+        # 键关在那一格里），所以判据是"声明了临时血公式"，不是 mode 名。
+        if "temp_hp" in effect and not isinstance(effect.get("temp_hp"), str):
+            # 公式本身由 spell_formula_node 在结算时 fail closed；这里只锁类型。
+            raise CombatCatalogError(f"combat spell temp HP formula is invalid: {spell_id}")
+        upcast_flat = effect.get("upcast_flat")
+        if upcast_flat is not None and (
+            isinstance(upcast_flat, bool)
+            or not isinstance(upcast_flat, int)
+            or not 0 < upcast_flat <= 50
+        ):
+            raise CombatCatalogError(
+                f"combat spell upcast flat bonus is invalid: {spell_id}"
+            )
+        if not 5 <= int(effect.get("range", 0) or 0) <= 600:
+            raise CombatCatalogError(f"combat spell range is invalid: {spell_id}")
+        if range_kind == "touch" and int(effect.get("range", 0) or 0) != 5:
+            raise CombatCatalogError(
+                f"combat spell touch range must be 5 feet: {spell_id}"
+            )
+        if allowed_spell_ids is None:
+            undeclared = first_undeclared_spell_condition({str(spell_id): effect}, conditions)
+            if undeclared:
+                raise CombatCatalogError(f"combat spell condition is not declared: {undeclared}")
 
     #: 区域效果允许的形状。锥与线要旋转求交，那个几何在 S0-GEO1 步 3 已经落地
     #: （`spatial._rotated_shape`），所以这里只是**代码支持什么**的清单，不再

@@ -25,14 +25,20 @@ scripts/validate_content_module.py ┘
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from src.adventures import AdventureBundleError, AdventureBundleLoader
 from src.content_modules.custom_kinds import ContentKindsValidation, parse_content_contributions
+from src.content_modules.kind_contracts import kind_contract, registered_kind_contracts
 from src.content_modules.refs import ContentRefError, parse_content_ref
 from src.plugin_host.contributions import validate_manifest_contributions
+from src.plugin_host.kind_schema_versions import (
+    kind_schema_version_issues,
+    parse_kind_schema_versions,
+)
 from src.plugin_host.policy import contribution_permission_blockers
 from src.plugin_host.views import parse_views_contributions
 from src.plugin_host.support import (
@@ -73,6 +79,7 @@ class ModuleValidationDependencies:
 
     ruleset_registry: Any | None = None
     default_runtime_requirement: Callable[[], dict[str, Any]] | None = None
+    composition_provider: Callable[..., Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +100,8 @@ class ModulePackageValidation:
     contributions: tuple[dict[str, Any], ...] = ()
     trust_tier: str = "static"
     content_kinds: tuple[dict[str, Any], ...] = ()
+    definition_composition: dict[str, Any] = field(default_factory=dict)
+    kind_schema_versions: dict[str, int] = field(default_factory=dict)
     views: tuple[dict[str, Any], ...] = ()
 
     @property
@@ -118,6 +127,8 @@ class ModulePackageValidation:
             "contributions": [dict(item) for item in self.contributions],
             "trust_tier": self.trust_tier,
             "content_kinds": [dict(item) for item in self.content_kinds],
+            "definition_composition": deepcopy(self.definition_composition),
+            "kind_schema_versions": dict(self.kind_schema_versions),
             "views": [dict(item) for item in self.views],
         }
 
@@ -157,7 +168,9 @@ def _default_runtime_id(deps: Any) -> str:
     return str(requirement.get("id") or "")
 
 
-def _runtime_available(deps: Any, runtime_id: str, minimum: int) -> bool:
+def _runtime_available(
+    deps: Any, runtime_id: str, minimum: int, maximum: int | None = None,
+) -> bool:
     registry = _deps_value(deps, "ruleset_registry")
     if registry is None:
         return False
@@ -165,7 +178,23 @@ def _runtime_available(deps: Any, runtime_id: str, minimum: int) -> bool:
         runtime = registry.get(runtime_id, minimum_version=minimum)
     except Exception:  # noqa: BLE001 - registry 对未知/过旧 runtime 抛错
         return False
-    return runtime is not None
+    if runtime is None:
+        return False
+    if maximum is not None:
+        runtime_version = getattr(runtime, "runtime_version", minimum)
+        if isinstance(runtime_version, bool) or not isinstance(runtime_version, int) or runtime_version > maximum:
+            return False
+    return True
+
+
+def _lookup_kind_contract(runtime_id: str, kind: str) -> Any | None:
+    if runtime_id:
+        try:
+            return kind_contract(kind, runtime_id)
+        except KeyError:
+            return None
+    matches = [item for item in registered_kind_contracts() if item.kind == kind]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _resolve_declared_paths(
@@ -390,15 +419,39 @@ def validate_module_package(
     if not is_module and not require_content_pack:
         # 非 content-pack 走通用插件面：模组专属字段由 host 校验（adventure_packages /
         # ruleset_catalogs 仅 content-pack），这里没有可深校验的模块内容。
+        # C3：仅对显式声明的新区间上界与 kind_schema_versions 做同步校验，旧最低版本读法不变。
+        np_blockers = [*blockers, *contribution_validation.blockers, *permission_blockers]
+        np_versions: dict[str, int] = {}
+        try:
+            np_versions = parse_kind_schema_versions(manifest)
+            np_requires = parse_ruleset_requirements(manifest)
+        except ValueError as exc:
+            np_blockers.append(str(exc))
+        else:
+            for requirement in np_requires:
+                runtime_id = str(requirement["id"])
+                minimum = int(requirement["minimum_version"])
+                if "maximum_version" in requirement:
+                    maximum = int(requirement["maximum_version"])
+                    if _runtime_available(deps, runtime_id, minimum) and not _runtime_available(deps, runtime_id, minimum, maximum):
+                        np_blockers.append(f"ruleset_runtime_version_above_maximum:{runtime_id}<={maximum}")
+            if np_versions:
+                np_runtime = str(np_requires[0]["id"]) if np_requires else _default_runtime_id(deps)
+                np_blockers.extend(kind_schema_version_issues(
+                    np_versions,
+                    custom_kind_schemas={},
+                    contract_lookup=lambda kind: _lookup_kind_contract(np_runtime, kind),
+                ))
         return ModulePackageValidation(
             plugin_id=plugin_id,
             manifest=manifest,
             content_profile=profile,
             content_delivery_mode=delivery,
-            blockers=tuple([*blockers, *contribution_validation.blockers, *permission_blockers]),
+            blockers=tuple(dict.fromkeys(np_blockers)),
             warnings=tuple(warnings),
             contributions=contributions,
             trust_tier=trust_tier,
+            kind_schema_versions=np_versions,
         )
 
     content_validation = parse_content_contributions(manifest, directory=directory)
@@ -415,6 +468,7 @@ def validate_module_package(
     try:
         validate_content_module_profile(manifest)
         requires = parse_requires(manifest)
+        kind_schema_versions = parse_kind_schema_versions(manifest)
     except ValueError as exc:
         return ModulePackageValidation(
             plugin_id=plugin_id,
@@ -439,6 +493,10 @@ def validate_module_package(
         minimum = int(requirement["minimum_version"])
         if not _runtime_available(deps, runtime_id, minimum):
             blockers.append(f"ruleset_runtime_missing:{runtime_id}>={minimum}")
+        elif "maximum_version" in requirement and not _runtime_available(
+            deps, runtime_id, minimum, int(requirement["maximum_version"]),
+        ):
+            blockers.append(f"ruleset_runtime_version_above_maximum:{runtime_id}<={int(requirement['maximum_version'])}")
 
     format_id = str(manifest.get("format") or "")
     if format_id and format_id not in _PREVIEW_SUPPORTED_FORMATS:
@@ -449,6 +507,32 @@ def validate_module_package(
     effective_runtime_id = (
         str(requires[0]["id"]) if requires else _default_runtime_id(deps)
     )
+    custom_schemas = {
+        declaration.content_kind: declaration.schema_version
+        for declaration in content_validation.declarations
+    }
+    blockers.extend(kind_schema_version_issues(
+        kind_schema_versions,
+        custom_kind_schemas=custom_schemas,
+        contract_lookup=lambda kind: _lookup_kind_contract(effective_runtime_id, kind),
+    ))
+
+    raw_requires_obj = manifest.get("requires")
+    raw_rulesets = raw_requires_obj.get("rulesets") if isinstance(raw_requires_obj, Mapping) else None
+    if isinstance(raw_rulesets, list):
+        for raw_item in raw_rulesets:
+            if isinstance(raw_item, Mapping) and isinstance(raw_item.get("id"), str) and "minimum_version" not in raw_item:
+                warnings.append(f"deprecated_implicit_ruleset_minimum_version:{str(raw_item['id']).strip()}")
+    raw_contributions = manifest.get("declared_contributions")
+    if isinstance(raw_contributions, list):
+        for entry in raw_contributions:
+            if (
+                isinstance(entry, Mapping)
+                and entry.get("kind") == "content"
+                and "schema_version" not in entry
+                and isinstance(entry.get("content_kind"), str)
+            ):
+                warnings.append(f"deprecated_implicit_content_schema_version:{entry['content_kind']}")
 
     adventure_summaries, adventure_blockers = _validate_declared_adventures(
         plugin_id, manifest, directory, deps,
@@ -472,6 +556,28 @@ def validate_module_package(
     if delivery == "catalog":
         warnings.append("catalog_mode_content_not_autoloaded")
 
+    definition_composition: dict[str, Any] = {}
+    from src.webui.services.module_composition import (
+        has_l5b_composition,
+        run_local_validation_composition,
+    )
+    comp_provider = getattr(deps, "composition_provider", None)
+    if is_module and (callable(comp_provider) or has_l5b_composition(manifest)):
+        try:
+            if callable(comp_provider):
+                comp_blockers, definition_composition = comp_provider(manifest, directory)
+            else:
+                comp_blockers, definition_composition = run_local_validation_composition(
+                    manifest, directory,
+                    ruleset_registry=_deps_value(deps, "ruleset_registry"),
+                    default_runtime_requirement=_deps_value(deps, "default_runtime_requirement"),
+                )
+        except Exception:
+            comp_blockers, definition_composition = ["definition_context_unavailable"], {}
+        for token in comp_blockers:
+            if token not in blockers:
+                blockers.append(token)
+
     return ModulePackageValidation(
         plugin_id=plugin_id,
         manifest=manifest,
@@ -487,6 +593,8 @@ def validate_module_package(
         contributions=contributions,
         trust_tier=trust_tier,
         content_kinds=content_kinds,
+        definition_composition=definition_composition,
+        kind_schema_versions=kind_schema_versions,
         views=views_summaries,
     )
 

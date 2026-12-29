@@ -153,7 +153,14 @@ def _kind_entry(contract: KindContract) -> dict[str, Any]:
         "validator": None,
         "schema": None,
         "variant": None,
+        "composition": None,
     }
+    if contract.composition is not None:
+        entry["composition"] = {
+            "patch_fields": sorted(contract.composition.patch_fields),
+            "patch_operations": sorted(contract.composition.patch_operations),
+            "allow_tombstone": contract.composition.allow_tombstone,
+        }
     if contract.support_level == "supported":
         entry["validator"] = _validator_name(contract)
         entry["schema"] = schema_filename(contract.kind)

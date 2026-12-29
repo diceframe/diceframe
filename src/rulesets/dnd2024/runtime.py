@@ -261,6 +261,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         )
         # FIX-03 §5.2：模组 catalog 来源由组合根注入（默认无模组）。
         self._module_content_sources: Any = None
+        self._composed_core_sources: Any = None
         self._director = Dnd2024Director(director_mode if director_mode in {"auto", "assist", "manual"} else "assist")
 
     def set_adventure_resolver(self, resolver: Any) -> None:
@@ -271,14 +272,11 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         self._adventure_loader = resolver
 
     def set_module_content_sources(self, provider: Any) -> None:
-        """Adopt the application's module catalog sources (FIX-03 §5.2).
-
-        组合根只提供"哪些模组声明了哪些 catalog 目录"这一事实；链路顺序
-        （adventure-local → owning module → 其它模组 → core）与解析语义由
-        runtime 自己决定，WebAPI 不拥有 gameplay catalog 真相。
-        """
-
+        """Adopt module catalog sources; chain order stays owned by runtime (FIX-03 §5.2)."""
         self._module_content_sources = provider
+
+    def set_composed_core_sources(self, provider: Any) -> None:
+        self._composed_core_sources = provider
 
     def owning_module_id(self, instance: Any) -> str:
         """The content-pack module that owns the instance's bound adventure."""
@@ -315,6 +313,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         provider = DndContentCatalogProvider(
             module_sources=self._module_content_sources,
             core_sources=lambda _instance: self._core_content_sources(),
+            composed_core_sources=self._composed_core_sources,
         )
         return provider.catalog_for(
             instance,
@@ -534,6 +533,16 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         self._bundle_cache[cache_key] = bundle
         return bundle
 
+    def set_spell_bundle_provider(self, provider: Any) -> None:
+        """Adopt optional composed spell bundle provider (two-tier fallback)."""
+        self._spell_bundle_provider = provider
+
+    def _content_bundle(self, locale: str = "", instance: Any = None) -> LoadedRulesetBundle:
+        provider = getattr(self, "_spell_bundle_provider", None)
+        if provider is None:
+            return self.load_bundle(locale)
+        return provider(locale, instance, self.load_bundle)
+
     def narrative_advancement_prompt(self, instance: Any, locale: str) -> str:
         """Expose D&D advancement instructions through the generic runtime boundary."""
 
@@ -626,17 +635,17 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
     ) -> Dnd2024CampaignEngine:
         adventure = self.load_adventure(instance, locale)
         return Dnd2024CampaignEngine(
-            self.load_bundle(locale), adventure.adventure if adventure is not None else None,
+            self._content_bundle(locale, instance), adventure.adventure if adventure is not None else None,
         )
 
     def _exploration_engine(
         self, locale: str = "", travel: Any = None, *, instance: Any = None,
     ) -> Dnd2024ExplorationEngine:
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         return Dnd2024ExplorationEngine(
             bundle, locale=locale, bundle_validated=True, travel=travel,
             content=journey_content(self, instance) if instance is not None else None,
-            locale_loader=self.load_bundle,
+            locale_loader=self._content_bundle,
             supported_locales=tuple(bundle.manifest.supported_locales),
         )
 
@@ -675,18 +684,18 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         # ContentRef enemy 才能解析成 canonical 敌人实例。
         content_catalog = self.content_catalog(instance)
         content_source = f"adventure:{adventure.manifest.adventure_id}" if adventure else ""
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         if access is None:
             return Dnd2024FieldEngine(
                 bundle, encounter_catalog=catalog,
                 content_catalog=content_catalog, content_source=content_source,
-                bundle_validated=True, locale_loader=self.load_bundle,
+                bundle_validated=True, locale_loader=self._content_bundle,
                 supported_locales=tuple(bundle.manifest.supported_locales),
             )
         return Dnd2024FieldEngine(
             bundle, access, catalog,
             content_catalog=content_catalog, content_source=content_source,
-            bundle_validated=True, locale_loader=self.load_bundle,
+            bundle_validated=True, locale_loader=self._content_bundle,
             supported_locales=tuple(bundle.manifest.supported_locales),
         )
 
@@ -765,7 +774,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         return resolve_v2_encounter_access(instance, adventure, progress)
 
     def _builder(self, draft: dict[str, Any]) -> Dnd2024CharacterBuilder:
-        return Dnd2024CharacterBuilder(self.load_bundle(str(draft.get("locale") or "")))
+        return Dnd2024CharacterBuilder(self._content_bundle(str(draft.get("locale") or "")))
 
     @staticmethod
     def _class_uses_spells(bundle: LoadedRulesetBundle, class_ref: str) -> bool:
@@ -794,11 +803,11 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
 
     def game_binding(self, rule: Any, locale: str) -> dict[str, Any]:
         del rule
-        return rule_binding(self.load_bundle(locale))
+        return rule_binding(self._content_bundle(locale))
 
     def describe_experience(self, rule: Any, locale: str) -> dict[str, Any]:
         del rule
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale)
         return {
             "profile": "dnd2024",
             "builder_mode": "professional",
@@ -816,7 +825,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             count = known_form_count(level)
             # 1 级还没有 Wild Shape，不要在建卡页面摆出一堆选不了的形态。
             if count:
-                bundle = self.load_bundle(str(draft.get("locale") or ""))
+                bundle = self._content_bundle(str(draft.get("locale") or ""))
                 entries = [
                     entry for catalog in bundle.list("monster_catalog")
                     for entry in catalog.get("entries") or []
@@ -830,7 +839,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         if class_ref:
             try:
                 choices["class_spells"] = Dnd2024SpellSelection(
-                    self.load_bundle(str(draft.get("locale") or ""))
+                    self._content_bundle(str(draft.get("locale") or ""))
                 ).options(class_ref, 1, character=self._draft_spell_proxy(draft, class_ref))
             except (ProgressionCatalogError, SpellCatalogError):
                 choices["class_spells"] = {}
@@ -864,7 +873,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         if errors:
             return errors
         class_ref = str(draft.get("class_ref") or "")
-        bundle = self.load_bundle(str(draft.get("locale") or ""))
+        bundle = self._content_bundle(str(draft.get("locale") or ""))
         if not self._class_uses_spells(bundle, class_ref):
             return errors
         _parsed, spell_errors = Dnd2024SpellSelection(
@@ -889,7 +898,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         errors = self.validate_character(None, draft)
         if errors:
             raise ValueError("; ".join(errors))
-        bundle = self.load_bundle(str(draft.get("locale") or ""))
+        bundle = self._content_bundle(str(draft.get("locale") or ""))
         character = Dnd2024CharacterBuilder(bundle).derive(draft)
         character = self._configure_class_spells(
             bundle, character, draft.get("class_spell_choices")
@@ -914,7 +923,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         canonical_locale = (
             str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
         )
-        bundle = self.load_bundle(canonical_locale or locale)
+        bundle = self._content_bundle(canonical_locale or locale)
         builder = Dnd2024CharacterBuilder(bundle)
         if not isinstance(canonical, dict):
             return builder.normalize_submission(character)
@@ -999,7 +1008,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
     ) -> list[dict[str, Any]]:
         del rule
         return Dnd2024ProgressionCatalog.from_bundle(
-            self.load_bundle(locale)
+            self._content_bundle(locale)
         ).range(class_ref, start_level, end_level)
 
     def preview_advancement(
@@ -1008,7 +1017,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         del rule
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        return Dnd2024AdvancementEngine(self.load_bundle(locale)).preview_next_level(character, choices)
+        return Dnd2024AdvancementEngine(self._content_bundle(locale)).preview_next_level(character, choices)
 
     def apply_advancement(
         self, rule: Any, character: dict[str, Any], choices: dict[str, Any] | None = None,
@@ -1016,7 +1025,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         del rule
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale)
         advanced = Dnd2024AdvancementEngine(bundle).apply_next_level(character, choices)
         advanced = self._sync_class_resources(bundle, advanced)
         return self._live_projection(character, advanced, bundle)
@@ -1026,7 +1035,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         del rule
         canonical = character.get("ruleset_character") if isinstance(character, dict) else None
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale)
         updated = apply_item_permanent_effect(character, bundle, request)
         return self._live_projection(character, updated, bundle)
 
@@ -1039,7 +1048,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
         return Dnd2024AdvancementEngine(
-            self.load_bundle(locale)
+            self._content_bundle(locale)
         ).missing_choices(character)
 
     def repair_advancement(
@@ -1053,7 +1062,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         del rule
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale)
         repaired = Dnd2024AdvancementEngine(bundle).repair_choices(character, repairs)
         repaired = self._sync_class_resources(bundle, repaired)
         return self._live_projection(character, repaired, bundle)
@@ -1068,7 +1077,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         if not isinstance(canonical, dict):
             canonical = character
         locale = str(canonical.get("locale") or "")
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale)
         return Dnd2024SpellSelection(bundle).preparation_options(canonical)
 
     def complete_rest(
@@ -1088,7 +1097,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         del rule
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale)
         if attunement is not None and not isinstance(attunement, dict):
             # 同调 payload 是明确的窄契约：非对象直接拒绝，不做猜测式解构。
             raise ValueError("attunement must be an object")
@@ -1164,7 +1173,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         minutes = self.REST_DURATION_MINUTES.get(rest)
         if minutes is None:
             raise ValueError("rest must be short or long")
-        return species_rest_duration_minutes(self.load_bundle, character, rest, minutes)
+        return species_rest_duration_minutes(self._content_bundle, character, rest, minutes)
 
     def complete_ritual(
         self, rule: Any, character: dict[str, Any], resource_id: str | None = None,
@@ -1179,7 +1188,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         del rule
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale)
         if resource_id is not None and not isinstance(resource_id, str):
             raise ValueError("resource_id must be a string")
         result = Dnd2024RestEngine(bundle).complete_ritual(character, resource_id)
@@ -1193,7 +1202,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         canonical = character.get("ruleset_character")
         payload = canonical if isinstance(canonical, dict) else character
         locale = str(payload.get("locale") or "") if isinstance(payload, dict) else ""
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale)
         return Dnd2024RestEngine(bundle).ritual_options(payload)
 
     def rest_options(self, rule: Any, character: dict[str, Any]) -> dict[str, Any]:
@@ -1209,7 +1218,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         canonical = character.get("ruleset_character")
         payload = canonical if isinstance(canonical, dict) else character
         locale = str(payload.get("locale") or "") if isinstance(payload, dict) else ""
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale)
         return Dnd2024RestEngine(bundle).rest_options(payload)
 
     def validate_rest_options(
@@ -1237,7 +1246,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         if not isinstance(canonical, dict):
             raise ValueError("character is missing ruleset_character")
         locale = str(canonical.get("locale") or "")
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         engine = Dnd2024RestEngine(bundle)
         if "attunement" in checked:
             engine.validate_attunement(
@@ -1276,7 +1285,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
         if not isinstance(canonical, dict):
             raise ValueError("character is missing ruleset_character")
-        bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
+        bundle = self._content_bundle(str(getattr(instance, "language", "") or ""), instance)
         effects = projections.combat_catalog(bundle, validated=True).conditions
         return settle_ability_check(
             canonical, check, rng if rng is not None else server_rng(),
@@ -1300,7 +1309,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
 
     def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
         locale = str(getattr(instance, "language", "") or "")
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         campaign_engine = self._campaign_engine(instance, locale)
         campaign = campaign_engine.gameplay_view(
             instance,
@@ -1414,12 +1423,12 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
 
     def apply_narrative_hp_delta(self, instance: Any, user_id: str, delta: int) -> int:
         from .narrative_health import settle_narrative_hp
-        bundle = self.load_bundle(str(instance.language or "en"))
+        bundle = self._content_bundle(str(instance.language or "en"), instance)
         # 叙事伤害会走到同一个 apply_batch，致死时也要重算角色状态。少了语言包
         # 索引，非英文装备行在该路径上解析不出身份，会被移出 canonical 并落盘。
         engine = Dnd2024CombatEngine(
             bundle, bundle_validated=True,
-            locale_loader=self.load_bundle,
+            locale_loader=self._content_bundle,
             supported_locales=tuple(bundle.manifest.supported_locales),
         )
         return settle_narrative_hp(engine, instance, user_id, delta)
@@ -1443,7 +1452,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         self, instance: Any, intent: dict[str, Any], *, travel: Any = None,
     ) -> dict[str, Any]:
         locale = str(getattr(instance, "language", "") or "")
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         if str(intent.get("type") or "") in CAMPAIGN_INTENT_TYPES:
             return self._campaign_engine(instance, locale).validate_intent(instance, intent)
         if str(intent.get("type") or "") in EXPLORATION_INTENT_TYPES:
@@ -1468,7 +1477,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         self, instance: Any, intent: dict[str, Any], rng: Any, *, travel: Any = None,
     ) -> dict[str, Any]:
         locale = str(getattr(instance, "language", "") or "")
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         if str(intent.get("type") or "") in CAMPAIGN_INTENT_TYPES:
             return self._campaign_engine(instance, locale).resolve_intent(instance, intent, rng)
         if str(intent.get("type") or "") in EXPLORATION_INTENT_TYPES:
@@ -1490,7 +1499,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         # unsupported notes slot before loading content or changing ruleset state.
         module_hooks.preflight(instance, module_hooks.NARRATIVE_VIEW)
         locale = str(getattr(instance, "language", "") or "")
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         if batch_starts_combat(batch):
             # The legacy armor repair is part of the combat.start transaction.
             # Stage it before resolving the combat batch so a stale or malformed
@@ -1562,7 +1571,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         self, instance: Any, viewer_id: str = "", viewer_is_gm: bool = False,
     ) -> dict[str, Any]:
         locale = str(getattr(instance, "language", "") or "")
-        bundle = self.load_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         campaign_engine = self._campaign_engine(instance, locale)
         campaign = campaign_engine.gameplay_view(instance, viewer_id, viewer_is_gm)
         access = self._encounter_access(instance, campaign)
@@ -1815,7 +1824,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
         state = project_legacy_game_context(instance)
-        bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
+        bundle = self._content_bundle(str(getattr(instance, "language", "") or ""), instance)
         project_llm_character_sheets(state.get("players", {}), instance, bundle)
         gameplay = self.gameplay_view(
             instance, str(getattr(instance, "gm_uid", "") or ""), True,
@@ -1968,7 +1977,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         campaign = self._campaign_engine(
             instance, str(getattr(instance, "language", "") or ""),
         ).gameplay_view(instance)
-        bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
+        bundle = self._content_bundle(str(getattr(instance, "language", "") or ""), instance)
         return await plan_temporary_encounter(
             instance, campaign, llm_client,
             EncounterPricing.for_instance(instance, bundle),
@@ -2011,7 +2020,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         return Dnd2024CharacterStateReconciler(
             bundle,
             locale_bundles=[
-                self.load_bundle(supported)
+                self._content_bundle(supported)
                 for supported in bundle.manifest.supported_locales
             ],
         )
@@ -2101,7 +2110,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         if not isinstance(sheet, dict) or not isinstance(sheet.get("ruleset_character"), dict):
             return None
         locale = str(sheet["ruleset_character"].get("locale") or getattr(instance, "language", "") or "")
-        return sheet, self.load_bundle(locale)
+        return sheet, self._content_bundle(locale, instance)
 
     def reconcile_character_state(
         self, instance: Any, user_id: str, changed_domains: frozenset[str],
@@ -2126,14 +2135,14 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         sheet, bundle = loaded
         reconciler = Dnd2024CharacterStateReconciler(
             bundle,
-            locale_bundles=[self.load_bundle(loc) for loc in bundle.manifest.supported_locales],
+            locale_bundles=[self._content_bundle(loc, instance) for loc in bundle.manifest.supported_locales],
         )
         if reconciler.prepare_owned_rows(sheet, item_names):
             instance.set_character_sheet(user_id, sheet)
 
     def project_legacy_character(self, character: dict[str, Any]) -> dict[str, Any]:
         locale = str(character.get("locale") or "")
-        sheet = Dnd2024CharacterBuilder(self.load_bundle(locale)).project_legacy(character)
+        sheet = Dnd2024CharacterBuilder(self._content_bundle(locale)).project_legacy(character)
         sync_health_display(sheet, character)
         return sheet
 

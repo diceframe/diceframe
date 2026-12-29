@@ -3280,14 +3280,16 @@ class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def _sync_module_catalogs(self) -> None:
         if self._plugins is None:
             return
-        self._dnd_module_catalogs = content_sources.load_module_catalogs(self._plugins.plugins.values())
+        self._dnd_module_catalogs, self._composed_core_catalogs = content_sources.composed_catalog_sources(
+            self._plugins.plugins.values(), ruleset_registry=self._ruleset_registry,
+        )
 
     def module_catalog(self) -> Any:
         """DNDMOD-04：合并的模块内容目录（每次调用前同步）。"""
 
         self._sync_plugin_adventure_sources()
         self._sync_module_catalogs()
-        return content_sources.module_catalog(self._dnd_module_catalogs)
+        return content_sources.module_catalog(self._dnd_module_catalogs, getattr(self, "_composed_core_catalogs", None))
 
     def module_content_sources(self, instance: Any = None) -> list[tuple[str, Any]]:
         """FIX-03 §5.1：模组 catalog 来源链，绑定冒险所属模块优先。"""

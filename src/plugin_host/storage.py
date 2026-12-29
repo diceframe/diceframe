@@ -17,6 +17,7 @@ from .models import PluginRuntime
 from .policy import contribution_permission_blockers, plugin_risk_level
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .registry import validate_contributes
+from .kind_schema_versions import parse_kind_schema_versions
 from .requirements import (
     parse_plugin_requirements,
     parse_ruleset_requirements,
@@ -281,6 +282,7 @@ class PluginStorage:
         # any plugin config or contribution is exposed.  Resolution remains
         # with the ruleset binding owner; the host does not guess or download.
         parse_ruleset_requirements(manifest)
+        parse_kind_schema_versions(manifest)
         if plugin_type == "ruleset-runtime":
             # T3：外部规则运行时声明在安装时校验一次（fail closed）；注册期
             # 同步桥会重新解析，两处语义一致。

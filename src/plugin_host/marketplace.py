@@ -11,8 +11,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from .kind_schema_versions import marketplace_kind_schema_versions
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .policy import effective_plugin_permissions, plugin_risk_level, plugin_update_policy
+from .requirements import marketplace_ruleset_requirements
 from .support import (
     marketplace_ruleset_labels,
     normalize_ruleset_label,
@@ -512,6 +514,9 @@ def _normalize_market_item(item: Any) -> dict[str, Any] | None:
         # 「没声明」和「声明了别的」是两件事：前者是通用/未标注，后者才是不兼容。
         # 目录筛选需要这个区分，否则未声明的包会被当成不匹配而被静默丢掉。
         "ruleset_declared": bool(ruleset_targets),
+        # C3：区间依赖与 per-kind schema 版本的宽容只读摘要（市场展示与安装预检对齐）。
+        "ruleset_requirements": marketplace_ruleset_requirements(manifest),
+        "kind_schema_versions": marketplace_kind_schema_versions(manifest),
         "system_agnostic": manifest.get("system_agnostic") is True,
         "adventure_count": (
             len(manifest.get("adventure_packages") or [])

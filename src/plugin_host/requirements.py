@@ -9,113 +9,73 @@ features.
 from __future__ import annotations
 
 from typing import Any, Mapping
-import re
-
+from src.content_modules.version_requirements import (
+    normalize_plugin_requirements,
+    normalize_ruleset_requirements,
+    plugin_version_satisfies,
+    ruleset_version_satisfies as ruleset_version_satisfies,
+    version_tuple,
+)
 from src.ruleset_contract_version import (
     BASELINE_RULESET_CONTRACT_VERSION,
     reject_unsupported_contract_version,
 )
 
-
-_PLUGIN_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_REQUIREMENT_TOKEN_TEXT: dict[str, str] = {
+    "requires_not_object": "requires 必须是对象",
+    "rulesets_not_array": "requires.rulesets 必须是数组",
+    "rulesets_over_32": "requires.rulesets 不能超过 32 项",
+    "rulesets_entry_not_object": "requires.rulesets entry 必须是对象",
+    "plugins_array_or_limit_invalid": "requires.plugins 必须是最多 32 项的数组",
+}
 
 
 def parse_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Validate and normalize the manifest's hard ruleset requirement list."""
+    try:
+        return normalize_ruleset_requirements(manifest)
+    except ValueError as exc:
+        raise ValueError(_REQUIREMENT_TOKEN_TEXT.get(str(exc), str(exc))) from exc
 
+
+def marketplace_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Tolerant bounded read of ``requires.rulesets`` from an untrusted index."""
+    if not isinstance(manifest, Mapping):
+        return []
     requires = manifest.get("requires")
-    if requires is None:
+    if not isinstance(requires, Mapping):
         return []
-    if not isinstance(requires, dict):
-        raise ValueError("requires 必须是对象")
     rulesets = requires.get("rulesets")
-    if rulesets is None:
-        return []
     if not isinstance(rulesets, list):
-        raise ValueError("requires.rulesets 必须是数组")
-    if len(rulesets) > 32:
-        raise ValueError("requires.rulesets 不能超过 32 项")
+        return []
     parsed: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for entry in rulesets:
+    for entry in rulesets[:32]:
         if not isinstance(entry, dict):
-            raise ValueError("requires.rulesets entry 必须是对象")
-        extra = sorted(set(entry) - {"id", "minimum_version"})
-        if extra:
-            raise ValueError(f"requires.rulesets entry has unknown field: {extra[0]!r}")
-        runtime_id = str(entry.get("id") or "").strip()
-        if not runtime_id:
-            raise ValueError("requires.rulesets entry id is required")
-        if len(runtime_id) > 160:
-            raise ValueError("requires.rulesets entry id is too long")
+            continue
+        runtime_id = str(entry.get("id") or "").strip() if isinstance(entry.get("id"), str) else ""
+        if not runtime_id or len(runtime_id) > 160 or runtime_id in seen:
+            continue
         minimum = entry.get("minimum_version", 1)
         if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 1:
-            raise ValueError("requires.rulesets minimum_version must be a positive integer")
-        if runtime_id in seen:
-            raise ValueError(f"requires.rulesets contains duplicate id: {runtime_id}")
+            continue
+        item: dict[str, Any] = {"id": runtime_id, "minimum_version": minimum}
+        if "maximum_version" in entry:
+            maximum = entry["maximum_version"]
+            if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < minimum:
+                continue
+            item["maximum_version"] = maximum
         seen.add(runtime_id)
-        parsed.append({"id": runtime_id, "minimum_version": minimum})
+        parsed.append(item)
     return parsed
 
 
 def parse_plugin_requirements(manifest: Mapping[str, Any]) -> list[dict[str, str]]:
     """Validate hard package dependencies declared by one plugin."""
-
-    requires = manifest.get("requires")
-    if requires is None:
-        return []
-    if not isinstance(requires, dict):
-        raise ValueError("requires 必须是对象")
-    declared = requires.get("plugins")
-    if declared is None:
-        return []
-    if not isinstance(declared, list) or len(declared) > 32:
-        raise ValueError("requires.plugins 必须是最多 32 项的数组")
-    parsed: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for entry in declared:
-        if not isinstance(entry, dict) or set(entry) - {"id", "minimum_version"}:
-            raise ValueError("requires.plugins entry fields are invalid")
-        plugin_id = str(entry.get("id") or "").strip()
-        if not _PLUGIN_ID_RE.fullmatch(plugin_id):
-            raise ValueError("requires.plugins entry id is invalid")
-        minimum = str(entry.get("minimum_version") or "").strip()
-        if not minimum or len(minimum) > 64:
-            raise ValueError("requires.plugins minimum_version is invalid")
-        if plugin_id in seen:
-            raise ValueError(f"requires.plugins contains duplicate id: {plugin_id}")
-        seen.add(plugin_id)
-        parsed.append({"id": plugin_id, "minimum_version": minimum})
-    return parsed
-
-
-def version_tuple(value: Any) -> tuple[int, ...]:
-    """Parse the bounded numeric part of a plugin version for preflight."""
-
-    text = str(value or "").strip().lstrip("vV")
-    if not text:
-        raise ValueError("plugin version is empty")
-    raw_parts = text.split(".")
-    if not 1 <= len(raw_parts) <= 4:
-        raise ValueError("plugin version is invalid")
-    parts: list[int] = []
-    for raw in raw_parts:
-        number = raw.split("-", 1)[0]
-        if not number.isdigit():
-            raise ValueError("plugin version is not numeric")
-        parts.append(int(number))
-    if not parts:
-        raise ValueError("plugin version is invalid")
-    return tuple(parts)
-
-
-def plugin_version_satisfies(minimum: str, current: str) -> bool:
     try:
-        left, right = version_tuple(minimum), version_tuple(current)
-    except ValueError:
-        return False
-    width = max(len(left), len(right))
-    return right + (0,) * (width - len(right)) >= left + (0,) * (width - len(left))
+        return normalize_plugin_requirements(manifest)
+    except ValueError as exc:
+        raise ValueError(_REQUIREMENT_TOKEN_TEXT.get(str(exc), str(exc))) from exc
 
 
 def dependency_rows(
