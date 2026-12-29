@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "dancing_lights",
+  "source_ref": "srd-5.2.1:p121:dancing_lights",
+  "automation_level": "guided",
+  "spell": "dancing_lights",
+  "hint": "Confirm up to four torch-sized lights, or one Medium vaguely humanlike glowing form, within 120 feet; each sheds Dim Light in a 10-foot radius for Concentration up to 1 minute. As a Bonus Action the caster can move them up to 60 feet within range (each light must stay within 20 feet of another and vanishes beyond range). Describe what they reveal or distract.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

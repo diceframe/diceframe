@@ -228,6 +228,11 @@ def _classify_cast_spell(
     if effect is None:
         if bare in adjudication_spells:
             return _field("spell_adjudication")
+        if intent.get("gm_override") is not None:
+            # The GM may admit one undeclared spell out of combat; the flag's
+            # shape, the GM identity and the reason are checked by the field
+            # validator so a malformed flag is refused with its own code.
+            return _field("spell_override")
         return ScopeDecision(
             UNSUPPORTED, SPELL_NOT_DECLARED_FOR_FIELD,
             SPELL_NOT_DECLARED_FOR_FIELD,
