@@ -3380,6 +3380,7 @@
   "modSpotlightTag": "Рекомендация",
   "modStoreTab": "Marketplace",
   "modUpdateAll": "Update All",
+  "modUpdatesAvailableBanner": "Доступны обновления для {count} установленных пакетов контента",
   "modWarningsTitle": "Warnings",
   "mode": "Режим",
   "modeAi": "Генерация ИИ",

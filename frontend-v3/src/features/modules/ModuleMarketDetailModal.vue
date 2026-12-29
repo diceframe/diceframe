@@ -180,6 +180,15 @@ async function setRating(stars: number | null) {
           <span class="px-2 py-0.5 rounded-md bg-[var(--bg-surface-2)] font-mono text-[var(--text-secondary)]">
             v{{ item.latest_version || item.version }}
           </span>
+          <span
+            v-if="item.installed && item.update_available"
+            data-testid="module-detail-update-badge"
+            class="px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[var(--warning)] font-semibold font-mono text-[10.5px]"
+          >
+            {{ item.installed_version && (item.latest_version || item.version) && item.installed_version !== (item.latest_version || item.version)
+              ? `v${item.installed_version} → v${item.latest_version || item.version}`
+              : t('updateAvailable') }}
+          </span>
           <span v-if="item.author" class="inline-flex items-center gap-1 text-[var(--text-muted)]">
             <User class="h-3.5 w-3.5" />{{ item.author }}
           </span>
@@ -307,7 +316,7 @@ async function setRating(stars: number | null) {
         @click="emit('install', item)"
       >
         <CloudDownload class="h-4 w-4" />
-        <span>{{ item.installed ? (item.update_available ? t('modUpdateAll') : t('installed')) : t('install') }}</span>
+        <span>{{ item.installed ? (item.update_available ? t('update') : t('installed')) : t('install') }}</span>
       </DfButton>
     </template>
   </DfModal>

@@ -157,7 +157,7 @@ function shortDate(raw?: string): string {
               @click="emit('install', item)"
             >
               <CloudDownload class="h-3 w-3" />
-              <span>{{ item.installed ? (item.update_available ? t('modUpdateAll') : t('installed')) : t('install') }}</span>
+              <span>{{ item.installed ? (item.update_available ? t('update') : t('installed')) : t('install') }}</span>
             </DfButton>
           </div>
         </article>

@@ -3380,6 +3380,7 @@
   "modSpotlightTag": "おすすめ",
   "modStoreTab": "Marketplace",
   "modUpdateAll": "Update All",
+  "modUpdatesAvailableBanner": "インストール済みコンテンツパックに {count} 件の更新があります",
   "modWarningsTitle": "Warnings",
   "mode": "モード",
   "modeAi": "AI 生成",
