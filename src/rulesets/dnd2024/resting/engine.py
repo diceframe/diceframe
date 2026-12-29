@@ -288,7 +288,7 @@ class Dnd2024RestEngine(
         recovery: dict[str, Any] | None = None,
         fiendish_resilience: str | None = None,
         hunter_options: dict[str, Any] | None = None,
-        prepared_spells: dict[str, list[str]] | None = None,
+        prepared_spells: dict[str, Any] | None = None,
         book_of_shadows: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if free_cast:
@@ -382,7 +382,7 @@ class Dnd2024RestEngine(
 
     def complete_long_rest(
         self, payload: dict[str, Any], land_terrain: str | None = None,
-        prepared_spells: dict[str, list[str]] | None = None,
+        prepared_spells: dict[str, Any] | None = None,
         free_cast: dict[str, Any] | None = None,
         fiendish_resilience: str | None = None,
         hunter_options: dict[str, Any] | None = None,

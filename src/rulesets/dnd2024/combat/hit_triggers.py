@@ -473,10 +473,11 @@ class CombatHitTriggersMixin:
                     condition_picks, speed_picks,
                 )
             elif trigger_id.startswith(SPELL_TRIGGER_PREFIX):
-                spell = self.spells.get(trigger_id)
-                effect = self.catalog.spell_effects.get(
-                    trigger_id.removeprefix(SPELL_TRIGGER_PREFIX),
-                )
+                from ..spells.sources import actor_spell_source
+
+                source = actor_spell_source(current_actor, trigger_id)
+                spell = self.spells.get(trigger_id, source=source)
+                effect = self.catalog.spell_effect(trigger_id, source=source)
                 if spell is None or effect is None:
                     raise CombatIntentError(
                         "this hit trigger spell is no longer available",

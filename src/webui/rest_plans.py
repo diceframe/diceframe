@@ -21,6 +21,7 @@ instead of being dropped, so progress is never silently destroyed.
 
 from __future__ import annotations
 
+import inspect
 import secrets
 from copy import deepcopy
 from typing import Any
@@ -203,7 +204,15 @@ def _settle_one(
     hit_dice = raw_hit_dice if isinstance(raw_hit_dice, dict) else {}
     rolls = server_hit_die_rolls(character, hit_dice)
     options = plan.get("options")
-    options = options if isinstance(options, dict) else {}
+    options = dict(options) if isinstance(options, dict) else {}
+    try:
+        params = inspect.signature(finish).parameters
+        if "instance" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        ):
+            options["instance"] = instance
+    except (TypeError, ValueError):
+        pass
     result = finish(rule, character, rest, rolls, **options)
     events = deepcopy(result.get("events") or [])
     updated = deepcopy(character)

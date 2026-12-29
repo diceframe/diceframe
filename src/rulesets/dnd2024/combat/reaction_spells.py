@@ -37,6 +37,7 @@ from .primitives import (
     weapon_attack_is_ranged,
 )
 from ..spells.casting import free_cast_resource
+from ..spells.sources import actor_spell_source
 
 
 HIT_REACTION_DECISION = "hit_reaction_spell"
@@ -207,8 +208,9 @@ class CombatReactionSpellsMixin:
             return []
         choices = []
         for ref in defender["spell_refs"]:
-            spell = self.spells.get(ref)
-            effect = self.catalog.spell_effects.get(str(ref).removeprefix("spell:"))
+            source = actor_spell_source(defender, ref)
+            spell = self.spells.get(ref, source=source)
+            effect = self.catalog.spell_effect(ref, source=source)
             if spell is None or effect is None or effect["mode"] != "reaction_defense":
                 continue
             slots = [
@@ -755,8 +757,11 @@ class CombatReactionSpellsMixin:
             # 用护盾术反击时会终止自己的隐形术。
             events.extend(self._spell_end_trigger_events(defender, "spell_cast"))
             spell_ref = str(intent["spell_ref"])
-            spell = self.spells.get(spell_ref)
-            effect = self.catalog.spell_effects[spell_ref.removeprefix("spell:")]
+            source = actor_spell_source(defender, spell_ref)
+            spell = self.spells.get(spell_ref, source=source)
+            effect = self.catalog.spell_effect(spell_ref, source=source)
+            if spell is None or effect is None:
+                raise CombatIntentError("reaction spell is no longer available")
             choice = next(
                 row for row in decision["spells"] if row["spell_ref"] == spell_ref
             )
@@ -1220,8 +1225,10 @@ class CombatReactionSpellsMixin:
         """
 
         spell_ref = str(intent.get("spell_ref") or "")
-        spell = self.spells.get(spell_ref)
-        effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        caster = self._actor_view(instance, combat, str(intent["actor_id"]))
+        source = actor_spell_source(caster, spell_ref)
+        spell = self.spells.get(spell_ref, source=source)
+        effect = self.catalog.spell_effect(spell_ref, source=source)
         if spell is None or effect is None:
             return None
         if str(effect.get("mode") or "") in {"triggered_damage", "reaction_defense"}:
@@ -1341,7 +1348,9 @@ class CombatReactionSpellsMixin:
             events.extend(self._spell_events(instance, combat, cast_intent, rng))
             return events
         # 反制失败：动作/附赠动作浪费，法术位与免费施放资源都不消耗（2024 规则）。
-        spell = self.spells.get(str(cast_intent["spell_ref"]))
+        caster = self._actor_view(instance, combat, caster_id)
+        spell_ref = str(cast_intent["spell_ref"])
+        spell = self.spells.get(spell_ref, source=actor_spell_source(caster, spell_ref)) or {}
         events.append({
             "type": "dnd2024.action.spent", "actor_id": caster_id,
             "resource": "bonus_action"
