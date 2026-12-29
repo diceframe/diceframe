@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "imprisonment"
+  },
+  "fields": {
+    "hint": "施法已结算：禁锢作为仅主持人可见的无期限世界效果记录。主持人裁定感知豁免（成功则不受影响并无视 24 小时）、五选一禁锢形态（埋葬/锁链/避世监牢/微缩牢笼/沉睡）、商定十年内可观察的结束条件；九环解除魔法可终止。结束时清除记录。"
+  }
+}

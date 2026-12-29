@@ -23,12 +23,14 @@ from typing import Any
 from src.rulesets.events import EventBatchError
 
 from ..combat.primitives import CombatIntentError
+from ..spells.adjudications import world_effect_part
 from ..spells.casting import spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
 from .communications import comm_cast_events, validate_comm_cast
 from .expiry import minutes_for_narrative, narrative_is_permanent
 from .facts_schema import DEFAULT_SCENE_ID
 from .refs import DeclarationRefError, validate_declaration_refs
+from .world_effects import MAX_ACTIVE, active_world_effect_count, world_effect_cast_events
 
 REQUESTED_EVENT = "dnd2024.spell.adjudication.requested"
 RESOLVED_EVENT = "dnd2024.spell.adjudication.resolved"
@@ -217,6 +219,11 @@ def validate_adjudication_cast(
             "adjudications_full",
             "too many adjudications are waiting for the GM",
         )
+    if world_effect_part(entry) is not None and active_world_effect_count(state) >= MAX_ACTIVE:
+        raise AdjudicationRefusal(
+            "world_effects_full",
+            "too many active world effects",
+        )
 
 
 _SCENE_EFFECT_SLOTS = frozenset({"scene.object_effects", "scene.area_effects"})
@@ -371,6 +378,52 @@ def adjudication_effect_events(
         if not isinstance(part, Mapping):
             continue
         part_kind = str(part.get("kind") or "")
+        if part_kind == "world_effect":
+            effect_code = str(part.get("effect") or spell_id)
+            visibility = str(part.get("visibility") or "public")
+            effect_detail = dict(part.get("detail") or {})
+            created = now_minute + int(clock_offset_minutes)
+            duration_kind = "until_cleared"
+            expires_at: int | None = None
+            by_slot = part.get("duration_by_slot")
+            if isinstance(by_slot, Mapping):
+                duration_slot = (
+                    int(slot_level) if int(slot_level) > 0
+                    else int(spell.get("level") or 0)
+                )
+                slot_minutes = by_slot.get(str(duration_slot))
+                if isinstance(slot_minutes, bool) or not isinstance(slot_minutes, int):
+                    raise CombatIntentError(
+                        "spell adjudication duration has no world-clock length"
+                    )
+                duration_kind = "timed"
+                expires_at = created + int(slot_minutes)
+            elif part.get("duration_from") == "catalog":
+                minutes = minutes_for_narrative(dict(spell))
+                if minutes is not None:
+                    duration_kind = "timed"
+                    expires_at = created + int(minutes)
+                elif narrative_is_permanent(dict(spell)):
+                    duration_kind = "until_dispelled"
+                else:
+                    raise CombatIntentError(
+                        "spell adjudication duration has no world-clock length"
+                    )
+            events.extend(world_effect_cast_events(
+                adjudication_id=adjudication_id,
+                effect_id=f"{adjudication_id}:we:{index}",
+                effect=effect_code,
+                spell_ref=spell_ref,
+                actor_id=actor_id,
+                slot_level=int(slot_level),
+                declarations=declarations,
+                detail=effect_detail,
+                visibility=visibility,
+                duration_kind=duration_kind,
+                expires_at_minute=expires_at,
+                created_at_minute=created,
+            ))
+            continue
         if part_kind == "comm_link":
             duration_minutes: int | None = None
             if str(part.get("channel") or "") == "bond":

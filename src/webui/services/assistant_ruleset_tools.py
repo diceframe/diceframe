@@ -267,6 +267,70 @@ def _override_spell_cast_schema() -> dict:
     }
 
 
+def _set_world_effect_schema() -> dict:
+    return {
+        'type': 'object',
+        'properties': {
+            'game_key': {'type': 'string', 'maxLength': 200},
+            'run_id': {'type': 'string', 'maxLength': 120},
+            'world_effect': {
+                'type': 'object',
+                'properties': {
+                    'effect': {'type': 'string', 'maxLength': 64},
+                    'visibility': {'type': 'string', 'enum': ['public', 'gm']},
+                    'actor_id': {'type': 'string', 'maxLength': 120},
+                    'slot_level': {'type': 'integer', 'minimum': 1, 'maximum': 9},
+                    'label': {'type': 'string', 'maxLength': 80},
+                    'duration_minutes': {
+                        'type': 'integer', 'minimum': 1, 'maximum': 527040,
+                    },
+                    'detail': {
+                        'type': 'object',
+                        'additionalProperties': True,
+                        'maxProperties': 16,
+                    },
+                },
+                'required': ['effect'],
+                'additionalProperties': False,
+            },
+        },
+        'required': ['game_key', 'run_id', 'world_effect'],
+        'additionalProperties': False,
+    }
+
+
+def _clear_world_effect_schema() -> dict:
+    return {
+        'type': 'object',
+        'properties': {
+            'game_key': {'type': 'string', 'maxLength': 200},
+            'run_id': {'type': 'string', 'maxLength': 120},
+            'effect_id': {'type': 'string', 'maxLength': 160, 'minLength': 1},
+        },
+        'required': ['game_key', 'run_id', 'effect_id'],
+        'additionalProperties': False,
+    }
+
+
+def _active_world_effects(game: Any) -> list[dict]:
+    records = _ruleset_state(game).get('world_effects') or {}
+    if not isinstance(records, dict):
+        return []
+    rows: list[dict] = []
+    for effect_id, record in records.items():
+        if not isinstance(record, dict):
+            continue
+        if str(record.get('status') or '') != 'active':
+            continue
+        rows.append({
+            'effect_id': str(record.get('effect_id') or effect_id),
+            'effect': str(record.get('effect') or ''),
+            'spell_ref': str(record.get('spell_ref') or ''),
+            'visibility': str(record.get('visibility') or 'public'),
+        })
+    return rows
+
+
 def _player_actors(game: Any) -> list[dict]:
     players = getattr(game, 'players', {}) or {}
     return [
@@ -839,6 +903,75 @@ def dnd2024_tools(
             getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
         )
 
+    async def set_world_effect(args: dict, owner: str) -> Any:
+        game, viewer = _game(deps, args, owner)
+        if args['run_id'] != game.run_id:
+            raise ValueError('Run changed; refresh first')
+        if not is_game_gm(game, owner):
+            return {
+                'ok': False,
+                'error_code': 'FORBIDDEN',
+                'error': t("webui.services.assistant_ruleset_tools.world_effect_gm_only"),
+            }
+        world_effect = args.get('world_effect')
+        if (
+            not isinstance(world_effect, dict)
+            or not str(world_effect.get('effect') or '').strip()
+        ):
+            return {
+                'ok': False,
+                'error_code': 'world_effect_invalid',
+                'error': t("webui.services.assistant_ruleset_tools.world_effect_invalid"),
+            }
+        intent = {
+            'type': 'world_effect.set',
+            'intent_id': uuid.uuid4().hex,
+            'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
+            'world_effect': deepcopy(world_effect),
+        }
+        return await _call(
+            submitter, args['game_key'],
+            getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
+        )
+
+    async def clear_world_effect(args: dict, owner: str) -> Any:
+        game, viewer = _game(deps, args, owner)
+        if args['run_id'] != game.run_id:
+            raise ValueError('Run changed; refresh first')
+        if not is_game_gm(game, owner):
+            return {
+                'ok': False,
+                'error_code': 'FORBIDDEN',
+                'error': t("webui.services.assistant_ruleset_tools.world_effect_gm_only"),
+            }
+        effect_id = str(args.get('effect_id') or '').strip()
+        records = _ruleset_state(game).get('world_effects') or {}
+        record = records.get(effect_id) if isinstance(records, dict) else None
+        if not isinstance(record, dict):
+            return {
+                'ok': False,
+                'error_code': 'world_effect_missing',
+                'error': t("webui.services.assistant_ruleset_tools.world_effect_missing"),
+                'active': _active_world_effects(game),
+            }
+        if str(record.get('status') or '') != 'active':
+            return {
+                'ok': False,
+                'error_code': 'world_effect_not_active',
+                'error': t("webui.services.assistant_ruleset_tools.world_effect_not_active"),
+                'active': _active_world_effects(game),
+            }
+        intent = {
+            'type': 'world_effect.clear',
+            'intent_id': uuid.uuid4().hex,
+            'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
+            'effect_id': effect_id,
+        }
+        return await _call(
+            submitter, args['game_key'],
+            getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
+        )
+
     async def set_death_time(args: dict, owner: str) -> Any:
         game, viewer = _game(deps, args, owner)
         if args['run_id'] != game.run_id:
@@ -1119,6 +1252,54 @@ def dnd2024_tools(
                 'minutes). The cast still pays its slot, time and concentration '
                 'like any other cast, but writes no scene facts or effects; a '
                 'dnd2024.spell.override audit event records the reason.'
+            ),
+        ),
+        ApplicationAction(
+            'set_world_effect',
+            'Record one standing world-level spell effect (GM manual registration)',
+            _set_world_effect_schema(),
+            set_world_effect,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'Record a standing world effect (planar ally, planar binding, '
+                'gate, awaken, imprisonment, sequester) that did not come from '
+                'a player field cast, for example an NPC casting it or a table '
+                'agreed consequence. Only the GM may call this; it works both '
+                'in and out of combat. Call get_ruleset_available_actions '
+                'first and read gameplay.world_effects: effects lists active '
+                'and recently ended records, options lists the declarable '
+                'spells (effect, default visibility, target_kind, '
+                'slot_levels). world_effect.effect is required; optional '
+                'visibility (public|gm, defaults to the spell part), actor_id '
+                '(caster id or a free label; unknown actors are allowed), '
+                'slot_level (base level to 9, must hit a duration_by_slot key '
+                'such as planar_binding 5-9), label (target declaration, '
+                '1-80 characters), duration_minutes (1-527040, overrides the '
+                'spell duration as a timed effect) and detail (object). Player '
+                'field casts are recorded automatically; do not duplicate '
+                'them. Use clear_world_effect when the effect ends.'
+            ),
+        ),
+        ApplicationAction(
+            'clear_world_effect',
+            'End one active world-level spell effect',
+            _clear_world_effect_schema(),
+            clear_world_effect,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'End one active world effect (task finished, service expired, '
+                'imprisonment or sequester condition met, dispel, and so on). '
+                'Only the GM may call this; it works both in and out of '
+                'combat. Call get_ruleset_available_actions first and read '
+                'gameplay.world_effects.effects to pick an active effect_id. '
+                'An unknown or already ended id comes back with the current '
+                'active list.'
             ),
         ),
     )

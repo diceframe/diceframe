@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "gate"
+  },
+  "fields": {
+    "hint": "施法已结算并进入专注：传送门按 1 分钟世界效果记录，专注结束即关闭。主持人描述 5–20 尺圆形开口的朝向与对面景象；仅穿过正面可传送；神祇或位面统治者可阻止开启；点名生物可被拉过门。"
+  }
+}
