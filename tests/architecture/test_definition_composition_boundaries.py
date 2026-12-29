@@ -106,7 +106,12 @@ def test_no_default_registry_mutation_or_host_field_opening_ast() -> None:
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 assert node.func.attr not in {"register", "unregister"}, f"{name} calls registry mutation"
         assert "DEFAULT_REGISTRY.register" not in text
-    assert '"definition_patch"' not in (ROOT / "src/plugin_host/contributions.py").read_text(encoding="utf-8").split("CONTRIBUTION_TYPES", 1)[1].split("}", 1)[0]
+    from src.plugin_host.contributions import CONTRIBUTION_TYPES
+
+    patch_desc = CONTRIBUTION_TYPES["definition_patch"]
+    assert patch_desc.trust_tier == "static"
+    assert patch_desc.inferred_permissions == ()
+    assert patch_desc.owner == "content_module"
 
 
 def test_diagnostic_literals_registered_in_closed_code_table() -> None:

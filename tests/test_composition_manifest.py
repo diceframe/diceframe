@@ -373,25 +373,44 @@ def test_allow_extensions_false_rejects_new_fields_and_kind() -> None:
     assert result.blockers == ("contribution_kind_unknown:definition_patch",)
 
 
-def test_host_contributions_and_module_validation_reject_l5b_fields(tmp_path: Path) -> None:
-    assert "definition_patch" not in CONTRIBUTION_TYPES
+def test_host_contributions_and_module_validation_accept_l5b_fields(tmp_path: Path) -> None:
+    assert CONTRIBUTION_TYPES["definition_patch"].trust_tier == "static"
+    (tmp_path / "content" / "relics").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "content" / "relics" / "ember.json").write_text(
+        json.dumps({"relic_id": "ember", "tier": 1}), encoding="utf-8",
+    )
+    from src.rulesets.builtin import build_default_ruleset_registry
+    from src.webui.services.module_composition import (
+        ModuleCompositionContext, build_composition_provider,
+    )
+    from src.webui.services.module_validation import ModuleValidationDependencies
 
+    deps = ModuleValidationDependencies(
+        ruleset_registry=build_default_ruleset_registry(),
+        composition_provider=build_composition_provider(ModuleCompositionContext(
+            installed_plugins=(), ruleset_registry=build_default_ruleset_registry(),
+        )),
+    )
     variant_manifest = _manifest(
-        [_content_entry(variant={"allowed_keys": ["relic_id", "base", "overrides"], "override_keys": ["tier"]}, keys=["relic_id", "tier", "base", "overrides"])],
+        [_content_entry(variant={"allowed_keys": ["relic_id", "base", "overrides"], "override_keys": ["tier"]}, keys=["relic_id", "tier", "base", "overrides"], composition={"patch_fields": ["tier"], "patch_operations": ["set"]})],
         requires={"rulesets": [{"id": "core:dnd2024"}]},
     )
     contribution_check = validate_manifest_contributions(variant_manifest, directory=tmp_path)
-    assert "contribution_field_unknown:content.variant" in contribution_check.blockers
-    module_check = validate_module_package(variant_manifest, directory=tmp_path)
-    assert "contribution_field_unknown:content.variant" in module_check.blockers
+    assert contribution_check.blockers == (), contribution_check.blockers
+    module_check = validate_module_package(variant_manifest, deps=deps, directory=tmp_path)
+    assert module_check.blockers == (), module_check.blockers
 
     patch_manifest = _manifest(
-        [_patch_contribution()], requires={"rulesets": [{"id": "core:dnd2024"}]},
+        [
+            _content_entry(composition={"patch_fields": ["tier"], "patch_operations": ["set"]}),
+            _patch_contribution(expected={"schema_version": 1}),
+        ],
+        requires={"rulesets": [{"id": "core:dnd2024"}]},
     )
     contribution_check = validate_manifest_contributions(patch_manifest, directory=tmp_path)
-    assert "contribution_kind_unknown:definition_patch" in contribution_check.blockers
-    module_check = validate_module_package(patch_manifest, directory=tmp_path)
-    assert "contribution_kind_unknown:definition_patch" in module_check.blockers
+    assert contribution_check.blockers == (), contribution_check.blockers
+    module_check = validate_module_package(patch_manifest, deps=deps, directory=tmp_path)
+    assert module_check.blockers == (), module_check.blockers
 
 
 def test_diagnostic_codes_all_snake_case_and_unique() -> None:
