@@ -70,6 +70,7 @@ async function mountSettings() {
       stubs: {
         ProvidersPane: PaneStub,
         ModelsPane: PaneStub,
+        ExternalAiPane: PaneStub,
         ExperiencePanes: PaneStub,
         InfraPanes: PaneStub,
       },
