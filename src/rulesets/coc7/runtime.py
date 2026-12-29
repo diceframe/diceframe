@@ -1122,6 +1122,9 @@ class Coc7AdvancedRuntime:
         from src.rulesets.coc7.combat import start_combat as _start
 
         coc_state = _require_coc7_state(instance)
+        encounter = coc_state.get("combat")
+        if isinstance(encounter, Mapping) and encounter.get("active"):
+            return {"ok": False, "reason": "encounter_already_active"}
         _ensure_before_round(coc_state)
         return _start(coc_state, [_with_sheet_hp(instance, actor) for actor in participants])
 
@@ -1193,6 +1196,9 @@ class Coc7AdvancedRuntime:
         from src.rulesets.coc7.chase import start_chase as _start
 
         coc_state = _require_coc7_state(instance)
+        encounter = coc_state.get("chase")
+        if isinstance(encounter, Mapping) and encounter.get("active"):
+            return {"ok": False, "reason": "encounter_already_active"}
         _ensure_before_round(coc_state)
         mode = str(kwargs.get("mode") or "on_foot")
         raw_participants = kwargs.get("participants") or []
