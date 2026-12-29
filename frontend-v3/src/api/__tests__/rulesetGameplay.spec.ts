@@ -27,9 +27,17 @@ describe('rulesetGameplayApi canonical requests', () => {
     })
   })
 
-  it('injects entropy only for non-adventure intents without entropy', async () => {
+  it('injects entropy only for open-shape intents without entropy', async () => {
     await rulesetGameplayApi.submitIntent('g1', { type: 'combat.end' })
     await rulesetGameplayApi.submitIntent('g1', { type: 'adventure.node.complete' })
+    await rulesetGameplayApi.submitIntent('g1', {
+      type: 'scene.fact.set', scene_id: 'hall',
+      fact: { kind: 'ambient_light', level: 'dark' },
+    })
+    await rulesetGameplayApi.submitIntent('g1', { type: 'scene.fact.clear', fact_kind: 'ambient_light' })
+    await rulesetGameplayApi.submitIntent('g1', {
+      type: 'spell.adjudication.resolve', adjudication_id: 'sa_1', text: 'A locket.',
+    })
     expect(mockApi.mock.calls[0]?.[1]).toEqual({
       method: 'POST',
       body: JSON.stringify({ type: 'combat.end', entropy: 'ent', entropy_source: 'timing' }),
@@ -37,6 +45,23 @@ describe('rulesetGameplayApi canonical requests', () => {
     expect(mockApi.mock.calls[1]?.[1]).toEqual({
       method: 'POST',
       body: JSON.stringify({ type: 'adventure.node.complete' }),
+    })
+    expect(mockApi.mock.calls[2]?.[1]).toEqual({
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'scene.fact.set', scene_id: 'hall',
+        fact: { kind: 'ambient_light', level: 'dark' },
+      }),
+    })
+    expect(mockApi.mock.calls[3]?.[1]).toEqual({
+      method: 'POST',
+      body: JSON.stringify({ type: 'scene.fact.clear', fact_kind: 'ambient_light' }),
+    })
+    expect(mockApi.mock.calls[4]?.[1]).toEqual({
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'spell.adjudication.resolve', adjudication_id: 'sa_1', text: 'A locket.',
+      }),
     })
   })
 })
