@@ -1,5 +1,6 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { apiBlob } from '@/api/client'
+import { usePinchPanGesture } from '@/composables/usePinchPanGesture'
 import {
   rulesetGameplayApi,
   type TacticalSceneEnvironment,
@@ -224,20 +225,38 @@ export function useGridBoardCamera(
 
   const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
-  function onWheel(e: WheelEvent): void {
+  function zoomAtClient(factor: number, clientX: number, clientY: number, dx = 0, dy = 0): void {
     const rect = svgEl.value?.getBoundingClientRect()
-    const nextZ = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom.value * Math.exp(-e.deltaY * 0.002)))
-    if (nextZ === zoom.value) return
-    e.preventDefault()
+    const nextZ = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom.value * factor))
     if (!rect?.width || !rect.height) {
       clampCamera(nextZ, panX.value, panY.value)
       return
     }
-    const rx = (e.clientX - rect.left) / rect.width
-    const ry = (e.clientY - rect.top) / rect.height
+    const rx = (clientX - rect.left) / rect.width
+    const ry = (clientY - rect.top) / rect.height
     const vb = currentViewBox.value
-    clampCamera(nextZ, vb.x + rx * vb.w - rx * (width.value / nextZ), vb.y + ry * vb.h - ry * (height.value / nextZ))
+    const nextW = width.value / nextZ
+    const nextH = height.value / nextZ
+    const nextPanX = vb.x + rx * vb.w - rx * nextW - (dx / rect.width) * nextW
+    const nextPanY = vb.y + ry * vb.h - ry * nextH - (dy / rect.height) * nextH
+    clampCamera(nextZ, nextPanX, nextPanY)
   }
 
-  return { zoom, panX, panY, clampCamera, resetCamera, zoomBy, currentViewBox, viewBox, zoomPercent, onWheel }
+  function createPinchHandler(onPinchStart?: () => void) {
+    return usePinchPanGesture({
+      onPinchStart,
+      onPinch: ({ scale, centerX, centerY, dx, dy }) => {
+        zoomAtClient(scale, centerX, centerY, dx, dy)
+      },
+    })
+  }
+
+  function onWheel(e: WheelEvent): void {
+    const nextZ = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom.value * Math.exp(-e.deltaY * 0.002)))
+    if (nextZ === zoom.value) return
+    e.preventDefault()
+    zoomAtClient(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY)
+  }
+
+  return { zoom, panX, panY, clampCamera, resetCamera, zoomBy, zoomAtClient, createPinchHandler, currentViewBox, viewBox, zoomPercent, onWheel }
 }

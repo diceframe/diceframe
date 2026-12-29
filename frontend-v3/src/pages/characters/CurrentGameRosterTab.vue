@@ -301,7 +301,7 @@ async function saveNpcVoice() {
     <!-- Pending Sheet Change Proposals -->
     <section v-if="proposals.length" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-4 space-y-2.5">
       <h3 class="text-xs font-bold text-[var(--accent-strong)]">{{ t('sheetProposalsTitle') }} ({{ proposals.length }})</h3>
-      <div v-for="pr in proposals" :key="String(pr.id || pr.proposal_id)" class="rounded-lg bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] p-3 flex items-center justify-between gap-3 text-xs">
+      <div v-for="pr in proposals" :key="String(pr.id || pr.proposal_id)" class="rounded-lg bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div class="min-w-0">
           <strong class="block text-[var(--text-primary)]">{{ pr.character_name || pr.summary || pr.id }}</strong>
           <span class="text-[var(--text-muted)]">{{ pr.reason || pr.description || '' }}</span>
@@ -407,7 +407,7 @@ async function saveNpcVoice() {
             <div class="space-y-1"><label class="text-[var(--text-secondary)]">{{ t('originIdentity') }}</label><DfInput v-model="editingPlayer.race" /></div>
             <div class="space-y-1"><label class="text-[var(--text-secondary)]">{{ t('classRole') }}</label><DfInput v-model="editingPlayer.className" /></div>
           </div>
-          <div class="grid grid-cols-4 gap-2">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <DfField for-id="roster-player-level" label="Lv" class="space-y-1">
               <template #default="{ id }">
                 <DfInput :id="id" type="number" min="1" class="h-9 rounded-lg px-2 font-mono" :model-value="editingPlayer.level" @update:model-value="editingPlayer.level = looseNumber($event)" />

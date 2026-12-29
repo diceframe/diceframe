@@ -62,14 +62,29 @@ watch(
     const s = (props.player?.character_sheet || {}) as Record<string, unknown>
     const rc = (s.ruleset_character && typeof s.ruleset_character === 'object' ? s.ruleset_character : {}) as Record<string, unknown>
     const res = (rc.resources && typeof rc.resources === 'object' ? rc.resources : {}) as Record<string, unknown>
-    return [props.player?.user_id, s.ruleset_revision, res.hp ?? s.hp, res.max_hp ?? s.max_hp, res.temp_hp ?? s.temp_hp, s.gold] as const
+    const eq = (rc.equipment && typeof rc.equipment === 'object' ? rc.equipment : {}) as Record<string, unknown>
+    const ab = (rc.abilities && typeof rc.abilities === 'object'
+      ? rc.abilities
+      : (s.attributes && typeof s.attributes === 'object' ? s.attributes : {})) as Record<string, unknown>
+    return [
+      props.player?.user_id,
+      s.ruleset_revision,
+      res.hp ?? s.hp,
+      res.max_hp ?? s.max_hp,
+      res.temp_hp ?? s.temp_hp,
+      eq.coins_gp ?? s.gold,
+      ...ABILITY_KEYS.map(key => ab[key] ?? ab[key.toUpperCase()]),
+    ] as const
   },
   syncFromPlayer,
   { immediate: true },
 )
 
 function bumpHp(delta: number) {
-  hp.value = Math.max(0, Math.min(maxHp.value, hp.value + delta))
+  const cur = Number(hp.value)
+  const max = Math.max(1, Number(maxHp.value) || 1)
+  const base = Number.isFinite(cur) ? cur : 0
+  hp.value = Math.max(0, Math.min(max, base + delta))
 }
 
 function parseNumeric(value: string | number, fallback = 0): number {

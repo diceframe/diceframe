@@ -7,6 +7,7 @@ import DfModal from '@/components/ui/DfModal.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 import { selectReleaseNotes } from '@/lib/releaseNotes'
+import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
 
@@ -20,6 +21,7 @@ const RELOADED_BUNDLE_KEY = 'df_v3_reloaded_bundle_id'
 const route = useRoute()
 const router = useRouter()
 const { locale, t } = useAppLocale()
+const settingsStore = useSettingsStore()
 const toast = useToastStore()
 const updateStore = useUpdateStore()
 
@@ -102,6 +104,12 @@ async function triggerCheckIfReady() {
   }
   checkStarted = true
   try {
+    if (!settingsStore.loaded) {
+      await settingsStore.load().catch(() => undefined)
+    }
+    if (typeof settingsStore.config.auto_update_enabled === 'boolean') {
+      updateStore.setAutoUpdateEnabled(settingsStore.config.auto_update_enabled)
+    }
     await updateStore.checkAllOnce()
   } catch {
     // Keep update check failures quiet on startup
@@ -113,6 +121,15 @@ async function triggerCheckIfReady() {
 
 function reloadNow() {
   window.location.reload()
+}
+
+function enableAutoUpdateAndProceed() {
+  updateStore.setAutoUpdateEnabled(true)
+  settingsStore.config.auto_update_enabled = true
+  void settingsStore.savePatch({ auto_update_enabled: true }).catch(() => undefined)
+  updateStore.markPromptNotified()
+  settleOnce()
+  void updateStore.checkAppUpdate(false, { autoDownloadIfClean: true })
 }
 
 onMounted(() => {
@@ -214,6 +231,15 @@ onBeforeUnmount(() => {
 
     <template #footer>
       <DfButton size="sm" variant="ghost" @click="dismiss">{{ t('laterAction') }}</DfButton>
+      <DfButton
+        v-if="updateStore.hasAppUpdate && !updateStore.autoUpdateEnabled && !updateStore.uiHasLocalConflict"
+        size="sm"
+        variant="outline"
+        @click="enableAutoUpdateAndProceed"
+      >
+        <Sparkles class="h-3.5 w-3.5" />
+        <span>{{ t('autoUpdateEnableNow') }}</span>
+      </DfButton>
       <DfButton
         v-if="updateStore.hasAppUpdate && updateStore.uiHasLocalConflict && (updateStore.hasUiUpdate || updateStore.uiRemoteDownload.state === 'conflict')"
         size="sm"

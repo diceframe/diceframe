@@ -4,7 +4,9 @@ import {
   authorizeAssistantAgent,
   cancelAssistantAgent,
   getAssistantAgentSession,
+  isRecoverableAgentSessionError,
   reviewAssistantAgent,
+  steerAssistantAgent,
   streamAssistantAgent,
   streamAssistantAgentConfirm,
   streamAssistantAgentResume,
@@ -14,10 +16,11 @@ import {
   type AgentAuthorizationMode,
   type AgentConfirmResult,
   type AgentDraftReview,
+  type AgentTaskPlan,
   type AgentTaskState,
 } from './api'
 import { dispatchAgentDomainRefresh, normalizeApproval, safeAgentNavigation } from './agentNavigation'
-import { applyAgentEvent, type AgentEventContext } from './agentEvents'
+import { applyAgentEvent, createEventSeqTracker, settleApprovalCard, type AgentEventContext } from './agentEvents'
 import { createStoredThread, findLastUserMessageIndex, loadStoredThreads, persistStoredThreads, type StoredThread, type UiMessage } from './agentThreads'
 import { ProgressiveTextQueue } from './progressiveTextQueue'
 import { buildAgentContext } from './useAssistantShell'
@@ -50,6 +53,8 @@ export function useAgentChat(options: AgentChatOptions) {
   // Live Agent Session State
   const authorization = ref<AgentAuthorization | null>(null)
   const taskState = ref<AgentTaskState | null>(null)
+  const taskPlan = ref<AgentTaskPlan | null>(null)
+  const queuedSteerCount = ref(0)
   const pendingApproval = ref<AgentApproval | null>(null)
   const activeDraftId = ref('')
   const activeDraftReview = ref<AgentDraftReview | null>(null)
@@ -57,6 +62,8 @@ export function useAgentChat(options: AgentChatOptions) {
   const actionBusy = ref(false)
 
   let activeQueue: ProgressiveTextQueue | null = null
+  let sessionHasAttachment = false
+  const seqTracker = createEventSeqTracker()
 
   const activeThread = computed(() => threads.value.find(th => th.id === activeThreadId.value) || threads.value[0])
   const messages = computed(() => activeThread.value?.messages || [])
@@ -68,8 +75,12 @@ export function useAgentChat(options: AgentChatOptions) {
   }
 
   function resetSessionState() {
+    seqTracker.reset()
+    sessionHasAttachment = false
     authorization.value = null
     taskState.value = null
+    taskPlan.value = null
+    queuedSteerCount.value = 0
     pendingApproval.value = null
     activeDraftId.value = ''
     activeDraftReview.value = null
@@ -107,10 +118,13 @@ export function useAgentChat(options: AgentChatOptions) {
       resetSessionState()
       return
     }
+    seqTracker.reset()
     try {
       const snap = await getAssistantAgentSession(sid)
+      seqTracker.sync(snap.last_event_seq)
       authorization.value = snap.authorization || null
       taskState.value = snap.task || null
+      taskPlan.value = snap.task_plan || null
       pendingApproval.value = normalizeApproval(snap.pending)
       const draftEntries = Object.entries(snap.drafts || {})
       if (draftEntries.length) {
@@ -121,13 +135,24 @@ export function useAgentChat(options: AgentChatOptions) {
         activeDraftId.value = ''
         activeDraftReview.value = null
       }
-    } catch { /* session may have expired */ }
+    } catch {
+      seqTracker.reset()
+    }
   }
 
   function openWorkspacePane(tab: 'task' | 'capabilities' = 'task') {
     options.workspaceTab.value = tab
     if (options.wide.value) options.showWorkspace.value = true
     else options.narrowPane.value = tab
+  }
+
+  function handleStreamEvent(thread: StoredThread, msg: UiMessage, ev: string, payload: Record<string, unknown>) {
+    const active = activeThreadId.value === thread.id
+    if (ev === 'session' && typeof payload.session_id === 'string' && payload.session_id !== thread.sessionId) {
+      if (active) seqTracker.reset()
+    }
+    if (active && !seqTracker.accept(payload)) return
+    applyAgentEvent(eventContext(thread, msg), ev, payload)
   }
 
   function eventContext(thread: StoredThread, msg: UiMessage): AgentEventContext {
@@ -138,6 +163,8 @@ export function useAgentChat(options: AgentChatOptions) {
       statusText,
       authorization,
       taskState,
+      taskPlan,
+      queuedSteerCount,
       pendingApproval,
       activeDraftId,
       activeDraftReview,
@@ -146,9 +173,28 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
-  async function sendPrompt(overrideText?: string) {
+  async function sendPrompt(overrideText?: string, continuing = false) {
     const txt = (overrideText ?? draft.value).trim()
-    if (!txt || sending.value) return
+    if (!txt) return
+    if (sending.value) {
+      const th = activeThread.value
+      const sid = th?.sessionId
+      if (!th || !sid) return
+      try {
+        const res = await steerAssistantAgent(sid, txt)
+        if (res.queued) {
+          if (!overrideText) draft.value = ''
+          th.messages.push({ id: `u_${Date.now()}`, role: 'user', content: txt })
+          queuedSteerCount.value = Number(res.queue_size ?? (queuedSteerCount.value + 1))
+          persistThreads()
+          toast.info(t('agentSteeringQueued'))
+          await options.scrollBottom()
+        }
+      } catch (err) {
+        toast.error(errorMessage(err))
+      }
+      return
+    }
     const th = activeThread.value || createThread()
     if (!th.messages.length) th.title = txt.slice(0, 26)
     th.messages.push({ id: `u_${Date.now()}`, role: 'user', content: txt })
@@ -178,17 +224,38 @@ export function useAgentChat(options: AgentChatOptions) {
         .filter(m => m.id !== replyMsg.id)
         .slice(-16)
         .map(m => ({ role: m.role, content: m.content }))
-      await streamAssistantAgent(
+      const runStream = (sid: string | undefined) => streamAssistantAgent(
         history,
         locale.value,
         {
           onDelta: (delta) => { queue.push(delta) },
           onSources: (sources) => { replyMsg.sources = sources },
           onReset: () => { queue.resetPending(); replyMsg.content = '' },
-          onAgentEvent: (ev, payload) => { applyAgentEvent(eventContext(th, replyMsg), ev, payload); void options.scrollBottom() },
+          onAgentEvent: (ev, payload) => { handleStreamEvent(th, replyMsg, ev, payload); void options.scrollBottom() },
         },
-        { signal: ac.signal, sessionId: th.sessionId, context: agentContext.value },
+        { signal: ac.signal, sessionId: sid, context: continuing ? { ...agentContext.value, task_action: 'continue' } : agentContext.value },
       )
+      try {
+        await runStream(th.sessionId)
+      } catch (firstErr) {
+        const hasElevatedAuth = Boolean(authorization.value?.mode && authorization.value.mode !== 'suggest')
+        const canRecover = Boolean(
+          th.sessionId && !continuing && !ac.signal.aborted
+          && !sessionHasAttachment && !hasElevatedAuth
+          && activeThread.value?.id === th.id && isRecoverableAgentSessionError(firstErr),
+        )
+        if (!canRecover) throw firstErr
+        th.sessionId = ''
+        resetSessionState()
+        queue.resetPending()
+        statusText.value = ''
+        replyMsg.content = ''
+        replyMsg.tools = []
+        replyMsg.sources = []
+        replyMsg.navigateTo = undefined
+        persistThreads()
+        await runStream(undefined)
+      }
       queue.closeInput()
       await displayComplete
       if (!replyMsg.content.trim() && !replyMsg.tools?.length) replyMsg.content = t('done')
@@ -206,6 +273,7 @@ export function useAgentChat(options: AgentChatOptions) {
       if (activeQueue === queue) activeQueue = null
       queue.cancel()
       sending.value = false
+      queuedSteerCount.value = 0
       statusText.value = ''
       abortController.value = null
       th.updatedAt = Date.now()
@@ -227,7 +295,7 @@ export function useAgentChat(options: AgentChatOptions) {
 
   async function continueBudgetedTask() {
     if (sending.value || actionBusy.value) return
-    await sendPrompt(t('agentContinueTaskPrompt'))
+    await sendPrompt(t('agentContinueTaskPrompt'), true)
   }
 
   async function stopGeneration() {
@@ -279,10 +347,10 @@ export function useAgentChat(options: AgentChatOptions) {
       let confirmResult: AgentConfirmResult | null = null
       const handlers = {
         onDelta: (d: string) => { logMsg.content += d; void options.scrollBottom() },
-        onAgentEvent: (ev: string, p: Record<string, unknown>) => applyAgentEvent(eventContext(th, logMsg), ev, p),
+        onAgentEvent: (ev: string, p: Record<string, unknown>) => handleStreamEvent(th, logMsg, ev, p),
         onConfirmResult: (res: AgentConfirmResult) => {
           confirmResult = res
-          pendingApproval.value = res.pending ? normalizeApproval(res.pending) : null
+          pendingApproval.value = settleApprovalCard(pendingApproval.value, ap, res)
           const nav = safeAgentNavigation(res.navigation)
           if (nav) logMsg.navigateTo = nav
           if (!res.ok && res.error) toast.error(res.error)
@@ -344,6 +412,7 @@ export function useAgentChat(options: AgentChatOptions) {
       const res = await uploadAssistantAttachment(file, activeThread.value?.sessionId)
       if (typeof res.session_id === 'string' && res.session_id && activeThread.value) {
         activeThread.value.sessionId = res.session_id
+        sessionHasAttachment = true
       }
       const att = res.attachment && typeof res.attachment === 'object' ? (res.attachment as Record<string, unknown>) : null
       const refId = String(att?.id || res.attachment_id || res.id || file.name)
@@ -374,6 +443,8 @@ export function useAgentChat(options: AgentChatOptions) {
     statusText,
     authorization,
     taskState,
+    taskPlan,
+    queuedSteerCount,
     pendingApproval,
     activeDraftId,
     activeDraftReview,

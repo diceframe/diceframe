@@ -11,6 +11,7 @@ from typing import Any
 
 from aiohttp import web
 
+from src.content.prompt_overrides import configure_prompt_override_dir
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.version import __version__
 from src.web_transport import ServerTransport
@@ -38,11 +39,14 @@ from src.webui.routes.avatars import register_avatars
 from src.webui.routes.bot import register_bot
 from src.webui.routes.character_cards import register_character_cards
 from src.webui.routes.content import register_content
+from src.webui.routes.handoff import RESTORE_CONFIG_RELOADER_KEY, register_handoff
+from src.webui.restore_admission import RESTORE_DATA_DIR_KEY, restore_admission_middleware
 from src.webui.routes.content_review import register as register_content_review
 from src.webui.routes.creator import register_creator
 from src.webui.routes.foundry import register_foundry
 from src.webui.routes.mcp import register_mcp
 from src.webui.routes.games import register_games
+from src.webui.routes.guest_relay import register_guest_relay
 from src.webui.routes.generated_images import register_generated_images
 from src.webui.routes.embedding_models import register_embedding_models
 from src.webui.routes.generation import register_generation
@@ -107,6 +111,7 @@ class ApplicationDependencies:
     activate_local_embedding: Handler
     test_proxy: Handler
     host_data_dir: Path | None = None
+    reload_config: Callable[[], None] | None = None
 
 
 def create_app(dependencies: ApplicationDependencies) -> web.Application:
@@ -125,6 +130,7 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
     application.middlewares.append(abuse_guard_middleware)
     application.middlewares.append(dependencies.auth_middleware)
     application.middlewares.append(error_code_middleware)
+    application.middlewares.append(restore_admission_middleware)
     application.middlewares.append(run_write_admission)
     application.on_response_prepare.append(add_response_security_headers)
     application["_config_reload_lock"] = asyncio.Lock()
@@ -150,6 +156,10 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
         "restart_task": None,
     }
     application[LAUNCHER_DATA_DIR_KEY] = Path(host_data)
+    application[RESTORE_DATA_DIR_KEY] = Path(dependencies.data_dir)
+    if dependencies.reload_config is not None:
+        application[RESTORE_CONFIG_RELOADER_KEY] = dependencies.reload_config
+    configure_prompt_override_dir(Path(dependencies.data_dir) / "prompts_override")
     application["web_transport"] = dependencies.transport
     application["config_state"] = dependencies.config_state
     application[FIRST_RUN_SETUP_KEY] = FirstRunSetupService(
@@ -221,6 +231,7 @@ def register_routes(
     register_importer(application, data_dir=dependencies.data_dir)
     register_character_cards(application)
     register_content(application)
+    register_handoff(application, data_dir=dependencies.data_dir)
     register_creator(application)
     register_mcp(application)
     register_content_review(application)
@@ -243,5 +254,6 @@ def register_routes(
     application.router.add_post("/api/test-embedding", dependencies.test_embedding)
     application.router.add_post("/api/test-proxy", dependencies.test_proxy)
     register_generation(application)
+    register_guest_relay(application)
     register_sse(application)
     register_memory(application)

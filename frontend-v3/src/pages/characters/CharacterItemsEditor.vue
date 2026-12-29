@@ -63,9 +63,9 @@ function setInventoryQty(row: InventoryRow, raw: string | number) {
           <Plus class="h-3 w-3" /><span>{{ t('addItem') }}</span>
         </DfButton>
       </div>
-      <div v-for="(it, i) in equipment" :key="stableRowKey(it, 'equip')" class="grid grid-cols-12 gap-1.5 items-center">
-        <DfInput v-model="it.name" :placeholder="t('itemName')" class="col-span-4" />
-        <div class="col-span-2 min-w-0">
+      <div v-for="(it, i) in equipment" :key="stableRowKey(it, 'equip')" class="grid grid-cols-6 sm:grid-cols-12 gap-1.5 items-center rounded-lg border border-[var(--border-subtle)]/70 p-2 sm:border-0 sm:p-0">
+        <DfInput v-model="it.name" :placeholder="t('itemName')" class="col-span-4 sm:col-span-4" />
+        <div class="col-span-2 sm:col-span-2 min-w-0">
           <DfSelect
             size="sm"
             class="pl-1.5 text-xs"
@@ -80,13 +80,13 @@ function setInventoryQty(row: InventoryRow, raw: string | number) {
         </div>
         <DfInput
           type="number"
-          class="col-span-2 h-9 rounded-lg px-2 font-mono text-xs"
+          class="col-span-2 sm:col-span-2 h-9 rounded-lg px-2 font-mono text-xs"
           :aria-label="t('damage')"
           :placeholder="t('damage')"
           :model-value="it.damage"
           @update:model-value="setEquipmentDamage(it, $event)"
         />
-        <div class="col-span-3 min-w-0">
+        <div class="col-span-3 sm:col-span-3 min-w-0">
           <DfSelect
             size="sm"
             class="pl-1.5 text-xs"
@@ -101,7 +101,7 @@ function setInventoryQty(row: InventoryRow, raw: string | number) {
             <option value="none">{{ t('itemSlotNone') }}</option>
           </DfSelect>
         </div>
-        <button type="button" class="col-span-1 h-9 grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="removeEquipment(i)" :aria-label="t('removeEquipment')">
+        <button type="button" class="col-span-1 sm:col-span-1 h-9 grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="removeEquipment(i)" :aria-label="t('removeEquipment')">
           <Trash2 class="h-3.5 w-3.5" />
         </button>
       </div>
@@ -114,18 +114,18 @@ function setInventoryQty(row: InventoryRow, raw: string | number) {
           <Plus class="h-3 w-3" /><span>{{ t('addItem') }}</span>
         </DfButton>
       </div>
-      <div v-for="(it, i) in inventory" :key="stableRowKey(it, 'inv')" class="grid grid-cols-12 gap-1.5 items-center">
-        <DfInput v-model="it.name" :placeholder="t('itemName')" class="col-span-5" />
+      <div v-for="(it, i) in inventory" :key="stableRowKey(it, 'inv')" class="grid grid-cols-6 sm:grid-cols-12 gap-1.5 items-center rounded-lg border border-[var(--border-subtle)]/70 p-2 sm:border-0 sm:p-0">
+        <DfInput v-model="it.name" :placeholder="t('itemName')" class="col-span-4 sm:col-span-5" />
         <DfInput
           type="number"
           min="1"
-          class="col-span-2 h-9 rounded-lg px-2 font-mono text-xs"
+          class="col-span-2 sm:col-span-2 h-9 rounded-lg px-2 font-mono text-xs"
           :aria-label="t('qty')"
           :model-value="it.qty"
           @update:model-value="setInventoryQty(it, $event)"
         />
-        <DfInput v-model="it.effect" :placeholder="t('effect')" class="col-span-4" />
-        <button type="button" class="col-span-1 h-9 grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="removeInventory(i)" :aria-label="t('removeInventoryItem')">
+        <DfInput v-model="it.effect" :placeholder="t('effect')" class="col-span-5 sm:col-span-4" />
+        <button type="button" class="col-span-1 sm:col-span-1 h-9 grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="removeInventory(i)" :aria-label="t('removeInventoryItem')">
           <Trash2 class="h-3.5 w-3.5" />
         </button>
       </div>

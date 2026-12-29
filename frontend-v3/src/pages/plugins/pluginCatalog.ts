@@ -3,6 +3,17 @@ import type { MarketplaceItem, PluginInfo } from '@/api/types'
 export type PluginCategory = 'channel' | 'ruleset' | 'content' | 'tool' | 'theme' | 'other'
 export type PluginCategoryFilter = 'all' | Exclude<PluginCategory, 'other'>
 
+export interface PluginUpdateInfo {
+  isInstalled: boolean
+  hasUpdate: boolean
+  installedVersion: string
+  latestVersion: string
+  blockedReason: string
+  needsCoreUpdate: boolean
+  minAppVersion: string
+  verificationError: string
+}
+
 export function pluginTypeCategory(raw?: string): PluginCategory {
   const s = String(raw || '').toLowerCase()
   if (s.includes('channel') || s.includes('bridge') || s.includes('adapter')) return 'channel'
@@ -11,6 +22,112 @@ export function pluginTypeCategory(raw?: string): PluginCategory {
   if (s.includes('theme') || s.includes('skin')) return 'theme'
   if (s.includes('tool')) return 'tool'
   return 'other'
+}
+
+function parseSemver(raw?: string): { core: number[]; pre: string[] } | null {
+  const cleaned = String(raw || '').trim().replace(/^v/i, '').split('+')[0] || ''
+  if (!cleaned) return null
+  const [corePart, prePart] = cleaned.split('-', 2)
+  if (!corePart) return null
+  const core = corePart.split('.').map(part => (/^\d+$/.test(part) ? Number(part) : Number.NaN))
+  if (!core.length || core.some(n => !Number.isFinite(n))) return null
+  const pre = prePart ? prePart.split('.').filter(Boolean) : []
+  return { core, pre }
+}
+
+/** Compare two semantic versions; returns >0 if a > b, <0 if a < b, 0 if equal or unparseable. */
+export function comparePluginVersions(a?: string, b?: string): number {
+  const pa = parseSemver(a)
+  const pb = parseSemver(b)
+  if (!pa || !pb) return 0
+  const len = Math.max(pa.core.length, pb.core.length)
+  for (let i = 0; i < len; i += 1) {
+    const diff = (pa.core[i] ?? 0) - (pb.core[i] ?? 0)
+    if (diff !== 0) return diff
+  }
+  if (!pa.pre.length && !pb.pre.length) return 0
+  if (!pa.pre.length) return 1
+  if (!pb.pre.length) return -1
+  const preLen = Math.max(pa.pre.length, pb.pre.length)
+  for (let i = 0; i < preLen; i += 1) {
+    const sa = pa.pre[i]
+    const sb = pb.pre[i]
+    if (sa === undefined) return -1
+    if (sb === undefined) return 1
+    if (sa === sb) continue
+    const na = /^\d+$/.test(sa) ? Number(sa) : null
+    const nb = /^\d+$/.test(sb) ? Number(sb) : null
+    if (na !== null && nb !== null) return na - nb
+    if (na !== null) return -1
+    if (nb !== null) return 1
+    return sa < sb ? -1 : 1
+  }
+  return 0
+}
+
+export function resolvePluginUpdate(
+  marketItem?: MarketplaceItem | null,
+  installedPlugin?: PluginInfo | null,
+): PluginUpdateInfo {
+  const rec = (marketItem || {}) as Record<string, unknown>
+  const latestObj = rec.latest && typeof rec.latest === 'object' ? (rec.latest as Record<string, unknown>) : null
+  const useLatestRelease = Boolean(latestObj && latestObj.requires_approval !== true)
+  const installedVersion = String(installedPlugin?.version || marketItem?.installed_version || '').trim()
+  const latestVersion = String(
+    (useLatestRelease ? latestObj?.version : '') || marketItem?.version || '',
+  ).trim()
+  const latestCommitSha = String(
+    (useLatestRelease ? latestObj?.commit_sha : '') || rec.commit_sha || '',
+  ).trim()
+  const isInstalled = Boolean(installedPlugin || marketItem?.installed)
+
+  let hasUpdate = false
+  if (isInstalled && marketItem) {
+    if (latestVersion && installedVersion) {
+      const cmp = comparePluginVersions(latestVersion, installedVersion)
+      if (cmp > 0) {
+        hasUpdate = true
+      } else if (cmp === 0) {
+        const installedSha = String(rec.installed_commit_sha || '').trim()
+        if (latestCommitSha && installedSha && latestCommitSha !== installedSha) {
+          hasUpdate = true
+        }
+      }
+    }
+  }
+
+  const minAppVersion = String(rec.min_app_version || '').trim()
+  const needsCoreUpdate = Boolean(rec.needs_core_update)
+  const verificationError = String(rec.verification_error || '').trim()
+  const isUninstallable = rec.installable === false
+  const blockedReason = needsCoreUpdate
+    ? (minAppVersion || 'core_update')
+    : (verificationError || (isUninstallable ? 'unavailable' : ''))
+
+  return {
+    isInstalled,
+    hasUpdate,
+    installedVersion,
+    latestVersion,
+    blockedReason,
+    needsCoreUpdate,
+    minAppVersion,
+    verificationError,
+  }
+}
+
+export function buildPluginUpdateMap(
+  installed: PluginInfo[],
+  market: MarketplaceItem[],
+): Record<string, PluginUpdateInfo> {
+  const installedById = new Map<string, PluginInfo>()
+  for (const p of installed) installedById.set(p.id, p)
+  const out: Record<string, PluginUpdateInfo> = {}
+  for (const item of market) {
+    if (!item?.id) continue
+    out[item.id] = resolvePluginUpdate(item, installedById.get(item.id))
+  }
+  return out
 }
 
 export function filterInstalledPlugins(

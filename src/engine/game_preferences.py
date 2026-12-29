@@ -5,6 +5,7 @@ from typing import Any
 
 from src.engine import check_decisions, module_hooks
 from src.engine.game_state import GameState
+from src.engine.modules import checks
 from src.game_preferences import validate_preferences
 from src.rulesets.contracts import LiveAdvancementPolicyRuntime
 
@@ -22,6 +23,7 @@ def project(instance: Any, runtime: Any = None) -> dict:
         'push_quick_confirm': module_hooks.ask(module_hooks.STATE_READ, instance, module_hooks.PUSH_QUICK_CONFIRM, default=True),
         'quick_actions_enabled': module_hooks.ask(module_hooks.STATE_READ, instance, module_hooks.QUICK_ACTIONS_ENABLED, default=True),
         'dice_reveal_mode': presentation['dice_reveal_mode'],
+        'player_roll_mode': checks.player_roll_mode(instance),
         'luck_timeout_seconds': presentation['luck_timeout_seconds'],
         'narrative_perspective': narrative['narrative_perspective'],
         'gm_style_override': narrative['gm_style_override'],
@@ -45,6 +47,8 @@ def apply(instance: Any, raw: Any, runtime: Any = None) -> list[str]:
     if 'push_quick_confirm' in values:
         module_hooks.preflight(instance, module_hooks.PUSH_QUICK_CONFIRM)
         module_hooks.record(instance, module_hooks.PUSH_QUICK_CONFIRM, values['push_quick_confirm'])
+    if 'player_roll_mode' in values:
+        checks.set_player_roll_mode(instance, values['player_roll_mode'])
     presentation = {key: values[key] for key in ('dice_reveal_mode', 'luck_timeout_seconds', 'narrative_perspective') if key in values}
     instance.configure_session(**presentation)
     if 'gm_style_override' in values:

@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 from src.engine import module_hooks, progression
 from src.engine.game_state import GameState
 from src.engine.language import normalize_language
+from src.engine.round_failure_state import clear_last_round_failure
 from src.engine.world_state import fresh_world_state
 
 if TYPE_CHECKING:
@@ -51,17 +52,30 @@ def activate_locked(instance: GameInstance) -> None:
 
 def pause_locked(instance: GameInstance) -> None:
     """``pause`` 的持锁实现（调用方必须已持有 ``_lock``）。"""
+    from src.engine.modules import session_stats
+
+    session_stats.require_writable(instance)
     instance.state = GameState.PAUSED
+    session_stats.touch(instance)
 
 
 def resume_locked(instance: GameInstance) -> None:
     """``resume`` 的持锁实现（调用方必须已持有 ``_lock``）。"""
+    from src.engine.modules import checks, session_stats
+
+    session_stats.require_writable(instance)
+    if checks.has_unsettled_player_roll(instance):
+        instance.state = GameState.ACTIVE_JUDGMENT
+        session_stats.touch(instance)
+        return
     instance.state = GameState.ACTIVE_ACTION
+    session_stats.touch(instance)
 
 
 def end_locked(instance: GameInstance) -> None:
     """``end`` 的持锁实现（调用方必须已持有 ``_lock``）。"""
     instance.state = GameState.ENDED
+    clear_last_round_failure(instance)
 
 
 def reset_locked(instance: GameInstance, *, keep_seed: bool = True) -> None:
@@ -113,6 +127,7 @@ def reset_locked(instance: GameInstance, *, keep_seed: bool = True) -> None:
     instance.puzzle_manager = None
     instance.plot_tracker = None
     checks.clear_round(instance)
+    clear_last_round_failure(instance)
     round_safety.clear_snapshots(instance)
     module_hooks.run(module_hooks.INSTANCE_RESET, instance)
     skill_growth.reset(instance)

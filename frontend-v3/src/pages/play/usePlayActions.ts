@@ -10,13 +10,21 @@ import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import type { ActionSubmitResult } from './PlayComposer.vue'
 
+export interface OptimisticPlayAction {
+  user_id: string
+  character_name: string
+  text: string
+  round_number?: number
+}
+
 export interface PlayActionsDeps {
   gameKey: Ref<string>
+  activeRoundNumber: Readonly<Ref<number>>
   players: Ref<PlayerSeat[]>
   activeUserId: Ref<string>
   viewerQuery: Readonly<Ref<PlayViewerQuery>>
   submitting: Ref<boolean>
-  optimisticAction: Ref<{ user_id: string; character_name: string; text: string } | null>
+  optimisticAction: Ref<OptimisticPlayAction | null>
   isGm: Readonly<Ref<boolean>>
   rulesetBusy: Readonly<Ref<boolean>>
   clearLiveNarration: () => void
@@ -32,13 +40,18 @@ export interface PlayActionsDeps {
 export function usePlayActions(deps: PlayActionsDeps) {
   const { t } = useAppLocale()
   const toast = useToastStore()
-  const { gameKey, players, activeUserId, viewerQuery, submitting, optimisticAction, isGm, rulesetBusy, clearLiveNarration, loadGame, submitRulesetIntent } = deps
+  const { gameKey, activeRoundNumber, players, activeUserId, viewerQuery, submitting, optimisticAction, isGm, rulesetBusy, clearLiveNarration, loadGame, submitRulesetIntent } = deps
 
   async function submitAction(text: string, selectedSkill?: string): Promise<ActionSubmitResult> {
     if (!gameKey.value) return { ok: false, message: t('requestFailed') }
     const curPlayer = players.value.find(p => p.user_id === activeUserId.value) || players.value[0]
     clearLiveNarration()
-    optimisticAction.value = { user_id: activeUserId.value || curPlayer?.user_id || '', character_name: String(curPlayer?.character_name || curPlayer?.name || t('player')), text }
+    optimisticAction.value = {
+      user_id: activeUserId.value || curPlayer?.user_id || '',
+      character_name: String(curPlayer?.character_name || curPlayer?.name || t('player')),
+      text,
+      round_number: activeRoundNumber.value,
+    }
     submitting.value = true
     try {
       const ent = sampleGestureEntropy()
@@ -55,6 +68,9 @@ export function usePlayActions(deps: PlayActionsDeps) {
       optimisticAction.value = null
       const msg = errorMessage(err)
       toast.error(msg)
+      if (!(err instanceof ApiError) || [409, 500, 502].includes(err.status)) {
+        void loadGame(['detail'])
+      }
       return { ok: false, code: err instanceof ApiError ? err.code : undefined, message: msg }
     } finally {
       submitting.value = false
@@ -65,11 +81,22 @@ export function usePlayActions(deps: PlayActionsDeps) {
     if (!gameKey.value) return
     submitting.value = true
     try {
-      await fn()
+      const res = await fn()
+      if (res && typeof res === 'object') {
+        const rec = res as Record<string, unknown>
+        if (rec.ok === false || ('narration' in rec && rec.narration === null)) {
+          const msg = String(rec.error || (typeof rec.narration === 'string' && rec.narration.trim() ? rec.narration : '') || t('requestFailed'))
+          toast.error(msg)
+          return
+        }
+      }
       await loadGame()
       if (successKey) toast.success(t(successKey))
     } catch (err) {
       toast.error(errorMessage(err))
+      if (!(err instanceof ApiError) || [409, 500, 502].includes(err.status)) {
+        void loadGame(['detail'])
+      }
     } finally {
       submitting.value = false
     }
@@ -79,11 +106,13 @@ export function usePlayActions(deps: PlayActionsDeps) {
     if (!isGm.value || !gameKey.value) return
     const ok = await toast.confirm({ title: t('rollbackRound'), content: t('rollbackRound'), confirmText: t('confirm'), danger: true })
     if (!ok) return
+    clearLiveNarration()
     await runGmAction(() => gamesApi.rollback(gameKey.value))
   }
 
   async function handleForceAdvance() {
     if (!isGm.value || !gameKey.value) return
+    clearLiveNarration()
     await runGmAction(() => gamesApi.advance(gameKey.value, true))
   }
 

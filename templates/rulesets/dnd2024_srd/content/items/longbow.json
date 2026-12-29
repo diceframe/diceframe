@@ -6,5 +6,6 @@
   "automation_level": "deterministic",
   "rarity": "none",
   "item_type": "weapon",
-  "damage": "1d8"
+  "damage": "1d8",
+  "weight_lb": 2
 }

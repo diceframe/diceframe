@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LogEntry } from '@/api/types'
 import InviteShareModal from '@/components/common/InviteShareModal.vue'
 import PlayKpDialog from './PlayKpDialog.vue'
 import PlayDirectorSteerModal from './PlayDirectorSteerModal.vue'
@@ -11,6 +12,9 @@ withDefaults(defineProps<{
   gmTitle: string
   activeUserId?: string
   isGm?: boolean
+  readonly?: boolean
+  roundNumber?: number
+  log?: LogEntry[]
   hasRoomPassword?: boolean
   soloMode?: boolean
   rollOpen: boolean
@@ -18,7 +22,7 @@ withDefaults(defineProps<{
   directorOpen: boolean
   recapOpen: boolean
   inviteOpen: boolean
-}>(), { isGm: false, hasRoomPassword: false, soloMode: false })
+}>(), { isGm: false, readonly: false, hasRoomPassword: false, soloMode: false })
 
 const emit = defineEmits<{
   'update:rollOpen': [v: boolean]
@@ -38,6 +42,7 @@ const emit = defineEmits<{
     :run-id="runId"
     :active-user-id="activeUserId"
     :is-gm="isGm"
+    :readonly="readonly"
     @close="emit('update:rollOpen', false)"
     @refresh="emit('refresh')"
   />
@@ -47,6 +52,8 @@ const emit = defineEmits<{
     :game-key="gameKey"
     :gm-title="gmTitle"
     :active-user-id="activeUserId"
+    :round-number="roundNumber"
+    :readonly="readonly"
     @update:open="emit('update:askGmOpen', $event)"
     @shared="emit('refresh')"
   />
@@ -64,7 +71,9 @@ const emit = defineEmits<{
   <PlayStoryRecapModal
     :open="recapOpen"
     :game-key="gameKey"
+    :log="log"
     @close="emit('update:recapOpen', false)"
+    @refresh="emit('refresh')"
   />
 
   <!-- Multiplayer Invite & Room Password Modal (P1-05) -->

@@ -45,9 +45,11 @@ from .derivation import (
     rederive_skill_values,
 )
 from .primitives import ABILITY_IDS, derived_save, ref_id as _ref_id
+from .carrying import carrying_state
 from .species_resources import sync_species_resources
 from .species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
+from src.rulesets.dnd2024.features.resources import effective_character_size
 from src.rulesets.dnd2024.items.charges import initialize_item_state
 from src.rulesets.dnd2024.items.composition import (
     is_enchantment_layer,
@@ -343,6 +345,52 @@ def _compat_alias_index(known_ids: frozenset[str]) -> dict[str, str]:
     }
 
 
+def character_worn_effects(
+    canonical: Mapping[str, Any], item_refs: Sequence[str], bundle: Any,
+) -> Any:
+    """Passive worn effects for one canonical record (one call site)."""
+
+    # 函数内 import：``items.worn`` 反向依赖 ``character.attunement``，
+    # 模块级 import 会把本模块拉进架构审计的 import cycle（IT-1 同一手法）。
+    from src.rulesets.dnd2024.items.worn import worn_effects
+
+    return worn_effects(
+        {
+            "equipment_refs": list(item_refs),
+            "attuned_refs": sorted(attuned_refs(canonical)),
+        },
+        bundle,
+    )
+
+
+def effective_ability_scores(
+    canonical: Mapping[str, Any], item_refs: Sequence[str], bundle: Any,
+) -> dict[str, Any]:
+    """Ability scores after worn set-ability items and timed conditions.
+
+    Shared by both reconciliation paths and the GM-adjustment refresh so a
+    strength belt or potion cannot be silently dropped from derived numbers
+    (carrying, AC, saves) just because a caller forgot the worn projection.
+    """
+
+    abilities = canonical.get("abilities")
+    if not isinstance(abilities, Mapping):
+        return {}
+    from src.rulesets.dnd2024.items.worn import (
+        condition_set_ability,
+        effective_abilities,
+    )
+
+    worn = character_worn_effects(canonical, item_refs, bundle)
+    # 静态穿戴（护手/力量腰带设值、矮人腰带的属性加值带上限）与限时
+    # 条件（力量药水）走同一个属性求值函数；条件 meta 从 canonical 读，
+    # 与战斗视图同一份事实。
+    return effective_abilities(
+        effective_abilities(abilities, worn.set_ability, worn.ability_bonus),
+        condition_set_ability(canonical.get("conditions")),
+    )
+
+
 class Dnd2024CharacterStateReconciler:
     """Project live equipment onto canonical D&D 2024 mechanics.
 
@@ -636,28 +684,10 @@ class Dnd2024CharacterStateReconciler:
         feat_state = canonical.get("features")
         owned_feats = feat_state.get("feat_refs") if isinstance(feat_state, dict) else ()
         # 属性设定是"装备经由属性间接影响派生"的入口：先算出穿戴后的属性，
-        # 之后每一项派生都用它，而不是 canonical 原值。``item_refs`` 与
-        # ``bound`` 正好是 ``worn_effects`` 的两个输入，所以这里不必再拼一次
-        # 装备事实——这也是两条 reconcile 路径能共用同一份结论的原因。
-        #
-        # 函数内 import：``items.worn`` 反向依赖 ``character.attunement``，
-        # 模块级 import 会把本模块拉进架构审计的 import cycle（IT-1 同一手法）。
-        from src.rulesets.dnd2024.items.worn import (
-            condition_set_ability,
-            effective_abilities,
-            worn_effects,
-        )
-
-        worn = worn_effects(
-            {"equipment_refs": list(item_refs), "attuned_refs": bound}, self.bundle,
-        )
-        # 静态穿戴（护手/力量腰带设值、矮人腰带的属性加值带上限）与限时
-        # 条件（力量药水）走同一个属性求值函数；条件 meta 从 canonical 读，
-        # 与战斗视图同一份事实。
-        effective = effective_abilities(
-            effective_abilities(abilities, worn.set_ability, worn.ability_bonus),
-            condition_set_ability(canonical.get("conditions")),
-        )
+        # 之后每一项派生都用它，而不是 canonical 原值。GM 调整刷新载重也
+        # 读同一个 helper，避免只按基础力量重算而把护手/药水加成洗掉。
+        worn = character_worn_effects(canonical, item_refs, self.bundle)
+        effective = effective_ability_scores(canonical, item_refs, self.bundle)
         # 装备实例条目（带通用附魔层的 base_item_ref）优先于去重的 ref 视图：
         # 同款层的两件不同基座不能塌成同一个 ref。
         equipped = list(equipped_items or ()) or list(item_refs)
@@ -821,6 +851,16 @@ class Dnd2024CharacterStateReconciler:
         passive_perception = rules["passive_perception"]
         features = Dnd2024ClassFeatureResolver(self.bundle)
         derived = canonical.setdefault("derived", {})
+        carrying = carrying_state(
+            self.bundle,
+            strength=effective.get("str"),
+            size=effective_character_size(canonical),
+            size_steps=SpeciesTraitResolver(self.bundle).carrying_capacity_size_steps(
+                canonical,
+            ),
+            rows=owned_after,
+            coins_gp=canonical_equipment.get("coins_gp"),
+        )
         # 速度与 AC 同源：换甲、持盾、力量不足都走同一入口重算。species 未知
         # 的旧档从已存的速度重算：既不改写成 0，也不让护甲惩罚落空。
         base_speed = _resolve_base_speed(canonical, derived, self.bundle)
@@ -888,6 +928,7 @@ class Dnd2024CharacterStateReconciler:
         previous_attuned = list(derived.get("attuned_refs") or [])
         previous_slots = derived.get("attunement_slots")
         previous_pending = list(derived.get("attunement_pending") or [])
+        previous_carrying = derived.get("carrying")
         mirror_ac = sheet.get("armor_class")
         mirror_attunement = sheet.get("attunement")
         projected_attunement = {
@@ -931,6 +972,7 @@ class Dnd2024CharacterStateReconciler:
             and previous_attuned == attuned
             and previous_slots == slots
             and previous_pending == pending
+            and previous_carrying == carrying
             and mirror_attunement == projected_attunement
             and canonical_equipment.get("item_state") == previous_item_state
             and not ended_bindings
@@ -974,6 +1016,7 @@ class Dnd2024CharacterStateReconciler:
         derived["attuned_refs"] = attuned
         derived["attunement_slots"] = slots
         derived["attunement_pending"] = pending
+        derived["carrying"] = carrying
         sheet["attunement"] = projected_attunement
         # 装备是职业特性生效前提的一部分（武艺要求未穿甲、未持盾、只持 Monk
         # Weapon）。canonical 装备刚变过，用户可见的职业特性/资源投影必须跟着
@@ -1128,6 +1171,23 @@ class Dnd2024CharacterStateReconciler:
         passive_perception = rules["passive_perception"]
         features = Dnd2024ClassFeatureResolver(self.bundle)
         derived = canonical.setdefault("derived", {})
+        carrying = carrying_state(
+            self.bundle,
+            strength=effective.get("str"),
+            size=effective_character_size(canonical),
+            size_steps=SpeciesTraitResolver(self.bundle).carrying_capacity_size_steps(
+                canonical,
+            ),
+            rows=(
+                {
+                    "item_ref": str(entry.get("item_ref") or ""),
+                    "base_item_ref": entry.get("base_item_ref"),
+                    "qty": 1,
+                }
+                for entry in items
+            ),
+            coins_gp=(canonical.get("equipment") or {}).get("coins_gp"),
+        )
         base_speed = _resolve_base_speed(canonical, derived, self.bundle)
         speed = (
             derive_speed(
@@ -1195,6 +1255,7 @@ class Dnd2024CharacterStateReconciler:
             and derived.get("attuned_refs") == attuned
             and derived.get("attunement_slots") == slots
             and derived.get("attunement_pending") == pending
+            and derived.get("carrying") == carrying
             and equipment.get("item_state") == previous_item_state
             and not species_changed
         ):
@@ -1226,6 +1287,7 @@ class Dnd2024CharacterStateReconciler:
         derived["attuned_refs"] = attuned
         derived["attunement_slots"] = slots
         derived["attunement_pending"] = pending
+        derived["carrying"] = carrying
         return {
             "item_refs": item_refs,
             "items": items,

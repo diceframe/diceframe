@@ -28,6 +28,27 @@ SPELLCASTING_CAST_PAYLOAD_KEYS = (
 )
 
 
+def spell_choice_payload(effect: Mapping[str, Any] | None) -> dict[str, str]:
+    """Default cast-time choice fields for a spell that declares one.
+
+    The probes and automatic turn builders must name a concrete choice or
+    the shared validation rejects the candidate before it is even tried;
+    the first printed option is the deterministic default.
+    """
+
+    if not isinstance(effect, Mapping):
+        return {}
+    payload: dict[str, str] = {}
+    for key, field in (
+        ("damage_type_choice", "damage_type"),
+        ("resist_choice", "resist_type"),
+    ):
+        choices = effect.get(key)
+        if isinstance(choices, (list, tuple)) and choices:
+            payload[field] = str(choices[0])
+    return payload
+
+
 def spellcasting_cast_payload(intent: Mapping[str, Any]) -> dict[str, Any]:
     """The geometry/choice subset the spell pipeline reads, copied once."""
 

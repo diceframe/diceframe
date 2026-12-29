@@ -294,3 +294,39 @@ def test_override_spell_cast_tool_submits_and_guards() -> None:
     assert active["ok"] is False
     assert active["error_code"] == "combat_active"
     assert calls == []
+
+
+def test_scene_fact_tools_default_to_the_active_scene() -> None:
+    engine, instance = _setup()
+    calls: list[dict[str, Any]] = []
+    tools = _tools(engine, instance, calls)
+
+    first = _call(
+        tools, "set_scene_fact", run_id=instance.run_id, scene_id="crypt_hall",
+        fact={"kind": "ambient_light", "level": "dim"},
+    )
+    assert first["ok"] is True, first
+    scenes = field._state(instance)["scenes"]
+    assert set(scenes) == {"crypt_hall"}
+    assert scenes["crypt_hall"]["active"] is True
+
+    # Omitting scene_id lets the ruleset resolve the active scene; it must
+    # not fall back to the "current" scene id.
+    second = _call(
+        tools, "set_scene_fact", run_id=instance.run_id,
+        fact={"kind": "discovery_dc", "dc": 15, "reason": "glyph"},
+    )
+    assert second["ok"] is True, second
+    assert "scene_id" not in calls[-1]["intent"]
+    scenes = field._state(instance)["scenes"]
+    assert set(scenes) == {"crypt_hall"}
+    assert scenes["crypt_hall"]["facts"]["discovery_dc"]["dc"] == 15
+
+    cleared = _call(
+        tools, "clear_scene_fact", run_id=instance.run_id, fact_kind="ambient_light",
+    )
+    assert cleared["ok"] is True, cleared
+    assert "scene_id" not in calls[-1]["intent"]
+    scenes = field._state(instance)["scenes"]
+    assert "ambient_light" not in scenes["crypt_hall"]["facts"]
+    assert scenes["crypt_hall"]["facts"]["discovery_dc"]["dc"] == 15

@@ -565,6 +565,7 @@ class Dnd2024FieldMixin:
                 and submitted_by == gm_uid
                 and str(intent.get("type") or "") == "cast_spell"
                 and intent.get("gm_override") is not None
+                and intent.get("gm_override") is not False
             ):
                 raise CombatIntentError(
                     "a player can submit intents only for their own character"

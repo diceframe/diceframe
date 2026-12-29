@@ -7,7 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.commands.round_processor import CheckModelNotConfigured
+from src.commands.round_failure import get_round_failure
+from src.commands.round_processor import CheckModelCallFailed, CheckModelNotConfigured
 from src.engine.game_instance import GameState
 from src.llm.client import LLMToolCallError
 from src.webui.services.turns import submit_action
@@ -45,9 +46,11 @@ async def test_dedicated_provider_failure_does_not_use_offline_check_fallback(
 
     monkeypatch.setattr(processor, "prepare_round_checks", offline_fallback_must_not_run)
 
-    with pytest.raises(CheckModelNotConfigured):
+    with pytest.raises(CheckModelCallFailed) as rejected:
         await processor.prepare_round_checks_ai(instance)
 
+    assert rejected.value.failure_reason == "llm_upstream"
+    assert rejected.value.status_codes == frozenset({503})
     assert instance.state == GameState.ACTIVE_JUDGMENT
 
 
@@ -297,11 +300,16 @@ async def test_direct_process_round_rolls_back_dedicated_provider_failure(
 
     monkeypatch.setattr("src.commands.round_checks.plan_round_checks", provider_failure)
 
-    with pytest.raises(CheckModelNotConfigured) as rejected:
+    with pytest.raises(CheckModelCallFailed) as rejected:
         await processor.process_round(instance)
 
     assert rejected.value.rolled_back is True
+    assert rejected.value.failure_reason == "llm_upstream"
     assert instance.state == GameState.ACTIVE_ACTION
+    recorded = get_round_failure(instance)
+    assert isinstance(recorded, dict)
+    assert recorded["failure_reason"] == "llm_upstream"
+    assert recorded["http_status"] == 503
 
 
 @pytest.mark.asyncio

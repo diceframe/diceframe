@@ -12,25 +12,41 @@ from src.commands.economy_effects import (
     currency_labels_for_rule,
     defer_narrative_effects,
     has_economy_proposal,
+    has_unpriced_intent_without_free_grant,
     pending_decision_notice,
     unbacked_purchase_notice,
     unbacked_payment_notice,
+    unpriced_purchase_notice,
     should_warn_unbacked_payment,
 )
-from src.engine.economy import filter_unconfirmed_purchase_grants
+from src.engine.economy import (
+    filter_unconfirmed_purchase_grants,
+    round_purchase_grant_protection_snapshot,
+)
+from src.engine.state_mutation_legality import allowed_narrative_player_uids
 from src.engine import combat_narrative, module_hooks, progression
+from src.commands.narrative_quality import _public_output_text, quality_repair_instruction
 from src.commands.protocol_repair import repair_malformed_protocol_response
 from src.commands.round_actions import format_check_results_constraint
-from src.commands.round_effects import apply_confirmed_items, apply_puzzle_updates
+from src.commands.round_effects import (
+    apply_confirmed_items,
+    apply_growth_rewards,
+    apply_puzzle_updates,
+    filter_unbacked_confirmed_items,
+)
+from src.commands.state_recap import build_state_change_messages, replay_state_baseline
 from src.commands.state_update_applier import StateUpdateApplier, discard_unresolved_player_damage
 from src.commands.tag_parser import parse_tag_state
 from src.commands.story_output import ensure_story_response, bound_story_response, story_limit
 from src.engine.game_instance import GameInstance, restore_players
-from src.engine.modules import adventure_runtime_state, progression_state, session_stats
-from src.engine.round_snapshots import restore_narrative_state, rewind_narrative_preflight
+from src.engine.modules import adventure_runtime_state, progression_state, ruleset_runtime, session_stats
+from src.engine.round_snapshots import (
+    changed_npc_ids, restore_narrative_state, restore_round_npcs, rewind_narrative_preflight,
+)
 from src.engine.world_state import ensure_world_state
 from src.engine.economy import queue_effect_group, reconcile_rollback_snapshot, reverse_round_economy
 from src.imagegen.storyboards import normalize_scene_panels, storyboard_panel_metadata, storyboard_source_revision
+from src.knowledge.spoiler_guard import detect_spoiler_leaks
 from src.llm.context_builder import lore_char_budget
 from src.llm.parser import normalize_tag_protocol, sanitize_narration
 from src.lorebook.retrieval import LoreRetriever
@@ -53,6 +69,7 @@ class SwipeGenerator:
         get_instance: Callable[[tuple], GameInstance | None] | None = None,
         save_instance: Callable[[GameInstance], Any] | None = None,
         lore_retriever: Any | None = None,
+        progression_resolver: Any | None = None,
     ):
         self.llm_client = llm_client
         self.matcher = matcher
@@ -64,6 +81,7 @@ class SwipeGenerator:
         self.narrative_max_tokens = narrative_max_tokens
         self.get_instance = get_instance
         self.save_instance = save_instance
+        self._progression = progression_resolver
         # 生图调度回调（GameHandler 注入）：swipe 叙事带新 SCENE_IMAGE 时重新生成该回合图片
         self._scene_image_hook = None
 
@@ -98,6 +116,9 @@ class SwipeGenerator:
                 before.log = deepcopy(instance.log)
                 staged = type(instance).from_dict(deepcopy(instance.to_dict()))
                 staged.log = deepcopy(instance.log)
+                staged.round_unpriced_purchase_intents = deepcopy(
+                    getattr(instance, "round_unpriced_purchase_intents", []) or [],
+                )
                 narration, scene_payload = await self._generate_locked(
                     staged, round_num, guidance=guidance, temp_offset=temp_offset,
                 )
@@ -168,6 +189,7 @@ class SwipeGenerator:
             logger.warning("Cannot rewrite v2 adventure without its pre-round snapshots: %s round=%s",
                            instance.game_key, round_num)
             return None, None
+        is_latest_log_entry = target_idx == len(instance.log) - 1
         if snapshot:
             # ADR 0003 branch cut: rounds after the rewritten target belong to
             # the discarded branch. Their log entries are dropped together
@@ -182,6 +204,10 @@ class SwipeGenerator:
             progression.rewind_for_replay(instance, round_num)
             reverse_round_economy(instance, round_num)
             restore_players(instance, reconcile_rollback_snapshot(instance, snapshot, round_num))
+            # Restore T3 (post-planner/post-combat, pre-narration) NPC state so
+            # Swipe aligns with pre_state_snapshot, before ROUND_REWIND_RESTORE
+            # applies combat-extension source field rollbacks.
+            restore_round_npcs(instance, target_entry, swipe=True, branch_cut=not is_latest_log_entry)
             module_hooks.run(
                 module_hooks.ROUND_REWIND_RESTORE, instance, target_entry, round_num,
                 module_hooks.REWIND_SOURCE_SWIPE,
@@ -196,11 +222,11 @@ class SwipeGenerator:
             restore_narrative_state(instance, target_entry.get("pre_narrative_state"))
             logger.info("Swipe: 已恢复 pre-state snapshot (round=%d)", round_num)
 
-        actions_text = "; ".join(
+        raw_player_actions_text = "; ".join(
             a.get("text", "") for a in target_entry.get("actions", [])
             if a.get("user_id") in instance.players
         )
-        actions_text += format_check_results_constraint(
+        actions_text = raw_player_actions_text + format_check_results_constraint(
             instance, list(target_entry.get("check_results") or [])
         )
         if instance.world_id:
@@ -217,6 +243,11 @@ class SwipeGenerator:
             overall_budget=lore_char_budget(
                 self.llm_client.default if getattr(self, "llm_client", None) else ""
             ),
+        )
+        active_sealed_terms = tuple(
+            getattr(self.lore_retriever, "last_active_sealed_terms", None)
+            or getattr(instance, "_active_spoiler_sealed_terms", ())
+            or ()
         )
 
         rule_ctx = self.prompt.load_swipe_rule_context(instance, self.load_world_template)
@@ -283,17 +314,102 @@ class SwipeGenerator:
             narration = response.content.split("---", 1)[0].strip()
         narration = sanitize_narration(narration)
         data = parse_tag_state(response.content, combat_model_s)
+        if active_sealed_terms:
+            leak_issues = detect_spoiler_leaks(
+                _public_output_text(
+                    type("_SwipeResp", (), {"narration": narration})(),
+                    data,
+                ),
+                active_sealed_terms,
+                allowed_context=raw_player_actions_text,
+            )
+            if leak_issues:
+                repair_note = quality_repair_instruction(instance.language, leak_issues)
+                repaired = await self.llm_client.call(
+                    system_prompt=gm_prompt,
+                    user_message=f"{context}\n\n---\n\n{repair_note}",
+                    temperature=max(0.4, temperature - 0.2),
+                    max_tokens=self.narrative_max_tokens,
+                )
+                repaired = await repair_malformed_protocol_response(
+                    self.llm_client,
+                    repaired,
+                    system_prompt=gm_prompt,
+                    user_message=context,
+                    language=instance.language,
+                    temperature=max(0.4, temperature - 0.2),
+                    max_tokens=self.narrative_max_tokens,
+                )
+                repaired.content = normalize_tag_protocol(repaired.content)
+                repaired = await ensure_story_response(
+                    instance, repaired, self.llm_client, system_prompt=gm_prompt,
+                    user_message=context, max_tokens=self.narrative_max_tokens,
+                    round_number=round_num, revision=len(swipes),
+                )
+                response = repaired
+                narration = response.content
+                if "---" in response.content:
+                    narration = response.content.split("---", 1)[0].strip()
+                narration = sanitize_narration(narration)
+                data = parse_tag_state(response.content, combat_model_s)
         if getattr(response, "story", None):
             bound_story_response(response, data, limit=story_limit(instance.language))
             narration = response.narration
+        allowed_uids = allowed_narrative_player_uids(
+            instance, actions=target_entry.get("actions") or [],
+        )
+        discarded_damage = discard_unresolved_player_damage(
+            instance,
+            data.get("state_update", {}),
+            check_results=target_entry.get("check_results") or [],
+            allowed_player_uids=allowed_uids,
+        )
+        if any(item.get("authorized", True) for item in discarded_damage) and data.get("confirmed"):
+            logger.warning(
+                "Suppressed unverified swipe CONFIRMED items after unresolved damage rejection: game=%s round=%d count=%d",
+                instance.game_key,
+                round_num,
+                len(data.get("confirmed") or []),
+            )
+            data["confirmed"] = []
         system_changes: list[str] = []
         if should_warn_unbacked_payment(
             narration, data, instance.language,
             currency_labels=currency_labels,
         ):
             system_changes.append(unbacked_payment_notice(instance.language))
-        dropped_purchase_items = filter_unconfirmed_purchase_grants(instance, data)
-        if dropped_purchase_items:
+        if "unpriced_purchase_intents" in target_entry:
+            unpriced_purchase_intents = [
+                dict(item)
+                for item in (target_entry.get("unpriced_purchase_intents") or [])
+                if isinstance(item, dict)
+            ]
+        elif is_latest_log_entry:
+            unpriced_purchase_intents = [
+                dict(item)
+                for item in (getattr(instance, "round_unpriced_purchase_intents", None) or [])
+                if isinstance(item, dict)
+            ]
+        else:
+            unpriced_purchase_intents = []
+        protected_purchase_items, protected_ambiguous_payers = (
+            round_purchase_grant_protection_snapshot(instance, round_num)
+        )
+        # Snapshot FREE_GRANT coverage BEFORE filter_unconfirmed_purchase_grants
+        # consumes the ephemeral ``free_grants`` list from data["state_update"].
+        needs_unpriced_notice = has_unpriced_intent_without_free_grant(
+            unpriced_purchase_intents, data,
+        )
+        dropped_purchase_items = filter_unconfirmed_purchase_grants(
+            instance,
+            data,
+            unpriced_purchase_intents=unpriced_purchase_intents,
+            protected_purchase_items=protected_purchase_items,
+            protected_ambiguous_payers=protected_ambiguous_payers,
+        )
+        if needs_unpriced_notice:
+            system_changes.append(unpriced_purchase_notice(instance.language))
+        elif dropped_purchase_items:
             system_changes.append(unbacked_purchase_notice(instance.language))
         deferred_effects = defer_narrative_effects(
             data, response,
@@ -303,19 +419,85 @@ class SwipeGenerator:
         if economy_pending:
             system_changes.append(pending_decision_notice(instance.language))
 
+        # The detached replay has no live planner state. Only this entry's
+        # receipts describe the mutations already present in its snapshot.
+        replay_receipts = target_entry.get("planner_item_receipts") if snapshot else None
+        module_hooks.record(
+            instance, module_hooks.STATE_MUTATIONS,
+            deepcopy(replay_receipts) if isinstance(replay_receipts, list) else [],
+        )
+        public_state_before = replay_state_baseline(instance)
+        npcs_before_rewrite = deepcopy(instance.npcs)
         queued_proposals: list[dict[str, Any]] = []
+        rejected_state_ops: list[dict[str, Any]] = []
         if data.get("state_update"):
-            discard_unresolved_player_damage(instance, data.get("state_update", {}))
             queued_proposals = self.state_applier.apply_state_update(
-                instance, data.get("state_update", {}),
+                instance,
+                data.get("state_update", {}),
+                allowed_player_uids=allowed_uids,
+                rejected_ops_out=rejected_state_ops,
             )
         if deferred_effects:
-            deferred_effects["allowed_player_uids"] = None
+            deferred_effects["allowed_player_uids"] = (
+                sorted(allowed_uids) if allowed_uids is not None else None
+            )
             queue_effect_group(instance, queued_proposals, deferred_effects)
         # 旧版本的叙事效果已随上面的回退撤销；新版本的 CONFIRMED / PUZZLE 与正常回合
         # 一样在这里落地（此前 swipe 从不应用它们，只是一直继承旧版本的）。
+        filter_unbacked_confirmed_items(
+            instance,
+            data,
+            public_state_before=public_state_before,
+            rejected_ops=rejected_state_ops,
+            allowed_player_uids=allowed_uids,
+            actions=target_entry.get("actions") or [],
+        )
         apply_confirmed_items(instance, data)
         apply_puzzle_updates(instance, data)
+        from src.commands.investigation_round import settle_discoveries
+
+        settle_discoveries(instance, data, narration, target_entry.get("actions") or [],
+                           public_state_before, allowed_uids, deferred=bool(deferred_effects),
+                           opening=round_num == 0, replay_checks=list(target_entry.get("check_results") or []),
+                           round_number=int(round_num))
+        # Re-apply generic XP-level growth for this rewritten non-opening round
+        # only when pre_state_snapshot actually restored XP (legacy saves
+        # without xp snapshots must not double-grant) and the run is not bound
+        # to an authoritative ruleset runtime (e.g. D&D 2024). Note: deferred
+        # economy rounds already moved bonus XP out of data["xp_rewards"], so
+        # base +10 XP still applies immediately just like a normal round.
+        growth_system = rule_ctx.rule.growth_system if rule_ctx.rule else "xp_level"
+        if snapshot and round_num > 0 and growth_system == "skill_improvement":
+            module_hooks.run(module_hooks.SETTLED_SKILL_USE, instance, rule_ctx.rule,
+                             list(target_entry.get("check_results") or []))
+        is_authoritative_ruleset = bool(ruleset_runtime.bound_runtime_id(instance)) or (
+            bool(rule_ctx.rule)
+            and isinstance(getattr(rule_ctx.rule, "template", None), dict)
+            and rule_ctx.rule.template.get("ruleset_level") == "authoritative"
+        )
+        snapshot_restored_xp = isinstance(snapshot, dict) and any(
+            isinstance(entry_snap, dict) and "xp" in entry_snap
+            for uid, entry_snap in snapshot.items()
+            if uid in instance.players
+        )
+        if (
+            self._progression is not None
+            and not is_authoritative_ruleset
+            and snapshot_restored_xp
+            and growth_system == "xp_level"
+            and int(round_num) > 0
+            and bool(action_actor_uids)
+        ):
+            system_changes.extend(
+                apply_growth_rewards(
+                    instance,
+                    data,
+                    response,
+                    rule_ctx.rule,
+                    self._progression,
+                    runtime=None,
+                )
+            )
         plot_update = data.get("plot_update")
         if isinstance(plot_update, dict) and "adventure_completion" in plot_update:
             plot_update = dict(plot_update)
@@ -327,9 +509,17 @@ class SwipeGenerator:
             except Exception:
                 logger.exception("Swipe 剧情更新异常，已跳过 (round=%d)", round_num)
 
+        # Keep planner ownership, replace only the discarded narration's writes.
+        # Do not claim unrelated NPCs already present when the rewrite began.
+        initial = target_entry.get("pre_npcs")
+        planned = target_entry.get("pre_state_npcs")
+        if snapshot and isinstance(initial, dict) and isinstance(planned, dict):
+            target_entry["changed_npc_ids"] = sorted(
+                changed_npc_ids(initial, planned) | changed_npc_ids(npcs_before_rewrite, instance.npcs)
+            )
         await instance.finish_judgment_with_swipe(
             narration, round_num,
-            state_changes=system_changes if system_changes else None,
+            state_changes=build_state_change_messages(instance, public_state_before, data) + system_changes,
             story=getattr(response, "story", None),
             adventure_completion_candidate=(
                 data.get("plot_update", {}).get("adventure_completion")
@@ -429,11 +619,18 @@ class SwipeGenerator:
                 return existing
             merged = f"{existing}\n\n{addition}"
             target_entry["gm_response"] = merged
+            target_entry.pop("story", None)
             swipes = target_entry.get("swipes")
+            cur_idx = int(target_entry.get("current_swipe") or 0)
             if isinstance(swipes, list) and swipes:
-                cur_idx = int(target_entry.get("current_swipe") or 0)
                 if 0 <= cur_idx < len(swipes):
                     swipes[cur_idx] = merged
+            swipe_stories = target_entry.get("swipe_stories")
+            if isinstance(swipe_stories, list) and 0 <= cur_idx < len(swipe_stories):
+                swipe_stories[cur_idx] = None
+            from src.engine.modules import session_stats
+            if isinstance(getattr(instance, "modules", None), dict):
+                session_stats.touch(instance)
             if self.save_instance is not None:
                 await self.save_instance(instance)
             return merged
@@ -453,11 +650,18 @@ class SwipeGenerator:
                 return None
             cleaned = sanitize_narration(cleaned)
             target_entry["gm_response"] = cleaned
+            target_entry.pop("story", None)
             swipes = target_entry.get("swipes")
+            cur_idx = int(target_entry.get("current_swipe") or 0)
             if isinstance(swipes, list) and swipes:
-                cur_idx = int(target_entry.get("current_swipe") or 0)
                 if 0 <= cur_idx < len(swipes):
                     swipes[cur_idx] = cleaned
+            swipe_stories = target_entry.get("swipe_stories")
+            if isinstance(swipe_stories, list) and 0 <= cur_idx < len(swipe_stories):
+                swipe_stories[cur_idx] = None
+            from src.engine.modules import session_stats
+            if isinstance(getattr(instance, "modules", None), dict):
+                session_stats.touch(instance)
             if self.save_instance is not None:
                 await self.save_instance(instance)
             return cleaned

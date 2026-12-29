@@ -376,6 +376,7 @@ class ConfigStore:
             or secret_values.get("bot_token")
             or saved.get("bot_token", ""),
             "update_channel": saved.get("update_channel", "stable"),
+            "auto_update_enabled": bool(saved.get("auto_update_enabled", True)),
             "qq_bot_enabled": bool(saved.get("qq_bot_enabled", False)),
             "qq_bot_running": False,
             "napcat_host": env.get("NAPCAT_HOST")

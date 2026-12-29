@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, Plus, RefreshCw, Sparkles, Upload } from 'lucide-vue-next'
+import { BookOpen, Plus, Sparkles, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import GmStyleEditor from '@/components/common/GmStyleEditor.vue'
 import AdventureScriptImportModal from '@/features/adventures/AdventureScriptImportModal.vue'
 import AdventureVisualModal from './AdventureVisualModal.vue'
 import ContentAdventuresGrid from './ContentAdventuresGrid.vue'
@@ -16,7 +19,7 @@ import ContentRulesGallery from './ContentRulesGallery.vue'
 import ContentWorldsGrid from './ContentWorldsGrid.vue'
 import RuleVisualModal from './RuleVisualModal.vue'
 import { useContentPages } from './useContentPages'
-import { invalidateApiCache } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = defineProps<{ mode: 'library' | 'worlds' | 'rules' | 'adventures' }>()
@@ -70,6 +73,12 @@ const {
 function startGameplay(gp: Record<string, unknown>) {
   void router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : gp.mode_id === 'adventure' ? { mode: 'adventure' } : {} })
 }
+const adventureHeaderMoreItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'guide-import', label: t('modImportGuideEntry'), icon: Sparkles, onSelect: () => { void router.push('/modules/import') } },
+  { id: 'script-import', label: t('advScriptImportTitle'), icon: BookOpen, onSelect: () => { advScriptImportOpen.value = true } },
+  { id: 'file-import', label: t('importAdventure'), icon: Upload, onSelect: () => { advImportInput.value?.click() } },
+])
+usePageRefresh(load)
 </script>
 
 <template>
@@ -84,10 +93,8 @@ function startGameplay(gp: Record<string, unknown>) {
         <DfButton size="sm" variant="primary" @click="openWorldModal()"><Plus class="h-4 w-4" /><span>{{ t('worldsTitle') }}</span></DfButton>
       </template>
       <template v-else-if="props.mode === 'adventures'">
-        <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
-        <DfButton size="sm" variant="outline" @click="advScriptImportOpen = true"><BookOpen class="h-4 w-4" /><span>{{ t('advScriptImportTitle') }}</span></DfButton>
-        <DfButton size="sm" variant="outline" @click="advImportInput?.click()"><Upload class="h-4 w-4" /><span>{{ t('importAdventure') }}</span></DfButton>
         <DfButton size="sm" variant="primary" @click="openAdvModal()"><Plus class="h-4 w-4" /><span>{{ t('createAdventure') }}</span></DfButton>
+        <DfMoreMenu :items="adventureHeaderMoreItems" size="sm" width="w-48" :busy="loading" />
       </template>
       <template v-else-if="props.mode === 'library'">
         <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
@@ -95,7 +102,6 @@ function startGameplay(gp: Record<string, unknown>) {
       <template v-else-if="props.mode === 'rules'">
         <DfButton size="sm" variant="primary" @click="openRuleModal()"><Plus class="h-4 w-4" /><span>{{ t('createCustomRule') }}</span></DfButton>
       </template>
-      <DfButton size="sm" :loading="loading" @click="invalidateApiCache(); load()"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
     </template>
 
     <ContentFilterBar
@@ -155,12 +161,15 @@ function startGameplay(gp: Record<string, unknown>) {
     </DfLoadingState>
 
     <!-- World Definition Modal -->
-    <DfModal :open="worldModalOpen" :title="t('worldsTitle')" width="max-w-lg" @close="worldModalOpen = false">
+    <DfModal :open="worldModalOpen" :title="t('worldsTitle')" width="max-w-xl" @close="worldModalOpen = false">
       <div class="space-y-3 text-xs">
         <div class="space-y-1"><label>{{ t('worldName') }}</label><DfInput v-model="worldDraft.name" /></div>
         <div class="space-y-1"><label>{{ t('description') }}</label><textarea v-model="worldDraft.description" rows="4" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" /></div>
         <div class="space-y-1"><label>{{ t('worldFieldStarterScene') }}</label><DfInput v-model="worldDraft.starter_scene" /></div>
-        <div class="space-y-1"><label>{{ t('worldFieldGmStyle') }}</label><DfInput v-model="worldDraft.gm_style" /></div>
+        <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-3 space-y-2">
+          <strong class="block text-xs font-semibold text-[var(--accent-strong)]">{{ t('worldFieldGmStyle') }}</strong>
+          <GmStyleEditor v-model="worldDraft.gm_style" id-prefix="world-gm-style" />
+        </div>
       </div>
       <template #footer>
         <DfButton variant="ghost" @click="worldModalOpen = false">{{ t('cancel') }}</DfButton>

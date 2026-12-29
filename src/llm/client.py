@@ -13,13 +13,27 @@ from typing import Any
 
 import aiohttp
 
+from src.llm.error_summary import (
+    LLMRequestError,
+    LLMToolCallError,
+    build_llm_request_error,
+    record_tool_failure_diag,
+    should_skip_tool_json_fallback,
+)
 from src.llm.generation_options import apply_anthropic_options, validate_generation_options
 from src.llm.openai_responses import (
     OpenAIResponsesTransport, ResponsesIncompleteError, ResponsesStreamInterruptedError, responses_url,
 )
 from src.llm.openai_transport import OpenAIChatTransport
 from src.llm.reasoning import anthropic_reasoning_parameters, chat_reasoning_parameters
-from src.llm.tool_usage import ToolUsageLedger, collect_tool_usage, observed_post
+from src.llm.tool_messages import (
+    consume_anthropic_tool_stream,
+    consume_openai_tool_stream,
+    to_anthropic_messages,
+    to_openai_messages,
+    to_responses_input,
+)
+from src.llm.tool_usage import ToolUsageLedger, collect_tool_usage, observed_post, record_stream_usage
 
 logger = logging.getLogger("trpg")
 
@@ -146,13 +160,7 @@ class LLMToolResponse:
     usage: dict[str, Any] | None = None
 
 
-class LLMToolCallError(RuntimeError):
-    """Provider failure with HTTP facts preserved for application feedback."""
-
-    def __init__(self, message: str, status_codes: frozenset[int], *, usage: dict[str, Any] | None = None):
-        super().__init__(message)
-        self.status_codes = status_codes
-        self.usage = usage
+# LLMToolCallError is defined in src.llm.error_summary and re-exported here.
 
 
 class LLMClient:
@@ -249,6 +257,9 @@ class LLMClient:
     async def call_tools(
         self, system_prompt: str, user_message: str, *, tools: list[dict[str, Any]],
         max_tokens: int = 4096, temperature: float = 0.1, force_tool_choice: bool = True,
+        messages: list[dict[str, Any]] | None = None,
+        parallel_tool_calls: bool = False,
+        on_text_delta: Any = None,
     ) -> LLMToolResponse:
         # The HTTP boundary owns accounting, before parsing can discard a paid
         # response. Success and failure carry the same task-local ledger.
@@ -256,7 +267,9 @@ class LLMClient:
             try:
                 result = await self._call_tools_with_usage(system_prompt, user_message,
                     tools=tools, max_tokens=max_tokens, temperature=temperature,
-                    force_tool_choice=force_tool_choice, ledger=ledger)
+                    force_tool_choice=force_tool_choice, ledger=ledger,
+                    messages=messages, parallel_tool_calls=parallel_tool_calls,
+                    on_text_delta=on_text_delta)
             except LLMToolCallError as exc:
                 exc.usage = ledger.summary()
                 raise
@@ -275,6 +288,9 @@ class LLMClient:
         temperature: float = 0.1,
         force_tool_choice: bool = True,
         ledger: ToolUsageLedger,
+        messages: list[dict[str, Any]] | None = None,
+        parallel_tool_calls: bool = False,
+        on_text_delta: Any = None,
     ) -> LLMToolResponse:
         """调用模型工具；不支持原生 tools 的供应商自动回退严格 JSON。
 
@@ -295,14 +311,10 @@ class LLMClient:
         ]
         errors: list[str] = []
         status_codes: set[int] = set()
+        diag: dict[str, Any] = {}
 
-        def record_failure(exc: Exception) -> str:
-            # Provider errors may echo submitted headers, prompt text or tool
-            # arguments. Keep raw details only for internal negotiation.
-            reason = type(exc).__name__
-            if isinstance(exc, aiohttp.ClientResponseError):
-                status_codes.add(exc.status)
-                reason = f'HTTP {exc.status}'
+        def record_failure(exc: Exception, provider: ProviderConfig | None = None) -> str:
+            reason = record_tool_failure_diag(diag, status_codes, exc, provider, self.request_timeout_seconds)
             errors.append(f'{ledger.provider} ({ledger.stage}): {reason}')
             return reason
 
@@ -315,6 +327,7 @@ class LLMClient:
             # reasoning 占满（实测 4095/4096），一次逻辑步骤能因此烧掉三次请求。
             # 阶梯本身已由 length_retry_budgets 限定上限，无需额外计数。
             proven_truncated = 0
+            last_native_exc: Exception | None = None
             forced = force_tool_choice and provider.provider_name not in self._native_tool_unsupported
             if not force_tool_choice or forced or provider.provider_name in self._native_tool_auto:
                 reason = 'unknown'
@@ -329,13 +342,17 @@ class LLMClient:
                             temperature,
                             budget,
                             force_tool_choice=forced,
+                            messages=messages,
+                            parallel_tool_calls=parallel_tool_calls,
+                            on_text_delta=on_text_delta,
                         )
                         if force_tool_choice and not native_result.tool_calls:
                             raise ValueError("供应商未返回必需的工具调用")
                         return native_result
                     except OutputTruncatedError as exc:
                         proven_truncated = index + 1
-                        reason = record_failure(exc)
+                        last_native_exc = exc
+                        reason = record_failure(exc, provider)
                         if index + 1 < len(budgets):
                             logger.warning(
                                 _TRUNCATION_RETRY_LOG,
@@ -345,7 +362,8 @@ class LLMClient:
                             continue
                         break
                     except Exception as exc:
-                        reason = record_failure(exc)
+                        last_native_exc = exc
+                        reason = record_failure(exc, provider)
                         if forced and "does not support this tool_choice" in str(exc):
                             self._native_tool_unsupported.add(provider.provider_name)
                             ledger.stage = 'native_auto'
@@ -358,6 +376,9 @@ class LLMClient:
                                     temperature,
                                     budget,
                                     force_tool_choice=False,
+                                    messages=messages,
+                                    parallel_tool_calls=parallel_tool_calls,
+                                    on_text_delta=on_text_delta,
                                 )
                                 if not result.tool_calls:
                                     raise ValueError("供应商未返回必需的工具调用")
@@ -365,10 +386,18 @@ class LLMClient:
                                 return result
                             except OutputTruncatedError as auto_exc:
                                 proven_truncated = index + 1
-                                reason = record_failure(auto_exc)
+                                last_native_exc = auto_exc
+                                reason = record_failure(auto_exc, provider)
                             except Exception as auto_exc:
-                                reason = record_failure(auto_exc)
+                                last_native_exc = auto_exc
+                                reason = record_failure(auto_exc, provider)
                         break
+                if should_skip_tool_json_fallback(last_native_exc):
+                    logger.warning(
+                        "Skipping JSON tool fallback after upstream/transport error (%s): %s",
+                        provider.provider_name, reason,
+                    )
+                    continue
                 logger.warning("模型原生工具调用失败，尝试 JSON 回退 (%s): %s", provider.provider_name, reason)
             try:
                 tool_names = [
@@ -428,9 +457,13 @@ class LLMClient:
                     native_tools=False,
                 )
             except Exception as exc:
-                reason = record_failure(exc)
+                reason = record_failure(exc, provider)
                 logger.warning("模型 JSON 工具回退失败 (%s): %s", provider.provider_name, reason)
-        raise LLMToolCallError("所有模型工具调用均失败: " + "; ".join(errors), frozenset(status_codes))
+        raise LLMToolCallError(
+            "所有模型工具调用均失败: " + "; ".join(errors),
+            frozenset(status_codes),
+            **diag,
+        )
 
     async def _call_tools_one(
         self,
@@ -441,17 +474,25 @@ class LLMClient:
         temperature: float,
         max_tokens: int,
         force_tool_choice: bool = True,
+        *,
+        messages: list[dict[str, Any]] | None = None,
+        parallel_tool_calls: bool = False,
+        on_text_delta: Any = None,
     ) -> LLMToolResponse:
         if (provider.api_format or "openai").strip().lower() == "anthropic":
             return await self._call_tools_anthropic(
                 provider, system_prompt, user_message, tools, temperature, max_tokens,
                 force_tool_choice=force_tool_choice,
+                messages=messages,
+                on_text_delta=on_text_delta,
             )
         url = responses_url(provider.base_url, provider.model_name, provider.api_format or "openai")
         if url:
             result = await self._request_responses(
                 provider, url, system_prompt, user_message, max_tokens,
                 tools=tools, force_tool_choice=force_tool_choice,
+                input_items=to_responses_input(messages) if messages else None,
+                parallel_tool_calls=parallel_tool_calls,
             )
             if not result.tool_calls and not result.content:
                 raise ValueError("OpenAI Responses returned no function call or final text")
@@ -459,18 +500,25 @@ class LLMClient:
         return await self._call_tools_openai(
             provider, system_prompt, user_message, tools, temperature, max_tokens,
             force_tool_choice=force_tool_choice,
+            messages=messages,
+            parallel_tool_calls=parallel_tool_calls,
+            on_text_delta=on_text_delta,
         )
 
     async def _request_responses(
         self, provider: ProviderConfig, url: str, system_prompt: str, user_message: str, max_tokens: int, *,
         json_mode: bool = False, tools: list[dict[str, Any]] | None = None,
         force_tool_choice: bool = True, stream: bool = False, on_delta=None,
+        input_items: list[dict[str, Any]] | None = None,
+        parallel_tool_calls: bool = False,
     ):
         transport = self._responses_transport
         body = transport.body(
             provider.model_name, system_prompt, user_message, max_tokens,
             json_mode=json_mode, tools=tools, force_tool_choice=force_tool_choice,
             reasoning_effort=provider.reasoning_effort,
+            input_items=input_items,
+            parallel_tool_calls=parallel_tool_calls,
         )
         session = await self._get_session()
         try:
@@ -502,6 +550,10 @@ class LLMClient:
         temperature: float,
         max_tokens: int,
         force_tool_choice: bool = True,
+        *,
+        messages: list[dict[str, Any]] | None = None,
+        parallel_tool_calls: bool = False,
+        on_text_delta: Any = None,
     ) -> LLMToolResponse:
         url = provider.base_url.rstrip("/")
         if not url.endswith("/chat/completions"):
@@ -510,12 +562,17 @@ class LLMClient:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {provider.api_key}",
         }
-        body: dict[str, Any] = {
-            "model": provider.model_name,
-            "messages": [
+        wire_messages = (
+            to_openai_messages(system_prompt, messages)
+            if messages
+            else [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_message},
-            ],
+            ]
+        )
+        body: dict[str, Any] = {
+            "model": provider.model_name,
+            "messages": wire_messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
             "tools": tools,
@@ -528,7 +585,9 @@ class LLMClient:
             }
         else:
             body["tool_choice"] = "auto"
-            body["parallel_tool_calls"] = False
+            body["parallel_tool_calls"] = bool(parallel_tool_calls)
+            if on_text_delta is not None:
+                body["stream"] = True
         session = await self._get_session()
         request_kwargs = {"proxy": self.proxy_url} if self.proxy_url else {}
         async with self._openai_transport.post(
@@ -548,13 +607,26 @@ class LLMClient:
                     message=error_text[:300],
                     headers=resp.headers,
                 )
-            data = await resp.json()
-        choice = data.get("choices", [{}])[0]
-        if choice.get("finish_reason") == "length":
-            raise OutputTruncatedError("length")
-        message = choice.get("message", {})
-        calls = _normalize_openai_tool_calls(message.get("tool_calls") or [])
-        content = _openai_text_content(message.get("content"))
+            content_type = str(resp.headers.get("Content-Type", "") or "").lower()
+            if body.get("stream") and "text/event-stream" in content_type:
+                raw_content, raw_calls, finish_reason, stream_usage = await consume_openai_tool_stream(
+                    resp, on_text_delta=on_text_delta,
+                )
+                record_stream_usage(stream_usage, output_truncated=(finish_reason == "length"))
+                if finish_reason == "length":
+                    raise OutputTruncatedError("length")
+                calls = _normalize_openai_tool_calls(raw_calls)
+                content = _openai_text_content(raw_content)
+            else:
+                data = await resp.json()
+                if body.get("stream"):
+                    record_stream_usage(data.get("usage") if isinstance(data, dict) else None)
+                choice = data.get("choices", [{}])[0]
+                if choice.get("finish_reason") == "length":
+                    raise OutputTruncatedError("length")
+                message = choice.get("message", {})
+                calls = _normalize_openai_tool_calls(message.get("tool_calls") or [])
+                content = _openai_text_content(message.get("content"))
         if not calls and content:
             if not force_tool_choice:
                 explicit_calls = _parse_explicit_json_tool_calls(content)
@@ -593,6 +665,9 @@ class LLMClient:
         temperature: float,
         max_tokens: int,
         force_tool_choice: bool = True,
+        *,
+        messages: list[dict[str, Any]] | None = None,
+        on_text_delta: Any = None,
     ) -> LLMToolResponse:
         headers = {
             "Content-Type": "application/json",
@@ -612,10 +687,15 @@ class LLMClient:
             and len(json.dumps(anthropic_tools, ensure_ascii=False)) >= _ANTHROPIC_CACHE_MIN_CHARS
         ):
             anthropic_tools[-1]["cache_control"] = {"type": "ephemeral"}
-        body = {
+        wire_messages = (
+            to_anthropic_messages(messages, cache_min_chars=_ANTHROPIC_CACHE_MIN_CHARS)
+            if messages
+            else [{"role": "user", "content": user_message}]
+        )
+        body: dict[str, Any] = {
             "model": provider.model_name,
             "system": _anthropic_system_payload(system_prompt),
-            "messages": [{"role": "user", "content": user_message}],
+            "messages": wire_messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
             "tools": anthropic_tools,
@@ -628,6 +708,8 @@ class LLMClient:
             }
         else:
             body["tool_choice"] = {"type": "auto"}
+            if on_text_delta is not None:
+                body["stream"] = True
         async with self._anthropic_post(provider, body, headers=headers) as resp:
             if resp.status != 200:
                 error_text = await resp.text()
@@ -638,15 +720,26 @@ class LLMClient:
                     message=error_text[:300],
                     headers=resp.headers,
                 )
-            data = await resp.json()
-        if data.get("stop_reason") == "max_tokens":
-            raise OutputTruncatedError("max_tokens")
-        calls = [
-            {"name": str(block.get("name") or ""), "arguments": block.get("input") or {}}
-            for block in data.get("content", [])
-            if isinstance(block, dict) and block.get("type") == "tool_use"
-        ]
-        content = _anthropic_text_content(data)
+            content_type = str(resp.headers.get("Content-Type", "") or "").lower()
+            if body.get("stream") and "text/event-stream" in content_type:
+                content, calls, stop_reason, stream_usage = await consume_anthropic_tool_stream(
+                    resp, on_text_delta=on_text_delta,
+                )
+                record_stream_usage(stream_usage, output_truncated=(stop_reason == "max_tokens"))
+                if stop_reason == "max_tokens":
+                    raise OutputTruncatedError("max_tokens")
+            else:
+                data = await resp.json()
+                if body.get("stream"):
+                    record_stream_usage(data.get("usage") if isinstance(data, dict) else None)
+                if data.get("stop_reason") == "max_tokens":
+                    raise OutputTruncatedError("max_tokens")
+                calls = [
+                    {"name": str(block.get("name") or ""), "arguments": block.get("input") or {}}
+                    for block in data.get("content", [])
+                    if isinstance(block, dict) and block.get("type") == "tool_use"
+                ]
+                content = _anthropic_text_content(data)
         if not calls and content and not force_tool_choice:
             return LLMToolResponse(
                 tool_calls=[],
@@ -695,12 +788,15 @@ class LLMClient:
         ]
 
         last_error = None
+        last_provider: ProviderConfig | None = None
+        status_codes: set[int] = set()
         last_backoff = BASE_DELAY
         retry_budgets = length_retry_budgets(max_tokens)
         current_max_tokens = retry_budgets[0]
         discarded_tokens = 0
         for attempt_num in range(1, MAX_RETRIES + 1):
             for provider in ordered:
+                last_provider = provider
                 try:
                     response = await self._call_one(
                         provider, system_prompt, user_message,
@@ -721,6 +817,7 @@ class LLMClient:
                 except aiohttp.ClientResponseError as exc:
                     last_error = exc
                     status = exc.status
+                    status_codes.add(status)
                     if status in _RETRYABLE_STATUSES:
                         last_backoff = _RETRY_BACKOFF.get(status, BASE_DELAY) * attempt_num
                         logger.warning(
@@ -762,7 +859,9 @@ class LLMClient:
                 else:
                     await asyncio.sleep(last_backoff)
 
-        raise RuntimeError(f"所有模型供应商均调用失败: {last_error}") from last_error
+        raise build_llm_request_error(
+            f"所有模型供应商均调用失败: {last_error}", last_provider, last_error, status_codes, self.request_timeout_seconds,
+        ) from last_error
 
     async def call_stream(
         self,
@@ -793,9 +892,12 @@ class LLMClient:
         ]
 
         last_error = None
+        last_provider: ProviderConfig | None = None
+        status_codes: set[int] = set()
         last_backoff = BASE_DELAY
         for attempt_num in range(1, MAX_RETRIES + 1):
             for provider in ordered:
+                last_provider = provider
                 try:
                     content, total_tokens, _finish_reason = await self._stream_one(
                         provider, system_prompt, user_message,
@@ -810,6 +912,7 @@ class LLMClient:
                 except aiohttp.ClientResponseError as exc:
                     last_error = exc
                     status = exc.status
+                    status_codes.add(status)
                     if status in _RETRYABLE_STATUSES:
                         last_backoff = _RETRY_BACKOFF.get(status, BASE_DELAY) * attempt_num
                         logger.warning(
@@ -839,7 +942,9 @@ class LLMClient:
             if attempt_num < MAX_RETRIES:
                 await asyncio.sleep(last_backoff)
 
-        raise RuntimeError(f"所有模型供应商均流式调用失败: {last_error}") from last_error
+        raise build_llm_request_error(
+            f"所有模型供应商均流式调用失败: {last_error}", last_provider, last_error, status_codes, self.request_timeout_seconds,
+        ) from last_error
 
     async def _call_one(
         self,
@@ -1218,6 +1323,24 @@ def _anthropic_uncached_body(body: dict[str, Any]) -> dict[str, Any] | None:
             {key: value for key, value in tool.items() if key != "cache_control"}
             for tool in tools
         ]
+    raw_messages = body.get("messages")
+    if isinstance(raw_messages, list):
+        cleaned_messages = []
+        messages_changed = False
+        for msg in raw_messages:
+            if isinstance(msg, dict) and isinstance(msg.get("content"), list):
+                cleaned_blocks = []
+                for block in msg["content"]:
+                    if isinstance(block, dict) and "cache_control" in block:
+                        cleaned_blocks.append({k: v for k, v in block.items() if k != "cache_control"})
+                        messages_changed = True
+                    else:
+                        cleaned_blocks.append(block)
+                cleaned_messages.append({**msg, "content": cleaned_blocks})
+            else:
+                cleaned_messages.append(msg)
+        if messages_changed:
+            plain["messages"] = cleaned_messages
     if plain == body:
         return None
     return plain

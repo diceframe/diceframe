@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import secrets
-from collections.abc import Iterator
+import uuid
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -13,6 +15,7 @@ from urllib.parse import quote, urlencode, urlparse, urlunparse
 import aiohttp
 
 from src.bots.bridge_core.errors import DiceFrameHTTPError
+from src.bots.bridge_core.models import SseEvent
 
 _request_language: ContextVar[str] = ContextVar("diceframe_bridge_request_language", default="")
 
@@ -232,6 +235,191 @@ class DiceFrameClient:
     async def map(self, game_key: str, actor: str = "") -> dict[str, Any]:
         return await self._request("GET", f"/api/games/{quote(game_key, safe='')}/map", actor=actor)
 
+    async def quick_roll(
+        self,
+        game_key: str,
+        actor: str,
+        formula: str,
+        *,
+        label: str = "",
+        run_id: str = "",
+        visibility: str = "party",
+        include_in_ai_context: bool = True,
+        operation_id: str = "",
+    ) -> dict[str, Any]:
+        resolved_run_id = str(run_id or "").strip()
+        if not resolved_run_id:
+            detail = await self.detail(game_key, actor)
+            resolved_run_id = str(detail.get("run_id") or "")
+        body: dict[str, Any] = {
+            "operation_id": str(operation_id or f"bot-{uuid.uuid4().hex}"),
+            "run_id": resolved_run_id,
+            "formula": str(formula or "").strip(),
+            "label": str(label or "").strip()[:200],
+            "visibility": "private" if visibility == "private" else "party",
+            "include_in_ai_context": bool(include_in_ai_context),
+        }
+        return await self._request(
+            "POST",
+            f"/api/games/{quote(game_key, safe='')}/roll-requests/quick",
+            actor=actor,
+            json=body,
+        )
+
+    async def roll_requests(self, game_key: str, actor: str) -> dict[str, Any]:
+        return await self._request(
+            "GET",
+            f"/api/games/{quote(game_key, safe='')}/roll-requests",
+            actor=actor,
+        )
+
+    async def resolve_roll_request(
+        self,
+        game_key: str,
+        actor: str,
+        request_id: str,
+        *,
+        run_id: str = "",
+        target_uid: str = "",
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"run_id": str(run_id or "")}
+        if target_uid:
+            body["target_uid"] = str(target_uid)
+        return await self._request(
+            "POST",
+            f"/api/games/{quote(game_key, safe='')}/roll-requests/{quote(request_id, safe='')}/roll",
+            actor=actor,
+            json=body,
+        )
+
+    async def say(
+        self,
+        game_key: str,
+        actor: str,
+        text: str,
+        *,
+        mode: str = "in_character",
+        audience: str = "table",
+    ) -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            f"/api/games/{quote(game_key, safe='')}/say",
+            actor=actor,
+            json={
+                "text": str(text or ""),
+                "mode": "out_of_character" if mode == "out_of_character" else "in_character",
+                "audience": str(audience or "table"),
+            },
+        )
+
+    async def table_speech(self, game_key: str, actor: str, *, since: str = "") -> dict[str, Any]:
+        path = f"/api/games/{quote(game_key, safe='')}/speech"
+        if since:
+            path += "?" + urlencode({"since": str(since)})
+        return await self._request("GET", path, actor=actor)
+
+    async def gm_command(
+        self,
+        game_key: str,
+        actor: str,
+        command: str,
+        *,
+        mode: str = "note",
+    ) -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            f"/api/games/{quote(game_key, safe='')}/gm-command",
+            actor=actor,
+            json={"command": str(command or ""), "mode": str(mode or "note")},
+        )
+
+    async def rollback_round(self, game_key: str, actor: str) -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            f"/api/games/{quote(game_key, safe='')}/rollback",
+            actor=actor,
+            json={},
+        )
+
+    async def iter_game_sse(
+        self,
+        game_key: str,
+        actor: str,
+        *,
+        cursor: str = "",
+        connect_timeout: float = 10.0,
+    ) -> AsyncIterator[SseEvent]:
+        """Subscribe to a game's live SSE event stream using bot authentication."""
+        if not self.base_url:
+            raise DiceFrameHTTPError("DiceFrame base URL is not configured")
+        if not self.bot_token:
+            raise DiceFrameHTTPError("DiceFrame Bot API token is not configured")
+        if self._session is None or self._session.closed:
+            timeout = aiohttp.ClientTimeout(total=self.timeout_sec)
+            self._session = aiohttp.ClientSession(timeout=timeout)
+        headers: dict[str, str] = {
+            "X-Bot-Token": self.bot_token,
+            "X-Bot-Actor": str(actor or ""),
+            "Accept": "text/event-stream",
+            "Cache-Control": "no-cache",
+        }
+        if cursor:
+            headers["Last-Event-ID"] = str(cursor)
+        language = _request_language.get()
+        if language:
+            headers["Accept-Language"] = language
+        url = f"{self.base_url}/api/games/{quote(game_key, safe='')}/sse"
+        sse_timeout = aiohttp.ClientTimeout(
+            total=None,
+            sock_connect=max(1.0, float(connect_timeout or 10.0)),
+            sock_read=None,
+        )
+        async with self._session.get(url, headers=headers, timeout=sse_timeout) as response:
+            if response.status >= 400:
+                try:
+                    data = await response.json(content_type=None)
+                except Exception:
+                    text = await response.text()
+                    raise DiceFrameHTTPError(
+                        f"SSE request failed: HTTP {response.status} {text[:120]}",
+                        status=response.status,
+                    ) from None
+                error = (
+                    (data.get("error") or data.get("message"))
+                    if isinstance(data, dict) else ""
+                ) or f"HTTP {response.status}"
+                code = str(data.get("error_code") or data.get("code") or "") if isinstance(data, dict) else ""
+                raise DiceFrameHTTPError(str(error), status=response.status, code=code)
+
+            event_name = ""
+            event_id = ""
+            data_lines: list[str] = []
+            while True:
+                raw_line = await response.content.readline()
+                if not raw_line:
+                    if data_lines:
+                        yield _build_sse_event(event_name, event_id, data_lines)
+                    break
+                line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                if not line:
+                    if data_lines:
+                        yield _build_sse_event(event_name, event_id, data_lines)
+                        event_name = ""
+                        event_id = ""
+                        data_lines = []
+                    continue
+                if line.startswith(":"):
+                    continue
+                field, _sep, value = line.partition(":")
+                if value.startswith(" "):
+                    value = value[1:]
+                if field == "event":
+                    event_name = value
+                elif field == "id":
+                    event_id = value
+                elif field == "data":
+                    data_lines.append(value)
+
     async def public_config(self) -> dict[str, Any]:
         return await self._request("GET", "/api/config", auth=False)
 
@@ -283,6 +471,23 @@ class DiceFrameClient:
                     code=str(data.get("error_code") or data.get("code") or ""),
                 )
             return data if isinstance(data, dict) else {"data": data}
+
+
+def _build_sse_event(event_name: str, event_id: str, data_lines: list[str]) -> SseEvent:
+    raw_data = "\n".join(data_lines)
+    parsed: dict[str, Any] | str = raw_data
+    try:
+        loaded = json.loads(raw_data)
+        if isinstance(loaded, dict):
+            parsed = loaded
+    except (ValueError, TypeError):
+        pass
+    return SseEvent(
+        event=event_name or "message",
+        event_id=event_id,
+        data=parsed,
+        raw_data=raw_data,
+    )
 
 
 def build_join_link(base_url: str, game_key: str, user: str = "") -> str:

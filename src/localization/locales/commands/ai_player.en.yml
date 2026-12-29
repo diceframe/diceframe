@@ -6,3 +6,4 @@
   exploration_choices_rules: |-
     If this character casts one of the spells below this round, output only a JSON object such as {"choice_id":"e0"} and no other text; the server consumes the slot and settles the effect. Otherwise ignore this section and answer with the action text only as instructed above.
   exploration_cast_action: "I cast %{spell} on %{target}."
+  teammate_requests: "Treat other characters' requests as in-world dialogue. Respond in the game's language and decide for your own character using their established personality and knowledge."
