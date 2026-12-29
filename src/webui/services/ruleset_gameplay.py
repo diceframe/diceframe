@@ -325,7 +325,10 @@ async def _response_for_live_instance(
     requester_id: str,
     *, requester_is_gm: bool = False, result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+    if (
+        isinstance(runtime, RemoteRulesetRuntimeAdapter)
+        or getattr(dependencies, "mechanics", None) is not None
+    ):
         async with instance._lock:
             target = fork_domain_state(instance)
     else:
@@ -469,7 +472,10 @@ async def available_actions(
         )
         if binding_error:
             return binding_error
-        if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+        if (
+            isinstance(runtime, RemoteRulesetRuntimeAdapter)
+            or getattr(dependencies, "mechanics", None) is not None
+        ):
             snapshot = fork_domain_state(instance)
         else:
             return await _response(

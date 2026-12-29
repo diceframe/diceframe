@@ -208,25 +208,15 @@ def _hook_registrations(tree: ast.Module) -> list[int]:
     ]
 
 
-# Packages whose code may attach to engine hook points.  Capability modules
-# under src/engine/modules own the game-flow hooks; plugin_host capabilities
-# (e.g. the mechanics state slot) attach to the same lifecycle without the
-# engine depending on them.  Core flow, commands and webui only call hooks.
-HOOK_OWNER_DIRS = (MODULES_DIR, "src/plugin_host")
-
-
 def test_only_modules_register_lifecycle_hooks() -> None:
-    """The core flow calls hook points; only capability packages attach to them."""
+    """The core flow calls hook points; only modules under src/engine/modules attach."""
     offenders = [
         f"{path.relative_to(ROOT).as_posix()}:{line}"
         for path in sorted((ROOT / "src").rglob("*.py"))
-        if not any(
-            path.relative_to(ROOT).as_posix().startswith(directory + "/")
-            for directory in HOOK_OWNER_DIRS
-        )
+        if not path.relative_to(ROOT).as_posix().startswith(MODULES_DIR + "/")
         for line in _hook_registrations(_parse(path))
     ]
-    assert not offenders, f"module_hooks.register outside {HOOK_OWNER_DIRS}: {offenders}"
+    assert not offenders, f"module_hooks.register outside {MODULES_DIR}: {offenders}"
 
 
 def test_hook_registry_names_no_module() -> None:
