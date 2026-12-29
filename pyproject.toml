@@ -84,6 +84,7 @@ files = [
     "src/engine/modules/ruleset_runtime.py",
     "src/engine/modules/round_presentation.py",
     "src/engine/modules/world_reports.py",
+    "src/engine/modules/mechanics_state.py",
     "src/engine/modules/game_config.py",
     "src/engine/modules/narration_preferences.py",
     "src/engine/modules/check_presentation.py",

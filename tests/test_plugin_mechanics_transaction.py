@@ -465,7 +465,7 @@ import hashlib
 import sys
 from pathlib import Path
 
-ROOT = Path("__ROOT__")
+ROOT = Path(__ROOT__)
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 from src.engine.game_instance import GameInstance
 from src.engine.game_state import GameState
@@ -523,7 +523,7 @@ payload = canonical_json({
     "state_digest": out.state_digest,
 })
 print(hashlib.sha256(payload).hexdigest())
-""".replace("__ROOT__", str(ROOT))
+""".replace("__ROOT__", repr(str(ROOT)))
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join(
         part
