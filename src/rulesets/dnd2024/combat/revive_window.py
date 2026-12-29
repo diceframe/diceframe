@@ -2,9 +2,10 @@
 
 A dead character records ``died_at`` (absolute world minute) on the ``dead``
 condition itself, so revival and the condition removal share one lifetime.
-Legacy states and hand-written fixtures that carry no ``died_at`` are
-"untracked": the window is not enforced for them, matching how every other
-world-clock term treats an absent clock as 0.
+A missing ``died_at`` (legacy state, hand-written fixture, module-set corpse
+or a death recorded without a world clock) is *unknown*, never a free pass:
+the refusal says so (``death_time_unknown``) and the GM must set how long the
+corpse has been dead via ``character.death_time.set``.
 
 Time spent under *Gentle Repose* does not count against the revive window.
 Those intervals live on the ``remains`` scene object (``preserved_since`` /
@@ -25,8 +26,15 @@ from typing import Any
 from .catalog_errors import CombatCatalogError
 from .scene_objects import preserve_paused_minutes, provenance_source
 
-#: The one refusal shared by combat and field revival once the clock runs out.
+#: Refusal messages shared by combat and field revival.
 DEAD_TOO_LONG_ERROR = "the target has been dead too long to revive"
+DEATH_TIME_UNKNOWN_ERROR = (
+    "the target's death time is unknown; the GM must determine how long it "
+    "has been dead"
+)
+#: Stable refusal codes for callers that map errors back to a code.
+DEAD_TOO_LONG_CODE = "dead_too_long"
+DEATH_TIME_UNKNOWN_CODE = "death_time_unknown"
 
 
 def death_condition(snapshot: Mapping[str, Any], source: str) -> dict[str, Any]:
@@ -96,18 +104,37 @@ def effective_dead_minutes(
     return max(0, int(now_minute) - died_at - paused)
 
 
-def revive_window_error(
+def revive_window_refusal(
     dead_meta: Any, *, combat: Any, actor_id: str, now_minute: int,
     max_dead_minutes: int,
-) -> str | None:
-    """The refusal when the effective dead span exceeded the spell's window."""
+) -> tuple[str, str] | None:
+    """``(code, message)`` for a revive that cannot be settled, else ``None``.
+
+    An untracked death is refused with ``death_time_unknown`` rather than
+    allowed: the caller must stop and let the GM declare the corpse's age.
+    """
 
     elapsed = effective_dead_minutes(
         dead_meta, combat=combat, actor_id=actor_id, now_minute=int(now_minute),
     )
-    if elapsed is not None and elapsed > int(max_dead_minutes):
-        return DEAD_TOO_LONG_ERROR
+    if elapsed is None:
+        return DEATH_TIME_UNKNOWN_CODE, DEATH_TIME_UNKNOWN_ERROR
+    if elapsed > int(max_dead_minutes):
+        return DEAD_TOO_LONG_CODE, DEAD_TOO_LONG_ERROR
     return None
+
+
+def revive_window_error(
+    dead_meta: Any, *, combat: Any, actor_id: str, now_minute: int,
+    max_dead_minutes: int,
+) -> str | None:
+    """The refusal message when the revive cannot be settled (see refusal)."""
+
+    refusal = revive_window_refusal(
+        dead_meta, combat=combat, actor_id=actor_id, now_minute=int(now_minute),
+        max_dead_minutes=int(max_dead_minutes),
+    )
+    return refusal[1] if refusal is not None else None
 
 
 def validate_revive_declaration(
@@ -125,11 +152,15 @@ def validate_revive_declaration(
 
 
 __all__ = [
+    "DEAD_TOO_LONG_CODE",
     "DEAD_TOO_LONG_ERROR",
+    "DEATH_TIME_UNKNOWN_CODE",
+    "DEATH_TIME_UNKNOWN_ERROR",
     "death_condition",
     "died_at_minute",
     "effective_dead_minutes",
     "paused_minutes_for",
     "revive_window_error",
+    "revive_window_refusal",
     "validate_revive_declaration",
 ]

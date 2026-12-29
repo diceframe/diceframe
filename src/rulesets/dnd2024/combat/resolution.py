@@ -69,6 +69,7 @@ from .primitives import (
     RELENTLESS_RAGE_DECISION,
     SAVAGE_ATTACKER_DECISION,
     SPECIES_DAMAGE_REACTION_DECISION,
+    TRIGGER_WINDOW_DECISION,
     CombatIntentError,
     actor_kind as _actor_kind,
     attack_damage_parts,
@@ -85,6 +86,7 @@ from .primitives import (
     stand_up_declaration,
     trait_params,
 )
+from .revive_penalty import penalized_total, revive_penalty_of
 from .check_modes import (
     HUNTERS_MARK_REF,
     check_disadvantage_sources,
@@ -107,6 +109,7 @@ from .heroic_windows import (
     LEGACY_HEROIC_REROLL_DECISION,
 )
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effective_armor_class
+from .trigger_window_flow import finish_trigger_window
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
 from .enemy_forms import CombatEnemyFormMixin
@@ -226,7 +229,7 @@ class CombatResolutionMixin(
             events.extend(activation_effect_events(
                 declaration, item_ref=item_ref, target_id=target_id,
                 source_actor_id=actor_id, target=target, rng=rng,
-                now_minute=world_minutes(instance),
+                now_minute=world_minutes(instance), instance_id=instance_id,
             ))
         events.append({
             "type": "dnd2024.item.activated",
@@ -622,9 +625,13 @@ class CombatResolutionMixin(
                 continue
             if entry.get("initiative_advantage") is True:
                 sources.append({"code": condition_id, "mode": "advantage"})
+        for condition_id in check_disadvantage_sources(
+            self.catalog.conditions, conditions, surface="ability_check", ability="dex",
+        ):
+            sources.append({"code": condition_id, "mode": "disadvantage"})
         sources.extend(worn_advantage_sources(worn, "initiative"))
         sources.extend(dict(row) for row in (extra_sources or ()))
-        return roll_initiative(modifier, sources, rng)
+        return roll_initiative(modifier, sources, rng, revive_penalty_of(character))
 
     def _natures_ward_source(self, target: dict[str, Any], damage_type: str) -> str:
         """Nature's Ward, on the owner or shared inside their Sanctuary.
@@ -758,6 +765,7 @@ class CombatResolutionMixin(
         ]
         rolls, natural, mode = d20_check_roll(declared, rng)
         total = natural + bonus
+        total, revive_penalty = penalized_total(actor, total)
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
             "ability": ability, "skill": "", "rolls": rolls, "natural": natural,
@@ -765,6 +773,8 @@ class CombatResolutionMixin(
             "success": total >= dc,
             "roll_id": self._roll_id(events, "escape", actor_id),
         }
+        if revive_penalty:
+            check["revive_penalty"] = revive_penalty
         if mode:
             check["advantage_mode"] = mode
             check["advantage_sources"] = declared
@@ -1800,6 +1810,8 @@ class CombatResolutionMixin(
 
         if decision.get("kind") == RELENTLESS_RAGE_DECISION:
             return self._finish_relentless_rage(instance, combat, decision, intent, rng)
+        if decision.get("kind") == TRIGGER_WINDOW_DECISION:
+            return finish_trigger_window(self, instance, combat, decision, intent, rng)
         if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
             return self._finish_species_damage_reaction(instance, combat, decision, intent, rng)
         kind_value = str(decision.get("kind") or "")

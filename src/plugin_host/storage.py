@@ -14,7 +14,7 @@ from src.localization.messages import t
 from . import manifest_validation, package_io
 from .contributions import ContributionDeclarationError, validate_manifest_contributions
 from .models import PluginRuntime
-from .policy import contribution_permission_blockers
+from .policy import contribution_permission_blockers, plugin_risk_level
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .registry import validate_contributes
 from .requirements import (
@@ -58,7 +58,9 @@ class PluginStorage:
         ).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()
 
-    def load_config(self, plugin_id: str, schema: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    def load_config(
+        self, plugin_id: str, schema: dict[str, Any], *, sandbox: bool = False,
+    ) -> tuple[dict[str, Any], dict[str, str]]:
         folder = self._data_dir / plugin_id
         config = {
             key: field.get("default")
@@ -66,12 +68,19 @@ class PluginStorage:
             if "default" in field and not manifest_validation.sensitive(field)
         }
         secrets_data: dict[str, str] = {}
+        persisted_enabled: bool | None = None
         for filename, target in (("config.json", config), ("secrets.json", secrets_data)):
             path = folder / filename
             if path.exists():
                 loaded = json.loads(path.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict):
                     target.update(loaded)
+                    if filename == "config.json":
+                        persisted_enabled = loaded.get("enabled") is True
+        if sandbox:
+            # No persisted enable authorisation means disabled, regardless of
+            # whatever default the package declares.
+            config["enabled"] = persisted_enabled is True
         return config, secrets_data
 
     def save_config(self, plugin_id: str, runtime: PluginRuntime) -> None:
@@ -265,6 +274,8 @@ class PluginStorage:
         except json.JSONDecodeError as exc:
             raise ValueError(t("plugin_host.host.config_schema_invalid_json", path=rel_schema)) from exc
         manifest_validation.validate_schema(schema)
+        if plugin_risk_level(manifest) == "sandbox":
+            manifest_validation.validate_sandbox_config_schema(schema)
         validate_content_module_profile(manifest)
         # M01: validate the established hard runtime requirement shape before
         # any plugin config or contribution is exposed.  Resolution remains

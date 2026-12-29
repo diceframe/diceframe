@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from aiohttp import web
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
+from src.plugin_host.mechanics.diagnostics import MechanicsRuntimeError
 from src.plugin_host.runtime_protocol import PluginInvocationError, PluginProtocolError
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request, content_disposition_attachment
 from src.webui.services.modules import ModuleInUse
+from src.webui.services.plugins import SANDBOX_GATE_CODES
 from src.localization.messages import t
 from src.webui.viewer import viewer_for
 
@@ -139,26 +142,63 @@ async def api_game_plugin_rulebook(request: web.Request) -> web.Response:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
+def _gate_status(code: str) -> int:
+    return 503 if code == "mechanics_host_unavailable" else 400
+
+
+def _plugin_mutation_response(result: Any) -> web.Response:
+    """Service results with ``ok: False`` must leave the success status range."""
+
+    status = 200
+    if isinstance(result, dict) and result.get("ok") is False:
+        status = _gate_status(str(result.get("error_code") or result.get("code") or ""))
+    return web.json_response(result, status=status)
+
+
+def _mechanics_gate_response(exc: MechanicsRuntimeError) -> web.Response:
+    logger.warning("plugin mechanics gate rejected request: %s", exc.code)
+    return web.json_response(
+        error_payload(f"webui.services.plugins.{exc.code}", code=exc.code),
+        status=_gate_status(exc.code),
+    )
+
+
 async def api_plugin_config(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
-    try: return web.json_response(await _get_api(request).update_plugin_config(request.match_info["plugin_id"],await request.json()))
+    try:
+        result = await _get_api(request).update_plugin_config(
+            request.match_info["plugin_id"], await request.json(),
+        )
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ModuleInUse as exc: return _module_in_use_response(exc)
+    except MechanicsRuntimeError as exc:
+        if exc.code not in SANDBOX_GATE_CODES:
+            raise
+        return _mechanics_gate_response(exc)
     except ValueError as exc:
         return _failure(
             "webui.routes.plugins.plugin_request_rejected", exc,
             code="plugin_request_rejected", status=400,
         )
+    return _plugin_mutation_response(result)
 
 async def api_plugin_control(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
-    try: return web.json_response(await _get_api(request).control_plugin(request.match_info["plugin_id"],request.match_info["action"]))
+    try:
+        result = await _get_api(request).control_plugin(
+            request.match_info["plugin_id"], request.match_info["action"],
+        )
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ModuleInUse as exc: return _module_in_use_response(exc)
+    except MechanicsRuntimeError as exc:
+        if exc.code not in SANDBOX_GATE_CODES:
+            raise
+        return _mechanics_gate_response(exc)
+    return _plugin_mutation_response(result)
 
 async def api_plugin_install(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)

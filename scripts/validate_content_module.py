@@ -174,6 +174,7 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
         "contributions": [],
         "trust_tier": "static",
         "content_kinds": [],
+        "views": [],
     }
     errors = report["errors"]
 
@@ -238,6 +239,7 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
     report["contributions"] = [dict(item) for item in validation.contributions]
     report["trust_tier"] = validation.trust_tier
     report["content_kinds"] = [dict(item) for item in validation.content_kinds]
+    report["views"] = [dict(item) for item in validation.views]
     report["adventures"] = [dict(item) for item in validation.adventures]
     report["catalogs"] = [
         {"directory": item["directory"], "records": item["records"]}
@@ -412,6 +414,7 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
                 "contributions",
                 "trust_tier",
                 "content_kinds",
+                "views",
             ):
                 report[key] = result[key]
             report["package"].update(_package_summary(module_dir, manifest))

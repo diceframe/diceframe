@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "magic_mouth",
+  "source_ref": "srd-5.2.1:p146:magic_mouth",
+  "automation_level": "guided",
+  "spell": "magic_mouth",
+  "hint": "The cast is paid; the mouth is recorded on the declared object until dispelled. Note the message (25 words or fewer, delivered over up to 10 minutes), the trigger (visual or audible, within 30 feet of the object), and whether it repeats or ends after speaking once. The mouth speaks in the caster's voice and volume. Material: jade dust worth 10+ GP, consumed.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "scene.object_effects",
+      "target": "declared",
+      "id": "magic_mouth",
+      "value": {
+        "effect": "magic_mouth",
+        "detail": {
+          "trigger": true,
+          "max_words": 25
+        },
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

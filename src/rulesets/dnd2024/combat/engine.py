@@ -51,6 +51,7 @@ from .availability_helpers import CombatAvailabilityHelpersMixin
 from .availability_minor import CombatAvailabilityMinorMixin
 from .ability_rules import CombatAbilityRulesMixin
 from .conditions import CombatConditionsMixin
+from .hands import weapon_swap_events
 from .environment import CombatEnvironmentMixin
 from . import spatial
 from .chain_familiar import familiar_attack_events
@@ -84,6 +85,7 @@ from .primitives import (
     current_turn_slot as _current_turn_slot,
     enemy_actor as _enemy_actor,
     player_actor as _player_actor, summon_actor as _summon_actor,
+    world_clock_minutes,
     world_minutes,
 )
 from .preset_enemies import resolve_preset_enemies
@@ -218,7 +220,8 @@ class Dnd2024CombatEngine(
         try:
             self._validate(instance, intent)
         except CombatIntentError as exc:
-            return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
+            code = getattr(exc, "code", "") or "INVALID_INTENT"
+            return {"ok": False, "code": code, "error": str(exc)}
         return {"ok": True}
 
     def resolve_intent(
@@ -471,13 +474,11 @@ class Dnd2024CombatEngine(
             if intent.get("weapon_swap") is not None:
                 base = self._actor_view(instance, combat, str(intent["actor_id"]))
                 hands = self._weapon_swap_hands(base, intent) or base.get("hands") or {}
-                actor_view = {**base, "hands": hands}
-                events.append({
-                    "type": "dnd2024.weapon.swapped",
-                    "actor_id": str(intent["actor_id"]),
-                    "left": hands.get("left"),
-                    "right": hands.get("right"),
-                })
+                swap_events = weapon_swap_events(base, base.get("hands"), hands)
+                events.extend(swap_events)
+                shed = {e["condition"] for e in swap_events if e["type"] == "condition.removed"}
+                kept = {k: v for k, v in (base.get("conditions") or {}).items() if k not in shed}
+                actor_view = {**base, "hands": hands, "conditions": kept}
             second_target_of = str(intent.get("second_target_of") or "")
             events.extend(self._attack_events(
                 instance, combat, intent, rng, actor_view=actor_view,
@@ -618,8 +619,7 @@ class Dnd2024CombatEngine(
         return ids
 
     def add_player_to_active_combat(
-        self, instance: Any, user_id: str, *, rng: Any | None = None,
-    ) -> dict[str, Any]:
+        self, instance: Any, user_id: str, *, rng: Any | None = None) -> dict[str, Any]:
         """Enroll a newly joined player after the current combat actor.
 
         Membership changes happen outside the combat intent form, but still use
@@ -654,10 +654,11 @@ class Dnd2024CombatEngine(
         turn_index = int(combat.get("turn_index", 0) or 0)
         insert_index = max(0, min(len(order), turn_index + 1))
         canonical = _canonical(instance.get_character_sheet(str(user_id)))
-        modifier = self._initiative_modifier(
-            canonical, self._initiative_view(instance, str(user_id), canonical),
+        view = self._initiative_view(instance, str(user_id), canonical)
+        modifier = self._initiative_modifier(canonical, view)
+        rolled = self._initiative_roll(
+            canonical, modifier, rng if rng is not None else server_rng(), worn=view.get("worn"),
         )
-        roll = int((rng if rng is not None else server_rng()).randint(1, 20))
         expected_version = int(state.get("version", 0) or 0)
         intent = {
             "intent_id": f"player-join:{expected_version}:{user_id}",
@@ -682,9 +683,8 @@ class Dnd2024CombatEngine(
                     "type": "dnd2024.combat.player_joined",
                     "actor_id": actor_id,
                     "insert_index": insert_index,
-                    "roll": roll,
                     "modifier": modifier,
-                    "total": roll + modifier,
+                    **rolled,
                     "position": 0,
                     # 中途加入的席位没有提交过 intent，这颗先攻骰是服务端替他掷的。
                     # 这个 hook 绕开四个 apply 边界（引擎在 on_player_join 内部自行
@@ -755,9 +755,12 @@ class Dnd2024CombatEngine(
                 uid: deepcopy(_canonical(instance.get_character_sheet(uid)))
                 for uid in instance.players
             },
-            # 死亡时刻与复活窗口的唯一时间来源；与 world_minutes 同口径。
-            "now_minute": int(world_minutes(instance)),
         }
+        # 死亡时刻与复活窗口的唯一时间来源；与 world_minutes 同口径。没有世界
+        # 时钟时不注入 now_minute（死亡时间未知，由 GM 定档），绝不写假 0。
+        clock_now = world_clock_minutes(instance)
+        if clock_now is not None:
+            snapshot["now_minute"] = int(clock_now)
         # 死亡清理是 reducer 的副作用，不是客户端提交的事件；记录死亡前后的
         # 绑定差异，把一次死亡对应的解绑事件补进权威 ledger 与返回批次。
         before_characters = deepcopy(snapshot["characters"])

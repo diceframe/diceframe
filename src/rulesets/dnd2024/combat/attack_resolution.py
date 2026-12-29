@@ -46,6 +46,7 @@ from .multiattack_parts import (
     multiattack_scope,
 )
 from .reaction_spells import effective_armor_class
+from .revive_penalty import penalized_total
 from .spellcasting_intent import (
     spellcasting_cast_payload,
     spellcasting_slot_level,
@@ -1204,6 +1205,7 @@ class CombatAttackResolutionMixin:
         # 只能挂一份），因此"一次攻击最多 +5"由数据形状保证。
         sundering_bonus, sundering_condition = self._sundering_bonus(target, actor_id)
         total = natural + attack_bonus + check_bonus + sundering_bonus - check_penalty
+        total, revive_penalty = penalized_total(actor, total)
         # 掩蔽是位置事实，不是目标身上的状态：同一只生物走出灵光就失去它，
         # 走回来（效果尚未到期）又恢复。查询与光环豁免加值同源。
         cover = self._cover_record(
@@ -1306,6 +1308,8 @@ class CombatAttackResolutionMixin:
             # 与 check_bonus 对称，只在真有罚骰时加键：既有事件形状不变。
             check_event["check_penalty"] = check_penalty
             check_event["check_penalty_rolls"] = check_penalty_rolls
+        if revive_penalty:
+            check_event["revive_penalty"] = revive_penalty
         if crit_threshold != 20:
             # 默认 20 时不写字段，避免对既有事件消费方的无谓扰动。
             check_event["crit_threshold"] = crit_threshold

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "major_image",
+  "source_ref": "srd-5.2.1:p147:major_image",
+  "automation_level": "guided",
+  "spell": "major_image",
+  "hint": "The cast is paid; the image is recorded as a scene area for 10 minutes (concentration ending removes it). It fills a 20-foot Cube with sound, smell, and temperature: describe its look and script. Moving it takes a Magic action. Physical interaction reveals it; a Study action with Intelligence (Investigation) vs the save DC sees through it. 4th+ slot: until dispelled, no concentration.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "scene.area_effects",
+      "target": "declared",
+      "id": "major_image",
+      "value": {
+        "effect": "major_image",
+        "radius_ft": 10,
+        "detail": {
+          "cube_ft": 20,
+          "sound": true,
+          "smell": true,
+          "temperature": true
+        },
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -74,7 +74,7 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "feature_value:foe_slayer"),
     DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:brutal_strike"),
     DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:improved_brutal_strike"),
-    DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:lands_aid"),
+    DependencyDebt("src/rulesets/dnd2024/combat/availability_helpers.py", "feature_literal", "has_feature:lands_aid"),
     DependencyDebt("src/rulesets/dnd2024/combat/check_modes.py", "feature_literal", "feature_value:precise_hunter"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "spell_push_ft"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "spell_push_ft"),

@@ -70,7 +70,8 @@ GAP_LEDGER = (
 #: S0-SUMMON S3 造物（spiritual_weapon / arcane_sword / unseen_servant），100 → 103。
 #: S0-SUMMON S4 尸体召唤（animate_dead / create_undead），103 → 105。
 #: S0-SP revive 遗体防腐（gentle_repose），105 → 106。
-BASELINE_EFFECTS = 106
+#: GAP-65：受伤后反应法术（hellish_rebuke, damage_reaction），106 → 107。
+BASELINE_EFFECTS = 107
 
 #: 缺口账本能写的原语，**闭集**。名字取自缺口矩阵的 P1–P13 与
 #: ``S0SP_ACCELERATION_TASK_SPEC`` §1.3 的「它真正缺什么」一列；账本里出现别的

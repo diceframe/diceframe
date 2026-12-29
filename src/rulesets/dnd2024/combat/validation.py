@@ -8,9 +8,11 @@ from src.engine.player_control import is_ai_controlled
 
 from .attachments import attachment_of
 from ..character.attunement import attuned_instances, item_requires_attunement
+from ..character.clockwork import is_clockwork_function
 from ..character.item_targets import (
     ItemTargetError, item_definition_id, owned_instance_is_worn,
-    resolve_owned_item_target, split_target,
+    resolve_owned_item_target,
+    target_for_instance, split_target,
 )
 from .action_adapter import validate_damage_formula
 from . import spatial
@@ -42,6 +44,7 @@ from ..items.activation import (
     ItemActivationError,
     activation_condition_is_active,
     activation_deactivate_declaration,
+    activation_requires_held,
     activation_requires_worn,
     validate_activation_declaration,
     validate_consumable_declaration,
@@ -71,6 +74,7 @@ from .obscurement import (
 )
 from ..features.feat_parameters import grapple_drag_free
 from .primitives import (
+    TRIGGER_WINDOW_DECISION,
     validate_reactions,
     save_action_target_ids,
     slot_available,
@@ -114,6 +118,7 @@ from .check_windows import (
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION, validate_hit_trigger
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
+from .trigger_window_flow import validate_trigger_window
 from .spell_healing import POWER_WORD_HEAL_DECISION
 from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
 from .validation_attack import CombatValidationAttackMixin
@@ -155,6 +160,7 @@ _TURN_DECISION_ERRORS = {
     POWER_WORD_HEAL_DECISION: "resolve the target's reaction decision first",
     LEGENDARY_RESISTANCE_DECISION: "resolve the legendary resistance decision first",
     SPECIES_DAMAGE_REACTION_DECISION: "resolve the species damage reaction first",
+    TRIGGER_WINDOW_DECISION: "resolve the pending reaction window first",
 }
 
 
@@ -526,6 +532,20 @@ class CombatValidationMixin(
                     raise CombatIntentError(
                         "only the assigned actor can resolve this survival decision"
                     )
+                return
+            if decision.get("kind") == TRIGGER_WINDOW_DECISION:
+                kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))
+                expected_owner = (
+                    gm_uid
+                    if kind == "companion"
+                    or (kind == "player" and is_ai_controlled(instance, raw_id))
+                    else str(decision.get("assigned_to") or raw_id)
+                )
+                if submitted_by != expected_owner:
+                    raise CombatIntentError(
+                        "only the assigned actor can resolve this reaction"
+                    )
+                validate_trigger_window(self, instance, combat, decision, intent)
                 return
             if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
                 kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))
@@ -964,6 +984,10 @@ class CombatValidationMixin(
             if not isinstance(value, str) or not value.strip():
                 raise CombatIntentError("this capability needs a shape")
             return
+        if kind == "device_function":
+            if not isinstance(value, str) or not is_clockwork_function(value):
+                raise CombatIntentError("this capability needs a valid device_function")
+            return
         assert kind in {"item", "weapon"}, f"unknown capability payload: {kind}"
     def _validate_drag(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], drag_id: str,
@@ -1282,10 +1306,25 @@ class CombatValidationMixin(
             raise CombatIntentError(
                 "companion consumable activation requires an authoritative backpack"
             )
+        canonical = self._canonical_actor(instance, actor)
+        payload = self._activation_payload(instance, actor)
+        # Consumables are removed from the live inventory when the batch is
+        # applied, so a consumable must prove an inventory instance here
+        # instead of passing validation and failing after the roll.
+        # 先解析实例再判停用：weapon_state 的状态按武器实例寻址（IT-26），
+        # 不解析实例就分不清点亮的是不是这一把。
+        try:
+            instance_id, item_ref = resolve_owned_item_target(
+                payload, canonical, intent.get("item_ref"),
+                inventory_only=bool(consumable and actor["kind"] == "player"),
+            )
+        except ItemTargetError as exc:
+            raise CombatIntentError(str(exc)) from None
         deactivate = activation_deactivate_declaration(declaration)
         active_condition = (
             activation_condition_is_active(
-                actor.get("conditions"), base_ref, declaration,
+                actor.get("conditions"), item_ref, declaration,
+                instance_id=instance_id,
             )
             if deactivate else ""
         )
@@ -1295,19 +1334,6 @@ class CombatValidationMixin(
             raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
         # Quickened 的双向互斥都靠这一条：本回合只要施放过 1 环+ 法术（含免费
         # 施法与专长来源），就不能再 Quickened，也不能在被 Quickened 之后放。
-
-        canonical = self._canonical_actor(instance, actor)
-        payload = self._activation_payload(instance, actor)
-        # Consumables are removed from the live inventory when the batch is
-        # applied, so a consumable must prove an inventory instance here
-        # instead of passing validation and failing after the roll.
-        try:
-            instance_id, item_ref = resolve_owned_item_target(
-                payload, canonical, intent.get("item_ref"),
-                inventory_only=bool(consumable and actor["kind"] == "player"),
-            )
-        except ItemTargetError as exc:
-            raise CombatIntentError(str(exc)) from None
         if (
             item_requires_attunement(self.bundle, item_ref)
             and instance_id not in attuned_instances(canonical)
@@ -1317,6 +1343,11 @@ class CombatValidationMixin(
             payload, canonical, instance_id, item_ref,
         ):
             raise CombatIntentError("item must be worn to activate")
+        if (
+            combat.get("status") == "active" and activation_requires_held(declaration)
+            and target_for_instance(item_ref, instance_id) not in self.hands_for(combat, actor).values()
+        ):
+            raise CombatIntentError(t("rulesets.dnd2024.combat.engine.item_must_be_held", instance.language))
         if deactivating:
             selected, charge_cost = None, None
         else:
@@ -1328,6 +1359,10 @@ class CombatValidationMixin(
             except ItemActivationError as exc:
                 raise CombatIntentError(str(exc)) from None
             self._validate_item_charges(maximum, charge_cost, canonical, instance_id)
+        if selected is not None and condition_flags(
+            self.catalog.conditions, actor.get("conditions") or {},
+        )["blocks_spellcasting"]:
+            raise CombatIntentError("you cannot cast spells until you finish a long rest")
         raw_target = intent.get("target_id")
         if raw_target is not None and not isinstance(raw_target, str):
             raise CombatIntentError("target_id must be a string")

@@ -4,6 +4,8 @@ Usage:
     python scripts/content_contract.py describe-schema [kind] [--write]
     python scripts/content_contract.py describe-schema --module <dir> [kind]
     python scripts/content_contract.py conformance [--json] [kind ...]
+    python scripts/content_contract.py describe-views [--module <dir>]
+    python scripts/content_contract.py views-conformance [--json]
 """
 
 from __future__ import annotations
@@ -33,6 +35,30 @@ from src.rulesets.dnd2024.content.diagnostics import DIAGNOSTICS  # noqa: E402
 from src.rulesets.dnd2024.content.kind_contracts import (  # noqa: E402
     DND2024_OWNER_RUNTIME,
 )
+from src.plugin_host.views import (  # noqa: E402
+    MAX_VIEW_BINDINGS,
+    MAX_VIEW_BYTES,
+    MAX_VIEW_DEPTH,
+    MAX_VIEW_LIST_ITEMS,
+    MAX_VIEW_LOCALE_KEYS,
+    MAX_VIEW_LOCALE_VALUE_CHARS,
+    MAX_VIEW_NODES,
+    MAX_VIEW_SELECT_OPTIONS,
+    MAX_VIEW_TABLE_COLS,
+    MAX_VIEW_TABLE_ROWS,
+    MAX_VIEW_TEMPLATES,
+    MAX_VIEW_TEXT_CHARS,
+    VIEW_ACTION_TYPES,
+    VIEW_COMPONENTS,
+    VIEW_COMPONENT_FIELDS,
+    VIEW_DIAGNOSTIC_CODES,
+    VIEW_NODE_COMMON_FIELDS,
+    VIEW_REF_SOURCES,
+    VIEW_SURFACES,
+    VIEW_VISIBILITIES,
+    parse_views_contributions,
+)
+from src.plugin_host.views.conformance import run_views_conformance  # noqa: E402
 
 FIXTURES_DIR = ROOT / "tests" / "fixtures" / "content_contract"
 SCHEMA_DIR = ROOT / "docs" / "rulesets" / "dnd2024" / "content_pack" / "schema"
@@ -68,6 +94,21 @@ def _parser() -> argparse.ArgumentParser:
     )
     conformance.add_argument(
         "kinds", nargs="*", help="Optional kind filter (default: all fixtures).",
+    )
+    describe_views = commands.add_parser(
+        "describe-views",
+        help="Print the declarative views vocabulary (or one pack's declared views).",
+    )
+    describe_views.add_argument(
+        "--module", type=Path, default=None,
+        help="Describe the views contributions declared by a content-pack directory.",
+    )
+    views_conformance = commands.add_parser(
+        "views-conformance", help="Run declarative views conformance fixtures.",
+    )
+    views_conformance.add_argument(
+        "--json", action="store_true", dest="as_json",
+        help="Print the conformance report as JSON.",
     )
     return parser
 
@@ -196,12 +237,94 @@ def _conformance(kinds: list[str], *, as_json: bool) -> int:
     return 0 if report["ok"] else 1
 
 
+def _views_vocabulary() -> dict:
+    return {
+        "contract_scope": "declarative-views-v1",
+        "components": {
+            name: sorted(VIEW_COMPONENT_FIELDS[name]) for name in VIEW_COMPONENTS
+        },
+        "common_node_fields": sorted(VIEW_NODE_COMMON_FIELDS),
+        "surfaces": list(VIEW_SURFACES),
+        "visibilities": list(VIEW_VISIBILITIES),
+        "ref_sources": sorted(VIEW_REF_SOURCES),
+        "action_types": sorted(VIEW_ACTION_TYPES),
+        "limits": {
+            "max_nodes": MAX_VIEW_NODES,
+            "max_depth": MAX_VIEW_DEPTH,
+            "max_text_chars": MAX_VIEW_TEXT_CHARS,
+            "max_list_items": MAX_VIEW_LIST_ITEMS,
+            "max_table_rows": MAX_VIEW_TABLE_ROWS,
+            "max_table_cols": MAX_VIEW_TABLE_COLS,
+            "max_select_options": MAX_VIEW_SELECT_OPTIONS,
+            "max_templates": MAX_VIEW_TEMPLATES,
+            "max_bindings": MAX_VIEW_BINDINGS,
+            "max_bytes": MAX_VIEW_BYTES,
+            "max_locale_keys": MAX_VIEW_LOCALE_KEYS,
+            "max_locale_value_chars": MAX_VIEW_LOCALE_VALUE_CHARS,
+        },
+        "diagnostics": list(VIEW_DIAGNOSTIC_CODES),
+    }
+
+
+def _describe_views(module: Path | None) -> int:
+    if module is None:
+        sys.stdout.write(canonical_json(_views_vocabulary()))
+        return 0
+    manifest_path = module / "plugin.json"
+    if not manifest_path.is_file():
+        print(f"describe-views error: missing plugin.json in {module}", file=sys.stderr)
+        return 1
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"describe-views error: invalid plugin.json: {exc}", file=sys.stderr)
+        return 1
+    if not isinstance(manifest, dict):
+        print("describe-views error: plugin.json must be an object", file=sys.stderr)
+        return 1
+    validation = parse_views_contributions(manifest, directory=module)
+    if validation.blockers:
+        print("describe-views blockers:", file=sys.stderr)
+        for blocker in validation.blockers:
+            print(f"  {blocker}", file=sys.stderr)
+        return 1
+    sys.stdout.write(canonical_json({
+        "contract_scope": "pack-views",
+        "plugin_id": str(manifest.get("id") or ""),
+        "views": [item.to_summary() for item in validation.contributions],
+    }))
+    return 0
+
+
+def _views_conformance(*, as_json: bool) -> int:
+    try:
+        report = run_views_conformance(FIXTURES_DIR / "views")
+    except ValueError as exc:
+        print(f"views-conformance error: {exc}", file=sys.stderr)
+        return 1
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        status = "OK" if report["passed"] == report["total"] else "FAILED"
+        print(f"[{status}] views-conformance: {report['passed']}/{report['total']} passed")
+        for item in report["failures"]:
+            print(
+                f"  failed: {item['name']}: expected {item.get('expected')}, "
+                f"actual {item.get('blockers')}"
+            )
+    return 0 if report["passed"] == report["total"] else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "describe-schema":
         return _describe_schema(args.kind, write=args.write, module=args.module)
     if args.command == "conformance":
         return _conformance(args.kinds, as_json=args.as_json)
+    if args.command == "describe-views":
+        return _describe_views(args.module)
+    if args.command == "views-conformance":
+        return _views_conformance(as_json=args.as_json)
     return 2  # pragma: no cover - argparse enforces choices
 
 

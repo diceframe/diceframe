@@ -831,8 +831,11 @@ def test_dark_ones_own_luck_holds_off_the_concentration_failure(runtime, sheets)
     _canonical(instance)["spellcasting"]["class"]["concentration"] = {"spell_ref": "spell:bless"}
     events = _enemy_attack(engine, instance, [15, 4, 5])
 
-    decision = _pending(instance)[0]
-    assert decision["surface"] == "concentration"
+    # The warlock knows Hellish Rebuke, so the damage also opens the
+    # after-damage reaction window beside the concentration check.
+    pending = _pending(instance)
+    assert [item["kind"] for item in pending] == ["trigger_window", "check_window"]
+    decision = next(item for item in pending if item.get("surface") == "concentration")
     assert decision["check"]["total"] == 6
     assert decision["check"]["target"] == 10
 
@@ -848,7 +851,10 @@ def test_declining_the_concentration_window_ends_concentration(runtime, sheets) 
     engine, instance = _combat(runtime, sheets["warlock"], rolls=[1, 20])
     _canonical(instance)["spellcasting"]["class"]["concentration"] = {"spell_ref": "spell:bless"}
     _enemy_attack(engine, instance, [15, 4, 5])
-    decision = _pending(instance)[0]
+    decision = next(
+        item for item in _pending(instance)
+        if item.get("surface") == "concentration"
+    )
     events = _resolve(engine, instance, decision, "decline")
 
     assert _checked(events, "concentration")["success"] is False
@@ -1074,6 +1080,12 @@ def test_ai_dark_ones_own_luck_spends_when_the_d10_reaches_the_dc(runtime, sheet
     set_control(instance, "gm", "ai")
     _mutate_enemy_attack(instance, damage="4d10+40")
     _enemy_attack(engine, instance, [15, 10, 10, 10, 10, 5])
+    # The reaction window queues first; the AI host declines it and then
+    # faces the concentration check.
+    trigger = engine.next_automatic_intent(instance)
+    assert trigger is not None
+    assert trigger["option"] == "decline"
+    _apply(engine, instance, trigger, SequenceRng([]))
     decision = _pending(instance)[0]
     assert decision["surface"] == "concentration"
     assert decision["check"]["target"] > decision["check"]["total"] + decision["die_sides"]

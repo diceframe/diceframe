@@ -75,7 +75,7 @@ def test_committed_wasm_matches_committed_wat() -> None:
     import wasmtime
 
     wat_files = sorted(FIXTURES.glob("*.wat"))
-    assert len(wat_files) == 18
+    assert len(wat_files) == 44
     for wat_path in wat_files:
         expected = bytes(wasmtime.wat2wasm(wat_path.read_text(encoding="utf-8")))
         assert (FIXTURES / f"{wat_path.stem}.wasm").read_bytes() == expected, wat_path.name
@@ -803,9 +803,10 @@ def test_executor_config_limits_imports_and_trap_classification_without_wasmtime
         raise _Trap("trapped", _TrapCode.OUT_OF_FUEL)
 
     recorded["instantiate_hook"] = _fuel_trap
-    assert _error(
-        execute_guest, b"\x00asm\x01\x00\x00\x00", _request()
-    ).code == "mechanics_fuel_exhausted"
+    fuel_err = _error(execute_guest, b"\x00asm\x01\x00\x00\x00", _request())
+    assert fuel_err.code == "mechanics_fuel_exhausted"
+    assert getattr(fuel_err, "mechanics_fuel_used", 0) > 0
+    assert getattr(fuel_err, "mechanics_elapsed_ms", 0) >= 1
 
     def _timeout_trap(store: _Store, defs: dict[tuple[str, str], Any]) -> None:
         raise _Trap("trapped", _TrapCode.INTERRUPT)
@@ -872,3 +873,36 @@ def test_executor_config_limits_imports_and_trap_classification_without_wasmtime
 def test_all_runtime_codes_are_registered() -> None:
     assert len(MECHANICS_RUNTIME_DIAGNOSTICS) == 18
     assert MECHANICS_RUNTIME_DIAGNOSTICS["mechanics_host_unavailable"]
+
+
+@requires_wasmtime
+def test_failed_guest_calls_attach_consumed_fuel_and_elapsed_ms() -> None:
+    oof = _error(
+        execute_guest,
+        _wasm("guest_loop"),
+        _request(),
+        limits=MechanicsCallLimits(fuel_per_call=FUEL_MIN),
+    )
+    assert oof.code == "mechanics_fuel_exhausted"
+    assert getattr(oof, "mechanics_fuel_used", 0) > 0
+    assert getattr(oof, "mechanics_elapsed_ms", 0) >= 1
+
+    guest_err = _error(execute_guest, _wasm("guest_guest_error"), _request())
+    assert guest_err.code == "mechanics_guest_error"
+    assert getattr(guest_err, "mechanics_fuel_used", 0) > 0
+    assert getattr(guest_err, "mechanics_elapsed_ms", 0) >= 1
+
+    trap_wasm = _wat(
+        """
+        (module
+          (memory (export "memory") 1 1)
+          (func (export "df_alloc") (param i32) (result i32) (i32.const 4096))
+          (func (export "df_dispatch") (param i32 i32) (result i64)
+            (unreachable))
+        )
+        """
+    )
+    trapped = _error(execute_guest, trap_wasm, _request())
+    assert trapped.code == "mechanics_guest_error"
+    assert getattr(trapped, "mechanics_fuel_used", 0) > 0
+    assert getattr(trapped, "mechanics_elapsed_ms", 0) >= 1

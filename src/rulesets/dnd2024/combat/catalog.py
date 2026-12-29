@@ -135,7 +135,7 @@ def _validate_weapon_hand_properties(weapon_id: str, weapon: dict[str, Any]) -> 
 
 SPELL_MODES = frozenset({
     "spell_attack", "saving_throw", "healing", "automatic_damage", "buff", "debuff", "triggered_damage",
-    "stabilize", "reaction_defense", "temp_hp", "teleport", "dispel", "revive",
+    "stabilize", "reaction_defense", "damage_reaction", "temp_hp", "teleport", "dispel", "revive",
     # 区域遮蔽：法术自己不定目标伤害，只在场上落一个区域事实。
     "obscuring_zone",
     # 区域生效：落一个区域事实，并在回合边界对区域内的人结算（S0-GEO1 步 2）。
@@ -474,7 +474,7 @@ class Dnd2024CombatCatalog:
             # 实际什么也不做。持续效应现在归 `condition_effects` 的 `tick`。
             # `trigger` 与 `damage` 的存在性已由 `SPELL_MODE_SHAPES` 的
             # `required` 表达；这里只剩"必须是命中触发"这个值域。
-            if shape.window is Window.ON_HIT and effect.get("trigger") != "melee_hit":
+            if (shape.window is Window.ON_HIT and effect.get("trigger") != "melee_hit") or (shape.window is Window.AFTER_DAMAGE and effect.get("trigger") != "after_damage"):
                 raise CombatCatalogError(f"combat spell trigger is invalid: {spell_id}")
             # S0-SP5：攻击法术未命中时受初始伤害的一半（Acid Arrow 的
             # "On a miss … half as much of the initial damage only"）。
@@ -1015,6 +1015,9 @@ class Dnd2024CombatCatalog:
                 # 用某个池做某个动词"，形状与怪物目录的 `convert_action` 相同，
                 # 但来源是法术而不是 stat block。
                 "hit_extra_damage", "convert_actions",
+                # R2：条件阻断施法（resurrection_tax：直到长休前不能再施法），
+                # 以及"长休结束即清除"的显式声明（瞬时法术的持续负担，不可驱散）。
+                "blocks_spellcasting", "clears_on_long_rest",
             }:
                 raise CombatCatalogError(
                     f"combat condition has unknown fields: {condition_id}"

@@ -111,6 +111,7 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("elf", "trance"),
     ("gnome", "darkvision_60"),
     ("gnome", "gnomish_cunning"),
+    ("gnome", "gnomish_lineage"),
     ("goliath", "giant_ancestry"),
     ("goliath", "large_form"),
     ("goliath", "powerful_build"),
@@ -154,6 +155,7 @@ TRAIT_RULE_MECHANISMS: dict[str, str | tuple[str, ...]] = {
     "stonecunning": "tremorsense",
     "halfling_nimbleness": "creature_space_passage",
     "naturally_stealthy": "creature_obscurement",
+    "gnomish_lineage": ("spell_grant", "clockwork_device"),
 }
 
 

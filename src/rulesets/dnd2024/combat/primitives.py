@@ -134,8 +134,13 @@ ABJURE_FOES_DURATION = "abjure_foes"
 MINUTES_PER_DAY = 1440
 
 
-def world_minutes(instance: Any) -> int:
-    """Absolute logical minute of the world clock; 0 when unset.
+def world_clock_minutes(instance: Any) -> int | None:
+    """Absolute logical minute of the world clock, or ``None`` when unset.
+
+    ``None`` means the game has no world clock at all -- distinct from a real
+    clock that reads minute 0 (day 1, 00:00).  Callers that stamp a fact with an
+    absolute moment (death clock, revive window) use this to avoid inventing a
+    `0` that would look like a tracked time.
 
     与 ``ruleset_rest._rest_tick`` 同一口径。这里**不 import** ``world_state``：
     ``src.rulesets`` 不许直接触达 World Runtime，只能读已经投影在 instance 上的
@@ -148,15 +153,22 @@ def world_minutes(instance: Any) -> int:
         payload = getattr(state, "payload", None)
         raw = payload.get("clock") if isinstance(payload, dict) else None
     if not isinstance(raw, dict):
-        return 0
+        return None
     day, minute = raw.get("day"), raw.get("minute")
     if isinstance(day, bool) or not isinstance(day, int) or day < 1:
-        return 0
+        return None
     if isinstance(minute, bool) or not isinstance(minute, int):
-        return 0
+        return None
     if not 0 <= minute < MINUTES_PER_DAY:
-        return 0
+        return None
     return (day - 1) * MINUTES_PER_DAY + minute
+
+
+def world_minutes(instance: Any) -> int:
+    """Absolute logical minute of the world clock; 0 when unset."""
+
+    value = world_clock_minutes(instance)
+    return 0 if value is None else value
 
 
 INTIMIDATING_PRESENCE_DURATION = "intimidating_presence"
@@ -583,10 +595,16 @@ RELENTLESS_RAGE_DECISION = "relentless_rage"
 # 是否花反应减伤/反击。由 reducer 在统一伤害落点开窗，所以豁免、自动、
 # 区域、持续伤害与攻击命中走同一条决策路径。
 SPECIES_DAMAGE_REACTION_DECISION = "species_damage_reaction"
+# 通用触发窗口（第一片：after_damage）。public decision 的 kind；旧
+# ``species_damage_reaction`` 只作为存档里旧 pending decision 的解码兼容保留。
+TRIGGER_WINDOW_DECISION = "trigger_window"
+AFTER_DAMAGE_TRIGGER = "after_damage"
 # 这两个内部键写在伤害事件上：`handled` 表示攻击命中路径已经给过物种反应
-# 窗口（reducer 不再二次开窗），`resolved` 表示这一次挂起的伤害已经结算完毕。
+# 窗口（reducer 只对物种 offer 去重，法术 offer 仍开窗），`resolved` 表示
+# 这一次挂起的伤害已经结算完毕。``trigger_window_resolved`` 属于通用窗口。
 SPECIES_REACTION_HANDLED_KEY = "species_reaction_handled"
 SPECIES_REACTION_RESOLVED_KEY = "species_reaction_resolved"
+TRIGGER_WINDOW_RESOLVED_KEY = "trigger_window_resolved"
 # 命中链（damage_window / savage_attacker / hit_trigger）上的待处理反击：
 # 反击必须等这一击伤害真正提交后才执行，所以随 next_decision 一路传递。
 SPECIES_RETALIATION_KEY = "deferred_species_retaliation"
@@ -607,7 +625,16 @@ FEATURE_STATE_KEYS = {
 
 
 class CombatIntentError(ValueError):
-    """Raised when a combat intent or state is structurally invalid."""
+    """Raised when a combat intent or state is structurally invalid.
+
+    ``code`` lets a refusal keep its stable machine code (for example
+    ``death_time_unknown``) instead of collapsing to ``INVALID_INTENT`` at the
+    engine boundary.
+    """
+
+    def __init__(self, message: str, *, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def canonical(sheet: dict[str, Any]) -> dict[str, Any]:

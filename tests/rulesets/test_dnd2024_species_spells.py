@@ -387,15 +387,31 @@ def test_forest_gnome_grants_both_spells_and_pb_scaled_pool() -> None:
         assert pool["source_ref"] == "species:gnome:forest_gnome_speak_with_animals"
 
 
-def test_rock_gnome_and_human_get_no_species_spells() -> None:
+GNOME_ROCK = {
+    "rock_gnome_mending": ("spell:mending", "cantrip", 1, ""),
+    "rock_gnome_prestidigitation": ("spell:prestidigitation", "cantrip", 1, ""),
+}
+
+
+def test_rock_gnome_grants_two_cantrips_and_human_gets_none() -> None:
     rock = _canonical(_species_sheet(
         "gnome", {"gnomish_lineage": "rock_gnome", "lineage_spellcasting_ability": "int"}, 5,
     ))
     human = _canonical(_species_sheet("human", {}, 5))
-    for character in (rock, human):
-        assert _species_grants(character) == {}
-        assert _projection(character)["species_resources"] == {}
-        assert "species" not in (character.get("resources") or {})
+    _assert_grants(rock, GNOME_ROCK, 5)
+    grants = _species_grants(rock)
+    for rule_id, spell_ref in (
+        ("rock_gnome_mending", "spell:mending"),
+        ("rock_gnome_prestidigitation", "spell:prestidigitation"),
+    ):
+        assert grants[rule_id]["trait_id"] == "gnomish_lineage"
+        assert grants[rule_id]["spell_ref"] == spell_ref
+        assert grants[rule_id]["spell_ability"] == "int"
+    # Rock Gnome has no species resource pool: the cantrips are plain grants.
+    assert _projection(rock)["species_resources"] == {}
+    assert "species" not in (rock.get("resources") or {})
+    assert _species_grants(human) == {}
+    assert _projection(human)["species_resources"] == {}
 
 
 def test_flipped_traits_are_declared_deterministic() -> None:
@@ -409,9 +425,8 @@ def test_flipped_traits_are_declared_deterministic() -> None:
     assert tiefling_traits["fiendish_legacy"] == "deterministic"
     assert tiefling_traits["otherworldly_presence"] == "deterministic"
     assert tiefling["automation_level"] == "deterministic"
-    # Forest Gnome spells are live even though Gnomish Lineage stays guided.
-    assert gnome["automation_level"] == "guided"
-    assert gnome_traits["gnomish_lineage"] == "guided"
+    assert gnome["automation_level"] == "deterministic"
+    assert gnome_traits["gnomish_lineage"] == "deterministic"
     # Trance's remaining clauses landed: 4h rest, conscious rest, sleep immunity.
     assert elf_traits["trance"] == "deterministic"
     assert elf["automation_level"] == "deterministic"

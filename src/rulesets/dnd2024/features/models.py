@@ -104,7 +104,9 @@ TARGET_KINDS = frozenset({
 #: The kinds of extra value a capability may require beyond its target.
 #: Each one names a closed vocabulary the intent must satisfy; the projection
 #: ships the candidate values so a client never invents one.
-CAPABILITY_PAYLOADS = frozenset({"form", "slot_level", "uses", "item", "weapon", "shape"})
+CAPABILITY_PAYLOADS = frozenset({
+    "form", "slot_level", "uses", "item", "weapon", "shape", "device_function",
+})
 
 #: payload kind -> the intent field that carries it. The field name belongs to
 #: the declaration, not to combat: that is what keeps ``validation.py`` from
@@ -125,6 +127,8 @@ CAPABILITY_PAYLOAD_FIELDS: dict[str, str] = {
     "weapon": "weapon_ref",
     # S5 物种吐息：形状从声明的 shapes 里选（cone_15 / line_30）。
     "shape": "shape",
+    # GNOME: the chosen Prestidigitation effect+option for a clockwork device.
+    "device_function": "device_function",
 }
 
 
@@ -230,6 +234,8 @@ class CapabilityAction:
 ACTIVE_LONG_EFFECT_REQUIREMENT = "active_long_effect:"
 #: 只能由 Attack action 的攻击次数支付（替换其中一次攻击，S5）。
 ATTACK_ACTION_REQUIREMENT = "attack_action"
+#: Field-only activity (10-minute creation out of combat) blocked in combat.
+FIELD_ONLY_REQUIREMENT = "out_of_combat"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1340,12 +1346,13 @@ class Dnd2024ClassFeatureCatalog:
         for prerequisite in raw_requires:
             if not isinstance(prerequisite, str) or not (
                 prerequisite == ATTACK_ACTION_REQUIREMENT
+                or prerequisite == FIELD_ONLY_REQUIREMENT
                 or prerequisite.startswith(ACTIVE_LONG_EFFECT_REQUIREMENT)
             ):
                 raise ClassFeatureError(
                     f"{capability_id}.requires has an unknown prerequisite: {prerequisite!r}"
                 )
-            if prerequisite != ATTACK_ACTION_REQUIREMENT:
+            if prerequisite not in (ATTACK_ACTION_REQUIREMENT, FIELD_ONLY_REQUIREMENT):
                 _require_id(
                     prerequisite.removeprefix(ACTIVE_LONG_EFFECT_REQUIREMENT),
                     f"{capability_id}.requires effect id",

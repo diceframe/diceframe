@@ -63,6 +63,7 @@ from src.webui.routes.game_gameplay_routes import (
     _ruleset_gameplay_status,
     _ruleset_requester_is_gm,
     api_ruleset_available_actions,
+    api_ruleset_views,
     api_ruleset_temporary_encounter,
     api_combat_action,
     api_combat_scheduler_advance,
@@ -243,6 +244,7 @@ def register_games(app: web.Application) -> None:
     app.router.add_get(
         "/api/games/{game_key}/available-actions", api_ruleset_available_actions
     )
+    app.router.add_get("/api/games/{game_key}/views", api_ruleset_views)
     app.router.add_post("/api/games/{game_key}/intents", api_ruleset_submit_intent)
     # 旅程：只读选项 → 申请 → GM 裁决。批准是唯一推进世界时钟的地方。
     app.router.add_get(

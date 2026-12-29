@@ -1,5 +1,6 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
-import type { RulesetCombatAction } from '@/features/rulesets/contracts/playContract'
+import type { RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
+import type { RulesetCommunications } from './commContract'
 
 export const FIELD_ACTION_TYPES = new Set(['cast_spell', 'activate_item', 'class_capability'])
 
@@ -31,4 +32,66 @@ export function extractCapabilityOptions(
     }
     return { value: opt as string | number, label: String(opt) }
   })
+}
+
+export function fieldSpellPayload(
+  spell: RulesetCombatSpell,
+  actorId: RulesetCombatAction['actor_id'],
+  slotLevel: number,
+  ritual: boolean,
+  declarationLabel: string,
+  targetId: string,
+): JsonRecord {
+  const asRitual = ritual && Boolean(spell.ritual)
+  const payload: JsonRecord = {
+    type: 'cast_spell',
+    actor_id: actorId,
+    spell_ref: spell.spell_ref,
+    slot_level: asRitual ? 0 : Number(slotLevel),
+  }
+  if (spell.adjudication && spell.required_targets) {
+    payload.declarations = [{
+      kind: spell.target_kind || 'object',
+      label: declarationLabel.trim(),
+    }]
+  } else if (targetId) {
+    payload.target_ids = [targetId]
+  }
+  if (asRitual) payload.ritual = true
+  return payload
+}
+
+export function fieldCapabilityPayload(
+  capability: RulesetCombatAction,
+  targetId: string,
+  value: string | number,
+): JsonRecord {
+  const extra: JsonRecord = {}
+  if (capability.payload?.field && value !== '') extra[capability.payload.field] = value
+  return {
+    type: 'class_capability',
+    actor_id: capability.actor_id,
+    capability_id: capability.capability_id,
+    ...(targetId ? { target_id: targetId } : {}),
+    ...extra,
+  }
+}
+
+export function hasFieldCommunications(
+  communications: RulesetCommunications | null,
+  isGm: boolean,
+  sendingSlots: number[],
+  bondSlots: number[],
+): boolean {
+  return Boolean(communications && (
+    isGm || sendingSlots.length || bondSlots.length
+    || communications.messages.length || communications.links.length
+  ))
+}
+
+export function readFieldCommunications(gameplay: JsonRecord): RulesetCommunications | null {
+  const communications = gameplay.communications
+  return communications && typeof communications === 'object'
+    ? (communications as unknown as RulesetCommunications)
+    : null
 }
