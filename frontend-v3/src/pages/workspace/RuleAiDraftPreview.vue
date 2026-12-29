@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Code2, Dices, Eye, Plus, Sliders, Trash2 } from 'lucide-vue-next'
+import DfAlert from '@/components/ui/DfAlert.vue'
 import DfBadge from '@/components/ui/DfBadge.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
@@ -8,8 +9,10 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfTabs from '@/components/ui/DfTabs.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
+import type { RuleCapabilitiesResponse } from '@/api/modules/catalog'
 import {
   buildSampleAttributes,
+  defaultCheckMechanicForDice,
   evaluateEngineHpFormula,
   simulateRuleCheck,
   type SimulatedCheckResult,
@@ -17,13 +20,19 @@ import {
 import { useAppLocale } from '@/lib/i18n'
 import { stableRowKey } from '@/lib/stableKey'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   draft: Record<string, unknown> | null
   supportedDiceSystems: string[]
-}>()
+  capabilities?: RuleCapabilitiesResponse | null
+  validationErrors?: string[]
+}>(), {
+  capabilities: null,
+  validationErrors: () => [],
+})
 
 const emit = defineEmits<{
   'update-draft': [next: Record<string, unknown>]
+  'commit-draft': [next: Record<string, unknown>]
 }>()
 
 const { t } = useAppLocale()
@@ -45,17 +54,23 @@ watch(viewTab, () => {
   if (scrollBodyRef.value) scrollBodyRef.value.scrollTop = 0
 })
 
+const diceSystem = computed(() => String(props.draft?.dice_system || 'd20').toLowerCase())
+
 watch(() => props.draft, (next) => {
   jsonError.value = ''
   jsonText.value = next ? JSON.stringify(next, null, 2) : '{}'
-  if (next) {
-    const dice = String(next.dice_system || 'd20').toLowerCase()
-    simDc.value = dice === 'd100' ? 50 : 12
-    simMod.value = dice === 'd100' ? 0 : 2
+  if (!next) {
+    viewTab.value = 'preview'
+    lastRoll.value = null
   }
 }, { immediate: true, deep: true })
 
-const diceSystem = computed(() => String(props.draft?.dice_system || 'd20').toLowerCase())
+watch(diceSystem, (dice) => {
+  lastRoll.value = null
+  simDc.value = dice === 'd100' ? 50 : 12
+  simMod.value = dice === 'd100' ? 0 : 2
+}, { immediate: true })
+
 const sampleAttrs = computed(() => (props.draft ? buildSampleAttributes(props.draft) : []))
 const sampleHp = computed(() => (props.draft ? evaluateEngineHpFormula(props.draft, sampleAttrs.value) : 10))
 
@@ -116,13 +131,39 @@ function patchDraft(patch: Record<string, unknown>) {
   emit('update-draft', { ...props.draft, ...patch })
 }
 
+function patchDiceSystem(nextDiceRaw: string) {
+  if (!props.draft) return
+  const nextDice = String(nextDiceRaw || 'd20').trim().toLowerCase()
+  const next: Record<string, unknown> = {
+    ...props.draft,
+    dice_system: nextDice,
+    check_mechanic: defaultCheckMechanicForDice(nextDice, props.capabilities),
+  }
+  if (nextDice === 'd20') {
+    if (next.max_check_dc === undefined || next.max_check_dc === null) {
+      next.max_check_dc = 20
+    }
+  } else {
+    delete next.max_check_dc
+  }
+  emit('update-draft', next)
+}
+
 function updateAttr(index: number, patch: Partial<AttrRow>) {
   const next = attrRows.value.map((a, i) => (i === index ? { ...a, ...patch } : a))
   patchDraft({ attributes: next })
 }
 
+function nextUniqueKey(existing: ReadonlyArray<{ key: string }>, prefix: string): string {
+  const used = new Set(existing.map(item => item.key.trim().toLowerCase()))
+  let n = existing.length + 1
+  while (used.has(`${prefix}_${n}`)) n += 1
+  return `${prefix}_${n}`
+}
+
 function addAttr() {
-  patchDraft({ attributes: [...attrRows.value, { key: '', name: '', min: 1, max: 20 }] })
+  const key = nextUniqueKey(attrRows.value, 'attr')
+  patchDraft({ attributes: [...attrRows.value, { key, name: key.toUpperCase(), min: 1, max: 20 }] })
 }
 
 function removeAttr(index: number) {
@@ -135,7 +176,8 @@ function updateStat(index: number, patch: Partial<StatRow>) {
 }
 
 function addStat() {
-  patchDraft({ special_stats: [...statRows.value, { key: '', name: '', max: 100 }] })
+  const key = nextUniqueKey(statRows.value, 'stat')
+  patchDraft({ special_stats: [...statRows.value, { key, name: key.toUpperCase(), max: 100 }] })
 }
 
 function removeStat(index: number) {
@@ -150,7 +192,7 @@ function applyJson() {
       return
     }
     jsonError.value = ''
-    emit('update-draft', parsed as Record<string, unknown>)
+    emit('commit-draft', parsed as Record<string, unknown>)
   } catch {
     jsonError.value = t('invalidJsonFile')
   }
@@ -187,12 +229,21 @@ function runTestRoll() {
             <DfBadge variant="accent">{{ diceSystem }}</DfBadge>
             <DfBadge v-if="draft.gm_title" variant="neutral">{{ String(draft.gm_title) }}</DfBadge>
           </div>
-          <DfTabs v-model="viewTab" :items="tabs" size="xs" class="shrink-0" />
+          <DfTabs v-model="viewTab" :items="tabs" size="xs" class="shrink-0" data-testid="rule-ai-preview-tabs" />
         </div>
         <p class="text-[11.5px] text-[var(--text-muted)] line-clamp-2">{{ String(draft.description || t('noDescription')) }}</p>
       </div>
 
       <div ref="scrollBodyRef" class="flex-1 min-h-0 overflow-y-auto pt-3 pr-1 space-y-3 text-xs">
+        <DfAlert v-if="validationErrors.length" variant="danger" data-testid="rule-ai-validation-errors">
+          <div class="space-y-1">
+            <strong class="block text-[11.5px]">{{ t('ruleAiValTitle') }}</strong>
+            <ul class="list-disc pl-4 space-y-0.5 text-[11px]">
+              <li v-for="(err, idx) in validationErrors" :key="`${idx}-${err}`">{{ err }}</li>
+            </ul>
+          </div>
+        </DfAlert>
+
         <!-- Preview & Live Dice Simulator -->
         <template v-if="viewTab === 'preview'">
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -288,12 +339,34 @@ function runTestRoll() {
               <DfInput :model-value="String(draft.gm_title || 'GM')" @update:model-value="patchDraft({ gm_title: String($event) })" />
             </DfField>
             <DfField :label="t('ruleFieldDiceMechanic')">
-              <DfSelect :model-value="diceSystem" size="md" :aria-label="t('ruleFieldDiceMechanic')" @update:model-value="patchDraft({ dice_system: String($event) })">
+              <DfSelect
+                :model-value="diceSystem"
+                size="md"
+                :aria-label="t('ruleFieldDiceMechanic')"
+                data-testid="rule-ai-edit-dice"
+                @update:model-value="patchDiceSystem(String($event))"
+              >
                 <option v-for="ds in supportedDiceSystems" :key="ds" :value="ds">{{ ds }}</option>
               </DfSelect>
             </DfField>
             <DfField :label="t('creatorRuleHpFormula')">
               <DfInput :model-value="String(draft.hp_formula || '')" @update:model-value="patchDraft({ hp_formula: String($event) })" />
+            </DfField>
+            <DfField :label="t('ruleFieldCurrency')">
+              <DfInput :model-value="String(draft.currency || '')" @update:model-value="patchDraft({ currency: String($event) })" />
+            </DfField>
+            <DfField :label="t('creatorRulePointPool')">
+              <DfInput :model-value="Number(draft.attribute_points ?? 60)" type="number" min="0" @update:model-value="patchDraft({ attribute_points: Number($event) })" />
+            </DfField>
+            <DfField v-if="diceSystem === 'd20'" :label="t('creatorRuleMaxDc')">
+              <DfInput
+                :model-value="Number(draft.max_check_dc ?? 20)"
+                type="number"
+                :min="capabilities?.max_check_dc_range?.[0] ?? 1"
+                :max="capabilities?.max_check_dc_range?.[1] ?? 40"
+                data-testid="rule-ai-edit-max-dc"
+                @update:model-value="patchDraft({ max_check_dc: Number($event) })"
+              />
             </DfField>
           </div>
           <DfField :label="t('description')">

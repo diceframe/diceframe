@@ -1,3 +1,5 @@
+import type { RuleCapabilitiesResponse } from '@/api/modules/catalog'
+
 /**
  * Live Rule & Check Simulator for Creator Studio's Rule Designer.
  * Lets creators test their dice system, attribute modifiers, HP formula,
@@ -205,6 +207,157 @@ export function evaluateEngineHpFormula(rule: Record<string, unknown>, attrs: Re
   }
   const evaluated = evalSafeArithmetic(rawFormula, vars)
   return Math.max(1, evaluated !== null ? evaluated : 10)
+}
+
+export interface RuleDraftValidationIssue {
+  key: string
+  params?: Record<string, string | number>
+}
+
+const DEFAULT_CHECK_MECHANICS: Record<string, Record<string, unknown>> = {
+  d20: {
+    dice: 'd20',
+    comparison: 'roll_plus_modifier_gte_target',
+    critical: { success: 20, failure: 1 },
+  },
+  d100: {
+    dice: 'd100',
+    comparison: 'roll_lte_target',
+    difficulty_levels: true,
+    critical: { success: 1, failure: 100 },
+  },
+  none: {
+    dice: 'none',
+    comparison: 'narrative_only',
+  },
+}
+
+const ALLOWED_COMPARISONS_BY_DICE: Record<string, ReadonlySet<string>> = {
+  d20: new Set(['roll_plus_modifier_gte_target']),
+  d100: new Set(['roll_lte_target']),
+  none: new Set(['narrative_only', 'none']),
+}
+
+export function defaultCheckMechanicForDice(
+  diceSystem: string,
+  capabilities?: RuleCapabilitiesResponse | null,
+): Record<string, unknown> {
+  const normalized = String(diceSystem || 'd20').trim().toLowerCase()
+  const descriptor = capabilities?.dice_systems?.find(d => d.id === normalized)
+  if (descriptor?.default_check_mechanic && typeof descriptor.default_check_mechanic === 'object') {
+    return JSON.parse(JSON.stringify(descriptor.default_check_mechanic)) as Record<string, unknown>
+  }
+  const fallback = DEFAULT_CHECK_MECHANICS[normalized]
+  if (fallback) {
+    return JSON.parse(JSON.stringify(fallback)) as Record<string, unknown>
+  }
+  return { dice: normalized }
+}
+
+export function isValidHpFormula(
+  formula: string,
+  attrs: ReadonlyArray<SimulatedAttr> = [],
+): boolean {
+  const trimmed = String(formula || '').trim()
+  if (!trimmed) return false
+  const vars: Record<string, number> = { con: 10, CON: 10, siz: 50, SIZ: 50, con_mod: 0, class_hp_die: 8 }
+  for (const attr of attrs) {
+    const val = Math.max(1, Number(attr.value) || 10)
+    vars[attr.key] = val
+    vars[attr.key.toLowerCase()] = val
+    vars[attr.key.toUpperCase()] = val
+    if (attr.key.toLowerCase() === 'con') {
+      vars.con_mod = Math.floor((val - 10) / 2)
+    }
+  }
+  return evalSafeArithmetic(trimmed, vars) !== null
+}
+
+export function validateRuleDraftClient(
+  draft: Record<string, unknown> | null,
+  capabilities?: RuleCapabilitiesResponse | null,
+): RuleDraftValidationIssue[] {
+  if (!draft || typeof draft !== 'object') return []
+  const issues: RuleDraftValidationIssue[] = []
+
+  const ruleName = String(draft.rule_name || '').trim()
+  if (!ruleName) {
+    issues.push({ key: 'ruleAiValNameRequired' })
+  }
+
+  const supportedDice = capabilities?.supported_dice_system_ids?.length
+    ? capabilities.supported_dice_system_ids
+    : ['d20', 'd100', 'none']
+  const dice = String(draft.dice_system || 'd20').trim().toLowerCase()
+  if (!supportedDice.includes(dice)) {
+    issues.push({ key: 'ruleAiValDiceUnsupported', params: { dice } })
+  }
+
+  if (draft.check_mechanic !== undefined && draft.check_mechanic !== null) {
+    if (typeof draft.check_mechanic !== 'object' || Array.isArray(draft.check_mechanic)) {
+      issues.push({ key: 'ruleAiValCheckMechanicInvalid' })
+    } else {
+      const check = draft.check_mechanic as Record<string, unknown>
+      if ('dice' in check) {
+        const checkDice = String(check.dice || '').trim().toLowerCase()
+        if (checkDice !== dice) {
+          issues.push({ key: 'ruleAiValCheckDiceMismatch', params: { dice } })
+        }
+      }
+      if ('comparison' in check && check.comparison !== undefined && check.comparison !== null) {
+        const comparison = String(check.comparison || '').trim().toLowerCase()
+        const allowed = ALLOWED_COMPARISONS_BY_DICE[dice]
+        if (allowed && comparison && !allowed.has(comparison)) {
+          issues.push({ key: 'ruleAiValCheckComparisonIncompatible', params: { comparison, dice } })
+        }
+      }
+    }
+  }
+
+  const [dcMin, dcMax] = capabilities?.max_check_dc_range ?? [1, 40]
+  if (dice === 'd20' && draft.max_check_dc !== undefined) {
+    const rawDc = draft.max_check_dc
+    const numDc = typeof rawDc === 'boolean' ? Number.NaN : Number(rawDc)
+    if (!Number.isInteger(numDc) || numDc < dcMin || numDc > dcMax) {
+      issues.push({ key: 'ruleAiValMaxDcRange', params: { min: dcMin, max: dcMax } })
+    }
+  }
+
+  if (draft.hp_formula !== undefined && draft.hp_formula !== null) {
+    if (typeof draft.hp_formula !== 'string' || !isValidHpFormula(draft.hp_formula, buildSampleAttributes(draft))) {
+      issues.push({ key: 'ruleAiValHpFormulaInvalid' })
+    }
+  }
+
+  if (Array.isArray(draft.attributes)) {
+    const seen = new Set<string>()
+    draft.attributes.forEach((rawAttr, idx) => {
+      if (!rawAttr || typeof rawAttr !== 'object') {
+        issues.push({ key: 'ruleAiValAttrKeyEmpty', params: { index: idx + 1 } })
+        return
+      }
+      const attr = rawAttr as Record<string, unknown>
+      const key = String(attr.key || '').trim()
+      if (!key) {
+        issues.push({ key: 'ruleAiValAttrKeyEmpty', params: { index: idx + 1 } })
+      } else {
+        const lowered = key.toLowerCase()
+        if (seen.has(lowered)) {
+          issues.push({ key: 'ruleAiValAttrKeyDuplicate', params: { key } })
+        }
+        seen.add(lowered)
+      }
+      if (attr.min !== undefined && attr.max !== undefined) {
+        const min = Number(attr.min)
+        const max = Number(attr.max)
+        if (!Number.isFinite(min) || !Number.isFinite(max) || min > max) {
+          issues.push({ key: 'ruleAiValAttrRangeInvalid', params: { key: key || `#${idx + 1}` } })
+        }
+      }
+    })
+  }
+
+  return issues
 }
 
 export function simulateRuleCheck(

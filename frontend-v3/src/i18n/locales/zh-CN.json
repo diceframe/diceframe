@@ -7533,5 +7533,18 @@
   "ruleAiVerdictCritSuccess": "大成功",
   "ruleAiVerdictSuccess": "成功",
   "ruleAiVerdictFailure": "失败",
-  "ruleAiVerdictCritFailure": "大失败"
+  "ruleAiVerdictCritFailure": "大失败",
+  "ruleAiDetailLoadFailed": "读取规则详情失败，请点击重试后再继续精修",
+  "ruleAiDraftFailedFallback": "AI 规则草稿生成失败",
+  "ruleAiValTitle": "能力清单校验未通过（请修正后再保存）",
+  "ruleAiValNameRequired": "规则名称不能为空",
+  "ruleAiValDiceUnsupported": "不支持的骰制：{dice}",
+  "ruleAiValCheckMechanicInvalid": "判定机制（check_mechanic）必须是 JSON 对象",
+  "ruleAiValCheckDiceMismatch": "判定机制骰制与规则骰制（{dice}）不一致",
+  "ruleAiValCheckComparisonIncompatible": "判定比较方式（{comparison}）与骰制（{dice}）不兼容",
+  "ruleAiValMaxDcRange": "d20 最大难度（max_check_dc）必须是 {min} 到 {max} 之间的整数",
+  "ruleAiValHpFormulaInvalid": "生命值公式（hp_formula）不合法或包含不支持的运算",
+  "ruleAiValAttrKeyEmpty": "第 {index} 项属性的键名不能为空",
+  "ruleAiValAttrKeyDuplicate": "属性键名重复：{key}",
+  "ruleAiValAttrRangeInvalid": "属性 {key} 的最小值不能大于最大值"
 }

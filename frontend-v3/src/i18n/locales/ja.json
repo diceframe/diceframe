@@ -7533,5 +7533,18 @@
   "ruleAiVerdictCritSuccess": "クリティカル",
   "ruleAiVerdictSuccess": "成功",
   "ruleAiVerdictFailure": "失敗",
-  "ruleAiVerdictCritFailure": "ファンブル"
+  "ruleAiVerdictCritFailure": "ファンブル",
+  "ruleAiDetailLoadFailed": "ルール詳細の読み込みに失敗しました。再試行してから調整してください。",
+  "ruleAiDraftFailedFallback": "AI ルール草案の生成に失敗しました",
+  "ruleAiValTitle": "能力チェックに不合格です（保存前に修正してください）",
+  "ruleAiValNameRequired": "ルール名は必須です",
+  "ruleAiValDiceUnsupported": "未対応のダイス方式です：{dice}",
+  "ruleAiValCheckMechanicInvalid": "check_mechanic は JSON オブジェクトである必要があります",
+  "ruleAiValCheckDiceMismatch": "check_mechanic.dice は dice_system（{dice}）と一致する必要があります",
+  "ruleAiValCheckComparisonIncompatible": "判定比較方式（{comparison}）は {dice} と互換性がありません",
+  "ruleAiValMaxDcRange": "d20 の max_check_dc は {min}〜{max} の整数である必要があります",
+  "ruleAiValHpFormulaInvalid": "hp_formula が無効か未対応の演算を含んでいます",
+  "ruleAiValAttrKeyEmpty": "{index} 番目の能力値のキーは空にできません",
+  "ruleAiValAttrKeyDuplicate": "能力値キーが重複しています：{key}",
+  "ruleAiValAttrRangeInvalid": "能力値 {key} の最小値は最大値以下にできません"
 }

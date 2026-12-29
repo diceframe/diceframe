@@ -62,6 +62,7 @@ watch(
   () => [props.open, props.initialRule?.rule_id, props.initialSourceRuleId] as const,
   async ([isOpen]) => {
     if (!isOpen) {
+      promptInput.value = ''
       session.cancelPending()
       return
     }
@@ -77,6 +78,10 @@ watch(
     }
   },
   { immediate: true },
+)
+
+const formattedValidationErrors = computed(() =>
+  session.draftValidationIssues.value.map(issue => t(issue.key, issue.params || {})),
 )
 
 watch(
@@ -119,9 +124,16 @@ function formatDiffBadge(item: RuleDraftDiffItem): string {
 
 async function handleSend() {
   const text = promptInput.value.trim()
-  if (!text || session.sending.value) return
+  if (!text || !session.canSend.value) return
+  const expectedEditing = session.editingRuleId.value
+  const expectedSource = session.sourceRuleId.value
   promptInput.value = ''
-  await session.sendInstruction(text, locale.value)
+  const ok = await session.sendInstruction(text, locale.value)
+  if (!ok && props.open && !promptInput.value
+    && session.editingRuleId.value === expectedEditing
+    && session.sourceRuleId.value === expectedSource) {
+    promptInput.value = text
+  }
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -255,7 +267,7 @@ async function handleSave() {
                 <DfBadge variant="accent">{{ t('ruleAiInitialDraftBadge') }}</DfBadge>
               </div>
 
-              <div v-if="msg.versionIndex !== undefined && msg.versionIndex !== session.versionCursor.value" class="flex justify-end">
+              <div v-if="msg.versionIndex !== undefined && msg.versionIndex < session.versions.value.length && msg.versionIndex !== session.versionCursor.value" class="flex justify-end">
                 <DfButton size="xs" variant="ghost" @click="session.jumpToVersion(msg.versionIndex!)">
                   <History class="h-3 w-3" /><span>{{ t('ruleAiRestoreVersion', { v: msg.versionIndex + 1 }) }}</span>
                 </DfButton>
@@ -318,7 +330,10 @@ async function handleSave() {
           <RuleAiDraftPreview
             :draft="session.currentDraft.value"
             :supported-dice-systems="session.supportedDiceSystems.value"
+            :capabilities="session.capabilities.value"
+            :validation-errors="formattedValidationErrors"
             @update-draft="session.updateCurrentDraftManually($event)"
+            @commit-draft="session.commitManualVersion($event)"
           />
         </section>
       </div>
@@ -337,7 +352,7 @@ async function handleSave() {
             size="sm"
             variant="primary"
             :loading="session.saving.value"
-            :disabled="!session.hasDraft.value || !String(session.currentDraft.value?.rule_name || '').trim() || session.sending.value"
+            :disabled="!session.canSave.value"
             data-testid="rule-ai-save-btn"
             @click="handleSave"
           >

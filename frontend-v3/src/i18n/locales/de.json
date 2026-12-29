@@ -7533,5 +7533,18 @@
   "ruleAiVerdictCritSuccess": "Kritischer Erfolg",
   "ruleAiVerdictSuccess": "Erfolg",
   "ruleAiVerdictFailure": "Fehlschlag",
-  "ruleAiVerdictCritFailure": "Patzer"
+  "ruleAiVerdictCritFailure": "Patzer",
+  "ruleAiDetailLoadFailed": "Vollständige Regeldetails konnten nicht geladen werden. Bitte erneut versuchen.",
+  "ruleAiDraftFailedFallback": "KI-Regelentwurf fehlgeschlagen",
+  "ruleAiValTitle": "Fähigkeitsprüfung fehlgeschlagen (vor dem Speichern korrigieren)",
+  "ruleAiValNameRequired": "Regelname darf nicht leer sein",
+  "ruleAiValDiceUnsupported": "Nicht unterstütztes Würfelsystem: {dice}",
+  "ruleAiValCheckMechanicInvalid": "check_mechanic muss ein JSON-Objekt sein",
+  "ruleAiValCheckDiceMismatch": "check_mechanic.dice muss zu dice_system ({dice}) passen",
+  "ruleAiValCheckComparisonIncompatible": "Vergleichsart ({comparison}) ist mit {dice} nicht kompatibel",
+  "ruleAiValMaxDcRange": "max_check_dc für d20 muss eine Ganzzahl zwischen {min} und {max} sein",
+  "ruleAiValHpFormulaInvalid": "hp_formula ist ungültig oder verwendet nicht unterstützte Operationen",
+  "ruleAiValAttrKeyEmpty": "Attribut #{index} benötigt einen Schlüssel",
+  "ruleAiValAttrKeyDuplicate": "Doppelter Attribut-Schlüssel: {key}",
+  "ruleAiValAttrRangeInvalid": "Bei Attribut {key} darf min nicht größer als max sein"
 }

@@ -9,7 +9,9 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import type { RuleCapabilitiesResponse } from '@/api/modules/catalog'
 import type { RuleSummary } from '@/api/types'
+import { defaultCheckMechanicForDice } from '@/features/creator/ruleSimulator'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleDescription, resolveRuleTitle } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
@@ -51,6 +53,7 @@ const name = ref('')
 const description = ref('')
 const gmTitle = ref('GM')
 const diceMechanic = ref('d20')
+const ruleCapabilities = ref<RuleCapabilitiesResponse | null>(null)
 const supportedDiceSystems = ref<string[]>(['d20', 'd100', 'none'])
 const hpFormula = ref('10 + con * 2')
 const currencyName = ref('')
@@ -108,7 +111,15 @@ function buildPayload(): Record<string, unknown> {
     ? (existingCurrency ? { ...existingCurrency, name: currName } : { enabled: true, name: currName, symbol: currName })
     : existingCurrency
   const promptText = systemPrompt.value.trim()
-  return {
+  const normalizedDice = normalizeDiceSystem(diceMechanic.value)
+  const existingCheck = base.check_mechanic && typeof base.check_mechanic === 'object'
+    ? (base.check_mechanic as Record<string, unknown>)
+    : null
+  const existingCheckDice = existingCheck ? String(existingCheck.dice || '').trim().toLowerCase() : ''
+  const nextCheckMechanic = existingCheck && existingCheckDice === normalizedDice
+    ? existingCheck
+    : defaultCheckMechanicForDice(normalizedDice, ruleCapabilities.value)
+  const nextPayload: Record<string, unknown> = {
     ...base,
     ...(!id.value ? { rule_id: `custom_rule_${Date.now().toString(36)}`, source_rule_id: baseRuleId } : {}),
     rule_name: name.value.trim(),
@@ -116,7 +127,8 @@ function buildPayload(): Record<string, unknown> {
     display_name: name.value.trim(),
     description: description.value.trim(),
     gm_title: gmTitle.value.trim() || 'GM',
-    dice_system: normalizeDiceSystem(diceMechanic.value),
+    dice_system: normalizedDice,
+    check_mechanic: nextCheckMechanic,
     hp_formula: hpFormula.value.trim() || '10 + con * 2',
     ...(currName ? { currency: currName } : {}),
     ...(currencySystem ? { currency_system: currencySystem } : {}),
@@ -134,6 +146,12 @@ function buildPayload(): Record<string, unknown> {
     gm_prompt_appendix: promptText,
     system_prompt: promptText,
   }
+  if (normalizedDice !== 'd20') {
+    delete nextPayload.max_check_dc
+  } else if (nextPayload.max_check_dc === undefined || nextPayload.max_check_dc === null) {
+    nextPayload.max_check_dc = 20
+  }
+  return nextPayload
 }
 
 watch(() => [props.open, props.rule] as const, async ([isOpen, r]) => {
@@ -141,6 +159,7 @@ watch(() => [props.open, props.rule] as const, async ([isOpen, r]) => {
   jsonMode.value = false
   loadedTemplate.value = null
   catalogApi.ruleCapabilities().then((caps) => {
+    ruleCapabilities.value = caps
     if (Array.isArray(caps.supported_dice_system_ids) && caps.supported_dice_system_ids.length) {
       supportedDiceSystems.value = caps.supported_dice_system_ids
     }

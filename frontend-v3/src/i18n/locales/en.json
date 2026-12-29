@@ -7533,5 +7533,18 @@
   "ruleAiVerdictCritSuccess": "Critical Success",
   "ruleAiVerdictSuccess": "Success",
   "ruleAiVerdictFailure": "Failure",
-  "ruleAiVerdictCritFailure": "Critical Failure"
+  "ruleAiVerdictCritFailure": "Critical Failure",
+  "ruleAiDetailLoadFailed": "Failed to load complete rule details. Please retry before refining.",
+  "ruleAiDraftFailedFallback": "AI rule draft failed",
+  "ruleAiValTitle": "Capability validation failed (fix before saving)",
+  "ruleAiValNameRequired": "Rule name cannot be empty",
+  "ruleAiValDiceUnsupported": "Unsupported dice system: {dice}",
+  "ruleAiValCheckMechanicInvalid": "check_mechanic must be a JSON object",
+  "ruleAiValCheckDiceMismatch": "check_mechanic.dice must match dice_system ({dice})",
+  "ruleAiValCheckComparisonIncompatible": "check_mechanic.comparison ({comparison}) is incompatible with {dice}",
+  "ruleAiValMaxDcRange": "max_check_dc for d20 must be an integer between {min} and {max}",
+  "ruleAiValHpFormulaInvalid": "hp_formula is invalid or uses unsupported operations",
+  "ruleAiValAttrKeyEmpty": "Attribute #{index} key cannot be empty",
+  "ruleAiValAttrKeyDuplicate": "Duplicate attribute key: {key}",
+  "ruleAiValAttrRangeInvalid": "Attribute {key} min cannot exceed max"
 }

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from src.engine.combat_config import combat_extension_from_template
@@ -23,6 +24,11 @@ from src.rules.rule_system import SUPPORTED_DICE_SYSTEMS, RuleSystem
 
 MAX_CHECK_DC_MIN = 1
 MAX_CHECK_DC_MAX = 40
+RULE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def is_valid_rule_id(rule_id: str) -> bool:
+    return bool(RULE_ID_RE.fullmatch((rule_id or "").strip()))
 
 _DICE_SYSTEM_DESCRIPTORS: dict[str, dict[str, Any]] = {
     "d20": {
@@ -84,6 +90,22 @@ EDITABLE_CUSTOM_RULE_FIELDS: tuple[str, ...] = (
     "difficulty_instructions",
     "gm_prompt_appendix",
 )
+
+
+_ALLOWED_COMPARISONS_BY_DICE: dict[str, frozenset[str]] = {
+    "d20": frozenset({"roll_plus_modifier_gte_target"}),
+    "d100": frozenset({"roll_lte_target"}),
+    "none": frozenset({"narrative_only", "none"}),
+}
+
+
+def default_check_mechanic_for(dice_system: str) -> dict[str, Any]:
+    """Return a fresh default check_mechanic dict for a supported dice system."""
+    normalized = str(dice_system or "d20").strip().lower()
+    descriptor = _DICE_SYSTEM_DESCRIPTORS.get(normalized)
+    if descriptor is not None:
+        return copy.deepcopy(descriptor["default_check_mechanic"])
+    return {"dice": normalized}
 
 
 def rule_capabilities_payload() -> dict[str, Any]:
@@ -154,17 +176,38 @@ def validate_rule_draft(template: dict[str, Any]) -> tuple[bool, list[str], list
         errors.append(f"unsupported dice_system '{raw_dice}' (supported: {supported})")
 
     check = template.get("check_mechanic")
-    if isinstance(check, dict) and "dice" in check and check["dice"] != raw_dice:
-        errors.append("check_mechanic.dice must match dice_system")
+    if check is not None:
+        if not isinstance(check, dict):
+            errors.append("check_mechanic must be an object")
+        else:
+            if "dice" in check:
+                check_dice = str(check.get("dice") or "").strip().lower()
+                if check_dice != raw_dice:
+                    errors.append("check_mechanic.dice must match dice_system")
+            if "comparison" in check and check.get("comparison") is not None:
+                comparison = str(check.get("comparison") or "").strip().lower()
+                allowed_comparisons = _ALLOWED_COMPARISONS_BY_DICE.get(raw_dice)
+                if allowed_comparisons is not None and comparison and comparison not in allowed_comparisons:
+                    errors.append(
+                        f"check_mechanic.comparison '{comparison}' is incompatible with dice_system '{raw_dice}'"
+                    )
 
     if raw_dice == "d20" and "max_check_dc" in template:
-        try:
-            dc = int(template["max_check_dc"])
-        except (TypeError, ValueError):
+        raw_dc = template["max_check_dc"]
+        if isinstance(raw_dc, bool):
             errors.append("max_check_dc must be an integer between 1 and 40")
         else:
-            if not MAX_CHECK_DC_MIN <= dc <= MAX_CHECK_DC_MAX:
-                errors.append("max_check_dc must be between 1 and 40")
+            try:
+                dc = int(raw_dc)
+            except (TypeError, ValueError):
+                errors.append("max_check_dc must be an integer between 1 and 40")
+            else:
+                if not MAX_CHECK_DC_MIN <= dc <= MAX_CHECK_DC_MAX:
+                    errors.append("max_check_dc must be between 1 and 40")
+
+    if "hp_formula" in template and template["hp_formula"] is not None:
+        if not isinstance(template["hp_formula"], str) or not template["hp_formula"].strip():
+            errors.append("hp_formula must be a non-empty expression string")
 
     raw_attrs = template.get("attributes")
     if raw_attrs is not None and not isinstance(raw_attrs, list):
@@ -183,6 +226,28 @@ def validate_rule_draft(template: dict[str, Any]) -> tuple[bool, list[str], list
             if lowered in seen_attr_keys:
                 errors.append(f"duplicate attribute key '{key}'")
             seen_attr_keys.add(lowered)
+            raw_min = attr.get("min")
+            raw_max = attr.get("max")
+            parsed_min: int | None = None
+            parsed_max: int | None = None
+            if raw_min is not None:
+                if isinstance(raw_min, bool):
+                    errors.append(f"attributes[{idx}].min must be an integer")
+                else:
+                    try:
+                        parsed_min = int(raw_min)
+                    except (TypeError, ValueError):
+                        errors.append(f"attributes[{idx}].min must be an integer")
+            if raw_max is not None:
+                if isinstance(raw_max, bool):
+                    errors.append(f"attributes[{idx}].max must be an integer")
+                else:
+                    try:
+                        parsed_max = int(raw_max)
+                    except (TypeError, ValueError):
+                        errors.append(f"attributes[{idx}].max must be an integer")
+            if parsed_min is not None and parsed_max is not None and parsed_min > parsed_max:
+                errors.append(f"attributes[{idx}].min ({parsed_min}) cannot exceed max ({parsed_max})")
 
     special_diags = validate_special_stats(template)
     for diag in special_diags:

@@ -7533,5 +7533,18 @@
   "ruleAiVerdictCritSuccess": "Крит. успех",
   "ruleAiVerdictSuccess": "Успех",
   "ruleAiVerdictFailure": "Провал",
-  "ruleAiVerdictCritFailure": "Крит. провал"
+  "ruleAiVerdictCritFailure": "Крит. провал",
+  "ruleAiDetailLoadFailed": "Не удалось загрузить полные данные правил. Повторите попытку перед правкой.",
+  "ruleAiDraftFailedFallback": "Не удалось создать черновик правил",
+  "ruleAiValTitle": "Проверка возможностей не пройдена (исправьте перед сохранением)",
+  "ruleAiValNameRequired": "Название правил не может быть пустым",
+  "ruleAiValDiceUnsupported": "Неподдерживаемая система кубиков: {dice}",
+  "ruleAiValCheckMechanicInvalid": "check_mechanic должен быть JSON-объектом",
+  "ruleAiValCheckDiceMismatch": "check_mechanic.dice должен совпадать с dice_system ({dice})",
+  "ruleAiValCheckComparisonIncompatible": "Способ сравнения ({comparison}) несовместим с {dice}",
+  "ruleAiValMaxDcRange": "max_check_dc для d20 должен быть целым числом от {min} до {max}",
+  "ruleAiValHpFormulaInvalid": "Формула hp_formula некорректна или содержит неподдерживаемые операции",
+  "ruleAiValAttrKeyEmpty": "Ключ характеристики #{index} не может быть пустым",
+  "ruleAiValAttrKeyDuplicate": "Повторяющийся ключ характеристики: {key}",
+  "ruleAiValAttrRangeInvalid": "Для характеристики {key} минимум не может превышать максимум"
 }

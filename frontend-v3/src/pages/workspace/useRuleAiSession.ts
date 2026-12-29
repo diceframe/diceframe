@@ -1,8 +1,14 @@
 import { computed, ref } from 'vue'
 import { errorMessage } from '@/api/client'
 import { catalogApi, generationApi } from '@/api/endpoints'
+import type { RuleCapabilitiesResponse } from '@/api/modules/catalog'
 import type { AiRuleDraftTurn, RuleDraftDiffItem } from '@/api/modules/generation'
 import type { RuleSummary } from '@/api/types'
+import {
+  validateRuleDraftClient,
+  type RuleDraftValidationIssue,
+} from '@/features/creator/ruleSimulator'
+import { useAppLocale } from '@/lib/i18n'
 
 export interface RuleAiChatMessage {
   id: string
@@ -19,6 +25,8 @@ function cloneDraft(draft: Record<string, unknown>): Record<string, unknown> {
 }
 
 export function useRuleAiSession() {
+  const { t } = useAppLocale()
+  const capabilities = ref<RuleCapabilitiesResponse | null>(null)
   const supportedDiceSystems = ref<string[]>(['d20', 'd100', 'none'])
   const sourceRuleId = ref('')
   const editingRuleId = ref<string | null>(null)
@@ -42,12 +50,25 @@ export function useRuleAiSession() {
   const canRedo = computed(() => versionCursor.value >= 0 && versionCursor.value < versions.value.length - 1)
   const hasDraft = computed(() => Boolean(currentDraft.value && Object.keys(currentDraft.value).length))
 
+  const draftValidationIssues = computed<RuleDraftValidationIssue[]>(() =>
+    currentDraft.value ? validateRuleDraftClient(currentDraft.value, capabilities.value) : [],
+  )
+
   const canSend = computed(() => !sending.value && !saving.value
     && !loadingExisting.value && (!editingRuleId.value || hasDraft.value))
+
+  const canSave = computed(() =>
+    hasDraft.value
+    && !sending.value
+    && !saving.value
+    && !loadingExisting.value
+    && draftValidationIssues.value.length === 0,
+  )
 
   async function loadCapabilities() {
     try {
       const res = await catalogApi.ruleCapabilities()
+      capabilities.value = res
       if (Array.isArray(res.supported_dice_system_ids) && res.supported_dice_system_ids.length) {
         supportedDiceSystems.value = res.supported_dice_system_ids
       }
@@ -81,8 +102,21 @@ export function useRuleAiSession() {
     try {
       const detail = await catalogApi.ruleDetail(rule.rule_id, language)
       if (myEpoch !== sessionEpoch) return
-      if (!detail.rule || detail.rule.rule_id !== rule.rule_id) return
-      versions.value = [cloneDraft(detail.rule)]
+      if (detail.ok === false || !detail.rule || detail.rule.rule_id !== rule.rule_id) {
+        const serverErr = String((detail as Record<string, unknown>).error || '').trim()
+        lastError.value = serverErr || t('ruleAiDetailLoadFailed')
+        return
+      }
+      const loaded = cloneDraft(detail.rule)
+      if (loaded.custom === false || loaded.readonly === true) {
+        editingRuleId.value = null
+        sourceRuleId.value = rule.rule_id
+        delete loaded.rule_id
+        delete loaded.readonly
+        loaded.custom = true
+        loaded.source_rule_id = rule.rule_id
+      }
+      versions.value = [loaded]
       versionCursor.value = 0
     } catch (err) {
       if (myEpoch !== sessionEpoch) return
@@ -93,11 +127,26 @@ export function useRuleAiSession() {
   }
 
   function pushVersion(next: Record<string, unknown>): number {
-    const truncated = versions.value.slice(0, versionCursor.value + 1)
+    const keepCount = versionCursor.value + 1
+    const truncated = versions.value.slice(0, keepCount)
+    if (keepCount < versions.value.length) {
+      messages.value = messages.value.map(m => (
+        m.versionIndex !== undefined && m.versionIndex >= keepCount
+          ? { ...m, versionIndex: undefined }
+          : m
+      ))
+    }
     truncated.push(cloneDraft(next))
     versions.value = truncated
     versionCursor.value = truncated.length - 1
     return versionCursor.value
+  }
+
+  function commitManualVersion(next: Record<string, unknown>) {
+    if (currentDraft.value && JSON.stringify(currentDraft.value) === JSON.stringify(next)) {
+      return
+    }
+    pushVersion(next)
   }
 
   function updateCurrentDraftManually(next: Record<string, unknown>) {
@@ -125,6 +174,7 @@ export function useRuleAiSession() {
   function cancelPending() {
     sessionEpoch += 1
     sending.value = false
+    saving.value = false
     loadingExisting.value = false
   }
 
@@ -155,7 +205,7 @@ export function useRuleAiSession() {
       })
       if (myEpoch !== sessionEpoch) return false
       if (!res.ok || !res.draft_rule) {
-        const msg = res.error || 'AI rule draft failed'
+        const msg = res.error || t('ruleAiDraftFailedFallback')
         lastError.value = msg
         messages.value = [
           ...messages.value,
@@ -191,7 +241,8 @@ export function useRuleAiSession() {
   }
 
   async function persistDraft(): Promise<string | null> {
-    if (!currentDraft.value || !canSend.value) return null
+    if (!currentDraft.value || !canSave.value) return null
+    const myEpoch = sessionEpoch
     saving.value = true
     lastError.value = ''
     try {
@@ -200,24 +251,31 @@ export function useRuleAiSession() {
       if (editingRuleId.value) {
         payload.rule_id = editingRuleId.value
         const res = await catalogApi.updateRule(editingRuleId.value, payload)
-        if (res.ok === false) throw new Error('update_rule_failed')
+        if (myEpoch !== sessionEpoch) return null
+        if (res.ok === false) {
+          throw new Error(String((res as Record<string, unknown>).error || 'update_rule_failed'))
+        }
         return editingRuleId.value
       }
       const targetId = String(payload.rule_id || fallbackId).replace(/[^A-Za-z0-9_-]/g, '_') || fallbackId
       payload.rule_id = targetId
       payload.source_rule_id = String(payload.source_rule_id || sourceRuleId.value || 'freeform_fantasy')
       const res = await catalogApi.createRule(payload)
-      if (res.ok === false) throw new Error('create_rule_failed')
+      if (myEpoch !== sessionEpoch) return null
+      if (res.ok === false) {
+        throw new Error(String((res as Record<string, unknown>).error || 'create_rule_failed'))
+      }
       return String(res.rule?.rule_id || targetId)
     } catch (err) {
-      lastError.value = errorMessage(err)
+      if (myEpoch === sessionEpoch) lastError.value = errorMessage(err)
       return null
     } finally {
-      saving.value = false
+      if (myEpoch === sessionEpoch) saving.value = false
     }
   }
 
   return {
+    capabilities,
     supportedDiceSystems,
     sourceRuleId,
     editingRuleId,
@@ -225,7 +283,9 @@ export function useRuleAiSession() {
     versions,
     versionCursor,
     currentDraft,
+    draftValidationIssues,
     canSend,
+    canSave,
     canUndo,
     canRedo,
     hasDraft,
@@ -237,6 +297,7 @@ export function useRuleAiSession() {
     resetCreate,
     resetForExistingRule,
     updateCurrentDraftManually,
+    commitManualVersion,
     undo,
     redo,
     jumpToVersion,

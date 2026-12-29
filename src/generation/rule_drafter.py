@@ -24,6 +24,7 @@ from src.generation.creator import (
     _materialize_generated_fields,
 )
 from src.rules.capabilities import (
+    default_check_mechanic_for,
     diff_rule_drafts,
     rule_capabilities_payload,
     validate_rule_draft,
@@ -101,9 +102,9 @@ def _normalize_candidate_rule(
     if sys_prompt and not str(data.get("gm_prompt_appendix") or "").strip():
         data["gm_prompt_appendix"] = sys_prompt
 
-    # Preserve rule_id on refine; on create ALWAYS mint a fresh custom id so an LLM
+    # Preserve rule_id on refine (only if safe charset); on create ALWAYS mint a fresh custom id so an LLM
     # echoing the master template's rule_id can never collide on save.
-    if preserve_rule_id:
+    if preserve_rule_id and re.fullmatch(r"[A-Za-z0-9_-]+", preserve_rule_id):
         target_id = preserve_rule_id
     else:
         raw_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(data.get("rule_id") or "").strip()).strip("_")
@@ -123,21 +124,16 @@ def _normalize_candidate_rule(
     base_dice = str(base_rule.get("dice_system") or "d20").strip().lower()
     inherited_check = base_rule.get("check_mechanic") if raw_dice == base_dice else None
     if raw_dice == "d20":
-        data.setdefault("max_check_dc", base_rule.get("max_check_dc", 20))
-        data.setdefault("check_mechanic", copy.deepcopy(inherited_check or {
-            "dice": "d20",
-            "comparison": "roll_plus_modifier_gte_target",
-            "critical": {"success": 20, "failure": 1},
-        }))
+        if data.get("max_check_dc") is None:
+            data["max_check_dc"] = base_rule.get("max_check_dc", 20) or 20
+        if data.get("check_mechanic") is None:
+            data["check_mechanic"] = copy.deepcopy(inherited_check or default_check_mechanic_for("d20"))
     elif raw_dice == "d100":
-        data.setdefault("check_mechanic", copy.deepcopy(inherited_check or {
-            "dice": "d100",
-            "comparison": "roll_lte_target",
-            "difficulty_levels": True,
-            "critical": {"success": 1, "failure": 100},
-        }))
+        if data.get("check_mechanic") is None:
+            data["check_mechanic"] = copy.deepcopy(inherited_check or default_check_mechanic_for("d100"))
     elif raw_dice == "none":
-        data["check_mechanic"] = {"dice": "none", "comparison": "narrative_only"}
+        if data.get("check_mechanic") is None:
+            data["check_mechanic"] = default_check_mechanic_for("none")
 
     data.setdefault("combat_model", base_rule.get("combat_model", "hp_based"))
     data.setdefault("mechanics", base_rule.get("mechanics", "ai_custom_lite"))

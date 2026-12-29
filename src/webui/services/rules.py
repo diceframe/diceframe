@@ -13,6 +13,7 @@ from typing import Any
 
 from src.rules.capabilities import (
     EDITABLE_CUSTOM_RULE_FIELDS,
+    default_check_mechanic_for,
     rule_capabilities_payload,
     validate_rule_draft,
 )
@@ -198,6 +199,8 @@ def save_custom_rule(
 
     if not source_rule_id:
         return {"ok": False, "error": t("webui.services.rules.source_rule_required"), "error_code": "rules_source_rule_required"}
+    if not _RULE_ID_RE.fullmatch(source_rule_id):
+        return {"ok": False, "error": t("webui.services.rules.rule_id_invalid"), "error_code": "rules_rule_id_invalid"}
     if not rule_id:
         return {"ok": False, "error": t("webui.services.rules.rule_id_required"), "error_code": "rules_rule_id_required"}
     if not _RULE_ID_RE.fullmatch(rule_id):
@@ -220,15 +223,7 @@ def save_custom_rule(
         if not str(template.get("gm_prompt_appendix") or "").strip():
             template["gm_prompt_appendix"] = template["system_prompt"].strip()
 
-    draft_ok, draft_errors, _ = validate_rule_draft(template)
-    if not draft_ok:
-        return {
-            "ok": False,
-            "code": "INVALID_RULE_TEMPLATE",
-            "error_code": "INVALID_RULE_TEMPLATE",
-            "error": "; ".join(draft_errors),
-        }
-
+    source_dice = str(template.get("dice_system") or "d20").strip().lower()
     template["rule_id"] = rule_id
     template["rule_name"] = rule_name
     for suffix in field_suffixes():
@@ -247,6 +242,12 @@ def save_custom_rule(
             supported = ", ".join(sorted(SUPPORTED_DICE_SYSTEMS))
             return {"ok": False, "error": t("webui.services.rules.dice_system_unsupported", supported=supported), "error_code": "rules_dice_system_unsupported"}
         template["dice_system"] = raw_dice
+        if raw_dice != source_dice and "check_mechanic" not in data:
+            template["check_mechanic"] = default_check_mechanic_for(raw_dice)
+        if raw_dice != "d20" and "max_check_dc" not in data:
+            template.pop("max_check_dc", None)
+        elif raw_dice == "d20" and "max_check_dc" not in data and template.get("max_check_dc") is None:
+            template["max_check_dc"] = 20
     if isinstance(data.get("currency_system"), dict):
         template["currency_system"] = data["currency_system"]
     if isinstance(data.get("attributes"), list) and data["attributes"]:
@@ -389,8 +390,11 @@ def update_custom_rule(
         return {"ok": False, "error": t("webui.services.rules.dice_system_unsupported", supported=supported), "error_code": "rules_dice_system_unsupported"}
     template["dice_system"] = dice_system
     if dice_system == "d20":
+        raw_max_dc = template.get("max_check_dc", 20)
+        if isinstance(raw_max_dc, bool):
+            return {"ok": False, "error": t("webui.services.rules.max_check_dc_range"), "error_code": "rules_max_check_dc_range"}
         try:
-            max_check_dc = int(template.get("max_check_dc", 20))
+            max_check_dc = int(raw_max_dc)
         except (TypeError, ValueError):
             return {"ok": False, "error": t("webui.services.rules.max_check_dc_range"), "error_code": "rules_max_check_dc_range"}
         if not 1 <= max_check_dc <= 40:
