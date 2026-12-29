@@ -17,6 +17,7 @@ import CreatorAddModuleModal from './studio/CreatorAddModuleModal.vue'
 import CreatorAssetsGallery from './studio/CreatorAssetsGallery.vue'
 import CreatorBlueprintRail from './studio/CreatorBlueprintRail.vue'
 import CreatorOverviewDashboard from './studio/CreatorOverviewDashboard.vue'
+import CreatorDraftPreviewPanel from './studio/CreatorDraftPreviewPanel.vue'
 import CreatorRuleDesigner from './studio/CreatorRuleDesigner.vue'
 import CreatorSceneFlowCanvas from './studio/CreatorSceneFlowCanvas.vue'
 import CreatorStudioHeader from './studio/CreatorStudioHeader.vue'
@@ -52,6 +53,7 @@ const loading = ref(false)
 const runningAction = ref('')
 const lastResult = ref<Record<string, unknown> | null>(null)
 const outputOpen = ref(false)
+const draftPreviewOpen = ref(false)
 const aiOpen = ref(true)
 const showMobileNotice = ref(true)
 const mobileTab = ref<'files' | 'editor' | 'ai'>('editor')
@@ -304,6 +306,7 @@ watch(projectId, () => {
   externalUpdateConflict.value = false
   validation.value = null
   playtestedOk.value = false
+  draftPreviewOpen.value = false
   void load(false)
 })
 
@@ -321,9 +324,11 @@ usePageRefresh(() => load(true, true))
       :readiness-total="blueprint.readiness.length"
       :running-action="runningAction"
       :ai-open="aiOpen"
+      :draft-preview-open="draftPreviewOpen"
       @back="router.push('/creator')"
       @action="runAction($event)"
       @open-ai="aiOpen = true; mobileTab = 'ai'"
+      @toggle-draft-preview="draftPreviewOpen = !draftPreviewOpen"
     />
 
     <div v-if="showMobileNotice" class="lg:hidden">
@@ -373,6 +378,14 @@ usePageRefresh(() => load(true, true))
             <DfButton size="xs" variant="ghost" @click="externalUpdateConflict = false">{{ t('cancel') }}</DfButton>
           </div>
         </div>
+
+        <CreatorDraftPreviewPanel
+          :project-id="projectId"
+          :saved-revision="typeof project?.revision === 'number' ? project.revision : undefined"
+          :is-dirty="isDirty"
+          :open="draftPreviewOpen"
+          @close="draftPreviewOpen = false"
+        />
 
         <div class="flex-1 min-h-0 overflow-y-auto p-4">
           <CreatorOverviewDashboard

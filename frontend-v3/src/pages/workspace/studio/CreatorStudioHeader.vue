@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import {
-  ArrowLeft, CheckCircle2, FileCode2, Package, PanelRightOpen,
+  ArrowLeft, CheckCircle2, Eye, FileCode2, Package, PanelRightOpen,
   Play, RotateCcw, Upload, Wrench,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -17,12 +17,14 @@ const props = defineProps<{
   readinessTotal: number
   runningAction: string
   aiOpen: boolean
+  draftPreviewOpen?: boolean
 }>()
 
 const emit = defineEmits<{
   back: []
   action: [action: StudioToolbarAction]
   'open-ai': []
+  'toggle-draft-preview': []
 }>()
 
 const { t } = useAppLocale()
@@ -59,6 +61,7 @@ const mobileOverflowItems = computed<DfMoreMenuItem[]>(() => {
         <DfButton size="xs" variant="outline" :disabled="Boolean(runningAction)" :loading="runningAction === 'compile'" @click="emit('action', 'compile')"><Wrench class="h-3.5 w-3.5" /><span>{{ t('compileProject') }}</span></DfButton>
       </div>
       <DfButton size="xs" variant="outline" :disabled="Boolean(runningAction)" :loading="runningAction === 'validate'" @click="emit('action', 'validate')"><CheckCircle2 class="h-3.5 w-3.5 text-[var(--success)]" /><span>{{ t('creatorValidate') }}</span></DfButton>
+      <DfButton size="xs" :variant="draftPreviewOpen ? 'accent-soft' : 'outline'" :aria-pressed="Boolean(draftPreviewOpen)" data-testid="creator-toggle-draft-preview-btn" @click="emit('toggle-draft-preview')"><Eye class="h-3.5 w-3.5" /><span>{{ t('creatorDraftPreviewBtn') }}</span></DfButton>
       <DfButton size="xs" variant="accent-soft" :disabled="Boolean(runningAction)" :loading="runningAction === 'playtest'" @click="emit('action', 'playtest')"><Play class="h-3.5 w-3.5" /><span>{{ t('playtestProject') }}</span></DfButton>
       <div class="hidden md:contents">
         <DfButton size="xs" variant="primary" :disabled="Boolean(runningAction)" :loading="runningAction === 'install'" @click="emit('action', 'install')"><Upload class="h-3.5 w-3.5" /><span>{{ t('installProject') }}</span></DfButton>
