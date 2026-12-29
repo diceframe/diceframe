@@ -20,9 +20,11 @@ the machine.  Run with the optional ``wasmtime`` dependency installed:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 import time
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -46,9 +48,12 @@ from src.plugin_host.mechanics.budget import (  # noqa: E402
     ROUND_MAX_ELAPSED_MS,
     ROUND_MAX_FUEL,
     ROUND_MAX_HOOK_CALLS,
+    read_instance_round_usage,
+    usage_to_mapping,
 )
 from src.plugin_host.mechanics.catalog import MechanicsSource  # noqa: E402
 from src.rulesets.dnd2024.mechanics_binding import Dnd2024MechanicsBinding  # noqa: E402
+from src.rulesets.dnd2024.runtime import Dnd2024Runtime  # noqa: E402
 
 EXAMPLE_PACK = ROOT / "plugins" / "examples" / "mechanics-demo"
 PLUGIN_ID = "mechanics-demo"
@@ -57,23 +62,31 @@ PACK_NS = f"module:{PLUGIN_ID}:{CONTRIB_ID}"
 PLAYERS = ("hero-1", "hero-2", "hero-3", "hero-4")
 
 
+@cache
+def _character_sheet() -> dict[str, Any]:
+    runtime = Dnd2024Runtime()
+    preset = next(
+        option for option in runtime.builder_choices(None, {"locale": "en"})["quick_presets"]
+        if option["id"] == "stalwart_guardian"
+    )
+    sheet = runtime.finalize_character(None, {**preset["draft"], "locale": "en", "name": "Hero"})
+    resources = sheet["ruleset_character"]["resources"]
+    resources.update({"hp": 12, "max_hp": 12})
+    resources.setdefault("class", {})["action_surge"] = {
+        "current": 1, "maximum": 2, "source_ref": "class:fighter",
+    }
+    return sheet
+
+
 def _instance(run_id: str) -> GameInstance:
     instance = GameInstance(game_key=("web", "target", "account"), run_id=run_id)
     instance.state = GameState.ACTIVE_ACTION
+    base_sheet = _character_sheet()
+    assert instance.bind_ruleset_runtime(base_sheet["rule_binding"])
     for player_id in PLAYERS:
-        instance.players[player_id] = {
-            "name": player_id,
-            "character_sheet": {
-                "ruleset_character": {
-                    "resources": {
-                        "hp": 12, "max_hp": 12,
-                        "class": {"action_surge": {"current": 1, "maximum": 2}},
-                        "species": {},
-                    },
-                    "conditions": {},
-                },
-            },
-        }
+        sheet = copy.deepcopy(base_sheet)
+        sheet["name"] = player_id
+        instance.players[player_id] = {"name": player_id, "character_sheet": sheet}
     state = ruleset_runtime.state(instance)
     state["dice"] = {"seed": "d" * 64}
     state["combat"] = {
@@ -210,9 +223,7 @@ def _scene_combat_3_rounds(service: MechanicsHookService, binding: Dnd2024Mechan
                 assert event.diagnostics == () and event.outcomes
     summary = recorder.summary()
     summary["rounds"] = 3
-    summary["round_usage"] = dict(
-        instance.modules["mechanics"][PLUGIN_ID][CONTRIB_ID]["budget"]["round"]["usage"]
-    )
+    summary["round_usage"] = usage_to_mapping(read_instance_round_usage(instance, 3))
     return summary
 
 

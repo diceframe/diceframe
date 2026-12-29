@@ -16,6 +16,7 @@ from src.engine.modules import (  # noqa: F401
     check_policy,
     health,
     lorebook_runtime,
+    mechanics_state,
     media,
     narrative_quality_metrics,
     narrative_notes,

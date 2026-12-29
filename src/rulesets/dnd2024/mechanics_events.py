@@ -131,6 +131,8 @@ def _damage_event(
     round_index: int | None,
     turn_index: int | None,
 ) -> MechanicsEvent | None:
+    if event.get("source") == "mechanics":
+        return None
     if event.get("resource") != "hp" or event.get("healing"):
         return None
     delta = _int_value(event.get("delta"))
@@ -161,6 +163,8 @@ def _condition_event(
     round_index: int | None,
     turn_index: int | None,
 ) -> MechanicsEvent | None:
+    if event.get("source") == "mechanics":
+        return None
     target = _entity_ref(event.get("target_id"))
     condition = _str_value(event.get("condition"))
     if not target or not condition:
@@ -195,6 +199,8 @@ def map_dnd2024_batch(batch: Mapping[str, Any]) -> tuple[MechanicsEvent, ...]:
     """
 
     batch_id = str(batch.get("batch_id") or "")
+    if batch.get("intent_type") == "mechanics.damage":
+        return ()
     raw_events = batch.get("events")
     if not batch_id or not isinstance(raw_events, list):
         return ()

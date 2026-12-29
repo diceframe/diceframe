@@ -105,6 +105,8 @@ def map_committed_events(
                     event_type=event.event_type,
                     payload=dict(event.payload),
                     actor_ref=event.actor_ref,
+                    round_index=event.round_index,
+                    turn_index=event.turn_index,
                 )
             )
     return tuple(mapped)
