@@ -129,8 +129,11 @@ export const modulesFeatureApi = {
     }),
   update: (moduleId: string) =>
     api<{ ok?: boolean; up_to_date?: boolean; version?: string }>(`/plugins/${encodeURIComponent(moduleId)}/update`, { method: 'POST', body: '{}' }),
-  enable: (moduleId: string) =>
-    api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(moduleId)}/start`, { method: 'POST', body: '{}' }),
+  enable: (moduleId: string, confirmSandbox = false) =>
+    api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(moduleId)}/config`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled: true, ...(confirmSandbox ? { confirm_sandbox: true } : {}) }),
+    }),
   disable: (moduleId: string) =>
     api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(moduleId)}/stop`, { method: 'POST', body: '{}' }),
   uninstall: (moduleId: string, deleteData = false) =>
