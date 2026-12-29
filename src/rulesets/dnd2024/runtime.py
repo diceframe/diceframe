@@ -261,6 +261,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         )
         # FIX-03 §5.2：模组 catalog 来源由组合根注入（默认无模组）。
         self._module_content_sources: Any = None
+        self._composed_core_sources: Any = None
         self._director = Dnd2024Director(director_mode if director_mode in {"auto", "assist", "manual"} else "assist")
 
     def set_adventure_resolver(self, resolver: Any) -> None:
@@ -271,14 +272,11 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         self._adventure_loader = resolver
 
     def set_module_content_sources(self, provider: Any) -> None:
-        """Adopt the application's module catalog sources (FIX-03 §5.2).
-
-        组合根只提供"哪些模组声明了哪些 catalog 目录"这一事实；链路顺序
-        （adventure-local → owning module → 其它模组 → core）与解析语义由
-        runtime 自己决定，WebAPI 不拥有 gameplay catalog 真相。
-        """
-
+        """Adopt module catalog sources; chain order stays owned by runtime (FIX-03 §5.2)."""
         self._module_content_sources = provider
+
+    def set_composed_core_sources(self, provider: Any) -> None:
+        self._composed_core_sources = provider
 
     def owning_module_id(self, instance: Any) -> str:
         """The content-pack module that owns the instance's bound adventure."""
@@ -315,6 +313,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         provider = DndContentCatalogProvider(
             module_sources=self._module_content_sources,
             core_sources=lambda _instance: self._core_content_sources(),
+            composed_core_sources=self._composed_core_sources,
         )
         return provider.catalog_for(
             instance,
