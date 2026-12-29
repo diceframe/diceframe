@@ -195,6 +195,25 @@ def _attach_composed_core_sources(registry: Any, provider: Any) -> None:
             setter(provider)
 
 
+def _spell_bundle_provider(plugin_host: Any, ruleset_registry: Any) -> Any:
+    from src.rulesets.dnd2024.spells.composed_bundle import make_spell_bundle_provider
+
+    return make_spell_bundle_provider(
+        lambda: tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else (),
+        lambda runtimes, *, ruleset_registry=None: content_sources.composed_catalog_sources(
+            runtimes, ruleset_registry=ruleset_registry,
+        ),
+        ruleset_registry,
+    )
+
+
+def _attach_spell_bundle_provider(registry: Any, provider: Any) -> None:
+    for rt_id in registry.runtime_ids():
+        setter = getattr(registry.get(rt_id), "set_spell_bundle_provider", None)
+        if callable(setter):
+            setter(provider)
+
+
 def assemble_content_creator_domain(
     deps: ContentCreatorDomainDependencies,
 ) -> ContentCreatorDomainBundle:
@@ -250,11 +269,14 @@ def assemble_content_creator_domain(
     handler_registry = getattr(deps.handler, "ruleset_registry", None)
     core_sources_provider = _composed_core_sources_provider(deps.plugin_host, ruleset_registry)
     _attach_composed_core_sources(ruleset_registry, core_sources_provider)
+    spell_provider = _spell_bundle_provider(deps.plugin_host, ruleset_registry)
+    _attach_spell_bundle_provider(ruleset_registry, spell_provider)
     if handler_registry is not None and handler_registry is not ruleset_registry:
         handler_registry.set_adventure_resolver(adventure_resolver)
         if deps.module_content_sources is not None:
             handler_registry.set_module_content_sources(deps.module_content_sources)
         _attach_composed_core_sources(handler_registry, core_sources_provider)
+        _attach_spell_bundle_provider(handler_registry, spell_provider)
 
     lorebook_deps = lorebooks.LorebookDependencies(
         lorebook=deps.lorebook,

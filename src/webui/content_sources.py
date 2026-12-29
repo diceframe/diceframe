@@ -102,7 +102,8 @@ def build_composed_dnd_sources(
     )
     from src.rulesets.builtin import default_module_runtime_requirement
     from src.rulesets.dnd2024.content.catalog import (
-        CATALOG_KINDS, core_catalog_sources, validate_composed_catalog_records,
+        CATALOG_KINDS, core_catalog_sources, core_spell_catalog_source,
+        validate_composed_catalog_records,
     )
     from src.webui.services.module_composition import (
         has_l5b_composition, load_package_material, runtime_is_enabled,
@@ -132,7 +133,7 @@ def build_composed_dnd_sources(
             key=lambda t: canonical_record_bytes(t.to_dict()),
         )
         extra_kinds = tuple(sorted({s.content_kind for m in materials for s in m.declarations}))
-        core_sources = list(core_catalog_sources())
+        core_sources = [*core_catalog_sources(), core_spell_catalog_source()]
         base_sources = tuple(DefinitionSource(
             label=str(src.label), package_id="",
             records=tuple(
