@@ -185,8 +185,8 @@ def test_new_magic_weapons_resolve_to_their_base_profiles(bundle) -> None:
     catalog = Dnd2024CombatCatalog.from_bundle(bundle)
     equipment = Dnd2024EquipmentCatalog.from_bundle(bundle)
 
-    assert len(catalog.weapons) == 67
-    assert len(equipment.weapons) == 67
+    assert len(catalog.weapons) == 68
+    assert len(equipment.weapons) == 68
 
     disruption = catalog.weapons["mace_of_disruption"]
     assert disruption["base_weapon"] == "mace"
@@ -216,10 +216,10 @@ def test_items_and_tiers_after_it23(runtime, bundle) -> None:
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
 
-    assert len(items) == 361
-    assert len(magic) == 246
-    assert len(scoped) == 246
-    assert tiers == {"deterministic": 155, "guided": 102, "reference": 104}
+    assert len(items) == 362
+    assert len(magic) == 247
+    assert len(scoped) == 247
+    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
 
 
 def test_new_items_and_narrowed_thrower_are_bilingual(runtime) -> None:

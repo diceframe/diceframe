@@ -184,6 +184,8 @@ def _build_weapon_state_events(
         target_id=target_id,
         source_actor_id=source_actor_id,
         ends_on=effect.get("ends_on") or (),
+        bright_light_radius=effect.get("bright_light_radius"),
+        dim_light_beyond=effect.get("dim_light_beyond"),
     ), minutes)]
 
 

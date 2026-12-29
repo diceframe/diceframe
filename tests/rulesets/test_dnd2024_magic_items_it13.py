@@ -506,7 +506,7 @@ def test_deactivate_declaration_is_accepted_and_normalised() -> None:
                 "effect": {"mode": "resistance", "resistance": "all", "duration_minutes": 1},
                 "deactivate": {"cost": "bonus_action"},
             },
-            "requires a condition effect",
+            "requires a condition or weapon_state effect",
         ),
         (
             {
