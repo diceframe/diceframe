@@ -58,7 +58,7 @@ from src.webui.services import ruleset_scene, ruleset_travel
 from src.webui.services import character_card_import, content_sync
 from src.lorebook.sync import LorebookSyncExporter, LorebookSyncImporter
 from src.webui.services import module_import_adapters
-from src.webui.services import view_projection
+from src.webui.views_api import ViewsApiMixin
 from src.webui.services._common import _parse_game_key
 from src.webui.assembly import (
     AssistantAgentAssemblyDependencies,
@@ -103,7 +103,7 @@ def _ruleset_tool_builders() -> dict[str, Any]:
     return {"core:dnd2024": dnd2024_tools}
 
 
-class WebAPI(RestApiMixin, GmReviewApiMixin):
+class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     """WebUI 数据接口，供前端页面调用。
 
     方法签名保持简单，便于通过 HTTP/WebSocket 暴露。
@@ -704,15 +704,6 @@ class WebAPI(RestApiMixin, GmReviewApiMixin):
         return modules.module_content(
             self._module_dependencies, module_id, kind, key, language=language,
             viewer_is_gm=viewer_is_gm,
-        )
-
-    def module_views(self, module_id: str, **kwargs: Any) -> dict[str, Any]:
-        return view_projection.project_module_views(self.module_resources_service, module_id, **kwargs)
-
-    async def game_views(self, game_key: str, requester_id: str, requester_is_gm: bool = False, **kwargs: Any) -> dict[str, Any]:
-        return await view_projection.project_game_views(
-            self._ruleset_gameplay_dependencies, self.module_resources_service,
-            game_key, requester_id=requester_id, requester_is_gm=requester_is_gm, **kwargs,
         )
 
     def module_compatibility(self, module_id: str) -> dict[str, Any]:
