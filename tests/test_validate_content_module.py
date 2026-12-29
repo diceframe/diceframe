@@ -45,6 +45,7 @@ def test_valid_module_report_is_ok(tmp_path: Path) -> None:
     assert report["ok"] is True
     assert report["errors"] == []
     assert report["catalogs"] == [{"directory": "dnd2024", "records": 1}]
+    assert report["definition_composition"] == {}
     assert "no adventure_packages declared" in report["warnings"]
 
 
@@ -110,6 +111,7 @@ def test_package_archive_is_validated_like_an_install(tmp_path: Path) -> None:
     assert report["ok"] is True, report
     assert report["module"] == str(archive)
     assert report["catalogs"] == [{"directory": "dnd2024", "records": 1}]
+    assert report["definition_composition"] == {}
     package = report["package"]
     assert package["sha256"] == hashlib.sha256(archive.read_bytes()).hexdigest()
     assert package["bytes"] == archive.stat().st_size
@@ -266,3 +268,62 @@ def test_module_rejects_unenabled_ability_rule_code(
     report = validate_module(_module_with_ability_rules(tmp_path, [rule]))
     assert report["ok"] is False
     assert any(needle in error for error in report["errors"]), report["errors"]
+
+
+def test_composition_key_defaults_on_early_error_reports(tmp_path: Path) -> None:
+    empty_dir = tmp_path / "empty-pack"
+    empty_dir.mkdir()
+    dir_report = validate_module(empty_dir)
+    assert dir_report["ok"] is False and dir_report["definition_composition"] == {}
+    missing_archive = validate_package_archive(tmp_path / "missing.zip")
+    assert missing_archive["ok"] is False and missing_archive["definition_composition"] == {}
+
+
+def test_self_contained_variant_and_patch_report_populates_composition(tmp_path: Path) -> None:
+    plugin_dir = tmp_path / "homebrew-module"
+    (plugin_dir / "data" / "relics").mkdir(parents=True)
+    (plugin_dir / "plugin.json").write_text(json.dumps({
+        "schema_version": 1, "id": "homebrew-module", "name": "Variant Pack",
+        "version": "1.0.0", "plugin_type": "content-pack",
+        "content_profile": "content-pack", "content_delivery_mode": "catalog",
+        "requires": {"rulesets": [{"id": "core:dnd2024", "minimum_version": 1}]},
+        "declared_contributions": [
+            {
+                "kind": "content", "contribution_id": "relic_decl", "content_kind": "relic_seed",
+                "record_id_field": "relic_id", "keys": ["relic_id", "tier", "base", "overrides"],
+                "required_keys": ["relic_id", "tier"], "directory": "data/relics",
+                "variant": {"allowed_keys": ["relic_id", "tier", "base", "overrides"], "override_keys": ["tier"]},
+                "composition": {"patch_fields": ["tier"], "patch_operations": ["set"]},
+            },
+            {
+                "kind": "definition_patch", "contribution_id": "tune_patch",
+                "target": {"scope": "ruleset", "runtime_id": "core:dnd2024", "minimum_runtime_version": 1},
+                "patches": [{
+                    "patch_id": "raise_tier",
+                    "target_ref": {"source_kind": "module", "source_id": "homebrew-module", "kind": "relic_seed", "id": "derived"},
+                    "operations": [{"op": "set", "field": "tier", "value": 7}],
+                    "expected": {"schema_version": 1},
+                }],
+            },
+        ],
+    }, ensure_ascii=False), encoding="utf-8")
+    (plugin_dir / "config.schema.json").write_text(
+        '{"type": "object", "properties": {}}', encoding="utf-8",
+    )
+    (plugin_dir / "data" / "relics" / "a.json").write_text(
+        json.dumps({"relic_id": "base_item", "tier": 1}), encoding="utf-8",
+    )
+    (plugin_dir / "data" / "relics" / "b.json").write_text(
+        json.dumps({"relic_id": "derived", "tier": 2, "base": "relic_seed:base_item", "overrides": {"tier": 3}}),
+        encoding="utf-8",
+    )
+    report = validate_module(plugin_dir)
+    assert report["ok"] is True, report["errors"]
+    comp = report["definition_composition"]
+    assert comp["ok"] is True and comp["snapshot_digest"].startswith("sha256:")
+    assert comp["targets"][0]["applied_patch_order"]
+
+    archive = _zip_module(plugin_dir, tmp_path / "variant-pack.dfplugin")
+    archive_report = validate_package_archive(archive)
+    assert archive_report["ok"] is True, archive_report["errors"]
+    assert archive_report["definition_composition"] == comp
