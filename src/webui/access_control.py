@@ -690,7 +690,7 @@ class WebAccessControl:
                 return "seat"
             if request.method == "GET" and len(parts) == 6 and parts[4] == "carryover":
                 return "seat"
-            if request.method == "POST" and len(parts) == 5 and parts[4] in {"combined-roll", "contacts"}:
+            if request.method == "POST" and len(parts) == 5 and parts[4] in {"combined-roll", "contacts", "encounter"}:
                 return "seat"
             return ""
         if tail == "gameplay-view":

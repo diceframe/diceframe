@@ -403,6 +403,9 @@ files = [
     "src/mcp/cli.py",
     "src/mcp/stdio_bridge.py",
     "src/webui/routes/mcp.py",
+    "src/rulesets/coc7/combat.py",
+    "src/rulesets/coc7/chase.py",
+    "src/webui/routes/stage_d_systems.py",
 ]
 
 [tool.coverage.run]

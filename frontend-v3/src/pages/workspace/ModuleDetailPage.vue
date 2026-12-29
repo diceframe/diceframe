@@ -257,7 +257,7 @@ usePageRefresh(load)
         @click="updateMod"
       >
         <CloudDownload class="h-4 w-4" />
-        <span>{{ t('modUpdateAll') }}</span>
+        <span>{{ t('update') }}</span>
       </DfButton>
       <DfButton
         size="sm"

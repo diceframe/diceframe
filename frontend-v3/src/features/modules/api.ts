@@ -56,6 +56,9 @@ export interface ModuleMarketItem {
   tags?: string[]
   trust_level?: string
   cover_url?: string
+  repository_url?: string
+  release_url?: string
+  homepage?: string
   stars?: number
   author?: string
   stats?: { downloads_total?: number; rating_average?: number; likes?: number }

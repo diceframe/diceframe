@@ -612,9 +612,9 @@ def test_cleanup_removes_imported_and_auto_synced_entries(tmp_path):
         def __init__(self):
             self.entries = {
                 # 一键导入到你世界书的条目
-                "myworld_plugin_npc_frieren-journey_frieren_himmel_hero": {"id": "myworld_plugin_npc_frieren-journey_frieren_himmel_hero", "world_id": "myworld", "source_plugin": "frieren-journey"},
+                "myworld_plugin_npc_sample-pack_sample_hero_npc": {"id": "myworld_plugin_npc_sample-pack_sample_hero_npc", "world_id": "myworld", "source_plugin": "sample-pack"},
                 # 自动灌入插件世界书的条目
-                "frieren_journey_world_plugin_frieren-journey_e1": {"id": "frieren_journey_world_plugin_frieren-journey_e1", "world_id": "frieren_journey_world", "source_plugin": "frieren-journey"},
+                "sample_pack_world_plugin_sample-pack_e1": {"id": "sample_pack_world_plugin_sample-pack_e1", "world_id": "sample_pack_world", "source_plugin": "sample-pack"},
                 # 用户自建条目，不能删
                 "myworld_user_note": {"id": "myworld_user_note", "world_id": "myworld", "source_plugin": ""},
             }
@@ -638,12 +638,12 @@ def test_cleanup_removes_imported_and_auto_synced_entries(tmp_path):
 
     api = _Api()
     result = cleanup_plugin_lorebook(
-        _plugin_content_dependencies(api), "frieren-journey"
+        _plugin_content_dependencies(api), "sample-pack"
     )
 
     assert result["removed"] == 2
     # 插件创建的两个世界都含有用户自建内容或来源条目 -> 保留（无对局引用但世界仍有条目）
-    # myworld 还有用户自建条目 -> 保留；frieren_journey_world 已无条目 -> 可删
+    # myworld 还有用户自建条目 -> 保留；sample_pack_world 已无条目 -> 可删
     assert "myworld_user_note" in api._lore.entries
     assert result["worlds_removed"] == 1
     assert "myworld" in result["worlds_kept"]

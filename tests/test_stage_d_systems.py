@@ -72,27 +72,42 @@ def test_d1_combat_initiative_fight_back_dodge_firearms_and_major_wound():
     ])
     # Ready firearm adds +50 DEX (55+50=105 > 70) -> Alpha acts first!
     assert cbt["turn_order"] == ["player_a", "cultist"]
+    assert cbt["current_actor_id"] == "player_a"
 
-    # Dodge wins tie (both regular success: 40 <= 50 and 45 <= 50).
+    # Preemptive attack by slower Cultist is rejected while it is Alpha's turn.
+    preemptive = rt.resolve_melee(
+        inst, attacker_id="cultist", defender_id="player_a",
+        attacker_skill=50, defender_skill=50, defense_mode="dodge",
+        attacker_roll=40, defender_roll=45, attacker_damage=4,
+    )
+    assert preemptive["ok"] is False and preemptive["reason"] == "not_actor_turn"
+
+    # Round 1 Turn 1 (Alpha): Firearm malfunction on roll >= 98 jams weapon, consumes ammo, advances turn to Cultist.
+    jam = rt.resolve_firearm(
+        inst, attacker_id="player_a", defender_id="cultist", firearm_skill=60, roll_value=98,
+    )
+    assert jam["malfunctioned"] is True
+    assert jam["ammo_remaining"] == 1
+    assert jam["next_actor_id"] == "cultist"
+
+    # Round 1 Turn 2 (Cultist): Dodge wins tie (both regular success: 40 <= 50 and 45 <= 50).
     dodge_tie = rt.resolve_melee(
         inst, attacker_id="cultist", defender_id="player_a",
         attacker_skill=50, defender_skill=50, defense_mode="dodge",
         attacker_roll=40, defender_roll=45, attacker_damage=4,
     )
     assert dodge_tie["winner"] == "defender_dodged"
+    assert dodge_tie["next_round"] == 2 and dodge_tie["next_actor_id"] == "player_a"
 
-    # Firearm malfunction on roll >= 98 jams weapon and consumes ammo.
-    jam = rt.resolve_firearm(
-        inst, attacker_id="player_a", defender_id="cultist", firearm_skill=60, roll_value=98,
-    )
-    assert jam["malfunctioned"] is True
-    assert jam["ammo_remaining"] == 1
+    # Round 2 Turn 1 (Alpha): Jammed firearm is rejected without losing turn; Alpha passes turn.
     blocked = rt.resolve_firearm(
         inst, attacker_id="player_a", defender_id="cultist", firearm_skill=60, roll_value=10,
     )
     assert blocked["ok"] is False and blocked["reason"] == "weapon_jammed"
+    passed = rt.pass_combat_turn(inst, actor_id="player_a")
+    assert passed["ok"] is True and passed["next_actor_id"] == "cultist"
 
-    # Fight Back loses tie to attacker (attacker wins equal rank!).
+    # Round 2 Turn 2 (Cultist): Fight Back loses tie to attacker (attacker wins equal rank!).
     fb_tie = rt.resolve_melee(
         inst, attacker_id="cultist", defender_id="player_a",
         attacker_skill=50, defender_skill=50, defense_mode="fight_back",
@@ -101,6 +116,8 @@ def test_d1_combat_initiative_fight_back_dodge_firearms_and_major_wound():
     assert fb_tie["winner"] == "attacker"
     assert fb_tie["damage_report"]["major_wound"] is True
     assert fb_tie["damage_report"]["unconscious"] is True  # failed CON 80 > 60
+    # Alpha is now unconscious -> Round 3 skips Alpha directly to Cultist!
+    assert fb_tie["next_round"] == 3 and fb_tie["next_actor_id"] == "cultist"
 
     assert inst.get_character_sheet("player_a")["hp"] == 6
     assert rt.resolve_melee(
@@ -108,7 +125,7 @@ def test_d1_combat_initiative_fight_back_dodge_firearms_and_major_wound():
         attacker_skill=50, defender_skill=50,
     )["reason"] == "attacker_incapacitated"
 
-    # Second blow drops Alpha to 0 HP with Major Wound -> Dying -> First Aid stabilizes!
+    # Round 3 (Cultist): Second blow drops unconscious Alpha to 0 HP with Major Wound -> Dying -> First Aid stabilizes!
     dying_hit = rt.resolve_melee(
         inst, attacker_id="cultist", defender_id="player_a",
         attacker_skill=50, defender_skill=50, defense_mode="fight_back",
@@ -130,21 +147,34 @@ def test_d2_chase_on_foot_hazards_escape_and_capture():
         mode="on_foot",
         track_length=5,
         participants=[
-            {"actor_id": "pursuer", "role": "pursuer", "mov": 9, "position": 0},
-            {"actor_id": "player_a", "role": "quarry", "mov": 8, "position": 3},
+            {"actor_id": "pursuer", "role": "pursuer", "mov": 9, "dex": 50, "position": 0},
+            {"actor_id": "player_a", "role": "quarry", "mov": 8, "dex": 65, "position": 3},
         ],
         hazards={4: {"label": "Locked Fence", "skill_key": "climb", "difficulty": "regular"}},
     )
     assert chs["participants"]["pursuer"]["action_points"] == 2
     assert chs["participants"]["player_a"]["action_points"] == 1
+    assert chs["turn_order"] == ["player_a", "pursuer"]
 
-    # Quarry fails fence hazard -> stays at slot 3.
+    # Round 1 (player_a): Quarry fails fence hazard -> stays at slot 3, spends 1 AP, turn moves to pursuer.
     m1 = rt.move_chase(inst, actor_id="player_a", steps=1, hazard_skill_value=50, hazard_roll=80)
-    assert m1["new_position"] == 3 and m1["hazard"]["passed"] is False
+    assert m1["new_position"] == 3 and m1["hazard"]["passed"] is False and m1["action_points_remaining"] == 0
+    assert m1["next_actor_id"] == "pursuer"
 
-    # Quarry passes fence -> slot 4; next step reaches slot 5 -> quarry_escaped!
+    # Same-round duplicate move by player_a is rejected!
+    dup = rt.move_chase(inst, actor_id="player_a", steps=1)
+    assert dup["ok"] is False and dup["reason"] == "not_actor_turn"
+
+    # Pursuer moves 1 step then passes -> Round 2 starts with AP replenished!
+    p1 = rt.move_chase(inst, actor_id="pursuer", steps=1)
+    assert p1["new_position"] == 1 and p1["action_points_remaining"] == 1
+    p_end = rt.pass_chase_turn(inst, actor_id="pursuer")
+    assert p_end["next_round"] == 2 and p_end["next_actor_id"] == "player_a" and p_end["round_replenished"] is True
+
+    # Round 2 (player_a): Quarry passes fence -> slot 4; pursuer advances; Round 3 quarry reaches slot 5 -> quarry_escaped!
     m2 = rt.move_chase(inst, actor_id="player_a", steps=1, hazard_skill_value=50, hazard_roll=20)
     assert m2["new_position"] == 4 and m2["hazard"]["passed"] is True
+    rt.pass_chase_turn(inst, actor_id="pursuer")
     m3 = rt.move_chase(inst, actor_id="player_a", steps=1)
     assert m3["outcome"] == "quarry_escaped" and m3["active"] is False
 
@@ -343,20 +373,20 @@ def test_d6_stage_d_adversarial_review_regressions():
     assert "5" in gm_view["chase"]["hazards"]
 
     # P1-3: Mixed escape/capture finishes cleanly with partial_escape; caught quarry cannot move.
-    rt.move_chase(inst, actor_id="pursuer", steps=2)  # catches player_b at pos 1 & player_a at pos 2? wait: pos 2 catches both -> test 1 caught + 1 escaped
     rt.start_chase(
         inst, mode="on_foot", track_length=3,
         participants=[
-            {"actor_id": "pursuer", "role": "pursuer", "mov": 8, "position": 0},
-            {"actor_id": "player_a", "role": "quarry", "mov": 8, "position": 2},
-            {"actor_id": "player_b", "role": "quarry", "mov": 8, "position": 1},
+            {"actor_id": "pursuer", "role": "pursuer", "mov": 8, "dex": 55, "position": 0},
+            {"actor_id": "player_a", "role": "quarry", "mov": 8, "dex": 65, "position": 2},
+            {"actor_id": "player_b", "role": "quarry", "mov": 8, "dex": 40, "position": 1},
         ],
     )
-    rt.move_chase(inst, actor_id="player_a", steps=1)  # escapes at 3
+    rt.move_chase(inst, actor_id="player_a", steps=1)  # escapes at 3 -> advances to pursuer
     m_catch = rt.move_chase(inst, actor_id="pursuer", steps=1)  # catches player_b at 1
     assert m_catch["outcome"] == "partial_escape" and m_catch["active"] is False
 
     # P1-4: Unknown defender does NOT consume attacker ammo; dead target stays dead (not dying).
+    rt.pass_combat_turn(inst, actor_id="ghoul")
     with pytest.raises(ValueError, match="unknown defender"):
         rt.resolve_firearm(inst, attacker_id="player_a", defender_id="nonexistent", firearm_skill=60, roll_value=10)
     assert rt.gameplay_view(inst, viewer_id="gm_owner", viewer_is_gm=True)["combat"]["participants"]["player_a"]["ammo"] == 6
@@ -373,7 +403,7 @@ def test_d6_stage_d_adversarial_review_regressions():
 def test_unconscious_shooter_keeps_ammo_and_sheet_hp_is_authoritative():
     inst, rt = _make_inst()
     rt.start_combat(inst, [{"actor_id": "player_a", "hp": 99, "max_hp": 99, "ammo": 2},
-                           {"actor_id": "enemy", "side": "enemy"}])
+                           {"actor_id": "enemy", "side": "enemy", "dex": 80}])
     rt.resolve_melee(inst, attacker_id="enemy", defender_id="player_a", defense_mode="fight_back",
                      attacker_skill=50, defender_skill=50, attacker_roll=20, defender_roll=90,
                      attacker_damage=6, con_value=60, con_roll=80)
@@ -406,7 +436,7 @@ def test_correct_puzzle_can_retry_if_evidence_is_missing():
 
 def test_fatal_blow_updates_character_life_and_resource_state():
     inst, rt = _make_inst()
-    rt.start_combat(inst, [{"actor_id": "player_a"}, {"actor_id": "enemy", "side": "enemy"}])
+    rt.start_combat(inst, [{"actor_id": "player_a"}, {"actor_id": "enemy", "side": "enemy", "dex": 80}])
     rt.resolve_melee(inst, attacker_id="enemy", defender_id="player_a", attacker_skill=50,
                      defender_skill=50, attacker_roll=20, defender_roll=90, attacker_damage=12)
     assert inst.is_dead("player_a")
@@ -417,7 +447,7 @@ def test_invalid_melee_roll_cannot_crit():
     import pytest
 
     inst, rt = _make_inst()
-    rt.start_combat(inst, [{"actor_id": "player_a"}, {"actor_id": "enemy", "side": "enemy"}])
+    rt.start_combat(inst, [{"actor_id": "player_a"}, {"actor_id": "enemy", "side": "enemy", "dex": 80}])
     with pytest.raises(ValueError):
         rt.resolve_melee(inst, attacker_id="enemy", defender_id="player_a", attacker_skill=50,
                          defender_skill=50, attacker_roll=0, defender_roll=90, attacker_damage=12)
