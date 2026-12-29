@@ -72,6 +72,7 @@ from .obscurement import (
 )
 from ..features.feat_parameters import grapple_drag_free
 from .primitives import (
+    TRIGGER_WINDOW_DECISION,
     validate_reactions,
     save_action_target_ids,
     slot_available,
@@ -115,6 +116,7 @@ from .check_windows import (
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION, validate_hit_trigger
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
+from .trigger_window_flow import validate_trigger_window
 from .spell_healing import POWER_WORD_HEAL_DECISION
 from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
 from .validation_attack import CombatValidationAttackMixin
@@ -152,6 +154,7 @@ _TURN_DECISION_ERRORS = {
     POWER_WORD_HEAL_DECISION: "resolve the target's reaction decision first",
     LEGENDARY_RESISTANCE_DECISION: "resolve the legendary resistance decision first",
     SPECIES_DAMAGE_REACTION_DECISION: "resolve the species damage reaction first",
+    TRIGGER_WINDOW_DECISION: "resolve the pending reaction window first",
 }
 
 
@@ -523,6 +526,20 @@ class CombatValidationMixin(
                     raise CombatIntentError(
                         "only the assigned actor can resolve this survival decision"
                     )
+                return
+            if decision.get("kind") == TRIGGER_WINDOW_DECISION:
+                kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))
+                expected_owner = (
+                    gm_uid
+                    if kind == "companion"
+                    or (kind == "player" and is_ai_controlled(instance, raw_id))
+                    else str(decision.get("assigned_to") or raw_id)
+                )
+                if submitted_by != expected_owner:
+                    raise CombatIntentError(
+                        "only the assigned actor can resolve this reaction"
+                    )
+                validate_trigger_window(self, instance, combat, decision, intent)
                 return
             if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
                 kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))

@@ -61,6 +61,7 @@
 - 通用生物空间规则与半身人（deterministic）：`movement_space` 为移动门（`spatial.check_move`）、移动价（`terrain.move_cost_ft`）与可达投影（`terrain.reachable_cells`）提供同一套占格/穿越/困难地形判定。2024 规则：可穿过盟友、带 Incapacitated 的生物、Tiny 生物、或与自身相差至少两级的生物；他人空间为非 Tiny/非盟友的困难地形（与泥地不叠，按 `difficult_terrain_immune` 豁免）；不能停在他人空间（`GRID_MOVE_CELL_OCCUPIED`），不可穿过的途中占格报 `GRID_MOVE_BLOCKED_BY_CREATURE`；可达投影按一次直线移动计算（绕墙/绕生物需分开移动），与门禁及事件价格同源；1×1 以外的移动者按整块底座逐步展开（只计入新进入的格子），阻挡与困难地形计价都覆盖底座扫过的格子；阵亡/击败（`dead`/`defeated` 或敌人 0 HP）不再阻挡，隐形生物不作为天生善匿的遮蔽物。半身人灵巧（`creature_space_passage`）把可穿行范围扩到任意更大生物（仍付困难地形、仍不可停）；天生善匿（`creature_obscurement`）让躲藏前置在仅被至少大一级生物挡住（敌人锚点到角色锚点直线穿过其占格）时可用，且只跳过被该生物遮挡的敌人视线（视线段须正长度穿过占格，仅擦过格角不算），不改 `visible_cells`/掩护/攻击与法术视线。回合结束时与另一生物同格而倒地的条款在现有移动链无落点（自愿移动禁止停入、强制/传送选格避开占格），未单独建模。已知边界：借机攻击窗口沿用起点/终点距离判定（仅起点 ≤5 尺且终点 >5 尺才触发），直线路径途中穿过敌人但不从相邻位置出发的走位不会触发借机攻击。
 - 持久化与兼容：新增 canonical 可选字段仅两处（均可缺省、不升 `schema_version`）——`resources.species.<resource_id>`（`{current, maximum, source_ref}`，首次同步建满，成长/短休/长休按 `uses.recovery` 维护）与 `spellcasting.species_cantrips`（`rule_id -> "spell:<id>"`，仅高等精灵长休替换法师戏法）；非法引用 fail closed，旧档缺字段按空/默认读取。
 - 英雄激励不是物种特性条目（不改变 33/32/1 计数）：状态沿用既有 `heroic_inspiration`，新增 `dnd2024.heroic_inspiration.spent` 核销事件与可选 `heroic_inspiration_transfer` 溢出转赠决策，只服务玩家角色的 D20 检定窗口。
+- 受伤后反应与通用触发窗口（GAP-65 关闭）：reducer 在统一伤害落点（豁免/自动/区域/持续伤害与攻击命中伤害）挂起伤害并开 `kind: trigger_window`（`trigger: after_damage`），同一窗口汇总歌利亚 `on_damaged_reaction`（`damage_reduction_reaction` / `retaliate_damage`）与声明 `mode: damage_reaction`、`trigger: after_damage` 的法术 offer（含物种免费次数池与法术位选项），全部 offer 共用一次反应（`max_picks: 1`）；`hellish_rebuke` 由该 mode 落地（60 尺、Dex 豁免、2d10 火焰、成功半伤、升环 1d10），只可在受伤后反应施放、不可经 `cast_spell` 直施。攻击命中路径仍先用既有 `hit_reaction_spell` 窗口；其 `species_reaction_handled` 标记只抑制重复的物种 offer，法术 offer 仍会在伤害落地后开窗。旧 `species_damage_reaction` 待决决策保留解码兼容；`hit_by_attack` 等其余触发器的收编与主动动作框架（GAP-43）保持独立。
 - 物种授予的叙事戏法（`dancing_lights` 卓尔、`druidcraft` 木精灵、`thaumaturgy` 提夫林，均为 deterministic 授予）：各补一条 `spell_adjudication`（`guided`、单 `gm_text`、`required: true`；`dancing_lights` 目标 `place`，另两条 `other`），经既有 OPEN-S1/S2 裁定管线脱战施放并等 GM 答复；战斗内由 target kind 门拒绝。`thaumaturgy` 轰鸣之声的威吓检定优势写入 hint 由 GM 裁定体现，`dancing_lights` 的 10 尺微光不落 `scene.light_sources`；`spell_gap.json` 仍保留三条 `narrative` 记录。
 
 ## 战斗来源与原创预设
@@ -69,7 +70,7 @@
 | --- | ---: | --- | --- |
 | 战斗核心 | 1 套状态机 | p24–27 | 先攻、回合、动作经济、移动、距离、攻击、伤害、治疗、条件、专注、反应和濒死的权威结算 |
 | 武器档案 | 39 | p90–92 | 从角色实际装备解析攻击、伤害、距离与类别，不信任客户端数值 |
-| 常用法术效果 | 91 条 `spell_effects` / 30 条 `condition_effects` | p99–319 | 只对效果目录内法术做确定性命中/豁免、伤害/治疗、升环、条件和专注结算；未落地法术记入 `spell_gap` 账本 |
+| 常用法术效果 | 107 条 `spell_effects` / 30 条 `condition_effects` | p99–319 | 只对效果目录内法术做确定性命中/豁免、伤害/治疗、升环、条件和专注结算；未落地法术记入 `spell_gap` 账本 |
 | 条件 | 16 种 | p24–27、附录 | 状态效果与持续/重复豁免规则 |
 | 训练敌人参考 | 3 | p290、p325、p364 | 只取原创战斗参考与独立冒险所需的 Goblin、Skeleton、Wolf 档案 |
 

@@ -964,6 +964,8 @@ class CombatViewMixin(CombatFormViewMixin):
                 reason = "raging"
             elif shape_of(effect).window is Window.ON_BEING_HIT:
                 reason = "requires_being_hit"
+            elif shape_of(effect).window is Window.AFTER_DAMAGE:
+                reason = "requires_after_damage"
             elif shape_of(effect).window is Window.ON_HIT:
                 reason = "requires_melee_hit"
             elif ref not in available:

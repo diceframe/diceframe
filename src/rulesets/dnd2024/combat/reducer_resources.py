@@ -596,7 +596,7 @@ def _reduce_spell_slot_spent(
     if int(slots.get(level, 0) or 0) < 1:
         raise EventBatchError("spell slot is already spent")
     slots[level] -= 1
-    if not event.get("exchange"):
+    if not event.get("exchange") and combat["economy"].get("actor_id") == event["actor_id"]:
         # Font 的"槽换次数"不是施法：不占用本回合的施法标记。
         combat["economy"]["slot_spell_cast"] = True
 
@@ -666,7 +666,7 @@ def _reduce_font_slot_spent(
         stored.pop(level)
     else:
         stored[level] = remaining - 1
-    if not event.get("exchange"):
+    if not event.get("exchange") and combat["economy"].get("actor_id") == event["actor_id"]:
         combat["economy"]["slot_spell_cast"] = True
 
 

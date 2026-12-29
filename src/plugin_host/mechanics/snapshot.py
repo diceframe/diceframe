@@ -86,6 +86,13 @@ def _lookup_entity(
 
 
 def _sanitize_entity_value(value: Any) -> Any:
+    """Project host entity data into the ABI v1 integer-only JSON subset.
+
+    Host rulesets may attach fractional display/derived metrics (for example
+    carried weight in pounds) to character sheets; ABI v1 forbids floats on
+    the wire, so float entries are omitted deterministically at this boundary
+    rather than inventing lossy rounded values.
+    """
     if isinstance(value, Mapping):
         return {
             str(key): _sanitize_entity_value(item)
@@ -93,9 +100,14 @@ def _sanitize_entity_value(value: Any) -> Any:
             if isinstance(key, str)
             and key not in _PRIVATE_ENTITY_FIELDS
             and not key.startswith("_")
+            and not isinstance(item, float)
         }
     if isinstance(value, list):
-        return [_sanitize_entity_value(item) for item in value]
+        return [
+            _sanitize_entity_value(item)
+            for item in value
+            if not isinstance(item, float)
+        ]
     return deepcopy(value)
 
 

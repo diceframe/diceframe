@@ -623,20 +623,6 @@
         "saving_throw"
       ]
     },
-    "hellish_rebuke": {
-      "level": 1,
-      "resolution": "save",
-      "fields": {
-        "damage": "2d10",
-        "damage_type": "fire",
-        "save": "dex",
-        "half_on_success": true,
-        "upcast_damage": "1d10"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "hideous_laughter": {
       "level": 1,
       "resolution": "save",
@@ -872,8 +858,7 @@
       },
       "modes": [
         "automatic_damage",
-        "construct",
-        "triggered_damage"
+        "construct"
       ]
     },
     "power_word_stun": {
@@ -1016,8 +1001,7 @@
       },
       "modes": [
         "automatic_damage",
-        "construct",
-        "triggered_damage"
+        "construct"
       ]
     },
     "storm_of_vengeance": {
