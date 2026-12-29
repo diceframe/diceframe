@@ -385,6 +385,7 @@ def effective_ability_scores(
     if not isinstance(abilities, Mapping):
         return {}
     from src.rulesets.dnd2024.items.worn import (
+        bundle_condition_caps,
         condition_set_ability,
         effective_abilities,
     )
@@ -392,10 +393,11 @@ def effective_ability_scores(
     worn = character_worn_effects(canonical, item_refs, bundle)
     # 静态穿戴（护手/力量腰带设值、矮人腰带的属性加值带上限）与限时
     # 条件（力量药水）走同一个属性求值函数；条件 meta 从 canonical 读，
-    # 与战斗视图同一份事实。
+    # 与战斗视图同一份事实。条件属性上限（如 wish_weakness 的力量 3）最后压顶。
     return effective_abilities(
         effective_abilities(abilities, worn.set_ability, worn.ability_bonus),
         condition_set_ability(canonical.get("conditions")),
+        ability_caps=bundle_condition_caps(bundle, canonical.get("conditions")),
     )
 
 

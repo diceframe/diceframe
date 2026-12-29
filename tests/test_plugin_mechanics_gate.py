@@ -522,3 +522,23 @@ async def test_force_restart_checks_sandbox_runtime_even_when_disabled(tmp_path,
     with pytest.raises(MechanicsRuntimeError) as caught:
         await host.restart("example-pack", require_enabled=False)
     assert caught.value.code == "mechanics_host_unavailable"
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["start", "restart"])
+async def test_disabled_sandbox_requires_enable_confirmation_on_control(tmp_path, monkeypatch, action) -> None:
+    plugins = tmp_path / "plugins"
+    _write_sandbox_pack(plugins)
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+    monkeypatch.setattr("src.plugin_host.host.sandbox_runtime_available", lambda: True)
+
+    with pytest.raises(MechanicsRuntimeError) as caught:
+        await getattr(host, action)("example-pack", require_enabled=False)
+    assert caught.value.code == "mechanics_enable_confirmation_required"
+    assert host.plugins["example-pack"].config["enabled"] is False
+
+    await host.update_config("example-pack", {"enabled": True, "confirm_sandbox": True})
+    await getattr(host, action)("example-pack", require_enabled=False)
+    assert host.plugins["example-pack"].config["enabled"] is True

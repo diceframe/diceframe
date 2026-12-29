@@ -3,15 +3,22 @@ import { computed } from 'vue'
 import { Coins, Compass, Layers, MoreHorizontal, Settings2, Swords, Wrench } from 'lucide-vue-next'
 import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
 import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
+import type { RulesetPlayToolAction } from '@/features/rulesets/uiRegistry'
 import { useAppLocale } from '@/lib/i18n'
 
-const props = defineProps<{ isGm: boolean }>()
+const props = withDefaults(defineProps<{
+  isGm: boolean
+  extraActions?: readonly RulesetPlayToolAction[]
+}>(), {
+  extraActions: () => [],
+})
 const emit = defineEmits<{
   'open-ruleset': []
   'open-workbench': []
   'open-payment': []
   'open-director': []
   'open-preferences': []
+  'trigger-action': [id: string]
 }>()
 
 const { t } = useAppLocale()
@@ -33,12 +40,25 @@ const items = computed<DfMoreMenuItem[]>(() => {
       onSelect: () => emit('open-ruleset'),
     },
   ]
+  if (props.extraActions.length) {
+    props.extraActions.forEach((act, idx) => {
+      list.push({
+        id: `ruleset-tool-${act.id}`,
+        label: t(act.labelKey),
+        icon: act.icon,
+        iconClass: 'text-[var(--accent-strong)]',
+        dividerBefore: idx === 0,
+        onSelect: () => emit('trigger-action', act.id),
+      })
+    })
+  }
   if (props.isGm) {
     list.push({
       id: 'payment',
       label: t('createPaymentProposal'),
       icon: Coins,
       iconClass: 'text-[var(--accent-strong)]',
+      dividerBefore: props.extraActions.length > 0,
       onSelect: () => emit('open-payment'),
     })
     list.push({
@@ -55,6 +75,7 @@ const items = computed<DfMoreMenuItem[]>(() => {
     label: t('tabSessionPrefs'),
     icon: Settings2,
     iconClass: 'text-[var(--accent-strong)]',
+    dividerBefore: !props.isGm && props.extraActions.length > 0,
     onSelect: () => emit('open-preferences'),
   })
   return list
@@ -62,7 +83,7 @@ const items = computed<DfMoreMenuItem[]>(() => {
 </script>
 
 <template>
-  <DfMoreMenu :items="items" side="top" width="w-48">
+  <DfMoreMenu :items="items" side="top" width="w-52">
     <template #trigger>
       <button
         type="button"

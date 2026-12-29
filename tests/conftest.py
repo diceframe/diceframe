@@ -9,6 +9,24 @@ ROOT = Path(__file__).resolve().parent.parent
 TESTS_ROOT = Path(__file__).resolve().parent
 
 
+import pytest
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_configure(config):
+    """Avoid concurrent `.test_durations` writes from pytest-xdist workers.
+
+    pytest-split registers `pytestsplitcacheplugin` on every worker when
+    `--store-durations` is active, causing parallel workers to race on writing
+    the shared durations file. Unregistering the cache writer on xdist workers
+    keeps collection splitting intact while letting only the controller write
+    the final durations file once.
+    """
+
+    if hasattr(config, "workerinput"):
+        config.pluginmanager.unregister(name="pytestsplitcacheplugin")
+
+
 def pytest_collection_modifyitems(items):
     """Attach the ``ruleset_<owner>`` marker declared by tests/ownership.toml.
 

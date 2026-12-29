@@ -160,7 +160,7 @@ def select_spell_entry(
 
 def resolve_item_activation(
     declaration: Mapping[str, Any], intent: Mapping[str, Any],
-    spell_effects: Mapping[str, Any],
+    spell_effects: Mapping[str, Any], *, branch_spells: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, Any] | None, int | None]:
     """Which spell this activation casts, and what it costs.
 
@@ -187,7 +187,7 @@ def resolve_item_activation(
         # 单档物品的 intent 不必带环阶；带了个非整数则是客户端在猜。
         requested = None
     entry = select_spell_entry(spells, spell_id, requested)
-    if not spell_is_offered(spell_effects.get(spell_id)):
+    if not spell_is_offered(spell_effects.get(spell_id)) and spell_id not in branch_spells:
         raise ItemActivationError("that spell is not automated for item activation")
     return entry, int(entry["charge_cost"])
 

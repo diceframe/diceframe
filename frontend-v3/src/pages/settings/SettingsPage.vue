@@ -7,6 +7,7 @@ import {
   Cloud,
   Info,
   Palette,
+  Plug,
   RotateCcw,
   Search,
   Server,
@@ -22,6 +23,7 @@ import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import ProvidersPane from './ProvidersPane.vue'
 import ModelsPane from './ModelsPane.vue'
+import ExternalAiPane from './ExternalAiPane.vue'
 import ExperiencePanes from './ExperiencePanes.vue'
 import InfraPanes from './InfraPanes.vue'
 import { usePageRefresh, useUnsavedGuard } from '@/composables'
@@ -30,7 +32,7 @@ import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
 import type { SettingsPaneHandle } from './settingsDirty'
 
-type SectionId = 'api' | 'models' | 'game' | 'general' | 'appearance' | 'network' | 'sharing' | 'handoff' | 'security' | 'honors' | 'about'
+type SectionId = 'api' | 'models' | 'external_ai' | 'game' | 'general' | 'appearance' | 'network' | 'sharing' | 'handoff' | 'security' | 'honors' | 'about'
 
 const route = useRoute()
 const router = useRouter()
@@ -68,6 +70,7 @@ const categories = computed(() => [
     items: [
       { id: 'api' as SectionId, label: t('settingsSectionApi'), desc: t('aiProvidersHint'), icon: Server },
       { id: 'models' as SectionId, label: t('settingsSectionModels'), desc: t('modelRoutingHint'), icon: Sparkles },
+      { id: 'external_ai' as SectionId, label: t('settingsSectionExternalAi'), desc: t('settingsSectionExternalAiDesc'), icon: Plug },
     ],
   },
   {
@@ -105,6 +108,7 @@ const currentItem = computed(() => allItems.value.find(i => i.id === activeSecti
 const SEARCH_INDEX: Array<{ section: SectionId; keywords: string }> = [
   { section: 'api', keywords: 'provider api key base url openai anthropic deepseek ollama gemini 模型 服务商 密钥' },
   { section: 'models', keywords: 'model fallback reasoning effort check embedding vector imagegen tts asr temperature top_p tokens 推理 备用 向量 检定 生图 预算' },
+  { section: 'external_ai', keywords: 'mcp cli skill token claude cursor codex cherry external agent 外部 令牌 接入 技能' },
   { section: 'game', keywords: 'game defaults narrative perspective story mode push dice reveal assistant agent tokens floating launcher reset position 默认 视角 助手 推骰 悬浮球 重置 位置 图标' },
   { section: 'general', keywords: 'voice tts speed rate auto speak asr microphone 音色 朗读 语速 语音 录音' },
   { section: 'appearance', keywords: 'theme dark light skin color background wallpaper login language ornaments effects 外观 皮肤 壁纸 登录 语言 纹样 动效' },
@@ -250,6 +254,7 @@ usePageRefresh(refreshSettings)
         <DfLoadingState :loading="store.loading" :loaded="store.loaded" :error="store.error" variant="form" :count="4" @retry="refreshSettings">
           <ProvidersPane v-if="activeSection === 'api'" ref="activePaneRef" />
           <ModelsPane v-else-if="activeSection === 'models'" ref="activePaneRef" />
+          <ExternalAiPane v-else-if="activeSection === 'external_ai'" ref="activePaneRef" />
           <ExperiencePanes
             v-else-if="activeSection === 'game' || activeSection === 'general' || activeSection === 'appearance'"
             ref="activePaneRef"

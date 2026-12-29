@@ -635,3 +635,101 @@ def test_share_links_may_reach_game_views_get() -> None:
         path = "/api/games/web|target|account/views"
 
     assert WebAccessControl.share_endpoint_kind(_Request()) == "seat"
+
+
+def _views_pack_files(pid: str, ruleset_id: str) -> dict[str, bytes]:
+    return {
+        "plugin.json": json.dumps({
+            "schema_version": 1, "id": pid, "name": pid, "version": "1.0.0",
+            "plugin_type": "content-pack", "content_profile": "content-pack",
+            "content_delivery_mode": "catalog",
+            "requires": {
+                "rulesets": [{"id": ruleset_id, "minimum_version": 1}],
+                "plugins": [],
+            },
+            "declared_contributions": [{
+                "kind": "views", "contribution_id": "ui",
+                "templates": {"card_t": {"component": "text", "text": pid}},
+                "views": [{
+                    "view_id": f"{pid}.sheet", "surface": "character_sheet_block",
+                    "target": {"kind": "monster"}, "template": "card_t",
+                    "visibility": "player",
+                }],
+            }],
+        }).encode("utf-8"),
+        "config.schema.json": json.dumps({
+            "type": "object",
+            "properties": {"enabled": {"type": "boolean", "default": False}},
+        }).encode("utf-8"),
+    }
+
+
+def test_module_applies_to_game_handles_dict_requires_rulesets() -> None:
+    from src.webui.services.view_projection import (
+        _installed_views_modules,
+        _module_applies_to_game,
+    )
+
+    manifest = json.loads(_views_pack_files("coc-only-ui", "coc7:advanced")["plugin.json"])
+    assert _module_applies_to_game(manifest, "coc-only-ui", "core:dnd2024", "") is False
+    assert _module_applies_to_game(manifest, "coc-only-ui", "coc7:advanced", "") is True
+    assert _module_applies_to_game(manifest, "coc-only-ui", "core:dnd2024", "coc-only-ui") is True
+
+    # Plugin ids in requires.plugins are package dependencies, never ruleset ids.
+    only_plugins = {"requires": {"rulesets": [], "plugins": [{"id": "other-pack"}]}}
+    assert _module_applies_to_game(only_plugins, "demo", "core:other", "") is True
+
+    resources = SimpleNamespace(active_content_packs=lambda: [
+        ("coc-only-ui", SimpleNamespace(manifest=manifest)),
+    ])
+    assert _installed_views_modules(resources, runtime_id="core:dnd2024") == ()
+    assert _installed_views_modules(resources, runtime_id="coc7:advanced") == ("coc-only-ui",)
+
+
+@pytest.mark.asyncio
+async def test_game_views_exclude_other_ruleset_pack_with_dict_requires(tmp_path: Path) -> None:
+    from src.engine.game_state import GameState
+    from tests.test_module_install_hardening import _make_api as _api_factory
+
+    api, _host, store = _api_factory(tmp_path / "data")
+    try:
+        for pid, rt_id in (("coc-only-ui", "coc7:advanced"), ("dnd-only-ui", "core:dnd2024")):
+            payload = _zip_payload(_views_pack_files(pid, rt_id), pid)
+            res = await api.import_module(payload)
+            assert res.get("ok", True) is not False, res
+            en = await api.update_plugin_config(pid, {"enabled": True})
+            assert en.get("ok") is True, en
+
+        dnd_rt = api._ruleset_registry.get("core:dnd2024")
+        choices = dnd_rt.builder_choices(None, {"locale": "en"})
+        preset = next(item for item in choices["quick_presets"] if item["id"] == "relentless_vanguard")
+        sheet = dnd_rt.finalize_character(None, {**preset["draft"], "locale": "en", "name": "Arden"})
+        from src.engine.game_instance import GameInstance
+
+        instance = GameInstance(
+            game_key=("web", "views-scope-test", "bot"), rule_id="dnd2024_srd",
+            gm_uid="gm", language="en",
+        )
+        instance.players["gm"] = {"character_name": "Arden", "character_sheet": sheet}
+        assert instance.bind_ruleset_runtime(sheet["rule_binding"])
+        instance.state = GameState.ACTIVE_ACTION
+        instance.world_id = None
+        api._reg.register(instance)
+        game_key = "|".join(instance.game_key)
+
+        gv = await api.game_views(game_key, "gm", True, surface="character_sheet_block")
+        assert gv.get("ok") is True, gv
+        ids = {s.get("module_id") for s in (gv.get("surfaces") or [])}
+        assert "dnd-only-ui" in ids
+        assert "coc-only-ui" not in ids
+    finally:
+        store.close()
+
+
+
+def test_module_scope_uses_normalized_ruleset_id():
+    from src.webui.services.view_projection import _module_applies_to_game
+
+    manifest = {"requires": {"rulesets": [{"id": " core:dnd2024 "}]}}
+    assert _module_applies_to_game(manifest, "demo", "core:dnd2024", "")
+    assert not _module_applies_to_game(manifest, "demo", "core:coc7", "")

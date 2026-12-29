@@ -28,7 +28,8 @@
   文案文件；
 - 顶层键是语言标签；占位符写成 ``%{name}``；``count`` 参数触发复数形式
   （值写成 ``one`` / ``many`` 的映射）；
-- 新文案只要求 zh-CN 与 en 两种，其它语言由社区补充；
+- 功能 PR 至少提供贡献者熟悉的一种核心语言（`zh-CN` 或 `en`），运行时双向回退；
+  正式发版前经 `audit_localization.py --strict-parity` 收口中英 100% 齐平，其它语言由社区补充；
 - 键是稳定标识：不要拿渲染后的文字做判断或持久化 ID；
 - ``locale`` / ``default`` 是库的保留参数名，不能当占位符用。
 """
@@ -52,7 +53,7 @@ logger = logging.getLogger("trpg")
 
 LOCALES_DIR = Path(__file__).with_name("locales")
 FILE_FORMAT = "yml"
-#: 新文案必须同时提供的语言。
+#: 核心支持语言（PR 至少提供其一，发版严格门禁要求两者 100% 齐平）。
 REQUIRED_LOCALES = ("zh-CN", "en")
 #: 目标语言缺失时依次尝试的语言。
 FALLBACK_CHAIN = ("en", DEFAULT_LANGUAGE)

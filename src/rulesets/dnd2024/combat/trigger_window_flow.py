@@ -326,8 +326,15 @@ def finish_trigger_window(
             "target_ids": [source_id],
             "target_id": source_id,
         }
-        events.extend(engine._spell_events(
+        from ..spells.wish import wish_stress_tail_events
+
+        spell_events = engine._spell_events(
             instance, combat, spell_intent, rng, pay_cost=False,
+        )
+        events.extend(spell_events)
+        events.extend(wish_stress_tail_events(
+            engine, instance, combat, defender, [damage_event, *spell_events],
+            slot_level=slot_level, base_level=int(spell.get("level") or 0), rng=rng,
         ))
         return events
     raise CombatIntentError("this reaction offer is not supported")

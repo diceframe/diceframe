@@ -56,6 +56,9 @@ export interface ModuleMarketItem {
   tags?: string[]
   trust_level?: string
   cover_url?: string
+  repository_url?: string
+  release_url?: string
+  homepage?: string
   stars?: number
   author?: string
   stats?: { downloads_total?: number; rating_average?: number; likes?: number }
@@ -126,8 +129,11 @@ export const modulesFeatureApi = {
     }),
   update: (moduleId: string) =>
     api<{ ok?: boolean; up_to_date?: boolean; version?: string }>(`/plugins/${encodeURIComponent(moduleId)}/update`, { method: 'POST', body: '{}' }),
-  enable: (moduleId: string) =>
-    api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(moduleId)}/start`, { method: 'POST', body: '{}' }),
+  enable: (moduleId: string, confirmSandbox = false) =>
+    api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(moduleId)}/config`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled: true, ...(confirmSandbox ? { confirm_sandbox: true } : {}) }),
+    }),
   disable: (moduleId: string) =>
     api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(moduleId)}/stop`, { method: 'POST', body: '{}' }),
   uninstall: (moduleId: string, deleteData = false) =>

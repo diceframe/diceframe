@@ -25,7 +25,7 @@ export type PeerGameOperation =
   | 'character.ritual' | 'character.ritual.options' | 'character.spells'
   | 'character.advancement.preview' | 'character.advancement.apply'
   | 'investigation.read' | 'investigation.notes' | 'investigation.hypotheses' | 'investigation.preview' | 'investigation.share'
-  | 'perception.read' | 'perception.mode' | 'coc7.status' | 'coc7.carryover' | 'coc7.combined' | 'coc7.contacts'
+  | 'perception.read' | 'perception.mode' | 'coc7.status' | 'coc7.carryover' | 'coc7.combined' | 'coc7.contacts' | 'coc7.encounter'
   | 'party.read' | 'party.send'
   | 'game.epilogue' | 'puzzle.read' | 'puzzle.attempt'
   | 'asset.read'
@@ -128,12 +128,13 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('ruleset.views', 'GET', '/views', 'ruleset', ['surface', 'language']),
   op('ruleset.intent', 'POST', '/intents', 'ruleset', [
     'intent_id', 'type', 'expected_version', 'actor_id', 'target_id', 'target_ids',
-    'weapon_ref', 'attack_id', 'spell_ref', 'item_ref', 'slot_level', 'damage_type',
+    'weapon_ref', 'attack_id', 'spell_ref', 'spell', 'item_ref', 'slot_level', 'damage_type',
     'two_handed', 'distance', 'resist_type', 'teleport_distance',
     'decision_id', 'option', 'response', 'comment', 'choice_id', 'enabled', 'text',
     'agreement', 'kind', 'visibility', 'entity_id', 'title', 'summary',
     'proposal_id', 'mode', 'adventure_id', 'encounter_preset_id', 'encounter_instance_id', 'enemies',
-    'table_ref', 'capability_id', 'action', 'params', 'action_id', 'value',
+    'table_ref', 'capability_id', 'branch', 'replicate', 'wish_text',
+    'action', 'params', 'action_id', 'value',
   ]),
   op('ruleset.decision', 'POST', '/decisions/:id', 'ruleset', [
     'intent_id', 'type', 'expected_version', 'decision_id', 'option', 'response', 'comment', 'choice_id', 'enabled',
@@ -176,6 +177,7 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('coc7.carryover', 'GET', '/coc7/carryover/:uid', 'ruleset'),
   op('coc7.combined', 'POST', '/coc7/combined-roll', 'ruleset', ['skill_keys', 'mode', 'difficulty', 'label']),
   op('coc7.contacts', 'POST', '/coc7/contacts', 'ruleset', ['domain', 'tier', 'preferred_skill', 'contact_name']),
+  op('coc7.encounter', 'POST', '/coc7/encounter', 'ruleset', ['action', 'payload']),
   op('party.read', 'GET', '/party-splits', 'core'),
   op('party.send', 'POST', '/party-splits/messages', 'chat', ['recipient_uid', 'text', 'channel', 'delay_minutes']),
   op('game.epilogue', 'GET', '/epilogue', 'core'),
