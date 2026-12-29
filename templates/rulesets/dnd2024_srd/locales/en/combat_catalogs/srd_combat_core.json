@@ -8,6 +8,7 @@
   "fields": {
     "labels": {
       "unarmed_strike": "Unarmed Strike",
+      "condition.resurrection_tax": "Resurrection Tax",
       "condition.enfeebled": "Enfeebled",
       "condition.enfeebled.summary": "Disadvantage on Strength-based ability checks and saving throws.",
       "condition.blinded": "Blinded",

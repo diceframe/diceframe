@@ -34,7 +34,7 @@ class CapabilityOperations(
     def has_moved_this_turn(self, combat: dict[str, Any], actor_id: str) -> bool: ...
 
     def _innate_sorcery_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        self, instance: Any, actor_id: str,
         capability: FeatureCapability,
     ) -> list[dict[str, Any]]: ...
     def _canonical_for_actor(

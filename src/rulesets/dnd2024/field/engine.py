@@ -46,7 +46,8 @@ from ..combat.engine import Dnd2024CombatEngine
 from ..combat.invocation_effects import cast_route_refusal
 from ..combat.ongoing_effects import drop_world_clock_conditions
 from ..combat.primitives import CombatIntentError, actor_kind, world_minutes
-from ..combat.revive_window import revive_window_error
+from ..combat.check_modes import condition_flags
+from ..combat.revive_window import effective_dead_minutes, revive_window_refusal
 from ..combat.reducer_common import canonical_actor_character
 from ..features.attack_declarations import validate_uses
 from ..features.combat import species_capability_projection
@@ -88,7 +89,20 @@ from .override import (
     override_requested,
     validate_override_cast,
 )
-from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
+from .death_time import (
+    DEATH_TIME_INTENT_TYPE,
+    DeathTimeRefusal,
+    death_time_events,
+    validate_death_time_resolve,
+)
+from .revive import (
+    RESURRECTION_TAX_MINUTES,
+    REVIVE_SEMANTICS,
+    UNSUPPORTED_MESSAGE,
+    is_fully_implemented,
+    revive_definition,
+    revive_events,
+)
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
     FIELD_INTENT_TYPES,
@@ -313,6 +327,9 @@ class Dnd2024FieldMixin:
             spells=self.spells,
             capabilities=self._field_capability_table(character, actor),
             adjudication_spells=spell_adjudication_ids(self.bundle),
+            revive_spells=frozenset(
+                key.removeprefix('spell:') for key in REVIVE_SEMANTICS
+            ),
         )
         if decision.kind == UNSUPPORTED and decision.reason == "intent_type_unsupported":
             # Not a field intent and not hostile: combat.start, encounter.*,
@@ -329,6 +346,16 @@ class Dnd2024FieldMixin:
             try:
                 validate_adjudication_resolve(instance, state, intent)
             except AdjudicationRefusal as exc:
+                return {"ok": False, "code": exc.code, "error": exc.message}
+            return {"ok": True}
+        if (
+            isinstance(intent, dict)
+            and str(intent.get("type") or "") == DEATH_TIME_INTENT_TYPE
+        ):
+            state = self.read_state(instance)
+            try:
+                validate_death_time_resolve(instance, state, intent)
+            except DeathTimeRefusal as exc:
                 return {"ok": False, "code": exc.code, "error": exc.message}
             return {"ok": True}
         if isinstance(intent, dict) and str(intent.get("type") or "") in SCENE_INTENT_TYPES:
@@ -428,9 +455,67 @@ class Dnd2024FieldMixin:
             "time_cost_seconds": None,
         }
 
+    def _resolve_death_time_intent(
+        self, instance: Any, intent: dict[str, Any],
+    ) -> dict[str, Any]:
+        intent_id = str(intent.get("intent_id") or "")
+        prior = next(
+            (
+                item for item in ruleset_runtime.event_ledger(instance)
+                if item.get("intent_id") == intent_id
+            ),
+            None,
+        )
+        if prior is not None:
+            expected = intent.get("expected_version")
+            if (
+                isinstance(expected, bool) or not isinstance(expected, int)
+                or str(prior.get("batch_id") or "") != stable_batch_id(intent, expected)
+            ):
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": t("rulesets.dnd2024.combat.engine.intent_id_conflict"),
+                }
+            return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
+        state = self.read_state(instance)
+        try:
+            validate_death_time_resolve(instance, state, intent)
+        except DeathTimeRefusal as exc:
+            return {"ok": False, "code": exc.code, "error": exc.message}
+        events: list[dict[str, Any]] = [{
+            "type": "intent.submitted", "intent_type": DEATH_TIME_INTENT_TYPE,
+            "actor_id": str(intent.get("target_id") or ""),
+            "submitted_by": str(intent.get("submitted_by") or ""),
+            "context": "field",
+        }, *death_time_events(
+            instance, intent, now_minute=world_minutes(instance),
+        )]
+        expected = int(intent["expected_version"])
+        batch = {
+            "batch_id": stable_batch_id(intent, expected),
+            "intent_id": intent_id,
+            "intent_type": DEATH_TIME_INTENT_TYPE,
+            "expected_version": expected,
+            "result_version": expected + 1,
+            "events": events,
+            "source_ref": "srd-5.2.1:raise-dead",
+        }
+        return {
+            "ok": True,
+            "event_batch": batch,
+            "pending_decision": None,
+            "time_cost_seconds": None,
+        }
+
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
+        if (
+            isinstance(intent, dict)
+            and str(intent.get("type") or "") == DEATH_TIME_INTENT_TYPE
+        ):
+            return self._resolve_death_time_intent(instance, intent)
         if (
             isinstance(intent, dict)
             and str(intent.get("type") or "") == RESOLVE_INTENT_TYPE
@@ -618,6 +703,10 @@ class Dnd2024FieldMixin:
             raise CombatIntentError("spell does not exist in the ruleset")
         if "rage" in (actor.get("conditions") or {}):
             raise CombatIntentError("you cannot cast spells while raging")
+        if condition_flags(
+            self.catalog.conditions, actor.get("conditions") or {},
+        )["blocks_spellcasting"]:
+            raise CombatIntentError("you cannot cast spells until you finish a long rest")
         if bool((actor.get("armor_training") or {}).get("untrained_armor_worn")):
             raise CombatIntentError("armor you are not trained in blocks spellcasting")
         for key in _COMBAT_ONLY_SPELL_KEYS:
@@ -723,14 +812,16 @@ class Dnd2024FieldMixin:
             if "dead" not in conditions:
                 raise CombatIntentError(f"{spell_name} requires a dead ally")
             max_dead = effect.get("max_dead_minutes") if isinstance(effect, dict) else None
+            if max_dead is None:
+                max_dead = revive.get("max_dead_minutes")
             if isinstance(max_dead, int) and not isinstance(max_dead, bool):
-                error = revive_window_error(
+                refusal = revive_window_refusal(
                     conditions.get("dead") or {},
                     combat=combat, actor_id=target_id,
                     now_minute=world_minutes(instance), max_dead_minutes=max_dead,
                 )
-                if error:
-                    raise CombatIntentError(error)
+                if refusal:
+                    raise _FieldRefusal(refusal[0], refusal[1])
             return
         if effect is None:
             if entry is None:
@@ -886,7 +977,9 @@ class Dnd2024FieldMixin:
             slot_level = (
                 0 if ritual else int(normalized.get("slot_level", spell["level"]) or 0)
             )
-            if effect is None:
+            if revive_definition(spell_ref) is not None:
+                events.extend(self._field_revive_events(instance, combat, normalized))
+            elif effect is None:
                 entry = adjudication_entry(self.bundle, spell_ref)
                 if isinstance(entry, dict):
                     events.extend(adjudication_cast_events(
@@ -910,8 +1003,6 @@ class Dnd2024FieldMixin:
                         actor_id=actor_id,
                         reason=str(normalized.get("reason") or "").strip(),
                     ))
-            elif revive_definition(spell_ref) is not None:
-                events.extend(self._field_revive_events(instance, combat, normalized))
             else:
                 events.extend(self._spell_events(instance, combat, normalized, rng))
             stamp_field_expiry(
@@ -984,6 +1075,20 @@ class Dnd2024FieldMixin:
             canonical = self._canonical_for_actor(instance, target_id)
             max_hp = int((canonical.get("resources") or {}).get("max_hp", 0) or 0)
             events.extend(revive_events(target_id, definition, max_hp))
+            if definition.get("caster_cost") == "resurrection_tax":
+                dead_meta = (canonical.get("conditions") or {}).get("dead") or {}
+                elapsed = effective_dead_minutes(
+                    dead_meta, combat=combat, actor_id=target_id,
+                    now_minute=world_minutes(instance),
+                )
+                if elapsed is not None and elapsed >= RESURRECTION_TAX_MINUTES:
+                    # 复活术是瞬时法术：这条状态不是可驱散的"法术效果"，
+                    # 不给 source_spell_ref，由长休按目录声明显式清除。
+                    events.append({
+                        "type": "condition.applied", "target_id": actor_id,
+                        "condition": "resurrection_tax",
+                        "source": "spell:resurrection",
+                    })
         return events
 
     # -- reducer ----------------------------------------------------------

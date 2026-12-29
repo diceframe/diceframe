@@ -11,6 +11,8 @@ from typing import Any
 
 from src.rulesets.events import EventBatchError
 
+from ..combat.revive_penalty import apply_revive_penalty
+
 
 def apply_character_state(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
     """把「活过来」写进 canonical 角色：HP 至少 1，死亡类条件全清。
@@ -32,6 +34,7 @@ def apply_character_state(snapshot: dict[str, Any], event: dict[str, Any]) -> No
     conditions = character.setdefault("conditions", {})
     for condition in ("dead", "unconscious", "stable", "death_saves"):
         conditions.pop(condition, None)
+    apply_revive_penalty(character, event)
 
 
 __all__ = ["apply_character_state"]

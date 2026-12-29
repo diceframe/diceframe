@@ -39,7 +39,7 @@ from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape
 from .spell_constructs import owned_constructs
 from .summon_command import commandable_summons
 from .apex import needs_direction
-from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
+from .check_modes import condition_flags, condition_granted_speed, marked_target_id, sense_declarations, species_senses
 from .chain_familiar import chain_familiar_forms_for_spell
 from .clockwork_devices import clockwork_devices_in_reach
 from .obscurement import actor_light_tier, affecting_zones, zone_contains
@@ -47,6 +47,7 @@ from .check_windows import LUCKY_RESOURCE
 from .equipment_view import (
     declared_attack_profile, default_hands, weapon_profile_inputs,
 )
+from .revive_penalty import revive_penalty_of
 from .primitives import (
     slot_available,
     world_minutes,
@@ -696,6 +697,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 else (character.get("spellcasting") or {}).get("concentration")
             ),
             "conditions": deepcopy(conditions),
+            "revive_penalty": revive_penalty_of(character),
             "death_saves": deepcopy(conditions.get("death_saves") or {}),
             "build": deepcopy(character.get("build") or {}),
             "features": {
@@ -954,7 +956,11 @@ class CombatViewMixin(CombatFormViewMixin):
                 continue
             effect = self.catalog.spell_effects.get(ref.removeprefix("spell:"))
             reason = ""
-            if effect is None:
+            if condition_flags(
+                self.catalog.conditions, actor.get("conditions") or {},
+            )["blocks_spellcasting"]:
+                reason = "long_rest_required"
+            elif effect is None:
                 reason = "not_automated"
             elif not is_current:
                 reason = "not_your_turn"
@@ -1179,6 +1185,10 @@ class CombatViewMixin(CombatFormViewMixin):
             return []
         if "rage" in actor["conditions"]:
             # 狂暴期间不能施法（SRD 5.2.1 Rage: No Concentration or Spells）。
+            return []
+        if condition_flags(
+            self.catalog.conditions, actor.get("conditions") or {},
+        )["blocks_spellcasting"]:
             return []
         result = []
         character_level = int((actor.get("build") or {}).get("level", 1) or 1)
