@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..mechanics_manifest import MECHANICS_CAPABILITIES
+from .budget import elapsed_to_ms
 from .diagnostics import MechanicsRuntimeError
 from .limits import (
     MAX_INPUT_BYTES,
@@ -192,6 +193,31 @@ def _require_func_export(
     return func
 
 
+def _measure_call_usage(
+    store: Any, fuel_budget: int, started: float,
+) -> tuple[int, float]:
+    fuel_used = 0
+    try:
+        fuel_used = max(0, fuel_budget - int(store.get_fuel()))
+    except Exception:
+        fuel_used = 0
+    elapsed_ms = round((time.perf_counter() - started) * 1000.0, 4)
+    return fuel_used, elapsed_ms
+
+
+def _attach_call_usage(
+    exc: MechanicsRuntimeError, store: Any, fuel_budget: int, started: float,
+) -> None:
+    fuel_used, elapsed_ms = _measure_call_usage(store, fuel_budget, started)
+    if fuel_used == 0 and exc.code == "mechanics_fuel_exhausted":
+        fuel_used = max(0, int(fuel_budget))
+    try:
+        setattr(exc, "mechanics_fuel_used", int(fuel_used))
+        setattr(exc, "mechanics_elapsed_ms", int(elapsed_to_ms(elapsed_ms)))
+    except Exception:  # pragma: no cover - defensive for exotic exceptions
+        pass
+
+
 def execute_guest(
     wasm_bytes: bytes,
     request: Mapping[str, Any],
@@ -276,99 +302,98 @@ def execute_guest(
     timer.start()
     try:
         try:
-            instance = linker.instantiate(store, module)
-        except MechanicsRuntimeError:
-            raise
-        except Exception as exc:
-            if ledger.error is not None:
-                raise ledger.error from exc
-            raise _classify_call_error(wasmtime, exc) from exc
+            try:
+                instance = linker.instantiate(store, module)
+            except MechanicsRuntimeError:
+                raise
+            except Exception as exc:
+                if ledger.error is not None:
+                    raise ledger.error from exc
+                raise _classify_call_error(wasmtime, exc) from exc
 
-        if ledger.error is not None:
-            raise ledger.error
-
-        exports = instance.exports(store)
-        memory = _require_export(exports, "memory", wasmtime.Memory)
-        alloc = _require_func_export(wasmtime, store, exports, "df_alloc", (i32,), (i32,))
-        dispatch = _require_func_export(
-            wasmtime, store, exports, "df_dispatch", (i32, i32), (i64,)
-        )
-        free = exports.get("df_free")
-        if free is not None:
-            if not isinstance(free, wasmtime.Func) or not _func_type_matches(
-                free.type(store), (i32, i32), ()
-            ):
-                raise MechanicsRuntimeError(
-                    "mechanics_guest_error",
-                    "guest export df_free has an incompatible kind or signature",
-                )
-
-        try:
-            ptr = int(alloc(store, len(payload)))
             if ledger.error is not None:
                 raise ledger.error
-            if ptr <= 0 or ptr + len(payload) > memory.data_len(store):
-                raise MechanicsRuntimeError(
-                    "mechanics_payload_invalid",
-                    "df_alloc returned 0 or an out-of-bounds buffer",
-                )
-            memory.write(store, payload, ptr)
-            packed = int(dispatch(store, ptr, len(payload)))
-            if ledger.error is not None:
-                raise ledger.error
-            if packed == 0:
-                raise MechanicsRuntimeError(
-                    "mechanics_payload_invalid",
-                    "guest returned an empty response",
-                )
-            resp_ptr = (packed >> 32) & 0xFFFFFFFF
-            resp_len = packed & 0xFFFFFFFF
-            if resp_len > MAX_OUTPUT_BYTES:
-                raise MechanicsRuntimeError(
-                    "mechanics_payload_too_large",
-                    f"response {resp_len} bytes exceeds the output limit",
-                )
-            if resp_len == 0 or resp_ptr + resp_len > memory.data_len(store):
-                raise MechanicsRuntimeError(
-                    "mechanics_payload_invalid",
-                    "response buffer is out of bounds",
-                )
-            raw = bytes(memory.read(store, resp_ptr, resp_ptr + resp_len))
+
+            exports = instance.exports(store)
+            memory = _require_export(exports, "memory", wasmtime.Memory)
+            alloc = _require_func_export(wasmtime, store, exports, "df_alloc", (i32,), (i32,))
+            dispatch = _require_func_export(
+                wasmtime, store, exports, "df_dispatch", (i32, i32), (i64,)
+            )
+            free = exports.get("df_free")
             if free is not None:
-                free(store, ptr, len(payload))
+                if not isinstance(free, wasmtime.Func) or not _func_type_matches(
+                    free.type(store), (i32, i32), ()
+                ):
+                    raise MechanicsRuntimeError(
+                        "mechanics_guest_error",
+                        "guest export df_free has an incompatible kind or signature",
+                    )
+
+            try:
+                ptr = int(alloc(store, len(payload)))
                 if ledger.error is not None:
                     raise ledger.error
-        except MechanicsRuntimeError:
-            raise
-        except Exception as exc:
-            if ledger.error is not None:
-                raise ledger.error from exc
-            raise _classify_call_error(wasmtime, exc) from exc
-    finally:
-        timer.cancel()
+                if ptr <= 0 or ptr + len(payload) > memory.data_len(store):
+                    raise MechanicsRuntimeError(
+                        "mechanics_payload_invalid",
+                        "df_alloc returned 0 or an out-of-bounds buffer",
+                    )
+                memory.write(store, payload, ptr)
+                packed = int(dispatch(store, ptr, len(payload)))
+                if ledger.error is not None:
+                    raise ledger.error
+                if packed == 0:
+                    raise MechanicsRuntimeError(
+                        "mechanics_payload_invalid",
+                        "guest returned an empty response",
+                    )
+                resp_ptr = (packed >> 32) & 0xFFFFFFFF
+                resp_len = packed & 0xFFFFFFFF
+                if resp_len > MAX_OUTPUT_BYTES:
+                    raise MechanicsRuntimeError(
+                        "mechanics_payload_too_large",
+                        f"response {resp_len} bytes exceeds the output limit",
+                    )
+                if resp_len == 0 or resp_ptr + resp_len > memory.data_len(store):
+                    raise MechanicsRuntimeError(
+                        "mechanics_payload_invalid",
+                        "response buffer is out of bounds",
+                    )
+                raw = bytes(memory.read(store, resp_ptr, resp_ptr + resp_len))
+                if free is not None:
+                    free(store, ptr, len(payload))
+                    if ledger.error is not None:
+                        raise ledger.error
+            except MechanicsRuntimeError:
+                raise
+            except Exception as exc:
+                if ledger.error is not None:
+                    raise ledger.error from exc
+                raise _classify_call_error(wasmtime, exc) from exc
+        finally:
+            timer.cancel()
 
-    ledger.verify_complete()
+        ledger.verify_complete()
 
-    fuel_used = 0
-    try:
-        fuel_used = max(0, resolved.fuel_per_call - int(store.get_fuel()))
-    except Exception:
-        fuel_used = 0
-    elapsed_ms = round((time.perf_counter() - started) * 1000.0, 4)
+        fuel_used, elapsed_ms = _measure_call_usage(store, resolved.fuel_per_call, started)
 
-    response = decode_canonical_json(raw, max_bytes=MAX_OUTPUT_BYTES)
-    response = validate_response(response)
-    if response.get("ok") is False:
-        error = response.get("error")
-        mapping = error if isinstance(error, Mapping) else {}
-        guest_code = str(mapping.get("code") or "")
-        guest_message_key = str(mapping.get("message_key") or "")
-        raise MechanicsRuntimeError(
-            "mechanics_guest_error",
-            f"guest returned error {guest_code}",
-            guest_code=guest_code,
-            guest_message_key=guest_message_key,
-        )
+        response = decode_canonical_json(raw, max_bytes=MAX_OUTPUT_BYTES)
+        response = validate_response(response)
+        if response.get("ok") is False:
+            error = response.get("error")
+            mapping = error if isinstance(error, Mapping) else {}
+            guest_code = str(mapping.get("code") or "")
+            guest_message_key = str(mapping.get("message_key") or "")
+            raise MechanicsRuntimeError(
+                "mechanics_guest_error",
+                f"guest returned error {guest_code}",
+                guest_code=guest_code,
+                guest_message_key=guest_message_key,
+            )
+    except MechanicsRuntimeError as exc:
+        _attach_call_usage(exc, store, resolved.fuel_per_call, started)
+        raise
     return MechanicsCallResult(
         response=response,
         rng_receipts=ledger.receipts,

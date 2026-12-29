@@ -312,3 +312,29 @@ def test_rewind_without_entry_before_image_removes_slot() -> None:
         module_hooks.REWIND_SOURCE_ROLLBACK,
     )
     assert "mechanics" not in instance.modules
+
+
+def test_mechanics_lifecycle_hooks_register_with_engine_modules() -> None:
+    import subprocess
+    import sys
+
+    script = (
+        "import src.engine.modules; "
+        "from src.engine import module_hooks; "
+        "points = ["
+        "module_hooks.ROUND_PROCESSING_BEGIN, "
+        "module_hooks.ROUND_COMMIT, "
+        "module_hooks.ROUND_ABORT, "
+        "module_hooks.ROUND_REWIND_RESTORE, "
+        "module_hooks.INSTANCE_RESET"
+        "]; "
+        "assert all('mechanics' in [name for name, _ in module_hooks._HANDLERS[p]] for p in points); "
+        "assert 'src.plugin_host.mechanics.state' not in __import__('sys').modules"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
