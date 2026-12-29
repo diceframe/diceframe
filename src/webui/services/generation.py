@@ -401,14 +401,14 @@ async def ai_draft_rule(
             "error": t("webui.services.generation.rule_theme_required"),
             "error_code": "generation_rule_theme_required",
         }
-    is_refine = isinstance(current_draft, dict) and bool(current_draft)
+    draft = current_draft or None
     resolved_source_id = (
         source_rule_id
-        or (str(current_draft.get("source_rule_id") or "") if is_refine else "")
+        or (str(draft.get("source_rule_id") or "") if draft else "")
         or "freeform_fantasy"
     ).strip()
     source_rule: dict[str, Any] = {}
-    if not is_refine:
+    if draft is None:
         source_path = RuleSystem.path_for(
             dependencies.rules_dir, resolved_source_id, language,
         )
@@ -425,7 +425,7 @@ async def ai_draft_rule(
             prompt=prompt,
             source_rule=source_rule,
             source_rule_id=resolved_source_id,
-            current_draft=current_draft if is_refine else None,
+            current_draft=draft,
             history=history,
             max_tokens=max(dependencies.character_gen_max_tokens, 4096),
             language=normalize_language(language),

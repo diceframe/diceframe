@@ -153,6 +153,10 @@ def validate_rule_draft(template: dict[str, Any]) -> tuple[bool, list[str], list
         supported = ", ".join(sorted(SUPPORTED_DICE_SYSTEMS))
         errors.append(f"unsupported dice_system '{raw_dice}' (supported: {supported})")
 
+    check = template.get("check_mechanic")
+    if isinstance(check, dict) and "dice" in check and check["dice"] != raw_dice:
+        errors.append("check_mechanic.dice must match dice_system")
+
     if raw_dice == "d20" and "max_check_dc" in template:
         try:
             dc = int(template["max_check_dc"])

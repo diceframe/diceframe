@@ -258,3 +258,19 @@ async def test_http_routes_capabilities_and_ai_draft_require_confirm_header() ->
         body = await ok.json()
         assert body["ok"] is True
         assert body["draft_rule"]["rule_id"] == "freeform_fantasy"
+
+
+
+@pytest.mark.asyncio
+async def test_switching_dice_does_not_inherit_incompatible_check_mechanic() -> None:
+    rule = _master_rule()
+    rule["check_mechanic"] = {"dice": "d20", "comparison": "roll_plus_modifier_gte_target"}
+    llm = _QueuedLLM([json.dumps({"reply": "Switched dice", "rule": {
+        "rule_name": "Percentile Sample", "dice_system": "d100",
+    }})])
+    drafted = await iterate_rule_draft(
+        llm, prompt="Use percentile dice", source_rule=rule,
+        source_rule_id="freeform_fantasy", current_draft=rule, language="en",
+    )
+    assert drafted["ok"]
+    assert drafted["draft_rule"]["check_mechanic"]["dice"] == "d100"

@@ -173,3 +173,31 @@ describe('RuleAiStudioModal (multi-turn AI rule co-creation)', () => {
     expect(catalogMock.updateRule).toHaveBeenCalledWith('my_custom_1', expect.objectContaining({ rule_name: '精修后规则' }))
   })
 })
+
+
+
+it('does not generate or save from an incomplete rule summary after detail load fails', async () => {
+  catalogMock.ruleDetail.mockRejectedValueOnce(new Error('Rule detail unavailable'))
+  const pinia = createPinia()
+  const wrapper = mount(RuleAiStudioModal, {
+    props: { open: true, allRules: BASE_RULES, initialRule: BASE_RULES[0]! },
+    global: { plugins: [pinia, i18n], stubs: { DfModal: MODAL_STUB } },
+  })
+  await flushPromises()
+
+  expect(wrapper.text()).toContain('Rule detail unavailable')
+  await wrapper.get('[data-testid="rule-ai-prompt-input"]').setValue('Change rule')
+  await wrapper.get('[data-testid="rule-ai-send-btn"]').trigger('click')
+  await wrapper.get('[data-testid="rule-ai-save-btn"]').trigger('click')
+  await flushPromises()
+  expect(genMock.aiDraftRule).not.toHaveBeenCalled()
+  expect(catalogMock.updateRule).not.toHaveBeenCalled()
+
+  catalogMock.ruleDetail.mockResolvedValueOnce({
+    ok: true,
+    rule: { rule_id: BASE_RULES[0]!.rule_id, rule_name: 'Complete rule', dice_system: 'd20' },
+  })
+  await wrapper.get('[data-testid="rule-ai-retry-detail"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('Complete rule')
+})

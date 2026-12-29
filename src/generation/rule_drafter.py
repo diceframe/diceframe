@@ -120,15 +120,17 @@ def _normalize_candidate_rule(
 
     raw_dice = str(data.get("dice_system") or base_rule.get("dice_system") or "d20").strip().lower()
     data["dice_system"] = raw_dice
+    base_dice = str(base_rule.get("dice_system") or "d20").strip().lower()
+    inherited_check = base_rule.get("check_mechanic") if raw_dice == base_dice else None
     if raw_dice == "d20":
         data.setdefault("max_check_dc", base_rule.get("max_check_dc", 20))
-        data.setdefault("check_mechanic", copy.deepcopy(base_rule.get("check_mechanic") or {
+        data.setdefault("check_mechanic", copy.deepcopy(inherited_check or {
             "dice": "d20",
             "comparison": "roll_plus_modifier_gte_target",
             "critical": {"success": 20, "failure": 1},
         }))
     elif raw_dice == "d100":
-        data.setdefault("check_mechanic", copy.deepcopy(base_rule.get("check_mechanic") or {
+        data.setdefault("check_mechanic", copy.deepcopy(inherited_check or {
             "dice": "d100",
             "comparison": "roll_lte_target",
             "difficulty_levels": True,

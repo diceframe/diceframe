@@ -264,6 +264,13 @@ async function handleSave() {
           </div>
 
           <DfAlert v-if="session.lastError.value" variant="danger">{{ session.lastError.value }}</DfAlert>
+          <DfButton
+            v-if="initialRule && !session.hasDraft.value && !session.loadingExisting.value"
+            size="sm"
+            variant="outline"
+            data-testid="rule-ai-retry-detail"
+            @click="session.resetForExistingRule(initialRule, locale)"
+          >{{ t('retry') }}</DfButton>
 
           <!-- Quick Follow-up Chips after Turn 1 -->
           <div v-if="session.messages.value.length && session.hasDraft.value" class="shrink-0 flex flex-wrap gap-1">
@@ -284,7 +291,7 @@ async function handleSave() {
               v-model="promptInput"
               rows="2"
               class="flex-1 p-2.5 text-xs"
-              :disabled="session.sending.value || session.loadingExisting.value"
+              :disabled="!session.canSend.value"
               :placeholder="session.hasDraft.value ? t('ruleAiRefinePlaceholder') : t('ruleAiCreatePlaceholder')"
               data-testid="rule-ai-prompt-input"
               @keydown="onKeydown"
@@ -293,7 +300,7 @@ async function handleSave() {
               size="sm"
               variant="primary"
               :loading="session.sending.value"
-              :disabled="!promptInput.trim() || session.loadingExisting.value"
+              :disabled="!promptInput.trim() || !session.canSend.value"
               data-testid="rule-ai-send-btn"
               @click="handleSend"
             >

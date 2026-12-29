@@ -42,6 +42,9 @@ export function useRuleAiSession() {
   const canRedo = computed(() => versionCursor.value >= 0 && versionCursor.value < versions.value.length - 1)
   const hasDraft = computed(() => Boolean(currentDraft.value && Object.keys(currentDraft.value).length))
 
+  const canSend = computed(() => !sending.value && !saving.value
+    && !loadingExisting.value && (!editingRuleId.value || hasDraft.value))
+
   async function loadCapabilities() {
     try {
       const res = await catalogApi.ruleCapabilities()
@@ -78,16 +81,12 @@ export function useRuleAiSession() {
     try {
       const detail = await catalogApi.ruleDetail(rule.rule_id, language)
       if (myEpoch !== sessionEpoch) return
-      const full = detail.rule && typeof detail.rule === 'object'
-        ? cloneDraft(detail.rule)
-        : cloneDraft(rule as unknown as Record<string, unknown>)
-      versions.value = [full]
+      if (!detail.rule || detail.rule.rule_id !== rule.rule_id) return
+      versions.value = [cloneDraft(detail.rule)]
       versionCursor.value = 0
     } catch (err) {
       if (myEpoch !== sessionEpoch) return
       lastError.value = errorMessage(err)
-      versions.value = [cloneDraft(rule as unknown as Record<string, unknown>)]
-      versionCursor.value = 0
     } finally {
       if (myEpoch === sessionEpoch) loadingExisting.value = false
     }
@@ -131,7 +130,7 @@ export function useRuleAiSession() {
 
   async function sendInstruction(prompt: string, language: string): Promise<boolean> {
     const text = prompt.trim()
-    if (!text || sending.value) return false
+    if (!text || !canSend.value) return false
     const myEpoch = sessionEpoch
     sending.value = true
     lastError.value = ''
@@ -192,7 +191,7 @@ export function useRuleAiSession() {
   }
 
   async function persistDraft(): Promise<string | null> {
-    if (!currentDraft.value || saving.value) return null
+    if (!currentDraft.value || !canSend.value) return null
     saving.value = true
     lastError.value = ''
     try {
@@ -226,6 +225,7 @@ export function useRuleAiSession() {
     versions,
     versionCursor,
     currentDraft,
+    canSend,
     canUndo,
     canRedo,
     hasDraft,
