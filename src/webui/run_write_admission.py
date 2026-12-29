@@ -18,6 +18,9 @@ FREEZE_EXEMPT = frozenset({
     # Ticket issuance authorizes a role-filtered read stream; it never mutates
     # game state. Frozen archives must remain subscribable after reconnect.
     ('POST', f'{GAME}/sse-ticket'),
+    # GM re-stamp only replaces the content-pack baseline after explicit review;
+    # it never writes story/gameplay state and runs its own administrative gate.
+    ('POST', f'{GAME}/content-pack-lock/restamp'),
 })
 
 # Slow model/media calls. They either do not mutate the run (speech,
@@ -38,8 +41,23 @@ SELF_GATED = frozenset({
 
 
 def read_only_response(instance) -> web.Response:
-    return web.json_response({'ok': False, 'error_code': 'RUN_ENDED' if instance.state == GameState.ENDED else 'RUN_READ_ONLY',
-                              'error': t("webui.run_write_admission.run_read_only")}, status=409)
+    code = 'RUN_ENDED' if instance.state == GameState.ENDED else 'RUN_READ_ONLY'
+    message = t("webui.run_write_admission.run_read_only")
+    payload = {'ok': False, 'error_code': code, 'error': message}
+    if code == 'RUN_READ_ONLY':
+        from src.engine.modules import content_pack_lock
+
+        status = content_pack_lock.evaluate(instance)
+        if status.get('locked'):
+            ids = [str(item.get('id')) for item in (status.get('diffs') or []) if item.get('id')]
+            pack_text = ', '.join(ids) if ids else '-'
+            payload['error'] = t("webui.content_pack_lock.run_locked", packs=pack_text)
+            payload['content_pack_lock'] = {
+                'locked': True,
+                'diffs': list(status.get('diffs') or [])[:16],
+                'stamp_fingerprint': status.get('stamp_fingerprint') or '',
+            }
+    return web.json_response(payload, status=409)
 
 
 @web.middleware

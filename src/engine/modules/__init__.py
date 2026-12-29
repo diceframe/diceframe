@@ -7,6 +7,7 @@ from src.engine.modules import (  # noqa: F401
     checks,
     ai_seats,
     content_binding,
+    content_pack_lock,
     combat_extension_state,
     combat_transcript,
     economy_state,

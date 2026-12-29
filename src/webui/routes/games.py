@@ -153,6 +153,38 @@ async def _read_save_upload(reader) -> bytes:
     )
 
 
+async def api_game_content_pack_lock(request: web.Request) -> web.Response:
+    """GM-only read of content-pack lock status and current diffs."""
+    _inst, denied = _gm_only_inst(request, request.match_info["game_key"])
+    if denied is not None:
+        return denied
+    from src.engine.modules import content_pack_lock
+
+    return web.json_response({"ok": True, **content_pack_lock.evaluate(_inst)})
+
+
+async def api_game_content_pack_lock_restamp(request: web.Request) -> web.Response:
+    """GM explicit re-stamp adopting current content-pack versions after review."""
+    inst, denied = _gm_only_inst(request, request.match_info["game_key"])
+    if denied is not None:
+        return denied
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    from src.webui.routes._common import _get_api
+    from src.webui.services import content_pack_lock as lock_service
+
+    status, result = await lock_service.restamp_game_lock(
+        inst, _get_api(request).save_game_instance, str(body.get("expected_fingerprint") or ""),
+    )
+    if status == 200:
+        await _broadcast_ruleset_change(request, request.match_info["game_key"], result)
+    return web.json_response(result, status=status)
+
+
 def register_games(app: web.Application) -> None:
     from src.webui.routes.resource_recovery import register as register_resource_recovery
     register_resource_recovery(app)
@@ -245,6 +277,8 @@ def register_games(app: web.Application) -> None:
         "/api/games/{game_key}/available-actions", api_ruleset_available_actions
     )
     app.router.add_get("/api/games/{game_key}/views", api_ruleset_views)
+    app.router.add_get("/api/games/{game_key}/content-pack-lock", api_game_content_pack_lock)
+    app.router.add_post("/api/games/{game_key}/content-pack-lock/restamp", api_game_content_pack_lock_restamp)
     app.router.add_post("/api/games/{game_key}/intents", api_ruleset_submit_intent)
     # 旅程：只读选项 → 申请 → GM 裁决。批准是唯一推进世界时钟的地方。
     app.router.add_get(

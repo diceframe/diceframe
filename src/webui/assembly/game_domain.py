@@ -19,7 +19,7 @@ from src.engine.modules import ruleset_runtime
 from src.game_preferences import validate_preferences
 from src.game_profiles.service import ProfileDependencies, ProfileService
 from src.gameplays.builtin import DEFAULT_GAMEPLAYS
-from src.rulesets.builtin import build_default_ruleset_registry
+from src.rulesets.builtin import build_default_ruleset_registry, default_module_runtime_requirement
 from src.rulesets.contracts import CurrentSceneRuntime
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui import rule_loading
@@ -860,6 +860,13 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         resolve_reward=deps.resolve_reward,
         settle_adventure_completion=deps.settle_adventure_completion,
         gameplay_registry=DEFAULT_GAMEPLAYS,
+    )
+
+    from src.webui.services import content_pack_lock as content_pack_lock_service
+
+    content_pack_lock_service.setup_content_pack_lock(
+        lambda: tuple(getattr(get_plugin_host(), "plugins", {}).values()) if get_plugin_host() is not None else (),
+        lambda: str(default_module_runtime_requirement().get("id") or ""),
     )
 
     def _list_map_assets(world_id: str) -> Any:
