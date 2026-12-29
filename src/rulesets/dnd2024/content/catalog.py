@@ -414,6 +414,26 @@ def validate_catalog_source(
         _validate_encounter_overrides(catalog, item)
 
 
+def validate_composed_catalog_records(
+    sources: Mapping[str, Mapping[str, Mapping[str, Any]]],
+) -> None:
+    """Run DND post-composition cross-record checks on composed plain sources."""
+    catalog_sources = [
+        CatalogSource(
+            label=label,
+            records={
+                (kind, record_id): dict(record)
+                for kind, records in records_by_kind.items()
+                for record_id, record in records.items()
+            },
+        )
+        for label, records_by_kind in sorted(sources.items())
+    ]
+    catalog = DndContentCatalog(catalog_sources)
+    for source in catalog_sources:
+        _validate_encounter_overrides(catalog, source)
+
+
 def _source_from_prevalidated(
     label: str, records: Mapping[str, Mapping[str, Any]],
 ) -> CatalogSource:

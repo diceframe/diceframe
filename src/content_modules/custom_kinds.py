@@ -23,7 +23,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.content_modules.kind_contracts import KindContract, KindContractRegistry
+from src.content_modules.composition_types import CompositionTarget
+from src.content_modules.kind_contracts import (
+    CompositionPolicy,
+    KindContract,
+    KindContractRegistry,
+    VariantSchema,
+)
+from src.content_modules.content_paths import normalize_relative_content_directory
 from src.content_modules.refs import (
     CONTENT_KINDS,
     RESERVED_CUSTOM_KIND_NAMES,
@@ -81,14 +88,24 @@ class ContentKindDeclaration:
     ref_fields: tuple[str, ...] = ()
     schema_version: int = 1
     directory: str = ""
+    variant: VariantSchema | None = None
+    composition: CompositionPolicy | None = None
+    target: CompositionTarget | None = None
 
     def to_summary(self, *, records: int) -> dict[str, Any]:
-        return {
+        summary = {
             "contribution_id": self.contribution_id,
             "kind": self.content_kind,
             "directory": self.directory,
             "records": records,
         }
+        if self.variant is not None:
+            summary["variant"] = True
+        if self.composition is not None:
+            summary["patchable"] = True
+        if self.target is not None:
+            summary["target"] = self.target.to_dict()
+        return summary
 
 
 @dataclass(frozen=True)
@@ -120,32 +137,6 @@ def _string_tuple(value: Any) -> tuple[str, ...] | None:
     if any(not isinstance(item, str) for item in value):
         return None
     return tuple(value)
-
-
-def _trailing_space_or_dot(name: str) -> bool:
-    return name.endswith((".", " ")) or name.startswith(" ")
-
-
-def normalize_relative_content_directory(raw: Any) -> str | None:
-    """Normalise a pack-relative directory path; ``None`` when unsafe/invalid."""
-
-    if not isinstance(raw, str) or raw != raw.strip() or not raw:
-        return None
-    text = raw.replace("\\", "/")
-    if text.startswith("/"):
-        return None
-    parts: list[str] = []
-    for part in text.split("/"):
-        if not part or part in (".", ".."):
-            return None
-        if _trailing_space_or_dot(part):
-            return None
-        if any(ord(ch) < 32 for ch in part):
-            return None
-        if any(ch in '<>:"|?*' for ch in part):
-            return None
-        parts.append(part)
-    return "/".join(parts) if parts else None
 
 
 def _directory_disk_issue(directory: Path, relative: str) -> str | None:
@@ -587,12 +578,15 @@ def build_pack_kind_contracts(
                 keys=declaration.keys,
                 required_keys=declaration.required_keys,
                 enums=declaration.enums,
-                base_allowed=False,
+                base_allowed=declaration.variant is not None,
+                variant=declaration.variant,
                 validator=_record_validator(
                     declaration,
                     extra_kinds=extra_kinds,
                     default_source=default_source,
                 ),
+                composition=declaration.composition,
+                ref_fields=declaration.ref_fields,
             )
         )
     return registry
