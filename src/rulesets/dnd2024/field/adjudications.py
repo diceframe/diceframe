@@ -362,8 +362,13 @@ def adjudication_effect_events(
                 "radius_ft": int(value.get("radius_ft") or 0),
                 "level": str(value.get("level") or ""),
                 "ref": str(value.get("ref") or f"spell:{spell_id}"),
+                # The item is touched by the caster, so combat anchors the
+                # light at the caster's seat until the GM clears the fact.
+                "anchor_actor_id": str(actor_id),
                 "visibility": "public",
             }
+            if value.get("dim_radius_ft") is not None:
+                row["dim_radius_ft"] = int(value["dim_radius_ft"])
             if deadline is not None:
                 row["expires_at_minute"] = deadline
             events.append({
