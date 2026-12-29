@@ -249,7 +249,12 @@ def has_explicit_mechanics(manifest: Mapping[str, Any]) -> bool:
     raw = manifest.get(MANIFEST_CONTRIBUTIONS_KEY)
     if not isinstance(raw, list):
         return False
-    return any(isinstance(entry, Mapping) and entry.get("kind") == "mechanics" for entry in raw)
+    return any(
+        isinstance(entry, Mapping)
+        and isinstance(raw_kind := entry.get("kind"), str)
+        and raw_kind.strip() == "mechanics"
+        for entry in raw
+    )
 
 
 def manifest_trust_tier(contributions: tuple[Contribution, ...]) -> str:
@@ -262,8 +267,9 @@ def declared_trust_tier(manifest: Mapping[str, Any]) -> str:
     """Trust tier implied by declarations alone (fail-safe for policy callers).
 
     Unlike ``validate_manifest_contributions(...).trust_tier`` this does not
-    drop invalid explicit entries: a malformed ``mechanics`` declaration still
-    raises the tier so risk/update policy never treats it as plain static data.
+    drop invalid explicit entries: a malformed or whitespace-padded
+    ``mechanics`` declaration still raises the tier so risk/update policy
+    never treats it as plain static data.
     """
 
     contributions = list(legacy_contributions(manifest))
@@ -272,8 +278,9 @@ def declared_trust_tier(manifest: Mapping[str, Any]) -> str:
         for entry in raw:
             if not isinstance(entry, Mapping):
                 continue
-            kind = entry.get("kind")
-            descriptor = CONTRIBUTION_TYPES.get(kind) if isinstance(kind, str) else None
+            raw_kind = entry.get("kind")
+            kind = raw_kind.strip() if isinstance(raw_kind, str) else ""
+            descriptor = CONTRIBUTION_TYPES.get(kind) if kind else None
             if descriptor is None:
                 continue
             contributions.append(
@@ -347,9 +354,15 @@ def _validate_explicit(
     declared_mechanics_ids = _declared_mechanics_ids(raw)
     for entry in raw:
         raw_kind = entry.get("kind")
-        kind = raw_kind.strip() if isinstance(raw_kind, str) else ""
-        if not kind or kind not in CONTRIBUTION_TYPES:
-            blockers.append(f"contribution_kind_unknown:{kind or 'missing'}")
+        if not isinstance(raw_kind, str) or not raw_kind.strip():
+            blockers.append("contribution_kind_unknown:missing")
+            continue
+        if raw_kind != raw_kind.strip():
+            blockers.append(f"contribution_kind_unknown:{raw_kind}")
+            continue
+        kind = raw_kind
+        if kind not in CONTRIBUTION_TYPES:
+            blockers.append(f"contribution_kind_unknown:{kind}")
             continue
         descriptor = CONTRIBUTION_TYPES[kind]
         if descriptor.support == SUPPORT_DECLARED_ONLY:
@@ -359,10 +372,13 @@ def _validate_explicit(
             blockers.append(f"contribution_kind_incompatible:{kind}")
             continue
         raw_id = entry.get("contribution_id")
-        contribution_id = raw_id.strip() if isinstance(raw_id, str) else ""
-        if not isinstance(raw_id, str) or CONTRIBUTION_ID_RE.fullmatch(contribution_id) is None:
-            blockers.append(f"contribution_id_invalid:{contribution_id or 'missing'}")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            blockers.append("contribution_id_invalid:missing")
             continue
+        if raw_id != raw_id.strip() or CONTRIBUTION_ID_RE.fullmatch(raw_id) is None:
+            blockers.append(f"contribution_id_invalid:{raw_id}")
+            continue
+        contribution_id = raw_id
         if contribution_id.startswith(RESERVED_CONTRIBUTION_ID_PREFIX):
             blockers.append(f"contribution_id_reserved:{contribution_id}")
             continue

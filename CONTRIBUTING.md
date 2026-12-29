@@ -4,9 +4,9 @@
 
 ## Languages / 语言维护
 
-English and Simplified Chinese are the core UI and documentation languages. Japanese, German and Russian are community-maintained; new features do not require complete community translation. A new language needs a volunteer maintainer and verified English fallback. Missing/stale community keys fall back to English, and discontinued catalogs can be paused without removing saved language IDs. Read the [translation policy](docs/en/translations.md).
+English and Simplified Chinese are the core UI and documentation languages. **Feature PRs only need to provide the core language the author knows (`en` or `zh-CN`)** — please omit the other language instead of adding unreviewed machine translation. Runtime fallback works bidirectionally (`en <-> zh-CN`, community -> `en -> zh-CN`), and strict `en` / `zh-CN` parity is enforced before official releases (`npm run locales:check:strict` and `python scripts/audit_localization.py --strict-parity`). Japanese, German and Russian are community-maintained; new features do not require community translations. A new language needs a volunteer maintainer and verified fallback. Read the [translation policy](docs/en/translations.md).
 
-官方维护英语和简体中文；其他语言由社区志愿者维护，不将长期翻译义务转交给项目负责人。新增功能不要求补齐所有社区译文。维护者同意后才登记，不自动给过去的贡献者分配责任。见[翻译维护](docs/zh/translations.md)。
+官方维护英语和简体中文。**功能 PR 只需提供贡献者熟悉的那一种核心语言（`zh-CN` 或 `en`）即可通过 CI**，不熟悉另一种语言时直接省略，切勿塞入未经核对的机翻草稿；运行时自动在 `zh-CN` 与 `en` 间双向回退，不会露出裸键，正式发版前再由维护者统一补齐并通过严格双语对齐门禁。日语、德语、俄语由社区志愿者维护，不将长期翻译义务转交给项目负责人。维护者同意后才登记，不自动给过去的贡献者分配责任。见[翻译维护](docs/zh/translations.md)。
 
 ## 从哪里开始
 

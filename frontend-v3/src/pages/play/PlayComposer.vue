@@ -8,16 +8,11 @@ import DfButton from '@/components/ui/DfButton.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import type { TableSurfaceProjection } from '@/api/types'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
-import {
-  clearActionRecovery,
-  useActionRecovery,
-  writeActionRecovery,
-  type ActionRecoveryIdentity,
-  type ActionRecoveryRecord,
-} from '@/features/play/recovery/useActionRecovery'
+import { clearActionRecovery, useActionRecovery, writeActionRecovery, type ActionRecoveryIdentity, type ActionRecoveryRecord } from '@/features/play/recovery/useActionRecovery'
 import PlayPreviewBanner from './PlayPreviewBanner.vue'
 import { composerDraftKey, composerRecoveryRecord, isSameComposerSeat } from './composerDraft'
 import PartyCommandPopover from '@/features/play/PartyCommandPopover.vue'
+import type { RulesetPlayToolAction } from '@/features/rulesets/uiRegistry'
 import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { useVoiceInput } from '@/lib/voice'
@@ -51,6 +46,7 @@ const props = withDefaults(defineProps<{
   showCombatBtn?: boolean
   combatActive?: boolean
   combatStateVersion?: number
+  extraToolsActions?: readonly RulesetPlayToolAction[]
   submitHandler?: (text: string, selectedSkill?: string) => Promise<ActionSubmitResult>
   combatSubmitHandler?: (text: string) => Promise<ActionSubmitResult>
 }>(), {
@@ -72,6 +68,7 @@ const emit = defineEmits<{
   'open-payment': []
   'open-preferences': []
   'toggle-delegate': []
+  'trigger-tool-action': [id: string]
 }>()
 
 const FIRST_TURN_KEY = 'diceframe:onboarding:first-turn:v1'
@@ -381,13 +378,9 @@ function onKeydown(e: KeyboardEvent) {
           </button>
           <PartyCommandPopover v-if="!combatActive && aiTeammates?.length" class="shrink-0" :teammates="aiTeammates" :game-language="gameLanguage" :disabled="inputDisabled" @add="draft = [draft.trim(), $event].filter(Boolean).join('\n')" />
           <PlayComposerToolsMenu
-            class="shrink-0"
-            :is-gm="isGm"
-            @open-workbench="emit('open-workbench')"
-            @open-payment="emit('open-payment')"
-            @open-ruleset="emit('open-ruleset')"
-            @open-director="emit('open-director')"
-            @open-preferences="emit('open-preferences')"
+            class="shrink-0" :is-gm="isGm" :extra-actions="extraToolsActions"
+            @open-workbench="emit('open-workbench')" @open-payment="emit('open-payment')" @open-ruleset="emit('open-ruleset')"
+            @open-director="emit('open-director')" @open-preferences="emit('open-preferences')" @trigger-action="emit('trigger-tool-action', $event)"
           />
         </div>
       </div>

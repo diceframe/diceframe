@@ -742,12 +742,19 @@ class CombatAvailabilityMixin:
             actions.append(entry)
         items = self._available_item_activations(instance, combat, actor, economy)
         if items:
-            targets = self._party_targets(instance, combat)
-            if any(str(row.get("target")) == "creature" for row in items):
-                # ``creature`` 的物品（魔杖打敌人）需要一份含敌人的候选表；
-                # 一条动作只有一份 ``targets``，所以名单放宽到"敌人也在里面"，
-                # 具体哪个物品能选谁由前端按 ``target`` 收窄，服务端校验仍是权威。
-                targets = targets + self._hostile_targets(instance, combat, current)
+            has_branch_item = any(
+                any(s.get("branches") for s in (row.get("spells") or ()))
+                for row in items
+            )
+            if has_branch_item:
+                targets = self._all_targets(instance, combat)
+            else:
+                targets = self._party_targets(instance, combat)
+                if any(str(row.get("target")) == "creature" for row in items):
+                    # ``creature`` 的物品（魔杖打敌人）需要一份含敌人的候选表；
+                    # 一条动作只有一份 ``targets``，所以名单放宽到"敌人也在里面"，
+                    # 具体哪个物品能选谁由前端按 ``target`` 收窄，服务端校验仍是权威。
+                    targets = targets + self._hostile_targets(instance, combat, current)
             actions.append({
                 "type": "activate_item", "label": "Use an item", "actor_id": current,
                 "expected_version": version, "items": items,

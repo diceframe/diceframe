@@ -48,3 +48,41 @@ export interface ViewLegacyAction {
 }
 
 export type ViewActionPayload = ViewActionBinding | ViewLegacyAction
+
+export interface CreatorDraftPreviewRecord {
+  target_kind: string
+  kind: string
+  record_id: string
+  title: string
+  contribution_id?: string
+  source_path?: string
+}
+
+export type CreatorPackageCheckStatus = 'passed' | 'failed' | 'unchecked'
+
+export interface CreatorDraftSummary {
+  id?: string
+  name?: string
+  version?: string
+  description?: string
+  plugin_type?: string
+  content_profile?: string
+  content_delivery_mode?: string
+  supported_locales?: string[]
+  resource_counts?: Record<string, number>
+  readme?: string
+}
+
+export interface CreatorDraftViewsResponse extends ViewProjectionResponse {
+  project_id?: string
+  revision?: number
+  digest?: string
+  has_views?: boolean
+  selected_target?: { target_kind?: string; target_id?: string } | null
+  records?: CreatorDraftPreviewRecord[]
+  errors?: string[]
+  project_check?: { ok?: boolean; errors?: string[] }
+  package_check?: { ok?: boolean; errors?: string[] } | null
+  package_check_status?: CreatorPackageCheckStatus
+  preview?: CreatorDraftSummary | null
+}

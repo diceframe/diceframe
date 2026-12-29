@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..items.activation_spells import spell_is_offered
+from .item_cast import item_wish_row_projection
 
 
 def build_item_spell_row(
@@ -29,6 +30,7 @@ def build_item_spell_row(
     spell_catalog: Mapping[str, Any], maximum: int | None,
     current: int | None, count: int,
     cast_fixed: Mapping[str, Any] | None = None,
+    branch_spells: frozenset[str] = frozenset(), bundle: Any = None,
 ) -> dict[str, Any] | None:
     """Project one activatable item, or ``None`` when nothing is castable."""
 
@@ -36,7 +38,8 @@ def build_item_spell_row(
     pending = 0
     for entry in spells:
         spell_id = str(entry["spell"])
-        if not spell_is_offered(spell_effects.get(spell_id)):
+        is_branch = spell_id in branch_spells
+        if not spell_is_offered(spell_effects.get(spell_id)) and not is_branch:
             pending += 1
             continue
         charge = int(entry["charge_cost"])
@@ -64,6 +67,8 @@ def build_item_spell_row(
             # 这一条法术的 DC / 攻击加值来自物品本身，不是施法者：透给动作坞，
             # 让界面和日志能标明"来源=物品"（与结算事件同一份声明）。
             row["cast_fixed"] = dict(cast_fixed)
+        if is_branch and bundle is not None:
+            row.update(item_wish_row_projection(bundle, spell_id, spell_effects, spell_catalog))
         offered.append(row)
     if not offered:
         return None
@@ -85,7 +90,8 @@ def build_item_row(
     declaration: Mapping[str, Any], maximum: int | None,
     current: int | None, count: int,
     spell_effects: Mapping[str, Any], spell_catalog: Mapping[str, Any],
-    deactivating: bool = False,
+    deactivating: bool = False, branch_spells: frozenset[str] = frozenset(),
+    bundle: Any = None,
 ) -> dict[str, Any] | None:
     """Project one carried item for the dock: spell list or single activation.
 
@@ -101,8 +107,9 @@ def build_item_row(
             item_target=item_target, cost=cost,
             target=str(declaration["target"]), spells=spells,
             spell_effects=spell_effects, spell_catalog=spell_catalog,
-            maximum=maximum, current=current, count=count,
+            maximum=maximum,             current=current, count=count,
             cast_fixed=declaration.get("cast_fixed"),
+            branch_spells=branch_spells, bundle=bundle,
         )
     if not deactivating:
         charge_cost = declaration.get("charge_cost")

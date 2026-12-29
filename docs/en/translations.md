@@ -2,7 +2,7 @@
 
 English | [简体中文](../zh/translations.md)
 
-DiceFrame maintains **English and Simplified Chinese** as its core interface and documentation languages. English is the source for the central UI message catalog. Both core catalogs must contain the same keys; new features update these two languages.
+DiceFrame maintains **English and Simplified Chinese** as its core interface and documentation languages. **Feature PRs only need to wire i18n keys and provide whichever core language (`en` or `zh-CN`) the contributor knows** — omit the other core language rather than adding unreviewed machine translation. Strict 100% `en`/`zh-CN` parity is enforced at release time (`--strict`), while community review fingerprints continue to track English sources.
 
 Japanese, German and Russian are existing **community translations**. They remain selectable, but coverage and continued translation work belong to volunteers for those languages. Adding a language does not transfer an ongoing translation obligation to the core project owner. Existing contributions do not automatically appoint their authors as permanent maintainers.
 
@@ -10,7 +10,7 @@ Japanese, German and Russian are existing **community translations**. They remai
 
 English and Simplified Chinese are the officially maintained interface and documentation languages. Japanese, German and Russian remain available as community translations; volunteers maintain them, and adding a language does not make the core project owner responsible for future translations.
 
-Missing or unreviewed central UI translations fall back to English. Community catalogs can be paused without deleting locale IDs or changing saved games and mechanics. See the [translation policy](translations.md) for status, source review and contributor responsibilities.
+Central UI lookups fall back bidirectionally between core languages (`zh-CN -> en`, `en -> zh-CN`), and missing or unreviewed community translations fall back `locale -> en -> zh-CN` so raw keys are never exposed. Community catalogs can be paused without deleting locale IDs or changing saved games and mechanics. See the [translation policy](translations.md) for status, source review and contributor responsibilities.
 
 ## Backend intent resources
 
@@ -46,7 +46,9 @@ The default V3 frontend (`frontend-v3/`) maintains independent five-locale JSON 
 
 ```bash
 cd frontend-v3
-npm run check   # runs typecheck, lint, test, locales:check, and audit:ui
+npm run check               # PR gate: typecheck, lint, test, locales:check (either core locale satisfies refs), audit:ui
+npm run locales:missing     # list pending en / zh-CN keys awaiting translation
+npm run locales:check:strict # release gate: enforces 100% zh-CN / en key parity
 ```
 
 The legacy `frontend-v2/` catalog and `source-review.json` described below remain frozen for `/legacy/` compatibility fixes only.
@@ -55,7 +57,7 @@ The legacy `frontend-v2/` catalog and `source-review.json` described below remai
 
 `src/localization/registry.json` declares each language's `core`/`community` tier, `active`/`paused` status and consenting maintainers. Empty community maintainer lists mean volunteers are welcome; existing catalogs remain active as an accepted baseline. A maintainer is listed only with their consent. New community languages need a volunteer, fallback verification and an integration PR.
 
-Missing central UI keys fall back to English. Community translations are checked against the English source fingerprints in `frontend-v3/src/i18n/source-review.json`. If English changes, the old translation stops overriding it until a volunteer reviews and updates that key. A release does not wait for complete community coverage.
+Missing central UI keys fall back bidirectionally (`zh-CN -> en`, `en -> zh-CN`, community `-> en -> zh-CN`). Community translations are checked against the English source fingerprints in `frontend-v3/src/i18n/source-review.json`. If English changes, the old translation stops overriding it until a volunteer reviews and updates that key. Official releases enforce 100% `zh-CN`/`en` parity via `release.yml` and `release-ui-bundle.yml`, but never wait for complete community coverage.
 
 Set a community language to `paused` when its continued maintenance or correctness cannot be established. It disappears from UI-language pickers; an existing saved UI preference displays English. Its locale ID remains known for games, content, filters and save loading. Reactivating the catalog restores reviewed translations. Pausing does not rename content, convert mechanics or change the language requested for AI GM narration.
 

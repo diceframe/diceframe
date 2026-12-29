@@ -12,6 +12,7 @@ from typing import Any
 from aiohttp import web
 
 from src.content.prompt_overrides import configure_prompt_override_dir
+from src.mcp.tokens import McpTokenStore
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.version import __version__
 from src.web_transport import ServerTransport
@@ -25,6 +26,7 @@ from src.webui.connection_pool import ConnectionPool
 from src.webui.cors import cors_middleware, cors_response_prepare
 from src.webui.errors import error_code_middleware
 from src.webui.request_language import request_language_middleware
+from src.webui.access_control import MCP_TOKENS_KEY
 from src.webui.device_tokens import DEVICE_TOKENS_KEY, DeviceTokenStore
 from src.webui.first_run_setup import FIRST_RUN_SETUP_KEY, FirstRunSetupService
 from src.webui.login_audit import LOGIN_AUDIT_KEY, LoginAuditStore
@@ -139,6 +141,7 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
     application[ABUSE_GUARD_KEY] = AbuseGuard(write_per_ip_limit=write_per_ip_limit_from_env())
     application[LOGIN_AUDIT_KEY] = LoginAuditStore(host_data)
     application[DEVICE_TOKENS_KEY] = DeviceTokenStore(host_data)
+    application[MCP_TOKENS_KEY] = McpTokenStore(host_data)
     application[SERVER_IDENTITY_KEY] = ServerIdentityStore(host_data)
     application[PAIRING_SERVICE_KEY] = PairingService(
         application[DEVICE_TOKENS_KEY],

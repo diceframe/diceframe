@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "wish",
+  "source_ref": "srd-5.2.1:p175:wish",
+  "automation_level": "guided",
+  "spell": "wish",
+  "targets": {"kind": "self", "required": false, "max": 1},
+  "hint": "Wish: choose a branch. Duplicating a spell of level 8 or lower uses that spell's own pipeline at no extra cost and no stress. Other branches need a GM ruling and always impose stress: 1d10 Necrotic per spell level on each spell cast until a Long Rest; Strength 3 for 2d4 days (each rested day shortens it by 2); 33% chance you can never cast Wish again.",
+  "parts": [
+    {
+      "kind": "branch",
+      "options": [
+        {"id": "duplicate_spell", "route": "duplicate_spell", "max_spell_level": 8},
+        {"id": "object_creation", "route": "gm_text", "cost": "wish_stress", "player_text": "optional"},
+        {"id": "instant_health", "route": "gm_text", "cost": "wish_stress", "player_text": "optional"},
+        {"id": "resistance", "route": "gm_text", "cost": "wish_stress", "player_text": "optional"},
+        {"id": "spell_immunity", "route": "gm_text", "cost": "wish_stress", "player_text": "optional"},
+        {"id": "sudden_learning", "route": "gm_text", "cost": "wish_stress", "player_text": "optional"},
+        {"id": "roll_redo", "route": "gm_text", "cost": "wish_stress", "player_text": "optional"},
+        {"id": "reshape_reality", "route": "gm_text", "cost": "wish_stress", "player_text": "required"}
+      ]
+    }
+  ]
+}
