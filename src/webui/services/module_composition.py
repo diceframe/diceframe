@@ -321,12 +321,14 @@ def run_local_validation_composition(
 ) -> tuple[list[str], dict[str, Any]]:
     """Offline composition for single-package candidates; cross-package fails closed."""
     from src.rulesets.builtin import default_module_runtime_requirement as builtin_requirement
-    from src.rulesets.dnd2024.content.catalog import core_catalog_sources, validate_composed_catalog_records
+    from src.rulesets.dnd2024.content.catalog import (
+        core_catalog_sources, core_spell_catalog_source, validate_composed_catalog_records,
+    )
 
     builtin_runtime_id = builtin_requirement()["id"]
 
     def builtin_sources(runtime_id: str) -> Iterable[Any]:
-        return core_catalog_sources() if runtime_id == builtin_runtime_id else ()
+        return (*core_catalog_sources(), core_spell_catalog_source()) if runtime_id == builtin_runtime_id else ()
 
     context = ModuleCompositionContext(
         installed_plugins=(), ruleset_registry=ruleset_registry,

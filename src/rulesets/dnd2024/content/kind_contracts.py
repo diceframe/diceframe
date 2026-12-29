@@ -27,6 +27,10 @@ from src.content_modules.kind_contracts import (
     VariantSchema,
 )
 from src.rulesets.dnd2024.content.contracts import (
+    SPELL_RECORD_KEYS,
+    SPELL_REQUIRED_KEYS,
+    SPELL_SCHOOLS,
+    validate_spell_record,
     ENCOUNTER_DIFFICULTIES,
     ENCOUNTER_PROFILE_KEYS,
     EVENT_TABLE_RECORD_KEYS,
@@ -56,7 +60,6 @@ _DECLARED_ONLY_KINDS = (
     "feature",
     "hazard",
     "reward",
-    "spell",
     "trap",
 )
 
@@ -175,6 +178,19 @@ _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
         composition=_patch_policy(
             "event_table",
             tuple(key for key in EVENT_TABLE_RECORD_KEYS if key not in {"event_id", "source_ref"}),
+        ),
+    ),
+    KindContract(
+        kind="spell",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="id",
+        keys=SPELL_RECORD_KEYS,
+        required_keys=SPELL_REQUIRED_KEYS,
+        enums=(("school", SPELL_SCHOOLS),),
+        validator=validate_spell_record,
+        composition=CompositionPolicy(
+            patch_fields=tuple(key for key in SPELL_RECORD_KEYS if key not in {"id", "source_ref"}),
+            patch_operations=("set", "unset"),
         ),
     ),
 )
