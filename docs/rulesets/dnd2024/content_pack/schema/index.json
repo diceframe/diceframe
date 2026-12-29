@@ -553,17 +553,84 @@
     },
     "spell": {
       "base_allowed": false,
-      "composition": null,
-      "enums": {},
-      "keys": [],
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "casting_time",
+          "class_refs",
+          "components",
+          "concentration",
+          "description",
+          "duration",
+          "effect",
+          "level",
+          "material_consumed",
+          "material_cost_specified",
+          "material_text",
+          "name",
+          "range",
+          "ritual",
+          "school"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
+      "enums": {
+        "school": [
+          "abjuration",
+          "conjuration",
+          "divination",
+          "enchantment",
+          "evocation",
+          "illusion",
+          "necromancy",
+          "transmutation"
+        ]
+      },
+      "keys": [
+        "casting_time",
+        "class_refs",
+        "components",
+        "concentration",
+        "description",
+        "duration",
+        "effect",
+        "id",
+        "level",
+        "material_consumed",
+        "material_cost_specified",
+        "material_text",
+        "name",
+        "range",
+        "ritual",
+        "school",
+        "source_ref"
+      ],
       "kind_namespace": "core:dnd2024:spell",
       "owner_runtime": "core:dnd2024",
-      "record_id_field": "",
-      "required_keys": [],
-      "schema": null,
+      "record_id_field": "id",
+      "required_keys": [
+        "casting_time",
+        "class_refs",
+        "components",
+        "concentration",
+        "duration",
+        "id",
+        "level",
+        "material_consumed",
+        "material_cost_specified",
+        "name",
+        "range",
+        "ritual",
+        "school",
+        "source_ref"
+      ],
+      "schema": "spell.schema.json",
       "schema_version": 1,
-      "support_level": "declared_only",
-      "validator": null,
+      "support_level": "supported",
+      "validator": "src.rulesets.dnd2024.content.contracts.validate_spell_record",
       "variant": null
     },
     "trap": {

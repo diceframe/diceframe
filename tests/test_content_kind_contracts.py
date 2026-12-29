@@ -31,6 +31,8 @@ import src.rulesets.dnd2024  # noqa: F401 - triggers kind-contract registration
 from src.rulesets.dnd2024.content.catalog import _RECORD_ID_FIELDS
 from src.rulesets.dnd2024.content.contracts import (
     CATALOG_KINDS,
+    SPELL_REQUIRED_KEYS,
+    validate_spell_record,
     ENCOUNTER_DIFFICULTIES,
     ENCOUNTER_PROFILE_KEYS,
     EVENT_TABLE_RECORD_KEYS,
@@ -56,8 +58,8 @@ from src.rulesets.dnd2024.statblock_schema import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-SUPPORTED_KINDS = {"monster", "npc_statblock", "item", "encounter_profile", "event_table"}
-DECLARED_ONLY_KINDS = {"spell", "class", "class_extension", "feature", "hazard", "trap", "reward"}
+SUPPORTED_KINDS = {"monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell"}
+DECLARED_ONLY_KINDS = {"class", "class_extension", "feature", "hazard", "trap", "reward"}
 
 
 def _dnd_contracts() -> dict[str, KindContract]:
@@ -105,6 +107,7 @@ def test_supported_contracts_source_keys_and_validators_from_contracts() -> None
         "item": validate_item_record,
         "encounter_profile": validate_encounter_profile,
         "event_table": validate_event_table,
+        "spell": validate_spell_record,
     }
     expected_required = {
         "monster": ("profile_id", "name", "abilities"),
@@ -112,6 +115,7 @@ def test_supported_contracts_source_keys_and_validators_from_contracts() -> None
         "item": ("item_id", "name", "category"),
         "encounter_profile": ("encounter_id", "name", "difficulty", "enemies"),
         "event_table": ("event_id", "environments"),
+        "spell": tuple(sorted(SPELL_REQUIRED_KEYS)),
     }
     for kind in SUPPORTED_KINDS:
         contract = contracts[kind]
@@ -209,7 +213,8 @@ def test_spell_and_class_routing_unchanged() -> None:
 def test_lookup_requires_owner_runtime() -> None:
     contract = kind_contract("item", owner_runtime="core:dnd2024")
     assert contract.kind == "item"
-    assert kind_contract("spell", owner_runtime="core:dnd2024").support_level == "declared_only"
+    assert kind_contract("spell", owner_runtime="core:dnd2024").support_level == "supported"
+    assert kind_contract("class", owner_runtime="core:dnd2024").support_level == "declared_only"
     with pytest.raises(TypeError):
         kind_contract("item")  # type: ignore[call-arg]
     with pytest.raises(KeyError):
