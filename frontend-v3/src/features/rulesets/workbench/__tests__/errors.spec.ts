@@ -92,31 +92,41 @@ describe('workbench error mapping', () => {
     expect(workbenchIssueParams({ code: 'x' })).toEqual({})
   })
 
-  it('has every mapped key present and non-empty in all five locales with matching key sets', () => {
-    const expectedErrorKeys = [
+  it('has every mapped key present and non-empty in core locales and validates any community entries', () => {
+    const expectedErrorKeys = new Set([
       ...WORKBENCH_SERVER_ERROR_CODES,
       ...WORKBENCH_ROLL_ERROR_CODES,
       ...WORKBENCH_LOCAL_ERROR_CODES,
       'unknown',
-    ]
-    const expectedIssueKeys = [...WORKBENCH_ISSUE_CODES, 'unknown']
+    ])
+    const expectedIssueKeys = new Set([...WORKBENCH_ISSUE_CODES, 'unknown'])
+    for (const code of expectedErrorKeys) {
+      const zhVal = lookup(LOCALES['zh-CN'], `workbenchErrors.${code}`)
+      const enVal = lookup(LOCALES.en, `workbenchErrors.${code}`)
+      const hasCore = (typeof zhVal === 'string' && zhVal.trim().length > 0)
+        || (typeof enVal === 'string' && enVal.trim().length > 0)
+      expect(hasCore, `core workbenchErrors.${code}`).toBe(true)
+    }
+    for (const code of expectedIssueKeys) {
+      const zhVal = lookup(LOCALES['zh-CN'], `workbenchIssues.${code}`)
+      const enVal = lookup(LOCALES.en, `workbenchIssues.${code}`)
+      const hasCore = (typeof zhVal === 'string' && zhVal.trim().length > 0)
+        || (typeof enVal === 'string' && enVal.trim().length > 0)
+      expect(hasCore, `core workbenchIssues.${code}`).toBe(true)
+    }
     for (const [locale, catalog] of Object.entries(LOCALES)) {
-      const errors = catalog.workbenchErrors as Record<string, unknown>
-      const issues = catalog.workbenchIssues as Record<string, unknown>
-      expect(Object.keys(errors).sort(), `${locale} workbenchErrors keys`).toEqual([...expectedErrorKeys].sort())
-      expect(Object.keys(issues).sort(), `${locale} workbenchIssues keys`).toEqual([...expectedIssueKeys].sort())
-      for (const code of expectedErrorKeys) {
-        const value = lookup(catalog, `workbenchErrors.${code}`)
-        expect(typeof value, `${locale} workbenchErrors.${code}`).toBe('string')
-        expect((value as string).trim().length, `${locale} workbenchErrors.${code}`).toBeGreaterThan(0)
+      const errors = (catalog.workbenchErrors ?? {}) as Record<string, unknown>
+      const issues = (catalog.workbenchIssues ?? {}) as Record<string, unknown>
+      for (const [code, value] of Object.entries(errors)) {
+        expect(expectedErrorKeys.has(code), `${locale} unexpected workbenchErrors.${code}`).toBe(true)
+        expect(typeof value === 'string' && value.trim().length > 0, `${locale} workbenchErrors.${code}`).toBe(true)
       }
-      for (const code of expectedIssueKeys) {
-        const value = lookup(catalog, `workbenchIssues.${code}`)
-        expect(typeof value, `${locale} workbenchIssues.${code}`).toBe('string')
-        expect((value as string).trim().length, `${locale} workbenchIssues.${code}`).toBeGreaterThan(0)
+      for (const [code, value] of Object.entries(issues)) {
+        expect(expectedIssueKeys.has(code), `${locale} unexpected workbenchIssues.${code}`).toBe(true)
+        expect(typeof value === 'string' && value.trim().length > 0, `${locale} workbenchIssues.${code}`).toBe(true)
       }
     }
-    // zh-CN and en must be real translations, not copies of each other.
+    // Existing shipped core entries must be real translations, not copies of each other.
     expect(lookup(LOCALES['zh-CN'], 'workbenchErrors.plan_stale')).not.toBe(lookup(LOCALES.en, 'workbenchErrors.plan_stale'))
     expect(lookup(LOCALES['zh-CN'], 'workbenchIssues.ability_roll_mismatch')).not.toBe(lookup(LOCALES.en, 'workbenchIssues.ability_roll_mismatch'))
   })

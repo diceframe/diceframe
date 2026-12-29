@@ -249,5 +249,51 @@ def test_v3_audit_allows_partial_community_catalogs(tmp_path, monkeypatch):
         data = '{"example":"OK"}' if lang in ("zh-CN", "en") else '{}'
         (tmp_path / f"{lang}.json").write_text(data, encoding="utf-8")
     assert audit.audit()[0] == []
-    (tmp_path / "en.json").write_text("{}", encoding="utf-8")
-    assert any("locale-parity" in error for error in audit.audit()[0])
+    assert audit.audit(strict=True)[0] == []
+
+
+def test_v3_audit_decouples_pr_mode_from_strict_release_parity(tmp_path, monkeypatch):
+    from scripts import audit_v3_locales as audit
+
+    monkeypatch.setattr(audit, "V3_SRC", tmp_path)
+    monkeypatch.setattr(audit, "LOCALES_DIR", tmp_path)
+    (tmp_path / "en.json").write_text('{"onlyEn":"Hello"}', encoding="utf-8")
+    (tmp_path / "zh-CN.json").write_text('{"onlyZh":"你好"}', encoding="utf-8")
+    for lang in ("ja", "de", "ru"):
+        (tmp_path / f"{lang}.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "App.vue").write_text(
+        "<template>{{ t('onlyEn') }} {{ t('onlyZh') }}</template>", encoding="utf-8"
+    )
+
+    # PR mode (default): either core locale satisfies static key references without blocking.
+    assert audit.audit(strict=False)[0] == []
+    # Strict release mode: flags both parity gaps and incomplete static key references.
+    strict_errors = audit.audit(strict=True)[0]
+    assert any("locale-parity" in err for err in strict_errors)
+    assert any("missing-key" in err for err in strict_errors)
+
+    # Unknown key missing from BOTH core locales is still blocked in PR mode.
+    (tmp_path / "App.vue").write_text("<template>{{ t('missingEverywhere') }}</template>", encoding="utf-8")
+    pr_errors = audit.audit(strict=False)[0]
+    assert any("missingEverywhere" in err for err in pr_errors)
+
+    # Empty string, non-string, placeholder mismatch, and structural conflicts fail even in PR mode.
+    (tmp_path / "App.vue").write_text("<template>{{ t('onlyEn') }}</template>", encoding="utf-8")
+    (tmp_path / "en.json").write_text(
+        '{"onlyEn":"Hello {name}","badEmpty":"","badType":null,"conflict":{"nested":"x"}}',
+        encoding="utf-8",
+    )
+    (tmp_path / "zh-CN.json").write_text(
+        '{"onlyEn":"你好 {wrong}","conflict":"scalar"}',
+        encoding="utf-8",
+    )
+    guard_errors = audit.audit(strict=False)[0]
+    assert any("[empty-value]" in err and "badEmpty" in err for err in guard_errors)
+    assert any("[invalid-value]" in err and "badType" in err for err in guard_errors)
+    assert any("[placeholder-mismatch]" in err and "onlyEn" in err for err in guard_errors)
+    assert any("[structure-conflict]" in err and "conflict" in err for err in guard_errors)
+
+    # Unknown CLI flags fail closed rather than silently downgrading to PR mode.
+    with pytest.raises(SystemExit) as exc_info:
+        audit.main(["--strict-parity"])
+    assert exc_info.value.code != 0
