@@ -44,8 +44,12 @@ from .idempotency import (
     write_action_record,
 )
 from .limits import MechanicsCallLimits
-from .payload import validate_request, validate_response
-from .rng import RngLedger
+from .payload import (
+    validate_hook_response_fields,
+    validate_request,
+    validate_response,
+)
+from .rng import RngLedger, RngSupplier
 from .runtime import execute_guest
 from .snapshot import EntityResolver, build_canonical_state
 from .state import (
@@ -60,6 +64,8 @@ from .state import (
 EffectApplier = Callable[[Any, Mapping[str, Any]], None]
 
 ACTION_ID_REQUIRED_HOOKS = frozenset({"resolve", "on_event"})
+READONLY_HOOKS = frozenset({"derive", "available_actions"})
+WRITE_HOOKS = frozenset({"resolve", "on_event"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +96,15 @@ class MechanicsActionContext:
 
 
 @dataclass(frozen=True, slots=True)
+class MechanicsActionAdmission:
+    """Ruleset-owned answer to "may this requester act, and as which actor?"."""
+
+    actor_ref: str = ""
+    error_code: str = ""
+    error_detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class MechanicsActionOutcome:
     """Validated result of one mechanics call."""
 
@@ -100,6 +115,15 @@ class MechanicsActionOutcome:
     state_digest: str
     fuel_used: int
     replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class MechanicsReadonlyOutcome:
+    """Validated result of one read-only hook call (no state or record writes)."""
+
+    response: Mapping[str, Any]
+    fuel_used: int
+    elapsed_ms: float
 
 
 def _invalid(detail: str) -> MechanicsRuntimeError:
@@ -167,9 +191,12 @@ def run_mechanics_action(
     target_resolver: TargetResolver,
     effect_applier: EffectApplier | None = None,
     budget_limits: MechanicsBudgetLimits | None = None,
+    rng_supplier: RngSupplier | None = None,
+    rng_scope_key: str = "",
     entity_resolver: EntityResolver | None = None,
+    staged_transaction: StagedGameTransaction | None = None,
 ) -> MechanicsActionOutcome:
-    """Execute one hook call for ``contribution`` against ``instance``."""
+    """Execute one write hook call for ``contribution`` against ``instance``."""
 
     if hook not in MECHANICS_HOOKS:
         raise MechanicsRuntimeError("mechanics_unknown_hook", f"unsupported hook: {hook!r}")
@@ -248,12 +275,26 @@ def run_mechanics_action(
         timeout_ms=min(manifest_limits.timeout_ms, remaining_ms),
     )
 
+    # Create the staged copy before the guest runs so a fresh run seed is only
+    # ever derived on the staged copy, never on the live instance.  Callers
+    # that already own a staged transaction (intent/dispatch coordinators) pass
+    # it in: the runner then plans on that same copy and leaves publishing to
+    # the caller, avoiding a second full-instance deepcopy per action.
+    shared_transaction = staged_transaction is not None
+    transaction = staged_transaction if staged_transaction is not None else StagedGameTransaction(instance)
+    staged = transaction.staged
+    if rng_supplier is None and rng_scope_key:
+        from src.engine.dice_commit import run_seed
+
+        from .rng import seeded_rng_supplier
+
+        rng_supplier = seeded_rng_supplier(run_seed(staged).hex(), rng_scope_key)
     result = execute_guest(
         wasm_bytes,
         request,
         limits=call_limits,
         capabilities=contribution.capabilities,
-        rng=RngLedger(),
+        rng=RngLedger(supplier=rng_supplier),
         expected_sha256=contribution.digest or None,
     )
     elapsed_ms = elapsed_to_ms(result.elapsed_ms)
@@ -262,6 +303,7 @@ def run_mechanics_action(
     round_usage = existing_round.plus(fuel=fuel_used, elapsed_ms=elapsed_ms)
     try:
         response = validate_response(result.response)
+        validate_hook_response_fields(hook, response)
         if not has_state and "state" in response:
             raise _invalid(
                 "response contains state but the contribution does not declare the state capability"
@@ -287,8 +329,6 @@ def run_mechanics_action(
         check_action_usage(action_usage, limits)
         check_round_usage(round_usage, limits)
 
-        transaction = StagedGameTransaction(instance)
-        staged = transaction.staged
         try:
             for effect in effects:
                 assert effect_applier is not None
@@ -319,10 +359,11 @@ def run_mechanics_action(
                         state_digest=new_digest,
                     ),
                 )
-            try:
-                transaction.publish(instance)
-            except ValueError as exc:
-                raise _invalid("staged transaction fence rejected the commit") from exc
+            if not shared_transaction:
+                try:
+                    transaction.publish(instance)
+                except ValueError as exc:
+                    raise _invalid("staged transaction fence rejected the commit") from exc
         except MechanicsRuntimeError:
             raise
         except Exception as exc:
@@ -352,13 +393,86 @@ def run_mechanics_action(
     )
 
 
+def run_mechanics_readonly(
+    instance: Any,
+    contribution: MechanicsContribution,
+    wasm_bytes: bytes,
+    *,
+    hook: str,
+    context: MechanicsActionContext,
+    input_payload: Mapping[str, Any] | None = None,
+    rng_supplier: RngSupplier | None = None,
+    entity_resolver: EntityResolver | None = None,
+) -> MechanicsReadonlyOutcome:
+    """Execute one read-only hook call (``derive`` / ``available_actions``).
+
+    The guest sees the trimmed snapshot and its own pack state but cannot
+    write: effects/state fields are rejected by the hook output closure, no
+    staged transaction, no action record, no budget slot and no save mutation.
+    """
+
+    if hook not in READONLY_HOOKS:
+        raise MechanicsRuntimeError(
+            "mechanics_unknown_hook",
+            f"hook {hook!r} is not a read-only hook",
+        )
+    if not context.subject_ref:
+        raise _invalid("subject_ref is required")
+    payload = dict(input_payload or {})
+    has_state = "state" in contribution.capabilities
+    state = load_pack_state(
+        instance,
+        contribution.plugin_id,
+        contribution.contribution_id,
+        state_schema_version=contribution.state_schema_version,
+    )
+    canonical = build_canonical_state(
+        instance,
+        hook=hook,
+        subject_ref=context.subject_ref,
+        target_refs=(),
+        viewer_is_gm=context.viewer_is_gm,
+        round_index=context.round_index,
+        turn_index=context.turn_index,
+        entity_resolver=entity_resolver,
+    )
+    request = build_action_request(
+        contribution,
+        hook=hook,
+        context=context,
+        canonical=canonical,
+        pack_scopes=state.scopes if has_state else {},
+        input_payload=payload,
+    )
+    result = execute_guest(
+        wasm_bytes,
+        request,
+        limits=contribution.limits,
+        capabilities=contribution.capabilities,
+        rng=RngLedger(supplier=rng_supplier),
+        expected_sha256=contribution.digest or None,
+    )
+    response = validate_response(result.response)
+    validate_hook_response_fields(hook, response)
+    return MechanicsReadonlyOutcome(
+        response=response,
+        fuel_used=max(0, int(result.fuel_used)),
+        elapsed_ms=float(result.elapsed_ms),
+    )
+
+
 __all__ = [
     "ACTION_ID_REQUIRED_HOOKS",
     "EffectApplier",
     "EntityResolver",
+    "MechanicsActionAdmission",
     "MechanicsActionContext",
     "MechanicsActionOutcome",
     "MechanicsContribution",
+    "MechanicsReadonlyOutcome",
+    "READONLY_HOOKS",
+    "WRITE_HOOKS",
     "build_action_request",
     "run_mechanics_action",
+    "run_mechanics_readonly",
 ]

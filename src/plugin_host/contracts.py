@@ -100,6 +100,7 @@ class PluginPublicDetail(TypedDict, total=False):
     contributions: list[PluginContributionView]
     declared_contributions: list[dict[str, str]]
     trust_tier: str
+    risk_level: str
     docs: object
     dependencies: list[dict[str, Any]]
     dependents: list[str]

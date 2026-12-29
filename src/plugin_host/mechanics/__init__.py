@@ -42,15 +42,32 @@ from .limits import (
     MechanicsCallLimits,
     clamp_call_limits,
 )
+from .catalog import (
+    MechanicsCatalog,
+    MechanicsCatalogDiagnostic,
+    MechanicsCatalogEntry,
+    MechanicsSource,
+)
 from .effects import EffectMatrix, check_effect_fields, validate_effect_batch
+from .hooks import (
+    MechanicsAvailableActions,
+    MechanicsDeriveOverlay,
+    MechanicsDiagnostic,
+    MechanicsEventOutcome,
+    MechanicsHookService,
+    MechanicsResolveOutcome,
+)
 from .idempotency import ActionRecord, action_request_digest
+from .intent_schema import validate_intent_params, validate_intent_schema
 from .payload import (
+    HOOK_RESPONSE_FIELDS,
     canonical_json,
     decode_canonical_json,
+    validate_hook_response_fields,
     validate_request,
     validate_response,
 )
-from .rng import RngLedger, default_rng_value
+from .rng import RngLedger, default_rng_value, seeded_rng_supplier
 from .runtime import MechanicsCallResult, execute_guest, verify_guest_digest, wasmtime_available
 from .snapshot import build_canonical_state
 from .state import (
@@ -62,10 +79,13 @@ from .state import (
     write_pack_state,
 )
 from .transaction import (
+    MechanicsActionAdmission,
     MechanicsActionContext,
     MechanicsActionOutcome,
     MechanicsContribution,
+    MechanicsReadonlyOutcome,
     run_mechanics_action,
+    run_mechanics_readonly,
 )
 
 __all__ = [
@@ -91,13 +111,26 @@ __all__ = [
     "ActionRecord",
     "BudgetUsage",
     "EffectMatrix",
+    "HOOK_RESPONSE_FIELDS",
+    "MechanicsActionAdmission",
     "MechanicsActionContext",
     "MechanicsActionOutcome",
+    "MechanicsAvailableActions",
     "MechanicsBudgetLimits",
     "MechanicsCallLimits",
     "MechanicsCallResult",
+    "MechanicsCatalog",
+    "MechanicsCatalogDiagnostic",
+    "MechanicsCatalogEntry",
     "MechanicsContribution",
+    "MechanicsDeriveOverlay",
+    "MechanicsDiagnostic",
+    "MechanicsEventOutcome",
+    "MechanicsHookService",
+    "MechanicsReadonlyOutcome",
+    "MechanicsResolveOutcome",
     "MechanicsRuntimeError",
+    "MechanicsSource",
     "PackState",
     "RngLedger",
     "action_request_digest",
@@ -116,7 +149,12 @@ __all__ = [
     "pack_state_digest",
     "parse_state_scope",
     "run_mechanics_action",
+    "run_mechanics_readonly",
+    "seeded_rng_supplier",
     "validate_effect_batch",
+    "validate_hook_response_fields",
+    "validate_intent_params",
+    "validate_intent_schema",
     "validate_request",
     "validate_response",
     "verify_guest_digest",

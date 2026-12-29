@@ -106,6 +106,7 @@ def _run(instance, name="guest_echo", *, context=None, input_payload=None, appli
         target_resolver=kwargs.pop("target_resolver", _resolver),
         effect_applier=applier,
         budget_limits=kwargs.pop("budget_limits", None),
+        rng_scope_key=kwargs.pop("rng_scope_key", ""),
         entity_resolver=kwargs.pop("entity_resolver", None),
     )
 
@@ -214,12 +215,42 @@ def test_state_capability_is_required_to_read_or_write_pack_state(
     outcome = _run(
         instance,
         "guest_echo",
+        hook="derive",
         contribution_overrides={"capabilities": ("rng",)},
     )
     assert outcome.replayed is False
     assert load_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1).scopes == {
         "game": {"counter": 5},
     }
+
+
+def test_seed_is_derived_on_staged_copy_only_when_commit_succeeds() -> None:
+    from src.engine.modules import ruleset_runtime
+
+    instance = _instance()
+    state = ruleset_runtime.state(instance)
+    state.pop("dice", None)
+    error = _error(
+        _run,
+        instance,
+        "guest_guest_error",
+        context=_context(action_id="act-seed-fail"),
+        rng_scope_key="seed:test:resolve",
+    )
+    assert error.code == "mechanics_guest_error"
+    assert "seed" not in (ruleset_runtime.state(instance).get("dice") or {})
+
+    instance = _instance()
+    ruleset_runtime.state(instance).pop("dice", None)
+    outcome = _run(
+        instance,
+        "guest_hook_router_rng",
+        context=_context(action_id="act-seed-ok"),
+        rng_scope_key="seed:test:resolve",
+    )
+    assert outcome.replayed is False
+    seed = ruleset_runtime.state(instance)["dice"]["seed"]
+    assert isinstance(seed, str) and len(seed) == 64
 
 
 def test_state_version_mismatch_blocks_before_guest_runs() -> None:
@@ -344,8 +375,8 @@ def test_idempotent_replay_returns_recorded_result_without_rerunning_guest(
 
 def test_replay_is_byte_identical() -> None:
     instance = _instance()
-    first = _run(instance, "guest_echo")
-    replay = _run(instance, "guest_echo")
+    first = _run(instance, "guest_hook_router_rng")
+    replay = _run(instance, "guest_hook_router_rng")
     assert canonical_json(first.response) == canonical_json(replay.response)
     assert canonical_json(list(first.rng_receipts)) == canonical_json(list(replay.rng_receipts))
     assert first.scopes == replay.scopes
@@ -364,11 +395,11 @@ def test_replay_returns_recorded_state_digest_after_later_state_changes() -> Non
 
 def test_reusing_action_id_with_different_request_fails_closed() -> None:
     instance = _instance()
-    _run(instance, "guest_echo")
+    _run(instance, "guest_hook_router_rng")
     error = _error(
         _run,
         instance,
-        "guest_echo",
+        "guest_hook_router_rng",
         input_payload={"intent": {"type": "other", "params": {}}},
     )
     assert error.code == "mechanics_payload_invalid"
@@ -437,7 +468,7 @@ def test_round_elapsed_budget_rejects_with_timeout() -> None:
     error = _error(
         _run,
         instance,
-        "guest_echo",
+        "guest_hook_router_rng",
         budget_limits=MechanicsBudgetLimits(round_max_elapsed_ms=0),
     )
     assert error.code == "mechanics_timeout"
@@ -602,9 +633,80 @@ def test_entity_resolver_lets_ruleset_subject_run_the_action() -> None:
         return enemy if ref == "enemy:goblin" else None
 
     context = _context(subject_ref="enemy:goblin", action_id="act-enemy")
-    assert _error(_run, instance, "guest_echo", context=context).code == (
+    assert _error(_run, instance, "guest_state", context=context).code == (
         "mechanics_payload_invalid"
     )
-    outcome = _run(instance, "guest_echo", context=context, entity_resolver=resolver)
+    outcome = _run(instance, "guest_state", context=context, entity_resolver=resolver)
     assert outcome.replayed is False
     assert outcome.response["ok"] is True
+
+# ---- review round 2: readonly gate, round/turn passthrough, shared tx -----
+
+
+def test_readonly_hook_requires_state_capability_and_passes_round_context(monkeypatch) -> None:
+    from src.plugin_host.mechanics.transaction import run_mechanics_readonly, write_pack_state
+
+    instance = _instance()
+    write_pack_state(
+        instance, PLUGIN, CONTRIB, state_schema_version=1, scopes={"game": {"secret": 7}},
+    )
+    captured = {}
+    real_request = transaction_module.build_action_request
+    real_canonical = transaction_module.build_canonical_state
+
+    def capture_request(contribution, **kwargs):
+        captured.update(kwargs)
+        return real_request(contribution, **kwargs)
+
+    def capture_canonical(*args, **kwargs):
+        captured["canonical_kwargs"] = kwargs
+        return real_canonical(*args, **kwargs)
+
+    monkeypatch.setattr(transaction_module, "build_action_request", capture_request)
+    monkeypatch.setattr(transaction_module, "build_canonical_state", capture_canonical)
+
+    # Without the state capability the existing pack scopes are not exposed.
+    contribution, wasm = _contribution("guest_echo", capabilities=("rng",))
+    context = _context(action_id="", round_index=4, turn_index=2)
+    outcome = run_mechanics_readonly(
+        instance, contribution, wasm, hook="derive", context=context,
+    )
+    assert outcome.response["ok"] is True
+    assert captured["pack_scopes"] == {}
+    assert captured["canonical_kwargs"]["round_index"] == 4
+    assert captured["canonical_kwargs"]["turn_index"] == 2
+    assert captured["canonical_kwargs"]["entity_resolver"] is None
+
+    # With the state capability the pack scopes are visible.
+    contribution, wasm = _contribution("guest_echo", capabilities=("rng", "state"))
+    run_mechanics_readonly(instance, contribution, wasm, hook="derive", context=context)
+    assert captured["pack_scopes"] == {"game": {"secret": 7}}
+
+
+def test_shared_staged_transaction_is_not_nested_or_published() -> None:
+    from src.engine.staged_transaction import StagedGameTransaction
+
+    instance = _instance()
+    transaction = StagedGameTransaction(instance)
+    staged = transaction.staged
+    contribution, wasm = _contribution("guest_state")
+    outcome = run_mechanics_action(
+        staged,
+        contribution,
+        wasm,
+        hook="resolve",
+        context=_context(action_id="act-shared"),
+        input_payload={"intent": {"type": "use", "params": {}}},
+        matrix=TEST_EFFECT_MATRIX,
+        target_resolver=_resolver,
+        staged_transaction=transaction,
+    )
+    assert outcome.replayed is False
+    # The runner planned on the caller-owned staged copy and left the live
+    # instance untouched; the caller publishes once.
+    assert "mechanics" not in instance.modules
+    assert transaction.has_changes()
+    transaction.publish(instance, verified=True)
+    assert load_pack_state(instance, PLUGIN, CONTRIB, state_schema_version=1).scopes == {
+        "game": {"counter": 1},
+    }
