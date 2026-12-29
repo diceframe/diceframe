@@ -398,7 +398,7 @@ usePageRefresh(() => load(true, true))
               <CreatorRuleDesigner v-else-if="activeView === 'rule'" v-model="editorContent" @ask-ai="askAiPrompt($event, true)" />
               <CreatorAssetsGallery v-else-if="activeView === 'assets'" :content="assetsContent" :busy="Boolean(runningAction)" @save="handleSaveAssets" />
               <CreatorToolkitPanel v-else-if="activeView === 'toolkit'" :project-id="projectId" :revision="typeof project?.revision === 'number' ? project.revision : undefined" :manifest-content="manifestContent" />
-              <CreatorVisualEditor v-else v-model="editorContent" :file-path="selectedFileKey" />
+              <CreatorVisualEditor v-else v-model="editorContent" :file-path="selectedFileKey" :manifest-content="manifestContent" />
             </div>
           </div>
 
