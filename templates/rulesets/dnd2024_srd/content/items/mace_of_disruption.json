@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "mace_of_disruption",
+  "source_ref": "dmg-2024:treasure:mace-of-disruption",
+  "srd_scope": "srd-5.2.1:p229:magic-item:114",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve the destroy check on 25 HP or fewer (DC 15 Wisdom save: destroyed on a failure, Frightened until the end of your next turn on a success) and the light by hand",
+  "item_type": "weapon",
+  "damage": "1d6",
+  "weapon_riders": [
+    {
+      "on": "hit",
+      "dice": "2d6",
+      "damage_type": "radiant",
+      "vs_creature_types": [
+        "fiend",
+        "undead"
+      ]
+    }
+  ],
+  "rarity": "rare",
+  "requires_attunement": true
+}

@@ -22,6 +22,7 @@ from .attunement import AttunementError as _AttunementError
 from .attunement import attunement_capacity as _attunement_capacity
 from .attunement import canonical_item_ref as _canonical_item_ref
 from .attunement import requires_attunement as _requires_attunement
+from .carrying import carrying_state
 from .primitives import (
     ABILITY_IDS,
     ability_modifier,
@@ -1071,6 +1072,26 @@ class CharacterDerivationMixin:
                 "source_ref": definition.source_ref,
             })
 
+        coins_gp = sum(int(item.get("coins_gp", 0) or 0) for item in selected_packages)
+        carrying = carrying_state(
+            self.bundle,
+            strength=abilities.get("str"),
+            size=selected_size,
+            size_steps=SpeciesTraitResolver(self.bundle).carrying_capacity_size_steps(
+                draft,
+            ),
+            rows=(
+                {
+                    "item_ref": str(grant.get("item_ref") or ""),
+                    "base_item_ref": grant.get("base_item_ref"),
+                    "qty": grant.get("quantity", 1),
+                }
+                for grant in item_grants
+                if isinstance(grant, Mapping)
+            ),
+            coins_gp=coins_gp,
+        )
+
         grants_with_sources = [
             *(
                 {"kind": "skill_proficiency", "ref": ref, "source_ref": draft["background_ref"]}
@@ -1180,7 +1201,7 @@ class CharacterDerivationMixin:
             "equipment": {
                 "item_refs": item_refs,
                 "item_grants": item_grants,
-                "coins_gp": sum(int(item.get("coins_gp", 0) or 0) for item in selected_packages),
+                "coins_gp": coins_gp,
             },
             # 新角色从未同调过任何物品；容量是派生值（基础 3 + 特性加槽）。
             "attunement": {"refs": []},
@@ -1215,6 +1236,7 @@ class CharacterDerivationMixin:
                 "saving_throws": saving_throws,
                 "attunement_slots": _attunement_capacity(feature_proxy, features),
                 "attuned_refs": [],
+                "carrying": carrying,
             },
             "sources": {
                 "class_ref": draft["class_ref"],
