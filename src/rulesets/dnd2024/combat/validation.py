@@ -66,6 +66,10 @@ from ..spells.font_of_magic import (
     slot_to_points_plan,
 )
 from ..spells.metamagic import MetamagicError
+from ..spells.adjudications import adjudication_entry, branch_spell_ids, has_branch
+from ..spells.wish import WishRefusal, has_wish_keys
+from .adjudication_spells import AdjudicationCombatRefusal
+from .item_cast import validate_wish_item_cast
 from ..character.primitives import ability_modifier
 from .cover import COVER_LEVELS
 from .obscurement import (
@@ -1358,6 +1362,7 @@ class CombatValidationMixin(
                 # 选了哪条法术、哪条能不能放、这条要几充能：与动作坞问同一个函数。
                 selected, charge_cost = resolve_item_activation(
                     declaration, intent, self.catalog.spell_effects,
+                    branch_spells=branch_spell_ids(self.bundle),
                 )
             except ItemActivationError as exc:
                 raise CombatIntentError(str(exc)) from None
@@ -1366,6 +1371,18 @@ class CombatValidationMixin(
             self.catalog.conditions, actor.get("conditions") or {},
         )["blocks_spellcasting"]:
             raise CombatIntentError("you cannot cast spells until you finish a long rest")
+        branch_entry = (
+            adjudication_entry(self.bundle, str(selected.get("spell") or ""))
+            if selected is not None else None
+        )
+        if isinstance(branch_entry, dict) and has_branch(branch_entry):
+            try:
+                validate_wish_item_cast(self, instance, combat, intent, actor, selected, branch_entry)
+            except WishRefusal as exc:
+                raise AdjudicationCombatRefusal(exc.code, exc.message) from None
+            return
+        if has_wish_keys(intent):
+            raise AdjudicationCombatRefusal("wish_branch_not_allowed", "only branch spells take wish fields")
         raw_target = intent.get("target_id")
         if raw_target is not None and not isinstance(raw_target, str):
             raise CombatIntentError("target_id must be a string")

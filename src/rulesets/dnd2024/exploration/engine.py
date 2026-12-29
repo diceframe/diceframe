@@ -73,7 +73,7 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
 )
 from src.rulesets.dnd2024.exploration.character_events import apply_character_state
-from src.rulesets.dnd2024.items.worn import condition_set_ability, spell_numbers_of
+from src.rulesets.dnd2024.items.worn import ability_overlay_key, spell_numbers_of
 from src.rulesets.dnd2024.exploration.event_tables import (
     JourneyContent,
     roll_leg_for_instance,
@@ -1092,7 +1092,7 @@ class Dnd2024ExplorationEngine:
         # 限时属性设定（力量药水）也经由属性间接影响派生：记录应用前的条件
         # 属性覆盖，施用或到期后只在真的变了时重算一次角色派生。
         before_ability_conditions = {
-            uid: condition_set_ability(canonical.get("conditions"))
+            uid: ability_overlay_key(canonical.get("conditions"), self.catalog.conditions)
             for uid, canonical in snapshot["characters"].items()
         }
         updated, ledger, duplicate = apply_event_batch(
@@ -1111,8 +1111,8 @@ class Dnd2024ExplorationEngine:
                     sheet, batch.get("events") or [], f"player:{uid}",
                 )
                 sync_health_display(sheet, canonical)
-                if before_ability_conditions.get(uid) != condition_set_ability(
-                    canonical.get("conditions")
+                if before_ability_conditions.get(uid) != ability_overlay_key(
+                    canonical.get("conditions"), self.catalog.conditions
                 ):
                     self._reconciler().reconcile(
                         sheet, frozenset({"equipment"}),

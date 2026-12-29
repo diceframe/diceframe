@@ -8,6 +8,7 @@ import {
   PLAYER_OPERATION_SPECS,
 } from '@/peer/game/operationRegistry'
 import { PeerHostGameBridge } from '@/peer/game/PeerHostGameBridge'
+import { sanitizePayload } from '@/peer/game/bridgePolicy'
 import { PeerRemoteGameClient, matchPlayerRoute } from '@/peer/game/PeerRemoteGameClient'
 import type { MultiPeerConnectionSession } from '@/peer/session/MultiPeerConnectionSession'
 
@@ -231,4 +232,46 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
     })
     expect(onMutation).toHaveBeenCalled()
   })
+
+  it('forwards wish branch, replicate and wish_text on ruleset.intent without dropping them', async () => {
+    const spec = PLAYER_OPERATION_SPECS.find(item => item.operation === 'ruleset.intent')
+    for (const key of ['branch', 'replicate', 'wish_text', 'spell']) expect(spec?.allowedFields).toContain(key)
+
+    const direct = sanitizePayload('ruleset.intent', {
+      type: 'cast_spell', actor_id: 'player:u1', spell_ref: 'spell:wish', slot_level: 9,
+      branch: 'duplicate_spell',
+      replicate: { spell_ref: 'spell:cure_wounds', target_id: 'player:u2' },
+      wish_text: '', unlisted_extra: 'drop-me',
+    })
+    expect(direct).toEqual({
+      type: 'cast_spell', actor_id: 'player:u1', spell_ref: 'spell:wish', slot_level: 9,
+      branch: 'duplicate_spell',
+      replicate: { spell_ref: 'spell:cure_wounds', target_id: 'player:u2' },
+      wish_text: '',
+    })
+
+    const calls: Array<{ path: string; method: string; body?: string }> = []
+    const bridge = new PeerHostGameBridge(
+      'g1',
+      async (path, init) => {
+        calls.push({ path, method: String(init?.method || 'GET'), body: typeof init?.body === 'string' ? init.body : undefined })
+        if (path === '/games/g1') return { game_key: 'g1', player_access_open: true }
+        return { ok: true }
+      },
+      vi.fn(),
+      { p_guest: 'u1' },
+      { p_guest: 'u1' },
+    )
+    const result = await bridge.handle('p_guest', 'ruleset.intent', {
+      type: 'activate_item', actor_id: 'player:u1', item_ref: 'inst:ring', spell: 'wish',
+      branch: 'reshape_reality', wish_text: 'I wish for shelter',
+    })
+    expect(result).toMatchObject({ ok: true })
+    const sent = calls.find(c => c.method === 'POST' && JSON.parse(c.body || '{}').type === 'activate_item')
+    expect(sent).toBeDefined()
+    expect(JSON.parse(sent!.body || '{}')).toMatchObject({
+      item_ref: 'inst:ring', spell: 'wish', branch: 'reshape_reality', wish_text: 'I wish for shelter',
+    })
+  })
+
 })
