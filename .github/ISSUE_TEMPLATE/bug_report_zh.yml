@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         感谢反馈问题！提交前请先搜索已有 Issue，避免重复提交。
-        如果是 Android 客户端问题，请提交到 [diceframe-mobile](https://github.com/diceframe/diceframe-mobile/issues)。
+        如果是 Android 客户端问题，请提交到 [diceframe-android](https://github.com/diceframe/diceframe-android/issues)。
 
   - type: textarea
     id: summary
@@ -66,7 +66,6 @@ body:
     attributes:
       label: 日志或截图
       description: 请粘贴相关服务端日志、浏览器控制台报错或上传截图。注意隐藏 API 密钥和个人凭据。
-      render: text
     validations:
       required: false
 

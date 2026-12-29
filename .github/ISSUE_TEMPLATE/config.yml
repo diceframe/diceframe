@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/diceframe/diceframe-content
     about: Read the official English and Chinese documentation / 查阅官方中英文用户手册与部署文档
   - name: Android Client Issues / Android 客户端问题反馈
-    url: https://github.com/diceframe/diceframe-mobile/issues
+    url: https://github.com/diceframe/diceframe-android/issues
     about: Report bugs or feature requests for the Android app / 提交 Android 客户端的故障反馈或功能建议
