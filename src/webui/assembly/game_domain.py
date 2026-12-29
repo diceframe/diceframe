@@ -374,6 +374,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
 
     def _plan_camp_rests(
         runtime: Any, sheets: dict[str, Any], leg: Any, operation_prefix: str,
+        *, start_minute: int | None = None,
     ) -> dict[str, Any]:
         """营地走完就承载一次长休：把「营地是时间」换成「谁恢复」。
 
@@ -386,7 +387,9 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         # 延迟导入：理由同 ``_settle_due_character_time``。
         from src.rulesets.dnd2024.resting.journey_camps import plan_leg_camps
 
-        return plan_leg_camps(runtime, sheets, leg, operation_prefix)
+        return plan_leg_camps(
+            runtime, sheets, leg, operation_prefix, start_minute=start_minute,
+        )
 
     ai_seat_runtime = AISeatRuntime(config_state=get_config_state)
     ai_seats = AISeatService(

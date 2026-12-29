@@ -3,9 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Backpack, Sparkles, Swords, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
-import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
-import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
@@ -17,17 +15,16 @@ import {
   extractCapabilityOptions,
   extractFieldActorOptions,
   fieldCapabilityPayload,
-  fieldSpellPayload,
   hasFieldCommunications,
   readFieldCommunications,
   FIELD_ACTION_TYPES,
 } from './fieldPanelHelpers'
 import FieldAdjudications from './FieldAdjudications.vue'
 import FieldCapabilityForm from './FieldCapabilityForm.vue'
+import FieldSpellForm from './FieldSpellForm.vue'
 import FieldCommsPanel from './FieldCommsPanel.vue'
 import FieldGmDeadTimes from './FieldGmDeadTimes.vue'
 import FieldGmPanels from './FieldGmPanels.vue'
-import FieldSpellText from './FieldSpellText.vue'
 import FieldWorldEffects from './FieldWorldEffects.vue'
 import type { RulesetCommunications } from './commContract'
 import {
@@ -86,10 +83,7 @@ const error = ref('')
 const needsEncounter = ref(false)
 
 const spellRef = ref('')
-const slotLevel = ref(0)
-const ritual = ref(false)
 const targetId = ref('')
-const declarationLabel = ref('')
 const itemKey = ref('')
 const itemTargetId = ref('')
 const itemSpellRef = ref('')
@@ -117,7 +111,7 @@ const showComms = computed(() => hasFieldCommunications(communications.value, pr
 const itemRows = computed(() => itemAction.value?.items || [])
 const targets = computed(() => {
   const rows = spellAction.value?.targets || itemAction.value?.targets || capabilityRows.value[0]?.targets || []
-  return mode.value === 'spell' && selectedSpell.value?.mode !== 'revive'
+  return mode.value === 'spell' && selectedSpell.value?.mode !== 'revive' && !selectedSpell.value?.branches?.length
     ? rows.filter(tg => !tg.is_dead) : rows
 })
 const selectedSpell = computed(() => spellRows.value.find(r => r.spell_ref === spellRef.value) || null)
@@ -181,12 +175,6 @@ async function load(): Promise<void> {
 
 watch(() => [props.gameKey, props.actorId, props.refreshKey] as const, () => { void load() }, { immediate: true })
 watch(selectedActorId, () => { syncSelectionDefaults() })
-watch(selectedSpell, spell => {
-  const levels = spell?.available_slot_levels || []
-  slotLevel.value = levels.find(level => level > 0) ?? levels[0] ?? 0
-  ritual.value = Boolean(spell?.ritual_only)
-  declarationLabel.value = ''
-})
 watch(selectedItem, item => {
   const spells = itemSpells(item)
   itemSpellRef.value = spells.length ? itemSpellKey(spells[0]!) : ''
@@ -198,13 +186,7 @@ watch(capabilityOptions, opts => {
 
 const canSubmit = computed(() => {
   if (busy.value) return false
-  if (mode.value === 'spell') {
-    if (!selectedSpell.value) return false
-    if (!selectedSpell.value.available_slot_levels.includes(slotLevel.value)) return false
-    if (selectedSpell.value.target_count && !selectedSpell.value.adjudication && !targetId.value) return false
-    if (selectedSpell.value.adjudication && selectedSpell.value.required_targets && !declarationLabel.value.trim()) return false
-    return true
-  }
+  if (mode.value === 'spell') return false
   if (mode.value === 'item') {
     return itemReadyToStage(selectedItem.value, itemTargetId.value, itemSpellRef.value)
   }
@@ -241,14 +223,6 @@ async function submit(payload: JsonRecord, onAccepted?: () => void): Promise<voi
   } finally {
     busy.value = false
   }
-}
-
-function submitSpell(): void {
-  if (!spellAction.value || !selectedSpell.value) return
-  void submit(fieldSpellPayload(
-    selectedSpell.value, spellAction.value.actor_id, slotLevel.value,
-    ritual.value, declarationLabel.value, targetId.value,
-  ))
 }
 
 function resolveAdjudication(payload: { adjudication_id: string; text: string }): void {
@@ -358,62 +332,16 @@ function rollTreasure(): void {
       </div>
 
       <!-- Field Spell -->
-      <div v-if="mode === 'spell' && spellAction" class="space-y-2.5">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <DfField :label="t('combatSpellLabel')" class="space-y-1">
-            <template #default="{ id }">
-              <DfSelect :id="id" v-model="spellRef" size="xs" class="rounded-lg">
-                <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">{{ row.name }} ({{ t('fieldSpellLevelTag', { level: row.level ?? 0 }) }})</option>
-              </DfSelect>
-            </template>
-          </DfField>
-          <DfField v-if="selectedSpell?.available_slot_levels.length" :label="t('combatSpellSlotLabel')" class="space-y-1">
-            <template #default="{ id }">
-              <DfSelect
-                :id="id"
-                size="xs"
-                class="rounded-lg font-mono"
-                :model-value="slotLevel"
-                @update:model-value="slotLevel = Number($event)"
-              >
-                <option v-for="lvl in selectedSpell.available_slot_levels" :key="lvl" :value="lvl">
-                  {{ lvl === 0 ? t('combatDecisionSlotFree') : `Lv.${lvl}` }}
-                </option>
-              </DfSelect>
-            </template>
-          </DfField>
-        </div>
-        <FieldSpellText :spell="selectedSpell" />
-        <label v-if="selectedSpell?.ritual" class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
-          <DfSwitch v-model="ritual" :disabled="Boolean(selectedSpell.ritual_only)" :label="t('fieldRitualCast')" />
-          <span>{{ t('fieldRitualCast') }}</span>
-        </label>
-        <DfField
-          v-if="selectedSpell?.adjudication && selectedSpell.required_targets"
-          :label="t('fieldAdjudicationDeclarations')"
-          class="space-y-1"
-        >
-          <template #default="{ id }">
-            <DfInput
-              :id="id"
-              v-model="declarationLabel"
-              :placeholder="t('fieldAdjudicationDeclarationPlaceholder')"
-              class="h-8 text-xs"
-            />
-          </template>
-        </DfField>
-        <DfField v-if="selectedSpell?.target_count && !selectedSpell.adjudication" :label="t('rulesetSelectTarget')" class="space-y-1">
-          <template #default="{ id }">
-            <DfSelect :id="id" v-model="targetId" size="xs" class="rounded-lg">
-              <option value="">{{ t('combatNone') }}</option>
-              <option v-for="tg in targets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
-            </DfSelect>
-          </template>
-        </DfField>
-        <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitSpell">
-          {{ t('rulesetExecuteAction') }}
-        </DfButton>
-      </div>
+      <FieldSpellForm
+        v-if="mode === 'spell' && spellAction"
+        v-model:spell-ref="spellRef"
+        v-model:target-id="targetId"
+        :spell-action="spellAction"
+        :selected-spell="selectedSpell"
+        :targets="targets"
+        :busy="busy"
+        @submit="submit"
+      />
 
       <!-- Field Magic Item -->
       <div v-else-if="mode === 'item' && itemAction" class="space-y-2.5">

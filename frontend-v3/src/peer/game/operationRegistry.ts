@@ -128,12 +128,13 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('ruleset.views', 'GET', '/views', 'ruleset', ['surface', 'language']),
   op('ruleset.intent', 'POST', '/intents', 'ruleset', [
     'intent_id', 'type', 'expected_version', 'actor_id', 'target_id', 'target_ids',
-    'weapon_ref', 'attack_id', 'spell_ref', 'item_ref', 'slot_level', 'damage_type',
+    'weapon_ref', 'attack_id', 'spell_ref', 'spell', 'item_ref', 'slot_level', 'damage_type',
     'two_handed', 'distance', 'resist_type', 'teleport_distance',
     'decision_id', 'option', 'response', 'comment', 'choice_id', 'enabled', 'text',
     'agreement', 'kind', 'visibility', 'entity_id', 'title', 'summary',
     'proposal_id', 'mode', 'adventure_id', 'encounter_preset_id', 'encounter_instance_id', 'enemies',
-    'table_ref', 'capability_id', 'action', 'params', 'action_id', 'value',
+    'table_ref', 'capability_id', 'branch', 'replicate', 'wish_text',
+    'action', 'params', 'action_id', 'value',
   ]),
   op('ruleset.decision', 'POST', '/decisions/:id', 'ruleset', [
     'intent_id', 'type', 'expected_version', 'decision_id', 'option', 'response', 'comment', 'choice_id', 'enabled',

@@ -712,9 +712,46 @@ def condition_set_ability(conditions: Any) -> dict[str, int]:
     return merged
 
 
+def condition_ability_caps(
+    condition_catalog: Any, conditions: Any,
+) -> dict[str, int]:
+    """Aggregate catalog ``ability_score_cap`` values across active conditions."""
+
+    caps: dict[str, int] = {}
+    if not isinstance(condition_catalog, Mapping) or not isinstance(conditions, Mapping):
+        return caps
+    for code in conditions:
+        entry = condition_catalog.get(code)
+        declared = entry.get("ability_score_cap") if isinstance(entry, Mapping) else None
+        if not isinstance(declared, Mapping):
+            continue
+        for ability, score in declared.items():
+            if (
+                isinstance(ability, str) and ability in WORN_ABILITIES
+                and not isinstance(score, bool) and isinstance(score, int)
+            ):
+                caps[ability] = min(caps.get(ability, score), score)
+    return caps
+
+
+def ability_overlay_key(
+    conditions: Any, condition_catalog: Any,
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Change key covering both ``set_ability`` and ``ability_score_cap``."""
+
+    return (condition_set_ability(conditions), condition_ability_caps(condition_catalog, conditions))
+
+
+def bundle_condition_caps(bundle: Any, conditions: Any) -> dict[str, int]:
+    raw = bundle.get("combat_catalog", "srd_combat_core") if bundle is not None else None
+    registry = raw.get("condition_effects") if isinstance(raw, Mapping) else None
+    return condition_ability_caps(registry, conditions)
+
+
 def effective_abilities(
     abilities: Mapping[str, Any], set_ability: Mapping[str, Any] | None,
     ability_bonus: Mapping[str, Any] | None = None,
+    ability_caps: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The ability scores an actor actually uses while wearing its items.
 
@@ -775,6 +812,16 @@ def effective_abilities(
                 continue
             best = max(best, min(current + value, maximum))
         merged[ability] = best
+    for ability, cap in (ability_caps or {}).items():
+        if not isinstance(ability, str) or ability not in WORN_ABILITIES:
+            continue
+        if isinstance(cap, bool) or not isinstance(cap, int):
+            continue
+        current = merged.get(ability)
+        merged[ability] = (
+            min(current, cap)
+            if isinstance(current, int) and not isinstance(current, bool) else cap
+        )
     return merged
 
 
@@ -882,6 +929,7 @@ def apply_worn_projection(
             view["worn"].get("ability_bonus"),
         ),
         condition_set_ability(view.get("conditions")),
+        ability_caps=bundle_condition_caps(bundle, view.get("conditions")),
     )
     view.update(spell_numbers(character, view["worn"]))
     return apply_worn_speed_grants(view)
