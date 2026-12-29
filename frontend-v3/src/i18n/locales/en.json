@@ -633,7 +633,9 @@
     "travel_unavailable": "No overland travel map is configured for this session yet",
     "no_known_location": "Your current map location is unknown, so travel cannot be planned yet",
     "journey_halted": "The journey is currently halted; resolve the active encounter before continuing",
-    "invalid_prompt_override": "Invalid system prompt override template or content."
+    "invalid_prompt_override": "Invalid system prompt override template or content.",
+    "mechanics_enable_confirmation_required": "Enabling a mechanics content pack requires explicit confirmation",
+    "mechanics_host_unavailable": "The mechanics runtime dependency (wasmtime) is not installed on this host"
   },
   "apiFormat": "API Format",
   "apiFormatOpenAI": "OpenAI compatible",
@@ -4046,6 +4048,11 @@
   "pluginCatTool": "Tool Extension",
   "pluginClearCardCache": "Clear Card Cache",
   "pluginConfig": "Configure",
+  "pluginSandboxRiskTitle": "Sandboxed mechanics content pack",
+  "pluginSandboxRiskNotice": "This content pack ships author-written mechanics code that runs in a server-side sandbox and reads the game snapshot passed to it. The code has no network, file or system clock access. Only enable sources you trust.",
+  "pluginSandboxConfirmTitle": "Enable sandboxed mechanics pack?",
+  "pluginSandboxConfirmBody": "This content pack ships author-written mechanics code that runs in a server-side sandbox and can read the game snapshot passed to it (characters, combat and state data). It cannot access the network, files or the system clock, and cannot modify game state directly. Only enable sources you trust.",
+  "pluginSandboxConfirmAction": "Enable",
   "pluginContentImportBoundary": "Create content packs in the Workshop; install, update, and uninstall them on the Content packages page.",
   "pluginContentImportTab": "Content import",
   "pluginContentLoadFailed": "Failed to load content packs",

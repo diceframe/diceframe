@@ -633,7 +633,9 @@
     "travel_unavailable": "当前场景尚未配置可用的大地图旅行路线",
     "no_known_location": "当前角色尚未定位到地图节点，无法规划旅程",
     "journey_halted": "当前旅程已暂停，请先处理当前事件后再继续",
-    "invalid_prompt_override": "系统提示词覆写参数无效或内容超出限制。"
+    "invalid_prompt_override": "系统提示词覆写参数无效或内容超出限制。",
+    "mechanics_enable_confirmation_required": "启用带机制的内容包需要明确确认",
+    "mechanics_host_unavailable": "本机未安装机制运行时依赖（wasmtime）"
   },
   "apiFormat": "接口格式",
   "apiFormatOpenAI": "OpenAI 兼容",
@@ -4046,6 +4048,11 @@
   "pluginCatTool": "工具扩展",
   "pluginClearCardCache": "清卡片缓存",
   "pluginConfig": "配置",
+  "pluginSandboxRiskTitle": "沙箱机制内容包",
+  "pluginSandboxRiskNotice": "此内容包携带作者编写的机制代码，将在服务端受限沙箱中运行，并读取传入的游戏快照；代码不能访问网络、文件或系统时钟。请只启用你信任的来源。",
+  "pluginSandboxConfirmTitle": "启用沙箱机制内容包？",
+  "pluginSandboxConfirmBody": "此内容包携带作者编写的机制代码，将在服务端受限沙箱中运行，并读取传入的游戏快照（角色、战斗与状态数据）；代码不能访问网络、文件或系统时钟，也不能直接修改游戏状态。请只启用你信任的来源。",
+  "pluginSandboxConfirmAction": "确认启用",
   "pluginContentImportBoundary": "制作内容包请到创作工坊；安装、更新和卸载请到内容包页。",
   "pluginContentImportTab": "内容导入",
   "pluginContentLoadFailed": "内容包读取失败",

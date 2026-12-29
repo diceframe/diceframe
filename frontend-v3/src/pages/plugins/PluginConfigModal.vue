@@ -18,12 +18,16 @@ import {
   buildPluginConfigPayload,
   formatStringList,
   groupSchemaFields,
+  needsSandboxEnableConfirmation,
   parseSchemaFields,
   parseStringList,
   validatePluginConfigFields,
+  withSandboxConfirmation,
   type PluginConfigModalState,
   type PluginSchemaField,
 } from './pluginConfigSchema'
+import PluginSandboxConfirmModal from './PluginSandboxConfirmModal.vue'
+import PluginSandboxRiskNotice from './PluginSandboxRiskNotice.vue'
 
 export type { PluginConfigModalState }
 
@@ -42,6 +46,10 @@ const restarting = ref(false)
 const docsLoading = ref(false)
 const docsMarkdown = ref('')
 const docsLoadedFor = ref('')
+const sandboxConfirmOpen = ref(false)
+const pendingSandboxPayload = ref<Record<string, unknown> | null>(null)
+
+const sandboxRisk = computed(() => props.config?.riskLevel === 'sandbox')
 
 const effectiveFields = computed(() => {
   const cfg = props.config
@@ -76,6 +84,8 @@ async function ensureDocsLoaded(pluginId: string) {
 watch(
   () => props.config,
   (cfg) => {
+    // A pending sandbox confirmation belongs to the previous plugin only.
+    closeSandboxConfirm()
     if (!cfg) return
     const nextValues: Record<string, unknown> = { ...cfg.values }
     for (const field of parseSchemaFields(cfg.schema, nextValues, locale.value)) {
@@ -152,22 +162,14 @@ function toggleRawMode() {
   }
 }
 
-async function save() {
-  if (!props.config || saving.value) return
+async function submitConfig(payload: Record<string, unknown>) {
+  if (!props.config) return
   saving.value = true
   try {
-    let payload: Record<string, unknown>
-    if (rawMode.value) {
-      payload = JSON.parse(rawJson.value || '{}') as Record<string, unknown>
-    } else {
-      const validationErr = validatePluginConfigFields(effectiveFields.value, localValues.value, t)
-      if (validationErr) {
-        toast.error(validationErr)
-        return
-      }
-      payload = buildPluginConfigPayload(effectiveFields.value, localValues.value)
+    const response = await pluginsApi.updateConfig(props.config.id, payload)
+    if (response && response.ok === false) {
+      throw new Error(response.error || t('requestFailed'))
     }
-    await pluginsApi.updateConfig(props.config.id, payload)
     toast.success(t('saved'))
     emit('saved')
     emit('close')
@@ -176,6 +178,57 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+
+function closeSandboxConfirm() {
+  sandboxConfirmOpen.value = false
+  pendingSandboxPayload.value = null
+}
+
+async function confirmSandboxEnable() {
+  const payload = pendingSandboxPayload.value
+  if (!payload) return
+  try {
+    await submitConfig(withSandboxConfirmation(payload))
+  } finally {
+    // Keep the confirmation open (and busy) until the server answered.
+    closeSandboxConfirm()
+  }
+}
+
+async function save() {
+  if (!props.config || saving.value) return
+  let payload: Record<string, unknown>
+  try {
+    if (rawMode.value) {
+      const parsed = JSON.parse(rawJson.value || '{}')
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        toast.error(t('requestFailed'))
+        return
+      }
+      payload = parsed as Record<string, unknown>
+    } else {
+      const validationErr = validatePluginConfigFields(effectiveFields.value, localValues.value, t)
+      if (validationErr) {
+        toast.error(validationErr)
+        return
+      }
+      payload = buildPluginConfigPayload(effectiveFields.value, localValues.value)
+    }
+  } catch (err) {
+    toast.error(errorMessage(err))
+    return
+  }
+  if (needsSandboxEnableConfirmation({
+    riskLevel: props.config.riskLevel,
+    initiallyEnabled: props.config.initiallyEnabled,
+    nextEnabled: payload.enabled,
+  })) {
+    pendingSandboxPayload.value = payload
+    sandboxConfirmOpen.value = true
+    return
+  }
+  await submitConfig(payload)
 }
 
 async function restartNow() {
@@ -258,6 +311,9 @@ async function restartNow() {
             {{ permissionSummary }}
           </p>
         </section>
+
+        <!-- Sandbox mechanics risk disclosure -->
+        <PluginSandboxRiskNotice v-if="sandboxRisk" />
 
         <div v-if="!rawMode && sections.length" class="space-y-5">
           <section v-for="section in sections" :key="section.key" class="space-y-3">
@@ -397,7 +453,7 @@ async function restartNow() {
           class="p-3 font-mono text-xs"
         />
 
-        <p class="text-[11px] text-[var(--text-muted)] pt-1">
+        <p v-if="config.hasEntrypoint || !sandboxRisk" class="text-[11px] text-[var(--text-muted)] pt-1">
           {{ config.hasEntrypoint ? t('pluginRestartHint') : t('declarativePluginHint') }}
         </p>
       </template>
@@ -434,4 +490,11 @@ async function restartNow() {
       </div>
     </template>
   </DfModal>
+
+  <PluginSandboxConfirmModal
+    :open="sandboxConfirmOpen"
+    :busy="saving"
+    @cancel="closeSandboxConfirm"
+    @confirm="confirmSandboxEnable"
+  />
 </template>

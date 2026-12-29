@@ -3,8 +3,18 @@
 Per-call budgets (fuel / timeout) are enforced by the executor.  This module
 adds the aggregate ceilings ADR-0019 asks for: a single action cannot fan out
 into unbounded hook calls, and one round cannot accumulate unbounded total
-fuel or wall time across contributions.  Defaults are provisional and are
-tuned by the L3c scene benchmark.
+fuel or wall time across contributions.  Defaults were backfilled from the
+scene benchmark (``scripts/bench_mechanics_scene.py`` over the synthetic
+``mechanics-demo`` pack, 3 rounds x 4 players):
+
+* per call: at most ~90k fuel; a typical call is ~5 ms, with a cold-start
+  outlier of ~43 ms in the measured run;
+* one 4-player combat round (8 budgeted calls: 4 x available_actions +
+  4 x resolve, plus on_event side calls): 618,500 fuel and 24 ms in total;
+* the single-turn scene (4 calls): 219,710 fuel and 16 ms in total.
+
+``ACTION_MAX_FUEL`` stays at one default per-call allowance so a single call
+using its full manifest budget is not rejected by the aggregate.
 
 D7: exceeding fuel or call ceilings maps to ``mechanics_fuel_exhausted``;
 exceeding the wall-clock ceiling maps to ``mechanics_timeout`` (the 18-code
@@ -21,12 +31,12 @@ from typing import Any
 from .diagnostics import MechanicsRuntimeError
 from .state import ROUND_BUDGET_KEY
 
-ACTION_MAX_HOOK_CALLS = 16
-ACTION_MAX_FUEL = 50_000_000
-ACTION_MAX_ELAPSED_MS = 1000
-ROUND_MAX_HOOK_CALLS = 128
-ROUND_MAX_FUEL = 400_000_000
-ROUND_MAX_ELAPSED_MS = 8000
+ACTION_MAX_HOOK_CALLS = 8
+ACTION_MAX_FUEL = 10_000_000
+ACTION_MAX_ELAPSED_MS = 500
+ROUND_MAX_HOOK_CALLS = 64
+ROUND_MAX_FUEL = 40_000_000
+ROUND_MAX_ELAPSED_MS = 4000
 
 
 @dataclass(frozen=True, slots=True)

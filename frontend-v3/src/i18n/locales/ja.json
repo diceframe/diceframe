@@ -633,7 +633,9 @@
     "travel_unavailable": "現在のセッションには利用可能な広域移動マップがありません",
     "no_known_location": "現在地がマップ上で特定できていないため、旅程を計画できません",
     "journey_halted": "旅は現在中断中です。進行中の出来事を解決してから再開してください",
-    "invalid_prompt_override": "システムプロンプト上書きのパラメータが無効、または文字数制限を超えています。"
+    "invalid_prompt_override": "システムプロンプト上書きのパラメータが無効、または文字数制限を超えています。",
+    "mechanics_enable_confirmation_required": "機構コンテンツパックの有効化には明示的な確認が必要です",
+    "mechanics_host_unavailable": "このホストには機構ランタイム依存関係（wasmtime）がインストールされていません"
   },
   "apiFormat": "インターフェース形式",
   "apiFormatOpenAI": "OpenAI 互換",
@@ -4046,6 +4048,11 @@
   "pluginCatTool": "Tool Extension",
   "pluginClearCardCache": "Clear Card Cache",
   "pluginConfig": "Configure",
+  "pluginSandboxRiskTitle": "サンドボックス機構コンテンツパック",
+  "pluginSandboxRiskNotice": "このコンテンツパックには作者が記述した機構コードが含まれ、サーバー側のサンドボックスで実行されて渡されたゲームスナップショットを読み取ります。コードはネットワーク・ファイル・システムクロックにアクセスできません。信頼できる提供元のみを有効にしてください。",
+  "pluginSandboxConfirmTitle": "サンドボックス機構パックを有効にしますか？",
+  "pluginSandboxConfirmBody": "このコンテンツパックには作者が記述した機構コードが含まれ、サーバー側のサンドボックスで実行されて渡されたゲームスナップショット（キャラクター・戦闘・状態データ）を読み取ります。ネットワーク・ファイル・システムクロックにはアクセスできず、ゲーム状態を直接変更することもできません。信頼できる提供元のみを有効にしてください。",
+  "pluginSandboxConfirmAction": "有効にする",
   "pluginContentImportBoundary": "Create content packs in the Workshop; install, update, and uninstall them on the Content packages page.",
   "pluginContentImportTab": "Content import",
   "pluginContentLoadFailed": "コンテンツパックの読み込みに失敗",

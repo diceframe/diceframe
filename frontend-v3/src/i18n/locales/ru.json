@@ -633,7 +633,9 @@
     "travel_unavailable": "Для этой сессии ещё не настроена карта переходов",
     "no_known_location": "Текущее местоположение на карте неизвестно, маршрут нельзя рассчитать",
     "journey_halted": "Путешествие приостановлено; сначала завершите текущую сцену",
-    "invalid_prompt_override": "Неверный шаблон или содержимое переопределения системного промпта."
+    "invalid_prompt_override": "Неверный шаблон или содержимое переопределения системного промпта.",
+    "mechanics_enable_confirmation_required": "Для включения контент-пака с механизмами требуется явное подтверждение",
+    "mechanics_host_unavailable": "Необязательная зависимость среды механизмов (wasmtime) не установлена на этом хосте"
   },
   "apiFormat": "Формат API",
   "apiFormatOpenAI": "Совместимый с OpenAI",
@@ -4046,6 +4048,11 @@
   "pluginCatTool": "Tool Extension",
   "pluginClearCardCache": "Clear Card Cache",
   "pluginConfig": "Configure",
+  "pluginSandboxRiskTitle": "Песочница механического контент-пака",
+  "pluginSandboxRiskNotice": "Этот контент-пак содержит авторский код механик, который выполняется в серверной песочнице и читает переданный снимок игры. Код не имеет доступа к сети, файлам или системным часам. Включайте только доверенные источники.",
+  "pluginSandboxConfirmTitle": "Включить пак с механизмами в песочнице?",
+  "pluginSandboxConfirmBody": "Этот контент-пак содержит авторский код механик, который выполняется в серверной песочнице и может читать переданный снимок игры (персонажи, бой и данные состояния). Он не имеет доступа к сети, файлам или системным часам и не может напрямую изменять состояние игры. Включайте только доверенные источники.",
+  "pluginSandboxConfirmAction": "Включить",
   "pluginContentImportBoundary": "Create content packs in the Workshop; install, update, and uninstall them on the Content packages page.",
   "pluginContentImportTab": "Content import",
   "pluginContentLoadFailed": "Не удалось загрузить пакеты контента",

@@ -26,6 +26,7 @@ follow_imports = "skip"
 check_untyped_defs = true
 files = [
     "scripts/architecture_fitness.py",
+    "scripts/bench_mechanics_scene.py",
     "scripts/content_contract.py",
     "scripts/preview_journey.py",
     "scripts/validate_content_module.py",

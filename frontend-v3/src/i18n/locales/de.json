@@ -633,7 +633,9 @@
     "travel_unavailable": "Für diese Sitzung ist noch keine Überland-Reisekarte eingerichtet",
     "no_known_location": "Dein aktueller Kartenort ist unbekannt; eine Reise kann noch nicht geplant werden",
     "journey_halted": "Die Reise ist derzeit angehalten; löse zuerst die aktuelle Begegnung",
-    "invalid_prompt_override": "Ungültige Vorlage oder ungültiger Inhalt für die System-Prompt-Überschreibung."
+    "invalid_prompt_override": "Ungültige Vorlage oder ungültiger Inhalt für die System-Prompt-Überschreibung.",
+    "mechanics_enable_confirmation_required": "Das Aktivieren eines Mechanik-Content-Packs erfordert eine ausdrückliche Bestätigung",
+    "mechanics_host_unavailable": "Die optionale Mechanik-Laufzeitabhängigkeit (wasmtime) ist auf diesem Host nicht installiert"
   },
   "apiFormat": "API-Format",
   "apiFormatOpenAI": "OpenAI-kompatibel",
@@ -4046,6 +4048,11 @@
   "pluginCatTool": "Tool Extension",
   "pluginClearCardCache": "Clear Card Cache",
   "pluginConfig": "Configure",
+  "pluginSandboxRiskTitle": "Sandbox-Mechanik-Content-Pack",
+  "pluginSandboxRiskNotice": "Dieses Content-Pack enthält vom Autor geschriebenen Mechanik-Code, der in einer serverseitigen Sandbox läuft und den übergebenen Spiel-Snapshot liest. Der Code hat keinen Zugriff auf Netzwerk, Dateien oder Systemuhr. Aktiviere nur vertrauenswürdige Quellen.",
+  "pluginSandboxConfirmTitle": "Sandbox-Mechanik-Pack aktivieren?",
+  "pluginSandboxConfirmBody": "Dieses Content-Pack enthält vom Autor geschriebenen Mechanik-Code, der in einer serverseitigen Sandbox läuft und den übergebenen Spiel-Snapshot (Charaktere, Kampf- und Zustandsdaten) lesen kann. Er kann nicht auf Netzwerk, Dateien oder Systemuhr zugreifen und den Spielzustand nicht direkt verändern. Aktiviere nur vertrauenswürdige Quellen.",
+  "pluginSandboxConfirmAction": "Aktivieren",
   "pluginContentImportBoundary": "Create content packs in the Workshop; install, update, and uninstall them on the Content packages page.",
   "pluginContentImportTab": "Content import",
   "pluginContentLoadFailed": "Laden der Inhaltspakete fehlgeschlagen",
