@@ -66,5 +66,10 @@ export function sanitizePayload(
   if (operation === 'ruleset.intent' && cleaned.type !== 'session_zero.propose') {
     delete cleaned.agreement
   }
+  if (operation === 'ruleset.intent' && cleaned.type !== 'mechanics.action') {
+    delete cleaned.action
+    delete cleaned.params
+    delete cleaned.action_id
+  }
   return cleaned
 }
