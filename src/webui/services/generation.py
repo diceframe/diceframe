@@ -170,7 +170,7 @@ async def _test_openai_connection(
     }
     body = {
         "model": model,
-        "messages": [{"role": "user", "content": "回复：OK"}],
+        "messages": [{"role": "user", "content": "Reply with OK only."}],
         "max_tokens": 10,
     }
 
@@ -189,7 +189,7 @@ async def _test_openai_connection(
             transport = OpenAIResponsesTransport(
                 getattr(dependencies.llm_client, "generation_options", None))
             result = await transport.call(
-                session, selected_url, api_key, transport.body(model, "", "回复：OK", 4096),
+                session, selected_url, api_key, transport.body(model, "", "Reply with OK only.", 4096),
                 timeout=timeout, proxy=active_proxy,
             )
             if not result.content:
@@ -226,7 +226,7 @@ async def _test_anthropic_connection(
     }
     body = {
         "model": model,
-        "messages": [{"role": "user", "content": "回复：OK"}],
+        "messages": [{"role": "user", "content": "Reply with OK only."}],
         "max_tokens": 10,
     }
 
@@ -346,7 +346,7 @@ async def generate_rule(
         return {"ok": False, "error": t("webui.services.generation.source_rule_missing", source_rule_id=source_rule_id), "error_code": "generation_source_rule_missing"}
     try:
         language = normalize_language(language)
-        source_rule = json.loads(source_path.read_text(encoding="utf-8"))
+        source_rule = RuleSystem.load(source_path).template
         rule_id = f"ai_rule_{_slug(prompt)}_{int(time.time())}"
         data = await creator.generate_rule(
             dependencies.llm_client,

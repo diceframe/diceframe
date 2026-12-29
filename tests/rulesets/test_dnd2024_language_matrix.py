@@ -88,7 +88,7 @@ def test_rule_templates_share_mechanics_and_fall_back_to_english() -> None:
 
     zh_difficulty = zh["difficulty_instructions"]
     en_difficulty = en["difficulty_instructions"]
-    assert set(zh_difficulty) == set(en_difficulty) == {"轻松", "标准", "硬核"}
+    assert set(zh_difficulty) == set(en_difficulty) == {"easy", "standard", "hard"}
     assert all(_has_cjk(value) for value in zh_difficulty.values())
     assert all(not _has_cjk(value) for value in en_difficulty.values())
 

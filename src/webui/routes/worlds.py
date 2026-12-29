@@ -6,6 +6,7 @@ from typing import Any
 
 from aiohttp import web
 
+from src.webui.request_language import generation_language
 from src.webui.routes._common import (
     MAX_LOREBOOK_CHARS,
     _get_api,
@@ -171,12 +172,13 @@ async def api_lorebook_generate(request: web.Request) -> web.Response:
     prompt = str(body.get("prompt", "")).strip()
     if len(prompt) > MAX_LOREBOOK_CHARS:
         return web.json_response({"error": t("webui.routes.worlds.generation_prompt_too_long", max_lorebook_chars=MAX_LOREBOOK_CHARS), "error_code": "route_worlds_generation_prompt_too_long"}, status=400)
+    game_key = str(body.get("game_key", "") or "")
     result = await _get_api(request).generate_lorebook_entries(
         request.match_info["world_id"],
         prompt,
-        str(body.get("language", "") or ""),
+        generation_language(request, body.get("language"), game_key=game_key),
         str(body.get("book_id", "") or ""),
-        str(body.get("game_key", "") or ""),
+        game_key,
     )
     return web.json_response(result, status=200 if result.get("ok") else 400)
 

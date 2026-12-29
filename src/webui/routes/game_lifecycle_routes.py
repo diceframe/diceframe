@@ -16,6 +16,7 @@ from src.webui.routes._common import (
 logger = logging.getLogger("trpg")
 from src.webui.routes.game_route_common import _gm_only_inst
 from src.webui.services._common import canonical_game_key
+from src.engine.difficulty import STANDARD, difficulty_code
 from src.localization.messages import t
 
 
@@ -25,10 +26,9 @@ async def api_create_game(request: web.Request) -> web.Response:
         return web.json_response(
             {"error": t("webui.routes.game_lifecycle_routes.world_description_too_long", max_seed_chars=MAX_SEED_CHARS), "error_code": "route_game_lifecycle_routes_world_description_too_long"}, status=400
         )
-    # 前端 difficulty 下拉给的是中文值（轻松/标准/硬核），与规则模板的
-    # difficulty_instructions 键一致；旧代码硬编码 "standard" 会命中不到任何
-    # 难度指令，导致难度系统形同虚设。
-    difficulty = body.get("difficulty") or "标准"
+    # Normalize both canonical codes (easy/standard/hard) and legacy Chinese
+    # spellings (轻松/标准/硬核) into canonical ASCII difficulty codes.
+    difficulty = difficulty_code(body.get("difficulty"), default=STANDARD)
     result = await _get_api(request).create_game(
         body.get("world_id", "default_fantasy"),
         body.get("game_name", ""),

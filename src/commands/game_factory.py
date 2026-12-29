@@ -70,7 +70,7 @@ class GameFactory:
     async def create_game(
         self, game_key: tuple, world_id: str, world_name: str,
         group_name: str, rule_id: str = "",
-        seed_code: str = "", difficulty: str = "标准",
+        seed_code: str = "", difficulty: str = "standard",
         language: str = DEFAULT_LANGUAGE,
         fresh_instance: bool = False,
     ) -> GameInstance:

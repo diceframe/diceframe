@@ -108,7 +108,7 @@ _WORLD_SYSTEM_PROMPT = """你是一个TRPG世界构建师。根据用户的一�
   "description": "一句话简介",
   "world_setting": "世界观设定文本，200-300字，包含历史背景、主要势力、当前时代特征",
   "starter_scene": "开场场景描述，100-150字，简洁有力，给玩家明确的行动切入点",
-  "suggested_difficulty": "标准",
+  "suggested_difficulty": "standard",
   "default_rule": "{rule_id}",
    "starter_lorebook": [
      {{"id": "{world_prefix}_npc_1", "name": "NPC名", "type": "npc", "keywords": ["关键词"], "content": "条目描述", "tier": "core", "unreliable": false, "visibility": "public"}},
@@ -135,7 +135,7 @@ Output format (strict JSON, no text outside JSON):
   "description": "One-sentence {output_language} summary",
   "world_setting": "World setting in {output_language}, 180-260 words, including historical background, major factions, and the current era",
   "starter_scene": "Opening scene in {output_language}, 90-140 words, concise and actionable for players",
-  "suggested_difficulty": "标准",
+  "suggested_difficulty": "standard",
   "default_rule": "{rule_id}",
    "starter_lorebook": [
      {{"id": "{world_prefix}_npc_1", "name": "NPC name", "type": "npc", "keywords": ["trigger keyword"], "content": "entry content in {output_language}", "tier": "core", "unreliable": false, "visibility": "public"}},
@@ -163,7 +163,7 @@ Ausgabeformat (striktes JSON, kein Text außerhalb des JSON):
   "description": "Einsätzige deutsche Zusammenfassung",
   "world_setting": "Weltbeschreibung auf Deutsch, 180-260 Wörter, mit historischem Hintergrund, den wichtigsten Fraktionen und der aktuellen Epoche",
   "starter_scene": "Eröffnungsszene auf Deutsch, 90-140 Wörter, knapp und für Spieler sofort handlungsfähig",
-  "suggested_difficulty": "标准",
+  "suggested_difficulty": "standard",
   "default_rule": "{rule_id}",
    "starter_lorebook": [
      {{"id": "{world_prefix}_npc_1", "name": "NPC-Name", "type": "npc", "keywords": ["Auslöser-Schlüsselwort"], "content": "Eintragsinhalt auf Deutsch", "tier": "core", "unreliable": false, "visibility": "public"}},
@@ -357,13 +357,67 @@ _JSON_REPAIR_SYSTEM_PROMPT = """你是 JSON 修复器。用户会给你一段应
 - 如果某个数组或对象明显未闭合，请补齐闭合符号；不要编造大量新内容。
 - 输出必须能被 JSON.parse/json.loads 直接解析。"""
 
+_JSON_REPAIR_SYSTEM_PROMPT_EN = """You are a JSON repair tool. The user gives you model output that should be valid JSON.
+
+Your task:
+- Output valid JSON only, with no explanations.
+- Preserve the original fields, meaning, and text as much as possible.
+- Fix common issues: extra prose, Markdown code fences, trailing commas, missing quotes, invalid punctuation, and unclosed brackets from truncation.
+- If an array or object is obviously unclosed, close it without inventing large amounts of new content.
+- The output must be directly parseable by json.loads / JSON.parse."""
+
+_JSON_REPAIR_SYSTEM_PROMPT_JA = """あなたは JSON 修復ツールです。JSON であるべきモデル出力が渡されます。
+
+要件：
+- 有効な JSON のみを出力し、解説は書かない。
+- 元のフィールド・意味・テキストを可能な限り保持する。
+- 余分な文章・Markdown コードフェンス・末尾カンマ・引用符漏れ・不正な句読点・途中切れによる括弧閉じ忘れを修復する。
+- 配列やオブジェクトが閉じていない場合は閉じ括弧のみ補い、新しい内容を大量に捏造しない。
+- json.loads / JSON.parse でそのまま解析できる形式で出力する。"""
+
+_JSON_REPAIR_SYSTEM_PROMPT_DE = """Du bist ein JSON-Reparaturwerkzeug. Der Nutzer gibt dir eine Modellausgabe, die gültiges JSON sein soll.
+
+Aufgabe:
+- Gib ausschließlich gültiges JSON ohne Erklärungen aus.
+- Bewahre ursprüngliche Felder, Bedeutung und Texte so weit wie möglich.
+- Behebe häufige Fehler: zusätzlichen Text, Markdown-Codeblöcke, nachgestellte Kommas, fehlende Anführungszeichen, ungültige Zeichensetzung und ungeschlossene Klammern durch Abschneiden.
+- Schließe offensichtlich ungeschlossene Arrays oder Objekte, ohne große Mengen neuer Inhalte zu erfinden.
+- Die Ausgabe muss direkt mit json.loads / JSON.parse lesbar sein."""
+
+_JSON_REPAIR_SYSTEM_PROMPT_RU = """Ты инструмент исправления JSON. Пользователь передаст вывод модели, который должен быть корректным JSON.
+
+Задача:
+- Выводи только корректный JSON без пояснений.
+- Максимально сохраняй исходные поля, смысл и текст.
+- Исправляй типичные ошибки: лишний текст, блоки кода Markdown, висячие запятые, пропущенные кавычки, некорректную пунктуацию и незакрытые скобки из-за обрыва.
+- Если массив или объект явно не закрыт, закрой его без выдумывания большого объёма нового текста.
+- Вывод должен напрямую разбираться через json.loads / JSON.parse."""
+
+
+def _json_repair_prompts(language: str) -> tuple[str, str]:
+    lang = normalize_language(language)
+    system = localized_text(lang, {
+        "zh-CN": _JSON_REPAIR_SYSTEM_PROMPT,
+        "en": _JSON_REPAIR_SYSTEM_PROMPT_EN,
+        "ja": _JSON_REPAIR_SYSTEM_PROMPT_JA,
+        "de": _JSON_REPAIR_SYSTEM_PROMPT_DE,
+        "ru": _JSON_REPAIR_SYSTEM_PROMPT_RU,
+    })
+    user_prefix = localized_text(lang, {
+        "zh-CN": "请修复以下 JSON 输出，只返回修复后的 JSON：",
+        "en": "Repair the following JSON output and return only the fixed JSON:",
+        "ja": "以下の JSON 出力を修復し、修復後の JSON のみを返してください：",
+        "de": "Repariere die folgende JSON-Ausgabe und gib nur das reparierte JSON zurück:",
+        "ru": "Исправь следующий вывод JSON и верни только исправленный JSON:",
+    })
+    return system, user_prefix
+
 _RULE_SYSTEM_PROMPT = """你是TRPG规则设计师。请基于给定“母版规则 JSON”和用户题材描述，生成一套可直接用于 DiceFrame 的轻量自定义规则。
 
 输出严格 JSON，不要包含 JSON 外文本。必须保留 DiceFrame 兼容字段：
 {
   "rule_id": "英文数字下划线短横线",
   "rule_name": "中文规则名",
-  "rule_name_en": "English Name",
   "description": "一句话说明",
   "dice_system": "d20|d100|none",
   "combat_model": "hp_based|lethal_narrative|none",
@@ -385,7 +439,7 @@ _RULE_SYSTEM_PROMPT = """你是TRPG规则设计师。请基于给定“母版规
   "skill_pools": {"职业/身份":["技能1","技能2"]},
   "item_categories": {"equipment":["物品"],"consumable":["消耗品"],"misc":["杂项"]},
   "gm_prompt_appendix": "给GM的规则与风格执行说明",
-  "difficulty_instructions": {"轻松":"...","标准":"...","硬核":"..."}
+  "difficulty_instructions": {"easy":"...","standard":"...","hard":"..."}
 }
 
 要求：
@@ -395,7 +449,7 @@ _RULE_SYSTEM_PROMPT = """你是TRPG规则设计师。请基于给定“母版规
 - 属性数量建议 5-8 个；必须能支撑建卡。
 - gm_prompt_appendix 要具体，能约束AI不串题材。
 - gm_prompt_appendix 不得发明或要求使用新的大写协议标签；状态标签由 DiceFrame 的系统提示统一提供。
-- 所有中文文本自然、短而实用。
+- 所有面向玩家的文本仅使用自然、简短实用的简体中文；不要输出多余的 *_en 或其他语言伴生字段。
 - currency_system 可选：只有当题材明确存在更小货币单位时才生成（schema_version 固定为 2；base_unit 必须是 units 里 rate=1 的单位；所有 unit id 用英文小写下划线；rate 必须是正整数）。没有更小单位时省略整个字段，不要为凑字段而发明单位。"""
 
 _RULE_SYSTEM_TEMPLATE = """You are a TRPG rules designer. Based on the provided master rule JSON and the user's genre description, generate a lightweight custom rule JSON that can be used directly by DiceFrame.
@@ -403,15 +457,14 @@ _RULE_SYSTEM_TEMPLATE = """You are a TRPG rules designer. Based on the provided 
 Output strict JSON only. Preserve DiceFrame-compatible fields:
 {
   "rule_id": "short English id with digits, underscores, or hyphens",
-  "rule_name": "{base_language} fallback rule name",
-  "rule_name_en": "English rule name",
+  "rule_name": "{output_language} rule name",
   "description": "one-sentence {output_language} description",
   "dice_system": "d20|d100|none",
   "combat_model": "hp_based|lethal_narrative|none",
   "mechanics": "mechanic code",
   "ruleset_level": "assisted",
-  "attributes": [{"key":"english_key","name":"{base_language} fallback","name_en":"English name","min":3,"max":18}],
-  "special_stats": [{"key":"english_key","name":"{base_language} fallback","name_en":"English name","max":100,"description":"{output_language} purpose"}],
+  "attributes": [{"key":"english_key","name":"{output_language} name","min":3,"max":18}],
+  "special_stats": [{"key":"english_key","name":"{output_language} name","max":100,"description":"{output_language} purpose"}],
   "attribute_points": 60,
   "attr_hint": "{output_language} attribute creation guidance",
   "hp_formula": "5 + con * 3",
@@ -426,7 +479,7 @@ Output strict JSON only. Preserve DiceFrame-compatible fields:
   "skill_pools": {"{output_language} role / identity":["skill 1","skill 2"]},
   "item_categories": {"equipment":["item"],"consumable":["consumable"],"misc":["misc"]},
   "gm_prompt_appendix": "{output_language} GM execution notes for genre and rules",
-  "difficulty_instructions": {"轻松":"{output_language} easy-mode guidance","标准":"{output_language} standard guidance","硬核":"{output_language} hard-mode guidance"}
+  "difficulty_instructions": {"easy":"{output_language} easy-mode guidance","standard":"{output_language} standard guidance","hard":"{output_language} hard-mode guidance"}
 }
 
 Requirements:
@@ -437,7 +490,7 @@ Requirements:
 - Use 5-8 attributes when possible and make character creation practical.
 - gm_prompt_appendix must be concrete enough to keep AI on genre.
 - gm_prompt_appendix must not invent or require new uppercase protocol tags; DiceFrame supplies state-tag instructions separately.
-- Player-facing display text should be natural, concise {output_language}. Keep required JSON keys and enum values unchanged.
+- Write all player-facing display text strictly in natural, concise {output_language} only; do not emit duplicate *_en or extra-language sidecar fields. Keep required JSON keys and enum values unchanged.
 - currency_system is optional: emit it only when the genre clearly has a smaller denomination (schema_version fixed to 2; base_unit must be the units entry with rate 1; unit ids use lowercase English/underscores; rates are positive integers). Omit the whole field when there is no smaller unit; never invent units just to fill it."""
 
 _RULE_SYSTEM_PROMPT_DE = """Du bist ein TRPG-Regeldesigner. Erzeuge basierend auf dem bereitgestellten Master-Regel-JSON und der Genre-Beschreibung des Nutzers ein leichtgewichtiges benutzerdefiniertes Regel-JSON, das direkt von DiceFrame verwendet werden kann.
@@ -445,15 +498,14 @@ _RULE_SYSTEM_PROMPT_DE = """Du bist ein TRPG-Regeldesigner. Erzeuge basierend au
 Gib ausschließlich striktes JSON aus. Behalte DiceFrame-kompatible Felder bei:
 {
   "rule_id": "kurze englische ID mit Ziffern, Unterstrichen oder Bindestrichen",
-  "rule_name": "chinesischer Ausweichname der Regel",
-  "rule_name_en": "English rule name",
+  "rule_name": "deutscher Regelname",
   "description": "einsätzige deutsche Beschreibung",
   "dice_system": "d20|d100|none",
   "combat_model": "hp_based|lethal_narrative|none",
   "mechanics": "Mechanik-Code",
   "ruleset_level": "assisted",
-  "attributes": [{"key":"englischer_key","name":"deutscher Name","name_en":"English name","min":3,"max":18}],
-  "special_stats": [{"key":"englischer_key","name":"deutscher Name","name_en":"English name","max":100,"description":"deutscher Verwendungszweck"}],
+  "attributes": [{"key":"englischer_key","name":"deutscher Name","min":3,"max":18}],
+  "special_stats": [{"key":"englischer_key","name":"deutscher Name","max":100,"description":"deutscher Verwendungszweck"}],
   "attribute_points": 60,
   "attr_hint": "deutsche Anleitung zur Attributsvergabe",
   "hp_formula": "5 + con * 3",
@@ -468,7 +520,7 @@ Gib ausschließlich striktes JSON aus. Behalte DiceFrame-kompatible Felder bei:
   "skill_pools": {"deutsche Rolle / Identität":["Fertigkeit 1","Fertigkeit 2"]},
   "item_categories": {"equipment":["Gegenstand"],"consumable":["Verbrauchsgegenstand"],"misc":["Sonstiges"]},
   "gm_prompt_appendix": "deutsche GM-Ausführungshinweise zu Genre und Regeln",
-  "difficulty_instructions": {"轻松":"deutsche Anleitung für den leichten Modus","标准":"deutsche Anleitung für den Standardmodus","硬核":"deutsche Anleitung für den harten Modus"}
+  "difficulty_instructions": {"easy":"deutsche Anleitung für den leichten Modus","standard":"deutsche Anleitung für den Standardmodus","hard":"deutsche Anleitung für den harten Modus"}
 }
 
 Anforderungen:
@@ -479,19 +531,21 @@ Anforderungen:
 - Verwende möglichst 5-8 Attribute und mache die Charaktererstellung praktikabel.
 - gm_prompt_appendix muss konkret genug sein, um die KI im Genre zu halten.
 - gm_prompt_appendix darf keine neuen großgeschriebenen Protokoll-Tags erfinden oder verlangen; DiceFrame liefert Status-Tag-Anweisungen separat.
-- Der spielerseitige Anzeigetext sollte natürliches, prägnantes Deutsch sein. Behalte erforderliche JSON-Schlüssel und Enum-Werte unverändert bei.
+- Schreibe alle spielerseitigen Anzeigetexte ausschließlich in natürlichem, prägnantem Deutsch; gib keine doppelten *_en- oder Zweitsprachen-Felder aus. Behalte erforderliche JSON-Schlüssel und Enum-Werte unverändert bei.
 - currency_system ist optional: gib es nur an, wenn das Genre klar eine kleinere Währungseinheit hat (schema_version fest auf 2; base_unit muss der units-Eintrag mit rate 1 sein; unit-ids in Kleinbuchstaben/Unterstrich; rates sind positive ganze Zahlen). Lasse das Feld weg, wenn es keine kleinere Einheit gibt; erfinde keine Einheiten nur zum Ausfüllen."""
 
 
 def _localized_rule_text(value: dict | str | None, language: str, fallback: str = "") -> str:
     if isinstance(value, dict):
-        return str(value.get("en") or value.get("zh") or fallback)
+        lang = normalize_language(language)
+        return str(value.get(lang) or value.get(lang.split("-", 1)[0]) or value.get("en") or value.get("zh-CN") or value.get("zh") or fallback)
     return str(value or fallback)
 
 
 def _build_character_prompt(rule, language: str = DEFAULT_LANGUAGE) -> str:
     """根据规则模板动态构造角色生成提示词。"""
-    attrs_desc = "、".join(
+    attr_sep = "、" if normalize_language(language) in {"zh-CN", "ja"} else ", "
+    attrs_desc = attr_sep.join(
         f"{localized_field(a, 'name', language) or a.get('name') or a.get('key')}({a['key']}, {a.get('min',3)}-{a.get('max',18)})"
         for a in rule.attributes
     ) if rule.attributes else localized_text(language, {"en": "none", "zh-CN": "无", "ja": "なし", "de": "keine", "ru": "нет"})
@@ -706,6 +760,7 @@ async def _call_json_with_repair(
     temperature: float,
     max_tokens: int,
     label: str,
+    language: str = DEFAULT_LANGUAGE,
 ) -> dict | None:
     """调用 LLM 获取 JSON，并在解析失败时追加一次 JSON 修复重试。"""
     response = await llm_client.call(
@@ -723,9 +778,10 @@ async def _call_json_with_repair(
     logger.warning("%s JSON 解析失败，尝试修复重试，原始返回(前300字): %s", label, raw[:300])
     if not raw.strip():
         return None
+    repair_system, repair_prefix = _json_repair_prompts(language)
     repair = await llm_client.call(
-        system_prompt=_JSON_REPAIR_SYSTEM_PROMPT,
-        user_message=f"请修复以下 JSON 输出，只返回修复后的 JSON：\n\n{raw}",
+        system_prompt=repair_system,
+        user_message=f"{repair_prefix}\n\n{raw}",
         temperature=0.0,
         max_tokens=max_tokens,
         json_mode=True,
@@ -791,7 +847,7 @@ async def generate_world(llm_client, prompt: str, rule_id: str = "freeform_fanta
   "description": "1文の日本語の要約",
   "world_setting": "日本語の世界設定。180〜260文字。歴史的背景・主要勢力・現在の時代の特徴を含む",
   "starter_scene": "日本語の導入シーン。90〜140文字。プレイヤーに明確な行動の入り口を与える",
-  "suggested_difficulty": "标准",
+  "suggested_difficulty": "standard",
   "default_rule": "{rule_id}",
    "starter_lorebook": [
      {{"id": "{world_prefix}_npc_1", "name": "NPC名", "type": "npc", "keywords": ["トリガーキーワード"], "content": "日本語のエントリ内容", "tier": "core", "unreliable": false, "visibility": "public"}},
@@ -827,6 +883,7 @@ async def generate_world(llm_client, prompt: str, rule_id: str = "freeform_fanta
         temperature=0.7,
         max_tokens=max_tokens,
         label="世界生成",
+        language=language,
     )
     if not data:
         return {"ok": False, "error": t("generation.creator.parse_failed")}
@@ -836,6 +893,7 @@ async def generate_world(llm_client, prompt: str, rule_id: str = "freeform_fanta
     world_prefix = world_id.replace("ai_", "")
     data["world_id"] = world_id
     data["language"] = language
+    data["default_locale"] = language
     data["custom"] = True
 
     # 确保条目 ID 以世界前缀开头，防止跨世界冲突
@@ -879,16 +937,105 @@ async def generate_world(llm_client, prompt: str, rule_id: str = "freeform_fanta
     }
 
 
-def _master_template_for_prompt(template: dict, language: str) -> dict:
-    """生成规则 prompt 时按语言剔除另一语言的字段，减少 token。
+_PROMPT_OMITTED_RULE_KEYS = frozenset({
+    "intents",
+    "fallback_intents",
+    "extends",
+    "canonical_skill_names",
+    "skill_names",
+    "locale_schema_version",
+})
+_PROMPT_CJK_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff]")
+_LANG_SUFFIX_RE = re.compile(r"_(en|ja|de|ru)$")
 
-    中文模式剔除 *_en 后缀字段（如 gm_prompt_appendix_en、skill_pools_en）；
-    其余模式（en/ja/de）保留全部——非中文规则 prompt 都要求 LLM 参考英文
-    字段（如 rule_name_en）生成对应输出，剔除会让那些字段变成无源引用。
+
+def _strip_sidecar_lang_fields(value):
+    """Strip legacy *_en / *_ja / *_de / *_ru sidecar keys from a prompt payload."""
+    if isinstance(value, dict):
+        return {
+            k: _strip_sidecar_lang_fields(v)
+            for k, v in value.items()
+            if not _LANG_SUFFIX_RE.search(str(k))
+        }
+    if isinstance(value, list):
+        return [_strip_sidecar_lang_fields(item) for item in value]
+    return value
+
+
+def _master_template_for_prompt(template: dict, language: str) -> dict:
+    """Trim bulky or cross-language noise from master rules before sending to an LLM.
+
+    Removes the ~26 KB multilingual ``intents`` table, inheritance metadata, and
+    legacy ``*_en`` / ``*_ja`` / ``*_de`` / ``*_ru`` sidecar fields across all
+    locales. For non-CJK target locales, also filters out CJK-only strings from
+    multilingual ``item_categories`` lists and normalizes legacy Chinese
+    ``difficulty_instructions`` keys to canonical ASCII codes.
     """
-    if normalize_language(language) != "zh-CN":
-        return template
-    return {k: v for k, v in template.items() if not k.endswith("_en")}
+    from src.engine.difficulty import difficulty_code
+
+    lang = normalize_language(language)
+    cleaned: dict = {}
+    for key, value in template.items():
+        if key in _PROMPT_OMITTED_RULE_KEYS or _LANG_SUFFIX_RE.search(str(key)):
+            continue
+        cleaned[key] = _strip_sidecar_lang_fields(copy.deepcopy(value))
+
+    di = cleaned.get("difficulty_instructions")
+    if isinstance(di, dict):
+        cleaned["difficulty_instructions"] = {
+            difficulty_code(k): v
+            for k, v in di.items()
+            if isinstance(v, str)
+        }
+    dcm = cleaned.get("difficulty_dc_modifiers")
+    if isinstance(dcm, dict):
+        cleaned["difficulty_dc_modifiers"] = {
+            difficulty_code(k): v
+            for k, v in dcm.items()
+        }
+
+    is_cjk_locale = lang in {"zh-CN", "ja"}
+    if not is_cjk_locale:
+        categories = cleaned.get("item_categories")
+        if isinstance(categories, dict):
+            filtered_categories = {}
+            for cat_key, items in categories.items():
+                if isinstance(items, list):
+                    kept = [
+                        item for item in items
+                        if isinstance(item, str) and not _PROMPT_CJK_RE.search(item)
+                    ]
+                    if kept:
+                        filtered_categories[cat_key] = kept
+            if filtered_categories:
+                cleaned["item_categories"] = filtered_categories
+            else:
+                cleaned.pop("item_categories", None)
+        # Drop raw Chinese-keyed legacy skill_base_values from non-CJK prompts.
+        sbv = cleaned.get("skill_base_values")
+        if isinstance(sbv, dict) and any(_PROMPT_CJK_RE.search(str(k)) for k in sbv):
+            cleaned.pop("skill_base_values", None)
+        # Strip CJK-only starter_equipment strings when non-CJK prompt runs on an unlocalized rule.
+        for cls in cleaned.get("classes") or []:
+            if isinstance(cls, dict) and isinstance(cls.get("starter_equipment"), list):
+                kept = [
+                    item for item in cls["starter_equipment"]
+                    if isinstance(item, str) and not _PROMPT_CJK_RE.search(item)
+                ]
+                if kept:
+                    cls["starter_equipment"] = kept
+                else:
+                    cls.pop("starter_equipment", None)
+        # Strip CJK-only strings from skills aliases/names if any slipped through.
+        skills = cleaned.get("skills")
+        if isinstance(skills, dict):
+            for skill_def in skills.values():
+                if isinstance(skill_def, dict) and isinstance(skill_def.get("aliases"), list):
+                    skill_def["aliases"] = [
+                        alias for alias in skill_def["aliases"]
+                        if isinstance(alias, str) and not _PROMPT_CJK_RE.search(alias)
+                    ]
+    return cleaned
 
 
 _GENERATED_TOP_LEVEL_FIELDS = (
@@ -976,8 +1123,8 @@ async def generate_rule(
     data = await _call_json_with_repair(
         llm_client,
         system_prompt=localized_text(language, {
-            "en": _RULE_SYSTEM_TEMPLATE.replace("{output_language}", "English").replace("{base_language}", "Chinese"),
-            "ru": _RULE_SYSTEM_TEMPLATE.replace("{output_language}", "Russian").replace("{base_language}", "Russian"),
+            "en": _RULE_SYSTEM_TEMPLATE.replace("{output_language}", "English"),
+            "ru": _RULE_SYSTEM_TEMPLATE.replace("{output_language}", "Russian"),
             "zh-CN": _RULE_SYSTEM_PROMPT,
             "de": _RULE_SYSTEM_PROMPT_DE,
             "ja": """あなたは TRPG のルールデザイナーです。指定されたマスタールール JSON とユーザーのジャンル説明に基づいて、DiceFrame でそのまま使える軽量なカスタムルール JSON を生成してください。
@@ -985,15 +1132,14 @@ async def generate_rule(
 厳密な JSON のみを出力してください。DiceFrame 互換のフィールドを保持すること：
 {
   "rule_id": "英数字・アンダースコア・ハイフンの短いID",
-  "rule_name": "日本語のフォールバックルール名",
-  "rule_name_en": "English rule name",
+  "rule_name": "日本語のルール名",
   "description": "1文の日本語の説明",
   "dice_system": "d20|d100|none",
   "combat_model": "hp_based|lethal_narrative|none",
   "mechanics": "メカニクスコード",
   "ruleset_level": "assisted",
-  "attributes": [{"key":"english_key","name":"日本語フォールバック名","name_en":"English name","min":3,"max":18}],
-  "special_stats": [{"key":"english_key","name":"日本語フォールバック名","name_en":"English name","max":100,"description":"日本語の用途"}],
+  "attributes": [{"key":"english_key","name":"日本語名","min":3,"max":18}],
+  "special_stats": [{"key":"english_key","name":"日本語名","max":100,"description":"日本語の用途"}],
   "attribute_points": 60,
   "attr_hint": "日本語の属性入力ガイド",
   "hp_formula": "5 + con * 3",
@@ -1002,13 +1148,13 @@ async def generate_rule(
   "max_skill_value": 80,
   "skill_mode": "narrative",
   "skill_hint": "日本語のスキル入力ガイド",
-  "currency": "Gold",
-  "currency_system": {"schema_version":2,"base_unit":"cent","display_unit":"dollar","units":[{"id":"dollar","name":"Dollar","symbol":"$","rate":100},{"id":"cent","name":"Cent","rate":1}]},
+  "currency": "ゴールド",
+  "currency_system": {"schema_version":2,"base_unit":"cent","display_unit":"dollar","units":[{"id":"dollar","name":"ドル","symbol":"$","rate":100},{"id":"cent","name":"セント","rate":1}]},
   "classes": [{"name":"日本語の職業 / 出自","description":"日本語の職業説明","starter_equipment":["初期装備"]}],
   "skill_pools": {"日本語の職業 / 出自":["スキル1","スキル2"]},
   "item_categories": {"equipment":["アイテム"],"consumable":["消耗品"],"misc":["雑貨"]},
   "gm_prompt_appendix": "ジャンルとルールの運用を日本語で記したGM向け指示",
-  "difficulty_instructions": {"轻松":"日本語のイージーモード指針","标准":"日本語のスタンダード指針","硬核":"日本語のハードモード指針"}
+  "difficulty_instructions": {"easy":"日本語のイージーモード指針","standard":"日本語のスタンダード指針","hard":"日本語のハードモード指針"}
 }
 
 要件：
@@ -1019,13 +1165,14 @@ async def generate_rule(
 - 可能なら属性は 5〜8 個にし、キャラクター作成が実用的であること。
 - gm_prompt_appendix はジャンルを逸脱させないよう十分具体的に書く。
 - gm_prompt_appendix で新しい大文字のプロトコルタグを創作・要求しない。状態タグの指示は DiceFrame のシステムプロンプトが別途提供する。
-- プレイヤー向け表示テキストは自然で簡潔な日本語にする。必須の JSON キーと enum 値は変更しない。
+- プレイヤー向け表示テキストは自然で簡潔な日本語のみにする。重複する *_en や他言語の補助フィールドは出力しない。必須の JSON キーと enum 値は変更しない。
 - currency_system は任意：ジャンルに明確な補助通貨単位がある場合のみ出力する（schema_version は 2 固定；base_unit は units の中で rate が 1 の単位；unit id は英小文字とアンダースコア；rate は正の整数）。補助単位がなければフィールド全体を省略し、埋め合わせに単位を捏造しない。""",
         }),
         user_message=user_prompt,
         temperature=0.55,
         max_tokens=max_tokens,
         label="规则生成",
+        language=language,
     )
     if not data:
         return None
@@ -1043,6 +1190,7 @@ async def generate_rule(
         data["currency_system"] = copy.deepcopy(source_rule["currency_system"])
     data["rule_id"] = rule_id
     data["custom"] = True
+    data["default_locale"] = language
     data["source_rule_id"] = source_rule_id
     data.setdefault("rule_version", "1.0-ai")
     data.setdefault("ruleset_level", "assisted")
@@ -1063,7 +1211,14 @@ async def generate_rule(
     data.setdefault("skill_point_total", source_rule.get("skill_point_total", 200))
     data.setdefault("max_skill_value", source_rule.get("max_skill_value", 80))
     data.setdefault("skill_mode", source_rule.get("skill_mode", "narrative"))
-    data.setdefault("currency", source_rule.get("currency", "金币"))
+    default_currency = localized_text(language, {
+        "zh-CN": "金币",
+        "en": "Gold",
+        "ja": "ゴールド",
+        "de": "Gold",
+        "ru": "Золото",
+    })
+    data.setdefault("currency", source_rule.get("currency") or default_currency)
     data.setdefault("gm_prompt_appendix", "")
     return data
 
@@ -1154,6 +1309,7 @@ async def generate_lorebook_entries(
         temperature=0.7,
         max_tokens=max_tokens,
         label="世界书条目生成",
+        language=language,
     )
     if not data or not isinstance(data.get("entries"), list):
         return None
@@ -1237,9 +1393,10 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
         data = parse_json(response.content)
     if data is None and response.content:
         logger.warning("角色生成 JSON 解析失败，尝试修复重试，原始返回(前300字): %s", response.content[:300])
+        repair_system, repair_prefix = _json_repair_prompts(language)
         repair = await llm_client.call(
-            system_prompt=_JSON_REPAIR_SYSTEM_PROMPT,
-            user_message=f"请修复以下 JSON 输出，只返回修复后的 JSON：\n\n{response.content}",
+            system_prompt=repair_system,
+            user_message=f"{repair_prefix}\n\n{response.content}",
             temperature=0.0,
             max_tokens=max_tokens,
             json_mode=True,

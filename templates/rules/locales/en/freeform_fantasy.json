@@ -38,9 +38,9 @@
     "skill_hint": "Skills tell the GM what the character excels at. Write as \"Skill Name (20-80)\" or just the name; higher values mean more reliability in narrative and checks.",
     "gm_prompt_appendix": "You are the GM of a classic fantasy world. The world is full of magic, monsters, and adventure. Players can freely explore dungeons, interact with NPCs, and solve puzzles. Combat uses the d20 resolution system.",
     "difficulty_instructions": {
-      "轻松": "Easy fights, ample resources, friendly NPCs",
-      "标准": "Challenging but fair, limited resources, strategy needed",
-      "硬核": "Scarce resources, fierce enemies, permanent death possible"
+      "easy": "Easy fights, ample resources, friendly NPCs",
+      "standard": "Challenging but fair, limited resources, strategy needed",
+      "hard": "Scarce resources, fierce enemies, permanent death possible"
     },
     "currency": "Gold"
   },

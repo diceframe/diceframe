@@ -442,7 +442,7 @@ Locale **MUST NOT**：
 
 ```bash
 python scripts/audit_localization.py
-python -m pytest -q tests/test_generation_locale_contract.py
+python -m pytest -q tests/test_generation_locale_contract.py tests/test_locale_neutralization_guard.py
 cd frontend-v3 && npm run locales:check
 ```
 

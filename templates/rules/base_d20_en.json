@@ -10,7 +10,10 @@
   "check_mechanic": {
     "dice": "d20",
     "comparison": "roll_plus_modifier_gte_target",
-    "critical": {"success": 20, "failure": 1},
+    "critical": {
+      "success": 20,
+      "failure": 1
+    },
     "advantage": {
       "type": "d20_keep_high_low",
       "allow_explicit": true,
@@ -25,17 +28,47 @@
     "extreme": 25
   },
   "difficulty_dc_modifiers": {
-    "轻松": -2,
-    "标准": 0,
-    "硬核": 2
+    "easy": -2,
+    "standard": 0,
+    "hard": 2
   },
   "attributes": [
-    {"key": "str", "name": "Strength", "min": 3, "max": 18},
-    {"key": "dex", "name": "Dexterity", "min": 3, "max": 18},
-    {"key": "con", "name": "Constitution", "min": 3, "max": 18},
-    {"key": "int", "name": "Intelligence", "min": 3, "max": 18},
-    {"key": "wis", "name": "Wisdom", "min": 3, "max": 18},
-    {"key": "cha", "name": "Charisma", "min": 3, "max": 18}
+    {
+      "key": "str",
+      "name": "Strength",
+      "min": 3,
+      "max": 18
+    },
+    {
+      "key": "dex",
+      "name": "Dexterity",
+      "min": 3,
+      "max": 18
+    },
+    {
+      "key": "con",
+      "name": "Constitution",
+      "min": 3,
+      "max": 18
+    },
+    {
+      "key": "int",
+      "name": "Intelligence",
+      "min": 3,
+      "max": 18
+    },
+    {
+      "key": "wis",
+      "name": "Wisdom",
+      "min": 3,
+      "max": 18
+    },
+    {
+      "key": "cha",
+      "name": "Charisma",
+      "min": 3,
+      "max": 18
+    }
   ],
   "special_stats": [],
   "attribute_points": 60,
@@ -43,7 +76,12 @@
   "combat_model": "hp_based",
   "growth_system": "xp_level",
   "hp_formula": "5 + con * 3",
-  "valid_qualities": ["common", "uncommon", "rare", "legendary"],
+  "valid_qualities": [
+    "common",
+    "uncommon",
+    "rare",
+    "legendary"
+  ],
   "max_skills": 3,
   "skill_point_total": 200,
   "max_skill_value": 80,

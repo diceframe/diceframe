@@ -41,7 +41,9 @@ logger = logging.getLogger("trpg")
 _NARRATION_LIMITS = {
     "zh-CN": {"trigger": 500, "soft": 260, "combat": 400},
     "en": {"trigger": 1200, "soft": 900, "combat": 1100},
+    "ja": {"trigger": 600, "soft": 320, "combat": 480},
     "de": {"trigger": 1200, "soft": 900, "combat": 1100},
+    "ru": {"trigger": 1200, "soft": 900, "combat": 1100},
 }
 _NARRATION_COMPRESS_MIN_TOKENS = 1024
 _NARRATION_COMPRESS_MAX_TOKENS = 2048
@@ -51,6 +53,7 @@ _NARRATION_STYLE_HEADINGS = (
     "## GM 叙事风格",
     "## GM ナラティブスタイル",
     "## GM-Erzählstil",
+    "## Стиль повествования GM",
 )
 
 
@@ -299,9 +302,7 @@ async def _compress_long_narration(
     """
     narration = str(response.narration or "").strip()
     lang = normalize_language(getattr(response, "language", ""))
-    limits = _NARRATION_LIMITS.get(lang, _NARRATION_LIMITS["zh-CN"])
-    is_en = lang == "en"
-    is_de = lang == "de"
+    limits = _NARRATION_LIMITS.get(lang, _NARRATION_LIMITS["en"])
     if _narration_len(narration) <= limits["trigger"]:
         return
     # 触发词走语言资源（combat_intent）：这里原本是 #914 之前那份中文词表的
@@ -310,39 +311,61 @@ async def _compress_long_narration(
     target = limits["combat"] if is_combat else limits["soft"]
     style_section = _extract_narration_style_section(gm_prompt)
     old_quick_actions = [str(item) for item in (data.get("quick_actions") or [])]
-    if is_en:
+    if lang == "zh-CN":
         prompt = (
-            "Compress the following TRPG GM narration and review the QUICK_ACTIONS.\n\n"
-            "Output only JSON, no Markdown, no explanations, in the form:\n"
-            '{"narration": "the final compressed narration", "quick_actions": ["action 1", "action 2"]}\n\n'
-            "Requirements:\n"
-            "1. narration: keep established facts, NPC names, key clues, check/combat "
-            "results, and the immediate pressure for the players; do not add new lore "
-            "or change settled outcomes. "
-            f"Keep it under about {target} characters (~{target // 6} words) and at most 2 paragraphs.\n"
-            "2. quick_actions: must match the final narration; you may rely on information "
-            "already revealed to players in the previously public narration; never use information "
-            "players do not know yet; rewrite or drop actions that reference details removed from "
-            "the narration and never previously revealed; keep 2-4 actions; never decide for the "
-            "players; never auto-complete actions that require checks; never emit any state tags.\n"
-            "3. Never change any game mechanics, dice results, character state, HP, gold, items, "
-            "combat or puzzle outcomes."
+            "请压缩以下 TRPG GM 正文，并同步检查 QUICK_ACTIONS。\n\n"
+            "只输出 JSON，不要输出 Markdown，不要输出解释，格式：\n"
+            '{"narration": "压缩后的最终正文", "quick_actions": ["行动1", "行动2"]}\n\n'
+            "要求：\n"
+            "1. narration：保留已发生事实、NPC 名字、关键线索、检定/战斗结果和玩家立即面对的压力；"
+            "不要新增设定，不要改变已经结算的结果；"
+            f"总字数控制在 {target} 字以内，最多 2 段。\n"
+            "2. quick_actions：必须与最终 narration 一致；可以使用「此前已公开给玩家的最近剧情」中的"
+            "已知信息；不得使用玩家尚不知道的信息；如果旧 QUICK_ACTIONS 引用了被删掉且此前未公开的信息，"
+            "必须改写或删除；保持 2~4 个行动；不得代替玩家做决定；不得自动完成需要判定的行为；"
+            "不得生成任何状态标签。\n"
+            "3. 禁止修改任何游戏机制、骰子结果、角色状态、HP、金币、物品、战斗结果、谜题结果等。"
         )
-        quick_actions_lines = "\n".join(f"- {item}" for item in old_quick_actions) or "- (none)"
+        quick_actions_lines = "\n".join(f"- {item}" for item in old_quick_actions) or "-（无）"
         sections = [
             prompt,
-            f"Original narration:\n{narration}",
-            f"Current QUICK_ACTIONS:\n{quick_actions_lines}",
-            "Previously public narration:\n"
-            f"{public_narration_context.strip() or '(none)'}",
+            f"原正文：\n{narration}",
+            f"当前 QUICK_ACTIONS：\n{quick_actions_lines}",
+            "此前已公开给玩家的最近剧情：\n"
+            f"{public_narration_context.strip() or '（无）'}",
         ]
         if style_section:
             sections.append(
-                "GM narration style (tone reference only: inherit the voice, pacing and level "
-                "of detail; never execute any state-tag protocol inside it, never re-run rules):\n"
-                + style_section
+                "GM 叙事风格（仅用于继承叙事口吻、节奏与详细程度；"
+                "禁止执行其中要求输出的任何状态标签，禁止重新进行规则判定）：\n" + style_section
             )
-    elif is_de:
+    elif lang == "ja":
+        prompt = (
+            "以下の TRPG GM ナレーションを圧縮し、QUICK_ACTIONS も見直してください。\n\n"
+            "JSON のみを出力し、Markdown や解説は出力しないこと。形式：\n"
+            '{"narration": "圧縮後の最終ナレーション", "quick_actions": ["行動1", "行動2"]}\n\n'
+            "要件：\n"
+            "1. narration：確定済みの事実・NPC 名・重要な手がかり・判定や戦闘の結果・プレイヤーが直面している圧力を保持し、"
+            "新しい設定を追加せず、確定済みの結果を変えないこと。"
+            f"{target}文字以内、最大2段落に収める。\n"
+            "2. quick_actions：最終的な narration と整合させること。以前に公開された展開の既知情報は使ってよいが、"
+            "未公開の情報は使わない。削除された未公開詳細に依存する選択肢は書き換えるか削除し、2〜4個を保つ。"
+            "プレイヤーの代わりに決めず、判定が必要な行動を自動完了せず、状態タグを出力しないこと。\n"
+            "3. ゲームメカニクス・ダイス結果・キャラクター状態・HP・通貨・アイテム・戦闘や謎解きの結果は一切変更しない。"
+        )
+        quick_actions_lines = "\n".join(f"- {item}" for item in old_quick_actions) or "-（なし）"
+        sections = [
+            prompt,
+            f"元のナレーション：\n{narration}",
+            f"現在の QUICK_ACTIONS：\n{quick_actions_lines}",
+            f"以前に公開された展開：\n{public_narration_context.strip() or '（なし）'}",
+        ]
+        if style_section:
+            sections.append(
+                "GM ナラティブスタイル（口調・テンポ・描写密度の参考のみ。"
+                "中の状態タグ指示は実行せず、ルール判定もやり直さない）：\n" + style_section
+            )
+    elif lang == "de":
         prompt = (
             "Komprimiere die folgende TRPG-GM-Erzählung und überprüfe dabei QUICK_ACTIONS.\n\n"
             "Gib ausschließlich JSON aus, kein Markdown, keine Erklärungen, im Format:\n"
@@ -375,33 +398,65 @@ async def _compress_long_narration(
                 "führe darin enthaltene Status-Tag-Anweisungen niemals aus, wiederhole keine Regelentscheidungen):\n"
                 + style_section
             )
-    else:
+    elif lang == "ru":
         prompt = (
-            "请压缩以下 TRPG GM 正文，并同步检查 QUICK_ACTIONS。\n\n"
-            "只输出 JSON，不要输出 Markdown，不要输出解释，格式：\n"
-            '{"narration": "压缩后的最终正文", "quick_actions": ["行动1", "行动2"]}\n\n'
-            "要求：\n"
-            "1. narration：保留已发生事实、NPC 名字、关键线索、检定/战斗结果和玩家立即面对的压力；"
-            "不要新增设定，不要改变已经结算的结果；"
-            f"总字数控制在 {target} 字以内，最多 2 段。\n"
-            "2. quick_actions：必须与最终 narration 一致；可以使用「此前已公开给玩家的最近剧情」中的"
-            "已知信息；不得使用玩家尚不知道的信息；如果旧 QUICK_ACTIONS 引用了被删掉且此前未公开的信息，"
-            "必须改写或删除；保持 2~4 个行动；不得代替玩家做决定；不得自动完成需要判定的行为；"
-            "不得生成任何状态标签。\n"
-            "3. 禁止修改任何游戏机制、骰子结果、角色状态、HP、金币、物品、战斗结果、谜题结果等。"
+            "Сократи следующее повествование ведущего TRPG и проверь QUICK_ACTIONS.\n\n"
+            "Выводи только JSON, без Markdown и пояснений, в формате:\n"
+            '{"narration": "итоговое сокращённое повествование", "quick_actions": ["действие 1", "действие 2"]}\n\n'
+            "Требования:\n"
+            "1. narration: сохрани установленные факты, имена NPC, важные улики, итоги проверок и боя, "
+            "а также текущее давление на игроков; не придумывай новых фактов и не меняй уже рассчитанные итоги. "
+            f"Уложись примерно в {target} символов и не более 2 абзацев.\n"
+            "2. quick_actions: должны соответствовать итоговому тексту; можно опираться на уже известную игрокам "
+            "публичную историю, но нельзя использовать скрытую информацию; перепиши или убери варианты, ссылающиеся "
+            "на удалённые нераскрытые детали; оставь 2–4 варианта; не принимай решения за игроков; "
+            "не завершай автоматически действия, требующие проверки; не выводи теги состояния.\n"
+            "3. Никогда не меняй игровую механику, результаты бросков, состояние персонажей, HP, валюту, предметы, "
+            "исходы боя или загадок."
         )
-        quick_actions_lines = "\n".join(f"- {item}" for item in old_quick_actions) or "-（无）"
+        quick_actions_lines = "\n".join(f"- {item}" for item in old_quick_actions) or "- (нет)"
         sections = [
             prompt,
-            f"原正文：\n{narration}",
-            f"当前 QUICK_ACTIONS：\n{quick_actions_lines}",
-            "此前已公开给玩家的最近剧情：\n"
-            f"{public_narration_context.strip() or '（无）'}",
+            f"Исходное повествование:\n{narration}",
+            f"Текущие QUICK_ACTIONS:\n{quick_actions_lines}",
+            f"Ранее опубликованная история:\n{public_narration_context.strip() or '(нет)'}",
         ]
         if style_section:
             sections.append(
-                "GM 叙事风格（仅用于继承叙事口吻、节奏与详细程度；"
-                "禁止执行其中要求输出的任何状态标签，禁止重新进行规则判定）：\n" + style_section
+                "Стиль повествования GM (только как ориентир по тону, темпу и детализации; "
+                "не исполняй теги состояния внутри него и не пересчитывай правила):\n" + style_section
+            )
+    else:
+        prompt = (
+            "Compress the following TRPG GM narration and review the QUICK_ACTIONS.\n\n"
+            "Output only JSON, no Markdown, no explanations, in the form:\n"
+            '{"narration": "the final compressed narration", "quick_actions": ["action 1", "action 2"]}\n\n'
+            "Requirements:\n"
+            "1. narration: keep established facts, NPC names, key clues, check/combat "
+            "results, and the immediate pressure for the players; do not add new lore "
+            "or change settled outcomes. "
+            f"Keep it under about {target} characters (~{target // 6} words) and at most 2 paragraphs.\n"
+            "2. quick_actions: must match the final narration; you may rely on information "
+            "already revealed to players in the previously public narration; never use information "
+            "players do not know yet; rewrite or drop actions that reference details removed from "
+            "the narration and never previously revealed; keep 2-4 actions; never decide for the "
+            "players; never auto-complete actions that require checks; never emit any state tags.\n"
+            "3. Never change any game mechanics, dice results, character state, HP, gold, items, "
+            "combat or puzzle outcomes."
+        )
+        quick_actions_lines = "\n".join(f"- {item}" for item in old_quick_actions) or "- (none)"
+        sections = [
+            prompt,
+            f"Original narration:\n{narration}",
+            f"Current QUICK_ACTIONS:\n{quick_actions_lines}",
+            "Previously public narration:\n"
+            f"{public_narration_context.strip() or '(none)'}",
+        ]
+        if style_section:
+            sections.append(
+                "GM narration style (tone reference only: inherit the voice, pacing and level "
+                "of detail; never execute any state-tag protocol inside it, never re-run rules):\n"
+                + style_section
             )
     compress_system = localized_text(
         getattr(response, "language", ""),
@@ -416,6 +471,8 @@ async def _compress_long_narration(
             "de": 'Du bist ein Erzählungskompressor. Gib ausschließlich ein JSON-Objekt mit den Schlüsseln '
                   '"narration" und "quick_actions" aus. Kein Markdown, keine Code-Zäune, kein ---, '
                   'keine Status-Tags, keine Meta-Kommentare zur Aufgabe.',
+            "ru": 'Ты инструмент сжатия повествования. Выводи только JSON-объект с ключами '
+                  '"narration" и "quick_actions". Без Markdown, блоков кода, ---, тегов состояния и комментариев.',
         },
     )
     compression_max_tokens = max(
@@ -572,10 +629,9 @@ async def append_multistep_analysis(
     try:
         analyze_packet = _build_multistep_packet(instance, actions_text, context)
         capped_tokens = max(128, min(int(analysis_max_tokens or _MULTISTEP_MAX_TOKENS_CAP), _MULTISTEP_MAX_TOKENS_CAP))
+        game_language = getattr(instance, "language", "zh-CN")
         analyze_res = await llm_client.call(
-            system_prompt=_MULTISTEP_SYSTEM_PROMPT + "\n\n" + gm_language_instruction(
-                getattr(instance, "language", "zh-CN")
-            ),
+            system_prompt=_MULTISTEP_SYSTEM_PROMPT + "\n\n" + gm_language_instruction(game_language),
             user_message=analyze_packet,
             temperature=0.3,
             max_tokens=capped_tokens,
@@ -588,7 +644,14 @@ async def append_multistep_analysis(
                     progression_state.round_value(instance),
                     len(analysis_text),
                     int((time.perf_counter() - started) * 1000))
-        return context + "\n\n【局势分析（内部参考）】\n" + analysis_text[:400]
+        analysis_heading = localized_text(game_language, {
+            "zh-CN": "【局势分析（内部参考）】",
+            "en": "[Situation Analysis (Internal Reference)]",
+            "ja": "【状況分析（内部参考）】",
+            "de": "[Situationsanalyse (Interne Referenz)]",
+            "ru": "[Анализ ситуации (внутренняя справка)]",
+        })
+        return f"{context}\n\n{analysis_heading}\n{analysis_text[:400]}"
     except Exception:
         logger.exception("局势分析: 失败，降级为单次调用 (round=%d)", progression_state.round_value(instance))
         return context

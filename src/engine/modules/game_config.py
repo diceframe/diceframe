@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 from typing import Any
+from src.engine.difficulty import STANDARD, difficulty_code as _difficulty_code
 from src.engine.module_state import ModuleStateError, ModuleStateSpec, get_module_state, register_module_state
 from src.engine.currency.validation import CurrencySystemError, validate_declared_currency_system
 from src.localization.messages import t
@@ -14,7 +15,7 @@ SCHEMA_VERSION = 1
 def fresh() -> dict[str, Any]:
     return {
         "schema_version": SCHEMA_VERSION,
-        "difficulty": "标准",
+        "difficulty": STANDARD,
         "solo_mode": False,
         "seed_code": "",
         "entry_point": "web",
@@ -75,7 +76,7 @@ def difficulty_code(instance: Any) -> str:
 
 
 def replace_difficulty(instance: Any, value: str) -> None:
-    get_module_state(instance, MODULE_NAME)["difficulty"] = value
+    get_module_state(instance, MODULE_NAME)["difficulty"] = _difficulty_code(value)
 
 
 def solo_mode(instance: Any) -> bool:

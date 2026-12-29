@@ -450,15 +450,15 @@ def _normalize_skills(skills: list, rule=None, *, attributes: Any = None, clamp:
 def _format_rule_attr(attr: dict) -> dict:
     key = attr["key"]
     name = attr.get("name") or _ATTR_NAME_ZH.get(key, key)
-    name_en = attr.get("name_en") or _ATTR_NAME_EN.get(key, key.upper())
     row = {
         "key": key,
         "name": name,
-        "name_en": name_en,
-        "display_name": attr.get("display_name") or (f"{name} ({name_en})" if name_en else name),
+        "display_name": attr.get("display_name") or name,
         "min": attr.get("min", 3),
         "max": attr.get("max", 18),
     }
+    if attr.get("name_en"):
+        row["name_en"] = attr["name_en"]
     description = str(attr.get("description") or attr.get("desc") or attr.get("hint") or "").strip()
     if description:
         row["description"] = description

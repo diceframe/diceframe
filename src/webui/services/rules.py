@@ -110,14 +110,9 @@ def _enrich_attributes(attributes: list[dict], *, localized: bool = False) -> li
         item = dict(attr)
         key = item.get("key", "")
         name = item.get("name", key)
-        if localized:
-            # Content V2 already materialized the requested locale. Do not
-            # rebuild a second translation authority from attribute keys.
-            item["display_name"] = name
-        else:
-            name_en = item.get("name_en") or _ATTR_NAME_EN.get(key, key.upper())
-            item["name_en"] = name_en
-            item["display_name"] = f"{name} ({name_en})" if name_en else name
+        item["display_name"] = name
+        if not localized and item.get("name_en"):
+            item["name_en"] = item["name_en"]
         enriched.append(item)
     return enriched
 

@@ -12,6 +12,7 @@ export interface LorebookActionsDeps {
   currentWorldReadOnly: ComputedRef<boolean>
   currentBook: ComputedRef<LorebookCard | null>
   saving: Ref<boolean>
+  locale?: Ref<string>
   t: (key: string, params?: Record<string, unknown>) => string
   toast: {
     success: (msg: string) => void
@@ -255,6 +256,7 @@ export function useLorebookActions(deps: LorebookActionsDeps) {
     try {
       await lorebookApi.generateLore(deps.selectedWorldId.value, aiGenPrompt.value.trim(), {
         bookId: deps.selectedBookId.value || undefined,
+        language: deps.locale?.value || undefined,
       })
       aiGenOpen.value = false
       aiGenPrompt.value = ''
