@@ -373,6 +373,7 @@ files = [
     "src/webui/services/maps.py",
     "src/webui/services/plugins.py",
     "src/webui/services/view_projection.py",
+    "src/webui/services/creator_draft_preview.py",
     "src/webui/services/rules.py",
     "src/webui/mechanics_events.py",
     "src/webui/mechanics_gameplay.py",
