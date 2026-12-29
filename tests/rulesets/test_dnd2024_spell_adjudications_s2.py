@@ -47,9 +47,9 @@ MANIFEST: dict[str, tuple[str, tuple[str, ...]]] = {
     "dream": ("creature", ("gm_text",)),
     "minor_illusion": ("place", ("gm_text",)),
     "disguise_self": ("self", ("auto_fact", "gm_text")),
-    "arcanist_s_magic_aura": ("other", ("gm_text",)),
-    "arcane_lock": ("object", ("gm_text",)),
-    "tiny_hut": ("self", ("gm_text",)),
+    "arcanist_s_magic_aura": ("other", ("auto_fact", "gm_text")),
+    "arcane_lock": ("object", ("auto_fact", "gm_text")),
+    "tiny_hut": ("self", ("auto_fact", "gm_text")),
 }
 
 
@@ -99,18 +99,44 @@ def test_s2_manifest_matches_bundled_entries_and_excludes_non_srd(bundle) -> Non
         assert excluded not in ids
 
 
-def test_only_disguise_self_has_an_auto_fact_in_s2(bundle) -> None:
+def test_s2_auto_facts_land_on_their_slots(bundle) -> None:
+    expected = {
+        "disguise_self": ("caster.long_effect", "caster"),
+        "arcanist_s_magic_aura": ("scene.object_effects", "declared"),
+        "arcane_lock": ("scene.object_effects", "declared"),
+        "tiny_hut": ("scene.area_effects", "scene"),
+    }
     for spell_id in MANIFEST:
         entry = bundle.get("spell_adjudication", spell_id)
         auto = [part for part in entry["parts"] if part["kind"] == "auto_fact"]
-        if spell_id == "disguise_self":
-            assert len(auto) == 1
-            part = auto[0]
-            assert part["slot"] == "caster.long_effect"
-            assert part["target"] == "caster"
-            assert part["value"] == {"detail": {}, "duration_from": "catalog"}
-        else:
+        if spell_id not in expected:
             assert auto == []
+            continue
+        assert len(auto) == 1
+        part = auto[0]
+        assert (part["slot"], part["target"]) == expected[spell_id]
+    disguise = [
+        part for part in bundle.get("spell_adjudication", "disguise_self")["parts"]
+        if part["kind"] == "auto_fact"
+    ][0]
+    assert disguise["value"] == {"detail": {}, "duration_from": "catalog"}
+    aura = [
+        part for part in bundle.get("spell_adjudication", "arcanist_s_magic_aura")["parts"]
+        if part["kind"] == "auto_fact"
+    ][0]
+    assert aura["value"]["effect"] == "magic_aura"
+    assert aura["value"]["visibility"] == "gm"
+    assert aura["value"]["duration_from"] == "catalog"
+    lock = [
+        part for part in bundle.get("spell_adjudication", "arcane_lock")["parts"]
+        if part["kind"] == "auto_fact"
+    ][0]
+    assert lock["value"] == {"effect": "arcane_lock", "duration_from": "catalog"}
+    hut = [
+        part for part in bundle.get("spell_adjudication", "tiny_hut")["parts"]
+        if part["kind"] == "auto_fact"
+    ][0]
+    assert hut["value"] == {"effect": "tiny_hut", "radius_ft": 10, "duration_from": "catalog"}
 
 
 def test_self_only_spell_casts_without_declaration_and_opens_request(bundle, sheet) -> None:
@@ -181,7 +207,7 @@ def test_disguise_self_applies_long_effect_and_asks_gm(bundle, sheet) -> None:
     assert requested["material_check"] == "ok"
 
 
-def test_arcane_lock_material_advisory_and_no_long_effect(bundle, sheet) -> None:
+def test_arcane_lock_material_advisory_and_object_fact(bundle, sheet) -> None:
     engine, instance = field._setup(bundle, sheet)
     missing = s1._cast(engine, instance, "spell:arcane_lock")
     assert missing["ok"] is False
@@ -192,9 +218,18 @@ def test_arcane_lock_material_advisory_and_no_long_effect(bundle, sheet) -> None
         declarations=s1._declaration("object", "the cellar door"),
     )
     assert field._of_type(events, "dnd2024.long_effect.applied") == []
+    fact = field._of_type(events, "dnd2024.scene.fact_set")[0]
+    assert fact["fact_kind"] == "object_effects"
+    assert fact["fact_id"].startswith("arcane_lock.sa_")
+    value = fact["value"]
+    assert value["label"] == "the cellar door"
+    assert value["effect"] == "arcane_lock"
+    assert value["ref"] == "spell:arcane_lock"
+    assert "expires_at_minute" not in value
     requested = field._of_type(events, REQUESTED_EVENT)[0]
     assert requested["material_check"] == "needs_gm"
     assert requested["declarations"][0]["label"] == "the cellar door"
+    assert requested["auto_facts"][0]["slot"] == "scene.object_effects"
 
 
 def test_minor_illusion_is_a_slotless_declared_cantrip(bundle, sheet) -> None:

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "project_image"
+  },
+  "fields": {
+    "hint": "The cast is paid; the double is recorded as a long effect (concentration, up to 1 day). It appears at any seen spot within 500 miles, looks and sounds like the caster, is intangible, and vanishes if damaged. The caster sees and hears through it; moving it 60 feet takes a Magic action. Physical interaction or a Study action (Intelligence, Investigation) vs the save DC sees through it."
+  }
+}
