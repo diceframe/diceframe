@@ -7472,5 +7472,18 @@
   "extAiPermDestructiveDesc": "允许删除创作工程等不可逆操作，仅建议在受信任环境中临时开启",
   "extAiCreateSubmit": "生成令牌",
   "importerGuideExternalAiHint": "正在使用 Claude Code、Codex 或 Cursor？也可以通过作用域令牌直接连接 DiceFrame。",
-  "importerGuideExternalAiAction": "前往外部 AI 接入设置"
+  "importerGuideExternalAiAction": "前往外部 AI 接入设置",
+  "creatorDraftPreviewBtn": "卡面预览",
+  "creatorDraftPreviewTitle": "草稿卡面预览（只读）",
+  "creatorDraftPreviewRevisionBadge": "已保存修订 v{revision}",
+  "creatorDraftPreviewHostCheckPassed": "宿主安装深检通过",
+  "creatorDraftPreviewHostCheckFailed": "宿主安装深检未通过",
+  "creatorDraftPreviewHostCheckUnchecked": "未执行宿主深检",
+  "creatorDraftPreviewSelectRecord": "选择预览记录",
+  "creatorDraftPreviewRefresh": "刷新预览",
+  "creatorDraftPreviewUnsavedHint": "当前编辑器有未保存修改；下方预览基于已保存修订 v{revision}，请手动保存后再刷新。",
+  "creatorDraftPreviewFailed": "草稿视图预览失败，请检查下方诊断信息。",
+  "creatorDraftPreviewNoViewsBadge": "无声明式视图 · 项目摘要",
+  "creatorDraftPreviewEmptyHint": "当前项目没有可展示的声明式视图。",
+  "creatorDraftPreviewResetRecord": "切换到可用记录"
 }

@@ -7472,5 +7472,18 @@
   "extAiPermDestructiveDesc": "Разрешает необратимые действия (например, удаление проектов); включайте только в доверенной среде",
   "extAiCreateSubmit": "Создать токен",
   "importerGuideExternalAiHint": "Используете Claude Code, Codex или Cursor? Можно также подключиться к DiceFrame напрямую по ограниченному токену.",
-  "importerGuideExternalAiAction": "Открыть настройки внешнего ИИ"
+  "importerGuideExternalAiAction": "Открыть настройки внешнего ИИ",
+  "creatorDraftPreviewBtn": "Предпросмотр карточки",
+  "creatorDraftPreviewTitle": "Предпросмотр черновика (только чтение)",
+  "creatorDraftPreviewRevisionBadge": "Сохранённая рев. v{revision}",
+  "creatorDraftPreviewHostCheckPassed": "Проверка установки хостом пройдена",
+  "creatorDraftPreviewHostCheckFailed": "Проверка установки хостом не пройдена",
+  "creatorDraftPreviewHostCheckUnchecked": "Глубокая проверка хоста не выполнялась",
+  "creatorDraftPreviewSelectRecord": "Выберите запись для предпросмотра",
+  "creatorDraftPreviewRefresh": "Обновить",
+  "creatorDraftPreviewUnsavedHint": "Есть несохранённые правки; предпросмотр показывает сохранённую ревизию v{revision}. Сохраните вручную для обновления.",
+  "creatorDraftPreviewFailed": "Не удалось построить предпросмотр черновика. Проверьте диагностику ниже.",
+  "creatorDraftPreviewNoViewsBadge": "Нет представлений · Сводка проекта",
+  "creatorDraftPreviewEmptyHint": "В этом проекте нет отображаемых декларативных представлений.",
+  "creatorDraftPreviewResetRecord": "Перейти к доступной записи"
 }

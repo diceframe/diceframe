@@ -543,6 +543,29 @@ class CreatorProjectStore:
             _, project = self._load_owned_project(owner_id, normalized_id)
         return {"ok": True, "project": self._project_view(project, normalized_id)}
 
+    def snapshot(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        expected_revision: int | None = None,
+    ) -> dict[str, Any]:
+        """Atomically capture one owner-verified revision snapshot under the project lock."""
+
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
+            if expected_revision is not None:
+                self._require_revision(project, expected_revision)
+            return {
+                "project_id": normalized_id,
+                "name": str(project.get("name") or ""),
+                "revision": int(project.get("revision", 0)),
+                "digest": self._source_digest(project, normalized_id),
+                "files": dict(project.get("files") or {}),
+            }
+
     @staticmethod
     def _source_digest(project: dict, project_id: str) -> str:
         # Derived receipts don't change the source revision. The projection is
@@ -922,15 +945,27 @@ class CreatorProjectStore:
             "reference_counts": _reference_counts(result.references),
         }
 
-    def validate(self, owner_id: str, project_id: str) -> dict[str, Any]:
-        project = self.read(owner_id, project_id)["project"]
-        files, compile_errors = _compiled_files(project.get("files") or {})
+    def validate_snapshot(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        """Validate one already-captured project snapshot without re-reading storage."""
+
+        project_id = str(snapshot.get("project_id") or "")
+        revision = int(snapshot.get("revision", 0))
+        digest = str(snapshot.get("digest") or "")
+        raw_files = snapshot.get("files") if isinstance(snapshot.get("files"), dict) else {}
+        files, compile_errors = _compiled_files(raw_files)
         if compile_errors:
-            return {"ok": False, "project_id": project["id"], "revision": project["revision"],
-                    "digest": project["digest"], "manifest": {}, "errors": compile_errors,
-                    "package_check": None,
-                    "diagnostics": [{"code": "compile_error", "message": item} for item in compile_errors],
-                    "installable": False}
+            return {
+                "ok": False,
+                "project_id": project_id,
+                "revision": revision,
+                "digest": digest,
+                "manifest": {},
+                "compiled_files": {},
+                "errors": compile_errors,
+                "package_check": None,
+                "diagnostics": [{"code": "compile_error", "message": item} for item in compile_errors],
+                "installable": False,
+            }
         errors: list[str] = []
         manifest: dict[str, Any] = {}
         raw_manifest = files.get("plugin.json")
@@ -997,25 +1032,21 @@ class CreatorProjectStore:
                     })
         return {
             "ok": not errors,
-            "project_id": project["id"],
-            "revision": project["revision"],
-            "digest": project["digest"],
+            "project_id": project_id,
+            "revision": revision,
+            "digest": digest,
             "manifest": manifest,
+            "compiled_files": files,
             "errors": errors,
             "package_check": package_check,
             "diagnostics": diagnostics,
             "installable": not errors and (package_check is None or package_check["ok"]),
         }
 
-    def preview(self, owner_id: str, project_id: str) -> dict[str, Any]:
-        """Return a non-authoritative, user-facing project/store preview."""
+    @staticmethod
+    def build_preview_summary(manifest: dict[str, Any], files: dict[str, str]) -> dict[str, Any]:
+        """Build the non-authoritative store/project summary from compiled snapshot files."""
 
-        checked = self.validate(owner_id, project_id)
-        if not checked["ok"]:
-            return {"ok": False, **checked, "preview": None}
-        project = self.read(owner_id, project_id)["project"]
-        files, _ = _compiled_files(project.get("files") or {})
-        manifest = checked["manifest"]
         resource_counts: dict[str, int] = {}
         for path in files:
             head = str(path).replace("\\", "/").split("/", 1)[0]
@@ -1036,23 +1067,38 @@ class CreatorProjectStore:
                     "present": bool(path and path in files),
                 })
         return {
+            "id": str(manifest.get("id") or ""),
+            "name": str(manifest.get("name") or ""),
+            "version": str(manifest.get("version") or ""),
+            "description": str(manifest.get("description") or ""),
+            "plugin_type": str(manifest.get("plugin_type") or ""),
+            "content_profile": str(manifest.get("content_profile") or ""),
+            "content_delivery_mode": str(manifest.get("content_delivery_mode") or ""),
+            "supported_locales": [str(item) for item in (manifest.get("supported_locales") or []) if isinstance(item, str)],
+            "resource_counts": dict(sorted(resource_counts.items())),
+            "readme": readme[:8192],
+            "rulebooks": declared_rulebooks,
+        }
+
+    def validate(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        snap = self.snapshot(owner_id, project_id)
+        checked = self.validate_snapshot(snap)
+        return {k: v for k, v in checked.items() if k != "compiled_files"}
+
+    def preview(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        """Return a non-authoritative, user-facing project/store preview."""
+
+        snap = self.snapshot(owner_id, project_id)
+        checked = self.validate_snapshot(snap)
+        if not checked["ok"]:
+            public_checked = {k: v for k, v in checked.items() if k != "compiled_files"}
+            return {"ok": False, **public_checked, "preview": None}
+        return {
             "ok": True,
-            "project_id": project["id"],
-            "revision": project["revision"],
-            "digest": project["digest"],
-            "preview": {
-                "id": str(manifest.get("id") or ""),
-                "name": str(manifest.get("name") or ""),
-                "version": str(manifest.get("version") or ""),
-                "description": str(manifest.get("description") or ""),
-                "plugin_type": str(manifest.get("plugin_type") or ""),
-                "content_profile": str(manifest.get("content_profile") or ""),
-                "content_delivery_mode": str(manifest.get("content_delivery_mode") or ""),
-                "supported_locales": [str(item) for item in (manifest.get("supported_locales") or []) if isinstance(item, str)],
-                "resource_counts": dict(sorted(resource_counts.items())),
-                "readme": readme[:8192],
-                "rulebooks": declared_rulebooks,
-            },
+            "project_id": checked["project_id"],
+            "revision": checked["revision"],
+            "digest": checked["digest"],
+            "preview": self.build_preview_summary(checked["manifest"], checked["compiled_files"]),
         }
 
     def build(self, owner_id: str, project_id: str, *, expected_revision: int) -> dict[str, Any]:

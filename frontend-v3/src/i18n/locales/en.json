@@ -7472,5 +7472,18 @@
   "extAiPermDestructiveDesc": "Allows irreversible actions such as deleting Creator projects; enable only in trusted environments",
   "extAiCreateSubmit": "Generate Token",
   "importerGuideExternalAiHint": "Using Claude Code, Codex, or Cursor? You can also connect directly to DiceFrame with a scoped token.",
-  "importerGuideExternalAiAction": "Open External AI Settings"
+  "importerGuideExternalAiAction": "Open External AI Settings",
+  "creatorDraftPreviewBtn": "Card Preview",
+  "creatorDraftPreviewTitle": "Draft Card Preview (Read-only)",
+  "creatorDraftPreviewRevisionBadge": "Saved rev v{revision}",
+  "creatorDraftPreviewHostCheckPassed": "Host install check passed",
+  "creatorDraftPreviewHostCheckFailed": "Host install check failed",
+  "creatorDraftPreviewHostCheckUnchecked": "Host deep check not run",
+  "creatorDraftPreviewSelectRecord": "Select preview record",
+  "creatorDraftPreviewRefresh": "Refresh",
+  "creatorDraftPreviewUnsavedHint": "You have unsaved edits; preview reflects saved revision v{revision}. Save manually to update.",
+  "creatorDraftPreviewFailed": "Draft view preview failed. Check the diagnostics below.",
+  "creatorDraftPreviewNoViewsBadge": "No views · Project summary",
+  "creatorDraftPreviewEmptyHint": "This project has no displayable declarative views.",
+  "creatorDraftPreviewResetRecord": "Switch to available record"
 }

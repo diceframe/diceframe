@@ -7472,5 +7472,18 @@
   "extAiPermDestructiveDesc": "Erlaubt unwiderrufliche Aktionen wie das Löschen von Projekten – nur in vertrauenswürdiger Umgebung aktivieren",
   "extAiCreateSubmit": "Token generieren",
   "importerGuideExternalAiHint": "Nutzt du Claude Code, Codex oder Cursor? Du kannst dich auch direkt per Scoped Token mit DiceFrame verbinden.",
-  "importerGuideExternalAiAction": "Externen KI-Zugang öffnen"
+  "importerGuideExternalAiAction": "Externen KI-Zugang öffnen",
+  "creatorDraftPreviewBtn": "Kartenvorschau",
+  "creatorDraftPreviewTitle": "Entwurfs-Kartenvorschau (Schreibgeschützt)",
+  "creatorDraftPreviewRevisionBadge": "Gespeicherte Rev. v{revision}",
+  "creatorDraftPreviewHostCheckPassed": "Host-Installationsprüfung bestanden",
+  "creatorDraftPreviewHostCheckFailed": "Host-Installationsprüfung fehlgeschlagen",
+  "creatorDraftPreviewHostCheckUnchecked": "Host-Tiefenprüfung nicht ausgeführt",
+  "creatorDraftPreviewSelectRecord": "Vorschaudatensatz auswählen",
+  "creatorDraftPreviewRefresh": "Aktualisieren",
+  "creatorDraftPreviewUnsavedHint": "Es gibt ungespeicherte Änderungen; die Vorschau zeigt die gespeicherte Revision v{revision}. Zum Aktualisieren manuell speichern.",
+  "creatorDraftPreviewFailed": "Entwurfsvorschau fehlgeschlagen. Siehe Diagnosen unten.",
+  "creatorDraftPreviewNoViewsBadge": "Keine Ansichten · Projektübersicht",
+  "creatorDraftPreviewEmptyHint": "Dieses Projekt enthält keine darstellbaren deklarativen Ansichten.",
+  "creatorDraftPreviewResetRecord": "Zu verfügbarem Datensatz wechseln"
 }

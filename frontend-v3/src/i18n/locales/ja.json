@@ -7472,5 +7472,18 @@
   "extAiPermDestructiveDesc": "制作プロジェクトの削除など不可逆な操作を許可します。信頼できる環境でのみ有効にしてください",
   "extAiCreateSubmit": "トークンを生成",
   "importerGuideExternalAiHint": "Claude Code・Codex・Cursor をお使いですか？スコープ付きトークンで DiceFrame に直接接続することもできます。",
-  "importerGuideExternalAiAction": "外部 AI 連携設定を開く"
+  "importerGuideExternalAiAction": "外部 AI 連携設定を開く",
+  "creatorDraftPreviewBtn": "カードプレビュー",
+  "creatorDraftPreviewTitle": "下書きカードプレビュー（読み取り専用）",
+  "creatorDraftPreviewRevisionBadge": "保存済みリビジョン v{revision}",
+  "creatorDraftPreviewHostCheckPassed": "ホスト詳細検証に合格",
+  "creatorDraftPreviewHostCheckFailed": "ホスト詳細検証に失敗",
+  "creatorDraftPreviewHostCheckUnchecked": "ホスト詳細検証は未実施",
+  "creatorDraftPreviewSelectRecord": "プレビュー対象レコードを選択",
+  "creatorDraftPreviewRefresh": "再読み込み",
+  "creatorDraftPreviewUnsavedHint": "未保存の変更があります。プレビューは保存済みリビジョン v{revision} に基づきます。反映するには手動で保存してください。",
+  "creatorDraftPreviewFailed": "下書きビューのプレビューに失敗しました。以下の診断を確認してください。",
+  "creatorDraftPreviewNoViewsBadge": "ビュー未定義・プロジェクト概要",
+  "creatorDraftPreviewEmptyHint": "このプロジェクトに表示可能な宣言的ビューはありません。",
+  "creatorDraftPreviewResetRecord": "利用可能なレコードへ切替"
 }
