@@ -4,13 +4,14 @@ Every player gets a bounded ``item_handles`` index (stable instance id, name,
 qty, worn slot) that never depends on the token budget.  Ruleset-authoritative
 characters hand item identity only through that index; full rows are injected
 as ``item_details`` solely for items the current turn names or that a receipt
-involved.  Live sheets are ensured first, so a handle shown to the model is
-always the id a later mutation resolves.
+involved. Legacy rows are numbered on a detached sheet using the same
+sequence and order that settlement uses.
 """
 
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 from typing import Any
 
 from src.engine import module_hooks
@@ -117,14 +118,8 @@ def prepare_item_views(instance: Any, state: dict, player_message: str) -> None:
         for uid, pdata in live_players.items():
             if isinstance(pdata, dict) and isinstance(pdata.get("character_sheet"), dict):
                 live_sheets[str(uid)] = pdata["character_sheet"]
-    if live_sheets:
-        try:
-            from src.commands.item_instances import ensure_item_instance_ids
+    from src.commands.item_instances import ITEM_INSTANCE_SEQUENCE, ItemIdentityError, ensure_item_instance_ids
 
-            for sheet in live_sheets.values():
-                ensure_item_instance_ids(sheet)
-        except Exception:
-            logger.warning("item identity ensure failed while building context", exc_info=True)
     receipt_ids = _item_receipt_ids(instance)
     needle = str(player_message or "").casefold()
     for uid, pdata in players_state.items():
@@ -132,6 +127,14 @@ def prepare_item_views(instance: Any, state: dict, player_message: str) -> None:
             continue
         sheet = pdata["character_sheet"]
         live_sheet = live_sheets.get(str(uid), {})
+        items = {key: deepcopy(sheet[key]) for key in ("inventory", "equipment") if key in sheet}
+        items[ITEM_INSTANCE_SEQUENCE] = live_sheet.get(ITEM_INSTANCE_SEQUENCE, 0)
+        try:
+            ensure_item_instance_ids(items)
+        except ItemIdentityError:
+            logger.warning("Invalid item identity in the prompt projection", exc_info=True)
+        items.pop(ITEM_INSTANCE_SEQUENCE, None)
+        sheet.update(items)
         authoritative = isinstance(live_sheet.get("ruleset_character"), dict) or isinstance(
             sheet.get("ruleset_character"), dict,
         )

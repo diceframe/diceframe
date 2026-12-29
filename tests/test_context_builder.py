@@ -106,6 +106,7 @@ class TestPrepareItemViews:
     def test_freeform_player_keeps_rows_and_gets_handle_index(self):
         sheet = {
             "inventory": [{"name": "火把", "qty": 2}, {"name": "绳子", "qty": 1}],
+            "item_instance_sequence": 10,
             "equipment": [{"name": "短剑", "slot": "main_hand"}],
         }
         live = {"p1": self._player("p1", sheet)}
@@ -120,14 +121,14 @@ class TestPrepareItemViews:
         player = state["players"]["p1"]
         handles = player["item_handles"]
         assert [entry["name"] for entry in handles] == ["短剑", "绳子", "火把"]
-        assert [entry.get("instance_id") for entry in handles] == ["inst-3", "inst-2", "inst-1"]
+        assert [entry.get("instance_id") for entry in handles] == ["inst-13", "inst-12", "inst-11"]
         assert handles[0]["slot"] == "main_hand"
         assert [entry["qty"] for entry in handles] == [1, 1, 2]
-        # Freeform keeps its legacy rows in the state view.
-        assert state["players"]["p1"]["character_sheet"]["inventory"] is sheet["inventory"]
+        assert player["character_sheet"]["inventory"][0]["instance_id"] == "inst-11"
         assert "item_details" not in player
-        # Ids were minted on the live sheet, not only on the view copy.
-        assert sheet["inventory"][0]["instance_id"] == "inst-1"
+        assert "instance_id" not in sheet["inventory"][0]
+        assert sheet["item_instance_sequence"] == 10
+        assert "item_instance_sequence" not in player["character_sheet"]
 
     def test_authoritative_player_gets_handles_and_only_related_details(self):
         from src.engine import module_hooks
@@ -158,7 +159,9 @@ class TestPrepareItemViews:
 
         player = state["players"]["p1"]
         assert [entry["name"] for entry in player["item_handles"]] == ["链甲", "火把", "治疗药水", "长者之剑"]
-        assert "inventory" not in view_sheet and "equipment" not in view_sheet
+        assert "inventory" not in player["character_sheet"]
+        assert "equipment" not in player["character_sheet"]
+        assert "instance_id" not in live_sheet["inventory"][0]
         details = player["item_details"]
         # Named in the player's message, or referenced by this round's receipt.
         assert [row["name"] for row in details] == ["长者之剑", "火把"]
