@@ -224,7 +224,7 @@ async def restamp_game_lock(
         if not expected_fingerprint or current["stamp_fingerprint"] != expected_fingerprint:
             return 409, {
                 "ok": False, "error_code": "STALE_GUARD",
-                "error": t("webui.content_pack_lock.stale_fingerprint"),
+                "error": t("webui.services.content_pack_lock.stale_fingerprint"),
             }
         entries: dict[str, Any] = {}
         if _service_get_runtimes is not None and _service_default_rt is not None:

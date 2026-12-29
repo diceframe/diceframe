@@ -51,7 +51,7 @@ def read_only_response(instance) -> web.Response:
         if status.get('locked'):
             ids = [str(item.get('id')) for item in (status.get('diffs') or []) if item.get('id')]
             pack_text = ', '.join(ids) if ids else '-'
-            payload['error'] = t("webui.content_pack_lock.run_locked", packs=pack_text)
+            payload['error'] = t("webui.services.content_pack_lock.run_locked", packs=pack_text)
             payload['content_pack_lock'] = {
                 'locked': True,
                 'diffs': list(status.get('diffs') or [])[:16],
