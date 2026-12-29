@@ -26,6 +26,7 @@ from .effect_items import (
 from .check_modes import (
     apply_damage_roll_penalty, condition_check_bonus_rolls, condition_flags,
 )
+from .revive_penalty import penalized_total
 from .primitives import (
     CombatIntentError,
     NDM_DICE_RE,
@@ -211,6 +212,10 @@ class CombatReactionSpellsMixin:
         if not self._reaction_eligible(combat, defender):
             return []
         if "rage" in defender["conditions"]:
+            return []
+        if condition_flags(
+            self.catalog.conditions, defender.get("conditions") or {},
+        )["blocks_spellcasting"]:
             return []
         choices = []
         for ref in defender["spell_refs"]:
@@ -1324,6 +1329,7 @@ class CombatReactionSpellsMixin:
             )
             check_bonus = sum(row["roll"] for row in check_bonus_rolls)
             total = roll + modifier + check_bonus
+            total, revive_penalty = penalized_total(caster, total)
             succeeded = total >= dc
             check_event = {
                 "type": "check.resolved", "kind": "saving_throw",
@@ -1332,6 +1338,7 @@ class CombatReactionSpellsMixin:
                 "modifier": modifier,
                 "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
                 "total": total,
+                **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                 "target": dc, "success": succeeded, "counterspell": True,
             }
         events.append(check_event)
