@@ -74,7 +74,7 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "feature_value:foe_slayer"),
     DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:brutal_strike"),
     DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:improved_brutal_strike"),
-    DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:lands_aid"),
+    DependencyDebt("src/rulesets/dnd2024/combat/availability_helpers.py", "feature_literal", "has_feature:lands_aid"),
     DependencyDebt("src/rulesets/dnd2024/combat/check_modes.py", "feature_literal", "feature_value:precise_hunter"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "spell_push_ft"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "spell_push_ft"),
@@ -451,6 +451,12 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "dash",
     "death_save",
     "decision.resolve",
+    # S0-MM17: detach an attached creature (movement by the attached creature,
+    # or an action by its host / a creature within 5 feet).
+    "detach",
+    # S0-MM19: swallow a Grappled creature; crawl out of a dead swallower.
+    "swallow",
+    "swallow_escape",
     "disengage",
     "dodge",
     # The GM declines a requested encounter. Registered together with the

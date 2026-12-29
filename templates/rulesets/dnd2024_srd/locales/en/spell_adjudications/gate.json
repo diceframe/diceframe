@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "gate"
+  },
+  "fields": {
+    "hint": "The cast is paid and concentration starts; the portal is recorded for 1 minute and ends when concentration ends. GM: describe the 5-20 ft opening, its orientation and far-plane view; only the front transports; deities or planar rulers may block it, and a named creature can be pulled through."
+  }
+}

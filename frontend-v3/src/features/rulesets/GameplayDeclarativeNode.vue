@@ -1,4 +1,7 @@
 <script setup lang="ts">
+// Legacy ruleset declarative renderer (6 controls). Frozen: no new components or
+// surfaces; all new declarative UI uses features/views/ViewNode.vue. Convergence
+// path: docs/plugins/VIEWS_CONTRACT_EN.md section 9.
 import DfButton from '@/components/ui/DfButton.vue'
 
 defineProps<{ node: Record<string, unknown> }>()

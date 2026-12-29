@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "imprisonment",
+  "source_ref": "srd-5.2.1:p142:imprisonment",
+  "automation_level": "guided",
+  "spell": "imprisonment",
+  "hint": "The cast is paid and the imprisonment is recorded for the GM with no expiry. GM: the target makes a Wisdom save (success: unaffected and immune 24 hours); pick Burial, Chaining, Hedged Prison, Minimus Containment or Slumber; agree on an observable decade trigger; a level 9 Dispel Magic can end it. Clear the record when it ends.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "world_effect",
+      "effect": "imprisonment",
+      "visibility": "gm",
+      "duration_from": "catalog",
+      "detail": {
+        "save": "wisdom"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

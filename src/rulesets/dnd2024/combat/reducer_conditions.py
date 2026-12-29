@@ -17,10 +17,14 @@ from .primitives import (
 from src.rulesets.dnd2024.features.resources import effective_character_size
 from .footprints import space_available
 from .spatial import fits_board, footprint_for_size, is_grid
+from .attachments import release_attachments
+from .swallows import mark_swallows_down
+from .check_modes import condition_flags
 from .reducer_common import (
     EventHandler,
     ReduceContext,
     canonical_actor_character,
+    condition_registry,
     release_grapples_of,
 )
 from .reducer_scene_objects import record_remains_on_death
@@ -203,6 +207,20 @@ def _reduce_enemy_form_change(
             positions[actor_id] = updated
 
 
+def _ends_grapple(condition_id: str, bundle: Any) -> bool:
+    """S0-MM18：抓人者失去行动能力就松手——不止字面的 Incapacitated。
+
+    ``implies_incapacitated`` 才是"这条状态让持有者失能"的定义（Stunned /
+    Paralyzed / Unconscious / Petrified 都在注册表上），所以按注册表判，
+    不逐个写条件名；死亡与击败是注册表之外的终局状态，显式认。
+    """
+
+    if condition_id in {"incapacitated", "dead", "defeated"}:
+        return True
+    flags = condition_flags(condition_registry(bundle), {condition_id: {}})
+    return bool(flags.get("incapacitated"))
+
+
 def _reduce_condition_applied(
     snapshot: dict[str, Any], event: dict[str, Any], ctx: ReduceContext,
 ) -> None:
@@ -245,7 +263,7 @@ def _reduce_condition_applied(
             # 依附条件不能再挂着（否则挣脱新擒抱时按 source 匹配会漏掉它）。
             for dependent in linked_grapple_condition_codes(conditions, previous_grappled):
                 conditions.pop(dependent, None)
-    if str(event["condition"]) in {"incapacitated", "dead"}:
+    if _ends_grapple(code, ctx.bundle):
         # 抓人者失去行动能力就等于松手：Movable 是"抓人者带着它走"，
         # 没有抓人者就没有这条规则。受擒者的条件与账本一起清掉，
         # 否则它会永远挂着一个没人抓的 grappled。
@@ -259,6 +277,13 @@ def _reduce_condition_applied(
                 "death_saves"
             ] = {"successes": 3, "failures": 0}
     if code in {"dead", "defeated"}:
+        # S0-MM17：倒下的生物不再是附着者，也不再是宿主。
+        release_attachments(combat, str(event["target_id"]))
+        # S0-MM19：吞人者倒下后腹中猎物进入尸体脱出态（不再 Restrained），
+        # 被吞者死亡则直接清掉它在别人腹中的记录。
+        mark_swallows_down(
+            snapshot, combat, str(event["target_id"]), ctx.conditions_of,
+        )
         record_remains_on_death(
             snapshot, combat, ctx.bundle, str(event["target_id"]),
         )
@@ -424,10 +449,15 @@ def _reduce_concentration_ended(
         active = holder.get("concentration")
         if isinstance(active, dict) and active.get("adjudication_id"):
             from ..field.facts import end_adjudication_scene_facts
+            from ..field.world_effects import end_adjudication_world_effects
 
             adjudication_id = str(active["adjudication_id"])
             _end_adjudication_long_effects(character, adjudication_id)
             end_adjudication_scene_facts(snapshot, adjudication_id)
+            end_adjudication_world_effects(
+                snapshot, adjudication_id, reason="concentration_ended",
+                expired=str(event.get("reason") or "") in {"duration expired", "expired"},
+            )
         holder["concentration"] = None
     ctx.remove_concentration_conditions(snapshot, combat, owner)
     # 专注结束即回原形：形态的来源（`source_actor_id`）记在 active 上，所以

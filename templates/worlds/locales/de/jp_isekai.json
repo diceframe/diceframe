@@ -1,0 +1,85 @@
+{
+  "locale_schema_version": 1,
+  "locale": "de",
+  "target": {
+    "kind": "world",
+    "id": "jp_isekai"
+  },
+  "fields": {
+    "world_name": "Japanisches Isekai: Abenteurergilde von Schwert und Magie",
+    "description": "Ein klassisches japanisch geprägtes Schwert-und-Magie-Isekai rund um das Abenteurergilden-System.",
+    "world_setting": "Die Isekai-Welt Eldran ist ein Kontinent voller Menschenkönigreiche, Elfenwälder, Zwergenfesten und von Monstern durchstreifter Wildnis. Abenteurergilden unterhalten in jeder Stadt Außenposten, wo erledigte Aufträge Kopfgeld und Ruhm einbringen. Abenteurerränge reichen in sieben Stufen vom niedrigsten Kupfer- bis zum höchsten Mithril-Rang. Vor hundert Jahren besiegte der Held die Armee des Dämonenkönigs, deren Überreste sich über das Land verstreuten. Heute herrscht Frieden, doch verbleibende Monster und Labyrinthe sichern Abenteurern stetigen Verdienst. Magie gliedert sich in drei Schulen — Elementar-, Heil- und Beschwörungsmagie —, die an Akademien gelehrt werden.",
+    "starter_scene": "Ihr steht in der Empfangshalle der Abenteurergilde. Hinter dem Holzschalter reicht euch eine silberhaarige Empfangsdame mit geübtem Lächeln ein Anmeldeformular. Die Wände sind dicht mit Aushängen bedeckt — von „Schleime in der Kanalisation beseitigen“ bis „Wyvern im Nördlichen Drachental erlegen“. In der Halle tummeln sich allerlei Abenteurer: ein Krieger mit geschultertem Großschwert, eine Magierin mit Stab, eine Elfenwaldläuferin beim Pflegen ihrer Bogensehne. Manche diskutieren die jüngste Labyrinthexpedition, andere prahlen mit neu errungenen legendären Waffen."
+  },
+  "starter_lorebook": {
+    "npc_receptionist": {
+      "name": "Gildenempfangsdame Lily",
+      "keywords": [
+        "Lily",
+        "Empfangsdame",
+        "Gildenempfang"
+      ],
+      "content": "Die Empfangsdame für Neulinge im Hauptquartier der Abenteurergilde, eine junge Frau mit silbernem Haar und blauen Augen, deren professionelles Lächeln nie weicht. Trotz ihres zierlichen Äußeren munkelt man, sie sei einst eine A-Rang-Abenteurerin gewesen. Sie nimmt ihre Arbeit sehr ernst und lässt gelegentlich nützliche Hintergrundinfos zu einzelnen Aufträgen fallen."
+    },
+    "loc_guild_hq": {
+      "name": "Hauptquartier der Abenteurergilde",
+      "keywords": [
+        "Gilde",
+        "Abenteurergilde",
+        "Halle",
+        "Hauptquartier"
+      ],
+      "content": "Ein vierstöckiges Steingebäude im Herzen der Königsstadt. Im ersten Stock liegen Auftragshalle und Anmeldung, im zweiten Speisesaal und Aufenthaltsraum, im dritten ein Bereich exklusiv für hochrangige Abenteurer und im vierten die Verwaltung. Porträts früherer S-Rang-Abenteurer säumen die Halle; das Auftragsbrett aktualisiert sich stündlich durch Magie."
+    },
+    "loc_royal_capital": {
+      "name": "Königsstadt: Heiligschwertstadt",
+      "keywords": [
+        "Königsstadt",
+        "Heiligschwertstadt",
+        "Hauptstadt",
+        "Schloss"
+      ],
+      "content": "Hauptstadt des Menschenkönigreichs Eldran mit rund einer halben Million Einwohnern, strahlenförmig um den Königspalast angelegt. Hauptbezirke sind das Handelsviertel (Waffen-, Trank- und Magieläden), das Wohnviertel, das Tempelviertel (Heiltempel und Abenteurerherberge) und das Adelsviertel. Die Stadtmauern werden ganzjährig vom Königlichen Ritterorden bewacht."
+    },
+    "loc_slime_sewer": {
+      "name": "Kanalisation der Königsstadt",
+      "keywords": [
+        "Kanalisation",
+        "Untergrund",
+        "Schleime",
+        "Labyrinth"
+      ],
+      "content": "Ein weitläufiges Netz aus Wasserkanälen unter der Königsstadt. In den letzten Jahren zog eine ungewöhnlich hohe Manakonzentration Monster an — vor allem blaue Schleime und Riesenratten. Ein gutes Übungsgelände für Neulinge; Gerüchte besagen, die tiefsten Gänge führten zu den Ruinen eines uralten Labyrinths."
+    },
+    "faction_demon_lord_remnants": {
+      "name": "Überreste der Dämonenkönig-Armee",
+      "keywords": [
+        "Dämonenkönig",
+        "Dämonenarmee",
+        "Überreste",
+        "Monster"
+      ],
+      "content": "Versprengte Reste der vor einem Jahrhundert vom Helden besiegten Dämonenarmee, verstreut in Wildnis und Labyrinthen. Die stärksten Gruppen, Nachfolger der Vier Himmlischen Könige, halten ihre Gebiete, sind aber zu keinem Großangriff mehr fähig. Da die Monsteraktivität seit sechs Monaten jedoch spürbar zunimmt, vermuten manche Abenteurer, dass jemand die Überreste heimlich wieder vereint."
+    },
+    "npc_old_warrior": {
+      "name": "Altgedienter Abenteurer Alter Grey",
+      "keywords": [
+        "Alter Grey",
+        "Abenteurer im Ruhestand",
+        "Taverne",
+        "Veteran"
+      ],
+      "content": "Stammgast in der Taverne im zweiten Stock der Gildenhalle, ein B-Rang-Abenteurer im Ruhestand in den Sechzigern. In seiner Jugend zog er an der Seite der Heldengruppe gegen die Dämonenarmee; heute verbringt er seine Tage mit Trinken und Geschichtenerzählen. Er wirkt wie ein gewöhnlicher alter Mann, gibt aber hin und wieder messerscharfe Kampftipps und soll noch einige unverkaufte legendäre Ausrüstungsstücke besitzen."
+    },
+    "event_monster_activity": {
+      "name": "Ungewöhnliche Monsteraktivität",
+      "keywords": [
+        "Monster",
+        "ungewöhnlich",
+        "Aktivität",
+        "Labyrinth"
+      ],
+      "content": "In den letzten drei Monaten sind Monstersichtungen rund um die Königsstadt um rund dreißig Prozent gestiegen. In der Kanalisation tauchten giftige Varianten auf, und in den Nordwäldern wurden Riesenwölfe aus dem Hochgebirge gesichtet. Die Gilde hat die Untersuchung als B-Rang-Auftrag mit 500 Gold Belohnung ausgeschrieben; einige Gelehrte vermuten ein sich lockerndes Siegel einer alten Ruine."
+    }
+  }
+}

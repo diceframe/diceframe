@@ -171,7 +171,7 @@ async def create_game(
     rule_id: str = "",
     solo: bool = False,
     lorebook_world_id: str = "",
-    difficulty: str = "标准",
+    difficulty: str = "standard",
     description: str = "",
     create_lorebook: bool = False,
     blank_lorebook: bool = False,

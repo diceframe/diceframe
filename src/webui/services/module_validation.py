@@ -39,6 +39,7 @@ from src.plugin_host.kind_schema_versions import (
     parse_kind_schema_versions,
 )
 from src.plugin_host.policy import contribution_permission_blockers
+from src.plugin_host.views import parse_views_contributions
 from src.plugin_host.support import (
     content_delivery_mode,
     content_profile,
@@ -98,6 +99,7 @@ class ModulePackageValidation:
     trust_tier: str = "static"
     content_kinds: tuple[dict[str, Any], ...] = ()
     kind_schema_versions: dict[str, int] = field(default_factory=dict)
+    views: tuple[dict[str, Any], ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -123,6 +125,7 @@ class ModulePackageValidation:
             "trust_tier": self.trust_tier,
             "content_kinds": [dict(item) for item in self.content_kinds],
             "kind_schema_versions": dict(self.kind_schema_versions),
+            "views": [dict(item) for item in self.views],
         }
 
 
@@ -449,6 +452,10 @@ def validate_module_package(
 
     content_validation = parse_content_contributions(manifest, directory=directory)
     content_kinds = _content_kind_summaries(content_validation)
+    views_summaries = tuple(
+        item.to_summary()
+        for item in parse_views_contributions(manifest, directory=directory).contributions
+    )
     content_blockers = tuple(
         token for token in content_validation.blockers
         if token not in contribution_validation.blockers
@@ -561,6 +568,7 @@ def validate_module_package(
         trust_tier=trust_tier,
         content_kinds=content_kinds,
         kind_schema_versions=kind_schema_versions,
+        views=views_summaries,
     )
 
 

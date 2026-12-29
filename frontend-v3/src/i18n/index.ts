@@ -84,6 +84,8 @@ export function markLocaleChosen(
   try { storage.setItem(LOCALE_CHOSEN_KEY, '1') } catch { /* ignore */ }
 }
 
+export const DEFAULT_LOCALE: AppLocale = 'en'
+
 function resolveInitialLocale(): AppLocale {
   try {
     const saved = localStorage.getItem(LOCALE_STORAGE_KEY) || localStorage.getItem('trpg_locale')
@@ -97,7 +99,7 @@ function resolveInitialLocale(): AppLocale {
       if (matched) return effectiveUiLocale(matched)
     }
   }
-  return 'zh-CN'
+  return DEFAULT_LOCALE
 }
 
 const initialLocale = resolveInitialLocale()
@@ -115,6 +117,10 @@ export const i18n = createI18n({
     ru: reviewedCatalog(en, ru, { ...sourceReview.baseline, ...sourceReview.reviews.ru }),
   },
 })
+
+export function getActiveLocale(): AppLocale {
+  return normalizeLocale(i18n.global.locale.value) || DEFAULT_LOCALE
+}
 
 export function useAppLocale() {
   const locale = computed<AppLocale>({

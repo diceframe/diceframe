@@ -159,7 +159,7 @@ def _user_template_from_lore(
         "description": description,
         "world_setting": description,
         "starter_scene": description[:120],
-        "suggested_difficulty": "标准",
+        "suggested_difficulty": "standard",
         "language": normalize_language(str(world.get("language") or "")),
         "default_rule": "freeform_fantasy",
         "starter_lorebook": [
@@ -941,8 +941,9 @@ def _normalize_generated_entry(raw: dict, world_id: str, existing_ids: set[str],
 
 
 async def generate_lorebook_entries(dependencies: WorldDependencies, world_id: str, prompt: str,
-                                    language: str = DEFAULT_LANGUAGE, book_id: str = "",
-                                    game_key: str = "") -> dict[str, Any]:
+                                    language: str = "", book_id: str = "",
+                                    game_key: str = "", *,
+                                    fallback_language: str = "") -> dict[str, Any]:
     prompt = (prompt or "").strip()
     if not prompt:
         return error_payload("webui.services.worlds.generation_prompt_required")
@@ -951,7 +952,34 @@ async def generate_lorebook_entries(dependencies: WorldDependencies, world_id: s
     world = dependencies.lorebook.get_world(world_id)
     if not world:
         return error_payload("webui.services.worlds.lorebook_missing")
-    language = normalize_language(language or world.get("language", DEFAULT_LANGUAGE))
+
+    active_game = None
+    game_players: set[str] = set()
+    if game_key:
+        for instance in dependencies.list_instances():
+            raw_game_key = getattr(instance, "game_key", ())
+            instance_key = raw_game_key if isinstance(raw_game_key, str) else "|".join(
+                str(part) for part in raw_game_key
+            )
+            if instance_key == game_key:
+                active_game = instance
+                game_players = {str(uid) for uid in (getattr(instance, "players", {}) or {})}
+                break
+
+    active_game_language = (
+        str(getattr(active_game, "language", "") or "").strip()
+        if active_game is not None
+        else ""
+    )
+    if active_game_language:
+        language = normalize_language(active_game_language)
+    else:
+        explicit_language = str(language or "").strip()
+        world_language = str(world.get("language") or "").strip()
+        negotiated_language = str(fallback_language or "").strip()
+        language = normalize_language(
+            explicit_language or world_language or negotiated_language or DEFAULT_LANGUAGE
+        )
 
     target_book_id = str(book_id or dependencies.lorebook.primary_world_book_id(world_id))
     target_book = dependencies.lorebook.get_lorebook(target_book_id)
@@ -963,18 +991,6 @@ async def generate_lorebook_entries(dependencies: WorldDependencies, world_id: s
     ]
     if bindings:
         allowed = False
-        game_players: set[str] = set()
-        active_game = None
-        if game_key:
-            for instance in dependencies.list_instances():
-                raw_game_key = getattr(instance, "game_key", ())
-                instance_key = raw_game_key if isinstance(raw_game_key, str) else "|".join(
-                    str(part) for part in raw_game_key
-                )
-                if instance_key == game_key:
-                    active_game = instance
-                    game_players = {str(uid) for uid in (getattr(instance, "players", {}) or {})}
-                    break
         game_in_world = active_game is not None and str(getattr(active_game, "world_id", "") or "") == world_id
         for binding in bindings:
             kind = str(binding.get("scope_kind") or "")
@@ -1234,7 +1250,7 @@ def _world_template_summary(data: dict[str, Any], fallback_id: str, source: str 
         "description": data.get("description", ""),
         "language": data.get("language", ""),
         "active_locale": data.get("active_locale", ""),
-        "suggested_difficulty": data.get("suggested_difficulty", "标准"),
+        "suggested_difficulty": data.get("suggested_difficulty", "standard"),
         "default_rule": data.get("default_rule", "freeform_fantasy"),
         "recommended_rules": _recommended_rules(data),
         "scene_image": data.get("scene_image"),

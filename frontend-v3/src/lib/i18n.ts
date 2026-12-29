@@ -1,4 +1,6 @@
 export {
+  DEFAULT_LOCALE,
+  getActiveLocale,
   i18n,
   LOCALE_CHOSEN_KEY,
   LOCALE_OPTIONS,

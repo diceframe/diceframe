@@ -5,7 +5,7 @@
   "language": "en",
   "world_setting": "The year is 2049. Neo-Tokyo. Rebuilt as a corporate city-state after the mid-century Catastrophe, the city is ruled by the Mitsubishi-Kamiya Group (MKG), which controls most of its infrastructure--transit, power, communications, and even the police. The wealth gap is absolute: the elite live above the smog in Cloudspire, a kilometer-tall arcology with filtered air and manufactured sunlight, while the poor scramble through neon-slum alleys below. Cyberware modification is ubiquitous, but grade-A augmentations are reserved for corporate budgets. Netrunners glide through the darknet, hunted by corporate AI.",
   "starter_scene": "An anonymous encrypted message reaches you, signed only 'Ghost'. Ghost claims to have found a sealed project buried inside MKG's core database--codename 'Eden'. The meet is set for 23:00 tonight at the Red Eye, an old bar in the Shibuya Underground Market. Payment: 5,000 new yen per head. You are pushing through Shibuya's neon-crowded streets now, the air thick with grilled squid and industrial exhaust.",
-  "suggested_difficulty": "标准",
+  "suggested_difficulty": "standard",
   "default_rule": "freeform_cyberpunk",
   "starter_lorebook": [
     {

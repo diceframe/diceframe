@@ -102,7 +102,7 @@ export function resolveLocalizedText(map: LocalizedText | string | undefined, lo
   if (map[locale]) return map[locale]
   const base = locale.split('-')[0]
   if (base && map[base]) return map[base]
-  return map['zh-CN'] || map.en || Object.values(map)[0] || fallback
+  return map.en || map['zh-CN'] || Object.values(map)[0] || fallback
 }
 
 function escapeXml(value: string): string {

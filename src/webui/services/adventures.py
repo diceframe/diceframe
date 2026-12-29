@@ -36,6 +36,7 @@ from src.adventures.graph_v2 import (
     project_graph_v2,
     validate_graph_v2,
 )
+from src.engine.language import DEFAULT_LANGUAGE, localized_text, normalize_language
 from src.engine.modules import adventure_runtime_state
 from src.rulesets.registry import RulesetRuntimeRegistry
 
@@ -643,6 +644,24 @@ def create_adventure(
         ) from exc
     if minimum_runtime_version < 1:
         raise ValueError("required_runtime.minimum_version must be a positive integer")
+    resolved_locale = normalize_language(language) if str(language or "").strip() else DEFAULT_LANGUAGE
+    shipped_locales = (("zh-CN", "开场场景"), ("en", "Opening Scene"))
+    supported_locales = [locale for locale, _ in shipped_locales]
+    default_locale = "zh-CN" if resolved_locale == "zh-CN" else "en"
+    opening_name = localized_text(resolved_locale, {
+        "zh-CN": "开场",
+        "en": "Opening",
+        "ja": "導入",
+        "de": "Auftakt",
+        "ru": "Начало",
+    })
+    opening_desc = localized_text(resolved_locale, {
+        "zh-CN": "冒险从这里开始。",
+        "en": "The adventure begins here.",
+        "ja": "冒険はここから始まる。",
+        "de": "Das Abenteuer beginnt hier.",
+        "ru": "Приключение начинается здесь.",
+    })
     files: dict[str, Any] = {
         "manifest.json": {
             "schema_version": 1,
@@ -656,8 +675,8 @@ def create_adventure(
                 "id": runtime_id,
                 "minimum_version": minimum_runtime_version,
             },
-            "default_locale": "zh-CN" if language == "zh-CN" else "en",
-            "supported_locales": ["zh-CN", "en"],
+            "default_locale": default_locale,
+            "supported_locales": supported_locales,
             "custom": True,
         },
         "adventure.json": {
@@ -674,8 +693,8 @@ def create_adventure(
             "chapters": [{"id": chapter_id}],
             "nodes": [{
                 "id": step_id, "type": "scene", "chapter_id": chapter_id,
-                "name": "开场" if language == "zh-CN" else "Opening",
-                "description": "冒险从这里开始。" if language == "zh-CN" else "The adventure begins here.",
+                "name": opening_name,
+                "description": opening_desc,
                 "scene_ref": f"scene:{scene_id}", "visibility": "public",
                 "transitions": [], "on_complete": [],
             }],
@@ -690,7 +709,7 @@ def create_adventure(
             "npc_refs": [],
         },
     }
-    for locale, scene_name in (("zh-CN", "开场场景"), ("en", "Opening Scene")):
+    for locale, scene_name in shipped_locales:
         files[f"locales/{locale}/adventure.json"] = {
             "locale_schema_version": 1, "locale": locale,
             "target": {"kind": "adventure", "id": stem}, "fields": {},

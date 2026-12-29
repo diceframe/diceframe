@@ -1726,6 +1726,61 @@ def test_an_attach_effect_is_left_alone() -> None:
     ) == []
 
 
+def test_a_complete_attach_clause_becomes_an_attach_rider() -> None:
+    """S0-MM17：Stirge 的附着四句都完整时，落成一条 attach rider。"""
+
+    desc = (
+        "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage, and the "
+        "stirge attaches to the target. While attached, the stirge can't make "
+        "Proboscis attacks, and the target takes 5 (2d4) Necrotic damage at the "
+        "start of each of the stirge's turns. The stirge can detach itself by "
+        "spending 5 feet of its movement. The target or a creature within 5 feet "
+        "of it can detach the stirge as an action."
+    )
+    rider = {
+        "kind": "attach",
+        "tick": [{"dice": "2d4", "type": "necrotic"}],
+        "tick_at": "attacker_turn_start",
+        "detach_movement_ft": 5,
+        "detach_action": True,
+    }
+
+    assert IMP.parse_riders(desc) == [rider]
+    record = _record(actions=[{
+        "name": "Proboscis", "action_type": "ACTION", "desc": desc,
+        "attacks": [{
+            "name": "Proboscis attack", "to_hit_mod": 5, "reach": 5,
+            "damage_die_count": 1, "damage_die_type": "D6", "damage_bonus": 3,
+            "damage_type": {"key": "piercing"},
+        }],
+    }])
+    assert IMP.unmapped(record) == []
+    assert IMP.map_attacks(record["actions"])[0]["riders"] == [rider]
+
+
+def test_an_attach_with_unmodelled_extra_clauses_is_a_gap() -> None:
+    """Darkmantle 的附着还带覆盖/窒息等从句：整条不半解析，记缺口。"""
+
+    desc = (
+        "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage, and the "
+        "darkmantle attaches to the target. If the target is a Medium or smaller "
+        "creature and the darkmantle had Advantage on the attack roll, it covers "
+        "the target, which has the Blinded condition and is suffocating while the "
+        "darkmantle is attached in this way."
+    )
+
+    assert IMP.parse_riders(desc) == []
+    record = _record(actions=[{
+        "name": "Crush", "action_type": "ACTION", "desc": desc,
+        "attacks": [{
+            "name": "Crush attack", "to_hit_mod": 5, "reach": 5,
+            "damage_die_count": 1, "damage_die_type": "D6", "damage_bonus": 3,
+            "damage_type": {"key": "bludgeoning"},
+        }],
+    }])
+    assert IMP.unmapped(record) == ["Crush (rider)"]
+
+
 def test_a_save_action_with_a_grappled_precondition_is_left_alone() -> None:
     """Behir 的 Swallow：目标必须已被擒抱，不能当成无条件豁免（此前被误读）。"""
 
@@ -1745,6 +1800,69 @@ def test_a_save_action_with_a_grappled_precondition_is_left_alone() -> None:
     assert IMP.unmapped(_record(actions=[action])) == [
         "Swallow (Bonus Action: save)",
     ]
+
+
+def test_complete_swallow_actions_parse_without_a_gap() -> None:
+    """S0-MM19：完整的 Swallow 整段解析；缺句版本仍留给缺口账本。"""
+
+    behir = {
+        "name": "Swallow", "action_type": "BONUS_ACTION",
+        "desc": (
+            "Dexterity Saving Throw: DC 18, one Large or smaller creature Grappled "
+            "by the behir (the behir can have only one creature swallowed at a "
+            "time). Failure: The behir swallows the target, which is no longer "
+            "Grappled. While swallowed, a creature has the Blinded and Restrained "
+            "conditions, has Cover|XPHB|Total Cover against attacks and other "
+            "effects outside the behir, and takes 21 (6d6) Acid damage at the "
+            "start of each of the behir's turns. If the behir takes 30 damage or "
+            "more on a single turn from the swallowed creature, the behir must "
+            "succeed on a DC 14 Constitution saving throw at the end of that turn "
+            "or regurgitate the creature, which falls in a space within 10 feet "
+            "of the behir and has the Prone condition. If the behir dies, a "
+            "swallowed creature is no longer Restrained and can escape from the "
+            "corpse by using 15 feet of movement, exiting Prone."
+        ),
+    }
+    parsed = IMP.parse_swallow_action(behir)
+    assert parsed is not None
+    assert parsed["kind"] == "swallow"
+    assert parsed["ability"] == "dex" and parsed["dc"] == 18
+    assert parsed["capacity"] == 1
+    assert parsed["tick"] == [{"dice": "6d6", "type": "acid"}]
+    assert parsed["tick_at"] == "swallower_turn_start"
+    assert parsed["damage_threshold"] == 30
+    assert parsed["regurgitate_save"] == {"ability": "con", "dc": 14}
+    assert parsed["regurgitate_distance_ft"] == 10
+    assert parsed["corpse_escape_movement_ft"] == 15
+    assert IMP.unmapped(_record(actions=[behir])) == []
+
+    frog = {
+        "name": "Swallow", "action_type": "ACTION",
+        "desc": (
+            "The frog swallows a Small or smaller target it is grappling. While "
+            "swallowed, the target isn't Grappled but has the Blinded and "
+            "Restrained conditions, and it has Cover|XPHB|Total Cover against "
+            "attacks and other effects outside the frog. While swallowing the "
+            "target, the frog can't use Bite, and if the frog dies, the swallowed "
+            "target is no longer Restrained and can escape from the corpse using "
+            "5 feet of movement, exiting with the Prone condition. At the end of "
+            "the frog's next turn, the swallowed target takes 5 (2d4) Acid "
+            "damage. If that damage doesn't kill it, the frog disgorges it, "
+            "causing it to exit Prone."
+        ),
+    }
+    parsed_frog = IMP.parse_swallow_action(frog, [{"id": "bite-0", "name": "Bite"}])
+    assert parsed_frog is not None
+    assert parsed_frog["max_target_size"] == "small"
+    assert parsed_frog["tick_at"] == "swallower_next_turn_end"
+    assert parsed_frog["tick_once"] is True
+    assert parsed_frog["disgorge_after_tick"] is True
+    assert parsed_frog["blocks_attack"] == "bite-0"
+    # 少一句就不是同一份规则：整条不解析，不能半吞。
+    broken = {**frog, "desc": frog["desc"].split(" If that damage")[0]}
+    assert IMP.parse_swallow_action(
+        broken, [{"id": "bite-0", "name": "Bite"}],
+    ) is None
 
 
 def test_a_bonus_action_save_still_reports_its_unmodelled_rider_gap() -> None:

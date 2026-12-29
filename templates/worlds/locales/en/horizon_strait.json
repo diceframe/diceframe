@@ -1,0 +1,56 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "world",
+    "id": "horizon_strait"
+  },
+  "fields": {
+    "world_name": "Horizon Strait",
+    "description": "Late summer in a quiet coastal town: an old lighthouse, a small library, and an unspoken promise (all-ages visual novel sample).",
+    "world_setting": "Horizon Strait is a quiet town along the coast. The old white lighthouse at the north end has long been decommissioned; its ground-floor reading room is maintained by the town office, tended daily by the lighthouse keeper's granddaughter. As the late-summer festival draws near and sea breezes carry cicada song through the windows, this is a summer of chance meetings and farewells.",
+    "starter_scene": "Your first day after moving to Horizon Strait. Your luggage still sits by the front door as you follow the stone-paved road north toward the old white lighthouse standing at the end of the breakwater."
+  },
+  "starter_lorebook": {
+    "region_horizon_strait": {
+      "name": "Horizon Strait",
+      "keywords": [
+        "Horizon Strait",
+        "coastal town",
+        "seaside",
+        "stone road"
+      ],
+      "content": "A quiet seaside town living on fishing and summer visitors. It has a single main street, an elementary school, and a small library converted from the old lighthouse."
+    },
+    "location_lighthouse_library": {
+      "name": "Old Lighthouse Library",
+      "keywords": [
+        "lighthouse",
+        "library",
+        "reading room",
+        "tower"
+      ],
+      "content": "The ground floor of the decommissioned white lighthouse has been converted into the town library. Wooden bookshelves spiral up alongside the staircase, and a reading table by the window catches the afternoon sun."
+    },
+    "npc_lin_wanqing": {
+      "name": "Lin Wanqing",
+      "keywords": [
+        "Lin Wanqing",
+        "Wanqing",
+        "librarian",
+        "lighthouse keeper's granddaughter"
+      ],
+      "content": "The lighthouse keeper's granddaughter and apprentice caretaker of the Old Lighthouse Library. She speaks softly and unhurriedly, saving what matters most for the end of a sentence, and presses dried seaweed between pages as bookmarks. Polite yet guarded with strangers, she is deeply earnest toward those she trusts."
+    },
+    "event_summer_festival": {
+      "name": "Late-Summer Festival",
+      "keywords": [
+        "festival",
+        "late summer",
+        "fireworks",
+        "harbor"
+      ],
+      "content": "Held on the final Saturday of late summer: lanterns line the breakwater, fishing boats parade through the harbor, and fireworks light up the sea. Local lore says any promise spoken on festival night will be remembered by the lighthouse."
+    }
+  }
+}

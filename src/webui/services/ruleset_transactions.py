@@ -653,7 +653,10 @@ async def execute_mechanics_action_transaction(
                     "pack_ns": outcome.pack_ns,
                     "state_digest": outcome.state_digest,
                     "effects": [deepcopy(dict(effect)) for effect in outcome.effects],
-                    "view": deepcopy(dict(outcome.view)) if outcome.view is not None else None,
+                    # Raw resolve views are untrusted guest output: L4 only
+                    # projects validated views through /views, so the submit
+                    # response never echoes the unvalidated structure.
+                    "view": None,
                     "replayed": bool(outcome.replayed),
                 },
             }

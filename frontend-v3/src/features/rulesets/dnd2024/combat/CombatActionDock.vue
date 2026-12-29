@@ -80,7 +80,7 @@ const actionLightRows = computed(() => [
 ])
 
 const SIMPLE_ACTION_TYPES = new Set(['dash', 'dodge', 'disengage', 'hide', 'death_save', 'stand_up'])
-const SPECIAL_ACTION_TYPES = new Set(['escape', 'stabilize', 'land_aid', 'multiattack', 'save_action', 'form.change'])
+const SPECIAL_ACTION_TYPES = new Set(['escape', 'detach', 'swallow_escape', 'swallow', 'stabilize', 'land_aid', 'multiattack', 'save_action', 'form.change'])
 
 const simpleActions = computed(() => (
   props.actions

@@ -193,7 +193,9 @@ def test_mechanics_action_transaction_commits_and_replays() -> None:
             "target": {"source": f"module:{PLUGIN}", "kind": "npc", "id": "goblin"},
         },
     ]
-    assert outcome.result["mechanics"]["view"] == {"note": "struck"}
+    # Raw resolve views are not echoed by the submit boundary (L4 projects
+    # validated views through /views only).
+    assert outcome.result["mechanics"]["view"] is None
     assert instance.npcs["goblin"]["hp"] == 4
     assert len(saved) == 1
     slot = instance.modules["mechanics"][PLUGIN][CONTRIB]
@@ -203,7 +205,7 @@ def test_mechanics_action_transaction_commits_and_replays() -> None:
     assert replay.ok is True
     assert replay.committed is False
     assert replay.replayed is True
-    assert replay.result["mechanics"]["view"] == {"note": "struck"}
+    assert replay.result["mechanics"]["view"] is None
     assert instance.npcs["goblin"]["hp"] == 4
     assert len(saved_again) == 0
 

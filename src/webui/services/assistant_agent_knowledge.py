@@ -2,6 +2,7 @@
 
 import inspect
 
+from src.engine.language import SUPPORTED_LANGUAGES
 from src.webui.services.assistant_agent_contracts import AgentTool
 
 
@@ -16,7 +17,7 @@ def documentation_tool(lookup):
         "Use live application tools for actions, IDs and current state; documentation does not grant capabilities.",
         {"type": "object", "properties": {
             "question": {"type": "string", "minLength": 1, "maxLength": 1000},
-            "language": {"type": "string", "enum": ["en", "zh-CN"]},
+            "language": {"type": "string", "enum": sorted(SUPPORTED_LANGUAGES)},
         }, "required": ["question", "language"], "additionalProperties": False},
         search,
     )

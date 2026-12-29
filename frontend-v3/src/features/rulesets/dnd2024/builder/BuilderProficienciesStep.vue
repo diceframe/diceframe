@@ -6,8 +6,10 @@ import DfInput from '@/components/ui/DfInput.vue'
 import { useAppLocale } from '@/lib/i18n'
 import {
   backgroundFeatFieldPatch,
+  mergeSelectedFeatOptions,
   pruneFeatChoiceAnswers,
   type BuilderChoicesCatalog,
+  type BuilderFeatChoiceSpec,
   type BuilderSpellOption,
 } from './builderTypes'
 import BuilderBackgroundFeatPicker from './BuilderBackgroundFeatPicker.vue'
@@ -111,6 +113,10 @@ function toggleFeatAnswer(featRef: string, specId: string, val: string, max: num
   const cur = featAnswers(featRef, specId)
   const next = cur.includes(val) ? cur.filter(x => x !== val) : (cur.length >= max ? [...cur.slice(1), val] : [...cur, val])
   emit('set-field', `feat_choice_answers.${featRef}.${specId}`, next)
+}
+
+function featOptionsFor(featRef: string, spec: BuilderFeatChoiceSpec) {
+  return mergeSelectedFeatOptions(spec.options, featAnswers(featRef, spec.id), humanizeSlug)
 }
 
 // Spells
@@ -252,12 +258,14 @@ function humanizeSlug(slug: string): string {
         </div>
         <div class="flex flex-wrap gap-1.5">
           <button
-            v-for="opt in spec.options"
+            v-for="opt in featOptionsFor(entry.feat_ref, spec)"
             :key="opt.value"
             type="button"
-            :disabled="opt.available === false"
+            :data-testid="`feat-choice-${entry.feat_ref}-${spec.id}-${opt.value}`"
+            :data-stale="opt.stale ? 'true' : undefined"
+            :disabled="opt.available === false && !featAnswers(entry.feat_ref, spec.id).includes(opt.value)"
             class="px-2.5 py-1 rounded-lg border text-xs cursor-pointer disabled:opacity-40"
-            :class="featAnswers(entry.feat_ref, spec.id).includes(opt.value) ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'"
+            :class="opt.stale ? 'border-[var(--danger)] bg-[var(--danger-soft)] text-[var(--danger)] font-semibold' : featAnswers(entry.feat_ref, spec.id).includes(opt.value) ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'"
             @click="toggleFeatAnswer(entry.feat_ref, spec.id, opt.value, spec.count)"
           >
             {{ opt.name }}

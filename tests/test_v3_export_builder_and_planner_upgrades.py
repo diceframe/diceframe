@@ -12,8 +12,8 @@ from src.engine import module_hooks
 import src.engine.modules.narrative_notes  # noqa: F401
 import src.engine.modules.world_reports  # noqa: F401
 from src.engine.game_instance import GameInstance
+from src.commands.state_mutation_settlement import apply_planned_state_mutations
 from src.engine.state_mutation_legality import (
-    apply_planned_state_mutations,
     collect_planned_memory_notes,
     format_state_mutations_block,
 )

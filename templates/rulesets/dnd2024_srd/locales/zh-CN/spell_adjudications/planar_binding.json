@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "planar_binding"
+  },
+  "fields": {
+    "hint": "施法已结算：誓缚按环位记录期限（5–9 环）。主持人裁定目标魅力豁免：失败则尽力服从、敌对者曲解命令，被其他法术召唤的生物持续时间同步延长。誓缚结束时清除记录。"
+  }
+}

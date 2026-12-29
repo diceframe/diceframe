@@ -6,7 +6,7 @@
   "sandbox": true,
   "world_setting": "",
   "starter_scene": "",
-  "suggested_difficulty": "自由",
+  "suggested_difficulty": "standard",
   "default_rule": "tavern_free",
   "starter_lorebook": [],
   "item_categories": {
