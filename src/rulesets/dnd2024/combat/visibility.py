@@ -17,7 +17,8 @@ from typing import Any
 from src.engine.player_control import is_ai_controlled
 
 from .hit_triggers import HIT_TRIGGER_DECISION
-from .primitives import SPECIES_DAMAGE_REACTION_DECISION
+from .primitives import SPECIES_DAMAGE_REACTION_DECISION, TRIGGER_WINDOW_DECISION
+from .trigger_windows import public_offer
 from .reaction_spells import HIT_REACTION_DECISION
 
 PUBLIC_ENEMY_FIELDS = (
@@ -50,6 +51,10 @@ _PUBLIC_DECISION_FIELDS = frozenset({
     # 目标列表与来源。
     "roll_id", "rolls", "selectable_indexes", "window_id",
     "owner_id", "eligible_target_ids", "source",
+    # 通用触发窗口：公开的是触发器、类型安全摘要与 offer 列表（不含
+    # trigger_payload 里的挂起事件原文）；每个 offer 的 payload 也不投影。
+    "trigger", "phase", "max_picks", "offers", "trigger_summary",
+    "source_actor_id",
 })
 #: 一行命中触发候选里，非 GM 可见的字段。``owner`` 与内部条件规格
 #: （``condition_spec``）是服务端账本事实，不出公开投影。
@@ -146,6 +151,13 @@ def public_pending_decision(
                 for row in (rows if isinstance(rows, list) else [])
                 if isinstance(row, dict)
             ]
+        elif key == "offers":
+            rows = decision[key]
+            projected[key] = [
+                item
+                for row in (rows if isinstance(rows, list) else [])
+                if (item := public_offer(row)) is not None
+            ]
         else:
             projected[key] = deepcopy(decision[key])
     return projected
@@ -171,7 +183,9 @@ def gm_pending_decisions(
     """Pending decisions a real GM must still see, including AI-owned species reactions."""
 
     def _gm_species_pending(item: dict[str, Any]) -> bool:
-        if item.get("kind") != SPECIES_DAMAGE_REACTION_DECISION:
+        if item.get("kind") not in {
+            SPECIES_DAMAGE_REACTION_DECISION, TRIGGER_WINDOW_DECISION,
+        }:
             return False
         owner = str(item.get("actor_id") or "")
         return owner.startswith("companion:") or (
@@ -236,12 +250,19 @@ def public_event_batch(
     if isinstance(events, list):
         from ..field.adjudications import public_adjudication_event
         from ..field.world_effects import public_world_effect_event
+        from ..field.communications import public_comm_event
 
         public_events: list[Any] = []
         for event in events:
             if not isinstance(event, dict):
                 public_events.append(event)
                 continue
+            visible = public_comm_event(
+                event, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
+            )
+            if visible is None:
+                continue
+            event = visible
             visible = public_adjudication_event(
                 event, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
             )

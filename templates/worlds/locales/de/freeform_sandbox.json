@@ -1,0 +1,14 @@
+{
+  "locale_schema_version": 1,
+  "locale": "de",
+  "target": {
+    "kind": "world",
+    "id": "freeform_sandbox"
+  },
+  "fields": {
+    "world_name": "Freie Sandbox",
+    "description": "Eine leere Welt ohne vorgegebene Epoche, Orte, Fraktionen oder NSCs. Spieler und GM erschaffen sie gemeinsam aus ihren Charakterkonzepten.",
+    "world_setting": "",
+    "starter_scene": ""
+  }
+}

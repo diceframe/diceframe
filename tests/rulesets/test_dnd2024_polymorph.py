@@ -871,14 +871,16 @@ def test_a_level_five_companion_may_take_a_cr_five_beast(wizard_sheet) -> None:
     engine, instance = _party_start(
         wizard_sheet, ally=False, companion=_companion(),
     )
-    _cast_ok(engine, instance, target=COMPANION, form="giant-crocodile")
+    # giant-crocodile 在 S0-MM16 因未建模尾句退 skipped；CR5 huge 野兽
+    # 改用它仍在目录里的 triceratops。
+    _cast_ok(engine, instance, target=COMPANION, form="triceratops")
 
     mira = ruleset_runtime.state(instance)["party"]["companions"]["mira"][
         "ruleset_character"
     ]
-    assert mira["resources"]["temp_hp"] == 85
+    assert mira["resources"]["temp_hp"] == 114
     view = _view(engine, instance, COMPANION)
-    assert view["form_ref"] == "giant-crocodile"
+    assert view["form_ref"] == "triceratops"
     assert view["size"] == "huge"
 
 

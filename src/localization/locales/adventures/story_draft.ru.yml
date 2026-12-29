@@ -1,0 +1,3 @@
+ru:
+  exit_condition_prefix: "Условие перехода (подтверждает GM): "
+  gm_hint_prefix: "Подсказка GM: "

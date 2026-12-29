@@ -204,14 +204,14 @@ def test_dwarven_pair_lands_as_two_guided_magic_items(runtime, bundle) -> None:
         tier = item["automation_level"]
         tiers[tier] = tiers.get(tier, 0) + 1
 
-    assert len(items) == 361
-    assert len(magic) == 246
-    assert tiers == {"deterministic": 154, "guided": 103, "reference": 104}
+    assert len(items) == 362
+    assert len(magic) == 247
+    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
     scoped = [
         item for item in items
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(scoped) == 246
+    assert len(scoped) == 247
     covered = {
         int(item["srd_scope"].rsplit(":", 1)[1])
         for item in items
@@ -220,7 +220,7 @@ def test_dwarven_pair_lands_as_two_guided_magic_items(runtime, bundle) -> None:
     assert {20, 67} <= covered
 
     catalog = Dnd2024CombatCatalog.from_bundle(bundle)
-    assert len(catalog.weapons) == 67
+    assert len(catalog.weapons) == 68
     assert "dwarven_thrower" in catalog.weapons
 
 

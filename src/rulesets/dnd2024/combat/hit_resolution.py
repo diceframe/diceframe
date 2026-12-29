@@ -24,7 +24,6 @@ from .effect_items import (
     gate_of,
     normalize_effect_item,
     normalize_mastery_row,
-    normalize_rider_items,
     render_effect,
     render_effect_items,
 )
@@ -39,6 +38,7 @@ from .action_adapter import (
     roll_damage_node_with_trace,
     spell_formula_node,
 )
+from .attachments import apply_statblock_riders
 from .reaction_spells import attack_is_ranged
 from .primitives import (
     SAVAGE_ATTACKER_DECISION,
@@ -60,6 +60,7 @@ from .check_modes import (
 )
 from .hit_mastery import CombatHitMasteryMixin
 from .weapon_riders import CombatWeaponRiderMixin
+from ..items.weapon_riders import weapon_states_consumed
 from src.rulesets.dnd2024.features.attack_declarations import (
     HELD_HIT_KEY,
     HURL,
@@ -479,6 +480,11 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             damage_event["weapon_crit_riders"] = item_crit_riders
         if item_save_rows:
             damage_event["weapon_rider_saves"] = item_save_rows
+        consumed_states = weapon_states_consumed(actor.get("conditions"), weapon)
+        if consumed_states:
+            # 延迟消耗：只有真正落地的命中才在 ``_submit_hit_damage`` 里发
+            # ``condition.removed``；被护盾术改判落空时随事件一起丢弃。
+            damage_event["weapon_state_consumed"] = consumed_states
         if cunning_skip:
             # 审计事件也随伤害事件走：Shield 把命中改判落空时这一击根本没
             # 造成伤害，没有什么要解释的。
@@ -505,6 +511,9 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         statblock_riders = attack_riders(weapon)
         if statblock_riders:
             damage_event["statblock_riders"] = statblock_riders
+            # S0-MM18：擒抱的射程就是攻击的触及（Bugbear / Giant Octopus 都是
+            # 10 尺），随 rider 一起交给应用点，不要在落地时再猜。
+            damage_event["statblock_reach_ft"] = int(weapon.get("range") or 5)
         mastery = self._weapon_mastery_effect(actor, weapon)
         if mastery is not None and str(mastery.get("on")) == "hit" and (
             not mastery.get("requires_damage") or damage > 0
@@ -881,35 +890,6 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             event["resistance"] = resistance
         return event, damage
 
-    def _rider_damage_event(
-        self, row: dict[str, Any], target: dict[str, Any],
-        critical: bool, rng: Any,
-        *, penalty_terms: Sequence[tuple[str, str]] = (),
-    ) -> tuple[dict[str, Any] | None, int]:
-        """One rider row as its own resisted damage instance.
-
-        Shared by the weapon-hit path (which rolls at commit time, after every
-        window that could turn the hit into a miss) and the spell-attack path
-        (which has no such window and rolls inline), so a Hunter's Mark that
-        arrives with a weapon and one that arrives with a spell produce the
-        same event shape and the same resistance boundary.
-        """
-
-        event, damage = self._damage_instance_event(
-            str(row["dice"]), str(row.get("damage_type") or ""), target,
-            critical, rng, penalty_terms=penalty_terms,
-        )
-        if event is None:
-            return None, 0
-        event.update({
-            "feature_id": str(row.get("feature_id") or ""),
-            "owner_ref": str(row.get("owner") or ""),
-            # 谁打出的这一下：Superior Hunter's Prey 问的就是"你本回合对标记
-            # 目标造成过伤害吗"，而伤害事件本身不携带施害者。
-            "source_actor_id": str(row.get("source_actor_id") or ""),
-        })
-        return event, damage
-
     def _resolve_committed_hit(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], damage_event: dict[str, Any], damage: int, rng: Any,
@@ -1106,7 +1086,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
 
         ``multiplier`` is for the reactions that halve "the damage from that
         attack" (Uncanny Dodge): the reduction applies to every instance of the
-        attack, not only to the first one.
+        attack, not only to the first one, but never to damage a separate
+        saving throw gates (``_weapon_rider_save_events``).
         """
 
         extra_events, extra_damage = self._extra_damage_events(
@@ -1133,10 +1114,11 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             instance, combat, attacker_id, target, damage_event, rng,
             events=events,
         ))
-        events.extend(self._weapon_rider_save_events(
+        save_events, save_damage = self._weapon_rider_save_events(
             instance, combat, attacker_id, target, damage_event, rng,
             events=events,
-        ))
+        )
+        events.extend(save_events)
         if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
             for event in events:
                 if (
@@ -1145,7 +1127,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                     and str(event.get("target_id") or "") == str(target["actor_id"])
                 ):
                     event[SPECIES_REACTION_HANDLED_KEY] = True
-        return events, extra_damage + rider_damage + crit_damage
+        return events, extra_damage + rider_damage + crit_damage + save_damage
 
     def _extra_damage_events(
         self, combat: dict[str, Any], target: dict[str, Any],
@@ -1197,22 +1179,18 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         riders = damage_event.get("statblock_riders")
         if not isinstance(riders, list) or not riders:
             return []
-        # S0-EFFECT1 P2a：唯一应用点。事件里的 `source_rider` 由生产方声明
-        # （见 `normalize_rider`），所以 `kind:"condition"+prone` 仍然写
-        # `"condition"`，与接入前逐字节相同。
-        pairs = normalize_rider_items(riders)
-        if not pairs:
-            return []
-        return self._apply_effect_items(
-            instance, combat, attacker_id, target, pairs, rng,
-            events=events, order=ORDER_RIDER,
+        # S0-EFFECT1 P2a：唯一应用点。`attach`（S0-MM17）是关系不是效果项，
+        # 由 `apply_statblock_riders` 直接发附着事件；其余 rider 仍走同一渲染器。
+        return apply_statblock_riders(
+            self, instance, combat, attacker_id, target, riders, rng, events,
+            reach_ft=int(damage_event.get("statblock_reach_ft") or 0),
         )
 
     def _apply_effect_items(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], pairs: list[tuple[str, dict[str, Any]]],
         rng: Any, *, events: list[dict[str, Any]], order: tuple[str, ...],
-        save_dc: int | None = None,
+        save_dc: int | None = None, grapple_range_ft: int = 0,
     ) -> list[dict[str, Any]]:
         """把效果项施加到一个目标上，按 item 列表的顺序。
 
@@ -1263,7 +1241,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                     source_rider=source, order=order,
                     # S0-MM14：save_action 结果行上的重复豁免/升级链要记住
                     # 落那一刻的 DC（与施放侧同一个快照字段）。
-                    save_dc=save_dc,
+                    save_dc=save_dc, grapple_range_ft=grapple_range_ft,
                 ),
                 target_id=target_id,
                 source_actor_id=attacker_id,
@@ -1326,10 +1304,14 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         event.pop("hit_condition_effects", None)
         event.pop("brutal_strike_effects", None)
         cunning_skip = event.pop("cunning_strike_skipped", None)
+        weapon_state_events = self._weapon_state_removed_events(
+            event.pop("weapon_state_consumed", None), attacker_id,
+        )
         # 第二段伤害与 stat block rider 由 ``_resolve_committed_hit`` 结算：
         # 它们是独立事件，不能混进主伤害的线上形状。
         event.pop("extra_damage_parts", None)
         event.pop("statblock_riders", None)
+        event.pop("statblock_reach_ft", None)
         # Punch and Grab is settled by the commit hook, not by the wire event.
         event.pop("punch_and_grab", None)
         # 命中触发的声明只给决策路径用：待定的命中法术决策在创建时留了一份
@@ -1344,6 +1326,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             for row in extra_feature_uses:
                 if isinstance(row, dict) and row.get("feature_id"):
                     events.append({"type": "dnd2024.feature.used", **row})
+        events.extend(weapon_state_events)
         if isinstance(mastery_effects, list):
             events.extend(self._mastery_commit_events(
                 instance, combat, attacker_id, target, event["target_id"],

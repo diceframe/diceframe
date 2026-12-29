@@ -5,7 +5,7 @@
   "language": "en",
   "world_setting": "It is 1928 in Massachusetts, USA. Arkham is an old college town, home to Miskatonic University. Behind its quiet facade, the town conceals dark secrets known to few. Old tales persist of witches, deep-sea monsters, and entities beyond naming. The restricted shelves of the university library hold volumes no prudent reader should open. In recent months, several inexplicable events have unsettled the town: fishermen gone missing, a strange green glow upon the sea, and what townsfolk now call 'whispers from the deep.'",
   "starter_scene": "Each of you has received a letter from a distant cousin. The sender is Howard, a professor of archaeology at Miskatonic University. The letters are nearly identical: 'Come to Arkham. Tell no one the details. Bring weapons.' -- the last line trails off, as if written in haste. Today is September 15, 1928, and you meet at the railway station in Arkham.",
-  "suggested_difficulty": "标准",
+  "suggested_difficulty": "standard",
   "default_rule": "freeform_coc",
   "starter_lorebook": [
     {

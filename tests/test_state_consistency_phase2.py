@@ -18,7 +18,7 @@ from src.commands.madness_tracker import MadnessTracker
 from src.commands.player_state_applier import PlayerStateApplier
 from src.commands.state_recap import item_counts
 from src.engine.game_instance import GameInstance, GameState
-from src.engine.state_mutation_legality import apply_planned_state_mutations
+from src.commands.state_mutation_settlement import apply_planned_state_mutations
 from src.llm.client import LLMResponse, LLMToolResponse
 
 from webapi_harness import web_api, write_world  # noqa: F401

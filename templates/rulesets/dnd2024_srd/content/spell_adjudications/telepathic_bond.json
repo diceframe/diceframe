@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "telepathic_bond",
+  "source_ref": "srd-5.2.1:p168:telepathic_bond",
+  "automation_level": "guided",
+  "spell": "telepathic_bond",
+  "hint": "The cast is already paid. Every willing creature you declared is linked for 1 hour: player members message each other directly in their own panels; play any non-PC member yourself. Close the link if a member leaves your plane; creatures that cannot communicate in any language are not affected.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 8
+  },
+  "parts": [
+    {
+      "kind": "comm_link",
+      "channel": "bond",
+      "max_targets": 8,
+      "duration_from": "catalog"
+    }
+  ]
+}

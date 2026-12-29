@@ -238,7 +238,7 @@ python scripts/ruleset_contract_ledger.py --write
 <!-- BEGIN GENERATED INVENTORY -->
 ### 数量快照（自动生成）
 
-- `contracts.py` 类：38 个，其中 Protocol 35 个（方法合计 67 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
+- `contracts.py` 类：40 个，其中 Protocol 37 个（方法合计 70 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
 - `RulesetCapabilities` 字段：20 个
 - `RemoteRulesetRuntimeAdapter` JSON RPC operation：23 个
 - 核心源码直接 import dnd2024 的文件：8 个
@@ -282,6 +282,8 @@ python scripts/ruleset_contract_ledger.py --write
 | `CombatNarrativeRuntime` | extension/session | `combat_narrative_projection` | — | 1/1 | — | — |
 | `CharacterStateReconciliationRuntime` | extension/character | `reconcile_character_state` | — | 1/1 | — | — |
 | `CharacterAdjustmentRefreshRuntime` | extension/character | `refresh_adjusted_character` | — | 1/1 | — | — |
+| `CharacterItemReferenceRuntime` | extension/character | `resolve_item_reference` | — | 1/1 | — | — |
+| `CharacterItemConditionRuntime` | extension/character | `mark_item_broken`, `repair_item` | — | 2/2 | — | — |
 | `CharacterWorkbenchRuntime` | extension/character | `workbench_plan`, `workbench_evaluate`, `workbench_sheet`, `workbench_roll`, `workbench_commit` | character_workbench | 5/5 | — | — |
 | `CharacterItemPreparationRuntime` | extension/character | `prepare_owned_items` | — | 1/1 | — | — |
 
@@ -323,7 +325,7 @@ python scripts/ruleset_contract_ledger.py --write
 | `src/migrations/instance.py` | `src.compat.dnd2024_adventure_bindings.apply_unreleased_adventure_binding_migration` |
 | `src/rulesets/builtin.py` | `src.rulesets.dnd2024.Dnd2024Runtime` |
 | `src/webui/api.py` | `src.webui.services.assistant_ruleset_tools.dnd2024_tools` |
-| `src/webui/assembly/game_domain.py` | `src.rulesets.dnd2024.maps.tactical_map.wilderness_geometry`, `src.rulesets.dnd2024.resting.character_time.settle_character_time`, `src.rulesets.dnd2024.resting.journey_camps.plan_leg_camps` |
+| `src/webui/assembly/game_domain.py` | `src.rulesets.dnd2024.maps.tactical_map.wilderness_geometry`, `src.rulesets.dnd2024.mechanics_binding.Dnd2024MechanicsBinding`, `src.rulesets.dnd2024.resting.character_time.settle_character_time`, `src.rulesets.dnd2024.resting.journey_camps.plan_leg_camps` |
 | `src/webui/content_sources.py` | `src.rulesets.dnd2024.content.catalog.DndContentCatalog`, `src.rulesets.dnd2024.content.catalog.catalog_from_runtime_sources`, `src.rulesets.dnd2024.content.catalog.core_catalog_sources`, `src.rulesets.dnd2024.content.catalog.load_catalog_dir` |
 | `src/webui/services/dnd5e_import.py` | `src.compat.dnd5e.is_dnd2024_binding` |
 <!-- END GENERATED INVENTORY -->

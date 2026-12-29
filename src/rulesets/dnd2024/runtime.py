@@ -39,6 +39,7 @@ from src.rulesets.dnd2024.binding import rule_binding
 from src.rulesets.dnd2024.character.attunement import attunement_state_for_projection
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
 from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterRuntimeMixin
+from src.rulesets.dnd2024.character.llm_projection import project_llm_character_sheets
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.character.species_rules import species_rest_duration_minutes
@@ -1813,26 +1814,8 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
         state = project_legacy_game_context(instance)
-        for uid, player in state.get("players", {}).items():
-            source = instance.get_character_sheet(uid)
-            canonical = source.get("ruleset_character")
-            if not isinstance(canonical, dict):
-                continue
-            sheet = player.get("character_sheet")
-            if not isinstance(sheet, dict):
-                continue
-            resources = canonical.get("resources") or {}
-            sheet["hp"] = int(resources.get("hp", 0) or 0)
-            sheet["max_hp"] = int(resources.get("max_hp", 0) or 0)
-            sheet["conditions"] = deepcopy(canonical.get("conditions") or {})
-            sheet["spellcasting"] = deepcopy(canonical.get("spellcasting") or {})
-            sheet["derived"] = deepcopy(canonical.get("derived") or {})
-            # The narrator has to know who the character is.  The authored
-            # profile is presentation text only, and it shares the state budget
-            # with every other sheet, so it enters bounded (see narrative_profile).
-            narrative = narrative_profile_excerpt(source)
-            if narrative:
-                sheet["narrative_profile"] = narrative
+        bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
+        project_llm_character_sheets(state.get("players", {}), instance, bundle)
         gameplay = self.gameplay_view(
             instance, str(getattr(instance, "gm_uid", "") or ""), True,
         )

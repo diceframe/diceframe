@@ -46,6 +46,7 @@ from .availability_helpers import CombatAvailabilityHelpersMixin
 from .availability_minor import CombatAvailabilityMinorMixin
 from .ability_rules import CombatAbilityRulesMixin
 from .conditions import CombatConditionsMixin
+from .hands import weapon_swap_events
 from .environment import CombatEnvironmentMixin
 from . import spatial
 from .chain_familiar import familiar_attack_events
@@ -84,6 +85,8 @@ from .primitives import (
 )
 from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
+from .attachments import detach_events
+from .swallows import swallow_escape_events, swallow_intent_events
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
@@ -466,13 +469,11 @@ class Dnd2024CombatEngine(
             if intent.get("weapon_swap") is not None:
                 base = self._actor_view(instance, combat, str(intent["actor_id"]))
                 hands = self._weapon_swap_hands(base, intent) or base.get("hands") or {}
-                actor_view = {**base, "hands": hands}
-                events.append({
-                    "type": "dnd2024.weapon.swapped",
-                    "actor_id": str(intent["actor_id"]),
-                    "left": hands.get("left"),
-                    "right": hands.get("right"),
-                })
+                swap_events = weapon_swap_events(base, base.get("hands"), hands)
+                events.extend(swap_events)
+                shed = {e["condition"] for e in swap_events if e["type"] == "condition.removed"}
+                kept = {k: v for k, v in (base.get("conditions") or {}).items() if k not in shed}
+                actor_view = {**base, "hands": hands, "conditions": kept}
             second_target_of = str(intent.get("second_target_of") or "")
             events.extend(self._attack_events(
                 instance, combat, intent, rng, actor_view=actor_view,
@@ -494,6 +495,12 @@ class Dnd2024CombatEngine(
             events.extend(
                 self._escape_events(instance, combat, intent, self._actor_view(instance, combat, actor_id), rng)
             )
+        elif intent_type == "detach":
+            events.extend(detach_events(combat, intent))
+        elif intent_type == "swallow":
+            events.extend(swallow_intent_events(self, instance, combat, intent, rng))
+        elif intent_type == "swallow_escape":
+            events.extend(swallow_escape_events(self, instance, combat, intent))
         elif intent_type == "stand_up":
             events.extend(self._stand_up_events(
                 self._actor_view(instance, combat, actor_id), intent,
@@ -764,7 +771,7 @@ class Dnd2024CombatEngine(
         updated, ledger, duplicate = apply_event_batch(
             snapshot, recorded_ledger,
             retry_with_recorded_derived_events(batch, recorded_ledger),
-            self._reduce_event,
+            self._reduce_event, finalize=self.finalize_batch,
         )
         result_batch = deepcopy(batch)
         if duplicate:
@@ -1446,44 +1453,6 @@ class Dnd2024CombatEngine(
         if distance > maximum:
             raise CombatIntentError(f"target is out of range ({distance} > {maximum} feet)")
 
-    @staticmethod
-    def _conditions(
-        snapshot: dict[str, Any], combat: dict[str, Any], actor_id: str,
-    ) -> dict[str, Any]:
-        kind, raw_id = _actor_kind(actor_id)
-        if kind == "player":
-            return snapshot["characters"][raw_id].setdefault("conditions", {})
-        if kind == "companion":
-            companions = snapshot["ruleset_state"].setdefault("party", {}).setdefault("companions", {})
-            companion = companions[raw_id]["ruleset_character"]
-            return companion.setdefault("conditions", {})
-        if kind == "enemy":
-            return combat["enemies"][raw_id].setdefault("conditions", {})
-        if kind == "summon":
-            summons = snapshot["ruleset_state"].setdefault("party", {}).setdefault("summons", {})
-            return summons[raw_id].setdefault("conditions", {})
-        raise EventBatchError("condition target actor is invalid")
-
-    def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool:
-        """Whether this actor's canonical equipment includes Heavy armor.
-
-        Read through the equipment catalogue instead of a client flag, so a
-        stale sheet cannot keep Persistent Rage alive by claiming light armor.
-        """
-
-        kind, raw_id = _actor_kind(actor_id)
-        if kind == "player":
-            character = snapshot["characters"].get(raw_id) or {}
-        elif kind == "companion":
-            companions = snapshot["ruleset_state"].get("party", {}).get("companions", {})
-            character = (companions.get(raw_id) or {}).get("ruleset_character") or {}
-        else:
-            return False
-        equipment = self.features.equipment
-        return any(
-            equipment.armor_category(ref, base) == "heavy"
-            for ref, base in equipment.equipped_entries(character)
-        )
     @staticmethod
     def _last_hostile_defeated(
         combat: dict[str, Any], target: dict[str, Any], damage: int,

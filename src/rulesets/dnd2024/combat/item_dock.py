@@ -9,7 +9,7 @@ past the size ratchet.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from ..character.attunement import (
@@ -17,6 +17,7 @@ from ..character.attunement import (
     attuned_refs,
     item_requires_attunement,
 )
+from ..character.item_condition import is_instance_broken
 from ..character.item_targets import (
     item_definition_id,
     owned_item_instances,
@@ -26,6 +27,7 @@ from ..items.activation import (
     ItemActivationError,
     activation_condition_is_active,
     activation_deactivate_declaration,
+    activation_requires_held,
     activation_requires_worn,
     validate_activation_declaration,
     validate_consumable_declaration,
@@ -47,6 +49,7 @@ def project_item_activation_rows(
     economy: Mapping[str, Any],
     form_item_mode: Callable[[str], str],
     *,
+    held_refs: Collection[str | None] | None = None,
     spell_effects: Mapping[str, Any] | None = None,
     spell_catalog: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
@@ -62,6 +65,8 @@ def project_item_activation_rows(
             continue
         item_ref = str(entry["item_ref"])
         instance_id = str(entry.get("instance_id") or "")
+        if is_instance_broken(canonical, instance_id):
+            continue
         if form_item_mode(item_ref) in {"merge", "drop"}:
             continue
         item = bundle.get("item", item_definition_id(item_ref))
@@ -80,10 +85,14 @@ def project_item_activation_rows(
             and entry.get("container") not in {"equipment", "canonical"}
         ):
             continue
+        item_target = target_for_instance(item_ref, instance_id)
+        if held_refs is not None and activation_requires_held(declaration) and item_target not in held_refs:
+            continue
         deactivate = activation_deactivate_declaration(declaration)
         active_condition = (
             activation_condition_is_active(
                 canonical.get("conditions"), item_ref, declaration,
+                instance_id=instance_id,
             )
             if deactivate else ""
         )
@@ -97,7 +106,7 @@ def project_item_activation_rows(
             continue
         row = build_item_row(
             item=item, item_ref=item_ref, instance_id=instance_id,
-            item_target=target_for_instance(item_ref, instance_id),
+            item_target=item_target,
             cost=cost, declaration=declaration, maximum=maximum,
             current=(
                 charges_of(canonical, instance_id or item_ref)

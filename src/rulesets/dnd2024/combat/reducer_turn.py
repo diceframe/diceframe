@@ -13,7 +13,12 @@ from src.rulesets.dnd2024.character.heroic_inspiration import (
 from src.rulesets.events import EventBatchError
 
 from . import spatial
-from .primitives import PERSISTENT_RAGE_DURATION, TURNS_SCOPED_DURATIONS
+from .primitives import (
+    PERSISTENT_RAGE_DURATION,
+    TURNS_SCOPED_DURATIONS,
+    UNTIL_GRAPPLE_ENDS_DURATION,
+    UNTIL_SWALLOW_ENDS_DURATION,
+)
 from .legendary_actions import (
     LEGENDARY_ACTION_USED,
     LEGENDARY_WINDOW_CLOSED,
@@ -22,6 +27,7 @@ from .legendary_actions import (
     OPTION_LIMIT_OWNER_TURN_START,
 )
 from .reducer_common import EventHandler, ReduceContext
+from .swallows import reset_swallow_turn_damage
 
 # 只在回合边界到期的条件时长；战斗结束时一并清除。
 _TURN_SCOPED_DURATIONS = frozenset({
@@ -198,6 +204,7 @@ def _reduce_combat_ended(
         "granted_attacks", "surfaces",
     ):
         combat[key] = {}
+    combat.pop("attachments", None)
     combat.pop("scene_light", None)
     # 英雄激励窗口的核销账本同样只属于"这一场"：窗口 id 含全局
     # state_version，跨场不会撞号；战斗结束后没有待决窗口，留着只会随
@@ -229,7 +236,7 @@ def _reduce_combat_ended(
                 and (
                     value.get("duration") == PERSISTENT_RAGE_DURATION
                     or (
-                        value.get("source_rider") == "save_action"
+                        (value.get("source_rider") == "save_action" or value.get("weapon_state"))
                         and isinstance(value.get("expires_at_minute"), int)
                     )
                 )
@@ -242,7 +249,11 @@ def _reduce_combat_ended(
                         # `until_stand` 的结束条件是"站起来"，战斗结束
                         # 后没有那个动作了：姿势不能带进下一场。它与
                         # "按回合到期"不是一回事，所以不复用集合。
-                        or value.get("duration") == "until_stand"
+                        # `until_grapple_ends` 同理：战斗结束没有擒抱可挂。
+                        or value.get("duration") in {
+                            "until_stand", UNTIL_GRAPPLE_ENDS_DURATION,
+                            UNTIL_SWALLOW_ENDS_DURATION,
+                        }
                     )
                 )
             )
@@ -282,6 +293,7 @@ def _reduce_turn_advanced(
     )
     combat["round"] = int(event["round"])
     combat["turn_index"] = int(event["turn_index"])
+    reset_swallow_turn_damage(combat)
     # 区域寿命不在这里扣：`turn.advanced` 每人一次，而时长单位是轮。区域存
     # `expires_at_round` / `expires_at_minute`，由 `_zone_expiry_events` 到点
     # 发 `zone.removed`（见 `spells.duration.zone_deadlines`）。

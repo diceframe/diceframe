@@ -189,9 +189,10 @@ def test_srd_trait_case_set_covers_all_37_monsters() -> None:
         trait for _monster_id, trait_ids, _record in SRD_TRAIT_CASES
         for trait in trait_ids
     )
-    # S0-MM14 C2 后 CR6+ 的成龙入目录（魔抗 +4）→ 37 只。
-    assert len(SRD_TRAIT_CASES) == 37
-    assert counts == {"pack_tactics": 18, "flyby": 7, "magic_resistance": 12}
+    # S0-MM14 C2 后 CR6+ 的成龙入目录（魔抗 +4）→ 37 只；S0-MM16 把
+    # bone-devil（magic_resistance）因未建模尾句退回 skipped → 36 只。
+    assert len(SRD_TRAIT_CASES) == 36
+    assert counts == {"pack_tactics": 18, "flyby": 7, "magic_resistance": 11}
     assert all("ability_rules" not in record for _i, _t, record in SRD_TRAIT_CASES)
 
 

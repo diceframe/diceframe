@@ -39,7 +39,7 @@ const selectedCards = ref<string[]>([])
 const includePortraits = ref(true)
 const includeSceneImages = ref(true)
 const includeMap = ref(true)
-const supportedLocales = ref<string[]>(['zh-CN'])
+const supportedLocales = ref<string[]>([locale.value])
 
 const worlds = ref<Array<Record<string, unknown>>>([])
 const rules = ref<Array<Record<string, unknown>>>([])

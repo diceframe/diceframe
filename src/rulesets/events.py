@@ -267,12 +267,16 @@ def apply_event_batch(
     ledger: list[dict[str, Any]],
     batch: dict[str, Any],
     reducer: EventReducer,
+    *,
+    finalize: Callable[[dict[str, Any]], None] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
     """Apply a whole batch to copies, or leave both inputs untouched.
 
     Returns ``(snapshot, ledger, duplicate)``. Re-applying the same batch is a
     successful no-op; conflicting versions and reducer failures reject the
-    entire transaction.
+    entire transaction.  ``finalize`` runs once after every event of the batch
+    has been reduced, for rules that read the batch's final state (a drag's
+    two position events are only meaningful together).
     """
 
     validate_batch(batch)
@@ -329,6 +333,8 @@ def apply_event_batch(
             held = True
             continue
         kept_events.append(event)
+    if finalize is not None:
+        finalize(updated)
     updated["version"] = batch["result_version"]
     if isinstance(ledger, _IndexedLedger):
         next_ledger = ledger._shallow_clone()

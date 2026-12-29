@@ -29,6 +29,14 @@ from src.rulesets.dnd2024.features.resources import effective_character_size
 
 from .attack_budget import spend_attack_budget, starts_new_attack_budget
 from .check_modes import apply_damage_roll_penalty, damage_roll_penalty
+from .clockwork_devices import (
+    activate_events as _clockwork_activate_events,
+    create_events as _clockwork_create_events,
+    dismantle_events as _clockwork_dismantle_events,
+    validate_activate as _clockwork_validate_activate,
+    validate_create as _clockwork_validate_create,
+    validate_dismantle as _clockwork_validate_dismantle,
+)
 from .environment import declared_surface
 from .footprints import space_available, with_size_footprints
 from .primitives import (
@@ -723,7 +731,8 @@ class CombatSpeciesEffectsMixin:
 
     def _species_retaliate_damage_events(
         self, instance: Any, combat: dict[str, Any], defender_id: str,
-        attacker_id: str, choice: Mapping[str, Any], rng: Any,
+        attacker_id: str, choice: Mapping[str, Any], rng: Any, *,
+        pay_costs: bool = True,
     ) -> list[dict[str, Any]]:
         """Spend the reaction and shared pool, roll the retaliation dice."""
 
@@ -744,17 +753,19 @@ class CombatSpeciesEffectsMixin:
             max(0, sum(rolls)), rng,
         )
         amount, resistance = self._resist_damage(target, raw, damage_type)
-        events: list[dict[str, Any]] = [{
-            "type": "dnd2024.reaction.spent", "actor_id": defender_id,
-            "reason": "reaction_feature",
-        }]
-        resource_id = str(choice.get("resource_id") or "")
-        if resource_id:
+        events: list[dict[str, Any]] = []
+        if pay_costs:
             events.append({
-                "type": "dnd2024.class_resource.spent", "actor_id": defender_id,
-                "resource_id": resource_id,
-                "amount": int(choice.get("resource_amount") or 1),
+                "type": "dnd2024.reaction.spent", "actor_id": defender_id,
+                "reason": "reaction_feature",
             })
+            resource_id = str(choice.get("resource_id") or "")
+            if resource_id:
+                events.append({
+                    "type": "dnd2024.class_resource.spent", "actor_id": defender_id,
+                    "resource_id": resource_id,
+                    "amount": int(choice.get("resource_amount") or 1),
+                })
         event: dict[str, Any] = {
             "type": "resource.changed", "resource": "hp", "target_id": attacker_id,
             "delta": -amount, "amount": amount, "damage_type": damage_type,
@@ -777,7 +788,8 @@ class CombatSpeciesEffectsMixin:
 
     def _species_retaliation_after_damage_events(
         self, instance: Any, combat: dict[str, Any], defender: dict[str, Any],
-        total_damage: int, choice: Mapping[str, Any], rng: Any,
+        total_damage: int, choice: Mapping[str, Any], rng: Any, *,
+        pay_costs: bool = True,
     ) -> list[dict[str, Any]]:
         """Storm's Thunder after the triggering damage has been committed.
 
@@ -800,6 +812,7 @@ class CombatSpeciesEffectsMixin:
             return []
         return self._species_retaliate_damage_events(
             instance, combat, defender_id, attacker_id, choice, rng,
+            pay_costs=pay_costs,
         )
 
     def _species_retaliation_payload(
@@ -1019,3 +1032,36 @@ class CombatSpeciesEffectsMixin:
             "decision_id": str(decision.get("decision_id") or ""),
             "option": "decline",
         }
+
+
+    # -- Clockwork devices (Rock Gnome, Gnomish Lineage) -------------------
+
+    def _validate_species_clockwork_create(
+        self, instance: Any, actor: dict[str, Any], capability: Any,
+    ) -> str:
+        return _clockwork_validate_create(self, instance, actor, capability)
+
+    def _species_clockwork_create_events(
+        self, instance: Any, actor: dict[str, Any], capability: Any, intent: Any,
+    ) -> list[dict[str, Any]]:
+        return _clockwork_create_events(self, instance, actor, capability, intent)
+
+    def _validate_species_clockwork_activate(
+        self, instance: Any, actor: dict[str, Any], capability: Any,
+    ) -> str:
+        return _clockwork_validate_activate(self, instance, actor, capability)
+
+    def _species_clockwork_activate_events(
+        self, instance: Any, actor: dict[str, Any], capability: Any,
+    ) -> list[dict[str, Any]]:
+        return _clockwork_activate_events(self, instance, actor, capability)
+
+    def _validate_species_clockwork_dismantle(
+        self, instance: Any, actor: dict[str, Any], capability: Any,
+    ) -> str:
+        return _clockwork_validate_dismantle(self, instance, actor, capability)
+
+    def _species_clockwork_dismantle_events(
+        self, instance: Any, actor: dict[str, Any], capability: Any,
+    ) -> list[dict[str, Any]]:
+        return _clockwork_dismantle_events(self, instance, actor, capability)

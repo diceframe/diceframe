@@ -34,6 +34,7 @@ from .spell_constructs import owned_constructs
 from .summon_command import commandable_summons
 from .check_modes import condition_flags, condition_granted_speed, marked_target_id, sense_declarations, species_senses
 from .chain_familiar import chain_familiar_forms_for_spell
+from .clockwork_devices import clockwork_devices_in_reach
 from .obscurement import actor_light_tier, affecting_zones, zone_contains
 from .equipment_view import (
     declared_attack_profile, default_hands, weapon_profile_inputs,
@@ -316,6 +317,9 @@ class CombatViewMixin(CombatFormViewMixin):
             commands = commandable_summons(instance, str(view["actor_id"]))
             if commands:
                 view["commandable_summons"] = commands
+            view["clockwork_devices"] = clockwork_devices_in_reach(
+                self, instance, combat, str(view["actor_id"]),
+            )
         self._attach_tremorsense_targets(instance, combat, view)
         if character is not None:
             resolved_actor_id = str(view["actor_id"])
@@ -955,6 +959,8 @@ class CombatViewMixin(CombatFormViewMixin):
                 reason = "raging"
             elif shape_of(effect).window is Window.ON_BEING_HIT:
                 reason = "requires_being_hit"
+            elif shape_of(effect).window is Window.AFTER_DAMAGE:
+                reason = "requires_after_damage"
             elif shape_of(effect).window is Window.ON_HIT:
                 reason = "requires_melee_hit"
             elif ref not in available:
@@ -1144,6 +1150,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 "slots_max": actor.get("slots_max") or {},
             }},
             "equipment": {"item_refs": list(actor.get("equipment_refs") or [])},
+            "clockwork_devices": deepcopy(actor.get("clockwork_devices") or []),
             "heroic_inspiration": deepcopy(actor.get("heroic_inspiration")),
             # 长时效果也是特性边界要读的人：光环是否生效、飞行多快都看它。
             "long_effects": deepcopy(actor.get("long_effects") or {}),

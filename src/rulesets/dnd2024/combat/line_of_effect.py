@@ -24,6 +24,7 @@ from .spatial import (
     position_of,
 )
 from .zone_walls import combat_zone_walls
+from .swallows import swallow_boundary
 
 
 def within_line_of_effect(
@@ -48,6 +49,11 @@ def within_line_of_effect(
     affected".
     """
 
+    caster_id = str(zone.get("caster_id") or "")
+    candidates = [
+        actor_id for actor_id in candidates
+        if not swallow_boundary(combat, caster_id, actor_id)
+    ]
     if not candidates or not is_grid(combat):
         return candidates
     board = combat.get("board")

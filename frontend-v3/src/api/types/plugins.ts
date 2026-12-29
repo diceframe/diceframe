@@ -10,6 +10,7 @@ export interface PluginInfo {
   has_entrypoint?: boolean
   permissions?: string[]
   config?: Record<string, unknown>
+  risk_level?: string
   [key: string]: unknown
 }
 

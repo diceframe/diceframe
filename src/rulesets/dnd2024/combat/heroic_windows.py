@@ -759,7 +759,7 @@ class CombatHeroicInspirationMixin:
             events.extend(activation_effect_events(
                 declaration, item_ref=item_ref, target_id=target_id,
                 source_actor_id=actor_id, target=target, rng=rng,
-                now_minute=world_minutes(instance),
+                now_minute=world_minutes(instance), instance_id=instance_id,
             ))
         events.append({
             "type": "dnd2024.item.activated",
@@ -1143,6 +1143,7 @@ class CombatHeroicInspirationMixin:
                     instance, combat, actor_id, target, [("save_action", item)], rng,
                     events=events, order=ORDER_APPLICATION,
                     save_dc=int(action.get("dc") or 0),
+                    grapple_range_ft=int(action.get("range_ft") or 5),
                 )
                 stamp_turn_duration_events(applied, now_minute=self._logical_minutes(instance))
                 events.extend(applied)

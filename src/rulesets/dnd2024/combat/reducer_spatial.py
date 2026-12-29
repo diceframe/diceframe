@@ -8,6 +8,7 @@ from typing import Any
 from src.rulesets.events import EventBatchError
 
 from . import spatial
+from .grapple_ledger import DEFAULT_GRAPPLE_RANGE_FT
 from .primitives import SURFACE_CONTACTS
 from .reducer_common import EventHandler, ReduceContext
 from .zone_walls import WALL_CHANNEL_FIELDS
@@ -56,22 +57,39 @@ def _record_diagonal_steps(
         economy["diagonal_steps"] = int(economy.get("diagonal_steps", 0) or 0) + steps
 
 
+def _carry_attached_actor(combat: dict[str, Any], attached_id: str, host_id: str) -> None:
+    if spatial.is_grid(combat):
+        positions = combat.get("spatial_position") or {}
+        attached, host = positions.get(attached_id), positions.get(host_id)
+        if isinstance(attached, dict) and isinstance(host, dict):
+            attached.update(x=host["x"], y=host["y"])
+    else:
+        positions = combat.get("positions") or {}
+        if host_id in positions and attached_id in positions:
+            positions[attached_id] = positions[host_id]
+
+
 def _reduce_position_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     combat = snapshot["ruleset_state"]["combat"]
     actor_id = str(event["actor_id"])
     if spatial.is_grid(combat):
+        previous_position = dict((combat.get("spatial_position") or {}).get(actor_id) or {})
         # Before the cell moves: the count is read from where the mover stands.
         _record_diagonal_steps(combat, actor_id, event)
         try:
             spatial.apply_move_event(combat, actor_id, event)
         except spatial.SpatialError as exc:
             raise EventBatchError(str(exc)) from exc
+        position_changed = previous_position != (combat.get("spatial_position") or {}).get(actor_id)
     else:
-        combat["positions"][actor_id] = int(
-            combat["positions"].get(actor_id, 0)
-        ) + position_delta(combat, event)
+        delta = position_delta(combat, event)
+        combat["positions"][actor_id] = int(combat["positions"].get(actor_id, 0)) + delta
+        position_changed = delta != 0
+    for attached_id, attachment in (combat.get("attachments") or {}).items():
+        if isinstance(attachment, dict) and attachment.get("target_id") == actor_id:
+            _carry_attached_actor(combat, attached_id, actor_id)
     cost = int(event.get("movement_cost", 0) or 0)
     if cost:
         remaining = int(combat["economy"].get("movement", 0) or 0)
@@ -94,6 +112,10 @@ def _reduce_position_changed(
         combat["economy"].pop("move_allowance", None)
         combat["economy"]["crit_move"] = 0
         combat["economy"].pop("brutal_move", None)
+    # S0-MM18：本批位移过位置；擒抱的距离规则在整批落完后再量（见
+    # `CombatReducerMixin.finalize_batch`）。
+    if position_changed:
+        snapshot["_positions_moved"] = True
 
 
 def _reduce_cover_declared(
@@ -119,12 +141,63 @@ def _reduce_grapple_started(
     # 谁抓着谁：挣脱的 DC 与"移动被抓者"的额外速度都读这张表。
     # 一个生物只记一个抓人者（2024 规则里一个目标不会被两处同时擒抱）。
     combat = snapshot["ruleset_state"]["combat"]
-    combat.setdefault("grapples", {})[str(event["target_id"])] = {
-        "by": str(event["by"]),
-        "dc": int(event.get("dc") or 0),
+    target_id = str(event.get("target_id") or "")
+    grappler_id = str(event.get("by") or "")
+    if not target_id or not grappler_id or target_id == grappler_id:
+        return
+    condition = _ctx.conditions_of(snapshot, combat, target_id).get("grappled")
+    if not isinstance(condition, dict) or condition.get("source_actor_id") != grappler_id:
+        return
+    combat.setdefault("grapples", {})[target_id] = {
+        "by": grappler_id,
+        "dc": int(condition.get("escape_dc") or event.get("dc") or 0),
         "round": int(combat.get("round", 0) or 0),
         "turn_index": int(combat.get("turn_index", 0) or 0),
+        "range_ft": int(event.get("range_ft") or DEFAULT_GRAPPLE_RANGE_FT),
     }
+
+
+def _reduce_attached(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    """S0-MM17：附着者 → 宿主。按附着者记账，一个宿主可以挂多个。"""
+
+    combat = snapshot["ruleset_state"]["combat"]
+    attacker_id = str(event.get("actor_id") or "")
+    target_id = str(event.get("target_id") or "")
+    if not attacker_id or not target_id or attacker_id == target_id:
+        return
+    conditions = _ctx.conditions_of(snapshot, combat, target_id)
+    if {"dead", "defeated"}.intersection(conditions):
+        return
+    tick = [
+        {"dice": str(part.get("dice") or ""), "type": str(part.get("type") or "")}
+        for part in event.get("tick") or []
+        if isinstance(part, dict)
+    ]
+    combat.setdefault("attachments", {})[attacker_id] = {
+        "target_id": target_id,
+        "tick": tick,
+        "tick_at": str(event.get("tick_at") or "attacker_turn_start"),
+        "detach_movement_ft": int(event.get("detach_movement_ft") or 0),
+        "detach_action": bool(event.get("detach_action")),
+    }
+    _carry_attached_actor(combat, attacker_id, target_id)
+
+
+def _reduce_detached(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    attachments = combat.get("attachments")
+    if not isinstance(attachments, dict):
+        return
+    attacker_id = str(event.get("actor_id") or "")
+    record = attachments.get(attacker_id)
+    if isinstance(record, dict):
+        target_id = str(event.get("target_id") or "")
+        if not target_id or str(record.get("target_id") or "") == target_id:
+            attachments.pop(attacker_id, None)
 
 
 def _reduce_zone_created(
@@ -333,6 +406,8 @@ SPATIAL_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.position.changed": _reduce_position_changed,
     "dnd2024.cover.declared": _reduce_cover_declared,
     "dnd2024.grapple.started": _reduce_grapple_started,
+    "dnd2024.attached": _reduce_attached,
+    "dnd2024.detached": _reduce_detached,
     "dnd2024.zone.created": _reduce_zone_created,
     "dnd2024.zone.removed": _reduce_zone_removed,
     "dnd2024.zone.moved": _reduce_zone_moved,

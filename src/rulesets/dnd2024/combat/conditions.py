@@ -7,22 +7,26 @@ from src.engine.modules import ruleset_runtime
 from ..abilities.resolver import passive_facts
 from ..timeunits import ROUNDS_PER_MINUTE, rounds_to_minutes_ceil
 from .check_modes import condition_flags
+from .reducer_common import conditions_for_actor
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
     RAGE_MAX_ROUNDS,
     SUPERIOR_DEFENSE_CONDITION,
     TURNS_SCOPED_DURATIONS,
+    UNTIL_GRAPPLE_ENDS_DURATION,
     WORLD_CLOCK_DURATIONS,
     CombatIntentError,
     actor_kind as _actor_kind,
     canonical as _canonical,
     companion_actor as _companion_actor,
     enemy_actor as _enemy_actor,
+    linked_grapple_condition_codes,
     player_actor as _player_actor,
     summon_actor as _summon_actor,
 )
 from ..character.attunement import item_requires_attunement
 from ..character.item_targets import worn_item_refs
+from ..items.weapon_riders import weapon_states_shed
 from ..character.species_rules import SpeciesTraitResolver
 
 if TYPE_CHECKING:
@@ -142,10 +146,6 @@ class CombatConditionsMixin:
         def _combat_actor_ids(
             self, instance: Any, combat: dict[str, Any],
         ) -> list[str]: ...
-        @staticmethod
-        def _conditions(
-            snapshot: dict[str, Any], combat: dict[str, Any], actor_id: str,
-        ) -> dict[str, Any]: ...
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
@@ -153,10 +153,23 @@ class CombatConditionsMixin:
         def _projected_auras(
             self, instance: Any, combat: dict[str, Any],
         ) -> list[dict[str, Any]]: ...
-        def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool: ...
         bundle: Any
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
+
+    def _linked_grapple_removal_events(
+        self, target: dict[str, Any], anchor: Any,
+    ) -> list[dict[str, Any]]:
+        """``condition.removed`` events for a grapple's dependent conditions."""
+
+        codes = linked_grapple_condition_codes(
+            target.get("conditions") or {}, anchor,
+        )
+        target_id = str(target.get("actor_id") or "")
+        return [
+            {"type": "condition.removed", "target_id": target_id, "condition": code}
+            for code in codes
+        ]
 
     def _statblock_immunity_events(
         self, combat: dict[str, Any], events: list[dict[str, Any]],
@@ -181,17 +194,35 @@ class CombatConditionsMixin:
         if not immunities:
             return events
         filtered: list[dict[str, Any]] = []
+        blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
+            if (
+                event.get("type") == "dnd2024.grapple.started"
+                and (str(event.get("target_id") or ""), str(event.get("by") or ""))
+                in blocked_grapples
+            ):
+                # S0-MM18：擒抱被免疫挡下时账本也不能开户。
+                continue
             if event.get("type") == "condition.applied":
-                blocked = immunities.get(str(event.get("target_id") or ""))
+                target_id = str(event.get("target_id") or "")
+                source = str(event.get("source_actor_id") or "")
+                blocked = immunities.get(target_id)
                 if blocked and str(event.get("condition") or "") in blocked:
                     filtered.append({
                         "type": "condition.blocked",
                         "target_id": str(event["target_id"]),
                         "condition": str(event["condition"]),
                         "reason": "immune",
-                        "source_actor_id": str(event.get("source_actor_id") or ""),
+                        "source_actor_id": source,
                     })
+                    if str(event.get("condition") or "") == "grappled":
+                        blocked_grapples.add((target_id, source))
+                    continue
+                if (
+                    str(event.get("duration") or "") == UNTIL_GRAPPLE_ENDS_DURATION
+                    and (target_id, source) in blocked_grapples
+                ):
+                    # 擒抱本身被免疫挡下，依附在它上面的条件根本不该出现。
                     continue
             filtered.append(event)
         return filtered
@@ -214,9 +245,18 @@ class CombatConditionsMixin:
         ):
             return events
         filtered: list[dict[str, Any]] = []
+        blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
+            if (
+                event.get("type") == "dnd2024.grapple.started"
+                and (str(event.get("target_id") or ""), str(event.get("by") or ""))
+                in blocked_grapples
+            ):
+                # S0-MM18：同一批里 grappled 被特性免疫挡下，账本也不开户。
+                continue
             if event.get("type") == "condition.applied":
                 target_id = str(event.get("target_id") or "")
+                source = str(event.get("source_actor_id") or "")
                 kind, raw_id = _actor_kind(target_id)
                 if kind in {"player", "companion"}:
                     try:
@@ -239,11 +279,72 @@ class CombatConditionsMixin:
                                 "condition": str(event.get("condition") or ""),
                                 "reason": "immune",
                                 "blocked_by": str(blocker.get("feature_id") or ""),
-                                "source_actor_id": str(event.get("source_actor_id") or ""),
+                                "source_actor_id": source,
                             })
+                            if str(event.get("condition") or "") == "grappled":
+                                blocked_grapples.add((target_id, source))
                             continue
+                if (
+                    str(event.get("duration") or "") == UNTIL_GRAPPLE_ENDS_DURATION
+                    and (target_id, source) in blocked_grapples
+                ):
+                    continue
             filtered.append(event)
-        return filtered
+        return self._grapple_anchor_events(instance, combat, filtered)
+
+    def _grapple_anchor_events(
+        self, instance: Any, combat: dict[str, Any], events: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Drop an ``until_grapple_ends`` application with no grappled anchor.
+
+        The duration is a link, not a timer: a size gate, immunity or ordering
+        slip that stopped the grapple must not leave the dependent Restrained
+        hanging forever.  The landing exit checks the merged batch (a same
+        target grappled already active or applied by this batch), so no
+        producer path can bypass it; the refusal is an auditable
+        ``condition.blocked`` receipt instead of a silent drop.
+        """
+
+        if not any(
+            isinstance(event, dict)
+            and event.get("type") == "condition.applied"
+            and str(event.get("duration") or "") == UNTIL_GRAPPLE_ENDS_DURATION
+            for event in events
+        ):
+            return events
+        anchored: set[str] = {
+            str(event.get("target_id") or "")
+            for event in events
+            if isinstance(event, dict)
+            and event.get("type") == "condition.applied"
+            and str(event.get("condition") or "") == "grappled"
+        }
+        blocked: list[dict[str, Any]] = []
+        for event in events:
+            if (
+                isinstance(event, dict)
+                and event.get("type") == "condition.applied"
+                and str(event.get("duration") or "") == UNTIL_GRAPPLE_ENDS_DURATION
+            ):
+                target_id = str(event.get("target_id") or "")
+                if target_id not in anchored:
+                    try:
+                        target = self._actor_view(instance, combat, target_id)
+                    except CombatIntentError:
+                        target = {}
+                    if "grappled" in (target.get("conditions") or {}):
+                        anchored.add(target_id)
+                if target_id not in anchored:
+                    blocked.append({
+                        "type": "condition.blocked",
+                        "target_id": target_id,
+                        "condition": str(event.get("condition") or ""),
+                        "reason": "no_grapple_anchor",
+                        "source_actor_id": str(event.get("source_actor_id") or ""),
+                    })
+                    continue
+            blocked.append(event)
+        return blocked
 
     def _magic_sleep_immunity_blocker(
         self, target: dict[str, Any],
@@ -437,6 +538,10 @@ class CombatConditionsMixin:
             for code, reason in worn_item_expired_codes(
                 conditions, worn_refs,
                 attuned_refs=attuned_refs, bundle=self.bundle,
+            ).items():
+                rows.setdefault(code, reason)
+            for code, reason in weapon_states_shed(
+                conditions, view.get("equipment_items"),
             ).items():
                 rows.setdefault(code, reason)
             if rows:
@@ -957,3 +1062,26 @@ class CombatConditionsMixin:
                         rage["sustained_this_turn"] = False
                 else:
                     previous_conditions.pop("rage", None)
+
+    _conditions = staticmethod(conditions_for_actor)
+
+    def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool:
+        """Whether this actor's canonical equipment includes Heavy armor.
+
+        Read through the equipment catalogue instead of a client flag, so a
+        stale sheet cannot keep Persistent Rage alive by claiming light armor.
+        """
+
+        kind, raw_id = _actor_kind(actor_id)
+        if kind == "player":
+            character = snapshot["characters"].get(raw_id) or {}
+        elif kind == "companion":
+            companions = snapshot["ruleset_state"].get("party", {}).get("companions", {})
+            character = (companions.get(raw_id) or {}).get("ruleset_character") or {}
+        else:
+            return False
+        equipment = self.features.equipment
+        return any(
+            equipment.armor_category(ref, base) == "heavy"
+            for ref, base in equipment.equipped_entries(character)
+        )

@@ -421,7 +421,7 @@ class GeneratedImageService:
         *,
         field: str,
         text: str,
-        language: str = "zh-CN",
+        language: str = "",
     ) -> dict[str, Any]:
         field = str(field or "").strip()
         if field not in PROMPT_FIELD_LIMITS:

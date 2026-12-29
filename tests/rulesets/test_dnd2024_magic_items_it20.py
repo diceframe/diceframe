@@ -153,6 +153,23 @@ EXPECTED_RIDERS: dict[str, list[dict[str, Any]]] = {
             "charge_cost": {"min": 1, "max": 3},
         },
     ],
+    "dagger_of_venom": [
+        {
+            "on": "hit", "dice": "2d10", "damage_type": "poison",
+            "requires_state": "coated",
+            "save": {
+                "ability": "con", "dc": 15,
+                "condition": "poisoned", "duration": "1_minute",
+                "damage_on_success": "none",
+            },
+        },
+    ],
+    "flame_tongue": [
+        {
+            "on": "hit", "dice": "2d6", "damage_type": "fire",
+            "requires_state": "lit",
+        },
+    ],
 }
 
 
@@ -234,8 +251,8 @@ def test_new_magic_weapons_inherit_longsword_profiles(bundle) -> None:
     equipment = Dnd2024EquipmentCatalog.from_bundle(bundle)
 
     # IT-21 又加了一条 dwarven_thrower 档案（继承 warhammer）。
-    assert len(catalog.weapons) == 67
-    assert len(equipment.weapons) == 67
+    assert len(catalog.weapons) == 68
+    assert len(equipment.weapons) == 68
     for weapon_id in ("vicious_weapon", "sword_of_life_stealing"):
         profile = catalog.weapons[weapon_id]
         assert profile["base_weapon"] == "longsword"
@@ -257,10 +274,10 @@ def test_new_items_and_counts_after_it20(runtime, bundle) -> None:
     ]
 
     # IT-21 新落的两件矮人魔法物品均为 guided。
-    assert len(items) == 361
-    assert len(magic) == 246
-    assert len(scoped) == 246
-    assert tiers == {"deterministic": 154, "guided": 103, "reference": 104}
+    assert len(items) == 362
+    assert len(magic) == 247
+    assert len(scoped) == 247
+    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
 
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")
@@ -479,6 +496,7 @@ def _combat_with(
     creature_type: str = "humanoid", attuned: bool = True,
     hp: int = 100, distance: int = 5, abilities: dict[str, int] | None = None,
     resist_damage_types: list[str] | None = None,
+    immune_damage_types: list[str] | None = None,
     worn_refs: list[str] | None = None,
 ) -> tuple[Dnd2024CombatEngine, GameInstance]:
     choices = runtime.builder_choices(None, {"locale": "en"})
@@ -533,6 +551,8 @@ def _combat_with(
     }
     if resist_damage_types is not None:
         enemy["resist_damage_types"] = list(resist_damage_types)
+    if immune_damage_types is not None:
+        enemy["immune_damage_types"] = list(immune_damage_types)
     start = {
         "intent_id": "start", "type": "combat.start", "expected_version": 0,
         "submitted_by": "gm", "enemies": [enemy],
@@ -697,10 +717,11 @@ def test_weapon_rider_save_respects_condition_immunity(
         },
     }]}
 
-    events = engine._weapon_rider_save_events(
+    events, damage = engine._weapon_rider_save_events(
         instance, combat, "enemy:goblin-1", target, damage_event,
         SequenceRng([1]), events=[],
     )
+    assert damage == 0
 
     check = next(
         event for event in events

@@ -88,7 +88,7 @@ def test_rule_templates_share_mechanics_and_fall_back_to_english() -> None:
 
     zh_difficulty = zh["difficulty_instructions"]
     en_difficulty = en["difficulty_instructions"]
-    assert set(zh_difficulty) == set(en_difficulty) == {"轻松", "标准", "硬核"}
+    assert set(zh_difficulty) == set(en_difficulty) == {"easy", "standard", "hard"}
     assert all(_has_cjk(value) for value in zh_difficulty.values())
     assert all(not _has_cjk(value) for value in en_difficulty.values())
 
@@ -164,7 +164,7 @@ def _check_display_fields_no_cross_language_leak() -> None:
         assert trait_rows == 33
 
         items = bundle.list("item")
-        assert len(items) == 361
+        assert len(items) == 362
         for item in items:
             description = item_description(bundle, f"item:{item['id']}")
             assert description is not None, (bundle.locale, item["id"])
@@ -280,7 +280,7 @@ def test_chinese_and_english_overlays_share_key_sets() -> None:
     item_files = sorted(
         path.stem for path in (BUNDLE_ROOT / "content" / "items").glob("*.json")
     )
-    assert len(item_files) == 361
+    assert len(item_files) == 362
     for item_id in item_files:
         zh_item = _read_json(
             BUNDLE_ROOT / "locales" / "zh-CN" / "items" / f"{item_id}.json",
@@ -323,6 +323,6 @@ def test_content_coverage_counts() -> None:
         ]
         assert len(trait_rows) == 33
         items = bundle.list("item")
-        assert len(items) == 361
+        assert len(items) == 362
         assert all(str(row.get("name") or "").strip() for row in items)
         assert all(item_description(bundle, f"item:{row['id']}") for row in items)

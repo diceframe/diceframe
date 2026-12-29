@@ -53,7 +53,16 @@ from .marketplace import PluginMarketplace
 from .models import PluginRuntime
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .contributions import validate_manifest_contributions
-from .policy import PERMISSION_DETAILS, PERMISSION_MESSAGE_KEYS, effective_plugin_permissions
+from .policy import (
+    PERMISSION_DETAILS,
+    PERMISSION_MESSAGE_KEYS,
+    effective_plugin_permissions,
+    plugin_risk_level,
+    sandbox_confirm_given,
+    sandbox_enable_confirmation_required,
+    sandbox_runtime_available,
+    strip_sandbox_confirmation,
+)
 from .registry import ContributionRegistry
 from .requirements import (
     build_dependency_plan,
@@ -169,6 +178,9 @@ class PluginHost(
         # 插件进程启动时捕获并轮询；主进程被重启（含 os.execv 保 PID 重启）后重新生成，
         # 旧插件进程读到世代变化/缺失即退出，避免孤儿进程残留导致开关状态与真实进程不一致。
         self._host_generation = secrets.token_hex(8)
+        # Bumped whenever the mechanics catalog inputs change (discovery or
+        # config), so the hook service can cache the parsed catalog.
+        self._mechanics_revision = 0
 
         self._auth = PluginApiAuth(
             self.data_dir,
@@ -268,7 +280,11 @@ class PluginHost(
             for manifest_path in sorted(base_dir.glob("*/plugin.json")):
                 try:
                     plugin_id, runtime = self._load_runtime(manifest_path.parent)
-                    runtime.config, runtime.secrets = self._load_config(plugin_id, runtime.schema)
+                    runtime.config, runtime.secrets = self._load_config(
+                        plugin_id,
+                        runtime.schema,
+                        sandbox=plugin_risk_level(dict(runtime.manifest)) == "sandbox",
+                    )
                     runtime.source = source
                     runtime.status = self._status_for_enabled(runtime)
                     receipt = self._load_install_receipt(plugin_id)
@@ -294,6 +310,7 @@ class PluginHost(
                 self._register_contributions(plugin_id, runtime)
         # 插件集合已重建（含安装/覆盖/恢复路径），外部规则 runtime 可用性可能
         # 变化：通知组合根重同步注册表（幂等，fail closed，见同步桥）。
+        self._mechanics_revision += 1
         self._notify_ruleset_runtime_changed()
         return self.list_public()
 
@@ -378,6 +395,7 @@ class PluginHost(
             "contributions": [item.to_dict() for item in self.contributions.list() if item.plugin_id == plugin_id],
             "declared_contributions": declared_contributions,
             "trust_tier": contribution_validation.trust_tier,
+            "risk_level": plugin_risk_level(dict(runtime.manifest)),
             "docs": runtime.manifest.get("docs", ""),
             "dependencies": dependency_projection["dependencies"],
             "dependents": dependency_projection["dependents"],
@@ -385,6 +403,31 @@ class PluginHost(
 
     def list_contributions(self, kind: str = "") -> list[PluginContributionView]:
         return [item.to_dict() for item in self.contributions.list(kind)]
+
+    @property
+    def mechanics_revision(self) -> int:
+        """Monotonic counter of catalog-affecting host state changes (L3c)."""
+
+        return self._mechanics_revision
+
+    def mechanics_sources(self) -> tuple[Any, ...]:
+        """Public read-only source view for the mechanics catalog (L3c).
+
+        Returns neutral ``MechanicsSource`` descriptors; the catalog applies
+        enabled/risk/validation filtering.  No ``_private`` host state leaks.
+        """
+
+        from .mechanics.catalog import MechanicsSource
+
+        return tuple(
+            MechanicsSource(
+                plugin_id=plugin_id,
+                directory=runtime.directory,
+                manifest=dict(runtime.manifest),
+                enabled=runtime.config.get("enabled") is True,
+            )
+            for plugin_id, runtime in sorted(self.plugins.items())
+        )
 
     def list_tools(self) -> list[ListedToolDescriptor]:
         return list_runtime_tools(self.plugins)
@@ -530,6 +573,9 @@ class PluginHost(
 
     async def _anotify_ruleset_runtime_changed(self) -> None:
         """异步路径的注册表重同步：探活 RPC 卸到工作线程（P1-04）。"""
+        # Plugin lifecycle transitions (uninstall, stop, crash) may remove or
+        # invalidate mechanics packages; always bump the catalog revision.
+        self._mechanics_revision += 1
         listener = getattr(self, "_ruleset_runtime_listener", None)
         if listener is None:
             return
@@ -641,7 +687,14 @@ class PluginHost(
         return await self._installer.uninstall_locked(plugin_id, delete_data=delete_data)
 
     async def start_enabled(self) -> None:
-        await self._supervisor.start_enabled()
+        for plugin_id, runtime in self.plugins.items():
+            if not runtime.config.get("enabled") or runtime.status == "failed":
+                continue
+            if plugin_risk_level(dict(runtime.manifest)) == "sandbox" and not sandbox_runtime_available():
+                runtime.status = "failed"
+                runtime.error = t("plugin_host.host.mechanics_host_unavailable")
+                continue
+            await self.start(plugin_id)
 
     async def _auto_update_in_background(self) -> None:
         try:
@@ -663,11 +716,52 @@ class PluginHost(
         changes: dict[str, Any],
     ) -> PluginPublicDetail:
         runtime = self._require(plugin_id)
+        if "enabled" in changes and not isinstance(changes["enabled"], bool):
+            raise ValueError(t("plugin_host.host.enabled_must_be_boolean"))
+        currently_enabled = runtime.config.get("enabled") is True
+        if sandbox_enable_confirmation_required(
+            runtime.manifest, changes, currently_enabled=currently_enabled,
+        ):
+            from .mechanics.diagnostics import MechanicsRuntimeError
+
+            if not sandbox_confirm_given(changes):
+                raise MechanicsRuntimeError(
+                    "mechanics_enable_confirmation_required",
+                    "enabling a sandbox mechanics plugin requires explicit confirmation",
+                )
+            if not sandbox_runtime_available():
+                raise MechanicsRuntimeError(
+                    "mechanics_host_unavailable",
+                    "the optional wasmtime runtime is not installed",
+                )
+        changes = strip_sandbox_confirmation(changes)
         self._storage.apply_config_changes(plugin_id, runtime, changes)
+        self._mechanics_revision += 1
         await self.restart(plugin_id)
         return self.public_detail(plugin_id)
 
+    def _require_sandbox_runtime(
+        self, runtime: PluginRuntime, *, require_enabled: bool = True,
+    ) -> None:
+        """Refuse to start an enabled sandbox plugin without the optional runtime."""
+
+        if plugin_risk_level(dict(runtime.manifest)) != "sandbox":
+            return
+        if require_enabled and runtime.config.get("enabled") is not True:
+            return
+        if sandbox_runtime_available():
+            return
+        from .mechanics.diagnostics import MechanicsRuntimeError
+
+        raise MechanicsRuntimeError(
+            "mechanics_host_unavailable",
+            "the optional wasmtime runtime is not installed",
+        )
+
     async def start(self, plugin_id: str, *, reset_backoff: bool = True, require_enabled: bool = True) -> None:
+        self._require_sandbox_runtime(
+            self._require(plugin_id), require_enabled=require_enabled,
+        )
         await self._supervisor.start(plugin_id, reset_backoff=reset_backoff, require_enabled=require_enabled)
 
     def _build_process_env(self, plugin_id: str, runtime: PluginRuntime) -> dict[str, str]:
@@ -706,6 +800,9 @@ class PluginHost(
         await self._supervisor.fail_rpc_runtime(runtime, error)
 
     async def restart(self, plugin_id: str, *, require_enabled: bool = True) -> None:
+        self._require_sandbox_runtime(
+            self._require(plugin_id), require_enabled=require_enabled,
+        )
         await self._supervisor.restart(plugin_id, require_enabled=require_enabled)
 
     async def cleanup(self) -> None:
@@ -727,9 +824,12 @@ class PluginHost(
 
     def migrate_config(self, plugin_id: str, legacy: dict[str, Any]) -> None:
         self._storage.migrate_config(plugin_id, self._require(plugin_id), legacy)
+        self._mechanics_revision += 1
 
-    def _load_config(self, plugin_id: str, schema: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
-        return self._storage.load_config(plugin_id, schema)
+    def _load_config(
+        self, plugin_id: str, schema: dict[str, Any], *, sandbox: bool = False,
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        return self._storage.load_config(plugin_id, schema, sandbox=sandbox)
 
     def _save_config(self, plugin_id: str, runtime: PluginRuntime) -> None:
         self._storage.save_config(plugin_id, runtime)

@@ -2,30 +2,26 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import Any
 
 from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.character.book_of_shadows import clear_book_of_shadows
 from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
-from src.rulesets.dnd2024.character.species_rules import (
-    SPECIES_RETALIATE_RANGE_FT,
-    SpeciesTraitResolver,
-)
 from src.rulesets.events import EventBatchError
 
+from .attachments import release_attachments
+from .swallows import mark_swallows_down, record_swallow_damage
 from .spatial import SpatialError, distance_between, is_grid
 from .check_modes import condition_flags
 from .effect_items import CAST_OR_ALLIES
 from .primitives import (
-    NDM_DICE_RE,
     RELENTLESS_RAGE_DECISION,
-    SPECIES_DAMAGE_REACTION_DECISION,
-    SPECIES_REACTION_HANDLED_KEY,
-    SPECIES_REACTION_RESOLVED_KEY,
     trait_ids,
 )
+from .trigger_windows import maybe_open_after_damage_window
 from .primitives import actor_kind as _actor_kind
 from .primitives import actor_side as _actor_side
 from .reducer_common import (
@@ -33,6 +29,7 @@ from .reducer_common import (
     ReduceContext,
     canonical_actor_character,
     clear_enemy_concentration,
+    release_grapples_of,
 )
 from .reducer_scene_objects import (
     record_remains_on_death,
@@ -189,231 +186,9 @@ def _declares_swarm(enemy: dict[str, Any]) -> bool:
     return "swarm" in trait_ids(enemy.get("traits"))
 
 
-def _condition_registry(bundle: Any) -> dict[str, Any]:
-    """The merged runtime condition registry, cached on the loaded bundle."""
-
-    if bundle is None:
-        return {}
-
-    def build() -> dict[str, Any]:
-        raw = bundle.get("combat_catalog", "srd_combat_core") or {}
-        if not isinstance(raw, Mapping):
-            return {}
-        return {
-            **dict(raw.get("conditions") or {}),
-            **dict(raw.get("condition_effects") or {}),
-        }
-
-    derived = getattr(bundle, "derived", None)
-    if callable(derived):
-        return derived("dnd2024.reducer.conditions", build)
-    return build()
-
-
-def _combat_distance(
-    combat: Mapping[str, Any], first: str, second: str,
-) -> int | None:
-    if is_grid(dict(combat)):
-        try:
-            return int(distance_between(dict(combat), first, second))
-        except SpatialError:
-            return None
-    positions = combat.get("positions") or {}
-    if not isinstance(positions, Mapping):
-        return None
-    try:
-        return abs(int(positions.get(first, 0) or 0) - int(positions.get(second, 0) or 0))
-    except (TypeError, ValueError):
-        return None
-
-
-def _combat_actor_exists(
-    snapshot: dict[str, Any], combat: Mapping[str, Any], actor_id: str,
-) -> bool:
-    kind, raw_id = _actor_kind(actor_id)
-    if kind == "enemy":
-        enemy = (combat.get("enemies") or {}).get(raw_id)
-        return isinstance(enemy, dict) and int(enemy.get("hp", 0) or 0) > 0
-    if kind == "player":
-        return raw_id in (snapshot.get("characters") or {})
-    party = (snapshot.get("ruleset_state") or {}).get("party") or {}
-    if kind == "companion":
-        companion = (party.get("companions") or {}).get(raw_id)
-        return isinstance(companion, dict) and isinstance(
-            companion.get("ruleset_character"), dict,
-        )
-    if kind == "summon":
-        return isinstance((party.get("summons") or {}).get(raw_id), dict)
-    return False
-
-
-def _species_reaction_label(
-    labels: Mapping[str, str], rule_id: str, trait_id: str,
-) -> str:
-    for key in (rule_id, trait_id):
-        value = labels.get(str(key))
-        if isinstance(value, str) and value:
-            return value
-    return str(rule_id or trait_id)
-
-
-def _species_damage_reaction_choice(
-    snapshot: dict[str, Any], target_id: str, character: dict[str, Any],
-    event: dict[str, Any], bundle: Any,
-) -> dict[str, Any] | None:
-    """The first eligible species ``on_damaged_reaction`` choice, or ``None``.
-
-    Evaluated at the reducer's unified damage landing point, so saving-throw,
-    automatic, area and ongoing-tick damage all offer the same reaction the
-    attack-hit path already offers.  Attack-hit damage is marked handled by
-    the hit-reaction window and never reaches a second offer here.
-    """
-
-    if bundle is None:
-        return None
-    combat = snapshot["ruleset_state"]["combat"]
-    if str(combat.get("status") or "") != "active":
-        return None
-    if event.get("healing") or int(event.get("delta", 0) or 0) >= 0:
-        return None
-    if event.get(SPECIES_REACTION_HANDLED_KEY) or event.get(SPECIES_REACTION_RESOLVED_KEY):
-        return None
-    resources = character.get("resources") or {}
-    if int(resources.get("hp", 0) or 0) <= 0:
-        return None
-    reactions = combat.get("reactions") or {}
-    if int(reactions.get(target_id, 0) or 0) < 1:
-        return None
-    conditions = character.get("conditions") or {}
-    if "dead" in conditions or "reaction_blocked" in conditions:
-        return None
-    flags = condition_flags(_condition_registry(bundle), conditions)
-    if flags["incapacitated"] or flags["cannot_take_reactions"]:
-        return None
-    pending = combat.get("pending_decisions") or []
-    if any(
-        isinstance(row, Mapping)
-        and row.get("kind") == SPECIES_DAMAGE_REACTION_DECISION
-        and row.get("actor_id") == target_id
-        for row in pending
-    ):
-        return None
-    resolver = SpeciesTraitResolver(bundle)
-    labels = resolver.trait_labels(character)
-    species_state = resources.get("species")
-    species_state = species_state if isinstance(species_state, Mapping) else {}
-    source_actor_id = str(event.get("source_actor_id") or "")
-    for rule in resolver.active_rules(character):
-        if str(rule.get("trigger") or "") != "on_damaged_reaction":
-            continue
-        uses = rule.get("uses")
-        resource_id = (
-            str(uses.get("resource_id") or "") if isinstance(uses, Mapping) else ""
-        )
-        if resource_id:
-            pool = species_state.get(resource_id)
-            if not isinstance(pool, Mapping) or int(pool.get("current", 0) or 0) < 1:
-                continue
-        rule_id = str(rule.get("rule_id") or "")
-        trait_id = str(rule.get("trait_id") or "")
-        source_ref = str(rule.get("source_ref") or "")
-        name = _species_reaction_label(labels, rule_id, trait_id)
-        for effect in rule.get("effects") or []:
-            if not isinstance(effect, Mapping):
-                continue
-            kind = str(effect.get("kind") or "")
-            if kind == "damage_reduction_reaction":
-                dice = str(effect.get("dice") or "")
-                if NDM_DICE_RE.match(dice) is None:
-                    continue
-                return {
-                    "feature_id": source_ref,
-                    "rule_id": rule_id,
-                    "trait_id": trait_id,
-                    "name": name,
-                    "mode": "reaction_defense",
-                    "effect_kind": "damage_reduction",
-                    "reduction_dice": dice,
-                    "reduction_ability": str(effect.get("ability") or "con"),
-                    "reduction_level_scale": 0,
-                    "class_level": 0,
-                    "redirect": {},
-                    "resource_id": resource_id,
-                    "resource_amount": 1,
-                    "source_kind": "species",
-                }
-            if kind == "retaliate_damage":
-                dice = str(effect.get("dice") or "")
-                if NDM_DICE_RE.match(dice) is None:
-                    continue
-                damage_type = str(effect.get("damage_type") or "")
-                if not damage_type:
-                    continue
-                if (
-                    not source_actor_id
-                    or source_actor_id == target_id
-                    or not _combat_actor_exists(snapshot, combat, source_actor_id)
-                ):
-                    continue
-                distance = _combat_distance(combat, target_id, source_actor_id)
-                if distance is None or distance > SPECIES_RETALIATE_RANGE_FT:
-                    continue
-                return {
-                    "feature_id": source_ref,
-                    "rule_id": rule_id,
-                    "trait_id": trait_id,
-                    "name": name,
-                    "mode": "reaction_defense",
-                    "effect_kind": "retaliate_damage",
-                    "retaliate_dice": dice,
-                    "retaliate_damage_type": damage_type,
-                    "retaliate_range_ft": SPECIES_RETALIATE_RANGE_FT,
-                    "resource_id": resource_id,
-                    "resource_amount": 1,
-                    "source_kind": "species",
-                }
-    return None
-
-
-def _maybe_open_species_damage_reaction(
-    snapshot: dict[str, Any], target_id: str, character: dict[str, Any],
-    event: dict[str, Any], bundle: Any,
-) -> bool:
-    """Hold a would-be damage event and open the reaction decision."""
-
-    choice = _species_damage_reaction_choice(
-        snapshot, target_id, character, event, bundle,
-    )
-    if choice is None:
-        return False
-    combat = snapshot["ruleset_state"]["combat"]
-    kind, raw_id = _actor_kind(target_id)
-    before_hp = int((character.get("resources") or {}).get("hp", 0) or 0)
-    pending = combat.setdefault("pending_decisions", [])
-    sequence = len(pending)
-    decision = {
-        "decision_id": (
-            f"species-damage-reaction:{target_id}:"
-            f"{int(combat.get('round', 0) or 0)}:"
-            f"{int(combat.get('turn_index', 0) or 0)}:{before_hp}:{sequence}"
-        ),
-        "kind": SPECIES_DAMAGE_REACTION_DECISION,
-        "actor_id": target_id,
-        "attacker_id": str(event.get("source_actor_id") or ""),
-        "assigned_to": raw_id if kind == "player" else "",
-        "options": ["use", "decline"],
-        "damage_event": deepcopy(event),
-        "features": [deepcopy(choice)],
-    }
-    pending.append(decision)
-    snapshot.setdefault("emitted_events", []).append({
-        "type": "dnd2024.decision.pending", **deepcopy(decision),
-    })
-    return True
-
-
 def apply_hp_change(
     snapshot: dict[str, Any], event: dict[str, Any], bundle: Any,
+    conditions_of: Callable[[dict[str, Any], dict[str, Any], str], dict[str, Any]] | None = None,
 ) -> None:
     target_id = str(event["target_id"])
     kind, raw_id = _actor_kind(target_id)
@@ -430,7 +205,7 @@ def apply_hp_change(
             delta < 0
             and not event.get("healing")
             and not event.get("unpreventable")
-            and _maybe_open_species_damage_reaction(
+            and maybe_open_after_damage_window(
                 snapshot, target_id, character, event, bundle,
             )
         ):
@@ -518,6 +293,19 @@ def apply_hp_change(
                         snapshot, snapshot["ruleset_state"].get("combat"),
                         target_id, "caster_death",
                     )
+                    release_attachments(
+                        snapshot["ruleset_state"].get("combat") or {}, target_id,
+                    )
+                    if conditions_of is not None:
+                        mark_swallows_down(
+                            snapshot, snapshot["ruleset_state"].get("combat") or {},
+                            target_id, conditions_of,
+                        )
+            combat_state = snapshot["ruleset_state"].get("combat")
+            if conditions_of is not None and isinstance(combat_state, dict):
+                # S0-MM18：0 HP 即昏迷（失能）；抓人者失能就松手，账本与受擒者
+                # 的依附条件一起清掉——不能等字面的 Incapacitated 事件。
+                release_grapples_of(snapshot, combat_state, target_id, conditions_of)
         elif delta > 0:
             conditions.pop("unconscious", None)
             conditions.pop("stable", None)
@@ -559,6 +347,13 @@ def apply_hp_change(
             # 死亡终止专注：与 concentration.ended 同一份状态清理（区域、
             # 条件、专注实例），否则倒下怪物的区域与定身会留在场上。
             clear_enemy_concentration(snapshot, combat, target_id, raw_id)
+            # S0-MM17：倒下的怪物脱落/被宿主脱落（尸体不是宿主）。
+            release_attachments(combat, target_id)
+            if conditions_of is not None:
+                # S0-MM18：倒下的怪物也松手——死尸不能继续擒抱。
+                release_grapples_of(snapshot, combat, target_id, conditions_of)
+                # S0-MM19：吞人者倒下后猎物可花移动从尸体里脱出。
+                mark_swallows_down(snapshot, combat, target_id, conditions_of)
         if "defeated" in (enemy.get("conditions") or {}):
             record_remains_on_death(snapshot, combat, bundle, target_id)
     elif kind == "summon":
@@ -593,6 +388,8 @@ def _reduce_resource_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     combat = snapshot["ruleset_state"]["combat"]
+    # S0-MM19：记录被吞者对吞人者的本回合伤害，供回合末阈值豁免使用。
+    record_swallow_damage(combat, event)
     if (
         event.get("resource") == "hp"
         and int(event.get("delta", 0) or 0) < 0
@@ -612,7 +409,9 @@ def _reduce_resource_changed(
     if str(event.get("resource") or "hp") == "temp_hp":
         apply_temp_hp_change(snapshot, event)
     else:
-        apply_hp_change(snapshot, event, _ctx.bundle)
+        apply_hp_change(
+            snapshot, event, _ctx.bundle, conditions_of=_ctx.conditions_of,
+        )
 
 
 def _reduce_character_revived(
@@ -675,6 +474,13 @@ def _reduce_death_save_resolved(
     if event.get("dead"):
         character["conditions"]["dead"] = death_condition(snapshot, "death_saves")
         character["conditions"].pop("unconscious", None)
+        release_attachments(
+            snapshot["ruleset_state"].get("combat") or {}, str(event["actor_id"]),
+        )
+        mark_swallows_down(
+            snapshot, snapshot["ruleset_state"].get("combat") or {},
+            str(event["actor_id"]), _ctx.conditions_of,
+        )
         # 死亡终止全部同调与契约刃绑定；复活不会把它们还回来。
         clear_attunement_on_death(character)
         clear_pact_weapon(character)

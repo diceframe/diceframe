@@ -150,7 +150,7 @@ def _field_spell_rows(
         engine.catalog.conditions, actor.get("conditions") or {},
     )["blocks_spellcasting"]:
         return []
-    capabilities = engine._field_capability_table()
+    capabilities = engine._field_capability_table(canonical)
     adjudication_spells = spell_adjudication_ids(engine.bundle)
     revive_refs = frozenset(REVIVE_SEMANTICS)
     revive_ids = frozenset(key.removeprefix('spell:') for key in revive_refs)
@@ -453,9 +453,9 @@ def field_available_intents(
     canonical = engine._canonical_for_actor(instance, actor_ref)
     if not field_action_eligible(engine.catalog.conditions, canonical):
         return gm_rows
-    economy = {"action": 1, "bonus_action": 1, "reaction": 1}
+    economy = {"action": 1, "bonus_action": 1, "reaction": 1, "field_mode": True}
     actions: list[dict[str, Any]] = list(gm_rows)
-    capabilities = engine._field_capability_table()
+    capabilities = engine._field_capability_table(canonical, actor)
 
     spells = _field_spell_rows(engine, instance, actor, canonical)
     if spells:
@@ -488,7 +488,9 @@ def field_available_intents(
                 "targets": _field_targets(engine, instance, combat),
             })
 
-    offered = engine._available_class_capabilities(actor, economy)
+    offered = engine._available_class_capabilities(
+        actor, economy, language=str(getattr(instance, "language", "") or ""),
+    )
     for capability in offered:
         decision = classify(
             {"type": "class_capability", "capability_id": capability.id},

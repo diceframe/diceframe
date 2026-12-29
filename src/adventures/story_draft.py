@@ -5,19 +5,22 @@ from typing import Any
 
 from src.adventures.compatibility import default_runtime_requirement
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2
+from src.engine.language import normalize_language
+from src.localization.messages import t
 
 
 def from_plan(plan: dict[str, Any], directory_id: str, language: str) -> dict[str, Any]:
-    locale = 'zh-CN' if language == 'zh-CN' else 'en'
-    zh = locale == 'zh-CN'
+    locale = normalize_language(language) if str(language or "").strip() else 'en'
+    exit_prefix = t('adventures.story_draft.exit_condition_prefix', locale)
+    hint_prefix = t('adventures.story_draft.gm_hint_prefix', locale)
     identities = {scene['id']: f'scene_{index + 1}' for index, scene in enumerate(plan['scenes'])}
     titles = {scene['id']: scene['title'] for scene in plan['scenes']}
     nodes = []
     objectives = []
     for scene in plan['scenes']:
         node_id = identities[scene['id']]
-        notes = [scene['description'], ('转场条件（GM 确认）：' if zh else 'Exit condition (GM confirms): ') + scene['exit']]
-        notes.extend(('GM 提示：' if zh else 'GM hint: ') + hint for hint in scene['hints'])
+        notes = [scene['description'], exit_prefix + scene['exit']]
+        notes.extend(hint_prefix + hint for hint in scene['hints'])
         transitions = [{'to': identities[target]} for target in scene['next_ids']]
         node = {'id': node_id, 'type': 'scene', 'visibility': 'gm', 'name': scene['title'],
                 'description': '\n\n'.join(note for note in notes if note),

@@ -70,15 +70,9 @@ export type {
 
 const DRAFT_HISTORY_LIMIT = 50
 const UI_HISTORY_LIMIT = 50
-const PERSONA_FIELDS = [
-  'pronouns',
-  'appearance',
-  'personality',
-  'backstory',
-  'ideals',
-  'bonds',
-  'flaws',
-] as const satisfies readonly PersonaSlotKey[]
+const PERSONA_FIELDS: readonly PersonaSlotKey[] = [
+  'pronouns', 'appearance', 'personality', 'backstory', 'ideals', 'bonds', 'flaws',
+]
 
 export function createCharacterWorkbench(options: CharacterWorkbenchOptions): CharacterWorkbench {
   const { ruleId, mode, contentLocale } = options
@@ -257,7 +251,7 @@ export function createCharacterWorkbench(options: CharacterWorkbenchOptions): Ch
     return true
   }
 
-  function patchDraft(patch: Record<string, unknown>): boolean {
+  function patchDraft(patch: Record<string, unknown>, patchOptions: { recordHistory?: boolean } = {}): boolean {
     if (disposed) return false
     if (!isPlainObject(patch)) throw new Error('patchDraft expects an object')
     const next = cloneDraft(draft.value)
@@ -269,7 +263,8 @@ export function createCharacterWorkbench(options: CharacterWorkbenchOptions): Ch
       else next[key] = cloneDraftValue(value)
     }
     if (!changed) return false
-    commitDraft(next)
+    if (patchOptions.recordHistory === false) applyDraft(next)
+    else commitDraft(next)
     return true
   }
 

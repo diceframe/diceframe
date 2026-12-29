@@ -48,6 +48,10 @@ _INTERNAL_CONTEXT_HEADINGS = (
     "【玩家发言】",
     "【局势分析（内部参考）】",
     "【局势分析(内部参考)】",
+    "[Situation Analysis (Internal Reference)]",
+    "【状況分析（内部参考）】",
+    "[Situationsanalyse (Interne Referenz)]",
+    "[Анализ ситуации (внутренняя справка)]",
 )
 
 _INTERNAL_ANALYSIS_PREFIXES = (
