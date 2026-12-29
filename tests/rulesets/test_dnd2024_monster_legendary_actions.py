@@ -1119,7 +1119,13 @@ def test_legendary_move_releases_grapple_after_leaving_five_feet() -> None:
         extra={"distance": 10},
     )
     assert engine.validate_intent(instance, intent)["ok"] is True
-    events = _events(engine, instance, intent, Rng([20, 1]))
+    sheet = instance.get_character_sheet("gm")["ruleset_character"]
+    sheet.setdefault("conditions", {})["grappled"] = {"source_actor_id": "enemy:dragon-1"}
+    resolved = engine.resolve_intent(instance, intent, Rng([20, 1]))
+    assert resolved["ok"] is True, resolved
+    applied = engine.apply_batch(instance, resolved["event_batch"])
+    assert applied["applied"] is True, applied
+    events = applied["event_batch"]["events"]
     released = [
         event for event in _of(events, "condition.removed")
         if event.get("condition") == "grappled"
