@@ -462,7 +462,10 @@ def field_available_intents(
     if spells:
         revive_ready = any(
             revive_definition(row["spell_ref"]) is not None
-            or any(opt.get("mode") == "revive" for opt in (row.get("replicate_options") or ()))
+            or any(
+                revive_definition(str(opt.get("spell_ref") or "")) is not None
+                for opt in (row.get("replicate_options") or ())
+            )
             for row in spells
         )
         actions.append({
