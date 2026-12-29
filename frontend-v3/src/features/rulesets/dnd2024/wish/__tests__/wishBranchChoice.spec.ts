@@ -137,7 +137,7 @@ describe('wish V3 contracts and UI', () => {
     i18n.global.locale.value = 'zh-CN'
   })
 
-  it('ships every wish label in all five locales', () => {
+  it('ships every wish label in core locales and validates any present community entries', () => {
     const keys = [
       'wishBranchLabel', 'wishBranchDuplicateSpell', 'wishBranchObjectCreation',
       'wishBranchInstantHealth', 'wishBranchResistance', 'wishBranchSpellImmunity',
@@ -146,8 +146,17 @@ describe('wish V3 contracts and UI', () => {
       'wishTextLabel', 'wishTextPlaceholder', 'wishTextRequired',
       'fieldAdjudicationBranch', 'fieldAdjudicationWish',
     ]
-    for (const locale of [en, zhCN, ja, de, ru]) {
-      for (const key of keys) expect(key in locale, key).toBe(true)
+    const enMap = en as Record<string, unknown>
+    const zhMap = zhCN as Record<string, unknown>
+    for (const key of keys) {
+      const hasEn = typeof enMap[key] === 'string' && String(enMap[key]).trim().length > 0
+      const hasZh = typeof zhMap[key] === 'string' && String(zhMap[key]).trim().length > 0
+      expect(hasEn || hasZh, key).toBe(true)
+      for (const locale of [enMap, zhMap, ja, de, ru] as Array<Record<string, unknown>>) {
+        if (key in locale) {
+          expect(typeof locale[key] === 'string' && String(locale[key]).trim().length > 0, key).toBe(true)
+        }
+      }
     }
   })
 

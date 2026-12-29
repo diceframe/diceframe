@@ -108,7 +108,11 @@ applyDocumentLocale(initialLocale)
 export const i18n = createI18n({
   legacy: false,
   locale: initialLocale,
-  fallbackLocale: 'en',
+  fallbackLocale: {
+    en: ['zh-CN'],
+    'zh-CN': ['en'],
+    default: ['en', 'zh-CN'],
+  },
   messages: {
     'zh-CN': zhCN,
     en,

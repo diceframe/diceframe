@@ -140,7 +140,7 @@
 
 ### 5.5 国际化与文案
 
-- 面向用户文案必须走 `vue-i18n` 五语词条 `src/i18n/locales/{zh-CN,en,ja,de,ru}.json`；禁止界面文案使用 `locale.startsWith('zh') ? ... : ...` 或内联中英三元。
+- 面向用户文案必须走 `vue-i18n` 五语词条 `src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（功能 PR 提供 `zh-CN` 或 `en` 之一即可，运行时双向回退，发版前 `locales:check:strict` 强卡中英齐平）；禁止界面文案使用 `locale.startsWith('zh') ? ... : ...` 或内联中英三元。
 - **区分界面文案与内容语言解析**：
   - 界面文案：必须走 `t()`。
   - 内容字段解析：已新增共享函数 `resolveLocalizedField(field, locale)`（`src/lib/localizedField.ts`）：`zh*` locale 优先取 `zh` 再回退 `en`，其它 locale 优先取 `en` 再回退 `zh`，空字符串（含纯空白）视为缺失。`HonorsCampaignCarousel.vue` 的 `title_zh` / `title_en` 分支已迁移到该函数；其余仅提供中英的内容字段（如 `builderHelper`、`creatorTemplates`、`moduleAdders`、`ruleDisplay` 等）逐步迁移，不按界面文案门禁误伤。
