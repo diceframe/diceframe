@@ -13,6 +13,10 @@ from src.rulesets.dnd2024.features import (
     FeatureChoice,
 )
 from src.rulesets.dnd2024.features.feat_models import FeatDefinition, load_feat_definitions
+from src.rulesets.dnd2024.features.feat_requirements import (
+    FeatContext,
+    feat_unavailable_reasons,
+)
 from src.rulesets.dnd2024.features.feature_summaries import feature_summary
 
 
@@ -31,7 +35,14 @@ from .primitives import (
     proficiency_bonus,
     ref_id as _ref_id,
 )
-from .validation import CharacterValidationMixin
+from .validation import (
+    CharacterValidationMixin,
+    _draft_abilities,
+    _draft_feat_refs,
+    _draft_proficiencies,
+    _fighting_style_slot,
+    _slot_profile_at,
+)
 
 
 class ProfessionalCharacterBlueprintRequired(ValueError):
@@ -152,6 +163,9 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
         language_choices = self._present_language_choices(draft, class_ref)
         option_choices = self._present_feature_options(draft, class_ref)
         invocation_choices = self._present_invocation_choices(draft, class_ref)
+        fighting_styles = self._present_fighting_styles(
+            draft, class_entity=class_entity, background=background, present=present,
+        )
         # 选择池与校验读同一份展开结果：一个按 category 声明池、另一个还按
         # allowed_refs 读，会让"可选"与"可通过校验"分成两套。
         species_feat_refs = set(species_feat_choice.get("allowed_refs") or [])
@@ -246,6 +260,7 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             "language_choices": language_choices,
             "feature_option_choices": option_choices,
             "invocation_choices": invocation_choices,
+            "fighting_styles": fighting_styles,
             "class_tools": [present(item, "tool") for item in class_tools],
             "class_tool_count": int(class_tool_choice.get("count", 0) or 0),
             "quick_presets": quick_presets,
@@ -256,6 +271,66 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                 (class_entity or {}).get("recommended_spell_choices") or {}
             ),
         }
+
+    def _present_fighting_styles(
+        self,
+        draft: dict[str, Any],
+        *,
+        class_entity: dict[str, Any] | None,
+        background: dict[str, Any] | None,
+        present: Any,
+    ) -> list[dict[str, Any]]:
+        """Level-1 Fighting Style options for classes that grant the slot at level 1.
+
+        Uses the exact same slot declaration and prerequisite predicate as
+        ``_validate_fighting_style_choice`` so the UI never offers an option the
+        validator would refuse, and returns an empty list for every class that
+        does not gain Fighting Style at level 1.
+        """
+
+        level_1_features = set((class_entity or {}).get("level_1_feature_ids") or [])
+        if "fighting_style" not in level_1_features:
+            return []
+        slot = _fighting_style_slot(self.bundle, class_entity)
+        if slot is None or slot.choice is None:
+            return []
+        definitions = load_feat_definitions(self.bundle)
+        abilities = _draft_abilities(draft)
+        owned_refs = _draft_feat_refs(draft, background)
+        proficiency_refs = _draft_proficiencies(draft, class_entity, background)
+        feature_ids = frozenset(level_1_features)
+        slot_profile: str | None = None
+        options: list[dict[str, Any]] = []
+        for ref in slot.choice.enabled_options:
+            feat_id = _ref_id(str(ref), "feat")
+            entity = self.bundle.get("feat", feat_id)
+            definition = definitions.get(feat_id)
+            if (
+                entity is None
+                or definition is None
+                or definition.category != "fighting_style"
+            ):
+                continue
+            needs_slot_profile = any(
+                req.kind == "spellcasting" for req in definition.requires
+            )
+            if needs_slot_profile and slot_profile is None:
+                slot_profile = _slot_profile_at(self.bundle, draft.get("class_ref"), 1)
+            context = FeatContext(
+                level=1,
+                abilities=abilities,
+                owned_refs=owned_refs,
+                slot_profile=slot_profile if needs_slot_profile and slot_profile else "",
+                feature_ids=feature_ids,
+                proficiency_refs=proficiency_refs,
+            )
+            reasons = list(feat_unavailable_reasons(definition, context))
+            options.append({
+                **present(entity, "feat"),
+                "available": not reasons,
+                "unavailable_reasons": reasons,
+            })
+        return options
 
     def _acquired_feat_refs(
         self,
