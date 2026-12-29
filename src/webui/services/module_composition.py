@@ -320,19 +320,31 @@ def run_local_validation_composition(
     core_sources_provider: Callable[[str], Iterable[Any]] | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     """Offline composition for single-package candidates; cross-package fails closed."""
-    from src.rulesets.builtin import default_module_runtime_requirement as builtin_requirement
-    from src.rulesets.dnd2024.content.catalog import core_catalog_sources, validate_composed_catalog_records
+    registry = ruleset_registry
+    if registry is None:
+        from src.rulesets.builtin import build_default_ruleset_registry
 
-    builtin_runtime_id = builtin_requirement()["id"]
+        registry = build_default_ruleset_registry()
+
+    def _runtime_for(runtime_id: str) -> Any:
+        getter = getattr(registry, "get", None)
+        return getter(runtime_id) if callable(getter) else None
 
     def builtin_sources(runtime_id: str) -> Iterable[Any]:
-        return core_catalog_sources() if runtime_id == builtin_runtime_id else ()
+        runtime = _runtime_for(runtime_id)
+        hook = getattr(runtime, "core_content_sources", None)
+        return hook() if callable(hook) else ()
+
+    def builtin_post_validator(runtime_id: str) -> Any:
+        runtime = _runtime_for(runtime_id)
+        hook = getattr(runtime, "composed_catalog_validator", None)
+        return hook() if callable(hook) else None
 
     context = ModuleCompositionContext(
-        installed_plugins=(), ruleset_registry=ruleset_registry,
+        installed_plugins=(), ruleset_registry=registry,
         default_runtime_requirement=default_runtime_requirement,
         core_sources_provider=core_sources_provider or builtin_sources,
-        post_validate_provider=lambda rt: validate_composed_catalog_records if rt == builtin_runtime_id else None,
+        post_validate_provider=builtin_post_validator,
     )
     candidate = load_package_material(manifest, directory, enabled=True, default_runtime_id=_default_runtime_id(context))
     if _cross_package_needed(candidate):
