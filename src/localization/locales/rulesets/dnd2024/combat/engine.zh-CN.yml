@@ -44,3 +44,4 @@
   clockwork_function_magic_mark_symbol: "魔法印记（符号）"
   clockwork_function_minor_creation_trinket: "次级造物（小饰品）"
   clockwork_function_minor_creation_image: "次级造物（幻影）"
+  item_must_be_held: "必须握持武器才能激活"

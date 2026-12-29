@@ -17,7 +17,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from .character.primitives import ABILITY_IDS, ability_modifier
-from .combat.check_modes import mode_from_sources
+from .combat.check_modes import check_disadvantage_sources, mode_from_sources
+from .combat.revive_penalty import revive_penalty_of
 
 MAX_SOURCE_LABELS = 8
 MAX_SOURCE_LENGTH = 200
@@ -76,10 +77,15 @@ def _source_result(advantage: list[str], disadvantage: list[str]) -> dict[str, A
 
 def settle_ability_check(
     canonical: Mapping[str, Any], check: Mapping[str, Any], rng: Any,
+    *,
+    condition_effects: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Settle one ability or skill check the table asked for.
 
     ``rng`` is already resolved by the caller (only the roll itself needs it).
+    ``condition_effects`` is the combat catalog's condition table: active
+    conditions that impose Disadvantage on this kind of check (Resurrection
+    Tax) join the same cancellation as the GM's labels.
     """
 
     skill = str(check.get("skill") or "")
@@ -88,7 +94,19 @@ def settle_ability_check(
     dc = int(check["dc"])
     advantage = _labels(check.get("advantage_sources"), "advantage_sources")
     disadvantage = _labels(check.get("disadvantage_sources"), "disadvantage_sources")
-    has_sources = "advantage_sources" in check or "disadvantage_sources" in check
+    if condition_effects:
+        surface = "skill_check" if skill else "ability_check"
+        for condition_id in check_disadvantage_sources(
+            dict(condition_effects), canonical.get("conditions") or {},
+            surface=surface, ability=ability,
+        ):
+            if condition_id not in disadvantage:
+                disadvantage.append(condition_id)
+    has_sources = (
+        "advantage_sources" in check
+        or "disadvantage_sources" in check
+        or bool(disadvantage)
+    )
     if bool(check.get("passive")):
         total = 10 + modifier
         result: dict[str, Any] = {
@@ -109,13 +127,16 @@ def settle_ability_check(
         natural = max(rolls)
     elif mode == "disadvantage":
         natural = min(rolls)
-    total = natural + modifier
+    penalty = revive_penalty_of(canonical)
+    total = natural + modifier - penalty
     result = {
         "rolls": rolls if mode else [natural],
         "natural": natural, "modifier": modifier,
         "ability": ability, "skill": skill, "total": total, "dc": dc,
         "success": total >= dc,
     }
+    if penalty:
+        result["revive_penalty"] = penalty
     if has_sources:
         result["advantage_mode"] = mode
         result["advantage_sources"] = advantage

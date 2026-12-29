@@ -44,3 +44,4 @@
   clockwork_function_magic_mark_symbol: "Magic Mark (symbol)"
   clockwork_function_minor_creation_trinket: "Minor Creation (trinket)"
   clockwork_function_minor_creation_image: "Minor Creation (image)"
+  item_must_be_held: "the weapon must be held to activate"
