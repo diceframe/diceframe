@@ -6898,6 +6898,7 @@
   "ruleSourceBuiltin": "内蔵ルール",
   "ruleSourceCommunity": "自作・パック",
   "ruleSourceCustomTag": "自作",
+  "combatDetach": "引き剥がす",
   "combatEscape": "脱出",
   "combatEscapeCheckLabel": "脱出判定",
   "combatFormChangeLabel": "変身先形態",

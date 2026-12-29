@@ -6898,6 +6898,7 @@
   "ruleSourceBuiltin": "Integriert",
   "ruleSourceCommunity": "Eigene & Pakete",
   "ruleSourceCustomTag": "Eigene",
+  "combatDetach": "Ablösen",
   "combatEscape": "Befreien",
   "combatEscapeCheckLabel": "Befreiungswurf",
   "combatFormChangeLabel": "Zielgestalt",
