@@ -27,6 +27,7 @@ combat predicates, so the same state never expires by two different rules.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from json import dumps
@@ -40,6 +41,7 @@ from src.rulesets.events import stable_batch_id
 from ..character.attunement import AttunementError, canonical_item_ref
 from ..combat.action_adapter import spell_target_limit
 from ..combat.adjudication_spells import AdjudicationCombatRefusal
+from ..combat.clockwork_devices import clockwork_capability_table
 from ..combat.engine import Dnd2024CombatEngine
 from ..combat.invocation_effects import cast_route_refusal
 from ..combat.ongoing_effects import drop_world_clock_conditions
@@ -48,6 +50,7 @@ from ..combat.check_modes import condition_flags
 from ..combat.revive_window import effective_dead_minutes, revive_window_refusal
 from ..combat.reducer_common import canonical_actor_character
 from ..features.attack_declarations import validate_uses
+from ..features.combat import species_capability_projection
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
@@ -65,6 +68,7 @@ from .adjudications import (
     adjudication_id_for,
     adjudication_resolve_events,
     validate_adjudication_cast,
+    validate_adjudication_declaration_items,
     validate_adjudication_durations,
     validate_adjudication_holders,
     validate_adjudication_resolve,
@@ -109,11 +113,21 @@ from .revive import (
 )
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
+    FIELD_INTENT_TYPES,
     HOSTILE_ACTION_REQUIRES_COMBAT,
     SPELL_NOT_DECLARED_FOR_FIELD,
     UNSUPPORTED,
     ScopeDecision,
     classify,
+)
+from .world_effects import (
+    CLEAR_INTENT_TYPE,
+    SET_INTENT_TYPE,
+    WORLD_EFFECT_INTENT_TYPES,
+    WorldEffectRefusal,
+    validate_world_effect_intent,
+    world_effect_clear_events,
+    world_effect_set_events,
 )
 
 #: Ritual casting adds ten minutes to the spell's casting time (SRD).
@@ -145,7 +159,9 @@ _FIELD_DROPPED_EVENTS = frozenset({
 
 #: A neutral action economy used only to ask capability / item availability
 #: outside combat: every slot is affordable, so only real gates can refuse.
-_FIELD_ECONOMY = {"action": 1, "bonus_action": 1, "reaction": 1}
+_FIELD_ECONOMY = {
+    "action": 1, "bonus_action": 1, "reaction": 1, "field_mode": True,
+}
 
 #: Events whose reducer writes the "already cast with a slot this turn" flag.
 #: Outside combat that flag has no owner, so the reducer must not write it.
@@ -283,7 +299,9 @@ class Dnd2024FieldMixin:
             return actions
         return [*actions, *field_available_intents(self, instance, actor_id)]
 
-    def _field_capability_table(self) -> dict[str, Any]:
+    def _field_capability_table(
+        self, character: Any = None, actor: Any = None,
+    ) -> dict[str, Any]:
         cached = self._field_capabilities
         if cached is None:
             found: dict[str, Any] = {}
@@ -295,14 +313,36 @@ class Dnd2024FieldMixin:
                     found[capability.id] = capability
             cached = found
             self._field_capabilities = cached
-        return cached
+        if not isinstance(character, Mapping) and not isinstance(actor, Mapping):
+            return cached
+        merged = dict(cached)
+        if isinstance(character, Mapping):
+            for owner in species_capability_projection(self.bundle, character)[0]:
+                for capability in owner.capabilities:
+                    merged.setdefault(capability.id, capability)
+        if isinstance(actor, Mapping):
+            merged.update(clockwork_capability_table(actor))
+        return merged
 
-    def _field_decision(self, intent: Any) -> ScopeDecision | None:
+    def _field_decision(self, instance: Any, intent: Any) -> ScopeDecision | None:
+        character = None
+        actor = None
+        if isinstance(intent, Mapping):
+            actor_id = intent.get("actor_id")
+            if isinstance(actor_id, str) and actor_id:
+                try:
+                    character = self._canonical_for_actor(instance, actor_id)
+                    actor = self._actor_view(
+                        instance, self.read_state(instance)["combat"], actor_id,
+                    )
+                except CombatIntentError:
+                    character = None
+                    actor = None
         decision = classify(
             intent,
             spell_effects=self.catalog.spell_effects,
             spells=self.spells,
-            capabilities=self._field_capability_table(),
+            capabilities=self._field_capability_table(character, actor),
             adjudication_spells=spell_adjudication_ids(self.bundle),
             revive_spells=frozenset(
                 key.removeprefix('spell:') for key in REVIVE_SEMANTICS
@@ -323,6 +363,20 @@ class Dnd2024FieldMixin:
             try:
                 validate_adjudication_resolve(instance, state, intent)
             except AdjudicationRefusal as exc:
+                return {"ok": False, "code": exc.code, "error": exc.message}
+            return {"ok": True}
+        if (
+            isinstance(intent, dict)
+            and str(intent.get("type") or "") in WORLD_EFFECT_INTENT_TYPES
+        ):
+            state = self.read_state(instance)
+            try:
+                validate_world_effect_intent(
+                    state, intent, self.bundle, self.spells,
+                    submitted_by=str(intent.get("submitted_by") or ""),
+                    gm_uid=str(getattr(instance, "gm_uid", "") or ""),
+                )
+            except WorldEffectRefusal as exc:
                 return {"ok": False, "code": exc.code, "error": exc.message}
             return {"ok": True}
         if (
@@ -363,7 +417,15 @@ class Dnd2024FieldMixin:
             except CombatIntentError as exc:
                 return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
             return {"ok": True}
-        decision = self._field_decision(intent)
+        if (
+            isinstance(intent, Mapping)
+            and str(intent.get("type") or "") in FIELD_INTENT_TYPES
+        ):
+            try:
+                self._field_actor_scope(instance, state, intent)
+            except CombatIntentError as exc:
+                return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
+        decision = self._field_decision(instance, intent)
         if decision is None:
             return super().validate_intent(instance, intent)
         if not decision.allowed:
@@ -423,6 +485,92 @@ class Dnd2024FieldMixin:
             "result_version": expected + 1,
             "events": events,
             "source_ref": "srd-5.2.1:spell-adjudication",
+        }
+        return {
+            "ok": True,
+            "event_batch": batch,
+            "pending_decision": None,
+            "time_cost_seconds": None,
+        }
+
+    def _resolve_world_effect_intent(
+        self, instance: Any, intent: dict[str, Any],
+    ) -> dict[str, Any]:
+        gm_uid = str(getattr(instance, "gm_uid", "") or "")
+        if not gm_uid or str(intent.get("submitted_by") or "") != gm_uid:
+            return {
+                "ok": False,
+                "code": "world_effect_gm_only",
+                "error": "only the GM can record or clear world effects",
+            }
+        intent_id = str(intent.get("intent_id") or "")
+        prior = next(
+            (
+                item for item in ruleset_runtime.event_ledger(instance)
+                if item.get("intent_id") == intent_id
+            ),
+            None,
+        )
+        if prior is not None:
+            expected = intent.get("expected_version")
+            if (
+                isinstance(expected, bool) or not isinstance(expected, int)
+                or str(prior.get("batch_id") or "") != stable_batch_id(intent, expected)
+            ):
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": t("rulesets.dnd2024.combat.engine.intent_id_conflict"),
+                }
+            return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
+        state = self.read_state(instance)
+        try:
+            action = validate_world_effect_intent(
+                state, intent, self.bundle, self.spells,
+                submitted_by=str(intent.get("submitted_by") or ""),
+                gm_uid=str(getattr(instance, "gm_uid", "") or ""),
+            )
+        except WorldEffectRefusal as exc:
+            return {"ok": False, "code": exc.code, "error": exc.message}
+        self.initialize_state(instance)
+        now_minute = int(self._logical_minutes(instance))
+        intent_type = str(intent.get("type") or "")
+        actor_id = ""
+        try:
+            if intent_type == SET_INTENT_TYPE:
+                part = action["part"]
+                spell = action["spell"]
+                from_catalog = part.get("duration_from") == "catalog"
+                events = world_effect_set_events(
+                    action, now_minute=now_minute,
+                    catalog_minutes=(
+                        minutes_for_narrative(spell) if from_catalog else None
+                    ),
+                    catalog_permanent=(
+                        narrative_is_permanent(spell) if from_catalog else False
+                    ),
+                )
+                actor_id = str(action.get("actor_id") or "")
+            elif intent_type == CLEAR_INTENT_TYPE:
+                events = world_effect_clear_events(action, now_minute=now_minute)
+            else:  # pragma: no cover - validation guards this
+                raise CombatIntentError("not a world effect intent")
+        except WorldEffectRefusal as exc:
+            return {"ok": False, "code": exc.code, "error": exc.message}
+        expected = int(intent["expected_version"])
+        batch = {
+            "batch_id": stable_batch_id(intent, expected),
+            "intent_id": intent_id,
+            "intent_type": intent_type,
+            "expected_version": expected,
+            "result_version": expected + 1,
+            "events": [{
+                "type": "intent.submitted", "intent_type": intent_type,
+                "actor_id": actor_id,
+                "submitted_by": str(intent.get("submitted_by") or ""),
+                "context": "field",
+            }, *events],
+            "source_ref": "srd-5.2.1:world-effect",
         }
         return {
             "ok": True,
@@ -552,6 +700,11 @@ class Dnd2024FieldMixin:
             and str(intent.get("type") or "") == RESOLVE_INTENT_TYPE
         ):
             return self._resolve_adjudication_intent(instance, intent)
+        if (
+            isinstance(intent, dict)
+            and str(intent.get("type") or "") in WORLD_EFFECT_INTENT_TYPES
+        ):
+            return self._resolve_world_effect_intent(instance, intent)
         if isinstance(intent, dict) and str(intent.get("type") or "") in SCENE_INTENT_TYPES:
             return self._resolve_field_intent(instance, intent, rng)
         if isinstance(intent, dict) and str(intent.get("type") or "") in COMM_INTENT_TYPES:
@@ -559,7 +712,15 @@ class Dnd2024FieldMixin:
         state = self.read_state(instance)
         if self._field_combat_active(state):
             return super().resolve_intent(instance, intent, rng)
-        decision = self._field_decision(intent)
+        if (
+            isinstance(intent, Mapping)
+            and str(intent.get("type") or "") in FIELD_INTENT_TYPES
+        ):
+            try:
+                self._field_actor_scope(instance, state, intent)
+            except CombatIntentError as exc:
+                return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
+        decision = self._field_decision(instance, intent)
         if decision is None:
             return super().resolve_intent(instance, intent, rng)
         if not decision.allowed:
@@ -568,26 +729,13 @@ class Dnd2024FieldMixin:
 
     # -- validation -------------------------------------------------------
 
-    def _validate_field_intent(
-        self, instance: Any, state: dict[str, Any], intent: Any, decision: ScopeDecision,
-    ) -> None:
-        if not isinstance(intent, dict):
-            raise CombatIntentError("intent must be an object")
-        intent_id = str(intent.get("intent_id") or "").strip()
-        if not intent_id or len(intent_id) > 120:
-            raise CombatIntentError("intent_id is required and must be at most 120 characters")
-        try:
-            dumps(intent, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        except (TypeError, ValueError):
-            raise CombatIntentError("intent must be JSON serializable") from None
-        expected = intent.get("expected_version")
-        if isinstance(expected, bool) or not isinstance(expected, int):
-            raise CombatIntentError("expected_version must be an integer")
-        current = int(state.get("version", 0) or 0)
-        if expected != current:
-            raise CombatIntentError(
-                f"state version conflict: expected {expected}, current {current}"
-            )
+    def _field_actor_scope(
+        self, instance: Any, state: dict[str, Any], intent: Mapping[str, Any],
+    ) -> tuple[dict[str, Any], str, dict[str, Any], dict[str, Any]]:
+        """Authorize ``submitted_by`` to act for ``actor_id`` before any
+        dynamic capability lookup; returns (combat, actor_id, actor, canonical).
+        """
+
         combat = state["combat"]
         actor_id = str(intent.get("actor_id") or "")
         kind, raw_id = actor_kind(actor_id)
@@ -623,6 +771,31 @@ class Dnd2024FieldMixin:
             raise CombatIntentError(
                 "the actor cannot take field actions while dead, at 0 HP, or incapacitated"
             )
+        return combat, actor_id, actor, canonical
+
+    def _validate_field_intent(
+        self, instance: Any, state: dict[str, Any], intent: Any, decision: ScopeDecision,
+    ) -> None:
+        if not isinstance(intent, dict):
+            raise CombatIntentError("intent must be an object")
+        intent_id = str(intent.get("intent_id") or "").strip()
+        if not intent_id or len(intent_id) > 120:
+            raise CombatIntentError("intent_id is required and must be at most 120 characters")
+        try:
+            dumps(intent, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        except (TypeError, ValueError):
+            raise CombatIntentError("intent must be JSON serializable") from None
+        expected = intent.get("expected_version")
+        if isinstance(expected, bool) or not isinstance(expected, int):
+            raise CombatIntentError("expected_version must be an integer")
+        current = int(state.get("version", 0) or 0)
+        if expected != current:
+            raise CombatIntentError(
+                f"state version conflict: expected {expected}, current {current}"
+            )
+        combat, actor_id, actor, canonical = self._field_actor_scope(
+            instance, state, intent,
+        )
         normalized = _field_normalized_intent(intent, actor_id)
         intent_type = str(intent.get("type") or "")
         if intent_type == "cast_spell":
@@ -859,6 +1032,9 @@ class Dnd2024FieldMixin:
                 validate_adjudication_holders(
                     instance, entry, actor_id=actor_id, target_ids=target_ids,
                 )
+                validate_adjudication_declaration_items(
+                    instance, entry, intent, actor_id=actor_id,
+                )
             except AdjudicationRefusal as exc:
                 raise _FieldRefusal(exc.code, exc.message) from None
             except CommRefusal as exc:
@@ -1030,6 +1206,13 @@ class Dnd2024FieldMixin:
             )
         elif intent_type == "class_capability":
             events.extend(self._class_capability_events(instance, combat, normalized, rng))
+            for event in events:
+                seconds = event.get("creation_seconds")
+                if isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0:
+                    # 10-minute creation activity: the service advances the
+                    # world clock by what the settled event declared.
+                    time_cost_seconds = seconds
+                    break
         else:
             events.extend(self._activate_item_events(instance, combat, normalized, rng))
         events = _field_filter_events(events)

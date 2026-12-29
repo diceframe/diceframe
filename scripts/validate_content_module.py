@@ -176,6 +176,7 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
         "trust_tier": "static",
         "content_kinds": [],
         "definition_composition": {},
+        "views": [],
     }
     errors = report["errors"]
 
@@ -241,6 +242,7 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
     report["trust_tier"] = validation.trust_tier
     report["content_kinds"] = [dict(item) for item in validation.content_kinds]
     report["definition_composition"] = deepcopy(validation.definition_composition)
+    report["views"] = [dict(item) for item in validation.views]
     report["adventures"] = [dict(item) for item in validation.adventures]
     report["catalogs"] = [
         {"directory": item["directory"], "records": item["records"]}
@@ -417,6 +419,7 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
                 "trust_tier",
                 "content_kinds",
                 "definition_composition",
+                "views",
             ):
                 report[key] = result[key]
             report["package"].update(_package_summary(module_dir, manifest))

@@ -94,7 +94,7 @@ async function launchStarter() {
       world_name: item.worldName,
       rule_id: item.ruleId,
       language: locale.value,
-      difficulty: '标准',
+      difficulty: 'standard',
       narrative_perspective: 'immersive',
       story_mode: 'dialogue',
       lorebook_policy: 'world_default',

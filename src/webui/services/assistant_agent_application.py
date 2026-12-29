@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from src.creator.projects import PROJECT_RANGE_CHARS
+from src.engine.difficulty import EASY, HARD, STANDARD
+from src.engine.language import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from src.engine.modules import progression_state, session_stats
+from src.localization.messages import request_language
 from src.runtime_diagnostics import redact_runtime_log_text
 from src.webui.services._common import is_game_gm
 from src.webui.services.assistant_agent_contracts import AgentTool, _digest, obj, safe_data, string
@@ -169,7 +172,8 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
     async def create_rule(args, owner):
         if args.get("source_rule_id") and not any((r.get("id") or r.get("rule_id")) == args["source_rule_id"] for r in rows("rules")):
             raise ValueError("Source rule unavailable")
-        return await _call(deps.generate_rule, args["prompt"], args.get("source_rule_id", ""), args.get("language", "zh-CN"))
+        lang = args.get("language") or request_language() or DEFAULT_LANGUAGE
+        return await _call(deps.generate_rule, args["prompt"], args.get("source_rule_id", ""), lang)
 
     async def generate_image(args, owner):
         # Owner is bound by the server, not chosen in model arguments.
@@ -202,14 +206,14 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
         return {"ok": True, "files": count, "redacted_logs": text}
 
     gk = {"game_key": string(500, minimum=1)}
-    language = string(16, ("zh-CN", "en", "de", "ja", "ru"))
+    language = string(16, tuple(sorted(SUPPORTED_LANGUAGES)))
     tools = [
         AgentTool("read_catalog", "Read available application content", obj({"kind": string(40, deps.catalogs)}, ("kind",)), read_catalog),
         AgentTool("read_game", "Read the selected game", obj(gk, ("game_key",)), read_game),
         AgentTool("navigate", "Open a DiceFrame workspace", obj({"route": string(40, ROUTES), "game": string(500),
             "section": string(60), "world": string(), "book": string()}, ("route",)), navigate),
         AgentTool("create_game", "Create and start a game", obj({"world_id": string(minimum=1), "game_name": string(),
-            "rule_id": string(), "solo": {"type": "boolean"}, "difficulty": string(20, ("轻松", "标准", "硬核")),
+            "rule_id": string(), "solo": {"type": "boolean"}, "difficulty": string(20, (EASY, STANDARD, HARD, "轻松", "标准", "硬核")),
             "language": language, "adventure_id": string(), "adventure_source_kind": string(30), "adventure_source_id": string(),
             "character_card_ids": {"type": "array", "items": string(), "minItems": 1, "maxItems": 6},
             "lorebook_ids": {"type": "array", "items": string(), "maxItems": 16}}, ("world_id", "character_card_ids")), create_game,
@@ -232,7 +236,8 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
     ]
     if deps.content:
         async def draft(args, owner):
-            return await deps.content.draft(args["kind"], args["prompt"], args.get("language", "zh-CN"))
+            lang = args.get("language") or request_language() or DEFAULT_LANGUAGE
+            return await deps.content.draft(args["kind"], args["prompt"], lang)
 
         async def save(checked, owner):
             result = deps.content.commit(checked)

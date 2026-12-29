@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +63,31 @@ class ModuleResources:
         if runtime is None or runtime.manifest.get("plugin_type") != "content-pack":
             raise ValueError("installed content module not found")
         return runtime
+
+    def active_content_packs(self) -> list[tuple[str, Any]]:
+        """Enabled, active content-pack runtimes in deterministic order.
+
+        Public query so view projection does not reach into
+        ``deps.modules.plugin_host.plugins`` and disabled/failed/unnamed packs
+        never leak into game surfaces.
+        """
+
+        host = self.deps.modules.plugin_host
+        plugins = getattr(host, "plugins", {})
+        if not isinstance(plugins, Mapping):
+            return []
+        rows: list[tuple[str, Any]] = []
+        for module_id, runtime in sorted(plugins.items(), key=lambda pair: str(pair[0])):
+            manifest = getattr(runtime, "manifest", None)
+            if not isinstance(manifest, Mapping) or manifest.get("plugin_type") != "content-pack":
+                continue
+            if getattr(runtime, "status", "") != "active":
+                continue
+            config = getattr(runtime, "config", None)
+            if isinstance(config, Mapping) and config.get("enabled") is False:
+                continue
+            rows.append((str(module_id), runtime))
+        return rows
 
     def catalog(self, module_id: str) -> PluginContentCatalog:
         runtime = self.runtime(module_id)

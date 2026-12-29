@@ -25,4 +25,8 @@
   adjudication_not_pending: "该裁定已经答复；请查看当前待答复列表"
   override_gm_only: "只有主持人可以放行未声明法术"
   override_combat_active: "只有在战斗外才能临时放行未声明法术"
+  world_effect_gm_only: "只有主持人可以登记或清除世界效果"
+  world_effect_missing: "该世界效果不存在；请查看 gameplay.world_effects.effects"
+  world_effect_not_active: "该世界效果已经结束；请查看生效中的列表"
+  world_effect_invalid: "世界效果字段不合法；请对照 gameplay.world_effects.options 与字段限制"
   unknown_actor: "%{actor} 不是本局中的玩家角色"

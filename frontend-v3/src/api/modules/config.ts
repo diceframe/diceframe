@@ -106,7 +106,7 @@ export const configApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  hubPreferences: (language = 'zh-CN') =>
+  hubPreferences: (language = '') =>
     api<HubPreferences>(language ? `/hub/preferences?lang=${encodeURIComponent(language)}` : '/hub/preferences'),
   updateHubPreferences: (patch: Record<string, unknown>) =>
     api<HubPreferences>('/hub/preferences', { method: 'PATCH', body: JSON.stringify(patch) }),

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import Any
 
@@ -12,6 +12,10 @@ from src.rulesets.dnd2024.character.book_of_shadows import clear_book_of_shadows
 from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
 from src.rulesets.events import EventBatchError
 
+from .attachments import release_attachments
+from .swallows import mark_swallows_down, record_swallow_damage
+from .spatial import SpatialError, distance_between, is_grid
+from .check_modes import condition_flags
 from .effect_items import CAST_OR_ALLIES
 from .primitives import (
     RELENTLESS_RAGE_DECISION,
@@ -25,6 +29,7 @@ from .reducer_common import (
     ReduceContext,
     canonical_actor_character,
     clear_enemy_concentration,
+    release_grapples_of,
 )
 from .reducer_scene_objects import (
     record_remains_on_death,
@@ -183,6 +188,7 @@ def _declares_swarm(enemy: dict[str, Any]) -> bool:
 
 def apply_hp_change(
     snapshot: dict[str, Any], event: dict[str, Any], bundle: Any,
+    conditions_of: Callable[[dict[str, Any], dict[str, Any], str], dict[str, Any]] | None = None,
 ) -> None:
     target_id = str(event["target_id"])
     kind, raw_id = _actor_kind(target_id)
@@ -284,6 +290,19 @@ def apply_hp_change(
                         snapshot, snapshot["ruleset_state"].get("combat"),
                         target_id, "caster_death",
                     )
+                    release_attachments(
+                        snapshot["ruleset_state"].get("combat") or {}, target_id,
+                    )
+                    if conditions_of is not None:
+                        mark_swallows_down(
+                            snapshot, snapshot["ruleset_state"].get("combat") or {},
+                            target_id, conditions_of,
+                        )
+            combat_state = snapshot["ruleset_state"].get("combat")
+            if conditions_of is not None and isinstance(combat_state, dict):
+                # S0-MM18：0 HP 即昏迷（失能）；抓人者失能就松手，账本与受擒者
+                # 的依附条件一起清掉——不能等字面的 Incapacitated 事件。
+                release_grapples_of(snapshot, combat_state, target_id, conditions_of)
         elif delta > 0:
             conditions.pop("unconscious", None)
             conditions.pop("stable", None)
@@ -325,6 +344,13 @@ def apply_hp_change(
             # 死亡终止专注：与 concentration.ended 同一份状态清理（区域、
             # 条件、专注实例），否则倒下怪物的区域与定身会留在场上。
             clear_enemy_concentration(snapshot, combat, target_id, raw_id)
+            # S0-MM17：倒下的怪物脱落/被宿主脱落（尸体不是宿主）。
+            release_attachments(combat, target_id)
+            if conditions_of is not None:
+                # S0-MM18：倒下的怪物也松手——死尸不能继续擒抱。
+                release_grapples_of(snapshot, combat, target_id, conditions_of)
+                # S0-MM19：吞人者倒下后猎物可花移动从尸体里脱出。
+                mark_swallows_down(snapshot, combat, target_id, conditions_of)
         if "defeated" in (enemy.get("conditions") or {}):
             record_remains_on_death(snapshot, combat, bundle, target_id)
     elif kind == "summon":
@@ -359,6 +385,8 @@ def _reduce_resource_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     combat = snapshot["ruleset_state"]["combat"]
+    # S0-MM19：记录被吞者对吞人者的本回合伤害，供回合末阈值豁免使用。
+    record_swallow_damage(combat, event)
     if (
         event.get("resource") == "hp"
         and int(event.get("delta", 0) or 0) < 0
@@ -378,7 +406,9 @@ def _reduce_resource_changed(
     if str(event.get("resource") or "hp") == "temp_hp":
         apply_temp_hp_change(snapshot, event)
     else:
-        apply_hp_change(snapshot, event, _ctx.bundle)
+        apply_hp_change(
+            snapshot, event, _ctx.bundle, conditions_of=_ctx.conditions_of,
+        )
 
 
 def _reduce_character_revived(
@@ -441,6 +471,13 @@ def _reduce_death_save_resolved(
     if event.get("dead"):
         character["conditions"]["dead"] = death_condition(snapshot, "death_saves")
         character["conditions"].pop("unconscious", None)
+        release_attachments(
+            snapshot["ruleset_state"].get("combat") or {}, str(event["actor_id"]),
+        )
+        mark_swallows_down(
+            snapshot, snapshot["ruleset_state"].get("combat") or {},
+            str(event["actor_id"]), _ctx.conditions_of,
+        )
         # 死亡终止全部同调与契约刃绑定；复活不会把它们还回来。
         clear_attunement_on_death(character)
         clear_pact_weapon(character)

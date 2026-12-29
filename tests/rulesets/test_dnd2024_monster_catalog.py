@@ -67,13 +67,14 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     # 收 Couatl（Constrict 的 Grappled + Restrained），并把藏着未建模从句的
     # 条目（giant-crocodile / tyrannosaurus-rex / bone-devil）退回 skipped；
     # 复审修正 Behir / Purple Worm 的 Swallow 假零缺口（带 "Grappled by"
-    # 前提的附赠动作曾被误读成无条件 6d6 酸伤 + 倒地），两条也退回 skipped
-    # = 237。只收零缺口条目。
-    assert len(entries) == 237
+    # 前提的附赠动作曾被误读成无条件 6d6 酸伤 + 倒地），两条退回 skipped；
+    # S0-MM19 吞下切片把 Swallow 落成独立动作，Behir / Purple Worm 转正，
+    # Giant Frog / Giant Toad 也清掉 Swallow 缺口 = 239。只收零缺口条目。
+    assert len(entries) == 239
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
-    assert len(high) == 102
+    assert len(high) == 104
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
         # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
@@ -93,8 +94,8 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
         "ancient-brass-dragon", "ancient-bronze-dragon", "ancient-copper-dragon",
         "ancient-gold-dragon", "ancient-green-dragon", "ancient-red-dragon",
         "ancient-silver-dragon", "ancient-white-dragon",
-        "chimera", "deva", "dragon-turtle", "drider",
-        "giant-ape", "ice-devil", "spirit-naga", "stone-golem",
+        "behir", "chimera", "deva", "dragon-turtle", "drider",
+        "giant-ape", "ice-devil", "purple-worm", "spirit-naga", "stone-golem",
         "wyvern", "young-black-dragon", "young-blue-dragon",
         "young-brass-dragon", "young-bronze-dragon", "young-copper-dragon",
         "young-gold-dragon", "young-green-dragon", "young-red-dragon",
@@ -194,12 +195,43 @@ def test_compound_grapple_states_are_carried_as_linked_riders(catalog) -> None:
             if missing == "bone-devil" else ["Bite (rider)"]
         )
         assert catalog.skipped()[missing] == expected
-    # Behir / Purple Worm 的 Swallow 曾是假零缺口：带 "Grappled by" 前提的
-    # 附赠动作被误读成"任意目标 6d6 酸伤 + 倒地"。现在如实退回 skipped；
-    # 吞下状态本身就是后续切片的工作。
-    for swallowed in ("behir", "purple-worm"):
-        assert swallowed not in by_id
-        assert catalog.skipped()[swallowed] == ["Swallow (Bonus Action: save)"]
+    # Behir / Purple Worm 的 Swallow 曾是假零缺口；S0-MM19 把它落成独立的
+    # swallow 动作后两条转正，Giant Frog / Giant Toad 也清掉 Swallow 缺口。
+    for swallowed in ("behir", "purple-worm", "giant-frog", "giant-toad"):
+        assert swallowed in by_id
+        assert swallowed not in catalog.skipped()
+        assert swallowed not in catalog.incomplete()
+        actions = by_id[swallowed]["actions"]
+        assert [row["kind"] for row in actions].count("swallow") == 1
+        assert next(
+            row for row in actions if row["kind"] == "swallow"
+        )["name"] == "Swallow"
+    frog_swallow = by_id["giant-frog"]["actions"][0]
+    assert frog_swallow["max_target_size"] == "small"
+    assert frog_swallow["tick_at"] == "swallower_next_turn_end"
+    assert frog_swallow["disgorge_after_tick"] is True
+    assert by_id["giant-toad"]["actions"][0]["blocks_attack"] == "bite-0"
+    # 另外三只吞下系怪物的 Swallow 缺口已清，但仍因别的缺口留在 skipped。
+    assert catalog.skipped()["remorhaz"] == ["Heat Aura"]
+    assert catalog.skipped()["kraken"] == ["Fling (area)"]
+    assert catalog.skipped()["tarrasque"] == [
+        "Bite (rider)", "Multiattack", "Reflective Carapace",
+        "Thunderous Bellow (rider)",
+    ]
+
+
+def test_stirge_attachment_rider_is_shipped_and_darkmantle_stays_a_gap(catalog) -> None:
+    stirge = _entry(catalog, "stirge")
+    assert stirge["attacks"][0]["riders"] == [{
+        "kind": "attach",
+        "tick": [{"dice": "2d4", "type": "necrotic"}],
+        "tick_at": "attacker_turn_start",
+        "detach_movement_ft": 5,
+        "detach_action": True,
+    }]
+    assert "stirge" not in catalog.incomplete()
+    # Darkmantle 的附着带"covers the target"等未建模从句：不半解析，记缺口。
+    assert catalog.incomplete()["darkmantle"] == ["Crush (rider)", "Darkness Aura"]
 
 
 def test_a_catalog_without_gap_tables_still_loads() -> None:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -188,7 +189,7 @@ async def test_gm_review_reject_leaves_zero_state_residue_and_supports_regenerat
     game_config.replace_solo_mode(game, True)
 
     hp_before = game.get_character_sheet(player_uid)["hp"]
-    inv_before = list(game.get_character_sheet(player_uid).get("inventory") or [])
+    inv_before = deepcopy(game.get_character_sheet(player_uid).get("inventory") or [])
     round_before = progression_state.round_value(game)
     log_before = len(game.log)
 
@@ -223,6 +224,7 @@ async def test_gm_review_reject_leaves_zero_state_residue_and_supports_regenerat
 
         draft1 = (await (await client.get(f"/api/games/{key}/gm-review?user={gm_uid}")).json())["gm_review"]["drafts"][0]
         assert draft1["status"] == "pending"
+        assert game.get_character_sheet(player_uid).get("inventory") == inv_before
 
         # Reject draft1 -> ZERO state changes, back to ACTIVE_ACTION.
         r_rej = await client.post(

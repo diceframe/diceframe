@@ -207,7 +207,11 @@
         "铁剑",
         "轻甲"
       ],
-      "id": "swordsman"
+      "id": "swordsman",
+      "starter_equipment_ids": [
+        "iron_sword",
+        "light_armor"
+      ]
     },
     {
       "name": "道士",
@@ -216,7 +220,11 @@
         "桃木剑",
         "符纸×5"
       ],
-      "id": "daoist"
+      "id": "daoist",
+      "starter_equipment_ids": [
+        "peachwood_sword",
+        "talisman_bundle"
+      ]
     },
     {
       "name": "刺客",
@@ -225,7 +233,11 @@
         "淬毒匕首",
         "飞镖×10"
       ],
-      "id": "assassin"
+      "id": "assassin",
+      "starter_equipment_ids": [
+        "poison_dagger",
+        "throwing_darts"
+      ]
     },
     {
       "name": "游侠",
@@ -234,7 +246,11 @@
         "长棍",
         "金疮药×3"
       ],
-      "id": "wanderer"
+      "id": "wanderer",
+      "starter_equipment_ids": [
+        "quarterstaff",
+        "wound_medicine"
+      ]
     }
   ],
   "skill_pools": {
@@ -265,9 +281,9 @@
   },
   "gm_prompt_appendix": "你是架空武侠仙侠世界的GM。江湖恩怨、宗门争斗、修仙问道、降妖除魔--这是一个充满侠义与奇遇的世界。玩家可以在江湖中自由行走，拜入宗门、挑战高手、探寻秘境。注意内力的消耗与恢复，轻功可以跨越地形障碍。",
   "difficulty_instructions": {
-    "轻松": "敌人较弱，宗门友好，机缘充足",
-    "标准": "江湖险恶但公平，需要修炼和策略",
-    "硬核": "强敌环伺，走火入魔风险高，重伤难愈"
+    "easy": "敌人较弱，宗门友好，机缘充足",
+    "standard": "江湖险恶但公平，需要修炼和策略",
+    "hard": "强敌环伺，走火入魔风险高，重伤难愈"
   },
   "rule_schema_version": 2,
   "default_locale": "zh-CN",
@@ -408,5 +424,41 @@
     "tier": "classic",
     "playstyle": "combat",
     "dice_hint_key": "d20"
+  },
+  "items": {
+    "iron_sword": {
+      "name": "铁剑",
+      "type": "weapon",
+      "damage": 6
+    },
+    "light_armor": {
+      "name": "轻甲",
+      "type": "armor",
+      "armor": 2
+    },
+    "peachwood_sword": {
+      "name": "桃木剑",
+      "type": "weapon",
+      "damage": 4
+    },
+    "talisman_bundle": {
+      "name": "符纸×5"
+    },
+    "poison_dagger": {
+      "name": "淬毒匕首",
+      "type": "weapon",
+      "damage": 5
+    },
+    "throwing_darts": {
+      "name": "飞镖×10"
+    },
+    "quarterstaff": {
+      "name": "长棍",
+      "type": "weapon",
+      "damage": 5
+    },
+    "wound_medicine": {
+      "name": "金疮药×3"
+    }
   }
 }

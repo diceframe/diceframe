@@ -7,6 +7,7 @@ import PortraitPickerModal from '@/pages/characters/PortraitPickerModal.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
 import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import BuilderFightingStylePicker from './BuilderFightingStylePicker.vue'
 import type { BuilderChoicesCatalog, BuilderMode, BuilderQuickPreset } from './builderTypes'
 
 const props = defineProps<{
@@ -19,6 +20,7 @@ const props = defineProps<{
   classRef: string
   speciesRef: string
   backgroundRef: string
+  fightingStyleRef?: string
   selectedPresetId: string
   portrait: CharacterPortrait | null
   voiceProfile: string
@@ -36,6 +38,7 @@ const emit = defineEmits<{
   'select-class': [ref: string]
   'select-species': [ref: string]
   'select-background': [ref: string]
+  'select-fighting-style': [ref: string | undefined]
   'apply-preset': [preset: BuilderQuickPreset]
 }>()
 
@@ -78,6 +81,7 @@ const alignmentOptions = computed(() => {
           v-for="preset in catalog.quick_presets"
           :key="preset.id"
           type="button"
+          :data-testid="`quick-preset-${preset.id}`"
           class="rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer space-y-0.5"
           :class="selectedPresetId === preset.id
             ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)]/70 text-[var(--accent-strong)]'
@@ -159,6 +163,7 @@ const alignmentOptions = computed(() => {
           v-for="item in catalog.classes"
           :key="item.ref"
           type="button"
+          :data-testid="`builder-class-${item.ref}`"
           class="rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer space-y-0.5"
           :class="classRef === item.ref
             ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
@@ -172,6 +177,13 @@ const alignmentOptions = computed(() => {
         </button>
       </div>
     </section>
+
+    <BuilderFightingStylePicker
+      v-if="catalog.fighting_styles.length"
+      :options="catalog.fighting_styles"
+      :selected-ref="fightingStyleRef || ''"
+      @select="emit('select-fighting-style', $event)"
+    />
 
     <!-- Species Picker -->
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-3.5 space-y-2.5" data-testid="builder-species-picker">

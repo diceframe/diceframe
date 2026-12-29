@@ -86,7 +86,7 @@ This field does not affect checks planning; leave it empty when unsure.
 
 ### Purchase intent
 
-Optional extra output `economy_actions`: detect purchase intents players clearly stated (in any language). Price questions (“how much?”, “多少钱?”, “いくら?”) and hypothetical discussion are not purchase intents.
+Optional extra output `economy_actions`: detect purchase intents players clearly stated (in any language). Price questions (“how much?”, “what does it cost?”) and hypothetical discussion are not purchase intents.
 
 `quantity` is the number the player clearly asked to buy, defaulting to 1 when unstated; `amount_scope` is `unit` (e.g. “30 coins a bottle”) or `total` (e.g. “five bottles for 150 coins”), and `total` when unclear.
 
@@ -100,4 +100,4 @@ If a human explicitly states a deposit/first payment X and a total Y, output X a
 
 This field does not affect checks planning; leave it empty when unsure. The payer confirms in a dialog; you have no authority to charge directly.
 
-Browsing, inquiries (“anything else?”, “还有什么货”), small talk, and using or consuming an already purchased item are not purchase intents; emit no economy_actions for them. `recent_purchases` lists recent purchase proposals: when the same player and item already has a `pending` / `committed` / `declined` record, do not emit economy_actions for that item again unless the player's action this round clearly asks to buy it once more (e.g. “buy 5 more”), so a completed deal does not reopen a dialog every round.
+Browsing, inquiries (“anything else?”, “what else do you have?”), small talk, and using or consuming an already purchased item are not purchase intents; emit no economy_actions for them. `recent_purchases` lists recent purchase proposals: when the same player and item already has a `pending` / `committed` / `declined` record, do not emit economy_actions for that item again unless the player's action this round clearly asks to buy it once more (e.g. “buy 5 more”), so a completed deal does not reopen a dialog every round.

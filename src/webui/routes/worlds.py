@@ -13,7 +13,7 @@ from src.webui.routes._common import (
     require_content_owner,
 )
 from src.localization.messages import t
-from src.webui.request_language import VARY_ACCEPT_LANGUAGE, request_language
+from src.webui.request_language import VARY_ACCEPT_LANGUAGE, preferred_language, request_language
 
 
 async def api_worlds(request: web.Request) -> web.Response:
@@ -171,12 +171,16 @@ async def api_lorebook_generate(request: web.Request) -> web.Response:
     prompt = str(body.get("prompt", "")).strip()
     if len(prompt) > MAX_LOREBOOK_CHARS:
         return web.json_response({"error": t("webui.routes.worlds.generation_prompt_too_long", max_lorebook_chars=MAX_LOREBOOK_CHARS), "error_code": "route_worlds_generation_prompt_too_long"}, status=400)
+    game_key = str(body.get("game_key", "") or "")
+    explicit_language = str(body.get("language", "") or "").strip()
+    fallback_language = preferred_language(request.headers.get("Accept-Language"))
     result = await _get_api(request).generate_lorebook_entries(
         request.match_info["world_id"],
         prompt,
-        str(body.get("language", "") or ""),
+        explicit_language,
         str(body.get("book_id", "") or ""),
-        str(body.get("game_key", "") or ""),
+        game_key,
+        fallback_language=fallback_language,
     )
     return web.json_response(result, status=200 if result.get("ok") else 400)
 

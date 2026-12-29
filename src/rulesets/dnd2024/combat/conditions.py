@@ -7,6 +7,7 @@ from src.engine.modules import ruleset_runtime
 from ..abilities.resolver import passive_facts
 from ..timeunits import ROUNDS_PER_MINUTE, rounds_to_minutes_ceil
 from .check_modes import condition_flags
+from .reducer_common import conditions_for_actor
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
     RAGE_MAX_ROUNDS,
@@ -145,10 +146,6 @@ class CombatConditionsMixin:
         def _combat_actor_ids(
             self, instance: Any, combat: dict[str, Any],
         ) -> list[str]: ...
-        @staticmethod
-        def _conditions(
-            snapshot: dict[str, Any], combat: dict[str, Any], actor_id: str,
-        ) -> dict[str, Any]: ...
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
@@ -156,7 +153,6 @@ class CombatConditionsMixin:
         def _projected_auras(
             self, instance: Any, combat: dict[str, Any],
         ) -> list[dict[str, Any]]: ...
-        def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool: ...
         bundle: Any
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
@@ -200,6 +196,13 @@ class CombatConditionsMixin:
         filtered: list[dict[str, Any]] = []
         blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
+            if (
+                event.get("type") == "dnd2024.grapple.started"
+                and (str(event.get("target_id") or ""), str(event.get("by") or ""))
+                in blocked_grapples
+            ):
+                # S0-MM18：擒抱被免疫挡下时账本也不能开户。
+                continue
             if event.get("type") == "condition.applied":
                 target_id = str(event.get("target_id") or "")
                 source = str(event.get("source_actor_id") or "")
@@ -244,6 +247,13 @@ class CombatConditionsMixin:
         filtered: list[dict[str, Any]] = []
         blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
+            if (
+                event.get("type") == "dnd2024.grapple.started"
+                and (str(event.get("target_id") or ""), str(event.get("by") or ""))
+                in blocked_grapples
+            ):
+                # S0-MM18：同一批里 grappled 被特性免疫挡下，账本也不开户。
+                continue
             if event.get("type") == "condition.applied":
                 target_id = str(event.get("target_id") or "")
                 source = str(event.get("source_actor_id") or "")
@@ -1052,3 +1062,26 @@ class CombatConditionsMixin:
                         rage["sustained_this_turn"] = False
                 else:
                     previous_conditions.pop("rage", None)
+
+    _conditions = staticmethod(conditions_for_actor)
+
+    def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool:
+        """Whether this actor's canonical equipment includes Heavy armor.
+
+        Read through the equipment catalogue instead of a client flag, so a
+        stale sheet cannot keep Persistent Rage alive by claiming light armor.
+        """
+
+        kind, raw_id = _actor_kind(actor_id)
+        if kind == "player":
+            character = snapshot["characters"].get(raw_id) or {}
+        elif kind == "companion":
+            companions = snapshot["ruleset_state"].get("party", {}).get("companions", {})
+            character = (companions.get(raw_id) or {}).get("ruleset_character") or {}
+        else:
+            return False
+        equipment = self.features.equipment
+        return any(
+            equipment.armor_category(ref, base) == "heavy"
+            for ref, base in equipment.equipped_entries(character)
+        )

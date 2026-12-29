@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import re
@@ -57,6 +58,10 @@ def _ruleset_runtime_metadata(
     return dependencies.ruleset_registry.describe(template).to_dict()
 
 
+def _currency_error_message(exc: CurrencySystemError) -> str:
+    return f"currency_system 声明非法: {exc}"
+
+
 def _validate_currency_declaration(template: dict[str, Any]) -> str | None:
     """Validate a rule template's explicit currency_system declaration.
 
@@ -71,7 +76,7 @@ def _validate_currency_declaration(template: dict[str, Any]) -> str | None:
     try:
         validate_declared_currency_system(raw)
     except CurrencySystemError as exc:
-        return f"currency_system 声明非法: {exc}"
+        return _currency_error_message(exc)
     return None
 
 
@@ -97,11 +102,6 @@ def _currency_semantic_signature(template: dict[str, Any]) -> str:
 
 def is_valid_rule_id(rule_id: str) -> bool:
     return bool(_RULE_ID_RE.fullmatch((rule_id or "").strip()))
-_ATTR_NAME_EN = {
-    "str": "STR", "con": "CON", "dex": "DEX", "int": "INT",
-    "edu": "EDU", "app": "APP", "pow": "POW", "siz": "SIZ",
-    "wis": "WIS", "cha": "CHA",
-}
 
 
 def _enrich_attributes(attributes: list[dict], *, localized: bool = False) -> list[dict]:
@@ -110,14 +110,7 @@ def _enrich_attributes(attributes: list[dict], *, localized: bool = False) -> li
         item = dict(attr)
         key = item.get("key", "")
         name = item.get("name", key)
-        if localized:
-            # Content V2 already materialized the requested locale. Do not
-            # rebuild a second translation authority from attribute keys.
-            item["display_name"] = name
-        else:
-            name_en = item.get("name_en") or _ATTR_NAME_EN.get(key, key.upper())
-            item["name_en"] = name_en
-            item["display_name"] = f"{name} ({name_en})" if name_en else name
+        item["display_name"] = name
         enriched.append(item)
     return enriched
 
@@ -214,10 +207,19 @@ def save_custom_rule(
     if target_path.exists():
         return {"ok": False, "error": t("webui.services.rules.rule_id_exists", rule_id=rule_id), "error_code": "rules_rule_id_exists"}
 
-    template = json.loads(source_path.read_text(encoding="utf-8"))
+    try:
+        template = copy.deepcopy(RuleSystem.load(source_path).template)
+    except CurrencySystemError as exc:
+        return {"ok": False, "error": _currency_error_message(exc), "error_code": "rules_currency_invalid"}
     template["rule_id"] = rule_id
     template["rule_name"] = rule_name
-    template["rule_name_en"] = data.get("rule_name_en") or rule_id
+    for suffix in field_suffixes():
+        key = f"rule_name_{suffix}"
+        override = str(data.get(key) or "").strip()
+        if override:
+            template[key] = override
+        else:
+            template.pop(key, None)
     template["description"] = description or template.get("description", "")
     if isinstance(data.get("gm_title"), str) and data["gm_title"].strip():
         template["gm_title"] = data["gm_title"].strip()

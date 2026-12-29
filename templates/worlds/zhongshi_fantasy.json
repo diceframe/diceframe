@@ -5,12 +5,14 @@
   "description": "架空武侠仙侠世界，王朝与宗门并存",
   "world_setting": "太虚大陆，九州并列，王朝与宗门共治。东部大夏王朝以儒法治国，西部昆仑剑宗以剑道称雄，南部苗疆巫蛊盛行，北部雪原蛮族游牧。修仙者分九境：筑基、开光、融合、心动、金丹、元婴、出窍、分神、渡劫。江湖门派林立，正邪两道千年恩怨纠缠不休。",
   "starter_scene": "你们来到大夏王朝边陲的「青石镇」。镇子依山而建，一条清溪穿镇而过。今天是每月一次的集市日，街上行人熙攘。镇口公告栏旁聚了一群人，正议论着什么——据说镇外的「枯木崖」近来夜间常有异光，有采药人声称看到了妖物的踪迹。",
-  "suggested_difficulty": "标准",
+  "suggested_difficulty": "standard",
   "default_rule": "freeform_wuxia",
   "starter_lorebook": [
     {
       "id": "loc_qingshi",
-      "visible_to": ["*"],
+      "visible_to": [
+        "*"
+      ],
       "name": "青石镇",
       "type": "location",
       "keywords": [
@@ -25,7 +27,9 @@
     },
     {
       "id": "npc_teahouse_owner",
-      "visible_to": ["*"],
+      "visible_to": [
+        "*"
+      ],
       "name": "柳掌柜",
       "type": "npc",
       "keywords": [
@@ -40,7 +44,9 @@
     },
     {
       "id": "loc_kumu_cliff",
-      "visible_to": ["*"],
+      "visible_to": [
+        "*"
+      ],
       "name": "枯木崖",
       "type": "location",
       "keywords": [
@@ -55,7 +61,9 @@
     },
     {
       "id": "faction_kunlun_sword_sect",
-      "visible_to": ["*"],
+      "visible_to": [
+        "*"
+      ],
       "name": "昆仑剑宗",
       "type": "faction",
       "keywords": [
@@ -70,7 +78,9 @@
     },
     {
       "id": "npc_herbalist",
-      "visible_to": ["*"],
+      "visible_to": [
+        "*"
+      ],
       "name": "采药人老王",
       "type": "npc",
       "keywords": [
@@ -99,7 +109,9 @@
     },
     {
       "id": "event_strange_light",
-      "visible_to": ["*"],
+      "visible_to": [
+        "*"
+      ],
       "name": "枯木崖异光",
       "type": "event",
       "keywords": [

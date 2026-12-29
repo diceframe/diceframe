@@ -78,8 +78,10 @@ def test_registry_has_all_tier_descriptors() -> None:
     assert TRUST_TIERS == ("static", "sandbox", "trusted-process")
     assert len(CONTRIBUTION_TYPES) == 12
     assert CONTRIBUTION_TYPES["mechanics"].trust_tier == "sandbox"
-    assert CONTRIBUTION_TYPES["views"].support == "declared_only"
-    assert CONTRIBUTION_TYPES["views"].validator is None
+    assert CONTRIBUTION_TYPES["views"].support == "supported"
+    assert CONTRIBUTION_TYPES["views"].validator == "views_manifest"
+    assert CONTRIBUTION_TYPES["views"].trust_tier == "static"
+    assert CONTRIBUTION_TYPES["views"].inferred_permissions == ()
 
 
 @pytest.mark.parametrize("plugin_type", sorted(LEGACY_PLUGIN_TYPE_KINDS))
@@ -218,11 +220,14 @@ def test_unknown_or_missing_kind_is_rejected(raw_kind, expected: str) -> None:
     assert result.blockers == (expected,)
 
 
-def test_declared_only_views_kind_is_rejected() -> None:
+def test_views_kind_requires_closed_declaration_fields() -> None:
     result = validate_manifest_contributions(content_pack_manifest(
         declared_contributions=[{"kind": "views", "contribution_id": "hero-view"}],
     ))
-    assert result.blockers == ("contribution_kind_unsupported:views",)
+    assert result.blockers == (
+        "views_field_unknown:templates",
+        "views_field_unknown:views",
+    )
 
 
 # L2 opened ``content`` as an explicit content-pack contribution kind; the

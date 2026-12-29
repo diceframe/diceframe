@@ -24,7 +24,6 @@ from .effect_items import (
     gate_of,
     normalize_effect_item,
     normalize_mastery_row,
-    normalize_rider_items,
     render_effect,
     render_effect_items,
 )
@@ -39,6 +38,7 @@ from .action_adapter import (
     roll_damage_node_with_trace,
     spell_formula_node,
 )
+from .attachments import apply_statblock_riders
 from .reaction_spells import attack_is_ranged
 from .primitives import (
     SAVAGE_ATTACKER_DECISION,
@@ -511,6 +511,9 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         statblock_riders = attack_riders(weapon)
         if statblock_riders:
             damage_event["statblock_riders"] = statblock_riders
+            # S0-MM18：擒抱的射程就是攻击的触及（Bugbear / Giant Octopus 都是
+            # 10 尺），随 rider 一起交给应用点，不要在落地时再猜。
+            damage_event["statblock_reach_ft"] = int(weapon.get("range") or 5)
         mastery = self._weapon_mastery_effect(actor, weapon)
         if mastery is not None and str(mastery.get("on")) == "hit" and (
             not mastery.get("requires_damage") or damage > 0
@@ -1176,22 +1179,18 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         riders = damage_event.get("statblock_riders")
         if not isinstance(riders, list) or not riders:
             return []
-        # S0-EFFECT1 P2a：唯一应用点。事件里的 `source_rider` 由生产方声明
-        # （见 `normalize_rider`），所以 `kind:"condition"+prone` 仍然写
-        # `"condition"`，与接入前逐字节相同。
-        pairs = normalize_rider_items(riders)
-        if not pairs:
-            return []
-        return self._apply_effect_items(
-            instance, combat, attacker_id, target, pairs, rng,
-            events=events, order=ORDER_RIDER,
+        # S0-EFFECT1 P2a：唯一应用点。`attach`（S0-MM17）是关系不是效果项，
+        # 由 `apply_statblock_riders` 直接发附着事件；其余 rider 仍走同一渲染器。
+        return apply_statblock_riders(
+            self, instance, combat, attacker_id, target, riders, rng, events,
+            reach_ft=int(damage_event.get("statblock_reach_ft") or 0),
         )
 
     def _apply_effect_items(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], pairs: list[tuple[str, dict[str, Any]]],
         rng: Any, *, events: list[dict[str, Any]], order: tuple[str, ...],
-        save_dc: int | None = None,
+        save_dc: int | None = None, grapple_range_ft: int = 0,
     ) -> list[dict[str, Any]]:
         """把效果项施加到一个目标上，按 item 列表的顺序。
 
@@ -1242,7 +1241,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                     source_rider=source, order=order,
                     # S0-MM14：save_action 结果行上的重复豁免/升级链要记住
                     # 落那一刻的 DC（与施放侧同一个快照字段）。
-                    save_dc=save_dc,
+                    save_dc=save_dc, grapple_range_ft=grapple_range_ft,
                 ),
                 target_id=target_id,
                 source_actor_id=attacker_id,
@@ -1312,6 +1311,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         # 它们是独立事件，不能混进主伤害的线上形状。
         event.pop("extra_damage_parts", None)
         event.pop("statblock_riders", None)
+        event.pop("statblock_reach_ft", None)
         # Punch and Grab is settled by the commit hook, not by the wire event.
         event.pop("punch_and_grab", None)
         # 命中触发的声明只给决策路径用：待定的命中法术决策在创建时留了一份

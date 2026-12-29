@@ -144,4 +144,5 @@ const paymentModalOpen = defineModel<boolean>('paymentModalOpen', { required: tr
     :initial-items="paymentModalConfig?.items || []"
     @refresh="emit('refresh')"
   />
+
 </template>
