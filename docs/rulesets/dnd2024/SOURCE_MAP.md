@@ -62,6 +62,7 @@
 - 持久化与兼容：新增 canonical 可选字段仅两处（均可缺省、不升 `schema_version`）——`resources.species.<resource_id>`（`{current, maximum, source_ref}`，首次同步建满，成长/短休/长休按 `uses.recovery` 维护）与 `spellcasting.species_cantrips`（`rule_id -> "spell:<id>"`，仅高等精灵长休替换法师戏法）；非法引用 fail closed，旧档缺字段按空/默认读取。
 - 英雄激励不是物种特性条目（不改变 33/32/1 计数）：状态沿用既有 `heroic_inspiration`，新增 `dnd2024.heroic_inspiration.spent` 核销事件与可选 `heroic_inspiration_transfer` 溢出转赠决策，只服务玩家角色的 D20 检定窗口。
 - 受伤后反应与通用触发窗口（GAP-65 关闭）：reducer 在统一伤害落点（豁免/自动/区域/持续伤害与攻击命中伤害）挂起伤害并开 `kind: trigger_window`（`trigger: after_damage`），同一窗口汇总歌利亚 `on_damaged_reaction`（`damage_reduction_reaction` / `retaliate_damage`）与声明 `mode: damage_reaction`、`trigger: after_damage` 的法术 offer（含物种免费次数池与法术位选项），全部 offer 共用一次反应（`max_picks: 1`）；`hellish_rebuke` 由该 mode 落地（60 尺、Dex 豁免、2d10 火焰、成功半伤、升环 1d10），只可在受伤后反应施放、不可经 `cast_spell` 直施。攻击命中路径仍先用既有 `hit_reaction_spell` 窗口；其 `species_reaction_handled` 标记只抑制重复的物种 offer，法术 offer 仍会在伤害落地后开窗。旧 `species_damage_reaction` 待决决策保留解码兼容；`hit_by_attack` 等其余触发器的收编与主动动作框架（GAP-43）保持独立。
+- 物种授予的叙事戏法（`dancing_lights` 卓尔、`druidcraft` 木精灵、`thaumaturgy` 提夫林，均为 deterministic 授予）：各补一条 `spell_adjudication`（`guided`、单 `gm_text`、`required: true`；`dancing_lights` 目标 `place`，另两条 `other`），经既有 OPEN-S1/S2 裁定管线脱战施放并等 GM 答复；战斗内由 target kind 门拒绝。`thaumaturgy` 轰鸣之声的威吓检定优势写入 hint 由 GM 裁定体现，`dancing_lights` 的 10 尺微光不落 `scene.light_sources`；`spell_gap.json` 仍保留三条 `narrative` 记录。
 
 ## 战斗来源与原创预设
 

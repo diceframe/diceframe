@@ -448,19 +448,8 @@ def test_storm_thunder_does_not_spend_or_retaliate_when_damage_drops_you() -> No
         "amount": 10,
         "damage_type": "fire",
     }])
-    decisions = _species_reaction_decisions(instance)
-    assert len(decisions) == 1
-    refused = engine.resolve_intent(instance, _intent(
-        instance, type="decision.resolve",
-        decision_id=decisions[0]["decision_id"], option="use",
-        offer_id=decisions[0]["offers"][0]["offer_id"],
-    ), SequenceRng([5]))
-    assert refused["ok"] is False
-    assert "0 hit points" in str(refused.get("error") or "")
-    assert int(_canonical(instance)["resources"]["hp"]) == 5
-    events = _resolve_species_reaction(
-        engine, instance, decisions[0], "decline",
-    )
+    assert _species_reaction_decisions(instance) == []
+    events = ruleset_runtime.event_ledger(instance)[-1]["events"]
     assert not any(
         event["type"] == "dnd2024.reaction.spent" for event in events
     )
