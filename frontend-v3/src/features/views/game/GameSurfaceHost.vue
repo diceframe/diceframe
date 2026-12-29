@@ -22,7 +22,7 @@ const emit = defineEmits<{
 const { t } = useAppLocale()
 const toast = useToastStore()
 const busy = ref(false)
-const { surfaces, refresh } = useGameViews(() => props.gameKey, props.surface)
+const { surfaces } = useGameViews(() => props.gameKey, props.surface)
 
 const RESERVED_INTENT_ARGUMENT_KEYS = new Set([
   'type', 'intent_id', 'action_id', 'expected_version', 'submitted_by',
@@ -72,7 +72,6 @@ async function submitAction(payload: ViewActionPayload) {
     }
     emit('updated', res)
     bumpGameViews(gameKey)
-    await refresh()
   } catch (err) {
     if (String(props.gameKey || '') === gameKey) {
       toast.error(errorMessage(err) || t('views.actionFailed'))

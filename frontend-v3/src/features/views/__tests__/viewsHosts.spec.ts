@@ -22,6 +22,7 @@ vi.mock('@/features/rulesets/api', async (importOriginal) => {
 
 import ModuleViewsSection from '../ModuleViewsSection.vue'
 import GameSurfaceHost from '../game/GameSurfaceHost.vue'
+import { clearGameViewsCache } from '../game/useGameViews'
 import ViewSurface from '../ViewSurface.vue'
 import { surfaceComponent } from '../surfaceRegistry'
 
@@ -50,6 +51,7 @@ function projection(overrides: Record<string, unknown> = {}) {
 describe('views hosts', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    clearGameViewsCache()
     moduleViews.mockReset()
     gameViews.mockReset()
     submitIntent.mockReset()
@@ -86,7 +88,7 @@ describe('views hosts', () => {
       global: { plugins: [i18n] },
     })
     await flushPromises()
-    expect(gameViews).toHaveBeenCalledWith('g1', expect.objectContaining({ surface: 'compendium_entry', language: expect.any(String) }))
+    expect(gameViews).toHaveBeenCalledWith('g1', expect.objectContaining({ language: expect.any(String) }))
     await wrapper.find('button').trigger('click')
     await flushPromises()
     expect(submitIntent).toHaveBeenCalledTimes(1)
@@ -98,13 +100,14 @@ describe('views hosts', () => {
       params: { n: 1 },
     })
     expect(typeof intent.action_id).toBe('string')
-    expect(gameViews.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(gameViews).toHaveBeenCalledTimes(2)
   })
 
   it('game surface host maps intent bindings and swallows failed projections', async () => {
     gameViews.mockResolvedValueOnce({
       ok: true,
       surfaces: [projection({
+        surface: 'action_bar',
         root: {
           component: 'button',
           label: 'Strike',
@@ -136,6 +139,7 @@ describe('views hosts', () => {
 describe('views hosts hardening', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    clearGameViewsCache()
     moduleViews.mockReset()
     gameViews.mockReset()
     submitIntent.mockReset()
@@ -145,6 +149,7 @@ describe('views hosts hardening', () => {
     gameViews.mockResolvedValue({
       ok: true,
       surfaces: [projection({
+        surface: 'action_bar',
         root: {
           component: 'button',
           label: 'Inspect',
@@ -169,16 +174,25 @@ describe('views hosts hardening', () => {
     expect(Object.keys(intent).at(-1)).toBe('type')
   })
 
-  it('bumps the shared revision after submit so sibling hosts refresh', async () => {
+  it('bumps the shared revision after submit so sibling hosts coalesce into one refresh', async () => {
     gameViews.mockResolvedValue({
       ok: true,
-      surfaces: [projection({
-        root: {
-          component: 'button',
-          label: 'Activate',
-          action: { type: 'intent', name: 'inspect', arguments: {} },
-        },
-      })],
+      surfaces: [
+        projection({
+          surface: 'action_bar',
+          view_id: 'demo.actions',
+          root: {
+            component: 'button',
+            label: 'Activate',
+            action: { type: 'intent', name: 'inspect', arguments: {} },
+          },
+        }),
+        projection({
+          surface: 'ledger_card',
+          view_id: 'demo.ledger',
+          root: { component: 'text', text: 'Ledger Ready' },
+        }),
+      ],
     })
     submitIntent.mockResolvedValue({ ok: true })
     const actionHost = mount(GameSurfaceHost, {
@@ -190,13 +204,13 @@ describe('views hosts hardening', () => {
       global: { plugins: [i18n] },
     })
     await flushPromises()
+    expect(gameViews).toHaveBeenCalledTimes(1)
     gameViews.mockClear()
     await actionHost.find('button').trigger('click')
     await flushPromises()
-    expect(gameViews.mock.calls.some(call => (
-      call[0] === 'shared-room' && (call[1] as { surface?: string }).surface === 'ledger_card'
-    ))).toBe(true)
-    expect(ledgerHost.text()).toContain('Activate')
+    expect(gameViews).toHaveBeenCalledTimes(1)
+    expect(gameViews).toHaveBeenCalledWith('shared-room', expect.objectContaining({ language: expect.any(String) }))
+    expect(ledgerHost.text()).toContain('Ledger Ready')
   })
 
   it('prototype-named surfaces fall back to the generic renderer', () => {

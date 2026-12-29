@@ -540,6 +540,13 @@ def test_render_bounds_ref_text_and_rechecks_rich_text_forbidden() -> None:
     assert rendered is not None and rendered["text"] == ""
     assert any(row["code"] == "view_text_forbidden" for row in rich.diagnostics)
 
+    ctrl = ViewRenderContext(
+        plugin_id="demo", viewer_role="player", record={"note": "hello\x00world"},
+    )
+    rendered_ctrl = render_view_root({"component": "rich_text", "text": {"$ref": "record.note"}}, ctrl)
+    assert rendered_ctrl is not None and rendered_ctrl["text"] == ""
+    assert any(row["code"] == "view_text_forbidden" for row in ctrl.diagnostics)
+
 
 def test_player_viewer_never_loads_hidden_builtin_records(monkeypatch) -> None:
     from src.webui.services import view_projection

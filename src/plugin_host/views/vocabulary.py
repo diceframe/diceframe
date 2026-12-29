@@ -83,6 +83,15 @@ INTENT_RESERVED_ARGUMENT_KEYS = frozenset({
 })
 #: rich_text may not carry markup/template/script punctuation (literal or via $ref).
 RICH_TEXT_FORBIDDEN_PATTERN = re.compile(r"[<>]|\{\{|\}\}|javascript:", re.IGNORECASE)
+
+
+def has_forbidden_rich_text(value: str) -> bool:
+    """Whether ``value`` violates rich_text punctuation or control-char rules."""
+
+    return bool(
+        RICH_TEXT_FORBIDDEN_PATTERN.search(value)
+        or any(ord(ch) < 32 and ch not in "\n\t" for ch in value)
+    )
 DICE_NOTATION_RE = re.compile(r"^\d{1,2}d\d{1,3}$")
 OPTION_VALUE_RE = re.compile(r"^[a-zA-Z0-9_.:-]{1,64}$")
 INTENT_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
@@ -111,6 +120,7 @@ __all__ = [
     "INTENT_RESERVED_ARGUMENT_KEYS",
     "REF_PATH_RE",
     "RICH_TEXT_FORBIDDEN_PATTERN",
+    "has_forbidden_rich_text",
     "TEMPLATE_ID_RE",
     "VIEW_ACTION_RE",
     "VIEW_ACTION_TYPES",

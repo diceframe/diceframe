@@ -181,6 +181,42 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
       method: 'POST',
       body: JSON.stringify({ action_id: 'attack', target_id: 'orc1', intent_id: 'i1' }),
     })).handled).toBe(true)
+
+    const mechIntent = await client.tryApi('/games/g1/intents', {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'mechanics.action',
+        action: 'module:demo:core.activate',
+        params: { target: 'npc:goblin' },
+        action_id: 'act-1',
+        evil_field: 'dropped',
+      }),
+    })
+    expect(mechIntent.handled).toBe(true)
+    const mechCall = calls.filter(c => c.path.includes('/intents')).at(-1)
+    expect(JSON.parse(mechCall!.body!)).toEqual({
+      type: 'mechanics.action',
+      action: 'module:demo:core.activate',
+      params: { target: 'npc:goblin' },
+      action_id: 'act-1',
+    })
+
+    const plainIntent = await client.tryApi('/games/g1/intents', {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'attack',
+        target_id: 'enemy:goblin',
+        action: 'module:demo:core.activate',
+        params: { forged: true },
+        action_id: 'forged',
+      }),
+    })
+    expect(plainIntent.handled).toBe(true)
+    const plainCall = calls.filter(c => c.path.includes('/intents')).at(-1)
+    expect(JSON.parse(plainCall!.body!)).toEqual({
+      type: 'attack',
+      target_id: 'enemy:goblin',
+    })
     expect(onMutation).toHaveBeenCalled()
   })
 })

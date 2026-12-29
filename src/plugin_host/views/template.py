@@ -30,7 +30,7 @@ from .limits import (
 from .vocabulary import (
     DICE_NOTATION_RE,
     INTENT_RESERVED_ARGUMENT_KEYS,
-    RICH_TEXT_FORBIDDEN_PATTERN,
+    has_forbidden_rich_text,
     I18N_KEY_RE,
     INTENT_NAME_RE,
     NODE_ID_RE,
@@ -123,14 +123,11 @@ def _validate_text(state: _State, value: Any, label: str) -> None:
     state.add("view_node_invalid", label)
 
 
-_RICH_TEXT_FORBIDDEN = RICH_TEXT_FORBIDDEN_PATTERN
-
-
 def _validate_rich_text(state: _State, value: Any, label: str) -> None:
     if isinstance(value, str):
         if len(value) > MAX_VIEW_TEXT_CHARS:
             state.add("view_text_too_long", label)
-        if _RICH_TEXT_FORBIDDEN.search(value) or any(ord(ch) < 32 and ch not in "\n\t" for ch in value):
+        if has_forbidden_rich_text(value):
             state.add("view_text_forbidden", label)
         return
     if isinstance(value, Mapping):

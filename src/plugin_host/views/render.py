@@ -19,7 +19,7 @@ from .limits import MAX_VIEW_DEPTH, MAX_VIEW_RENDER_TEXT_CHARS, MAX_VIEW_TEXT_CH
 from .locales import resolve_view_string
 from .vocabulary import (
     INTENT_RESERVED_ARGUMENT_KEYS,
-    RICH_TEXT_FORBIDDEN_PATTERN,
+    has_forbidden_rich_text,
     VIEW_ACTION_RE,
     VIEW_BADGE_TONES,
     VIEW_COMPONENT_SET,
@@ -239,7 +239,7 @@ def _render_node(
 
     if component in ("text", "rich_text"):
         out["text"] = _text_value(node.get("text"), context)
-        if component == "rich_text" and RICH_TEXT_FORBIDDEN_PATTERN.search(out["text"]):
+        if component == "rich_text" and has_forbidden_rich_text(out["text"]):
             # ``$ref`` values bypass template literal validation; re-check after
             # resolution so every API consumer gets the same safety guarantee.
             context.add("view_text_forbidden", "rich_text")

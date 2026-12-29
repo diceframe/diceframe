@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import DfBadge from '@/components/ui/DfBadge.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfProgressBar from '@/components/ui/DfProgressBar.vue'
@@ -145,12 +145,14 @@ function emitAction(extra: Record<string, unknown> = {}) {
   emit('action', { ...base, arguments: { ...(base.arguments || {}), ...extra } })
 }
 
-function onSelectChange(value: string | number) {
+async function onSelectChange(value: string | number) {
   const next = String(value ?? '')
   if (!next) return
   selectModel.value = next
   emitAction({ value: next })
-  // Reset so the same option can be picked again to retry a failed submit.
+  // Reset after Vue flushes the controlled value so picking the same option
+  // again reliably emits another update event.
+  await nextTick()
   selectModel.value = ''
 }
 </script>

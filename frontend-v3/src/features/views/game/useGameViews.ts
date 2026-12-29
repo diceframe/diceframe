@@ -4,14 +4,53 @@ import { viewsApi } from '../api'
 import type { ViewSurfaceProjection } from '../types'
 import { useGameViewsRevision } from './gameViewsBus'
 
+interface SharedEntry {
+  key: string
+  promise: Promise<ViewSurfaceProjection[]>
+}
+
+// One shared full-game fetch per (gameKey, language, revision) so multiple
+// mounted surface hosts (action_bar, ledger_card, character_sheet_block,
+// choice_dialog) coalesce into a single GET /views call instead of amplifying
+// sandbox execution 4x per refresh.
+const sharedFetches = new Map<string, SharedEntry>()
+
+function fetchSharedSurfaces(
+  gameKey: string,
+  language: string,
+  revision: number,
+  force = false,
+): Promise<ViewSurfaceProjection[]> {
+  const key = `${gameKey}\0${language}\0${revision}`
+  const existing = sharedFetches.get(gameKey)
+  if (!force && existing && existing.key === key) {
+    return existing.promise
+  }
+  const promise = viewsApi.gameViews(gameKey, { language })
+    .then(res => (res?.ok === false ? [] : (res?.surfaces || [])))
+    .catch(() => [])
+  sharedFetches.set(gameKey, { key, promise })
+  return promise
+}
+
+/** Clear shared per-game view cache (primarily for tests). */
+export function clearGameViewsCache(gameKey?: string): void {
+  if (gameKey === undefined) {
+    sharedFetches.clear()
+  } else {
+    sharedFetches.delete(gameKey)
+  }
+}
+
 /** Load one game surface projection; failures fail closed to an empty list. */
 export function useGameViews(gameKeySource: () => string, surface: string) {
   const { locale } = useAppLocale()
   const surfaces = ref<ViewSurfaceProjection[]>([])
   const loading = ref(false)
   let seq = 0
+  const revision = useGameViewsRevision(() => String(gameKeySource() || ''))
 
-  async function refresh() {
+  async function load(force = false) {
     const gameKey = String(gameKeySource() || '')
     if (!gameKey) {
       seq += 1
@@ -22,12 +61,14 @@ export function useGameViews(gameKeySource: () => string, surface: string) {
     const current = ++seq
     loading.value = true
     try {
-      const res = await viewsApi.gameViews(gameKey, {
-        surface,
-        language: String(locale.value || ''),
-      })
+      const all = await fetchSharedSurfaces(
+        gameKey,
+        String(locale.value || ''),
+        revision.value,
+        force,
+      )
       if (current !== seq) return
-      surfaces.value = res?.ok === false ? [] : (res?.surfaces || [])
+      surfaces.value = all.filter(item => item.surface === surface)
     } catch {
       if (current === seq) surfaces.value = []
     } finally {
@@ -35,7 +76,10 @@ export function useGameViews(gameKeySource: () => string, surface: string) {
     }
   }
 
-  const revision = useGameViewsRevision(() => String(gameKeySource() || ''))
+  function refresh() {
+    return load(true)
+  }
+
   watch(
     [
       () => String(gameKeySource() || ''),
@@ -43,7 +87,7 @@ export function useGameViews(gameKeySource: () => string, surface: string) {
       revision,
     ],
     () => {
-      void refresh()
+      void load(false)
     },
     { immediate: true },
   )
