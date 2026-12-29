@@ -83,6 +83,7 @@ from .primitives import (
     stand_up_declaration,
     trait_params,
 )
+from .revive_penalty import penalized_total, revive_penalty_of
 from .check_modes import (
     HUNTERS_MARK_REF,
     check_disadvantage_sources,
@@ -620,9 +621,13 @@ class CombatResolutionMixin(
                 continue
             if entry.get("initiative_advantage") is True:
                 sources.append({"code": condition_id, "mode": "advantage"})
+        for condition_id in check_disadvantage_sources(
+            self.catalog.conditions, conditions, surface="ability_check", ability="dex",
+        ):
+            sources.append({"code": condition_id, "mode": "disadvantage"})
         sources.extend(worn_advantage_sources(worn, "initiative"))
         sources.extend(dict(row) for row in (extra_sources or ()))
-        return roll_initiative(modifier, sources, rng)
+        return roll_initiative(modifier, sources, rng, revive_penalty_of(character))
 
     def _natures_ward_source(self, target: dict[str, Any], damage_type: str) -> str:
         """Nature's Ward, on the owner or shared inside their Sanctuary.
@@ -751,6 +756,7 @@ class CombatResolutionMixin(
         ]
         rolls, natural, mode = d20_check_roll(declared, rng)
         total = natural + bonus
+        total, revive_penalty = penalized_total(actor, total)
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
             "ability": ability, "skill": "", "rolls": rolls, "natural": natural,
@@ -758,6 +764,8 @@ class CombatResolutionMixin(
             "success": total >= dc,
             "roll_id": self._roll_id(events, "escape", actor_id),
         }
+        if revive_penalty:
+            check["revive_penalty"] = revive_penalty
         if mode:
             check["advantage_mode"] = mode
             check["advantage_sources"] = declared

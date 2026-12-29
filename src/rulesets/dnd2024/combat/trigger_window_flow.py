@@ -22,6 +22,7 @@ from .action_economy import (
     payment_events,
     reaction_gate_reason,
 )
+from .check_modes import condition_flags
 from .primitives import (
     CombatIntentError,
     NDM_DICE_RE,
@@ -198,6 +199,12 @@ def validate_trigger_window(
             raise CombatIntentError("a spell slot has already been used on this turn")
         if "rage" in (defender.get("conditions") or {}):
             raise CombatIntentError("the reaction is not available")
+        if condition_flags(
+            engine.catalog.conditions, defender.get("conditions") or {},
+        )["blocks_spellcasting"]:
+            raise CombatIntentError(
+                "you cannot cast spells until you finish a long rest"
+            )
         effect = engine.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
         if effect is None:
             raise CombatIntentError("this reaction spell is not available")

@@ -1015,6 +1015,9 @@ class Dnd2024CombatCatalog:
                 # 用某个池做某个动词"，形状与怪物目录的 `convert_action` 相同，
                 # 但来源是法术而不是 stat block。
                 "hit_extra_damage", "convert_actions",
+                # R2：条件阻断施法（resurrection_tax：直到长休前不能再施法），
+                # 以及"长休结束即清除"的显式声明（瞬时法术的持续负担，不可驱散）。
+                "blocks_spellcasting", "clears_on_long_rest",
             }:
                 raise CombatCatalogError(
                     f"combat condition has unknown fields: {condition_id}"

@@ -1531,6 +1531,7 @@
   "combatSpellBlockedNotAutomated": "尚未接入战斗自动结算",
   "combatSpellBlockedNotYourTurn": "尚未轮到你的角色",
   "combatSpellBlockedRaging": "狂暴期间不能施法",
+  "combatSpellBlockedLongRestRequired": "长休结束前不能施法",
   "combatSpellBlockedRequiresAfterDamage": "受到伤害后可用反应施放",
   "combatSpellBlockedRequiresBeingHit": "被攻击命中时作为反应施放",
   "combatSpellBlockedRequiresDimLight": "只能在微光或黑暗环境中施放",
@@ -7277,5 +7278,15 @@
   "coc7OmitOther": "其他本局数据",
   "partyChannelTelegram": "电报",
   "partyChannelMessage": "远程消息",
-  "playInvestigationTab": "调查"
+  "playInvestigationTab": "调查",
+  "fieldDeadTimesTitle": "死亡时间判定",
+  "fieldDeadTimesHint": "这些死者的死亡时间未知；在复活法术结算前，请先判定他们已死多久。",
+  "fieldDeadTimesLength": "已死时长",
+  "fieldDeadTimesUnit": "单位",
+  "fieldDeadTimesMinutes": "分钟",
+  "fieldDeadTimesHours": "小时",
+  "fieldDeadTimesDays": "天",
+  "fieldDeadTimesYears": "年",
+  "fieldDeadTimesNote": "备注（可选）",
+  "fieldDeadTimesSubmit": "判定死亡时间"
 }

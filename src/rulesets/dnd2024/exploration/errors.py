@@ -9,4 +9,12 @@ from __future__ import annotations
 
 
 class ExplorationIntentError(ValueError):
-    """Raised when an exploration intent is structurally or rules invalid."""
+    """Raised when an exploration intent is structurally or rules invalid.
+
+    ``code`` keeps a stable machine code (such as ``death_time_unknown``)
+    through the exploration boundary instead of collapsing to INVALID_INTENT.
+    """
+
+    def __init__(self, message: str, *, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code

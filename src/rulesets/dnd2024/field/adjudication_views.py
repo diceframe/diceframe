@@ -13,6 +13,8 @@ from copy import deepcopy
 from typing import Any
 
 from ..spells.adjudications import adjudication_entry
+from ..combat.primitives import world_minutes
+from ..combat.revive_window import died_at_minute, effective_dead_minutes
 from .adjudications import RESOLVE_INTENT_TYPE, viewer_actor_id
 from .facts import scene_facts_view
 
@@ -93,9 +95,53 @@ def adjudications_view(
     return items
 
 
+def dead_times_view(
+    instance: Any, combat: Any, *, viewer_is_gm: bool = False,
+    now_minute: int | None = None,
+) -> list[dict[str, Any]]:
+    """GM-only list of dead players and whether their death time is known.
+
+    An unknown death time (no ``died_at``) is what blocks a revive with
+    ``death_time_unknown``; the GM panel and the GM Agent tool both read this
+    row shape to decide whose corpse needs a ruling.
+    """
+
+    if not viewer_is_gm or instance is None:
+        return []
+    players = getattr(instance, "players", None) or {}
+    now = int(world_minutes(instance) if now_minute is None else now_minute)
+    rows: list[dict[str, Any]] = []
+    for uid in sorted(players):
+        sheet = instance.get_character_sheet(uid)
+        if not isinstance(sheet, Mapping):
+            continue
+        canonical = sheet.get("ruleset_character")
+        canonical = canonical if isinstance(canonical, Mapping) else sheet
+        conditions = canonical.get("conditions")
+        dead = conditions.get("dead") if isinstance(conditions, Mapping) else None
+        if not isinstance(dead, Mapping):
+            continue
+        actor_id = f"player:{uid}"
+        died_at = died_at_minute(dead)
+        elapsed = None
+        if died_at is not None:
+            elapsed = effective_dead_minutes(
+                dead, combat=combat, actor_id=actor_id, now_minute=now,
+            )
+        rows.append({
+            "target_id": actor_id,
+            "name": str((players.get(uid) or {}).get("character_name") or uid),
+            "died_at": died_at,
+            "known": died_at is not None,
+            "dead_minutes": elapsed,
+        })
+    return rows
+
+
 def attach_gameplay_views(
     view: dict[str, Any], state: Mapping[str, Any] | None, bundle: Any,
     spells: Any, *, viewer_id: str = "", viewer_is_gm: bool = False,
+    instance: Any = None, now_minute: int | None = None,
 ) -> None:
     """Attach the scene facts and adjudication projections to a view."""
 
@@ -103,6 +149,10 @@ def attach_gameplay_views(
     view["adjudications"] = adjudications_view(
         state, bundle, spells, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
     )
+    view["dead_times"] = dead_times_view(
+        instance, (state or {}).get("combat") if isinstance(state, Mapping) else None,
+        viewer_is_gm=viewer_is_gm, now_minute=now_minute,
+    )
 
 
-__all__ = ["adjudications_view", "attach_gameplay_views"]
+__all__ = ["adjudications_view", "attach_gameplay_views", "dead_times_view"]

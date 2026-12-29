@@ -253,7 +253,8 @@ def test_the_effects_live_in_their_own_section_with_a_named_source():
     #   cloud_of_insects / giggling_magic_d6 / giggling_magic_d8 / noxious_miasma）
     #   → 40。
     # + S0-MM14B 的 weakening_breath_d4/d6/d10（金龙龙息 Str 劣势 + 伤害掷骰减值）→ 43。
-    assert len(catalog.effects) == 43
+    # + R2 resurrection_tax gives disadvantage and forbids spellcasting until a Long Rest.
+    assert len(catalog.effects) == 44
     for effect_id, entry in catalog.effects.items():
         assert entry["kind"] == "effect"
         assert str(entry.get("source_ref") or ""), effect_id

@@ -642,3 +642,46 @@ def test_hellish_rebuke_cannot_be_cast_directly_in_combat() -> None:
     assert "after you take damage" in str(resolved.get("error") or "")
     assert _canonical(instance)["spellcasting"]["class"]["slots_current"] == slots_before
     assert _species_pool(instance) == 1
+
+
+def test_resurrection_tax_blocks_hellish_rebuke_offer_and_resolution() -> None:
+    # Active blocks_spellcasting condition suppresses the after_damage spell offer.
+    engine, instance = _combat(_tiefling_monk_base(), _save_enemy())
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": _PLAYER,
+        "condition": "resurrection_tax", "duration": "long_rest",
+        "source_actor_id": _ENEMY,
+    }])
+    hp_before = _hp(engine, instance)
+    _inject(engine, instance, [{
+        "type": "resource.changed", "resource": "hp", "target_id": _PLAYER,
+        "delta": -8, "amount": 8, "damage_type": "force",
+        "source_actor_id": _ENEMY,
+    }])
+    assert _hp(engine, instance) == hp_before - 8
+    assert _trigger_decisions(instance) == []
+
+    # Even if a spell window was already open, gaining resurrection_tax blocks resolution.
+    engine2, instance2 = _combat(_tiefling_monk_base(), _save_enemy())
+    _enemy_save_action(engine2, instance2, [1, 8])
+    decision = _trigger_decisions(instance2)[0]
+    _inject(engine2, instance2, [{
+        "type": "condition.applied", "target_id": _PLAYER,
+        "condition": "resurrection_tax", "duration": "long_rest",
+        "source_actor_id": _ENEMY,
+    }])
+    refused = _resolve_intent(
+        engine2, instance2, decision, "use",
+        offer_id="spell:hellish_rebuke", slot_level=0, rolls=[1, 6, 7],
+    )
+    assert refused["ok"] is False
+    assert "cannot cast spells" in str(refused.get("error") or "")
+
+
+def test_total_cover_on_attacker_suppresses_hellish_rebuke_offer() -> None:
+    engine, instance = _combat(_tiefling_monk_base(), _save_enemy())
+    ruleset_runtime.state(instance)["combat"].setdefault("cover", {})[_ENEMY] = "total"
+    hp_before = _hp(engine, instance)
+    _enemy_save_action(engine, instance, [1, 8])
+    assert _hp(engine, instance) == hp_before - 8
+    assert _trigger_decisions(instance) == []

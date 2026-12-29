@@ -203,6 +203,7 @@ const SPELL_BLOCKED_REASON_KEYS: Record<string, string> = {
   no_spell_slot: 'combatSpellBlockedNoSpellSlot',
   requires_being_hit: 'combatSpellBlockedRequiresBeingHit',
   raging: 'combatSpellBlockedRaging',
+  long_rest_required: 'combatSpellBlockedLongRestRequired',
   requires_dim_light: 'combatSpellBlockedRequiresDimLight',
   light_unknown: 'combatSpellBlockedLightUnknown',
   usage_spent: 'combatSpellBlockedUsageSpent',

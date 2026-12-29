@@ -134,8 +134,13 @@ ABJURE_FOES_DURATION = "abjure_foes"
 MINUTES_PER_DAY = 1440
 
 
-def world_minutes(instance: Any) -> int:
-    """Absolute logical minute of the world clock; 0 when unset.
+def world_clock_minutes(instance: Any) -> int | None:
+    """Absolute logical minute of the world clock, or ``None`` when unset.
+
+    ``None`` means the game has no world clock at all -- distinct from a real
+    clock that reads minute 0 (day 1, 00:00).  Callers that stamp a fact with an
+    absolute moment (death clock, revive window) use this to avoid inventing a
+    `0` that would look like a tracked time.
 
     与 ``ruleset_rest._rest_tick`` 同一口径。这里**不 import** ``world_state``：
     ``src.rulesets`` 不许直接触达 World Runtime，只能读已经投影在 instance 上的
@@ -148,15 +153,22 @@ def world_minutes(instance: Any) -> int:
         payload = getattr(state, "payload", None)
         raw = payload.get("clock") if isinstance(payload, dict) else None
     if not isinstance(raw, dict):
-        return 0
+        return None
     day, minute = raw.get("day"), raw.get("minute")
     if isinstance(day, bool) or not isinstance(day, int) or day < 1:
-        return 0
+        return None
     if isinstance(minute, bool) or not isinstance(minute, int):
-        return 0
+        return None
     if not 0 <= minute < MINUTES_PER_DAY:
-        return 0
+        return None
     return (day - 1) * MINUTES_PER_DAY + minute
+
+
+def world_minutes(instance: Any) -> int:
+    """Absolute logical minute of the world clock; 0 when unset."""
+
+    value = world_clock_minutes(instance)
+    return 0 if value is None else value
 
 
 INTIMIDATING_PRESENCE_DURATION = "intimidating_presence"
@@ -589,7 +601,16 @@ FEATURE_STATE_KEYS = {
 
 
 class CombatIntentError(ValueError):
-    """Raised when a combat intent or state is structurally invalid."""
+    """Raised when a combat intent or state is structurally invalid.
+
+    ``code`` lets a refusal keep its stable machine code (for example
+    ``death_time_unknown``) instead of collapsing to ``INVALID_INTENT`` at the
+    engine boundary.
+    """
+
+    def __init__(self, message: str, *, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def canonical(sheet: dict[str, Any]) -> dict[str, Any]:

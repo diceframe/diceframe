@@ -36,7 +36,6 @@ from .primitives import (
 )
 from .spatial import SpatialError, distance_between, is_grid
 from .spell_shapes import Window, shape_of
-from ..projections import class_features, spell_catalog
 from ..spells.casting import free_cast_resource, spellcasting_projection
 from ..spells.species_spells import spell_label
 
@@ -238,6 +237,8 @@ def _species_offers(
 def _casting_actor_view(
     character: Mapping[str, Any], bundle: Any, actor_id: str,
 ) -> dict[str, Any]:
+    from ..projections import class_features
+
     features = class_features(bundle)
     feature_projection = features.actor_projection(dict(character))
     casting = spellcasting_projection(dict(character), features, feature_projection)
@@ -280,13 +281,22 @@ def _spell_slot_options(
 def _spell_offers(
     target_id: str, character: Mapping[str, Any], source_actor_id: str,
     distance: int | None, bundle: Any,
+    *, cover_level: str = "none",
 ) -> list[dict[str, Any]]:
+    from ..projections import spell_catalog
+
     raw = bundle.get("combat_catalog", "srd_combat_core") or {}
     effects = raw.get("spell_effects") if isinstance(raw, Mapping) else None
     if not isinstance(effects, Mapping) or not effects:
         return []
+    if cover_level == "total":
+        return []
     conditions = character.get("conditions") or {}
-    if "blinded" in conditions or "rage" in conditions:
+    if (
+        "blinded" in conditions
+        or "rage" in conditions
+        or condition_flags(_condition_registry(bundle), conditions)["blocks_spellcasting"]
+    ):
         return []
     actor_view = _casting_actor_view(character, bundle, target_id)
     catalog = spell_catalog(bundle)
@@ -363,7 +373,17 @@ def build_after_damage_offers(
             distance if survives else None, bundle,
         ))
     if has_source and survives:
-        spells = _spell_offers(target_id, character, source_actor_id, distance, bundle)
+        cover_map = combat.get("cover") if isinstance(combat.get("cover"), Mapping) else {}
+        raw_cover = cover_map.get(source_actor_id)
+        source_cover = (
+            str(raw_cover.get("level") or "none")
+            if isinstance(raw_cover, Mapping)
+            else str(raw_cover or "none")
+        )
+        spells = _spell_offers(
+            target_id, character, source_actor_id, distance, bundle,
+            cover_level=source_cover,
+        )
         economy = combat.get("economy") or {}
         if economy.get("actor_id") == target_id:
             if economy.get("quickened_cast") or economy.get("slot_spell_cast"):
