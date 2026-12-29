@@ -133,6 +133,7 @@ def validate_wish_item_cast(
         AdjudicationRefusal,
         validate_adjudication_cast,
     )
+    from ..field.communications import CommRefusal
 
     actor_id = str(actor["actor_id"])
     canonical = engine._canonical_for_actor(instance, actor_id) or {}
@@ -152,7 +153,7 @@ def validate_wish_item_cast(
             validate_adjudication_cast(
                 engine.read_state(instance), dict(entry_decl), dict(payload), gm_request=True,
             )
-        except AdjudicationRefusal as exc:
+        except (AdjudicationRefusal, CommRefusal) as exc:
             raise WishRefusal(exc.code, exc.message) from None
         return
 

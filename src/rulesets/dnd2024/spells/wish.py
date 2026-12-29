@@ -351,11 +351,33 @@ def _concentration_after(
     return current
 
 
+def _hp_after(
+    actor_view: Mapping[str, Any], cast_events: list[dict[str, Any]], actor_id: str,
+) -> int:
+    hp = int(actor_view.get("hp", 0) or 0)
+    max_hp = int(actor_view.get("max_hp", hp) or hp)
+    temp_hp = int(actor_view.get("temp_hp", 0) or 0)
+    for event in cast_events:
+        if (
+            str(event.get("type") or "") != "resource.changed"
+            or str(event.get("resource") or "") != "hp"
+            or str(event.get("target_id") or "") != str(actor_id)
+        ):
+            continue
+        delta = int(event.get("delta") or 0)
+        if delta < 0 and temp_hp > 0 and not event.get("healing") and not event.get("unpreventable"):
+            absorbed = min(temp_hp, -delta)
+            temp_hp -= absorbed
+            delta += absorbed
+        hp = max(0, min(max_hp, hp + delta))
+    return hp
+
+
 def wish_stress_tail_events(
     engine: Any, instance: Any, combat: Mapping[str, Any], actor_view: Mapping[str, Any],
     cast_events: list[dict[str, Any]], *, slot_level: int, base_level: int, rng: Any,
 ) -> list[dict[str, Any]]:
-    """Necrotic 1d10/spell level after a top-level ``cast_spell`` under stress."""
+    """Necrotic 1d10/spell level after a spell cast under Wish stress."""
 
     actor_id = str(actor_view.get("actor_id") or "")
     if not actor_id:
@@ -390,10 +412,19 @@ def wish_stress_tail_events(
     concentration = _concentration_after(actor_view, cast_events, actor_id)
     conc_events: list[dict[str, Any]] = []
     if concentration:
-        conc_events = engine._concentration_events(
-            instance, dict(combat), {**dict(actor_view), "concentration": concentration},
-            damage, rng,
-        )
+        hp_remaining = _hp_after(actor_view, cast_events, actor_id) - damage
+        if hp_remaining <= 0:
+            conc_events = [{
+                "type": "dnd2024.concentration.ended",
+                "actor_id": actor_id,
+                "reason": "incapacitated",
+            }]
+        else:
+            conc_events = engine._concentration_events(
+                instance, dict(combat), {**dict(actor_view), "concentration": concentration},
+                damage, rng,
+                allow_reroll_window=str(combat.get("status") or "") == "active",
+            )
     return [damage_event, *conc_events]
 
 

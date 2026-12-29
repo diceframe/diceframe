@@ -750,10 +750,14 @@ class CombatReactionSpellsMixin:
             ))
             return events
         if intent["option"] == "cast":
+            from ..spells.wish import wish_stress_tail_events
+
             defender = self._actor_view(instance, combat, defender_id)
             # 施放反应法术同样是一条 "spell_cast" 触发：被隐形术保护的防御者
             # 用护盾术反击时会终止自己的隐形术。
-            events.extend(self._spell_end_trigger_events(defender, "spell_cast"))
+            cast_events: list[dict[str, Any]] = list(
+                self._spell_end_trigger_events(defender, "spell_cast")
+            )
             spell_ref = str(intent["spell_ref"])
             spell = self.spells.get(spell_ref)
             effect = self.catalog.spell_effects[spell_ref.removeprefix("spell:")]
@@ -762,16 +766,16 @@ class CombatReactionSpellsMixin:
             )
             slot_level = int(intent.get("slot_level", choice["available_slot_levels"][0]))
             bonus = int(effect["armor_class_bonus"])
-            events.append({
+            cast_events.append({
                 "type": "dnd2024.reaction.spent", "actor_id": defender_id,
                 "reason": "reaction_spell",
             })
-            events.extend(self._spell_cost_events(defender, spell, slot_level, spend_action=False))
-            events.append({
+            cast_events.extend(self._spell_cost_events(defender, spell, slot_level, spend_action=False))
+            cast_events.append({
                 "type": "dnd2024.spell.cast", "actor_id": defender_id, "spell_ref": spell_ref,
                 "slot_level": slot_level, "target_ids": [defender_id],
             })
-            events.extend(render_effect(
+            cast_events.extend(render_effect(
                 {"condition": {"code": str(effect["condition"])},
                  "lifetime": {
                      "duration": str(effect.get("condition_duration") or ""),
@@ -780,6 +784,11 @@ class CombatReactionSpellsMixin:
                 source=EffectSource(order=ORDER_WARDING, extra=(
                     ("armor_class_bonus", bonus),
                 )),
+            ))
+            events.extend(cast_events)
+            events.extend(wish_stress_tail_events(
+                self, instance, combat, defender, cast_events,
+                slot_level=slot_level, base_level=int(spell.get("level") or 0), rng=rng,
             ))
             armor_class += bonus
             hit = bool(decision.get("critical")) or int(decision["attack_total"]) >= armor_class

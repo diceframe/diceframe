@@ -46,18 +46,26 @@ const textRequired = computed(() => (
 
 function legalTargetsFor(row: RulesetCombatSpell | null): RulesetCombatActor[] {
   const all = props.targets || []
-  if (!row) return all
+  if (!row) return all.filter(actor => actor.is_dead !== true)
+  if (row.mode === 'revive') {
+    return all.filter(actor => (
+      (actor.side ? actor.side === 'party' : actor.kind === 'player')
+      && actor.kind === 'player'
+      && actor.is_dead === true
+    ))
+  }
+  const living = all.filter(actor => actor.is_dead !== true)
   if (row.target_scope === 'self') {
-    return all.filter(actor => actor.actor_id === props.actorId)
+    return living.filter(actor => actor.actor_id === props.actorId)
   }
   const side = String(row.target_side || '')
   if (side === 'ally' || side === 'party') {
-    return all.filter(actor => (actor.side ? actor.side === 'party' : actor.kind === 'player'))
+    return living.filter(actor => (actor.side ? actor.side === 'party' : actor.kind === 'player'))
   }
   if (side === 'enemy') {
-    return all.filter(actor => (actor.side ? actor.side !== 'party' : actor.kind !== 'player'))
+    return living.filter(actor => (actor.side ? actor.side !== 'party' : actor.kind !== 'player'))
   }
-  return all
+  return living
 }
 
 const legalReplicateTargets = computed<RulesetCombatActor[]>(() => legalTargetsFor(replicateSpell.value))
@@ -67,7 +75,10 @@ const legalReplicateTargets = computed<RulesetCombatActor[]>(() => legalTargetsF
 let lastBranch = model.value.branch
 let lastReplicateRef = model.value.replicateRef
 
-watch(() => [props.branches, props.replicateOptions, model.value.branch, model.value.replicateRef] as const, () => {
+watch(() => [
+  props.branches, props.replicateOptions, props.targets, props.actorId,
+  model.value.branch, model.value.replicateRef,
+] as const, () => {
   const next: WishBranchState = { ...model.value }
   if (!props.branches.some(option => option.id === next.branch)) {
     next.branch = props.branches[0]?.id || ''
@@ -81,15 +92,9 @@ watch(() => [props.branches, props.replicateOptions, model.value.branch, model.v
   if (branchChanged) {
     next.targetId = row?.target_scope === 'self' ? (props.actorId || '') : ''
     next.declarationLabel = ''
-  } else if (row?.target_scope === 'self') {
-    next.targetId = props.actorId || ''
   }
   if (spellChanged) {
-    if (row?.target_scope === 'self') {
-      next.targetId = props.actorId || ''
-    } else if ((props.targets || []).length && next.targetId && !legalTargetsFor(row).some(a => a.actor_id === next.targetId)) {
-      next.targetId = ''
-    }
+    next.declarationLabel = ''
     next.resistType = row?.resist_choice?.[0] || ''
     next.damageType = row?.damage_type_choice?.[0] || ''
   } else {
@@ -103,6 +108,11 @@ watch(() => [props.branches, props.replicateOptions, model.value.branch, model.v
     } else if (!row?.resist_choice?.length && next.resistType) {
       next.resistType = ''
     }
+  }
+  if (row?.target_scope === 'self') {
+    next.targetId = props.actorId || ''
+  } else if ((props.targets || []).length && next.targetId && !legalTargetsFor(row).some(a => a.actor_id === next.targetId)) {
+    next.targetId = ''
   }
   lastBranch = next.branch
   lastReplicateRef = next.replicateRef

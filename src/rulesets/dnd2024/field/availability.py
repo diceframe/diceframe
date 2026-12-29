@@ -20,6 +20,7 @@ from ..combat.check_modes import condition_flags
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.adjudications import (
     adjudication_entry,
+    comm_part,
     has_branch,
     project_branch_options,
     spell_adjudication_ids,
@@ -348,7 +349,7 @@ def _field_wish_replicate_options(
                 row["damage_type_choice"] = list(effect["damage_type_choice"])
             options.append(row)
             continue
-        if not isinstance(entry, dict) or has_branch(entry):
+        if not isinstance(entry, dict) or has_branch(entry) or comm_part(entry) is not None:
             continue
         targets = entry.get("targets") or {}
         options.append({
@@ -459,7 +460,11 @@ def field_available_intents(
 
     spells = _field_spell_rows(engine, instance, actor, canonical)
     if spells:
-        revive_ready = any(revive_definition(row["spell_ref"]) is not None for row in spells)
+        revive_ready = any(
+            revive_definition(row["spell_ref"]) is not None
+            or any(opt.get("mode") == "revive" for opt in (row.get("replicate_options") or ()))
+            for row in spells
+        )
         actions.append({
             "type": "cast_spell", "label": "Cast a spell", "actor_id": actor_ref,
             "expected_version": version, "spells": spells,

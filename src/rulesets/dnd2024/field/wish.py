@@ -31,6 +31,7 @@ from .adjudications import (
     adjudication_target_ids,
     validate_adjudication_cast,
 )
+from .communications import CommRefusal
 from .revive import revive_definition
 
 
@@ -71,7 +72,7 @@ def validate_wish_field_cast(
     if wish_cast.option.get("route") == GM_TEXT_ROUTE:
         try:
             validate_adjudication_cast(state, entry, intent, gm_request=True)
-        except AdjudicationRefusal as exc:
+        except (AdjudicationRefusal, CommRefusal) as exc:
             raise WishRefusal(exc.code, exc.message) from None
         return wish_cast, None
 

@@ -99,15 +99,16 @@ const { isRemainsSpell, remainsObjectTargets, remainsKind } = useRemainsTargets(
   t,
 })
 
+const effectiveSlotLevel = computed(() => (isWishDuplicateBranch.value ? Number(effectiveSpell.value?.level ?? 0) : Number(selectedSlot.value)))
 const spellTargetLimit = computed(() => {
   const spell = effectiveSpell.value
   if (isRemainsSpell.value && spell) {
-    const limit = remainsCountLimit(spell, remainsKind.value || 'animate', selectedSlot.value)
+    const limit = remainsCountLimit(spell, remainsKind.value || 'animate', effectiveSlotLevel.value)
     return Math.max(1, limit)
   }
   const base = Math.max(1, Number(spell?.target_count ?? 1))
   const upcast = Math.max(0, Number(spell?.upcast_target_count ?? 0))
-  const slot = Number(selectedSlot.value)
+  const slot = effectiveSlotLevel.value
   const level = Number(spell?.level ?? 0)
   return base + upcast * Math.max(0, slot - level)
 })
@@ -232,7 +233,7 @@ const castPayload = computed<JsonRecord | null>(() => {
   return buildCastPayload({
     actorId: casterId,
     spell,
-    slotLevel: selectedSlot.value,
+    slotLevel: effectiveSlotLevel.value,
     // Remains spells keep the caster as the spell's target and name the
     // corpses / servants in their own payload lists below.
     targets: isRemainsSpell.value ? [casterId].filter(Boolean) : picked,

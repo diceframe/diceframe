@@ -51,7 +51,10 @@ watch(itemList, list => {
   }
 }, { immediate: true })
 
-watch(selectedItem, item => {
+watch(selectedItem, (item, prev) => {
+  if (itemDockRef(item) !== itemDockRef(prev)) {
+    wishState.value = initialWishBranchState()
+  }
   const spells = itemSpells(item)
   if (!itemSpellFor(item, selectedItemSpellRef.value)) {
     selectedItemSpellRef.value = spells.length ? itemSpellKey(spells[0]!) : ''

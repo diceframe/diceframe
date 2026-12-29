@@ -1090,3 +1090,137 @@ def test_non_spell_item_rejects_wish_keys_and_replicate_forbids_origin_actor_id(
         "branch": "object_creation",
     })
     assert bad["code"] == "wish_branch_not_allowed"
+
+
+def test_wish_gm_text_with_comm_message_returns_structured_refusal(runtime, bundle) -> None:
+    engine = _field_engine(bundle)
+    instance = _field_instance(runtime)
+    v_field = engine.validate_intent(instance, _wish_intent(
+        instance, branch="object_creation", wish_text="a diamond", message="sneak",
+    ))
+    assert v_field["ok"] is False and v_field["code"] == "comm_message_not_allowed"
+
+    ring_engine, ring_inst = _ring_combat(runtime, bundle)
+    v_ring = ring_engine.validate_intent(ring_inst, {
+        "intent_id": f"ring-comm-{next(_IDS)}", "type": "activate_item",
+        "expected_version": field._version(ring_inst), "submitted_by": "gm",
+        "actor_id": "player:gm", "item_ref": RING_REF, "spell": "wish",
+        "branch": "object_creation", "wish_text": "a bridge", "message": "sneak",
+    })
+    assert v_ring["ok"] is False and v_ring["code"] == "comm_message_not_allowed"
+
+
+def test_wish_stress_zero_hp_breaks_concentration_and_field_never_opens_reroll_window(runtime, bundle) -> None:
+    from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
+
+    # 1) Low-HP concentrating caster dropped to 0 HP by wish_stress loses concentration as incapacitated.
+    engine = _field_engine(bundle)
+    instance = _field_instance(runtime, extra=("spell:shield_of_faith",))
+    canonical = field._canonical(instance)
+    canonical["resources"]["hp"] = 5
+    concentration_holder(canonical)["concentration"] = {"spell_ref": "spell:bless", "target_ids": ["player:gm"]}
+    _apply_stress_direct(canonical)
+    res, events = _run(engine, instance, {
+        "intent_id": f"zero-hp-{next(_IDS)}", "type": "cast_spell",
+        "expected_version": field._version(instance), "submitted_by": "gm",
+        "actor_id": "player:gm", "spell_ref": "spell:cure_wounds", "slot_level": 2,
+        "target_id": "player:ally",
+    }, [3, 3, 3, 3, 8, 8])
+    assert res.get("ok") is True, res
+    ended = _types(events, "dnd2024.concentration.ended")
+    assert any(e.get("reason") == "incapacitated" for e in ended)
+    assert not _types(events, "check.resolved")
+
+    # 2) Out-of-combat caster with Heroic Inspiration failing stress concentration save never leaves orphan decision.pending.
+    instance2 = _field_instance(runtime)
+    canon2 = field._canonical(instance2)
+    canon2["resources"]["hp"] = 80
+    canon2["resources"]["heroic_inspiration"] = True
+    concentration_holder(canon2)["concentration"] = {"spell_ref": "spell:bless", "target_ids": ["player:gm"]}
+    _apply_stress_direct(canon2)
+    res2, events2 = _run(engine, instance2, {
+        "intent_id": f"field-conc-{next(_IDS)}", "type": "cast_spell",
+        "expected_version": field._version(instance2), "submitted_by": "gm",
+        "actor_id": "player:gm", "spell_ref": "spell:cure_wounds", "slot_level": 1,
+        "target_id": "player:ally",
+    }, [3, 3, 4, 1])  # 2d8 cure_wounds, 1d10=4 stress (DC 10), 1d20=1 concentration fail
+    assert res2.get("ok") is True, res2
+    assert not _types(events2, "dnd2024.decision.pending")
+    assert any(e.get("reason") == "failed_concentration_save" for e in _types(events2, "dnd2024.concentration.ended"))
+
+
+def test_reaction_shield_cast_under_wish_stress_deals_stress_damage(runtime, bundle) -> None:
+    engine = _field_engine(bundle)
+    instance = _field_instance(runtime, extra=("spell:shield",))
+    _start_combat(engine, instance)
+    # Give caster wish_stress and let goblin attack to open Shield reaction window.
+    _apply_stress_direct(field._canonical(instance))
+    end_res, _ = _run(engine, instance, {
+        "intent_id": f"end-turn-{next(_IDS)}", "type": "end_turn",
+        "expected_version": field._version(instance), "submitted_by": "gm",
+        "actor_id": "player:gm",
+    })
+    assert end_res.get("ok") is True, end_res
+    # Advance to goblin turn if ally went next.
+    for _ in range(5):
+        combat_state = field._state(instance)["combat"]
+        cur = combat_state["initiative"][combat_state["turn_index"]]
+        if cur == "enemy:goblin-1":
+            break
+        submitter = cur.removeprefix("player:") if cur.startswith("player:") else "gm"
+        skip_res, _ = _run(engine, instance, {
+            "intent_id": f"skip-{next(_IDS)}", "type": "end_turn",
+            "expected_version": field._version(instance), "submitted_by": submitter,
+            "actor_id": cur,
+        })
+        assert skip_res.get("ok") is True, skip_res
+    atk_res, atk_events = _run(engine, instance, {
+        "intent_id": f"goblin-atk-{next(_IDS)}", "type": "attack",
+        "expected_version": field._version(instance), "submitted_by": "gm",
+        "actor_id": "enemy:goblin-1", "attack_id": "scimitar", "target_id": "player:gm",
+    }, [15, 3])
+    assert atk_res.get("ok") is True, atk_res
+    pending = _types(atk_events, "dnd2024.decision.pending")
+    assert pending, atk_events
+    dec_res, dec_events = _run(engine, instance, {
+        "intent_id": f"shield-react-{next(_IDS)}", "type": "decision.resolve",
+        "expected_version": field._version(instance), "submitted_by": "gm",
+        "decision_id": pending[0]["decision_id"], "option": "cast",
+        "spell_ref": "spell:shield", "slot_level": 1,
+    }, [7, 7, 7])
+    assert dec_res.get("ok") is True, dec_res
+    stress_hits = [e for e in _types(dec_events, "resource.changed") if e.get("reason") == "wish_stress"]
+    assert len(stress_hits) == 1 and int(stress_hits[0]["amount"]) == 7
+
+
+def test_field_and_item_wish_projections_exclude_comm_and_include_revive_targets(runtime, bundle) -> None:
+    engine = _field_engine(bundle)
+    instance = _field_instance(runtime, dead_ally=True)
+    field_actions = engine.available_intents(instance, "gm")
+    cast_action = next(a for a in field_actions if a["type"] == "cast_spell")
+    wish_row = next(s for s in cast_action["spells"] if s["spell_ref"] == "spell:wish")
+    rep_refs = {row["spell_ref"] for row in wish_row["replicate_options"]}
+    assert "spell:sending" not in rep_refs
+    assert "spell:telepathic_bond" not in rep_refs
+    assert any(t["actor_id"] == "player:ally" and t.get("is_dead") is True for t in cast_action["targets"])
+
+    ring_engine, ring_inst = _ring_combat(runtime, bundle)
+    combat_actions = ring_engine.available_intents(ring_inst, "gm")
+    item_action = next(a for a in combat_actions if a["type"] == "activate_item")
+    assert any(t["actor_id"] == "enemy:goblin-1" for t in item_action["targets"])
+
+
+def test_journey_camp_rest_clears_wish_weakness_with_world_clock_start_minute(runtime) -> None:
+    from src.rulesets.dnd2024.resting.journey_camps import plan_camp_rests
+
+    sheet = deepcopy(_sheet(runtime))
+    sheet["ruleset_character"].setdefault("conditions", {})[WEAKNESS_CONDITION] = {
+        "source": "spell:wish", "applied_at_minute": 7200, "expires_at_minute": 12960,
+    }
+    plan = plan_camp_rests(
+        runtime, {"gm": sheet}, [(1920, 2880)], 2880,
+        operation_prefix="camp-wish", start_minute=7200,
+    )
+    updated = plan["sheets"]["gm"]["ruleset_character"]
+    assert WEAKNESS_CONDITION not in updated.get("conditions", {})
+    assert any(e.get("type") == "wish_weakness_ended" for e in plan["events"])

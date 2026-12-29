@@ -111,7 +111,7 @@ const showComms = computed(() => hasFieldCommunications(communications.value, pr
 const itemRows = computed(() => itemAction.value?.items || [])
 const targets = computed(() => {
   const rows = spellAction.value?.targets || itemAction.value?.targets || capabilityRows.value[0]?.targets || []
-  return mode.value === 'spell' && selectedSpell.value?.mode !== 'revive'
+  return mode.value === 'spell' && selectedSpell.value?.mode !== 'revive' && !selectedSpell.value?.branches?.length
     ? rows.filter(tg => !tg.is_dead) : rows
 })
 const selectedSpell = computed(() => spellRows.value.find(r => r.spell_ref === spellRef.value) || null)

@@ -13,12 +13,12 @@ export function itemTakesTarget(
   return chosen?.self_only !== true
 }
 
-export function itemTargetsFor<T extends { side?: string }>(
+export function itemTargetsFor<T extends { side?: string; is_dead?: boolean }>(
   targets: T[] | null | undefined,
   item: { target?: string } | null | undefined,
 ): T[] {
-  const all = targets || []
-  return item?.target === 'creature' ? all : all.filter(target => target.side === 'party')
+  const living = (targets || []).filter(target => target.is_dead !== true)
+  return item?.target === 'creature' ? living : living.filter(target => target.side === 'party')
 }
 
 export function itemDockRef(item: RulesetActivatableItem | null | undefined): string {
