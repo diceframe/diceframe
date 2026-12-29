@@ -6900,6 +6900,7 @@
   "ruleSourceCustomTag": "Свои",
   "combatSwallowAction": "Проглотить",
   "combatSwallowEscape": "Выбраться из тела",
+  "combatDetach": "Отцепить",
   "combatEscape": "Вырваться",
   "combatEscapeCheckLabel": "Проверка освобождения",
   "combatFormChangeLabel": "Целевая форма",

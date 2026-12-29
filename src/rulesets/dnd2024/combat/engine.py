@@ -2,7 +2,12 @@
 
 The engine keeps the intent surface (validate / resolve / apply_batch), the
 projection entry point, encounter presets, and the small turn, economy, and
-position helpers.  Sibling mixins own availability, conditions, and environment.
+position helpers.  Three of its own rule surfaces live in sibling mixins:
+
+* ``combat/availability.py`` -- what an actor may do next, and what an
+  automatic actor picks;
+* ``combat/conditions.py`` -- condition projection, immunity, and expiry;
+* ``combat/environment.py`` -- cover, obscurement, and aura projection.
 """
 
 from __future__ import annotations
@@ -82,7 +87,6 @@ from .primitives import (
     world_minutes,
 )
 from .preset_enemies import resolve_preset_enemies
-from .reducer_common import conditions_for_actor
 from .reducer import CombatReducerMixin
 from .attachments import detach_events
 from .swallows import swallow_escape_events, swallow_intent_events
@@ -1450,28 +1454,6 @@ class Dnd2024CombatEngine(
         if distance > maximum:
             raise CombatIntentError(f"target is out of range ({distance} > {maximum} feet)")
 
-    _conditions = staticmethod(conditions_for_actor)
-
-    def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool:
-        """Whether this actor's canonical equipment includes Heavy armor.
-
-        Read through the equipment catalogue instead of a client flag, so a
-        stale sheet cannot keep Persistent Rage alive by claiming light armor.
-        """
-
-        kind, raw_id = _actor_kind(actor_id)
-        if kind == "player":
-            character = snapshot["characters"].get(raw_id) or {}
-        elif kind == "companion":
-            companions = snapshot["ruleset_state"].get("party", {}).get("companions", {})
-            character = (companions.get(raw_id) or {}).get("ruleset_character") or {}
-        else:
-            return False
-        equipment = self.features.equipment
-        return any(
-            equipment.armor_category(ref, base) == "heavy"
-            for ref, base in equipment.equipped_entries(character)
-        )
     @staticmethod
     def _last_hostile_defeated(
         combat: dict[str, Any], target: dict[str, Any], damage: int,

@@ -6900,6 +6900,7 @@
   "ruleSourceCustomTag": "Custom",
   "combatSwallowAction": "Swallow",
   "combatSwallowEscape": "Escape the corpse",
+  "combatDetach": "Detach",
   "combatEscape": "Escape",
   "combatEscapeCheckLabel": "Escape Check",
   "combatFormChangeLabel": "Target Form",

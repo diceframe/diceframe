@@ -20,8 +20,8 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from .primitives import trait_ids
 
 __all__ = [
-    "attack_label", "initiative_modifier", "movement_budget", "movement_mode",
-    "with_climb_speed",
+    "action_is_kind", "actions_of_kind", "attack_label", "initiative_modifier",
+    "movement_budget", "movement_mode", "with_climb_speed",
 ]
 
 
@@ -127,4 +127,19 @@ def attack_label(labels: Mapping[str, Any], attack_id: str) -> str:
     if base and suffix.isdigit():
         return str(labels.get(base) or "")
     return ""
+
+
+def action_is_kind(action: Any, kind: str) -> bool:
+    """Whether one stat-block action record declares ``kind``."""
+
+    return isinstance(action, dict) and action.get("kind") == str(kind or "")
+
+
+def actions_of_kind(actor: Mapping[str, Any], kind: str) -> list[dict[str, Any]]:
+    """Return declared stat-block action records matching ``kind``."""
+
+    return [
+        action for action in (actor.get("actions") or ())
+        if action_is_kind(action, kind)
+    ]
 

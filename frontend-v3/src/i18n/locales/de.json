@@ -6900,6 +6900,7 @@
   "ruleSourceCustomTag": "Eigene",
   "combatSwallowAction": "Verschlingen",
   "combatSwallowEscape": "Aus dem Kadaver entkommen",
+  "combatDetach": "Ablösen",
   "combatEscape": "Befreien",
   "combatEscapeCheckLabel": "Befreiungswurf",
   "combatFormChangeLabel": "Zielgestalt",
