@@ -354,6 +354,8 @@ export type {
 export interface RulesetCombatAction {
   type: string
   actor_id?: string
+  target_id?: string
+  host_id?: string
   cost?: string
   weapons?: RulesetCombatWeapon[]
   /** Familiar forgo-attack row (Pact of the Chain): the commanded familiar and its attacks. */

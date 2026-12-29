@@ -6898,6 +6898,7 @@
   "ruleSourceBuiltin": "Встроенные",
   "ruleSourceCommunity": "Свои и паки",
   "ruleSourceCustomTag": "Свои",
+  "combatDetach": "Отцепить",
   "combatEscape": "Вырваться",
   "combatEscapeCheckLabel": "Проверка освобождения",
   "combatFormChangeLabel": "Целевая форма",
