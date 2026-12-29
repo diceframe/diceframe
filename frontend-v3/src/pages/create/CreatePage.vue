@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { AlertTriangle, ArrowLeft, ArrowRight, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -11,6 +11,8 @@ import CreatePartyStep from './CreatePartyStep.vue'
 import CreatePrefsStep from './CreatePrefsStep.vue'
 import CreateStep1World from './CreateStep1World.vue'
 import CreateWizardRail from './CreateWizardRail.vue'
+import RuleAiStudioModal from '@/pages/workspace/RuleAiStudioModal.vue'
+import { catalogApi } from '@/api/endpoints'
 import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
 import { useCreatePersistence } from '@/features/create/useCreatePersistence'
 import { useBotAdapterStatus } from '@/composables/useBotAdapterStatus'
@@ -70,12 +72,21 @@ const {
 const { restoreDraft } = draft
 const {
   switchLaunchMode, selectWorldTemplate, handleSelectAdventure, toggleLorebook, excludeDefaultLorebook,
-  aiCraftWorld, aiCraftRule, loadOptions,
+  aiCraftWorld, loadOptions,
 } = catalog
 const {
   navigateBack, handleCoverPick, handleMapBackgroundPick, confirmLaunchSuccessModal, createFromSeed,
   createGame, goNextStep,
 } = launch
+
+const aiRuleStudioOpen = ref(false)
+async function onCreateAiRuleSaved(ruleId: string) {
+  try {
+    const res = await catalogApi.rules(gameLanguage.value)
+    rules.value = res.rules || []
+  } catch { /* keep existing list */ }
+  if (ruleId) selectedRuleId.value = ruleId
+}
 
 onMounted(() => { restoreDraft(); void loadOptions() })
 </script>
@@ -122,7 +133,7 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             @select-world="selectWorldTemplate"
             @update:ai-seed="aiSeed = $event"
             @ai-craft-world="aiCraftWorld"
-            @ai-craft-rule="aiCraftRule"
+            @ai-craft-rule="aiRuleStudioOpen = true"
             @select-adventure="handleSelectAdventure"
             @select-rule="selectedRuleId = $event"
             @apply-recommended-world="adventureWorldId = $event; lorebookPolicy = $event ? 'world_default' : 'blank'"
@@ -198,6 +209,14 @@ onMounted(() => { restoreDraft(); void loadOptions() })
       @keep="onReviewKeep"
       @open-builder="onReviewOpenBuilder"
       @cancel="reviewModal.open = false"
+    />
+    <RuleAiStudioModal
+      :open="aiRuleStudioOpen"
+      :all-rules="rules"
+      :initial-source-rule-id="selectedRuleId"
+      :initial-prompt="aiSeed || activeWorldDesc || activeWorldName"
+      @close="aiRuleStudioOpen = false"
+      @saved="onCreateAiRuleSaved"
     />
   </DfPageShell>
 </template>

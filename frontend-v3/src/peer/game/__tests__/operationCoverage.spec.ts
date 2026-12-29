@@ -8,6 +8,7 @@ import {
   PLAYER_OPERATION_SPECS,
 } from '@/peer/game/operationRegistry'
 import { PeerHostGameBridge } from '@/peer/game/PeerHostGameBridge'
+import { sanitizePayload } from '@/peer/game/bridgePolicy'
 import { PeerRemoteGameClient, matchPlayerRoute } from '@/peer/game/PeerRemoteGameClient'
 import type { MultiPeerConnectionSession } from '@/peer/session/MultiPeerConnectionSession'
 
@@ -161,6 +162,20 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
     expect((await client.tryApi('/games/g1/investigation')).handled).toBe(true)
     expect((await client.tryApi('/games/g1/coc7/carryover/u1')).handled).toBe(true)
     expect(calls.some(c => c.path.startsWith('/games/g1/coc7/carryover/u1?user=u1&share=1&delegate=1'))).toBe(true)
+    const coc7Enc = await client.tryApi('/games/g1/coc7/encounter', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'combat_pass', payload: {}, forged_extra: true }),
+    })
+    expect(coc7Enc.handled).toBe(true)
+    const encCall = calls.find(c => c.path.startsWith('/games/g1/coc7/encounter?user=u1&share=1&delegate=1'))
+    expect(encCall?.method).toBe('POST')
+    expect(JSON.parse(encCall!.body!)).toEqual({ action: 'combat_pass', payload: {} })
+    await expect(
+      client.tryApi('/games/g1/coc7/encounter', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'combat_start', payload: { participants: [] } }),
+      }),
+    ).rejects.toThrow('coc7_encounter_action_forbidden')
     expect((await client.tryApi('/games/g1/party-splits')).handled).toBe(true)
     expect((await client.tryApi('/games/g1/epilogue')).handled).toBe(true)
     expect((await client.tryApi('/games/g1/puzzles')).handled).toBe(true)
@@ -231,4 +246,46 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
     })
     expect(onMutation).toHaveBeenCalled()
   })
+
+  it('forwards wish branch, replicate and wish_text on ruleset.intent without dropping them', async () => {
+    const spec = PLAYER_OPERATION_SPECS.find(item => item.operation === 'ruleset.intent')
+    for (const key of ['branch', 'replicate', 'wish_text', 'spell']) expect(spec?.allowedFields).toContain(key)
+
+    const direct = sanitizePayload('ruleset.intent', {
+      type: 'cast_spell', actor_id: 'player:u1', spell_ref: 'spell:wish', slot_level: 9,
+      branch: 'duplicate_spell',
+      replicate: { spell_ref: 'spell:cure_wounds', target_id: 'player:u2' },
+      wish_text: '', unlisted_extra: 'drop-me',
+    })
+    expect(direct).toEqual({
+      type: 'cast_spell', actor_id: 'player:u1', spell_ref: 'spell:wish', slot_level: 9,
+      branch: 'duplicate_spell',
+      replicate: { spell_ref: 'spell:cure_wounds', target_id: 'player:u2' },
+      wish_text: '',
+    })
+
+    const calls: Array<{ path: string; method: string; body?: string }> = []
+    const bridge = new PeerHostGameBridge(
+      'g1',
+      async (path, init) => {
+        calls.push({ path, method: String(init?.method || 'GET'), body: typeof init?.body === 'string' ? init.body : undefined })
+        if (path === '/games/g1') return { game_key: 'g1', player_access_open: true }
+        return { ok: true }
+      },
+      vi.fn(),
+      { p_guest: 'u1' },
+      { p_guest: 'u1' },
+    )
+    const result = await bridge.handle('p_guest', 'ruleset.intent', {
+      type: 'activate_item', actor_id: 'player:u1', item_ref: 'inst:ring', spell: 'wish',
+      branch: 'reshape_reality', wish_text: 'I wish for shelter',
+    })
+    expect(result).toMatchObject({ ok: true })
+    const sent = calls.find(c => c.method === 'POST' && JSON.parse(c.body || '{}').type === 'activate_item')
+    expect(sent).toBeDefined()
+    expect(JSON.parse(sent!.body || '{}')).toMatchObject({
+      item_ref: 'inst:ring', spell: 'wish', branch: 'reshape_reality', wish_text: 'I wish for shelter',
+    })
+  })
+
 })

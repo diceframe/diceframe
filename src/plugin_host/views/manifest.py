@@ -225,12 +225,11 @@ def validate_views_contribution(
     if not isinstance(entry, Mapping):
         return ("contributions_invalid",)
     raw_kind = entry.get("kind")
-    if not isinstance(raw_kind, str) or raw_kind.strip() != VIEWS_CONTRIBUTION_KIND:
+    if not isinstance(raw_kind, str) or raw_kind != VIEWS_CONTRIBUTION_KIND:
         return (f"contribution_kind_incompatible:{raw_kind or 'missing'}",)
     blockers: list[str] = []
     raw_id = entry.get("contribution_id")
-    contribution_id = raw_id.strip() if isinstance(raw_id, str) else ""
-    if not isinstance(raw_id, str) or not contribution_id:
+    if not isinstance(raw_id, str) or not raw_id.strip() or raw_id != raw_id.strip():
         blockers.append(view_code("views_id_invalid", "contribution_id"))
     _validate_entry(
         entry,
@@ -298,7 +297,7 @@ def parse_views_contributions(
     contributions: list[ViewsContribution] = []
     blockers: list[str] = list(locale_blockers)
     for entry in entries:
-        if not isinstance(entry.get("kind"), str) or str(entry.get("kind")).strip() != VIEWS_CONTRIBUTION_KIND:
+        if entry.get("kind") != VIEWS_CONTRIBUTION_KIND:
             continue
         entry_blockers: list[str] = []
         parsed = _validate_entry(

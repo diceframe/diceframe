@@ -21,17 +21,17 @@
 }
 .corner {
   position: absolute;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   z-index: 4;
   pointer-events: none;
   border-color: var(--accent);
   opacity: 0.75;
 }
-.corner.tl { top: 10px; left: 10px; border-top: 1.5px solid; border-left: 1.5px solid; border-radius: 4px 0 0 0; }
-.corner.tr { top: 10px; right: 10px; border-top: 1.5px solid; border-right: 1.5px solid; border-radius: 0 4px 0 0; }
-.corner.bl { bottom: 10px; left: 10px; border-bottom: 1.5px solid; border-left: 1.5px solid; border-radius: 0 0 0 4px; }
-.corner.br { bottom: 10px; right: 10px; border-bottom: 1.5px solid; border-right: 1.5px solid; border-radius: 0 0 4px 0; }
+.corner.tl { top: 10px; left: 10px; border-top: 1.5px solid; border-left: 1.5px solid; border-radius: 10px 0 0 0; }
+.corner.tr { top: 10px; right: 10px; border-top: 1.5px solid; border-right: 1.5px solid; border-radius: 0 10px 0 0; }
+.corner.bl { bottom: 10px; left: 10px; border-bottom: 1.5px solid; border-left: 1.5px solid; border-radius: 0 0 0 10px; }
+.corner.br { bottom: 10px; right: 10px; border-bottom: 1.5px solid; border-right: 1.5px solid; border-radius: 0 0 10px 0; }
 
 .banner {
   position: relative;

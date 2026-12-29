@@ -166,7 +166,7 @@
   批量报告里的逐条目明细不计。注意这量的是抛出点是否按新契约声明，不是响应是否缺 code——
   出口仍会为存量文案补码并提升 `code`。`src/webui/api.py` 必须在内，否则 orchestrator 等于有免检通道。
 - `scripts/audit_localization.py` + `scripts/localization_baseline.json`：按包统计运行期 CJK 字符串字面量（排除 docstring），并对 `src/engine/` 与 `src/rulesets/` 逐文件单独统计 —— 机械目录的增长（包括新增文件）直接失败。已登记例外只有 `check_verdict.py`、`language.py` 与 `intent/locales/`。
-- `localization/locales/**/*.yml` 的 en / zh-CN key 齐平由 `tests/test_localization_messages.py` 覆盖；前端目录由 `locales:check` 覆盖。
+- `localization/locales/**/*.yml` 的 PR 完整性（每命名空间至少存在一门核心语、值非空、多语占位符一致与代码静态引用存在）由 `tests/test_localization_messages.py` 覆盖；发版前 `en` / `zh-CN` 100% 键齐平由 `python scripts/audit_localization.py --strict-parity`（或 `DICEFRAME_STRICT_LOCALES=1`）在发版门禁中强制执行；前端目录由 `locales:check`（PR 模式）与 `locales:check:strict`（发版模式）分别覆盖。
 
 ## Alternatives Considered
 

@@ -295,14 +295,14 @@ def test_world_definition_builtin_locale_is_read_only(tmp_path) -> None:
 def test_world_definition_plugin_is_read_only(tmp_path) -> None:
     plugin_world = {
         **BUILTIN_TEMPLATE,
-        "world_id": "hyouka_world",
-        "world_name": "Hyouka",
+        "world_id": "sample_plugin_world",
+        "world_name": "Sample Club",
         "world_setting": "Plugin setting",
         "starter_scene": "Plugin opening",
     }
-    api = make_api(tmp_path, _FakePluginHost({"hyouka_world": plugin_world}))
+    api = make_api(tmp_path, _FakePluginHost({"sample_plugin_world": plugin_world}))
 
-    result = worlds_service.get_world_definition(api, "hyouka_world", "en")
+    result = worlds_service.get_world_definition(api, "sample_plugin_world", "en")
 
     assert result["ok"] is True
     assert result["world"]["source"] == "plugin"
@@ -438,18 +438,18 @@ class _FakePluginHost:
 
 def test_clone_world_from_plugin_template(tmp_path) -> None:
     """插件世界在画廊里可以克隆为用户可编辑世界（与内置世界同一条路径）。"""
-    plugin_world = dict(BUILTIN_TEMPLATE, world_id="hyouka_world", world_name="Hyouka")
+    plugin_world = dict(BUILTIN_TEMPLATE, world_id="sample_plugin_world", world_name="Sample Club")
     api = make_api(
-        tmp_path, _FakePluginHost({"hyouka_world": plugin_world}),
+        tmp_path, _FakePluginHost({"sample_plugin_world": plugin_world}),
     )
 
-    result = worlds_service.clone_world_from_template(api, "hyouka_world")
+    result = worlds_service.clone_world_from_template(api, "sample_plugin_world")
 
     assert result["ok"] is True, result
     world_id = result["world_id"]
     assert world_id.startswith("custom_book_")
     data = json.loads((tmp_path / f"{world_id}.json").read_text(encoding="utf-8"))
-    assert data["world_name"] == "Hyouka（克隆）"
+    assert data["world_name"] == "Sample Club（克隆）"
     assert data["custom"] is True
     assert "_internal_marker" not in data
     assert api.lorebook.get_world(world_id)["language"] == "zh-CN"
