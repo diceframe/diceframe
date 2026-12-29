@@ -16,7 +16,7 @@ import { useToastStore } from '@/stores/useToastStore'
 import { filterModelsByCapability, type ModelCapability } from '@/utils/providerModels'
 import { isModelsSectionDirty } from './settingsDirty'
 
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const store = useSettingsStore()
 const toast = useToastStore()
 const saving = ref(false)
@@ -123,6 +123,14 @@ watch(() => providerFormat(store.config.check_provider_ref), (next, prev) => {
   store.config.check_model_reasoning_effort = clearUnsupportedAnthropicEffort(next, store.config.check_model_reasoning_effort)
 })
 
+const EDGE_TTS_DEFAULT_VOICES: Record<string, string> = {
+  'zh-CN': 'zh-CN-XiaoxiaoNeural',
+  en: 'en-US-JennyNeural',
+  ja: 'ja-JP-NanamiNeural',
+  de: 'de-DE-KatjaNeural',
+  ru: 'ru-RU-SvetlanaNeural',
+}
+
 function onTtsProviderChange(nextProvider: string) {
   store.config.tts_provider = nextProvider
   if (nextProvider === 'browser' || nextProvider === 'edge-tts' || nextProvider === 'local-kokoro') {
@@ -130,7 +138,7 @@ function onTtsProviderChange(nextProvider: string) {
   }
   const voice = String(store.config.tts_default_voice || '')
   if (nextProvider === 'edge-tts' && !voice.endsWith('Neural') && !voice.startsWith('archetype:')) {
-    store.config.tts_default_voice = 'zh-CN-XiaoxiaoNeural'
+    store.config.tts_default_voice = EDGE_TTS_DEFAULT_VOICES[locale.value] || 'en-US-JennyNeural'
   } else if (nextProvider === 'local-kokoro' && !voice.startsWith('kokoro:') && !voice.startsWith('archetype:')) {
     store.config.tts_default_voice = 'kokoro:57'
   } else if (nextProvider === 'openai-compatible' && (voice.endsWith('Neural') || voice.startsWith('kokoro:'))) {

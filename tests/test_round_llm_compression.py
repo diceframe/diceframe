@@ -21,6 +21,7 @@ from src.llm.client import LLMResponse
 
 _COMPRESS_ZH = "请压缩以下 TRPG GM 正文"
 _COMPRESS_EN = "Compress the following TRPG GM narration"
+_COMPRESS_JA = "以下の TRPG GM ナレーションを圧縮し"
 
 
 class RoundLLM:
@@ -42,7 +43,11 @@ class RoundLLM:
 
     async def call(self, system_prompt: str, user_message: str, **kwargs) -> LLMResponse:
         self.calls.append({"system_prompt": system_prompt, "user_message": user_message, "kwargs": kwargs})
-        is_compress = _COMPRESS_ZH in user_message or _COMPRESS_EN in user_message
+        is_compress = (
+            _COMPRESS_ZH in user_message
+            or _COMPRESS_EN in user_message
+            or _COMPRESS_JA in user_message
+        )
         if is_compress:
             if self.fail_second:
                 raise RuntimeError("compress boom")
@@ -300,8 +305,8 @@ async def test_unregistered_language_falls_back_to_chinese_limits():
         first_content=first_zh_content("李玄清展开绢帛。" * 100),
         second_content=second_json("院子里很安静。", ["检查院子周围", "原地等待"]),
     )
-    instance = GameInstance(game_key=("web", "issue272ja", "bot"))
-    instance.language = "ja"  # 尚未登记压缩配置的语言
+    instance = GameInstance(game_key=("web", "issue272ko", "bot"))
+    instance.language = "ko"  # 尚未登记压缩配置的语言
 
     response, data = await call_llm_with_tag_retry(
         llm, instance, "你是测试 GM。", "上下文", "hp_based", "", 1024,
@@ -312,3 +317,36 @@ async def test_unregistered_language_falls_back_to_chinese_limits():
     assert _COMPRESS_ZH in llm.calls[1]["user_message"]
     assert len(response.narration) < 260
     assert data["quick_actions"] == ["检查院子周围", "原地等待"]
+
+
+@pytest.mark.asyncio
+async def test_long_japanese_narration_compresses_to_japanese_target():
+    """日语路径：日语压缩目标（通常 320 / 战斗 480 字）与日语 JSON 压缩提示词。"""
+    from src.commands.round_llm import _NARRATION_LIMITS
+
+    assert _NARRATION_LIMITS["ja"]["soft"] == 320
+    assert _NARRATION_LIMITS["ja"]["combat"] == 480
+    tags = [
+        "KEY_ITEM:u1:銀の針",
+        "QUICK_ACTIONS:書庫へ忍び込む|針の跡を追う",
+    ]
+    first_content = f"{'白馬寺の回廊に冷たい霧が満ちている。' * 40}\n---\n" + "\n".join(tags)
+    llm = RoundLLM(
+        first_content=first_content,
+        second_content=json.dumps({
+            "narration": "白馬寺の霧の向こうで、銀の針が書庫の方角を示している。",
+            "quick_actions": ["書庫へ忍び込む", "針の跡を追う"],
+        }, ensure_ascii=False),
+    )
+    instance = GameInstance(game_key=("web", "issue272ja", "bot"))
+    instance.language = "ja"
+
+    response, data = await call_llm_with_tag_retry(
+        llm, instance, "あなたはテスト GM です。", "コンテキスト", "hp_based", "", 1024,
+    )
+
+    assert len(llm.calls) == 2
+    assert _COMPRESS_JA in llm.calls[1]["user_message"]
+    assert "320文字以内" in llm.calls[1]["user_message"]
+    assert len(response.narration) < 320
+    assert data["quick_actions"] == ["書庫へ忍び込む", "針の跡を追う"]

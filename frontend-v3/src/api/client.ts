@@ -1,4 +1,4 @@
-import { i18n } from '@/lib/i18n'
+import { getActiveLocale, i18n } from '@/lib/i18n'
 import { ApiError, parseErrorData } from './apiError'
 import {
   activeGuestRelaySession, buildGuestRelayEventsUrl, buildGuestRelayProxyUrl,
@@ -131,7 +131,7 @@ let ownerCheckCache: { status: 'allowed' | 'login-required' | 'unavailable'; at:
 let lastRequestLocale = ''
 
 function syncCacheLocale(): void {
-  const current = String(i18n.global.locale.value || 'zh-CN')
+  const current = getActiveLocale()
   // Cached GET responses can embed localized content (/rules, /world-templates,
   // /adventures, ...), so a UI-language switch invalidates the whole short-lived
   // response cache instead of only one path.
@@ -257,7 +257,7 @@ export function authHeaders(init?: HeadersInit, json = true, method?: string, pa
       if (st && !headers.has(SEAT_TOKEN_HEADER)) headers.set(SEAT_TOKEN_HEADER, st)
     }
   }
-  if (!headers.has('Accept-Language')) headers.set('Accept-Language', String(i18n.global.locale.value || 'zh-CN'))
+  if (!headers.has('Accept-Language')) headers.set('Accept-Language', getActiveLocale())
   if (method && method.toUpperCase() !== 'GET') headers.set('X-TRPG-Confirm', 'true')
   return headers
 }

@@ -20,6 +20,7 @@ from ..combat.primitives import CombatIntentError
 from ..spells import duration as spell_duration
 from .communications import comm_expiry_events
 from .facts import scene_fact_expiry_events
+from .world_effects import world_effect_expiry_events
 from ..timeunits import duration_code_to_minutes, rounds_to_minutes_ceil
 
 #: Effect modes that leave a standing state behind.  Healing / instantaneous
@@ -175,9 +176,24 @@ def field_expiry_events(
         events.extend(engine._world_clock_expiry_events(instance, combat))
     events.extend(engine._timed_condition_expiry_events(instance, combat))
     events.extend(engine._shape_exit_events(instance, combat, events))
-    events.extend(field_concentration_expiry_events(engine, instance, combat))
+    concentration_events = field_concentration_expiry_events(engine, instance, combat)
+    events.extend(concentration_events)
+    ending_adjudications: set[str] = set()
+    for ended in concentration_events:
+        try:
+            holder = engine._actor_view(
+                instance, combat, str(ended.get("actor_id") or ""),
+            ).get("concentration")
+        except CombatIntentError:
+            holder = None
+        if isinstance(holder, dict) and holder.get("adjudication_id"):
+            ending_adjudications.add(str(holder["adjudication_id"]))
     events.extend(scene_fact_expiry_events(
         ruleset_runtime.read_state(instance), engine._logical_minutes(instance),
+    ))
+    events.extend(world_effect_expiry_events(
+        ruleset_runtime.read_state(instance), engine._logical_minutes(instance),
+        skip_adjudication_ids=ending_adjudications,
     ))
     events.extend(comm_expiry_events(
         ruleset_runtime.read_state(instance), engine._logical_minutes(instance),

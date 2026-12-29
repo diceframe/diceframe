@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from src.engine import module_hooks
 from src.engine.contracts import RoundLogEntry
 from src.engine.game_instance import GameInstance
-from src.engine.language import language_name, localized_text
+from src.engine.language import DEFAULT_LANGUAGE, language_name, localized_text
 from src.engine.modules import progression_state
 from src.engine.round_recovery import canonical_gm_response
 from src.llm.parser import sanitize_narration
@@ -185,10 +185,20 @@ Neues Spielprotokoll:
 
 def build_summary_input(instance: GameInstance, last_n_rounds: int = 10) -> str:
     """从最近的日志中构建摘要输入。"""
-    return _format_summary_entries(instance.log[-last_n_rounds:])
+    return _format_summary_entries(
+        instance.log[-last_n_rounds:],
+        language=getattr(instance, "language", DEFAULT_LANGUAGE),
+    )
 
 
-def _format_summary_entries(recent: Sequence[RoundLogEntry]) -> str:
+def _format_summary_entries(recent: Sequence[RoundLogEntry], language: str = DEFAULT_LANGUAGE) -> str:
+    player_label = localized_text(language, {
+        "zh-CN": "玩家",
+        "en": "Player",
+        "ja": "プレイヤー",
+        "de": "Spieler",
+        "ru": "Игрок",
+    })
     lines = []
     for entry in recent:
         actions = "; ".join(
@@ -196,7 +206,7 @@ def _format_summary_entries(recent: Sequence[RoundLogEntry]) -> str:
             if a.get("user_id") != "system"
         )
         gm = sanitize_narration(canonical_gm_response(entry))
-        lines.append(f"Round {entry.get('round','?')}\n玩家: {actions}\nGM: {gm}")
+        lines.append(f"Round {entry.get('round','?')}\n{player_label}: {actions}\nGM: {gm}")
     return "\n\n".join(lines)
 
 
@@ -233,8 +243,9 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
     属于被丢弃的分支，不写回。
     """
     summarized_entries = instance.log[-10:]
-    log_text = _format_summary_entries(summarized_entries)
-    output_language = language_name(instance.language)
+    game_language = getattr(instance, "language", DEFAULT_LANGUAGE)
+    log_text = _format_summary_entries(summarized_entries, language=game_language)
+    output_language = language_name(game_language)
     previous_summary = module_hooks.narrative_view(instance)["summary"]
     prev_narrative = (
         sanitize_narration(previous_summary.get("narrative", ""))
@@ -275,7 +286,7 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
                 logger.debug("Skipping background summary token accounting", exc_info=True)
         if summarized_entries and (
             not _entries_survive(instance.log, summarized_entries)
-            or _format_summary_entries(summarized_entries) != log_text
+            or _format_summary_entries(summarized_entries, language=game_language) != log_text
         ):
             # 生成期间时间线被回退（回滚 / swipe / 重开）：这份摘要描述的是一条已被
             # 丢弃的分支。滚动摘要会把旧摘要的内容带下去，写回去就等于让被回滚的剧情

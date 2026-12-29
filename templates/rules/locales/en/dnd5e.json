@@ -7,7 +7,16 @@
   },
   "rule": {
     "rule_name": "D&D 5e Lite",
-    "description": "A lightweight D&D 5e-style assisted ruleset."
+    "description": "A lightweight D&D 5e-style assisted ruleset.",
+    "attr_hint": "D&D abilities range from 3 to 20, with 10 representing an average person; reaching even scores improves your d20 modifier.",
+    "skill_hint": "D&D skills represent proficiencies and class abilities. List your proficient skills or features; numeric values may be omitted because proficiency bonus scales with level. Quick cheat sheet: advantage = roll 2d20 keep highest, disadvantage = roll 2d20 keep lowest; both together cancel out.",
+    "currency": "Gold",
+    "gm_prompt_appendix": "Use lightweight D&D 5e rules. Characters have a proficiency bonus (proficiency_bonus = 2 + (level - 1) // 4); format checks as (Ability Check: d20 + ability modifier + proficiency bonus vs DC). Handle advantage/disadvantage per 5e: advantage rolls 2d20 keep highest, disadvantage rolls 2d20 keep lowest, and having both cancels out without stacking. In combat, attack rolls determine hits (d20 + STR/DEX modifier + proficiency bonus vs AC, derived from armor category and DEX), followed by damage dice + ability modifier; critical hits double damage dice only, not flat modifiers. Reserve DC 25/30 for clearly justified near-impossible tasks and never use them by default. On each turn a character may normally move and take 1 action; a bonus action is only available when explicitly granted by a class feature or spell. Only spellcasting classes use spell slots according to their current class/level resources; never invent spell slots for non-casters. Short rests restore partial HP (Hit Dice + CON modifier); long rests restore full HP and spell slots. Characters at 0 HP fall unconscious and make automatic server-side death saving throws each round (3 successes stabilize, 3 failures kill, natural 20 restores 1 HP, natural 1 counts as two failures); healing ends unconsciousness and the GM must not declare instant death. Taking damage while unconscious adds 1 death save failure (2 on a critical hit).",
+    "difficulty_instructions": {
+      "easy": "Monster CR is 1 below party level, DC -2, generous loot.",
+      "standard": "Monster CR matches party level, standard DCs, balanced loot.",
+      "hard": "Monster CR is 1-2 above party level, DC +2, scarce resources."
+    }
   },
   "attributes": {
     "str": {

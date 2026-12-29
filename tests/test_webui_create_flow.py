@@ -896,8 +896,7 @@ def test_character_schema_is_available_without_active_game(web_api):
     assert result["rule_attrs"][0] == {
         "key": "str",
         "name": "力量",
-        "name_en": "STR",
-        "display_name": "力量 (STR)",
+        "display_name": "力量",
         "min": 3,
         "max": 18,
     }

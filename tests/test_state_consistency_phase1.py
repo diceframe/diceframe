@@ -29,7 +29,7 @@ from src.engine import module_hooks
 from src.engine.game_instance import GameInstance
 from src.engine.modules import checks
 import src.engine.modules.world_reports  # noqa: F401
-from src.engine.state_mutation_legality import apply_planned_state_mutations
+from src.commands.state_mutation_settlement import apply_planned_state_mutations
 from src.llm.client import LLMResponse, LLMToolResponse
 
 from webapi_harness import web_api, write_world  # noqa: F401

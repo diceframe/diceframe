@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">DiceFrame</h1>
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
-<p align="center"><a href="https://github.com/diceframe/diceframe/stargazers"><img src="https://img.shields.io/github/stars/diceframe/diceframe?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a> <a href="https://github.com/diceframe/diceframe/releases"><img src="https://img.shields.io/github/v/release/diceframe/diceframe?style=flat-square&logo=github&label=Release" alt="GitHub Release"></a> <a href="https://github.com/diceframe/diceframe/blob/main/LICENSE"><img src="https://img.shields.io/github/license/diceframe/diceframe?style=flat-square&logo=github&label=License" alt="License"></a></p>
+<p align="center"><a href="https://github.com/diceframe/diceframe/stargazers"><img src="https://img.shields.io/github/stars/diceframe/diceframe?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a> <a href="https://github.com/diceframe/diceframe/releases"><img src="https://img.shields.io/github/v/release/diceframe/diceframe?style=flat-square&logo=github&label=Release" alt="GitHub Release"></a> <a href="https://github.com/diceframe/diceframe-android/releases"><img src="https://img.shields.io/github/v/release/diceframe/diceframe-android?style=flat-square&logo=android&label=Android" alt="Android Release"></a> <a href="https://github.com/diceframe/diceframe/blob/main/LICENSE"><img src="https://img.shields.io/github/license/diceframe/diceframe?style=flat-square&logo=github&label=License" alt="License"></a></p>
 
 ![DiceFrame WebUI preview](docs/assets/diceframe-readme-hero-zh-CN.jpg)
 
@@ -28,6 +28,13 @@ DiceFrame 是一个可以自己部署的 **AI 跑团引擎**，支持 **D&D / Co
 
 从 [Releases](https://github.com/diceframe/diceframe/releases/latest) 下载安装版 `DiceFrame-vX.Y.Z-windows-setup.exe`（不需要管理员权限），或便携版 `DiceFrame-vX.Y.Z-windows-portable.zip`（解压后运行 `DiceFrame.exe`）。
 在“**系统 → 设置 → 模型接口**”添加服务商，再到“**模型配置**”选择主模型。[安装详情](docs/zh/install.md#windows-便携版) · [第一局](docs/zh/content-and-play.md#第一局怎么玩)
+
+</details>
+<details>
+<summary>Android 客户端</summary>
+
+支持在手机上离线独立运行，或连接自托管的 DiceFrame 服务端。
+从 [Android Releases](https://github.com/diceframe/diceframe-android/releases) 下载最新正式版或预览版 APK 安装使用；源码、原生能力说明与问题反馈见 [diceframe/diceframe-android](https://github.com/diceframe/diceframe-android)。
 
 </details>
 <details>

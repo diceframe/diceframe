@@ -28,7 +28,7 @@ def _validate_display_fields(values: dict[str, Any], location: str) -> None:
 
 
 def materialize_rule(core: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
-    allowed_top = {"locale_schema_version", "locale", "target", "fields", "rule", "attributes", "classes", "items", "skills", "special_stats"}
+    allowed_top = {"locale_schema_version", "locale", "target", "fields", "rule", "attributes", "classes", "items", "skills", "special_stats", "currency_units"}
     unknown_top = set(overlay) - allowed_top
     if unknown_top:
         raise ValueError(f"locale overlay contains unknown top-level fields: {sorted(unknown_top)}")
@@ -130,5 +130,30 @@ def materialize_rule(core: dict[str, Any], overlay: dict[str, Any]) -> dict[str,
             for identity, data in values.items():
                 if identity in by_key and isinstance(data, dict):
                     by_key[identity].update({k: v for k, v in data.items() if k in _NESTED_DISPLAY_FIELDS})
+    currency_units = overlay.get("currency_units")
+    if currency_units is not None:
+        if not isinstance(currency_units, dict):
+            raise ValueError("rule locale currency_units must be an object")
+        currency_system = result.get("currency_system")
+        units_list = currency_system.get("units") if isinstance(currency_system, dict) else None
+        if not isinstance(units_list, list):
+            raise ValueError("rule locale currency_units requires core currency_system.units")
+        by_unit_id = {
+            str(u.get("id")): u
+            for u in units_list
+            if isinstance(u, dict) and u.get("id")
+        }
+        unknown_units = set(currency_units) - set(by_unit_id)
+        if unknown_units:
+            raise ValueError(f"locale overlay contains unknown currency_units identities: {sorted(unknown_units)}")
+        for unit_id, unit_data in currency_units.items():
+            if not isinstance(unit_data, dict):
+                raise ValueError(f"locale overlay currency_units.{unit_id} must be an object")
+            forbidden_unit = set(unit_data) - {"name", "symbol"}
+            if forbidden_unit:
+                raise ValueError(f"locale overlay contains mechanics fields: {sorted(forbidden_unit)}")
+            if any(not isinstance(v, str) for v in unit_data.values()):
+                raise ValueError(f"locale overlay currency_units.{unit_id} display fields must be strings")
+            by_unit_id[unit_id].update({k: v for k, v in unit_data.items() if k in {"name", "symbol"}})
     result["active_locale"] = overlay.get("locale", result.get("default_locale", ""))
     return result

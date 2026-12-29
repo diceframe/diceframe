@@ -7,6 +7,7 @@ import logging
 from aiohttp import web
 
 from src.imagegen import IMAGE_PURPOSES, ImageGenerationError, game_image_owner_id
+from src.webui.request_language import resolved_language
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.viewer import viewer_for
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
@@ -73,7 +74,7 @@ async def api_optimize_image_prompt(request: web.Request) -> web.Response:
         result = await _get_api(request).optimize_image_prompt(
             field=str(body.get("field") or ""),
             text=str(body.get("text") or ""),
-            language=str(body.get("language") or ""),
+            language=resolved_language(request, body.get("language")),
         )
     except ImageGenerationError as exc:
         logger.warning("image prompt optimization failed: %s", exc)

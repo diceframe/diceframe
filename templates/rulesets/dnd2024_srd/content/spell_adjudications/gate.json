@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "gate",
+  "source_ref": "srd-5.2.1:p135:gate",
+  "automation_level": "guided",
+  "spell": "gate",
+  "hint": "The cast is paid and concentration starts; the portal is recorded for 1 minute and ends when concentration ends. GM: describe the 5-20 ft opening, its orientation and far-plane view; only the front transports; deities or planar rulers may block it, and a named creature can be pulled through.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "world_effect",
+      "effect": "gate",
+      "visibility": "public",
+      "duration_from": "catalog"
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

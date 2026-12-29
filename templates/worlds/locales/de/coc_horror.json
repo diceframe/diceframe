@@ -1,0 +1,96 @@
+{
+  "locale_schema_version": 1,
+  "locale": "de",
+  "target": {
+    "kind": "world",
+    "id": "coc_horror"
+  },
+  "fields": {
+    "world_name": "Cthulhu-Horror: Schatten über Arkham",
+    "description": "Ermittlungshorror an der amerikanischen Ostküste der 1920er Jahre.",
+    "world_setting": "Wir schreiben das Jahr 1928 in Massachusetts, USA. Arkham ist eine alte Universitätsstadt, Heimat der Miskatonic-Universität. Hinter der ruhigen Fassade verbergen sich düstere Geheimnisse, die nur wenige kennen. Alte Geschichten von Hexen, Tiefseeungeheuern und unaussprechlichen Wesen halten sich hartnäckig, und in den gesperrten Regalen der Universitätsbibliothek ruhen Bände, die kein vernünftiger Leser öffnen sollte. In den letzten Monaten beunruhigen seltsame Ereignisse die Stadt: verschwundene Fischer, ein unheimliches grünes Leuchten auf dem Meer und das, was die Bürger „Flüstern aus der Tiefe“ nennen.",
+    "starter_scene": "Jeder von euch hat einen Brief von einem entfernten Cousin erhalten. Der Absender ist Howard, Professor für Archäologie an der Miskatonic-Universität. Die Briefe lauten fast identisch: „Komm nach Arkham. Erzähl niemandem Einzelheiten. Bring Waffen mit.“ — die letzte Zeile bricht ab, als sei sie in höchster Eile geschrieben worden. Heute ist der 15. September 1928, und ihr trefft euch am Bahnhof von Arkham."
+  },
+  "starter_lorebook": {
+    "npc_howard": {
+      "name": "Professor Howard",
+      "keywords": [
+        "Howard",
+        "Professor",
+        "Cousin",
+        "Absender",
+        "Archäologieprofessor"
+      ],
+      "content": "Archäologieprofessor an der Miskatonic-Universität, 45 Jahre alt, euer entfernter Cousin. Vor sechs Monaten leitete er eine Expedition zur Insel Pohnpei im Südpazifik; seit seiner Rückkehr wirkt er verschlossen und wortkarg. Seit einem Monat ist er völlig unerreichbar: Sein Büro ist verschlossen, Kollegen sprechen von Krankheitsurlaub. Nachbarn berichten jedoch, dass nachts manchmal Licht hinter den fest zugezogenen Vorhängen brennt."
+    },
+    "loc_arkham": {
+      "name": "Arkham",
+      "keywords": [
+        "Arkham",
+        "Stadt",
+        "Universitätsstadt",
+        "Massachusetts"
+      ],
+      "content": "Eine alte Universitätsstadt an der Ostküste von Massachusetts. Die Miskatonic-Universität bildet ihr Herz, und ihre Bibliothek beherbergt die größte Sammlung okkulter Schriften in den Vereinigten Staaten. Die Architektur ist vorwiegend kolonial mit engen, gewundenen Gassen. Einheimische begegnen Fremden mit vorsichtiger Höflichkeit. Zur Seeseite liegt ein Fischereihafen, doch neuerdings scheuen sich die Fischer hinauszufahren."
+    },
+    "loc_miskatonic": {
+      "name": "Miskatonic-Universität",
+      "keywords": [
+        "Miskatonic-Universität",
+        "Universität",
+        "Bibliothek",
+        "verbotene Bücher"
+      ],
+      "content": "Eine 1690 gegründete altehrwürdige Universität. Die gesperrten Regale der Bibliothek bergen verbotene Werke, darunter Fragmente einer lateinischen Übersetzung des Necronomicon und die Unaussprechlichen Kulten. Der Zugang erfordert einen von einem Professor unterzeichneten Passierschein. Professor Howards Büro liegt im dritten Stock des Archäologiegebäudes, Raum 307."
+    },
+    "loc_howard_house": {
+      "name": "Howards Wohnhaus",
+      "keywords": [
+        "Howards Haus",
+        "Wohnhaus",
+        "Haus",
+        "Fenster"
+      ],
+      "content": "Ein zweistöckiges Holzhaus im Osten Arkhams, Elm Street 13. Der Garten ist verwildert und der Briefkasten quillt über vor ungeöffneten Briefen. Nachbarn berichten von nächtlichem Licht im Arbeitszimmer oben, doch tagsüber bleiben die Vorhänge zugezogen und niemand öffnet. Hinter dem Haus steht ein verschlossener Geräteschuppen."
+    },
+    "npc_sheriff": {
+      "name": "Sheriff McRae",
+      "keywords": [
+        "Sheriff",
+        "McRae",
+        "Polizei",
+        "Wachtmeister"
+      ],
+      "content": "Sheriff von Arkham, in den Vierzigern, ein stämmiger Mann. Die seltsamen Vorfälle in der Stadt beunruhigen ihn, auch wenn er es nicht offen zugibt. Er wirkt auf den ersten Blick kooperativ, hält aber offenkundig etwas zurück und reagiert gereizt, wenn man zu beharrlich nachfragt."
+    },
+    "event_fishermen_missing": {
+      "name": "Verschwundene Fischer",
+      "keywords": [
+        "vermisst",
+        "Fischer",
+        "Tiefsee"
+      ],
+      "content": "In den letzten drei Monaten kehrten drei Fischerboote nicht in den Hafen von Arkham zurück; sieben Fischer gelten als vermisst. Der einzige Überlebende hat den Verstand verloren und murmelt Tag und Nacht von einem „grünen Licht“ und einer „Stadt unter dem Meer“. Die Lokalzeitung weicht dem Thema aus, aber die Bürger tuscheln hinter vorgehaltener Hand."
+    },
+    "loc_fishing_port": {
+      "name": "Fischereihafen von Arkham",
+      "keywords": [
+        "Fischereihafen",
+        "Hafen",
+        "Kai",
+        "Küste"
+      ],
+      "content": "Der Fischereihafen am Ostrand von Arkham. Die Luft riecht schwer nach Fisch und Salzwasser. Mehrere Kutter liegen am Kai, einer davon zeigt merkwürdige Kratzspuren am Rumpf, die nicht von gewöhnlicher Abnutzung stammen. Der Hafenleuchtturm schaltet sich nachts selbst ein, doch der Wärter meldet ein „grünes Phosphoreszieren“ draußen auf dem Wasser."
+    },
+    "item_forbidden_book": {
+      "name": "Verbotenes Manuskript",
+      "keywords": [
+        "Manuskript",
+        "Notizbuch",
+        "Howards Notizen",
+        "Runen"
+      ],
+      "content": "Archäologische Aufzeichnungen, die Professor Howard aus dem Südpazifik mitbrachte. Der schwarze Ledereinband fühlt sich unnatürlich kalt an. Die Seiten sind voller unleserlicher Runen und Symbole; beim Umblättern hat man bisweilen das Gefühl, sie bewegten sich von selbst. Ein Abgleich mit den Beständen der Universitätsbibliothek führt auf die Spur einer uralten Sprache."
+    }
+  }
+}

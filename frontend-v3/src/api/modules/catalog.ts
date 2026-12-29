@@ -28,13 +28,13 @@ export const catalogApi = {
     ),
   updateAdventure: (id: string, payload: Record<string, unknown>) =>
     api<{ ok?: boolean }>(`/adventures/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
-  aiDraftAdventure: (prompt: string, language = 'zh-CN') =>
+  aiDraftAdventure: (prompt: string, language?: string) =>
     api<{ ok?: boolean; text?: string; content?: string; adventure?: Record<string, unknown> }>('/generate-text', {
       method: 'POST',
       body: JSON.stringify({
         prompt,
         system_hint: 'Draft a tabletop RPG adventure outline as JSON with keys: title, description, opening_prompt.',
-        language,
+        ...(language ? { language } : {}),
       }),
     }),
   copyAdventure: (id: string) => api<{ ok?: boolean }>(`/adventures/${encodeURIComponent(id)}/copy`, { method: 'POST', body: '{}' }),

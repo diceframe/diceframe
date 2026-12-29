@@ -12,9 +12,9 @@
     "skill_hint": "Skills may be martial techniques, lightness arts, medicine/poison, or jianghu methods. Write as \"Skill Name (20-80)\"; higher values mean deeper mastery.",
     "gm_prompt_appendix": "You are the GM of an alternate wuxia/xianxia world. Jianghu feuds, sect conflicts, cultivation and immortality-seeking, demon slaying-a world full of chivalry and serendipity. Players can roam the jianghu freely, join a sect, challenge masters, and explore secret realms. Mind the consumption and recovery of Qi; lightness arts can cross terrain obstacles.",
     "difficulty_instructions": {
-      "轻松": "Weaker foes, friendly sects, ample opportunities",
-      "标准": "The jianghu is dangerous but fair; training and strategy needed",
-      "硬核": "Powerful foes surround you, high risk of cultivation deviation, wounds heal slowly"
+      "easy": "Weaker foes, friendly sects, ample opportunities",
+      "standard": "The jianghu is dangerous but fair; training and strategy needed",
+      "hard": "Powerful foes surround you, high risk of cultivation deviation, wounds heal slowly"
     },
     "currency": "Spirit Stone"
   },
@@ -116,6 +116,32 @@
     },
     "persuasion": {
       "name": "Persuasion"
+    }
+  },
+  "items": {
+    "iron_sword": {
+      "name": "Iron Sword"
+    },
+    "light_armor": {
+      "name": "Light Armor"
+    },
+    "peachwood_sword": {
+      "name": "Peachwood Sword"
+    },
+    "talisman_bundle": {
+      "name": "Talismans x5"
+    },
+    "poison_dagger": {
+      "name": "Poisoned Dagger"
+    },
+    "throwing_darts": {
+      "name": "Throwing Darts x10"
+    },
+    "quarterstaff": {
+      "name": "Long Staff"
+    },
+    "wound_medicine": {
+      "name": "Wound Medicine x3"
     }
   }
 }

@@ -36,6 +36,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .attachments import attachment_tick_events
+from .swallows import swallow_tick_events
+
 
 def turn_start_recharge_events(
     actor: dict[str, Any], rng: Any,
@@ -125,6 +128,11 @@ class CombatTurnStartMixin:
             *self._turn_start_heroic_events(actor),
             *self._turn_start_recharge_events(actor, rng),
             *self._turn_start_ability_rule_events(instance, combat, actor, rng),
+            # S0-MM17：“the target takes … damage at the start of each of the
+            # stirge's turns”：附着者在它自己的回合开始向宿主付款。
+            *attachment_tick_events(self, instance, combat, actor, rng),
+            # S0-MM19：吞下伤害在吞人者/被吞者的回合开始结算。
+            *swallow_tick_events(self, instance, combat, actor, rng, at="turn_start"),
         ]
 
     def _turn_start_persistent_events(

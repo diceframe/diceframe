@@ -298,6 +298,10 @@ def condition_sustain_rank(meta: Mapping[str, Any]) -> tuple[int, int, int, int,
             turns if turns is not None else 0,
             -triggers,
         )
+    if str(meta.get("duration") or "") == UNTIL_SWALLOW_ENDS_DURATION:
+        # Swallowed states outlive turn timers; an explicit until_removed source
+        # still wins (second element 0 > -1).
+        return (3, -1, 0, 0, 0)
     if str(meta.get("duration") or "") == UNTIL_REMOVED_DURATION:
         return (3, 0, 0, 0, 0)
     if expires is not None:
@@ -575,6 +579,13 @@ INTENT_TYPES = frozenset({
     "escape",
     # 起身：花一半速度解除自己的 Prone。不是动作，所以与 escape 分开。
     "stand_up",
+    # S0-MM17：解除“附着”关系。附着者花移动自脱，或宿主/5 尺内生物花一个
+    # 动作拉开——两条成本都从附着记录里读，不靠客户端声明。
+    "detach",
+    # S0-MM19：吞下——把已被自己擒抱的目标吞进腹中（豁免版/无豁免版由动作
+    # 声明决定），以及吞人者倒下后花移动从尸体里爬出。
+    "swallow",
+    "swallow_escape",
 })
 # 归零前的存活决策（Relentless Rage）：伤害已被掷出并挂起，HP 尚未改变。
 # 它和其它 pending decision 一样由 resolution 结算、reducer 记账，区别只在
@@ -689,7 +700,9 @@ MAX_ATTACK_DAMAGE_PARTS = 2
 # 命中之后的附带效果。`prone` 与 `condition=prone` 表达同一件事，但 SRD 有
 # 59 处击倒，把它单列成一种 kind 才能让数据与测试都说"击倒"而不是"一个恰好
 # 叫 prone 的条件"。
-RIDER_KINDS = frozenset({"condition", "grapple", "push", "prone"})
+# S0-MM17：`attach` 是关系（附着），不是状态：记录进 `combat["attachments"]`，
+# 由每回合 tick / 攻击封锁 / detach 意图各自消费。
+RIDER_KINDS = frozenset({"condition", "grapple", "push", "prone", "attach"})
 # 条件名与 `condition` kind 的差别：`grapple` 施加的条件是固定的。
 GRAPPLE_CONDITION = "grappled"
 MAX_ATTACK_RIDERS = 3
@@ -713,6 +726,9 @@ UNTIL_REMOVED_DURATION = "until_removed"
 # 沿 ``source_actor_id`` 级联清掉。``_expire_conditions`` 不按回合动它；
 # 战斗结束清理要把它与 ``grappled`` 一起收走，否则会漏到下一场。
 UNTIL_GRAPPLE_ENDS_DURATION = "until_grapple_ends"
+# 吞下状态附带的 Blinded/Restrained 的期限：由 ``dnd2024.swallow.ended``
+# （吐出/反胃/脱身）或吞人者倒下后的尸体脱出清理，不按回合到期。
+UNTIL_SWALLOW_ENDS_DURATION = "until_swallow_ends"
 RIDER_DURATIONS = frozenset({
     "combat", "target_turn_start", "target_turn_end",
     "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",

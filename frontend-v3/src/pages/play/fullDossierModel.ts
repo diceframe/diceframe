@@ -251,7 +251,7 @@ export function buildFullDossierModel(
         expertise,
       }
     })
-    .sort((a, b) => a.label.localeCompare(b.label, options?.locale || 'zh-CN'))
+    .sort((a, b) => a.label.localeCompare(b.label, options?.locale || undefined))
 
   const genericSkills: FullDossierGenericSkill[] = asArr(sheet.skills).map((raw) => {
     if (typeof raw === 'string') return { name: raw, effect: '' }

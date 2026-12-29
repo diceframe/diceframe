@@ -301,7 +301,7 @@ export function buildCreateGamePayload(input: BuildCreatePayloadInput): Record<s
     play_mode: input.effectivePlayMode,
     ...(input.launchMode === 'adventure' ? input.adventureBinding : {}),
     language: input.gameLanguage,
-    difficulty: input.difficulty === 'easy' ? '轻松' : input.difficulty === 'hard' ? '硬核' : '标准',
+    difficulty: input.difficulty,
     narrative_perspective: input.narrativePerspective,
     story_mode: input.storyMode,
     advancement_mode: input.supportsAdvancement ? input.advancementMode : 'milestone',
