@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canApplyMarketVersion } from './marketActions'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -62,7 +63,8 @@ const recoveryGame = computed(() => String(route.query.game || ''))
 const recoveryAdventure = computed(() => String(route.query.adventure || ''))
 const updatableById = computed<Record<string, ModuleMarketItem>>(() =>
   Object.fromEntries(market.value.filter(m => m.installed && m.update_available).map(m => [m.id, m])))
-const updatableCount = computed(() => Object.keys(updatableById.value).length)
+const updatableItems = computed(() => Object.values(updatableById.value).filter(canApplyMarketVersion))
+const updatableCount = computed(() => updatableItems.value.length)
 const moduleRunningIds = computed(() => installTasks.runningTasks(['module-install', 'module-update']).map(task => task.id))
 const modulesBusy = computed(() => installTasks.hasRunning(['module-install', 'module-update']))
 
@@ -210,6 +212,7 @@ function moduleTaskKey(id: string, updating: boolean): string {
 }
 
 async function installOrUpdate(item: ModuleMarketItem) {
+  if (!canApplyMarketVersion(item)) return
   const updating = Boolean(item.installed && item.update_available)
   const key = moduleTaskKey(item.id, updating)
   if (installTasks.isRunning(key)) return
@@ -236,7 +239,7 @@ async function installOrUpdate(item: ModuleMarketItem) {
 }
 
 async function updateAll() {
-  const targets = market.value.filter(m => m.installed && m.update_available && !installTasks.isRunning(moduleTaskKey(m.id, true)))
+  const targets = updatableItems.value.filter(item => !installTasks.isRunning(moduleTaskKey(item.id, true)))
   if (!targets.length) return
   const results = await Promise.allSettled(targets.map(item => installTasks.start(
     moduleTaskKey(item.id, true),
@@ -262,10 +265,6 @@ usePageRefresh(loadAll)
 <template>
   <DfPageShell eyebrow="CONTENT PACKS" :title="t('modulesLibrary')" :subtitle="t('modulesMarketLead')">
     <template #actions>
-      <DfButton v-if="updatableCount > 0" size="sm" variant="accent-soft" :loading="modulesBusy" @click="updateAll">
-        <CloudDownload class="h-4 w-4" />
-        <span>{{ t('modUpdateAll') }} ({{ updatableCount }})</span>
-      </DfButton>
       <DfButton size="sm" variant="primary" @click="importOpen = true">
         <Upload class="h-4 w-4" />
         <span>{{ t('import') }}</span>
@@ -344,7 +343,7 @@ usePageRefresh(loadAll)
           <span>{{ t('modShuffleSpotlight') }}</span>
         </DfButton>
         <DfButton size="sm" variant="outline" @click="detailItem = featuredPack">{{ t('details') }}</DfButton>
-        <DfButton size="md" variant="primary" :loading="moduleRunningIds.includes(featuredPack.id)" @click="installOrUpdate(featuredPack)">
+        <DfButton size="md" variant="primary" :loading="moduleRunningIds.includes(featuredPack.id)" :disabled="!canApplyMarketVersion(featuredPack)" @click="installOrUpdate(featuredPack)">
           <CloudDownload class="h-4 w-4" />
           <span>{{ featuredPack.installed ? (featuredPack.update_available ? t('update') : t('installed')) : t('install') }}</span>
         </DfButton>

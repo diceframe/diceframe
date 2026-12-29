@@ -52,6 +52,19 @@ describe('ModuleInstalledGrid', () => {
     expect(wrapper.emitted('update')?.[0]).toEqual([marketUpdate])
   })
 
+  it('resolves only own entries in the update map', () => {
+    const wrapper = mount(ModuleInstalledGrid, {
+      props: {
+        items: [{ ...baseInstalled, id: 'constructor' }],
+        coverUrls: {},
+        updatesById: {},
+        loading: false,
+      },
+      global: { stubs: { RouterLink: { template: '<div><slot /></div>' } } },
+    })
+    expect(wrapper.find('[data-testid="module-installed-update-btn"]').exists()).toBe(false)
+  })
+
   it('hides update badge and button when module is up to date', () => {
     const wrapper = mount(ModuleInstalledGrid, {
       props: {

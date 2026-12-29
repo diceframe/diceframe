@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canApplyMarketVersion, isMarketVersionBlocked } from './marketActions'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { AlertTriangle, ArrowRight, CloudDownload, ExternalLink, Globe, Heart, Loader2, ShieldCheck, Star, Tag, User } from 'lucide-vue-next'
@@ -112,7 +113,7 @@ watch(
 
 const showLanguagePreview = computed(() => {
   const item = props.item
-  if (!item || item.installable === false || item.needs_core_update || item.verification_error) return false
+  if (!item || isMarketVersionBlocked(item)) return false
   const hasAdventure = item.content_profile === 'adventure-module' || (item.adventure_count ?? 0) > 0
   const langs = (item.languages || []).map(l => String(l || '').trim()).filter(Boolean)
   return hasAdventure && langs.length > 0 && !langs.some(language => normalizeLocale(language) === locale.value)
@@ -240,11 +241,11 @@ async function setRating(stars: number | null) {
 
       <!-- Compatibility / Verification Warning -->
       <div
-        v-if="item.needs_core_update || item.verification_error"
+        v-if="isMarketVersionBlocked(item)"
         class="rounded-xl border border-[var(--warning)]/45 bg-[var(--warning-soft)] px-3.5 py-2.5 flex items-start gap-2 text-[var(--warning)]"
       >
         <AlertTriangle class="h-4 w-4 shrink-0 mt-0.5" />
-        <span>{{ item.verification_error || t('modNeedsCoreUpdate') }}</span>
+        <span>{{ item.verification_error || t(item.needs_core_update ? 'modNeedsCoreUpdate' : 'unavailable') }}</span>
       </div>
 
       <!-- Ruleset Targets, Languages & Tags -->
@@ -312,7 +313,7 @@ async function setRating(stars: number | null) {
         v-if="item"
         variant="primary"
         :loading="busy"
-        :disabled="busy || (item.installed && !item.update_available)"
+        :disabled="busy || !canApplyMarketVersion(item)"
         @click="emit('install', item)"
       >
         <CloudDownload class="h-4 w-4" />

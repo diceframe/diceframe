@@ -4,6 +4,7 @@ import { ArrowRight, CloudDownload, Heart, Package, ScrollText, ShieldCheck, Sta
 import DfButton from '@/components/ui/DfButton.vue'
 import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import { useAppLocale } from '@/lib/i18n'
+import { canApplyMarketVersion } from './marketActions'
 import type { ModuleMarketItem } from './api'
 
 const props = defineProps<{
@@ -155,7 +156,7 @@ function coverOf(item: ModuleMarketItem): string {
             size="xs"
             :variant="item.installed && !item.update_available ? 'outline' : 'primary'"
             :loading="isBusy(item.id)"
-            :disabled="isBusy(item.id) || (item.installed && !item.update_available)"
+            :disabled="isBusy(item.id) || !canApplyMarketVersion(item)"
             @click="emit('install', item)"
           >
             <CloudDownload class="h-3 w-3" />

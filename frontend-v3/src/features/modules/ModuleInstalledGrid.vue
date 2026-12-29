@@ -3,6 +3,7 @@ import { RouterLink } from 'vue-router'
 import { ArrowRight, CloudDownload, Package, ScrollText } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfProgressBar from '@/components/ui/DfProgressBar.vue'
+import { canApplyMarketVersion } from './marketActions'
 import { useAppLocale } from '@/lib/i18n'
 import type { ModuleMarketItem, ModuleSummary } from './api'
 
@@ -23,7 +24,8 @@ function isBusy(id: string): boolean {
   return Boolean(props.busyIds?.includes(id))
 }
 function updateOf(id: string): ModuleMarketItem | undefined {
-  return props.updatesById?.[id]
+  const updates = props.updatesById
+  return updates && Object.hasOwn(updates, id) ? updates[id] : undefined
 }
 </script>
 
@@ -101,7 +103,7 @@ function updateOf(id: string): ModuleMarketItem | undefined {
         <span>{{ mod.adventure_count ? `${mod.adventure_count} ${t('adventuresLibrary')}` : t('modInstalledTab') }}</span>
         <div class="flex items-center gap-2 shrink-0">
           <DfButton
-            v-if="updateOf(mod.id)"
+            v-if="updateOf(mod.id) && canApplyMarketVersion(updateOf(mod.id)!)"
             size="xs"
             variant="primary"
             data-testid="module-installed-update-btn"
