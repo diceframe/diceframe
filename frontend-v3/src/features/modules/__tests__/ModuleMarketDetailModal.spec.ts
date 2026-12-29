@@ -115,4 +115,30 @@ describe('ModuleMarketDetailModal', () => {
 
     expect(wrapper.find('[data-testid="module-market-open-repo"]').exists()).toBe(false)
   })
+
+  it('shows version upgrade badge and single-pack update button when an update is available', async () => {
+    hubDetailMock.mockResolvedValue({})
+
+    const wrapper = mount(ModuleMarketDetailModal, {
+      props: {
+        item: makeItem({
+          installed: true,
+          installed_version: '1.0.0',
+          latest_version: '1.3.0',
+          update_available: true,
+        }),
+      },
+      global: {
+        stubs: {
+          DfModal: DfModalStub,
+          RouterLink: { template: '<a><slot /></a>' },
+          ModuleMarketLanguagePreview: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="module-detail-update-badge"]').text()).toContain('v1.0.0 → v1.3.0')
+    expect(wrapper.get('[data-testid="modal-footer"]').text()).toContain('update')
+  })
 })

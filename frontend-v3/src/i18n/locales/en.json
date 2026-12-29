@@ -3380,6 +3380,7 @@
   "modSpotlightTag": "Featured Pick",
   "modStoreTab": "Marketplace",
   "modUpdateAll": "Update All",
+  "modUpdatesAvailableBanner": "{count} installed content pack(s) have updates available",
   "modWarningsTitle": "Warnings",
   "mode": "Mode",
   "modeAi": "AI Generated",

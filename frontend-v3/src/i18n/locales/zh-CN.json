@@ -3380,6 +3380,7 @@
   "modSpotlightTag": "为你推荐",
   "modStoreTab": "内容包商店",
   "modUpdateAll": "全部更新",
+  "modUpdatesAvailableBanner": "检测到 {count} 个已安装内容包有新版本",
   "modWarningsTitle": "注意事项",
   "mode": "模式",
   "modeAi": "AI 生成",

@@ -3380,6 +3380,7 @@
   "modSpotlightTag": "Empfehlung",
   "modStoreTab": "Marketplace",
   "modUpdateAll": "Update All",
+  "modUpdatesAvailableBanner": "Für {count} installierte Inhaltspakete sind Updates verfügbar",
   "modWarningsTitle": "Warnings",
   "mode": "Modus",
   "modeAi": "KI-generiert",
