@@ -241,8 +241,8 @@ def has_explicit_mechanics(manifest: Mapping[str, Any]) -> bool:
         return False
     return any(
         isinstance(entry, Mapping)
-        and isinstance(entry.get("kind"), str)
-        and entry.get("kind").strip() == "mechanics"
+        and isinstance(raw_kind := entry.get("kind"), str)
+        and raw_kind.strip() == "mechanics"
         for entry in raw
     )
 
