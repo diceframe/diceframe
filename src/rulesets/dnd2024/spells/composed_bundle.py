@@ -28,7 +28,44 @@ from .descriptions import spell_descriptions
 logger = logging.getLogger("trpg")
 
 _SPELL_DESCRIPTIONS_CACHE_KEY = "dnd2024.spell_descriptions"
+_SCOPED_SPELL_EFFECTS_CACHE_KEY = "dnd2024.scoped_spell_effects"
 _NON_ROW_KEYS = frozenset({"name", "description", "effect"})
+
+
+def build_validated_combat_catalog(
+    composed: LoadedRulesetBundle,
+    *,
+    scoped_spells: Mapping[tuple[str, str], dict[str, Any]],
+    scoped_effects: Mapping[tuple[str, str], dict[str, Any]],
+    provider_sources: Mapping[str, str],
+) -> Any:
+    """Validate derived bundle combat/spell effects (including shadowed pack spells)."""
+    from src.rulesets.dnd2024.combat.catalog import CombatCatalogError, Dnd2024CombatCatalog
+    from src.rulesets.dnd2024.combat.spell_condition_refs import first_undeclared_spell_condition
+
+    combat_cat = Dnd2024CombatCatalog.from_bundle(composed, validate_items=False)
+    for (src_label, sid), eff in sorted(scoped_effects.items()):
+        if provider_sources.get(sid) == src_label:
+            continue
+        scoped_row = scoped_spells.get((src_label, sid))
+        if not isinstance(scoped_row, dict):
+            continue
+        Dnd2024CombatCatalog.validate_spell_effect(
+            sid, eff,
+            summon_templates=combat_cat.summon_templates,
+            conditions=combat_cat.conditions,
+            spell_entries=[scoped_row],
+            allowed_spell_ids={sid},
+        )
+        Dnd2024CombatCatalog._validate_tick_save_alignment({sid: eff}, combat_cat.conditions)
+        undeclared = first_undeclared_spell_condition({sid: eff}, combat_cat.conditions)
+        if undeclared:
+            raise CombatCatalogError(f"combat spell condition is not declared: {undeclared}")
+    return replace(
+        combat_cat,
+        scoped_spell_effects=deepcopy(dict(scoped_effects)),
+        spell_provider_sources=dict(provider_sources),
+    )
 
 
 def build_composed_spell_bundle(
@@ -37,10 +74,9 @@ def build_composed_spell_bundle(
     core_composed: Iterable[Any] | None,
     *,
     owning_module_id: str = "",
+    validate_combat: bool = True,
 ) -> LoadedRulesetBundle:
     """Return a derived bundle whose spell catalog and ``spell_effects`` match composition."""
-    from src.rulesets.dnd2024.combat.catalog import CombatCatalogError, Dnd2024CombatCatalog
-    from src.rulesets.dnd2024.combat.spell_condition_refs import first_undeclared_spell_condition
 
     chain = ordered_sources(
         [*(module_sources or []), *(core_composed or [])],
@@ -157,33 +193,17 @@ def build_composed_spell_bundle(
     }
     composed = replace(base_bundle, entities=new_entities)
 
-    # Cross-record hard gate on the derived view (mode shapes, conditions, summon, scaling),
-    # including shadowed source-scoped spell effects so no non-winning pack bypasses validation.
-    combat_cat = Dnd2024CombatCatalog.from_bundle(composed, validate_items=False)
-    for (src_label, sid), eff in sorted(scoped_effects.items()):
-        if provider_sources.get(sid) == src_label:
-            continue
-        scoped_row = scoped_spells.get((src_label, sid))
-        if not isinstance(scoped_row, dict):
-            continue
-        Dnd2024CombatCatalog.validate_spell_effect(
-            sid, eff,
-            summon_templates=combat_cat.summon_templates,
-            conditions=combat_cat.conditions,
-            spell_entries=[scoped_row],
-            allowed_spell_ids={sid},
+    if validate_combat:
+        # Cross-record hard gate on the derived view (mode shapes, conditions, summon, scaling),
+        # including shadowed source-scoped spell effects so no non-winning pack bypasses validation.
+        enriched_combat_cat = build_validated_combat_catalog(
+            composed,
+            scoped_spells=scoped_spells,
+            scoped_effects=scoped_effects,
+            provider_sources=provider_sources,
         )
-        Dnd2024CombatCatalog._validate_tick_save_alignment({sid: eff}, combat_cat.conditions)
-        undeclared = first_undeclared_spell_condition({sid: eff}, combat_cat.conditions)
-        if undeclared:
-            raise CombatCatalogError(f"combat spell condition is not declared: {undeclared}")
-    enriched_combat_cat = replace(
-        combat_cat,
-        scoped_spell_effects=deepcopy(scoped_effects),
-        spell_provider_sources=dict(provider_sources),
-    )
-    composed.derived(_COMBAT_CATALOG_VALIDATED, lambda: enriched_combat_cat)
-    composed.derived(_COMBAT_CATALOG, lambda: enriched_combat_cat)
+        composed.derived(_COMBAT_CATALOG_VALIDATED, lambda: enriched_combat_cat)
+        composed.derived(_COMBAT_CATALOG, lambda: enriched_combat_cat)
     spell_cat = Dnd2024SpellCatalog(
         content_version=composed.manifest.content_version,
         source_ref=str(spell_entity.get("source_ref") or ""),
@@ -195,6 +215,7 @@ def build_composed_spell_bundle(
     )
     composed.derived(_SPELL_CATALOG, lambda: spell_cat)
     composed.derived(_SPELL_DESCRIPTIONS_CACHE_KEY, lambda: dict(descs))
+    composed.derived(_SCOPED_SPELL_EFFECTS_CACHE_KEY, lambda: deepcopy(scoped_effects))
     return composed
 
 
@@ -207,6 +228,7 @@ def make_spell_bundle_provider(
 
     def provider(
         locale: str, instance: Any, base_loader: Callable[[str], LoadedRulesetBundle],
+        _catalog_for_instance: Callable[[Any], Any] | None = None,
     ) -> LoadedRulesetBundle:
         binding = getattr(instance, "adventure_binding", None)
         owning = ""

@@ -325,6 +325,14 @@ def build_item_identity_index(bundles: Iterable[Any]) -> dict[str, str]:
             name = _normalized(item.get("name"))
             if name:
                 index.setdefault(name, item_id)
+        derived_getter = getattr(bundle, "derived", None)
+        if callable(derived_getter):
+            base_names = derived_getter("dnd2024.base_item_names", dict)
+            if isinstance(base_names, Mapping):
+                for item_id, base_name in base_names.items():
+                    norm_base = _normalized(base_name)
+                    if norm_base and item_id:
+                        index.setdefault(norm_base, str(item_id))
     return index
 
 

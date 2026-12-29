@@ -952,7 +952,8 @@ class CharacterRuntimeMixin:
         item_id = raw[len("item:"):].strip()
         if not item_id or any(ch.isspace() for ch in item_id):
             return None
-        loader = getattr(self, "load_bundle", None)
+        content_loader = getattr(self, "_content_bundle", None)
+        loader = content_loader if callable(content_loader) else getattr(self, "load_bundle", None)
         if not callable(loader):
             return None
         bundle = loader(str(locale or ""))
