@@ -573,6 +573,9 @@ class PluginHost(
 
     async def _anotify_ruleset_runtime_changed(self) -> None:
         """异步路径的注册表重同步：探活 RPC 卸到工作线程（P1-04）。"""
+        # Plugin lifecycle transitions (uninstall, stop, crash) may remove or
+        # invalidate mechanics packages; always bump the catalog revision.
+        self._mechanics_revision += 1
         listener = getattr(self, "_ruleset_runtime_listener", None)
         if listener is None:
             return

@@ -336,6 +336,23 @@ async def test_update_config_rejects_non_boolean_enabled(tmp_path) -> None:
     assert host.plugins["example-pack"].config.get("enabled") is not True
 
 
+@pytest.mark.asyncio
+async def test_uninstall_bumps_mechanics_revision(tmp_path, monkeypatch) -> None:
+    plugins = tmp_path / "plugins"
+    _write_sandbox_pack(plugins)
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+    monkeypatch.setattr("src.plugin_host.host.sandbox_runtime_available", lambda: True)
+    await host.update_config(
+        "example-pack",
+        {"enabled": True, "confirm_sandbox": True},
+    )
+    rev_before = host.mechanics_revision
+    await host.uninstall("example-pack")
+    assert host.mechanics_revision > rev_before
+    assert "example-pack" not in host.plugins
+
+
 def test_sandbox_schema_default_true_fails_closed_at_discovery(tmp_path) -> None:
     plugins = tmp_path / "plugins"
     folder = _write_sandbox_pack(plugins)
