@@ -27,12 +27,14 @@ import { errorMessage } from '@/api/client'
 import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
+import { useModuleEnable } from '@/features/modules/useModuleEnable'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useAppLocale()
 const toast = useToastStore()
+const enableModule = useModuleEnable()
 
 const moduleId = computed(() => String(route.params.moduleId || ''))
 const detail = ref<ModuleDetail | null>(null)
@@ -120,8 +122,11 @@ async function toggleEnabled() {
   if (!detail.value || detail.value.id !== targetId || actionsDisabled.value) return
   busy.value = true
   try {
-    if (isDisabled.value) await modulesFeatureApi.enable(targetId)
-    else await modulesFeatureApi.disable(targetId)
+    if (isDisabled.value) {
+      if (!await enableModule(targetId, () => moduleId.value === targetId)) return
+    } else {
+      await modulesFeatureApi.disable(targetId)
+    }
     if (moduleId.value !== targetId) return
     toast.success(t('saved'))
     await load()

@@ -743,20 +743,24 @@ class PluginHost(
     def _require_sandbox_runtime(
         self, runtime: PluginRuntime, *, require_enabled: bool = True,
     ) -> None:
-        """Refuse to start an enabled sandbox plugin without the optional runtime."""
+        """Require the sandbox runtime and an explicitly enabled configuration."""
 
         if plugin_risk_level(dict(runtime.manifest)) != "sandbox":
             return
         if require_enabled and runtime.config.get("enabled") is not True:
             return
-        if sandbox_runtime_available():
-            return
         from .mechanics.diagnostics import MechanicsRuntimeError
 
-        raise MechanicsRuntimeError(
-            "mechanics_host_unavailable",
-            "the optional wasmtime runtime is not installed",
-        )
+        if not sandbox_runtime_available():
+            raise MechanicsRuntimeError(
+                "mechanics_host_unavailable",
+                "the optional wasmtime runtime is not installed",
+            )
+        if runtime.config.get("enabled") is not True:
+            raise MechanicsRuntimeError(
+                "mechanics_enable_confirmation_required",
+                "enabling a sandbox mechanics plugin requires explicit confirmation",
+            )
 
     async def start(self, plugin_id: str, *, reset_backoff: bool = True, require_enabled: bool = True) -> None:
         self._require_sandbox_runtime(
