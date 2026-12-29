@@ -11,7 +11,9 @@ from src.engine.dice_identity import dice_for
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from ..features.resources import long_effect_active
-from ..items.worn import worn_advantage_sources, worn_save_bonus
+from ..items.worn import (
+    worn_ability_check_bonus, worn_advantage_sources, worn_save_bonus,
+)
 from .effect_items import (
     ORDER_APPLICATION,
     ORDER_PLAIN,
@@ -527,7 +529,8 @@ class CombatSavingThrowsMixin:
             "ability_check", rng,
         )
         penalty = sum(row["roll"] for row in penalty_rolls)
-        total = roll + modifier - penalty
+        item_bonus = worn_ability_check_bonus(actor)
+        total = roll + modifier + item_bonus - penalty
         total, revive_penalty = penalized_total(actor, total)
         event: dict[str, Any] = {
             "type": "check.resolved", "kind": "ability_check", "actor_id": actor_id,
@@ -536,6 +539,8 @@ class CombatSavingThrowsMixin:
             "success": total >= dc,
             "roll_id": self._roll_id(events, "ability_check", actor_id),
         }
+        if item_bonus:
+            event["ability_check_bonus"] = item_bonus
         if penalty:
             event["check_penalty"] = penalty
             event["check_penalty_rolls"] = penalty_rolls
@@ -661,7 +666,8 @@ class CombatSavingThrowsMixin:
             "ability_check", rng,
         )
         penalty = sum(row["roll"] for row in penalty_rolls)
-        total = effective + bonus - penalty
+        item_bonus = worn_ability_check_bonus(actor)
+        total = effective + bonus + item_bonus - penalty
         total, revive_penalty = penalized_total(actor, total)
         success = total >= dc
         event: dict[str, Any] = {
@@ -672,6 +678,8 @@ class CombatSavingThrowsMixin:
             "modifier": bonus, "total": total, "target": dc, "success": success,
             "roll_id": self._roll_id(events, kind, actor_id),
         }
+        if item_bonus:
+            event["ability_check_bonus"] = item_bonus
         if penalty:
             event["check_penalty"] = penalty
             event["check_penalty_rolls"] = penalty_rolls

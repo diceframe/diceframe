@@ -39,7 +39,7 @@ I0B_IDS = (
     "dragon_scale_mail_copper", "dragon_scale_mail_gold",
     "dragon_scale_mail_green", "dragon_scale_mail_red",
     "dragon_scale_mail_silver", "dragon_scale_mail_white",
-    "dwarven_plate", "elven_chain", "energy_bow", "frost_brand",
+    "dwarven_plate", "energy_bow", "frost_brand",
     "glamoured_studded_leather", "hammer_of_thunderbolts", "hat_of_disguise",
     "helm_of_comprehending_languages", "helm_of_teleportation", "holy_avenger",
     "luck_blade", "mace_of_smiting", "medallion_of_thoughts",
@@ -55,12 +55,11 @@ I0B_IDS = (
     "scimitar_of_speed", "sending_stones", "shield_of_the_cavalier",
     "staff_of_charming", "staff_of_fire", "staff_of_frost", "staff_of_power",
     "staff_of_striking", "staff_of_swarming_insects", "staff_of_the_woodlands",
-    "staff_of_thunder_and_lightning", "stone_of_good_luck", "sun_blade",
+    "staff_of_thunder_and_lightning", "sun_blade",
     "talisman_of_pure_good", "talisman_of_ultimate_evil",
     "thunderous_greatclub", "trident_of_fish_command", "vorpal_sword",
     "wand_of_fear", "wand_of_fireballs", "wand_of_lightning_bolts",
     "wand_of_magic_detection", "wand_of_polymorph",
-    "wand_of_the_war_mage_plus_2", "wand_of_the_war_mage_plus_3",
     "wand_of_web", "wind_fan",
 )
 
@@ -113,8 +112,6 @@ ATTUNEMENT_REQUIREMENTS = {
     "wand_of_fireballs": [{"kind": "spellcaster"}],
     "wand_of_lightning_bolts": [{"kind": "spellcaster"}],
     "wand_of_polymorph": [{"kind": "spellcaster"}],
-    "wand_of_the_war_mage_plus_2": [{"kind": "spellcaster"}],
-    "wand_of_the_war_mage_plus_3": [{"kind": "spellcaster"}],
     "wand_of_web": [{"kind": "spellcaster"}],
 }
 
@@ -151,7 +148,6 @@ _CITATIONS = {
     "dragon_scale_mail_silver": ("dmg-2024:treasure:dragon-scale-mail:silver", "srd-5.2.1:p218:magic-item:61"),
     "dragon_scale_mail_white": ("dmg-2024:treasure:dragon-scale-mail:white", "srd-5.2.1:p218:magic-item:61"),
     "dwarven_plate": ("dmg-2024:treasure:dwarven-plate", "srd-5.2.1:p219:magic-item:66"),
-    "elven_chain": ("dmg-2024:treasure:elven-chain", "srd-5.2.1:p220:magic-item:72"),
     "energy_bow": ("dmg-2024:treasure:energy-bow", "srd-5.2.1:p220:magic-item:73"),
     "frost_brand": ("dmg-2024:treasure:frost-brand", "srd-5.2.1:p223:magic-item:82"),
     "glamoured_studded_leather": ("dmg-2024:treasure:glamoured-studded-leather", "srd-5.2.1:p223:magic-item:87"),
@@ -198,7 +194,6 @@ _CITATIONS = {
     "staff_of_swarming_insects": ("dmg-2024:treasure:staff-of-swarming-insects", "srd-5.2.1:p246:magic-item:217"),
     "staff_of_the_woodlands": ("dmg-2024:treasure:staff-of-the-woodlands", "srd-5.2.1:p247:magic-item:220"),
     "staff_of_thunder_and_lightning": ("dmg-2024:treasure:staff-of-thunder-and-lightning", "srd-5.2.1:p247:magic-item:221"),
-    "stone_of_good_luck": ("dmg-2024:treasure:stone-of-good-luck", "srd-5.2.1:p248:magic-item:224"),
     "sun_blade": ("dmg-2024:treasure:sun-blade", "srd-5.2.1:p248:magic-item:225"),
     "talisman_of_pure_good": ("dmg-2024:treasure:talisman-of-pure-good", "srd-5.2.1:p248:magic-item:229"),
     "talisman_of_ultimate_evil": ("dmg-2024:treasure:talisman-of-ultimate-evil", "srd-5.2.1:p249:magic-item:231"),
@@ -210,8 +205,6 @@ _CITATIONS = {
     "wand_of_lightning_bolts": ("dmg-2024:treasure:wand-of-lightning-bolts", "srd-5.2.1:p251:magic-item:244"),
     "wand_of_magic_detection": ("dmg-2024:treasure:wand-of-magic-detection", "srd-5.2.1:p251:magic-item:245"),
     "wand_of_polymorph": ("dmg-2024:treasure:wand-of-polymorph", "srd-5.2.1:p251:magic-item:248"),
-    "wand_of_the_war_mage_plus_2": ("dmg-2024:treasure:wand-of-the-war-mage-plus-2", "srd-5.2.1:p251:magic-item:250"),
-    "wand_of_the_war_mage_plus_3": ("dmg-2024:treasure:wand-of-the-war-mage-plus-3", "srd-5.2.1:p251:magic-item:250"),
     "wand_of_web": ("dmg-2024:treasure:wand-of-web", "srd-5.2.1:p251:magic-item:251"),
     "wind_fan": ("dmg-2024:treasure:wind-fan", "srd-5.2.1:p253:magic-item:256"),
 }
@@ -261,8 +254,9 @@ def _attunement_events(result: dict) -> list[dict]:
 def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
     # IT-20 起 dragon_slayer / giant_slayer 已转 deterministic，IT-22 起
     # potion_of_speed 已转 deterministic，IT-25 起 dagger_of_venom 已转
-    # deterministic，余 93 件仍 guided。
-    assert len(I0B_IDS) == 93
+    # deterministic，IT-27a 起 plus_2/plus_3、stone_of_good_luck、elven_chain
+    # 已转 deterministic，余 89 件仍 guided。
+    assert len(I0B_IDS) == 89
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")
     validate_item_declarations(en)
@@ -273,8 +267,8 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
     ]
     # 4 golden items + the 93 remaining landed here + ring_of_free_action (IT-17)
     # + IT-21 的 belt_of_dwarvenkind / dwarven_thrower（2 件 guided）
-    # + 其余 IT 线 guided 件，合计本片后 102。
-    assert len(guided) == 102
+    # + 其余 IT 线 guided 件（IT-27a 又转 5 件），合计 97。
+    assert len(guided) == 97
     assert set(I0B_IDS) <= set(guided)
     for item_id in I0B_IDS:
         item = en.get("item", item_id)

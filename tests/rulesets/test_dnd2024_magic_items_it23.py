@@ -219,7 +219,7 @@ def test_items_and_tiers_after_it23(runtime, bundle) -> None:
     assert len(items) == 362
     assert len(magic) == 247
     assert len(scoped) == 247
-    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
+    assert tiers == {"deterministic": 161, "guided": 97, "reference": 104}
 
 
 def test_new_items_and_narrowed_thrower_are_bilingual(runtime) -> None:

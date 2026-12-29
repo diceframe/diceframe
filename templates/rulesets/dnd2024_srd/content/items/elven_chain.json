@@ -4,8 +4,7 @@
   "id": "elven_chain",
   "source_ref": "dmg-2024:treasure:elven-chain",
   "srd_scope": "srd-5.2.1:p220:magic-item:72",
-  "automation_level": "guided",
-  "guided_choice": "player: treat yourself as trained with this armor by hand",
+  "automation_level": "deterministic",
   "item_type": "armor",
   "category": "heavy",
   "strength_minimum": 13,
@@ -13,6 +12,9 @@
   "ac_base": 16,
   "use_dex": false,
   "ac_bonus": 1,
+  "worn": [
+    { "mode": "armor_proficiency" }
+  ],
   "rarity": "rare",
   "requires_attunement": false
 }

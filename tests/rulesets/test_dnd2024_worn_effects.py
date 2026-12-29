@@ -49,6 +49,7 @@ def _worn_payload(attack=None, damage=None) -> dict:
         "advantage": {},
         "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
         "weapon_proficiency": {},
+        "ability_check_bonus": 0, "ignore_cover": {},
         "speed_grants": [], "difficult_terrain_immune": False,
         "speed_reduction_immune": False, "weapon_riders": {},
     }

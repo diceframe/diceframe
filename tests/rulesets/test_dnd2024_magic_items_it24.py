@@ -275,7 +275,7 @@ def test_staff_stays_guided_and_layers_do_not_move(runtime, bundle) -> None:
     assert len(items) == 362
     assert len(magic) == 247
     assert len(scoped) == 247
-    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
+    assert tiers == {"deterministic": 161, "guided": 97, "reference": 104}
     staff = bundle.get("item", STAFF_ID)
     assert staff["automation_level"] == "guided"
     assert staff["guided_choice"] == EN_GUIDED

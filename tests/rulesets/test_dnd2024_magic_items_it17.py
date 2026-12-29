@@ -276,7 +276,7 @@ def test_worn_payload_carries_sixteen_keys_in_order(bundle) -> None:
         "advantage",
         "weapon_attack_bonus", "weapon_damage_bonus", "weapon_proficiency",
         "speed_grants", "difficult_terrain_immune", "speed_reduction_immune",
-        "weapon_riders",
+        "weapon_riders", "ability_check_bonus", "ignore_cover",
     ]
     assert payload["speed_grants"] == []
     assert payload["ability_bonus"] == {}

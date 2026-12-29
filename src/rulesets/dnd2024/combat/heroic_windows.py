@@ -1019,6 +1019,7 @@ class CombatHeroicInspirationMixin:
             check["natural"] = natural
             check["total"] = (
                 natural + int(check.get("modifier", 0) or 0)
+                + int(check.get("ability_check_bonus", 0) or 0)
                 - int(check.get("check_penalty", 0) or 0)
                 - int(check.get("revive_penalty", 0) or 0)
             )
