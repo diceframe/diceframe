@@ -634,6 +634,10 @@ class CombatValidationSpellsMixin:
         self._validate_metamagic(intent, actor, spell, effect, combat)
         if shape.window is Window.ON_BEING_HIT:
             raise CombatIntentError("this spell is cast as a reaction when you are hit")
+        if shape.window is Window.AFTER_DAMAGE:
+            raise CombatIntentError(
+                "this spell is cast as a reaction after you take damage"
+            )
         error = validate_uses(
             self.features, self._feature_character(actor), intent, "cast_spell",
             attack_roll=shape.resolution is Resolution.ATTACK,
