@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import MappingProxyType
 from typing import Any
 from urllib import error as url_error
 
@@ -710,3 +711,211 @@ def test_p2_request_origin_sanitizes_malicious_host():
     """P2: Malicious Host header with shell metacharacters falls back to safe default host."""
     req = make_mocked_request("GET", "/api/mcp/tokens", headers={"Host": "evil.com;calc"})
     assert _request_origin(req) == "http://127.0.0.1:18000"
+
+
+@pytest.mark.asyncio
+async def test_passwordless_loopback_rejects_proxy_forwarding_headers(tmp_path: Path):
+    """Passwordless loopback rejects reverse-proxy forwarding headers across all MCP routes."""
+    reg = ActionRegistry([
+        ApplicationAction(
+            name="safe_read",
+            label="Safe Read",
+            domain="creator",
+            effect="read",
+            schema={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=lambda args, owner: {"ok": True},
+        ),
+    ])
+    app, store = _build_app(tmp_path, registry=reg, access_password="")
+    tok, _ = store.issue(owner_id=OWNER_UID, label="Valid", domains=["creator"])
+
+    async with TestClient(TestServer(app)) as client:
+        for header_name, header_val in (
+            ("X-Forwarded-For", "203.0.113.9"),
+            ("CF-Connecting-IP", "203.0.113.9"),
+            ("Forwarded", "for=203.0.113.9"),
+            ("X-Real-IP", "203.0.113.9"),
+            ("X-Forwarded-Host", "evil.example"),
+        ):
+            proxy_hdrs = {header_name: header_val}
+            assert (
+                await client.get(
+                    "/api/mcp/tokens",
+                    headers={"X-Test-Session-Uid": OWNER_UID, **proxy_hdrs},
+                )
+            ).status == 403
+            assert (
+                await client.post(
+                    "/api/mcp/tokens",
+                    headers={"X-Test-Session-Uid": OWNER_UID, **CONFIRM_HEADERS, **proxy_hdrs},
+                    json={"label": "ViaProxy"},
+                )
+            ).status == 403
+            assert (
+                await client.get(
+                    "/api/mcp/skill",
+                    headers={"X-Test-Session-Uid": OWNER_UID, **proxy_hdrs},
+                )
+            ).status == 403
+            assert (
+                await client.post(
+                    "/api/mcp",
+                    headers={"Authorization": f"Bearer {tok}", **proxy_hdrs},
+                    json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                )
+            ).status == 403
+
+
+@pytest.mark.asyncio
+async def test_creates_draft_blocked_and_llm_write_actions_use_ai_slot(tmp_path: Path):
+    """creates_draft actions are excluded from external MCP, and create_rule/submit_action share AI slots."""
+    called_draft = False
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_create_rule(args: dict[str, Any], owner: str) -> dict[str, Any]:
+        started.set()
+        await release.wait()
+        return {"ok": True, "rule": "custom"}
+
+    def draft_handler(args: dict[str, Any], owner: str) -> dict[str, Any]:
+        nonlocal called_draft
+        called_draft = True
+        return {"ok": True, "draft": {"id": "d-1"}}
+
+    reg = ActionRegistry([
+        ApplicationAction(
+            name="draft_content",
+            label="Draft Content",
+            domain="draft_only_domain",
+            effect="read",
+            creates_draft=True,
+            schema={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=draft_handler,
+        ),
+        ApplicationAction(
+            name="create_rule",
+            label="Create Rule",
+            domain="application",
+            effect="write",
+            mutation=True,
+            schema={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=slow_create_rule,
+        ),
+        ApplicationAction(
+            name="submit_action",
+            label="Submit Action",
+            domain="application",
+            effect="write",
+            mutation=True,
+            schema={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=lambda args, owner: {"ok": True},
+        ),
+    ])
+    app, store = _build_app(
+        tmp_path,
+        registry=reg,
+        abuse_guard=AbuseGuard(ai_concurrency=1, ai_wait_seconds=0.05),
+    )
+    tok, _ = store.issue(
+        owner_id=OWNER_UID,
+        label="Full",
+        domains=(),
+        allow_write=True,
+        allow_external=True,
+    )
+    hdrs = {"Authorization": f"Bearer {tok}"}
+
+    async with TestClient(TestServer(app)) as client:
+        # available_domains omits domains whose only actions have creates_draft=True
+        tok_list = await (await client.get("/api/mcp/tokens", headers=_owner_headers())).json()
+        assert "draft_only_domain" not in tok_list["available_domains"]
+
+        # creates_draft action hidden in search / describe and rejected on invoke
+        search_res = await (await client.get("/api/mcp/capabilities", headers=hdrs)).json()
+        assert "draft_content" not in {c["name"] for c in search_res["capabilities"]}
+        assert (await client.get("/api/mcp/capabilities/draft_content", headers=hdrs)).status == 404
+        inv_draft = await client.post("/api/mcp/capabilities/draft_content/invoke", headers=hdrs, json={})
+        assert inv_draft.status == 400
+        assert (await inv_draft.json())["error_code"] == "mcp_session_draft_required"
+        assert called_draft is False
+
+        # create_rule holds AI slot and blocks concurrent submit_action with 429
+        t1 = asyncio.create_task(
+            client.post("/api/mcp/capabilities/create_rule/invoke", headers=hdrs, json={})
+        )
+        await asyncio.wait_for(started.wait(), timeout=2.0)
+        r2 = await client.post("/api/mcp/capabilities/submit_action/invoke", headers=hdrs, json={})
+        assert r2.status == 429
+        assert (await r2.json())["error_code"] == "mcp_ai_concurrency_limited"
+        release.set()
+        assert (await t1).status == 200
+
+
+@pytest.mark.asyncio
+async def test_invoke_exception_redacted_bounded_and_mapping_tuple_regex_boundary(tmp_path: Path):
+    """REST /invoke exceptions are redacted/bounded; Mapping/tuple and grid_tokens boundary work cleanly."""
+    # 1. MappingProxyType, tuple, and prefix boundary (?<![a-z0-9])
+    wrapped = MappingProxyType({
+        "grid_tokens": (
+            MappingProxyType({
+                "id": "g1",
+                "id_token": "secret-id-token",
+                "note": "contains dfmcp_tupleLeakSecret999",
+            }),
+        ),
+        "oidc_id_token": "secret-oidc-token",
+        "solid_token": "keep-non-credential-suffix-match",
+    })
+    cleaned = redact_mcp_payload(wrapped)
+    assert "oidc_id_token" not in cleaned
+    assert cleaned["solid_token"] == "keep-non-credential-suffix-match"
+    assert isinstance(cleaned["grid_tokens"], list)
+    assert len(cleaned["grid_tokens"]) == 1
+    assert cleaned["grid_tokens"][0]["id"] == "g1"
+    assert "id_token" not in cleaned["grid_tokens"][0]
+    assert "dfmcp_tupleLeakSecret999" not in cleaned["grid_tokens"][0]["note"]
+    assert "[REDACTED_MCP_TOKEN]" in cleaned["grid_tokens"][0]["note"]
+
+    # 2. REST /invoke redacts secrets and bounds oversized exception messages
+    def fail_secret(args: dict[str, Any], owner: str) -> dict[str, Any]:
+        raise RuntimeError("boom Authorization: Bearer sk-supersecret1234567890 dfmcp_errLeakToken98765")
+
+    def fail_huge(args: dict[str, Any], owner: str) -> dict[str, Any]:
+        raise RuntimeError("A" * 300_000)
+
+    reg = ActionRegistry([
+        ApplicationAction(
+            name="fail_secret",
+            label="Fail Secret",
+            domain="creator",
+            effect="read",
+            schema={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=fail_secret,
+        ),
+        ApplicationAction(
+            name="fail_huge",
+            label="Fail Huge",
+            domain="creator",
+            effect="read",
+            schema={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=fail_huge,
+        ),
+    ])
+    app, store = _build_app(tmp_path, registry=reg)
+    tok, _ = store.issue(owner_id=OWNER_UID, label="Read", domains=["creator"])
+    hdrs = {"Authorization": f"Bearer {tok}"}
+
+    async with TestClient(TestServer(app)) as client:
+        r_secret = await client.post("/api/mcp/capabilities/fail_secret/invoke", headers=hdrs, json={})
+        secret_body = await r_secret.json()
+        assert secret_body["ok"] is False
+        assert "dfmcp_errLeakToken98765" not in secret_body["error"]
+        assert "sk-supersecret1234567890" not in secret_body["error"]
+        assert "[REDACTED_MCP_TOKEN]" in secret_body["error"]
+
+        r_huge = await client.post("/api/mcp/capabilities/fail_huge/invoke", headers=hdrs, json={})
+        huge_body = await r_huge.json()
+        assert huge_body["ok"] is False
+        assert huge_body["truncated"] is True
+

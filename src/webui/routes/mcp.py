@@ -43,6 +43,7 @@ from src.mcp.tokens import (
 from src.webui.abuse_guard import ABUSE_GUARD_KEY
 from src.webui.access_control import MCP_TOKEN_GRANT_KEY, MCP_TOKENS_KEY, SEAT_TOKEN_HEADER
 from src.webui.errors import error_payload, jsonrpc_error
+from src.webui.first_run_setup import PROXY_HEADERS
 from src.webui.routes._common import _get_api, _require_confirmed_request, is_owner_or_local_host
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 
@@ -203,10 +204,14 @@ def _is_allowed_mcp_origin(request: web.Request, raw_origin: str) -> bool:
     return False
 
 
+def _has_proxy_headers(request: web.Request) -> bool:
+    return any(bool(request.headers.get(header)) for header in PROXY_HEADERS)
+
+
 def _check_mcp_origin_and_host(request: web.Request) -> web.Response | None:
     """Enforce Origin and loopback Host checks to prevent cross-origin & DNS Rebinding attacks."""
     if not request.get(ACCESS_PASSWORD_CONFIGURED_KEY, False) and _is_loopback_remote(request.remote):
-        if not _is_loopback_host(request):
+        if _has_proxy_headers(request) or not _is_loopback_host(request):
             return web.json_response(
                 error_payload('webui.routes.mcp.origin_forbidden'),
                 status=403,
@@ -286,7 +291,7 @@ def _management_owner_id(request: web.Request) -> str:
     else:
         if not is_owner_or_local_host(request):
             raise web.HTTPForbidden()
-        if not _is_loopback_remote(request.remote) or not _is_loopback_host(request):
+        if not _is_loopback_remote(request.remote) or not _is_loopback_host(request) or _has_proxy_headers(request):
             raise web.HTTPForbidden()
     uid = str(request.get('user_id') or '').strip()
     if not uid:
@@ -568,6 +573,7 @@ async def api_mcp_skill(request: web.Request) -> web.Response:
             and not _is_share_or_delegate_request(request)
             and _is_loopback_remote(request.remote)
             and _is_loopback_host(request)
+            and not _has_proxy_headers(request)
             and request.get('user_id')
         ):
             owner = str(request.get('user_id'))
@@ -649,6 +655,7 @@ async def api_mcp_tokens_list(request: web.Request) -> web.Response:
             action.domain
             for action in registry.values()
             if not action.uses_draft
+            and not getattr(action, 'creates_draft', False)
             and action.domain not in FORBIDDEN_MCP_DOMAINS
             and action.name not in FORBIDDEN_MCP_ACTIONS
         })

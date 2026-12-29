@@ -43,13 +43,14 @@ MAX_TOOL_RESULT_CHARS = 256 * 1024
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passphrase|api[_-]?key|private[_-]?key|access[_-]?key|"
     r"client[_-]?secret|webhook[_-]?secret|secret[_-]?key|shared[_-]?secret|signing[_-]?secret|"
-    r"(?:access|auth|bearer|refresh|id|session|csrf|xsrf|seat|room|bot|device|mcp|relay|stream|api|"
+    r"(?<![a-z0-9])(?:access|auth|bearer|refresh|id|session|csrf|xsrf|seat|room|bot|device|mcp|relay|stream|api|"
     r"napcat|invite|join|reset|verify|secret|oauth|pairing|webhook|app|client|user|host|admin|owner|"
     r"service|signing)[_-]?tokens?|"
     r"credential|authorization|cookie)",
     re.I,
 )
 _EXACT_SECRET_KEYS = frozenset({"secret", "secrets"})
+_AI_SLOT_ACTION_NAMES = frozenset({"create_rule", "submit_action"})
 _DFMCP_TOKEN_VALUE_RE = re.compile(r"dfmcp_[A-Za-z0-9_-]{8,}")
 _PUBLIC_BUDGET_FIELDS = frozenset({
     "max_tokens", "total_tokens", "input_tokens", "output_tokens",
@@ -208,13 +209,13 @@ def _should_redact_key(key: str, value: Any) -> bool:
 def redact_mcp_payload(value: Any) -> Any:
     """Strip credential fields and redact sensitive snippets before sending to external agents."""
 
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         return {
             str(k): redact_mcp_payload(v)
             for k, v in value.items()
             if not _should_redact_key(str(k), v)
         }
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return [redact_mcp_payload(v) for v in value]
     if isinstance(value, str):
         cleaned = _DFMCP_TOKEN_VALUE_RE.sub("[REDACTED_MCP_TOKEN]", value)
@@ -257,10 +258,14 @@ def _is_forbidden_action(action: ApplicationAction) -> bool:
     return action.name in FORBIDDEN_MCP_ACTIONS or action.domain in FORBIDDEN_MCP_DOMAINS
 
 
+def _is_draft_session_action(action: ApplicationAction) -> bool:
+    return bool(action.uses_draft or getattr(action, "creates_draft", False))
+
+
 def _uses_ai_slot(action: ApplicationAction, assessed_effect: str = "") -> bool:
     if action.effective_effect == "external" or assessed_effect == "external":
         return True
-    return action.name.startswith("generate_")
+    return action.name in _AI_SLOT_ACTION_NAMES or action.name.startswith("generate_")
 
 
 def _allowed_actions(
@@ -273,7 +278,7 @@ def _allowed_actions(
     visible_rulesets = _scope_for_game(ctx, game_key)
     allowed: list[ApplicationAction] = []
     for action in sorted(ctx.registry.values(), key=lambda a: (a.domain, a.name)):
-        if action.uses_draft or _is_forbidden_action(action):
+        if _is_draft_session_action(action) or _is_forbidden_action(action):
             continue
         if not ctx.grant.allows(action):
             continue
@@ -419,7 +424,7 @@ async def invoke_capability(
             "error_code": "mcp_action_forbidden",
             "error": f"Capability is not exposed to external MCP clients: {action.name}",
         }
-    if action.uses_draft:
+    if _is_draft_session_action(action):
         return True, {
             "ok": False,
             "error_code": "mcp_session_draft_required",
@@ -523,7 +528,8 @@ async def invoke_capability(
         retry_after = getattr(exc, "retry_after", None)
         if isinstance(retry_after, int) and retry_after > 0:
             err_payload["retry_after"] = retry_after
-        return True, err_payload
+        safe_err, _ = _bound_payload(err_payload, is_error=True)
+        return True, safe_err
 
     is_err = isinstance(result, Mapping) and result.get("ok") is False
     safe, _ = _bound_payload(result, is_error=is_err)

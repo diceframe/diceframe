@@ -130,7 +130,7 @@ class McpTokenGrant:
         return False
 
     def allows(self, action: ApplicationAction) -> bool:
-        if action.uses_draft:
+        if action.uses_draft or getattr(action, "creates_draft", False):
             return False
         if action.name in FORBIDDEN_MCP_ACTIONS:
             return False
