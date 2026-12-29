@@ -21,6 +21,7 @@ import weakref
 
 from src.engine import module_hooks
 from src.engine.dice_commit import intent_rng, is_batch_recorded, stamp_dice_provenance
+from src.engine.dice_identity import strip_entropy
 from src.engine.modules import session_stats
 from src.engine.staged_transaction import (
     StagedGameTransaction,
@@ -196,6 +197,10 @@ async def execute_intent_transaction(
             # 漂到敌人的骰上，而那正是"我一掷，哥布林就暴击"的来路。
             player_rng, provenance = intent_rng(staged, prepared, rng_factory)
             rng = player_rng
+            # The RNG has consumed the client entropy; the ruleset validates
+            # the intent's own shape and closed-set validators reject the
+            # transport-only fields, so strip them before resolution.
+            prepared = strip_entropy(prepared)
 
             if is_sequential:
                 if not isinstance(runtime, SequentialActionRuntime):
