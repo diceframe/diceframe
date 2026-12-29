@@ -49,17 +49,162 @@ export function buildSampleAttributes(rule: Record<string, unknown>): SimulatedA
   })
 }
 
+function evalSafeArithmetic(expr: string, vars: Record<string, number>): number | null {
+  const tokens: string[] = []
+  let i = 0
+  while (i < expr.length) {
+    const ch = expr[i]!
+    if (/\s/.test(ch)) {
+      i += 1
+      continue
+    }
+    if (ch === '/' && expr[i + 1] === '/') {
+      tokens.push('//')
+      i += 2
+      continue
+    }
+    if ('+-*/,()'.includes(ch)) {
+      tokens.push(ch)
+      i += 1
+      continue
+    }
+    if (/\d/.test(ch)) {
+      let j = i
+      while (j < expr.length && /[\d.]/.test(expr[j]!)) j += 1
+      tokens.push(expr.slice(i, j))
+      i = j
+      continue
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let j = i
+      while (j < expr.length && /[A-Za-z0-9_]/.test(expr[j]!)) j += 1
+      tokens.push(expr.slice(i, j))
+      i = j
+      continue
+    }
+    return null
+  }
+
+  let pos = 0
+  const peek = () => tokens[pos]
+  const consume = () => tokens[pos++]
+
+  function parseExpr(): number | null {
+    let left = parseTerm()
+    if (left === null) return null
+    while (peek() === '+' || peek() === '-') {
+      const op = consume()
+      const right = parseTerm()
+      if (right === null) return null
+      left = op === '+' ? left + right : left - right
+    }
+    return left
+  }
+
+  function parseTerm(): number | null {
+    let left = parseUnary()
+    if (left === null) return null
+    while (peek() === '*' || peek() === '/' || peek() === '//') {
+      const op = consume()
+      const right = parseUnary()
+      if (right === null) return null
+      if (op === '*') left *= right
+      else if (right === 0) return null
+      else if (op === '//') left = Math.floor(left / right)
+      else left = Math.trunc(left / right)
+    }
+    return left
+  }
+
+  function parseUnary(): number | null {
+    if (peek() === '+') {
+      consume()
+      return parseUnary()
+    }
+    if (peek() === '-') {
+      consume()
+      const val = parseUnary()
+      return val === null ? null : -val
+    }
+    return parsePrimary()
+  }
+
+  function parsePrimary(): number | null {
+    const tok = peek()
+    if (!tok) return null
+    if (tok === '(') {
+      consume()
+      const val = parseExpr()
+      if (val === null || consume() !== ')') return null
+      return val
+    }
+    if (/^\d/.test(tok)) {
+      consume()
+      const num = Number(tok)
+      return Number.isFinite(num) ? Math.trunc(num) : null
+    }
+    if (/^[A-Za-z_]/.test(tok)) {
+      consume()
+      if (peek() === '(') {
+        consume()
+        const args: number[] = []
+        if (peek() !== ')') {
+          while (true) {
+            const arg = parseExpr()
+            if (arg === null) return null
+            args.push(arg)
+            if (peek() === ',') consume()
+            else break
+          }
+        }
+        if (consume() !== ')' || !args.length) return null
+        const fn = tok.toLowerCase()
+        if (fn === 'max') return Math.max(...args)
+        if (fn === 'min') return Math.min(...args)
+        if (fn === 'abs') return Math.abs(args[0]!)
+        if (fn === 'int') return Math.trunc(args[0]!)
+        return null
+      }
+      return vars[tok] ?? vars[tok.toLowerCase()] ?? 0
+    }
+    return null
+  }
+
+  const out = parseExpr()
+  if (out === null || pos !== tokens.length || !Number.isFinite(out)) return null
+  return Math.trunc(out)
+}
+
 export function evaluateSampleHp(rule: Record<string, unknown>, attrs: ReadonlyArray<SimulatedAttr>): number {
   const rawFormula = String(rule.hp_formula || '10 + CON').trim()
-  let expr = rawFormula
+  const vars: Record<string, number> = { con: 0, con_mod: 0, class_hp_die: 8 }
   for (const attr of attrs) {
-    const re = new RegExp(`\\b${attr.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi')
-    expr = expr.replace(re, String(attr.modifier || Math.floor(attr.value / 10)))
+    const val = attr.modifier || Math.floor(attr.value / 10)
+    vars[attr.key] = val
+    vars[attr.key.toLowerCase()] = val
+    vars[attr.key.toUpperCase()] = val
+    if (attr.key.toLowerCase() === 'con') {
+      vars.con_mod = attr.modifier
+    }
   }
-  const tokens = expr.match(/[+-]?\s*\d+/g)
-  if (!tokens) return 10
-  const sum = tokens.reduce((acc, tok) => acc + Number(tok.replace(/\s+/g, '')), 0)
-  return Math.max(1, Number.isFinite(sum) ? sum : 10)
+  const evaluated = evalSafeArithmetic(rawFormula, vars)
+  return Math.max(1, evaluated !== null ? evaluated : 10)
+}
+
+/** Evaluates hp_formula with raw attribute values matching backend RuleSystem.calculate_hp(). */
+export function evaluateEngineHpFormula(rule: Record<string, unknown>, attrs: ReadonlyArray<SimulatedAttr>): number {
+  const rawFormula = String(rule.hp_formula || '10 + con * 2').trim()
+  const vars: Record<string, number> = { con: 10, con_mod: 0, class_hp_die: 8 }
+  for (const attr of attrs) {
+    vars[attr.key] = attr.value
+    vars[attr.key.toLowerCase()] = attr.value
+    vars[attr.key.toUpperCase()] = attr.value
+    if (attr.key.toLowerCase() === 'con') {
+      vars.con_mod = Math.floor((attr.value - 10) / 2)
+    }
+  }
+  const evaluated = evalSafeArithmetic(rawFormula, vars)
+  return Math.max(1, evaluated !== null ? evaluated : 10)
 }
 
 export function simulateRuleCheck(

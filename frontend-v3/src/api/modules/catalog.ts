@@ -1,16 +1,31 @@
 import { api, apiBlob } from '../client'
 import type { RuleSummary, TacticalSceneProjection, WorldSummary } from '../types'
 
+export interface RuleCapabilitiesResponse {
+  ok?: boolean
+  dice_systems?: Array<{
+    id: string
+    supports_max_check_dc?: boolean
+    default_check_mechanic?: Record<string, unknown>
+  }>
+  supported_dice_system_ids?: string[]
+  max_check_dc_range?: [number, number]
+  safe_hp_formula_functions?: string[]
+  editable_fields?: string[]
+}
+
 export const catalogApi = {
   rules: (language?: string) => api<{ rules: RuleSummary[] }>(language ? `/rules?language=${encodeURIComponent(language)}` : '/rules'),
+  ruleCapabilities: () => api<RuleCapabilitiesResponse>('/rules/capabilities'),
   ruleDetail: (ruleId: string, language = '') =>
     api<{ ok?: boolean; rule?: Record<string, unknown> }>(
       `/rules/${encodeURIComponent(ruleId)}${language ? `?language=${encodeURIComponent(language)}` : ''}`,
     ),
   gameplays: () => api<{ gameplays?: Array<Record<string, unknown>> }>('/gameplays'),
-  createRule: (payload: Record<string, unknown>) => api<{ ok?: boolean }>('/rules', { method: 'POST', body: JSON.stringify(payload) }),
+  createRule: (payload: Record<string, unknown>) =>
+    api<{ ok?: boolean; rule?: { rule_id?: string; rule_name?: string } }>('/rules', { method: 'POST', body: JSON.stringify(payload) }),
   updateRule: (ruleId: string, payload: Record<string, unknown>) =>
-    api<{ ok?: boolean }>(`/rules/${encodeURIComponent(ruleId)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+    api<{ ok?: boolean; rule?: { rule_id?: string; rule_name?: string } }>(`/rules/${encodeURIComponent(ruleId)}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteRule: (ruleId: string) => api<{ ok?: boolean }>(`/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' }),
   worlds: (language?: string) => api<{ worlds?: WorldSummary[]; templates?: WorldSummary[] }>(language ? `/world-templates?language=${encodeURIComponent(language)}` : '/world-templates'),
   adventures: (params?: { rule_id?: string; world_id?: string; language?: string }) => {
