@@ -281,6 +281,7 @@ export function classSwitchPatch(refId: string): Record<string, unknown> {
     class_feature_feat_choices: undefined,
     feature_choices: undefined,
     known_form_refs: undefined,
+    feat_choice_answers: {},
   }
 }
 
@@ -378,4 +379,30 @@ export function backgroundFeatFieldPatch(
     patch.feat_choice_answers = next
   }
   return patch
+}
+
+export interface BuilderFeatChoiceRenderOption {
+  value: string
+  name: string
+  description?: string
+  available?: boolean
+  stale?: boolean
+}
+
+/**
+ * Merge server-projected feat choice options with any currently selected answer
+ * that disappeared from `spec.options` (e.g. a skill or tool later granted by a
+ * class or background), so selected stale values stay visible and clickable to
+ * deselect instead of silently locking the choice counter.
+ */
+export function mergeSelectedFeatOptions(
+  options: BuilderFeatChoiceSpec['options'],
+  selectedValues: readonly string[],
+  formatFallback: (value: string) => string,
+): BuilderFeatChoiceRenderOption[] {
+  const known = new Set(options.map(o => o.value))
+  const stale: BuilderFeatChoiceRenderOption[] = selectedValues
+    .filter(val => Boolean(val) && !known.has(val))
+    .map(val => ({ value: val, name: formatFallback(val), available: false, stale: true }))
+  return [...stale, ...options]
 }

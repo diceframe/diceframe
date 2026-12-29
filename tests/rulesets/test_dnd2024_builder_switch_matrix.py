@@ -11,6 +11,7 @@ validator and derivation pipeline.
 from __future__ import annotations
 
 import json
+import re
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -20,8 +21,19 @@ import pytest
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BUILDER_TYPES_TS = (
+    REPO_ROOT
+    / "frontend-v3"
+    / "src"
+    / "features"
+    / "rulesets"
+    / "dnd2024"
+    / "builder"
+    / "builderTypes.ts"
+)
 PRESETS_DIR = (
-    Path(__file__).resolve().parents[2]
+    REPO_ROOT
     / "templates"
     / "rulesets"
     / "dnd2024_srd"
@@ -69,6 +81,7 @@ def _class_switch_patch(ref_id: str) -> dict[str, Any]:
         "class_feature_feat_choices": None,
         "feature_choices": None,
         "known_form_refs": None,
+        "feat_choice_answers": {},
     }
 
 
@@ -432,3 +445,96 @@ def test_builder_choices_projects_fighting_styles_only_for_level_1_classes(
     # Empty draft (no class chosen yet) must also return []
     empty_choices = runtime.builder_choices(None, {"locale": "en"})
     assert empty_choices["fighting_styles"] == []
+
+
+def test_skilled_feat_tool_overlap_cleared_on_class_switch(
+    runtime: Dnd2024Runtime,
+) -> None:
+    """Switching into Rogue/Druid with Skilled picking thieves_tools/herbalism_kit must not deadlock."""
+
+    bundle = runtime.load_bundle("en")
+    builder = Dnd2024CharacterBuilder(bundle)
+    skilled_picks = ["tool:thieves_tools", "tool:herbalism_kit", "skill:arcana"]
+
+    human_species_skilled = _autofill_required_choices(
+        runtime,
+        {
+            "locale": "en",
+            "name": "Skilled Human",
+            "class_ref": "class:fighter",
+            "species_ref": "species:human",
+            "background_ref": "background:soldier",
+            "ability_method": "standard_array",
+            "base_abilities": {"str": 15, "dex": 14, "con": 13, "int": 12, "wis": 10, "cha": 8},
+            "species_feat_refs": ["feat:skilled"],
+            "feat_choice_answers": {"feat:skilled": {"proficiencies": list(skilled_picks)}},
+        },
+    )
+    assert runtime.validate_character(None, human_species_skilled) == []
+
+    background_override_skilled = _autofill_required_choices(
+        runtime,
+        {
+            "locale": "en",
+            "name": "Skilled Background Override",
+            "class_ref": "class:fighter",
+            "species_ref": "species:elf",
+            "background_ref": "background:soldier",
+            "ability_method": "standard_array",
+            "base_abilities": {"str": 15, "dex": 14, "con": 13, "int": 12, "wis": 10, "cha": 8},
+            "background_feat_ref": "feat:skilled",
+            "feat_choice_answers": {"feat:skilled": {"proficiencies": list(skilled_picks)}},
+        },
+    )
+    assert runtime.validate_character(None, background_override_skilled) == []
+
+    for label, base_draft in (
+        ("human+species_skilled", human_species_skilled),
+        ("background_override_skilled", background_override_skilled),
+    ):
+        for target_class in ("class:rogue", "class:druid"):
+            switched = _apply_patch(base_draft, _class_switch_patch(target_class))
+            immediate_errors = builder.validate(switched)
+            _assert_no_residual_errors(immediate_errors, f"{label} -> {target_class}")
+            completed = _autofill_required_choices(runtime, switched)
+            assert runtime.validate_character(None, completed) == [], (
+                f"{label} -> {target_class} failed after autofill"
+            )
+            derived = runtime.derive_character(None, completed)
+            assert derived["sources"]["class_ref"] == target_class
+
+
+def _extract_ts_return_object_keys(source: str, func_name: str) -> set[str]:
+    match = re.search(
+        rf"export function {re.escape(func_name)}\b[\s\S]*?return\s*\{{([\s\S]*?)\n\s*\}}",
+        source,
+    )
+    assert match is not None, f"could not locate return object for {func_name} in {BUILDER_TYPES_TS}"
+    body = match.group(1)
+    keys: set[str] = set()
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("//") or stripped.startswith("..."):
+            continue
+        key_match = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*:", stripped)
+        if key_match:
+            keys.add(key_match.group(1))
+    return keys
+
+
+def test_switch_patch_keys_match_frontend_builder_types() -> None:
+    """Prevent drift between Python matrix helpers and TypeScript switch patches."""
+
+    ts_source = BUILDER_TYPES_TS.read_text(encoding="utf-8")
+    expected_pairs = [
+        ("classSwitchPatch", set(_class_switch_patch("class:fighter").keys())),
+        ("speciesSwitchPatch", set(_species_switch_patch("species:human").keys())),
+        ("backgroundSwitchPatch", set(_background_switch_patch("background:soldier").keys())),
+        ("presetDraftPatch", set(_preset_draft_patch({}, {}, "preset", "en").keys())),
+    ]
+    for ts_func, py_keys in expected_pairs:
+        ts_keys = _extract_ts_return_object_keys(ts_source, ts_func)
+        assert ts_keys == py_keys, (
+            f"{ts_func} keys drifted from Python matrix test: "
+            f"ts_only={sorted(ts_keys - py_keys)}, py_only={sorted(py_keys - ts_keys)}"
+        )

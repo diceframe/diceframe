@@ -25,9 +25,35 @@ function isInvSelected(slot: BuilderInvocationSlot, opt: BuilderInvocationOption
   return slotSelections(slot).some(item => (typeof item === 'string' ? item : item.ref) === opt.value)
 }
 
-function invBindOf(opt: BuilderInvocationOption): string {
-  return invocationBindDraft.value[opt.value]
+function savedInvBindOf(slot: BuilderInvocationSlot, opt: BuilderInvocationOption): string {
+  const item = slotSelections(slot).find(entry => typeof entry !== 'string' && entry.ref === opt.value)
+  return item && typeof item !== 'string' ? String(item.object_ref || '') : ''
+}
+
+function invBindOf(slot: BuilderInvocationSlot, opt: BuilderInvocationOption): string {
+  return savedInvBindOf(slot, opt)
+    || invocationBindDraft.value[opt.value]
     || String(opt.bind_options?.find(b => b.available !== false)?.value || '')
+}
+
+function writeSlotSelections(slot: BuilderInvocationSlot, nextSel: Array<string | { ref: string; object_ref: string }>) {
+  const others = currentFeatureChoices().filter(
+    r => !(r.owner === slot.owner && r.feature_id === slot.feature_id && r.choice_id === slot.choice_id),
+  )
+  const merged = nextSel.length
+    ? [...others, { owner: slot.owner, feature_id: slot.feature_id, choice_id: slot.choice_id, selected_refs: nextSel }]
+    : others
+  choices.value = merged.length ? merged : undefined
+}
+
+function updateInvocationBind(slot: BuilderInvocationSlot, opt: BuilderInvocationOption, nextObjRef: string) {
+  invocationBindDraft.value[opt.value] = nextObjRef
+  const existing = slotSelections(slot)
+  const existsIdx = existing.findIndex(item => (typeof item === 'string' ? item : item.ref) === opt.value)
+  if (existsIdx < 0) return
+  const nextSel = [...existing]
+  nextSel[existsIdx] = nextObjRef ? { ref: opt.value, object_ref: nextObjRef } : opt.value
+  writeSlotSelections(slot, nextSel)
 }
 
 function toggleInvocation(slot: BuilderInvocationSlot, opt: BuilderInvocationOption) {
@@ -37,18 +63,12 @@ function toggleInvocation(slot: BuilderInvocationSlot, opt: BuilderInvocationOpt
   if (existsIdx >= 0) {
     nextSel.splice(existsIdx, 1)
   } else {
-    const objRef = opt.bind_options?.length ? invBindOf(opt) : ''
+    const objRef = opt.bind_options?.length ? invBindOf(slot, opt) : ''
     const entry = objRef ? { ref: opt.value, object_ref: objRef } : opt.value
     if (nextSel.length >= slot.count) nextSel.shift()
     nextSel.push(entry)
   }
-  const others = currentFeatureChoices().filter(
-    r => !(r.owner === slot.owner && r.feature_id === slot.feature_id && r.choice_id === slot.choice_id),
-  )
-  const merged = nextSel.length
-    ? [...others, { owner: slot.owner, feature_id: slot.feature_id, choice_id: slot.choice_id, selected_refs: nextSel }]
-    : others
-  choices.value = merged.length ? merged : undefined
+  writeSlotSelections(slot, nextSel)
 }
 </script>
 
@@ -78,11 +98,19 @@ function toggleInvocation(slot: BuilderInvocationSlot, opt: BuilderInvocationOpt
         <p v-if="opt.description" class="text-[11px] text-[var(--text-muted)]">{{ opt.description }}</p>
         <select
           v-if="opt.bind_options?.length"
-          :value="invBindOf(opt)"
+          :value="invBindOf(slot, opt)"
+          :data-testid="`invocation-bind-${opt.value}`"
           class="h-7 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-[11px] text-[var(--text-primary)]"
-          @change="invocationBindDraft[opt.value] = ($event.target as HTMLSelectElement).value"
+          @change="updateInvocationBind(slot, opt, ($event.target as HTMLSelectElement).value)"
         >
-          <option v-for="b in opt.bind_options" :key="b.value" :value="b.value" :disabled="b.available === false">{{ b.name }}</option>
+          <option
+            v-for="b in opt.bind_options"
+            :key="b.value"
+            :value="b.value"
+            :disabled="b.available === false && invBindOf(slot, opt) !== b.value"
+          >
+            {{ b.name }}
+          </option>
         </select>
       </div>
     </div>

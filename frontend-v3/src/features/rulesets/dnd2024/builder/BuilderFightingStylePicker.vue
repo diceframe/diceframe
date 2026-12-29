@@ -19,6 +19,17 @@ const selectedOption = computed(() =>
   props.options.find(opt => opt.ref === props.selectedRef) || null,
 )
 
+const staleSelectedRef = computed(() =>
+  props.selectedRef && !selectedOption.value ? props.selectedRef : '',
+)
+
+function humanizeRef(ref: string): string {
+  const slug = ref.split(':').at(-1) || ref
+  const key = `dossierTerm_${slug}`
+  const tr = t(key)
+  return tr !== key ? tr : slug.replaceAll('_', ' ')
+}
+
 function toggle(ref: string) {
   emit('select', props.selectedRef === ref ? undefined : ref)
 }
@@ -31,12 +42,26 @@ function toggle(ref: string) {
   >
     <div class="flex items-center justify-between gap-2 text-xs">
       <h4 class="font-semibold text-[var(--text-primary)]">{{ t('builderFightingStyleTitle') }}</h4>
-      <span class="text-[11px] text-[var(--text-muted)]">
-        {{ selectedOption?.name || t('builderFightingStyleUnselected') }}
+      <span
+        class="text-[11px]"
+        :class="staleSelectedRef ? 'text-[var(--danger)] font-medium' : 'text-[var(--text-muted)]'"
+      >
+        {{ selectedOption?.name || (staleSelectedRef ? humanizeRef(staleSelectedRef) : t('builderFightingStyleUnselected')) }}
       </span>
     </div>
     <p class="text-[11px] text-[var(--text-muted)]">{{ t('builderFightingStyleHint') }}</p>
     <div class="flex flex-wrap gap-1.5">
+      <DfButton
+        v-if="staleSelectedRef"
+        size="xs"
+        variant="danger"
+        aria-pressed="true"
+        :data-testid="`fighting-style-${staleSelectedRef}`"
+        data-stale="true"
+        @click="toggle(staleSelectedRef)"
+      >
+        {{ humanizeRef(staleSelectedRef) }}
+      </DfButton>
       <DfButton
         v-for="opt in options"
         :key="opt.ref"

@@ -80,6 +80,7 @@ const targetLevel = ref(1)
 const submitting = ref(false)
 const localError = ref('')
 let choicesSeq = 0
+let lastCatalogKey = ''
 
 const draftObj = computed<Record<string, unknown>>(() => wb.draft.value)
 const issues = computed(() => wb.issues.value || [])
@@ -113,20 +114,31 @@ const stepItems = computed<Array<{ id: BuilderStep; label: string }>>(() => [
   { id: 4, label: t('builderStepReview') },
 ])
 
+const catalogWatchKey = computed(() => [
+  String(draftObj.value.class_ref || ''),
+  String(draftObj.value.species_ref || ''),
+  String(draftObj.value.background_ref || ''),
+  JSON.stringify(draftObj.value.species_feat_refs || []),
+  String(draftObj.value.background_feat_ref || ''),
+].join('|'))
+
 async function refreshCatalog(): Promise<void> {
   const seq = ++choicesSeq
+  const requestedClassRef = String(draftObj.value.class_ref || '')
+  lastCatalogKey = catalogWatchKey.value
   catalogLoading.value = true
   try {
     const res = await charactersApi.builderChoices(props.ruleId, draftObj.value, contentLocale)
-    if (seq === choicesSeq) {
+    if (seq === choicesSeq && String(draftObj.value.class_ref || '') === requestedClassRef) {
       const parsed = parseBuilderChoicesResponse(res)
       catalog.value = parsed
       if (!parsed.fighting_styles.length && draftObj.value.class_feature_feat_choices !== undefined) {
-        wb.patchDraft({ class_feature_feat_choices: undefined })
+        wb.patchDraft({ class_feature_feat_choices: undefined }, { recordHistory: false })
       }
     }
   } catch (err) {
     if (seq === choicesSeq) {
+      lastCatalogKey = ''
       localError.value = err instanceof Error ? err.message : String(err)
     }
   } finally {
@@ -134,16 +146,10 @@ async function refreshCatalog(): Promise<void> {
   }
 }
 
-watch(
-  () => [
-    String(draftObj.value.class_ref || ''),
-    String(draftObj.value.species_ref || ''),
-    String(draftObj.value.background_ref || ''),
-    JSON.stringify(draftObj.value.species_feat_refs || []),
-    String(draftObj.value.background_feat_ref || ''),
-  ] as const,
-  () => { void refreshCatalog() },
-)
+watch(catalogWatchKey, (nextKey) => {
+  if (nextKey === lastCatalogKey) return
+  void refreshCatalog()
+})
 
 onMounted(() => { void refreshCatalog() })
 

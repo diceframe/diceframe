@@ -91,6 +91,51 @@ describe('Layer 2 UI dead-end guardrails: selected unavailable options remain cl
     ])
   })
 
+  it('renders selected feat sub-choices removed from spec.options as clickable stale chips', async () => {
+    const catalog = parseBuilderChoicesResponse({
+      choices: {
+        feat_choices: [
+          {
+            feat_ref: 'feat:skilled',
+            name: 'Skilled',
+            specs: [
+              {
+                id: 'proficiencies',
+                name: 'Proficiencies',
+                count: 3,
+                options: [
+                  { value: 'skill:arcana', name: 'Arcana', available: true },
+                  { value: 'skill:history', name: 'History', available: true },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    const wrapper = mount(BuilderProficienciesStep, {
+      props: {
+        catalog,
+        draft: {
+          feat_choice_answers: {
+            'feat:skilled': { proficiencies: ['tool:thieves_tools', 'skill:arcana'] },
+          },
+        },
+      },
+    })
+
+    const staleBtn = wrapper.find('[data-testid="feat-choice-feat:skilled-proficiencies-tool:thieves_tools"]')
+    expect(staleBtn.exists()).toBe(true)
+    expect(staleBtn.attributes('data-stale')).toBe('true')
+    expect(staleBtn.attributes('disabled')).toBeUndefined()
+
+    await staleBtn.trigger('click')
+    expect(wrapper.emitted('set-field')).toEqual([
+      ['feat_choice_answers.feat:skilled.proficiencies', ['skill:arcana']],
+    ])
+  })
+
   it('keeps an unavailable but already-selected invocation enabled while disabling unselected unavailable invocations', async () => {
     const slot = {
       id: 'feature_choice:class:warlock:eldritch_invocations:invocation',
@@ -130,6 +175,63 @@ describe('Layer 2 UI dead-end guardrails: selected unavailable options remain cl
 
     await selectedUnavailable.trigger('click')
     expect(wrapper.emitted('update:choices')).toEqual([[undefined]])
+  })
+
+  it('echoes saved invocation object_ref and keeps the selected bind_option enabled even when unavailable', async () => {
+    const slot = {
+      id: 'feature_choice:class:warlock:eldritch_invocations:invocation',
+      owner: 'class:warlock',
+      feature_id: 'eldritch_invocations',
+      choice_id: 'invocation',
+      name: 'Eldritch Invocations',
+      count: 1,
+      options: [
+        {
+          value: 'feature:agonizing_blast',
+          name: 'Agonizing Blast',
+          available: true,
+          bind_options: [
+            { value: 'spell:eldritch_blast', name: 'Eldritch Blast', available: true },
+            { value: 'spell:chill_touch', name: 'Chill Touch', available: false },
+            { value: 'spell:fire_bolt', name: 'Fire Bolt', available: false },
+          ],
+        },
+      ],
+    }
+
+    const wrapper = mount(BuilderInvocationChoices, {
+      props: {
+        slots: [slot],
+        choices: [
+          {
+            owner: 'class:warlock',
+            feature_id: 'eldritch_invocations',
+            choice_id: 'invocation',
+            selected_refs: [{ ref: 'feature:agonizing_blast', object_ref: 'spell:chill_touch' }],
+          },
+        ],
+      },
+    })
+
+    const select = wrapper.find('[data-testid="invocation-bind-feature:agonizing_blast"]')
+    expect((select.element as HTMLSelectElement).value).toBe('spell:chill_touch')
+
+    const options = select.findAll('option')
+    expect(options[0]?.attributes('disabled')).toBeUndefined()
+    expect(options[1]?.attributes('disabled')).toBeUndefined()
+    expect(options[2]?.attributes('disabled')).toBeDefined()
+
+    await select.setValue('spell:eldritch_blast')
+    expect(wrapper.emitted('update:choices')?.[0]).toEqual([
+      [
+        {
+          owner: 'class:warlock',
+          feature_id: 'eldritch_invocations',
+          choice_id: 'invocation',
+          selected_refs: [{ ref: 'feature:agonizing_blast', object_ref: 'spell:eldritch_blast' }],
+        },
+      ],
+    ])
   })
 })
 
@@ -194,6 +296,16 @@ describe('Layer 3 BuilderFightingStylePicker & dirty draft self-healing', () => 
     expect(wrapper.find('[data-testid="fighting-style-feat:archery"]').attributes('disabled')).toBeUndefined()
     await wrapper.find('[data-testid="fighting-style-feat:archery"]').trigger('click')
     expect(wrapper.emitted('select')?.[2]).toEqual([undefined])
+
+    // External stale fighting style not present in options must remain visible & clearable
+    await wrapper.setProps({ selectedRef: 'feat:blind_fighting' })
+    const staleStyleBtn = wrapper.find('[data-testid="fighting-style-feat:blind_fighting"]')
+    expect(staleStyleBtn.exists()).toBe(true)
+    expect(staleStyleBtn.attributes('data-stale')).toBe('true')
+    expect(staleStyleBtn.attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('Not selected')
+    await staleStyleBtn.trigger('click')
+    expect(wrapper.emitted('select')?.[3]).toEqual([undefined])
   })
 
   it('silently prunes stale class_feature_feat_choices when refreshCatalog returns empty fighting_styles', async () => {
@@ -261,6 +373,103 @@ describe('Layer 3 BuilderFightingStylePicker & dirty draft self-healing', () => 
     const lastEvaluatedDraft = (evalCalls[evalCalls.length - 1]?.[0] as { draft?: Record<string, unknown> })?.draft
     expect(lastEvaluatedDraft?.class_ref).toBe('class:paladin')
     expect(lastEvaluatedDraft?.class_feature_feat_choices).toBeUndefined()
+
+    // Undo once must cleanly return to Fighter instead of looping on the pruned Paladin state
+    const undoBtn = wrapper.find('button[title="Undo"]')
+    expect(undoBtn.exists()).toBe(true)
+    expect(undoBtn.attributes('disabled')).toBeUndefined()
+    await undoBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-fighting-style"]').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('ignores out-of-order stale builderChoices responses and avoids duplicate fetches on switch', async () => {
+    const sharedPresets = [
+      {
+        id: 'stalwart_guardian',
+        name: 'Stalwart Guardian',
+        draft: {
+          class_ref: 'class:fighter',
+          class_feature_feat_choices: { fighting_style: 'feat:defense' },
+        },
+      },
+      {
+        id: 'oath_paladin',
+        name: 'Oath Paladin',
+        draft: {
+          class_ref: 'class:paladin',
+        },
+      },
+    ]
+    const sharedClasses = [
+      { ref: 'class:fighter', name: 'Fighter' },
+      { ref: 'class:paladin', name: 'Paladin' },
+    ]
+    const pendingResolvers: Array<{ classRef: string; resolve: (value: unknown) => void }> = []
+    mocks.builderChoices.mockImplementation((_ruleId: string, draft: Record<string, unknown>) => {
+      const classRef = String(draft.class_ref || '')
+      if (classRef === 'class:paladin') {
+        return new Promise((resolve) => {
+          pendingResolvers.push({ classRef, resolve })
+        })
+      }
+      return Promise.resolve({
+        choices: {
+          classes: sharedClasses,
+          quick_presets: sharedPresets,
+          fighting_styles: classRef === 'class:fighter'
+            ? [{ ref: 'feat:defense', name: 'Defense', available: true }]
+            : [],
+        },
+      })
+    })
+
+    const wrapper = mount(AuthoritativeCharacterBuilder, {
+      props: { ruleId: 'dnd2024_srd', language: 'en' },
+      global: {
+        stubs: {
+          PortraitPickerModal: true,
+          VoicePicker: true,
+          PortraitImage: true,
+        },
+      },
+    })
+    await flushPromises()
+    const afterMountCalls = mocks.builderChoices.mock.calls.length
+    expect(afterMountCalls).toBe(1)
+
+    // Switch to Paladin (in-flight request stays pending); verify single request (no watch duplicate)
+    await wrapper.find('[data-testid="quick-preset-oath_paladin"]').trigger('click')
+    await flushPromises()
+    expect(mocks.builderChoices.mock.calls.length).toBe(2)
+    expect(pendingResolvers).toHaveLength(1)
+
+    // Immediately switch to Fighter preset before Paladin response returns (single request)
+    await wrapper.find('[data-testid="quick-preset-stalwart_guardian"]').trigger('click')
+    await flushPromises()
+    expect(mocks.builderChoices.mock.calls.length).toBe(3)
+    expect(wrapper.find('[data-testid="builder-fighting-style"]').exists()).toBe(true)
+
+    // Late Paladin response arrives out-of-order with empty fighting_styles
+    pendingResolvers[0]!.resolve({
+      choices: {
+        classes: sharedClasses,
+        quick_presets: sharedPresets,
+        fighting_styles: [],
+      },
+    })
+    await flushPromises()
+    await new Promise(resolve => setTimeout(resolve, 160))
+    await flushPromises()
+
+    // Fighter fighting style picker and draft field must remain intact
+    expect(wrapper.find('[data-testid="builder-fighting-style"]').exists()).toBe(true)
+    const evalCalls = mocks.evaluate.mock.calls
+    const lastEvaluatedDraft = (evalCalls[evalCalls.length - 1]?.[0] as { draft?: Record<string, unknown> })?.draft
+    expect(lastEvaluatedDraft?.class_ref).toBe('class:fighter')
+    expect(lastEvaluatedDraft?.class_feature_feat_choices).toEqual({ fighting_style: 'feat:defense' })
 
     wrapper.unmount()
   })

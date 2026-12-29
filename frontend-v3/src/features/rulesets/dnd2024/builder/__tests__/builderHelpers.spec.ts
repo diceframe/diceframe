@@ -3,6 +3,7 @@ import {
   backgroundSwitchPatch,
   classSwitchPatch,
   computePointBuySpent,
+  mergeSelectedFeatOptions,
   parseBuilderChoicesResponse,
   presetDraftPatch,
   pruneFeatChoiceAnswers,
@@ -81,6 +82,7 @@ describe('dnd2024 builder helpers', () => {
     expect(patch.class_skill_refs).toEqual([])
     expect(patch.class_tool_refs).toEqual([])
     expect(patch.known_form_refs).toBeUndefined()
+    expect(patch.feat_choice_answers).toEqual({})
   })
 
   it('species switch clears species size, choices, skills, feats, and feat answers', () => {
@@ -180,5 +182,17 @@ describe('dnd2024 builder helpers', () => {
       'feat:magic_initiate_wizard': { cantrips: ['mage_hand'] },
     })
     expect(pruneFeatChoiceAnswers(undefined, ['feat:alert'])).toEqual({})
+  })
+
+  it('merges selected feat answers missing from server options as stale clickable entries', () => {
+    const merged = mergeSelectedFeatOptions(
+      [{ value: 'skill:arcana', name: 'Arcana', available: true }],
+      ['tool:thieves_tools', 'skill:arcana'],
+      v => v.replace('tool:', ''),
+    )
+    expect(merged).toEqual([
+      { value: 'tool:thieves_tools', name: 'thieves_tools', available: false, stale: true },
+      { value: 'skill:arcana', name: 'Arcana', available: true },
+    ])
   })
 })
