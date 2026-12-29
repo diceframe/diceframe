@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from src.rulesets.events import EventBatchError
 
-from .primitives import linked_grapple_condition_codes
+from .primitives import actor_kind, linked_grapple_condition_codes
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +38,27 @@ def companion_character(snapshot: dict[str, Any], companion_id: str) -> dict[str
     return companion["ruleset_character"]
 
 
+def condition_registry(bundle: Any) -> dict[str, Any]:
+    """The merged runtime condition registry, cached on the loaded bundle."""
+
+    if bundle is None:
+        return {}
+
+    def build() -> dict[str, Any]:
+        raw = bundle.get("combat_catalog", "srd_combat_core") or {}
+        if not isinstance(raw, Mapping):
+            return {}
+        return {
+            **dict(raw.get("conditions") or {}),
+            **dict(raw.get("condition_effects") or {}),
+        }
+
+    derived = getattr(bundle, "derived", None)
+    if callable(derived):
+        return derived("dnd2024.reducer.conditions", build)
+    return build()
+
+
 def canonical_actor_character(
     snapshot: dict[str, Any], kind: str, raw_id: str,
 ) -> dict[str, Any]:
@@ -47,6 +68,23 @@ def canonical_actor_character(
         return snapshot["characters"][raw_id]
     return companion_character(snapshot, raw_id)
 
+
+def conditions_for_actor(
+    snapshot: dict[str, Any], combat: dict[str, Any], actor_id: str,
+) -> dict[str, Any]:
+    kind, raw_id = actor_kind(actor_id)
+    if kind == "player":
+        return snapshot["characters"][raw_id].setdefault("conditions", {})
+    if kind == "companion":
+        companions = snapshot["ruleset_state"].setdefault("party", {}).setdefault("companions", {})
+        companion = companions[raw_id]["ruleset_character"]
+        return companion.setdefault("conditions", {})
+    if kind == "enemy":
+        return combat["enemies"][raw_id].setdefault("conditions", {})
+    if kind == "summon":
+        summons = snapshot["ruleset_state"].setdefault("party", {}).setdefault("summons", {})
+        return summons[raw_id].setdefault("conditions", {})
+    raise EventBatchError("condition target actor is invalid")
 
 def remove_concentration_conditions(
     snapshot: dict[str, Any], combat: dict[str, Any], owner: str,
@@ -128,10 +166,13 @@ def release_grapples_of(
     for target_id, record in list(ledger.items()):
         if str((record or {}).get("by") or "") != grappler_id:
             continue
-        conditions = conditions_of(snapshot, combat, str(target_id))
+        ledger.pop(target_id, None)
+        try:
+            conditions = conditions_of(snapshot, combat, str(target_id))
+        except (KeyError, EventBatchError):
+            continue
         # 抓人者倒下后目标不再被擒抱：清掉所有 until_grapple_ends 依附条件，
         # 不能只按当前 anchor 的 source 匹配（换源后旧来源会对不上）。
         for code in linked_grapple_condition_codes(conditions, None):
             conditions.pop(code, None)
         conditions.pop("grappled", None)
-        ledger.pop(target_id, None)

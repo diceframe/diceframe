@@ -17,6 +17,7 @@ from ..character.attunement import (
     attuned_refs,
     item_requires_attunement,
 )
+from ..character.item_condition import is_instance_broken
 from ..character.item_targets import (
     item_definition_id,
     owned_item_instances,
@@ -63,6 +64,8 @@ def project_item_activation_rows(
             continue
         item_ref = str(entry["item_ref"])
         instance_id = str(entry.get("instance_id") or "")
+        if is_instance_broken(canonical, instance_id):
+            continue
         if form_item_mode(item_ref) in {"merge", "drop"}:
             continue
         item = bundle.get("item", item_definition_id(item_ref))

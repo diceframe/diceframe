@@ -36,6 +36,7 @@ from .combat.primitives import (
 from .combat.validation_conversion import validate_convert_action
 from .combat.validation_forms_enemy import validate_form_change
 from .combat.validation_move_grant import validate_grant_move
+from .combat.validation_swallow import validate_swallow_action
 from .combat.validation_multiattack import (
     validate_multiattack_action,
     validate_save_action,
@@ -326,6 +327,35 @@ def _validate_attack_damage(attack: dict[str, Any]) -> None:
     raise CombatIntentError("enemy attack requires damage")
 
 
+def _validate_attach_rider(rider: dict[str, Any], label: str) -> None:
+    """S0-MM17：附着骑乘项——关系与它承诺的每回合伤害/解除成本。
+
+    每个字段都对应引擎里唯一的消费者：``tick`` + ``tick_at`` 由附着者回合
+    开始结算，``detach_movement_ft`` 是附着者自脱的移动成本，``detach_action``
+    决定宿主/5 尺内生物能否花动作拉开。缺一项就整条拒绝，不去猜默认值。
+    """
+
+    if set(rider) - {"kind", "tick", "tick_at", "detach_movement_ft", "detach_action"}:
+        raise CombatIntentError(f"{label} attach rider has unknown field(s)")
+    from .combat.catalog import DAMAGE_TYPES
+    tick = rider.get("tick")
+    if not isinstance(tick, list) or not 1 <= len(tick) <= MAX_ATTACK_DAMAGE_PARTS:
+        raise CombatIntentError(f"{label} attach rider tick is invalid")
+    for part in tick:
+        if not isinstance(part, dict) or set(part) - {"dice", "type"}:
+            raise CombatIntentError(f"{label} attach rider tick is invalid")
+        validate_damage_formula(part.get("dice"))
+        if str(part.get("type") or "") not in DAMAGE_TYPES:
+            raise CombatIntentError(f"{label} attach rider tick type is invalid")
+    if rider.get("tick_at") != "attacker_turn_start":
+        raise CombatIntentError(f"{label} attach rider tick_at is invalid")
+    feet = rider.get("detach_movement_ft")
+    if isinstance(feet, bool) or not isinstance(feet, int) or not 5 <= feet <= 60:
+        raise CombatIntentError(f"{label} attach rider detach movement is invalid")
+    if not isinstance(rider.get("detach_action"), bool):
+        raise CombatIntentError(f"{label} attach rider detach action is invalid")
+
+
 def _validate_rider(rider: dict[str, Any], label: str) -> None:
     """S0-MM3a: what a hit does beyond damage.
 
@@ -338,6 +368,9 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
     kind = str(rider.get("kind") or "")
     if kind not in RIDER_KINDS:
         raise CombatIntentError(f"{label} rider kind is invalid")
+    if kind == "attach":
+        _validate_attach_rider(rider, label)
+        return
     from .combat.catalog import SAVE_ABILITIES
 
     allowed = {"kind", "save", "max_target_size", "duration"}
@@ -572,6 +605,9 @@ def _validate_enemy_actions(
             continue
         if kind == "spellcasting":
             validate_spellcasting_action(action, f"{label} {action_id}")
+            continue
+        if kind == "swallow":
+            validate_swallow_action(action, f"{label} {action_id}", attack_ids)
             continue
         raise CombatIntentError(f"{label} action kind is not supported")
 

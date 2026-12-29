@@ -278,6 +278,43 @@ class CombatValidationMovementMixin:
         if not slot_available(economy, cost):
             raise CombatIntentError(f"escaping costs a {cost.replace('_', ' ')}")
 
+    def _validate_detach(
+        self, combat: dict[str, Any], payload: dict[str, Any],
+        actor: dict[str, Any], economy: dict[str, Any],
+    ) -> None:
+        """S0-MM17：解除附着的两条路径，成本都从附着记录里读。
+
+        附着者自己脱身是花移动（只许在自己回合，调用方已经验过当前行动者）；
+        宿主或 5 尺内的生物拉开它是花一个动作。客户端只能点名“解开哪一个”。
+        """
+
+        if set(payload) - {
+            "intent_id", "type", "expected_version", "submitted_by", "actor_id",
+            "target_id",
+        }:
+            raise CombatIntentError("detach intent has unknown field(s)")
+        actor_id = str(payload.get("actor_id") or "")
+        attached_id = str(payload.get("target_id") or "")
+        record = (combat.get("attachments") or {}).get(attached_id)
+        if not isinstance(record, dict):
+            raise CombatIntentError("that creature is not attached to anything")
+        host_id = str(record.get("target_id") or "")
+        if actor_id == attached_id:
+            cost = int(record.get("detach_movement_ft") or 0)
+            if cost <= 0:
+                raise CombatIntentError("this attachment cannot detach itself with movement")
+            if int(economy.get("movement", 0) or 0) < cost:
+                raise CombatIntentError("not enough movement left to detach")
+            return
+        if not bool(record.get("detach_action")):
+            raise CombatIntentError("this attachment cannot be detached by an action")
+        if actor_id != host_id and self._distance(combat, actor_id, host_id) > 5:
+            raise CombatIntentError(
+                "only the host or a creature within 5 feet of it can detach that creature"
+            )
+        if not slot_available(economy, "action"):
+            raise CombatIntentError("detaching costs an action")
+
     def _validate_stand_up(
         self, intent: dict[str, Any], actor: dict[str, Any], economy: dict[str, Any],
     ) -> None:

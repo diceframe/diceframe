@@ -262,6 +262,72 @@ def _with_grapple_links(riders: list[dict], desc: str) -> list[dict]:
     return [*riders, *linked]
 
 
+#: S0-MM17：附着骑乘项的完整句式。Stirge 的四句恰好覆盖引擎支持的每件事；
+#: 任何一句缺失、多出未建模从句、或主语对不上，整条都不解析（留下缺口）。
+_ATTACH_START_RE = re.compile(
+    r"\band the (?P<creature>[A-Za-z][A-Za-z' -]{0,40}?) attaches to the target\.",
+    re.IGNORECASE,
+)
+_ATTACH_TICK_RE = re.compile(
+    r"While attached, the (?P<actor>[A-Za-z][A-Za-z' -]{0,40}?) can't make "
+    r"(?P<attack>[A-Za-z][A-Za-z' -]{0,40}?) attacks, and the target takes "
+    r"\d+ \((?P<dice>\d+d\d+)\) (?P<type>[A-Za-z]+) damage at the start of "
+    r"each of the (?P<owner>[A-Za-z][A-Za-z' -]{0,40}?)'s turns\.",
+    re.IGNORECASE,
+)
+_ATTACH_SELF_DETACH_RE = re.compile(
+    r"The (?P<actor>[A-Za-z][A-Za-z' -]{0,40}?) can detach itself by spending "
+    r"(?P<feet>\d+) feet of its movement\.",
+    re.IGNORECASE,
+)
+_ATTACH_HOST_DETACH_RE = re.compile(
+    r"The target or a creature within 5 feet of it can detach the "
+    r"(?P<actor>[A-Za-z][A-Za-z' -]{0,40}?) as an action\.",
+    re.IGNORECASE,
+)
+
+
+def _parse_attach_rider(desc: str) -> dict | None:
+    """S0-MM17: "and the stirge attaches to the target" 及其四句承诺。
+
+    只有整段都是引擎能兑现的句子才产出一条 ``attach`` rider：主语必须同一个
+    生物，四句（附着、每回合伤害、自己花移动脱身、宿主或 5 尺内生物花动作
+    拉开）都在，且句号之后没有剩下任何未建模文字。Darkmantle / Cloaker 的
+    附着带额外从句（覆盖、减伤转移、灌死等），整条留作缺口而不是半解析。
+    """
+
+    start = _ATTACH_START_RE.search(desc)
+    if start is None:
+        return None
+    creature = start.group("creature").strip().lower()
+    tail = " ".join(desc[start.end():].split())
+    tick = _ATTACH_TICK_RE.match(tail)
+    if tick is None or tick.group("actor").strip().lower() != creature:
+        return None
+    if tick.group("owner").strip().lower() != creature:
+        return None
+    rest = tail[tick.end():].strip()
+    own = _ATTACH_SELF_DETACH_RE.match(rest)
+    if own is None or own.group("actor").strip().lower() != creature:
+        return None
+    rest = rest[own.end():].strip()
+    host = _ATTACH_HOST_DETACH_RE.match(rest)
+    if host is None or host.group("actor").strip().lower() != creature:
+        return None
+    if rest[host.end():].strip():
+        return None
+    return {
+        "kind": "attach",
+        "tick": [{
+            "dice": tick.group("dice").lower(),
+            "type": tick.group("type").lower(),
+        }],
+        "tick_at": "attacker_turn_start",
+        "detach_movement_ft": int(own.group("feet")),
+        "detach_action": True,
+    }
+
+
 #: 引擎会兑现的 rider 时长（与 ``combat/primitives.RIDER_DURATIONS`` 同一闭集）。
 #: 导入器不 import 引擎（它是离线生成器），所以在这里复述一次；两处若分叉，
 #: `tests/rulesets/test_dnd2024_srd_importer.py` 会红。
@@ -274,6 +340,261 @@ _ABILITIES = {
     "strength": "str", "dexterity": "dex", "constitution": "con",
     "intelligence": "int", "wisdom": "wis", "charisma": "cha",
 }
+
+#: S0-MM19：整段吞下动作的模板。原文有豁免版（behir / purple-worm /
+#: remorhaz / tarrasque / kraken）与无豁免版（giant-frog / giant-toad）两族；
+#: 解析只收完整句子，任何一句缺失或出现未建模从句（例如 tarrasque 的
+#: can't teleport 以外的新句子）都整条不解析，让账本保留真实缺口。
+_SWALLOW_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+}
+_SWALLOW_DAMAGE_PART_RE = re.compile(
+    r"\d+ \((?P<dice>\d+d\d+(?: \+ \d+)?)\) (?P<type>[A-Za-z]+) damage",
+)
+_SWALLOW_FROG_RE = re.compile(
+    r"^The (?P<owner>frog) swallows a (?P<size>Small|Medium) or smaller target "
+    r"it is grappling\. While swallowed, the target isn't Grappled but has the "
+    r"Blinded and Restrained conditions, and it has Total Cover against attacks "
+    r"and other effects outside the (?P=owner)\. While swallowing the target, "
+    r"the (?P=owner) can't use Bite, and if the (?P=owner) dies, the swallowed "
+    r"target is no longer Restrained and can escape from the corpse using "
+    r"(?P<escape>\d+) feet of movement, exiting with the Prone condition\. "
+    r"At the end of the (?P=owner)'s next turn, the swallowed target takes "
+    r"\d+ \((?P<dice>\d+d\d+)\) (?P<dtype>[A-Za-z]+) damage\. If that damage "
+    r"doesn't kill it, the (?P=owner) disgorges it, causing it to exit Prone\.$"
+)
+_SWALLOW_TOAD_RE = re.compile(
+    r"^The (?P<owner>toad) swallows a (?P<size>Small|Medium) or smaller target "
+    r"it is grappling\. While swallowed, the target isn't Grappled but has the "
+    r"Blinded and Restrained conditions, and it has Total Cover against attacks "
+    r"and other effects outside the (?P=owner)\. In addition, the target takes "
+    r"\d+ \((?P<dice>\d+d\d+)\) (?P<dtype>[A-Za-z]+) damage at the end of each "
+    r"of the (?P=owner)'s turns\. The (?P=owner) can have only one target "
+    r"swallowed at a time, and it can't use Bite while it has a swallowed "
+    r"target\. If the (?P=owner) dies, a swallowed creature is no longer "
+    r"Restrained and can escape from the corpse using (?P<escape>\d+) feet of "
+    r"movement, exiting with the Prone condition\.$"
+)
+_SWALLOW_SAVE_HEAD_RE = re.compile(
+    r"^(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
+    r"Saving Throw: DC (?P<dc>\d+), "
+    r"(?:one (?P<size>Small|Medium|Large|Huge) or smaller creature|one creature) "
+    r"Grappled by the (?P<owner>[a-z]+) "
+    r"\((?:the (?P=owner) can have only one creature swallowed at a time|"
+    r"it can have up to (?P<capword>one|two|three|four|five|six) creatures "
+    r"swallowed at a time)\)\. Failure: "
+)
+_SWALLOW_FAIL_DAMAGE_RE = re.compile(
+    r"^\d+ \((?P<dice>\d+d\d+(?: \+ \d+)?)\) (?P<type>[A-Za-z]+) damage\. "
+)
+_SWALLOW_LEAD_RES = (
+    re.compile(
+        r"^The (?P<who>[a-z]+) swallows the target, which is no longer "
+        r"Grappled\. ",
+    ),
+    re.compile(
+        r"^The target is swallowed by the (?P<who>[a-z]+), and the Grappled "
+        r"condition ends\. ",
+    ),
+    re.compile(r"^The target is swallowed, and the Grappled condition ends\. "),
+    re.compile(
+        r"^If the target is (?P<ssize>Small|Medium|Large) or smaller, it is "
+        r"swallowed and no longer Grappled\. ",
+    ),
+)
+_SWALLOW_COND_RE = re.compile(
+    r"^(?:While swallowed, a creature|A swallowed creature) has the "
+    r"(?P<conds>Blinded and Restrained|Restrained) conditions?"
+    r"(?P<cant> and can't teleport)?, "
+    r"(?:(?:it|the [a-z]+) )?has Total Cover against attacks and other effects "
+    r"outside the (?P<owner2>[a-z]+), and (?:(?:it|the [a-z]+) )?takes "
+    r"(?P<tick>.+?) at the start of each of "
+    r"(?:the (?P<owner3>[a-z]+)'s|its) turns\. "
+)
+_SWALLOW_THRESHOLD_RE = re.compile(
+    r"^If the (?P<who>[a-z]+) takes (?P<threshold>\d+) damage or more on a "
+    r"single turn from (?:the swallowed creature|a creature inside it), the "
+    r"(?P=who) must succeed on a DC (?P<save_dc>\d+) Constitution saving "
+    r"throw at the end of that turn or regurgitate "
+    r"(?:the creature, which falls|all swallowed creatures, each of which "
+    r"falls) in a space within (?P<distance>\d+) feet of the (?P=who) "
+    r"(?:and has|with) the Prone condition\. "
+)
+_SWALLOW_DEATH_RE = re.compile(
+    r"^If the (?P<who>[a-z]+) dies, "
+    r"(?:a swallowed creature is|any swallowed creature) no longer "
+    r"(?:has the Restrained condition|Restrained) and can escape from the "
+    r"corpse (?:by using |using )(?P<escape>\d+) feet of movement, "
+    r"exiting(?: with the Prone condition| Prone)\.$"
+)
+
+
+def _swallow_damage_parts(text: str) -> list[dict]:
+    return [
+        {
+            "dice": match.group("dice").replace(" + ", "+").lower(),
+            "type": match.group("type").lower(),
+        }
+        for match in _SWALLOW_DAMAGE_PART_RE.finditer(text)
+    ]
+
+
+def _swallow_bite_id(attacks: list[dict] | None) -> str:
+    for attack in attacks or []:
+        if isinstance(attack, dict) and (
+            str(attack.get("name") or "").strip().lower() == "bite"
+        ):
+            return str(attack.get("id") or "")
+    return ""
+
+
+def _swallow_base_fields(
+    *, conditions: list[str], tick: list[dict], tick_at: str, tick_once: bool,
+    disgorge: bool, escape: int, max_size: str | None, swallow_size: str,
+    capacity: int, blocks_attack: str | None, cant_teleport: bool,
+) -> dict:
+    return {
+        "kind": "swallow",
+        "max_target_size": max_size,
+        "swallow_max_size": swallow_size,
+        "capacity": capacity,
+        "conditions": conditions,
+        "tick": tick,
+        "tick_at": tick_at,
+        "tick_once": tick_once,
+        "disgorge_after_tick": disgorge,
+        "damage_threshold": None,
+        "regurgitate_save": None,
+        "regurgitate_distance_ft": None,
+        "corpse_escape_movement_ft": escape,
+        "blocks_attack": blocks_attack,
+        "cant_teleport": cant_teleport,
+    }
+
+
+def _parse_plain_swallow(text: str, attacks: list[dict] | None) -> dict | None:
+    for pattern, tick_at, tick_once, disgorge in (
+        (_SWALLOW_FROG_RE, "swallower_next_turn_end", True, True),
+        (_SWALLOW_TOAD_RE, "swallower_turn_end", False, False),
+    ):
+        match = pattern.fullmatch(text)
+        if match is None:
+            continue
+        bite_id = _swallow_bite_id(attacks)
+        if not bite_id:
+            return None
+        size = match.group("size").lower()
+        return _swallow_base_fields(
+            conditions=["blinded", "restrained"],
+            tick=[{
+                "dice": match.group("dice").lower(),
+                "type": match.group("dtype").lower(),
+            }],
+            tick_at=tick_at, tick_once=tick_once, disgorge=disgorge,
+            escape=int(match.group("escape")),
+            max_size=size, swallow_size=size, capacity=1,
+            blocks_attack=bite_id, cant_teleport=False,
+        )
+    return None
+
+
+def _parse_save_swallow(text: str) -> dict | None:
+    head = _SWALLOW_SAVE_HEAD_RE.match(text)
+    if head is None:
+        return None
+    owner = head.group("owner")
+    rest = text[head.end():]
+    on_fail: list[dict] = []
+    fail = _SWALLOW_FAIL_DAMAGE_RE.match(rest)
+    if fail is not None:
+        on_fail = _swallow_damage_parts(fail.group(0))
+        rest = rest[fail.end():]
+    swallow_size = head.group("size")
+    max_size = head.group("size")
+    matched_lead = False
+    for pattern in _SWALLOW_LEAD_RES:
+        lead = pattern.match(rest)
+        if lead is None:
+            continue
+        who = lead.groupdict().get("who")
+        if who is not None and who != owner:
+            return None
+        ssize = lead.groupdict().get("ssize")
+        if ssize is not None:
+            swallow_size = ssize
+        if swallow_size is None:
+            return None
+        rest = rest[lead.end():]
+        matched_lead = True
+        break
+    if not matched_lead:
+        return None
+    cond = _SWALLOW_COND_RE.match(rest)
+    if cond is None:
+        return None
+    if cond.group("owner2") != owner:
+        return None
+    owner3 = cond.group("owner3")
+    if owner3 is not None and owner3 != owner:
+        return None
+    tick_parts = _swallow_damage_parts(cond.group("tick"))
+    if not tick_parts or "damage" not in cond.group("tick"):
+        return None
+    tick_at = (
+        "swallower_turn_start" if owner3 is not None else "swallowed_turn_start"
+    )
+    rest = rest[cond.end():]
+    base = _swallow_base_fields(
+        conditions=(
+            ["blinded", "restrained"]
+            if cond.group("conds") == "Blinded and Restrained"
+            else ["restrained"]
+        ),
+        tick=tick_parts, tick_at=tick_at, tick_once=False, disgorge=False,
+        escape=0,
+        max_size=max_size.lower() if max_size else None,
+        swallow_size=swallow_size.lower(),
+        capacity=(
+            _SWALLOW_NUMBER_WORDS[head.group("capword")]
+            if head.group("capword") else 1
+        ),
+        blocks_attack=None,
+        cant_teleport=bool(cond.group("cant")),
+    )
+    if on_fail:
+        base["on_fail"] = on_fail
+    threshold = _SWALLOW_THRESHOLD_RE.match(rest)
+    if threshold is not None:
+        if threshold.group("who") != owner:
+            return None
+        base["damage_threshold"] = int(threshold.group("threshold"))
+        base["regurgitate_save"] = {
+            "ability": _ABILITIES["constitution"],
+            "dc": int(threshold.group("save_dc")),
+        }
+        base["regurgitate_distance_ft"] = int(threshold.group("distance"))
+        rest = rest[threshold.end():]
+    death = _SWALLOW_DEATH_RE.match(rest)
+    if death is None or death.group("who") != owner:
+        return None
+    base["corpse_escape_movement_ft"] = int(death.group("escape"))
+    base["ability"] = _ABILITIES[head.group("ability").lower()]
+    base["dc"] = int(head.group("dc"))
+    return base
+
+
+def parse_swallow_action(action: dict, attacks: list[dict] | None = None) -> dict | None:
+    """S0-MM19: one full Swallow action sentence-block, or ``None``."""
+
+    if str(action.get("name") or "").strip().lower() != "swallow":
+        return None
+    text = str(action.get("desc") or "")
+    text = re.sub(r"Cover\|XPHB\|Total Cover", "Total Cover", text)
+    text = " ".join(text.split())
+    parsed = _parse_plain_swallow(text, attacks)
+    if parsed is None:
+        parsed = _parse_save_swallow(text)
+    return parsed
 
 
 def _default_stand_up_duration(rider: dict) -> None:
@@ -311,6 +632,12 @@ def parse_riders(desc: str) -> list[dict]:
     """The riders this prose states, in the order it states them."""
 
     riders: list[dict] = []
+    attach = _parse_attach_rider(desc)
+    if attach is not None:
+        return [attach]
+    if _ATTACH_START_RE.search(desc):
+        # 附着措辞认得但不完整：不半解析，由 `_claimed_rider_gap` 记缺口。
+        return riders
     if re.search(r"that isn't an? (?:Undead|elf|Construct)", desc):
         # "isn't an Undead or elf" 是"对谁生效"的生物类型前提，本片没有这个
         # 谓词；不解析比默默对所有目标生效安全。
@@ -1756,6 +2083,7 @@ def map_actions(
     form_actions: list[dict] = []
     move_actions: list[dict] = []
     convert_actions: list[dict] = []
+    swallow_actions: list[dict] = []
     primary_spellcasting = next(
         (
             parsed
@@ -1784,6 +2112,15 @@ def map_actions(
             by_index[index] = named_spellcasting
             spellcasting_actions.append(named_spellcasting)
             continue
+        if str(action.get("name") or "").strip().lower() == "swallow":
+            parsed_swallow = parse_swallow_action(action, attacks)
+            if parsed_swallow is not None:
+                if action_type == "BONUS_ACTION":
+                    parsed_swallow["cost"] = "bonus_action"
+                parsed_swallow["id"] = f"swallow-{len(swallow_actions)}"
+                swallow_actions.append(parsed_swallow)
+                by_index[index] = parsed_swallow
+                continue
         if action_type == "BONUS_ACTION":
             # 形态优先：Shape-Shift 的正文里没有豁免，不会被误判成存档动作，
             # 但把顺序写死能让"两种都像"的情况有唯一答案。
@@ -2895,6 +3232,14 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     """
 
     body = desc[exclude:]
+    if _ATTACH_START_RE.search(body) or re.search(
+        r"\battaches to (?:the target|it)\b", body, re.IGNORECASE,
+    ):
+        if not any(
+            isinstance(rider, dict) and str(rider.get("kind") or "") == "attach"
+            for rider in riders
+        ):
+            return f"{name} (rider)"
     if not _CLAIMS_A_RIDER.search(body):
         return ""
     # GAP-105：otyugh 这类"Whenever the Poisoned target finishes a Long Rest…"
@@ -2939,7 +3284,7 @@ def _has_engine_fallbacks(riders: list[dict]) -> bool:
     """
 
     for rider in riders:
-        if "save" in rider or rider.get("kind") in {"push", "grapple"} or "push" in rider:
+        if "save" in rider or rider.get("kind") in {"push", "grapple", "attach"} or "push" in rider:
             return True
         # S0-MM14：v2 效果项结果行（龙息的两阶段链/条件效果）。有轮数或
         # 按回合计数的时长、或有"受伤结束"都说明结束条件已落地。
@@ -3382,6 +3727,8 @@ def unmapped(record: dict) -> list[str]:
         name = str(action.get("name") or "")
         kind = str(action.get("action_type") or "ACTION").upper()
         desc = str(action.get("desc") or "")
+        if name.strip().lower() == "swallow" and parse_swallow_action(action, attacks) is not None:
+            continue
         if kind != "ACTION":
             if kind == "LEGENDARY_ACTION":
                 # 已捕获进 legendary_actions 的选项不是缺口；只有连 name/desc/

@@ -6,7 +6,9 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from src.rulesets.dnd2024.items.composition import resolve_weapon_profile
+from .check_modes import condition_flags
 from .equipment_view import equipped_base_ref, weapon_identity
+from .obscurement import LAND_AID_RANGE_FT
 from .primitives import action_usage_available
 from .spell_shapes import SPELL_MODE_SHAPES, shape_of
 from .weapon_masteries import nick_active
@@ -97,6 +99,49 @@ class CombatAvailabilityHelpersMixin:
             and str(zone.get("owner_id") or "") == actor_id
             for zone in (combat.get("zones") or {}).values()
         )
+
+    def _land_feature_actions(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        actor: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Circle of the Land 的入口：只在真的能付得起时出现。
+
+        引擎里有意图 ≠ 玩家能用。这里的判据与 validation 完全一致（特性、
+        动作/附赠动作、Wild Shape 次数、自己回合），差别只是"能不能付"而不是
+        "提交后会不会被拒"。
+        """
+
+        if str(actor.get("kind") or "") != "player":
+            return []
+        if condition_flags(
+            self.catalog.conditions, actor.get("conditions") or {},
+        )["incapacitated"]:
+            # 失能者不能执行动作：校验层会拒绝，投影层就不该把入口摆出来。
+            return []
+        character = self._feature_character(actor)
+        state = self.read_state(instance)
+        combat_state = state.get("combat") or {}
+        if str(combat_state.get("status") or "") != "active":
+            return []
+        economy = combat_state.get("economy") or {}
+        version = int(state.get("version", 0) or 0)
+        actions: list[dict[str, Any]] = []
+        if (
+            self.features.has_feature(character, "lands_aid")
+            and int(economy.get("action", 0) or 0) > 0
+        ):
+            uses = self._class_resource_current(character, "wild_shape")
+            if uses >= 1:
+                actions.append({
+                    "type": "land_aid", "label": "Land's Aid", "actor_id": actor_id,
+                    "expected_version": version, "origin_limit_ft": LAND_AID_RANGE_FT,
+                    "radius_ft": 10, "wild_shape_uses": uses,
+                    "targets": self._all_targets(instance, combat),
+                })
+        # Nature's Sanctuary 不再有自己的意图：它是两条声明的 capability
+        # （建立 / 移动），由上面的 class_capability 通用投影带出，这里的
+        # 专用条目只会跟引擎里的分支各说一套。
+        return actions
 
 
 def usable_enemy_attacks(actor: dict[str, Any]) -> list[dict[str, Any]]:

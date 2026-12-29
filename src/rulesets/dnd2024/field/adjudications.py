@@ -23,12 +23,14 @@ from typing import Any
 from src.rulesets.events import EventBatchError
 
 from ..combat.primitives import CombatIntentError
+from ..spells.adjudications import world_effect_part
 from ..spells.casting import spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
 from .communications import comm_cast_events, validate_comm_cast
 from .expiry import minutes_for_narrative, narrative_is_permanent
 from .facts_schema import DEFAULT_SCENE_ID
 from .refs import DeclarationRefError, validate_declaration_refs
+from .world_effects import MAX_ACTIVE, active_world_effect_count, world_effect_cast_events
 
 REQUESTED_EVENT = "dnd2024.spell.adjudication.requested"
 RESOLVED_EVENT = "dnd2024.spell.adjudication.resolved"
@@ -217,6 +219,84 @@ def validate_adjudication_cast(
             "adjudications_full",
             "too many adjudications are waiting for the GM",
         )
+    if world_effect_part(entry) is not None and active_world_effect_count(state) >= MAX_ACTIVE:
+        raise AdjudicationRefusal(
+            "world_effects_full",
+            "too many active world effects",
+        )
+
+
+def _owned_item_rows(instance: Any, actor_id: str) -> list[tuple[str, Mapping[str, Any]]]:
+    uid = str(actor_id or "").removeprefix("player:")
+    players = getattr(instance, "players", None)
+    if not uid or not isinstance(players, Mapping) or uid not in players:
+        return []
+    player = players.get(uid)
+    sheet = player.get("character_sheet") if isinstance(player, Mapping) else None
+    if not isinstance(sheet, Mapping):
+        return []
+    rows: list[tuple[str, Mapping[str, Any]]] = []
+    for bucket in ("inventory", "equipment"):
+        entries = sheet.get(bucket)
+        if isinstance(entries, list):
+            rows.extend((bucket, row) for row in entries if isinstance(row, Mapping))
+    return rows
+
+
+def validate_adjudication_declaration_items(
+    instance: Any, entry: Mapping[str, Any], intent: Mapping[str, Any], *,
+    actor_id: str,
+) -> None:
+    """Refuse item-bound declarations the caster does not own.
+
+    Only the caster's own live inventory/equipment rows count; binding an item
+    in a scene or another creature's possession stays label-only narrative.
+    """
+
+    declarations = cast_declarations(entry, intent)
+    wanted = [
+        str(row.get("item_instance_id") or "")
+        for row in declarations
+        if row.get("item_instance_id")
+    ]
+    if not wanted:
+        return
+    owned = {
+        str(row.get("instance_id") or "")
+        for _bucket, row in _owned_item_rows(instance, actor_id)
+    }
+    for instance_id in wanted:
+        if instance_id not in owned:
+            raise AdjudicationRefusal(
+                "adjudication_item_not_owned",
+                "the declared item is not owned by the caster",
+            )
+
+
+def describe_adjudication_declarations(
+    instance: Any, actor_id: str, declarations: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Add server-resolved item identity to item-bound declaration rows."""
+
+    by_id: dict[str, Mapping[str, Any]] = {}
+    for _bucket, row in _owned_item_rows(instance, actor_id):
+        instance_id = str(row.get("instance_id") or "")
+        if instance_id and instance_id not in by_id:
+            by_id[instance_id] = row
+    described: list[dict[str, Any]] = []
+    for declaration in declarations:
+        row = dict(declaration)
+        instance_id = str(row.get("item_instance_id") or "")
+        if instance_id and instance_id in by_id:
+            item = by_id[instance_id]
+            item_ref = str(item.get("item_ref") or "")
+            if item_ref:
+                row["item_ref"] = item_ref
+            item_name = str(item.get("name") or "")
+            if item_name:
+                row["item_name"] = item_name
+        described.append(row)
+    return described
 
 
 _SCENE_EFFECT_SLOTS = frozenset({"scene.object_effects", "scene.area_effects"})
@@ -362,6 +442,9 @@ def adjudication_effect_events(
 
     spell_id = spell_ref.removeprefix("spell:")
     declarations = cast_declarations(entry, intent)
+    described_declarations = describe_adjudication_declarations(
+        instance, actor_id, declarations,
+    )
     state = engine.read_state(instance)
     if scene_id is None:
         scene_id = active_scene_id(state)
@@ -371,6 +454,52 @@ def adjudication_effect_events(
         if not isinstance(part, Mapping):
             continue
         part_kind = str(part.get("kind") or "")
+        if part_kind == "world_effect":
+            effect_code = str(part.get("effect") or spell_id)
+            visibility = str(part.get("visibility") or "public")
+            effect_detail = dict(part.get("detail") or {})
+            created = now_minute + int(clock_offset_minutes)
+            duration_kind = "until_cleared"
+            expires_at: int | None = None
+            by_slot = part.get("duration_by_slot")
+            if isinstance(by_slot, Mapping):
+                duration_slot = (
+                    int(slot_level) if int(slot_level) > 0
+                    else int(spell.get("level") or 0)
+                )
+                slot_minutes = by_slot.get(str(duration_slot))
+                if isinstance(slot_minutes, bool) or not isinstance(slot_minutes, int):
+                    raise CombatIntentError(
+                        "spell adjudication duration has no world-clock length"
+                    )
+                duration_kind = "timed"
+                expires_at = created + int(slot_minutes)
+            elif part.get("duration_from") == "catalog":
+                minutes = minutes_for_narrative(dict(spell))
+                if minutes is not None:
+                    duration_kind = "timed"
+                    expires_at = created + int(minutes)
+                elif narrative_is_permanent(dict(spell)):
+                    duration_kind = "until_dispelled"
+                else:
+                    raise CombatIntentError(
+                        "spell adjudication duration has no world-clock length"
+                    )
+            events.extend(world_effect_cast_events(
+                adjudication_id=adjudication_id,
+                effect_id=f"{adjudication_id}:we:{index}",
+                effect=effect_code,
+                spell_ref=spell_ref,
+                actor_id=actor_id,
+                slot_level=int(slot_level),
+                declarations=declarations,
+                detail=effect_detail,
+                visibility=visibility,
+                duration_kind=duration_kind,
+                expires_at_minute=expires_at,
+                created_at_minute=created,
+            ))
+            continue
         if part_kind == "comm_link":
             duration_minutes: int | None = None
             if str(part.get("channel") or "") == "bond":
@@ -526,7 +655,7 @@ def adjudication_effect_events(
             "slot_level": int(slot_level),
             "ritual": bool(intent.get("ritual")),
             "target_ids": list(target_ids),
-            "declarations": declarations,
+            "declarations": described_declarations,
             "auto_facts": auto_summary,
             "material_check": material_check(engine, instance, actor_id, spell),
             "created_at_minute": now_minute + int(clock_offset_minutes),
@@ -769,12 +898,14 @@ __all__ = [
     "adjudication_resolve_events",
     "adjudication_target_ids",
     "cast_declarations",
+    "describe_adjudication_declarations",
     "has_gm_text",
     "material_check",
     "pending_count",
     "public_adjudication_event",
     "reduce_adjudication_event",
     "validate_adjudication_cast",
+    "validate_adjudication_declaration_items",
     "validate_adjudication_durations",
     "validate_adjudication_holders",
     "validate_adjudication_resolve",

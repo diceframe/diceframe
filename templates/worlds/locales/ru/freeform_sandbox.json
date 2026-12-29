@@ -1,0 +1,14 @@
+{
+  "locale_schema_version": 1,
+  "locale": "ru",
+  "target": {
+    "kind": "world",
+    "id": "freeform_sandbox"
+  },
+  "fields": {
+    "world_name": "Свободная песочница",
+    "description": "Чистый мир без заданной эпохи, локаций, фракций и NPC. Игроки и ведущий создают его вместе, отталкиваясь от замысла персонажей.",
+    "world_setting": "",
+    "starter_scene": ""
+  }
+}

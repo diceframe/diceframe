@@ -53,6 +53,7 @@ class CombatMartialActionsMixin:
         _feature_character: Callable[[dict[str, Any]], dict[str, Any]]
         _feature_used_this_turn: Callable[[dict[str, Any], str, str], bool]
         _reduce_event: Callable[[dict[str, Any], dict[str, Any]], None]
+        finalize_batch: Callable[[dict[str, Any]], None]
 
         def _validate_attack(
             self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
@@ -203,6 +204,7 @@ class CombatMartialActionsMixin:
         }
         for event in events:
             self._reduce_event(snapshot, event)
+        self.finalize_batch(snapshot)
         for uid, canonical in snapshot["characters"].items():
             sheet = deepcopy(instance.get_character_sheet(uid))
             sheet["ruleset_character"] = canonical

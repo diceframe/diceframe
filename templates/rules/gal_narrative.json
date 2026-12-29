@@ -66,9 +66,9 @@
   "ruleset_level": "narrative",
   "dc_table": {},
   "difficulty_dc_modifiers": {
-    "轻松": 0,
-    "标准": 0,
-    "硬核": 0
+    "easy": 0,
+    "standard": 0,
+    "hard": 0
   },
   "rule_schema_version": 2,
   "adventure_progression": {

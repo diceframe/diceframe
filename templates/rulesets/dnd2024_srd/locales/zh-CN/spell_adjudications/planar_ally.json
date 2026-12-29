@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "planar_ally"
+  },
+  "fields": {
+    "hint": "施法已结算：祈求的异界实体作为无期限世界效果记录。主持人决定派遣的实体与报酬（每分钟 100 GP、每小时 1000 GP、每日 10000 GP，至多 10 日；可按情境调整、减半或免除）、是否谈妥以及任务何时结束。任务完成或服务期满时清除该记录。"
+  }
+}

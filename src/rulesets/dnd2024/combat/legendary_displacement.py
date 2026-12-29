@@ -126,6 +126,13 @@ def legendary_displacement_plan(
                     )
         return {"kind": "move", "grid": False, "distance": int(distance)}
     if kind == "teleport":
+        swallowed = (combat.get("swallows") or {}).get(actor_id)
+        if (
+            isinstance(swallowed, Mapping)
+            and str(swallowed.get("state") or "") == "active"
+            and swallowed.get("cant_teleport")
+        ):
+            raise CombatIntentError("a swallowed creature cannot teleport")
         up_to_ft = int(displacement.get("up_to_ft") or 0)
         if grid:
             cell = intent.get("target_cell")

@@ -7,7 +7,7 @@ never form an import cycle.
 from __future__ import annotations
 
 from src.engine.language import normalize_language
-from src.localization.messages import t
+from src.localization.messages import request_language, t
 
 _MAX_MESSAGES = 20
 _MAX_MESSAGE_CHARS = 8000
@@ -39,8 +39,8 @@ def _validated_messages(body: object) -> tuple[list[dict[str, str]], str]:
         raise ValueError(t("webui.routes.assistant.history_too_long"))
     if not messages or messages[-1]["role"] != "user":
         raise ValueError(t("webui.routes.assistant.last_message_must_be_user"))
-    norm_lang = normalize_language(body.get("language"))
-    language = norm_lang if norm_lang in ("en", "de") else "zh-CN"
+    raw_lang = body.get("language")
+    language = normalize_language(raw_lang if str(raw_lang or "").strip() else (request_language() or None))
     return messages, language
 
 

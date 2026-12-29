@@ -6,7 +6,10 @@ from typing import TYPE_CHECKING, Any
 
 from src.engine.player_control import is_ai_controlled
 
+from .attachments import attachment_of
 from ..character.attunement import attuned_instances, item_requires_attunement
+from ..character.clockwork import is_clockwork_function
+from ..character.item_condition import is_instance_broken
 from ..character.item_targets import (
     ItemTargetError, item_definition_id, owned_instance_is_worn,
     resolve_owned_item_target,
@@ -133,6 +136,10 @@ from .validation_conversion import validate_convert_action
 from .validation_traits import validate_trait_rows
 from .validation_move_grant import move_grant_distance, validate_grant_move
 from .validation_multiattack import validate_multiattack_action, validate_save_action
+from .validation_swallow import (
+    validate_swallow_escape_intent,
+    validate_swallow_intent,
+)
 from ..statblock_validation import validate_enemy_profiles
 from src.localization.messages import t
 from .heroic_windows import (
@@ -659,14 +666,22 @@ class CombatValidationMixin(
         # 读的是有效条件：被光环抑制的 Frightened 不能继续禁动作。
         conditions = self._effective_conditions(instance, combat, actor)
         flags = condition_flags(self.catalog.conditions, conditions)
-        if flags["incapacitated"] and intent_type in {
+        detach_by_action = (
+            intent_type == "detach"
+            and str(intent.get("actor_id") or "") != str(intent.get("target_id") or "")
+        )
+        if flags["incapacitated"] and (intent_type in {
             "attack", "multiattack", "save_action", "spellcasting", "form.change", "escape",
             "stand_up", "cast_spell", "activate_item", "class_capability", "familiar_attack",
-            "dash", "dodge", "disengage", "hide", "stabilize", "land_aid",
-        }:
+            "dash", "dodge", "disengage", "hide", "stabilize", "land_aid", "swallow",
+        } or detach_by_action):
             raise CombatIntentError("an incapacitated actor cannot take actions")
-        if flags["speed_zero"] and intent_type == "move":
+        if flags["speed_zero"] and (
+            intent_type in {"move", "swallow_escape"} or (intent_type == "detach" and not detach_by_action)
+        ):
             raise CombatIntentError("an actor with speed zero cannot move")
+        if intent_type == "move" and attachment_of(combat, str(actor["actor_id"])) is not None:
+            raise CombatIntentError("an attached creature must detach before moving")
         economy = combat.get("economy") or {}
         if intent_type in {"dash", "dodge", "disengage", "hide"}:
             # 先验"这条能力到底授不授予这个动词"，再进入三选一与执行条件：
@@ -677,7 +692,7 @@ class CombatValidationMixin(
         )
         if intent_type in {
             "attack", "multiattack", "save_action", "spellcasting", "form.change",
-            "dash", "dodge", "disengage", "hide", "stabilize",
+            "dash", "dodge", "disengage", "hide", "stabilize", "swallow",
         }:
             # S0-MM9A / MM10A：按 intent_type 精确匹配声明的 kind 与 cost，
             # 不允许跨类型错配把其他动作误判为附赠动作。
@@ -685,6 +700,8 @@ class CombatValidationMixin(
             expected_kind = (
                 "save_action"
                 if intent_type == "save_action"
+                else "swallow"
+                if intent_type == "swallow"
                 else "spellcasting"
                 if intent_type == "spellcasting"
                 else "form_change"
@@ -856,6 +873,12 @@ class CombatValidationMixin(
 
         if intent_type == "escape":
             self._validate_escape(intent, actor, economy)
+        if intent_type == "detach":
+            self._validate_detach(combat, intent, actor, economy)
+        if intent_type == "swallow":
+            validate_swallow_intent(self, instance, combat, intent, actor)
+        if intent_type == "swallow_escape":
+            validate_swallow_escape_intent(combat, intent, actor, economy)
         if intent_type == "stand_up":
             self._validate_stand_up(intent, actor, economy)
         if intent_type == "superior_hunters_prey":
@@ -961,6 +984,10 @@ class CombatValidationMixin(
         if kind == "shape":
             if not isinstance(value, str) or not value.strip():
                 raise CombatIntentError("this capability needs a shape")
+            return
+        if kind == "device_function":
+            if not isinstance(value, str) or not is_clockwork_function(value):
+                raise CombatIntentError("this capability needs a valid device_function")
             return
         assert kind in {"item", "weapon"}, f"unknown capability payload: {kind}"
     def _validate_drag(
@@ -1313,6 +1340,8 @@ class CombatValidationMixin(
             and instance_id not in attuned_instances(canonical)
         ):
             raise CombatIntentError("item requires attunement")
+        if is_instance_broken(canonical, instance_id):
+            raise CombatIntentError(t("rulesets.dnd2024.character.item_condition.item_broken", instance.language))
         if activation_requires_worn(declaration) and not owned_instance_is_worn(
             payload, canonical, instance_id, item_ref,
         ):

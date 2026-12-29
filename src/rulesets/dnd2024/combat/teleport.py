@@ -303,6 +303,13 @@ def validate_teleport_cast(
 ) -> None:
     """Raise before the slot is paid when the teleport intent cannot work."""
 
+    swallowed = (combat.get("swallows") or {}).get(str(actor.get("actor_id") or ""))
+    if (
+        isinstance(swallowed, Mapping)
+        and str(swallowed.get("state") or "") == "active"
+        and swallowed.get("cant_teleport")
+    ):
+        raise CombatIntentError("a swallowed creature cannot teleport")
     teleport_plan(
         combat, actor, effect, payload,
         range_ft=range_ft, origin_space_id=origin_space_id, view_of=view_of,

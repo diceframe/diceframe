@@ -3,9 +3,11 @@ import {
   backgroundSwitchPatch,
   classSwitchPatch,
   computePointBuySpent,
+  mergeSelectedFeatOptions,
   parseBuilderChoicesResponse,
   presetDraftPatch,
   pruneFeatChoiceAnswers,
+  speciesSwitchPatch,
   STANDARD_ARRAY_VALUES,
   stepForIssueField,
   swapAbilityValue,
@@ -43,15 +45,21 @@ describe('dnd2024 builder helpers', () => {
     expect(parsed.class_spells?.requirements.cantrip_count).toBe(3)
   })
 
-  it('parses origin feats and background default feat ref', () => {
+  it('parses origin feats, background default feat ref, and level-1 fighting styles', () => {
     const parsed = parseBuilderChoicesResponse({
       choices: {
         origin_feats: [{ ref: 'feat:alert', name: 'Alert' }],
         default_background_feat_ref: 'feat:savage_attacker',
+        fighting_styles: [
+          { ref: 'feat:defense', name: 'Defense', summary: '+1 AC in armor', available: true },
+        ],
       },
     })
     expect(parsed.origin_feats).toEqual([{ ref: 'feat:alert', name: 'Alert' }])
     expect(parsed.default_background_feat_ref).toBe('feat:savage_attacker')
+    expect(parsed.fighting_styles).toEqual([
+      { ref: 'feat:defense', name: 'Defense', summary: '+1 AC in armor', available: true },
+    ])
   })
 
   it('routes issue fields to the right builder step', () => {
@@ -74,12 +82,29 @@ describe('dnd2024 builder helpers', () => {
     expect(patch.class_skill_refs).toEqual([])
     expect(patch.class_tool_refs).toEqual([])
     expect(patch.known_form_refs).toBeUndefined()
+    expect(patch.feat_choice_answers).toEqual({})
   })
 
-  it('background switch clears class tools that the new background excludes', () => {
+  it('species switch clears species size, choices, skills, feats, and feat answers', () => {
+    const patch = speciesSwitchPatch('species:elf')
+    expect(patch.species_ref).toBe('species:elf')
+    expect(patch).toHaveProperty('species_size', undefined)
+    expect(patch.species_choice_answers).toEqual({})
+    expect(patch.species_skill_refs).toEqual([])
+    expect(patch.species_feat_refs).toEqual([])
+    expect(patch.feat_choice_answers).toEqual({})
+  })
+
+  it('background switch clears ability bonuses, skills, tools, species feats, and feat answers', () => {
     const patch = backgroundSwitchPatch('background:soldier')
+    expect(patch.background_ref).toBe('background:soldier')
+    expect(patch.background_ability_bonuses).toEqual({})
     expect(patch.class_tool_refs).toEqual([])
     expect(patch.class_skill_refs).toEqual([])
+    expect(patch.species_skill_refs).toEqual([])
+    expect(patch.species_feat_refs).toEqual([])
+    expect(patch.background_equipment_package_ref).toBe('')
+    expect(patch).toHaveProperty('background_feat_ref', undefined)
     expect(patch.feat_choice_answers).toEqual({})
   })
 
@@ -118,9 +143,10 @@ describe('dnd2024 builder helpers', () => {
     for (const key of ['species_feat_refs', 'species_skill_refs', 'class_tool_refs']) {
       expect(patch[key]).toEqual([])
     }
-    for (const key of ['species_choice_answers', 'feat_choice_answers', 'class_spell_choices']) {
+    for (const key of ['species_choice_answers', 'feat_choice_answers', 'class_spell_choices', 'background_ability_bonuses']) {
       expect(patch[key]).toEqual({})
     }
+    expect(patch.language_refs).toEqual(['language:common'])
     expect(patch.class_ref).toBe('class:rogue')
     expect(patch.class_skill_refs).toEqual(['skill:stealth'])
     expect(patch.locale).toBe('zh-CN')
@@ -156,5 +182,17 @@ describe('dnd2024 builder helpers', () => {
       'feat:magic_initiate_wizard': { cantrips: ['mage_hand'] },
     })
     expect(pruneFeatChoiceAnswers(undefined, ['feat:alert'])).toEqual({})
+  })
+
+  it('merges selected feat answers missing from server options as stale clickable entries', () => {
+    const merged = mergeSelectedFeatOptions(
+      [{ value: 'skill:arcana', name: 'Arcana', available: true }],
+      ['tool:thieves_tools', 'skill:arcana'],
+      v => v.replace('tool:', ''),
+    )
+    expect(merged).toEqual([
+      { value: 'tool:thieves_tools', name: 'thieves_tools', available: false, stale: true },
+      { value: 'skill:arcana', name: 'Arcana', available: true },
+    ])
   })
 })

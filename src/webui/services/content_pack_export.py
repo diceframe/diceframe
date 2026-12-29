@@ -725,7 +725,7 @@ def _rule_files(
                 overlay, ensure_ascii=False, indent=2,
             )
     else:
-        for suffix, locale in (("en", "en"), ("ja", "ja")):
+        for suffix, locale in (("en", "en"), ("ja", "ja"), ("de", "de"), ("ru", "ru")):
             legacy = rules_dir / f"{rule_id}_{suffix}.json"
             if not legacy.is_file():
                 continue

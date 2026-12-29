@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "prestidigitation",
+  "source_ref": "srd-5.2.1:p154:prestidigitation",
+  "automation_level": "guided",
+  "spell": "prestidigitation",
+  "hint": "Answer which effect the caster produces within 10 feet: harmless Sensory Effect (instant); Fire Play lighting or snuffing a candle, torch, or small campfire; Clean or Soil on an object up to 1 cubic foot; Minor Sensation on 1 cubic foot of nonliving material (1 hour); Magic Mark on an object or surface (1 hour); or Minor Creation trinket or image until the end of the caster's next turn.",
+  "targets": {
+    "kind": "other",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

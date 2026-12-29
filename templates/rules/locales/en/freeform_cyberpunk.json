@@ -12,9 +12,9 @@
     "skill_hint": "Skills represent street expertise, professional training, or black-market experience. At creation pick 3-4 core skills with values 20-80; 40 is reliable entry-level, 60 is professional, 80 is a signature talent. Hacking, cyberware, corporate etiquette, and street relationships should carry costs in the story.",
     "gm_prompt_appendix": "You are the GM of a near-future cyberpunk world. Megacorporations rule infrastructure, media, healthcare, security, and law; gangs control the districts and the black market fills every gap; players survive between neon, acid rain, slums, and steel skyscrapers.\n\nThis is a d20 lightweight rule, not Cyberpunk 2020/RED. Put the cyberpunk flavor into narrative structure and cost:\n- Each job must involve at least one of: corp, gang, police, black market, media, or fixers; never let a commission look clean and harmless.\n- Information matters more than firepower. Encourage reconnaissance, negotiation, hacking, infiltration, identity spoofing, framing scapegoats, and timely retreat.\n- Hackers are not master keys. Intrusion faces ICE, firewalls, tracing, alarms, honeypots, air gaps, or counter-hackers; failure raises heat or exposes identity.\n- Cyberware is powerful but costly. New cyberware may add cyberware load, maintenance fees, hacker backdoors, rejection, humanity loss, corp warranty locks, or debt.\n- Combat should be dangerous, brief, and expensive. Heavy fire draws security, drones, media, or gang retaliation; gunshots always have consequences.\n- Heat represents how much attention is on the party. Open killing, failed hacks, left evidence, offending a corp, or betraying a gang should raise heat; lying low, framing others, clearing evidence, or deals can lower it.\n- Humanity represents how much self the character retains. Cruel choices, betraying friends, over-cyberization, trauma, and corporate brainwashing lower humanity; relationships, rest, treatment, and holding the line can restore a little.\n\nResource changes: cyberware load, humanity, and heat do not have a standalone generic resource protocol tag. Describe them naturally in the narration and record major persistent changes with MEMORY after `---`. Do not over-tally, but major costs must create explicit story consequences.",
     "difficulty_instructions": {
-      "轻松": "Lax security, bribable NPCs, slow heat gain; suited for small street jobs and newcomer sessions.",
-      "标准": "Tight corporate security, planning and trade-offs needed; failed hacks, shootouts, and betrayal visibly raise heat.",
-      "硬核": "Corporate manhunts everywhere, proactive ICE counterattacks, pricey cyberware upkeep; every violent act or failure can bring long-term debt, humanity loss, or a manhunt."
+      "easy": "Lax security, bribable NPCs, slow heat gain; suited for small street jobs and newcomer sessions.",
+      "standard": "Tight corporate security, planning and trade-offs needed; failed hacks, shootouts, and betrayal visibly raise heat.",
+      "hard": "Corporate manhunts everywhere, proactive ICE counterattacks, pricey cyberware upkeep; every violent act or failure can bring long-term debt, humanity loss, or a manhunt."
     },
     "currency": "Credits"
   },
@@ -233,6 +233,56 @@
     },
     "black_clinic_contacts": {
       "name": "Black Clinic Contacts"
+    }
+  },
+  "items": {
+    "assault_rifle": {
+      "name": "Assault Rifle"
+    },
+    "ballistic_vest": {
+      "name": "Ballistic Vest"
+    },
+    "portable_deck": {
+      "name": "Portable Deck"
+    },
+    "disposable_crack_chip": {
+      "name": "Disposable Crack Chip"
+    },
+    "toolkit": {
+      "name": "Toolkit"
+    },
+    "drone": {
+      "name": "Drone"
+    },
+    "encrypted_comm": {
+      "name": "Encrypted Comm"
+    },
+    "informant_contacts": {
+      "name": "Informant Contacts"
+    },
+    "corp_pass": {
+      "name": "Corp Pass"
+    },
+    "encrypted_terminal": {
+      "name": "Encrypted Terminal"
+    },
+    "modded_vehicle_key": {
+      "name": "Modded Vehicle Key"
+    },
+    "repair_kit": {
+      "name": "Repair Kit"
+    },
+    "recording_rig": {
+      "name": "Recording Rig"
+    },
+    "forged_id": {
+      "name": "Forged ID"
+    },
+    "medkit": {
+      "name": "Medkit"
+    },
+    "neural_stabilizer": {
+      "name": "Neural Stabilizer"
     }
   }
 }

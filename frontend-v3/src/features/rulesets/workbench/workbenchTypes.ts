@@ -86,7 +86,7 @@ export interface CharacterWorkbench {
   refreshPlan(): Promise<boolean>
   requestEvaluate(): Promise<void>
   setDraftField(path: string, value: unknown): boolean
-  patchDraft(patch: Record<string, unknown>): boolean
+  patchDraft(patch: Record<string, unknown>, options?: { recordHistory?: boolean }): boolean
   undoDraft(): boolean
   redoDraft(): boolean
   setDepth(depth: DepthLayer): void

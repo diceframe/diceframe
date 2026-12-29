@@ -1,0 +1,14 @@
+{
+  "locale_schema_version": 1,
+  "locale": "ja",
+  "target": {
+    "kind": "world",
+    "id": "freeform_sandbox"
+  },
+  "fields": {
+    "world_name": "自由サンドボックス",
+    "description": "時代・場所・勢力・NPC を一切固定しない白紙の世界。プレイヤーと GM がキャラクター設定から自由に世界を築き上げます。",
+    "world_setting": "",
+    "starter_scene": ""
+  }
+}

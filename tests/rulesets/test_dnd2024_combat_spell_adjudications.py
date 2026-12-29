@@ -48,6 +48,10 @@ E1_NOT_COMBAT_REFS = (
     "spell:creation", "spell:fabricate", "spell:mirage_arcane",
     "spell:hallucinatory_terrain",
 )
+E2_NOT_COMBAT_REFS = (
+    "spell:planar_ally", "spell:planar_binding", "spell:gate",
+    "spell:awaken", "spell:imprisonment", "spell:sequester",
+)
 SPECIES_NARRATIVE_NOT_COMBAT_REFS = (
     "spell:dancing_lights", "spell:druidcraft", "spell:thaumaturgy",
 )
@@ -69,7 +73,7 @@ def _sheet(runtime: Dnd2024Runtime) -> dict[str, Any]:
     refs = block.setdefault("prepared_spell_refs", [])
     for ref in (
         ADJUDICATION_REFS + S2_COMBAT_REFS + S2_NOT_COMBAT_REFS
-        + E1_COMBAT_REFS + E1_NOT_COMBAT_REFS
+        + E1_COMBAT_REFS + E1_NOT_COMBAT_REFS + E2_NOT_COMBAT_REFS
         + SPECIES_NARRATIVE_NOT_COMBAT_REFS
     ):
         if ref not in refs:
@@ -318,7 +322,7 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
     }
     for ref in S2_COMBAT_REFS + E1_COMBAT_REFS:
         assert ref in adjudications
-    for ref in S2_NOT_COMBAT_REFS + E1_NOT_COMBAT_REFS:
+    for ref in S2_NOT_COMBAT_REFS + E1_NOT_COMBAT_REFS + E2_NOT_COMBAT_REFS:
         assert ref not in adjudications
     for ref in E1_COMBAT_REFS:
         assert adjudications[ref]["target_kind"] == "self"

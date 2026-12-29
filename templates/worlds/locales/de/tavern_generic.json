@@ -1,0 +1,24 @@
+{
+  "locale_schema_version": 1,
+  "locale": "de",
+  "target": {
+    "kind": "world",
+    "id": "tavern_generic"
+  },
+  "fields": {
+    "world_name": "Gasthaus zur Wegkreuzung (Alt)",
+    "description": "Kompatibilitätswelt für bestehende Spielstände. Für neue Abenteuer wird die „Freie Sandbox“ empfohlen.",
+    "world_setting": "Das Gasthaus zur Wegkreuzung liegt am Knotenpunkt dreier Handelsstraßen und dient als Raststätte für Reisende, Abenteurer auf der Suche nach Gefährten, Informationshändler und neutrale Treffen. Der Wirt ist ein weitgereister ehemaliger Abenteurer, und die Wände hängen voller Andenken aus aller Herren Länder.",
+    "starter_scene": "Die Nacht ist hereingebrochen, und im Kamin des Gasthauses zur Wegkreuzung prasselt das Feuer. Der Wirt wischt den Tresen ab; an verschiedenen Tischen sitzen verstreut einige Reisende. Als ihr die Tür aufstoßt, erklingt das Windspiel am Eingang."
+  },
+  "starter_lorebook": {
+    "tavern_place": {
+      "name": "Gasthaus zur Wegkreuzung",
+      "content": "Ein zweistöckiges Gebäude aus Holz und Stein. Im Erdgeschoss befinden sich Schankraum und Theke, im Obergeschoss die Gästezimmer. Im Hinterhof liegen ein Stall und ein Lagerhaus. Der Wirt heißt Alter Mo, ein Abenteurer im Ruhestand."
+    },
+    "tavern_owner": {
+      "name": "Alter Mo",
+      "content": "Der Wirt, in den Fünfzigern, mit einer alten Narbe am linken Arm. Er fragt seine Gäste nie nach ihrer Herkunft, merkt sich aber die Vorlieben jedes Stammgasts."
+    }
+  }
+}

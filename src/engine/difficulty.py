@@ -1,20 +1,17 @@
 """Difficulty identity (ADR-0015 §2).
 
-A table's difficulty is an identity, and today it is persisted as the *Chinese
-display string* ("轻松" / "标准" / "硬核") — the WebUI sends those too. Two
-modules compared those strings literally (`npc_state_applier` scaling NPC HP,
-`round_effects` gating the hardcore rules), so any spelling the code did not
-know about silently meant "standard": a locale-dependent mechanic.
+A table's difficulty is a canonical ASCII identity (``easy`` / ``standard`` /
+``hard``). New writes via ``game_config.replace_difficulty`` normalize any
+accepted spelling to its canonical ASCII code, while legacy saves may still
+carry historical Chinese display strings (``轻松`` / ``标准`` / ``硬核``).
 
-This module is the single place that turns any known spelling into the code.
-It is deliberately read-side only: the stored value is untouched, legacy saves
-keep working, and both spellings are accepted on write. Moving the persisted
-field itself to codes needs a schema bump plus a frontend change, which is a
-separate, explicit decision — not something a reader should do implicitly.
+This module is the single place that turns any known spelling into the
+canonical code so both new canonical saves and legacy Chinese saves resolve
+identically without locale-dependent mechanics.
 
-The spellings live in `difficulty_names.json`, not in this module: they are
-legacy/compat data (every language the field has ever been written in), and the
-localisation ratchet counts runtime CJK literals in source.
+The legacy/compat spellings live in ``difficulty_names.json``, not in this
+module: they are compat data (every language the field has ever been written
+in), and the localisation ratchet counts runtime CJK literals in source.
 """
 
 from __future__ import annotations
