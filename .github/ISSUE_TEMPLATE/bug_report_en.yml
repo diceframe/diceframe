@@ -1,0 +1,80 @@
+name: Bug Report (English)
+description: Report a reproducible bug in DiceFrame
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please search existing issues first to avoid duplicates.
+        For Android client bugs, please report them in [diceframe-android](https://github.com/diceframe/diceframe-android/issues).
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly and concisely, including what you expected to happen instead.
+      placeholder: Expected behavior vs. actual behavior...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Provide the exact steps needed to trigger the issue.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: DiceFrame version / commit
+      description: Release version (e.g. v1.2.3) or git commit hash.
+      placeholder: e.g. v1.2.3 or main@abc1234
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment method
+      options:
+        - Windows installer / portable
+        - Docker
+        - From source
+        - Standalone WebUI
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, browser (with version), and model provider if relevant.
+      placeholder: e.g. Windows 11, Chrome 135, OpenAI-compatible provider
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste relevant server logs, browser console errors, or attach screenshots. Remember to redact API keys and private tokens.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission check
+      options:
+        - label: I have searched existing issues and confirmed this is not a duplicate.
+          required: true
+        - label: I have removed any API keys, tokens, or personal credentials from the report.
+          required: true

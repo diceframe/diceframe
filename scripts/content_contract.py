@@ -3,6 +3,8 @@
 Usage:
     python scripts/content_contract.py describe-schema [kind] [--write]
     python scripts/content_contract.py describe-schema --module <dir> [kind]
+    python scripts/content_contract.py compose --module <dir> [--with-module <dir> ...]
+    python scripts/content_contract.py snapshot-diff <old.json> <new.json> [--include-values]
     python scripts/content_contract.py conformance [--json] [kind ...]
     python scripts/content_contract.py describe-views [--module <dir>]
     python scripts/content_contract.py views-conformance [--json]
@@ -13,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from io import TextIOWrapper
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -85,6 +88,24 @@ def _parser() -> argparse.ArgumentParser:
         "--module", type=Path, default=None,
         help="Describe the custom content kinds declared by a content-pack directory.",
     )
+    compose = commands.add_parser(
+        "compose",
+        help="Compose custom kinds and explicit definition patches into a resolved snapshot.",
+    )
+    compose.add_argument("--module", type=Path, required=True)
+    compose.add_argument("--with-module", type=Path, action="append", default=[])
+    compose.add_argument("--runtime-id", default="")
+    compose.add_argument("--priority", action="append", default=[], metavar="PATCH_REF=INT")
+    compose.add_argument("--require-expected", action="store_true")
+    compose.add_argument("--isolate", action="store_true")
+    compose.add_argument("--output", type=Path, default=None)
+    diff = commands.add_parser(
+        "snapshot-diff",
+        help="Compare two resolved definition snapshots.",
+    )
+    diff.add_argument("old", type=Path)
+    diff.add_argument("new", type=Path)
+    diff.add_argument("--include-values", action="store_true")
     conformance = commands.add_parser(
         "conformance", help="Run contract conformance fixtures.",
     )
@@ -113,6 +134,327 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _package_digest(manifest: dict, records: dict, legacy_sources: list) -> str:
+    import hashlib
+    from src.content_modules.snapshot import canonical_record_bytes
+
+    payload = {
+        "manifest": manifest,
+        "records": records,
+        "catalogs": [
+            {f"{kind}:{record_id}": record for (kind, record_id), record in sorted(loaded.records.items())}
+            for loaded in legacy_sources
+        ],
+    }
+    return "sha256:" + hashlib.sha256(canonical_record_bytes(payload)).hexdigest()
+
+
+def _ruleset_catalog_dirs(manifest: dict, resolved: Path) -> list[Path]:
+    declared = manifest.get("ruleset_catalogs")
+    if declared is None:
+        return []
+    if not isinstance(declared, list) or not declared:
+        raise ValueError("ruleset_catalogs must be a non-empty string array")
+    base = resolved.resolve()
+    paths: list[Path] = []
+    for pattern in declared:
+        if not isinstance(pattern, str) or not pattern.strip():
+            raise ValueError("ruleset_catalogs entries must be non-empty strings")
+        normalized = pattern.strip().replace("\\", "/")
+        candidate = Path(normalized)
+        if candidate.is_absolute() or any(part in ("..", "") for part in candidate.parts):
+            raise ValueError(f"ruleset_catalogs path is unsafe: {normalized}")
+        target = base / candidate
+        if target.is_symlink() or not target.is_dir():
+            raise ValueError(f"ruleset_catalogs directory missing: {normalized}")
+        if base not in target.resolve().parents:
+            raise ValueError(f"ruleset_catalogs path escapes package: {normalized}")
+        paths.append(target.resolve())
+    if len({item.parent for item in paths}) != 1:
+        raise ValueError("ruleset_catalogs directories must share one parent")
+    return sorted(paths, key=lambda item: item.name)
+
+
+def _default_ruleset_target(material_ruleset_reqs: list[dict], runtime_id: str):
+    from src.content_modules.composition_types import CompositionTarget
+
+    matching = next(
+        (req for req in material_ruleset_reqs if str(req["id"]) == runtime_id),
+        None,
+    )
+    minimum = int(matching.get("minimum_version", 1)) if matching else 1
+    return CompositionTarget("ruleset", runtime_id, minimum)
+
+
+def _read_composition_material(directory: Path) -> dict:
+    from src.content_modules.composition_manifest import parse_composition_package
+    from src.content_modules.version_requirements import (
+        normalize_plugin_requirements,
+        normalize_ruleset_requirements,
+    )
+    from src.rulesets.module_catalogs import (
+        load_declared_module_catalog,
+        validate_module_catalog_sources,
+    )
+
+    resolved = directory.resolve()
+    manifest_path = resolved / "plugin.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("plugin.json must be an object")
+    normalize_plugin_requirements(manifest)
+    parsed = parse_composition_package(manifest, directory=resolved, allow_extensions=True)
+    requires_rulesets = normalize_ruleset_requirements(manifest)
+    effective_runtime_id = (
+        str(requires_rulesets[0]["id"]) if requires_rulesets else "core:dnd2024"
+    )
+    package_id = str(manifest.get("id") or "")
+    label = f"module:{package_id}"
+    legacy_sources: list = []
+    catalog_dirs = _ruleset_catalog_dirs(manifest, resolved)
+    for path in catalog_dirs:
+        legacy_sources.append(load_declared_module_catalog(
+            effective_runtime_id, path, source_label=label,
+        ))
+    if legacy_sources:
+        validate_module_catalog_sources(effective_runtime_id, tuple(legacy_sources))
+    return {
+        "directory": resolved,
+        "manifest": manifest,
+        "validation": parsed,
+        "requires_rulesets": requires_rulesets,
+        "effective_runtime_id": effective_runtime_id,
+        "legacy_sources": legacy_sources,
+        "package_digest": _package_digest(manifest, parsed.records, legacy_sources),
+    }
+
+
+def _runtime_metadata(runtime_id: str):
+    from src.content_modules.composition_types import RuntimeTargetMetadata
+    from src.rulesets.builtin import build_default_ruleset_registry
+
+    runtime = build_default_ruleset_registry().get(runtime_id)
+    return RuntimeTargetMetadata(
+        id=runtime_id,
+        version=int(runtime.runtime_version),
+        capabilities=runtime.capabilities.to_dict(),
+    )
+
+
+def _build_composition_packages(materials: list[dict]) -> list:
+    from src.content_modules.composition_types import (
+        CompositionPackage,
+        DefinitionSource,
+        SourceRecord,
+    )
+    from src.content_modules.custom_variant_records import build_custom_kind_contract
+    from src.content_modules.version_requirements import normalize_plugin_requirements
+
+    custom_kinds = tuple(sorted({
+        spec.content_kind
+        for material in materials
+        for spec in material["validation"].declarations
+    }))
+    packages = []
+    for material in materials:
+        manifest = material["manifest"]
+        validation = material["validation"]
+        package_id = str(manifest["id"])
+        effective_runtime_id = material["effective_runtime_id"]
+        requires_rulesets = material["requires_rulesets"]
+        legacy_target = _default_ruleset_target(requires_rulesets, effective_runtime_id)
+        records = []
+        owners = {}
+        for spec in validation.declarations:
+            owners[spec.content_kind] = f"pack:{package_id}"
+            for record_id, record in sorted(validation.records.get(spec.content_kind, {}).items()):
+                records.append(SourceRecord(
+                    kind=spec.content_kind,
+                    record_id=record_id,
+                    value=record,
+                    target=spec.target,
+                    schema_version=spec.schema_version,
+                ))
+        for loaded in material["legacy_sources"]:
+            for kind in sorted({kind for kind, _ in loaded.records}):
+                owners[kind] = effective_runtime_id
+            for (kind, record_id), record in sorted(loaded.records.items()):
+                records.append(SourceRecord(
+                    kind=kind,
+                    record_id=str(record_id),
+                    value=record,
+                    target=legacy_target,
+                    schema_version=1,
+                ))
+        sources = []
+        if records:
+            sources.append(DefinitionSource(
+                label=f"module:{package_id}",
+                package_id=package_id,
+                package_version=str(manifest.get("version") or "1.0.0"),
+                package_digest=material["package_digest"],
+                records=tuple(records),
+                kind_owners=owners,
+            ))
+        mechanics_entries = [
+            entry for entry in manifest.get("declared_contributions", [])
+            if isinstance(entry, dict) and entry.get("kind") == "mechanics"
+        ]
+        artifact_digest = ""
+        if mechanics_entries:
+            import hashlib
+            from src.content_modules.snapshot import canonical_record_bytes
+            artifact_digest = "sha256:" + hashlib.sha256(canonical_record_bytes(sorted(
+                str(entry.get("sha256") or "") for entry in mechanics_entries
+            ))).hexdigest()
+        packages.append(CompositionPackage(
+            package_id=package_id,
+            package_version=str(manifest.get("version") or "1.0.0"),
+            package_digest=material["package_digest"],
+            artifact_digest=artifact_digest,
+            requires_plugins=tuple(normalize_plugin_requirements(manifest)),
+            requires_rulesets=tuple(requires_rulesets),
+            sources=tuple(sources),
+            contracts=tuple(
+                build_custom_kind_contract(spec, package_id, extra_kinds=custom_kinds)
+                for spec in validation.declarations
+            ),
+            patches=validation.patches,
+        ))
+    return packages
+
+
+def _select_compose_target(materials: list[dict], runtime_id: str):
+    from src.content_modules.composition_types import CompositionTarget
+
+    candidates = [
+        target
+        for material in materials
+        for target in [
+            *(spec.target for spec in material["validation"].declarations),
+            *(patch.target for patch in material["validation"].patches),
+        ]
+    ]
+    for material in materials:
+        if material["legacy_sources"] and not material["validation"].declarations:
+            candidates.append(_default_ruleset_target(
+                material["requires_rulesets"], material["effective_runtime_id"],
+            ))
+    if runtime_id:
+        matching = next(
+            (target for target in candidates if target.scope == "ruleset" and target.runtime_id == runtime_id),
+            None,
+        )
+        if matching is not None:
+            return matching
+        return _default_ruleset_target(
+            [req for m in materials for req in m["requires_rulesets"]], runtime_id,
+        ) or CompositionTarget("ruleset", runtime_id)
+    domains = {(target.scope, target.runtime_id) for target in candidates}
+    if len(domains) > 1:
+        raise ValueError("multiple target domains; pass --runtime-id")
+    return candidates[0] if candidates else CompositionTarget("host")
+
+
+def _core_base_sources() -> tuple:
+    from src.content_modules.composition_types import DefinitionSource, SourceRecord
+    from src.rulesets.dnd2024.content.catalog import core_catalog_sources
+
+    return tuple(
+        DefinitionSource(
+            label=source.label,
+            records=tuple(
+                SourceRecord(kind=kind, record_id=str(record_id), value=record)
+                for (kind, record_id), record in source.records.items()
+            ),
+            kind_owners={kind: DND2024_OWNER_RUNTIME for kind, _ in source.records},
+        )
+        for source in core_catalog_sources()
+    )
+
+
+def _compose_command(args) -> int:
+    from src.content_modules.composition import compose_definitions, compose_definitions_isolated
+    from src.content_modules.composition_types import CompositionRequest, CompositionStrategy
+    from src.content_modules.snapshot import snapshot_json
+    from src.rulesets.dnd2024.content.catalog import validate_composed_catalog_records
+    from src.rulesets.dnd2024.content.kind_contracts import DND2024_KIND_CONTRACTS
+
+    try:
+        materials = [
+            _read_composition_material(path)
+            for path in [args.module, *args.with_module]
+        ]
+        blockers = sorted({item for material in materials for item in material["validation"].blockers})
+        if blockers:
+            sys.stdout.write(canonical_json({"ok": False, "blockers": blockers, "snapshot": None}))
+            return 1
+        target = _select_compose_target(materials, args.runtime_id)
+        packages = _build_composition_packages(materials)
+        overrides = {}
+        for item in args.priority:
+            if "=" not in item:
+                raise ValueError(f"invalid --priority: {item}")
+            key, raw_value = item.rsplit("=", 1)
+            overrides[key] = int(raw_value)
+        strategy = CompositionStrategy(
+            priority_overrides=overrides,
+            require_expected=bool(args.require_expected),
+            isolate_invalid=bool(args.isolate),
+        )
+        runtime_id = target.runtime_id if target.scope == "ruleset" else "core:dnd2024"
+        runtime = _runtime_metadata(runtime_id)
+        base_sources = (
+            _core_base_sources()
+            if target.scope == "ruleset" and runtime_id == DND2024_OWNER_RUNTIME
+            else ()
+        )
+        request = CompositionRequest(
+            target=target,
+            runtime=runtime,
+            base_sources=base_sources,
+            packages=tuple(packages),
+            base_kind_contracts=tuple(DND2024_KIND_CONTRACTS),
+            strategy=strategy,
+            post_validate=(
+                validate_composed_catalog_records
+                if target.scope == "ruleset" and runtime_id == DND2024_OWNER_RUNTIME
+                else None
+            ),
+        )
+        result = compose_definitions_isolated(request) if args.isolate else compose_definitions(request)
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        blocker = str(code) if code else str(getattr(exc, "token", "") or f"definition_patch_entry_invalid:{type(exc).__name__}")
+        sys.stdout.write(canonical_json({
+            "ok": False,
+            "blockers": [blocker],
+            "snapshot": None,
+        }))
+        return 1
+    if args.output is not None and result.ok and result.snapshot is not None:
+        args.output.write_text(snapshot_json(result.snapshot), encoding="utf-8", newline="\n")
+    sys.stdout.write(canonical_json(result.to_dict()))
+    return 0 if result.ok else 1
+
+
+def _snapshot_diff_command(args) -> int:
+    from src.content_modules.composition_types import SpecError
+    from src.content_modules.snapshot import snapshot_diff
+
+    try:
+        diff = snapshot_diff(
+            args.old.read_text(encoding="utf-8"),
+            args.new.read_text(encoding="utf-8"),
+            include_values=bool(args.include_values),
+        )
+    except (OSError, SpecError) as exc:
+        sys.stderr.write(f"snapshot-diff error: {exc}\n")
+        return 2
+    sys.stdout.write(canonical_json(diff))
+    return 0
+
+
 def _describe_pack_schema(module_dir: Path, kind: str | None) -> int:
     manifest_path = module_dir / "plugin.json"
     if not manifest_path.is_file():
@@ -126,40 +468,46 @@ def _describe_pack_schema(module_dir: Path, kind: str | None) -> int:
     if not isinstance(manifest, dict):
         print("describe-schema error: plugin.json must be an object", file=sys.stderr)
         return 1
-    from src.content_modules.custom_kinds import (
-        pack_owner_runtime,
-        parse_content_contributions,
-    )
-    from src.plugin_host.contributions import validate_manifest_contributions
+    from src.content_modules.composition_manifest import parse_composition_package
+    from src.content_modules.custom_kinds import pack_owner_runtime
 
     resolved = module_dir.resolve()
-    contribution_validation = validate_manifest_contributions(manifest, directory=resolved)
-    content_validation = parse_content_contributions(manifest, directory=resolved)
-    blockers = list(dict.fromkeys([
-        *contribution_validation.blockers,
-        *content_validation.blockers,
-    ]))
-    if blockers:
+    validation = parse_composition_package(manifest, directory=resolved, allow_extensions=True)
+    if validation.blockers:
         print("describe-schema blockers:", file=sys.stderr)
-        for token in blockers:
+        for token in validation.blockers:
             print(f"  {token}", file=sys.stderr)
         return 1
     plugin_id = str(manifest.get("id") or "")
     owner_runtime = pack_owner_runtime(plugin_id)
-    kinds = {
-        declaration.content_kind: {
+    kinds = {}
+    for spec in sorted(validation.declarations, key=lambda item: item.content_kind):
+        entry: dict = {
             "owner_runtime": owner_runtime,
             "support_level": "supported",
-            "schema_version": declaration.schema_version,
-            "record_id_field": declaration.record_id_field,
-            "keys": sorted(declaration.keys),
-            "required_keys": sorted(declaration.required_keys),
-            "enums": {field: sorted(values) for field, values in declaration.enums},
-            "ref_fields": sorted(declaration.ref_fields),
-            "base_allowed": False,
+            "schema_version": spec.schema_version,
+            "record_id_field": spec.record_id_field,
+            "keys": sorted(spec.keys),
+            "required_keys": sorted(spec.required_keys),
+            "enums": {field: sorted(values) for field, values in spec.enums},
+            "ref_fields": sorted(spec.ref_fields),
+            "base_allowed": spec.variant is not None,
         }
-        for declaration in sorted(content_validation.declarations, key=lambda item: item.content_kind)
-    }
+        if spec.variant is not None:
+            entry["variant"] = {
+                "base_key": spec.variant.base_key,
+                "overrides_key": spec.variant.overrides_key,
+                "allowed_keys": list(spec.variant.allowed_keys),
+                "required_keys": list(spec.variant.required_keys),
+                "override_keys": sorted(spec.variant.override_keys),
+            }
+        if spec.composition is not None:
+            entry["composition"] = {
+                "patch_fields": sorted(spec.composition.patch_fields),
+                "patch_operations": sorted(spec.composition.patch_operations),
+                "allow_tombstone": spec.composition.allow_tombstone,
+            }
+        kinds[spec.content_kind] = entry
     if kind is not None:
         if kind not in kinds:
             print(f"unknown kind: {kind}", file=sys.stderr)
@@ -319,6 +667,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "describe-schema":
         return _describe_schema(args.kind, write=args.write, module=args.module)
+    if args.command == "compose":
+        return _compose_command(args)
+    if args.command == "snapshot-diff":
+        return _snapshot_diff_command(args)
     if args.command == "conformance":
         return _conformance(args.kinds, as_json=args.as_json)
     if args.command == "describe-views":
@@ -329,4 +681,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if isinstance(sys.stdout, TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     raise SystemExit(main())

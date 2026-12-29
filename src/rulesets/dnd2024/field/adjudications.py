@@ -23,7 +23,13 @@ from typing import Any
 from src.rulesets.events import EventBatchError
 
 from ..combat.primitives import CombatIntentError
-from ..spells.adjudications import world_effect_part
+from ..spells.adjudications import (
+    branch_option,
+    branch_options,
+    has_branch,
+    world_effect_part,
+)
+from ..spells.wish import GM_TEXT_ROUTE, wish_stress_condition_events
 from ..spells.casting import spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
 from .communications import comm_cast_events, validate_comm_cast
@@ -75,7 +81,18 @@ def has_gm_text(entry: Mapping[str, Any]) -> bool:
     return any(
         isinstance(part, Mapping) and part.get("kind") == "gm_text"
         for part in entry.get("parts") or ()
+    ) or any(
+        option.get("route") == GM_TEXT_ROUTE for option in branch_options(entry)
     )
+
+
+def needs_gm_request(
+    entry: Mapping[str, Any], payload: Mapping[str, Any] | None = None,
+) -> bool:
+    if has_branch(entry):
+        option = branch_option(entry, str((payload or {}).get("branch") or ""))
+        return option is not None and option.get("route") == GM_TEXT_ROUTE
+    return has_gm_text(entry)
 
 
 def adjudication_id_for(intent_id: str, spell_ref: str) -> str:
@@ -209,12 +226,14 @@ def cast_declarations(entry: Mapping[str, Any], intent: Mapping[str, Any]) -> li
 
 def validate_adjudication_cast(
     state: Mapping[str, Any], entry: Mapping[str, Any], intent: Mapping[str, Any],
+    *, gm_request: bool | None = None,
 ) -> None:
     """Validate a cast for an adjudication spell before any state changes."""
 
     _declarations(entry, intent)
     validate_comm_cast(entry, intent)
-    if has_gm_text(entry) and pending_count(state) >= MAX_PENDING:
+    open_request = needs_gm_request(entry, intent) if gm_request is None else bool(gm_request)
+    if open_request and pending_count(state) >= MAX_PENDING:
         raise AdjudicationRefusal(
             "adjudications_full",
             "too many adjudications are waiting for the GM",
@@ -436,7 +455,8 @@ def adjudication_effect_events(
     *, actor_id: str, spell_ref: str, spell: Mapping[str, Any],
     entry: Mapping[str, Any], slot_level: int, target_ids: list[str],
     adjudication_id: str, now_minute: int, clock_offset_minutes: int,
-    scene_id: str | None = None, rng: Any = None,
+    scene_id: str | None = None, branch: str = "", wish_text: str = "",
+    rng: Any = None,
 ) -> list[dict[str, Any]]:
     """The auto-fact events followed by the optional GM free-text request."""
 
@@ -646,8 +666,12 @@ def adjudication_effect_events(
                 "fact_id": effect_id,
             })
 
-    if has_gm_text(entry):
-        events.append({
+    open_request = (
+        needs_gm_request(entry, {"branch": branch})
+        if has_branch(entry) else has_gm_text(entry)
+    )
+    if open_request:
+        request_event: dict[str, Any] = {
             "type": REQUESTED_EVENT,
             "adjudication_id": adjudication_id,
             "actor_id": actor_id,
@@ -659,7 +683,18 @@ def adjudication_effect_events(
             "auto_facts": auto_summary,
             "material_check": material_check(engine, instance, actor_id, spell),
             "created_at_minute": now_minute + int(clock_offset_minutes),
-        })
+        }
+        if has_branch(entry):
+            request_event["branch"] = str(branch or "")
+            request_event["wish_text"] = str(wish_text or "")
+        events.append(request_event)
+        if has_branch(entry):
+            if rng is None:
+                raise CombatIntentError("wish stress requires an rng source")
+            events.extend(wish_stress_condition_events(
+                actor_id, str(branch or ""),
+                cast_minute=int(now_minute) + int(clock_offset_minutes), rng=rng,
+            ))
     return events
 
 
@@ -667,7 +702,8 @@ def adjudication_cast_events(
     engine: Any, instance: Any, combat: Mapping[str, Any], intent: Mapping[str, Any],
     *, spell_ref: str, spell: Mapping[str, Any], entry: Mapping[str, Any],
     slot_level: int, target_ids: list[str], clock_offset_minutes: int,
-    actor_id: str, adjudication_id: str, rng: Any = None,
+    actor_id: str, adjudication_id: str, pay_cost: bool = True,
+    rng: Any = None, branch: str = "", wish_text: str = "",
 ) -> list[dict[str, Any]]:
     """Settle one adjudication cast: cost, concentration, cast, auto facts, request."""
 
@@ -683,7 +719,7 @@ def adjudication_cast_events(
         for event in events
         if event.get("type") == "dnd2024.concentration.ended"
     }
-    if not ritual:
+    if not ritual and pay_cost:
         caster = spell_caster(actor_view, spell_ref)
         events.extend(spell_cost_events(caster, spell, int(slot_level)))
     if bool(spell.get("concentration")):
@@ -718,6 +754,8 @@ def adjudication_cast_events(
     }
     if ritual:
         cast_event["ritual"] = True
+    if branch:
+        cast_event["branch"] = str(branch)
     events.append(cast_event)
     events.extend(adjudication_effect_events(
         engine, instance, intent,
@@ -725,7 +763,7 @@ def adjudication_cast_events(
         slot_level=int(slot_level), target_ids=list(target_ids),
         adjudication_id=adjudication_id,
         now_minute=now_minute, clock_offset_minutes=int(clock_offset_minutes),
-        rng=rng,
+        branch=branch, wish_text=wish_text, rng=rng,
     ))
     return events
 
@@ -875,6 +913,8 @@ def reduce_adjudication_event(
         "auto_facts": deepcopy(list(event.get("auto_facts") or [])),
         "material_check": str(event.get("material_check") or "ok"),
         "created_at_minute": int(event.get("created_at_minute") or 0),
+        "branch": str(event.get("branch") or ""),
+        "request_text": str(event.get("wish_text") or ""),
         "status": "pending",
     }
     records[adjudication_id] = record
@@ -901,6 +941,7 @@ __all__ = [
     "describe_adjudication_declarations",
     "has_gm_text",
     "material_check",
+    "needs_gm_request",
     "pending_count",
     "public_adjudication_event",
     "reduce_adjudication_event",

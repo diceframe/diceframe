@@ -381,7 +381,7 @@ class CombatSavingThrowsMixin:
     def _concentration_events(
         self, instance: Any, combat: dict[str, Any],
         target: dict[str, Any], damage: int, rng: Any,
-        *, post_window: bool = False,
+        *, post_window: bool = False, allow_reroll_window: bool = True,
     ) -> list[dict[str, Any]]:
         if not target.get("concentration") or damage <= 0:
             return []
@@ -450,15 +450,18 @@ class CombatSavingThrowsMixin:
             "total": total, "target": dc, "success": success,
             "roll_id": f"concentration:{target['actor_id']}:1",
         }
-        windows = self._concentration_reroll_offers(
-            instance, target, check_event,
-            {
-                "surface": "concentration",
-                "actor_id": str(target["actor_id"]),
-                "target_id": str(target["actor_id"]),
-                "damage": int(damage),
-                "post_window": bool(post_window),
-            },
+        windows = (
+            self._concentration_reroll_offers(
+                instance, target, check_event,
+                {
+                    "surface": "concentration",
+                    "actor_id": str(target["actor_id"]),
+                    "target_id": str(target["actor_id"]),
+                    "damage": int(damage),
+                    "post_window": bool(post_window),
+                },
+            )
+            if allow_reroll_window else []
         )
         if windows:
             return [

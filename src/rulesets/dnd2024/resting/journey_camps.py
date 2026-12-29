@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import Any
@@ -76,6 +77,7 @@ def plan_camp_rests(
     until_walked: int,
     *,
     operation_prefix: str,
+    start_minute: int | None = None,
 ) -> dict[str, Any]:
     """算出营地恢复的落账计划，**不写任何状态**。
 
@@ -115,7 +117,14 @@ def plan_camp_rests(
                 continue
             before = deepcopy(sheet)
             try:
-                result = runtime.complete_rest(None, sheet, "long")
+                kwargs: dict[str, Any] = {}
+                if (
+                    isinstance(start_minute, int)
+                    and not isinstance(start_minute, bool)
+                    and "now_minute" in inspect.signature(runtime.complete_rest).parameters
+                ):
+                    kwargs["now_minute"] = start_minute + int(window["end"])
+                result = runtime.complete_rest(None, sheet, "long", **kwargs)
             except ValueError as exc:
                 # `RestError` 继承 ValueError，所以「制度性拒绝」与「真 bug」在
                 # 这里本来就同形；只有非 ValueError 才是真 bug，直接抛出去让
@@ -199,7 +208,7 @@ def _landed(
 
 def plan_leg_camps(
     runtime: Any, sheets: Mapping[str, dict[str, Any]], leg: Mapping[str, Any],
-    operation_prefix: str,
+    operation_prefix: str, *, start_minute: int | None = None,
 ) -> dict[str, Any]:
     """一条旅程事件的营地计划：几何取自事件，恢复委托给运行时。
 
@@ -210,6 +219,7 @@ def plan_leg_camps(
     return plan_camp_rests(
         runtime, sheets, leg.get("camps") or (),
         until_walked_minutes(leg), operation_prefix=operation_prefix,
+        start_minute=start_minute,
     )
 
 

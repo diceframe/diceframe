@@ -29,6 +29,41 @@ from src.content_modules.refs import (
 )
 
 SUPPORT_LEVELS = ("supported", "declared_only")
+PATCH_OPERATION_NAMES = frozenset({
+    "set", "unset", "append_unique", "remove_value", "replace_whole",
+})
+_FIELD_PATCH_OPERATIONS = frozenset({
+    "set", "unset", "append_unique", "remove_value",
+})
+
+
+@dataclass(frozen=True, slots=True)
+class CompositionPolicy:
+    """Optional per-kind static Patch policy (L5b); None means not patchable."""
+
+    patch_fields: tuple[str, ...] = ()
+    patch_operations: tuple[str, ...] = ("set",)
+    allow_tombstone: bool = False
+    variant_builder: Callable[..., Any] | None = field(
+        default=None, repr=False, compare=False,
+    )
+    variant_author_validator: Callable[..., dict[str, Any]] | None = field(
+        default=None, repr=False, compare=False,
+    )
+
+    def __post_init__(self) -> None:
+        _no_duplicates(self.patch_fields, "composition patch_fields")
+        ops = _no_duplicates(self.patch_operations, "composition patch_operations")
+        if not set(ops).issubset(PATCH_OPERATION_NAMES):
+            raise ValueError("composition patch_operations contains unknown operation")
+        if not self.patch_fields and set(ops) & _FIELD_PATCH_OPERATIONS:
+            raise ValueError("composition field operations require non-empty patch_fields")
+        if not isinstance(self.allow_tombstone, bool):
+            raise ValueError("composition allow_tombstone must be a bool")
+        if self.variant_builder is not None and not callable(self.variant_builder):
+            raise ValueError("composition variant_builder must be callable")
+        if self.variant_author_validator is not None and not callable(self.variant_author_validator):
+            raise ValueError("composition variant_author_validator must be callable")
 
 
 def _kind_allowed_for(owner_runtime: str, kind: str) -> bool:
@@ -144,6 +179,8 @@ def _validate_contract(contract: KindContract) -> None:
             raise ValueError("declared_only kind contract must not declare record_id_field")
         if contract.base_allowed:
             raise ValueError("declared_only kind contract may not allow base variants")
+        if contract.composition is not None:
+            raise ValueError("declared_only kind contract must not declare composition")
         if contract.variant is not None:
             raise ValueError("declared_only kind contract must not declare a variant schema")
         return
@@ -194,6 +231,24 @@ def _validate_contract(contract: KindContract) -> None:
                 "variant schema override_keys must be a subset of keys: "
                 f"{outside_overrides[0]!r}"
             )
+    if contract.composition is not None:
+        policy = contract.composition
+        if not isinstance(policy, CompositionPolicy):
+            raise ValueError("kind contract composition must be a CompositionPolicy")
+        protected = {contract.record_id_field, "base", "overrides"}
+        outside_patch = tuple(
+            key for key in policy.patch_fields if key not in keys or key in protected
+        )
+        if outside_patch:
+            raise ValueError(
+                "composition patch_fields must be patchable contract keys: "
+                f"{outside_patch[0]!r}"
+            )
+        if not policy.patch_fields and set(policy.patch_operations) & _FIELD_PATCH_OPERATIONS:
+            raise ValueError("composition field operations require non-empty patch_fields")
+    outside_ref_fields = tuple(key for key in contract.ref_fields if key not in keys)
+    if len(set(contract.ref_fields)) != len(contract.ref_fields) or outside_ref_fields:
+        raise ValueError("kind contract ref_fields must be unique contract keys")
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,10 +271,13 @@ class KindContract:
     base_allowed: bool = False
     variant: VariantSchema | None = None
     validator: Callable[..., dict[str, Any]] | None = None
+    composition: CompositionPolicy | None = None
+    ref_fields: tuple[str, ...] = ()
     accepts_owner_source: bool = field(init=False, repr=False, compare=False, default=False)
 
     def __post_init__(self) -> None:
         _validate_contract(self)
+        object.__setattr__(self, "ref_fields", tuple(sorted(self.ref_fields)))
         object.__setattr__(
             self,
             "accepts_owner_source",
@@ -301,7 +359,9 @@ def registered_kind_contracts(owner_runtime: str | None = None) -> tuple[KindCon
 
 
 __all__ = [
+    "CompositionPolicy",
     "DEFAULT_REGISTRY",
+    "PATCH_OPERATION_NAMES",
     "SUPPORT_LEVELS",
     "KindContract",
     "KindContractRegistry",

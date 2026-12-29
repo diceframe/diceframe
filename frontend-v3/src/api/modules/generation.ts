@@ -38,6 +38,32 @@ export interface GeneratedWorldResponse {
   error?: string
 }
 
+export interface RuleDraftDiffItem {
+  kind: 'field' | 'attribute' | 'special_stat' | 'skill'
+  op: 'added' | 'removed' | 'changed'
+  key: string
+  label: string
+  before?: unknown
+  after?: unknown
+}
+
+export interface AiRuleDraftTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface AiRuleDraftResponse {
+  ok?: boolean
+  mode?: 'create' | 'refine'
+  draft_rule?: Record<string, unknown>
+  assistant_reply?: string
+  changes?: RuleDraftDiffItem[]
+  warnings?: string[]
+  validation_errors?: string[]
+  error?: string
+  error_code?: string
+}
+
 export interface ImageGenerationStatus {
   enabled?: boolean
   available?: boolean
@@ -57,6 +83,17 @@ export const generationApi = {
     api<{ ok?: boolean; rule?: Record<string, unknown>; rule_id?: string; rule_name?: string; error?: string }>('/generate-rule', {
       method: 'POST',
       body: JSON.stringify({ prompt, language, ...(sourceRuleId ? { source_rule_id: sourceRuleId } : {}) }),
+    }),
+  aiDraftRule: (payload: {
+    prompt: string
+    source_rule_id?: string
+    current_draft?: Record<string, unknown> | null
+    history?: AiRuleDraftTurn[]
+    language?: string
+  }) =>
+    api<AiRuleDraftResponse>('/rules/ai-draft', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   generateCharacter: (prompt: string, ruleId = '', language = '') =>
     api<{ ok?: boolean; character?: Record<string, unknown>; character_name?: string }>('/generate-character', {

@@ -40,7 +40,13 @@
       "condition.unconscious": "Unconscious",
       "condition.unconscious.summary": "Incapacitated, speed 0; Str and Dex saves auto-fail; hits within 5 feet are critical.",
       "condition.dazed": "Dazed",
-      "condition.dazed.summary": "Can only do one of: move, take an action, or take a Bonus Action on its next turn."
+      "condition.dazed.summary": "Can only do one of: move, take an action, or take a Bonus Action on its next turn.",
+      "condition.wish_stress": "Wish stress",
+      "condition.wish_stress.summary": "After casting a spell, take 1d10 Necrotic damage per level of that spell. Removed after a Long Rest.",
+      "condition.wish_weakness": "Wish weakness",
+      "condition.wish_weakness.summary": "Strength becomes 3 for 2d4 days; each rested day reduces remaining time by 2 days.",
+      "condition.wish_locked": "Wish sealed",
+      "condition.wish_locked.summary": "You can never cast Wish again."
     }
   }
 }

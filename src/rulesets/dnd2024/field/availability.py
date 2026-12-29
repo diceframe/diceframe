@@ -18,7 +18,14 @@ from typing import Any
 from ..combat.capability_projection import project_capability_action
 from ..combat.check_modes import condition_flags
 from ..items.activation import ItemActivationError, validate_activation_declaration
-from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
+from ..spells.adjudications import (
+    adjudication_entry,
+    comm_part,
+    has_branch,
+    project_branch_options,
+    spell_adjudication_ids,
+)
+from ..spells.wish import MAX_REPLICATE_LEVEL, WISH_SPELL_ID
 from ..spells.casting import free_cast_resource
 from ..spells.ritual import ritual_capable_refs, spellbook_refs
 from ..timeunits import casting_time_to_seconds
@@ -31,7 +38,7 @@ from .expiry import (
     needs_deadline,
 )
 from .revive import REVIVE_SEMANTICS, is_fully_implemented, revive_definition
-from .scope import FIELD, classify
+from .scope import FIELD, FIELD_SPELL_MODES, classify
 
 
 def _item_field_allowed(engine: Any, item_ref: Any) -> bool:
@@ -152,9 +159,12 @@ def _field_spell_rows(
     rows: list[dict[str, Any]] = []
     economy = {"action": 1, "bonus_action": 1, "reaction": 1}
     declared_rows = engine._available_spells(instance, actor, economy)
+    from ..spells.sources import actor_spell_source
+
     declared = {str(row["spell_ref"]) for row in declared_rows}
     for row in declared_rows:
         spell_ref = str(row["spell_ref"])
+        source = actor_spell_source(actor, spell_ref)
         decision = classify(
             {"type": "cast_spell", "spell_ref": spell_ref},
             spell_effects=engine.catalog.spell_effects,
@@ -165,11 +175,15 @@ def _field_spell_rows(
         )
         if not decision.allowed:
             continue
-        spell = engine.spells.get(spell_ref)
+        spell = engine.spells.get(spell_ref, source=source)
         if not isinstance(spell, dict):
             continue
         row.update(_spell_text_fields(spell))
-        effect = engine.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        adj_entry = adjudication_entry(engine.bundle, spell_ref)
+        if has_branch(adj_entry):
+            row["branches"] = project_branch_options(adj_entry)
+            row["replicate_options"] = _field_wish_replicate_options(engine, actor)
+        effect = engine.catalog.spell_effect(spell_ref, source=source)
         if needs_deadline(effect):
             levels = [
                 int(level) for level in row.get("available_slot_levels") or []
@@ -190,10 +204,11 @@ def _field_spell_rows(
         if spell_ref in seen:
             continue
         seen.add(spell_ref)
-        spell = engine.spells.get(spell_ref)
+        source = actor_spell_source(actor, spell_ref)
+        spell = engine.spells.get(spell_ref, source=source)
         if not isinstance(spell, dict):
             continue
-        effect = engine.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        effect = engine.catalog.spell_effect(spell_ref, source=source)
         if effect is not None:
             # A declared spell with no combat slot is not a field spell: the
             # combat projection is the authority for those rows.
@@ -253,7 +268,7 @@ def _field_spell_rows(
             and not narrative_is_permanent(spell)
         ):
             continue
-        rows.append({
+        adj_row: dict[str, Any] = {
             "spell_ref": spell_ref,
             "name": spell["name"],
             "level": spell["level"],
@@ -268,8 +283,93 @@ def _field_spell_rows(
             "target_count": 1,
             **_spell_text_fields(spell),
             **({"ritual": True, "ritual_only": ritual_only} if is_ritual else {}),
-        })
+        }
+        if has_branch(entry):
+            adj_row["branches"] = project_branch_options(entry)
+            adj_row["replicate_options"] = _field_wish_replicate_options(engine, actor)
+        rows.append(adj_row)
     return rows
+
+
+def _field_wish_replicate_options(
+    engine: Any, actor: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Field-routable spells of level <= 8 that Wish may duplicate."""
+
+    from ..combat.action_adapter import spell_target_limit
+    from ..combat.spell_shapes import SPELL_MODE_SHAPES, Window, shape_of
+
+    capabilities = engine._field_capability_table()
+    adjudication_spells = spell_adjudication_ids(engine.bundle)
+    catalog_rows = getattr(engine.spells, "spells", None) or {}
+    options: list[dict[str, Any]] = []
+    for bare in sorted(catalog_rows):
+        if bare == WISH_SPELL_ID:
+            continue
+        spell_ref = f"spell:{bare}"
+        spell = engine.spells.get(spell_ref)
+        if not isinstance(spell, dict):
+            continue
+        level = spell.get("level")
+        if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= MAX_REPLICATE_LEVEL:
+            continue
+        decision = classify(
+            {"type": "cast_spell", "spell_ref": spell_ref},
+            spell_effects=engine.catalog.spell_effects,
+            spells=engine.spells,
+            capabilities=capabilities,
+            adjudication_spells=adjudication_spells,
+        )
+        if not decision.allowed:
+            continue
+        effect = engine.catalog.spell_effects.get(bare)
+        entry = adjudication_entry(engine.bundle, bare)
+        if effect is not None:
+            mode = str(effect.get("mode") or "")
+            if mode not in FIELD_SPELL_MODES or shape_of(effect).window is not Window.CAST:
+                continue
+            revive_semantics = revive_definition(spell_ref)
+            if revive_semantics is not None and not is_fully_implemented(revive_semantics):
+                continue
+            target_scope = effect.get("target_scope")
+            row: dict[str, Any] = {
+                "spell_ref": spell_ref,
+                "name": str(spell.get("name") or bare),
+                "level": level,
+                "mode": mode,
+                "target_side": SPELL_MODE_SHAPES[mode].side.value,
+                "target_count": int(spell_target_limit(
+                    effect, spell, level,
+                    character_level=int((actor.get("build") or {}).get("level", 1) or 1),
+                )),
+                "required_targets": True,
+                "needs_gm_reply": False,
+            }
+            if target_scope:
+                row["target_scope"] = str(target_scope)
+            if effect.get("resist_choice"):
+                row["resist_choice"] = list(effect["resist_choice"])
+            if effect.get("damage_type_choice"):
+                row["damage_type_choice"] = list(effect["damage_type_choice"])
+            options.append(row)
+            continue
+        if not isinstance(entry, dict) or has_branch(entry) or comm_part(entry) is not None:
+            continue
+        targets = entry.get("targets") or {}
+        options.append({
+            "spell_ref": spell_ref,
+            "name": str(spell.get("name") or bare),
+            "level": level,
+            "mode": "adjudication",
+            "target_side": "ally",
+            "target_count": int(targets.get("max") or 1),
+            "target_kind": str(targets.get("kind") or "self"),
+            "required_targets": bool(targets.get("required")),
+            "target_scope": "self" if targets.get("kind") == "self" else "",
+            "needs_gm_reply": has_gm_text(entry),
+        })
+    options.sort(key=lambda row: (int(row.get("level") or 0), row["name"], row["spell_ref"]))
+    return options
 
 
 def _gm_override_action(
@@ -364,7 +464,14 @@ def field_available_intents(
 
     spells = _field_spell_rows(engine, instance, actor, canonical)
     if spells:
-        revive_ready = any(revive_definition(row["spell_ref"]) is not None for row in spells)
+        revive_ready = any(
+            revive_definition(row["spell_ref"]) is not None
+            or any(
+                revive_definition(str(opt.get("spell_ref") or "")) is not None
+                for opt in (row.get("replicate_options") or ())
+            )
+            for row in spells
+        )
         actions.append({
             "type": "cast_spell", "label": "Cast a spell", "actor_id": actor_ref,
             "expected_version": version, "spells": spells,

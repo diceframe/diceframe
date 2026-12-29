@@ -24,6 +24,7 @@ python scripts/validate_content_module.py my-module-1.0.0.dfplugin --json
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import hashlib
 import io
 import json
@@ -174,6 +175,7 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
         "contributions": [],
         "trust_tier": "static",
         "content_kinds": [],
+        "definition_composition": {},
         "kind_schema_versions": {},
         "views": [],
     }
@@ -240,6 +242,7 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
     report["contributions"] = [dict(item) for item in validation.contributions]
     report["trust_tier"] = validation.trust_tier
     report["content_kinds"] = [dict(item) for item in validation.content_kinds]
+    report["definition_composition"] = deepcopy(validation.definition_composition)
     report["kind_schema_versions"] = dict(validation.kind_schema_versions)
     report["views"] = [dict(item) for item in validation.views]
     report["adventures"] = [dict(item) for item in validation.adventures]
@@ -378,6 +381,7 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
         "diagnostics": [],
         "contributions": [],
         "trust_tier": "static",
+        "definition_composition": {},
     }
     if extract_to is not None and extract_to.exists():
         report["errors"].append(f"extract target already exists: {extract_to}")
@@ -416,6 +420,7 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
                 "contributions",
                 "trust_tier",
                 "content_kinds",
+                "definition_composition",
                 "kind_schema_versions",
                 "views",
             ):

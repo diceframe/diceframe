@@ -330,6 +330,9 @@
     "giggling_magic_d8": {"kind": "effect", "source_ref": "srd-5.2.1:p344-364:stat-blocks", "check_penalty_dice": [{"die": 8, "kinds": ["ability_check", "attack"]}]},
     "noxious_miasma": {"kind": "effect", "source_ref": "srd-5.2.1:p344-364:stat-blocks", "armor_class_bonus": -2},
     "freedom_of_movement": {"kind": "effect", "source_ref": "spell:freedom_of_movement", "difficult_terrain_immune": true, "speed_reduction_immune": true, "speed_grants": [{"mode": "swim", "equal_to": "speed"}], "immune_conditions": ["paralyzed", "restrained"], "auto_escape": {"movement_ft": 5, "conditions": ["grappled", "restrained"]}},
-    "resurrection_tax": {"kind": "effect", "source_ref": "spell:resurrection", "attack_modes": [{"side": "actor", "mode": "disadvantage"}], "check_modes": [{"surface": "ability_check", "mode": "disadvantage"}, {"surface": "skill_check", "mode": "disadvantage"}, {"surface": "saving_throw", "mode": "disadvantage"}, {"surface": "concentration", "mode": "disadvantage"}], "blocks_spellcasting": true, "clears_on_long_rest": true}
+    "resurrection_tax": {"kind": "effect", "source_ref": "spell:resurrection", "attack_modes": [{"side": "actor", "mode": "disadvantage"}], "check_modes": [{"surface": "ability_check", "mode": "disadvantage"}, {"surface": "skill_check", "mode": "disadvantage"}, {"surface": "saving_throw", "mode": "disadvantage"}, {"surface": "concentration", "mode": "disadvantage"}], "blocks_spellcasting": true, "clears_on_long_rest": true},
+    "wish_stress": {"kind": "effect", "source_ref": "spell:wish", "passive_marker": true},
+    "wish_weakness": {"kind": "effect", "source_ref": "spell:wish", "ability_score_cap": {"str": 3}},
+    "wish_locked": {"kind": "effect", "source_ref": "spell:wish", "passive_marker": true}
   }
 }

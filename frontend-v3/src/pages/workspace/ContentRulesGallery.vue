@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Edit3, Shield, Trash2 } from 'lucide-vue-next'
+import { Edit3, Shield, Sparkles, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import type { RuleSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -15,6 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   edit: [rule: RuleSummary]
+  'ai-refine': [rule: RuleSummary]
   remove: [rule: RuleSummary]
   'start-gameplay': [gp: Record<string, unknown>]
 }>()
@@ -35,6 +36,7 @@ const { resolveCoverUrl } = useThemeState()
           <strong class="df-display text-base font-bold text-white truncate">{{ resolveRuleTitle(r, locale) }}</strong>
         </div>
         <div class="flex gap-1 shrink-0">
+          <button v-if="r.custom" type="button" class="h-7 w-7 rounded-lg bg-black/45 hover:bg-amber-900/70 grid place-items-center text-amber-200 cursor-pointer" :title="t('ruleAiRefineBtn')" :aria-label="t('ruleAiRefineBtn')" data-testid="rule-card-ai-refine" @click="emit('ai-refine', r)"><Sparkles class="h-3.5 w-3.5" /></button>
           <button type="button" class="h-7 w-7 rounded-lg bg-black/45 hover:bg-black/70 grid place-items-center text-white cursor-pointer" :aria-label="t('edit')" @click="emit('edit', r)"><Edit3 class="h-3.5 w-3.5" /></button>
           <button v-if="r.custom" type="button" class="h-7 w-7 rounded-lg bg-black/45 hover:bg-rose-900/70 grid place-items-center text-rose-300 cursor-pointer" :aria-label="t('delete')" @click="emit('remove', r)"><Trash2 class="h-3.5 w-3.5" /></button>
         </div>

@@ -3,7 +3,7 @@
   "id": "views-demo",
   "name": "Views Demo",
   "version": "1.0.0",
-  "description": "Synthetic example of a declarative views contribution: a custom relic kind rendered through the compendium_entry surface.",
+  "description": "Synthetic example of a declarative views contribution: a custom relic kind rendered through the compendium_entry preview surface and an in-game character_sheet_block card.",
   "plugin_type": "content-pack",
   "config_schema": "config.schema.json",
   "default_locale": "en",
@@ -39,12 +39,23 @@
               "min": 0,
               "max": 3
             },
-            {"component": "rich_text", "text": {"$ref": "record.description"}},
+            {"component": "rich_text", "text": {"$ref": "record.description"}}
+          ]
+        },
+        "relic_sheet_card": {
+          "component": "card",
+          "title": {"$t": "view.relic.title"},
+          "badge": {"$ref": "record.rarity"},
+          "children": [
+            {"component": "text", "text": {"$ref": "record.name"}},
             {
-              "component": "button",
-              "label": {"$t": "view.relic.activate"},
-              "action": {"type": "intent", "name": "inspect", "arguments": {"target": "sun_relic"}}
-            }
+              "component": "meter",
+              "label": {"$t": "view.relic.charges"},
+              "value": {"$ref": "record.charges"},
+              "min": 0,
+              "max": 3
+            },
+            {"component": "text", "text": {"$t": "view.relic.note"}}
           ]
         }
       },
@@ -55,6 +66,14 @@
           "target": {"kind": "pack:views-demo:relic"},
           "template": "relic_entry",
           "visibility": "player"
+        },
+        {
+          "view_id": "demo.relic_sheet",
+          "surface": "character_sheet_block",
+          "target": {"kind": "pack:views-demo:relic"},
+          "template": "relic_sheet_card",
+          "visibility": "player",
+          "order": 0
         }
       ]
     }

@@ -24,6 +24,7 @@ from .effect_items import area_settles_at_cast, settlement_damage
 from .action_adapter import spell_caster_level, spell_target_limit
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from ..spells.casting import free_cast_resource
+from ..spells.sources import actor_spell_source
 from .invocation_effects import cast_route_refusal
 from . import apex, spatial
 from .teleport import has_teleport_passengers, validate_teleport_cast
@@ -37,7 +38,16 @@ from .adjudication_spells import (
     AdjudicationCombatRefusal,
     validate_combat_adjudication_cast,
 )
-from ..spells.adjudications import adjudication_entry
+from ..spells.adjudications import adjudication_entry, has_branch
+from ..spells.wish import (
+    GM_TEXT_ROUTE,
+    WishRefusal,
+    has_wish_keys,
+    normalize_wish_cast,
+    replicate_spell_ref,
+    replicated_cast_intent,
+    wish_locked_in,
+)
 
 
 class CombatValidationSpellsMixin:
@@ -51,6 +61,8 @@ class CombatValidationSpellsMixin:
         bundle: Any
         spells: Any
         _actor_view: Any
+        read_state: Any
+        _canonical_for_actor: Any
         _require_range: Any
         _spell_effective_range: Any
         def _validate_lucky_spend(
@@ -592,6 +604,7 @@ class CombatValidationSpellsMixin:
     def _validate_spell(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         actor: dict[str, Any], economy: dict[str, Any],
+        *, waive_requirements: bool = False,
     ) -> None:
         if actor["kind"] not in {"player", "companion"}:
             raise CombatIntentError("enemy spell profiles are not enabled for this actor")
@@ -605,10 +618,22 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("armor you are not trained in blocks spellcasting")
         origin = resolve_spell_origin(self, instance, combat, actor, intent)
         spell_ref = str(intent.get("spell_ref") or "")
-        spell = self.spells.get(spell_ref)
-        effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        spell_source = actor_spell_source(actor, spell_ref)
+        spell = self.spells.get(spell_ref, source=spell_source)
+        effect = (
+            self.catalog.spell_effect(spell_ref, source=spell_source)
+            if spell is not None else None
+        )
         if spell is None:
+            if spell_source:
+                raise CombatIntentError(
+                    f"spell source is unavailable: {spell_ref} ({spell_source})"
+                )
             raise CombatIntentError("spell is not deterministically automated yet")
+        if effect is not None and has_wish_keys(intent):
+            raise AdjudicationCombatRefusal(
+                "wish_branch_not_allowed", "only wish accepts branch fields"
+            )
         if effect is None:
             entry = adjudication_entry(self.bundle, spell_ref)
             if entry is None:
@@ -621,32 +646,45 @@ class CombatValidationSpellsMixin:
                         "adjudication_modifiers_not_supported",
                         f"{key} is not supported for a spell adjudication",
                     )
+            slot_level_value = intent.get("slot_level", spell["level"])
+            if has_branch(entry):
+                self._validate_combat_wish(
+                    instance, combat, intent, actor, economy, spell, spell_ref,
+                    entry, slot_level_value,
+                )
+                return
+            if has_wish_keys(intent):
+                raise AdjudicationCombatRefusal(
+                    "wish_branch_not_allowed", "only wish accepts branch fields"
+                )
             validate_combat_adjudication_cast(
                 self, instance, combat, intent, actor, economy, spell,
                 spell_ref, entry,
-                slot_level=intent.get("slot_level", spell["level"]),
+                slot_level=slot_level_value,
                 target_ids=adjudication_target_ids(intent),
             )
             return
-        if spell_ref not in actor["spell_refs"]:
+        if not waive_requirements and spell_ref not in actor["spell_refs"]:
             raise CombatIntentError("spell is not prepared or known by the actor")
         # 后面每一条判断都问形状，不再比 mode 字面量：分辨率、窗口、区域种类
         # 各是 `spell_shapes` 的一格，抄错在这里是 AttributeError 而不是
         # 静默落到下一个分支。
         shape = shape_of(effect)
-        self._validate_metamagic(intent, actor, spell, effect, combat)
+        if not waive_requirements:
+            self._validate_metamagic(intent, actor, spell, effect, combat)
         if shape.window is Window.ON_BEING_HIT:
             raise CombatIntentError("this spell is cast as a reaction when you are hit")
         if shape.window is Window.AFTER_DAMAGE:
             raise CombatIntentError(
                 "this spell is cast as a reaction after you take damage"
             )
-        error = validate_uses(
-            self.features, self._feature_character(actor), intent, "cast_spell",
-            attack_roll=shape.resolution is Resolution.ATTACK,
-        )
-        if error:
-            raise CombatIntentError(error)
+        if not waive_requirements:
+            error = validate_uses(
+                self.features, self._feature_character(actor), intent, "cast_spell",
+                attack_roll=shape.resolution is Resolution.ATTACK,
+            )
+            if error:
+                raise CombatIntentError(error)
         if shape.window is Window.ON_HIT:
             # 命中触发法术只在命中触发窗口里选择，不能经 cast_spell 直施。
             raise CombatIntentError(
@@ -657,20 +695,21 @@ class CombatValidationSpellsMixin:
             # 施法成本、目标数量与免费次数那一整套。
             self._validate_mark_retarget(instance, combat, intent, actor, economy, effect)
             return
-        if intent.get("spend_luck") and shape.resolution is not Resolution.ATTACK:
-            raise CombatIntentError("spend_luck requires a spell attack roll")
-        self._validate_lucky_spend(instance, intent, actor)
+        if not waive_requirements:
+            if intent.get("spend_luck") and shape.resolution is not Resolution.ATTACK:
+                raise CombatIntentError("spend_luck requires a spell attack roll")
+            self._validate_lucky_spend(instance, intent, actor)
         plan = self._metamagic_plan(
             intent, self._feature_character(actor), spell, effect, combat,
             conditions=actor.get("conditions") or {},
-        ) if intent.get("metamagic") else None
+        ) if intent.get("metamagic") and not waive_requirements else None
         # Quickened Spell 把"一个动作的施法"改成附赠动作：成本要按它读，
         # 否则玩家付了附赠动作却仍被要求有动作。
         quickened = bool(plan and plan.has("quickened_spell"))
         cost = "bonus_action" if (
             quickened or str(spell["casting_time"]).startswith("Bonus Action")
         ) else "action"
-        if not slot_available(economy, cost):
+        if not waive_requirements and not slot_available(economy, cost):
             raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
         # Quickened 的双向互斥都靠这一条：本回合只要施放过 1 环+ 法术（含免费
         # 施法与专长来源），就不能再 Quickened，也不能在被 Quickened 之后放。
@@ -678,25 +717,26 @@ class CombatValidationSpellsMixin:
         slot_level = intent.get("slot_level", spell["level"])
         if isinstance(slot_level, bool) or not isinstance(slot_level, int):
             raise CombatIntentError("slot_level must be an integer")
-        if economy.get("quickened_cast") and slot_level >= 1:
+        if not waive_requirements and economy.get("quickened_cast") and slot_level >= 1:
             # Quickened 之后本回合不能再放 1 环+（戏法不受限）。
             raise CombatIntentError(
                 "a level 1+ spell cannot be cast after Quickened Spell this turn"
             )
-        if spell["level"] == 0:
-            if slot_level != 0:
-                raise CombatIntentError("a cantrip does not use a spell slot")
-        else:
-            if slot_level == 0:
-                if free_cast_resource(actor, spell_ref, int(spell["level"])) is None:
-                    raise CombatIntentError("the free spell cast is not available")
-            elif economy.get("slot_spell_cast"):
-                raise CombatIntentError("only one spell slot can be expended on a turn")
-            if slot_level != 0 and slot_level < spell["level"]:
-                raise CombatIntentError("slot_level is lower than the spell level")
-            if slot_level != 0 and int(actor["slots"].get(str(slot_level), 0) or 0) < 1 \
-                    and int((actor.get("font_slots") or {}).get(str(slot_level), 0) or 0) < 1:
-                raise CombatIntentError("the selected spell slot is not available")
+        if not waive_requirements:
+            if spell["level"] == 0:
+                if slot_level != 0:
+                    raise CombatIntentError("a cantrip does not use a spell slot")
+            else:
+                if slot_level == 0:
+                    if free_cast_resource(actor, spell_ref, int(spell["level"])) is None:
+                        raise CombatIntentError("the free spell cast is not available")
+                elif economy.get("slot_spell_cast"):
+                    raise CombatIntentError("only one spell slot can be expended on a turn")
+                if slot_level != 0 and slot_level < spell["level"]:
+                    raise CombatIntentError("slot_level is lower than the spell level")
+                if slot_level != 0 and int(actor["slots"].get(str(slot_level), 0) or 0) < 1 \
+                        and int((actor.get("font_slots") or {}).get(str(slot_level), 0) or 0) < 1:
+                    raise CombatIntentError("the selected spell slot is not available")
         raw_targets = intent.get("target_ids")
         target_values = raw_targets if isinstance(raw_targets, list) else [intent.get("target_id")]
         target_ids: list[str] = [
@@ -710,14 +750,15 @@ class CombatValidationSpellsMixin:
         # 免槽行让法术"可以施放"，不等于学会了它（Armor of Shadows 的 Mage
         # Armor 只能免费放，且自限挂在**支付这次施法的**免槽行上，不挂在共用
         # 的法术效果上）。
-        refusal = cast_route_refusal(
-            self.features, self._feature_character(actor), actor, slot_level,
-            spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
-            target_ids, str(actor["actor_id"]),
-            light_tier=actor_light_tier(combat, str(actor["actor_id"])),
-        )
-        if refusal:
-            raise CombatIntentError(refusal)
+        if not waive_requirements:
+            refusal = cast_route_refusal(
+                self.features, self._feature_character(actor), actor, slot_level,
+                spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
+                target_ids, str(actor["actor_id"]),
+                light_tier=actor_light_tier(combat, str(actor["actor_id"])),
+            )
+            if refusal:
+                raise CombatIntentError(refusal)
         self._validate_spell_targets(
             instance, combat, actor, intent, spell_ref=spell_ref, spell=spell,
             effect=effect, shape=shape, slot_level=slot_level,
@@ -788,6 +829,75 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("this spell does not summon")
         if has_preserve_cast_input(intent) and not shape.preserve_target:
             raise CombatIntentError("this spell does not preserve remains")
+
+    def _validate_combat_wish(
+        self, instance: Any, combat: dict[str, Any], payload: dict[str, Any],
+        actor: dict[str, Any], economy: dict[str, Any], spell: dict[str, Any],
+        spell_ref: str, entry: dict[str, Any], slot_level_value: Any,
+    ) -> None:
+        from ..field.adjudications import (
+            AdjudicationRefusal,
+            adjudication_target_ids,
+            validate_adjudication_cast,
+        )
+
+        canonical = self._canonical_for_actor(instance, str(actor["actor_id"])) or {}
+        if (
+            wish_locked_in(canonical.get("conditions"))
+            or wish_locked_in(actor.get("conditions"))
+        ):
+            raise AdjudicationCombatRefusal("wish_locked", "you can never cast Wish again")
+        validate_combat_adjudication_cast(
+            self, instance, combat, payload, actor, economy, spell, spell_ref,
+            entry, slot_level=slot_level_value,
+            target_ids=adjudication_target_ids(payload), gm_request=False,
+        )
+        try:
+            wish_cast = normalize_wish_cast(payload, entry=entry, spells=self.spells)
+        except WishRefusal as exc:
+            raise AdjudicationCombatRefusal(exc.code, exc.message) from None
+
+        if wish_cast.option.get("route") == GM_TEXT_ROUTE:
+            try:
+                validate_adjudication_cast(
+                    self.read_state(instance), entry, payload, gm_request=True,
+                )
+            except AdjudicationRefusal as exc:
+                raise AdjudicationCombatRefusal(exc.code, exc.message) from None
+            return
+
+        dup_ref = replicate_spell_ref(wish_cast)
+        dup_entry = adjudication_entry(self.bundle, dup_ref)
+        dup_effect = self.catalog.spell_effects.get(dup_ref.removeprefix("spell:"))
+        if dup_effect is None and not isinstance(dup_entry, dict):
+            raise AdjudicationCombatRefusal(
+                "wish_replicate_unsupported", "replicated spell is unsupported in combat"
+            )
+        if has_branch(dup_entry):
+            raise AdjudicationCombatRefusal(
+                "wish_replicate_unsupported", "replicated spell is unsupported in combat"
+            )
+        dup_spell = self.spells.get(dup_ref)
+        if not isinstance(dup_spell, dict):
+            raise AdjudicationCombatRefusal("wish_replicate_invalid", "replicated spell is missing")
+        base_level = int(dup_spell["level"])
+        dup_intent = replicated_cast_intent(
+            wish_cast, actor_id=str(actor["actor_id"]), slot_level=base_level,
+        )
+        if dup_effect is not None:
+            self._validate_spell(
+                instance, combat, dup_intent, actor, economy, waive_requirements=True,
+            )
+            return
+        if not isinstance(dup_entry, dict):
+            raise AdjudicationCombatRefusal(
+                "wish_replicate_unsupported", "replicated spell is unsupported in combat"
+            )
+        validate_combat_adjudication_cast(
+            self, instance, combat, dup_intent, actor, economy, dup_spell,
+            dup_ref, dup_entry, slot_level=base_level,
+            target_ids=adjudication_target_ids(dup_intent), waive_requirements=True,
+        )
 
     def _spell_target_visible(
         self, instance: Any, combat: dict[str, Any],

@@ -4,6 +4,6 @@
   "strings": {
     "view.relic.title": "遗物",
     "view.relic.charges": "充能",
-    "view.relic.activate": "检视"
+    "view.relic.note": "角色卡圣物摘要"
   }
 }

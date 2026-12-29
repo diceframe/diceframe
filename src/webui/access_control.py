@@ -13,6 +13,7 @@ from src.webui.access_password import (
 )
 from src.engine.modules import room_access
 from src.gameplays import contracts as gameplay_contracts
+from src.mcp.tokens import MCP_TOKEN_PREFIX, McpTokenGrant, McpTokenStore
 from src.webui.device_tokens import DEVICE_TOKENS_KEY
 from src.webui.sse_ticket import SSE_GRANT_KEY, BotGrant, OwnerGrant, token_digest
 from src.webui.services._common import canonical_game_key
@@ -43,6 +44,20 @@ def player_access_closed_body() -> dict:
 #: Id of the paired device whose token authenticated the request ('' for the
 #: access password or no owner credential). Audit only, never authorization.
 PAIRED_DEVICE_ID_KEY = web.RequestKey("paired_device_id", str)
+#: Scoped external-AI token store (``dfmcp_`` Bearer tokens).
+MCP_TOKENS_KEY = web.AppKey("mcp_tokens", McpTokenStore)
+#: Verified scoped grant when the current request authenticated with a ``dfmcp_`` token.
+MCP_TOKEN_GRANT_KEY = web.RequestKey("mcp_token_grant", McpTokenGrant | None)
+
+
+def _is_mcp_scoped_token_path(path: str) -> bool:
+    """Paths that accept scoped ``dfmcp_`` Bearer tokens (never token management or admin APIs)."""
+    return (
+        path == "/api/mcp"
+        or path == "/api/mcp/capabilities"
+        or path.startswith("/api/mcp/capabilities/")
+        or path == "/api/mcp/skill"
+    )
 
 # Share endpoints a visitor needs before holding a seat (join flow).  Every
 # other share endpoint acts as a seat and requires that seat's token.
@@ -128,18 +143,39 @@ class WebAccessControl:
             access_password_configured and verify_access_password(bearer, token)
         )
         paired_device_id = ""
+        mcp_grant: McpTokenGrant | None = None
         if not owner_authenticated and bearer:
-            # 设备令牌与访问密码平级：扫码配对过的设备不需要知道主密码，
-            # 丢失时也能单独吊销而不牵连其它设备（见 device_tokens.py）。
-            devices = request.app.get(DEVICE_TOKENS_KEY)
-            device = devices.verify(bearer) if devices else None
-            owner_authenticated = device is not None
-            if device is not None:
-                paired_device_id = str(device.get("id") or "")
+            if bearer.startswith(MCP_TOKEN_PREFIX):
+                # 外部 AI 作用域令牌严格限定在 MCP / 能力面，绝不提升为通用房主凭证，
+                # 也不允许自管令牌或访问其它 WebUI 端点（无论实例是否设置访问密码）。
+                if _is_mcp_scoped_token_path(request.path):
+                    mcp_store = request.app.get(MCP_TOKENS_KEY)
+                    mcp_grant = mcp_store.verify(bearer) if mcp_store else None
+                    if mcp_grant is None:
+                        return web.json_response(
+                            {"ok": False, "error": t("webui.access_control.unauthorized")},
+                            status=401,
+                        )
+                    owner_authenticated = True
+                    request["user_id"] = mcp_grant.owner_id
+                elif request.path.startswith("/api/"):
+                    return web.json_response(
+                        {"ok": False, "error": t("webui.access_control.unauthorized")},
+                        status=403,
+                    )
+            else:
+                # 设备令牌与访问密码平级：扫码配对过的设备不需要知道主密码，
+                # 丢失时也能单独吊销而不牵连其它设备（见 device_tokens.py）。
+                devices = request.app.get(DEVICE_TOKENS_KEY)
+                device = devices.verify(bearer) if devices else None
+                owner_authenticated = device is not None
+                if device is not None:
+                    paired_device_id = str(device.get("id") or "")
         request["owner_authenticated"] = owner_authenticated
         # Which paired device made the request, for audit/provenance only. It is
         # never an authorization input: the device is already an owner here.
         request[PAIRED_DEVICE_ID_KEY] = paired_device_id
+        request[MCP_TOKEN_GRANT_KEY] = mcp_grant
         request[ACCESS_PASSWORD_CONFIGURED_KEY] = access_password_configured
         share_uid, denied = self.resolve_share_identity(
             request, owner_authenticated, access_password_configured,
@@ -654,7 +690,7 @@ class WebAccessControl:
                 return "seat"
             if request.method == "GET" and len(parts) == 6 and parts[4] == "carryover":
                 return "seat"
-            if request.method == "POST" and len(parts) == 5 and parts[4] in {"combined-roll", "contacts"}:
+            if request.method == "POST" and len(parts) == 5 and parts[4] in {"combined-roll", "contacts", "encounter"}:
                 return "seat"
             return ""
         if tail == "gameplay-view":

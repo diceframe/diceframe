@@ -51,6 +51,7 @@ from .area_settlement import cast_area_events, move_entry_events, zone_created_e
 from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
 from ..spells.casting import free_cast_resource
+from ..spells.sources import actor_spell_source
 from ..spells.adjudications import adjudication_entry
 from .adjudication_spells import resolve_combat_adjudication_fallback
 from .cover import cover_axis
@@ -675,18 +676,23 @@ class CombatSpellResolutionMixin:
             self, instance, combat, actor, intent,
             active=pay_cost and not repeat and cast_fixed is None,
         )
-        spell = self.spells.get(spell_ref)
+        spell_source = actor_spell_source(actor, spell_ref) if cast_fixed is None else ""
+        spell = self.spells.get(spell_ref, source=spell_source)
         if spell is None:  # pragma: no cover - validation guards this
+            if spell_source:
+                raise CombatIntentError(
+                    f"spell source is unavailable: {spell_ref} ({spell_source})"
+                )
             raise CombatIntentError("spell is missing")
         effect = (
             spell_effect if spell_effect is not None
-            else self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+            else self.catalog.spell_effect(spell_ref, source=spell_source)
         )
         if effect is None:
             return resolve_combat_adjudication_fallback(
                 self, instance, combat, intent, actor, spell_ref=spell_ref, spell=spell,
                 slot_level=int(intent.get("slot_level", spell["level"]) or 0),
-                intent_id=str(intent.get("intent_id") or ""),
+                intent_id=str(intent.get("intent_id") or ""), pay_cost=pay_cost, rng=rng,
             )
         # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)

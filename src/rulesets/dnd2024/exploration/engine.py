@@ -73,7 +73,7 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
 )
 from src.rulesets.dnd2024.exploration.character_events import apply_character_state
-from src.rulesets.dnd2024.items.worn import condition_set_ability, spell_numbers_of
+from src.rulesets.dnd2024.items.worn import ability_overlay_key, spell_numbers_of
 from src.rulesets.dnd2024.exploration.event_tables import (
     JourneyContent,
     roll_leg_for_instance,
@@ -433,12 +433,16 @@ class Dnd2024ExplorationEngine:
         class_magic = class_magic if isinstance(class_magic, dict) else {}
         spells = []
         casting = spellcasting_projection(canonical, self.features)
+        spell_sources = casting["spell_sources"]
         # 已准备的仪式法术也是仪式法术：能不能省槽不取决于它有没有被准备，
         # 所以这一行同时保留"普通施法可用"与"可作仪式"两个事实。
         ritual_refs = set(self._ritual_spell_refs(canonical))
         for spell_ref in casting["spell_refs"]:
-            spell = self.spells.get(spell_ref)
-            if spell is None or not exploration_spell_available(self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))):
+            source = spell_sources.get(spell_ref, "")
+            spell = self.spells.get(spell_ref, source=source)
+            if spell is None or not exploration_spell_available(
+                self.catalog.spell_effect(spell_ref, source=source)
+            ):
                 continue
             ritual = spell_ref in ritual_refs
             available_slots = (
@@ -481,7 +485,7 @@ class Dnd2024ExplorationEngine:
         # 未准备的书内仪式法术单列一条：它没有普通施法入口，只有仪式。
         prepared = set(casting["spell_refs"])
         for spell_ref in self._ritual_spell_refs(canonical):
-            spell = self.spells.get(spell_ref)
+            spell = self.spells.get(spell_ref, source=spell_sources.get(spell_ref, ""))
             if spell is None or spell_ref in prepared:
                 continue
             spells.append({
@@ -594,9 +598,16 @@ class Dnd2024ExplorationEngine:
             raise ExplorationIntentError(
                 "you cannot cast spells until you finish a long rest"
             )
+        from ..spells.sources import character_spell_sources
+
         spell_ref = str(intent.get("spell_ref") or "")
-        spell = self.spells.get(spell_ref)
+        spell_source = character_spell_sources(canonical).get(spell_ref, "")
+        spell = self.spells.get(spell_ref, source=spell_source)
         if spell is None:
+            if spell_source:
+                raise ExplorationIntentError(
+                    f"spell source is unavailable: {spell_ref} ({spell_source})"
+                )
             raise ExplorationIntentError("spell does not exist in the ruleset")
         ritual = _ritual_flag(intent)
         if ritual:
@@ -628,7 +639,7 @@ class Dnd2024ExplorationEngine:
             if int(slots.get(str(slot_level), 0) or 0) < 1 \
                     and int(font_slots(canonical).get(str(slot_level), 0) or 0) < 1:
                 raise ExplorationIntentError("the selected spell slot is not available")
-        effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        effect = self.catalog.spell_effect(spell_ref, source=spell_source)
         target_values = intent.get("target_ids")
         targets = [str(item) for item in (target_values or []) if str(item)]
         refusal = cast_route_refusal(
@@ -1092,7 +1103,7 @@ class Dnd2024ExplorationEngine:
         # 限时属性设定（力量药水）也经由属性间接影响派生：记录应用前的条件
         # 属性覆盖，施用或到期后只在真的变了时重算一次角色派生。
         before_ability_conditions = {
-            uid: condition_set_ability(canonical.get("conditions"))
+            uid: ability_overlay_key(canonical.get("conditions"), self.catalog.conditions)
             for uid, canonical in snapshot["characters"].items()
         }
         updated, ledger, duplicate = apply_event_batch(
@@ -1111,8 +1122,8 @@ class Dnd2024ExplorationEngine:
                     sheet, batch.get("events") or [], f"player:{uid}",
                 )
                 sync_health_display(sheet, canonical)
-                if before_ability_conditions.get(uid) != condition_set_ability(
-                    canonical.get("conditions")
+                if before_ability_conditions.get(uid) != ability_overlay_key(
+                    canonical.get("conditions"), self.catalog.conditions
                 ):
                     self._reconciler().reconcile(
                         sheet, frozenset({"equipment"}),

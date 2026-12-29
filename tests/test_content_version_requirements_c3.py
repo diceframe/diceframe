@@ -203,7 +203,7 @@ def test_kind_schema_versions_strict_and_tolerant_parsers() -> None:
     assert marketplace_kind_schema_versions({"kind_schema_versions": [1, 2]}) == {}
 
 
-def test_kind_schema_version_support_custom_independence_and_declared_only() -> None:
+def test_kind_schema_version_support_custom_independence_and_declared_only(tmp_path: Path) -> None:
     deps = _Deps()
     # Monster v1 is supported without listing unrelated kinds (per-kind granularity).
     ok = validate_module_package(
@@ -216,7 +216,7 @@ def test_kind_schema_version_support_custom_independence_and_declared_only() -> 
     # Custom kind declared by this package compares against its own schema_version.
     files = _custom_kind_files(kind_version=1)
     m = json.loads(files["plugin.json"].decode("utf-8"))
-    v = validate_module_package(m, deps=deps, directory=_write_tree(Path("E:/pytest-tmp/c3"), "c1", files, "pack-ck"))
+    v = validate_module_package(m, deps=deps, directory=_write_tree(tmp_path, "c1", files, "pack-ck"))
     assert v.blockers == (), v.blockers
 
     mismatch = dict(m, kind_schema_versions={"relic_seed": 2})
@@ -227,12 +227,19 @@ def test_kind_schema_version_support_custom_independence_and_declared_only() -> 
     vu = validate_module_package(undeclared_custom, deps=deps, directory=None)
     assert "kind_schema_version_kind_unknown:undeclared_kind" in vu.blockers
 
+    # spell is now a supported native kind (C4a), while class remains declared_only.
+    spell_ok = validate_module_package(
+        json.loads(_base_files(kind_schema_versions={"spell": 1})["plugin.json"].decode("utf-8")),
+        deps=deps, directory=None,
+    )
+    assert spell_ok.blockers == (), spell_ok.blockers
+
     # Ensure we exercise real contract lookup for a non-1 version and declared_only kinds.
     supported_contract = kind_contract("monster", DND_ID)
     bad_version = int(supported_contract.schema_version) + 1
     for versions, expected_token in [
         ({"monster": bad_version}, f"kind_schema_version_unsupported:monster:{bad_version}"),
-        ({"spell": 1}, "kind_schema_version_kind_unsupported:spell"),
+        ({"class": 1}, "kind_schema_version_kind_unsupported:class"),
     ]:
         manifest = json.loads(_base_files(kind_schema_versions=versions)["plugin.json"].decode("utf-8"))
         res = validate_module_package(manifest, deps=deps, directory=None)
