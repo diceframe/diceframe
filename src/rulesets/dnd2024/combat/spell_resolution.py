@@ -686,7 +686,7 @@ class CombatSpellResolutionMixin:
             return resolve_combat_adjudication_fallback(
                 self, instance, combat, intent, actor, spell_ref=spell_ref, spell=spell,
                 slot_level=int(intent.get("slot_level", spell["level"]) or 0),
-                intent_id=str(intent.get("intent_id") or ""),
+                intent_id=str(intent.get("intent_id") or ""), pay_cost=pay_cost, rng=rng,
             )
         # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)

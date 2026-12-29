@@ -13,12 +13,12 @@ export function itemTakesTarget(
   return chosen?.self_only !== true
 }
 
-export function itemTargetsFor<T extends { side?: string }>(
+export function itemTargetsFor<T extends { side?: string; is_dead?: boolean }>(
   targets: T[] | null | undefined,
   item: { target?: string } | null | undefined,
 ): T[] {
-  const all = targets || []
-  return item?.target === 'creature' ? all : all.filter(target => target.side === 'party')
+  const living = (targets || []).filter(target => target.is_dead !== true)
+  return item?.target === 'creature' ? living : living.filter(target => target.side === 'party')
 }
 
 export function itemDockRef(item: RulesetActivatableItem | null | undefined): string {
@@ -83,6 +83,9 @@ export function itemActivationPayload(input: {
   targetId?: string | null
   spell?: string | null
   slotLevel?: number | null
+  branch?: string | null
+  replicate?: JsonRecord | null
+  wishText?: string | null
 }): JsonRecord | null {
   if (!input.itemRef) return null
   if (input.needsTarget && !input.targetId) return null
@@ -94,6 +97,11 @@ export function itemActivationPayload(input: {
   if (input.spell) payload.spell = input.spell
   if (input.slotLevel) payload.slot_level = input.slotLevel
   if (input.needsTarget && input.targetId) payload.target_id = input.targetId
+  if (input.branch) {
+    payload.branch = input.branch
+    if (input.replicate) payload.replicate = input.replicate
+    if (input.wishText !== undefined && input.wishText !== null) payload.wish_text = input.wishText
+  }
   return payload
 }
 

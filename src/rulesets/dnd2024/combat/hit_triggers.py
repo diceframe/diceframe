@@ -482,6 +482,8 @@ class CombatHitTriggersMixin:
                         "this hit trigger spell is no longer available",
                     )
                 slot = int(pick.get("slot_level", spell["level"]))
+                from ..spells.wish import wish_stress_tail_events
+
                 events.extend(cast_frame_events(
                     self, current_actor, spell, trigger_id, slot, effect,
                     [target_id], prior_events=events,
@@ -489,6 +491,10 @@ class CombatHitTriggersMixin:
                 events.extend(
                     self._smite_of_protection_events(current_actor, trigger_id),
                 )
+                events.extend(wish_stress_tail_events(
+                    self, instance, combat, current_actor, list(events),
+                    slot_level=slot, base_level=int(spell.get("level") or 0), rng=rng,
+                ))
                 spell_picks.append({
                     "spell_ref": trigger_id, "spell": spell,
                     "effect": effect, "slot": slot,
