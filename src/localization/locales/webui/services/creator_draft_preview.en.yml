@@ -1,0 +1,2 @@
+en:
+  path_conflict: "The path %{path} is used as both a file and a directory. Rename or remove one of the conflicting paths."

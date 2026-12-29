@@ -54,6 +54,7 @@ export interface CreatorDraftPreviewRecord {
   record_id: string
   title: string
   contribution_id?: string
+  source_path?: string
 }
 
 export type CreatorPackageCheckStatus = 'passed' | 'failed' | 'unchecked'

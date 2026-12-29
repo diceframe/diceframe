@@ -40,12 +40,14 @@ const selectedKeyModel = computed({
   set: (value: string | number) => preview.selectRecord(String(value || '')),
 })
 
+const needsRecordSelection = computed(() => preview.records.value.length > 0 && !preview.selectedKey.value)
+
 const recordOptions = computed<DfSelectOption[]>(() => {
   const opts = preview.records.value.map(item => ({
     value: encodeRecordKey(item.target_kind, item.record_id),
     label: `${item.title} (${item.kind}:${item.record_id})`,
   }))
-  if (preview.selectedRecordMissing.value && preview.selectedKey.value) {
+  if (needsRecordSelection.value || preview.selectedRecordMissing.value) {
     return [
       { value: preview.selectedKey.value, label: t('views.selectPlaceholder'), disabled: true },
       ...opts,
@@ -242,6 +244,11 @@ function onDiagnostic(code: string) {
           </DfBadge>
         </div>
       </div>
+
+      <DfEmptyState
+        v-else-if="needsRecordSelection"
+        :title="t('creatorDraftPreviewSelectRecord')"
+      />
 
       <DfEmptyState
         v-else

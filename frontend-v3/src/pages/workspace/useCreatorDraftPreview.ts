@@ -18,11 +18,6 @@ export interface UseCreatorDraftPreviewOptions {
   activeFilePath?: Ref<string>
 }
 
-function fileStem(path: string): string {
-  const seg = String(path || '').replace(/\\/g, '/').split('/').pop() || ''
-  return seg.replace(/\.json$/i, '').trim()
-}
-
 export function encodeRecordKey(targetKind: string, recordId: string): string {
   return `${targetKind}\u0000${recordId}`
 }
@@ -108,25 +103,26 @@ export function useCreatorDraftPreview(opts: UseCreatorDraftPreviewOptions) {
         surfaces.value = Array.isArray(res.surfaces) ? res.surfaces : []
       }
 
-      if (!selectedKey.value && opts.activeFilePath?.value) {
-        const stem = fileStem(opts.activeFilePath.value)
-        const matched = stem ? nextRecords.find(r => r.record_id === stem) : undefined
+      if (!selectedKey.value) {
+        const activeFilePath = opts.activeFilePath?.value
+        const matchingRecords = activeFilePath ? nextRecords.filter(r => r.source_path === activeFilePath) : []
+        if (matchingRecords.length > 1) {
+          surfaces.value = []
+          return
+        }
+
+        const resolvedKey = res.selected_target?.target_kind && res.selected_target?.target_id
+          ? encodeRecordKey(res.selected_target.target_kind, res.selected_target.target_id)
+          : ''
+        const matched = matchingRecords[0]
         if (matched) {
           const matchedKey = encodeRecordKey(matched.target_kind, matched.record_id)
-          const resolvedKey = res.selected_target?.target_kind && res.selected_target?.target_id
-            ? encodeRecordKey(res.selected_target.target_kind, res.selected_target.target_id)
-            : ''
           selectedKey.value = matchedKey
           if (matchedKey !== resolvedKey) {
+            surfaces.value = []
             void refresh()
-            return
           }
-        }
-      }
-
-      if (res.selected_target?.target_kind && res.selected_target?.target_id) {
-        const resolvedKey = encodeRecordKey(res.selected_target.target_kind, res.selected_target.target_id)
-        if (!selectedKey.value && nextRecords.some(r => encodeRecordKey(r.target_kind, r.record_id) === resolvedKey)) {
+        } else if (resolvedKey && nextRecords.some(r => encodeRecordKey(r.target_kind, r.record_id) === resolvedKey)) {
           selectedKey.value = resolvedKey
         }
       }
@@ -163,9 +159,9 @@ export function useCreatorDraftPreview(opts: UseCreatorDraftPreviewOptions) {
       () => opts.active.value,
       () => opts.savedRevision.value,
       () => opts.language.value,
+      () => opts.activeFilePath?.value || '',
     ],
-    ([projectId, active], oldValues) => {
-      const prevProjectId = oldValues?.[0]
+    ([projectId, active, , , activeFilePath], [prevProjectId, wasActive, , , previousFilePath]) => {
       if (prevProjectId !== undefined && projectId !== prevProjectId) {
         seq += 1
         abortInFlight()
@@ -173,29 +169,14 @@ export function useCreatorDraftPreview(opts: UseCreatorDraftPreviewOptions) {
         records.value = []
         response.value = null
         clearProjectionState()
+      } else if (previousFilePath !== undefined && activeFilePath !== previousFilePath) {
+        selectedKey.value = ''
+        clearProjectionState()
       }
-      if (active) void refresh()
+      if (active || wasActive) void refresh()
     },
     { immediate: true },
   )
-
-  if (opts.activeFilePath) {
-    watch(
-      () => opts.activeFilePath?.value || '',
-      (path) => {
-        if (!opts.active.value || !records.value.length) return
-        const stem = fileStem(path)
-        if (!stem) return
-        const matched = records.value.find(r => r.record_id === stem)
-        if (!matched) return
-        const nextKey = encodeRecordKey(matched.target_kind, matched.record_id)
-        if (nextKey !== selectedKey.value) {
-          selectedKey.value = nextKey
-          void refresh()
-        }
-      },
-    )
-  }
 
   onBeforeUnmount(() => {
     seq += 1

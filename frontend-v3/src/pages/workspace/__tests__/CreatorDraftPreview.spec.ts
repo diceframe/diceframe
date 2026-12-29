@@ -39,8 +39,8 @@ function relicProjection(charges: number, title = '遗物', revision = 1): Creat
     has_views: true,
     selected_target: { target_kind: 'pack:views-demo:relic', target_id: 'sun_relic' },
     records: [
-      { target_kind: 'pack:views-demo:relic', kind: 'relic', record_id: 'sun_relic', title: 'Sun Relic' },
-      { target_kind: 'pack:views-demo:relic', kind: 'relic', record_id: 'moon_relic', title: 'Moon Relic' },
+      { target_kind: 'pack:views-demo:relic', kind: 'relic', record_id: 'sun_relic', title: 'Sun Relic', source_path: 'content/relics/sun_relic.json' },
+      { target_kind: 'pack:views-demo:relic', kind: 'relic', record_id: 'moon_relic', title: 'Moon Relic', source_path: 'content/relics/moon_relic.json' },
     ],
     surfaces: [
       {
@@ -270,5 +270,83 @@ describe('CreatorDraftPreviewPanel (W04-W05)', () => {
       expect.any(Object),
     )
     expect(wrapper.find('[data-testid="creator-draft-preview-surfaces"]').text()).toContain('1 / 3')
+  })
+
+  it('follows a file switch while closed and preserves a manual selection if the file stays open', async () => {
+    const moonCard = relicProjection(1, 'Moon Relic')
+    moonCard.selected_target = { target_kind: 'pack:views-demo:relic', target_id: 'moon_relic' }
+    creatorDraftViews.mockImplementation((_projectId, { targetId }) =>
+      Promise.resolve(targetId === 'moon_relic' ? moonCard : relicProjection(2, 'Sun Relic')),
+    )
+
+    const wrapper = mount(CreatorDraftPreviewPanel, {
+      props: { projectId: 'proj-1', savedRevision: 1, isDirty: false, open: true, activeFilePath: 'content/relics/sun_relic.json' },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+    const card = () => wrapper.get('[data-testid="creator-draft-preview-surfaces"]').text()
+    expect(card()).toContain('2 / 3')
+
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ activeFilePath: 'content/relics/moon_relic.json' })
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    expect(creatorDraftViews.mock.lastCall?.[1]).toMatchObject({ targetKind: 'pack:views-demo:relic', targetId: 'moon_relic' })
+    expect(card()).toContain('Moon Relic')
+    expect(card()).toContain('1 / 3')
+
+    await wrapper.get<HTMLSelectElement>('[data-testid="creator-draft-preview-record-select"]').setValue('pack:views-demo:relic\u0000sun_relic')
+    await flushPromises()
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    expect(creatorDraftViews.mock.lastCall?.[1]).toMatchObject({ targetKind: 'pack:views-demo:relic', targetId: 'sun_relic' })
+    expect(card()).toContain('2 / 3')
+  })
+
+  it.each([
+    { activeFilePath: 'content/relics/sun_relic.json', otherFirst: true },
+    { activeFilePath: 'content/relics/renamed.json', otherFirst: false },
+  ])('selects a record by its source path with shared IDs ($activeFilePath)', async ({ activeFilePath, otherFirst }) => {
+    const relic = { target_kind: 'pack:views-demo:relic', kind: 'relic', record_id: 'sun_relic', title: 'Relic', source_path: activeFilePath }
+    const other = { target_kind: 'pack:views-demo:other', kind: 'other', record_id: 'sun_relic', title: 'Other', source_path: 'content/other/sun_relic.json' }
+    const records = otherFirst ? [other, relic] : [relic, other]
+    const relicCard = { ...relicProjection(2, 'Relic'), records }
+    const otherCard = {
+      ...relicProjection(1, 'Other'), records,
+      selected_target: { target_kind: other.target_kind, target_id: other.record_id },
+    }
+    creatorDraftViews.mockImplementation((_projectId, { targetKind }) =>
+      Promise.resolve(targetKind === relic.target_kind ? relicCard : otherCard),
+    )
+
+    const wrapper = mount(CreatorDraftPreviewPanel, {
+      props: { projectId: 'proj-1', savedRevision: 1, isDirty: false, open: true, activeFilePath },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+    expect(creatorDraftViews.mock.lastCall?.[1]).toMatchObject({ targetKind: relic.target_kind, targetId: relic.record_id })
+    expect(wrapper.get('[data-testid="creator-draft-preview-surfaces"]').text()).toContain('2 / 3')
+  })
+
+  it('lets the user resolve a source path shared by two record types', async () => {
+    const response = relicProjection(2)
+    const sourcePath = 'content/relics/sun_relic.json'
+    response.records!.push({ target_kind: 'pack:views-demo:other', kind: 'other', record_id: 'sun_relic', title: 'Other', source_path: sourcePath })
+    creatorDraftViews.mockResolvedValue(response)
+    const wrapper = mount(CreatorDraftPreviewPanel, {
+      props: { projectId: 'proj-1', savedRevision: 1, isDirty: false, open: true, activeFilePath: sourcePath },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+
+    const select = wrapper.get<HTMLSelectElement>('[data-testid="creator-draft-preview-record-select"]')
+    expect(select.element.value).toBe('')
+    expect(wrapper.text()).toContain(i18n.global.t('creatorDraftPreviewSelectRecord'))
+    expect(wrapper.find('[data-testid="creator-draft-preview-surfaces"]').exists()).toBe(false)
+    await select.setValue('pack:views-demo:relic\u0000sun_relic')
+    await flushPromises()
+    expect(creatorDraftViews.mock.lastCall?.[1]).toMatchObject({ targetKind: 'pack:views-demo:relic', targetId: 'sun_relic' })
+    expect(wrapper.get('[data-testid="creator-draft-preview-surfaces"]').text()).toContain('2 / 3')
   })
 })

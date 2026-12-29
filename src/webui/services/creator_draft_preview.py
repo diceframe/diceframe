@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from src.content_modules.custom_kinds import ContentKindsValidation, parse_content_contributions
+from src.localization import messages
 from src.plugin_host.content import PluginContentCatalog
 from src.plugin_host.contributions import validate_manifest_contributions
 from src.plugin_host.package_limits import (
@@ -31,6 +32,12 @@ from src.plugin_host.views import VIEW_VISIBILITIES, parse_views_contributions, 
 logger = logging.getLogger("trpg")
 
 _TEMP_PREFIX = "df_creator_draft_preview_"
+
+
+class _DraftPathConflict(ValueError):
+    def __init__(self, path: str) -> None:
+        super().__init__("draft_path_conflict")
+        self.path = path
 
 
 def _safe_relative_path(raw_path: str) -> PurePosixPath:
@@ -54,10 +61,18 @@ def _safe_relative_path(raw_path: str) -> PurePosixPath:
 def _materialize_snapshot_files(root: Path, files: Mapping[str, str]) -> None:
     if len(files) > MAX_PLUGIN_ARCHIVE_FILES:
         raise ValueError("draft_file_count_exceeded")
+    safe_files = [(_safe_relative_path(raw_path), content) for raw_path, content in sorted(files.items())]
+    # Package paths can land on a case-insensitive filesystem.
+    file_paths = {path.as_posix().casefold(): path.as_posix() for path, _ in safe_files}
+    for path, _ in safe_files:
+        for parent in path.parents:
+            conflicting_file = file_paths.get(parent.as_posix().casefold())
+            if conflicting_file is not None:
+                raise _DraftPathConflict(conflicting_file)
+
     resolved_root = root.resolve()
     total_bytes = 0
-    for raw_path, content in sorted(files.items()):
-        rel = _safe_relative_path(raw_path)
+    for rel, content in safe_files:
         encoded = str(content).encode("utf-8")
         if len(encoded) > MAX_PLUGIN_FILE_BYTES:
             raise ValueError("draft_file_too_large")
@@ -146,6 +161,7 @@ def _collect_preview_records(
     rows: list[dict[str, Any]] = []
     for declaration in custom_validation.declarations:
         kind_records = custom_validation.records.get(declaration.content_kind, {})
+        kind_sources = custom_validation.record_sources.get(declaration.content_kind, {})
         target_kind = f"pack:{plugin_id}:{declaration.content_kind}"
         for record_id in sorted(kind_records):
             record = kind_records[record_id]
@@ -155,6 +171,7 @@ def _collect_preview_records(
                 "record_id": record_id,
                 "title": _record_title(record, record_id) if isinstance(record, Mapping) else record_id,
                 "contribution_id": declaration.contribution_id,
+                "source_path": kind_sources[record_id],
             })
     return rows
 
@@ -252,6 +269,11 @@ def preview_creator_draft_views(
             _materialize_snapshot_files(temp_root, compiled_files)
         except ValueError as exc:
             code = str(exc)
+            diagnostic = {"code": code, "severity": "error"}
+            detail = code
+            if isinstance(exc, _DraftPathConflict):
+                detail = messages.t("webui.services.creator_draft_preview.path_conflict", language, path=exc.path)
+                diagnostic.update(path=exc.path, detail=detail)
             return {
                 "ok": False,
                 "project_id": checked["project_id"],
@@ -264,8 +286,8 @@ def preview_creator_draft_views(
                 "selected_target": None,
                 "records": [],
                 "surfaces": [],
-                "diagnostics": [{"code": code, "severity": "error"}],
-                "errors": [code],
+                "diagnostics": [diagnostic],
+                "errors": [detail],
                 "project_check": project_check,
                 "package_check": package_check,
                 "package_check_status": pkg_status,

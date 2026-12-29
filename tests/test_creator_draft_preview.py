@@ -307,6 +307,72 @@ async def test_draft_preview_route_rejects_unauthorized_stale_and_invalid_target
         store.close()
 
 
+@pytest.mark.asyncio
+async def test_draft_preview_rejects_file_directory_collision_without_changing_the_draft(tmp_path: Path) -> None:
+    api, _host, store = _make_api(tmp_path / "data")
+    base_files = _load_views_demo_files()
+    source_file = "notes.md"
+    child_file = "notes.md/chapter.md"
+    conflicting_files = {**base_files, source_file: "Notes", child_file: "Chapter"}
+    try:
+        project = _create_project_with_files(api, "alice", "Notes collision", conflicting_files)
+        app = _build_authed_creator_app(api, user_id_box=["alice"], authed_box=[True])
+        path = f"/api/creator/projects/{project['id']}/views"
+        async with TestClient(TestServer(app)) as client:
+            response = await client.get(path, params={"expected_revision": project["revision"], "language": "en"})
+            assert response.status == 200
+            body = await response.json()
+            assert body["ok"] is False
+            assert body["surfaces"] == []
+            diagnostic = next(item for item in body["diagnostics"] if item["code"] == "draft_path_conflict")
+            assert diagnostic["path"] == source_file
+            assert source_file in diagnostic["detail"]
+            assert "file" in diagnostic["detail"] and "directory" in diagnostic["detail"]
+            assert "df_creator_draft_preview_" not in json.dumps(body)
+
+            saved = api.read_creator_project("alice", project["id"])["project"]
+            assert saved["revision"] == project["revision"]
+            assert saved["digest"] == project["digest"]
+            assert saved["files"] == conflicting_files
+
+            for remaining_file, removed_file in ((source_file, child_file), (child_file, source_file)):
+                saved = api.update_creator_project(
+                    "alice", project["id"], expected_revision=saved["revision"],
+                    files={remaining_file: conflicting_files[remaining_file]}, remove=[removed_file],
+                )["project"]
+                recovered = await client.get(path, params={"expected_revision": saved["revision"]})
+                assert recovered.status == 200
+                recovered_body = await recovered.json()
+                assert recovered_body["ok"] is True
+                assert _meter_value(recovered_body) == (2, 3)
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("other_first", [True, False])
+def test_draft_preview_reports_record_paths_for_disjoint_kinds_with_shared_ids(tmp_path: Path, other_first: bool) -> None:
+    from src.webui.services.creator_draft_preview import preview_creator_draft_views
+
+    files = _load_views_demo_files()
+    relic_path = "content/relics/nested/renamed.json"
+    other_path = "content/other/sun_relic.json"
+    files[relic_path] = files.pop("content/relics/sun_relic.json")
+    files[other_path] = files[relic_path]
+    manifest = json.loads(files["plugin.json"])
+    relic, views = manifest["declared_contributions"]
+    other = {**relic, "contribution_id": "others", "content_kind": "other", "directory": "content/other"}
+    manifest["declared_contributions"] = [other, relic, views] if other_first else [relic, other, views]
+    files["plugin.json"] = json.dumps(manifest)
+
+    store = CreatorProjectStore(tmp_path / "creator_projects.json", package_checker=None)
+    project = _create_project_with_files(store, "alice", "Shared IDs", files)
+    preview = preview_creator_draft_views(store, "alice", project["id"], project_views=project_module_views)
+    assert preview["ok"] is True
+    assert {
+        (row["target_kind"], row["record_id"]): row["source_path"] for row in preview["records"]
+    } == {("pack:views-demo:relic", "sun_relic"): relic_path, ("pack:views-demo:other", "sun_relic"): other_path}
+
+
 def test_draft_preview_marks_unchecked_when_package_checker_absent_and_handles_plain_project(tmp_path: Path) -> None:
     """W03: missing package_checker never reports host deep-check passed; plain projects keep summary."""
 
