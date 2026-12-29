@@ -137,6 +137,14 @@ guest 永远不直接修改宿主状态；所有变更经 effect envelope 与宿
 - 输入：`{"event": {"type": "<事件>", "payload": {...}}}`。
 - 响应字段：`ok`、`effects`、`state`、可选 `view`。
 - v1 事件闭集：`turn_started`、`turn_ended`、`damage_applied`、`condition_applied`、`entity_zero_hp`、`rest_completed`。
+- 当前宿主在权威结算提交后派发四类事件，payload 形状如下（实体引用保留原始种类前缀：`player:` / `companion:` / `summon:` / `enemy:` / `npc:`，可直接作为 effect 的 `target`）：
+  - `turn_started`：`{"actor": "<entity_ref>", "round": <int>, "turn_index": <int>}`；战斗开始时也会按 `combat.started` 的首位行动者派发首回合 `turn_started`；
+  - `turn_ended`：`{"actor": "<entity_ref>"}`；
+  - `damage_applied`：`{"target": "<entity_ref>", "amount": <int>, "damage_type": "<str>"?}`（`amount` 为抗性结算后的伤害值）；
+  - `condition_applied`：`{"target": "<entity_ref>", "condition": "<id>", "duration": "<str>"?, "rounds": <int>?}`。
+- 每次回调的 `context.round` / `context.turn_index` 取该事件所在回合槽位（批次内的 `combat.started` / `turn.advanced` 会推进后续事件；战斗结束后仍沿用战斗最后一回合的编号）。
+- `on_event` 是游戏级确定性钩子：传给 guest 的视图恒为非 GM 视角，事件主体不依赖触发者身份（事件角色不可解析时固定回落到按 uid 排序的首位玩家）。
+- `entity_zero_hp` 与 `rest_completed` 是保留事件类型，当前版本的宿主不会派发：前者尚无与 reducer 归零路径解耦的稳定信号，后者由休息服务直接结算而不经过事件批次。
 - 同一事件对每个贡献最多回调一次，按 `(plugin_id, contribution_id)` 顺序执行；派生的 `action_id` 为 `on_event:<event_id>:<plugin_id>:<contribution_id>`。
 - **不级联**：payload 带 `"source": "mechanics"` 的事件会被直接忽略，机制产生的 effect 不会再次触发 `on_event`。
 - 每个贡献使用独立事务；单个失败被隔离，不影响其它贡献与原始结算。

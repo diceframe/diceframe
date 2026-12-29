@@ -30,6 +30,7 @@ from src.tactical_scene.codec import decode_tactical_scene_document
 from src.tactical_scene.contract import TacticalSceneContractError
 from src.tactical_scene.ops import PLACEABLE_UPDATE, TacticalSceneOpError
 from src.webui.scene_board import scene_ambient, scene_lights
+from src.webui.mechanics_events import dispatch_after_commit as _dispatch_mechanics_events
 from src.webui.mechanics_gameplay import (
     active_combat as _active_combat,
     ensure_compatible_adventure_binding as _ensure_compatible_adventure_binding,
@@ -1258,6 +1259,9 @@ async def submit_intent(
                 combat_was_active=bool(planned.get("combat_was_active", False)),
             )
             await _narrate_combat_beats(dependencies, runtime, instance, planned.get("batches") or [])
+            await _dispatch_mechanics_events(
+                dependencies, instance, runtime, planned.get("batches") or [],
+            )
         return await _response_for_live_instance(
             dependencies, rule, runtime, instance, effective_requester,
             requester_is_gm=requester_is_gm, result=result,
@@ -1291,6 +1295,9 @@ async def submit_intent(
             combat_was_active=outcome.combat_was_active,
         )
         await _narrate_combat_beats(dependencies, runtime, instance, list(outcome.memory_batches or []))
+        await _dispatch_mechanics_events(
+            dependencies, instance, runtime, list(outcome.memory_batches or []),
+        )
     return await _response_for_live_instance(
         dependencies, rule, runtime, instance, effective_requester,
         requester_is_gm=requester_is_gm, result=result,
@@ -1387,6 +1394,9 @@ async def resume_authoritative_combat(
         if planned.get("ok") and planned.get("resumed"):
             await _project_batch_memory(dependencies, runtime, instance, planned["batches"])
             await _narrate_combat_beats(dependencies, runtime, instance, planned.get("batches") or [])
+            await _dispatch_mechanics_events(
+                dependencies, instance, runtime, planned.get("batches") or [],
+            )
             return {"ok": True, "handled": True, "resumed": True,
                     "automatic_event_batches": planned["result"]["automatic_event_batches"],
                     "automatic_results": planned["result"]["automatic_results"]}
@@ -1424,6 +1434,9 @@ async def resume_authoritative_combat(
         dependencies, runtime, projection_target, automatic_batches,
     )
     await _narrate_combat_beats(dependencies, runtime, instance, automatic_batches)
+    await _dispatch_mechanics_events(
+        dependencies, instance, runtime, automatic_batches,
+    )
     # Seat-control callers are not necessarily the GM: project as that seat.
     return {
         "ok": True,

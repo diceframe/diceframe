@@ -137,6 +137,14 @@ A response is either `{"ok": true, ...}` or `{"ok": false, "error": {"code": "<a
 - Input: `{"event": {"type": "<event>", "payload": {...}}}`.
 - Response fields: `ok`, `effects`, `state`, optional `view`.
 - Event types in v1: `turn_started`, `turn_ended`, `damage_applied`, `condition_applied`, `entity_zero_hp`, `rest_completed`.
+- The host currently dispatches four of them after an authoritative settlement commits; payload shapes are listed below (entity references keep their original kind prefix -- `player:` / `companion:` / `summon:` / `enemy:` / `npc:` -- and can be used directly as an effect `target`):
+  - `turn_started`: `{"actor": "<entity_ref>", "round": <int>, "turn_index": <int>}`; combat start also dispatches the first round's `turn_started` for the first actor in `combat.started`;
+  - `turn_ended`: `{"actor": "<entity_ref>"}`;
+  - `damage_applied`: `{"target": "<entity_ref>", "amount": <int>, "damage_type": "<str>"?}` (`amount` is the damage after resistance);
+  - `condition_applied`: `{"target": "<entity_ref>", "condition": "<id>", "duration": "<str>"?, "rounds": <int>?}`.
+- Each callback's `context.round` / `context.turn_index` come from that event's turn slot (an in-batch `combat.started` / `turn.advanced` advances later events; a finished combat keeps its final round numbering).
+- `on_event` is a game-level deterministic hook: the guest always receives a non-GM view, and the event subject never depends on who triggered the settlement (an unresolvable event actor falls back deterministically to the first player sorted by uid).
+- `entity_zero_hp` and `rest_completed` are reserved event types and are not dispatched by the current host: the former has no stable signal decoupled from the reducer zero-HP path yet, and the latter is settled directly by the rest service rather than an event-batch settlement.
 - Each event is dispatched at most once per contributing pack, in `(plugin_id, contribution_id)` order. The derived `action_id` is `on_event:<event_id>:<plugin_id>:<contribution_id>`.
 - **No cascade**: an event whose payload has `"source": "mechanics"` is ignored by the hook, so effects created by mechanics never re-enter `on_event`.
 - Each contribution commits in its own transaction; one failure is isolated and does not block other contributions or the original settlement.

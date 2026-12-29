@@ -49,6 +49,13 @@ from .catalog import (
     MechanicsSource,
 )
 from .effects import EffectMatrix, check_effect_fields, validate_effect_batch
+from .events import (
+    MECHANICS_EVENT_TYPES,
+    EventMapper,
+    MechanicsEvent,
+    map_committed_events,
+    validate_mechanics_event,
+)
 from .hooks import (
     MechanicsAvailableActions,
     MechanicsDeriveOverlay,
@@ -92,6 +99,7 @@ __all__ = [
     "API_VERSION",
     "DEFAULT_FUEL_PER_CALL",
     "DEFAULT_TIMEOUT_MS",
+    "MECHANICS_EVENT_TYPES",
     "MECHANICS_RUNTIME_DIAGNOSTICS",
     "MECHANICS_RUNTIME_DIAGNOSTIC_CODES",
     "MAX_ACTIONS",
@@ -111,6 +119,7 @@ __all__ = [
     "ActionRecord",
     "BudgetUsage",
     "EffectMatrix",
+    "EventMapper",
     "HOOK_RESPONSE_FIELDS",
     "MechanicsActionAdmission",
     "MechanicsActionContext",
@@ -125,6 +134,7 @@ __all__ = [
     "MechanicsContribution",
     "MechanicsDeriveOverlay",
     "MechanicsDiagnostic",
+    "MechanicsEvent",
     "MechanicsEventOutcome",
     "MechanicsHookService",
     "MechanicsReadonlyOutcome",
@@ -146,6 +156,7 @@ __all__ = [
     "elapsed_to_ms",
     "execute_guest",
     "load_pack_state",
+    "map_committed_events",
     "pack_state_digest",
     "parse_state_scope",
     "run_mechanics_action",
@@ -155,6 +166,7 @@ __all__ = [
     "validate_hook_response_fields",
     "validate_intent_params",
     "validate_intent_schema",
+    "validate_mechanics_event",
     "validate_request",
     "validate_response",
     "verify_guest_digest",
