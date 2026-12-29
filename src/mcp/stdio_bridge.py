@@ -11,6 +11,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from io import TextIOWrapper
 import json
 import os
 import sys
@@ -142,7 +143,11 @@ def main(argv: list[str] | None = None) -> int:
         game_key=args.game_key,
         all_tools=bool(args.all_tools),
     )
-    return serve_stdio(endpoint, args.token, timeout=float(args.timeout))
+    # MCP stdio messages are UTF-8 regardless of the user's console encoding.
+    for stream in (sys.stdin, sys.stdout):
+        if isinstance(stream, TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", newline="\n")
+    return serve_stdio(endpoint, args.token, stdin=sys.stdin, stdout=sys.stdout, timeout=float(args.timeout))
 
 
 if __name__ == "__main__":

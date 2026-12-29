@@ -390,8 +390,8 @@ def _client_config_snippets(origin: str) -> dict[str, Any]:
                 'DICEFRAME_URL': origin,
                 'DICEFRAME_MCP_TOKEN': '<YOUR_DFMCP_TOKEN>',
             },
-            'fetch_skill_command': f'python -m src.mcp.cli skill --url {origin} --out SKILL.md',
-            'search_command': f'python -m src.mcp.cli search --url {origin} --domain creator',
+            'fetch_skill_command': f'python -m src.mcp.cli --url {origin} skill --out SKILL.md',
+            'search_command': f'python -m src.mcp.cli --url {origin} search --domain creator',
         },
     }
 

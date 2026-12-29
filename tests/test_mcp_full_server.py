@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
+import shlex
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -15,7 +19,7 @@ from src.application_action_execution import ActionExecutionContext
 from src.application_actions import ActionAssessment, ActionRegistry, ApplicationAction, PreparedAction
 from src.engine.game_registry import GameRegistry
 from src.lorebook.store import LorebookStore
-from src.mcp.cli import run_cli
+from src.mcp.cli import build_parser, run_cli
 from src.mcp.stdio_bridge import forward_jsonrpc_message
 from src.mcp.tokens import MCP_TOKEN_PREFIX, McpTokenStore
 from src.webui.access_control import MCP_TOKENS_KEY, WebAccessControl
@@ -572,6 +576,84 @@ async def test_cli_skill_md_and_stdio_bridge_end_to_end(tmp_path: Path, capsys: 
             json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
         )
         assert notif_reply is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("snippet_name", "subcommand", "option", "value"),
+    [
+        ("fetch_skill_command", "skill", "out", "SKILL.md"),
+        ("search_command", "search", "domain", "creator"),
+    ],
+)
+async def test_settings_cli_commands_work_as_copied(
+    tmp_path: Path, snippet_name: str, subcommand: str, option: str, value: str,
+):
+    app, store = _build_full_app(tmp_path)
+    token, _ = store.issue(owner_id=OWNER_UID, label="CLI", domains=["creator"])
+
+    async with TestClient(TestServer(app)) as client:
+        response = await client.get("/api/mcp/tokens", headers=_owner_headers())
+        assert response.status == 200
+        cli_config = (await response.json())["client_configs"]["cli_and_skill"]
+        command = shlex.split(cli_config[snippet_name])
+        assert command[:3] == ["python", "-m", "src.mcp.cli"]
+        parsed = build_parser().parse_args(command[3:])
+        assert parsed.url == str(client.make_url("")).rstrip("/")
+        assert parsed.command == subcommand
+        assert getattr(parsed, option) == value
+
+        repo_root = Path(__file__).resolve().parents[1]
+        result = await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, *command[1:]],
+            cwd=tmp_path,
+            env={**os.environ, "PYTHONPATH": str(repo_root), "DICEFRAME_MCP_TOKEN": token},
+            capture_output=True,
+            timeout=15,
+        )
+        assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
+        if subcommand == "skill":
+            skill_text = (tmp_path / value).read_text(encoding="utf-8")
+            assert "name: diceframe-external-agent" in skill_text
+            assert f"{parsed.url}/api/mcp" in skill_text
+        else:
+            search_result = json.loads(result.stdout)
+            assert search_result["ok"] is True
+            assert "creator" in search_result["domains"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("system_encoding", ["gbk", "utf-8"])
+async def test_stdio_bridge_pipes_use_utf8(system_encoding: str):
+    async def echo(request: web.Request) -> web.Response:
+        message = await request.json()
+        reply = {"jsonrpc": "2.0", "id": message["id"], "result": message["params"]}
+        return web.json_response(reply, dumps=lambda data: json.dumps(data, ensure_ascii=False))
+
+    app = web.Application()
+    app.router.add_post("/api/mcp", echo)
+    requests = [
+        {"jsonrpc": "2.0", "id": "请求-甲", "method": "echo", "params": {"text": "设定集·🦉"}},
+        {"jsonrpc": "2.0", "id": 2, "method": "echo", "params": {"text": "引号\"、反斜线\\和换行\n"}},
+    ]
+    payload = "".join(json.dumps(message, ensure_ascii=False) + "\n" for message in requests).encode("utf-8")
+
+    async with TestServer(app) as server:
+        result = await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, "-m", "src.mcp.stdio_bridge", "--url", str(server.make_url("/api/mcp"))],
+            env={**os.environ, "PYTHONIOENCODING": system_encoding},
+            input=payload,
+            capture_output=True,
+            timeout=15,
+        )
+
+    assert result.returncode == 0, result.stderr.decode(system_encoding, errors="replace")
+    replies = [json.loads(line) for line in result.stdout.decode("utf-8").splitlines()]
+    assert replies == [
+        {"jsonrpc": "2.0", "id": message["id"], "result": message["params"]} for message in requests
+    ]
 
 
 @pytest.mark.asyncio

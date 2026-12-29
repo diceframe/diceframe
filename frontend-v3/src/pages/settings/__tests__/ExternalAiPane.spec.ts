@@ -67,8 +67,8 @@ const SAMPLE_LIST_RESPONSE = {
         DICEFRAME_URL: 'https://dice.example.com',
         DICEFRAME_MCP_TOKEN: '<YOUR_DFMCP_TOKEN>',
       },
-      fetch_skill_command: 'python -m src.mcp.cli skill --url https://dice.example.com --out SKILL.md',
-      search_command: 'python -m src.mcp.cli search --url https://dice.example.com --domain creator',
+      fetch_skill_command: 'python -m src.mcp.cli --url https://dice.example.com skill --out SKILL.md',
+      search_command: 'python -m src.mcp.cli --url https://dice.example.com search --domain creator',
     },
   },
 }
@@ -92,9 +92,32 @@ describe('ExternalAiPane', () => {
 
     expect(wrapper.text()).toContain('My-Workstation-Token')
     expect(wrapper.text()).toContain('https://dice.example.com')
-    expect(wrapper.text()).toContain('python -m src.mcp.cli skill')
+    expect(wrapper.text()).toContain(SAMPLE_LIST_RESPONSE.client_configs.cli_and_skill.fetch_skill_command)
     // Ruleset-specific domains are hidden from global count
     expect(wrapper.text()).toContain('4')
+  })
+
+  it('copies the CLI commands from the server verbatim', async () => {
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    try {
+      const wrapper = mount(ExternalAiPane, {
+        global: { plugins: [createPinia(), i18n] },
+      })
+      await flushPromises()
+      const copyButton = wrapper.findAll('button').find(btn => btn.text() === i18n.global.t('extAiCopySnippet'))
+      expect(copyButton).toBeDefined()
+      await copyButton!.trigger('click')
+      await flushPromises()
+
+      const cli = SAMPLE_LIST_RESPONSE.client_configs.cli_and_skill
+      expect(writeText.mock.calls[0]?.[0].split('\n').filter(line => line.startsWith('python '))).toEqual([
+        cli.fetch_skill_command,
+        cli.search_command,
+      ])
+      wrapper.unmount()
+    } finally {
+      writeText.mockRestore()
+    }
   })
 
   it('revokes a token after user confirmation', async () => {
