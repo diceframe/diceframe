@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "id": "views-demo",
+  "name": "Views Demo",
+  "version": "1.0.0",
+  "description": "Synthetic example of a declarative views contribution: a custom relic kind rendered through the compendium_entry surface.",
+  "plugin_type": "content-pack",
+  "config_schema": "config.schema.json",
+  "default_locale": "en",
+  "contributes": {},
+  "declared_contributions": [
+    {
+      "kind": "content",
+      "contribution_id": "relics",
+      "content_kind": "relic",
+      "schema_version": 1,
+      "record_id_field": "id",
+      "keys": ["id", "name", "rarity", "charges", "description"],
+      "required_keys": ["id", "name"],
+      "enums": {
+        "rarity": ["common", "rare"]
+      },
+      "directory": "content/relics"
+    },
+    {
+      "kind": "views",
+      "contribution_id": "ui",
+      "templates": {
+        "relic_entry": {
+          "component": "card",
+          "title": {"$t": "view.relic.title"},
+          "badge": {"$ref": "record.rarity"},
+          "children": [
+            {"component": "text", "text": {"$ref": "record.name"}},
+            {
+              "component": "meter",
+              "label": {"$t": "view.relic.charges"},
+              "value": {"$ref": "record.charges"},
+              "min": 0,
+              "max": 3
+            },
+            {"component": "rich_text", "text": {"$ref": "record.description"}},
+            {
+              "component": "button",
+              "label": {"$t": "view.relic.activate"},
+              "action": {"type": "intent", "name": "inspect", "arguments": {"target": "sun_relic"}}
+            }
+          ]
+        }
+      },
+      "views": [
+        {
+          "view_id": "demo.relic_entry",
+          "surface": "compendium_entry",
+          "target": {"kind": "pack:views-demo:relic"},
+          "template": "relic_entry",
+          "visibility": "player"
+        }
+      ]
+    }
+  ],
+  "docs": "README_CN.md"
+}

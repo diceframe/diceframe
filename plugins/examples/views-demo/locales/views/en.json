@@ -1,0 +1,9 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "strings": {
+    "view.relic.title": "Relic",
+    "view.relic.charges": "Charges",
+    "view.relic.activate": "Inspect"
+  }
+}

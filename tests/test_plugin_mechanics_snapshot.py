@@ -258,3 +258,19 @@ def test_entity_resolver_port_resolves_ruleset_combat_entities() -> None:
         entity_resolver=lambda ref: None,
     )
     assert fallback["subject"]["entity"]["name"] == "Hero"
+
+
+def test_snapshot_omits_host_floats_so_canonical_json_stays_abi_safe() -> None:
+    instance = _instance()
+    instance.players["hero-1"]["sheet"]["carrying"] = {
+        "capacity_lb": 255,
+        "carried_weight_lb": 148.36,
+        "remaining_lb": 106.64,
+        "samples": [1, 2.5, "ok"],
+    }
+    snapshot = build_canonical_state(instance, hook="derive", subject_ref="player:hero-1")
+    carrying = snapshot["subject"]["entity"]["sheet"]["carrying"]
+    assert carrying == {"capacity_lb": 255, "samples": [1, "ok"]}
+    encoded = canonical_json(snapshot)
+    assert b"carried_weight_lb" not in encoded
+    assert b"255" in encoded

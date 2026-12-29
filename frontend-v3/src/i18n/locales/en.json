@@ -7339,5 +7339,17 @@
   "fieldDeadTimesDays": "Days",
   "fieldDeadTimesYears": "Years",
   "fieldDeadTimesNote": "Note (optional)",
-  "fieldDeadTimesSubmit": "Declare death time"
+  "fieldDeadTimesSubmit": "Declare death time",
+  "views": {
+    "sectionTitle": "Content library views",
+    "sectionHint": "Declarative views declared by this pack (read-only preview)",
+    "unsupportedComponent": "Unsupported view component: {component}",
+    "previewActionHint": "This action is available inside a game",
+    "actionFailed": "View action submission failed",
+    "emptySurface": "This view is not visible",
+    "loading": "Loading views…",
+    "depthLimit": "View nesting exceeds the depth limit",
+    "selectLabel": "Select",
+    "selectPlaceholder": "Choose…"
+  }
 }

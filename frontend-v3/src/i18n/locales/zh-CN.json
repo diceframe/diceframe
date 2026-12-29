@@ -7339,5 +7339,17 @@
   "fieldDeadTimesDays": "天",
   "fieldDeadTimesYears": "年",
   "fieldDeadTimesNote": "备注（可选）",
-  "fieldDeadTimesSubmit": "判定死亡时间"
+  "fieldDeadTimesSubmit": "判定死亡时间",
+  "views": {
+    "sectionTitle": "内容库视图",
+    "sectionHint": "此内容包声明的声明式视图（只读预览）",
+    "unsupportedComponent": "不支持的视图组件：{component}",
+    "previewActionHint": "该动作需在游戏内使用",
+    "actionFailed": "视图动作提交失败",
+    "emptySurface": "该视图当前不可见",
+    "loading": "正在加载视图…",
+    "depthLimit": "视图嵌套层级超出上限",
+    "selectLabel": "选择",
+    "selectPlaceholder": "请选择…"
+  }
 }
