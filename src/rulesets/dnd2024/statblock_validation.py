@@ -28,6 +28,7 @@ from .combat.primitives import (
     SIZE_CODES,
     TRAIT_IDS,
     TRAIT_PARAMS,
+    UNTIL_GRAPPLE_ENDS_DURATION,
     CombatIntentError,
     validate_reactions,
     validate_statblock_text,
@@ -371,6 +372,15 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
     duration = rider.get("duration")
     if duration is not None and duration not in RIDER_DURATIONS:
         raise CombatIntentError(f"{label} rider duration is not supported")
+    if duration == UNTIL_GRAPPLE_ENDS_DURATION and kind != "condition":
+        raise CombatIntentError(f"{label} rider duration needs a condition rider")
+    if (
+        duration == UNTIL_GRAPPLE_ENDS_DURATION
+        and str(rider.get("condition") or "") == "grappled"
+    ):
+        raise CombatIntentError(
+            f"{label} rider duration cannot be tied to grappled itself"
+        )
     save = rider.get("save")
     if save is not None:
         if not isinstance(save, dict) or set(save) - {"ability", "dc"}:

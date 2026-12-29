@@ -13,7 +13,11 @@ from src.rulesets.dnd2024.character.heroic_inspiration import (
 from src.rulesets.events import EventBatchError
 
 from . import spatial
-from .primitives import PERSISTENT_RAGE_DURATION, TURNS_SCOPED_DURATIONS
+from .primitives import (
+    PERSISTENT_RAGE_DURATION,
+    TURNS_SCOPED_DURATIONS,
+    UNTIL_GRAPPLE_ENDS_DURATION,
+)
 from .legendary_actions import (
     LEGENDARY_ACTION_USED,
     LEGENDARY_WINDOW_CLOSED,
@@ -242,7 +246,10 @@ def _reduce_combat_ended(
                         # `until_stand` 的结束条件是"站起来"，战斗结束
                         # 后没有那个动作了：姿势不能带进下一场。它与
                         # "按回合到期"不是一回事，所以不复用集合。
-                        or value.get("duration") == "until_stand"
+                        # `until_grapple_ends` 同理：战斗结束没有擒抱可挂。
+                        or value.get("duration") in {
+                            "until_stand", UNTIL_GRAPPLE_ENDS_DURATION,
+                        }
                     )
                 )
             )

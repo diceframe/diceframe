@@ -149,6 +149,7 @@ class CombatResolutionMixin(
     if TYPE_CHECKING:
         def _declared_capability(self, actor: Any, capability_id: str) -> Any: ...
         def _finish_species_damage_reaction(self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], intent: dict[str, Any], rng: Any) -> list[dict[str, Any]]: ...
+        def _linked_grapple_removal_events(self, target: dict[str, Any], anchor: Any) -> list[dict[str, Any]]: ...
 
     def _activate_item_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
@@ -682,7 +683,7 @@ class CombatResolutionMixin(
         if grant is not None:
             # 花移动自动挣脱与起身同一条记账路径：零距离 position.changed
             # 带 movement_cost，不发动作花费、不掷检定。
-            return [
+            events = [
                 {
                     "type": "dnd2024.position.changed", "actor_id": actor_id,
                     "distance": 0, "movement_cost": grant["movement_ft"],
@@ -693,6 +694,9 @@ class CombatResolutionMixin(
                     "condition": condition_id, "reason": "auto_escape",
                 },
             ]
+            if condition_id == "grappled":
+                events.extend(self._linked_grapple_removal_events(actor, carried))
+            return events
         declared = declared_escape(
             self.catalog.conditions, condition_id, carried,
         ) or {}
@@ -736,6 +740,8 @@ class CombatResolutionMixin(
                 "type": "condition.removed", "target_id": actor_id,
                 "condition": condition_id,
             })
+            if condition_id == "grappled":
+                events.extend(self._linked_grapple_removal_events(actor, carried))
         return events
 
     def _ability_only_escape_check(
@@ -798,7 +804,8 @@ class CombatResolutionMixin(
         ]
 
     def _grapple_release_events(
-        self, combat: dict[str, Any], actor_id: str, distance: int, drag_id: str,
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        distance: int, drag_id: str,
     ) -> list[dict[str, Any]]:
         """Grapples that end because the grappler walked out of reach."""
 
@@ -809,10 +816,13 @@ class CombatResolutionMixin(
             if self._distance_after_move(
                 combat, actor_id, str(target_id), distance,
             ) > 5:
+                target = self._actor_view(instance, combat, str(target_id))
+                anchor = (target.get("conditions") or {}).get("grappled")
                 events.append({
                     "type": "condition.removed", "target_id": str(target_id),
                     "condition": "grappled",
                 })
+                events.extend(self._linked_grapple_removal_events(target, anchor))
         return events
 
     def _movement_events(
@@ -923,7 +933,7 @@ class CombatResolutionMixin(
                 *grant_spend_events,
                 {"type": "dnd2024.decision.pending", **decision},
                 # 机会攻击的窗口不改变"走出 5 尺就松手"这条事实。
-                *self._grapple_release_events(combat, actor_id, distance, drag_id),
+                *self._grapple_release_events(instance, combat, actor_id, distance, drag_id),
             ]
         events: list[dict[str, Any]] = [*grant_spend_events]
         moved = {
@@ -953,7 +963,7 @@ class CombatResolutionMixin(
                 self, instance, combat, dragged, rng=rng, staging=staging,
             ))
         events.extend(
-            self._grapple_release_events(combat, actor_id, distance, drag_id)
+            self._grapple_release_events(instance, combat, actor_id, distance, drag_id)
         )
         return None, events
 
