@@ -373,6 +373,7 @@ def test_d6_stage_d_adversarial_review_regressions():
     assert "5" in gm_view["chase"]["hazards"]
 
     # P1-3: Mixed escape/capture finishes cleanly with partial_escape; caught quarry cannot move.
+    rt.end_chase(inst)
     rt.start_chase(
         inst, mode="on_foot", track_length=3,
         participants=[

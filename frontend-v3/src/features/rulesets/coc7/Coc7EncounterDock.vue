@@ -302,8 +302,8 @@ watch(
     if (cmd.seq <= lastHandledCommandSeq.value) return
     lastHandledCommandSeq.value = cmd.seq
     if (!props.isGm || props.readonly) return
-    if (cmd.id === 'open_combat') startCombatOpen.value = true
-    else if (cmd.id === 'open_chase') startChaseOpen.value = true
+    if (cmd.id === 'open_combat' && !combatActive.value) startCombatOpen.value = true
+    else if (cmd.id === 'open_chase' && !chaseActive.value) startChaseOpen.value = true
   },
   { immediate: true },
 )
