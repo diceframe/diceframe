@@ -276,9 +276,26 @@ def sensitive(field_schema: dict[str, Any]) -> bool:
     return bool(ui.get("sensitive") or ui.get("control") == "secret")
 
 
+def validate_sandbox_config_schema(schema: dict[str, Any]) -> None:
+    """A sandbox-risk package may not enable itself through a schema default."""
+
+    properties = schema.get("properties")
+    if not isinstance(properties, dict):
+        return
+    enabled = properties.get("enabled")
+    if not isinstance(enabled, dict):
+        return
+    default = enabled.get("default")
+    if default is not None and default is not False:
+        raise ValueError(t("plugin_host.host.sandbox_enabled_default_forbidden"))
+
+
 def normalize_value(field_schema: dict[str, Any], value: Any) -> Any:
     field_type = field_schema.get("type")
-    if field_type == "boolean": return bool(value)
+    if field_type == "boolean":
+        if not isinstance(value, bool):
+            raise ValueError(t("plugin_host.host.boolean_value_required"))
+        return value
     if field_type == "number":
         number = float(value)
         if "exclusiveMinimum" in field_schema and number <= float(field_schema["exclusiveMinimum"]): raise ValueError(t("plugin_host.host.value_below_minimum"))

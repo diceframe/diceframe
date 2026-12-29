@@ -37,6 +37,52 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 
+def turn_start_recharge_events(
+    actor: dict[str, Any], rng: Any,
+) -> list[dict[str, Any]]:
+    """S0-MM3c + GAP-104: roll each spent recharge action / attack back at the
+    owner's turn start.
+
+    The roll happens here rather than at intent time because the rule is
+    "at the start of its turn, roll a d6": doing it lazily would let a
+    creature decide after seeing whether it wants the action.  A recharge
+    action (or recharge-limited attack profile) that is still available rolls
+    nothing.
+    """
+
+    usage = actor.get("usage")
+    if not isinstance(usage, dict):
+        return []
+    events: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for group in ("actions", "attacks"):
+        for action in actor.get(group) or []:
+            if not isinstance(action, dict):
+                continue
+            limits = action.get("usage_limits")
+            if not isinstance(limits, dict) or "recharge" not in limits:
+                continue
+            action_id = str(action.get("id") or "")
+            if action_id in seen:
+                # 旧数据里同名档案可能出现在两张表里；一个 action id 一次回合
+                # 开始只掷一次充能，两份档案共用同一行 usage。
+                continue
+            seen.add(action_id)
+            row = usage.get(action_id)
+            if not isinstance(row, dict) or row.get("available", True):
+                continue
+            window = limits.get("recharge") or {}
+            events.append({
+                "type": "dnd2024.action.recharge_rolled",
+                "actor_id": str(actor["actor_id"]),
+                "action_id": action_id,
+                "roll": int(rng.randint(1, 6)),
+                "from": int(window.get("from", 6)),
+                "to": int(window.get("to", 6)),
+            })
+    return events
+
+
 class CombatTurnStartMixin:
     """回合开始的顺序：这个生物自己的三件事，然后它身上还挂着什么。"""
 

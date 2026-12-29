@@ -462,6 +462,7 @@ def _deflect_decision(
     riders: dict,
 ) -> dict:
     return {
+        "decision_id": "it20-deflect",
         "actor_id": "player:gm",
         "attacker_id": "enemy:goblin-1",
         "damage_event": {

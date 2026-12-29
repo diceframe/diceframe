@@ -16,6 +16,7 @@ from ..spells.adjudications import adjudication_entry
 from ..combat.primitives import world_minutes
 from ..combat.revive_window import died_at_minute, effective_dead_minutes
 from .adjudications import RESOLVE_INTENT_TYPE, viewer_actor_id
+from .communications import comms_view
 from .facts import scene_facts_view
 from .world_effects import world_effects_view
 
@@ -144,7 +145,7 @@ def attach_gameplay_views(
     spells: Any, *, viewer_id: str = "", viewer_is_gm: bool = False,
     instance: Any = None, now_minute: int | None = None,
 ) -> None:
-    """Attach the scene facts and adjudication projections to a view."""
+    """Attach scene facts, adjudications, communications and death times."""
 
     view["scene_facts"] = scene_facts_view(state, viewer_is_gm=viewer_is_gm)
     view["adjudications"] = adjudications_view(
@@ -152,6 +153,9 @@ def attach_gameplay_views(
     )
     view["world_effects"] = world_effects_view(
         state, bundle, spells, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
+    )
+    view["communications"] = comms_view(
+        state, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm, instance=instance,
     )
     view["dead_times"] = dead_times_view(
         instance, (state or {}).get("combat") if isinstance(state, Mapping) else None,

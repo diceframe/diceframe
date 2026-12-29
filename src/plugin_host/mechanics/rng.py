@@ -11,6 +11,8 @@ tests; real seeded game RNG and persisted receipts arrive in L3b.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TypeGuard
 
@@ -34,6 +36,38 @@ def default_rng_value(stream: int, sides: int, counter: int) -> int:
     """Deterministic synthetic value in ``[1, sides]`` (L3a placeholder only)."""
 
     return ((stream * 31 + counter * 17) % sides) + 1
+
+
+def seeded_rng_supplier(seed_material: str, scope_key: str) -> RngSupplier:
+    """Deterministic HMAC-SHA256 supplier for one game seed and action scope.
+
+    Each ``(stream, sides, counter)`` draws from
+    ``HMAC-SHA256(seed_material, "<scope>:<stream>:<sides>:<counter>:<attempt>")``
+    and rejection-samples the first 64 bits into ``[1, sides]``.  The output
+    depends only on the inputs (stdlib hash, no process salt), so the same
+    state, seed and parameters yield the same values across processes.
+    """
+
+    key = str(seed_material).encode("utf-8")
+    scope = str(scope_key)
+    if not key:
+        raise ValueError("seed_material must be a non-empty string")
+
+    def supply(stream: int, sides: int, counter: int) -> int:
+        if not RNG_SIDES_MIN <= int(sides) <= RNG_SIDES_MAX or int(sides) < 1:
+            raise ValueError("sides out of range")
+        sides_value = int(sides)
+        limit = (1 << 64) - ((1 << 64) % sides_value)
+        attempt = 0
+        while True:
+            message = f"{scope}:{int(stream)}:{sides_value}:{int(counter)}:{attempt}".encode("utf-8")
+            digest = hmac.new(key, message, hashlib.sha256).digest()
+            raw = int.from_bytes(digest[:8], "big")
+            if raw < limit:
+                return raw % sides_value + 1
+            attempt += 1
+
+    return supply
 
 
 class RngLedger:
@@ -170,4 +204,4 @@ class RngLedger:
         return value
 
 
-__all__ = ["RngLedger", "RngSupplier", "default_rng_value"]
+__all__ = ["RngLedger", "RngSupplier", "default_rng_value", "seeded_rng_supplier"]

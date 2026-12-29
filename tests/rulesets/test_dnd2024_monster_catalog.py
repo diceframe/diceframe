@@ -62,17 +62,23 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     # （S0-MM7/MM8a/MM8f/MM11A + S0-MM13 的 3 只 + 并集后转正的 unicorn
     # + 后续 Weakening 片的 Gold Dragon Wyrmling）= 196 只 CR<=5；S0-MM14 C2
     # 把 CR_MAX 提到 30 后再收 39 只 CR 6–24；Weakening 片再把 Young / Adult /
-    # Ancient Gold Dragon 3 只收进来。只收零缺口的条目。
-    assert len(entries) == 238
+    # Ancient Gold Dragon 3 只收进来；GAP-104/105 片再收 Allosaurus（爪击
+    # 带体型门击倒）与 Minotaur of Baphomet（充能 Gore）= 240；复合状态片
+    # 收 Couatl（Constrict 的 Grappled + Restrained），并把藏着未建模从句的
+    # 条目（giant-crocodile / tyrannosaurus-rex / bone-devil）退回 skipped；
+    # 复审修正 Behir / Purple Worm 的 Swallow 假零缺口（带 "Grappled by"
+    # 前提的附赠动作曾被误读成无条件 6d6 酸伤 + 倒地），两条也退回 skipped
+    # = 237。只收零缺口条目。
+    assert len(entries) == 237
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
-    assert len(high) == 103
+    assert len(high) == 102
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
         # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
         # S0-MM13：Air Elemental / Earth Elemental / Xorn 只剩被动声明或规则行。
-        "air-elemental", "earth-elemental", "giant-crocodile", "giant-shark",
+        "air-elemental", "earth-elemental", "giant-shark",
         "gladiator", "hill-giant", "triceratops", "unicorn", "werebear", "xorn",
     }, five
     beyond = {
@@ -87,9 +93,9 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
         "ancient-brass-dragon", "ancient-bronze-dragon", "ancient-copper-dragon",
         "ancient-gold-dragon", "ancient-green-dragon", "ancient-red-dragon",
         "ancient-silver-dragon", "ancient-white-dragon",
-        "bone-devil", "chimera", "deva", "dragon-turtle", "drider",
-        "giant-ape", "ice-devil", "purple-worm", "spirit-naga", "stone-golem",
-        "tyrannosaurus-rex", "wyvern", "young-black-dragon", "young-blue-dragon",
+        "chimera", "deva", "dragon-turtle", "drider",
+        "giant-ape", "ice-devil", "spirit-naga", "stone-golem",
+        "wyvern", "young-black-dragon", "young-blue-dragon",
         "young-brass-dragon", "young-bronze-dragon", "young-copper-dragon",
         "young-gold-dragon", "young-green-dragon", "young-red-dragon",
         "young-silver-dragon", "young-white-dragon",
@@ -145,7 +151,7 @@ def test_the_gap_tables_name_what_each_entry_is_missing(catalog) -> None:
         "ancient-black-dragon", "ancient-blue-dragon", "ancient-brass-dragon",
         "ancient-bronze-dragon", "ancient-copper-dragon", "ancient-gold-dragon",
         "ancient-green-dragon", "ancient-red-dragon", "ancient-silver-dragon",
-        "cultist-fanatic", "deva", "drider", "druid", "dryad", "dust-mephit",
+        "couatl", "cultist-fanatic", "deva", "drider", "druid", "dryad", "dust-mephit",
         "giant-owl", "ice-devil", "ice-mephit", "imp", "priest",
         "priest-acolyte", "quasit", "spirit-naga", "sprite", "stone-golem",
         "unicorn",
@@ -157,6 +163,43 @@ def test_the_gap_tables_name_what_each_entry_is_missing(catalog) -> None:
     # 已入库却有缺口的只可能是已交付那一档：更高的档位一律不收半成品。
     for entry_id in incomplete:
         assert float(cr_value(catalog.get(entry_id)["cr"])) <= 1
+
+
+def test_compound_grapple_states_are_carried_as_linked_riders(catalog) -> None:
+    """Crocodile / Purple Worm 的 Restrained 要真的挂在 Grapple 上；Couatl 的
+    Constrict 用三行结果落地；藏着实干句或前置条件的条目退回缺口表。"""
+
+    by_id = {entry["id"]: entry for entry in catalog.all()}
+    croc = by_id["crocodile"]["attacks"][0]["riders"]
+    assert croc == [
+        {"kind": "grapple", "escape_dc": 12, "max_target_size": "medium"},
+        {
+            "kind": "condition", "condition": "restrained",
+            "duration": "until_grapple_ends", "max_target_size": "medium",
+        },
+    ]
+    couatl = by_id["couatl"]
+    constrict = next(
+        row for row in couatl["actions"]
+        if row.get("kind") == "save_action" and row.get("name") == "Constrict"
+    )
+    assert [row.get("condition") for row in constrict["on_fail"][1:]] == [
+        "grappled", "restrained",
+    ]
+    assert constrict["on_fail"][2]["duration"] == "until_grapple_ends"
+    for missing in ("giant-crocodile", "tyrannosaurus-rex", "bone-devil"):
+        assert missing not in by_id
+        expected = (
+            ["Infernal Sting (rider)"]
+            if missing == "bone-devil" else ["Bite (rider)"]
+        )
+        assert catalog.skipped()[missing] == expected
+    # Behir / Purple Worm 的 Swallow 曾是假零缺口：带 "Grappled by" 前提的
+    # 附赠动作被误读成"任意目标 6d6 酸伤 + 倒地"。现在如实退回 skipped；
+    # 吞下状态本身就是后续切片的工作。
+    for swallowed in ("behir", "purple-worm"):
+        assert swallowed not in by_id
+        assert catalog.skipped()[swallowed] == ["Swallow (Bonus Action: save)"]
 
 
 def test_a_catalog_without_gap_tables_still_loads() -> None:
@@ -210,8 +253,8 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
     """
 
-    assert len(catalog.find(cr_max="5")) == 196
-    assert len(catalog.find(cr_max="4")) == 186
+    assert len(catalog.find(cr_max="5")) == 198
+    assert len(catalog.find(cr_max="4")) == 189
     by_id = {entry["id"]: entry for entry in catalog.all()}
     for monster_id in ("giant-shark", "hill-giant", "triceratops"):
         entry = by_id[monster_id]
@@ -227,13 +270,26 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
         "id": "parry", "kind": "ac_bonus", "bonus": 3,
     }
     assert parry["name"] == "Parry" and "_Trigger:_" in parry["description"]
-    # Otyugh 不在里面：它的 Tentacle Slam 把 Stunned 丢了（S0-MM8 的判定修复
-    # 抓到的），收进来就是"招牌是空气"。它在 skipped 里，理由写着。
+    # Otyugh 不在里面：GAP-105 之后 Poisoned 已能落成无期限条件，但
+    # "Whenever ... Long Rest" 的疾病段仍未建模，所以仍记缺口、仍不入库。
     assert "otyugh" not in by_id
-    # 只剩 Bite 那条：Tentacle Slam 的 Stunned 在 S0-MM8a 之后能真正落地了。
     assert catalog.skipped()["otyugh"] == [
-        "Bite (condition without a stated duration)",
+        "Bite (disease effect)",
     ]
+    # GAP-105/104 转正的两只：Allosaurus 爪击的体型门击倒、Minotaur of
+    # Baphomet 的 Gore 都带充能限次，且都能在契约里找到落点。
+    allosaurus_claws = next(
+        attack for attack in by_id["allosaurus"]["attacks"]
+        if attack["id"] == "claws-0"
+    )
+    assert allosaurus_claws["riders"] == [
+        {"kind": "prone", "max_target_size": "large", "duration": "until_stand"},
+    ]
+    minotaur_gore = next(
+        attack for attack in by_id["minotaur-of-baphomet"]["attacks"]
+        if attack["id"] == "gore-0"
+    )
+    assert minotaur_gore["usage_limits"] == {"recharge": {"from": 5, "to": 6}}
 
     def _shape(row: dict) -> str:
         return next(key for key in ("repeat", "combo", "choice", "pool") if key in row)
@@ -295,7 +351,7 @@ def test_s0mm8b_the_defence_column_is_carried_through(catalog) -> None:
         entry["id"]: entry["condition_immunities"]
         for entry in catalog.all() if entry.get("condition_immunities")
     }
-    assert len(immune) == 34
+    assert len(immune) == 33
     assert immune["ghoul"] == ["charmed", "exhaustion", "poisoned"]
     # 收的只能是 15 个标准条件码；"cannot be surprised" 这类不是条件。
     canonical = {

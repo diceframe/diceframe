@@ -18,14 +18,18 @@ import {
   extractFieldActorOptions,
   fieldCapabilityPayload,
   fieldSpellPayload,
+  hasFieldCommunications,
+  readFieldCommunications,
   FIELD_ACTION_TYPES,
 } from './fieldPanelHelpers'
 import FieldAdjudications from './FieldAdjudications.vue'
 import FieldCapabilityForm from './FieldCapabilityForm.vue'
+import FieldCommsPanel from './FieldCommsPanel.vue'
 import FieldGmDeadTimes from './FieldGmDeadTimes.vue'
 import FieldGmPanels from './FieldGmPanels.vue'
 import FieldSpellText from './FieldSpellText.vue'
 import FieldWorldEffects from './FieldWorldEffects.vue'
+import type { RulesetCommunications } from './commContract'
 import {
   intentId,
   itemActivationPayload,
@@ -69,6 +73,7 @@ const treasureAction = ref<RulesetCombatAction | null>(null)
 const treasureTableRef = ref('')
 const treasureResult = ref('')
 const adjudications = ref<RulesetAdjudication[]>([])
+const communications = ref<RulesetCommunications | null>(null)
 const deadTimes = ref<RulesetDeadTime[]>([])
 const sceneFacts = ref<RulesetSceneFacts | null>(null)
 const gmOverride = ref<RulesetGmOverrideAction | null>(null)
@@ -106,6 +111,9 @@ const itemAction = computed(() => scopedActions.value.find(a => a.type === 'acti
 const capabilityRows = computed(() => scopedActions.value.filter(a => a.type === 'class_capability'))
 const treasureTables = computed(() => (props.isGm ? treasureAction.value?.tables || [] : []))
 const spellRows = computed<RulesetCombatSpell[]>(() => spellAction.value?.spells || [])
+const sendingSlots = computed(() => spellRows.value.find(row => row.spell_ref === 'spell:sending')?.available_slot_levels || [])
+const bondSlots = computed(() => spellRows.value.find(row => row.spell_ref === 'spell:telepathic_bond')?.available_slot_levels || [])
+const showComms = computed(() => hasFieldCommunications(communications.value, props.isGm, sendingSlots.value, bondSlots.value))
 const itemRows = computed(() => itemAction.value?.items || [])
 const targets = computed(() => {
   const rows = spellAction.value?.targets || itemAction.value?.targets || capabilityRows.value[0]?.targets || []
@@ -160,6 +168,7 @@ async function load(): Promise<void> {
     adjudications.value = Array.isArray(gp.adjudications)
       ? (gp.adjudications as unknown as RulesetAdjudication[])
       : []
+    communications.value = readFieldCommunications(gp)
     deadTimes.value = Array.isArray(gp.dead_times) ? (gp.dead_times as unknown as RulesetDeadTime[]) : []
     sceneFacts.value = (gp.scene_facts as unknown as RulesetSceneFacts | undefined) || null
     gmOverride.value = (raw.find(row => row.type === 'gm_spell_override') as unknown as RulesetGmOverrideAction | undefined) || null
@@ -206,7 +215,7 @@ const canSubmit = computed(() => {
   ))
 })
 
-async function submit(payload: JsonRecord): Promise<void> {
+async function submit(payload: JsonRecord, onAccepted?: () => void): Promise<void> {
   busy.value = true
   error.value = ''
   needsEncounter.value = false
@@ -219,6 +228,7 @@ async function submit(payload: JsonRecord): Promise<void> {
     if (payload.type === 'exploration.roll_treasure') {
       treasureResult.value = extractTreasureRollResult(res)
     }
+    onAccepted?.()
     emit('refresh')
     await load()
   } catch (cause) {
@@ -474,8 +484,16 @@ function rollTreasure(): void {
       :busy="busy"
       @resolve="resolveAdjudication"
     />
+
+    <FieldCommsPanel
+      v-if="showComms"
+      :communications="communications"
+      :player-actor="actorRef"
+      :sending-slots="sendingSlots"
+      :bond-slots="bondSlots"
+      :is-gm="isGm"
+      :busy="busy"
+      @submit="submit"
+    />
   </section>
 </template>
-
-<style scoped>
-</style>

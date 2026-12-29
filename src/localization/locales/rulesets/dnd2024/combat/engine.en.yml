@@ -22,3 +22,4 @@
   surface_invalid: "surface must be one of %{allowed}"
   surface_target_missing: "surface target actor does not exist"
   stonecunning_requires_stone_surface: "Stonecunning needs the GM to confirm you are on or touching a stone surface"
+  item_must_be_held: "the weapon must be held to activate"

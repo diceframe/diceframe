@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from .contributions import (
@@ -39,6 +40,10 @@ PERMISSION_MESSAGE_KEYS = {
 ALL_PERMISSIONS = frozenset(PERMISSION_DETAILS) | frozenset(PERMISSION_MESSAGE_KEYS)
 
 
+SANDBOX_RISK_LEVEL = "sandbox"
+CONFIRM_SANDBOX_FIELD = "confirm_sandbox"
+
+
 def has_entrypoint(manifest: dict[str, Any]) -> bool:
     command = manifest.get("entrypoint")
     return isinstance(command, list) and bool(command)
@@ -47,9 +52,47 @@ def has_entrypoint(manifest: dict[str, Any]) -> bool:
 def plugin_risk_level(manifest: dict[str, Any]) -> str:
     if has_entrypoint(manifest):
         return "unrestricted-process"
+    if declared_trust_tier(manifest) == SANDBOX_RISK_LEVEL:
+        return SANDBOX_RISK_LEVEL
     if str(manifest.get("plugin_type") or "") in STATIC_PLUGIN_TYPES:
         return "declarative"
     return "unsupported-runtime"
+
+
+def sandbox_enable_confirmation_required(
+    manifest: dict[str, Any], changes: Any, *, currently_enabled: bool = False,
+) -> bool:
+    """Enabling a sandbox-risk plugin (mechanics pack) needs explicit consent.
+
+    Only the disabled -> enabled transition is gated: an already-enabled pack
+    keeps its prior consent, so saving other config fields needs no second
+    confirmation.
+    """
+
+    return (
+        isinstance(changes, Mapping)
+        and changes.get("enabled") is True
+        and not currently_enabled
+        and plugin_risk_level(manifest) == SANDBOX_RISK_LEVEL
+    )
+
+
+def sandbox_confirm_given(changes: Any) -> bool:
+    """Only the literal boolean ``true`` confirms; anything else is unconfirmed."""
+
+    return isinstance(changes, Mapping) and changes.get(CONFIRM_SANDBOX_FIELD) is True
+
+
+def strip_sandbox_confirmation(changes: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in changes.items() if key != CONFIRM_SANDBOX_FIELD}
+
+
+def sandbox_runtime_available() -> bool:
+    """Lazy check of the optional wasmtime runtime; never imports at module load."""
+
+    from .mechanics.runtime import wasmtime_available
+
+    return wasmtime_available()
 
 
 def plugin_uses_full_styles(manifest: dict[str, Any]) -> bool:
@@ -61,9 +104,8 @@ def plugin_update_policy(manifest: dict[str, Any]) -> str:
     """Static V2 token themes may auto-update; full-style themes must notify.
 
     Any non-``static`` declared trust tier (today: an explicit ``mechanics``
-    contribution) never auto-updates, so a future sandboxed payload cannot be
-    swapped silently. ``plugin_risk_level`` keeps its existing values until L3
-    adds a sandbox tier alongside UI copy.
+    contribution, risk level ``sandbox``) never auto-updates, so a sandboxed
+    payload cannot be swapped silently.
     """
 
     if plugin_risk_level(manifest) != "declarative":
