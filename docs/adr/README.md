@@ -28,6 +28,8 @@ DF Agent 的统一应用动作目录、动态 descriptor、有限服务端授权
 
 以下记录仍是提案：
 
+- [ADR-0014：扩展包统一贡献模型、定义组合与运行时权威边界](0014-ruleset-mod-layers.md) — `Proposed`（2026-12-29 精简总纲提案）；锁定统一 `.dfplugin` 贡献三轴（`kind`/`target`/`trust`）、确定性定义组合边界与宿主权威边界；更远期规则程序阶段机与完整外部规则集二次扩展协议留待专题 ADR。
+
 - [ADR-0005：通用底座、玩法拼装与具体游戏](0005-composable-game-platform.md) — 拆能力部分 `Accepted`（轨道 R 已落地）；组合层部分保持 `Proposed`，触发条件已满足（见 ADR-0010），契约从实现中归纳。
 
 - [ADR-0016：战术场景与战斗位置归属](0016-tactical-scene-position-authority.md) — `Proposed`；Token 位置按“战斗中 / 非战斗”划分 authority（非战斗归场景槽位，战斗中的参战者归规则集 combat state）；二维坐标采用加法方案（`position_mode: "grid"`、`board`、`spatial_position`），不改旧存档的事件形状；规则集不 import 场景模块。施工计划属于维护者内部工作文档。
