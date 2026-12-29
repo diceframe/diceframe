@@ -501,7 +501,7 @@ Frontend / Bot / Plugin Client
 
 `tests/architecture/test_module_pluggability.py` 记录核心流程对能力模块的点名调用（#515，母方案 §7.1“删除任一模块，跑团仍可运行”）。建局、回合、快照、存档、投影、上下文等核心流程文件中对能力模块 API 的引用，按“文件 + 模块”计入只减不增的基线；`src/engine/modules` 下除 `KERNEL_MODULES`（`adventure_runtime_state`、`checks`、`content_binding`、`progression_state`、`round_safety`、`ruleset_runtime`、`session_stats`）外都算能力模块，新模块自动纳入。模块改走生命周期钩子后，同一 PR 下调或删除对应条目。运行时一侧由 `scripts/audit_module_pluggability.py` 测量（逐个桩掉模块能力 API 跑主流程测试，报告新增失败与第一处命中的调用方），只做报告，不进 CI。
 
-能力模块经 `src/engine/module_hooks.py` 接入核心流程：核心只调用固定的钩子点（`round.reset`、`round.processing.begin`、`instance.reset.preflight`、`instance.reset`、`round.recovery.preflight`、`round.abort`、`round.rewind.begin`、`round.rewind.restore`、`round.commit`、`module.state.record`、`module.state.read`），不点名模块；没有模块注册的钩子点是空操作，读取返回空值。`module.state.record` / `module.state.read` 按 kind（如 `quick_actions`、`health_events`）读写模块持有的数据，由拥有该 kind 的模块应答。钩子点是封闭集合，注册未知钩子点直接报错；只有 `src/engine/modules` 下的模块可以注册（架构守卫）。目前已迁到钩子上的有 `world_reports`（越权标注、世界合法性、世界事件三类回合报告）和 `round_presentation`（快捷行动、回合回顾、token 预算提升、待结算战斗结果、GM 私密指令）、`lorebook_runtime`（世界书条目的 sticky / cooldown / delay 计时器，每轮在 `round.processing.begin` 推进）、`health`（GM 可见的降级事件与组件状态，`engine.health` 经 `health_events` / `health_status` 模块状态读写）、`check_reveals`（检定揭示记录）、`player_control_state`（离开托管策略，缺省为 `pause`）、`private_channels`（私聊记录与桌边交流）、`seat_activity`（席位“已行动”锁，经 `seat.preflight` / `seat.acted` / `seat.forgotten` / `seat.has_acted` 接入；缺失时没有席位被锁，即 #480 之前的行为）、`legacy_combat`（只读战斗回合视图，经 `module_hooks.combat_view` 读取；缺失时一律是中立视图）、`combat_extension_state`（通用战斗扩展载荷与按回合快照；快照代码由 `round_snapshots` 移入模块，经回合提交 / 中止 / 回退钩子参与，日志条目字段不变）、`media`（冒险头图引用与地图背景，经 `scene_image` / `map_background` 模块状态读写；存档包导入用的 `payload_container` 属于存储契约，保留直接调用）；删除它们后跑团照常，只是缺少对应的展示与报告，接口保持原形状（空列表或 `null`）。
+能力模块经 `src/engine/module_hooks.py` 接入核心流程：核心只调用固定的钩子点（`round.reset`、`round.processing.begin`、`instance.reset.preflight`、`instance.reset`、`round.recovery.preflight`、`round.abort`、`round.rewind.begin`、`round.rewind.restore`、`round.commit`、`module.state.record`、`module.state.read`），不点名模块；没有模块注册的钩子点是空操作，读取返回空值。`module.state.record` / `module.state.read` 按 kind（如 `quick_actions`、`health_events`）读写模块持有的数据，由拥有该 kind 的模块应答。钩子点是封闭集合，注册未知钩子点直接报错；只有 `src/engine/modules` 下的模块可以注册（架构守卫）。目前已迁到钩子上的有 `world_reports`（越权标注、世界合法性、世界事件三类回合报告）和 `round_presentation`（快捷行动、回合回顾、token 预算提升、待结算战斗结果、GM 私密指令）、`lorebook_runtime`（世界书条目的 sticky / cooldown / delay 计时器，每轮在 `round.processing.begin` 推进）、`health`（GM 可见的降级事件与组件状态，`engine.health` 经 `health_events` / `health_status` 模块状态读写）、`check_reveals`（检定揭示记录）、`player_control_state`（离开托管策略，缺省为 `pause`）、`private_channels`（私聊记录与桌边交流）、`seat_activity`（席位“已行动”锁，经 `seat.preflight` / `seat.acted` / `seat.forgotten` / `seat.has_acted` 接入；缺失时没有席位被锁，即 #480 之前的行为）、`legacy_combat`（只读战斗回合视图，经 `module_hooks.combat_view` 读取；缺失时一律是中立视图）、`combat_extension_state`（通用战斗扩展载荷与按回合快照；快照代码由 `round_snapshots` 移入模块，经回合提交 / 中止 / 回退钩子参与，日志条目字段不变）、`media`（冒险头图引用与地图背景，经 `scene_image` / `map_background` 模块状态读写；存档包导入用的 `payload_container` 属于存储契约，保留直接调用）、`mechanics_state`（`src/engine/modules/mechanics_state.py`，不依赖 `src/plugin_host`，为内容机制的惰性 `modules["mechanics"]` 槽提供生命周期保护——该槽按贡献保存私有状态、幂等动作记录 `actions` 与单动作预算 `budget.actions`，顶层保留跨贡献回合预算 `__round_budget__` 与回合前镜像 `__round_before__`；仅在运行机制后物化，旧存档缺槽即空状态；注册 `round.processing.begin`、`round.commit`（把 `__round_before__` 移入日志条目 `mechanics_state` 字段）、`round.abort`、`round.rewind.restore` 与 `instance.reset` 五个 `module_hooks` 钩子，确保中止、回退与重开不残留）；删除它们后跑团照常，只是缺少对应的展示与报告，接口保持原形状（空列表或 `null`）。
 
 ---
 
@@ -3672,6 +3672,8 @@ validate → resolve → events → reducer
 `statblock.movement_budget` 里就是"腿更快"，因此价格与预算必须由同一种速度出资：
 `statblock.movement_mode` 从同一份 `speeds` 推出这笔预算由走还是飞付款，地形价只落在走的那一侧。
 
+`combat/action_economy.py` 抽出行动经济的成本/支付契约（现在仍读 `combat["economy"]` 与 `combat["reactions"]`，不改存档字段）；`combat/trigger_windows.py` 与 `combat/trigger_window_flow.py` 承载通用触发窗口（当前注册 `after_damage`，`kind: trigger_window`）：窗口挂起伤害事件、收集带显式成本（`CapabilityCost` 语汇，仅触发语境允许反应槽）的 offers，由同一核心处理校验、支付、公开投影与结算分发。它与 GAP-43 的主动动作框架（`FeatureCapability` / `KIND_HANDLERS`）只共享成本语汇，不共用类型、注册表或生命周期；各领域结算仍留在法术与特性模块。
+
 `combat/engine.py` 本身只保留意图入口（校验、结算、批次应用）、投影入口、遭遇预设，
 以及回合、经济与位置的小工具；它自己的三块规则面拆成同级 mixin：
 `combat/availability.py` 回答“这个 actor 现在能做什么”——意图、形态、物品激活，
@@ -4966,6 +4968,8 @@ src/plugin_host/
 ├─ content.py
 ├─ contracts.py
 ├─ marketplace.py
+├─ mechanics/
+├─ views/
 └─ ...
 ```
 
@@ -5058,6 +5062,14 @@ registry 再加一个 if
 ```
 
 而应该扩展 descriptor 及对应 runtime initializer。
+
+---
+
+## 36.5 沙箱机制与声明式视图（L1–L4）
+
+`src/plugin_host/mechanics/` 实现内容包 `mechanics` 贡献的确定性 WASM 沙箱（Host ABI v1，见 [ADR-0019](adr/0019-content-mechanics-sandbox.md) 与 [MECHANICS_ABI_CN.md](plugins/MECHANICS_ABI_CN.md)）：`runtime.py` 仅在函数内惰性导入可选依赖 `wasmtime`（未安装时离线校验与静态包不受影响，启用/执行显式报 `mechanics_host_unavailable`），每次调用使用独立 Engine/Module/Store/Instance、fuel/epoch/内存上限、禁浮点 canonical JSON 与唯一的 `df.rng_i32` import 白名单；`transaction.py`（`run_mechanics_action` / `run_mechanics_readonly`）、`state.py`、`budget.py`、`idempotency.py`、`effects.py`（复用中立词表 `src/engine/effect_vocab.py::EFFECT_OPS`）与 `hooks.py`（`MechanicsHookService`）将 `resolve` / `on_event` 写 hook 纳入 `StagedGameTransaction`、聚合预算与按 `action_id` 幂等重放。在 WebUI 边界，`src/webui/services/mechanics_binding.py`（`MechanicsRuntimeBinding`）适配规则集自有的 effect 矩阵与准入；`src/webui/mechanics_gameplay.py` 在锁内快照上提供只读 `mechanics_derived` / `mechanics_actions` overlay（`mechanics_response_overlay`），并将 `mechanics.action` 意图交由 `src/webui/services/ruleset_transactions.py::execute_mechanics_action_transaction` 原子提交；`src/webui/mechanics_events.py` 在权威结算提交后按 `(plugin_id, contribution_id)` 确定性顺序把映射事件桥接到 `on_event`（每个贡献独立 staged transaction，并过滤 `source == "mechanics"` 避免级联）。
+
+`src/plugin_host/views/` 是规则中立的声明式视图层（11 个组件词表与 8 个标准表面，含 `manifest.py`、`template.py`、`vocabulary.py`、`locales.py`、`render.py`，零 ruleset/webui/wasmtime 依赖；见 [VIEWS_CONTRACT_CN.md](plugins/VIEWS_CONTRACT_CN.md)）。`src/webui/services/view_projection.py` 经 `GET /api/modules/{module_id}/views`（`src/webui/routes/modules.py`）与 `GET /api/games/{game_key}/views`（`src/webui/routes/games.py`）提供服务端只读投影，统一执行 `owner|gm|player` 可见性裁剪、i18n 解析与查看者动作再鉴权，并在对局视图接口中将静态 `views` 贡献与 `mechanics` 的 `derive` / `available_actions` / `actions[].view` 合并输出。前端 V3（`frontend-v3/src/features/views/`）由 `ViewNode.vue` / `ViewSurface.vue` 仅按固定组件词表渲染、不在浏览器执行包代码；对局内通过 `game/GameSurfaceHost.vue` 挂载各标准表面，由 `game/useGameViews.ts` 按 `(gameKey, language, revision)` 将多个表面宿主合并为单次全量 `GET /api/games/{game_key}/views` 请求（避免按表面放大沙箱调用），动作点击统一提交到 `POST /api/games/{game_key}/intents` 并经 `game/gameViewsBus.ts` 推进视图 revision。
 
 ---
 
@@ -6623,7 +6635,7 @@ Agent 每次模型输出使用独立 `assistant_agent_max_tokens`（默认 8192�
 
 `assistant_authoring.py`、`assistant_gameplay_tools.py`、`assistant_world_tools.py`、`assistant_settings_tools.py` 和独立内容库/插件适配器接入所属服务。资料册可见性按实际 audience policy 处理：visibility-only 写入只提交实际行的 `visible_to` patch；普通 `write_lorebook_entries` 的 prepared payload 含待写正文并执行正常内容写入，拆分不能绕过审批。`set_lorebooks_visibility(book_ids, audience, ...)` 先从 live catalog 解析显式 1..128 个 canonical book IDs，每册最多 1000 条目；scope 绑定 owner 解析的每册 book target，`game_key` 只验证 live 角色，不构成 book 授权。低风险 GM 收窄可由覆盖目标的 task 执行，扩展到 public 或新增角色 audience 时由一个封存多册计划统一审批。计划签名绑定不可变 payload、assessment、版本和 contract digest，4 MiB 上限只作用于 `prepared.payload`；逐册报告 success/failure/unconfirmed/not-executed 并提供 `unconfirmed_count`，使用隐藏 `visibility_plan_book` 记录幂等协调 parent receipt，真正可撤销的子记录仍是 `kind=write_entries` 加 `visibility_only` marker。册间可取消但没有跨册事务。`POST /api/assistant/agent/resume` 是 owner 对原封存剩余目标的显式确认，复核 plan/contract/TTL 和每个未完成目标；原 automatic 执行还逐册重新检查 live task grant，不依赖已撤销 grant，并跳过已提交回执；重复确认返回存储响应且不重试部分写入，未知突变仍为 `recovery_required`。prepared visibility payload 不含授权正文，private-marker 只做 validation warning；恢复仅对 visibility-only 记录忽略派生 revision/time 字段。前端无目标 ID 时仍要求明确选择“全部”。世界事实走 World Runtime operations；休整、恢复、剧情、冒险及规则行动保留各自版本、身份与服务器骰权威。后续功能注册动作后可被发现，未注册功能仍需适配；完整契约见 [ADR-0011](adr/0011-application-actions-and-agent-delegation.md)。
 
-规则集自有的工具（D&D 2024 的 `set_cover` 掩护裁定、`set_condition` 状态裁定、`set_door` 开关门裁定与 `set_surface` 表面声明；脱战及裁定的 `set_scene_fact`、`clear_scene_fact`、`resolve_spell_adjudication` 与 `override_spell_cast`）由 `assistant_ruleset_tools.py` 接入，同属一个 `ruleset-<runtime>` domain。它们的可见性取决于会话当前所看的对局：`_visible_ruleset_domains()` 要求 owner 是该对局的 GM 或玩家，并解析出该对局的 runtime，否则只剩全局能力；没有 game_key、未知对局或解析失败一律返回空集，而不是全部可见。初始目录、`search_capabilities`、`describe_capability`、HTTP capabilities 以及初始 payload 的域列表都按同一作用域过滤（过滤早于统计与分页），调用层再校一次，不可见与不存在返回同一个错误。规则域与其它域一样必须显式授予，“空列表 = 不限域”的既有含义不变。规则层适配器只把参数翻成结构化意图，经 `submit_ruleset_intent` 走与桌面相同的权威路径，GM 身份与机制仍由规则集校验。运行时登记、以及每个 runtime 提供哪些工具，目前在 composition root 显式列出（`_agent_ruleset_runtime_ids()` / `_ruleset_tool_builders()`），动作名全局唯一。见 [ADR-0011](adr/0011-application-actions-and-agent-delegation.md)。
+规则集自有的工具（D&D 2024 的 `set_cover` 掩护裁定、`set_condition` 状态裁定、`set_door` 开关门裁定与 `set_surface` 表面声明和 `set_death_time` 死亡时间判定；脱战及裁定的 `set_scene_fact`、`clear_scene_fact`、`resolve_spell_adjudication` 与 `override_spell_cast`）由 `assistant_ruleset_tools.py` 接入，同属一个 `ruleset-<runtime>` domain。它们的可见性取决于会话当前所看的对局：`_visible_ruleset_domains()` 要求 owner 是该对局的 GM 或玩家，并解析出该对局的 runtime，否则只剩全局能力；没有 game_key、未知对局或解析失败一律返回空集，而不是全部可见。初始目录、`search_capabilities`、`describe_capability`、HTTP capabilities 以及初始 payload 的域列表都按同一作用域过滤（过滤早于统计与分页），调用层再校一次，不可见与不存在返回同一个错误。规则域与其它域一样必须显式授予，“空列表 = 不限域”的既有含义不变。规则层适配器只把参数翻成结构化意图，经 `submit_ruleset_intent` 走与桌面相同的权威路径，GM 身份与机制仍由规则集校验。运行时登记、以及每个 runtime 提供哪些工具，目前在 composition root 显式列出（`_agent_ruleset_runtime_ids()` / `_ruleset_tool_builders()`），动作名全局唯一。见 [ADR-0011](adr/0011-application-actions-and-agent-delegation.md)。
 
 创作工坊 Agent 用 `creator_project_inspect` 获取无正文的分页文件目录；旧 `creator_project_read` 是首屏目录别名，不再提供全量源文件。`creator_project_read_file` 按 owner、工程、revision、路径及 Unicode 字符偏移读取精确片段；分页绑定 revision，变更后重新定位，不从缓存读取旧正文。历史压缩保留完整片段或明确省略正文的可重取引用；连续三次重复读取无新目录页、文件片段或版本时暂停。Agent 不应把截断内容当成完整替换文件，本轮仅部分读取的现有文件不能据此提交整文件替换。人工编辑 API、写入审批、`expected_revision` 与回执契约不变。
 

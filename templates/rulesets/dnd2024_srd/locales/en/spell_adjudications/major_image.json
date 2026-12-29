@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "major_image"
+  },
+  "fields": {
+    "hint": "The cast records a 20-foot Cube of sound, smell, and temperature. Describe its appearance and script. Moving it takes a Magic action. Physical interaction reveals it; Study with Intelligence (Investigation) vs the save DC sees through it. The image lasts 10 minutes with concentration. At 4th level or higher it lasts until dispelled without concentration; clear the area when it ends."
+  }
+}

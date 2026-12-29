@@ -157,10 +157,14 @@ def test_weapon_rider_vocabulary_extends_attack_kinds_and_save_lifetimes() -> No
     assert "attack_kinds" in WEAPON_RIDER_KEYS
     assert WEAPON_RIDER_ATTACK_KINDS == {"weapon", "melee_weapon", "ranged_weapon"}
     assert WEAPON_RIDER_ATTACK_KINDS <= ATTACK_KINDS
+    # IT-25 增了 save.damage_on_success 与 1_minute 寿命。
     assert WEAPON_RIDER_SAVE_KEYS == {
         "ability", "dc", "condition", "duration", "repeat_save",
+        "damage_on_success",
     }
-    assert WEAPON_RIDER_SAVE_DURATIONS == {"1_hour", "combat", "until_stand"}
+    assert WEAPON_RIDER_SAVE_DURATIONS == {
+        "1_hour", "1_minute", "combat", "until_stand",
+    }
     assert WEAPON_RIDER_REPEAT_SAVE_AT == {"holder_turn_end", "holder_turn_start"}
     assert RIDER_LITERAL_CONDITIONS == {"cannot_regain_hp"}
     assert RIDER_LITERAL_CONDITIONS <= LEGACY_CODE_ONLY_CONDITIONS
@@ -181,8 +185,8 @@ def test_new_magic_weapons_resolve_to_their_base_profiles(bundle) -> None:
     catalog = Dnd2024CombatCatalog.from_bundle(bundle)
     equipment = Dnd2024EquipmentCatalog.from_bundle(bundle)
 
-    assert len(catalog.weapons) == 67
-    assert len(equipment.weapons) == 67
+    assert len(catalog.weapons) == 68
+    assert len(equipment.weapons) == 68
 
     disruption = catalog.weapons["mace_of_disruption"]
     assert disruption["base_weapon"] == "mace"
@@ -212,10 +216,10 @@ def test_items_and_tiers_after_it23(runtime, bundle) -> None:
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
 
-    assert len(items) == 361
-    assert len(magic) == 246
-    assert len(scoped) == 246
-    assert tiers == {"deterministic": 154, "guided": 103, "reference": 104}
+    assert len(items) == 362
+    assert len(magic) == 247
+    assert len(scoped) == 247
+    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
 
 
 def test_new_items_and_narrowed_thrower_are_bilingual(runtime) -> None:

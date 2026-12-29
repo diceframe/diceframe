@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "hallucinatory_terrain"
+  },
+  "fields": {
+    "hint": "The cast is paid; the illusion is recorded as a scene area (150-foot Cube) for 24 hours. Natural terrain in it looks, sounds, and smells like another natural terrain; structures, equipment, and creatures are unchanged. Touch is unchanged, so entering creatures may notice; a Study action (Intelligence, Investigation) vs the save DC lets a creature disbelieve, seeing a vague image over the terrain."
+  }
+}

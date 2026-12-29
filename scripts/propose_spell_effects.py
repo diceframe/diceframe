@@ -68,7 +68,10 @@ if str(ROOT) not in sys.path:
 
 from src.rulesets.dnd2024.combat.catalog import DAMAGE_TYPES  # noqa: E402
 from src.rulesets.dnd2024.combat.primitives import CONDITION_CODES  # noqa: E402
-from src.rulesets.dnd2024.combat.spell_shapes import SPELL_MODE_SHAPES  # noqa: E402
+from src.rulesets.dnd2024.combat.spell_shapes import (  # noqa: E402
+    SPELL_MODE_SHAPES,
+    Window,
+)
 
 CATALOG_DIR = ROOT / "templates/rulesets/dnd2024_srd/content/spell_catalogs"
 SPELL_CATALOG = CATALOG_DIR / "srd_spells.json"
@@ -423,7 +426,13 @@ def _resolution(text: str, fields: dict[str, Any]) -> str:
 
 
 def _modes(resolution: str, fields: dict[str, Any]) -> list[str]:
-    """Modes that could carry exactly these keys, mechanically derived."""
+    """Modes that could carry exactly these keys, mechanically derived.
+
+    Only direct-cast shapes are candidates: ``on_hit`` / ``on_being_hit`` /
+    ``after_damage`` windows are decided by the structured ``casting_time``
+    and the trigger design, not by prose fields.  Listing them here would add
+    ``damage_reaction`` to every saving-throw damage spell.
+    """
 
     if not fields:
         return []
@@ -431,7 +440,9 @@ def _modes(resolution: str, fields: dict[str, Any]) -> list[str]:
     return sorted(
         mode
         for mode, shape in SPELL_MODE_SHAPES.items()
-        if shape.resolution.value == resolution and keys <= shape.keys
+        if shape.resolution.value == resolution
+        and shape.window is Window.CAST
+        and keys <= shape.keys
     )
 
 

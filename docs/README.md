@@ -9,7 +9,7 @@ Start here when developing or using DiceFrame. The source in the checked-out rev
 - [Accepted architecture decisions](adr/README.md): why durable boundaries were chosen
 - Content: [Adventure bundle](adventures/ADVENTURE_BUNDLE_EN.md), [lorebook adapter](LOREBOOK_ADAPTER_GUIDE.md), [content synchronization](content-sync/CONTRACT.md)
 - Ruleset runtime: [contract ledger (v0 draft)](rulesets/CONTRACT_LEDGER.md) · [remote event bridge](RULESET_REMOTE_EVENT_BRIDGE.md)
-- Plugin development: [English](plugins/EXTENDING_EN.md) · [简体中文](plugins/EXTENDING_CN.md)
+- Plugin development: [Extending (EN)](plugins/EXTENDING_EN.md) · [扩展指南 (简体中文)](plugins/EXTENDING_CN.md) · [Mechanics ABI (EN)](plugins/MECHANICS_ABI_EN.md) · [机制沙箱 ABI (简体中文)](plugins/MECHANICS_ABI_CN.md) · [Views contract (EN)](plugins/VIEWS_CONTRACT_EN.md) · [声明式视图契约 (简体中文)](plugins/VIEWS_CONTRACT_CN.md)
 
 ## User guides
 

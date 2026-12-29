@@ -65,6 +65,11 @@ HOSTILE_SPELL_MODES = frozenset({
 #: is either field, hostile, or explicitly listed as unsupported.
 FIELD_CAPABILITY_KINDS = frozenset({
     "bardic_grant",
+    # Rock Gnome clockwork device: creation is a 10-minute activity, and the
+    # touch activation / dismantle rows are field-safe as well.
+    "clockwork_device_activate",
+    "clockwork_device_create",
+    "clockwork_device_dismantle",
     "divine_sense",
     "font_create_slot",
     "font_slot_to_points",
@@ -213,6 +218,7 @@ def _classify_targets(intent: Mapping[str, Any]) -> ScopeDecision | None:
 def _classify_cast_spell(
     intent: Mapping[str, Any], *, spell_effects: Any, spells: Any,
     adjudication_spells: frozenset[str],
+    revive_spells: frozenset[str] = frozenset(),
 ) -> ScopeDecision:
     spell_ref = intent.get("spell_ref")
     if not isinstance(spell_ref, str) or not spell_ref.strip():
@@ -228,6 +234,11 @@ def _classify_cast_spell(
     if effect is None:
         if bare in adjudication_spells:
             return _field("spell_adjudication")
+        if bare in revive_spells:
+            # R2: raise_dead / resurrection settle through the revive semantics
+            # table, not a combat spell_effects row; the field validation branch
+            # still refuses unimplemented forms whole.
+            return _field("spell_revive")
         if intent.get("gm_override") is not None:
             # The GM may admit one undeclared spell out of combat; the flag's
             # shape, the GM identity and the reason are checked by the field
@@ -299,6 +310,7 @@ def classify(
     spells: Any,
     capabilities: Any,
     adjudication_spells: frozenset[str] | None = None,
+    revive_spells: frozenset[str] | None = None,
 ) -> ScopeDecision:
     """Classify one out-of-combat intent.
 
@@ -341,6 +353,7 @@ def classify(
         return _classify_cast_spell(
             intent, spell_effects=spell_effects, spells=spells,
             adjudication_spells=adjudication_spells or frozenset(),
+            revive_spells=revive_spells or frozenset(),
         )
     if intent_type == "class_capability":
         return _classify_capability(intent, capabilities=capabilities)

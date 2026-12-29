@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "species",
   "creature_type": "humanoid",
-  "automation_level": "guided",
+  "automation_level": "deterministic",
   "id": "gnome",
   "size_options": [
     "small"
@@ -45,7 +45,7 @@
     {
       "id": "gnomish_lineage",
       "source_ref": "srd-5.2.1:p85:gnome",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     }
   ],
   "trait_rules": [
@@ -102,6 +102,60 @@
         "maximum": "proficiency_bonus",
         "recovery": "long_rest"
       }
+    },
+    {
+      "id": "rock_gnome_mending",
+      "trait_id": "gnomish_lineage",
+      "when_choice": {
+        "choice_id": "gnomish_lineage",
+        "option_id": "rock_gnome"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:mending",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ]
+    },
+    {
+      "id": "rock_gnome_prestidigitation",
+      "trait_id": "gnomish_lineage",
+      "when_choice": {
+        "choice_id": "gnomish_lineage",
+        "option_id": "rock_gnome"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:prestidigitation",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ]
+    },
+    {
+      "id": "rock_gnome_clockwork_device",
+      "trait_id": "gnomish_lineage",
+      "when_choice": {
+        "choice_id": "gnomish_lineage",
+        "option_id": "rock_gnome"
+      },
+      "trigger": "activity",
+      "effects": [
+        {
+          "kind": "clockwork_device",
+          "minutes": 10,
+          "lifetime_minutes": 480,
+          "max_devices": 3,
+          "size": "tiny",
+          "armor_class": 5,
+          "hit_points": 1
+        }
+      ]
     }
   ]
 }

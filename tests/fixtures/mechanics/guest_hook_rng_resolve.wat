@@ -1,0 +1,32 @@
+(module
+  (import "df" "rng_i32" (func $rng (param i32 i32) (result i32)))
+  (memory (export "memory") 1 256)
+  (data (i32.const 1024) "{\"ok\":true,\"state\":[{\"scope\":\"game\",\"value\":{\"roll\":\"0x00000000\"}}]}")
+  (func (export "df_alloc") (param i32) (result i32) (i32.const 4096))
+  (func $write_hex (param $offset i32) (param $value i32)
+    (local $i i32)
+    (local $n i32)
+    (local $c i32)
+    (local.set $i (i32.const 0))
+    (block $done
+      (loop $loop
+        (br_if $done (i32.ge_u (local.get $i) (i32.const 8)))
+        (local.set $n
+          (i32.and
+            (i32.shr_u (local.get $value)
+              (i32.mul (i32.sub (i32.const 7) (local.get $i)) (i32.const 4)))
+            (i32.const 15)))
+        (if (i32.lt_u (local.get $n) (i32.const 10))
+          (then (local.set $c (i32.add (local.get $n) (i32.const 48))))
+          (else (local.set $c (i32.add (local.get $n) (i32.const 87)))))
+        (i32.store8 (i32.add (local.get $offset) (local.get $i)) (local.get $c))
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br $loop)
+      )
+    )
+  )
+  (func (export "df_dispatch") (param $ptr i32) (param $len i32) (result i64)
+    (call $write_hex (i32.const 1079) (call $rng (i32.const 2) (i32.const 12)))
+    (i64.or (i64.shl (i64.const 1024) (i64.const 32)) (i64.const 68))
+  )
+)

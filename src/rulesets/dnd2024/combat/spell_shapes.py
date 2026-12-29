@@ -62,15 +62,16 @@ class Resolution(StrEnum):
 class Window(StrEnum):
     """这条法术在**什么时候**可以被点——施放窗口，不是结算方式。
 
-    三个值互相排斥，且只有两个非 ``CAST``：触发式（他人被命中时）与防御式
-    （自己被命中时）。这两类不是"另一种结算"，而是"另一个窗口"，所以它们
-    是修饰字段而不是第五种 resolution：Shield 的结算与别的自动效应同形，
-    区别只在于它得先被挨打才能用。
+    四个值互相排斥，且只有 ``CAST`` 是普通施放：触发式（他人被命中时）、
+    防御式（自己被命中时）与伤害后反应（受到伤害后）。这些不是"另一种结算"，
+    而是"另一个窗口"，所以它们是修饰字段而不是新的 resolution：Shield 的
+    结算与别的自动效应同形，区别只在于它得先被挨打才能用。
     """
 
     CAST = "cast"
     ON_HIT = "on_hit"
     ON_BEING_HIT = "on_being_hit"
+    AFTER_DAMAGE = "after_damage"
 
 
 class Side(StrEnum):
@@ -312,6 +313,21 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
             "condition", "condition_duration", "armor_class_bonus",
         }),
         required=frozenset({"trigger", "armor_class_bonus", "condition"}),
+    ),
+    # 伤害后反应（Hellish Rebuke）：受到生物伤害后对伤害来源结算一次豁免伤害。
+    # `trigger` 只接受 `after_damage`；`range`/`save`/`damage`/`damage_type`/
+    # `half_on_success` 与 `saving_throw` 同形，但只经 `trigger_window` 施放。
+    "damage_reaction": ModeShape(
+        resolution=Resolution.SAVE,
+        window=Window.AFTER_DAMAGE,
+        keys=frozenset({
+            "mode", "range", "range_kind", "trigger",
+            "save", "damage", "damage_type", "half_on_success", "upcast_damage",
+        }),
+        required=frozenset({
+            "trigger", "range", "range_kind", "save", "damage",
+            "damage_type", "half_on_success",
+        }),
     ),
     # 召唤（S0-SUMMON S1）：造一个友方 stat-block 演员并让它参战。九键全由
     # `summon_declarations.validate_summon_declaration` 读，`resist_choice` 复用通用抗性

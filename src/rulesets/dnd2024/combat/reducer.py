@@ -26,6 +26,7 @@ from .reducer_common import (
     companion_character,
     release_grapples_of,
 )
+from .reducer_clockwork import CLOCKWORK_HANDLERS
 from .reducer_conditions import CONDITION_HANDLERS
 from .reducer_constructs import CONSTRUCT_HANDLERS
 from .reducer_economy import ECONOMY_HANDLERS
@@ -69,6 +70,9 @@ _NOOP_EVENTS = frozenset({
     "dnd2024.metamagic.rerolled",
     # 每回合一次由 once_per_turn 经 capabilities_used 落地，这里仅作账本明细。
     "dnd2024.wild_resurgence.used",
+    # Rock Gnome clockwork device activation: the reproduced Prestidigitation
+    # effect is narrative, so the event is audit-only and changes no state.
+    "dnd2024.clockwork_device.activated",
 })
 
 
@@ -125,6 +129,7 @@ EVENT_HANDLERS: dict[str, EventHandler] = _build_dispatch_table(
     SCENE_OBJECT_HANDLERS,
     SUMMON_HANDLERS,
     CONSTRUCT_HANDLERS,
+    CLOCKWORK_HANDLERS,
 )
 
 __all__ = [
@@ -178,6 +183,11 @@ class CombatReducerMixin:
             from ..field.adjudications import reduce_adjudication_event
 
             if reduce_adjudication_event(snapshot, event):
+                return
+        elif event_type.startswith("dnd2024.comm."):
+            from ..field.communications import reduce_comm_event
+
+            if reduce_comm_event(snapshot, event):
                 return
         if event_type in _NOOP_EVENTS:
             return

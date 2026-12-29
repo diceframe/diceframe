@@ -26,6 +26,7 @@ from .primitives import (
 )
 from ..character.attunement import item_requires_attunement
 from ..character.item_targets import worn_item_refs
+from ..items.weapon_riders import weapon_states_shed
 from ..character.species_rules import SpeciesTraitResolver
 
 if TYPE_CHECKING:
@@ -537,6 +538,10 @@ class CombatConditionsMixin:
             for code, reason in worn_item_expired_codes(
                 conditions, worn_refs,
                 attuned_refs=attuned_refs, bundle=self.bundle,
+            ).items():
+                rows.setdefault(code, reason)
+            for code, reason in weapon_states_shed(
+                conditions, view.get("equipment_items"),
             ).items():
                 rows.setdefault(code, reason)
             if rows:

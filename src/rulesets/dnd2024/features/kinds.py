@@ -34,7 +34,7 @@ class CapabilityOperations(
     def has_moved_this_turn(self, combat: dict[str, Any], actor_id: str) -> bool: ...
 
     def _innate_sorcery_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        self, instance: Any, actor_id: str,
         capability: FeatureCapability,
     ) -> list[dict[str, Any]]: ...
     def _canonical_for_actor(
@@ -257,6 +257,18 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     ),
     "tremorsense": KindHandler(
         resolve=effects.tremorsense, validate=effects.validate_tremorsense,
+    ),
+    "clockwork_device_create": KindHandler(
+        resolve=effects.clockwork_device_create,
+        validate=effects.validate_clockwork_device_create,
+    ),
+    "clockwork_device_activate": KindHandler(
+        resolve=effects.clockwork_device_activate,
+        validate=effects.validate_clockwork_device_activate,
+    ),
+    "clockwork_device_dismantle": KindHandler(
+        resolve=effects.clockwork_device_dismantle,
+        validate=effects.validate_clockwork_device_dismantle,
     ),
     "teleport": KindHandler(
         resolve=effects.teleport, validate=effects.validate_teleport,

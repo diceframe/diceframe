@@ -6,6 +6,6 @@
     "id": "tiny_hut"
   },
   "fields": {
-    "hint": "A 10-foot Emanation stays fixed for 8 hours; the spell fails if it cannot fully enclose all creatures in the area. Only creatures and objects inside at the cast pass freely; spells of level 3 or lower cannot cross it. Describe the interior and any dim light or darkness the caster sets; it is opaque outside, transparent inside, and ends if the caster leaves or casts it again."
+    "hint": "The 10-foot Emanation is recorded and stays fixed for 8 hours; the spell fails if it cannot fully enclose all creatures in the area. GM: describe the interior and any dim light or darkness the caster sets (opaque outside, transparent inside). Only creatures and objects inside at the cast pass freely; level 3 or lower spells cannot cross; it ends if the caster leaves or casts it again."
   }
 }

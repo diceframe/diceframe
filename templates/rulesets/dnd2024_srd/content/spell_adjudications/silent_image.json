@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "silent_image",
+  "source_ref": "srd-5.2.1:p162:silent_image",
+  "automation_level": "guided",
+  "spell": "silent_image",
+  "hint": "The cast is paid; the illusion is recorded as a scene area for 10 minutes and removed if concentration ends. It is purely visual and no larger than a 15-foot Cube: describe what it shows. Moving it takes a Magic action. Physical interaction reveals it; a Study action with Intelligence (Investigation) against the spell save DC sees through it.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "scene.area_effects",
+      "target": "declared",
+      "id": "silent_image",
+      "value": {
+        "effect": "silent_image",
+        "radius_ft": 10,
+        "detail": {
+          "cube_ft": 15
+        },
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

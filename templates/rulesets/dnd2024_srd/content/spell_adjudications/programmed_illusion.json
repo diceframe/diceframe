@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "programmed_illusion",
+  "source_ref": "srd-5.2.1:p156:programmed_illusion",
+  "automation_level": "guided",
+  "spell": "programmed_illusion",
+  "hint": "The cast is paid; the dormant illusion is recorded in the scene until dispelled. It is no larger than a 30-foot Cube and imperceptible until its trigger (visual or audible, within 30 feet), then performs a scripted show up to 5 minutes, sleeps 10 minutes, and can trigger again. Physical interaction reveals it; a Study action with Intelligence (Investigation) vs the save DC sees through it.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "scene.area_effects",
+      "target": "declared",
+      "id": "programmed_illusion",
+      "value": {
+        "effect": "programmed_illusion",
+        "radius_ft": 15,
+        "detail": {
+          "cube_ft": 30,
+          "trigger": true
+        },
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

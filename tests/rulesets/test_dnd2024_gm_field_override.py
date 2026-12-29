@@ -58,8 +58,11 @@ def _cast(
 
 
 def _undo_declared(bundle: Any) -> set[str]:
+    from src.rulesets.dnd2024.field.revive import REVIVE_SEMANTICS
+
     effects = set(bundle.get("combat_catalog", "srd_combat_core")["spell_effects"])
-    declared = set(effects) | s1.ALL_ADJUDICATION_IDS
+    revive_spells = {ref.removeprefix("spell:") for ref in REVIVE_SEMANTICS}
+    declared = set(effects) | s1.ALL_ADJUDICATION_IDS | revive_spells
     catalog = bundle.get("spell_catalog", "srd_spells")
     return {
         str(row["id"]) for row in catalog["spells"]

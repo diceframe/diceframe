@@ -1,0 +1,7 @@
+{
+  "id": "sun_relic",
+  "name": "Sun Relic",
+  "rarity": "rare",
+  "charges": 2,
+  "description": "A **warm shard** of synthetic light. Spend one charge to *glow*."
+}

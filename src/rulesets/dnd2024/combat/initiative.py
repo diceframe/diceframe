@@ -52,8 +52,14 @@ def initiative_rank(combat: dict[str, Any], actor_id: str) -> tuple[int, str]:
 
 def roll_initiative(
     modifier: int, sources: list[dict[str, Any]], rng: Any,
+    penalty: int = 0,
 ) -> dict[str, Any]:
-    """Roll Initiative once; ``sources`` are normalised ``{"mode": ...}`` rows."""
+    """Roll Initiative once; ``sources`` are normalised ``{"mode": ...}`` rows.
+
+    ``penalty`` is the revive penalty (a flat subtraction from the D20 Test
+    total, never from the modifier itself).  It is recorded on the payload
+    only when non-zero so existing rows keep their exact shape.
+    """
 
     mode = mode_from_sources(sources)
     rolls = [int(rng.randint(1, 20))]
@@ -64,7 +70,12 @@ def roll_initiative(
         natural = max(rolls)
     elif mode == "disadvantage":
         natural = min(rolls)
-    payload: dict[str, Any] = {"roll": natural, "total": natural + int(modifier)}
+    value = int(penalty or 0)
+    payload: dict[str, Any] = {
+        "roll": natural, "total": natural + int(modifier) - value,
+    }
+    if value:
+        payload["revive_penalty"] = value
     if sources:
         payload["advantage_sources"] = list(sources)
         if mode:

@@ -33,6 +33,7 @@ from .check_modes import (
     sense_declarations,
 )
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_RESOURCE
+from .clockwork_devices import clockwork_function_options
 from .heroic_windows import legacy_check_window_decision, legacy_reroll_surface
 from .chain_familiar import familiar_attack_row
 from .obscurement import LAND_AID_RANGE_FT
@@ -41,6 +42,7 @@ from .primitives import (
     OPPORTUNITY_ATTACK_DECISION,
     SAVE_ACTION_MAX_TARGETS,
     SPECIES_DAMAGE_REACTION_DECISION,
+    TRIGGER_WINDOW_DECISION,
     slot_available,
     CombatIntentError,
     action_available_in_form,
@@ -88,6 +90,7 @@ from .multiattack_parts import (
 )
 from .spellcasting_intent import spell_choice_payload
 from .visibility import gm_pending_decisions, public_pending_decisions
+from .trigger_window_flow import automatic_trigger_window_intent
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +137,7 @@ class CombatAvailabilityMixin:
             version: int,
         ) -> dict[str, Any] | None: ...
         def _available_attacks(self, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
+        def hands_for(self, combat: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]: ...
         def _available_spells(
             self, instance: Any, actor: dict[str, Any], economy: dict[str, Any],
         ) -> list[dict[str, Any]]: ...
@@ -160,6 +164,10 @@ class CombatAvailabilityMixin:
             *, include_unavailable: bool = False, language: str = "",
         ) -> tuple[CombatCapabilityView, ...]: ...
         def _construct_views(self, actor: dict[str, Any], economy: dict[str, Any], *, include_unavailable: bool = False) -> tuple[CombatCapabilityView, ...]: ...
+        def _device_views(
+            self, actor: dict[str, Any], economy: dict[str, Any],
+            *, include_unavailable: bool = False, language: str = "",
+        ) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
         def _feature_used_this_turn(
             combat: dict[str, Any], actor_id: str, feature_id: str,
@@ -222,6 +230,10 @@ class CombatAvailabilityMixin:
                 language=language,
             ),
             *self._construct_views(actor, economy, include_unavailable=include_unavailable),
+            *self._device_views(
+                actor, economy, include_unavailable=include_unavailable,
+                language=language,
+            ),
         )
         if not views:
             return views
@@ -294,6 +306,14 @@ class CombatAvailabilityMixin:
         if kind == "weapon":
             # S0-F34e：conjure 支路的候选是武器种类，不是已拥有实例。
             options = conjure_weapon_options(self.catalog, self.bundle)
+            return (
+                {"kind": kind, "field": field, "options": options}
+                if options else None
+            )
+        if kind == "device_function":
+            options = clockwork_function_options(
+                str(getattr(instance, "language", "") or ""),
+            )
             return (
                 {"kind": kind, "field": field, "options": options}
                 if options else None
@@ -380,7 +400,9 @@ class CombatAvailabilityMixin:
                 HIT_REACTION_DECISION, CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION,
                 POWER_WORD_HEAL_DECISION,
                 SPECIES_DAMAGE_REACTION_DECISION,
+                TRIGGER_WINDOW_DECISION,
             } and item.get("assigned_to") == actor_id
+            and not (item.get("kind") == TRIGGER_WINDOW_DECISION and is_ai_controlled(instance, actor_id))
         ]
         if reactions:
             return [*communication, {
@@ -999,6 +1021,7 @@ class CombatAvailabilityMixin:
             lambda item_ref: self._form_item_mode(
                 instance, actor["actor_id"], item_ref,
             ),
+            held_refs=self.hands_for(combat, actor).values() if combat.get("status") == "active" else None,
             spell_effects=self.catalog.spell_effects,
             spell_catalog=self.spells,
         )
@@ -1116,6 +1139,8 @@ class CombatAvailabilityMixin:
                 return self._automatic_check_window(instance, combat, decision, version)
             if decision.get("kind") == DAMAGE_WINDOW_DECISION:
                 return self._automatic_damage_window(instance, combat, decision, version)
+            if decision.get("kind") == TRIGGER_WINDOW_DECISION:
+                return automatic_trigger_window_intent(instance, decision, version)
             if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
                 return self._automatic_species_damage_reaction(instance, combat, decision, version)
             if decision.get("kind") == COUNTER_SPELL_DECISION:

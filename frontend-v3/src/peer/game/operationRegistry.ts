@@ -17,7 +17,7 @@ export type PeerGameOperation =
   | 'recovery.read' | 'recovery.request' | 'recovery.claim'
   | 'player.create' | 'player.rebind' | 'player.away'
   | 'action.submit' | 'kp.question' | 'kp.negotiate' | 'kp.negotiate_adopt'
-  | 'ruleset.actions' | 'ruleset.intent' | 'ruleset.decision' | 'combat.action'
+  | 'ruleset.actions' | 'ruleset.views' | 'ruleset.intent' | 'ruleset.decision' | 'combat.action'
   | 'tactical.scenes' | 'tactical.scene' | 'tactical.scene.detail' | 'tactical.token.move'
   | 'luck.resolve' | 'check.reveal' | 'push.resolve' | 'payment.create' | 'payment.resolve'
   | 'character.update' | 'character.profile' | 'character.sheet_proposal'
@@ -125,6 +125,7 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('kp.negotiate', 'POST', '/kp-negotiate', 'chat', ['text', 'message', 'topic', 'proposal', 'visibility'], { mutating: false }),
   op('kp.negotiate_adopt', 'POST', '/kp-negotiate/adopt', 'chat', ['negotiation_id', 'proposal_id', 'text', 'expected_revision', 'operation_id']),
   op('ruleset.actions', 'GET', '/available-actions', 'ruleset'),
+  op('ruleset.views', 'GET', '/views', 'ruleset', ['surface', 'language']),
   op('ruleset.intent', 'POST', '/intents', 'ruleset', [
     'intent_id', 'type', 'expected_version', 'actor_id', 'target_id', 'target_ids',
     'weapon_ref', 'attack_id', 'spell_ref', 'item_ref', 'slot_level', 'damage_type',
@@ -132,7 +133,7 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
     'decision_id', 'option', 'response', 'comment', 'choice_id', 'enabled', 'text',
     'agreement', 'kind', 'visibility', 'entity_id', 'title', 'summary',
     'proposal_id', 'mode', 'adventure_id', 'encounter_preset_id', 'encounter_instance_id', 'enemies',
-    'table_ref', 'capability_id',
+    'table_ref', 'capability_id', 'action', 'params', 'action_id', 'value',
   ]),
   op('ruleset.decision', 'POST', '/decisions/:id', 'ruleset', [
     'intent_id', 'type', 'expected_version', 'decision_id', 'option', 'response', 'comment', 'choice_id', 'enabled',

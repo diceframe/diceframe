@@ -26,6 +26,7 @@ from .effect_items import (
 )
 from .area_settlement import move_entry_events
 from .obscurement import zone_speed_halved
+from .revive_penalty import penalized_total
 from .primitives import (
     CombatIntentError, ONE_MINUTE_DURATION, ONE_MINUTE_ROUNDS, UNARMED_STRIKE_REF,
     canonical as _canonical, current_turn_slot as _current_turn_slot,
@@ -369,6 +370,7 @@ class CombatMartialActionsMixin:
         roll = int(rng.randint(1, 20))
         modifier = int(saves.get(ability, 0) or 0)
         total = roll + modifier
+        total, revive_penalty = penalized_total(target, total)
         success = total >= dc
         events: list[dict[str, Any]] = [{
             "type": "check.resolved", "kind": "unarmed_save",
@@ -376,6 +378,7 @@ class CombatMartialActionsMixin:
             "rolls": [roll], "natural": roll, "modifier": modifier,
             "total": total, "target": dc, "success": success,
             "source_actor_id": actor_id, "unarmed_option": option,
+            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
         }]
         if success:
             return events
