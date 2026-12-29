@@ -26,6 +26,7 @@ from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .check_modes import apply_damage_roll_penalty, condition_flags, damage_roll_penalty
 from .effect_items import ORDER_RIDER, normalize_rider
 from .primitives import CombatIntentError
+from .swallows import filter_swallow_blocked_attacks
 
 ATTACH_TICK_AT = "attacker_turn_start"
 
@@ -63,9 +64,9 @@ def attached_attacks(
 ) -> list[dict[str, Any]]:
     """The actor's available attacks minus the one its attachment blocks."""
 
-    return filter_attached_attacks(
-        combat, str(actor.get("actor_id") or ""), engine._available_attacks(actor),
-    )
+    actor_id = str(actor.get("actor_id") or "")
+    attacks = filter_attached_attacks(combat, actor_id, engine._available_attacks(actor))
+    return filter_swallow_blocked_attacks(combat, actor_id, attacks)
 
 
 def attack_blocked_by_attachment(

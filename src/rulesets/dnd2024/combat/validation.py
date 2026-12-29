@@ -136,6 +136,10 @@ from .validation_conversion import validate_convert_action
 from .validation_traits import validate_trait_rows
 from .validation_move_grant import move_grant_distance, validate_grant_move
 from .validation_multiattack import validate_multiattack_action, validate_save_action
+from .validation_swallow import (
+    validate_swallow_escape_intent,
+    validate_swallow_intent,
+)
 from ..statblock_validation import validate_enemy_profiles
 from src.localization.messages import t
 from .heroic_windows import (
@@ -669,10 +673,12 @@ class CombatValidationMixin(
         if flags["incapacitated"] and (intent_type in {
             "attack", "multiattack", "save_action", "spellcasting", "form.change", "escape",
             "stand_up", "cast_spell", "activate_item", "class_capability", "familiar_attack",
-            "dash", "dodge", "disengage", "hide", "stabilize", "land_aid",
+            "dash", "dodge", "disengage", "hide", "stabilize", "land_aid", "swallow",
         } or detach_by_action):
             raise CombatIntentError("an incapacitated actor cannot take actions")
-        if flags["speed_zero"] and (intent_type == "move" or (intent_type == "detach" and not detach_by_action)):
+        if flags["speed_zero"] and (
+            intent_type in {"move", "swallow_escape"} or (intent_type == "detach" and not detach_by_action)
+        ):
             raise CombatIntentError("an actor with speed zero cannot move")
         if intent_type == "move" and attachment_of(combat, str(actor["actor_id"])) is not None:
             raise CombatIntentError("an attached creature must detach before moving")
@@ -686,7 +692,7 @@ class CombatValidationMixin(
         )
         if intent_type in {
             "attack", "multiattack", "save_action", "spellcasting", "form.change",
-            "dash", "dodge", "disengage", "hide", "stabilize",
+            "dash", "dodge", "disengage", "hide", "stabilize", "swallow",
         }:
             # S0-MM9A / MM10A：按 intent_type 精确匹配声明的 kind 与 cost，
             # 不允许跨类型错配把其他动作误判为附赠动作。
@@ -694,6 +700,8 @@ class CombatValidationMixin(
             expected_kind = (
                 "save_action"
                 if intent_type == "save_action"
+                else "swallow"
+                if intent_type == "swallow"
                 else "spellcasting"
                 if intent_type == "spellcasting"
                 else "form_change"
@@ -867,6 +875,10 @@ class CombatValidationMixin(
             self._validate_escape(intent, actor, economy)
         if intent_type == "detach":
             self._validate_detach(combat, intent, actor, economy)
+        if intent_type == "swallow":
+            validate_swallow_intent(self, instance, combat, intent, actor)
+        if intent_type == "swallow_escape":
+            validate_swallow_escape_intent(combat, intent, actor, economy)
         if intent_type == "stand_up":
             self._validate_stand_up(intent, actor, economy)
         if intent_type == "superior_hunters_prey":

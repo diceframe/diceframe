@@ -44,6 +44,7 @@ from .area_settlement import (
 from .pending_movement import resume_movement_events
 from .legendary_actions import advance_turn_events, legendary_window_open_events
 from .turn_start import turn_start_recharge_events
+from .swallows import swallow_end_turn_events
 from .legendary_action_resolution import CombatLegendaryActionResolutionMixin
 from .obscurement import (
     SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members,
@@ -1546,6 +1547,10 @@ class CombatResolutionMixin(
                 self, instance, combat, "holder_turn_end", rng=rng,
                 holder_id=str(previous_actor),
             ))
+            # S0-MM19：回合末吞下 tick、伤害阈值豁免与吐出。
+            events.extend(
+                swallow_end_turn_events(self, instance, combat, previous_actor, rng),
+            )
         window_events = legendary_window_open_events(
             self, instance, combat, previous_actor, events,
         )

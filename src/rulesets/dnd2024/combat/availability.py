@@ -36,7 +36,6 @@ from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_
 from .clockwork_devices import clockwork_function_options
 from .heroic_windows import legacy_check_window_decision, legacy_reroll_surface
 from .chain_familiar import familiar_attack_row
-from .obscurement import LAND_AID_RANGE_FT
 from .granted_actions import granted_action_rows
 from .primitives import (
     OPPORTUNITY_ATTACK_DECISION,
@@ -68,6 +67,7 @@ from .targeting import (
 )
 from .area_settlement import anchored_on_target
 from .attachments import attached_attacks, attachment_of, attachment_rows, filter_attached_attacks
+from .swallows import automatic_swallow_intent, fill_swallow_entry, swallow_escape_rows
 from .range_scope import attach_range_scopes
 from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
@@ -108,6 +108,7 @@ class CombatAvailabilityMixin:
     if TYPE_CHECKING:
         # Supplied by the combat engine and its other mixins; no runtime state.
         def _light_extra_attack_rows(self, instance: Any, actor: dict[str, Any], combat: dict[str, Any], economy: dict[str, Any], version: int) -> list[dict[str, Any]]: ...
+        def _land_feature_actions(self, instance: Any, combat: dict[str, Any], actor_id: str, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _ai_player_automatic_intent(self, instance: Any, combat: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]: ...
         def _capability_targets(self, capability: Any, instance: Any, combat: dict[str, Any], actor_id: str, *, include_self: bool = False) -> list[dict[str, Any]]: ...
         def _wild_shape_form_options(self, instance: Any, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
@@ -560,7 +561,7 @@ class CombatAvailabilityMixin:
                 action_id = str(declaration.get("id") or "")
                 if not action_id or kind not in {
                     "multiattack", "save_action", "form_change", "grant_move",
-                    "convert_action",
+                    "convert_action", "swallow",
                 }:
                     continue
                 if actor.get("can_attack") is False and kind == "multiattack":
@@ -613,9 +614,9 @@ class CombatAvailabilityMixin:
                     "targets": targets,
                     **({"cost": action_cost} if action_cost != "action" else {}),
                 }
+                if kind == "swallow": fill_swallow_entry(combat, actor, declaration, entry)
                 if kind == "grant_move":
-                    # 位移动作不是"换个目标"，是"这次 move 用哪个动作买"：
-                    # 界面要知道能走多远、扣多少、会不会引发借机攻击。
+                    # 位移动作不是"换个目标"：界面要知道走多远、扣多少、引不引发借机攻击。
                     granted = move_grant_distance(
                         declaration, int(economy.get("speed", 0) or 0),
                     )
@@ -811,6 +812,7 @@ class CombatAvailabilityMixin:
                 })
             actions.append(action)
         actions.extend(attachment_rows(self, combat, actor, current, version, economy))
+        actions.extend(swallow_escape_rows(combat, actor, current, version, economy))
         stand_up = stand_up_declaration(self.catalog.conditions, actor["conditions"])
         if stand_up is not None:
             effective_speed = economy.get("speed")
@@ -1263,6 +1265,9 @@ class CombatAvailabilityMixin:
         )
         can_attack = bool(actor.get("can_attack", True))
         if actor_kind == "enemy" and can_attack and targets:
+            swallow_intent = automatic_swallow_intent(self, instance, combat, actor, targets, base)
+            if swallow_intent is not None:
+                return swallow_intent
             spell_intent = automatic_enemy_spellcasting(
                 self, instance, combat, base, actor,
                 {"area_sides": area_sides, "safe_area_candidates": safe_area_candidates,
@@ -1660,46 +1665,3 @@ class CombatAvailabilityMixin:
             self._all_targets(instance, combat),
             _actor_side(str(_actor_kind(actor_id)[0])),
         )
-
-    def _land_feature_actions(
-        self, instance: Any, combat: dict[str, Any], actor_id: str,
-        actor: dict[str, Any],
-    ) -> list[dict[str, Any]]:
-        """Circle of the Land 的入口：只在真的能付得起时出现。
-
-        引擎里有意图 ≠ 玩家能用。这里的判据与 validation 完全一致（特性、
-        动作/附赠动作、Wild Shape 次数、自己回合），差别只是"能不能付"而不是
-        "提交后会不会被拒"。
-        """
-
-        if str(actor.get("kind") or "") != "player":
-            return []
-        if condition_flags(
-            self.catalog.conditions, actor.get("conditions") or {},
-        )["incapacitated"]:
-            # 失能者不能执行动作：校验层会拒绝，投影层就不该把入口摆出来。
-            return []
-        character = self._feature_character(actor)
-        state = self.read_state(instance)
-        combat_state = state.get("combat") or {}
-        if str(combat_state.get("status") or "") != "active":
-            return []
-        economy = combat_state.get("economy") or {}
-        version = int(state.get("version", 0) or 0)
-        actions: list[dict[str, Any]] = []
-        if (
-            self.features.has_feature(character, "lands_aid")
-            and int(economy.get("action", 0) or 0) > 0
-        ):
-            uses = self._class_resource_current(character, "wild_shape")
-            if uses >= 1:
-                actions.append({
-                    "type": "land_aid", "label": "Land's Aid", "actor_id": actor_id,
-                    "expected_version": version, "origin_limit_ft": LAND_AID_RANGE_FT,
-                    "radius_ft": 10, "wild_shape_uses": uses,
-                    "targets": self._all_targets(instance, combat),
-                })
-        # Nature's Sanctuary 不再有自己的意图：它是两条声明的 capability
-        # （建立 / 移动），由上面的 class_capability 通用投影带出，这里的
-        # 专用条目只会跟引擎里的分支各说一套。
-        return actions

@@ -7378,5 +7378,7 @@
     "selectLabel": "Auswählen",
     "selectPlaceholder": "Auswählen…"
   },
-  "combatDetach": "Ablösen"
+  "combatDetach": "Ablösen",
+  "combatSwallowAction": "Verschlingen",
+  "combatSwallowEscape": "Aus dem Kadaver entkommen"
 }

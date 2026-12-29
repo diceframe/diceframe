@@ -83,6 +83,12 @@ const formOptions = computed<Array<{ value: string; label: string }>>(() => {
 const isAreaSaveAction = computed(() => Boolean(selected.value?.type === 'save_action' && selected.value.area))
 
 function actionOptionLabel(row: RulesetCombatAction): string {
+  if (row.type === 'swallow_escape') return t('combatSwallowEscape')
+  if (row.type === 'swallow') {
+    return row.cost === 'bonus_action'
+      ? `${t('combatSwallowAction')} · ${t('combatBonusEcon')}`
+      : t('combatSwallowAction')
+  }
   const base = row.type === 'escape'
     ? `${t('combatEscape')} (${localizeCombatTerm(row.condition, t)})`
     : row.type === 'detach'
@@ -146,6 +152,8 @@ const canStage = computed(() => {
   const row = selected.value
   if (!row || props.busy || row.available === false) return false
   if (row.type === 'escape') return Boolean(row.auto_escape || chosenEscapeCheck.value)
+  if (row.type === 'swallow_escape') return true
+  if (row.type === 'swallow') return Boolean(row.action_id && chosenTargetId.value)
   if (row.type === 'detach') return Boolean(row.target_id)
   if (row.type === 'stabilize') return Boolean(chosenTargetId.value)
   if (row.type === 'multiattack') {
@@ -166,6 +174,17 @@ function stageAction(): void {
       actor_id: row.actor_id,
       condition: row.condition,
       ...(row.auto_escape ? {} : { check: chosenEscapeCheck.value }),
+    })
+    return
+  }
+  if (row.type === 'swallow_escape') {
+    emit('stage', { type: row.type, actor_id: row.actor_id })
+    return
+  }
+  if (row.type === 'swallow') {
+    emit('stage', {
+      type: row.type, actor_id: row.actor_id,
+      action_id: row.action_id, target_id: chosenTargetId.value,
     })
     return
   }
@@ -241,7 +260,7 @@ function stageAction(): void {
       </DfSelect>
     </DfField>
 
-    <DfField v-if="selected.type === 'stabilize' || selected.type === 'multiattack' || (selected.type === 'save_action' && !isAreaSaveAction)" for-id="combat-special-target" :label="t('rulesetSelectTarget')" class="space-y-1">
+    <DfField v-if="selected.type === 'stabilize' || selected.type === 'swallow' || selected.type === 'multiattack' || (selected.type === 'save_action' && !isAreaSaveAction)" for-id="combat-special-target" :label="t('rulesetSelectTarget')" class="space-y-1">
       <DfSelect id="combat-special-target" v-model="chosenTargetId" size="xs" class="rounded-lg">
         <option v-for="tg in targets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
       </DfSelect>

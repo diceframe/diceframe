@@ -7378,5 +7378,7 @@
     "selectLabel": "選択",
     "selectPlaceholder": "選択してください…"
   },
-  "combatDetach": "引き剥がす"
+  "combatDetach": "引き剥がす",
+  "combatSwallowAction": "飲み込む",
+  "combatSwallowEscape": "死体から脱出"
 }

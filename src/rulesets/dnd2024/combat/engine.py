@@ -91,6 +91,7 @@ from .primitives import (
 from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
 from .attachments import detach_events
+from .swallows import swallow_escape_events, swallow_intent_events
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
@@ -501,6 +502,10 @@ class Dnd2024CombatEngine(
             )
         elif intent_type == "detach":
             events.extend(detach_events(combat, intent))
+        elif intent_type == "swallow":
+            events.extend(swallow_intent_events(self, instance, combat, intent, rng))
+        elif intent_type == "swallow_escape":
+            events.extend(swallow_escape_events(self, instance, combat, intent))
         elif intent_type == "stand_up":
             events.extend(self._stand_up_events(
                 self._actor_view(instance, combat, actor_id), intent,

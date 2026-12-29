@@ -7378,5 +7378,7 @@
     "selectLabel": "Выбрать",
     "selectPlaceholder": "Выберите…"
   },
-  "combatDetach": "Отцепить"
+  "combatDetach": "Отцепить",
+  "combatSwallowAction": "Проглотить",
+  "combatSwallowEscape": "Выбраться из тела"
 }

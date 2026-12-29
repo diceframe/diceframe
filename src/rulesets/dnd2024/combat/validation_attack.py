@@ -35,6 +35,7 @@ from .primitives import (
 )
 from .attack_budget import spend_attack_budget, starts_new_attack_budget
 from .attachments import attack_blocked_by_attachment
+from .swallows import swallow_blocked_attack, swallow_total_cover_row
 from .check_modes import effective_speed, marked_target_id
 from .obscurement import zone_speed_halved
 from .environment import wall_cover_row
@@ -596,6 +597,8 @@ class CombatValidationAttackMixin:
             # Total cover is not "+5 AC", it is "cannot be targeted directly";
             # the ladder in `cover.py` says so and this is that half of it.
             raise CombatIntentError("a wall blocks the line to that target")
+        if swallow_total_cover_row(combat, str(actor["actor_id"]), target_id) is not None:
+            raise CombatIntentError("Total Cover blocks the line to that target")
         conditions = self._effective_conditions(instance, combat, actor)
         if target_id in self._restriction_sources(conditions, "cannot_attack_source"):
             raise CombatIntentError(
@@ -611,6 +614,8 @@ class CombatValidationAttackMixin:
             raise CombatIntentError(
                 "an attached creature cannot use the attack that attached it"
             )
+        if swallow_blocked_attack(combat, str(actor["actor_id"]), weapon):
+            raise CombatIntentError("a swallowing creature cannot use that attack")
         # GAP-104：攻击检定动作上的 Recharge / 每日限次与 save_action 同一本
         # 使用账。耗尽的攻击必须在这里被拒，而不是等到结算完才发现。
         if (
@@ -700,6 +705,8 @@ class CombatValidationAttackMixin:
             raise CombatIntentError("attack target must be a living hostile actor")
         if wall_cover_row(combat, str(actor["actor_id"]), target_id) is not None:
             raise CombatIntentError("a wall blocks the line to that target")
+        if swallow_total_cover_row(combat, str(actor["actor_id"]), target_id) is not None:
+            raise CombatIntentError("Total Cover blocks the line to that target")
         # 字段闭集：`second_target_of` 是 Horde Breaker 的免费第二击通道，
         # 让它出现在 Multiattack 上等于白送一次动作；其余字段（换手、双手、
         # Lucky）都只属于玩家武器意图。

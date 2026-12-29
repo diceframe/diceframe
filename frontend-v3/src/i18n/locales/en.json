@@ -7378,5 +7378,7 @@
     "selectLabel": "Select",
     "selectPlaceholder": "Choose…"
   },
-  "combatDetach": "Detach"
+  "combatDetach": "Detach",
+  "combatSwallowAction": "Swallow",
+  "combatSwallowEscape": "Escape the corpse"
 }

@@ -298,6 +298,10 @@ def condition_sustain_rank(meta: Mapping[str, Any]) -> tuple[int, int, int, int,
             turns if turns is not None else 0,
             -triggers,
         )
+    if str(meta.get("duration") or "") == UNTIL_SWALLOW_ENDS_DURATION:
+        # Swallowed states outlive turn timers; an explicit until_removed source
+        # still wins (second element 0 > -1).
+        return (3, -1, 0, 0, 0)
     if str(meta.get("duration") or "") == UNTIL_REMOVED_DURATION:
         return (3, 0, 0, 0, 0)
     if expires is not None:
@@ -578,6 +582,10 @@ INTENT_TYPES = frozenset({
     # S0-MM17：解除“附着”关系。附着者花移动自脱，或宿主/5 尺内生物花一个
     # 动作拉开——两条成本都从附着记录里读，不靠客户端声明。
     "detach",
+    # S0-MM19：吞下——把已被自己擒抱的目标吞进腹中（豁免版/无豁免版由动作
+    # 声明决定），以及吞人者倒下后花移动从尸体里爬出。
+    "swallow",
+    "swallow_escape",
 })
 # 归零前的存活决策（Relentless Rage）：伤害已被掷出并挂起，HP 尚未改变。
 # 它和其它 pending decision 一样由 resolution 结算、reducer 记账，区别只在
@@ -718,6 +726,9 @@ UNTIL_REMOVED_DURATION = "until_removed"
 # 沿 ``source_actor_id`` 级联清掉。``_expire_conditions`` 不按回合动它；
 # 战斗结束清理要把它与 ``grappled`` 一起收走，否则会漏到下一场。
 UNTIL_GRAPPLE_ENDS_DURATION = "until_grapple_ends"
+# 吞下状态附带的 Blinded/Restrained 的期限：由 ``dnd2024.swallow.ended``
+# （吐出/反胃/脱身）或吞人者倒下后的尸体脱出清理，不按回合到期。
+UNTIL_SWALLOW_ENDS_DURATION = "until_swallow_ends"
 RIDER_DURATIONS = frozenset({
     "combat", "target_turn_start", "target_turn_end",
     "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",
