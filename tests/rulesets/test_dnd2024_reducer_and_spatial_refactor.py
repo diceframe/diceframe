@@ -322,14 +322,14 @@ def test_reducer_domain_handlers_preserve_cross_field_invariants() -> None:
     snap = _minimal_snapshot()
 
     # Grapple start -> condition.applied(incapacitated) releases grapple ledger & condition.
+    EVENT_HANDLERS["condition.applied"](
+        snap,
+        {"type": "condition.applied", "target_id": "enemy:goblin-1", "condition": "grappled", "source_actor_id": "player:gm"},
+        ctx,
+    )
     EVENT_HANDLERS["dnd2024.grapple.started"](
         snap,
         {"type": "dnd2024.grapple.started", "target_id": "enemy:goblin-1", "by": "player:gm", "dc": 13},
-        ctx,
-    )
-    EVENT_HANDLERS["condition.applied"](
-        snap,
-        {"type": "condition.applied", "target_id": "enemy:goblin-1", "condition": "grappled"},
         ctx,
     )
     assert "enemy:goblin-1" in snap["ruleset_state"]["combat"]["grapples"]

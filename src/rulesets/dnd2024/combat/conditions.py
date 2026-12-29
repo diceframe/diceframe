@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 from src.engine.modules import ruleset_runtime
-from src.rulesets.events import EventBatchError
 from ..abilities.resolver import passive_facts
 from ..timeunits import ROUNDS_PER_MINUTE, rounds_to_minutes_ceil
 from .check_modes import condition_flags
+from .reducer_common import conditions_for_actor
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
     RAGE_MAX_ROUNDS,
@@ -196,6 +196,13 @@ class CombatConditionsMixin:
         filtered: list[dict[str, Any]] = []
         blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
+            if (
+                event.get("type") == "dnd2024.grapple.started"
+                and (str(event.get("target_id") or ""), str(event.get("by") or ""))
+                in blocked_grapples
+            ):
+                # S0-MM18：擒抱被免疫挡下时账本也不能开户。
+                continue
             if event.get("type") == "condition.applied":
                 target_id = str(event.get("target_id") or "")
                 source = str(event.get("source_actor_id") or "")
@@ -240,6 +247,13 @@ class CombatConditionsMixin:
         filtered: list[dict[str, Any]] = []
         blocked_grapples: set[tuple[str, str]] = set()
         for event in events:
+            if (
+                event.get("type") == "dnd2024.grapple.started"
+                and (str(event.get("target_id") or ""), str(event.get("by") or ""))
+                in blocked_grapples
+            ):
+                # S0-MM18：同一批里 grappled 被特性免疫挡下，账本也不开户。
+                continue
             if event.get("type") == "condition.applied":
                 target_id = str(event.get("target_id") or "")
                 source = str(event.get("source_actor_id") or "")
@@ -1049,23 +1063,7 @@ class CombatConditionsMixin:
                 else:
                     previous_conditions.pop("rage", None)
 
-    @staticmethod
-    def _conditions(
-        snapshot: dict[str, Any], combat: dict[str, Any], actor_id: str,
-    ) -> dict[str, Any]:
-        kind, raw_id = _actor_kind(actor_id)
-        if kind == "player":
-            return snapshot["characters"][raw_id].setdefault("conditions", {})
-        if kind == "companion":
-            companions = snapshot["ruleset_state"].setdefault("party", {}).setdefault("companions", {})
-            companion = companions[raw_id]["ruleset_character"]
-            return companion.setdefault("conditions", {})
-        if kind == "enemy":
-            return combat["enemies"][raw_id].setdefault("conditions", {})
-        if kind == "summon":
-            summons = snapshot["ruleset_state"].setdefault("party", {}).setdefault("summons", {})
-            return summons[raw_id].setdefault("conditions", {})
-        raise EventBatchError("condition target actor is invalid")
+    _conditions = staticmethod(conditions_for_actor)
 
     def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool:
         """Whether this actor's canonical equipment includes Heavy armor.

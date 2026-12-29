@@ -770,7 +770,7 @@ class Dnd2024CombatEngine(
         updated, ledger, duplicate = apply_event_batch(
             snapshot, recorded_ledger,
             retry_with_recorded_derived_events(batch, recorded_ledger),
-            self._reduce_event,
+            self._reduce_event, finalize=self.finalize_batch,
         )
         result_batch = deepcopy(batch)
         if duplicate:

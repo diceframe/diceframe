@@ -806,28 +806,6 @@ class CombatResolutionMixin(
             },
         ]
 
-    def _grapple_release_events(
-        self, instance: Any, combat: dict[str, Any], actor_id: str,
-        distance: int, drag_id: str,
-    ) -> list[dict[str, Any]]:
-        """Grapples that end because the grappler walked out of reach."""
-
-        events: list[dict[str, Any]] = []
-        for target_id, record in (combat.get("grapples") or {}).items():
-            if str(record.get("by") or "") != actor_id or str(target_id) == drag_id:
-                continue
-            if self._distance_after_move(
-                combat, actor_id, str(target_id), distance,
-            ) > 5:
-                target = self._actor_view(instance, combat, str(target_id))
-                anchor = (target.get("conditions") or {}).get("grappled")
-                events.append({
-                    "type": "condition.removed", "target_id": str(target_id),
-                    "condition": "grappled",
-                })
-                events.extend(self._linked_grapple_removal_events(target, anchor))
-        return events
-
     def _movement_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         rng: Any,
@@ -935,8 +913,6 @@ class CombatResolutionMixin(
             return decision, [
                 *grant_spend_events,
                 {"type": "dnd2024.decision.pending", **decision},
-                # 机会攻击的窗口不改变"走出 5 尺就松手"这条事实。
-                *self._grapple_release_events(instance, combat, actor_id, distance, drag_id),
             ]
         events: list[dict[str, Any]] = [*grant_spend_events]
         moved = {
@@ -965,9 +941,6 @@ class CombatResolutionMixin(
             events.extend(move_entry_events(
                 self, instance, combat, dragged, rng=rng, staging=staging,
             ))
-        events.extend(
-            self._grapple_release_events(instance, combat, actor_id, distance, drag_id)
-        )
         return None, events
 
     def _move_grant(
