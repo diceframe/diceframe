@@ -887,35 +887,6 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             event["resistance"] = resistance
         return event, damage
 
-    def _rider_damage_event(
-        self, row: dict[str, Any], target: dict[str, Any],
-        critical: bool, rng: Any, *, half: bool = False,
-        penalty_terms: Sequence[tuple[str, str]] = (),
-    ) -> tuple[dict[str, Any] | None, int]:
-        """One rider row as its own resisted damage instance.
-
-        Shared by the weapon-hit path (which rolls at commit time, after every
-        window that could turn the hit into a miss) and the spell-attack path
-        (which has no such window and rolls inline), so a Hunter's Mark that
-        arrives with a weapon and one that arrives with a spell produce the
-        same event shape and the same resistance boundary.
-        """
-
-        event, damage = self._damage_instance_event(
-            str(row["dice"]), str(row.get("damage_type") or ""), target,
-            critical, rng, half=half, penalty_terms=penalty_terms,
-        )
-        if event is None:
-            return None, 0
-        event.update({
-            "feature_id": str(row.get("feature_id") or ""),
-            "owner_ref": str(row.get("owner") or ""),
-            # 谁打出的这一下：Superior Hunter's Prey 问的就是"你本回合对标记
-            # 目标造成过伤害吗"，而伤害事件本身不携带施害者。
-            "source_actor_id": str(row.get("source_actor_id") or ""),
-        })
-        return event, damage
-
     def _resolve_committed_hit(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], damage_event: dict[str, Any], damage: int, rng: Any,
@@ -1302,38 +1273,6 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         if duration == "attacker_next_turn_end" and actor_id == attacker_id:
             return 2
         return None
-
-    def _weapon_state_removed_events(
-        self, codes: Any, attacker_id: str,
-    ) -> list[dict[str, Any]]:
-        """The ``condition.removed`` rows for consumed weapon states."""
-
-        if not isinstance(codes, list) or not attacker_id:
-            return []
-        return [
-            {
-                "type": "condition.removed",
-                "target_id": str(attacker_id),
-                "condition": code,
-                "reason": "weapon state hit",
-            }
-            for code in codes
-            if isinstance(code, str) and code
-        ]
-
-    def _consume_weapon_states(
-        self, damage_event: dict[str, Any], attacker_id: str,
-    ) -> list[dict[str, Any]]:
-        """End the marked ``ends_on: ["hit"]`` states once the hit lands.
-
-        A hit reduced to 0 damage (Deflect Attacks) is still a hit, so the
-        landing path calls this before the zero-damage branch; popping the
-        marker keeps the later ``_submit_hit_damage`` idempotent.
-        """
-
-        return self._weapon_state_removed_events(
-            damage_event.pop("weapon_state_consumed", None), attacker_id,
-        )
 
     def _submit_hit_damage(
         self, damage_event: dict[str, Any], *,
