@@ -537,11 +537,26 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         """Adopt optional composed spell bundle provider (two-tier fallback)."""
         self._spell_bundle_provider = provider
 
+    def _adventure_local_catalog_source(
+        self, instance: Any, locale: str = "",
+    ) -> tuple[str, dict[str, dict[str, Any]]] | None:
+        if instance is None:
+            return None
+        eff_locale = str(locale or getattr(instance, "language", "") or "")
+        adventure = self._bound_adventure_or_none(instance, eff_locale)
+        if adventure is None:
+            return None
+        label = f"adventure:{adventure.manifest.adventure_id}"
+        records = adventure_local_records(adventure.entities, source_label=label)
+        if not records:
+            return None
+        return label, records
+
     def _content_bundle(self, locale: str = "", instance: Any = None) -> LoadedRulesetBundle:
         provider = getattr(self, "_spell_bundle_provider", None)
         if provider is None:
             return self.load_bundle(locale)
-        return provider(locale, instance, self.load_bundle, self.content_catalog)
+        return provider(locale, instance, self.load_bundle, self._adventure_local_catalog_source)
 
     def narrative_advancement_prompt(self, instance: Any, locale: str) -> str:
         """Expose D&D advancement instructions through the generic runtime boundary."""
@@ -2141,10 +2156,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         if loaded is None:
             return
         sheet, bundle = loaded
-        reconciler = Dnd2024CharacterStateReconciler(
-            bundle,
-            locale_bundles=[self._content_bundle(loc, instance) for loc in bundle.manifest.supported_locales],
-        )
+        reconciler = self._reconciler(bundle, instance=instance)
         if reconciler.prepare_owned_rows(sheet, item_names):
             instance.set_character_sheet(user_id, sheet)
 
