@@ -242,3 +242,65 @@ async def test_custom_kind_never_enters_dnd_catalog(tmp_path: Path) -> None:
                 assert all(kind in CATALOG_KINDS for kind, _ in src.records)
     finally:
         store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_legacy_source_update_preserves_patch_target(tmp_path: Path) -> None:
+    api, host, store = _make_api(tmp_path / "data")
+    try:
+        await _install_enabled(api, _source_pack(), "src-mod")
+        await _install_enabled(api, _patch_pack(), "patch-mod")
+
+        changed = _source_pack()
+        manifest = json.loads(changed["plugin.json"])
+        manifest["version"] = "1.0.1"
+        changed["plugin.json"] = json.dumps(manifest).encode()
+        path = "packs/dnd2024/items.json"
+        changed[path] = json.dumps(_item("iron_key", "module:src-mod")).encode()
+        archive = _zip_payload(changed, "src-mod")
+        report = api.preview_module_import(archive)
+        assert any("definition_patch_target_missing" in token for token in report["blockers"])
+        with pytest.raises(ValueError, match="definition_patch_target_missing"):
+            await api.import_module(archive, overwrite=True)
+        assert host.plugins["src-mod"].manifest["version"] == "1.0.0"
+        assert _values(api.module_catalog()) == (77, "Patched key desc")
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_host_only_composition_keeps_dnd_catalog(tmp_path: Path) -> None:
+    api, host, store = _make_api(tmp_path / "data")
+    try:
+        await _install_enabled(api, _source_pack(), "src-mod")
+        before = _values(api.module_catalog())
+        pack = _patch_pack()
+        manifest = json.loads(pack["plugin.json"])
+        manifest["declared_contributions"] = manifest["declared_contributions"][:1]
+        manifest["declared_contributions"][0]["target"] = {"scope": "host"}
+        manifest["requires"] = {"rulesets": RULESET_REQ}
+        pack["plugin.json"] = json.dumps(manifest).encode()
+        await _install_enabled(api, pack, "patch-mod")
+        assert _values(api.module_catalog()) == before
+        runtime = api._ruleset_registry.get("core:dnd2024")
+        assert _values(runtime.content_catalog(_inst())) == before
+    finally:
+        store.close()
+
+
+def test_offline_core_patch_uses_builtin_sources(tmp_path: Path) -> None:
+    from scripts.validate_content_module import validate_module
+
+    pack = _patch_pack(with_custom_kind=False)
+    manifest = json.loads(pack["plugin.json"])
+    manifest["declared_contributions"][0]["patches"] = manifest["declared_contributions"][0]["patches"][:1]
+    manifest["requires"] = {"rulesets": RULESET_REQ}
+    pack["plugin.json"] = json.dumps(manifest).encode()
+    root = tmp_path / "patch-mod"
+    for name, data in pack.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    report = validate_module(root)
+    assert report["ok"], report["errors"]

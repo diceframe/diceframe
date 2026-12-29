@@ -174,7 +174,7 @@ def test_subprocess_snapshot_bytes_identical_across_hash_seeds(tmp_path: Path) -
             "from src.content_modules.snapshot import canonical_record_bytes, finalize_snapshot",
             "payload = {'b': [0.125, -0.0, 2**53 - 1], 'a': {'中文': '龙🐉', 'z': True}}",
             "payload['sources'] = sorted([{'source': 'module:b', 'v': 2}, {'source': 'module:a', 'v': 1}], key=lambda x: x['source'])",
-            "sys.stdout.write(canonical_record_bytes(finalize_snapshot(payload)).decode('utf-8'))",
+            "sys.stdout.buffer.write(canonical_record_bytes(finalize_snapshot(payload)))",
         ]),
         encoding="utf-8",
     )
