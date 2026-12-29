@@ -172,7 +172,7 @@ function submitConfirm() {
           :model-value="duplicatePolicy"
           :options="policyOptions"
           :aria-label="t('loreImportConflictStrategy')"
-          class="grid w-full grid-cols-3 gap-1.5"
+          class="grid w-full grid-cols-1 sm:grid-cols-3 gap-1.5"
           @update:model-value="setDuplicatePolicy"
         />
       </fieldset>

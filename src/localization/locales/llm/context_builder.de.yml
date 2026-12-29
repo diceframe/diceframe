@@ -1,0 +1,9 @@
+# src/llm/context_builder.py
+"de":
+  lore_vis_character: " [nur sichtbar für %{targets}]"
+  lore_vis_gm_surface: " [Nur GM-Oberflächenhinweis; Wahrheit versiegelt]"
+  lore_vis_gm_secret: " [NUR GM-GEHEIMNIS — Spielern unbekannt, nicht direkt verraten]"
+  lore_section_public: "### [Öffentliche Fakten]"
+  lore_section_character: "### [Charakterspezifisches Wissen (nicht öffentlich teilen)]"
+  lore_section_gm_secret: "### [GM-Geheimnisse (Spielern unbekannt — niemals beiläufig verraten)]"
+  lore_rule_spoiler: "- Geheimhaltung: Einträge unter [GM-Geheimnisse] sind den Spielern unbekannt. Verrate sie niemals leichtfertig in der Erzählung oder über beiläufige NSC-Dialoge, nur weil ein Spieler direkt fragt; gib geheime Wahrheiten nur durch Nachforschung, Proben oder begründete Indizien preis und nutze PRIVATE-Tags für Einzelfiguren."

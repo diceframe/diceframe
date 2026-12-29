@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CheckCircle2, Download, ExternalLink, Power, RotateCcw } from 'lucide-vue-next'
+import { CheckCircle2, Download, ExternalLink, Power, RefreshCw, RotateCcw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
 import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { isAndroidApkHost, restartAndroidHostApp } from '@/lib/androidHostBridge'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 import { selectReleaseNotes } from '@/lib/releaseNotes'
@@ -49,7 +50,15 @@ const releasePageUrl = computed(() => String(
 ))
 
 const moreItems = computed<DfMoreMenuItem[]>(() => {
-  const items: DfMoreMenuItem[] = []
+  const items: DfMoreMenuItem[] = [
+    {
+      id: 'auto-update-toggle',
+      label: updateStore.autoUpdateEnabled ? t('autoUpdateDisableAction') : t('autoUpdateEnableAction'),
+      icon: RefreshCw,
+      disabled: actionBusy.value,
+      onSelect: () => onAutoUpdateToggle(!updateStore.autoUpdateEnabled),
+    },
+  ]
   if (releasePageUrl.value) {
     items.push({ id: 'release', label: t('openReleasePage'), icon: ExternalLink, onSelect: openReleasePage })
   }
@@ -96,6 +105,23 @@ async function onChannelChange(nextChannel: string) {
   }
 }
 
+async function onAutoUpdateToggle(enabled: boolean) {
+  const prev = !enabled
+  settingsStore.config.auto_update_enabled = enabled
+  updateStore.setAutoUpdateEnabled(enabled)
+  try {
+    await settingsStore.savePatch({ auto_update_enabled: enabled })
+    toast.success(t('settingsSaved'))
+    if (enabled) {
+      void updateStore.checkAppUpdate(false, { autoDownloadIfClean: true })
+    }
+  } catch (err) {
+    settingsStore.config.auto_update_enabled = prev
+    updateStore.setAutoUpdateEnabled(prev)
+    toast.error(errorMessage(err))
+  }
+}
+
 async function startDownload() {
   actionBusy.value = true
   try {
@@ -132,6 +158,16 @@ function openReleasePage() {
 }
 
 async function restartApp() {
+  if (isAndroidApkHost()) {
+    actionBusy.value = true
+    try {
+      const res = await restartAndroidHostApp()
+      if (!res.ok) toast.error(res.error || t('error'))
+    } finally {
+      actionBusy.value = false
+    }
+    return
+  }
   const ok = await toast.confirm({ title: t('restartProgram'), content: t('restartProgramConfirm'), danger: true })
   if (!ok) return
   actionBusy.value = true
@@ -164,6 +200,16 @@ async function handleFocusAutoDownload() {
   void router.replace({ query: nextQuery })
 }
 
+watch(
+  () => settingsStore.config.auto_update_enabled,
+  (val) => {
+    if (typeof val === 'boolean') {
+      updateStore.setAutoUpdateEnabled(val)
+    }
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
   void updateStore.refreshAppStatus()
   if (!updateStore.appCheck) void updateStore.checkAppUpdate(false)
@@ -183,10 +229,14 @@ watch(() => route.query.focus, () => {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <strong class="block text-[13px] font-semibold">{{ t('versionUpdate') }}</strong>
-        <small class="text-xs text-[var(--text-muted)]">
-          {{ updateStore.appCheck?.current_version || updateStore.appStatus?.current_version || t('clickCheckVersion') }}
-          <span v-if="updateStore.appLatestVersion && updateStore.hasAppUpdate" class="ml-1.5 text-[var(--accent-strong)] font-semibold">
+        <small class="text-xs text-[var(--text-muted)] inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span>{{ updateStore.appCheck?.current_version || updateStore.appStatus?.current_version || t('clickCheckVersion') }}</span>
+          <span v-if="updateStore.appLatestVersion && updateStore.hasAppUpdate" class="text-[var(--accent-strong)] font-semibold">
             → {{ updateStore.appLatestVersion }}
+          </span>
+          <span class="opacity-60">·</span>
+          <span :title="t('autoUpdateHint')">
+            {{ updateStore.autoUpdateEnabled ? t('autoUpdateStatusOn') : t('autoUpdateStatusOff') }}
           </span>
         </small>
       </div>

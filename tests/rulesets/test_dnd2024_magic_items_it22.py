@@ -210,9 +210,9 @@ def test_tier_counts_after_it22(bundle) -> None:
         tier = item["automation_level"]
         tiers[tier] = tiers.get(tier, 0) + 1
 
-    assert len(items) == 358
-    assert len(magic) == 243
-    assert tiers == {"deterministic": 153, "guided": 101, "reference": 104}
+    assert len(items) == 361
+    assert len(magic) == 246
+    assert tiers == {"deterministic": 154, "guided": 103, "reference": 104}
 
 
 # --------------------------------------------------------------------------

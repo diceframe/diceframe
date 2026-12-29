@@ -16,6 +16,9 @@
     background: "Background"
     level: "Level"
     subclass: "Subclass"
+    carrying: "Carrying capacity"
+    carrying_value: "%{carried} / %{capacity} lb"
+    carrying_unknown: "%{count} carried item(s) have no listed weight; the total counts known weights only"
   spell:
     cantrip: "Cantrip"
     level: "Level %{n}"
@@ -134,6 +137,7 @@
     class_tool_count: "Choose exactly %{count} class tool proficiencies"
     feat_choice_required: "Complete the required sub-choices for your feats"
     fighting_style_invalid: "Selected fighting style is not available"
+    fighting_style_class_unavailable: "This class does not have a fighting style choice"
     languages_count: "Choose exactly 3 different languages"
     languages_require_common: "All characters must know Common"
     languages_standard_only: "Starting languages must be Standard Languages"

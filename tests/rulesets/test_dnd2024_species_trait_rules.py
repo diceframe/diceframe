@@ -318,6 +318,30 @@ def test_a_valid_declaration_passes_and_keeps_existing_fields(
             "unknown field",
         ),
         (
+            _rule(effects=[{"kind": "carrying_capacity", "size_steps": 0}]),
+            "size_steps",
+        ),
+        (
+            _rule(effects=[{"kind": "carrying_capacity", "size_steps": -1}]),
+            "size_steps",
+        ),
+        (
+            _rule(effects=[{"kind": "carrying_capacity", "size_steps": True}]),
+            "size_steps",
+        ),
+        (
+            _rule(effects=[{"kind": "carrying_capacity", "size_steps": "1"}]),
+            "size_steps",
+        ),
+        (
+            _rule(effects=[{"kind": "carrying_capacity"}]),
+            "size_steps",
+        ),
+        (
+            _rule(effects=[{"kind": "carrying_capacity", "size_steps": 1, "x": 1}]),
+            "unknown field",
+        ),
+        (
             _rule(effects=[{"kind": "rest_duration", "rest": "long", "minutes": 0}]),
             "positive integer",
         ),
@@ -511,6 +535,9 @@ def test_every_registered_effect_kind_accepts_its_closed_shape() -> None:
         _rule(id="clockwork", trigger="activity", effects=[{
             "kind": "clockwork_device", "minutes": 10, "lifetime_minutes": 480,
             "max_devices": 3, "size": "tiny", "armor_class": 5, "hit_points": 1,
+        }]),
+        _rule(id="carry", trigger="passive", effects=[{
+            "kind": "carrying_capacity", "size_steps": 1,
         }]),
     ]
     assert {kind for rule in rules for kind in (e["kind"] for e in rule["effects"])} == EFFECT_KINDS

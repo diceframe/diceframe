@@ -61,7 +61,8 @@ S2_IDS = frozenset({
 })
 # GNOME: the two Rock Gnome cantrips share the same open-cast narrative channel.
 GNOME_IDS = frozenset({"mending", "prestidigitation"})
-ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS | GNOME_IDS
+SPECIES_NARRATIVE_IDS = frozenset({"dancing_lights", "druidcraft", "thaumaturgy"})
+ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS | SPECIES_NARRATIVE_IDS | GNOME_IDS
 
 
 @pytest.fixture(scope="module")

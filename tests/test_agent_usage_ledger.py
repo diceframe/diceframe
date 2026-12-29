@@ -110,21 +110,39 @@ async def test_all_failed_attempts_retain_known_usage_in_agent_task(tmp_path, mo
 
 @pytest.mark.asyncio
 async def test_all_failed_calls_expose_partial_usage_and_real_attempt_count(caplog):
-    async def provider(request):
+    async def provider_403(request):
         return web.json_response({'error': 'provider-echoed-private-content', 'usage': {'total_tokens': 20}}, status=403)
-    app = web.Application()
-    app.router.add_post("/{path:.*}", provider)
-    async with TestServer(app) as server:
+    app_403 = web.Application()
+    app_403.router.add_post("/{path:.*}", provider_403)
+    async with TestServer(app_403) as server:
         client = LLMClient([ProviderConfig("test", str(server.make_url("/")), "k", "model")], "test")
         try:
             with pytest.raises(LLMToolCallError) as caught:
                 await client.call_tools("system", "data", tools=[TOOL])
         finally:
             await client.close()
-    assert caught.value.usage["total_tokens"] == 40
-    assert caught.value.usage["attempted_requests"] == 2
+    # HTTP 403 intentionally short-circuits JSON tool fallback so only 1 upstream call is made.
+    assert caught.value.usage["total_tokens"] == 20
+    assert caught.value.usage["attempted_requests"] == 1
     assert caught.value.status_codes == frozenset({403})
     assert 'provider-echoed-private-content' not in str(caught.value) + caplog.text
+
+    # Non-short-circuited tool failure (e.g. HTTP 422) still sums usage across native + JSON fallback.
+    async def provider_422(request):
+        return web.json_response({'error': 'provider-echoed-private-content', 'usage': {'total_tokens': 20}}, status=422)
+    app_422 = web.Application()
+    app_422.router.add_post("/{path:.*}", provider_422)
+    async with TestServer(app_422) as server:
+        client = LLMClient([ProviderConfig("test", str(server.make_url("/")), "k", "model")], "test")
+        try:
+            with pytest.raises(LLMToolCallError) as caught_422:
+                await client.call_tools("system", "data", tools=[TOOL])
+        finally:
+            await client.close()
+    assert caught_422.value.usage["total_tokens"] == 40
+    assert caught_422.value.usage["attempted_requests"] == 2
+    assert caught_422.value.status_codes == frozenset({422})
+    assert 'provider-echoed-private-content' not in str(caught_422.value) + caplog.text
 
 
 @pytest.mark.asyncio

@@ -236,4 +236,118 @@ describe('CombatActionDock', () => {
     await endBtn!.trigger('click')
     expect(wrapper.emitted('stage')?.[0]?.[0]).toEqual({ type: 'end_turn', actor_id: 'player:u1' })
   })
+
+  it('keeps bonus-action dash separate with action_id, disables unavailable simple actions, and emits end-combat for confirmation', async () => {
+    const wrapper = mount(CombatActionDock, {
+      props: {
+        gameKey: 'g1',
+        stateVersion: 4,
+        isGm: true,
+        actions: [
+          { type: 'dash', actor_id: 'player:u1' },
+          { type: 'dash', actor_id: 'player:u1', cost: 'bonus_action', action_id: 'cunning_action' },
+          { type: 'hide', actor_id: 'player:u1', available: false, unavailable_reason: 'No cover' },
+          { type: 'stand_up', actor_id: 'player:u1', movement_cost: 15, available: true },
+          { type: 'combat.end' },
+        ],
+        currentActor: { actor_id: 'player:u1', name: 'Hero', kind: 'player', hp: 18, max_hp: 20 },
+        economy: { action: false, bonus_action: true, movement: 30 },
+        tokens: [],
+        grid: stubGrid(),
+        targetId: 'enemy:1',
+        distanceToTarget: 5,
+        tab: 'attack',
+        spellRef: '',
+        castOriginId: '',
+      },
+    })
+
+    const bonusDash = wrapper.find('[data-testid="combat-simple-dash-bonus"]')
+    expect(bonusDash.exists()).toBe(true)
+    await bonusDash.trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toEqual({
+      type: 'dash',
+      actor_id: 'player:u1',
+      action_id: 'cunning_action',
+    })
+
+    const hideBtn = wrapper.find('[data-testid="combat-simple-hide"]')
+    expect(hideBtn.attributes('disabled')).toBeDefined()
+
+    const standUpBtn = wrapper.find('[data-testid="combat-simple-stand_up"]')
+    await standUpBtn.trigger('click')
+    expect(wrapper.emitted('stage')?.[1]?.[0]).toEqual({
+      type: 'stand_up',
+      actor_id: 'player:u1',
+    })
+
+    await wrapper.find('[data-testid="combat-dock-end-battle"]').trigger('click')
+    expect(wrapper.emitted('end-combat')).toHaveLength(1)
+    expect(wrapper.emitted('stage')).toHaveLength(2)
+  })
+
+  it('stages escape, stabilize, land_aid, multiattack, save_action, and form.change from the special actions pane', async () => {
+    const wrapper = mount(CombatActionDock, {
+      props: {
+        gameKey: 'g1',
+        stateVersion: 4,
+        actions: [
+          { type: 'escape', actor_id: 'player:u1', condition: 'grappled', checks: [{ ability: 'str', skill: 'athletics' }], escape_dc: 13, available: true },
+          { type: 'stabilize', actor_id: 'player:u1', targets: [{ actor_id: 'player:u2', name: 'Ally' }] },
+          { type: 'land_aid', actor_id: 'player:u1', origin_limit_ft: 60, targets: [{ actor_id: 'enemy:1', name: 'Goblin', side: 'enemy', position: 10 }, { actor_id: 'player:u2', name: 'Ally', side: 'party', position: 10 }] },
+          { type: 'multiattack', actor_id: 'enemy:1', action_id: 'multi', label: 'Multiattack', targets: [{ actor_id: 'player:u1', name: 'Hero' }], choice_ids: ['bite_claw'] },
+          { type: 'save_action', actor_id: 'enemy:1', action_id: 'breath', label: 'Fire Breath', area: { shape: 'cone' }, targets: [{ actor_id: 'player:u1', name: 'Hero' }] },
+          { type: 'form.change', actor_id: 'enemy:1', action_id: 'shapechange', label: 'Shapechange', current_form: 'wolf', forms: [{ id: 'wolf', size: 'medium' }, { id: 'bear', size: 'large' }] },
+        ],
+        currentActor: { actor_id: 'player:u1', name: 'Hero', kind: 'player', side: 'party', hp: 18, max_hp: 20, position: 0 },
+        economy: { action: true, bonus_action: true, movement: 30 },
+        tokens: [],
+        grid: stubGrid(),
+        targetId: 'enemy:1',
+        distanceToTarget: 10,
+        tab: 'special',
+        spellRef: '',
+        castOriginId: '',
+      },
+    })
+
+    const select = wrapper.find('#combat-special-action-select')
+    expect(select.exists()).toBe(true)
+    const stageBtn = wrapper.find('[data-testid="combat-special-stage-btn"]')
+
+    // escape
+    await stageBtn.trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toEqual({
+      type: 'escape', actor_id: 'player:u1', condition: 'grappled', check: 'str',
+    })
+
+    // stabilize
+    await select.setValue('stabilize:1')
+    await stageBtn.trigger('click')
+    expect(wrapper.emitted('stage')?.[1]?.[0]).toEqual({
+      type: 'stabilize', actor_id: 'player:u1', target_id: 'player:u2',
+    })
+
+    // multiattack
+    await select.setValue('multiattack:multi')
+    await stageBtn.trigger('click')
+    expect(wrapper.emitted('stage')?.[2]?.[0]).toEqual({
+      type: 'multiattack', actor_id: 'enemy:1', action_id: 'multi', target_id: 'player:u1', choice: 'bite_claw',
+    })
+
+    // save_action (area -> target_ids)
+    await select.setValue('save_action:breath')
+    await stageBtn.trigger('click')
+    expect(wrapper.emitted('stage')?.[3]?.[0]).toEqual({
+      type: 'save_action', actor_id: 'enemy:1', action_id: 'breath', target_ids: ['player:u1'],
+    })
+
+    // form.change (revert to true form -> null)
+    await select.setValue('form.change:shapechange')
+    await wrapper.find('#combat-form-change-select').setValue('__true_form__')
+    await stageBtn.trigger('click')
+    expect(wrapper.emitted('stage')?.[4]?.[0]).toEqual({
+      type: 'form.change', actor_id: 'enemy:1', action_id: 'shapechange', form_id: null,
+    })
+  })
 })

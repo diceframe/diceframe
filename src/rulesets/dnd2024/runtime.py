@@ -37,8 +37,8 @@ import src.rulesets.dnd2024.advancement_access as advancement_access
 from src.rulesets.dnd2024.binding import rule_binding
 from src.rulesets.dnd2024.character.attunement import attunement_state_for_projection
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
-from src.rulesets.dnd2024.character.item_descriptions import enrich_llm_item_rows
-from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterWorkbenchRuntimeMixin
+from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterRuntimeMixin
+from src.rulesets.dnd2024.character.llm_projection import project_llm_character_sheets
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.character.species_rules import species_rest_duration_minutes
@@ -171,7 +171,7 @@ class _Dnd2024Capabilities(RulesetCapabilities):
     combat_spatial_modes: tuple[str, ...] = ("theater", "zone", "grid")
 
 
-class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
+class Dnd2024Runtime(CharacterRuntimeMixin):
     def scene_objective_context(self, instance: Any, *, viewer_is_gm: bool) -> dict[str, Any]:
         from src.engine.staged_transaction import fork_domain_state
         snapshot = fork_domain_state(instance)
@@ -1813,37 +1813,9 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         return [str(item) for item in proposal.get("action_ids") or [] if str(item)]
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
-        from src.commands.item_instances import ItemIdentityError, ensure_item_instance_ids
-
         state = project_legacy_game_context(instance)
         bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
-        for uid, player in state.get("players", {}).items():
-            source = instance.get_character_sheet(uid)
-            canonical = source.get("ruleset_character")
-            if not isinstance(canonical, dict):
-                continue
-            sheet = player.get("character_sheet")
-            if not isinstance(sheet, dict):
-                continue
-            resources = canonical.get("resources") or {}
-            sheet["hp"] = int(resources.get("hp", 0) or 0)
-            sheet["max_hp"] = int(resources.get("max_hp", 0) or 0)
-            sheet["conditions"] = deepcopy(canonical.get("conditions") or {})
-            sheet["spellcasting"] = deepcopy(canonical.get("spellcasting") or {})
-            sheet["derived"] = deepcopy(canonical.get("derived") or {})
-            # The prompt projection owns a detached sheet. Allocate ids in
-            # the same order and from the same counter as the live rows that
-            # the context builder will use to settle a selected handle.
-            sheet["item_instance_sequence"] = source.get("item_instance_sequence", 0)
-            try:
-                ensure_item_instance_ids(sheet)
-            except ItemIdentityError:
-                logger.warning("Invalid item identity in the ruleset prompt projection", exc_info=True)
-            sheet.pop("item_instance_sequence", None)
-            enrich_llm_item_rows(sheet, canonical, bundle)
-            narrative = narrative_profile_excerpt(source)
-            if narrative:
-                sheet["narrative_profile"] = narrative
+        project_llm_character_sheets(state.get("players", {}), instance, bundle)
         gameplay = self.gameplay_view(
             instance, str(getattr(instance, "gm_uid", "") or ""), True,
         )

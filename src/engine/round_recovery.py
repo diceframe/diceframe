@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import copy
 import logging
 from datetime import datetime, timezone
@@ -30,8 +31,10 @@ from src.engine import module_hooks, progression
 from src.engine.contracts import RoundLogEntry
 from src.engine.game_state import GameState
 from src.engine.modules import progression_state, resource_recovery, skill_growth
+from src.engine.round_failure_state import clear_last_round_failure
 from src.engine.round_snapshots import (
-    narrative_snapshot_supported, restore_narrative_state, restore_players,
+    changed_npc_ids, narrative_snapshot_supported, restore_narrative_state, restore_players,
+    restore_round_npcs,
     rewind_narrative_preflight, snapshot_players,
 )
 from src.engine.world_state import ensure_world_state
@@ -43,6 +46,10 @@ logger = logging.getLogger("trpg")
 
 
 # ---------- 历史回滚（已提交回合）---------------------------
+
+
+class MissingProgressionSnapshot(ValueError):
+    """An old round lacks the pre-reward state needed to replay it."""
 
 
 def rollback_last_round_locked(instance: GameInstance) -> int | None:
@@ -61,6 +68,16 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     round_safety.require_writable(instance)
     adventure_runtime_state.require_writable(instance)
     last = instance.log[-1]
+    snapshot = last.get("round_start_snapshot") or last.get("pre_state_snapshot", {})
+    if last.get("actions") and isinstance(snapshot, dict):
+        for uid, prior in snapshot.items():
+            if uid not in instance.players or not isinstance(prior, Mapping) or "xp" in prior:
+                continue
+            sheet = instance.get_character_sheet(uid)
+            if not sheet.get("ruleset_character") and (
+                sheet.get("xp") or (sheet.get("level") or 1) != 1
+            ):
+                raise MissingProgressionSnapshot()
     # Refuse before history or snapshots can be changed: an entry whose narrative
     # before-image this runtime cannot restore must not be half-rewound.
     rewind_narrative_preflight(instance, last)
@@ -73,11 +90,11 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     rolled_back_round = int(last.get("round", progression_state.round_value(instance)) or progression_state.round_value(instance))
     module_hooks.run(module_hooks.ROUND_REWIND_BEGIN, instance, rolled_back_round)
     reverse_round_economy(instance, rolled_back_round)
-    snapshot = last.get("round_start_snapshot") or last.get("pre_state_snapshot", {})
     if isinstance(snapshot, dict) and snapshot:
         restore_players(instance, reconcile_rollback_snapshot(instance, snapshot, rolled_back_round))
-    # Module state the entry carries (e.g. combat-extension source fields) is
-    # restored after the players so it is not overwritten by them.
+    restore_round_npcs(instance, last)
+    # Module state the entry carries (e.g. combat-extension source fields for
+    # players and NPCs) is restored after players/NPCs so it is not overwritten.
     module_hooks.run(
         module_hooks.ROUND_REWIND_RESTORE, instance, last, rolled_back_round,
         module_hooks.REWIND_SOURCE_ROLLBACK,
@@ -107,6 +124,7 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     # let a discarded outcome affect the replay or a later round.
     round_safety.discard_round(instance)
     instance.state = GameState.ACTIVE_ACTION
+    clear_last_round_failure(instance)
     session_stats.touch(instance)
     return progression_state.round_value(instance)
 
@@ -162,6 +180,7 @@ def finish_judgment_locked(
     pre_combat_extension_snapshot: dict[str, Any] | None = None,
     story: dict[str, Any] | None = None,
     adventure_completion_candidate: Any = None,
+    pre_state_npcs: dict[str, Any] | None = None,
 ) -> None:
     """构造并写入本轮判定 log entry（``finish_judgment`` 的持锁部分）。
 
@@ -201,12 +220,66 @@ def finish_judgment_locked(
         ),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    # The pre-narration snapshot already includes these effects. Retain only
+    # reconciliation fields, never free-form planner text or private reasoning.
+    fields = ("kind", "player", "item", "status", "quantity", "healed_hp",
+              "resource", "delta", "after", "code")
+    receipts = [
+        {key: row[key] for key in fields if key in row}
+        for row in (module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or [])
+        if isinstance(row, Mapping) and (
+            row.get("kind") in ("inventory_consume", "inventory_add")
+            or (row.get("kind") == "resource_delta" and row.get("resource") == "hp")
+        )
+    ]
+    if receipts:
+        # Record only touched counters, not an additional character snapshot.
+        baseline = module_hooks.read_value(instance, module_hooks.PRE_MUTATION_PUBLIC_STATE) or {}
+        for receipt in receipts:
+            actor = baseline.get(receipt.get("player"))
+            if not actor or receipt.get("status") != "applied":
+                continue
+            if receipt.get("item"):
+                receipt["qty_before"] = actor["inventory"].get(receipt["item"], 0)
+            if receipt.get("healed_hp") or receipt.get("resource") == "hp":
+                receipt["hp_before"] = actor.get("hp")
+        entry["planner_item_receipts"] = receipts
+    entity_snapshot = round_safety.round_entity_snapshot(instance)
+    pre_npcs_source = entity_snapshot.get("npcs")
+    entry["pre_npcs"] = copy.deepcopy(
+        pre_npcs_source if isinstance(pre_npcs_source, dict) else instance.npcs
+    )
+    entry["pre_state_npcs"] = copy.deepcopy(
+        pre_state_npcs if isinstance(pre_state_npcs, dict) else entry["pre_npcs"]
+    )
+    entry["changed_npc_ids"] = sorted(
+        changed_npc_ids(entry["pre_npcs"], entry["pre_state_npcs"])
+        | changed_npc_ids(entry["pre_state_npcs"], instance.npcs)
+    )
     # 叙事侧 before-image 与世界真相同一条线：判定入口拍、随条目走、回滚 / swipe 还原。
-    narrative_state = round_safety.round_entity_snapshot(instance).get("narrative_state")
+    narrative_state = entity_snapshot.get("narrative_state")
     if narrative_snapshot_supported(narrative_state):
         entry["pre_narrative_state"] = copy.deepcopy(narrative_state)
     if story is not None:
         entry["story"] = copy.deepcopy(story)
+    # Preserve this round's unpriced purchase barriers on the immutable log entry
+    # so rewriting (swipe) the round enforces the same anti-free-delivery guard
+    # even after reload or later rounds clear live round memory.
+    unpriced_intents = []
+    for item in (getattr(instance, "round_unpriced_purchase_intents", None) or ()):
+        if not isinstance(item, dict):
+            continue
+        payer_uid = str(item.get("payer_uid") or "").strip()
+        target = str(item.get("target") or "").strip()
+        ambiguous = item.get("ambiguous_target") is True
+        if not payer_uid or (not target and not ambiguous):
+            continue
+        record: dict[str, Any] = {"payer_uid": payer_uid, "target": target}
+        if ambiguous:
+            record["ambiguous_target"] = True
+        unpriced_intents.append(record)
+    if unpriced_intents:
+        entry["unpriced_purchase_intents"] = unpriced_intents
     # Module fields (e.g. combat-extension snapshots, pending combat summaries
     # merged into state_changes) are added before the entry is committed.
     module_hooks.run(module_hooks.ROUND_COMMIT, instance, entry, pre_combat_extension_snapshot)
@@ -214,8 +287,27 @@ def finish_judgment_locked(
     adventure_runtime_state.record_completion_suggestion(
         instance, adventure_completion_candidate,
     )
+    clear_last_round_failure(instance)
     session_stats.record_llm_usage(instance, 0, calls=1)
     session_stats.touch(instance)
+
+
+def canonical_gm_response(entry: Mapping[str, Any]) -> str:
+    """Return the committed (state-owning) narration text for a log entry.
+
+    ``switch_swipe`` switches ``current_swipe`` and ``gm_response`` as a
+    reading preview without rolling back game state. Summarizers, planners,
+    quote verifiers, and prompt history must read ``active_swipe`` (or the
+    latest generated swipe on legacy saves) so previewing an older draft cannot
+    leak discarded outcomes into canonical memory or authority checks.
+    """
+    swipes = entry.get("swipes")
+    if isinstance(swipes, list) and swipes:
+        active = entry.get("active_swipe")
+        if isinstance(active, int) and not isinstance(active, bool) and 0 <= active < len(swipes):
+            return str(swipes[active] or "")
+        return str(swipes[-1] or "")
+    return str(entry.get("gm_response") or "")
 
 
 def finish_judgment_with_swipe_locked(
@@ -243,6 +335,7 @@ def finish_judgment_with_swipe_locked(
                 stories.append(copy.deepcopy(story))
             swipes.append(gm_response)
             entry["current_swipe"] = len(swipes) - 1
+            entry["active_swipe"] = len(swipes) - 1
             entry["gm_response"] = gm_response
             if story is None:
                 entry.pop("story", None)
@@ -257,6 +350,7 @@ def finish_judgment_with_swipe_locked(
                 instance, adventure_completion_candidate,
             )
             break
+    clear_last_round_failure(instance)
     session_stats.record_llm_usage(instance, 0, calls=1)
     session_stats.touch(instance)
 
@@ -267,13 +361,16 @@ def switch_swipe(instance: GameInstance, round_num: int, swipe_idx: int) -> bool
     与基线一致：该方法当前**不持有** ``_lock``，本函数是纯 detail 迁移，
     不顺手改变它的并发语义。
     """
-    from src.engine.modules import adventure_runtime_state
+    from src.engine.modules import adventure_runtime_state, session_stats
 
     for entry in instance.log:
         if entry.get("round") == round_num:
             swipes = entry.get("swipes", [])
-            if not swipes or swipe_idx >= len(swipes):
+            if not swipes or swipe_idx < 0 or swipe_idx >= len(swipes):
                 return False
+            if "active_swipe" not in entry:
+                # Historically, only the latest appended swipe held committed state.
+                entry["active_swipe"] = len(swipes) - 1
             entry["current_swipe"] = swipe_idx
             entry["gm_response"] = swipes[swipe_idx]
             adventure_runtime_state.clear_completion_suggestions_for_round(
@@ -290,6 +387,8 @@ def switch_swipe(instance: GameInstance, round_num: int, swipe_idx: int) -> bool
             prompt_history = entry.get("swipe_scene_image_prompts")
             if isinstance(prompt_history, list) and swipe_idx < len(prompt_history):
                 entry["scene_image_prompt"] = str(prompt_history[swipe_idx] or "")
+            if isinstance(getattr(instance, "modules", None), dict):
+                session_stats.touch(instance)
             logger.info("Swipe 切换: round=%d → %d/%d", round_num, swipe_idx, len(swipes))
             return True
     return False

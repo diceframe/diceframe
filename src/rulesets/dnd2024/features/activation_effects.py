@@ -77,19 +77,19 @@ class EffectOperations(Protocol):
     ) -> list[dict[str, Any]]: ...
 
     def _validate_species_clockwork_activate(
-        self, actor: dict[str, Any], capability: FeatureCapability,
+        self, instance: Any, actor: dict[str, Any], capability: FeatureCapability,
     ) -> str: ...
 
     def _species_clockwork_activate_events(
-        self, actor: dict[str, Any], capability: FeatureCapability,
+        self, instance: Any, actor: dict[str, Any], capability: FeatureCapability,
     ) -> list[dict[str, Any]]: ...
 
     def _validate_species_clockwork_dismantle(
-        self, actor: dict[str, Any], capability: FeatureCapability,
+        self, instance: Any, actor: dict[str, Any], capability: FeatureCapability,
     ) -> str: ...
 
     def _species_clockwork_dismantle_events(
-        self, actor: dict[str, Any], capability: FeatureCapability,
+        self, instance: Any, actor: dict[str, Any], capability: FeatureCapability,
     ) -> list[dict[str, Any]]: ...
 
     def _species_teleport_events(
@@ -644,7 +644,7 @@ def validate_clockwork_device_activate(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext,
 ) -> str:
     return context.operations._validate_species_clockwork_activate(
-        context.actor, capability,
+        context.instance, context.actor, capability,
     )
 
 
@@ -653,7 +653,7 @@ def clockwork_device_activate(
     rng: Any,
 ) -> list[dict[str, Any]]:
     return context.operations._species_clockwork_activate_events(
-        context.actor, capability,
+        context.instance, context.actor, capability,
     )
 
 
@@ -661,7 +661,7 @@ def validate_clockwork_device_dismantle(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext,
 ) -> str:
     return context.operations._validate_species_clockwork_dismantle(
-        context.actor, capability,
+        context.instance, context.actor, capability,
     )
 
 
@@ -670,5 +670,5 @@ def clockwork_device_dismantle(
     rng: Any,
 ) -> list[dict[str, Any]]:
     return context.operations._species_clockwork_dismantle_events(
-        context.actor, capability,
+        context.instance, context.actor, capability,
     )

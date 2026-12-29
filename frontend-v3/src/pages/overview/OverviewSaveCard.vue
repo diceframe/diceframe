@@ -85,7 +85,7 @@ function onCardClick() {
             <button
               :aria-label="t('moreActions')"
               type="button"
-              class="h-7 w-7 rounded-md border grid place-items-center cursor-pointer"
+              class="h-9 w-9 sm:h-7 sm:w-7 rounded-md border grid place-items-center cursor-pointer"
               :class="mode === 'dark'
                 ? 'bg-black/55 border-white/15 text-slate-200 hover:bg-black/80'
                 : 'bg-white/85 border-[var(--border-default)] text-[var(--text-primary)] hover:bg-white'"
@@ -180,7 +180,7 @@ function onCardClick() {
       </div>
     </div>
 
-    <div class="relative z-10 flex items-center gap-2 shrink-0" @click.stop>
+    <div class="relative z-10 flex flex-wrap w-full sm:w-auto items-center justify-end gap-2 shrink-0" @click.stop>
       <span class="hidden md:inline-flex items-center px-2.5 h-7 rounded-md border text-[11.5px]" :class="mode === 'dark' ? 'bg-black/55 border-white/14 text-slate-200' : 'bg-white/85 border-[var(--border-default)] text-[var(--text-primary)]'">
         {{ game.rule_name || game.rule_id || game.game_key }}
       </span>

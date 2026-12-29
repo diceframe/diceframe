@@ -155,6 +155,8 @@ def list_adventures(
             "adventure_id": bundle.manifest.adventure_id,
             "version": bundle.manifest.version,
             "format": bundle.manifest.format,
+            "content_locale": bundle.locale,
+            "supported_locales": list(bundle.manifest.supported_locales),
             "world_policy": bundle.manifest.world_policy,
             "recommended_world_id": bundle.manifest.recommended_world_id,
             "required_rule_id": required_rule_id,

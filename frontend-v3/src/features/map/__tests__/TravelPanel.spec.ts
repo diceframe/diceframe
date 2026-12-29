@@ -144,4 +144,94 @@ describe('TravelPanel', () => {
     expect(error.text()).toContain('travel request already pending')
     expect(wrapper.text()).toContain('asks to go to')
   })
+
+  it('shows pending approval banner for unseated GM when options.ok is false and maps requested_by to player name', async () => {
+    mocks.travelOptions.mockResolvedValueOnce({
+      ok: false,
+      code: 'no_known_location',
+      destinations: [],
+      unreachable: [],
+      request: {
+        request_id: 'req-9',
+        status: 'pending',
+        requested_by: 'u1',
+        actor_id: 'player:u1',
+        destination: 'a',
+        transport: 'foot',
+        pace: 'normal',
+        reason: '',
+        requested_at: 10,
+      },
+    })
+    mocks.decideTravel.mockResolvedValueOnce({ ok: true, approved: true })
+    mocks.travelOptions.mockResolvedValueOnce({
+      ok: false,
+      code: 'no_known_location',
+      destinations: [],
+      unreachable: [],
+      request: null,
+    })
+
+    const wrapper = mount(TravelPanel, {
+      props: {
+        ...baseProps,
+        hideWhenUnavailable: true,
+        players: [{ user_id: 'u1', character_name: 'Aria' }],
+      },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+
+    const banner = wrapper.find('[data-testid="travel-pending-banner"]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('Aria')
+    expect(banner.text()).toContain('Alpha')
+
+    await wrapper.find('[data-testid="travel-approve-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.decideTravel).toHaveBeenCalledWith('g1', {
+      request_id: 'req-9',
+      approve: true,
+      reason: '',
+    })
+  })
+
+  it('sends actor_id when GM starts travel and disables submit in readonly preview mode', async () => {
+    mocks.travelOptions.mockResolvedValue(options(['a']))
+    mocks.requestTravel.mockResolvedValue({ ok: true })
+
+    const gmWrapper = mount(TravelPanel, {
+      props: {
+        ...baseProps,
+        players: [
+          { user_id: 'u1', character_name: 'Aria' },
+          { user_id: 'u2', character_name: 'Borin' },
+        ],
+        activeUserId: 'u2',
+      },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+
+    await gmWrapper.find('[data-testid="travel-submit-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.requestTravel).toHaveBeenCalledWith('g1', expect.objectContaining({
+      destination: 'a',
+      actor_id: 'player:u2',
+    }))
+    gmWrapper.unmount()
+
+    const readonlyWrapper = mount(TravelPanel, {
+      props: {
+        ...baseProps,
+        isGm: false,
+        readonly: true,
+        players: [{ user_id: 'u1', character_name: 'Aria' }],
+      },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+    expect(readonlyWrapper.find('[data-testid="travel-submit-btn"]').attributes('disabled')).toBeDefined()
+    readonlyWrapper.unmount()
+  })
 })

@@ -83,9 +83,16 @@ from .expiry import (
 )
 from .facts import scene_intent_events, validate_scene_intent
 from .facts_schema import SCENE_INTENT_TYPES, SceneFactError
+from .override import (
+    OverrideRefusal,
+    override_cast_events,
+    override_requested,
+    validate_override_cast,
+)
 from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
+    FIELD_INTENT_TYPES,
     HOSTILE_ACTION_REQUIRES_COMBAT,
     SPELL_NOT_DECLARED_FOR_FIELD,
     UNSUPPORTED,
@@ -346,6 +353,14 @@ class Dnd2024FieldMixin:
             except CombatIntentError as exc:
                 return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
             return {"ok": True}
+        if (
+            isinstance(intent, Mapping)
+            and str(intent.get("type") or "") in FIELD_INTENT_TYPES
+        ):
+            try:
+                self._field_actor_scope(instance, state, intent)
+            except CombatIntentError as exc:
+                return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
         decision = self._field_decision(instance, intent)
         if decision is None:
             return super().validate_intent(instance, intent)
@@ -427,6 +442,14 @@ class Dnd2024FieldMixin:
         state = self.read_state(instance)
         if self._field_combat_active(state):
             return super().resolve_intent(instance, intent, rng)
+        if (
+            isinstance(intent, Mapping)
+            and str(intent.get("type") or "") in FIELD_INTENT_TYPES
+        ):
+            try:
+                self._field_actor_scope(instance, state, intent)
+            except CombatIntentError as exc:
+                return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
         decision = self._field_decision(instance, intent)
         if decision is None:
             return super().resolve_intent(instance, intent, rng)
@@ -435,6 +458,50 @@ class Dnd2024FieldMixin:
         return self._resolve_field_intent(instance, intent, rng)
 
     # -- validation -------------------------------------------------------
+
+    def _field_actor_scope(
+        self, instance: Any, state: dict[str, Any], intent: Mapping[str, Any],
+    ) -> tuple[dict[str, Any], str, dict[str, Any], dict[str, Any]]:
+        """Authorize ``submitted_by`` to act for ``actor_id`` before any
+        dynamic capability lookup; returns (combat, actor_id, actor, canonical).
+        """
+
+        combat = state["combat"]
+        actor_id = str(intent.get("actor_id") or "")
+        kind, raw_id = actor_kind(actor_id)
+        submitted_by = str(intent.get("submitted_by") or "")
+        gm_uid = str(getattr(instance, "gm_uid", "") or "")
+        if kind == "player":
+            if raw_id not in instance.players:
+                raise CombatIntentError("actor_id is invalid")
+            if is_ai_controlled(instance, raw_id):
+                if submitted_by != gm_uid:
+                    raise CombatIntentError(
+                        "only the GM can submit intents for an AI-hosted character"
+                    )
+            elif submitted_by != raw_id and not (
+                gm_uid
+                and submitted_by == gm_uid
+                and str(intent.get("type") or "") == "cast_spell"
+                and intent.get("gm_override") is not None
+                and intent.get("gm_override") is not False
+            ):
+                raise CombatIntentError(
+                    "a player can submit intents only for their own character"
+                )
+        elif kind == "companion":
+            if submitted_by != gm_uid:
+                raise CombatIntentError("only the GM can submit companion intents")
+            self._companion(instance, raw_id)
+        else:
+            raise CombatIntentError("actor_id is invalid")
+        actor = self._actor_view(instance, combat, actor_id)
+        canonical = self._canonical_for_actor(instance, actor_id)
+        if not field_action_eligible(self.catalog.conditions, canonical):
+            raise CombatIntentError(
+                "the actor cannot take field actions while dead, at 0 HP, or incapacitated"
+            )
+        return combat, actor_id, actor, canonical
 
     def _validate_field_intent(
         self, instance: Any, state: dict[str, Any], intent: Any, decision: ScopeDecision,
@@ -456,35 +523,9 @@ class Dnd2024FieldMixin:
             raise CombatIntentError(
                 f"state version conflict: expected {expected}, current {current}"
             )
-        combat = state["combat"]
-        actor_id = str(intent.get("actor_id") or "")
-        kind, raw_id = actor_kind(actor_id)
-        submitted_by = str(intent.get("submitted_by") or "")
-        gm_uid = str(getattr(instance, "gm_uid", "") or "")
-        if kind == "player":
-            if raw_id not in instance.players:
-                raise CombatIntentError("actor_id is invalid")
-            if is_ai_controlled(instance, raw_id):
-                if submitted_by != gm_uid:
-                    raise CombatIntentError(
-                        "only the GM can submit intents for an AI-hosted character"
-                    )
-            elif submitted_by != raw_id:
-                raise CombatIntentError(
-                    "a player can submit intents only for their own character"
-                )
-        elif kind == "companion":
-            if submitted_by != gm_uid:
-                raise CombatIntentError("only the GM can submit companion intents")
-            self._companion(instance, raw_id)
-        else:
-            raise CombatIntentError("actor_id is invalid")
-        actor = self._actor_view(instance, combat, actor_id)
-        canonical = self._canonical_for_actor(instance, actor_id)
-        if not field_action_eligible(self.catalog.conditions, canonical):
-            raise CombatIntentError(
-                "the actor cannot take field actions while dead, at 0 HP, or incapacitated"
-            )
+        combat, actor_id, actor, canonical = self._field_actor_scope(
+            instance, state, intent,
+        )
         normalized = _field_normalized_intent(intent, actor_id)
         intent_type = str(intent.get("type") or "")
         if intent_type == "cast_spell":
@@ -590,13 +631,44 @@ class Dnd2024FieldMixin:
         if error:
             raise CombatIntentError(error)
         effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        entry = (
+            adjudication_entry(self.bundle, spell_ref) if effect is None else None
+        )
+        revive = revive_definition(spell_ref)
+        try:
+            override = override_requested(intent)
+            if override:
+                validate_override_cast(
+                    instance, intent, spell_ref=spell_ref,
+                    effect=effect, entry=entry,
+                )
+        except OverrideRefusal as exc:
+            raise _FieldRefusal(exc.code, exc.message) from None
+        if override and revive is not None:
+            raise _FieldRefusal(
+                "spell_already_declared",
+                f"{spell_ref} already has a settled or adjudication declaration",
+            )
+        if override and not str(actor.get("actor_id") or "").startswith("player:"):
+            raise _FieldRefusal(
+                "override_invalid", "gm_override can only target a player character"
+            )
         ritual = _field_ritual_flag(intent)
         if ritual:
-            self._validate_field_ritual(
-                canonical, spell_ref, spell, intent,
-                prepared_refs=actor.get("spell_refs") or (),
-            )
-        elif spell_ref not in (actor.get("spell_refs") or []):
+            if override:
+                if not bool(spell.get("ritual")):
+                    raise CombatIntentError("this spell has no Ritual tag")
+                requested = intent.get("slot_level", 0)
+                if isinstance(requested, bool) or not isinstance(requested, int):
+                    raise CombatIntentError("slot_level must be an integer")
+                if requested != 0:
+                    raise CombatIntentError("a ritual cast spends no spell slot")
+            else:
+                self._validate_field_ritual(
+                    canonical, spell_ref, spell, intent,
+                    prepared_refs=actor.get("spell_refs") or (),
+                )
+        elif not override and spell_ref not in (actor.get("spell_refs") or []):
             raise CombatIntentError("spell is not prepared or known by the actor")
         if casting_time_to_seconds(str(spell.get("casting_time") or "")) is None:
             raise CombatIntentError(
@@ -624,16 +696,18 @@ class Dnd2024FieldMixin:
         target_ids = _field_target_ids(intent, actor_id)
         # Same route gate as combat: a free-cast row makes a spell castable,
         # it is not a licence to pay for it with a slot or reach someone else.
-        refusal = cast_route_refusal(
-            self.features, self._feature_character(actor), actor, slot_level,
-            spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
-            target_ids, actor_id,
-        )
-        if refusal:
-            raise CombatIntentError(refusal)
+        # A GM override is an explicit exception to the declaration/catalog
+        # route: the slot itself is still checked above.
+        if not override:
+            refusal = cast_route_refusal(
+                self.features, self._feature_character(actor), actor, slot_level,
+                spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
+                target_ids, actor_id,
+            )
+            if refusal:
+                raise CombatIntentError(refusal)
         # The revive family is settled out of combat by the field engine too;
         # an unimplemented form is refused whole before any slot is spent.
-        revive = revive_definition(spell_ref)
         if revive is not None:
             if not is_fully_implemented(revive):
                 raise CombatIntentError(UNSUPPORTED_MESSAGE)
@@ -660,12 +734,22 @@ class Dnd2024FieldMixin:
                     raise CombatIntentError(error)
             return
         if effect is None:
-            entry = adjudication_entry(self.bundle, spell_ref)
             if entry is None:
-                raise _FieldRefusal(
-                    SPELL_NOT_DECLARED_FOR_FIELD,
-                    "this spell is not declared for field play",
-                )
+                if not override:
+                    raise _FieldRefusal(
+                        SPELL_NOT_DECLARED_FOR_FIELD,
+                        "this spell is not declared for field play",
+                    )
+                if (
+                    bool(spell.get("concentration"))
+                    and minutes_for_narrative(spell) is None
+                    and not narrative_is_permanent(spell)
+                ):
+                    raise _FieldRefusal(
+                        FIELD_ACTION_UNSUPPORTED,
+                        "this concentration spell has no world-clock duration out of combat",
+                    )
+                return
             try:
                 validate_adjudication_cast(state, entry, intent)
                 validate_adjudication_holders(
@@ -808,18 +892,28 @@ class Dnd2024FieldMixin:
             )
             if effect is None:
                 entry = adjudication_entry(self.bundle, spell_ref)
-                if not isinstance(entry, dict):
-                    raise CombatIntentError("spell adjudication declaration is missing")
-                events.extend(adjudication_cast_events(
-                    self, instance, combat, normalized, spell_ref=spell_ref,
-                    spell=spell, entry=entry, slot_level=slot_level,
-                    target_ids=_field_target_ids(normalized, actor_id),
-                    clock_offset_minutes=clock_offset_minutes,
-                    actor_id=actor_id,
-                    adjudication_id=adjudication_id_for(
-                        str(intent.get("intent_id") or ""), spell_ref,
-                    ),
-                ))
+                if isinstance(entry, dict):
+                    events.extend(adjudication_cast_events(
+                        self, instance, combat, normalized, spell_ref=spell_ref,
+                        spell=spell, entry=entry, slot_level=slot_level,
+                        target_ids=_field_target_ids(normalized, actor_id),
+                        clock_offset_minutes=clock_offset_minutes,
+                        actor_id=actor_id,
+                        adjudication_id=adjudication_id_for(
+                            str(intent.get("intent_id") or ""), spell_ref,
+                        ),
+                    ))
+                else:
+                    if not bool(normalized.get("gm_override")):
+                        raise CombatIntentError("spell adjudication declaration is missing")
+                    events.extend(override_cast_events(
+                        self, instance, combat, normalized, spell_ref=spell_ref,
+                        spell=spell, slot_level=slot_level,
+                        target_ids=_field_target_ids(normalized, actor_id),
+                        clock_offset_minutes=clock_offset_minutes,
+                        actor_id=actor_id,
+                        reason=str(normalized.get("reason") or "").strip(),
+                    ))
             elif revive_definition(spell_ref) is not None:
                 events.extend(self._field_revive_events(instance, combat, normalized))
             else:

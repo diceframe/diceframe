@@ -1,17 +1,22 @@
-import { authHeaders, buildApiUrl, invalidateApiCache } from '@/api/client'
+import { ApiError, authHeaders, buildApiUrl, invalidateApiCache } from '@/api/client'
+import { parseErrorData } from '@/api/apiError'
 
 export interface AgentChatMessage {
   role: 'user' | 'assistant'
   content: string
 }
 
+export type CreatorTask = 'edit' | 'fill_manifest' | 'validate_fix'
+
 export interface AgentContextPayload {
+  creator_task?: CreatorTask
   route: string
   game_key?: string
   world_id?: string
   adventure_id?: string
   book_id?: string
   project_id?: string
+  task_action?: 'continue'
 }
 
 export type AgentAuthorizationMode = 'suggest' | 'routine' | 'task'
@@ -26,6 +31,7 @@ export interface AgentAuthorization {
 }
 
 export interface AgentTaskState {
+  task_id?: string
   status: string
   completed_steps: number
   total_steps?: number
@@ -33,6 +39,9 @@ export interface AgentTaskState {
   token_budget?: number
   usage_complete?: boolean
   budget_reason?: 'tokens' | 'steps'
+  pause_reason?: string
+  completion_evidence?: Record<string, unknown>
+  diagnostics?: Record<string, unknown>
   error?: string
 }
 
@@ -57,6 +66,21 @@ export interface AgentDraftReview {
   [key: string]: unknown
 }
 
+export interface AgentTaskPlanStep {
+  id?: string
+  title?: string
+  summary?: string
+  path?: string
+  action?: string
+  status?: 'pending' | 'in_progress' | 'done' | 'skipped'
+}
+
+export interface AgentTaskPlan {
+  goal?: string
+  intent?: string
+  steps: AgentTaskPlanStep[]
+}
+
 export interface AgentApproval {
   approval_id: string
   plan_digest: string
@@ -69,6 +93,7 @@ export interface AgentApproval {
   resumable?: boolean
   execution_status?: string
   execution_state?: Record<string, unknown>
+  batch_items?: unknown[]
   preview?: unknown
 }
 
@@ -81,15 +106,22 @@ export interface AgentSessionSnapshot {
   status?: string
   authorization?: AgentAuthorization | null
   task?: AgentTaskState | null
+  task_plan?: AgentTaskPlan | null
+  last_event_seq?: number
+  memory?: AgentChatMessage[]
+  recent_events?: Array<{ seq: number; event: string; payload?: Record<string, unknown> }>
 }
 
 export interface AgentConfirmResult {
+  approval_id?: string
+  recovery_required?: boolean
   ok: boolean
   result?: unknown
   navigation?: { route: string; query?: Record<string, unknown> }
   cancelled?: boolean
   partial?: boolean
   pending?: AgentApproval | null
+  next_approval?: AgentApproval | null
   error?: string
 }
 
@@ -103,7 +135,20 @@ export interface AgentStreamHandlers {
   onSources?: (sources: AgentSourceCitation[]) => void
   onReset?: () => void
   onAgentEvent?: (event: string, payload: Record<string, unknown>) => void
+  onInterrupted?: () => void
   onConfirmResult?: (result: AgentConfirmResult) => void
+}
+
+const RECOVERABLE_SESSION_ERROR_CODES = new Set([
+  'AGENT_SESSION_EXPIRED',
+  'AGENT_SESSION_OWNER_MISMATCH',
+  'AGENT_SESSION_SCOPE_MISMATCH',
+  'AGENT_TASK_CONTEXT_CHANGED',
+])
+
+export function isRecoverableAgentSessionError(err: unknown): boolean {
+  const code = String((err as { code?: unknown } | null)?.code || '').toUpperCase()
+  return RECOVERABLE_SESSION_ERROR_CODES.has(code)
 }
 
 function parseJsonObject(raw: string): Record<string, unknown> {
@@ -115,13 +160,9 @@ function parseJsonObject(raw: string): Record<string, unknown> {
   }
 }
 
-async function readErrorMessage(resp: Response): Promise<string> {
-  try {
-    const data = (await resp.json()) as { error?: unknown; message?: unknown }
-    if (typeof data.error === 'string' && data.error) return data.error
-    if (typeof data.message === 'string' && data.message) return data.message
-  } catch { /* ignore */ }
-  return `HTTP ${resp.status}`
+async function readApiError(resp: Response): Promise<ApiError> {
+  const data = await resp.json().catch(() => null)
+  return parseErrorData(resp.status, data)
 }
 
 async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers): Promise<void> {
@@ -142,7 +183,11 @@ async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers)
     const payload = parseJsonObject(data)
 
     if (event === 'error') {
-      throw new Error(typeof payload.error === 'string' && payload.error ? payload.error : 'Agent request failed')
+      const code = typeof payload.error_code === 'string' && payload.error_code
+        ? payload.error_code
+        : (typeof payload.code === 'string' ? payload.code : undefined)
+      const msg = typeof payload.error === 'string' && payload.error ? payload.error : 'Agent request failed'
+      throw new ApiError(msg, 200, code)
     }
     if (event === 'confirm_result') {
       handlers.onConfirmResult?.(payload as unknown as AgentConfirmResult)
@@ -165,7 +210,7 @@ async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers)
     if (
       event === 'session' || event === 'status' || event === 'tool_start' || event === 'tool_result'
       || event === 'draft' || event === 'approval' || event === 'navigate' || event === 'authorization'
-      || event === 'task' || event === 'plan'
+      || event === 'task' || event === 'plan' || event === 'steering_applied'
     ) {
       handlers.onAgentEvent?.(event, payload)
     }
@@ -194,7 +239,7 @@ async function consumeSseResponse(resp: Response, handlers: AgentStreamHandlers)
       const { done, value } = await reader.read()
       if (done) {
         buffer += decoder.decode()
-        flush(true)
+        if (!flush(true)) handlers.onInterrupted?.()
         return
       }
       buffer += decoder.decode(value, { stream: true })
@@ -218,7 +263,7 @@ async function agentRequestJson<T>(path: string, body?: Record<string, unknown>)
   })
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>
   if (!resp.ok) {
-    throw new Error(typeof data.error === 'string' && data.error ? data.error : `HTTP ${resp.status}`)
+    throw parseErrorData(resp.status, data)
   }
   return data as T
 }
@@ -242,7 +287,7 @@ export async function streamAssistantAgent(
     signal: options?.signal,
     credentials: 'include',
   })
-  if (!resp.ok || !resp.body) throw new Error(await readErrorMessage(resp))
+  if (!resp.ok || !resp.body) throw await readApiError(resp)
   await consumeSseResponse(resp, handlers)
   invalidateApiCache()
 }
@@ -254,16 +299,23 @@ export async function streamAssistantAgentConfirm(
   approved: boolean,
   handlers: AgentStreamHandlers,
   signal?: AbortSignal,
+  options?: { continueTask?: boolean },
 ): Promise<void> {
   const path = '/assistant/agent/confirm'
   const resp = await fetch(buildApiUrl(path), {
     method: 'POST',
     headers: authHeaders(undefined, true, 'POST', path),
-    body: JSON.stringify({ session_id: sessionId, approval_id: approvalId, plan_digest: planDigest, approved }),
+    body: JSON.stringify({
+      session_id: sessionId,
+      approval_id: approvalId,
+      plan_digest: planDigest,
+      approved,
+      ...(options?.continueTask ? { continue_task: true } : {}),
+    }),
     signal,
     credentials: 'include',
   })
-  if (!resp.ok || !resp.body) throw new Error(await readErrorMessage(resp))
+  if (!resp.ok || !resp.body) throw await readApiError(resp)
   await consumeSseResponse(resp, handlers)
   invalidateApiCache()
 }
@@ -283,7 +335,7 @@ export async function streamAssistantAgentResume(
     signal,
     credentials: 'include',
   })
-  if (!resp.ok || !resp.body) throw new Error(await readErrorMessage(resp))
+  if (!resp.ok || !resp.body) throw await readApiError(resp)
   await consumeSseResponse(resp, handlers)
   invalidateApiCache()
 }
@@ -335,6 +387,24 @@ export function cancelAssistantAgent(sessionId: string) {
   return agentRequestJson<{ ok?: boolean; cancelled?: boolean }>('/assistant/agent/cancel', { session_id: sessionId })
 }
 
+export function steerAssistantAgent(sessionId: string, text: string) {
+  return agentRequestJson<{
+    ok?: boolean
+    session_id?: string
+    queued?: boolean
+    active?: boolean
+    task_id?: string
+    seq?: number
+    queue_size?: number
+    rejected_reason?: string
+    invalidated_approval?: boolean
+    committed_changes?: unknown[]
+  }>(
+    '/assistant/agent/steer',
+    { session_id: sessionId, text },
+  )
+}
+
 export async function uploadAssistantAttachment(file: File, sessionId?: string): Promise<Record<string, unknown>> {
   const path = '/assistant/agent/attachments'
   const form = new FormData()
@@ -347,7 +417,7 @@ export async function uploadAssistantAttachment(file: File, sessionId?: string):
     credentials: 'include',
   })
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>
-  if (!resp.ok) throw new Error(typeof data.error === 'string' && data.error ? data.error : `HTTP ${resp.status}`)
+  if (!resp.ok) throw parseErrorData(resp.status, data)
   return data
 }
 
@@ -359,7 +429,7 @@ export async function speakAssistantText(text: string, language: string): Promis
     body: JSON.stringify({ text, language }),
     credentials: 'include',
   })
-  if (!resp.ok) throw new Error(await readErrorMessage(resp))
+  if (!resp.ok) throw await readApiError(resp)
   return resp.blob()
 }
 

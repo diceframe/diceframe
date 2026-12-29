@@ -6,3 +6,4 @@
   exploration_choices_rules: |-
     Wenn diese Figur in dieser Runde einen der unten stehenden Zauber wirkt, gib nur ein JSON-Objekt wie {"choice_id":"e0"} und keinen weiteren Text aus; der Server verbraucht den Zauberplatz und rechnet die Wirkung ab. Andernfalls ignoriere diesen Abschnitt und antworte nur mit dem Aktionstext wie oben beschrieben.
   exploration_cast_action: "Ich wirke %{spell} auf %{target}."
+  teammate_requests: "Behandle Bitten anderer Figuren als Dialog im Spiel. Handle in der Sprache der Runde und nach dem Wissen und der Persönlichkeit deiner Figur."

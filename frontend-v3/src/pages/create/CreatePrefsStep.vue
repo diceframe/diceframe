@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ImagePlus, Map as MapIcon, X } from 'lucide-vue-next'
+import PlayerRollPreference from '@/features/play/dice/PlayerRollPreference.vue'
+import AdventureLanguageHint from '@/features/create/AdventureLanguageHint.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
@@ -9,7 +11,12 @@ import { BUILTIN_MAP_BACKGROUNDS, MAP_BACKGROUND_ACCEPT } from '@/api/mapBackgro
 import { LOCALE_OPTIONS, useAppLocale } from '@/lib/i18n'
 import { usePageGuide } from '@/components/guide/useGuidedTour'
 
+const playerRollMode = defineModel<string | number>('playerRollMode', { default: 'self' })
 defineProps<{
+  showPlayerRoll?: boolean
+  hasAi?: boolean
+  adventureContentLocale?: string
+  adventureSupportedLocales?: string[]
   gameLanguage: string
   difficulty: 'easy' | 'standard' | 'hard'
   narrativePerspective: 'auto' | 'immersive' | 'third_person'
@@ -77,6 +84,8 @@ function onPickMapBg(e: Event) {
 
 <template>
   <div class="space-y-5">
+    <AdventureLanguageHint :content-locale="adventureContentLocale" :supported-locales="adventureSupportedLocales" :language="gameLanguage" />
+    <PlayerRollPreference v-if="showPlayerRoll" v-model="playerRollMode" :has-ai="Boolean(hasAi)" />
     <!-- Core Session Experience -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="space-y-1.5">
@@ -226,7 +235,7 @@ function onPickMapBg(e: Event) {
         <DfSelect
           :model-value="mapBackgroundChoice"
           size="sm"
-          class="min-w-[200px]"
+          class="w-full sm:min-w-[200px] sm:w-auto"
           :disabled="Boolean(mapBackgroundFileName)"
           @update:model-value="emit('update:mapBackgroundChoice', String($event))"
         >
@@ -241,7 +250,7 @@ function onPickMapBg(e: Event) {
         </DfButton>
         <span v-if="mapBackgroundFileName" class="inline-flex items-center gap-1.5 text-xs text-[var(--accent-strong)]">
           <span class="truncate max-w-[180px]">{{ mapBackgroundFileName }}</span>
-          <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('clear-map-background')" :aria-label="t('clearMapBackground')">
+          <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('clear-map-background')" :aria-label="t('clearMapBackground')">
             <X class="h-3.5 w-3.5" />
           </button>
         </span>

@@ -25,6 +25,8 @@ class ActionRecord(TypedDict, total=False):
     selected_attribute: str
     selected_skill: str
     target_text: str
+    action_id: str
+    target_ref: str
     source: str
     dice_pending: bool
     dice_system: str
@@ -44,6 +46,8 @@ class CheckRequest(TypedDict, total=False):
     required: bool
     actor_uid: str
     actor_name: str
+    action_id: str
+    target_ref: str
     dice_system: Literal["d20", "d100"]
     label: str
     intent: str
@@ -78,6 +82,8 @@ class PercentileDice(TypedDict):
 
 
 class CheckResult(TypedDict, total=False):
+    actor_control: str
+    player_roll_batch: bool
     attribute_key: str
     push: dict[str, Any]
     dice_mechanic: str
@@ -86,6 +92,8 @@ class CheckResult(TypedDict, total=False):
     label: str
     actor_uid: str
     actor_name: str
+    action_id: str
+    target_ref: str
     dice: str
     attribute: str | None
     skill: str
@@ -135,6 +143,8 @@ class TableTalkExchange(TypedDict, total=False):
     id: str
     actor_uid: str
     actor_name: str
+    action_id: str
+    target_ref: str
     question: str
     answer: str
     round: int
@@ -159,6 +169,8 @@ class TableUtterance(TypedDict, total=False):
     seq: int
     actor_uid: str
     actor_name: str
+    action_id: str
+    target_ref: str
     text: str
     mode: Literal["in_character", "out_of_character"]
     # "table" | "gm" | "player:<uid>"
@@ -180,15 +192,21 @@ class RoundLogEntry(TypedDict, total=False):
     pre_state_snapshot: dict[str, Any]
     pre_combat_extension_snapshot: dict[str, Any]
     pre_world_state: dict[str, Any]
+    pre_npcs: NotRequired[dict[str, Any]]
+    pre_state_npcs: NotRequired[dict[str, Any]]
+    changed_npc_ids: NotRequired[list[str]]
     # Narrative before-image of the round (notes / plot / puzzles); absent on
     # entries committed before it was snapshotted.
     pre_narrative_state: NotRequired[dict[str, Any]]
     swipes: list[str]
     current_swipe: int
+    active_swipe: NotRequired[int]
     timestamp: str
     tags_summary: NotRequired[dict[str, Any]]
     story_recaps: NotRequired[list[StoryRecap]]
     scene_image: NotRequired[dict[str, Any]]
+    planner_item_receipts: NotRequired[list[dict[str, Any]]]
+    unpriced_purchase_intents: NotRequired[list[dict[str, Any]]]
 
 
 TokenBudgetBump = TypedDict(

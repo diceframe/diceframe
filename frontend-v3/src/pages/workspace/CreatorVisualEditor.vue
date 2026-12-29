@@ -213,28 +213,26 @@ const viewOptions = computed(() => [
         <div v-if="!loreEntries.length" class="rounded-xl border border-dashed border-[var(--border-default)] py-6 text-center text-[var(--text-muted)]">
           {{ t('noResults') }}
         </div>
-        <div v-else class="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+        <div v-else class="space-y-2 lg:max-h-[380px] lg:overflow-y-auto lg:pr-1">
           <div
             v-for="(item, idx) in loreEntries"
             :key="String(item.id || idx)"
             class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3 space-y-2"
           >
-            <div class="flex items-center gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] items-center gap-2">
               <DfInput
                 :model-value="String(item.title || item.name || '')"
                 :placeholder="t('creatorSchemaFieldTitle')"
-                class="flex-1"
                 @update:model-value="updateLoreEntry(idx, 'title', String($event))"
               />
               <DfInput
                 :model-value="Array.isArray(item.keywords) ? item.keywords.map(String).join(', ') : ''"
                 :placeholder="t('loreTags')"
-                class="flex-1"
                 @update:model-value="updateLoreEntry(idx, 'keywords', String($event).split(/[,，]/).map(s => s.trim()).filter(Boolean))"
               />
               <button
                 type="button"
-                class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer shrink-0"
+                class="h-8 w-8 justify-self-end sm:justify-self-auto rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer shrink-0"
                 :aria-label="t('deleteLoreEntryAction')"
                 @click="removeLoreEntry(idx)"
               >

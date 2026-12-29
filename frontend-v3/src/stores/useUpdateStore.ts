@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { systemApi } from '@/api/endpoints'
+import { isAndroidApkHost, triggerAndroidApkUpdate } from '@/lib/androidHostBridge'
 
 export interface AppUpdateInfo {
   ok?: boolean
@@ -29,6 +30,7 @@ export interface AppDownloadState {
   downloaded_bytes?: number
   total_bytes?: number
   mirror_used?: string
+  release_notes?: string
   error?: string
   current_version?: string
   restart_needed?: boolean
@@ -69,7 +71,16 @@ export interface UiRemoteDownloadState {
 }
 
 const NOTIFIED_KEY = 'df_v3_update_notified_fingerprint'
+const AUTO_UPDATE_KEY = 'df_v3_auto_update_enabled'
 const APP_RELOAD_DELAY_SECONDS = 5
+
+function readStoredAutoUpdate(): boolean {
+  try {
+    const raw = localStorage.getItem(AUTO_UPDATE_KEY)
+    if (raw === '0' || raw === 'false') return false
+  } catch { /* ignore */ }
+  return true
+}
 
 function normalizeVersion(value?: string): string {
   return String(value || '').trim().replace(/^v/i, '')
@@ -108,7 +119,16 @@ export const useUpdateStore = defineStore('update', () => {
   const initialChecked = ref(false)
   const promptDismissed = ref(false)
   const bootActiveBundleId = ref<string | null>(null)
+  const autoUpdateEnabled = ref<boolean>(readStoredAutoUpdate())
   let silentUiTriggerTag = ''
+  let silentAppTriggerVersion = ''
+
+  function setAutoUpdateEnabled(enabled: boolean) {
+    autoUpdateEnabled.value = Boolean(enabled)
+    try {
+      localStorage.setItem(AUTO_UPDATE_KEY, autoUpdateEnabled.value ? '1' : '0')
+    } catch { /* ignore */ }
+  }
 
   let appPollTimer: ReturnType<typeof setTimeout> | null = null
   let uiPollTimer: ReturnType<typeof setTimeout> | null = null
@@ -159,10 +179,23 @@ export const useUpdateStore = defineStore('update', () => {
     return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
   })
 
+  const canSilentAppDownload = computed(() => Boolean(
+    autoUpdateEnabled.value
+    && hasAppUpdate.value
+    && !isAndroidApkHost()
+    && appStatus.value?.self_update?.supported !== false
+    && !uiHasLocalConflict.value,
+  ))
+
   const availableFingerprint = computed(() => {
     const parts: string[] = []
-    if (hasAppUpdate.value && appLatestVersion.value) parts.push(`app:${appLatestVersion.value}`)
-    // Clean UI updates are silently downloaded & force-applied without prompting;
+    // When unified auto-update is on and local UI is clean, app updates download
+    // silently in the background (then offer apply/restart via UpdateApplyConfirmModal)
+    // instead of interrupting startup with a manual-download prompt.
+    if (hasAppUpdate.value && appLatestVersion.value && !canSilentAppDownload.value) {
+      parts.push(`app:${appLatestVersion.value}`)
+    }
+    // Clean UI updates are always silently downloaded & force-applied without prompting;
     // only prompt when local files fail signature check or a remote download hit conflict.
     if (uiHasLocalConflict.value && (hasUiUpdate.value || uiRemoteDownload.value.state === 'conflict')) {
       const ver = uiCheck.value?.latest_version || uiRemoteDownload.value.version || 'dirty'
@@ -264,13 +297,40 @@ export const useUpdateStore = defineStore('update', () => {
     scheduleUiPoll()
   }
 
-  async function checkAppUpdate(force = false) {
+  async function checkAppUpdate(force = false, options?: { autoDownloadIfClean?: boolean }) {
     if (appCheckInFlight && !force) return appCheckInFlight
+    const autoDownloadIfClean = options?.autoDownloadIfClean ?? autoUpdateEnabled.value
     checkingApp.value = true
     const req = (async () => {
       try {
         appCheck.value = await systemApi.updateCheck(force) as AppUpdateInfo
         await refreshAppStatus()
+        const targetVer = normalizeVersion(appLatestVersion.value)
+        const state = displayedAppUpdateState(appStatus.value, {
+          currentVersion: appCheck.value?.current_version || appStatus.value?.current_version || '',
+          latestVersion: appLatestVersion.value,
+          hasUpdate: hasAppUpdate.value,
+        })
+        if (
+          autoDownloadIfClean
+          && hasAppUpdate.value
+          && !isAndroidApkHost()
+          && targetVer
+          && appStatus.value?.self_update?.supported !== false
+          && !uiHasLocalConflict.value
+          && !isAppBusy.value
+          && state !== 'staged'
+          && state !== 'done'
+          && state !== 'failed'
+          && silentAppTriggerVersion !== targetVer
+        ) {
+          silentAppTriggerVersion = targetVer
+          try {
+            await startAppDownload()
+          } catch {
+            // Keep silent background app download resilient to transient network errors
+          }
+        }
         return appCheck.value
       } finally {
         checkingApp.value = false
@@ -283,7 +343,7 @@ export const useUpdateStore = defineStore('update', () => {
 
   async function checkUiUpdate(options?: { autoApplyIfClean?: boolean }) {
     if (uiCheckInFlight) return uiCheckInFlight
-    const autoApplyIfClean = options?.autoApplyIfClean !== false
+    const autoApplyIfClean = options?.autoApplyIfClean ?? true
     checkingUi.value = true
     const req = (async () => {
       try {
@@ -319,13 +379,24 @@ export const useUpdateStore = defineStore('update', () => {
   async function checkAllOnce() {
     if (initialChecked.value) return
     initialChecked.value = true
+    // Check UI bundle status first so app silent-download knows whether local UI has edits.
     await Promise.race([
-      Promise.allSettled([checkAppUpdate(false), checkUiUpdate()]),
+      (async () => {
+        await checkUiUpdate().catch(() => null)
+        await checkAppUpdate(false).catch(() => null)
+      })(),
       new Promise(resolve => setTimeout(resolve, 6000)),
     ])
   }
 
   async function startAppDownload(explicitKind?: 'source' | 'portable' | 'docker') {
+    if (isAndroidApkHost()) {
+      const hostRes = await triggerAndroidApkUpdate()
+      if (!hostRes.ok) {
+        return { ok: false, error: hostRes.error || 'Android host update failed' }
+      }
+      return { ok: true, managed_by_host: true }
+    }
     if (isAppBusy.value) return { ok: true, already_running: true }
     if (!appStatus.value) await refreshAppStatus()
     const supported = appStatus.value?.self_update
@@ -408,6 +479,8 @@ export const useUpdateStore = defineStore('update', () => {
     appDownloadPercent,
     uiDownloadPercent,
     shouldShowPrompt,
+    autoUpdateEnabled,
+    setAutoUpdateEnabled,
     markPromptNotified,
     refreshAppStatus,
     refreshUiStatus,

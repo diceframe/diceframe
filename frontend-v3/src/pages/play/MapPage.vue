@@ -155,7 +155,7 @@ onMounted(() => { void loadGames() })
       @retry="loadGames"
     >
       <div v-if="gameKey" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 sm:p-5">
-        <MapGraphPanel :game-key="gameKey" :is-gm="isGm" />
+        <MapGraphPanel :game-key="gameKey" :is-gm="isGm" :readonly="Boolean(route.query.share && route.query.delegate !== '1')" :active-user-id="String(route.query.user || '')" />
       </div>
       <div v-else class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-8 text-center text-xs text-[var(--text-muted)]">
         {{ t('chooseSavePrompt') }}

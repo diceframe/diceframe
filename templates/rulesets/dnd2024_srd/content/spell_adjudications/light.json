@@ -19,6 +19,7 @@
       "id": "light",
       "value": {
         "radius_ft": 20,
+        "dim_radius_ft": 40,
         "level": "bright",
         "ref": "spell:light",
         "duration_from": "catalog"

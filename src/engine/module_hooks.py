@@ -89,6 +89,7 @@ OVERREACH = "overreach"
 WORLD_LEGALITY = "world_legality"
 WORLD_EVENTS = "world_events"
 STATE_MUTATIONS = "state_mutations"
+PRE_MUTATION_PUBLIC_STATE = "pre_mutation_public_state"  # dict | None
 QUICK_ACTIONS = "quick_actions"
 GM_DIRECTIVES = "gm_directives"
 COMBAT_RESULTS = "combat_results"

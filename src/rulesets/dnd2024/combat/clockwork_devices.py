@@ -317,41 +317,76 @@ def declared_effect(
     return effect
 
 
+def _limit_refusal(
+    character: Mapping[str, Any] | None, effect: Mapping[str, Any],
+    instance: Any,
+) -> str:
+    limit = int(effect.get("max_devices") or 0)
+    if not limit:
+        return ""
+    live = live_clockwork_devices(character, world_minutes(instance))
+    if len(live) < limit:
+        return ""
+    language = str(getattr(instance, "language", "") or "")
+    return t(
+        "rulesets.dnd2024.combat.engine.clockwork_device_limit_reached",
+        language or None,
+        limit=limit,
+    )
+
+
+def clockwork_create_limit_reason(
+    engine: Any, instance: Any, actor: Mapping[str, Any], capability_id: str,
+) -> str:
+    """Localized refusal when the actor already holds the maximum devices.
+
+    Shared by the action-dock projection and creation validation/settlement so
+    a full creator is never shown a create button that validation then refuses.
+    An absent declaration or non-limited rule yields ``""``.
+    """
+
+    character = engine._canonical_for_actor(
+        instance, str(actor.get("actor_id") or ""),
+    )
+    effect = declared_effect(engine, character, capability_id)
+    if not effect:
+        return ""
+    return _limit_refusal(character, effect, instance)
+
+
 def validate_create(
     engine: Any, instance: Any, actor: Mapping[str, Any], capability: FeatureCapability,
 ) -> str:
+    language = str(getattr(instance, "language", "") or "")
     character = engine._canonical_for_actor(instance, str(actor.get("actor_id") or ""))
     effect = declared_effect(engine, character, capability.id)
     if not effect:
-        return t("rulesets.dnd2024.combat.engine.clockwork_device_unavailable")
-    limit = int(effect.get("max_devices") or 0)
-    live = live_clockwork_devices(character, world_minutes(instance))
-    if limit and len(live) >= limit:
         return t(
-            "rulesets.dnd2024.combat.engine.clockwork_device_limit_reached",
-            limit=limit,
+            "rulesets.dnd2024.combat.engine.clockwork_device_unavailable",
+            language or None,
         )
-    return ""
+    return _limit_refusal(character, effect, instance)
 
 
 def create_events(
     engine: Any, instance: Any, actor: Mapping[str, Any],
     capability: FeatureCapability, intent: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
+    language = str(getattr(instance, "language", "") or "")
     character = engine._canonical_for_actor(instance, str(actor.get("actor_id") or ""))
     effect = declared_effect(engine, character, capability.id)
     field = str(capability.payload_field or "")
     parsed = parse_clockwork_function(intent.get(field) if field else None)
     if parsed is None:
-        raise CombatIntentError(t("rulesets.dnd2024.combat.engine.clockwork_device_function_invalid"))
-    parsed_effect, parsed_option = parsed
-    limit = int(effect.get("max_devices") or 0)
-    now = world_minutes(instance)
-    if limit and len(live_clockwork_devices(character, now)) >= limit:
         raise CombatIntentError(t(
-            "rulesets.dnd2024.combat.engine.clockwork_device_limit_reached",
-            limit=limit,
+            "rulesets.dnd2024.combat.engine.clockwork_device_function_invalid",
+            language or None,
         ))
+    parsed_effect, parsed_option = parsed
+    refusal = _limit_refusal(character, effect, instance)
+    now = world_minutes(instance)
+    if refusal:
+        raise CombatIntentError(refusal)
     actor_id = str(actor.get("actor_id") or "")
     minutes = int(effect.get("minutes") or 0)
     record = clockwork_device_record(
@@ -383,23 +418,33 @@ def create_events(
 
 
 def validate_activate(
-    engine: Any, actor: Mapping[str, Any], capability: FeatureCapability,
+    engine: Any, instance: Any, actor: Mapping[str, Any],
+    capability: FeatureCapability,
 ) -> str:
     del engine
+    language = str(getattr(instance, "language", "") or "")
     device_id = _device_id_from(str(capability.id or ""), ACTIVATE_PREFIX)
     if not device_id or _device_entry(actor, device_id) is None:
-        return t("rulesets.dnd2024.combat.engine.clockwork_device_not_in_reach")
+        return t(
+            "rulesets.dnd2024.combat.engine.clockwork_device_not_in_reach",
+            language or None,
+        )
     return ""
 
 
 def activate_events(
-    engine: Any, actor: Mapping[str, Any], capability: FeatureCapability,
+    engine: Any, instance: Any, actor: Mapping[str, Any],
+    capability: FeatureCapability,
 ) -> list[dict[str, Any]]:
     del engine
+    language = str(getattr(instance, "language", "") or "")
     device_id = _device_id_from(str(capability.id or ""), ACTIVATE_PREFIX)
     entry = _device_entry(actor, device_id) if device_id else None
     if entry is None:
-        raise CombatIntentError(t("rulesets.dnd2024.combat.engine.clockwork_device_not_in_reach"))
+        raise CombatIntentError(t(
+            "rulesets.dnd2024.combat.engine.clockwork_device_not_in_reach",
+            language or None,
+        ))
     return [{
         "type": "dnd2024.clockwork_device.activated",
         "actor_id": str(actor.get("actor_id") or ""),
@@ -413,24 +458,34 @@ def activate_events(
 
 
 def validate_dismantle(
-    engine: Any, actor: Mapping[str, Any], capability: FeatureCapability,
+    engine: Any, instance: Any, actor: Mapping[str, Any],
+    capability: FeatureCapability,
 ) -> str:
     del engine
+    language = str(getattr(instance, "language", "") or "")
     device_id = _device_id_from(str(capability.id or ""), DISMANTLE_PREFIX)
     entry = _device_entry(actor, device_id) if device_id else None
     if entry is None or not entry.get("owner_is_actor"):
-        return t("rulesets.dnd2024.combat.engine.clockwork_device_not_owned")
+        return t(
+            "rulesets.dnd2024.combat.engine.clockwork_device_not_owned",
+            language or None,
+        )
     return ""
 
 
 def dismantle_events(
-    engine: Any, actor: Mapping[str, Any], capability: FeatureCapability,
+    engine: Any, instance: Any, actor: Mapping[str, Any],
+    capability: FeatureCapability,
 ) -> list[dict[str, Any]]:
     del engine
+    language = str(getattr(instance, "language", "") or "")
     device_id = _device_id_from(str(capability.id or ""), DISMANTLE_PREFIX)
     entry = _device_entry(actor, device_id) if device_id else None
     if entry is None or not entry.get("owner_is_actor"):
-        raise CombatIntentError(t("rulesets.dnd2024.combat.engine.clockwork_device_not_owned"))
+        raise CombatIntentError(t(
+            "rulesets.dnd2024.combat.engine.clockwork_device_not_owned",
+            language or None,
+        ))
     return [{
         "type": "dnd2024.clockwork_device.dismantled",
         "actor_id": str(actor.get("actor_id") or ""),
@@ -450,6 +505,7 @@ __all__ = [
     "TOUCH_FT",
     "activate_events",
     "clockwork_capability_table",
+    "clockwork_create_limit_reason",
     "clockwork_device_views",
     "clockwork_devices_in_reach",
     "clockwork_function_options",

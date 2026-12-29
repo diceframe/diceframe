@@ -33,9 +33,18 @@ from src.rulesets.dnd2024.character.clockwork import (
 from src.rulesets.dnd2024.combat.clockwork_devices import (
     ACTIVATE_PREFIX,
     DISMANTLE_PREFIX,
+    activate_events,
     clockwork_function_options,
+    create_events,
+    dismantle_events,
+    validate_activate,
+    validate_dismantle,
 )
-from src.rulesets.dnd2024.combat.primitives import world_minutes
+from src.rulesets.dnd2024.combat.primitives import CombatIntentError, world_minutes
+from src.rulesets.dnd2024.features.models import (
+    CapabilityCost,
+    FeatureCapability,
+)
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.field.adjudications import REQUESTED_EVENT, RESOLVED_EVENT
 from src.rulesets.dnd2024.field.engine import Dnd2024FieldEngine
@@ -422,8 +431,12 @@ def test_rock_gnome_may_keep_at_most_three_live_devices_and_only_valid_functions
     assert fourth["ok"] is False
     assert fourth["code"] == "INVALID_INTENT"
     assert fourth["error"] == t(
-        "rulesets.dnd2024.combat.engine.clockwork_device_limit_reached", limit=3,
+        "rulesets.dnd2024.combat.engine.clockwork_device_limit_reached",
+        "en", limit=3,
     )
+    # The dock and validation read the same limit: a full creator is not offered
+    # a create button only to be refused after clicking it.
+    assert _CREATE not in _offered_ids(engine, instance)
     assert field._state(instance) == before
     for extra in (
         {},
@@ -653,6 +666,69 @@ def test_ally_within_five_feet_activates_but_cannot_dismantle_and_far_ally_canno
     )
     assert far_activate["ok"] is False
     assert far_activate["error"] == "class capability is not available to this actor"
+
+
+def test_clockwork_errors_follow_instance_language_and_forged_actor_fails_auth_first(
+    bundle,
+) -> None:
+    engine, instance = _setup(_rock_gnome())
+    _create(engine, instance, "sensory_effect")
+    device_id = "clockwork_device:player:gm:1"
+    dismantle_id = f"{DISMANTLE_PREFIX}{device_id}"
+
+    # A forged actor_id must fail ownership before the dynamic capability table
+    # can reveal whether the target owns a device.
+    for capability_id in (dismantle_id, f"{DISMANTLE_PREFIX}clockwork_device:player:gm:99"):
+        forged = _capability(
+            engine, instance, capability_id,
+            actor=_GM, submitted_by="ally",
+        )
+        assert forged["ok"] is False
+        assert forged["error"] == "a player can submit intents only for their own character"
+
+    instance.language = "zh-CN"
+    for _ in range(2):
+        _create(engine, instance, "fire_play:ignite")
+    fourth = _capability(engine, instance, _CREATE, device_function="minor_creation:trinket")
+    assert fourth["ok"] is False
+    assert fourth["error"] == t(
+        "rulesets.dnd2024.combat.engine.clockwork_device_limit_reached",
+        "zh-CN", limit=3,
+    )
+    actor = engine._actor_view(instance, field._state(instance)["combat"], _GM)
+    create = engine._declared_capability(actor, _CREATE)
+    assert create is not None
+    with pytest.raises(CombatIntentError, match=t(
+        "rulesets.dnd2024.combat.engine.clockwork_device_function_invalid",
+        "zh-CN",
+    )):
+        create_events(engine, instance, actor, create, {"device_function": "nope"})
+    probe_activate = FeatureCapability(
+        id=f"{ACTIVATE_PREFIX}missing", feature_id="x",
+        cost=CapabilityCost(), requires_hostile_target=False, actions=(),
+    )
+    assert validate_activate(engine, instance, actor, probe_activate) == t(
+        "rulesets.dnd2024.combat.engine.clockwork_device_not_in_reach",
+        "zh-CN",
+    )
+    with pytest.raises(CombatIntentError, match=t(
+        "rulesets.dnd2024.combat.engine.clockwork_device_not_in_reach",
+        "zh-CN",
+    )):
+        activate_events(engine, instance, actor, probe_activate)
+    probe_dismantle = FeatureCapability(
+        id=f"{DISMANTLE_PREFIX}missing", feature_id="x",
+        cost=CapabilityCost(), requires_hostile_target=False, actions=(),
+    )
+    assert validate_dismantle(engine, instance, actor, probe_dismantle) == t(
+        "rulesets.dnd2024.combat.engine.clockwork_device_not_owned",
+        "zh-CN",
+    )
+    with pytest.raises(CombatIntentError, match=t(
+        "rulesets.dnd2024.combat.engine.clockwork_device_not_owned",
+        "zh-CN",
+    )):
+        dismantle_events(engine, instance, actor, probe_dismantle)
 
 
 def test_creation_is_refused_during_combat(bundle) -> None:

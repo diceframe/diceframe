@@ -42,7 +42,8 @@ player sheets BEFORE narration:
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set as AbstractSet
+from copy import deepcopy
 from typing import Any
 
 from src.commands.item_instances import (
@@ -53,7 +54,6 @@ from src.commands.item_instances import (
 )
 from src.commands.state_items import take_from_inventory, unequip_item
 from src.engine import module_hooks
-from src.engine.character_utils import apply_hp_delta
 from src.engine.difficulty import EASY as EASY_DIFFICULTY, HARD as HARD_DIFFICULTY
 from src.engine.modules import game_config, progression_state
 from src.engine.state_mutation_legality import (
@@ -62,6 +62,12 @@ from src.engine.state_mutation_legality import (
     MAX_STATE_MUTATIONS,
     MUTATION_KINDS,
     WORLD_MUTATION_KINDS,
+    _apply_consumable_hp_effect,
+    _apply_resource_delta,
+    _find_inventory_entry,
+    _matches_purchase_blocker,
+    failed_check_player_uids,
+    parse_item_qty as _item_qty,
 )
 from src.rulesets.contracts import (
     CharacterItemConditionRuntime,
@@ -74,105 +80,6 @@ logger = logging.getLogger("trpg")
 _VALID_QUEST_STATUSES = frozenset({"active", "completed", "failed"})
 _VALID_NPC_RELATIONS = frozenset({"friendly", "neutral", "hostile", "boss"})
 _MAX_CANDIDATES = 10
-
-_TOP_LEVEL_RESOURCES = {
-    "mp": ("mp", "max_mp"),
-    "san": ("san", "max_san"),
-    "luck": ("luck", "max_luck"),
-}
-
-
-def _item_qty(entry: Mapping[str, Any]) -> int:
-    raw = entry.get("qty", 1)
-    if isinstance(raw, bool):
-        return 1
-    try:
-        return max(0, int(raw))
-    except (TypeError, ValueError):
-        return 1
-
-
-def _find_inventory_entry(inventory: list[Any], item_name: str) -> tuple[int, dict[str, Any]] | None:
-    needle = item_name.strip().casefold()
-    if not needle:
-        return None
-    for idx, entry in enumerate(inventory):
-        if isinstance(entry, dict):
-            name = str(entry.get("name") or "").strip().casefold()
-            if name == needle:
-                return idx, entry
-        elif isinstance(entry, str) and entry.strip().casefold() == needle:
-            normalized = {"name": entry.strip(), "qty": 1}
-            inventory[idx] = normalized
-            return idx, normalized
-    return None
-
-
-def _matches_purchase_blocker(
-    uid: str,
-    item_name: str,
-    blocked_targets: set[tuple[str, str]],
-) -> bool:
-    needle = item_name.strip().casefold()
-    if not needle:
-        return False
-    for blocked_uid, blocked_target in blocked_targets:
-        if blocked_uid != uid:
-            continue
-        if needle == blocked_target or needle in blocked_target or blocked_target in needle:
-            return True
-    return False
-
-
-def _apply_resource_delta(
-    sheet: dict[str, Any],
-    resource: str,
-    delta: int,
-) -> dict[str, Any]:
-    if sheet.get("ruleset_character"):
-        return {"status": "rejected", "code": "AUTHORITATIVE_SHEET_PROTECTED"}
-
-    key = resource.strip().lower()
-    if key == "hp":
-        before = int(sheet.get("hp", 0) or 0)
-        after = apply_hp_delta(sheet, delta, bounded=True)
-        return {"status": "applied", "before": before, "after": after, "delta": after - before}
-
-    resources = sheet.get("resources")
-    if isinstance(resources, dict):
-        matched_key = next((k for k in resources if str(k).lower() == key), None)
-        if matched_key is not None and isinstance(resources[matched_key], dict):
-            pool = resources[matched_key]
-            before = int(pool.get("current", 0) or 0)
-            min_val = int(pool.get("min", 0) or 0)
-            max_raw = pool.get("max")
-            max_val = int(max_raw) if isinstance(max_raw, (int, float)) and not isinstance(max_raw, bool) else None
-            after = before + delta
-            if after < min_val:
-                after = min_val
-            if max_val is not None and after > max_val:
-                after = max_val
-            pool["current"] = after
-            return {"status": "applied", "before": before, "after": after, "delta": after - before}
-
-    if key in _TOP_LEVEL_RESOURCES:
-        cur_k, max_k = _TOP_LEVEL_RESOURCES[key]
-        if cur_k in sheet:
-            before = int(sheet.get(cur_k, 0) or 0)
-            max_raw = sheet.get(max_k)
-            max_val = int(max_raw) if isinstance(max_raw, (int, float)) and not isinstance(max_raw, bool) else None
-            after = max(0, before + delta)
-            if max_val is not None and after > max_val:
-                after = max_val
-            sheet[cur_k] = after
-            return {"status": "applied", "before": before, "after": after, "delta": after - before}
-
-    return {"status": "rejected", "code": "RESOURCE_UNKNOWN"}
-
-
-# ---------------------------------------------------------------------------
-# item handles (inventory + equipment)
-# ---------------------------------------------------------------------------
 
 
 def _prepare_sheet_rows(sheet: dict[str, Any]) -> bool:
@@ -321,15 +228,23 @@ def _set_item_broken(
     broken: bool,
     reason: str = "",
 ) -> bool:
-    if isinstance(runtime, CharacterItemConditionRuntime):
+    if isinstance(runtime, CharacterItemConditionRuntime) and isinstance(
+        sheet.get("ruleset_character"), dict,
+    ):
         try:
             if broken:
-                runtime.mark_item_broken(sheet, instance_id, reason)
+                changed = runtime.mark_item_broken(sheet, instance_id, reason)
             else:
-                runtime.repair_item(sheet, instance_id)
+                changed = runtime.repair_item(sheet, instance_id)
         except Exception:
             logger.warning("item condition hook failed: %s", instance_id, exc_info=True)
             return False
+        found = _locate_instance(sheet, instance_id)
+        if found is None or not isinstance(found[2], dict):
+            return False
+        # False also covers an idempotent request; the authoritative mirrored
+        # row must already have the requested condition in that case.
+        return bool(changed or bool(found[2].get("broken")) == broken)
     _write_live_row_broken(sheet, instance_id, broken, reason)
     return True
 
@@ -340,6 +255,10 @@ def apply_planned_state_mutations(
     *,
     economy_offers: Sequence[Mapping[str, Any]] | None = None,
     unpriced_intents: Sequence[Mapping[str, Any]] | None = None,
+    allowed_player_uids: AbstractSet[str] | None = None,
+    failed_check_uids: AbstractSet[str] | None = None,
+    recovery_policy_active: bool = False,
+    managed_recovery_resources: AbstractSet[str] = frozenset(),
     runtime: Any = None,
 ) -> list[dict[str, Any]]:
     """Validate and execute planner-proposed state mutations server-side.
@@ -353,7 +272,13 @@ def apply_planned_state_mutations(
 
     players = getattr(instance, "players", None)
     players_map = players if isinstance(players, Mapping) else {}
+    effective_failed_uids = (
+        failed_check_uids
+        if failed_check_uids is not None
+        else failed_check_player_uids(instance)
+    )
 
+    ambiguous_payers: set[str] = set()
     blocked_purchases: set[tuple[str, str]] = set()
     for group in (economy_offers or (), unpriced_intents or ()):
         for item in group:
@@ -361,12 +286,32 @@ def apply_planned_state_mutations(
                 continue
             p_uid = str(item.get("payer_uid") or item.get("player") or "").strip()
             target = str(item.get("target") or "").strip().casefold()
+            if p_uid and item.get("ambiguous_target") is True:
+                ambiguous_payers.add(p_uid)
             if p_uid and target:
                 blocked_purchases.add((p_uid, target))
 
-    receipts: list[dict[str, Any]] = []
-    touched_uids: set[str] = set()
-    for raw in list(mutations)[:MAX_STATE_MUTATIONS]:
+    raw_batch = list(mutations)[:MAX_STATE_MUTATIONS]
+    # Process inventory_consume before resource_delta (while preserving original
+    # receipt order) so same-batch HP deltas can enforce rejected-consume blocks
+    # and deduplicate healing already applied by a consumed potion.
+    ordered_pairs = sorted(
+        enumerate(raw_batch),
+        key=lambda pair: (
+            0
+            if isinstance(pair[1], Mapping) and str(pair[1].get("kind") or "").strip() == "inventory_consume"
+            else 1,
+            pair[0],
+        ),
+    )
+    indexed_receipts: list[tuple[int, dict[str, Any]]] = []
+    batch_consumed_heal_hp: dict[str, int] = {}
+    batch_rejected_consume_uids: set[str] = set()
+    batch_healed_consume_uids: set[str] = set()
+    reconciler = runtime if isinstance(runtime, CharacterStateReconciliationRuntime) else None
+    authoritative_before: dict[str, dict[str, Any]] = {}
+
+    for orig_idx, raw in ordered_pairs:
         if not isinstance(raw, Mapping):
             continue
         kind = str(raw.get("kind") or "").strip()
@@ -382,12 +327,12 @@ def apply_planned_state_mutations(
                 set_scene = getattr(instance, "set_scene", None)
                 if callable(set_scene):
                     set_scene(scene)
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     "kind": kind,
                     "scene": scene,
                     "status": "applied",
                     "reason": reason,
-                })
+                }))
             elif kind == "quest_update":
                 qname = str(raw.get("quest_name") or "").strip()[:120]
                 qstatus = str(raw.get("quest_status") or "active").strip().lower()
@@ -412,28 +357,28 @@ def apply_planned_state_mutations(
                         {"quests": [quest_payload]},
                         progression_state.round_value(instance),
                     )
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     "kind": kind,
                     "quest_name": qname,
                     "quest_status": qstatus,
                     "quest_description": qdesc,
                     "status": "applied",
                     "reason": reason,
-                })
+                }))
             elif kind == "npc_upsert":
                 npc_name = str(raw.get("npc_name") or "").strip()[:80]
                 npc_rel = str(raw.get("npc_relation") or "neutral").strip().lower()
                 if not npc_name or npc_rel not in _VALID_NPC_RELATIONS:
                     continue
                 if not module_hooks.ask(module_hooks.NPC_ADMISSION, instance, npc_name, default=True):
-                    receipts.append({
+                    indexed_receipts.append((orig_idx, {
                         "kind": kind,
                         "npc_name": npc_name,
                         "npc_relation": npc_rel,
                         "status": "rejected",
                         "code": "NPC_ADMISSION_DENIED",
                         "reason": reason,
-                    })
+                    }))
                     continue
                 npc_desc = str(raw.get("npc_description") or "").strip()[:240]
                 npcs = getattr(instance, "npcs", None)
@@ -460,23 +405,23 @@ def apply_planned_state_mutations(
                             "armor": base_armor,
                             **patch,
                         }
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     "kind": kind,
                     "npc_name": npc_name,
                     "npc_relation": npc_rel,
                     "status": "applied",
                     "reason": reason,
-                })
+                }))
             elif kind == "memory_note":
                 content = str(raw.get("memory_content") or "").strip()[:240]
                 if not content:
                     continue
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     "kind": kind,
                     "memory_content": content,
                     "status": "applied",
                     "reason": reason,
-                })
+                }))
             continue
 
         uid = str(raw.get("player") or "").strip()
@@ -510,42 +455,62 @@ def apply_planned_state_mutations(
                 "quantity": qty,
                 "reason": reason,
             }
+            if allowed_player_uids is not None and uid not in allowed_player_uids:
+                indexed_receipts.append((orig_idx, {
+                    **base_receipt, "status": "rejected", "code": "UNAUTHORIZED_PLAYER_TARGET",
+                }))
+                continue
+            live_sheet = sheet
+            sheet = deepcopy(sheet)
+            if live_sheet.get("ruleset_character") and reconciler is None:
+                indexed_receipts.append((orig_idx, {
+                    **base_receipt, "status": "rejected", "code": "AUTHORITATIVE_SHEET_PROTECTED",
+                }))
+                continue
             if raw_instance and not is_item_instance_id(raw_instance):
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     **base_receipt, "status": "rejected", "code": "ITEM_TARGET_INVALID",
-                })
+                }))
                 continue
             if not _prepare_sheet_rows(sheet):
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     **base_receipt,
                     "status": "rejected",
                     "code": "ITEM_TARGET_INVALID",
-                })
+                }))
                 continue
 
             found: tuple[str, int, Any] | None = None
             if raw_instance:
                 found = _locate_instance(sheet, raw_instance)
                 if found is None:
-                    receipts.append({
+                    batch_rejected_consume_uids.add(uid)
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt,
                         "status": "rejected",
                         "code": "ITEM_NOT_OWNED",
                         "available": 0,
-                    })
+                    }))
                     continue
             else:
                 matches = _locate_by_name(sheet, item_name.strip().casefold())
+                in_stock = [
+                    match for match in matches
+                    if not isinstance(match[2], dict) or _item_qty(match[2]) > 0
+                ]
+                if in_stock:
+                    matches = in_stock
                 if not matches:
-                    receipts.append({
+                    batch_rejected_consume_uids.add(uid)
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt,
                         "status": "rejected",
                         "code": "ITEM_NOT_OWNED",
                         "available": 0,
-                    })
+                    }))
                     continue
                 if len(matches) > 1:
-                    receipts.append({
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt,
                         "status": "rejected",
                         "code": "ITEM_AMBIGUOUS",
@@ -553,7 +518,7 @@ def apply_planned_state_mutations(
                             _candidate(row, bucket)
                             for bucket, _index, row in matches[:_MAX_CANDIDATES]
                         ],
-                    })
+                    }))
                     continue
                 found = matches[0]
 
@@ -566,54 +531,67 @@ def apply_planned_state_mutations(
                 # An equipped piece is one worn item; removing it empties the slot.
                 available = 1
             if qty > available:
-                receipts.append({
+                batch_rejected_consume_uids.add(uid)
+                indexed_receipts.append((orig_idx, {
                     **base_receipt,
                     "item": subject,
                     **handle_fields,
                     "status": "rejected",
                     "code": "ITEM_INSUFFICIENT",
                     "available": available,
-                })
+                }))
                 continue
 
             if bucket == "equipment":
                 rows = sheet.get("equipment")
                 if not isinstance(rows, list) or index >= len(rows) or rows[index] is not row:
-                    receipts.append({
+                    batch_rejected_consume_uids.add(uid)
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt,
                         "item": subject,
                         **handle_fields,
                         "status": "rejected",
                         "code": "ITEM_NOT_OWNED",
                         "available": 0,
-                    })
+                    }))
                     continue
                 rows.pop(index)
             elif row_dict is not None:
                 if not _remove_inventory_row(sheet, row_dict, qty):
-                    receipts.append({
+                    batch_rejected_consume_uids.add(uid)
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt,
                         "item": subject,
                         **handle_fields,
                         "status": "rejected",
                         "code": "ITEM_NOT_OWNED",
                         "available": 0,
-                    })
+                    }))
                     continue
             else:
                 inv_rows = sheet.get("inventory")
                 if isinstance(inv_rows, list) and index < len(inv_rows) and inv_rows[index] is row:
                     inv_rows.pop(index)
 
+            healed_hp = _apply_consumable_hp_effect(
+                sheet, str((row_dict or {}).get("effect") or ""), qty,
+            )
+            if healed_hp > 0:
+                batch_consumed_heal_hp[uid] = batch_consumed_heal_hp.get(uid, 0) + healed_hp
+                batch_healed_consume_uids.add(uid)
             remaining = 0 if bucket == "equipment" else available - qty
-            touched_uids.add(uid)
-            receipts.append({
+            if reconciler is not None and isinstance(live_sheet.get("ruleset_character"), dict):
+                authoritative_before.setdefault(uid, deepcopy(live_sheet))
+            live_sheet.clear()
+            live_sheet.update(sheet)
+            indexed_receipts.append((orig_idx, {
                 **base_receipt,
                 "item": subject,
                 **handle_fields,
                 "status": "applied",
                 "remaining": remaining,
-            })
+                "healed_hp": healed_hp,
+            }))
 
         elif kind == "inventory_add":
             item_name = str(raw.get("item") or "").strip()[:120]
@@ -636,38 +614,45 @@ def apply_planned_state_mutations(
                 "quantity": qty,
                 "reason": reason,
             }
+            live_sheet = sheet
+            sheet = deepcopy(sheet)
+            if uid in ambiguous_payers:
+                indexed_receipts.append((orig_idx, {
+                    **base_receipt, "status": "rejected", "code": "PURCHASE_REQUIRES_CONFIRMATION",
+                }))
+                continue
             if raw_ref:
                 if not _prepare_sheet_rows(sheet):
-                    receipts.append({
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt,
                         "item": raw_ref,
                         "item_ref": raw_ref,
                         "status": "rejected",
                         "code": "ITEM_REF_UNKNOWN",
-                    })
+                    }))
                     continue
                 canonical = sheet.get("ruleset_character")
                 locale = str((canonical.get("locale") if isinstance(canonical, Mapping) else "") or getattr(instance, "language", "") or "")
                 resolved = _resolve_item_reference_name(runtime, raw_ref, locale)
                 if resolved is None:
-                    receipts.append({
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt,
                         "item": item_name or raw_ref,
                         "item_ref": raw_ref,
                         "status": "rejected",
                         "code": "ITEM_REF_UNKNOWN",
-                    })
+                    }))
                     continue
                 if _matches_purchase_blocker(uid, resolved, blocked_purchases) or (
                     item_name and _matches_purchase_blocker(uid, item_name, blocked_purchases)
                 ):
-                    receipts.append({
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt,
                         "item": resolved,
                         "item_ref": raw_ref,
                         "status": "rejected",
                         "code": "PURCHASE_REQUIRES_CONFIRMATION",
-                    })
+                    }))
                     continue
                 inventory = sheet["inventory"]
                 instance_id = mint_item_instance_id(sheet)
@@ -682,17 +667,20 @@ def apply_planned_state_mutations(
                     if not _set_item_broken(runtime, sheet, instance_id, True, reason):
                         if new_row in inventory:
                             inventory.remove(new_row)
-                        receipts.append({
+                        indexed_receipts.append((orig_idx, {
                             **base_receipt,
                             "item": resolved,
                             "item_ref": raw_ref,
                             "status": "rejected",
                             "code": "ITEM_TARGET_INVALID",
-                        })
+                        }))
                         continue
-                touched_uids.add(uid)
+                if reconciler is not None and isinstance(live_sheet.get("ruleset_character"), dict):
+                    authoritative_before.setdefault(uid, deepcopy(live_sheet))
+                live_sheet.clear()
+                live_sheet.update(sheet)
                 extra: dict[str, Any] = {"broken": True} if raw_broken else {}
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     **base_receipt,
                     "item": resolved,
                     "item_ref": raw_ref,
@@ -700,22 +688,22 @@ def apply_planned_state_mutations(
                     "status": "applied",
                     "remaining": qty,
                     **extra,
-                })
+                }))
                 continue
 
             if _matches_purchase_blocker(uid, item_name, blocked_purchases):
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     **base_receipt,
                     "status": "rejected",
                     "code": "PURCHASE_REQUIRES_CONFIRMATION",
-                })
+                }))
                 continue
             if not _prepare_sheet_rows(sheet):
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     **base_receipt,
                     "status": "rejected",
                     "code": "ITEM_TARGET_INVALID",
-                })
+                }))
                 continue
             inv = sheet["inventory"]
             # A broken grant never merges into an intact row: it is its own
@@ -742,22 +730,25 @@ def apply_planned_state_mutations(
                 ):
                     if new_row in inv:
                         inv.remove(new_row)
-                    receipts.append({
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt,
                         "item": item_name,
                         "status": "rejected",
                         "code": "ITEM_TARGET_INVALID",
-                    })
+                    }))
                     continue
-            touched_uids.add(uid)
+            if reconciler is not None and isinstance(live_sheet.get("ruleset_character"), dict):
+                authoritative_before.setdefault(uid, deepcopy(live_sheet))
+            live_sheet.clear()
+            live_sheet.update(sheet)
             extra = {"item_instance_id": added_broken_id, "broken": True} if raw_broken else {}
-            receipts.append({
+            indexed_receipts.append((orig_idx, {
                 **base_receipt,
                 "item": final_name,
                 "status": "applied",
                 "remaining": new_qty,
                 **extra,
-            })
+            }))
 
         elif kind in ("inventory_damage", "inventory_repair"):
             item_name = str(raw.get("item") or "").strip()[:120]
@@ -772,17 +763,24 @@ def apply_planned_state_mutations(
                 "item": item_name,
                 "reason": reason,
             }
+            if allowed_player_uids is not None and uid not in allowed_player_uids:
+                indexed_receipts.append((orig_idx, {
+                    **base_receipt, "status": "rejected", "code": "UNAUTHORIZED_PLAYER_TARGET",
+                }))
+                continue
+            live_sheet = sheet
+            sheet = deepcopy(sheet)
             if not _prepare_sheet_rows(sheet):
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     **base_receipt, "status": "rejected", "code": "ITEM_TARGET_INVALID",
-                })
+                }))
                 continue
             found, code, candidates = _locate_mutation_target(sheet, item_name, raw_instance)
             if found is None:
                 rejected = {**base_receipt, "status": "rejected", "code": code}
                 if candidates:
                     rejected["candidates"] = candidates
-                receipts.append(rejected)
+                indexed_receipts.append((orig_idx, rejected))
                 continue
             bucket, _index, row = found
             row_dict = row if isinstance(row, dict) else None
@@ -794,35 +792,38 @@ def apply_planned_state_mutations(
             )
             instance_id = str((row_dict or {}).get("instance_id") or "") or raw_instance
             if not instance_id:
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     **base_receipt, "item": subject, **handle_fields,
                     "status": "rejected", "code": "ITEM_TARGET_INVALID",
-                })
+                }))
                 continue
             if damage and bucket == "equipment":
                 # Broken items cannot stay equipped: move it back to the pack
                 # before marking, so the equipped projection drops it at once.
                 if not unequip_item(sheet, subject, instance_id=instance_id):
-                    receipts.append({
+                    indexed_receipts.append((orig_idx, {
                         **base_receipt, "item": subject, **handle_fields,
                         "status": "rejected", "code": "ITEM_TARGET_INVALID",
-                    })
+                    }))
                     continue
                 handle_fields.pop("slot", None)
             if not _set_item_broken(runtime, sheet, instance_id, damage, reason):
-                receipts.append({
+                indexed_receipts.append((orig_idx, {
                     **base_receipt, "item": subject, **handle_fields,
                     "status": "rejected", "code": "ITEM_TARGET_INVALID",
-                })
+                }))
                 continue
-            touched_uids.add(uid)
-            receipts.append({
+            if reconciler is not None and isinstance(live_sheet.get("ruleset_character"), dict):
+                authoritative_before.setdefault(uid, deepcopy(live_sheet))
+            live_sheet.clear()
+            live_sheet.update(sheet)
+            indexed_receipts.append((orig_idx, {
                 **base_receipt,
                 "item": subject,
                 **handle_fields,
                 "status": "applied",
                 "broken": damage,
-            })
+            }))
 
         elif kind == "resource_delta":
             resource = str(raw.get("resource") or "").strip()[:64]
@@ -835,36 +836,83 @@ def apply_planned_state_mutations(
                 or abs(delta) > MAX_RESOURCE_DELTA
             ):
                 continue
-            outcome = _apply_resource_delta(sheet, resource, delta)
-            receipts.append({
+            if allowed_player_uids is not None and uid not in allowed_player_uids:
+                indexed_receipts.append((orig_idx, {
+                    "player": uid,
+                    "character_name": char_name,
+                    "kind": kind,
+                    "resource": resource,
+                    "delta": delta,
+                    "status": "rejected",
+                    "code": "UNAUTHORIZED_PLAYER_TARGET",
+                    "reason": reason,
+                }))
+                continue
+            effective_delta = delta
+            if resource.strip().lower() == "hp" and delta > 0:
+                if uid in batch_rejected_consume_uids and uid not in batch_healed_consume_uids:
+                    indexed_receipts.append((orig_idx, {
+                        "player": uid,
+                        "character_name": char_name,
+                        "kind": kind,
+                        "resource": "hp",
+                        "delta": delta,
+                        "status": "rejected",
+                        "code": "HEAL_BLOCKED_BY_REJECTED_CONSUME",
+                        "reason": reason,
+                    }))
+                    continue
+                already_healed = batch_consumed_heal_hp.get(uid, 0)
+                if already_healed > 0:
+                    covered = min(already_healed, effective_delta)
+                    batch_consumed_heal_hp[uid] = already_healed - covered
+                    effective_delta -= covered
+                    if effective_delta <= 0:
+                        indexed_receipts.append((orig_idx, {
+                            "player": uid,
+                            "character_name": char_name,
+                            "kind": kind,
+                            "resource": "hp",
+                            "delta": delta,
+                            "status": "rejected",
+                            "code": "DUPLICATE_CONSUMABLE_HEAL",
+                            "reason": reason,
+                        }))
+                        continue
+            outcome = _apply_resource_delta(
+                sheet,
+                resource,
+                effective_delta,
+                uid=uid,
+                failed_check_uids=effective_failed_uids,
+                recovery_policy_active=recovery_policy_active,
+                managed_recovery_resources=managed_recovery_resources,
+            )
+            indexed_receipts.append((orig_idx, {
                 "player": uid,
                 "character_name": char_name,
                 "kind": kind,
                 "resource": resource,
-                "delta": delta,
+                "delta": effective_delta,
                 "reason": reason,
                 **outcome,
-            })
+            }))
 
-    reconciler = runtime if isinstance(runtime, CharacterStateReconciliationRuntime) else None
     if reconciler is not None:
-        for uid in sorted(touched_uids):
-            sheet = players_map.get(uid, {}).get("character_sheet")
-            if not isinstance(sheet, dict) or not isinstance(sheet.get("ruleset_character"), dict):
-                continue
+        for uid, original in authoritative_before.items():
             try:
                 reconciler.reconcile_character_state(
                     instance, uid, frozenset({"equipment", "inventory"}),
                 )
             except Exception:
-                logger.warning(
-                    "state mutation reconcile failed: uid=%s round=%d",
-                    uid, progression_state.round_value(instance), exc_info=True,
-                )
-
-    return receipts
-
-
-__all__ = [
-    "apply_planned_state_mutations",
-]
+                logger.warning("state mutation reconciliation failed for %s", uid, exc_info=True)
+                sheet = players_map[uid]["character_sheet"]
+                sheet.clear()
+                sheet.update(original)
+                for _, receipt in indexed_receipts:
+                    if receipt.get("player") == uid and receipt.get("kind") in {
+                        "inventory_add", "inventory_consume", "inventory_damage", "inventory_repair",
+                    } and receipt.get("status") == "applied":
+                        receipt.update(status="rejected", code="ITEM_RECONCILIATION_FAILED")
+                        receipt.pop("remaining", None)
+    return [receipt for _, receipt in sorted(indexed_receipts, key=lambda pair: pair[0])]

@@ -18,7 +18,9 @@ import {
   Settings,
   Shield,
   Users,
+  X,
 } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
 import {
   DialogContent,
   DialogDescription,
@@ -148,7 +150,7 @@ onBeforeUnmount(() => {
     <DialogPortal>
       <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/32 dark:bg-black/52" :style="overlayStyle" />
       <DialogContent
-        class="fixed left-1/2 top-[12vh] z-[var(--z-modal)] -translate-x-1/2 w-[calc(100vw-2rem)] max-w-[560px] df-liquid-glass rounded-2xl overflow-hidden outline-none"
+        class="fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] sm:top-[12vh] z-[var(--z-modal)] -translate-x-1/2 w-[calc(100vw-1.5rem)] sm:w-[calc(100vw-2rem)] max-w-[560px] max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex flex-col df-liquid-glass rounded-2xl overflow-hidden outline-none"
         :style="overlayStyle"
         aria-modal="true"
         :aria-label="t('appCmdPaletteTitle')"
@@ -157,19 +159,22 @@ onBeforeUnmount(() => {
           <DialogTitle>{{ t('appCmdPaletteTitle') }}</DialogTitle>
           <DialogDescription>{{ t('appCmdPalettePlaceholder') }}</DialogDescription>
         </VisuallyHidden>
-        <div class="flex items-center gap-2.5 px-4 h-12 border-b border-[var(--border-subtle)]">
+        <div class="flex items-center gap-2.5 px-4 h-12 shrink-0 border-b border-[var(--border-subtle)]">
           <Search class="h-4 w-4 text-[var(--text-muted)] shrink-0" />
           <input
             ref="inputEl"
             v-model="query"
             type="text"
             :placeholder="t('appCmdPalettePlaceholder')"
-            class="flex-1 bg-transparent text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none border-0"
+            class="flex-1 min-w-0 bg-transparent text-[16px] sm:text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none border-0"
           />
-          <kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10.5px] font-mono text-[var(--text-muted)]">ESC</kbd>
+          <kbd class="hidden sm:inline-flex px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10.5px] font-mono text-[var(--text-muted)]">ESC</kbd>
+          <DfButton variant="ghost" size="icon" class="sm:hidden h-8 w-8" :aria-label="t('close')" @click="emit('close')">
+            <X class="h-4 w-4" aria-hidden="true" />
+          </DfButton>
         </div>
 
-        <div class="max-h-[380px] overflow-y-auto p-2 space-y-3">
+        <div class="flex-1 min-h-0 max-h-[min(380px,calc(100dvh-6rem))] overflow-y-auto p-2 space-y-3">
           <section v-if="navEntries.length" class="space-y-0.5">
             <p class="px-3 pt-1 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
               {{ t('appCmdPaletteGroupPages') }}

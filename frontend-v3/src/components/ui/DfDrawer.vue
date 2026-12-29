@@ -63,7 +63,7 @@ function preventIfLocked(event: Event) {
       />
       <DialogContent
         :class="cn(
-          'fixed inset-y-0 z-[var(--z-modal)] flex flex-col outline-none',
+          'fixed inset-y-0 z-[var(--z-modal)] flex flex-col outline-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
           side === 'left' ? 'left-0 border-r' : 'right-0 border-l',
           'border-[var(--border-default)]',
           width,

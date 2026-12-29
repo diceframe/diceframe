@@ -54,7 +54,7 @@ async function prepareGuestPage(page: Page): Promise<void> {
   }))
 }
 
-test('ordinary player seat catches up with the host action without reloading', async ({ page, request, browser, t, pageErrors }) => {
+test('ordinary player seat catches up with the host action and public roll without reloading', async ({ page, request, browser, t, pageErrors }) => {
   const token = await issueSeatToken(request, 'e2e-player')
   const base = `http://127.0.0.1:${process.env.TRPG_E2E_PORT || '18000'}`
 
@@ -80,21 +80,48 @@ test('ordinary player seat catches up with the host action without reloading', a
   await expect(friend.locator('[data-guide-target="play-composer"] textarea')).toBeVisible()
   await expect(friend.getByRole('heading', { level: 1, name: E2E_ROOM_WORLD_NAME, exact: true })).toBeVisible()
   await expect.poll(() => sseHeld, { timeout: 10_000 }).toBe(true)
+  const friendChronicle = friend.locator('[data-guide-target="play-chronicle"]')
+  const action = `Host inspection action ${Date.now()}`
+  const rollLabel = `Public seat check ${Date.now()}`
 
   // Host opens the same room as the GM seat and submits an action.
   await page.goto(appPath(`/play?game=${encodeURIComponent(E2E_ROOM_GAME_KEY)}&share=1&user=e2e-gm&delegate=1`))
   const hostComposer = page.locator('[data-guide-target="play-composer"]')
   await expect(hostComposer.locator('textarea')).toBeVisible()
-  await hostComposer.locator('textarea').fill('Host inspection action')
+  await hostComposer.locator('textarea').fill(action)
   const hostSend = hostComposer.getByRole('button', { name: t('actAction'), exact: true })
   await expect(hostSend).toBeEnabled()
   await hostSend.click()
-  await expect(page.locator('[data-guide-target="play-chronicle"]')).toContainText('Host inspection action')
+  await expect(page.locator('[data-guide-target="play-chronicle"]')).toContainText(action)
   expect(pageErrors).toEqual([])
+
+  const gamePath = `/api/games/${encodeURIComponent(E2E_ROOM_GAME_KEY)}`
+  const headers = { Authorization: `Bearer ${accessToken()}`, 'X-TRPG-Confirm': 'true' }
+  const detail = await request.get(gamePath, { headers })
+  expect(detail.ok()).toBe(true)
+  const { run_id } = await detail.json() as { run_id: string }
+  expect(run_id).toBeTruthy()
+  const roll = await request.post(`${gamePath}/roll-requests/quick?share=1&user=e2e-gm&delegate=1`, {
+    headers,
+    data: {
+      operation_id: `seat-catch-up-${Date.now()}`,
+      run_id,
+      formula: '1d6',
+      label: rollLabel,
+      visibility: 'party',
+    },
+  })
+  expect(roll.ok(), await roll.text()).toBe(true)
+  const { result } = await roll.json() as { result: { total: number } }
+  expect(result.total).toBeGreaterThanOrEqual(1)
+  await expect(friendChronicle).not.toContainText(action)
+  await expect(friendChronicle).not.toContainText(rollLabel)
 
   // The player page must reconcile from the baseline once the stream connects,
   // without a reload.
   releaseSse()
-  await expect(friend.locator('[data-guide-target="play-chronicle"]')).toContainText('Host inspection action', { timeout: 20_000 })
+  await expect(friendChronicle).toContainText(action, { timeout: 20_000 })
+  const publicRoll = friendChronicle.getByTestId('manual-roll-timeline-card').filter({ hasText: rollLabel })
+  await expect(publicRoll.getByText(String(result.total), { exact: true })).toBeVisible()
   await friendContext.close()
 })

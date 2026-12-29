@@ -6,6 +6,7 @@ import DfInput from '@/components/ui/DfInput.vue'
 import TunnelStatusCard from '@/components/common/TunnelStatusCard.vue'
 import { configApi, systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { usePageRefresh } from '@/composables'
 import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
@@ -71,6 +72,7 @@ async function refreshTunnelStatus() {
 defineExpose({ saving: busy, save: saveSharing })
 
 onMounted(() => { void loadTunnel() })
+usePageRefresh(refreshTunnelStatus)
 </script>
 
 <template>
@@ -112,6 +114,6 @@ onMounted(() => { void loadTunnel() })
       </div>
     </section>
 
-    <TunnelStatusCard :tunnel-info="tunnelInfo" :loading="busy" @refresh="refreshTunnelStatus" />
+    <TunnelStatusCard :tunnel-info="tunnelInfo" />
   </div>
 </template>

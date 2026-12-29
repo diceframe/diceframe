@@ -15,6 +15,7 @@ from src.engine.currency import legacy_currency_spec
 from src.engine.dice import d20_dc_cap
 from src.engine.game_instance import GameInstance
 from src.engine.modules import economy_state, game_config, progression_state, ruleset_runtime
+from src.engine.round_recovery import canonical_gm_response
 from src.engine.world_state import project_visible_state
 from src.llm.parser import sanitize_narration
 from src.rules.rule_system import RuleSystem
@@ -464,9 +465,9 @@ def _planner_context(instance: GameInstance, rule: RuleSystem | None) -> str:
         "round": progression_state.round_value(instance),
         "scene": str(module_hooks.narrative_view(instance)["scene"] or "")[:500],
         "recent_narration": [
-            sanitize_narration(str(entry.get("gm_response") or ""))[:1000]
+            text[:1000]
             for entry in instance.log[-2:]
-            if entry.get("gm_response")
+            if (text := sanitize_narration(canonical_gm_response(entry)))
         ],
         "difficulty": game_config.difficulty(instance),
         "ruleset": ruleset,

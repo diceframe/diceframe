@@ -89,6 +89,19 @@ class WebAccessControl:
         # with (see owner_grant / owner_revocation).
         request[ACCESS_CONTROL_KEY] = self
 
+        if request.path.startswith("/api/guest-relay/sessions/") and request.path.endswith("/events"):
+            relay_token = str(request.query.get("relay_token") or "")
+            relay_store = request.app.get("guest_relay_store")
+            parts = [part for part in request.path.split("/") if part]
+            session_id = parts[3] if len(parts) >= 5 else ""
+            if relay_store and relay_store.verify_stream_token(session_id, relay_token):
+                request["guest_relay_stream_authenticated"] = True
+                return await handler(request)
+            return web.json_response(
+                {"ok": False, "error": t("webui.access_control.sse_ticket_invalid"), "error_code": "guest_relay_stream_unauthorized"},
+                status=401,
+            )
+
         if request.path.endswith("/sse") and request.query.get("ticket"):
             game_key = self.bot_request_game_key(request)
             store = request.app.get("sse_tickets")
@@ -607,6 +620,43 @@ class WebAccessControl:
         if len(parts) < 4:
             return ""
         tail = parts[3]
+        if tail == "investigation":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and (
+                (len(parts) == 5 and parts[4] in {"notes", "hypotheses", "share"})
+                or (len(parts) == 6 and parts[4] == "share" and parts[5] == "preview")
+            ):
+                return "seat"
+            return ""
+        if tail == "perception":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and len(parts) == 5 and parts[4] == "readable-mode":
+                return "seat"
+            return ""
+        if tail == "party-splits":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and len(parts) == 5 and parts[4] == "messages":
+                return "seat"
+            return ""
+        if tail == "puzzles":
+            if request.method == "GET" and len(parts) == 4:
+                return "seat"
+            if request.method == "POST" and len(parts) == 6 and parts[5] == "attempt":
+                return "seat"
+            return ""
+        if tail == "epilogue":
+            return "seat" if request.method == "GET" and len(parts) == 4 else ""
+        if tail == "coc7":
+            if request.method == "GET" and len(parts) == 5 and parts[4] == "status":
+                return "seat"
+            if request.method == "GET" and len(parts) == 6 and parts[4] == "carryover":
+                return "seat"
+            if request.method == "POST" and len(parts) == 5 and parts[4] in {"combined-roll", "contacts"}:
+                return "seat"
+            return ""
         if tail == "gameplay-view":
             return "seat" if request.method == "GET" and len(parts) == 4 else ""
         if tail == "gameplay-actions":
@@ -722,8 +772,13 @@ class WebAccessControl:
         if (
             request.method == "POST"
             and tail == "payments"
-            and len(parts) == 5
-            and bool(parts[4])
+            and (len(parts) == 4 or (len(parts) == 5 and bool(parts[4])))
+        ):
+            return "seat"
+        if (
+            request.method == "GET"
+            and tail == "run-story"
+            and (len(parts) == 4 or (len(parts) == 5 and parts[4] == "export"))
         ):
             return "seat"
         if (

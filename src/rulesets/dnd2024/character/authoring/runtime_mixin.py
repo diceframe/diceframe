@@ -1,4 +1,4 @@
-"""Runtime mixin implementing the character workbench protocol methods."""
+"""Runtime mixin implementing character workbench and adjustment hooks."""
 
 from __future__ import annotations
 
@@ -860,8 +860,64 @@ def _commit(
     return _commit_advancement(runtime, rule, rule_id, parsed, target_character)
 
 
-class CharacterWorkbenchRuntimeMixin:
-    """Workbench protocol methods implemented by the D&D 2024 runtime."""
+def _refresh_adjusted_character(
+    runtime: Any, canonical: dict[str, Any], sheet: dict[str, Any],
+) -> None:
+    """Recompute ``derived.carrying`` after a generic GM adjustment."""
+
+    derived = canonical.get("derived")
+    if not isinstance(derived, dict):
+        return
+    from ..carrying import carrying_state
+    from ..item_targets import owned_item_instances
+    from ..reconciliation import effective_ability_scores
+    from ..species_rules import SpeciesTraitResolver
+    from ...features.resources import effective_character_size
+
+    bundle = runtime.load_bundle(str(canonical.get("locale") or ""))
+    abilities = canonical.get("abilities")
+    equipment = canonical.get("equipment")
+    equipment_map = equipment if isinstance(equipment, Mapping) else {}
+    item_refs = [
+        str(ref) for ref in equipment_map.get("item_refs") or () if str(ref)
+    ]
+    if not item_refs:
+        item_refs = [
+            str(row.get("item_ref") or "")
+            for row in equipment_map.get("items") or ()
+            if isinstance(row, Mapping) and row.get("item_ref")
+        ]
+    if not item_refs:
+        item_refs = [
+            str(row.get("item_ref") or "")
+            for row in (sheet.get("equipment") or ())
+            if isinstance(row, Mapping) and row.get("item_ref")
+        ]
+    effective = effective_ability_scores(canonical, item_refs, bundle)
+    strength = effective.get("str") if effective else (
+        abilities.get("str") if isinstance(abilities, Mapping) else None
+    )
+    derived["carrying"] = carrying_state(
+        bundle,
+        strength=strength,
+        size=effective_character_size(canonical),
+        size_steps=SpeciesTraitResolver(bundle).carrying_capacity_size_steps(
+            canonical,
+        ),
+        rows=owned_item_instances(sheet, canonical),
+        coins_gp=equipment_map.get("coins_gp"),
+    )
+
+
+class CharacterRuntimeMixin:
+    """Character workbench and adjustment hooks implemented by the runtime."""
+
+    def refresh_adjusted_character(
+        self, canonical: dict[str, Any], sheet: dict[str, Any],
+    ) -> None:
+        """Recompute ruleset-owned derived fields after a generic adjustment."""
+
+        _refresh_adjusted_character(self, canonical, sheet)
 
     def workbench_plan(
         self, rule: Any, request: dict[str, Any], *,

@@ -153,8 +153,9 @@ function entryKeywords(entry: LoreEntry): string {
               </button>
               <button
                 type="button"
-                class="h-6 px-1.5 rounded-md border border-transparent text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/35 hover:bg-[var(--danger-soft)]/60 inline-flex items-center gap-0.5 cursor-pointer transition-colors"
+                class="h-8 sm:h-6 px-2 sm:px-1.5 rounded-md border border-transparent text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/35 hover:bg-[var(--danger-soft)]/60 inline-flex items-center gap-0.5 cursor-pointer transition-colors"
                 :title="t('loreExcludeForGameTitle')"
+                :aria-label="t('loreExcludeForGameTitle')"
                 @click="emit('exclude-default-lorebook', b.id)"
               >
                 <X class="h-3 w-3" />
@@ -205,7 +206,7 @@ function entryKeywords(entry: LoreEntry): string {
           class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-8 pr-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
         >
       </div>
-      <div v-if="groupedBooks.length" class="space-y-3 max-h-72 overflow-y-auto pr-1">
+      <div v-if="groupedBooks.length" class="space-y-3 lg:max-h-72 lg:overflow-y-auto pr-1">
         <section v-for="grp in groupedBooks" :key="grp.key" class="space-y-1.5">
           <div class="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
             <Sparkles v-if="grp.kind === 'current_world'" class="h-3 w-3 text-[var(--accent-strong)]" />

@@ -1299,7 +1299,7 @@ class CombatValidationMixin(
         ):
             raise CombatIntentError("item requires attunement")
         if is_instance_broken(canonical, instance_id):
-            raise CombatIntentError(t("rulesets.dnd2024.item_activation.item_broken", instance.language))
+            raise CombatIntentError(t("rulesets.dnd2024.character.item_condition.item_broken", instance.language))
         if activation_requires_worn(declaration) and not owned_instance_is_worn(
             payload, canonical, instance_id, item_ref,
         ):

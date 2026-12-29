@@ -85,12 +85,16 @@ class ManualRollService:
     def _inst(self, key): return self.d.get_instance(self.d.parse_game_key(key))
     def _rule(self, inst): return self.d.load_rule(inst) if self.d.load_rule else None
     @staticmethod
-    def _visible(req, uid, gm_uid=""):
-        return manual_roll_visible_to(req, viewer_uid=uid, viewer_is_gm=bool(uid) and uid == gm_uid)
-    def list(self, key, uid):
+    def _visible(req, uid, gm_uid="", *, is_gm: bool = False):
+        return manual_roll_visible_to(
+            req,
+            viewer_uid=uid,
+            viewer_is_gm=bool(is_gm) or (bool(uid) and uid == gm_uid),
+        )
+    def list(self, key, uid, *, is_gm: bool = False):
         inst=self._inst(key)
         if not inst: return None
-        return [r for r in checks.manual_roll_requests(inst) if self._visible(r, uid, inst.gm_uid)]
+        return [r for r in checks.manual_roll_requests(inst) if self._visible(r, uid, inst.gm_uid, is_gm=is_gm)]
 
     @staticmethod
     def _purpose(value: object) -> str:
@@ -114,10 +118,12 @@ class ManualRollService:
         # CoC percentile checks succeed below the target; d20-style checks
         # succeed at or above it. This remains a generic dice contract.
         return "at_most" if str(getattr(rule, "dice_system", "d20")).lower() == "d100" else "at_least"
-    async def create(self,key,uid,body):
+    async def create(self,key,uid,body,*,is_gm:bool=False):
         inst=self._inst(key)
         if not inst: return error_payload("webui.services.manual_rolls.game_not_found", code="game_not_found")
-        if uid != inst.gm_uid: return error_payload("webui.services.manual_rolls.gm_only", code="gm_only")
+        caller_is_gm = bool(is_gm) or (bool(uid) and uid == inst.gm_uid)
+        if not caller_is_gm: return error_payload("webui.services.manual_rolls.gm_only", code="gm_only")
+        actor_uid = str(uid or getattr(inst, "gm_uid", "") or "").strip()
         if str(body.get("run_id") or "") != inst.run_id: return error_payload("webui.services.manual_rolls.run_changed", code="manual_rolls_run_changed")
         try: formula = parse_dice_expression(body.get("formula","d20")).formula
         except ValueError: return error_payload("webui.services.manual_rolls.formula_invalid", code="manual_roll_request_invalid")
@@ -156,11 +162,11 @@ class ManualRollService:
                 return {"ok":True,"request":old,"idempotent":True}
         session_stats.require_writable(inst)
         checks.require_writable(inst)
-        req={"check":check,"id":f"mr_{uuid4().hex}","operation_id":op,"run_id":inst.run_id,"round_number":progression_state.round_value(inst),"created_by":uid,"created_at":_now(),"label":str(body.get("label") or "")[:200],"formula":formula,"purpose":purpose,"target":target,"comparison":comparison,"include_in_ai_context":self._include_in_ai_context(purpose,body.get("include_in_ai_context")),"visibility":"private" if body.get("visibility")=="private" else "party","target_uids":targets,"target_names":{u:inst.players[u].get("character_name") or u for u in targets},"status":"pending","results":{}}
+        req={"check":check,"id":f"mr_{uuid4().hex}","operation_id":op,"run_id":inst.run_id,"round_number":progression_state.round_value(inst),"created_by":actor_uid,"created_at":_now(),"label":str(body.get("label") or "")[:200],"formula":formula,"purpose":purpose,"target":target,"comparison":comparison,"include_in_ai_context":self._include_in_ai_context(purpose,body.get("include_in_ai_context")),"visibility":"private" if body.get("visibility")=="private" else "party","target_uids":targets,"target_names":{u:inst.players[u].get("character_name") or u for u in targets},"status":"pending","results":{}}
         if check is not None and check.get("passive") is True:
             # A passive check rolls nothing: 10 + modifier is compared with the
             # DC right here, so the request is already settled when created.
-            results, err = await self._settle_passive(inst, check, targets, uid, comparison)
+            results, err = await self._settle_passive(inst, check, targets, actor_uid, comparison)
             if err is not None:
                 return err
             req["results"] = results
@@ -185,13 +191,15 @@ class ManualRollService:
             value.setdefault("formula", "d20")
             results[target_uid] = value
         return results, None
-    async def resolve(self,key,uid,rid,body):
+    async def resolve(self,key,uid,rid,body,*,is_gm:bool=False):
         inst=self._inst(key)
         if not inst: return error_payload("webui.services.manual_rolls.game_not_found", code="game_not_found")
         req=next((r for r in checks.manual_roll_requests(inst) if r.get("id")==rid),None)
         if not req or req.get("run_id")!=body.get("run_id"): return error_payload("webui.services.manual_rolls.request_missing", code="manual_rolls_request_missing")
         target=str(body.get("target_uid") or uid)
-        if target not in req.get("target_uids",[]) or (uid!=target and uid!=inst.gm_uid): return error_payload("webui.services.manual_rolls.not_allowed_to_roll", code="manual_rolls_not_allowed_to_roll")
+        caller_is_gm = bool(is_gm) or (bool(uid) and uid == inst.gm_uid)
+        if target not in req.get("target_uids",[]) or (uid!=target and not caller_is_gm): return error_payload("webui.services.manual_rolls.not_allowed_to_roll", code="manual_rolls_not_allowed_to_roll")
+        roller_uid = str(uid or (getattr(inst, "gm_uid", "") if caller_is_gm else "")).strip()
         if req.get("status") == "cancelled": return error_payload("webui.services.manual_rolls.request_cancelled", code="manual_rolls_request_cancelled")
         if target in req["results"]:
             # An earlier save may have failed after the result was recorded.
@@ -205,13 +213,13 @@ class ManualRollService:
             resolved = await resolved if inspect.isawaitable(resolved) else resolved
             if not isinstance(resolved, dict) or "total" not in resolved:
                 return error_payload("webui.services.manual_rolls.result_invalid", code="manual_roll_result_invalid")
-            value = {**resolved, "rolled_by": uid, "rolled_at": _now()}
+            value = {**resolved, "rolled_by": roller_uid, "rolled_at": _now()}
             value["target"] = int(check["dc"])
             value["comparison"] = str(req.get("comparison") or "at_least")
             value["verdict"] = "success" if value.get("success") else "failure"
             value.setdefault("formula", "d20")
         else:
-            result=roll(req["formula"]); value={"formula":result.formula,"rolls":result.rolls,"modifier":result.modifier,"total":result.total,"natural":result.natural,"faces":list(result.faces or []),"rolled_by":uid,"rolled_at":_now()}
+            result=roll(req["formula"]); value={"formula":result.formula,"rolls":result.rolls,"modifier":result.modifier,"total":result.total,"natural":result.natural,"faces":list(result.faces or []),"rolled_by":roller_uid,"rolled_at":_now()}
         if check is None and req.get("purpose") == "check" and req.get("target") is not None:
             value["target"] = int(req["target"])
             value["comparison"] = str(req.get("comparison") or "at_least")
@@ -231,9 +239,10 @@ class ManualRollService:
                     item["verdict"] = "winner" if target_uid in winners else "loss"
             req["status"]="resolved"
         session_stats.touch(inst); await self.d.save_instance(inst); return {"ok":True,"result":value,"request":req}
-    async def cancel(self,key,uid,rid,body):
+    async def cancel(self,key,uid,rid,body,*,is_gm:bool=False):
         inst=self._inst(key)
-        if not inst or uid!=getattr(inst,"gm_uid",None): return error_payload("webui.services.manual_rolls.gm_only", code="gm_only")
+        caller_is_gm = bool(is_gm) or (bool(uid) and uid == getattr(inst, "gm_uid", None))
+        if not inst or not caller_is_gm: return error_payload("webui.services.manual_rolls.gm_only", code="gm_only")
         req=next((r for r in checks.manual_roll_requests(inst) if r.get("id")==rid),None)
         if not req or req.get("run_id")!=body.get("run_id"): return error_payload("webui.services.manual_rolls.request_missing", code="manual_rolls_request_missing")
         # A fully rolled request is final: cancelling it would drop its results from the AI context.
@@ -259,13 +268,14 @@ class ManualRollService:
         drop = set(quick_indices[:overflow])
         checks.replace_manual_roll_requests(inst, [item for idx, item in enumerate(items) if idx not in drop])
 
-    async def quick_roll(self, key: str, uid: str, body: dict[str, Any]) -> dict[str, Any]:
+    async def quick_roll(self, key: str, uid: str, body: dict[str, Any], *, is_gm: bool = False) -> dict[str, Any]:
         """Any table member (player or GM) performs an immediate one-step free roll."""
         inst = self._inst(key)
         if not inst:
             return error_payload("webui.services.manual_rolls.game_not_found", code="game_not_found")
-        actor_uid = str(uid or "").strip()
-        is_member = bool(actor_uid) and (actor_uid == getattr(inst, "gm_uid", None) or actor_uid in inst.players)
+        actor_uid = str(uid or (getattr(inst, "gm_uid", "") if is_gm else "")).strip()
+        caller_is_gm = bool(is_gm) or (bool(actor_uid) and actor_uid == getattr(inst, "gm_uid", None))
+        is_member = caller_is_gm or (bool(actor_uid) and actor_uid in inst.players)
         if not is_member:
             return error_payload("webui.services.manual_rolls.not_allowed_to_roll", code="manual_rolls_not_allowed_to_roll")
         if str(body.get("run_id") or "") != inst.run_id:
@@ -295,7 +305,7 @@ class ManualRollService:
         actor_name = (
             str(player.get("character_name") or "").strip()
             if isinstance(player, dict) else ""
-        ) or ("GM" if actor_uid == getattr(inst, "gm_uid", None) else actor_uid)
+        ) or ("GM" if caller_is_gm else actor_uid)
         value = {
             "formula": result.formula,
             "rolls": result.rolls,
