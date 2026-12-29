@@ -117,11 +117,12 @@ class ContentKindDeclaration:
 
 @dataclass(frozen=True)
 class ContentKindsValidation:
-    """Result of validating every explicit ``content`` contribution."""
+    """Validated records and their pack-relative source paths, indexed by kind and record ID."""
 
     declarations: tuple[ContentKindDeclaration, ...] = ()
     records: Mapping[str, Mapping[str, dict[str, Any]]] = field(default_factory=dict)
     blockers: tuple[str, ...] = ()
+    record_sources: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
 
 
 def pack_owner_runtime(plugin_id: str) -> str:
@@ -484,25 +485,26 @@ def _load_kind_records(
     directory: Path,
     plugin_id: str,
     extra_kinds: Collection[str],
-) -> tuple[dict[str, dict[str, Any]] | None, list[str]]:
+) -> tuple[dict[str, dict[str, Any]] | None, dict[str, str], list[str]]:
     kind = declaration.content_kind
     base = directory.resolve()
     target = base / declaration.directory
     try:
         resolved = target.resolve()
     except OSError:
-        return None, [f"content_kind_directory_missing:{declaration.directory}"]
+        return None, {}, [f"content_kind_directory_missing:{declaration.directory}"]
     if resolved == base or base not in resolved.parents or not target.is_dir():
-        return None, [f"content_kind_directory_missing:{declaration.directory}"]
+        return None, {}, [f"content_kind_directory_missing:{declaration.directory}"]
     files = sorted(
         (path for path in target.rglob("*.json") if path.is_file() or path.is_symlink()),
         key=lambda path: path.relative_to(target).as_posix(),
     )
     if len(files) > MAX_RECORDS_PER_KIND:
-        return None, [f"content_record_limit_exceeded:{kind}"]
+        return None, {}, [f"content_record_limit_exceeded:{kind}"]
 
     blockers: list[str] = []
     records: dict[str, dict[str, Any]] = {}
+    record_sources: dict[str, str] = {}
     seen_ids: set[str] = set()
     default_source = f"module:{plugin_id}"
     for path in files:
@@ -543,9 +545,10 @@ def _load_kind_records(
                 seen_ids.add(record_id)
         if not record_blockers and not duplicate and record_id:
             records[record_id] = _normalized_record(declaration, parsed)
+            record_sources[record_id] = path.relative_to(base).as_posix()
     if blockers:
-        return None, blockers
-    return records, []
+        return None, {}, blockers
+    return records, record_sources, []
 
 
 def parse_content_contributions(
@@ -567,7 +570,7 @@ def parse_content_contributions(
         if not isinstance(entry, Mapping):
             continue
         raw_kind = entry.get("kind")
-        if not (isinstance(raw_kind, str) and raw_kind.strip() == CONTRIBUTION_KIND):
+        if raw_kind != CONTRIBUTION_KIND:
             continue
         declaration, entry_blockers = validate_content_contribution(
             entry,
@@ -589,10 +592,11 @@ def parse_content_contributions(
             declarations.append(declaration)
 
     records: dict[str, dict[str, dict[str, Any]]] = {}
+    record_sources: dict[str, dict[str, str]] = {}
     if directory is not None:
         extra_kinds = tuple(item.content_kind for item in declarations)
         for declaration in declarations:
-            loaded, record_blockers = _load_kind_records(
+            loaded, sources, record_blockers = _load_kind_records(
                 declaration,
                 directory=directory,
                 plugin_id=plugin_id,
@@ -601,10 +605,12 @@ def parse_content_contributions(
             blockers.extend(record_blockers)
             if loaded is not None:
                 records[declaration.content_kind] = loaded
+                record_sources[declaration.content_kind] = sources
     return ContentKindsValidation(
         declarations=tuple(declarations),
         records=records,
         blockers=tuple(blockers),
+        record_sources=record_sources,
     )
 
 

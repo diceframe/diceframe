@@ -26,23 +26,41 @@ html.light .df-hero-frame {
   opacity: 0.8;
 }
 
-/* Geometric 4-corner precision brackets (adapt to Fantasy, Sci-Fi, CoC & Wuxia!) */
+/* Concentric 4-corner rounded brackets matching the outer frame curvature */
 .df-corner-ornaments::before {
   content: "";
   position: absolute;
-  inset: 10px;
+  inset: 6px;
+  border-radius: var(--df-corner-inner-radius, 10px);
+  border: 1.5px solid var(--accent-strong);
   pointer-events: none;
   z-index: 20;
   opacity: 0.72;
-  background:
-    linear-gradient(var(--accent-strong), var(--accent-strong)) top left / 16px 1.5px no-repeat,
-    linear-gradient(var(--accent-strong), var(--accent-strong)) top left / 1.5px 16px no-repeat,
-    linear-gradient(var(--accent-strong), var(--accent-strong)) top right / 16px 1.5px no-repeat,
-    linear-gradient(var(--accent-strong), var(--accent-strong)) top right / 1.5px 16px no-repeat,
-    linear-gradient(var(--accent-strong), var(--accent-strong)) bottom left / 16px 1.5px no-repeat,
-    linear-gradient(var(--accent-strong), var(--accent-strong)) bottom left / 1.5px 16px no-repeat,
-    linear-gradient(var(--accent-strong), var(--accent-strong)) bottom right / 16px 1.5px no-repeat,
-    linear-gradient(var(--accent-strong), var(--accent-strong)) bottom right / 1.5px 16px no-repeat;
+  -webkit-mask:
+    linear-gradient(#000, #000) top left / 20px 20px no-repeat,
+    linear-gradient(#000, #000) top right / 20px 20px no-repeat,
+    linear-gradient(#000, #000) bottom left / 20px 20px no-repeat,
+    linear-gradient(#000, #000) bottom right / 20px 20px no-repeat;
+  mask:
+    linear-gradient(#000, #000) top left / 20px 20px no-repeat,
+    linear-gradient(#000, #000) top right / 20px 20px no-repeat,
+    linear-gradient(#000, #000) bottom left / 20px 20px no-repeat,
+    linear-gradient(#000, #000) bottom right / 20px 20px no-repeat;
+}
+
+.df-corner-ornaments.rounded-3xl::before {
+  inset: 8px;
+  border-radius: var(--df-corner-inner-radius, 16px);
+  -webkit-mask:
+    linear-gradient(#000, #000) top left / 26px 26px no-repeat,
+    linear-gradient(#000, #000) top right / 26px 26px no-repeat,
+    linear-gradient(#000, #000) bottom left / 26px 26px no-repeat,
+    linear-gradient(#000, #000) bottom right / 26px 26px no-repeat;
+  mask:
+    linear-gradient(#000, #000) top left / 26px 26px no-repeat,
+    linear-gradient(#000, #000) top right / 26px 26px no-repeat,
+    linear-gradient(#000, #000) bottom left / 26px 26px no-repeat,
+    linear-gradient(#000, #000) bottom right / 26px 26px no-repeat;
 }
 
 /* Theme-colored smoked metallic gilded-outline primary button (restrained luxury) */

@@ -460,6 +460,8 @@ async def _resolve_live_authority(
         rest_kwargs = _rest_options(runtime, parsed)
         if _accepts_instance_kwarg(method):
             rest_kwargs["instance"] = instance
+        if "now_minute" in inspect.signature(method).parameters:
+            rest_kwargs["now_minute"] = _rest_tick(instance)
         result = method(
             rule, character, rest, hit_die_rolls,
             **rest_kwargs,

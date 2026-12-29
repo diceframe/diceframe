@@ -12,6 +12,7 @@ from typing import Any
 from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..items.activation import validate_item_declarations
+from ..spells.wish import validate_condition_effect_fields
 from ..character.primitives import DAMAGE_TYPES
 from ..statblock_schema import CREATURE_TYPES
 from .effect_items import (
@@ -1058,7 +1059,7 @@ class Dnd2024CombatCatalog:
                 # 烤进实例（几环已折进去）；`convert_actions` 是"这条状态让你
                 # 用某个池做某个动词"，形状与怪物目录的 `convert_action` 相同，
                 # 但来源是法术而不是 stat block。
-                "hit_extra_damage", "convert_actions",
+                "hit_extra_damage", "convert_actions", "ability_score_cap", "passive_marker",
                 # R2：条件阻断施法（resurrection_tax：直到长休前不能再施法），
                 # 以及"长休结束即清除"的显式声明（瞬时法术的持续负担，不可驱散）。
                 "blocks_spellcasting", "clears_on_long_rest",
@@ -1070,6 +1071,7 @@ class Dnd2024CombatCatalog:
             # 但只有 ``condition`` 是规则书里的公共状态、可以由 GM 直接施加；
             # ``effect`` 是法术/特性/物品自己制造的产物，一对一绑在来源上。
             validate_condition_check_modes(entry, str(condition_id))
+            validate_condition_effect_fields(entry, str(condition_id), CombatCatalogError)
             modifier = entry.get("damage_roll_modifier")
             if modifier is not None:
                 if not isinstance(modifier, dict) or set(modifier) != {"dice"}:
@@ -1414,7 +1416,7 @@ class Dnd2024CombatCatalog:
                         # S0-MM14 C3：只声明优劣势/罚骰的条件（Cloud of
                         # Insects 的专注豁免劣势、Giggling Magic 的罚骰）
                         # 同样是完整机制声明，不该被要求补攻击模式。
-                        "check_modes", "check_penalty_dice",
+                        "check_modes", "check_penalty_dice", "ability_score_cap", "passive_marker",
                     )
                 )
             ):

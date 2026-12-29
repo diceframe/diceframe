@@ -19,6 +19,7 @@ new debt against an empty baseline.  What it needs from the resolution is the
 
 from __future__ import annotations
 
+import inspect
 import random
 from collections.abc import Awaitable, Callable, Sequence
 from copy import deepcopy
@@ -443,6 +444,7 @@ def commit_travel(
     owed = _open_scene_minutes(instance)
     try:
         _settle_open_scene(instance, owed, advance_adventure_world)
+        leg_start = clock_to_minutes(world_clock(instance.world_state))
         _write_world(instance, leg, uid, advance_adventure_world, ops)
         applied = runtime.apply_event_batch(instance, resolved["event_batch"])
         # 营地结算**必须**在时钟推进之后：倒下的队友是在旅途中间醒来的
@@ -450,6 +452,7 @@ def commit_travel(
         # 不能受益长休」，而规则上他在长休开始前早就 HP 1 了。
         camps = _settle_camps(
             instance, runtime, leg, str(intent.get("intent_id") or ""), plan_camp_rests,
+            start_minute=leg_start,
         )
     except Exception:
         instance.world_state = before_world
@@ -481,6 +484,8 @@ def _settle_camps(
     leg: Mapping[str, Any],
     intent_id: str,
     planner: Callable[..., dict[str, Any]] | None,
+    *,
+    start_minute: int | None = None,
 ) -> dict[str, Any]:
     """营地走完就承载一次长休；这里只做写入，规划全在注入的实现里。
 
@@ -497,7 +502,14 @@ def _settle_camps(
         str(member): instance.get_character_sheet(str(member))
         for member in getattr(instance, "players", {})
     }
-    plan = planner(runtime, sheets, leg, f"travel-camp:{intent_id}")
+    planner_kwargs: dict[str, Any] = {}
+    if (
+        isinstance(start_minute, int)
+        and not isinstance(start_minute, bool)
+        and "start_minute" in inspect.signature(planner).parameters
+    ):
+        planner_kwargs["start_minute"] = start_minute
+    plan = planner(runtime, sheets, leg, f"travel-camp:{intent_id}", **planner_kwargs)
     for member, sheet in plan["sheets"].items():
         instance.set_character_sheet(member, sheet)
     # 营地长休与休息服务共用同一套溢出转赠后续：必须在角色卡写回之后登记，
@@ -745,15 +757,19 @@ def commit_resume(
     if ops:
         apply_ops_to_state(getattr(instance, "world_state", None), ops)
     try:
+        leading = int(leg.get("scene_minutes") or 0)
+        base_clock = clock_to_minutes(world_clock(instance.world_state))
+        leg_start = (base_clock + leading) if isinstance(base_clock, int) else None
         _write_world(
             instance, leg, uid, advance_adventure_world, ops,
-            leading_minutes=int(leg.get("scene_minutes") or 0),
+            leading_minutes=leading,
         )
         applied = runtime.apply_event_batch(instance, resolved["event_batch"])
         # 与 ``commit_travel`` 相同：营地结算在时钟推进之后，倒下的队友已经
         # 在路上事件里醒来，这次长休才轮得到他。
         camps = _settle_camps(
             instance, runtime, leg, str(intent.get("intent_id") or ""), plan_camp_rests,
+            start_minute=leg_start,
         )
     except Exception:
         instance.world_state = before_world

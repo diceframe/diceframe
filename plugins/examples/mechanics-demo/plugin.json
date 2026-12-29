@@ -14,7 +14,7 @@
       "kind": "mechanics",
       "contribution_id": "demo-mechanics",
       "entry": "mechanics/demo.wasm",
-      "sha256": "sha256:a7fbf4122cf32989e61f5cb15938e75377b486bcd78ea74d2653201aa536e2f6",
+      "sha256": "sha256:ad0304340bf4ec81b36b4b7c34443b21613e54d5d15cca04dffe147aca2384c3",
       "api_version": 1,
       "hooks": [
         "derive",

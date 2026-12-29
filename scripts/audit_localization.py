@@ -12,20 +12,29 @@
 
 用法::
 
-    python scripts/audit_localization.py
+    python scripts/audit_localization.py                 # PR 门禁：CJK 字面量棘轮
+    python scripts/audit_localization.py --strict-parity # 发版门禁：棘轮 + 中英 100% 齐平 + 错误码与静态引用全覆盖（别名 --strict）
+    python scripts/audit_localization.py --missing       # 列出待补齐的后端 en / zh-CN 缺译键
     python scripts/audit_localization.py --write-baseline
+    # 亦可通过环境变量 DICEFRAME_STRICT_LOCALES=1 启用严格发版模式
 """
 
 from __future__ import annotations
 
+import argparse
 import ast
 import json
+import os
+import re
 import sys
 import warnings
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE_PATH = ROOT / "scripts" / "localization_baseline.json"
+BACKEND_LOCALES_DIR = ROOT / "src" / "localization" / "locales"
+CORE_BACKEND_LOCALES = ("zh-CN", "en")
+_BACKEND_PLACEHOLDER_RE = re.compile(r"%\{([^}]+)\}")
 #: 机械目录：这里的 CJK 字面量是本地化回归，不是待翻译文案。
 MECHANICS_DIRS = ("src/engine", "src/rulesets")
 #: 机械目录里允许出现 CJK 的地方，全部是已登记的语言资源或兼容边界。
@@ -105,10 +114,232 @@ def load_baseline() -> dict[str, dict[str, int]]:
     }
 
 
+def _flatten_yaml(value: object, *, path_label: str, prefix: str = "") -> tuple[dict[str, str], list[str]]:
+    flat: dict[str, str] = {}
+    errors: list[str] = []
+    if not isinstance(value, dict):
+        errors.append(f"{path_label}:{prefix or '<root>'}: expected mapping, got {type(value).__name__}")
+        return flat, errors
+    if not value:
+        errors.append(f"{path_label}:{prefix or '<root>'}: empty mapping is not allowed")
+        return flat, errors
+    for key, child in value.items():
+        full = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(child, dict):
+            sub_flat, sub_errors = _flatten_yaml(child, path_label=path_label, prefix=full)
+            flat.update(sub_flat)
+            errors.extend(sub_errors)
+        elif isinstance(child, str):
+            if not child.strip():
+                errors.append(f"{path_label}:{full}: empty or whitespace string")
+            flat[full] = child
+        else:
+            errors.append(f"{path_label}:{full}: expected non-empty string, got {type(child).__name__}")
+    return flat, errors
+
+
+def _registered_error_codes(src_root: Path) -> set[str]:
+    errors_py = src_root / "webui" / "errors.py"
+    if not errors_py.is_file():
+        return set()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        tree = ast.parse(errors_py.read_bytes().decode("utf-8-sig"))
+    for node in tree.body:
+        target_id = None
+        value_node = None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            target_id = node.targets[0].id
+            value_node = node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target_id = node.target.id
+            value_node = node.value
+        if target_id == "ERROR_CODE_MAP" and value_node is not None:
+            raw = ast.literal_eval(value_node)
+            if isinstance(raw, dict):
+                return {str(v) for v in raw.values()}
+    return set()
+
+
+def _literal_t_keys(src_root: Path) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for path in sorted(src_root.rglob("*.py")):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            tree = ast.parse(path.read_bytes().decode("utf-8-sig"))
+        local_names = {
+            alias.asname or alias.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module == "src.localization.messages"
+            for alias in node.names
+            if alias.name == "t"
+        }
+        if not local_names:
+            continue
+        for node in ast.walk(tree):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in local_names
+                and node.args
+            ):
+                continue
+            first = node.args[0]
+            branches = [first.body, first.orelse] if isinstance(first, ast.IfExp) else [first]
+            for branch in branches:
+                if isinstance(branch, ast.Constant) and isinstance(branch.value, str):
+                    found.append((f"{path.relative_to(src_root.parent).as_posix()}:{node.lineno}", branch.value))
+    return found
+
+
+def audit_backend_catalog_parity(
+    *,
+    strict: bool = False,
+    locales_dir: Path | None = None,
+    check_source_refs: bool | None = None,
+) -> tuple[list[str], dict[str, list[str]]]:
+    """Validate backend YAML catalogs under ``src/localization/locales/``.
+
+    In PR mode (``strict=False``): each namespace must define at least one core
+    locale (``zh-CN`` or ``en``), every leaf must be a non-empty string, and keys
+    present in multiple locales must declare identical ``%{placeholder}`` sets.
+    In release mode (``strict=True``): ``zh-CN`` and ``en`` must have 100% file
+    and key parity across every namespace, and (when scanning the real repo)
+    every registered ``ERROR_CODE_MAP`` code and static ``t(...)`` call must
+    resolve in both ``zh-CN`` and ``en``.
+    """
+
+    import yaml
+
+    root_dir = locales_dir or BACKEND_LOCALES_DIR
+    errors: list[str] = []
+    gaps: dict[str, list[str]] = {"en": [], "zh-CN": []}
+    if not root_dir.is_dir():
+        return [f"Missing backend locales directory: {root_dir}"], gaps
+
+    by_namespace: dict[str, dict[str, dict[str, str]]] = {}
+    full_keys_by_locale: dict[str, set[str]] = {loc: set() for loc in CORE_BACKEND_LOCALES}
+    for path in sorted(root_dir.rglob("*.yml")):
+        parts = path.name.split(".")
+        if len(parts) != 3:
+            errors.append(f"Invalid backend locale filename (expected <module>.<locale>.yml): {path.name}")
+            continue
+        namespace = ".".join((*path.relative_to(root_dir).parts[:-1], parts[0]))
+        locale = parts[1]
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or list(data) != [locale]:
+            errors.append(f"{path.name}: top-level key must be [{locale!r}]")
+            continue
+        entries, flat_errors = _flatten_yaml(data[locale], path_label=f"{namespace}({locale})")
+        errors.extend(flat_errors)
+        by_namespace.setdefault(namespace, {})[locale] = entries
+        if locale in full_keys_by_locale:
+            full_keys_by_locale[locale].update(f"{namespace}.{k}" for k in entries)
+
+    for namespace, tables in sorted(by_namespace.items()):
+        present_core = [loc for loc in CORE_BACKEND_LOCALES if loc in tables]
+        if not present_core:
+            errors.append(f"{namespace}: must define at least one core locale ({', '.join(CORE_BACKEND_LOCALES)})")
+            continue
+        zh_table = tables.get("zh-CN") or {}
+        en_table = tables.get("en") or {}
+        missing_en = sorted(set(zh_table) - set(en_table))
+        missing_zh = sorted(set(en_table) - set(zh_table))
+        gaps["en"].extend(f"{namespace}.{k}" for k in missing_en)
+        gaps["zh-CN"].extend(f"{namespace}.{k}" for k in missing_zh)
+        if strict:
+            if "en" not in tables:
+                errors.append(f"{namespace}: missing core locale file en")
+            elif missing_en:
+                errors.append(f"{namespace}: {len(missing_en)} key(s) missing in en: {', '.join(missing_en[:10])}")
+            if "zh-CN" not in tables:
+                errors.append(f"{namespace}: missing core locale file zh-CN")
+            elif missing_zh:
+                errors.append(f"{namespace}: {len(missing_zh)} key(s) missing in zh-CN: {', '.join(missing_zh[:10])}")
+
+        # Placeholder parity across every locale that defines the same key.
+        all_keys = sorted({k for table in tables.values() for k in table})
+        for key in all_keys:
+            ref_locale = next((loc for loc in ("en", "zh-CN", *sorted(tables)) if key in tables.get(loc, {})), None)
+            if ref_locale is None:
+                continue
+            expected_ph = set(_BACKEND_PLACEHOLDER_RE.findall(tables[ref_locale][key]))
+            for locale, table in tables.items():
+                if key not in table or locale == ref_locale:
+                    continue
+                actual_ph = set(_BACKEND_PLACEHOLDER_RE.findall(table[key]))
+                if actual_ph != expected_ph:
+                    errors.append(
+                        f"{namespace}.{key}: placeholder mismatch between {ref_locale} "
+                        f"({sorted(expected_ph)}) and {locale} ({sorted(actual_ph)})"
+                    )
+
+    verify_refs = (locales_dir is None) if check_source_refs is None else check_source_refs
+    if verify_refs:
+        src_root = ROOT / "src"
+        registered_codes = _registered_error_codes(src_root)
+        if strict:
+            for loc in CORE_BACKEND_LOCALES:
+                missing_codes = sorted(c for c in registered_codes if f"webui.errors.{c}" not in full_keys_by_locale[loc])
+                if missing_codes:
+                    errors.append(f"webui.errors ({loc}): missing ERROR_CODE_MAP entries: {', '.join(missing_codes[:10])}")
+        else:
+            union_keys = full_keys_by_locale["zh-CN"] | full_keys_by_locale["en"]
+            missing_codes = sorted(c for c in registered_codes if f"webui.errors.{c}" not in union_keys)
+            if missing_codes:
+                errors.append(f"webui.errors: ERROR_CODE_MAP entries missing from all core locales: {', '.join(missing_codes[:10])}")
+
+        for where, key in _literal_t_keys(src_root):
+            in_loc = {
+                loc: any(k == key or k.startswith(f"{key}.") for k in full_keys_by_locale[loc])
+                for loc in CORE_BACKEND_LOCALES
+            }
+            if strict:
+                missing_locs = [loc for loc in CORE_BACKEND_LOCALES if not in_loc[loc]]
+                if missing_locs:
+                    errors.append(f"{where}: `{key}` missing from core locale(s) {', '.join(missing_locs)}")
+            elif not any(in_loc.values()):
+                errors.append(f"{where}: `{key}` not defined in any core locale")
+
+    return errors, gaps
+
+
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Backend localization ratchet & catalog parity audit.")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
+        "--write-baseline", action="store_true",
+        help="Rewrite scripts/localization_baseline.json with current CJK counts.",
+    )
+    mode_group.add_argument(
+        "--strict-parity", "--strict", dest="strict_parity", action="store_true",
+        help="Enforce strict zh-CN/en catalog parity, ERROR_CODE_MAP and static t(...) coverage (release gate).",
+    )
+    mode_group.add_argument(
+        "--missing", action="store_true",
+        help="List backend catalog keys present in one core locale and pending in the other.",
+    )
+    return parser.parse_args(argv)
+
+
 def main(argv: list[str]) -> int:
+    args = _parse_args(argv)
+    if args.missing:
+        errors, gaps = audit_backend_catalog_parity(strict=False, check_source_refs=False)
+        if errors:
+            for err in errors:
+                print(f"  - {err}")
+            return 1
+        for target in ("en", "zh-CN"):
+            missing = gaps[target]
+            print(f"Backend missing in {target} ({len(missing)}):")
+            for key in missing:
+                print(f"  {key}")
+        return 0
+
     counts, mechanics = scan()
     total = sum(counts.values())
-    if "--write-baseline" in argv:
+    if args.write_baseline:
         BASELINE_PATH.write_text(
             json.dumps(
                 {
@@ -156,6 +387,13 @@ def main(argv: list[str]) -> int:
     for name, (was, now) in sorted(grown.items()):
         print(f"  - {name}: {was} -> {now}")
         problems += 1
+    if args.strict_parity or os.environ.get("DICEFRAME_STRICT_LOCALES") == "1":
+        parity_errors, _ = audit_backend_catalog_parity(strict=True)
+        for err in parity_errors:
+            print(f"  - [parity] {err}")
+            problems += 1
+        if not parity_errors:
+            print("  backend catalog core parity (zh-CN == en + error codes + static refs): OK")
     if problems:
         print("Move user-facing text to src/localization/locales/ (or intent/locales/) instead.")
         return 1

@@ -211,6 +211,8 @@ def _settle_one(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
         ):
             options["instance"] = instance
+        if "now_minute" in params:
+            options["now_minute"] = now
     except (TypeError, ValueError):
         pass
     result = finish(rule, character, rest, rolls, **options)

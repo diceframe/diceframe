@@ -358,6 +358,8 @@ def _pending_adjudications(game: Any) -> list[dict]:
             'declarations': deepcopy(record.get('declarations') or []),
             'auto_facts': deepcopy(record.get('auto_facts') or []),
             'material_check': str(record.get('material_check') or 'ok'),
+            'branch': str(record.get('branch') or ''),
+            'request_text': str(record.get('request_text') or ''),
             'created_at_minute': int(record.get('created_at_minute') or 0),
         })
     return rows

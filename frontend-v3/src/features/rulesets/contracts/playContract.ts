@@ -1,4 +1,9 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
+export type {
+  RulesetAdjudication,
+  RulesetAdjudicationAutoFact,
+  RulesetAdjudicationDeclaration,
+} from './adjudicationContract'
 
 /**
  * Ruleset-agnostic gameplay projection contracts shared by generic play pages
@@ -132,6 +137,15 @@ export interface CastOriginOption {
   senses?: unknown[]
 }
 
+/** Ruleset-neutral spell branch option (`branch` part projection). */
+export interface RulesetBranchOption {
+  id: string
+  route: string
+  cost?: string
+  max_spell_level?: number
+  player_text?: string
+}
+
 export interface RulesetCombatSpell {
   spell_ref: string
   name: string
@@ -158,6 +172,8 @@ export interface RulesetCombatSpell {
   origin_range_scopes?: Record<string, RulesetRangeScope | null>
   resist_choice?: string[]
   damage_type_choice?: string[]
+  branches?: RulesetBranchOption[]
+  replicate_options?: RulesetCombatSpell[]
   armor_class_bonus?: number
   ritual?: boolean
   ritual_only?: boolean
@@ -193,49 +209,6 @@ export interface RulesetCombatSpell {
   concentration?: boolean
 }
 
-export interface RulesetAdjudicationDeclaration {
-  kind: string
-  label: string
-  scene?: string
-  anchor?: string
-  gm_confirmed?: boolean
-}
-
-export interface RulesetAdjudicationAutoFact {
-  slot: string
-  target?: string
-  id?: string
-  fact_id?: string
-}
-
-export interface RulesetAdjudication {
-  adjudication_id: string
-  status: 'pending' | 'resolved' | string
-  actor_id: string
-  spell_ref: string
-  spell_name?: string
-  level?: number
-  slot_level?: number
-  ritual?: boolean
-  target_ids?: string[]
-  declarations?: RulesetAdjudicationDeclaration[]
-  auto_facts?: RulesetAdjudicationAutoFact[]
-  created_at_minute?: number
-  resolved_at_minute?: number
-  text?: string
-  description?: string
-  school?: string
-  casting_time?: string
-  range_text?: string
-  duration?: string
-  concentration?: boolean
-  components?: string[]
-  material_text?: string
-  hint?: string
-  material_check?: string
-  actions?: { resolve?: Record<string, unknown> }
-}
-
 /** One familiar attack offered by the Pact of the Chain forgo-attack row. */
 export interface RulesetFamiliarAttack {
   id: string
@@ -259,6 +232,8 @@ export interface ItemSpellRow {
   charge_cost: number
   slot_level?: number
   self_only?: boolean
+  branches?: RulesetBranchOption[]
+  replicate_options?: RulesetCombatSpell[]
 }
 
 export interface RulesetActivatableItem {

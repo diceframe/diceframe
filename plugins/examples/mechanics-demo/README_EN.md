@@ -22,7 +22,7 @@ mechanics-demo/
 |---|---|---|
 | `derive` | `{"entity": "<ref>"}` | `{"ok": true, "derived": {"strike_bonus": 2}}` → projected as `module:mechanics-demo:demo-mechanics.strike_bonus = 2` |
 | `available_actions` | `{"scope": "actor"}` | offers action `strike` (the `intent_schema` requires a string `target`) → projected as `module:mechanics-demo:demo-mechanics.strike` |
-| `resolve` | `{"intent": {"type": "mechanics.action", "action": "module:mechanics-demo:demo-mechanics.strike", "params": {"target": "npc:goblin"}}}` | draws one `df.rng_i32(1, 6)` (host records the receipt), returns one `deal_damage` effect (`npc:goblin`, 2 points) and one `game` state write `{"strikes": 1}` |
+| `resolve` | `{"intent": {"type": "mechanics.action", "action": "module:mechanics-demo:demo-mechanics.strike", "params": {"target": "<target ref>"}}}` | reads `params.target` as the target ref (for example `"enemy:<enemy id>"` in combat), draws one `df.rng_i32(1, 6)` (host records the receipt), returns one `deal_damage` effect (2 points to that target) and one `game` state write `{"strikes": 1}`; target existence and visibility are validated by the host and ruleset runtime |
 | `on_event` | `{"event": {"type": "<event>", "payload": {...}}}` | writes `game` state `{"events": 1}` |
 
 `derive` / `available_actions` are read-only projections: they never write saves or action records. `resolve` / `on_event` are write hooks committed atomically through a staged transaction; replaying the same `action_id` returns the recorded result without rerunning the guest.

@@ -7,6 +7,8 @@ export default defineConfig({
   testDir: './e2e',
   workers: 1,
   fullyParallel: false,
+  // CI 偶发网络/渲染抖动自动重试 1 次；本地保持 0 次快速暴露问题。
+  retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: `http://127.0.0.1:${e2ePort}`,
     trace: 'retain-on-failure',
