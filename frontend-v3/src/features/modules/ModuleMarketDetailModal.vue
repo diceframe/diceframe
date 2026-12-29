@@ -42,11 +42,19 @@ function shortRuleset(target: string): string {
   return s.includes(':') ? s.split(':').slice(1).join(':') : s
 }
 
+function pickSafeHttpUrl(...candidates: unknown[]): string {
+  for (const candidate of candidates) {
+    const raw = String(candidate || '').trim()
+    if (/^https?:\/\//i.test(raw)) return raw
+  }
+  return ''
+}
+
 watch(
   () => props.item,
   async (item) => {
     readmeText.value = ''
-    repoUrl.value = ''
+    repoUrl.value = pickSafeHttpUrl(item?.repository_url, item?.homepage, item?.release_url)
     liked.value = false
     ownRating.value = null
     likesCount.value = Number(item?.stats?.likes || 0)
@@ -71,8 +79,8 @@ watch(
         if (typeof stats.rating_average === 'number') ratingAvg.value = stats.rating_average
         if (typeof stats.rating_count === 'number') ratingCount.value = stats.rating_count
         if (typeof d.liked === 'boolean') liked.value = d.liked
-        const rawUrl = String(d.repository_url || d.homepage || '').trim()
-        if (/^https?:\/\//i.test(rawUrl)) repoUrl.value = rawUrl
+        const nextRepoUrl = pickSafeHttpUrl(d.repository_url, d.homepage, d.release_url)
+        if (nextRepoUrl) repoUrl.value = nextRepoUrl
       }
       if (readmeRes.status === 'fulfilled') {
         const rv = readmeRes.value
@@ -185,16 +193,6 @@ async function setRating(stars: number | null) {
             <Star class="h-3.5 w-3.5" />{{ ratingAvg ? ratingAvg.toFixed(1) : '—' }}<template v-if="ratingCount"> ({{ ratingCount }})</template>
           </span>
         </div>
-        <a
-          v-if="repoUrl"
-          :href="repoUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 text-[var(--accent-strong)] hover:underline"
-        >
-          <span>GitHub</span>
-          <ExternalLink class="h-3 w-3" />
-        </a>
       </div>
 
       <!-- Interactive Like & Star Rating Bar -->
@@ -287,6 +285,17 @@ async function setRating(stars: number | null) {
     </div>
 
     <template #footer>
+      <a
+        v-if="repoUrl"
+        :href="repoUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="module-market-open-repo"
+        class="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl text-[14px] font-medium transition-all select-none whitespace-nowrap border bg-[var(--glass-bg)] text-[var(--text-secondary)] border-[var(--border-default)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] hover:bg-[var(--bg-hover)]"
+      >
+        <ExternalLink class="h-4 w-4 shrink-0" />
+        <span>{{ t('openRepository') }}</span>
+      </a>
       <RouterLink v-if="item?.installed" :to="{ name: 'module-detail', params: { moduleId: item.id } }" @click="emit('close')">
         <DfButton variant="outline"><span>{{ t('open') }}</span><ArrowRight class="h-4 w-4" /></DfButton>
       </RouterLink>
