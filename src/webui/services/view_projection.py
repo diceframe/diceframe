@@ -458,6 +458,99 @@ def _render_mechanics_view(
     }
 
 
+def _action_accepts_empty_params(schema: Any) -> bool:
+    """Return True only when ``{}`` is a valid params object under ``schema``."""
+    from src.plugin_host.mechanics.intent_schema import validate_intent_params
+
+    if schema is None:
+        return True
+    if not isinstance(schema, Mapping):
+        return False
+    if schema.get("type") not in (None, "object"):
+        return False
+    try:
+        validate_intent_params(schema, {})
+    except Exception:
+        return False
+    return True
+
+
+def _synthesized_mechanics_actionbar(
+    offered: list[Mapping[str, Any]],
+    rendered_mechanics: list[dict[str, Any]],
+    *,
+    viewer_role: str,
+    language: str,
+    authorize_action: Callable[[Mapping[str, Any]], bool],
+    diagnostics: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Synthetic action_bar panels for offered mechanics actions without own view.
+
+    Only actions whose intent_schema accepts an empty ``{}`` params object get a
+    one-click button (``params`` stays ``{}``); actions that require params or
+    use non-object / enum schemas are shown as plain label text so params such
+    as ``target`` are never fabricated.
+    """
+    if not offered:
+        return []
+    existing_view_ids = {str(entry.get("view_id") or "") for entry in rendered_mechanics}
+    rendered_actionbar_views = {
+        str(entry.get("view_id") or "")
+        for entry in rendered_mechanics
+        if str(entry.get("surface") or "") == "action_bar"
+    }
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for item in offered:
+        action_id = str(item.get("id") or "")
+        split = _split_pack_namespace(str(item.get("source") or ""))
+        if split is None or not action_id or action_id in existing_view_ids:
+            continue
+        if isinstance(item.get("view"), Mapping):
+            continue
+        plugin_id, contribution_id = split
+        if f"module:{plugin_id}:{contribution_id}.available_actions" in rendered_actionbar_views:
+            continue
+        needs_params = not _action_accepts_empty_params(item.get("intent_schema"))
+        short_name = action_id.rsplit(".", 1)[-1]
+        grouped.setdefault((plugin_id, contribution_id), []).append({
+            "short": short_name,
+            "action_id": action_id,
+            "needs_params": needs_params,
+        })
+
+    synthesized: list[dict[str, Any]] = []
+    for (plugin_id, contribution_id), rows in sorted(grouped.items()):
+        children: list[dict[str, Any]] = []
+        for row in rows:
+            if row["needs_params"]:
+                children.append({"component": "text", "text": row["short"]})
+            else:
+                children.append({
+                    "component": "button",
+                    "label": row["short"],
+                    "action": {
+                        "type": "mechanics.action", "action": row["action_id"], "params": {},
+                    },
+                })
+        entry = _render_mechanics_view(
+            {"component": "card", "children": children},
+            hook="action",
+            plugin_id=plugin_id,
+            contribution_id=contribution_id,
+            view_id=f"module:{plugin_id}:{contribution_id}.offered_action_bar",
+            viewer_role=viewer_role,
+            locales={},
+            language=language,
+            default_locale="en",
+            derived_local={},
+            authorize_action=authorize_action,
+            diagnostics=diagnostics,
+        )
+        if entry is not None and entry["root"].get("children"):
+            synthesized.append(entry)
+    return synthesized
+
+
 async def project_game_views(
     dependencies: Any,
     resources: Any,
@@ -467,6 +560,7 @@ async def project_game_views(
     requester_is_gm: bool = False,
     surface: str = "",
     language: str = "",
+    read_only: bool = False,
     custom_kind_records_provider: Callable[[], tuple[Mapping[str, Any], bool]] | None = None,
 ) -> dict[str, Any]:
     """Project static module views plus mechanics hook views for one game viewer."""
@@ -576,49 +670,59 @@ async def project_game_views(
                 entity_resolver = None
         subject_ref = f"player:{subject_uid}" if subject_uid else ""
         admit_ok = False
+        admitted_actor_ref = ""
         try:
             admission = binding.admit_action(
                 snapshot, requester_id=effective_requester, requester_is_gm=requester_is_gm,
             )
             admit_ok = not str(getattr(admission, "error_code", "") or "")
+            if admit_ok:
+                admitted_actor_ref = str(getattr(admission, "actor_ref", "") or "")
             if not subject_ref and admit_ok:
                 # A GM without a seat proxies the current combat actor (policy
                 # shared with mechanics.action admission); outside combat there
                 # is nothing to derive for.
-                subject_ref = str(getattr(admission, "actor_ref", "") or "")
+                subject_ref = admitted_actor_ref
         except Exception:
             admit_ok = False
         result["admit_ok"] = admit_ok
-        if not subject_ref:
+        action_subject_ref = (
+            admitted_actor_ref if (admit_ok and admitted_actor_ref) else subject_ref
+        )
+        if not subject_ref and not action_subject_ref:
             return result
         round_index, turn_index = binding.combat_indices(snapshot)
-        try:
-            derived_overlay = service.derive_overlay(
-                snapshot,
-                subject_ref=subject_ref,
-                viewer_is_gm=requester_is_gm,
-                locale=locale,
-                round_index=round_index,
-                turn_index=turn_index,
-                entity_resolver=entity_resolver,
-            )
-        except Exception:
-            derived_overlay = None
-            logger.debug("mechanics derive overlay skipped for views", exc_info=True)
-        try:
-            actions_overlay = service.available_actions(
-                snapshot,
-                subject_ref=subject_ref,
-                viewer_is_gm=requester_is_gm,
-                locale=locale,
-                scope="actor",
-                round_index=round_index,
-                turn_index=turn_index,
-                entity_resolver=entity_resolver,
-            )
-        except Exception:
-            actions_overlay = None
-            logger.debug("mechanics actions overlay skipped for views", exc_info=True)
+        derived_overlay = None
+        if subject_ref:
+            try:
+                derived_overlay = service.derive_overlay(
+                    snapshot,
+                    subject_ref=subject_ref,
+                    viewer_is_gm=requester_is_gm,
+                    locale=locale,
+                    round_index=round_index,
+                    turn_index=turn_index,
+                    entity_resolver=entity_resolver,
+                )
+            except Exception:
+                derived_overlay = None
+                logger.debug("mechanics derive overlay skipped for views", exc_info=True)
+        actions_overlay = None
+        if action_subject_ref:
+            try:
+                actions_overlay = service.available_actions(
+                    snapshot,
+                    subject_ref=action_subject_ref,
+                    viewer_is_gm=requester_is_gm,
+                    locale=locale,
+                    scope="actor",
+                    round_index=round_index,
+                    turn_index=turn_index,
+                    entity_resolver=entity_resolver,
+                )
+            except Exception:
+                actions_overlay = None
+                logger.debug("mechanics actions overlay skipped for views", exc_info=True)
         if derived_overlay is not None:
             result["derived"] = dict(getattr(derived_overlay, "derived", {}) or {})
             result["derive_views"] = dict(getattr(derived_overlay, "views", {}) or {})
@@ -658,6 +762,8 @@ async def project_game_views(
             derived_local_by_pack[source] = _local_derived(derived_map, source)
 
     def authorize_action(action: Mapping[str, Any]) -> bool:
+        if read_only:
+            return False
         kind = action.get("type")
         if kind == "mechanics.action":
             raw = str(action.get("action") or "")
@@ -757,6 +863,15 @@ async def project_game_views(
         if entry is not None:
             rendered_mechanics.append(entry)
 
+    if surface in ("", "action_bar") and admit_ok and not read_only:
+        rendered_mechanics.extend(_synthesized_mechanics_actionbar(
+            offered,
+            rendered_mechanics,
+            viewer_role=viewer_role,
+            language=locale,
+            authorize_action=authorize_action,
+            diagnostics=diagnostics,
+        ))
     if surface:
         rendered_mechanics = [item for item in rendered_mechanics if item["surface"] == surface]
     rendered_mechanics.sort(key=lambda item: (item["surface"], item["view_id"]))
