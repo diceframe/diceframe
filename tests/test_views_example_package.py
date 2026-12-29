@@ -27,7 +27,7 @@ def test_views_demo_manifest_and_package_validate() -> None:
 def test_views_demo_cli_report_is_ok() -> None:
     report = validate_module(PACK)
     assert report["ok"] is True, report["errors"]
-    assert report["views"][0]["templates"] == ["relic_entry"]
+    assert report["views"][0]["templates"] == ["relic_entry", "relic_sheet_card"]
     assert report["content_kinds"][0]["kind"] == "relic"
 
 

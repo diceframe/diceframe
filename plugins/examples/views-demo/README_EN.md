@@ -1,10 +1,11 @@
 # Views Demo (synthetic example pack)
 
-A minimal content pack demonstrating the `views` contribution (all content is synthetic; no rulebook text):
+A minimal `views` contribution pack (all content is synthetic; no rulebook text):
 
 - `declared_contributions` declares one custom content kind `relic` (a `content` contribution) and one `views` contribution;
-- the `relic_entry` template uses the `card` / `text` / `meter` / `rich_text` / `button` components;
-- `views` binds `demo.relic_entry` to the `compendium_entry` surface for this pack's `pack:views-demo:relic`;
+- template `relic_entry` (`card` / `text` / `meter` / `rich_text` / `badge`) is bound as `demo.relic_entry` to `compendium_entry`: it renders in the read-only module-detail preview (`in_game_mounted: false`, because that surface is not yet mounted on in-game pages);
+- template `relic_sheet_card` is bound as `demo.relic_sheet` to `character_sheet_block`, which is mounted on the in-game character sidebar (`in_game_mounted: true`), so it is reachable inside a D&D game;
+- both templates are pure display cards with no `intent` or `mechanics.action` buttons — in particular they do not declare a dead `inspect` intent that no ruleset intent vocabulary serves;
 - text lives in `locales/views/en.json` and `locales/views/zh-CN.json` and is resolved by the server per language.
 
 Validate:
