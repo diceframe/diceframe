@@ -120,6 +120,74 @@ describe('CombatDecisionBanner Legendary Resistance windows', () => {
   })
 })
 
+
+describe('CombatDecisionBanner trigger windows', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'zh-CN'
+  })
+
+  it('renders feature and spell offers and emits use with offer_id and slot_level', async () => {
+    const wrapper = mount(CombatDecisionBanner, {
+      props: {
+        decision: {
+          decision_id: 'trigger-1',
+          kind: 'trigger_window',
+          trigger: 'after_damage',
+          phase: 'after',
+          source_actor_id: 'enemy:goblin-1',
+          options: ['use', 'decline'],
+          max_picks: 1,
+          offers: [
+            {
+              offer_id: 'feature:species:goliath:giant_ancestry_stone:damage_reduction',
+              kind: 'feature',
+              source_ref: 'species:goliath:giant_ancestry_stone',
+              name: "Stone's Endurance",
+              cost: { slot: 'reaction', resources: [{ id: 'giant_ancestry', amount: 1 }] },
+              preview: { effect_kind: 'damage_reduction', dice: '1d12' },
+            },
+            {
+              offer_id: 'spell:hellish_rebuke',
+              kind: 'spell',
+              source_ref: 'spell:hellish_rebuke',
+              name: 'Hellish Rebuke',
+              cost: { slot: 'reaction' },
+              slot_options: [
+                { slot_level: 0, free_cast: true },
+                { slot_level: 2, free_cast: false },
+              ],
+              preview: { damage: '2d10', damage_type: 'fire' },
+            },
+          ],
+        },
+        actors: [{ actor_id: 'enemy:goblin-1', name: '古尔', kind: 'enemy' }],
+      },
+    })
+    expect(wrapper.text()).toContain('受伤后反应窗口')
+    expect(wrapper.text()).toContain('古尔')
+    expect(wrapper.text()).toContain("Stone's Endurance")
+    expect(wrapper.text()).toContain('Hellish Rebuke')
+    expect(wrapper.text()).toContain('消耗反应')
+
+    await wrapper.find('[data-testid="trigger-offer-use-feature:species:goliath:giant_ancestry_stone:damage_reduction"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[0]).toEqual([
+      'use',
+      { offer_id: 'feature:species:goliath:giant_ancestry_stone:damage_reduction' },
+    ])
+
+    const spellSelect = wrapper.find('[data-offer-id="spell:hellish_rebuke"] select')
+    await spellSelect.setValue('2')
+    await wrapper.find('[data-testid="trigger-offer-use-spell:hellish_rebuke"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[1]).toEqual([
+      'use',
+      { offer_id: 'spell:hellish_rebuke', slot_level: 2 },
+    ])
+
+    await wrapper.find('[data-testid="trigger-window-decline"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[2]).toEqual(['decline', undefined])
+  })
+})
+
 describe('CombatDecisionBanner hit trigger charge rows', () => {
   beforeEach(() => {
     i18n.global.locale.value = 'zh-CN'
