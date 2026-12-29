@@ -69,7 +69,7 @@ def humanize_id(value: str) -> str:
     return str(value or "").replace("_", " ").strip().title()
 
 
-def save_purpose_conditions(purpose: Any) -> set[str]:
+def save_purpose_conditions(purpose: object) -> set[str]:
     """Normalize a save purpose into the condition codes it is avoiding/ending."""
 
     if purpose is None:
