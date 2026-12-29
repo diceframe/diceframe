@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "druidcraft",
+  "source_ref": "srd-5.2.1:p126:druidcraft",
+  "automation_level": "guided",
+  "spell": "druidcraft",
+  "hint": "Confirm one effect within 30 feet: Weather Sensor (harmless omen predicting local weather for 24 hours, lasting 1 round); Bloom (a flower blossoms, seed pod opens, or leaf bud blooms); Sensory Effect (harmless leaves, fairies, breeze, animal sound or faint odor in a 5-foot Cube); or Fire Play (light or snuff a candle, torch, or campfire). Describe what is perceivable.",
+  "targets": {
+    "kind": "other",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}
