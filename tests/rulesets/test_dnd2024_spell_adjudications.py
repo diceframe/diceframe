@@ -60,7 +60,8 @@ S2_IDS = frozenset({
     "tiny_hut",
 })
 COMM_IDS = frozenset({"sending", "telepathic_bond"})
-ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS | COMM_IDS
+SPECIES_NARRATIVE_IDS = frozenset({"dancing_lights", "druidcraft", "thaumaturgy"})
+ALL_ADJUDICATION_IDS = frozenset(ADJUDICATION_IDS) | S2_IDS | SPECIES_NARRATIVE_IDS | COMM_IDS
 
 
 @pytest.fixture(scope="module")

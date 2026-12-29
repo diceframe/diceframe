@@ -59,3 +59,19 @@ export function fieldSpellPayload(
   if (asRitual) payload.ritual = true
   return payload
 }
+
+export function fieldCapabilityPayload(
+  capability: RulesetCombatAction,
+  targetId: string,
+  value: string | number,
+): JsonRecord {
+  const extra: JsonRecord = {}
+  if (capability.payload?.field && value !== '') extra[capability.payload.field] = value
+  return {
+    type: 'class_capability',
+    actor_id: capability.actor_id,
+    capability_id: capability.capability_id,
+    ...(targetId ? { target_id: targetId } : {}),
+    ...extra,
+  }
+}

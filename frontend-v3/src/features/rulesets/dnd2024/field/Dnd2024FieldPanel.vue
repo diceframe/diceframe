@@ -12,9 +12,10 @@ import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from '../combat/ItemSpellSelect.vue'
 import CombatTreasurePanel from '../combat/CombatTreasurePanel.vue'
 import { extractTreasureRollResult } from '../combat/treasureResultFormat'
-import { capRowKey, extractCapabilityOptions, extractFieldActorOptions, fieldSpellPayload, FIELD_ACTION_TYPES } from './fieldPanelHelpers'
+import { capRowKey, fieldCapabilityPayload, extractCapabilityOptions, extractFieldActorOptions, fieldSpellPayload, FIELD_ACTION_TYPES } from './fieldPanelHelpers'
 import FieldAdjudications from './FieldAdjudications.vue'
 import FieldCommsPanel from './FieldCommsPanel.vue'
+import FieldGmPanels from './FieldGmPanels.vue'
 import FieldSpellText from './FieldSpellText.vue'
 import type { RulesetCommunications } from './commContract'
 import {
@@ -29,6 +30,7 @@ import {
   itemTargetsFor,
 } from '../combat/combatSupport'
 import type { RulesetAdjudication, RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
+import type { RulesetGmOverrideAction, RulesetSceneFacts } from './gmFieldContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string
@@ -58,6 +60,8 @@ const treasureTableRef = ref('')
 const treasureResult = ref('')
 const adjudications = ref<RulesetAdjudication[]>([])
 const communications = ref<RulesetCommunications | null>(null)
+const sceneFacts = ref<RulesetSceneFacts | null>(null)
+const gmOverride = ref<RulesetGmOverrideAction | null>(null)
 const version = ref(0)
 const mode = ref<FieldMode>('spell')
 const selectedActorId = ref('')
@@ -155,6 +159,8 @@ async function load(): Promise<void> {
     communications.value = gp.communications && typeof gp.communications === 'object'
       ? (gp.communications as unknown as RulesetCommunications)
       : null
+    sceneFacts.value = (gp.scene_facts as unknown as RulesetSceneFacts | undefined) || null
+    gmOverride.value = (raw.find(row => row.type === 'gm_spell_override') as unknown as RulesetGmOverrideAction | undefined) || null
     syncSelectionDefaults()
   } catch (err) {
     error.value = errorMessage(err)
@@ -257,19 +263,8 @@ function submitItem(): void {
 }
 
 function submitCapability(): void {
-  const cap = selectedCapability.value
-  if (!cap) return
-  const extra: JsonRecord = {}
-  if (cap.payload?.field && capabilityPayloadVal.value !== '') {
-    extra[cap.payload.field] = capabilityPayloadVal.value
-  }
-  void submit({
-    type: 'class_capability',
-    actor_id: cap.actor_id,
-    capability_id: cap.capability_id,
-    ...(targetId.value ? { target_id: targetId.value } : {}),
-    ...extra,
-  })
+  if (!selectedCapability.value) return
+  void submit(fieldCapabilityPayload(selectedCapability.value, targetId.value, capabilityPayloadVal.value))
 }
 function rollTreasure(): void {
   if (!treasureAction.value || !treasureTableRef.value || busy.value) return
@@ -465,6 +460,10 @@ function rollTreasure(): void {
         </DfButton>
       </div>
     </template>
+
+    <FieldGmPanels
+      v-if="isGm" :scene-facts="sceneFacts" :action="gmOverride" :busy="busy" @submit="submit"
+    />
 
     <CombatTreasurePanel
       v-if="isGm && treasureTables.length"
