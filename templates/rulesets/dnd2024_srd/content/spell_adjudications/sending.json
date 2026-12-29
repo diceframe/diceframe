@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "sending",
+  "source_ref": "srd-5.2.1:p161:sending",
+  "automation_level": "guided",
+  "spell": "sending",
+  "hint": "The cast is already paid. A player target receives the message directly and may reply or block you for 8 hours; play a non-PC target's reply yourself. Mark a target on another plane so the 5% failure roll applies; 25 words is a helper, not enforced.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "comm_link",
+      "channel": "sending",
+      "max_words": 25,
+      "block_minutes": 480
+    }
+  ]
+}

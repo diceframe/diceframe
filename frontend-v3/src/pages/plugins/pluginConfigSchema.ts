@@ -62,12 +62,16 @@ export interface PluginConfigModalState {
   permissions: string[]
   permissionDetails: PluginPermissionDetail[]
   aiProviders: AiProvider[]
+  riskLevel: string
+  initiallyEnabled: boolean
 }
 
 export interface PluginDetailLike {
   config?: unknown
   schema?: unknown
   config_schema?: unknown
+  enabled?: unknown
+  risk_level?: unknown
   permission_details?: unknown
   has_entrypoint?: unknown
   docs?: unknown
@@ -91,6 +95,11 @@ export function buildPluginConfigModalState(
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
     .map(item => ({ id: String(item.id || ''), description: String(item.description || item.id || '') }))
     .filter(item => item.id)
+  const rawRiskLevel = typeof detail.risk_level === 'string' ? detail.risk_level : plugin.risk_level
+  const riskLevel = typeof rawRiskLevel === 'string' ? rawRiskLevel : ''
+  const initiallyEnabled = typeof detail.enabled === 'boolean'
+    ? detail.enabled
+    : Boolean(plugin.enabled ?? editableValues.enabled)
   return {
     id: plugin.id,
     name: plugin.name,
@@ -104,7 +113,28 @@ export function buildPluginConfigModalState(
     permissions: Array.isArray(detail.permissions) ? detail.permissions.map(String) : (Array.isArray(plugin.permissions) ? plugin.permissions : []),
     permissionDetails,
     aiProviders,
+    riskLevel,
+    initiallyEnabled,
   }
+}
+
+/**
+ * Enabling a sandbox-risk plugin (author mechanics code) needs an explicit
+ * confirmation dialog: only the false->true transition on a sandbox pack.
+ */
+export function needsSandboxEnableConfirmation(input: {
+  riskLevel: string
+  initiallyEnabled: boolean
+  nextEnabled: unknown
+}): boolean {
+  return input.riskLevel === 'sandbox' && !input.initiallyEnabled && input.nextEnabled === true
+}
+
+/** Attach the server-required literal confirmation flag for a sandbox enable. */
+export function withSandboxConfirmation(
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  return { ...payload, confirm_sandbox: true }
 }
 
 function localizedOverlay(def: Record<string, unknown>, locale: string): Record<string, unknown> {

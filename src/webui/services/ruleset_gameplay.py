@@ -11,11 +11,10 @@ import random
 import secrets
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from src.webui.ruleset_draft_validation import validate_draft_shape
-from src.adventures import binding_matches
 from src.engine import module_hooks, progression
 from src.engine.module_state import ModuleStateError
 from src.engine.modules import (
@@ -31,15 +30,22 @@ from src.tactical_scene.codec import decode_tactical_scene_document
 from src.tactical_scene.contract import TacticalSceneContractError
 from src.tactical_scene.ops import PLACEABLE_UPDATE, TacticalSceneOpError
 from src.webui.scene_board import scene_ambient, scene_lights
+from src.webui.mechanics_events import dispatch_after_commit as _dispatch_mechanics_events
+from src.webui.mechanics_gameplay import (
+    active_combat as _active_combat,
+    ensure_compatible_adventure_binding as _ensure_compatible_adventure_binding,
+    intent_write_error as _intent_write_error,
+    mechanics_response_overlay,
+    submit_mechanics_action,
+)
 from src.webui.services.tactical_scene_ops import Broadcast, _broadcast_projection
 from src.engine.action_gate import (
-    GateRequest, ROUND_PROCESSING, SOURCE_INTENT, STRUCTURED_INTENT_POLICY,
+    GateRequest, SOURCE_INTENT,
     check_not_judging, check_seat_exists, evaluate,
 )
 from src.rulesets.automation import advance_automatic_intents
 from src.rulesets.combat_narration import narrate_combat_batches, project_applied_batch
 from src.rulesets.contracts import (
-    AdventureBindingMigrationRuntime,
     AuthoritativeIntentHooks,
     AutomaticIntentRuntime,
     IntentResultProjectionRuntime,
@@ -109,6 +115,10 @@ class RulesetGameplayDependencies:
     rng_factory: Callable[[], Any] = _RNG_UNSET
     # 共享世界时钟推进钩子；与 rest/ritual/travel 同一接缝。
     advance_adventure_world: Callable[[Any], Any] | None = None
+    # L3c：可选的机制沙箱 hook 服务与按 runtime id 解析的效果绑定。
+    # 两者为 None 时旧路径零变化（不加载目录、不调用 guest）。
+    mechanics: Any | None = None
+    mechanics_binding: Callable[[str], Any | None] | None = None
 
     def __post_init__(self) -> None:
         if self.rng_factory is _RNG_UNSET:
@@ -125,22 +135,6 @@ def _gate_error(code: str, message: str) -> dict[str, Any]:
     return _error(code, message)
 
 
-def _intent_write_error(
-    instance: Any, requester_id: str, requester_is_gm: bool = False,
-) -> dict[str, Any] | None:
-    """Check live admission under the state lock, before any transaction writes."""
-    code = evaluate(
-        instance,
-        GateRequest(actor_uid=requester_id, source=SOURCE_INTENT, requester_is_gm=requester_is_gm),
-        STRUCTURED_INTENT_POLICY,
-    )
-    if not code:
-        return None
-    return _error(
-        code, t("webui.services.ruleset_gameplay.round_processing_retry_later") if code == ROUND_PROCESSING else t("webui.services.ruleset_gameplay.player_not_in_game"),
-    )
-
-
 def _seat_actor_id(uid: str) -> str:
     """Map a seat uid to its authoritative combat actor identity.
 
@@ -152,14 +146,6 @@ def _seat_actor_id(uid: str) -> str:
     """
 
     return f"player:{uid}"
-
-
-def _active_combat(instance: Any) -> dict[str, Any] | None:
-    state = ruleset_runtime.read_state(instance)
-    combat = state.get("combat") if isinstance(state, dict) else None
-    if isinstance(combat, dict) and combat.get("status") == "active":
-        return combat
-    return None
 
 
 def current_hosted_seat(dependencies: RulesetGameplayDependencies, instance: Any) -> str | None:
@@ -322,6 +308,12 @@ async def _response(
         payload["result"] = await _viewer_result(
             runtime, instance, result, requester_id, requester_is_gm,
         )
+    if getattr(dependencies, "mechanics", None) is not None:
+        overlay = await asyncio.to_thread(
+            mechanics_response_overlay,
+            dependencies, instance, requester_id, requester_is_gm,
+        )
+        payload.update(overlay)
     return payload
 
 
@@ -333,7 +325,10 @@ async def _response_for_live_instance(
     requester_id: str,
     *, requester_is_gm: bool = False, result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+    if (
+        isinstance(runtime, RemoteRulesetRuntimeAdapter)
+        or getattr(dependencies, "mechanics", None) is not None
+    ):
         async with instance._lock:
             target = fork_domain_state(instance)
     else:
@@ -368,59 +363,6 @@ def _restore_adventure_node_before_image(instance: Any, before: dict[str, Any]) 
             economy_state.replace_state(instance, value)
         else:
             setattr(instance, field, value)
-
-
-async def _ensure_compatible_adventure_binding(
-    dependencies: RulesetGameplayDependencies,
-    runtime: Any,
-    instance: Any,
-) -> dict[str, Any] | None:
-    binding = dict(getattr(instance, "adventure_binding", {}) or {})
-    if not binding:
-        return None
-    try:
-        args = (
-            str(binding.get("adventure_id") or ""),
-            runtime,
-            str(getattr(instance, "world_id", "") or ""),
-            str(getattr(instance, "language", "") or ""),
-            str(binding.get("source_kind") or ""),
-            str(binding.get("source_id") or ""),
-        )
-        try:
-            expected = dependencies.resolve_adventure_binding(
-                *args, rule_id=str(getattr(instance, "rule_id", "") or ""),
-            )
-        except TypeError:
-            try:
-                expected = dependencies.resolve_adventure_binding(*args)
-            except TypeError:
-                # Older standalone harnesses expose the original four-argument
-                # resolver.  Production composition always uses the rule-aware
-                # signature above; this branch cannot select a rule in a real
-                # WebAPI process.
-                expected = dependencies.resolve_adventure_binding(*args[:4])
-    except ValueError as exc:
-        return _error("INCOMPATIBLE_ADVENTURE", str(exc))
-    # FIX-02 §4.2：形状感知比较——旧存档的 5 字段绑定与重新解析出的来源感知
-    # 绑定视为同一包；只有包身份真的变了才进入迁移/失败路径。
-    if binding_matches(binding, expected):
-        return None
-    if not isinstance(runtime, AdventureBindingMigrationRuntime):
-        return _error(
-            "INCOMPATIBLE_ADVENTURE",
-            "bound adventure package is missing or has changed",
-        )
-    migrated = runtime.migrate_adventure_binding(instance, expected)
-    if migrated is None:
-        return _error(
-            "INCOMPATIBLE_ADVENTURE",
-            "bound adventure package is missing or has changed",
-        )
-    if migrated:
-        await dependencies.save_instance(instance)
-    return None
-
 
 
 async def plan_temporary_encounter(
@@ -530,7 +472,10 @@ async def available_actions(
         )
         if binding_error:
             return binding_error
-        if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+        if (
+            isinstance(runtime, RemoteRulesetRuntimeAdapter)
+            or getattr(dependencies, "mechanics", None) is not None
+        ):
             snapshot = fork_domain_state(instance)
         else:
             return await _response(
@@ -1194,6 +1139,13 @@ async def submit_intent(
             requester_is_gm=requester_is_gm, result=command["result"],
         )
 
+    if isinstance(body, Mapping) and str(body.get("type") or "") == "mechanics.action":
+        return await submit_mechanics_action(
+            dependencies, instance, rule, runtime, requester_id, requester_is_gm, body,
+            execute_transaction=ruleset_transactions.execute_mechanics_action_transaction,
+            response_for_live=_response_for_live_instance,
+        )
+
     try:
         raw_intent = deepcopy(validate_draft_shape(body))
     except ValueError as exc:
@@ -1307,6 +1259,9 @@ async def submit_intent(
                 combat_was_active=bool(planned.get("combat_was_active", False)),
             )
             await _narrate_combat_beats(dependencies, runtime, instance, planned.get("batches") or [])
+            await _dispatch_mechanics_events(
+                dependencies, instance, runtime, planned.get("batches") or [],
+            )
         return await _response_for_live_instance(
             dependencies, rule, runtime, instance, effective_requester,
             requester_is_gm=requester_is_gm, result=result,
@@ -1340,6 +1295,9 @@ async def submit_intent(
             combat_was_active=outcome.combat_was_active,
         )
         await _narrate_combat_beats(dependencies, runtime, instance, list(outcome.memory_batches or []))
+        await _dispatch_mechanics_events(
+            dependencies, instance, runtime, list(outcome.memory_batches or []),
+        )
     return await _response_for_live_instance(
         dependencies, rule, runtime, instance, effective_requester,
         requester_is_gm=requester_is_gm, result=result,
@@ -1436,6 +1394,9 @@ async def resume_authoritative_combat(
         if planned.get("ok") and planned.get("resumed"):
             await _project_batch_memory(dependencies, runtime, instance, planned["batches"])
             await _narrate_combat_beats(dependencies, runtime, instance, planned.get("batches") or [])
+            await _dispatch_mechanics_events(
+                dependencies, instance, runtime, planned.get("batches") or [],
+            )
             return {"ok": True, "handled": True, "resumed": True,
                     "automatic_event_batches": planned["result"]["automatic_event_batches"],
                     "automatic_results": planned["result"]["automatic_results"]}
@@ -1473,6 +1434,9 @@ async def resume_authoritative_combat(
         dependencies, runtime, projection_target, automatic_batches,
     )
     await _narrate_combat_beats(dependencies, runtime, instance, automatic_batches)
+    await _dispatch_mechanics_events(
+        dependencies, instance, runtime, automatic_batches,
+    )
     # Seat-control callers are not necessarily the GM: project as that seat.
     return {
         "ok": True,

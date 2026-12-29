@@ -316,6 +316,14 @@ export class PeerHostGameBridge {
     if (operation === 'kp.question') return write('/kp-question', payload)
     if (operation === 'kp.negotiate') return write('/kp-negotiate', payload)
     if (operation === 'kp.negotiate_adopt') return write('/kp-negotiate/adopt', payload)
+    if (operation === 'ruleset.views') {
+      const query = new URLSearchParams()
+      for (const key of ['surface', 'language']) {
+        const value = payload[key]
+        if (typeof value === 'string' && value.length > 0 && value.length <= 64) query.set(key, value)
+      }
+      return read(query.size ? `/views?${query}` : '/views')
+    }
     if (operation === 'ruleset.actions') return read('/available-actions')
     if (operation === 'ruleset.intent') return write('/intents', payload)
     if (operation === 'ruleset.decision') {

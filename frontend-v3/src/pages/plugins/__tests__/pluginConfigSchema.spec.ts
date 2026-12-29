@@ -4,8 +4,10 @@ import {
   buildPluginConfigPayload,
   extractSecretMeta,
   groupSchemaFields,
+  needsSandboxEnableConfirmation,
   parseSchemaFields,
   validatePluginConfigFields,
+  withSandboxConfirmation,
 } from '../pluginConfigSchema'
 
 const napcatLikeSchema = {
@@ -113,5 +115,50 @@ describe('pluginConfigSchema', () => {
     expect(state.permissions).toEqual(['read'])
     expect(state.permissionDetails).toEqual([{ id: 'read', description: 'Read data' }])
     expect(state.rawJson).toContain('"port": 3001')
+  })
+
+  it('maps sandbox risk level and initial enabled state from plugin detail', () => {
+    const schema = {
+      type: 'object',
+      properties: { enabled: { type: 'boolean', title: 'Enabled', default: false } },
+    }
+    const sandbox = buildPluginConfigModalState(
+      { id: 'mechanics-demo', name: 'Mechanics Demo', permissions: ['mechanics.execute'] },
+      { config: { enabled: false }, schema, enabled: false, risk_level: 'sandbox' },
+      'config',
+      [],
+    )
+    expect(sandbox.riskLevel).toBe('sandbox')
+    expect(sandbox.initiallyEnabled).toBe(false)
+
+    const declarative = buildPluginConfigModalState(
+      { id: 'plain', name: 'Plain', enabled: true },
+      { config: { enabled: true }, schema },
+      'config',
+      [],
+    )
+    expect(declarative.riskLevel).toBe('')
+    expect(declarative.initiallyEnabled).toBe(true)
+  })
+
+  it('requires confirmation only for false->true on a sandbox plugin', () => {
+    expect(needsSandboxEnableConfirmation({
+      riskLevel: 'sandbox', initiallyEnabled: false, nextEnabled: true,
+    })).toBe(true)
+    expect(needsSandboxEnableConfirmation({
+      riskLevel: 'sandbox', initiallyEnabled: true, nextEnabled: true,
+    })).toBe(false)
+    expect(needsSandboxEnableConfirmation({
+      riskLevel: 'sandbox', initiallyEnabled: false, nextEnabled: false,
+    })).toBe(false)
+    expect(needsSandboxEnableConfirmation({
+      riskLevel: 'declarative', initiallyEnabled: false, nextEnabled: true,
+    })).toBe(false)
+    expect(needsSandboxEnableConfirmation({
+      riskLevel: 'sandbox', initiallyEnabled: false, nextEnabled: 'true',
+    })).toBe(false)
+    expect(withSandboxConfirmation({ enabled: true })).toEqual({
+      enabled: true, confirm_sandbox: true,
+    })
   })
 })

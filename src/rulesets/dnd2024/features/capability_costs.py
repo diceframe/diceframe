@@ -15,6 +15,9 @@ from typing import Any
 from src.rulesets.dnd2024.features.errors import ClassFeatureError
 
 ACTION_COST_KINDS = ("action", "bonus_action")
+#: 触发窗口语境额外允许反应槽；主动能力解析器（默认 trigger_context=False）
+#: 仍拒绝它，所以 GAP-43 的主动动作门不会因为触发窗口而放宽。
+TRIGGER_ACTION_COST_KINDS = (*ACTION_COST_KINDS, "reaction")
 SLOT_COST_KEY = "slot"
 #: 回合开始窗口的支付时机。与动作槽互斥：一个能力要么花动作，要么只在自己
 #: 回合开始时花资源 —— 两者同时声明会让"这个能力到底占不占动作"没有唯一答案。
@@ -88,6 +91,10 @@ class CapabilityCost:
         return self.slot
 
     @property
+    def reaction(self) -> bool:
+        return self.slot == "reaction"
+
+    @property
     def turn_start(self) -> bool:
         return self.timing == TURN_START_TIMING
 
@@ -100,6 +107,7 @@ def _positive_int(value: Any, field_name: str) -> int:
 
 def parse_capability_cost(
     raw_cost: Any, label: str, *, allow_chosen_slot: bool = False,
+    trigger_context: bool = False,
 ) -> CapabilityCost:
     """Parse ``{"slot"|"action"|"bonus_action", "resources": [...], "timing"}``.
 
@@ -113,11 +121,13 @@ def parse_capability_cost(
 
     if not isinstance(raw_cost, dict):
         raise ClassFeatureError(f"{label} must be an object")
-    unknown = sorted(set(raw_cost) - _COST_KEYS)
+    slot_kinds = TRIGGER_ACTION_COST_KINDS if trigger_context else ACTION_COST_KINDS
+    allowed_keys = _COST_KEYS | ({"reaction"} if trigger_context else set())
+    unknown = sorted(set(raw_cost) - allowed_keys)
     if unknown:
         raise ClassFeatureError(f"{label} has an unknown cost key: {unknown[0]}")
     keyed_slot = ""
-    for slot_kind in ACTION_COST_KINDS:
+    for slot_kind in slot_kinds:
         if slot_kind not in raw_cost:
             continue
         if keyed_slot:
@@ -128,7 +138,7 @@ def parse_capability_cost(
     slot = keyed_slot
     if SLOT_COST_KEY in raw_cost:
         slot = str(raw_cost[SLOT_COST_KEY] or "")
-        if slot not in ACTION_COST_KINDS:
+        if slot not in slot_kinds:
             raise ClassFeatureError(
                 f"{label}.{SLOT_COST_KEY} is not a known action slot: {slot!r}"
             )

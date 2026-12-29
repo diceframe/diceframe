@@ -7,6 +7,8 @@
   content_type_not_importable: "该内容类型不支持导入"
   lorebook_not_selected: "未选择世界书"
   lorebook_storage_unavailable: "世界书存储不可用"
+  mechanics_enable_confirmation_required: "启用带机制的内容包需要明确确认"
+  mechanics_host_unavailable: "本机未安装机制运行时依赖（wasmtime）"
   no_card_cache: "该插件没有可清理的卡片缓存"
   plugin_content_unavailable: "插件内容不存在或未启用"
   plugin_host_disabled: "插件宿主未启用"

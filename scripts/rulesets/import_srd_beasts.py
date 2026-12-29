@@ -13,15 +13,16 @@ attack lines to the structured form the combat contract already accepts.
 
 What it maps, and what it deliberately leaves out:
 
-* attacks: one or two damage instances plus the four rider kinds (S0-MM3a);
+* attacks: one or two damage instances plus the four rider kinds (S0-MM3a), and
+  the Recharge / per-day limit carried by the attack-producing action (GAP-104);
 * actions: Multiattack (``repeat`` / ``combo`` / ``pool`` / ``choice``),
   save-based actions with their ``recharge`` / ``per_day`` limits, and the
   primary ``Spellcasting`` action (MC-S0);
 * traits: closed ids (S0-MM3d, S0-MM10C);
 * not mapped: replacement attacks, "any combination", named bonus-action
-  spellcasting, movement-precondition riders, tiered failures, attach/swallow —
-  each needs a primitive the engine does not have yet, and each is registered as
-  a gap instead of being approximated;
+  spellcasting, movement-precondition riders, tiered failures, disease
+  paragraphs, attach/swallow — each needs a primitive the engine does not have
+  yet, and each is registered as a gap instead of being approximated;
 * page numbers — the feed carries no page index, so ``source_ref`` names the
   creature key instead of a page.  Recorded as a deviation in the report.
 
@@ -146,7 +147,9 @@ _RIDER_SIZE_GATE_RE = re.compile(
     r"(?:(?:\s+and the \w+ moved \d+\+ feet straight toward it[^,]*)?,?\s*"
     r"(?:the target takes an extra [^.]*?damage and\s*)?)?"
     # 带额外伤害的那句省掉主语："...damage and has the Prone condition."
-    r"(?:it )?has the (?P<condition>" + _CONDITION_ALT + r") condition"
+    # GAP-105：另有 "...before the hit, the target has the Prone condition."
+    # 这种补回主语的写法（elephant / gorgon / mammoth / warhorse-skeleton）。
+    r"(?:it |the target )?has the (?P<condition>" + _CONDITION_ALT + r") condition"
     r"(?: \(escape DC (?P<escape>\d+)\))?",
 )
 _RIDER_ON_HIT_RE = re.compile(
@@ -172,12 +175,100 @@ _RIDER_SAVE_RE = re.compile(
     r"(?P<condition>" + _CONDITION_ALT + r") condition"
     r"(?: until the (?P<when>start|end) of (?:its|the (?P<owner>[A-Za-z' -]+?)'s) next turn)?",
 )
+#: 复合状态：目标的 Grappled 子句以 "The target has the Grappled condition" 起句
+#: （前面已有伤害/豁免句，而不是 ", and ..." 连写）。Kraken 的 Tentacle 与
+#: 存档动作的 Constrict 都靠它；允许 escape DC 后跟一句"来自几条触手/锁链"的
+#: 来源短语，但不把整句吃光。
+_RIDER_GRAPPLE_START_RE = re.compile(
+    r"(?:^|[.;]\s*)(?:The target|the target)\s+has the Grappled condition"
+    r"(?: \(escape DC (?P<escape>\d+)\))?"
+    r"(?:\s+from one of [a-z ]+)?"
+    r"(?=[.,;:]|\s|$)",
+    re.IGNORECASE,
+)
+#: 挂在擒抱上的条件（复合状态）。只认三种句式，且整条尾巴必须停在句号：
+#:   ", and it has the Restrained condition until the grapple ends."
+#:   ". While Grappled, the target has the Restrained condition."
+#:   ". Until the grapple ends, the target has the Restrained condition."
+#: 两个条件（"Blinded and Restrained conditions"）可以一次收取。条件后如果
+#: 还有 "and can't be teleported"、"is suffocating" 等未建模从句，整条不收取，
+#: 由 ``_claimed_rider_gap`` 记成缺口——不静默丢掉半句原文。
+_GRAPPLE_LINK_RE = re.compile(
+    r"(?:"
+    r"\.\s*(?:While\s+Grappled,\s*(?:the\s+target|it)\s+has|"
+    r"Until\s+the\s+grapple\s+ends,\s*(?:the\s+target|it)\s+has)"
+    r"|,\s*and\s+(?:it|the\s+target)\s+has"
+    r")\s+the\s+(?P<first>" + _CONDITION_ALT + r")"
+    r"(?:\s+and\s+(?P<second>" + _CONDITION_ALT + r"))?"
+    r"\s+conditions?"
+    r"(?:\s+until\s+the\s+grapple\s+ends)?",
+    re.IGNORECASE,
+)
+_GRAPPLE_ANCHOR_RE = re.compile(
+    r"\b(?:has|give it) the Grappled condition\b", re.IGNORECASE,
+)
+#: 复合状态的尾巴是否仍声称了未建模的依附效果（用于让账本诚实，而不是把
+#: 已解析出的主 rider 当成"整条都兑现了"）。
+_CLAIMS_GRAPPLE_DEPENDENT = re.compile(
+    r"\bWhile\s+Grappled\b|\bUntil\s+the\s+grapple\s+ends\b|"
+    r"\bcondition\s+until\s+the\s+grapple\s+ends\b",
+    re.IGNORECASE,
+)
+_CLAIMS_STATE_DEPENDENT = re.compile(
+    r"\bWhile\s+(?:Blinded|Charmed|Deafened|Frightened|Incapacitated|"
+    r"Paralyzed|Petrified|Poisoned|Prone|Restrained|Stunned|Unconscious)\b",
+    re.IGNORECASE,
+)
+
+
+def _grapple_link_riders(desc: str) -> list[dict]:
+    """The conditions that ride a grapple clause, when the whole sentence is ours."""
+
+    anchor = _GRAPPLE_ANCHOR_RE.search(desc)
+    if anchor is None:
+        return []
+    match = _GRAPPLE_LINK_RE.search(desc, anchor.end())
+    if match is None:
+        return []
+    if desc[match.end():].strip() not in {"", "."}:
+        return []
+    codes = [
+        str(match.group(name)).lower()
+        for name in ("first", "second")
+        if match.group(name)
+    ]
+    return [
+        {"kind": "condition", "condition": code, "duration": "until_grapple_ends"}
+        for code in dict.fromkeys(codes)
+    ]
+
+
+def _with_grapple_links(riders: list[dict], desc: str) -> list[dict]:
+    """Append linked conditions after a grapple rider (inheriting its size gate)."""
+
+    grapple = next(
+        (rider for rider in riders if str(rider.get("kind") or "") == "grapple"),
+        None,
+    )
+    if grapple is None or "save" in grapple:
+        return riders
+    linked = _grapple_link_riders(desc)
+    if not linked:
+        return riders
+    size = grapple.get("max_target_size")
+    for row in linked:
+        if size:
+            row["max_target_size"] = size
+    return [*riders, *linked]
+
+
 #: 引擎会兑现的 rider 时长（与 ``combat/primitives.RIDER_DURATIONS`` 同一闭集）。
 #: 导入器不 import 引擎（它是离线生成器），所以在这里复述一次；两处若分叉，
 #: `tests/rulesets/test_dnd2024_srd_importer.py` 会红。
 RIDER_DURATIONS = frozenset({
     "combat", "target_turn_start", "target_turn_end",
     "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",
+    "until_removed", "until_grapple_ends",
 })
 _ABILITIES = {
     "strength": "str", "dexterity": "dex", "constitution": "con",
@@ -245,7 +336,7 @@ def parse_riders(desc: str) -> list[dict]:
             }
             _default_stand_up_duration(rider)
             riders.append(rider)
-        return riders
+        return _with_grapple_links(riders, desc)
     saved = _RIDER_SAVE_RE.search(desc)
     if saved is not None:
         rider: dict = {"kind": "condition", "condition": saved.group("condition").lower(),
@@ -258,10 +349,23 @@ def parse_riders(desc: str) -> list[dict]:
             rider["duration"] = duration
         _default_stand_up_duration(rider)
         riders.append(rider)
-        return riders
+        return _with_grapple_links(riders, desc)
     plain = _RIDER_ON_HIT_RE.search(desc)
+    grapple_start = _RIDER_GRAPPLE_START_RE.search(desc)
+    if grapple_start is not None and (
+        plain is None or grapple_start.start() < plain.start()
+    ):
+        # "The target has the Grappled condition (escape DC …)" 起句的写法
+        # （存档动作的 Constrict、Kraken 的 Tentacle）。只认 Grappled 本身：
+        # 依附在后面的 "While Grappled, the target has Restrained" 不能被
+        # 当成另一条独立 rider；若它比 "and ..." 匹配更靠前，以它为主。
+        plain = grapple_start
     if plain is not None:
-        condition = plain.group("condition").lower()
+        condition = (
+            plain.group("condition").lower()
+            if "condition" in plain.groupdict()
+            else "grappled"
+        )
         escape = plain.group("escape")
         # 引擎只允许 `kind:"grapple"` 携带 escape_dc（见 `_validate_rider`）。
         # 带逃脱难度的 grappled 必须写成擒抱，否则产出的是一条契约非法数据。
@@ -273,14 +377,22 @@ def parse_riders(desc: str) -> list[dict]:
             rider["condition"] = condition
         if escape:
             rider["escape_dc"] = int(escape)
-        duration = rider_duration(plain.group("when") or "", plain.group("owner") or "")
+        groups = plain.groupdict()
+        duration = rider_duration(
+            str(groups.get("when") or ""), str(groups.get("owner") or ""),
+        )
         if duration is None:
             return riders
         if duration:
             rider["duration"] = duration
+        elif kind not in {"prone", "grapple"}:
+            # GAP-105：原文只写 "has the X condition."，没有任何期限词。
+            # 规则上它不自动到期——只能被移除（disease/condition.removed）。
+            # 用 until_removed 表达；再也不会落回引擎的 "combat" 兜底。
+            rider["duration"] = "until_removed"
         _default_stand_up_duration(rider)
         riders.append(rider)
-    return riders
+    return _with_grapple_links(riders, desc)
 
 
 def second_damage_part(desc: str) -> dict | None:
@@ -381,7 +493,41 @@ def parse_prose_attack(action: dict, index: int) -> dict | None:
     riders = parse_riders(description)
     if riders:
         profile["riders"] = riders
+    limits = _attack_usage_limits(action)
+    if limits is not None:
+        profile["usage_limits"] = limits
     return profile
+
+
+def _attack_usage_limits(action: dict) -> dict | None:
+    """GAP-104: usage limits belong to the attack-producing action.
+
+    "Rock (Recharge 6)" / "Gore (Recharge 5-6)" are attack-roll actions; the
+    Recharge marker was previously dropped because attack profiles had no
+    usage field.  Structured ``usage_limits`` is authoritative (same source as
+    save actions); an inline "(Recharge N–M)" is the fallback.  Every attack
+    profile produced by this action carries the limit so the engine can spend
+    and roll it through the shared usage ledger.
+    """
+
+    structured = action.get("usage_limits")
+    if isinstance(structured, dict) and structured.get("type"):
+        kind = str(structured["type"]).upper()
+        param = int(structured.get("param") or 0)
+        if kind in {"RECHARGE_ON_ROLL", "RECHARGE"} and param:
+            return {"recharge": {"from": param, "to": 6}}
+        if kind == "PER_DAY" and param:
+            return {"per_day": param}
+    text = f"{action.get('name') or ''} {action.get('desc') or ''}"
+    usage = _USAGE_RE.search(text)
+    if usage is not None:
+        start = int(usage.group("from"))
+        end = int(usage.group("to") or 6)
+        return {"recharge": {"from": start, "to": max(start, end)}}
+    per_day = _USAGE_PER_DAY_RE.search(text)
+    if per_day is not None:
+        return {"per_day": int(per_day.group("count"))}
+    return None
 
 
 def map_attacks(actions: list[dict]) -> list[dict]:
@@ -444,6 +590,9 @@ def map_attacks(actions: list[dict]) -> list[dict]:
             riders = parse_riders(description)
             if riders:
                 profile["riders"] = riders
+            limits = _attack_usage_limits(action)
+            if limits is not None:
+                profile["usage_limits"] = limits
             attacks.append(profile)
             produced += 1
         if not produced:
@@ -1229,13 +1378,18 @@ def parse_save_action(action: dict) -> dict | None:
             "kind": "save_action",
             **breath,
         }
-    if _SAVE_TARGET_PRECONDITION_RE.search(text):
-        # 目标已经被某个状态占住才轮得到这条动作（"one creature … that has the
-        # Prone condition"）。前提既不能在意图里声明、也不在结算前验，所以整条
-        # 不解析——把 Elephant 的 Trample 当成"打谁都可以"比不导入更糟。
-        return None
     head = _SAVE_ACTION_RE.search(text)
     if head is None:
+        return None
+    # 目标已经被某个状态占住才轮得到这条动作（"one creature … that has the
+    # Prone condition" / "Grappled by the behir"）。前提既不能在意图里声明、
+    # 也不在结算前验，所以整条不解析——把 Elephant 的 Trample 或 Swallow
+    # 当成"打谁都可以"比不导入更糟。只看目标句（到 Failure: 为止）：动作
+    # 正文后半的"it can have only one creature Grappled by this action" 是
+    # 容量声明，不是选谁的前提。
+    scope_end = text.find("Failure:")
+    target_scope = text[head.start():scope_end] if scope_end >= 0 else text
+    if _SAVE_TARGET_PRECONDITION_RE.search(target_scope):
         return None
     if text.count("Saving Throw:") > 1 or any(
         word in text for word in ("repeats the save", "Failure by", "Second Failure")
@@ -1275,8 +1429,9 @@ def parse_save_action(action: dict) -> dict | None:
     # 失败句里若还施加了条件，它必须真的进结果行——只记进缺口账本不算落地。
     extra_rows = _save_action_condition_rows(text)
     if extra_rows:
-        if len(action_row["on_fail"]) + len(extra_rows) > 2:
-            # 契约上限两条：多出来的没法表达，整条不解析（宁可缺，不可半）。
+        if len(action_row["on_fail"]) + len(extra_rows) > 3:
+            # 复合擒抱占三行（伤害 + Grappled + 挂在其上的 Restrained）；
+            # 超过三条才整条不解析（宁可缺，不可半）。
             return None
         action_row["on_fail"].extend(extra_rows)
     success = text.find("Success:")
@@ -2742,10 +2897,28 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     body = desc[exclude:]
     if not _CLAIMS_A_RIDER.search(body):
         return ""
+    # GAP-105：otyugh 这类"Whenever the Poisoned target finishes a Long Rest…"
+    # 的疾病段仍然是未建模的后续效果：无期限条件本身已能表达，但不能因此把
+    # 整段疾病当作已兑现——它照样是一条缺口，只是名义不再是"缺期限"。
+    if re.search(r"Whenever the \w+ target finishes a (?:Long|Short) Rest", body):
+        return f"{name} (disease effect)"
+    # 复合状态：抓到了 Grappled 的 rider 不代表后面那句 "While Grappled ..."
+    # 也跟着落地了。没有 until_grapple_ends 行就仍是缺口（tarrasque 的 Bite
+    # 另带 "can't teleport"，不整段算已兑现）。别的 While <条件> 修饰同样
+    # 还没有消费者（bone-devil 的 can't regain Hit Points）。
+    has_linked = any(
+        isinstance(rider, dict)
+        and str(rider.get("duration") or "") == "until_grapple_ends"
+        for rider in riders
+    )
+    if _CLAIMS_GRAPPLE_DEPENDENT.search(body) and not has_linked:
+        return f"{name} (rider)"
+    if not _has_engine_fallbacks(riders) and _NO_STATED_DURATION.search(body):
+        return f"{name} (condition without a stated duration)"
+    if _CLAIMS_STATE_DEPENDENT.search(body):
+        return f"{name} (rider)"
     if _has_engine_fallbacks(riders):
         return ""
-    if _NO_STATED_DURATION.search(body):
-        return f"{name} (condition without a stated duration)"
     return f"{name} (rider)"
 
 
@@ -2855,7 +3028,9 @@ def proficiency_bonus_for_cr(record: dict) -> int:
 #: condition"）。我们既不能在意图里声明这个前提，也不会在结算前验它，所以整条不
 #: 解析——否则 Elephant 的 Trample 会变成"打谁都可以"，比不导入更糟。
 _SAVE_TARGET_PRECONDITION_RE = re.compile(
-    r"one creature[^.]*?(?:that has the \w+ condition|that is \w+)", re.IGNORECASE,
+    r"one (?:[A-Za-z]+ or smaller )?creature[^.]*?"
+    r"(?:that has the \w+ condition|that is \w+|Grappled by\b)",
+    re.IGNORECASE,
 )
 
 
@@ -3178,7 +3353,8 @@ def unmapped(record: dict) -> list[str]:
 
     * ``map_attacks`` / ``map_actions`` 只处理 ``ACTION``：Bonus/Reaction 动作
       会被整条跳过，所以它们一律是缺口（Parry 除外，S0-MM6）；
-    * 攻击上的 ``RECHARGE_ON_ROLL`` 不在攻击档案里，限次丢失；
+    * 攻击上的 ``RECHARGE_ON_ROLL`` / 每日限次现在落成攻击档案的
+      ``usage_limits``（GAP-104），与 save_action 共用同一本使用账；
     * 攻击与 save 动作的 outcome 行都有 hit rider 的位置：描述里声称了一个，
       而落地的 ``riders`` 里没有它（含"没有写期限"这条），就是缺口；
     * 传奇抗性的 "or 4/Day in Lair" 变体：巢穴部分没有参数，只能记缺口；
@@ -3234,6 +3410,19 @@ def unmapped(record: dict) -> list[str]:
                     continue
                 if not bonus_action_maps_to_save(action):
                     dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")
+                    continue
+                # S0-MM17 review：能解析成 save action 也要查 `_claimed_rider_gap`，
+                # 否则附赠动作里没落地的那半句原文会借"已映射"混成零缺口。
+                parsed_save = parse_save_action(action) or {}
+                riders = [
+                    row for row in
+                    [*(parsed_save.get("on_fail") or []),
+                     *(parsed_save.get("on_success") or [])]
+                    if "damage" not in row
+                ]
+                gap = _claimed_rider_gap(name, desc, riders)
+                if gap:
+                    dropped.append(gap)
                 continue
             dropped.append(f"{name} ({kind.replace(chr(95), chr(32)).title()})")
             continue
@@ -3248,9 +3437,6 @@ def unmapped(record: dict) -> list[str]:
         if parse_named_spellcasting_action(action, primary_spellcasting) is not None:
             continue
         if kind == "ACTION" and name in mapped:
-            limits = action.get("usage_limits") or {}
-            if str(limits.get("type") or "").upper() == "RECHARGE_ON_ROLL":
-                dropped.append(f"{name} (Recharge)")
             gap = _claimed_rider_gap(name, desc, list(mapped[name].get("riders") or []))
             if gap:
                 dropped.append(gap)

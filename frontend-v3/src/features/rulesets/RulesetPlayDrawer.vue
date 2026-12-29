@@ -20,6 +20,7 @@ import { useToastStore } from '@/stores/useToastStore'
 import CampaignOverviewCard from './CampaignOverviewCard.vue'
 import { campaignShouldOpenCombat, type CampaignMapSummary } from './campaign/campaignSupport'
 import GameplayDeclarativeNode from './GameplayDeclarativeNode.vue'
+import ActionBarSurfaces from '@/features/views/game/ActionBarSurfaces.vue'
 import RestAndAdvancementPanel from './RestAndAdvancementPanel.vue'
 import SceneCard from './SceneCard.vue'
 import { resolveRulesetUi } from './uiRegistry'
@@ -268,6 +269,8 @@ watch(() => props.open, (isOpen) => {
       <p v-if="loadNotice" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-4 py-3 text-xs text-[var(--text-secondary)]">
         {{ loadNotice }}
       </p>
+
+      <ActionBarSurfaces :game-key="gameKey" @updated="emit('refresh')" />
 
       <!-- S10 Road Open Scene Card (visible whenever an open road scene exists) -->
       <SceneCard

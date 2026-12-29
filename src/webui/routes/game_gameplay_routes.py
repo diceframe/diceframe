@@ -300,7 +300,7 @@ def _ruleset_gameplay_status(result: dict) -> int:
     code = declared_error_code(result)
     if code in {"GAME_NOT_FOUND", "RULE_NOT_FOUND"}:
         return 404
-    if code in {"AUTH_REQUIRED", "PLAYER_NOT_IN_GAME", "GM_ONLY"}:
+    if code in {"AUTH_REQUIRED", "auth_required", "PLAYER_NOT_IN_GAME", "GM_ONLY"}:
         return 403
     if code in {"RULESET_INTENTS_UNAVAILABLE", "RULESET_RUNTIME_UNAVAILABLE"}:
         return 409
@@ -333,6 +333,30 @@ async def api_ruleset_available_actions(request: web.Request) -> web.Response:
         game_key,
         requester_id,
         requester_is_gm,
+    )
+    return web.json_response(result, status=_ruleset_gameplay_status(result))
+
+
+async def api_ruleset_views(request: web.Request) -> web.Response:
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    try:
+        inst = api.get_game_instance(game_key)
+    except Exception:
+        inst = None
+    if inst is not None:
+        viewer = viewer_for(request, inst)
+        requester_id = str(viewer.uid or "")
+        requester_is_gm = bool(viewer.is_gm)
+    else:
+        requester_id = str(request.get("user_id", "") or "")
+        requester_is_gm = False
+    result = await api.game_views(
+        game_key,
+        requester_id,
+        requester_is_gm,
+        surface=request.query.get("surface", ""),
+        language=request.query.get("language", ""),
     )
     return web.json_response(result, status=_ruleset_gameplay_status(result))
 

@@ -12,11 +12,13 @@ import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from '../combat/ItemSpellSelect.vue'
 import CombatTreasurePanel from '../combat/CombatTreasurePanel.vue'
 import { extractTreasureRollResult } from '../combat/treasureResultFormat'
-import { capRowKey, fieldCapabilityPayload, extractCapabilityOptions, extractFieldActorOptions, FIELD_ACTION_TYPES } from './fieldPanelHelpers'
+import { capRowKey, fieldCapabilityPayload, extractCapabilityOptions, extractFieldActorOptions, fieldSpellPayload, hasFieldCommunications, readFieldCommunications, FIELD_ACTION_TYPES } from './fieldPanelHelpers'
 import FieldAdjudications from './FieldAdjudications.vue'
+import FieldCommsPanel from './FieldCommsPanel.vue'
 import FieldGmDeadTimes from './FieldGmDeadTimes.vue'
 import FieldGmPanels from './FieldGmPanels.vue'
 import FieldSpellText from './FieldSpellText.vue'
+import type { RulesetCommunications } from './commContract'
 import {
   intentId,
   itemActivationPayload,
@@ -59,6 +61,7 @@ const treasureAction = ref<RulesetCombatAction | null>(null)
 const treasureTableRef = ref('')
 const treasureResult = ref('')
 const adjudications = ref<RulesetAdjudication[]>([])
+const communications = ref<RulesetCommunications | null>(null)
 const deadTimes = ref<RulesetDeadTime[]>([])
 const sceneFacts = ref<RulesetSceneFacts | null>(null)
 const gmOverride = ref<RulesetGmOverrideAction | null>(null)
@@ -95,6 +98,9 @@ const itemAction = computed(() => scopedActions.value.find(a => a.type === 'acti
 const capabilityRows = computed(() => scopedActions.value.filter(a => a.type === 'class_capability'))
 const treasureTables = computed(() => (props.isGm ? treasureAction.value?.tables || [] : []))
 const spellRows = computed<RulesetCombatSpell[]>(() => spellAction.value?.spells || [])
+const sendingSlots = computed(() => spellRows.value.find(row => row.spell_ref === 'spell:sending')?.available_slot_levels || [])
+const bondSlots = computed(() => spellRows.value.find(row => row.spell_ref === 'spell:telepathic_bond')?.available_slot_levels || [])
+const showComms = computed(() => hasFieldCommunications(communications.value, props.isGm, sendingSlots.value, bondSlots.value))
 const itemRows = computed(() => itemAction.value?.items || [])
 const targets = computed(() => {
   const rows = spellAction.value?.targets || itemAction.value?.targets || capabilityRows.value[0]?.targets || []
@@ -149,6 +155,7 @@ async function load(): Promise<void> {
     adjudications.value = Array.isArray(gp.adjudications)
       ? (gp.adjudications as unknown as RulesetAdjudication[])
       : []
+    communications.value = readFieldCommunications(gp)
     deadTimes.value = Array.isArray(gp.dead_times) ? (gp.dead_times as unknown as RulesetDeadTime[]) : []
     sceneFacts.value = (gp.scene_facts as unknown as RulesetSceneFacts | undefined) || null
     gmOverride.value = (raw.find(row => row.type === 'gm_spell_override') as unknown as RulesetGmOverrideAction | undefined) || null
@@ -194,7 +201,7 @@ const canSubmit = computed(() => {
   ))
 })
 
-async function submit(payload: JsonRecord): Promise<void> {
+async function submit(payload: JsonRecord, onAccepted?: () => void): Promise<void> {
   busy.value = true
   error.value = ''
   needsEncounter.value = false
@@ -207,6 +214,7 @@ async function submit(payload: JsonRecord): Promise<void> {
     if (payload.type === 'exploration.roll_treasure') {
       treasureResult.value = extractTreasureRollResult(res)
     }
+    onAccepted?.()
     emit('refresh')
     await load()
   } catch (cause) {
@@ -223,24 +231,10 @@ async function submit(payload: JsonRecord): Promise<void> {
 
 function submitSpell(): void {
   if (!spellAction.value || !selectedSpell.value) return
-  const spell = selectedSpell.value
-  const asRitual = ritual.value && Boolean(spell.ritual)
-  const payload: JsonRecord = {
-    type: 'cast_spell',
-    actor_id: spellAction.value.actor_id,
-    spell_ref: spell.spell_ref,
-    slot_level: asRitual ? 0 : Number(slotLevel.value),
-  }
-  if (spell.adjudication && spell.required_targets) {
-    payload.declarations = [{
-      kind: spell.target_kind || 'object',
-      label: declarationLabel.value.trim(),
-    }]
-  } else if (targetId.value) {
-    payload.target_ids = [targetId.value]
-  }
-  if (asRitual) payload.ritual = true
-  void submit(payload)
+  void submit(fieldSpellPayload(
+    selectedSpell.value, spellAction.value.actor_id, slotLevel.value,
+    ritual.value, declarationLabel.value, targetId.value,
+  ))
 }
 
 function resolveAdjudication(payload: { adjudication_id: string; text: string }): void {
@@ -490,8 +484,16 @@ function rollTreasure(): void {
       :busy="busy"
       @resolve="resolveAdjudication"
     />
+
+    <FieldCommsPanel
+      v-if="showComms"
+      :communications="communications"
+      :player-actor="actorRef"
+      :sending-slots="sendingSlots"
+      :bond-slots="bondSlots"
+      :is-gm="isGm"
+      :busy="busy"
+      @submit="submit"
+    />
   </section>
 </template>
-
-<style scoped>
-</style>
