@@ -270,6 +270,18 @@ def build_composition_provider(
 ) -> Callable[[Mapping[str, Any], Path | None], tuple[list[str], dict[str, Any]]]:
     """Return a strict provider callable ``(manifest, directory) -> (blockers, summary)``."""
     def provider(manifest: Mapping[str, Any], directory: Path | None) -> tuple[list[str], dict[str, Any]]:
+        if not has_l5b_composition(manifest):
+            candidate_id = manifest.get("id")
+            replacing_active = False
+            active_composition = False
+            for runtime in context.installed_plugins:
+                if not runtime_is_enabled(runtime):
+                    continue
+                installed_manifest = runtime.manifest
+                replacing_active |= installed_manifest.get("id") == candidate_id
+                active_composition |= has_l5b_composition(installed_manifest)
+            if not (replacing_active and active_composition):
+                return [], {}
         candidate, installed = _candidate_materials(context, manifest, directory)
         blockers = list(candidate.blockers)
         comp_blockers, summary = compose_materials_strict([candidate, *installed], context)
@@ -308,9 +320,19 @@ def run_local_validation_composition(
     core_sources_provider: Callable[[str], Iterable[Any]] | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     """Offline composition for single-package candidates; cross-package fails closed."""
+    from src.rulesets.builtin import default_module_runtime_requirement as builtin_requirement
+    from src.rulesets.dnd2024.content.catalog import core_catalog_sources, validate_composed_catalog_records
+
+    builtin_runtime_id = builtin_requirement()["id"]
+
+    def builtin_sources(runtime_id: str) -> Iterable[Any]:
+        return core_catalog_sources() if runtime_id == builtin_runtime_id else ()
+
     context = ModuleCompositionContext(
         installed_plugins=(), ruleset_registry=ruleset_registry,
-        default_runtime_requirement=default_runtime_requirement, core_sources_provider=core_sources_provider,
+        default_runtime_requirement=default_runtime_requirement,
+        core_sources_provider=core_sources_provider or builtin_sources,
+        post_validate_provider=lambda rt: validate_composed_catalog_records if rt == builtin_runtime_id else None,
     )
     candidate = load_package_material(manifest, directory, enabled=True, default_runtime_id=_default_runtime_id(context))
     if _cross_package_needed(candidate):
