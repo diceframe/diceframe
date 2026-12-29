@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 
 ABILITY_IDS = ("str", "dex", "con", "int", "wis", "cha")
 STANDARD_ARRAY = (15, 14, 13, 12, 10, 8)
@@ -65,3 +67,24 @@ def ref_id(value: str, expected_kind: str) -> str:
 
 def humanize_id(value: str) -> str:
     return str(value or "").replace("_", " ").strip().title()
+
+
+def save_purpose_conditions(purpose: Any) -> set[str]:
+    """Normalize a save purpose into the condition codes it is avoiding/ending."""
+
+    if purpose is None:
+        return set()
+    if isinstance(purpose, str):
+        return {purpose} if purpose else set()
+    if isinstance(purpose, Mapping):
+        for key in ("condition", "against_condition", "code"):
+            value = purpose.get(key)
+            if isinstance(value, str) and value:
+                return {value}
+        return set()
+    if isinstance(purpose, (list, tuple, set, frozenset)):
+        codes: set[str] = set()
+        for item in purpose:
+            codes.update(save_purpose_conditions(item))
+        return codes
+    return set()

@@ -50,6 +50,9 @@ if TYPE_CHECKING:
 _NOOP_EVENTS = frozenset({
     "intent.submitted",
     "dnd2024.spell.cast",
+    # GM-admitted cast of a spell with no deterministic or adjudication
+    # declaration: the audit record is the event itself, no state is written.
+    "dnd2024.spell.override",
     "dnd2024.combat.message",
     "dnd2024.spell.countered",
     # condition.blocked 是 S0-MM1 的免疫回执。
@@ -170,9 +173,10 @@ class CombatReducerMixin:
         # this engine and the field engine produce, so the base reducer owns
         # reducing them: an engine must reduce every event it can emit.
         if event_type.startswith("dnd2024.scene."):
-            from ..field.facts import reduce_scene_event
+            from ..field.facts import reduce_scene_event, sync_scene_light
 
             if reduce_scene_event(snapshot, event):
+                sync_scene_light(snapshot["ruleset_state"])
                 return
         elif event_type.startswith("dnd2024.spell.adjudication."):
             from ..field.adjudications import reduce_adjudication_event

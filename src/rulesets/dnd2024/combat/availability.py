@@ -259,23 +259,6 @@ class CombatAvailabilityMixin:
             usable.append(view)
         return tuple(usable)
 
-    @staticmethod
-    def _owns_zone_kind(
-        combat: dict[str, Any], actor_id: str, kind: str,
-    ) -> bool:
-        """Whether this actor already has a zone of ``kind`` on the field.
-
-        "Your zone", not "a zone": letting anyone's sanctuary satisfy the
-        precondition is how a feature ends up moving someone else's Cube.
-        """
-
-        return any(
-            isinstance(zone, dict)
-            and str(zone.get("kind") or "") == kind
-            and str(zone.get("owner_id") or "") == actor_id
-            for zone in (combat.get("zones") or {}).values()
-        )
-
     def _capability_payload(
         self, capability: Any, instance: Any, actor: dict[str, Any],
     ) -> dict[str, Any] | None:

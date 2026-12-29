@@ -27,7 +27,7 @@ from typing import Any, TypeGuard
 from src.rulesets.bundle import LoadedRulesetBundle
 
 from .clockwork import clockwork_device_problem
-from .primitives import ABILITY_IDS, DAMAGE_TYPES, proficiency_bonus, ref_id
+from .primitives import ABILITY_IDS, DAMAGE_TYPES, proficiency_bonus, ref_id, save_purpose_conditions
 
 __all__ = [
     "EFFECT_KINDS",
@@ -818,27 +818,6 @@ def _resistance_types_by_choice(rules: Any) -> dict[tuple[str, str], list[str]]:
     return result
 
 
-def _purpose_conditions(purpose: Any) -> set[str]:
-    """Normalize a save purpose into the condition codes it is avoiding/ending."""
-
-    if purpose is None:
-        return set()
-    if isinstance(purpose, str):
-        return {purpose} if purpose else set()
-    if isinstance(purpose, Mapping):
-        for key in ("condition", "against_condition", "code"):
-            value = purpose.get(key)
-            if isinstance(value, str) and value:
-                return {value}
-        return set()
-    if isinstance(purpose, (list, tuple, set, frozenset)):
-        codes: set[str] = set()
-        for item in purpose:
-            codes.update(_purpose_conditions(item))
-        return codes
-    return set()
-
-
 def species_rest_duration_minutes(
     load_bundle: Any,
     character: Mapping[str, Any] | None,
@@ -1062,7 +1041,7 @@ class SpeciesTraitResolver:
 
         if ability not in ABILITY_IDS:
             return []
-        conditions = _purpose_conditions(purpose)
+        conditions = save_purpose_conditions(purpose)
         rows: list[dict[str, Any]] = []
         for rule in self.active_rules(character):
             for effect in self._effects(rule, "save_advantage"):

@@ -19,6 +19,7 @@
       "id": "continual_flame",
       "value": {
         "radius_ft": 20,
+        "dim_radius_ft": 40,
         "level": "bright",
         "ref": "spell:continual_flame"
       }
