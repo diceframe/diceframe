@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "illusory_script"
+  },
+  "fields": {
+    "hint": "The cast is paid; the script is recorded on the declared surface for 10 days. To the caster and creatures designated at the cast it reads normally; to others it looks unintelligible or shows a different text (the caster must know that language). Truesight reads the hidden message; if dispelled, the original vanishes. Note visible and hidden texts and designated readers. Ink 10+ GP, consumed."
+  }
+}

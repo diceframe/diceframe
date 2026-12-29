@@ -294,12 +294,54 @@ def scene_facts_view(
     }
 
 
+def end_adjudication_scene_facts(
+    snapshot: Mapping[str, Any], adjudication_id: str,
+) -> None:
+    """Drop the scene facts one concentration adjudication cast left behind.
+
+    The rows carry the ``adjudication_id`` of the cast, so an early end of
+    concentration removes them during the same reduction step, mirroring
+    ``_end_adjudication_long_effects``.  No ``scene.fact_cleared`` event is
+    appended: the stream already carries ``concentration.ended`` and replaying
+    it must land on the same state.
+    """
+
+    target_id = str(adjudication_id or "")
+    if not target_id:
+        return
+    state = snapshot.get("ruleset_state")
+    if not isinstance(state, dict):
+        return
+    scenes = state.get("scenes")
+    if not isinstance(scenes, dict):
+        return
+    for scene in scenes.values():
+        if not isinstance(scene, dict):
+            continue
+        facts = scene.get("facts")
+        if not isinstance(facts, dict):
+            continue
+        for kind in ("object_effects", "area_effects"):
+            bucket = facts.get(kind)
+            if not isinstance(bucket, dict):
+                continue
+            for fact_id, row in list(bucket.items()):
+                if (
+                    isinstance(row, dict)
+                    and str(row.get("adjudication_id") or "") == target_id
+                ):
+                    bucket.pop(fact_id, None)
+            if not bucket:
+                facts.pop(kind, None)
+
+
 __all__ = [
     "DEFAULT_SCENE_ID",
     "DICT_FACT_KINDS",
     "SCENE_INTENT_TYPES",
     "SceneFactError",
     "check_suggestions",
+    "end_adjudication_scene_facts",
     "merged_light_sources",
     "reduce_scene_event",
     "scene_fact_expiry_events",

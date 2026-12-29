@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "seeming",
+  "source_ref": "srd-5.2.1:p160:seeming",
+  "automation_level": "guided",
+  "spell": "seeming",
+  "hint": "The cast is paid; the group illusion is recorded as an 8-hour long effect on the caster. Up to 8 declared creatures gain the chosen appearance; an unwilling target makes a Charisma save. Appearance can change height by 1 foot and weight, keeping the limb arrangement. Physical inspection fails (objects pass through); a Study action with Intelligence (Investigation) vs the save DC sees through it.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 8
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "caster.long_effect",
+      "target": "caster",
+      "id": "seeming",
+      "value": {
+        "detail": {
+          "group_appearance": true,
+          "max_targets": 8
+        },
+        "duration_from": "catalog"
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}
