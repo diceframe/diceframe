@@ -752,10 +752,14 @@ class CombatReactionSpellsMixin:
             ))
             return events
         if intent["option"] == "cast":
+            from ..spells.wish import wish_stress_tail_events
+
             defender = self._actor_view(instance, combat, defender_id)
             # 施放反应法术同样是一条 "spell_cast" 触发：被隐形术保护的防御者
             # 用护盾术反击时会终止自己的隐形术。
-            events.extend(self._spell_end_trigger_events(defender, "spell_cast"))
+            cast_events: list[dict[str, Any]] = list(
+                self._spell_end_trigger_events(defender, "spell_cast")
+            )
             spell_ref = str(intent["spell_ref"])
             source = actor_spell_source(defender, spell_ref)
             spell = self.spells.get(spell_ref, source=source)
@@ -767,16 +771,16 @@ class CombatReactionSpellsMixin:
             )
             slot_level = int(intent.get("slot_level", choice["available_slot_levels"][0]))
             bonus = int(effect["armor_class_bonus"])
-            events.append({
+            cast_events.append({
                 "type": "dnd2024.reaction.spent", "actor_id": defender_id,
                 "reason": "reaction_spell",
             })
-            events.extend(self._spell_cost_events(defender, spell, slot_level, spend_action=False))
-            events.append({
+            cast_events.extend(self._spell_cost_events(defender, spell, slot_level, spend_action=False))
+            cast_events.append({
                 "type": "dnd2024.spell.cast", "actor_id": defender_id, "spell_ref": spell_ref,
                 "slot_level": slot_level, "target_ids": [defender_id],
             })
-            events.extend(render_effect(
+            cast_events.extend(render_effect(
                 {"condition": {"code": str(effect["condition"])},
                  "lifetime": {
                      "duration": str(effect.get("condition_duration") or ""),
@@ -785,6 +789,11 @@ class CombatReactionSpellsMixin:
                 source=EffectSource(order=ORDER_WARDING, extra=(
                     ("armor_class_bonus", bonus),
                 )),
+            ))
+            events.extend(cast_events)
+            events.extend(wish_stress_tail_events(
+                self, instance, combat, defender, cast_events,
+                slot_level=slot_level, base_level=int(spell.get("level") or 0), rng=rng,
             ))
             armor_class += bonus
             hit = bool(decision.get("critical")) or int(decision["attack_total"]) >= armor_class
@@ -1288,13 +1297,15 @@ class CombatReactionSpellsMixin:
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
         intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
+        from .adjudication_spells import resolve_top_level_cast_events
+
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.decision.cleared", "decision_id": decision["decision_id"],
             "option": intent["option"],
         }]
         cast_intent = decision["cast_intent"]
         if intent["option"] != "counter":
-            events.extend(self._spell_events(instance, combat, cast_intent, rng))
+            events.extend(resolve_top_level_cast_events(self, instance, combat, cast_intent, rng))
             return events
         threat_id = str(decision["threat_actor_ids"][0])
         caster_id = str(cast_intent["actor_id"])
@@ -1302,7 +1313,7 @@ class CombatReactionSpellsMixin:
         if not self._reaction_eligible(combat, threat):
             # 窗口打开后威胁者失去反应资格（失能 / 禁反应 / 反应已耗尽 / 倒地）：
             # 反制无法兑现，按放弃处理并完整重放原施法。
-            events.extend(self._spell_events(instance, combat, cast_intent, rng))
+            events.extend(resolve_top_level_cast_events(self, instance, combat, cast_intent, rng))
             return events
         events.append({
             "type": "dnd2024.reaction.spent", "actor_id": threat_id,
@@ -1345,7 +1356,7 @@ class CombatReactionSpellsMixin:
             }
         events.append(check_event)
         if succeeded:
-            events.extend(self._spell_events(instance, combat, cast_intent, rng))
+            events.extend(resolve_top_level_cast_events(self, instance, combat, cast_intent, rng))
             return events
         # 反制失败：动作/附赠动作浪费，法术位与免费施放资源都不消耗（2024 规则）。
         caster = self._actor_view(instance, combat, caster_id)

@@ -11,9 +11,7 @@ from src.rulesets.dnd2024.character.attunement import AttunementError
 from src.rulesets.dnd2024.character.attunement import apply_short_rest_attunement
 from src.rulesets.dnd2024.character.item_targets import owned_item_instances
 from src.rulesets.dnd2024.character.builder import ability_modifier
-from src.rulesets.dnd2024.character.heroic_inspiration import (
-    grant_species_long_rest_inspiration,
-)
+from src.rulesets.dnd2024.character.heroic_inspiration import grant_species_long_rest_inspiration
 import src.rulesets.dnd2024.projections as projections
 from src.rulesets.dnd2024.combat.catalog import DAMAGE_TYPES
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
@@ -26,9 +24,7 @@ from src.rulesets.dnd2024.spells.font_of_magic import clear_font_slots
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
 from ..combat.revive_penalty import LONG_REST_DECAY, revive_penalty_of
-from .book_of_shadows import (
-    apply_conjure, plan_conjure, plan_rest_conjure, rest_book_of_shadows_options,
-)
+from .book_of_shadows import apply_conjure, plan_conjure, plan_rest_conjure, rest_book_of_shadows_options
 from .rituals import (
     RestError as RestError,
     RestingRitualsMixin,
@@ -388,7 +384,7 @@ class Dnd2024RestEngine(
         hunter_options: dict[str, Any] | None = None,
         wild_shape_forms: dict[str, Any] | None = None,
         book_of_shadows: dict[str, Any] | None = None,
-        species_cantrips: dict[str, Any] | None = None,
+        species_cantrips: dict[str, Any] | None = None, now_minute: int | None = None,
     ) -> dict[str, Any]:
         character = self.sync_resources(payload)
         self._require_conscious(character, "long_rest")
@@ -512,6 +508,8 @@ class Dnd2024RestEngine(
         if temp_hp:
             resources["temp_hp"] = 0
             events.append({"type": "lose_temp_hp", "before": temp_hp})
+        from ..spells.wish import apply_wish_long_rest
+        events.extend(apply_wish_long_rest(conditions, now_minute=now_minute))
         catalog_conditions = projections.combat_catalog(self.bundle, validated=True).conditions
         clears_on_long_rest = {
             key for key, entry in catalog_conditions.items()

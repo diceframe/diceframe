@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "wish"
+  },
+  "fields": {
+    "hint": "Wish: choose a branch. Duplicating a spell of level 8 or lower uses that spell's own pipeline at no extra cost and no stress. Other branches need a GM ruling and always impose stress: 1d10 Necrotic per spell level on each spell cast until a Long Rest; Strength 3 for 2d4 days (each rested day shortens it by 2); 33% chance you can never cast Wish again."
+  }
+}

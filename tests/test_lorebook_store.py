@@ -399,7 +399,7 @@ class TestMigration:
                          "tier TEXT DEFAULT 'background')")
             conn.execute(
                 "INSERT INTO lorebook_entries (id, world_id, name, type, content) VALUES (?,?,?,?,?)",
-                ("frieren_journey_world_plugin_frieren-journey_e1", "w1", "P", "location", "c"),
+                ("sample_world_plugin_sample-pack_e1", "w1", "P", "location", "c"),
             )
             conn.commit()
             conn.close()
@@ -409,7 +409,7 @@ class TestMigration:
             store = LorebookStore(path)
             store.open()
             try:
-                e1 = store.get_entry("frieren_journey_world_plugin_frieren-journey_e1")
+                e1 = store.get_entry("sample_world_plugin_sample-pack_e1")
                 # 列已迁移加上；老条目不回填，source_plugin 保持空串
                 assert e1 is not None
                 assert "source_plugin" in e1

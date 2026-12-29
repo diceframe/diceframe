@@ -17,7 +17,9 @@ import ContentFilterBar from './ContentFilterBar.vue'
 import ContentLibraryHub from './ContentLibraryHub.vue'
 import ContentRulesGallery from './ContentRulesGallery.vue'
 import ContentWorldsGrid from './ContentWorldsGrid.vue'
+import RuleAiStudioModal from './RuleAiStudioModal.vue'
 import RuleVisualModal from './RuleVisualModal.vue'
+import type { RuleSummary } from '@/api/types'
 import { useContentPages } from './useContentPages'
 import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
@@ -27,6 +29,13 @@ const router = useRouter()
 const { t } = useAppLocale()
 
 const advImportInput = ref<HTMLInputElement | null>(null)
+const aiRuleModalOpen = ref(false)
+const aiRefiningRule = ref<RuleSummary | null>(null)
+
+function openAiRuleStudio(rule: RuleSummary | null = null) {
+  aiRefiningRule.value = rule
+  aiRuleModalOpen.value = true
+}
 
 const {
   worlds,
@@ -100,7 +109,8 @@ usePageRefresh(load)
         <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
       </template>
       <template v-else-if="props.mode === 'rules'">
-        <DfButton size="sm" variant="primary" @click="openRuleModal()"><Plus class="h-4 w-4" /><span>{{ t('createCustomRule') }}</span></DfButton>
+        <DfButton size="sm" variant="primary" data-testid="rules-open-ai-studio" @click="openAiRuleStudio(null)"><Sparkles class="h-4 w-4" /><span>{{ t('ruleAiStudioBtn') }}</span></DfButton>
+        <DfButton size="sm" variant="outline" @click="openRuleModal()"><Plus class="h-4 w-4" /><span>{{ t('createCustomRule') }}</span></DfButton>
       </template>
     </template>
 
@@ -155,6 +165,7 @@ usePageRefresh(load)
         :gameplays="gameplays"
         :rules-sub-tab="rulesSubTab"
         @edit="openRuleModal"
+        @ai-refine="openAiRuleStudio"
         @remove="deleteRule"
         @start-gameplay="startGameplay"
       />
@@ -179,6 +190,7 @@ usePageRefresh(load)
 
     <AdventureVisualModal :open="advModalOpen" :adventure="editingAdventure" @close="advModalOpen = false" @saved="load" />
     <RuleVisualModal :open="ruleModalOpen" :rule="editingRule" :all-rules="rules" @close="ruleModalOpen = false" @saved="load" />
+    <RuleAiStudioModal :open="aiRuleModalOpen" :all-rules="rules" :initial-rule="aiRefiningRule" @close="aiRuleModalOpen = false" @saved="load" />
     <AdventureScriptImportModal v-model:open="advScriptImportOpen" @committed="load" />
   </DfPageShell>
 </template>

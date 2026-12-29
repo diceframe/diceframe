@@ -17,10 +17,18 @@ import TeleportControls from './TeleportControls.vue'
 import { tokenAnchor, type BattleToken } from './battleView'
 import { formatCombatError, formatSpellBlockedReason } from './combatSupport'
 import { aimDegrees } from './spellAim'
-import { buildCastPayload, fallbackAnchorName, remainsCountLimit, remainsObjectKind, remainsTargetKind } from './spellPayload'
+import { buildCastPayload, fallbackAnchorName, remainsCountLimit, remainsTargetKind } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
 import { useSpellPreview } from './useSpellPreview'
 import { useTeleportCast, type TeleportCast } from './useTeleportCast'
+import { useRemainsTargets } from './useRemainsTargets'
+import WishBranchControls from '../wish/WishBranchControls.vue'
+import {
+  buildCombatWishPayload,
+  initialWishBranchState,
+  isWishDuplicate,
+  type WishBranchState,
+} from '@/features/rulesets/dnd2024/wish/wishContract'
 import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell, RulesetSceneObject } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
@@ -54,6 +62,7 @@ const selectedSummonCreatureType = ref('')
 const declareLuck = ref(false)
 const declareMaximize = ref(false)
 const declarationLabel = ref('')
+const wishState = ref<WishBranchState>(initialWishBranchState())
 
 const spells = computed<RulesetCombatSpell[]>(() => props.spellAction?.spells || [])
 const unavailableSpells = computed(() => (
@@ -62,81 +71,51 @@ const unavailableSpells = computed(() => (
 const selectedSpell = computed(() => (
   spells.value.find(s => s.spell_ref === selectedSpellRef.value) || spells.value[0] || null
 ))
+const isWish = computed(() => Boolean(selectedSpell.value?.branches?.length))
+const isWishDuplicateBranch = computed(() => (
+  isWish.value && isWishDuplicate(selectedSpell.value?.branches, wishState.value.branch)
+))
+const replicateRow = computed(() => {
+  if (!isWishDuplicateBranch.value) return null
+  return (selectedSpell.value?.replicate_options || [])
+    .find(row => row.spell_ref === wishState.value.replicateRef) || null
+})
+const effectiveSpell = computed<RulesetCombatSpell | null>(() => (
+  isWishDuplicateBranch.value ? replicateRow.value : selectedSpell.value
+))
 const ownTeleport = useTeleportCast({
-  spell: selectedSpell,
+  spell: effectiveSpell,
   originActorId: castOriginId,
   grid: computed(() => props.grid.isGrid),
-  rangeBase: computed(() => Number(selectedSpell.value?.range_base ?? selectedSpell.value?.range ?? 0)),
+  rangeBase: computed(() => Number(effectiveSpell.value?.range_base ?? effectiveSpell.value?.range ?? 0)),
 })
 const tp = computed<TeleportCast>(() => props.teleport ?? ownTeleport)
 
-const isRemainsSpell = computed(() => (
-  selectedSpell.value?.mode === 'summon' && selectedSpell.value?.summon_kind === 'remains'
-))
-
-// S0-SUMMON S5: a remains cast names either available remains scene objects
-// (animate, backend derives the form) or the caster's own undead (reassert),
-// never a mix of the two.
-const sceneObjectById = computed(() => {
-  const map = new Map<string, RulesetSceneObject>()
-  for (const item of props.sceneObjects || []) {
-    if (item && typeof item.id === 'string' && item.id) map.set(item.id, item)
-  }
-  return map
+const { isRemainsSpell, remainsObjectTargets, remainsKind } = useRemainsTargets({
+  spell: () => effectiveSpell.value,
+  sceneObjects: () => props.sceneObjects,
+  targets: () => props.spellAction?.targets || [],
+  selectedTargets,
+  t,
 })
 
-function remainsObjectLabel(object: RulesetSceneObject): string {
-  const kind = String(object.kind || '')
-  const key = kind === 'remains.corpse'
-    ? 'combatRemainsCorpse'
-    : kind === 'remains.bones' ? 'combatRemainsBones' : 'combatRemainsOther'
-  const source = object.id.replace(/^remains:/, '')
-  return `${t(key)} · ${source}`
-}
-
-const remainsObjectTargets = computed<RulesetCombatActor[]>(() => (
-  (props.sceneObjects || [])
-    .filter(item => remainsObjectKind(item) === 'animate')
-    .map(item => ({
-      actor_id: item.id,
-      name: remainsObjectLabel(item),
-      kind: 'scene_object',
-    }))
-))
-
-function remainsKindOf(id: string): '' | 'animate' | 'reassert' {
-  const object = sceneObjectById.value.get(id)
-  if (object) return remainsObjectKind(object)
-  const actor = (props.spellAction?.targets || []).find(item => item.actor_id === id)
-  return remainsTargetKind(actor)
-}
-
-const remainsKind = computed<'' | 'animate' | 'reassert'>(() => {
-  if (!isRemainsSpell.value) return ''
-  const ids = selectedTargets.value.filter(Boolean)
-  if (!ids.length) return ''
-  const kinds = new Set(ids.map(remainsKindOf))
-  if (kinds.size !== 1) return ''
-  const [only] = [...kinds]
-  return only
-})
-
+const effectiveSlotLevel = computed(() => (isWishDuplicateBranch.value ? Number(effectiveSpell.value?.level ?? 0) : Number(selectedSlot.value)))
 const spellTargetLimit = computed(() => {
-  const spell = selectedSpell.value
+  const spell = effectiveSpell.value
   if (isRemainsSpell.value && spell) {
-    const limit = remainsCountLimit(spell, remainsKind.value || 'animate', selectedSlot.value)
+    const limit = remainsCountLimit(spell, remainsKind.value || 'animate', effectiveSlotLevel.value)
     return Math.max(1, limit)
   }
   const base = Math.max(1, Number(spell?.target_count ?? 1))
   const upcast = Math.max(0, Number(spell?.upcast_target_count ?? 0))
-  const slot = Number(selectedSlot.value)
+  const slot = effectiveSlotLevel.value
   const level = Number(spell?.level ?? 0)
   return base + upcast * Math.max(0, slot - level)
 })
 
 const legalTargets = computed<RulesetCombatActor[]>(() => {
   const all = props.spellAction?.targets || []
-  const spell = selectedSpell.value
+  const spell = effectiveSpell.value
   if (!spell) return all
   if (spell.mode === 'preserve') return remainsObjectTargets.value
   if (!props.currentActor) return all
@@ -171,7 +150,7 @@ const legalTargets = computed<RulesetCombatActor[]>(() => {
 })
 
 const spellNeedsTargets = computed(() => {
-  const spell = selectedSpell.value
+  const spell = effectiveSpell.value
   if (!spell) return false
   if (spell.area_aim === 'angle') return false
   if (spell.mode === 'area' && props.grid.originPoint && !spell.chosen_subject) return false
@@ -182,10 +161,10 @@ const spellNeedsTargets = computed(() => {
   return legalTargets.value.length > 0
 })
 
-watch([selectedSpell, () => props.spellAction?.actor_id], ([spell, actorId], [previous, previousActorId]) => {
+watch([effectiveSpell, () => props.spellAction?.actor_id], ([spell, actorId], [previous, previousActorId]) => {
   if (!spell) return
-  if (selectedSpellRef.value !== spell.spell_ref) selectedSpellRef.value = spell.spell_ref
-  if (!spell.available_slot_levels.includes(selectedSlot.value)) {
+  if (!isWish.value && selectedSpellRef.value !== spell.spell_ref) selectedSpellRef.value = spell.spell_ref
+  if (!isWish.value && !spell.available_slot_levels.includes(selectedSlot.value)) {
     selectedSlot.value = spell.available_slot_levels[0] ?? 0
   }
   declarationLabel.value = ''
@@ -199,7 +178,11 @@ watch([selectedSpell, () => props.spellAction?.actor_id], ([spell, actorId], [pr
   selectedTargetCount.value = 1
   selectedTargets.value = [spell.mode === 'construct' ? '' : firstLegal]
 }, { immediate: true })
-watch(() => selectedSpell.value?.spell_ref, () => { selectedSummonForm.value = '' })
+
+watch(() => effectiveSpell.value?.spell_ref, () => {
+  selectedSummonForm.value = ''
+  selectedSummonCreatureType.value = effectiveSpell.value?.summon_creature_types?.[0] || ''
+})
 
 watch(spellTargetLimit, limit => {
   if (selectedTargetCount.value > limit) {
@@ -209,7 +192,7 @@ watch(spellTargetLimit, limit => {
 })
 
 const spellAimDegrees = computed<number | null>(() => {
-  if (selectedSpell.value?.area_aim !== 'angle') return null
+  if (effectiveSpell.value?.area_aim !== 'angle') return null
   const aimId = selectedTargets.value.find(Boolean) || ''
   const aimed = props.tokens.find(tok => tok.id === aimId) || null
   const deg = aimDegrees(props.grid.aimFrom, props.grid.originPoint ?? tokenAnchor(aimed))
@@ -218,7 +201,7 @@ const spellAimDegrees = computed<number | null>(() => {
 })
 
 const spellTargetsValid = computed(() => {
-  const spell = selectedSpell.value
+  const spell = effectiveSpell.value
   if (!spell) return false
   const ids = selectedTargets.value.filter(Boolean)
   if (ids.length > spellTargetLimit.value) return false
@@ -243,21 +226,21 @@ const spellTargetsValid = computed(() => {
 })
 
 const castPayload = computed<JsonRecord | null>(() => {
-  const spell = selectedSpell.value
+  const spell = effectiveSpell.value
   if (!spell || !props.spellAction || !spellTargetsValid.value) return null
   const picked = selectedTargets.value.filter(Boolean)
   const casterId = String(props.spellAction.actor_id || '')
   return buildCastPayload({
     actorId: casterId,
     spell,
-    slotLevel: selectedSlot.value,
+    slotLevel: effectiveSlotLevel.value,
     // Remains spells keep the caster as the spell's target and name the
     // corpses / servants in their own payload lists below.
     targets: isRemainsSpell.value ? [casterId].filter(Boolean) : picked,
     origin: props.grid.originPoint,
     degrees: spellAimDegrees.value,
-    resistType: selectedResistType.value,
-    damageType: selectedDamageType.value,
+    resistType: isWish.value ? (wishState.value.resistType || selectedResistType.value) : selectedResistType.value,
+    damageType: isWish.value ? (wishState.value.damageType || selectedDamageType.value) : selectedDamageType.value,
     teleportDistance: tp.value.distance,
     grid: props.grid.isGrid,
     teleportCell: tp.value.usableCell,
@@ -270,9 +253,9 @@ const castPayload = computed<JsonRecord | null>(() => {
     constructCell: tp.value.usableCell,
     summonRemains: isRemainsSpell.value && remainsKind.value === 'animate' ? picked : [],
     summonReassert: isRemainsSpell.value && remainsKind.value === 'reassert' ? picked : [],
-    spendLuck: declareLuck.value,
-    overchannel: declareMaximize.value,
-    originActorId: castOriginId.value,
+    spendLuck: isWish.value ? false : declareLuck.value,
+    overchannel: isWish.value ? false : declareMaximize.value,
+    originActorId: isWish.value ? '' : castOriginId.value,
   })
 })
 
@@ -296,14 +279,19 @@ const adjudicationPayload = computed<JsonRecord | null>(() => {
   return payload
 })
 
-const stagePayload = computed<JsonRecord | null>(() => (
-  selectedSpell.value?.adjudication ? adjudicationPayload.value : castPayload.value
-))
+const stagePayload = computed<JsonRecord | null>(() => {
+  const spell = selectedSpell.value
+  if (!spell || !props.spellAction) return null
+  if (isWish.value) {
+    return buildCombatWishPayload(spell, String(props.spellAction.actor_id || ''), wishState.value, castPayload.value)
+  }
+  return spell.adjudication ? adjudicationPayload.value : castPayload.value
+})
 
 const spellPreview = useSpellPreview({
   gameKey: computed(() => props.gameKey),
   payload: computed(() => (
-    selectedSpell.value?.adjudication
+    isWish.value || selectedSpell.value?.adjudication
       ? null
       : selectedSpell.value?.mode === 'teleport'
         || props.grid.originPoint
@@ -323,7 +311,7 @@ onBeforeUnmount(() => emit('preview-affected', []))
 const nameOf = (id: string) => props.tokens.find(tok => tok.id === id)?.name || id
 const previewNames = computed(() => spellPreview.affected.map(nameOf))
 const anchorName = computed(() => fallbackAnchorName(
-  selectedSpell.value,
+  effectiveSpell.value,
   selectedTargets.value,
   props.grid.originPoint,
   props.grid.canPlace && selectedSpell.value?.area_aim !== 'angle',
@@ -360,7 +348,7 @@ function stageSpell(): void {
           </template>
         </DfField>
         <DfField
-          v-if="selectedSpell?.available_slot_levels.length"
+          v-if="selectedSpell?.available_slot_levels.length && !isWish"
           for-id="combat-spell-slot"
           :label="t('combatSpellSlotLabel')"
           class="space-y-1"
@@ -385,7 +373,7 @@ function stageSpell(): void {
       <template v-if="selectedSpell?.adjudication">
         <FieldSpellText :spell="selectedSpell" />
         <DfField
-          v-if="selectedSpell.required_targets"
+          v-if="selectedSpell.required_targets && !isWish"
           for-id="combat-adjudication-declaration"
           :label="t('fieldAdjudicationDeclarations')"
           class="space-y-1"
@@ -402,31 +390,42 @@ function stageSpell(): void {
         </DfField>
       </template>
 
+      <WishBranchControls
+        v-if="isWish && selectedSpell?.branches"
+        v-model="wishState"
+        :branches="selectedSpell.branches"
+        :replicate-options="selectedSpell.replicate_options || []"
+        :targets="spellAction?.targets || []"
+        :actor-id="currentActor?.actor_id || ''"
+        context="combat"
+        :busy="busy"
+      />
+
       <!-- Borrowed Cast Origin -->
       <CastOriginSelect
-        v-if="!selectedSpell?.adjudication && spellAction?.origins?.length"
+        v-if="!selectedSpell?.adjudication && !isWish && spellAction?.origins?.length"
         v-model="castOriginId"
         :origins="spellAction.origins"
       />
 
       <!-- AoE Placement & Multi-Target / Multi-Beam -->
       <SpellPlacementPanel
-        v-if="!selectedSpell?.adjudication"
+        v-if="!selectedSpell?.adjudication || isWishDuplicateBranch"
         v-model:targets="selectedTargets"
         v-model:target-count="selectedTargetCount"
         :can-place="grid.canPlace"
         :placing="grid.placingOrigin"
         :origin="grid.originPoint"
-        :aim-mode="selectedSpell?.area_aim === 'angle'"
+        :aim-mode="effectiveSpell?.area_aim === 'angle'"
         :aim-degrees="spellAimDegrees"
-        :theater="Boolean(selectedSpell?.mode === 'area' && !grid.isGrid)"
-        :needs-chosen="Boolean(selectedSpell?.chosen_subject)"
+        :theater="Boolean(effectiveSpell?.mode === 'area' && !grid.isGrid)"
+        :needs-chosen="Boolean(effectiveSpell?.chosen_subject)"
         :anchor-name="anchorName"
         :affected-names="previewNames"
         :preview-pending="spellPreview.loading"
         :preview-error="spellPreview.error"
         :target-limit="spellTargetLimit"
-        :repeat-targets="Boolean(selectedSpell?.repeat_targets)"
+        :repeat-targets="Boolean(effectiveSpell?.repeat_targets)"
         :needs-targets="spellNeedsTargets"
         :legal-targets="legalTargets"
         @toggle="togglePlacement"
@@ -435,8 +434,8 @@ function stageSpell(): void {
 
       <!-- Teleport destination / companions / failed-arrival warning (S0-MV S3-FE) -->
       <TeleportControls
-        v-if="!selectedSpell?.adjudication && selectedSpell?.mode === 'teleport'"
-        :spell="selectedSpell"
+        v-if="(!selectedSpell?.adjudication || isWishDuplicateBranch) && effectiveSpell?.mode === 'teleport'"
+        :spell="effectiveSpell"
         :grid="grid.isGrid"
         :teleport="tp"
         :targets="spellAction?.targets || []"
@@ -445,15 +444,15 @@ function stageSpell(): void {
       />
 
       <SummonControls
-        v-if="!selectedSpell?.adjudication && (selectedSpell?.mode === 'summon' || selectedSpell?.mode === 'construct')"
+        v-if="(!selectedSpell?.adjudication || isWishDuplicateBranch) && (effectiveSpell?.mode === 'summon' || effectiveSpell?.mode === 'construct')"
         v-model:form="selectedSummonForm"
         v-model:creature-type="selectedSummonCreatureType"
-        :spell="selectedSpell"
+        :spell="effectiveSpell"
         :grid="grid.isGrid"
         :placement="tp"
       />
       <!-- Extra spell parameters: resist type, luck, overchannel -->
-      <div v-if="!selectedSpell?.adjudication" class="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
+      <div v-if="!selectedSpell?.adjudication && !isWish" class="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
         <SpellChoiceSelect
           v-if="selectedSpell?.damage_type_choice?.length"
           v-model="selectedDamageType"

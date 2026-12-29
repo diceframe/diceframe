@@ -8,6 +8,18 @@ export const MUTATING_OPERATIONS = new Set<PeerGameOperation>(
   PLAYER_OPERATION_SPECS.filter(spec => spec.mutating).map(spec => spec.operation),
 )
 
+export const COC7_PLAYER_ENCOUNTER_ACTIONS = new Set([
+  'combat_melee',
+  'combat_defend',
+  'combat_firearm',
+  'combat_clear_jam',
+  'combat_reload',
+  'combat_stabilize',
+  'combat_pass',
+  'chase_move',
+  'chase_pass',
+])
+
 const LOBBY_DETAIL_FIELDS = [
   'game_key', 'player_access_open', 'player_count', 'max_players',
   'has_room_password', 'world_name', 'scene', 'rule_id', 'solo_mode',
@@ -70,6 +82,13 @@ export function sanitizePayload(
     delete cleaned.action
     delete cleaned.params
     delete cleaned.action_id
+  }
+  if (operation === 'coc7.encounter') {
+    const rawAction = typeof cleaned.action === 'string' ? cleaned.action.trim().toLowerCase() : ''
+    cleaned.action = rawAction
+    if (!cleaned.payload || typeof cleaned.payload !== 'object' || Array.isArray(cleaned.payload)) {
+      cleaned.payload = {}
+    }
   }
   return cleaned
 }

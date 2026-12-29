@@ -1,0 +1,3 @@
+en:
+  path_conflict: "The path %{path} is used as both a file and a directory. Rename or remove one of the conflicting paths."
+  case_conflict: "The paths %{other_path} and %{path} differ only in letter case. Rename or remove one of the conflicting paths."

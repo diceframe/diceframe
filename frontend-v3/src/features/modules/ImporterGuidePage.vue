@@ -11,12 +11,14 @@ import DfPageShell from '@/components/ui/DfPageShell.vue'
 import { errorMessage } from '@/api/client'
 import { copyToClipboard, downloadResponse } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
+import { useModuleEnable } from './useModuleEnable'
 import { useToastStore } from '@/stores/useToastStore'
 import { importerApi, modulesFeatureApi, type ImporterJob } from './api'
 
 const router = useRouter()
 const { t } = useAppLocale()
 const toast = useToastStore()
+const enableModule = useModuleEnable()
 
 const skillBusy = ref(false)
 const promptCopied = ref(false)
@@ -195,7 +197,7 @@ async function confirmInstall() {
         title: res.name || res.id,
         content: t('modInstallEnablePrompt', { name: res.name || res.id }),
       })
-      if (enableNow) await modulesFeatureApi.enable(res.id)
+      if (enableNow) await enableModule(res.id)
     }
     installed.value = true
     toast.success(t('importSuccess'))
@@ -212,6 +214,10 @@ function goModulesImport() {
 
 function goModules() {
   void router.push('/modules')
+}
+
+function goExternalAiSettings() {
+  void router.push({ path: '/settings', query: { section: 'external_ai' } })
 }
 
 onBeforeUnmount(stopPolling)
@@ -257,6 +263,13 @@ onBeforeUnmount(stopPolling)
           <span>{{ promptCopied ? t('importerGuideCopied') : t('importerGuideCopyPrompt') }}</span>
         </DfButton>
         <span class="text-[var(--text-muted)]">{{ t('importerGuideSkillHint') }}</span>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3.5 py-2.5 text-[var(--text-secondary)]">
+        <span>{{ t('importerGuideExternalAiHint') }}</span>
+        <DfButton size="xs" variant="ghost" @click="goExternalAiSettings">
+          <Sparkles class="h-3.5 w-3.5" />
+          <span>{{ t('importerGuideExternalAiAction') }}</span>
+        </DfButton>
       </div>
     </section>
 

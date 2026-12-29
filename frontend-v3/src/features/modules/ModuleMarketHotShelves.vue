@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canApplyMarketVersion } from './marketActions'
 import { computed } from 'vue'
 import { ArrowRight, Clock, CloudDownload, Flame, Heart, Package, ScrollText, Star } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -153,11 +154,11 @@ function shortDate(raw?: string): string {
               size="xs"
               :variant="item.installed && !item.update_available ? 'outline' : 'primary'"
               :loading="busyIds.includes(item.id)"
-              :disabled="busyIds.includes(item.id) || (item.installed && !item.update_available)"
+              :disabled="busyIds.includes(item.id) || !canApplyMarketVersion(item)"
               @click="emit('install', item)"
             >
               <CloudDownload class="h-3 w-3" />
-              <span>{{ item.installed ? (item.update_available ? t('modUpdateAll') : t('installed')) : t('install') }}</span>
+              <span>{{ item.installed ? (item.update_available ? t('update') : t('installed')) : t('install') }}</span>
             </DfButton>
           </div>
         </article>

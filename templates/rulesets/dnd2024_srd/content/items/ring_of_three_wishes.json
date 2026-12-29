@@ -5,7 +5,7 @@
   "source_ref": "dmg-2024:treasure:ring-of-three-wishes",
   "srd_scope": "srd-5.2.1:p239:magic-item:182",
   "automation_level": "guided",
-  "guided_choice": "player: resolve Wish by hand (ring becomes nonmagical after the last charge)",
+  "guided_choice": "player: the ring becomes nonmagical after the last charge is spent",
   "item_type": "ring",
   "activation": {
     "cost": "action",

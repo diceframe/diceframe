@@ -95,6 +95,52 @@ def test_the_baseline_covers_every_mechanics_file_it_should(localization) -> Non
     assert not unknown, f"机械目录新增文件未登记基线：{unknown}"
 
 
+def test_backend_catalog_parity_decouples_pr_and_strict_modes(tmp_path: Path, localization) -> None:
+    (tmp_path / "sample.en.yml").write_text(
+        'en:\n  shared: "Hello %{name}"\n  only_en: "English only"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "sample.zh-CN.yml").write_text(
+        'zh-CN:\n  shared: "你好 %{name}"\n  only_zh: "仅中文"\n',
+        encoding="utf-8",
+    )
+    pr_errors, gaps = localization.audit_backend_catalog_parity(strict=False, locales_dir=tmp_path)
+    assert pr_errors == []
+    assert gaps == {"en": ["sample.only_zh"], "zh-CN": ["sample.only_en"]}
+
+    strict_errors, _ = localization.audit_backend_catalog_parity(strict=True, locales_dir=tmp_path)
+    assert any("missing in en" in err for err in strict_errors)
+    assert any("missing in zh-CN" in err for err in strict_errors)
+
+    # Placeholder mismatch must fail even in PR mode.
+    (tmp_path / "sample.zh-CN.yml").write_text(
+        'zh-CN:\n  shared: "你好 %{wrong}"\n',
+        encoding="utf-8",
+    )
+    mismatch_errors, _ = localization.audit_backend_catalog_parity(strict=False, locales_dir=tmp_path)
+    assert any("placeholder mismatch" in err for err in mismatch_errors)
+
+    # A namespace with only a community locale (no core locale) fails even in PR mode.
+    orphan = tmp_path / "orphan"
+    orphan.mkdir()
+    (orphan / "only_ja.ja.yml").write_text('ja:\n  hi: "こんにちは"\n', encoding="utf-8")
+    orphan_errors, _ = localization.audit_backend_catalog_parity(strict=False, locales_dir=orphan)
+    assert any("at least one core locale" in err for err in orphan_errors)
+
+    # YAML null (`key:`) and empty mappings `{}` must fail rather than becoming str(None) == "None".
+    bad_dir = tmp_path / "bad_yaml"
+    bad_dir.mkdir()
+    (bad_dir / "broken.en.yml").write_text("en:\n  null_leaf:\n  empty_branch: {}\n", encoding="utf-8")
+    bad_errors, _ = localization.audit_backend_catalog_parity(strict=False, locales_dir=bad_dir)
+    assert any("null_leaf" in err for err in bad_errors)
+    assert any("empty_branch" in err for err in bad_errors)
+
+    # Unknown CLI flags must fail closed.
+    with pytest.raises(SystemExit) as exc_info:
+        localization.main(["--unknown-flag"])
+    assert exc_info.value.code != 0
+
+
 # --------------------------------------------------- undeclared error payloads
 
 

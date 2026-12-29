@@ -15,11 +15,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    # PR 路径过滤（fail-closed）：纯文档、纯前端或单模块 PR 跳过无关重型套件；
+    # push main 与 workflow_dispatch 始终全量运行。
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend_static: ${{ steps.filter.outputs.backend_static }}
+      backend_core: ${{ steps.filter.outputs.backend_core }}
+      backend_dnd: ${{ steps.filter.outputs.backend_dnd }}
+      frontend_v3: ${{ steps.filter.outputs.frontend_v3 }}
+      browser_smoke_v3: ${{ steps.filter.outputs.browser_smoke_v3 }}
+      launcher: ${{ steps.filter.outputs.launcher }}
+      embedding: ${{ steps.filter.outputs.embedding }}
+
+    steps:
+      - name: Checkout PR merge commit
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 2
+
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            python3 scripts/ci_path_filter.py --from-git "${PR_BASE_SHA}" "${PR_HEAD_SHA}"
+          else
+            cat <<'EOF' >> "${GITHUB_OUTPUT}"
+          backend_static=true
+          backend_core=true
+          backend_dnd=true
+          frontend_v3=true
+          browser_smoke_v3=true
+          launcher=true
+          embedding=true
+          EOF
+            echo "[ci_path_filter] event=${EVENT_NAME}: all flags forced to true"
+          fi
+
   backend-static:
     # 静态检查与 core / dnd2024 两套测试分片解耦：原先每个 backend 分片都重复跑
     # 一遍，拆成两套测试后若继续留在分片里会变成 4 份。本 job 只跑一次，由
     # backend-gate 汇总；它不是独立必需检查，必需检查名仍是「Backend tests」。
     name: Backend static checks
+    needs: [changes]
+    if: needs.changes.outputs.backend_static == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -48,6 +96,10 @@ jobs:
       - name: Audit frontend-v3 API route contracts
         run: python scripts/audit_v3_api_contracts.py
 
+      - name: Audit frontend-v3 design system guardrails
+        # 纯 frontend-v3 PR 跳过重型 core 分片时，仍在此强制执行 V3 设计系统与基线守卫。
+        run: python -m pytest -q tests/test_audit_v3_design_system.py
+
       - name: Type check with mypy
         # 按 pyproject [tool.mypy].files 限定范围（当前 5 个已通过文件），
         # 不加路径参数。全量 src/ 有历史类型债，用 files 白名单渐进扩展。
@@ -70,11 +122,13 @@ jobs:
 
   backend:
     # core 测试套件：`-m "not ruleset_dnd2024"`，即 tests/ownership.toml 未归属
-    # dnd2024 的全部用例。PR 上 core / dnd2024 各分 2 片并行跑（每片内部仍是
+    # dnd2024 的全部用例。PR 上 core / dnd2024 各分片并行跑（每片内部仍是
     # -n auto）；覆盖率的插桩开销只留在 main 推送的整片运行里。下面的
     # backend-gate 保持「Backend tests」这个必需检查名不变，仓库合并门禁无需
     # 在合入前改动。
     name: Backend tests (core ${{ matrix.shard }}/2)
+    needs: [changes]
+    if: needs.changes.outputs.backend_core == 'true'
     runs-on: ubuntu-latest
     # 分片按收集顺序切，重量级 dnd2024 用例曾让 shard 实测 44 分钟以上；
     # 45 分钟上限会在汇总前取消一次已经跑完的运行（沿袭 main 的 60 分钟上限）。
@@ -126,6 +180,8 @@ jobs:
     # 下方 backend-dnd-gate 以「Backend tests (dnd2024)」为独立检查名，供分支
     # 保护单独要求；退场时只需移除该检查与本 job，core 门禁不受影响。
     name: Backend tests (dnd2024 ${{ matrix.shard }}/3)
+    needs: [changes]
+    if: needs.changes.outputs.backend_dnd == 'true'
     runs-on: ubuntu-latest
     # dnd2024 分片在并发高峰实测会超过 60 分钟而撞限时（已多次在汇总前取消
     # 已跑完的运行）；放宽到 90 分钟，避免内容 PR 被超时而非测试失败卡住。
@@ -148,6 +204,19 @@ jobs:
             requirements.txt
             requirements-dev.txt
 
+      - name: Restore dnd2024 test durations cache
+        # 复用 main 上最新合并的 3 片实测耗时，让 pytest-split 按时长均衡切分；
+        # 缓存缺失时自动降级为均匀按数量切分。
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .test_durations_dnd2024
+          key: dnd-test-durations-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            dnd-test-durations-v1-
+
+      - name: Validate cached test durations
+        run: python scripts/merge_pytest_durations.py --validate .test_durations_dnd2024
+
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
 
@@ -156,26 +225,70 @@ jobs:
 
       - name: Run backend tests - dnd2024 (shard ${{ matrix.shard }}/3)
         # 与 core 套件共用同一组 marker：计数守恒由 PR-1 的护栏与验收保证。
-        run: >-
-          python -m pytest -q -n auto --dist loadfile
-          -m ruleset_dnd2024
-          --splits 3 --group ${{ matrix.shard }}
-          --durations=15
-          --store-durations
+        # 仅在 main 分支的 push / workflow_dispatch 附加 --store-durations --clean-durations，
+        # 只落盘本分片实测耗时供 backend-dnd-durations 合并写回默认分支缓存，避免非 main
+        # 分支污染或陈旧数据互覆。
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          SHARD_INDEX: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          store_args=()
+          if { [ "${EVENT_NAME}" = "push" ] || [ "${EVENT_NAME}" = "workflow_dispatch" ]; } \
+             && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            store_args=(--store-durations --clean-durations)
+          fi
+          python -m pytest -q -n auto --dist loadfile \
+            -m ruleset_dnd2024 \
+            --splits 3 --group "${SHARD_INDEX}" \
+            --durations-path=.test_durations_dnd2024 \
+            --durations=15 \
+            "${store_args[@]}"
 
       - name: Upload test durations
-        if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: dnd-test-durations-${{ matrix.shard }}
-          path: .test_durations
+          path: .test_durations_dnd2024
           retention-days: 7
           include-hidden-files: true
-          if-no-files-found: warn
+          overwrite: true
+          if-no-files-found: error
+
+  backend-dnd-durations:
+    # 仅在 main 推送或 main 上手动触发且 3 个 dnd2024 分片全部通过后，合并 3 片耗时并
+    # 写入默认分支的 Actions cache，供后续所有 PR 直接读取做时长均衡分片。
+    name: Update dnd2024 test durations cache
+    needs: [backend-dnd]
+    if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Download shard test durations
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          pattern: dnd-test-durations-*
+          path: .dnd-durations-raw
+
+      - name: Merge shard test durations
+        run: python3 scripts/merge_pytest_durations.py --merge .dnd-durations-raw --expected-shards 3 --output .test_durations_dnd2024
+
+      - name: Save merged test durations cache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .test_durations_dnd2024
+          key: dnd-test-durations-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   backend-coverage:
     # 只随 main 推送跑全量 + 覆盖率（core 与 dnd2024 两套都在内，不带 -m）：
-    # PR 走 4 分片快速反馈，覆盖率日志不在合并关键路径上。
+    # PR 走分片快速反馈，覆盖率日志不在合并关键路径上。
     name: Backend coverage (main)
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -216,7 +329,7 @@ jobs:
     # 检查阻断合并，避免拆分瞬间出现门禁空窗；待管理员把独立检查设为必需后，
     # 是否继续并入由维护者决定。
     name: Backend tests
-    needs: [backend-static, backend, backend-dnd]
+    needs: [changes, backend-static, backend, backend-dnd]
     # 不能用 always()：同一 PR 被新推送触发 concurrency 取消旧 run 时，always()
     # 仍会调度本 job，而依赖里被取消的分片不是 success，于是旧 run 会多出一个
     # 假的失败检查。!cancelled() 在分片真失败时照常汇总，只在整条 run 被取消时跳过。
@@ -224,38 +337,86 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verify every backend shard passed
+      - name: Verify every required backend suite passed
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          REQ_STATIC: ${{ needs.changes.outputs.backend_static }}
+          RES_STATIC: ${{ needs['backend-static'].result }}
+          REQ_CORE: ${{ needs.changes.outputs.backend_core }}
+          RES_CORE: ${{ needs.backend.result }}
+          REQ_DND: ${{ needs.changes.outputs.backend_dnd }}
+          RES_DND: ${{ needs['backend-dnd'].result }}
         run: |
-          echo "static result: ${{ needs['backend-static'].result }}"
-          echo "core result: ${{ needs.backend.result }}"
-          echo "dnd2024 result: ${{ needs['backend-dnd'].result }}"
-          if [ "${{ needs['backend-static'].result }}" != "success" ] \
-             || [ "${{ needs.backend.result }}" != "success" ] \
-             || [ "${{ needs['backend-dnd'].result }}" != "success" ]; then
+          set -euo pipefail
+          echo "changes=${CHANGES_RESULT}"
+          echo "static: required=${REQ_STATIC} result=${RES_STATIC}"
+          echo "core:   required=${REQ_CORE} result=${RES_CORE}"
+          echo "dnd:    required=${REQ_DND} result=${RES_DND}"
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "Path filter job did not succeed (fail-closed)." >&2
             exit 1
           fi
+          check_suite() {
+            local name="$1" req="$2" res="$3"
+            if [ "${req}" = "false" ]; then
+              if [ "${res}" != "skipped" ] && [ "${res}" != "success" ]; then
+                echo "${name} unexpectedly ended with ${res}" >&2
+                exit 1
+              fi
+            else
+              if [ "${res}" != "success" ]; then
+                echo "${name} is required but ended with ${res}" >&2
+                exit 1
+              fi
+            fi
+          }
+          check_suite "backend-static" "${REQ_STATIC}" "${RES_STATIC}"
+          check_suite "backend-core" "${REQ_CORE}" "${RES_CORE}"
+          check_suite "backend-dnd" "${REQ_DND}" "${RES_DND}"
 
   backend-dnd-gate:
     # dnd2024 规则包的独立必需检查：名称与 core 的「Backend tests」分开，
     # 失败归属一眼可见，将来规则包外置时直接从此处退场（从分支保护移除该
     # 检查即可），不需要改动 core 的聚合逻辑。
     name: Backend tests (dnd2024)
-    needs: backend-dnd
+    needs: [changes, backend-dnd]
     # 同 backend-gate：!cancelled() 让分片失败照常汇总，但被新推送取消的旧 run
     # 不会产出假的失败检查。
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verify every dnd2024 shard passed
+      - name: Verify every required dnd2024 shard passed
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          REQ_DND: ${{ needs.changes.outputs.backend_dnd }}
+          RES_DND: ${{ needs['backend-dnd'].result }}
         run: |
-          echo "dnd2024 result: ${{ needs['backend-dnd'].result }}"
-          if [ "${{ needs['backend-dnd'].result }}" != "success" ]; then
+          set -euo pipefail
+          echo "changes=${CHANGES_RESULT}"
+          echo "dnd2024: required=${REQ_DND} result=${RES_DND}"
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "Path filter job did not succeed (fail-closed)." >&2
             exit 1
+          fi
+          if [ "${REQ_DND}" = "false" ]; then
+            if [ "${RES_DND}" != "skipped" ] && [ "${RES_DND}" != "success" ]; then
+              echo "backend-dnd unexpectedly ended with ${RES_DND}" >&2
+              exit 1
+            fi
+          else
+            if [ "${RES_DND}" != "success" ]; then
+              echo "backend-dnd is required but ended with ${RES_DND}" >&2
+              exit 1
+            fi
           fi
 
   launcher-windows:
     name: Launcher tests (Windows)
+    needs: [changes]
+    if: needs.changes.outputs.launcher == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     # 启动器回归必须落在 Windows runner：它们用 .NET Framework 的编译器现场编译
@@ -299,6 +460,8 @@ jobs:
 
   embedding-runtime:
     name: Packaged embedding inference (${{ matrix.os }})
+    needs: [changes]
+    if: needs.changes.outputs.embedding == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -336,24 +499,42 @@ jobs:
           python -I -B -S scripts/smoke_test_local_embedding.py . "$site_packages"
 
   frontend-v3:
+    # 必需检查名「Frontend V3 checks」：不能在 job 级别 skip，否则分支保护会
+    # 永久阻塞合并。仅在路径未触及 V3 时跳过耗时步骤并快速返回 success。
     name: Frontend V3 checks
+    needs: [changes]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
-    defaults:
-      run:
-        working-directory: frontend-v3
-
     steps:
+      - name: Verify path filter succeeded
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          REQ_V3: ${{ needs.changes.outputs.frontend_v3 }}
+        run: |
+          set -euo pipefail
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "Path filter job did not succeed (fail-closed)." >&2
+            exit 1
+          fi
+          if [ "${REQ_V3}" = "false" ]; then
+            echo "No frontend-v3 related paths changed; skipping Frontend V3 checks."
+          fi
+
       - name: Checkout
+        if: needs.changes.outputs.frontend_v3 != 'false'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Set up Python
+        if: needs.changes.outputs.frontend_v3 != 'false'
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
 
       - name: Set up Node
+        if: needs.changes.outputs.frontend_v3 != 'false'
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "22"
@@ -361,26 +542,53 @@ jobs:
           cache-dependency-path: frontend-v3/package-lock.json
 
       - name: Install dependencies
+        if: needs.changes.outputs.frontend_v3 != 'false'
+        working-directory: frontend-v3
         run: npm ci --legacy-peer-deps
 
       - name: Run V3 full gate (typecheck, lint, test, locales, audit:ui)
+        if: needs.changes.outputs.frontend_v3 != 'false'
+        working-directory: frontend-v3
         run: npm run check
 
       - name: Build frontend-v3
+        if: needs.changes.outputs.frontend_v3 != 'false'
+        working-directory: frontend-v3
         run: npm run build
 
   browser-smoke-v3:
+    # 必需检查名「Browser smoke tests (V3)」：同样保持 job 始终返回 success，
+    # 未触及前后端运行路径时跳过耗时构建与 Playwright 步骤。
     name: Browser smoke tests (V3)
+    needs: [changes]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # 对构建后的 frontend-v3 跑干净数据的浏览器冒烟：run_v3_e2e.py 现场构建
     # static-v3，用临时 data 目录起 web_server.py，再跑 frontend-v3 的 Playwright。
 
     steps:
+      - name: Verify path filter succeeded
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          REQ_SMOKE: ${{ needs.changes.outputs.browser_smoke_v3 }}
+        run: |
+          set -euo pipefail
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "Path filter job did not succeed (fail-closed)." >&2
+            exit 1
+          fi
+          if [ "${REQ_SMOKE}" = "false" ]; then
+            echo "No frontend-v3 or backend runtime paths changed; skipping browser smoke tests."
+          fi
+
       - name: Checkout
+        if: needs.changes.outputs.browser_smoke_v3 != 'false'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Set up Python
+        if: needs.changes.outputs.browser_smoke_v3 != 'false'
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
@@ -388,6 +596,7 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Set up Node
+        if: needs.changes.outputs.browser_smoke_v3 != 'false'
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "22"
@@ -395,22 +604,25 @@ jobs:
           cache-dependency-path: frontend-v3/package-lock.json
 
       - name: Install dependencies
+        if: needs.changes.outputs.browser_smoke_v3 != 'false'
         run: |
           python -m pip install -r requirements.txt
           npm ci --prefix frontend-v3 --legacy-peer-deps
           npm --prefix frontend-v3 exec playwright install --with-deps chromium
 
       - name: Run frontend-v3 browser tests
+        if: needs.changes.outputs.browser_smoke_v3 != 'false'
         working-directory: frontend-v3
         env:
           DICEFRAME_E2E_SERVER_LOG: ${{ github.workspace }}/frontend-v3/test-results/server.log
         run: npm run test:e2e
 
       - name: Upload browser test artifacts
-        if: failure()
+        if: failure() && needs.changes.outputs.browser_smoke_v3 != 'false'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: browser-smoke-v3-results
           path: frontend-v3/test-results/
           retention-days: 7
+          overwrite: true
           if-no-files-found: ignore
