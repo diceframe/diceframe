@@ -152,9 +152,12 @@ def _field_spell_rows(
     rows: list[dict[str, Any]] = []
     economy = {"action": 1, "bonus_action": 1, "reaction": 1}
     declared_rows = engine._available_spells(instance, actor, economy)
+    from ..spells.sources import actor_spell_source
+
     declared = {str(row["spell_ref"]) for row in declared_rows}
     for row in declared_rows:
         spell_ref = str(row["spell_ref"])
+        source = actor_spell_source(actor, spell_ref)
         decision = classify(
             {"type": "cast_spell", "spell_ref": spell_ref},
             spell_effects=engine.catalog.spell_effects,
@@ -165,11 +168,11 @@ def _field_spell_rows(
         )
         if not decision.allowed:
             continue
-        spell = engine.spells.get(spell_ref)
+        spell = engine.spells.get(spell_ref, source=source)
         if not isinstance(spell, dict):
             continue
         row.update(_spell_text_fields(spell))
-        effect = engine.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        effect = engine.catalog.spell_effect(spell_ref, source=source)
         if needs_deadline(effect):
             levels = [
                 int(level) for level in row.get("available_slot_levels") or []
@@ -190,10 +193,11 @@ def _field_spell_rows(
         if spell_ref in seen:
             continue
         seen.add(spell_ref)
-        spell = engine.spells.get(spell_ref)
+        source = actor_spell_source(actor, spell_ref)
+        spell = engine.spells.get(spell_ref, source=source)
         if not isinstance(spell, dict):
             continue
-        effect = engine.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        effect = engine.catalog.spell_effect(spell_ref, source=source)
         if effect is not None:
             # A declared spell with no combat slot is not a field spell: the
             # combat projection is the authority for those rows.

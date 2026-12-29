@@ -30,6 +30,7 @@ from src.rulesets.dnd2024.features.resources import (
     fly_speed_from,
 )
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
+from src.rulesets.dnd2024.spells.sources import actor_spell_source
 
 from . import statblock
 from .statblock_view import statblock_actor_view
@@ -563,13 +564,16 @@ class CombatViewMixin(CombatFormViewMixin):
         # 效果"派生，不手写。目录里存在一条法术不等于能施放，客户端也必须
         # 能从同一个字段看出来。
         casting = spellcasting_projection(character, self.features, feature_projection)
+        spell_sources = casting["spell_sources"]
         spell_grants = [
             {
                 **row,
                 "automation_status": (
                     "automated"
-                    if str(row.get("spell_ref", "")).removeprefix("spell:")
-                    in self.catalog.spell_effects
+                    if self.catalog.spell_effect(
+                        str(row.get("spell_ref", "")),
+                        source=spell_sources.get(str(row.get("spell_ref", "")), ""),
+                    ) is not None
                     else "not_automated"
                 ),
             }
@@ -673,6 +677,7 @@ class CombatViewMixin(CombatFormViewMixin):
             ),
             "spell_refs": casting["spell_refs"],
             "class_spell_refs": casting["class_spell_refs"],
+            "spell_sources": dict(spell_sources),
             "slots": deepcopy(class_magic.get("slots_current") or {}),
             "slots_max": deepcopy(class_magic.get("slots_max") or {}),
             # Font of Magic 造的临时槽：单独一栏，绝不并进普通槽表，否则
@@ -951,10 +956,18 @@ class CombatViewMixin(CombatFormViewMixin):
         }
         statuses = []
         for ref in actor["spell_refs"]:
-            spell = self.spells.get(ref)
+            source = actor_spell_source(actor, ref)
+            spell = self.spells.get(ref, source=source)
             if spell is None:
+                if source:
+                    statuses.append({
+                        "spell_ref": ref,
+                        "name": str(ref).removeprefix("spell:"),
+                        "blocked_reason": "spell_source_unavailable",
+                        "source": source,
+                    })
                 continue
-            effect = self.catalog.spell_effects.get(ref.removeprefix("spell:"))
+            effect = self.catalog.spell_effect(ref, source=source)
             reason = ""
             if condition_flags(
                 self.catalog.conditions, actor.get("conditions") or {},
@@ -1195,8 +1208,9 @@ class CombatViewMixin(CombatFormViewMixin):
         result = []
         character_level = int((actor.get("build") or {}).get("level", 1) or 1)
         for ref in actor["spell_refs"]:
-            spell = self.spells.get(ref)
-            effect = self.catalog.spell_effects.get(str(ref).removeprefix("spell:"))
+            source = actor_spell_source(actor, ref)
+            spell = self.spells.get(ref, source=source)
+            effect = self.catalog.spell_effect(ref, source=source)
             if spell is None:
                 continue
             if effect is None:

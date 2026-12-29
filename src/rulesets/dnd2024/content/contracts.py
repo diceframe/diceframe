@@ -717,6 +717,13 @@ def validate_spell_record(record: Any, *, owner_source: str = "") -> dict[str, A
     except SpellCatalogError as exc:
         raise CatalogContractError(str(exc), code="catalog_contract_invalid") from exc
 
+    for field in ("material_consumed", "material_cost_specified"):
+        if not isinstance(payload[field], bool):
+            raise CatalogContractError(f"spell:{spell_id} {field} must be a boolean", code="catalog_contract_invalid")
+    for field in ("casting_time", "range", "duration"):
+        if not isinstance(payload[field], str):
+            raise CatalogContractError(f"spell:{spell_id} {field} must be a string", code="catalog_contract_invalid")
+
     source_ref = payload.get("source_ref")
     if not isinstance(source_ref, str) or not source_ref.strip():
         raise CatalogContractError(

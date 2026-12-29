@@ -360,26 +360,48 @@ class AdvancementChoicesMixin:
             "spellbook_refs": list(block.get("spellbook_refs") or []),
         }
         merged.update(submitted)
-        normalized, spell_errors = Dnd2024SpellSelection(self.bundle).validate_repair(
+        selection = Dnd2024SpellSelection(self.bundle)
+        normalized, spell_errors = selection.validate_repair(
             class_ref, level, merged, character,
         )
         if spell_errors:
             errors.extend(spell_errors)
             return False
-        spellcasting["class"] = {
+        from src.rulesets.dnd2024.spells.sources import (
+            all_class_spell_refs,
+            character_spell_sources,
+            merge_spell_sources,
+        )
+
+        updated_block = {
             **block,
             **{key: list(normalized[key]) for key in submitted},
         }
+        bound_sources = merge_spell_sources(
+            selection.catalog,
+            all_class_spell_refs(updated_block),
+            existing=character_spell_sources(character),
+        )
+        if bound_sources:
+            updated_block["spell_sources"] = bound_sources
+        else:
+            updated_block.pop("spell_sources", None)
+        spellcasting["class"] = updated_block
         build = character.get("build")
         if level == 1 and isinstance(build, dict):
             # A level-1 card replays its creation choices from ``build``, so
             # the recorded spell lists move with the canonical block or the
             # next normalize would restore the old (incomplete) picks.
             recorded = build.get("class_spell_choices")
-            build["class_spell_choices"] = {
+            updated_choices = {
                 **(recorded if isinstance(recorded, dict) else {}),
                 **{key: list(normalized[key]) for key in _SPELL_REPAIR_FIELDS},
             }
+            if bound_sources:
+                updated_choices["spell_sources"] = dict(bound_sources)
+            else:
+                updated_choices.pop("spell_sources", None)
+            build["class_spell_choices"] = updated_choices
         return True
 
     @staticmethod

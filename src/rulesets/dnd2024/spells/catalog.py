@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 from typing import Any
 
@@ -96,6 +96,8 @@ class Dnd2024SpellCatalog:
     labels: dict[str, str]
     spells: dict[str, dict[str, Any]]
     descriptions: dict[str, str]
+    provider_sources: dict[str, str] = field(default_factory=dict)
+    scoped_spells: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def from_bundle(cls, bundle: LoadedRulesetBundle) -> Dnd2024SpellCatalog:
@@ -136,8 +138,28 @@ class Dnd2024SpellCatalog:
             descriptions=descriptions,
         )
 
-    def get(self, spell_ref: str) -> dict[str, Any] | None:
+    def provider_source(self, spell_ref: str) -> str:
+        """Canonical provider label for the active bare ``spell:<id>`` entry."""
+
         spell_id = _spell_id(spell_ref)
+        if not spell_id or spell_id not in self.spells:
+            return ""
+        declared = self.provider_sources.get(spell_id)
+        if declared:
+            return declared
+        src = str(self.spells[spell_id].get("source_ref") or "")
+        return "core:srd" if src.startswith("srd-5.2.1:p") else src
+
+    def get(self, spell_ref: str, *, source: str = "") -> dict[str, Any] | None:
+        spell_id = _spell_id(spell_ref)
+        if not spell_id:
+            return None
+        if source:
+            scoped = self.scoped_spells.get((source, spell_id))
+            if scoped is not None:
+                return deepcopy(scoped)
+            if self.provider_source(spell_ref) != source:
+                return None
         spell = self.spells.get(spell_id)
         if spell is None:
             return None
@@ -168,6 +190,7 @@ class Dnd2024SpellCatalog:
 
     def require(
         self, spell_refs: Any, *, class_ref: str, level: int, count: int, label: str,
+        spell_sources: Mapping[str, str] | None = None,
     ) -> tuple[list[str], list[str]]:
         errors: list[str] = []
         if not isinstance(spell_refs, list) or any(not isinstance(item, str) for item in spell_refs):
@@ -177,10 +200,15 @@ class Dnd2024SpellCatalog:
             errors.append(f"{label} must contain exactly {count} spells")
         if len(set(refs)) != len(refs):
             errors.append(f"{label} must not contain duplicate spells")
+        sources = spell_sources or {}
         for ref in refs:
-            spell = self.get(ref)
+            pinned = str(sources.get(ref) or "")
+            spell = self.get(ref, source=pinned)
             if spell is None:
-                errors.append(f"{label} contains unknown spell {ref}")
+                if pinned:
+                    errors.append(f"{label} references unavailable spell {ref} from source {pinned}")
+                else:
+                    errors.append(f"{label} contains unknown spell {ref}")
                 continue
             if class_ref not in spell["class_refs"]:
                 errors.append(f"{ref} is not on the {class_ref} spell list")

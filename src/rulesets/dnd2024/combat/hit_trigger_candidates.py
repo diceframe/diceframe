@@ -596,12 +596,15 @@ def _spell_rows(
     actor_id = str(actor["actor_id"])
     effective_actor = state.actor_view(actor)
     rows: list[dict[str, Any]] = []
+    from ..spells.sources import actor_spell_source
+
     for ref in actor.get("spell_refs") or []:
         ref = str(ref)
         if ref in state.picked:
             continue
-        spell = engine.spells.get(ref)
-        effect = engine.catalog.spell_effects.get(ref.removeprefix("spell:"))
+        source = actor_spell_source(actor, ref)
+        spell = engine.spells.get(ref, source=source)
+        effect = engine.catalog.spell_effect(ref, source=source)
         if spell is None or effect is None:
             continue
         if shape_of(effect).window is not Window.ON_HIT:
