@@ -90,7 +90,7 @@ def validate_wish_field_cast(
     if not isinstance(dup_spell, dict):
         raise WishRefusal("wish_replicate_invalid", "replicated spell is missing")
     dup_intent = build_wish_duplicate_intent(wish_cast, actor_id, dup_spell)
-    dup_decision = engine._field_decision(dup_intent)
+    dup_decision = engine._field_decision(instance, dup_intent)
     if dup_decision is None or not dup_decision.allowed:
         code = str(getattr(dup_decision, "code", "") or "field_action_unsupported")
         raise WishRefusal(code, "replicated spell is not available out of combat")

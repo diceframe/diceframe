@@ -1381,7 +1381,7 @@ class CombatValidationMixin(
             except WishRefusal as exc:
                 raise AdjudicationCombatRefusal(exc.code, exc.message) from None
             return
-        if selected is not None and has_wish_keys(intent):
+        if has_wish_keys(intent):
             raise AdjudicationCombatRefusal("wish_branch_not_allowed", "only branch spells take wish fields")
         raw_target = intent.get("target_id")
         if raw_target is not None and not isinstance(raw_target, str):

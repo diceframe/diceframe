@@ -1281,13 +1281,15 @@ class CombatReactionSpellsMixin:
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
         intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
+        from .adjudication_spells import resolve_top_level_cast_events
+
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.decision.cleared", "decision_id": decision["decision_id"],
             "option": intent["option"],
         }]
         cast_intent = decision["cast_intent"]
         if intent["option"] != "counter":
-            events.extend(self._spell_events(instance, combat, cast_intent, rng))
+            events.extend(resolve_top_level_cast_events(self, instance, combat, cast_intent, rng))
             return events
         threat_id = str(decision["threat_actor_ids"][0])
         caster_id = str(cast_intent["actor_id"])
@@ -1295,7 +1297,7 @@ class CombatReactionSpellsMixin:
         if not self._reaction_eligible(combat, threat):
             # 窗口打开后威胁者失去反应资格（失能 / 禁反应 / 反应已耗尽 / 倒地）：
             # 反制无法兑现，按放弃处理并完整重放原施法。
-            events.extend(self._spell_events(instance, combat, cast_intent, rng))
+            events.extend(resolve_top_level_cast_events(self, instance, combat, cast_intent, rng))
             return events
         events.append({
             "type": "dnd2024.reaction.spent", "actor_id": threat_id,
@@ -1338,7 +1340,7 @@ class CombatReactionSpellsMixin:
             }
         events.append(check_event)
         if succeeded:
-            events.extend(self._spell_events(instance, combat, cast_intent, rng))
+            events.extend(resolve_top_level_cast_events(self, instance, combat, cast_intent, rng))
             return events
         # 反制失败：动作/附赠动作浪费，法术位与免费施放资源都不消耗（2024 规则）。
         spell = self.spells.get(str(cast_intent["spell_ref"]))

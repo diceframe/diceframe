@@ -442,9 +442,12 @@ async def _resolve_live_authority(
         hit_die_rolls = _server_hit_die_rolls(
             character, parsed.get("hit_dice") if rest == "short" else None,
         )
+        rest_kwargs = _rest_options(runtime, parsed)
+        if "now_minute" in inspect.signature(method).parameters:
+            rest_kwargs["now_minute"] = _rest_tick(instance)
         result = method(
             rule, character, rest, hit_die_rolls,
-            **_rest_options(runtime, parsed),
+            **rest_kwargs,
         )
     except (TypeError, ValueError) as exc:
         return _failure("INVALID_REST", str(exc))

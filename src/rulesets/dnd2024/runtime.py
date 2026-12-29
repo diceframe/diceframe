@@ -1083,6 +1083,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         wild_shape_forms: dict[str, Any] | None = None,
         book_of_shadows: dict[str, Any] | None = None,
         species_cantrips: dict[str, Any] | None = None,
+        now_minute: int | None = None,
     ) -> dict[str, Any]:
         del rule
         canonical = character.get("ruleset_character")
@@ -1138,7 +1139,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
                 character, land_terrain=land_terrain, prepared_spells=change,
                 free_cast=free_cast, hunter_options=hunter_options,
                 wild_shape_forms=wild_shape_forms, book_of_shadows=book_of_shadows,
-                species_cantrips=species_cantrips,
+                species_cantrips=species_cantrips, now_minute=now_minute,
             )
         else:
             raise ValueError("rest must be short or long")

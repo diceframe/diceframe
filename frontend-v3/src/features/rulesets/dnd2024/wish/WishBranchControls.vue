@@ -44,8 +44,7 @@ const textRequired = computed(() => (
   props.branches.find(option => option.id === model.value.branch)?.player_text === 'required'
 ))
 
-const legalReplicateTargets = computed<RulesetCombatActor[]>(() => {
-  const row = replicateSpell.value
+function legalTargetsFor(row: RulesetCombatSpell | null): RulesetCombatActor[] {
   const all = props.targets || []
   if (!row) return all
   if (row.target_scope === 'self') {
@@ -59,14 +58,16 @@ const legalReplicateTargets = computed<RulesetCombatActor[]>(() => {
     return all.filter(actor => (actor.side ? actor.side !== 'party' : actor.kind !== 'player'))
   }
   return all
-})
+}
+
+const legalReplicateTargets = computed<RulesetCombatActor[]>(() => legalTargetsFor(replicateSpell.value))
 
 // Merge all default derivations into one emit so immediate watchers never
 // overwrite each other with stale props.modelValue snapshots.
 let lastBranch = model.value.branch
 let lastReplicateRef = model.value.replicateRef
 
-watch(() => [props.branches, props.replicateOptions, model.value.branch] as const, () => {
+watch(() => [props.branches, props.replicateOptions, model.value.branch, model.value.replicateRef] as const, () => {
   const next: WishBranchState = { ...model.value }
   if (!props.branches.some(option => option.id === next.branch)) {
     next.branch = props.branches[0]?.id || ''
@@ -80,13 +81,28 @@ watch(() => [props.branches, props.replicateOptions, model.value.branch] as cons
   if (branchChanged) {
     next.targetId = row?.target_scope === 'self' ? (props.actorId || '') : ''
     next.declarationLabel = ''
-  } else if (row?.target_scope === 'self' && !next.targetId) {
+  } else if (row?.target_scope === 'self') {
     next.targetId = props.actorId || ''
   }
   if (spellChanged) {
-    next.targetId = row?.target_scope === 'self' ? (props.actorId || '') : next.targetId
+    if (row?.target_scope === 'self') {
+      next.targetId = props.actorId || ''
+    } else if ((props.targets || []).length && next.targetId && !legalTargetsFor(row).some(a => a.actor_id === next.targetId)) {
+      next.targetId = ''
+    }
     next.resistType = row?.resist_choice?.[0] || ''
     next.damageType = row?.damage_type_choice?.[0] || ''
+  } else {
+    if (row?.damage_type_choice?.length && !row.damage_type_choice.includes(next.damageType)) {
+      next.damageType = row.damage_type_choice[0] || ''
+    } else if (!row?.damage_type_choice?.length && next.damageType) {
+      next.damageType = ''
+    }
+    if (row?.resist_choice?.length && !row.resist_choice.includes(next.resistType)) {
+      next.resistType = row.resist_choice[0] || ''
+    } else if (!row?.resist_choice?.length && next.resistType) {
+      next.resistType = ''
+    }
   }
   lastBranch = next.branch
   lastReplicateRef = next.replicateRef

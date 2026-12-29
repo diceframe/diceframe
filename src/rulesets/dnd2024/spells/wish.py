@@ -37,7 +37,7 @@ STRESS_REASON = "wish_stress"
 # ``replicate.spell_ref`` is required to name the duplicated spell; every other
 # identity / cost / modifier key is server-owned or forbidden by Wish.
 REPLICATE_FORBIDDEN_KEYS = frozenset({
-    "type", "actor_id", "submitted_by", "intent_id", "expected_version",
+    "type", "actor_id", "origin_actor_id", "submitted_by", "intent_id", "expected_version",
     "slot_level", "ritual", "metamagic", "overchannel", "spend_luck",
     "retarget_mark", "gm_override", "branch", "replicate", "wish_text", "item_ref",
 })
@@ -262,6 +262,7 @@ def wish_stress_condition_events(
             "target_id": str(actor_id),
             "condition": WEAKNESS_CONDITION,
             "source": WISH_SPELL_REF,
+            "applied_at_minute": int(cast_minute),
             "expires_at_minute": int(cast_minute) + int(days) * 1440,
         },
     ]
@@ -275,7 +276,9 @@ def wish_stress_condition_events(
     return events
 
 
-def apply_wish_long_rest(conditions: dict[str, Any]) -> list[dict[str, Any]]:
+def apply_wish_long_rest(
+    conditions: dict[str, Any], *, now_minute: int | None = None,
+) -> list[dict[str, Any]]:
     """Shorten ``wish_weakness`` by 2 days on a Long Rest (called in-place)."""
 
     meta = conditions.get(WEAKNESS_CONDITION)
@@ -284,8 +287,12 @@ def apply_wish_long_rest(conditions: dict[str, Any]) -> list[dict[str, Any]]:
     deadline = meta.get("expires_at_minute")
     if isinstance(deadline, bool) or not isinstance(deadline, int):
         return []
+    applied = meta.get("applied_at_minute")
+    floor = applied if isinstance(applied, int) and not isinstance(applied, bool) else 0
+    if isinstance(now_minute, int) and not isinstance(now_minute, bool):
+        floor = max(floor, now_minute)
     after = int(deadline) - LONG_REST_RECOVERY_MINUTES
-    if after <= 0:
+    if after <= floor:
         conditions.pop(WEAKNESS_CONDITION, None)
         return [{
             "type": "wish_weakness_ended",

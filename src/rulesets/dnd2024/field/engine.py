@@ -112,7 +112,6 @@ from .revive import (
     revive_definition,
     revive_events,
 )
-from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
 from .wish import field_wish_cast_events, validate_wish_field_cast
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,

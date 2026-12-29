@@ -121,7 +121,7 @@ function stageItem(): void {
       context="item"
       :branches="selectedItemSpell.branches"
       :replicate-options="selectedItemSpell.replicate_options || []"
-      :targets="legalItemTargets"
+      :targets="action?.targets || []"
       :actor-id="String(action?.actor_id || '')"
       :busy="busy"
     />

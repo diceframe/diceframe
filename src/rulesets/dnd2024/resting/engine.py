@@ -384,7 +384,7 @@ class Dnd2024RestEngine(
         hunter_options: dict[str, Any] | None = None,
         wild_shape_forms: dict[str, Any] | None = None,
         book_of_shadows: dict[str, Any] | None = None,
-        species_cantrips: dict[str, Any] | None = None,
+        species_cantrips: dict[str, Any] | None = None, now_minute: int | None = None,
     ) -> dict[str, Any]:
         character = self.sync_resources(payload)
         self._require_conscious(character, "long_rest")
@@ -509,7 +509,7 @@ class Dnd2024RestEngine(
             resources["temp_hp"] = 0
             events.append({"type": "lose_temp_hp", "before": temp_hp})
         from ..spells.wish import apply_wish_long_rest
-        events.extend(apply_wish_long_rest(conditions))
+        events.extend(apply_wish_long_rest(conditions, now_minute=now_minute))
         catalog_conditions = projections.combat_catalog(self.bundle, validated=True).conditions
         clears_on_long_rest = {
             key for key, entry in catalog_conditions.items()

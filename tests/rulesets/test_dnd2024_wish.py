@@ -976,3 +976,117 @@ def test_exploration_cast_wish_duplicate_and_gm_text(runtime, bundle) -> None:
     assert gm.get("ok") is True, gm
     assert engine.apply_batch(instance, gm["event_batch"])["applied"] is True
     assert STRESS_CONDITION in field._canonical(instance)["conditions"]
+
+
+# ---------------------------------------------------------------------------
+# Adversarial review regressions (Counterspell stress, Day-N long rest, item & replicate guards)
+# ---------------------------------------------------------------------------
+
+
+def _counter_combat(runtime: Dnd2024Runtime, bundle: Any):
+    engine = _field_engine(bundle)
+    instance = _field_instance(runtime, extra=("spell:magic_missile",))
+    enemy = {**_goblin(), "counterspell_dc": 15}
+    res = engine.resolve_intent(instance, {
+        "intent_id": f"combat-cs-{next(_IDS)}", "type": "combat.start",
+        "expected_version": field._version(instance), "submitted_by": "gm",
+        "enemies": [enemy],
+    }, SequenceRng([20, 1]))
+    assert res.get("ok") is True, res
+    field._apply(engine, instance, res)
+    _to_hero_turn(engine, instance)
+    _apply_stress_direct(field._canonical(instance))
+    return engine, instance
+
+
+@pytest.mark.parametrize("option,rolls,expect_stress", [
+    ("decline", [6] * 20, True),
+    ("counter", [20, 6] + [6] * 20, True),
+    ("counter", [1, 6] + [6] * 20, False),
+])
+def test_counterspell_passthrough_preserves_wish_stress_and_countered_skips(
+    runtime, bundle, option: str, rolls: list[int], expect_stress: bool,
+) -> None:
+    engine, instance = _counter_combat(runtime, bundle)
+    hp_before = int(field._canonical(instance)["resources"]["hp"])
+    res, events = _run(engine, instance, {
+        "intent_id": f"cs-cast-{next(_IDS)}", "type": "cast_spell",
+        "expected_version": field._version(instance), "submitted_by": "gm",
+        "actor_id": "player:gm", "spell_ref": "spell:cure_wounds", "slot_level": 2,
+        "target_id": "player:gm",
+    })
+    assert res.get("ok") is True, res
+    pending = _types(events, "dnd2024.decision.pending")
+    assert len(pending) == 1
+    decision_id = pending[0]["decision_id"]
+
+    res2, events2 = _run(engine, instance, {
+        "intent_id": f"cs-resolve-{next(_IDS)}", "type": "decision.resolve",
+        "expected_version": field._version(instance), "submitted_by": "gm",
+        "decision_id": decision_id, "option": option,
+    }, rolls)
+    assert res2.get("ok") is True, res2
+    stress_hits = [e for e in _types(events2, "resource.changed") if e.get("reason") == "wish_stress"]
+    if expect_stress:
+        assert len(stress_hits) == 1
+        assert stress_hits[0]["unpreventable"] is True
+        assert int(stress_hits[0]["amount"]) == 12  # 2d10 with fixed 6s
+    else:
+        assert stress_hits == []
+        assert int(field._canonical(instance)["resources"]["hp"]) == hp_before
+
+
+def test_long_rest_clears_wish_weakness_on_real_campaign_world_clock(bundle) -> None:
+    rest_engine = Dnd2024RestEngine(bundle)
+    runtime = Dnd2024Runtime()
+
+    # Day 5 cast (minute 7200) with 2-day weakness (expires 10080): 1 Long Rest clears it
+    # even without explicit now_minute thanks to applied_at_minute.
+    canonical = deepcopy(_sheet(runtime)["ruleset_character"])
+    canonical.setdefault("conditions", {})[WEAKNESS_CONDITION] = {
+        "source": "spell:wish", "applied_at_minute": 7200, "expires_at_minute": 10080,
+    }
+    res1 = rest_engine.complete_long_rest(canonical)
+    assert WEAKNESS_CONDITION not in res1["character"]["conditions"]
+    assert any(e.get("type") == "wish_weakness_ended" for e in res1["events"])
+
+    # Legacy Day-5 save without applied_at_minute still clears when now_minute is passed.
+    legacy = deepcopy(_sheet(runtime)["ruleset_character"])
+    legacy.setdefault("conditions", {})[WEAKNESS_CONDITION] = {
+        "source": "spell:wish", "expires_at_minute": 10080,
+    }
+    res2 = rest_engine.complete_long_rest(legacy, now_minute=7200)
+    assert WEAKNESS_CONDITION not in res2["character"]["conditions"]
+    assert any(e.get("type") == "wish_weakness_ended" for e in res2["events"])
+
+    # Day 5 cast with 4-day weakness (expires 12960): 1st rest shortens to 10080,
+    # 2nd rest on Day 6 (now=8640) reaches 7200 <= 8640 and clears.
+    four_day = deepcopy(_sheet(runtime)["ruleset_character"])
+    four_day.setdefault("conditions", {})[WEAKNESS_CONDITION] = {
+        "source": "spell:wish", "applied_at_minute": 7200, "expires_at_minute": 12960,
+    }
+    r_day5 = rest_engine.complete_long_rest(four_day, now_minute=7200)
+    assert r_day5["character"]["conditions"][WEAKNESS_CONDITION]["expires_at_minute"] == 10080
+    r_day6 = rest_engine.complete_long_rest(r_day5["character"], now_minute=8640)
+    assert WEAKNESS_CONDITION not in r_day6["character"]["conditions"]
+    assert any(e.get("type") == "wish_weakness_ended" for e in r_day6["events"])
+
+
+def test_non_spell_item_rejects_wish_keys_and_replicate_forbids_origin_actor_id(runtime, bundle) -> None:
+    with pytest.raises(WishRefusal) as exc_info:
+        normalize_wish_cast({
+            "branch": "duplicate_spell",
+            "replicate": {"spell_ref": "spell:cure_wounds", "origin_actor_id": "player:ally"},
+        }, bundle)
+    assert exc_info.value.code == "wish_replicate_invalid"
+
+    engine, instance = _ring_combat(runtime, bundle)
+    potion = "item:potion_of_healing"
+    _carry(runtime, instance, "gm", {potion: 1})
+    bad = engine.validate_intent(instance, {
+        "intent_id": f"potion-wish-{next(_IDS)}", "type": "activate_item",
+        "expected_version": field._version(instance), "submitted_by": "gm",
+        "actor_id": "player:gm", "item_ref": potion,
+        "branch": "object_creation",
+    })
+    assert bad["code"] == "wish_branch_not_allowed"

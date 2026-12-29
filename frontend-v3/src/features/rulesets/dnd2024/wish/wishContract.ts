@@ -121,7 +121,7 @@ export function buildSimpleReplicate(
     return replicate
   }
   const target = option?.target_scope === 'self'
-    ? (state.targetId || actorId || 'self')
+    ? (actorId || state.targetId || 'self')
     : state.targetId
   if (!target) return null
   replicate.target_id = target
