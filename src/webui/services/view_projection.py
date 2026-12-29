@@ -45,6 +45,11 @@ _PLAYER_HIDDEN_TARGET_KINDS = frozenset({"adventure", "world", "rule", "npc"})
 _MECHANICS_FREE_SURFACES = frozenset({
     "compendium_entry", "item_card", "spell_card", "monster_card",
 })
+#: Surfaces whose host component is actually mounted on an in-game V3 page
+#: (the other four VIEW_SURFACES entries render only in module-detail preview).
+IN_GAME_MOUNTED_VIEW_SURFACES = frozenset({
+    "character_sheet_block", "action_bar", "ledger_card", "choice_dialog",
+})
 
 
 def _role_rank(role: str) -> int:
@@ -295,7 +300,8 @@ def _module_applies_to_game(
                 requirement_ids.add(ruleset_id)
     if not requirement_ids:
         return True
-    if runtime_id and runtime_id in requirement_ids:
+    normalized_runtime_id = str(runtime_id or "").strip()
+    if normalized_runtime_id and normalized_runtime_id in requirement_ids:
         return True
     return bool(adventure_source_id) and adventure_source_id == module_id
 
@@ -917,17 +923,24 @@ async def project_game_views(
                     static_surfaces.append(row)
                 diagnostics.extend(projected.get("diagnostics") or [])
 
+    surfaces_out: list[dict[str, Any]] = []
+    for item in [*static_surfaces, *rendered_mechanics]:
+        row = dict(item)
+        row["in_game_mounted"] = str(row.get("surface") or "") in IN_GAME_MOUNTED_VIEW_SURFACES
+        surfaces_out.append(row)
+
     return {
         "ok": True,
         "game_key": str(game_key),
         "viewer_role": viewer_role,
         "language": locale,
-        "surfaces": [*static_surfaces, *rendered_mechanics],
+        "surfaces": surfaces_out,
         "diagnostics": diagnostics,
     }
 
 
 __all__ = [
+    "IN_GAME_MOUNTED_VIEW_SURFACES",
     "MODULE_NOT_FOUND_ERROR",
     "project_game_views",
     "project_module_views",

@@ -79,13 +79,16 @@
 
 当前可用范围：`character_sheet_block`（角色侧栏）、`ledger_card` 与 `choice_dialog`（编年史内联）、`action_bar`（玩法抽屉）已挂入游戏内页面；`compendium_entry`、`item_card`、`spell_card`、`monster_card` 目前仅在工坊/模块详情的只读预览中渲染（8 个表面容器均已提供，页面级宿主待后续接入）。
 
-投影输出（单表面）：
+后端不会把这 8 个词表项都伪装成对局内可见：`/api/games/{game_key}/views` 返回的每个 `surfaces[]` 条目附带 `in_game_mounted: bool`（由常量 `IN_GAME_MOUNTED_VIEW_SURFACES` 计算），上述前 4 个已挂载表面为 `true`，后 4 个预览专用表面为 `false`（`module_views` 返回的 surface 行保持原有字段不变）。另外静态 `views` 的 `target` 目前只有 `kind`、没有记录 `id`；`target_id` 未显式传入时取排序后第一条记录，不能把 `item_card` 等卡片静默当作“当前装备物品实例”的对局内弹层。
+
+投影输出（单表面，`game_views` 行含 `in_game_mounted`）：
 
 ```json
 {
   "surface": "compendium_entry",
   "view_id": "demo.relic_entry",
   "target": { "kind": "pack:demo:relic" },
+  "in_game_mounted": false,
   "root": { "component": "card", "children": [] },
   "diagnostics": []
 }
@@ -137,7 +140,7 @@
 
 - `GET /api/modules/{module_id}/views?surface=&target_kind=&target_id=&language=`：只读投影已安装模组的视图。查看者角色由服务端判定（本地无密码主机直开视为 `owner` 预览，带访问密码时为已认证 `owner`，其余 `gm` / `player`）；`target_id` 缺省时取该 kind 的第一条记录作为预览。
 - `GET /api/games/{game_key}/views?surface=&language=`：游戏内只读投影。合并静态 `views` 与 `mechanics` 贡献的 `derive` / `available_actions` / `actions[].view` 视图（`resolve` / `on_event` 的 `view` 本期仅做词表校验预留，不进入该投影；`resolve` 的原始 `view` 也不在提交响应中回显）；查看者角色为 `gm` 或 `player`，非 GM 请求者必须在对局席位中（否则 `403 PLAYER_NOT_IN_GAME`），无会话返回 `403 auth_required`；隐藏界面/分享链接可经 `seat` 白名单访问。静态 `views` 仅来自启用且 `status=active` 的 content-pack，且 `requires` 为空、匹配当前绑定规则集 runtime，或该包即本局绑定的冒险包。服务端先在锁内拍快照，再把机制 hook 的 WASM 计算放到线程池执行；对 `compendium_entry`/`item_card`/`spell_card`/`monster_card` 等卡面请求跳过机制 hook。动作按当前查看者的 `admit_action`、`available_actions` 与 `available_intents` 再鉴权；无席位的 GM 在战斗中以当前行动者为主体。该接口只读，按钮提交仍走正式 intent 路由。
-- 响应：`{"ok": true, "module_id" | "game_key", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}`；未知模组/游戏 `404`（`ok: false`）。
+- 响应：`{"ok": true, "module_id" | "game_key", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}`（`game_views` 的每个 surface 条目另含 `in_game_mounted` 布尔字段）；未知模组/游戏 `404`（`ok: false`）。
 - 作者工具：`python scripts/content_contract.py describe-views` 输出词表/表面/上限/诊断码；`describe-views --module <dir>` 输出该包声明的视图摘要；`views-conformance [--json]` 运行一致性夹具。
 
 ## 8. 诊断码

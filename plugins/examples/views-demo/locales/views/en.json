@@ -4,6 +4,6 @@
   "strings": {
     "view.relic.title": "Relic",
     "view.relic.charges": "Charges",
-    "view.relic.activate": "Inspect"
+    "view.relic.note": "Character-sheet relic summary"
   }
 }

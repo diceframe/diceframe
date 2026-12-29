@@ -79,13 +79,16 @@ Render-time re-checks: `$ref`-resolved text is still clamped to 2000 characters 
 
 Current availability: `character_sheet_block` (character sidebar), `ledger_card` and `choice_dialog` (inline in the chronicle) and `action_bar` (gameplay drawer) are mounted in game pages; `compendium_entry`, `item_card`, `spell_card` and `monster_card` are currently rendered only in the owner preview on the module page (all eight surface containers exist; page-level hosts for the four card surfaces land later).
 
-Projection output (one surface):
+The backend does not pretend all eight vocabulary entries are visible in games: each `surfaces[]` row from `/api/games/{game_key}/views` carries `in_game_mounted: bool` (computed from `IN_GAME_MOUNTED_VIEW_SURFACES`), `true` for the first four mounted surfaces and `false` for the four preview-only surfaces (`module_views` surface rows keep their existing fields). Static `views` `target` currently has only `kind`, no record `id`; when `target_id` is not passed, the first record in sorted order is used, so card surfaces must not be treated as bound to a specific equipped item instance.
+
+Projection output (one surface, `game_views` row including `in_game_mounted`):
 
 ```json
 {
   "surface": "compendium_entry",
   "view_id": "demo.relic_entry",
   "target": { "kind": "pack:demo:relic" },
+  "in_game_mounted": false,
   "root": { "component": "card", "children": [] },
   "diagnostics": []
 }
@@ -137,7 +140,7 @@ View text lives in the pack's `locales/views/<lang>.json` (for example `en`, `zh
 
 - `GET /api/modules/{module_id}/views?surface=&target_kind=&target_id=&language=`: read-only projection of an installed module's views. The viewer role is derived by the server (a local passwordless host is `owner` preview, an authenticated owner is `owner`, otherwise `gm` / `player`); without `target_id` the first record of the kind is used as a preview.
 - `GET /api/games/{game_key}/views?surface=&language=`: read-only in-game projection. It merges static `views` with the mechanics `derive` / `available_actions` / `actions[].view` views (`resolve` / `on_event` views are validated vocabulary reserved for later and are not projected here; the raw `resolve` view is no longer echoed in the submit response either). The viewer role is `gm` or `player`; a non-GM requester must hold a seat (`403 PLAYER_NOT_IN_GAME` otherwise) and a missing session yields `403 auth_required`; share links reach the endpoint through the `seat` allow-list. Static `views` come only from enabled, `status=active` content packs whose `requires` is empty, matches the bound ruleset runtime, or which are the game's bound adventure package. The server snapshots under the instance lock and runs mechanics hook WASM on a worker thread, skipping mechanics hooks for card surfaces (`compendium_entry`/`item_card`/`spell_card`/`monster_card`). Actions are re-authorized per viewer via `admit_action`, `available_actions` and `available_intents`; a GM without a seat proxies the current combat actor. The endpoint is read-only; button submissions still go through the regular intent route.
-- Response: `{"ok": true, "module_id" | "game_key", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}`; an unknown module/game returns `404` (`ok: false`).
+- Response: `{"ok": true, "module_id" | "game_key", "viewer_role", "language", "surfaces": [...], "diagnostics": [...]}` (each `game_views` surface row additionally includes `in_game_mounted`); an unknown module/game returns `404` (`ok: false`).
 - Author tooling: `python scripts/content_contract.py describe-views` prints the vocabulary/surfaces/limits/diagnostic codes; `describe-views --module <dir>` prints the pack's declared view summary; `views-conformance [--json]` runs the conformance fixtures.
 
 ## 8. Diagnostic codes
