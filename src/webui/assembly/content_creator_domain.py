@@ -200,8 +200,8 @@ def _spell_bundle_provider(plugin_host: Any, ruleset_registry: Any) -> Any:
 
     return make_spell_bundle_provider(
         lambda: tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else (),
-        lambda runtimes, *, ruleset_registry=None: content_sources.composed_catalog_sources(
-            runtimes, ruleset_registry=ruleset_registry,
+        lambda runtimes, *, ruleset_registry=None: content_sources.build_composed_dnd_sources(
+            runtimes, ruleset_registry=ruleset_registry, raise_on_composition_failure=True,
         ),
         ruleset_registry,
     )

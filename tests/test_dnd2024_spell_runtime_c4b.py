@@ -280,3 +280,36 @@ async def test_zh_cn_locale_loader_and_reconcile_use_composed_view(tmp_path: Pat
             assert lb.get("combat_catalog", "srd_combat_core")["spell_effects"]["acid_splash"]["damage"] == "3d6"
     finally:
         store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_invalid_spell_material_flags_block_preview(tmp_path: Path) -> None:
+    api, _, store = _make_api(tmp_path / "data")
+    try:
+        files = _spell_pack(with_l5b=False)
+        path = "packs/dnd2024/spells.json"
+        rows = json.loads(files[path])
+        rows[0]["material_consumed"] = "false"
+        files[path] = json.dumps(rows).encode()
+        result = api.preview_module_import(_zip_payload(files, "pack-c4-spell"))
+        assert any("material_consumed" in item for item in result["blockers"]), result
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_composition_failure_falls_back_even_with_another_valid_spell_pack(tmp_path: Path) -> None:
+    api, host, store = _make_api(tmp_path / "data")
+    try:
+        await _install_enabled(api, _spell_pack(), "pack-c4-spell")
+        await _install_enabled(api, _spell_pack("pack-c4-other", with_l5b=False), "pack-c4-other")
+        runtime = api._ruleset_registry.get(RT)
+
+        target = Path(host.plugins["pack-c4-spell"].directory) / "packs/dnd2024/spells.json"
+        rows = json.loads(target.read_text(encoding="utf-8"))
+        rows[0]["unknown_field"] = True
+        target.write_text(json.dumps(rows), encoding="utf-8")
+        assert "ember_bolt" not in projections.spell_catalog(runtime._content_bundle("en")).spells
+    finally:
+        store.close()
