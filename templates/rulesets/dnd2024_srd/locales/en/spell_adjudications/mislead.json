@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "mislead"
+  },
+  "fields": {
+    "hint": "The cast is paid; the Invisible state and illusory double are recorded as a long effect on the caster for up to 1 hour (removed if concentration ends). Invisibility ends after the caster makes an attack roll, deals damage, or casts a spell; the double lasts. The double is intangible and invulnerable, moves up to twice the caster's Speed as a Magic action; the caster sees and hears through it."
+  }
+}

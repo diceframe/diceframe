@@ -134,6 +134,7 @@ class CombatAvailabilityMixin:
             version: int,
         ) -> dict[str, Any] | None: ...
         def _available_attacks(self, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
+        def hands_for(self, combat: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]: ...
         def _available_spells(
             self, instance: Any, actor: dict[str, Any], economy: dict[str, Any],
         ) -> list[dict[str, Any]]: ...
@@ -999,6 +1000,7 @@ class CombatAvailabilityMixin:
             lambda item_ref: self._form_item_mode(
                 instance, actor["actor_id"], item_ref,
             ),
+            held_refs=self.hands_for(combat, actor).values() if combat.get("status") == "active" else None,
             spell_effects=self.catalog.spell_effects,
             spell_catalog=self.spells,
         )

@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "flame_tongue",
+  "source_ref": "dmg-2024:treasure:flame-tongue",
+  "srd_scope": "srd-5.2.1:p223:magic-item:80",
+  "automation_level": "deterministic",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "activation": {
+    "cost": "bonus_action",
+    "target": "self",
+    "effect": {
+      "mode": "weapon_state",
+      "state": "lit",
+      "ends_on": [
+        "drop",
+        "stow"
+      ],
+      "bright_light_radius": 40,
+      "dim_light_beyond": 40
+    },
+    "deactivate": {
+      "cost": "bonus_action"
+    }
+  },
+  "weapon_riders": [
+    {
+      "on": "hit",
+      "dice": "2d6",
+      "damage_type": "fire",
+      "requires_state": "lit"
+    }
+  ],
+  "rarity": "rare",
+  "requires_attunement": true
+}

@@ -110,7 +110,7 @@ def ally_sheet(runtime: Dnd2024Runtime, *, source: str = "death_saves") -> dict:
     canonical = sheet["ruleset_character"]
     canonical["resources"]["hp"] = 0
     canonical["conditions"] = {
-        "dead": {"source": source},
+        "dead": {"source": source, "died_at": 0},
         "death_saves": {"successes": 0, "failures": 3},
     }
     return sheet

@@ -224,6 +224,11 @@ def _reduce_condition_applied(
         previous_at = previous.get("died_at") if isinstance(previous, dict) else None
         if isinstance(previous_at, int) and not isinstance(previous_at, bool):
             incoming["died_at"] = previous_at
+            previous_source = (
+                previous.get("died_at_source") if isinstance(previous, dict) else None
+            )
+            if isinstance(previous_source, str) and previous_source:
+                incoming["died_at_source"] = previous_source
         elif "dead" not in conditions:
             stamp = death_condition(snapshot, str(incoming.get("source") or ""))
             if "died_at" in stamp:
@@ -421,7 +426,11 @@ def _reduce_concentration_ended(
         holder = concentration_holder(character)
         active = holder.get("concentration")
         if isinstance(active, dict) and active.get("adjudication_id"):
-            _end_adjudication_long_effects(character, str(active["adjudication_id"]))
+            from ..field.facts import end_adjudication_scene_facts
+
+            adjudication_id = str(active["adjudication_id"])
+            _end_adjudication_long_effects(character, adjudication_id)
+            end_adjudication_scene_facts(snapshot, adjudication_id)
         holder["concentration"] = None
     ctx.remove_concentration_conditions(snapshot, combat, owner)
     # 专注结束即回原形：形态的来源（`source_actor_id`）记在 active 上，所以
@@ -450,6 +459,29 @@ def _reduce_concentration_ended(
     dismiss_owned(snapshot, combat, owner, "spell_end")
 
 
+def _reduce_character_death_time_set(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    """GM ruling: stamp an unknown death time onto an already-dead player."""
+
+    kind, raw_id = _actor_kind(str(event.get("target_id") or ""))
+    if kind != "player" or raw_id not in snapshot["characters"]:
+        raise EventBatchError("death time target must be an existing player")
+    character = snapshot["characters"][raw_id]
+    conditions = character.get("conditions")
+    dead = conditions.get("dead") if isinstance(conditions, dict) else None
+    if not isinstance(dead, dict):
+        raise EventBatchError("death time target must be dead")
+    died_at = event.get("died_at")
+    if isinstance(died_at, bool) or not isinstance(died_at, int):
+        raise EventBatchError("death time event needs an integer died_at")
+    existing = dead.get("died_at")
+    if isinstance(existing, int) and not isinstance(existing, bool):
+        raise EventBatchError("the target's death time is already recorded")
+    dead["died_at"] = died_at
+    dead["died_at_source"] = "gm"
+
+
 CONDITION_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.long_effect.applied": _reduce_long_effect,
     "dnd2024.long_effect.ended": _reduce_long_effect,
@@ -457,6 +489,7 @@ CONDITION_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.form.changed": _reduce_enemy_form_change,
     "dnd2024.form.reverted": _reduce_form_change,
     "condition.applied": _reduce_condition_applied,
+    "dnd2024.character.death_time_set": _reduce_character_death_time_set,
     "dnd2024.condition.realigned": _reduce_condition_realigned,
     "condition.removed": _reduce_condition_removed,
     "dnd2024.condition.sustained": _reduce_condition_sustained,

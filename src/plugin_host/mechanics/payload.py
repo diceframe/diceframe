@@ -27,6 +27,12 @@ from .limits import (
 REQUEST_FIELDS = frozenset({"api_version", "hook", "pack", "context", "state", "input"})
 RESPONSE_OK_FIELDS = frozenset({"ok", "effects", "state", "view", "derived", "actions"})
 RESPONSE_ERROR_FIELDS = frozenset({"ok", "error"})
+HOOK_RESPONSE_FIELDS: dict[str, frozenset[str]] = {
+    "derive": frozenset({"ok", "derived", "view"}),
+    "available_actions": frozenset({"ok", "actions", "view"}),
+    "resolve": frozenset({"ok", "effects", "state", "view"}),
+    "on_event": frozenset({"ok", "effects", "state", "view"}),
+}
 GUEST_ERROR_FIELDS = frozenset({"code", "message_key"})
 GUEST_ERROR_CODE_RE = re.compile(r"\A[a-z][a-z0-9_]{2,63}\Z")
 GUEST_MESSAGE_KEY_RE = re.compile(r"\A[a-z0-9][a-z0-9._:-]{0,127}\Z")
@@ -251,15 +257,35 @@ def validate_response(value: Any) -> Mapping[str, Any]:
     return response
 
 
+def validate_hook_response_fields(hook: str, response: Mapping[str, Any]) -> None:
+    """Reject response fields outside the hook's closed output set (L3c)."""
+
+    allowed = HOOK_RESPONSE_FIELDS.get(hook)
+    if allowed is None:
+        raise MechanicsRuntimeError(
+            "mechanics_unknown_hook",
+            "hook is not in the closed v1 hook set",
+        )
+    if response.get("ok") is not True:
+        return
+    unknown = sorted(set(response) - allowed)
+    if unknown:
+        raise _payload_invalid(
+            f"response for hook {hook!r} carries forbidden fields: {', '.join(unknown)}"
+        )
+
+
 __all__ = [
     "GUEST_ERROR_CODE_RE",
     "GUEST_ERROR_FIELDS",
     "GUEST_MESSAGE_KEY_RE",
+    "HOOK_RESPONSE_FIELDS",
     "REQUEST_FIELDS",
     "RESPONSE_ERROR_FIELDS",
     "RESPONSE_OK_FIELDS",
     "canonical_json",
     "decode_canonical_json",
+    "validate_hook_response_fields",
     "validate_request",
     "validate_response",
 ]

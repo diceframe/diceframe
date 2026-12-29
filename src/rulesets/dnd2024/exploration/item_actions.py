@@ -58,6 +58,7 @@ from .errors import ExplorationIntentError
 #: 零伤害"——比拒绝更糟。要能脱战放法术，得先有一个脱战可结算的载体。
 SUPPORTED_ACTIVATION_MODES = frozenset({
     "healing", "temp_hp", "resistance", "condition", "set_ability",
+    "weapon_state",
 })
 
 
@@ -136,6 +137,7 @@ def available_activation_items(
         active_condition = (
             activation_condition_is_active(
                 canonical.get("conditions"), item_ref, declaration,
+                instance_id=instance_id,
             )
             if deactivate else ""
         )
@@ -238,6 +240,7 @@ def validate_item_activation(
     deactivate = activation_deactivate_declaration(declaration)
     if deactivate and activation_condition_is_active(
         canonical.get("conditions"), item_ref, declaration,
+        instance_id=instance_id,
     ):
         return
     charge_cost = declaration.get("charge_cost")
@@ -282,6 +285,7 @@ def item_activation_events(
     active_condition = (
         activation_condition_is_active(
             canonical.get("conditions"), item_ref, declaration,
+            instance_id=instance_id,
         )
         if deactivate else ""
     )
@@ -327,7 +331,7 @@ def item_activation_events(
     events.extend(activation_effect_events(
         declaration, item_ref=item_ref, target_id=target_id,
         source_actor_id=actor_id, target=engine._effect_target(canonical),
-        rng=rng, now_minute=world_minutes(instance),
+        rng=rng, now_minute=world_minutes(instance), instance_id=instance_id,
     ))
     events.append({
         "type": "dnd2024.item.activated", "actor_id": actor_id,

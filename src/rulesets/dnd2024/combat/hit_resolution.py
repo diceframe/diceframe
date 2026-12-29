@@ -60,6 +60,7 @@ from .check_modes import (
 )
 from .hit_mastery import CombatHitMasteryMixin
 from .weapon_riders import CombatWeaponRiderMixin
+from ..items.weapon_riders import weapon_states_consumed
 from src.rulesets.dnd2024.features.attack_declarations import (
     HELD_HIT_KEY,
     HURL,
@@ -479,6 +480,11 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             damage_event["weapon_crit_riders"] = item_crit_riders
         if item_save_rows:
             damage_event["weapon_rider_saves"] = item_save_rows
+        consumed_states = weapon_states_consumed(actor.get("conditions"), weapon)
+        if consumed_states:
+            # 延迟消耗：只有真正落地的命中才在 ``_submit_hit_damage`` 里发
+            # ``condition.removed``；被护盾术改判落空时随事件一起丢弃。
+            damage_event["weapon_state_consumed"] = consumed_states
         if cunning_skip:
             # 审计事件也随伤害事件走：Shield 把命中改判落空时这一击根本没
             # 造成伤害，没有什么要解释的。
@@ -881,35 +887,6 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             event["resistance"] = resistance
         return event, damage
 
-    def _rider_damage_event(
-        self, row: dict[str, Any], target: dict[str, Any],
-        critical: bool, rng: Any,
-        *, penalty_terms: Sequence[tuple[str, str]] = (),
-    ) -> tuple[dict[str, Any] | None, int]:
-        """One rider row as its own resisted damage instance.
-
-        Shared by the weapon-hit path (which rolls at commit time, after every
-        window that could turn the hit into a miss) and the spell-attack path
-        (which has no such window and rolls inline), so a Hunter's Mark that
-        arrives with a weapon and one that arrives with a spell produce the
-        same event shape and the same resistance boundary.
-        """
-
-        event, damage = self._damage_instance_event(
-            str(row["dice"]), str(row.get("damage_type") or ""), target,
-            critical, rng, penalty_terms=penalty_terms,
-        )
-        if event is None:
-            return None, 0
-        event.update({
-            "feature_id": str(row.get("feature_id") or ""),
-            "owner_ref": str(row.get("owner") or ""),
-            # 谁打出的这一下：Superior Hunter's Prey 问的就是"你本回合对标记
-            # 目标造成过伤害吗"，而伤害事件本身不携带施害者。
-            "source_actor_id": str(row.get("source_actor_id") or ""),
-        })
-        return event, damage
-
     def _resolve_committed_hit(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], damage_event: dict[str, Any], damage: int, rng: Any,
@@ -1106,7 +1083,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
 
         ``multiplier`` is for the reactions that halve "the damage from that
         attack" (Uncanny Dodge): the reduction applies to every instance of the
-        attack, not only to the first one.
+        attack, not only to the first one, but never to damage a separate
+        saving throw gates (``_weapon_rider_save_events``).
         """
 
         extra_events, extra_damage = self._extra_damage_events(
@@ -1133,10 +1111,11 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             instance, combat, attacker_id, target, damage_event, rng,
             events=events,
         ))
-        events.extend(self._weapon_rider_save_events(
+        save_events, save_damage = self._weapon_rider_save_events(
             instance, combat, attacker_id, target, damage_event, rng,
             events=events,
-        ))
+        )
+        events.extend(save_events)
         if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
             for event in events:
                 if (
@@ -1145,7 +1124,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                     and str(event.get("target_id") or "") == str(target["actor_id"])
                 ):
                     event[SPECIES_REACTION_HANDLED_KEY] = True
-        return events, extra_damage + rider_damage + crit_damage
+        return events, extra_damage + rider_damage + crit_damage + save_damage
 
     def _extra_damage_events(
         self, combat: dict[str, Any], target: dict[str, Any],
@@ -1321,6 +1300,9 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         event.pop("hit_condition_effects", None)
         event.pop("brutal_strike_effects", None)
         cunning_skip = event.pop("cunning_strike_skipped", None)
+        weapon_state_events = self._weapon_state_removed_events(
+            event.pop("weapon_state_consumed", None), attacker_id,
+        )
         # 第二段伤害与 stat block rider 由 ``_resolve_committed_hit`` 结算：
         # 它们是独立事件，不能混进主伤害的线上形状。
         event.pop("extra_damage_parts", None)
@@ -1339,6 +1321,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             for row in extra_feature_uses:
                 if isinstance(row, dict) and row.get("feature_id"):
                     events.append({"type": "dnd2024.feature.used", **row})
+        events.extend(weapon_state_events)
         if isinstance(mastery_effects, list):
             events.extend(self._mastery_commit_events(
                 instance, combat, attacker_id, target, event["target_id"],

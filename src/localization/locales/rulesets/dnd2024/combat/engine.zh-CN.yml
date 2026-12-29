@@ -22,3 +22,4 @@
   surface_invalid: "表面必须是以下之一：%{allowed}"
   surface_target_missing: "表面声明的目标角色不存在"
   stonecunning_requires_stone_surface: "石中精妙需要主持人确认你位于石质表面上或触碰着石质表面"
+  item_must_be_held: "必须握持武器才能激活"
