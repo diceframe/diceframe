@@ -138,10 +138,14 @@ export const rulesetGameplayApi = {
     api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/available-actions`),
 
   submitIntent: (gameKey: string, intent: JsonRecord) => {
-    // Adventure commands accept an exact field set on the server; injecting
-    // gestural entropy into them is rejected as an unexpected command field.
-    const adventureCommand = String(intent.type || '').startsWith('adventure.')
-    const gesture = intent.entropy === undefined && !adventureCommand ? sampleGestureEntropy() : null
+    // Closed-shape server intents (adventure commands, scene facts, spell
+    // adjudication replies) accept an exact field set; injecting gestural
+    // entropy into them is rejected as unexpected fields.
+    const type = String(intent.type || '')
+    const closedShape = type.startsWith('adventure.')
+      || type.startsWith('scene.')
+      || type === 'spell.adjudication.resolve'
+    const gesture = intent.entropy === undefined && !closedShape ? sampleGestureEntropy() : null
     const body = gesture
       ? { ...intent, entropy: gesture.entropy, entropy_source: gesture.entropySource }
       : intent
