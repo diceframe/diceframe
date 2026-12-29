@@ -383,6 +383,7 @@ files = [
     "src/webui/services/lorebooks.py",
     "src/webui/services/check_reveals.py",
     "src/webui/services/maps.py",
+    "src/webui/services/module_composition.py",
     "src/webui/services/plugins.py",
     "src/webui/services/view_projection.py",
     "src/webui/services/creator_draft_preview.py",

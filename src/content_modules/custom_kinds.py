@@ -23,7 +23,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.content_modules.composition_types import CompositionTarget
+from src.content_modules.composition_manifest import (
+    CONTENT_CONTRIBUTION_FIELDS,
+    parse_custom_content_spec,
+)
+from src.content_modules.composition_types import CompositionTarget, SpecError
+from src.content_modules.custom_variant_records import validate_variant_custom_record
+from src.content_modules.version_requirements import normalize_ruleset_requirements
 from src.content_modules.kind_contracts import (
     CompositionPolicy,
     KindContract,
@@ -53,6 +59,7 @@ CONTRIBUTION_FIELDS = frozenset({
     "ref_fields",
     "directory",
 })
+CONTENT_EXTENSION_FIELDS = frozenset({"target", "variant", "composition"})
 CONTRIBUTION_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
 RESERVED_CONTRIBUTION_ID_PREFIX = "legacy-"
 RECORD_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -164,20 +171,31 @@ def validate_content_contribution(
     directory: Path | None = None,
     seen_content_kinds: Collection[str] = (),
     seen_directories: Collection[str] = (),
+    allow_extensions: bool = True,
+    manifest: Mapping[str, Any] | None = None,
 ) -> tuple[ContentKindDeclaration | None, tuple[str, ...]]:
     """Validate one explicit ``content`` contribution's declaration shape.
 
     ``directory`` is the pack root: when given, the declared data directory must
     exist inside it and not be a symlink; when ``None`` only the declaration
-    shape (including path syntax) is checked.
+    shape (including path syntax) is checked. Entries without L5b extension
+    fields run the exact legacy L2 path and tokens.
     """
 
-    del plugin_id  # reserved for diagnostics that name the owning pack
     if not isinstance(entry, Mapping):
         return None, ("contributions_invalid",)
     raw_kind = entry.get("kind")
     if raw_kind != CONTRIBUTION_KIND:
         return None, (f"contribution_kind_incompatible:{_detail(raw_kind or 'missing')}",)
+    if allow_extensions and set(entry) & CONTENT_EXTENSION_FIELDS:
+        return _validate_extended_content_contribution(
+            entry,
+            plugin_id=plugin_id,
+            directory=directory,
+            seen_content_kinds=seen_content_kinds,
+            seen_directories=seen_directories,
+            manifest=manifest,
+        )
     blockers: list[str] = []
     for field_name in sorted(str(key) for key in entry if str(key) not in CONTRIBUTION_FIELDS):
         blockers.append(f"contribution_field_unknown:content.{field_name}")
@@ -315,6 +333,58 @@ def validate_content_contribution(
     return declaration, ()
 
 
+def _validate_extended_content_contribution(
+    entry: Mapping[str, Any],
+    *,
+    plugin_id: str,
+    directory: Path | None,
+    seen_content_kinds: Collection[str],
+    seen_directories: Collection[str],
+    manifest: Mapping[str, Any] | None,
+) -> tuple[ContentKindDeclaration | None, tuple[str, ...]]:
+    unknown = sorted(set(entry) - CONTENT_CONTRIBUTION_FIELDS)
+    if unknown:
+        return None, (f"contribution_field_unknown:content.{unknown[0]}",)
+    try:
+        requires_rulesets = tuple(normalize_ruleset_requirements(manifest)) if manifest else ()
+    except ValueError:
+        requires_rulesets = ()
+    try:
+        spec = parse_custom_content_spec(
+            entry,
+            package_id=plugin_id,
+            plugin_type="content-pack",
+            requires_rulesets=requires_rulesets,
+        )
+    except SpecError as exc:
+        return None, (exc.token,)
+    blockers: list[str] = []
+    if spec.content_kind in seen_content_kinds:
+        blockers.append(f"content_kind_duplicate:{spec.content_kind}")
+    if spec.directory in seen_directories:
+        blockers.append(f"content_kind_directory_duplicate:{spec.directory}")
+    elif directory is not None:
+        issue = _directory_disk_issue(directory, spec.directory)
+        if issue is not None:
+            blockers.append(issue)
+    if blockers:
+        return None, tuple(blockers)
+    return ContentKindDeclaration(
+        content_kind=spec.content_kind,
+        contribution_id=spec.contribution_id,
+        record_id_field=spec.record_id_field,
+        keys=spec.keys,
+        required_keys=spec.required_keys,
+        enums=spec.enums,
+        ref_fields=spec.ref_fields,
+        schema_version=spec.schema_version,
+        directory=spec.directory,
+        variant=spec.variant,
+        composition=spec.composition,
+        target=spec.target,
+    ), ()
+
+
 def _normalized_record(
     declaration: ContentKindDeclaration, record: Mapping[str, Any],
 ) -> dict[str, Any]:
@@ -334,6 +404,12 @@ def _record_blockers(
     file_label: str,
 ) -> tuple[list[str], str]:
     kind = declaration.content_kind
+    if declaration.variant is not None and ("base" in record or "overrides" in record):
+        try:
+            validate_variant_custom_record(declaration, record, default_source=default_source)
+            return [], str(record.get(declaration.record_id_field) or "")
+        except SpecError as exc:
+            return [exc.token], ""
     blockers: list[str] = []
     declared_keys = set(declaration.keys)
     for field_name in sorted(str(key) for key in record):
@@ -386,6 +462,11 @@ def validate_custom_record(
 
     if not isinstance(record, Mapping):
         raise ContentKindError("content_record_not_object")
+    if declaration.variant is not None and ("base" in record or "overrides" in record):
+        try:
+            return validate_variant_custom_record(declaration, record, default_source=default_source)
+        except SpecError as exc:
+            raise ContentKindError(exc.token) from exc
     blockers, _ = _record_blockers(
         declaration,
         record,
@@ -497,6 +578,7 @@ def parse_content_contributions(
             directory=directory,
             seen_content_kinds=frozenset(seen_kinds),
             seen_directories=frozenset(seen_dirs),
+            manifest=manifest,
         )
         blockers.extend(entry_blockers)
         raw_content_kind = entry.get("content_kind")

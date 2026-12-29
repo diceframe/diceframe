@@ -241,7 +241,7 @@ python scripts/ruleset_contract_ledger.py --write
 - `contracts.py` 类：40 个，其中 Protocol 37 个（方法合计 70 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
 - `RulesetCapabilities` 字段：20 个
 - `RemoteRulesetRuntimeAdapter` JSON RPC operation：23 个
-- 核心源码直接 import dnd2024 的文件：8 个
+- 核心源码直接 import dnd2024 的文件：9 个
 
 ### Protocol 清单（自动生成）
 
@@ -325,6 +325,7 @@ python scripts/ruleset_contract_ledger.py --write
 | `src/migrations/instance.py` | `src.compat.dnd2024_adventure_bindings.apply_unreleased_adventure_binding_migration` |
 | `src/rulesets/builtin.py` | `src.rulesets.dnd2024.Dnd2024Runtime` |
 | `src/webui/api.py` | `src.webui.services.assistant_ruleset_tools.dnd2024_tools` |
+| `src/webui/assembly/content_creator_domain.py` | `src.rulesets.dnd2024.content.catalog.core_catalog_sources`, `src.rulesets.dnd2024.content.catalog.validate_composed_catalog_records` |
 | `src/webui/assembly/game_domain.py` | `src.rulesets.dnd2024.maps.tactical_map.wilderness_geometry`, `src.rulesets.dnd2024.mechanics_binding.Dnd2024MechanicsBinding`, `src.rulesets.dnd2024.resting.character_time.settle_character_time`, `src.rulesets.dnd2024.resting.journey_camps.plan_leg_camps` |
 | `src/webui/content_sources.py` | `src.rulesets.dnd2024.content.catalog.DndContentCatalog`, `src.rulesets.dnd2024.content.catalog.catalog_from_runtime_sources`, `src.rulesets.dnd2024.content.catalog.core_catalog_sources`, `src.rulesets.dnd2024.content.catalog.load_catalog_dir` |
 | `src/webui/services/dnd5e_import.py` | `src.compat.dnd5e.is_dnd2024_binding` |

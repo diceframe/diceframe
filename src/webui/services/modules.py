@@ -100,6 +100,7 @@ class ModuleDependencies:
     # FIX-06 §8：ModulesView 的"在线模组"区块复用既有插件市场索引（不新建市场）。
     # 组合根注入 ``PluginHost.marketplace_plugins``（已带 installed / 版本信息）。
     list_marketplace_plugins: Callable[[], Awaitable[dict[str, Any]]] | None = None
+    composition_provider: Callable[..., Any] | None = None
 
 
 def _installed_content_packs(plugin_host: Any) -> list[Any]:

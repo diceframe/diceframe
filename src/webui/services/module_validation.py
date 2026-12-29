@@ -25,6 +25,7 @@ scripts/validate_content_module.py ┘
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,7 @@ class ModuleValidationDependencies:
 
     ruleset_registry: Any | None = None
     default_runtime_requirement: Callable[[], dict[str, Any]] | None = None
+    composition_provider: Callable[..., Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,7 @@ class ModulePackageValidation:
     contributions: tuple[dict[str, Any], ...] = ()
     trust_tier: str = "static"
     content_kinds: tuple[dict[str, Any], ...] = ()
+    definition_composition: dict[str, Any] = field(default_factory=dict)
     views: tuple[dict[str, Any], ...] = ()
 
     @property
@@ -118,6 +121,7 @@ class ModulePackageValidation:
             "contributions": [dict(item) for item in self.contributions],
             "trust_tier": self.trust_tier,
             "content_kinds": [dict(item) for item in self.content_kinds],
+            "definition_composition": deepcopy(self.definition_composition),
             "views": [dict(item) for item in self.views],
         }
 
@@ -472,6 +476,28 @@ def validate_module_package(
     if delivery == "catalog":
         warnings.append("catalog_mode_content_not_autoloaded")
 
+    definition_composition: dict[str, Any] = {}
+    from src.webui.services.module_composition import (
+        has_l5b_composition,
+        run_local_validation_composition,
+    )
+    comp_provider = getattr(deps, "composition_provider", None)
+    if is_module and (callable(comp_provider) or has_l5b_composition(manifest)):
+        try:
+            if callable(comp_provider):
+                comp_blockers, definition_composition = comp_provider(manifest, directory)
+            else:
+                comp_blockers, definition_composition = run_local_validation_composition(
+                    manifest, directory,
+                    ruleset_registry=_deps_value(deps, "ruleset_registry"),
+                    default_runtime_requirement=_deps_value(deps, "default_runtime_requirement"),
+                )
+        except Exception:
+            comp_blockers, definition_composition = ["definition_context_unavailable"], {}
+        for token in comp_blockers:
+            if token not in blockers:
+                blockers.append(token)
+
     return ModulePackageValidation(
         plugin_id=plugin_id,
         manifest=manifest,
@@ -487,6 +513,7 @@ def validate_module_package(
         contributions=contributions,
         trust_tier=trust_tier,
         content_kinds=content_kinds,
+        definition_composition=definition_composition,
         views=views_summaries,
     )
 
