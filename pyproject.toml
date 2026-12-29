@@ -392,6 +392,13 @@ files = [
     "src/webui/services/ruleset_builder.py",
     "src/engine/table_speech.py",
     "src/webui/services/table_speech.py",
+    "src/mcp/__init__.py",
+    "src/mcp/tokens.py",
+    "src/mcp/protocol.py",
+    "src/mcp/skill.py",
+    "src/mcp/cli.py",
+    "src/mcp/stdio_bridge.py",
+    "src/webui/routes/mcp.py",
 ]
 
 [tool.coverage.run]

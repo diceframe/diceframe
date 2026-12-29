@@ -1,14 +1,17 @@
-"""Read-only MCP surface for Creator projects over HTTP JSON-RPC.
+"""External AI capability routes: stateless MCP JSON-RPC, thin REST/CLI, SKILL.md, and scoped tokens.
 
-External agents (dsh, Claude Code, any MCP client) can inspect and read a
-project the authenticated author owns. Writes are deliberately absent: a
-project edit must go through the in-app assistant, where the plan, approval
-and undo contracts live. Adding a write tool here means designing those
-contracts again for an unauthenticated-by-content client, so it is out of
-scope until that design exists.
+Dual thin-shell surface backed by the same ``ActionRegistry`` and ``McpTokenStore``:
+- ``POST /api/mcp``: stateless progressive-disclosure MCP ``2025-06-18`` JSON-RPC
+  (for Claude Desktop, Cursor, Cherry Studio, remote non-shell clients).
+- ``GET /api/mcp/capabilities``, ``GET /api/mcp/capabilities/{name}``,
+  ``POST /api/mcp/capabilities/{name}/invoke``, ``GET /api/mcp/skill``:
+  lightweight REST / CLI + ``SKILL.md`` surface (for Claude Code, Codex, scripts).
+- ``GET/POST /api/mcp/tokens``, ``DELETE /api/mcp/tokens/{token_id}``:
+  owner-only scoped token lifecycle (explicitly forbids ``dfmcp_`` tokens).
 
-Transport: MCP "Streamable HTTP" request/response subset — POST one JSON-RPC
-message, receive one JSON result. No SSE stream, no batch.
+When mounted on a minimal API object without ``application_actions`` (legacy unit
+tests), ``POST /api/mcp`` preserves the exact original 4-tool read-only creator
+behavior.
 """
 
 from __future__ import annotations
@@ -18,17 +21,24 @@ from typing import Any
 
 from aiohttp import web
 
+from src.mcp.protocol import (
+    McpExecutionContext,
+    PROTOCOL_VERSION,
+    describe_capability,
+    handle_mcp_request,
+    invoke_capability,
+    search_capabilities,
+)
+from src.mcp.skill import render_skill_markdown
+from src.mcp.tokens import (
+    McpTokenGrant,
+    normalize_domains,
+    readonly_session_grant,
+)
+from src.webui.access_control import MCP_TOKEN_GRANT_KEY, MCP_TOKENS_KEY
 from src.webui.errors import error_payload, jsonrpc_error
-from src.webui.routes._common import _get_api
-
-PROTOCOL_VERSION = '2025-06-18'
-
-
-def _owner_id(request: web.Request) -> str:
-    if not request.get('owner_authenticated') or not request.get('user_id'):
-        raise web.HTTPUnauthorized()
-    return str(request.get('user_id'))
-
+from src.webui.routes._common import _get_api, _require_confirmed_request, is_owner_or_local_host
+from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 
 SERVER_INFO = {'name': 'diceframe-creator', 'version': '1.0.0'}
 
@@ -79,6 +89,79 @@ TOOLS: tuple[dict[str, Any], ...] = (
 _TOOL_NAMES = frozenset(tool['name'] for tool in TOOLS)
 
 
+def _owner_id(request: web.Request) -> str:
+    if not request.get('owner_authenticated') or not request.get('user_id'):
+        raise web.HTTPUnauthorized()
+    return str(request.get('user_id'))
+
+
+def _management_owner_id(request: web.Request) -> str:
+    """Resolve owner identity for token management; strictly rejects scoped dfmcp_ tokens."""
+    if request.get(MCP_TOKEN_GRANT_KEY) is not None:
+        raise web.HTTPForbidden()
+    if request.get(ACCESS_PASSWORD_CONFIGURED_KEY, False) and not request.get('owner_authenticated', False):
+        raise web.HTTPUnauthorized()
+    uid = str(request.get('user_id') or '').strip()
+    if not uid:
+        raise web.HTTPUnauthorized()
+    return uid
+
+
+def _parse_bool_flag(raw: Any) -> bool:
+    return str(raw or '').strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+def _parse_strict_bool(body: dict[str, Any], key: str) -> bool:
+    val = body.get(key)
+    if val is None:
+        return False
+    if type(val) is not bool:
+        raise ValueError(f'{key} must be a boolean')
+    return val
+
+
+def _parse_expires_in_hours(raw: Any) -> int | None:
+    if raw in (None, ''):
+        return None
+    if type(raw) is int:
+        return raw
+    if isinstance(raw, str) and raw.strip().isdigit():
+        return int(raw.strip())
+    raise ValueError('expires_in_hours must be an integer')
+
+
+def _request_origin(request: web.Request) -> str:
+    cfg = request.app.get('config_state')
+    if isinstance(cfg, dict):
+        public_url = str(cfg.get('public_base_url') or '').strip().rstrip('/')
+        if public_url.startswith(('http://', 'https://')):
+            return public_url
+    scheme = str(request.scheme or 'http')
+    host = str(request.host or '127.0.0.1:8080')
+    return f'{scheme}://{host}'
+
+
+def _build_execution_context(request: web.Request, api: Any, owner: str) -> McpExecutionContext:
+    grant: McpTokenGrant = request.get(MCP_TOKEN_GRANT_KEY) or readonly_session_grant(owner)
+    raw_domains = str(request.query.get('domains') or '').strip()
+    requested_domains: tuple[str, ...] = ()
+    if raw_domains:
+        requested_domains = normalize_domains([part.strip() for part in raw_domains.split(',') if part.strip()])
+    default_game_key = str(request.query.get('game_key') or '').strip()
+    expand_all = _parse_bool_flag(request.query.get('expand_tools')) or _parse_bool_flag(request.query.get('all_tools'))
+    resolver = getattr(api, 'visible_ruleset_domains', None)
+    if not callable(resolver):
+        resolver = lambda _owner, _ctx: frozenset()  # noqa: E731
+    return McpExecutionContext(
+        registry=api.application_actions,
+        grant=grant,
+        visible_ruleset_domains=resolver,
+        requested_domains=requested_domains,
+        default_game_key=default_game_key,
+        expand_all_tools=expand_all,
+    )
+
+
 def _error(request_id: Any, code: int, message: str, status: int = 200) -> web.Response:
     return web.json_response(jsonrpc_error(request_id, code, message), status=status)
 
@@ -87,7 +170,7 @@ def _result(request_id: Any, result: dict[str, Any]) -> web.Response:
     return web.json_response({'jsonrpc': '2.0', 'id': request_id, 'result': result})
 
 
-def _call(api: Any, owner: str, name: str, arguments: dict[str, Any]) -> Any:
+def _legacy_call(api: Any, owner: str, name: str, arguments: dict[str, Any]) -> Any:
     if name == 'creator_project_list':
         return api.list_creator_projects(owner)
     if name == 'creator_project_inspect':
@@ -109,15 +192,7 @@ def _call(api: Any, owner: str, name: str, arguments: dict[str, Any]) -> Any:
     raise KeyError(name)
 
 
-async def api_mcp(request: web.Request) -> web.Response:
-    try:
-        owner = _owner_id(request)
-    except web.HTTPUnauthorized:
-        return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
-    try:
-        body = await request.json()
-    except (json.JSONDecodeError, ValueError):
-        return _error(None, -32700, 'Parse error', status=400)
+async def _handle_legacy_mcp(api: Any, owner: str, body: Any) -> web.Response:
     if not isinstance(body, dict):
         return _error(None, -32600, 'Batch requests are not supported', status=400)
     request_id = body.get('id')
@@ -146,7 +221,7 @@ async def api_mcp(request: web.Request) -> web.Response:
         if not isinstance(arguments, dict):
             return _error(request_id, -32602, 'Tool arguments must be an object')
         try:
-            payload = _call(_get_api(request), owner, name, arguments)
+            payload = _legacy_call(api, owner, name, arguments)
         except KeyError:
             return _result(request_id, {
                 'content': [{'type': 'text', 'text': 'Project not found'}], 'isError': True,
@@ -162,6 +237,268 @@ async def api_mcp(request: web.Request) -> web.Response:
     return _error(request_id, -32601, f'Method not found: {method}')
 
 
+async def api_mcp(request: web.Request) -> web.Response:
+    try:
+        owner = _owner_id(request)
+    except web.HTTPUnauthorized:
+        return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        return _error(None, -32700, 'Parse error', status=400)
+
+    api = _get_api(request)
+    if getattr(api, 'application_actions', None) is None:
+        return await _handle_legacy_mcp(api, owner, body)
+
+    try:
+        ctx = _build_execution_context(request, api, owner)
+    except ValueError as exc:
+        return _error(body.get('id') if isinstance(body, dict) else None, -32602, str(exc), status=400)
+
+    status, payload = await handle_mcp_request(ctx, body)
+    if payload is None:
+        return web.Response(status=status)
+    return web.json_response(payload, status=status)
+
+
+async def api_mcp_capabilities_search(request: web.Request) -> web.Response:
+    try:
+        owner = _owner_id(request)
+    except web.HTTPUnauthorized:
+        return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
+    api = _get_api(request)
+    if getattr(api, 'application_actions', None) is None:
+        return web.json_response(error_payload('webui.routes.mcp.registry_unavailable'), status=503)
+    try:
+        ctx = _build_execution_context(request, api, owner)
+        offset = int(request.query.get('offset') or 0)
+        limit = int(request.query.get('limit') or 30)
+    except ValueError:
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
+    payload = search_capabilities(
+        ctx,
+        query=str(request.query.get('query') or ''),
+        domain=str(request.query.get('domain') or ''),
+        effect=str(request.query.get('effect') or ''),
+        game_key=str(request.query.get('game_key') or ''),
+        offset=offset,
+        limit=limit,
+    )
+    return web.json_response(payload, headers={'Cache-Control': 'no-store'})
+
+
+async def api_mcp_capability_describe(request: web.Request) -> web.Response:
+    try:
+        owner = _owner_id(request)
+    except web.HTTPUnauthorized:
+        return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
+    api = _get_api(request)
+    if getattr(api, 'application_actions', None) is None:
+        return web.json_response(error_payload('webui.routes.mcp.registry_unavailable'), status=503)
+    ctx = _build_execution_context(request, api, owner)
+    name = str(request.match_info.get('name') or '').strip()
+    ok, payload = describe_capability(ctx, name, game_key=str(request.query.get('game_key') or ''))
+    return web.json_response(payload, status=200 if ok else 404, headers={'Cache-Control': 'no-store'})
+
+
+async def api_mcp_capability_invoke(request: web.Request) -> web.Response:
+    try:
+        owner = _owner_id(request)
+    except web.HTTPUnauthorized:
+        return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
+    api = _get_api(request)
+    if getattr(api, 'application_actions', None) is None:
+        return web.json_response(error_payload('webui.routes.mcp.registry_unavailable'), status=503)
+    try:
+        body = await request.json() if request.can_read_body else {}
+    except (json.JSONDecodeError, ValueError):
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
+    if not isinstance(body, dict):
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
+    arguments = body.get('arguments')
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
+    game_key = str(body.get('game_key') or request.query.get('game_key') or '').strip()
+    ctx = _build_execution_context(request, api, owner)
+    name = str(request.match_info.get('name') or '').strip()
+    is_err, payload = await invoke_capability(ctx, name, arguments, game_key=game_key)
+    status = 200
+    if is_err and isinstance(payload, dict):
+        code = str(payload.get('error_code') or '')
+        if code in {'mcp_scope_denied', 'mcp_ruleset_scope_denied'}:
+            status = 403
+        elif code == 'mcp_action_not_found':
+            status = 404
+        elif code in {'mcp_invalid_arguments', 'mcp_session_draft_required'}:
+            status = 400
+    return web.json_response(payload, status=status, headers={'Cache-Control': 'no-store'})
+
+
+async def api_mcp_skill(request: web.Request) -> web.Response:
+    owner = ''
+    try:
+        owner = _owner_id(request)
+    except web.HTTPUnauthorized:
+        if is_owner_or_local_host(request) and request.get('user_id'):
+            owner = str(request.get('user_id'))
+        else:
+            return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
+    api = _get_api(request)
+    if getattr(api, 'application_actions', None) is None:
+        return web.json_response(error_payload('webui.routes.mcp.registry_unavailable'), status=503)
+    ctx = _build_execution_context(request, api, owner)
+    catalog = search_capabilities(ctx, game_key=str(request.query.get('game_key') or ''), limit=1)
+    markdown = render_skill_markdown(
+        base_url=_request_origin(request),
+        domains=catalog.get('domains') or {},
+        grant_summary=ctx.grant.summary(),
+    )
+    return web.Response(
+        text=markdown,
+        content_type='text/markdown',
+        charset='utf-8',
+        headers={'Cache-Control': 'no-store'},
+    )
+
+
+def _client_config_snippets(origin: str) -> dict[str, Any]:
+    mcp_url = f'{origin}/api/mcp'
+    return {
+        'http_mcp': {
+            'mcpServers': {
+                'diceframe': {
+                    'type': 'http',
+                    'url': mcp_url,
+                    'headers': {'Authorization': 'Bearer <YOUR_DFMCP_TOKEN>'},
+                },
+            },
+        },
+        'stdio_bridge': {
+            'mcpServers': {
+                'diceframe': {
+                    'command': 'python',
+                    'args': ['-m', 'src.mcp.stdio_bridge', '--url', mcp_url],
+                    'env': {'DICEFRAME_MCP_TOKEN': '<YOUR_DFMCP_TOKEN>'},
+                },
+            },
+        },
+        'cli_and_skill': {
+            'env': {
+                'DICEFRAME_URL': origin,
+                'DICEFRAME_MCP_TOKEN': '<YOUR_DFMCP_TOKEN>',
+            },
+            'fetch_skill_command': f'python -m src.mcp.cli skill --url {origin} --out SKILL.md',
+            'search_command': f'python -m src.mcp.cli search --url {origin} --domain creator',
+        },
+    }
+
+
+async def api_mcp_tokens_list(request: web.Request) -> web.Response:
+    try:
+        owner = _management_owner_id(request)
+    except web.HTTPForbidden:
+        return web.json_response(error_payload('webui.routes.mcp.token_management_forbidden'), status=403)
+    except web.HTTPUnauthorized:
+        return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
+    store = request.app.get(MCP_TOKENS_KEY)
+    if store is None:
+        return web.json_response(error_payload('webui.routes.mcp.token_store_unavailable'), status=503)
+
+    api = _get_api(request)
+    available_domains: list[str] = []
+    registry = getattr(api, 'application_actions', None)
+    if registry is not None:
+        registry.refresh_sources()
+        available_domains = sorted({action.domain for action in registry.values()})
+
+    origin = _request_origin(request)
+    return web.json_response(
+        {
+            'ok': True,
+            'tokens': store.entries(owner_id=owner),
+            'available_domains': available_domains,
+            'endpoint': '/api/mcp',
+            'skill_endpoint': '/api/mcp/skill',
+            'capabilities_endpoint': '/api/mcp/capabilities',
+            'client_configs': _client_config_snippets(origin),
+        },
+        headers={'Cache-Control': 'no-store'},
+    )
+
+
+async def api_mcp_tokens_create(request: web.Request) -> web.Response:
+    if denied := _require_confirmed_request(request):
+        return denied
+    try:
+        owner = _management_owner_id(request)
+    except web.HTTPForbidden:
+        return web.json_response(error_payload('webui.routes.mcp.token_management_forbidden'), status=403)
+    except web.HTTPUnauthorized:
+        return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
+    store = request.app.get(MCP_TOKENS_KEY)
+    if store is None:
+        return web.json_response(error_payload('webui.routes.mcp.token_store_unavailable'), status=503)
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
+    if not isinstance(body, dict):
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
+
+    try:
+        raw_label = body.get('label')
+        if raw_label is not None and not isinstance(raw_label, str):
+            raise ValueError('label must be a string')
+        raw_domains = body.get('domains')
+        if raw_domains is not None and not isinstance(raw_domains, list):
+            raise ValueError('domains must be a list')
+        expires_in_hours = _parse_expires_in_hours(body.get('expires_in_hours'))
+        raw_token, meta = store.issue(
+            owner_id=owner,
+            label=raw_label or '',
+            domains=raw_domains or (),
+            allow_write=_parse_strict_bool(body, 'allow_write'),
+            allow_disclosure=_parse_strict_bool(body, 'allow_disclosure'),
+            allow_external=_parse_strict_bool(body, 'allow_external'),
+            allow_destructive=_parse_strict_bool(body, 'allow_destructive'),
+            expires_in_hours=expires_in_hours,
+        )
+    except (TypeError, ValueError):
+        return web.json_response(error_payload('webui.routes.mcp.token_request_invalid'), status=400)
+
+    return web.json_response(
+        {
+            'ok': True,
+            'token': raw_token,
+            'entry': meta,
+            'client_configs': _client_config_snippets(_request_origin(request)),
+        },
+        status=201,
+        headers={'Cache-Control': 'no-store'},
+    )
+
+
+async def api_mcp_tokens_delete(request: web.Request) -> web.Response:
+    if denied := _require_confirmed_request(request):
+        return denied
+    try:
+        owner = _management_owner_id(request)
+    except web.HTTPForbidden:
+        return web.json_response(error_payload('webui.routes.mcp.token_management_forbidden'), status=403)
+    except web.HTTPUnauthorized:
+        return web.json_response(error_payload('webui.routes.mcp.auth_required'), status=401)
+    store = request.app.get(MCP_TOKENS_KEY)
+    if store is None:
+        return web.json_response(error_payload('webui.routes.mcp.token_store_unavailable'), status=503)
+    token_id = str(request.match_info.get('token_id') or '').strip()
+    if not store.revoke(token_id, owner_id=owner):
+        return web.json_response(error_payload('webui.routes.mcp.token_not_found'), status=404)
+    return web.json_response({'ok': True}, headers={'Cache-Control': 'no-store'})
+
+
 async def _method_not_allowed(_request: web.Request) -> web.Response:
     return web.Response(status=405)
 
@@ -169,5 +506,12 @@ async def _method_not_allowed(_request: web.Request) -> web.Response:
 def register_mcp(app: web.Application) -> None:
     app.router.add_post('/api/mcp', api_mcp)
     # The streamable transport may probe GET for an SSE stream; this server
-    # answers with request/response only, so GET is explicitly unsupported.
+    # answers with stateless request/response only, so GET is explicitly unsupported.
     app.router.add_get('/api/mcp', _method_not_allowed)
+    app.router.add_get('/api/mcp/capabilities', api_mcp_capabilities_search)
+    app.router.add_get('/api/mcp/capabilities/{name}', api_mcp_capability_describe)
+    app.router.add_post('/api/mcp/capabilities/{name}/invoke', api_mcp_capability_invoke)
+    app.router.add_get('/api/mcp/skill', api_mcp_skill)
+    app.router.add_get('/api/mcp/tokens', api_mcp_tokens_list)
+    app.router.add_post('/api/mcp/tokens', api_mcp_tokens_create)
+    app.router.add_delete('/api/mcp/tokens/{token_id}', api_mcp_tokens_delete)

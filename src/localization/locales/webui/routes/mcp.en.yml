@@ -1,3 +1,8 @@
 # Messages returned by src/webui/routes/mcp.py.
 en:
   auth_required: "MCP requires an authenticated author"
+  registry_unavailable: "Application capability registry is unavailable on this host"
+  token_store_unavailable: "External AI token store is unavailable"
+  token_management_forbidden: "Scoped external AI tokens cannot manage tokens; use an owner session"
+  token_request_invalid: "Invalid external AI token or request payload"
+  token_not_found: "External AI token not found or already revoked"
