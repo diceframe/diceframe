@@ -271,23 +271,14 @@ def build_composition_provider(
     """Return a strict provider callable ``(manifest, directory) -> (blockers, summary)``."""
     def provider(manifest: Mapping[str, Any], directory: Path | None) -> tuple[list[str], dict[str, Any]]:
         if not has_l5b_composition(manifest):
-            candidate_id = manifest.get("id")
-            replacing_active = False
-            active_composition = False
-            for runtime in context.installed_plugins:
-                if not runtime_is_enabled(runtime):
-                    continue
-                installed_manifest = runtime.manifest
-                replacing_active |= installed_manifest.get("id") == candidate_id
-                active_composition |= has_l5b_composition(installed_manifest)
-            if not (replacing_active and active_composition):
+            cid = manifest.get("id")
+            active = [rt.manifest for rt in context.installed_plugins if runtime_is_enabled(rt)]
+            if not (any(m.get("id") == cid for m in active) and any(has_l5b_composition(m) for m in active)):
                 return [], {}
         candidate, installed = _candidate_materials(context, manifest, directory)
         blockers = list(candidate.blockers)
         comp_blockers, summary = compose_materials_strict([candidate, *installed], context)
-        for token in comp_blockers:
-            if token not in blockers:
-                blockers.append(token)
+        blockers.extend(t for t in comp_blockers if t not in blockers)
         return blockers, {**summary, "ok": not blockers and bool(summary.get("ok"))}
     return provider
 
@@ -323,28 +314,16 @@ def run_local_validation_composition(
     registry = ruleset_registry
     if registry is None:
         from src.rulesets.builtin import build_default_ruleset_registry
-
         registry = build_default_ruleset_registry()
-
-    def _runtime_for(runtime_id: str) -> Any:
-        getter = getattr(registry, "get", None)
-        return getter(runtime_id) if callable(getter) else None
-
-    def builtin_sources(runtime_id: str) -> Iterable[Any]:
-        runtime = _runtime_for(runtime_id)
-        hook = getattr(runtime, "core_content_sources", None)
-        return hook() if callable(hook) else ()
-
-    def builtin_post_validator(runtime_id: str) -> Any:
-        runtime = _runtime_for(runtime_id)
-        hook = getattr(runtime, "composed_catalog_validator", None)
-        return hook() if callable(hook) else None
-
+    getter = getattr(registry, "get", None)
+    runtime_for = (lambda rid: getter(rid)) if callable(getter) else (lambda _rid: None)
+    builtin_sources = lambda rid: hook() if callable(hook := getattr(runtime_for(rid), "core_content_sources", None)) else ()
+    builtin_post_val = lambda rid: hook() if callable(hook := getattr(runtime_for(rid), "composed_catalog_validator", None)) else None
     context = ModuleCompositionContext(
         installed_plugins=(), ruleset_registry=registry,
         default_runtime_requirement=default_runtime_requirement,
         core_sources_provider=core_sources_provider or builtin_sources,
-        post_validate_provider=builtin_post_validator,
+        post_validate_provider=builtin_post_val,
     )
     candidate = load_package_material(manifest, directory, enabled=True, default_runtime_id=_default_runtime_id(context))
     if _cross_package_needed(candidate):
