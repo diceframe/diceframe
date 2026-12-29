@@ -28,6 +28,7 @@ from .combat.primitives import (
     SIZE_CODES,
     TRAIT_IDS,
     TRAIT_PARAMS,
+    UNTIL_GRAPPLE_ENDS_DURATION,
     CombatIntentError,
     validate_reactions,
     validate_statblock_text,
@@ -35,7 +36,11 @@ from .combat.primitives import (
 from .combat.validation_conversion import validate_convert_action
 from .combat.validation_forms_enemy import validate_form_change
 from .combat.validation_move_grant import validate_grant_move
-from .combat.validation_multiattack import validate_multiattack_action, validate_save_action
+from .combat.validation_multiattack import (
+    validate_multiattack_action,
+    validate_save_action,
+    validate_usage_limits,
+)
 from .statblock_spellcasting import validate_spellcasting_action
 from .statblock_legendary import validate_legendary_actions
 from .combat.validation_traits import validate_trait_rows
@@ -367,6 +372,15 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
     duration = rider.get("duration")
     if duration is not None and duration not in RIDER_DURATIONS:
         raise CombatIntentError(f"{label} rider duration is not supported")
+    if duration == UNTIL_GRAPPLE_ENDS_DURATION and kind != "condition":
+        raise CombatIntentError(f"{label} rider duration needs a condition rider")
+    if (
+        duration == UNTIL_GRAPPLE_ENDS_DURATION
+        and str(rider.get("condition") or "") == "grappled"
+    ):
+        raise CombatIntentError(
+            f"{label} rider duration cannot be tied to grappled itself"
+        )
     save = rider.get("save")
     if save is not None:
         if not isinstance(save, dict) or set(save) - {"ability", "dc"}:
@@ -428,6 +442,10 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
     ):
         raise CombatIntentError("enemy attack profile is invalid")
     _validate_attack_damage(attack)
+    # GAP-104：攻击检定动作也能带使用限次（"Rock (Recharge 6)" 等）；
+    # 形状与 save_action / spellcasting 共用同一份闭集校验。
+    if attack.get("usage_limits") is not None:
+        validate_usage_limits(attack.get("usage_limits"), "enemy attack")
     riders = attack.get("riders")
     if riders is not None:
         if not isinstance(riders, list) or not 0 <= len(riders) <= MAX_ATTACK_RIDERS:
@@ -522,8 +540,16 @@ def _validate_enemy_actions(
         if not isinstance(action, dict):
             raise CombatIntentError(f"{label} action must be an object")
         action_id = str(action.get("id") or "")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", action_id) or action_id in seen:
-            raise CombatIntentError(f"{label} action id is invalid or duplicated")
+        if (
+            not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", action_id)
+            or action_id in seen
+            or action_id in attack_ids
+        ):
+            # action 与 attack 共用扁平的 ``enemy.usage`` 账本；同名会让一次
+            # 充能/日限记账同时消耗另一条档案，加载期就拒绝。
+            raise CombatIntentError(
+                f"{label} action id is invalid, duplicated or collides with an attack"
+            )
         seen.add(action_id)
         kind = str(action.get("kind") or "")
         if kind == "multiattack":

@@ -79,6 +79,10 @@ class CombatValidationAttackMixin:
         attack_ability: Any
         attack_range_disadvantage: Any
 
+        def _action_usage(
+            self, actor: dict[str, Any], action_id: str,
+        ) -> dict[str, Any]: ...
+
     def _validate_two_handed(
         self, actor: dict[str, Any], intent: dict[str, Any], weapon: dict[str, Any],
         hands: dict[str, Any] | None = None,
@@ -601,6 +605,14 @@ class CombatValidationAttackMixin:
             # 一个 lookup 同时覆盖装备武器、徒手打击与敌人 attack profile：
             # 客户端无法声明角色并不真正拥有的攻击档案。
             raise CombatIntentError("attack profile is not available to the actor")
+        # GAP-104：攻击检定动作上的 Recharge / 每日限次与 save_action 同一本
+        # 使用账。耗尽的攻击必须在这里被拒，而不是等到结算完才发现。
+        if (
+            actor["kind"] == "enemy"
+            and isinstance(weapon.get("usage_limits"), dict)
+            and not self._action_usage(actor, str(weapon.get("id") or ""))["available"]
+        ):
+            raise CombatIntentError("this attack is not available yet")
         try:
             option = unarmed_option(intent)
         except ValueError as exc:
@@ -708,7 +720,8 @@ class CombatValidationAttackMixin:
         ):
             raise CombatIntentError("multiattack intent has unknown field(s)")
         distance = self._distance(combat, str(actor["actor_id"]), target_id)
-        for kind, payload, _count in parts:
+        attack_uses: dict[str, int] = {}
+        for kind, payload, count in parts:
             if kind == "action":
                 # 存档型动作的选谁前提（体型/距离/可见性）与多目标区域都走
                 # 独立 save_action 的同一份检查（S0-MM10B / C2）。
@@ -735,6 +748,25 @@ class CombatValidationAttackMixin:
                     f"target is out of range for {payload.get('id')} "
                     f"({distance} > {long_range} feet)"
                 )
+            limits = payload.get("usage_limits")
+            if actor["kind"] == "enemy" and isinstance(limits, dict):
+                attack_id = str(payload.get("id") or "")
+                usage = self._action_usage(actor, attack_id)
+                if not usage["available"]:
+                    raise CombatIntentError("this attack is not available yet")
+                used_total = attack_uses.get(attack_id, 0) + int(count)
+                attack_uses[attack_id] = used_total
+                if "recharge" in limits and used_total > 1:
+                    raise CombatIntentError(
+                        "a recharge-limited attack can be used only once in a multiattack"
+                    )
+                if (
+                    "per_day" in limits
+                    and int(usage.get("used", 0)) + used_total > int(limits["per_day"])
+                ):
+                    raise CombatIntentError(
+                        "this multiattack exceeds an attack's per-day uses"
+                    )
 
     def _validate_attack_state_options(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
