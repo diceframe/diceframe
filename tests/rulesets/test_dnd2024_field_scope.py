@@ -65,6 +65,7 @@ EXPECTED_SPELL_MODES: dict[str, str] = {
     "dispel": UNSUPPORTED,
     "revive": FIELD,
     "reaction_defense": UNSUPPORTED,
+    "damage_reaction": UNSUPPORTED,
     "form": UNSUPPORTED,
     "summon": UNSUPPORTED,
     "construct": UNSUPPORTED,

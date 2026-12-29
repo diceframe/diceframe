@@ -68,6 +68,7 @@ from .primitives import (
     RELENTLESS_RAGE_DECISION,
     SAVAGE_ATTACKER_DECISION,
     SPECIES_DAMAGE_REACTION_DECISION,
+    TRIGGER_WINDOW_DECISION,
     CombatIntentError,
     actor_kind as _actor_kind,
     attack_damage_parts,
@@ -107,6 +108,7 @@ from .heroic_windows import (
     LEGACY_HEROIC_REROLL_DECISION,
 )
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effective_armor_class
+from .trigger_window_flow import finish_trigger_window
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
 from .enemy_forms import CombatEnemyFormMixin
@@ -1830,6 +1832,8 @@ class CombatResolutionMixin(
 
         if decision.get("kind") == RELENTLESS_RAGE_DECISION:
             return self._finish_relentless_rage(instance, combat, decision, intent, rng)
+        if decision.get("kind") == TRIGGER_WINDOW_DECISION:
+            return finish_trigger_window(self, instance, combat, decision, intent, rng)
         if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
             return self._finish_species_damage_reaction(instance, combat, decision, intent, rng)
         kind_value = str(decision.get("kind") or "")
