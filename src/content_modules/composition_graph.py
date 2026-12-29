@@ -20,8 +20,13 @@ from src.content_modules.composition_types import (
 from src.content_modules.version_requirements import plugin_version_satisfies
 
 
+def target_bucket(target: CompositionTarget) -> tuple[str, str]:
+    """Composition bucket key: ``(scope, runtime_id)`` (``("host", "")`` for host)."""
+    return ("host", "") if target.scope == "host" else (target.scope, target.runtime_id)
+
+
 def targets_same_domain(left: CompositionTarget, right: CompositionTarget) -> bool:
-    return left.scope == right.scope and left.runtime_id == right.runtime_id
+    return target_bucket(left) == target_bucket(right)
 
 
 def target_ref_string(ref: Mapping[str, str]) -> str:
@@ -321,6 +326,7 @@ __all__ = [
     "check_target_runtime",
     "merge_sources",
     "ref_dict_from_label",
+    "target_bucket",
     "target_ref_string",
     "targets_same_domain",
     "topological_packages",

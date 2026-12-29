@@ -776,3 +776,101 @@ def test_composition_shuffles_do_not_change_snapshot_digest() -> None:
         assert res.ok and res.snapshot["snapshot_digest"] == reference.snapshot["snapshot_digest"]  # type: ignore[index]
         assert snapshot_json(res.snapshot) == snapshot_json(reference.snapshot)  # type: ignore[arg-type]
     assert record_digest({"a": 1}) != record_digest({"a": True})
+
+
+# ---- Maintainer review L5b1 pre-merge deltas (2026-12-29) -------------------
+
+
+def test_target_bucket_groups_by_scope_and_runtime_id_not_min_version() -> None:
+    target_min1 = CompositionTarget("ruleset", "test:runtime", 1)
+    target_min2 = CompositionTarget("ruleset", "test:runtime", 2)
+    alpha = _package("pack-alpha", [("ember", {"relic_id": "ember", "tier": 1})], spec=_tier_spec(), target=target_min1)
+    p_b = _patch(
+        "b_tune", "ember", [{"op": "set", "field": "tier", "value": 7}],
+        package_id="pack-beta", target_package="pack-alpha", target=target_min2,
+    )
+    beta = replace(
+        _package("pack-beta", [], patches=(p_b,), spec=_tier_spec(), target=target_min2), sources=(),
+        requires_plugins=({"id": "pack-alpha", "minimum_version": "1.0"},),
+    )
+    res = compose_definitions(_request((alpha, beta), target=target_min1))
+    assert res.ok, res.blockers
+    assert _record_of(res, "module:pack-alpha", "relic_seed", "ember")["tier"] == 7
+    assert res.order["applied_patch_order"] == [p_b.patch_ref]
+
+
+def test_target_admission_version_checked_against_runtime_metadata() -> None:
+    target_min1 = CompositionTarget("ruleset", "test:runtime", 1)
+    target_min2 = CompositionTarget("ruleset", "test:runtime", 2)
+    alpha = _package("pack-alpha", [("ember", {"relic_id": "ember", "tier": 1})], target=target_min1)
+    p_b = _patch(
+        "b_tune", "ember", [{"op": "set", "field": "tier", "value": 7}],
+        package_id="pack-beta", target_package="pack-alpha", target=target_min2,
+    )
+    beta = replace(
+        _package("pack-beta", [], patches=(p_b,), target=target_min2), sources=(),
+        requires_plugins=({"id": "pack-alpha", "minimum_version": "1.0"},),
+    )
+    req_v1 = replace(
+        _request((alpha, beta), target=target_min1),
+        runtime=RuntimeTargetMetadata("test:runtime", 1, RUNTIME_META.capabilities),
+    )
+    denied = compose_definitions(req_v1)
+    assert not denied.ok
+    assert denied.blockers[0].startswith("definition_runtime_unavailable")
+
+    # A record carrying an explicit target with higher minimum version is also an admission predicate.
+    alpha_v2_rec = _package("pack-alpha", [("ember", {"relic_id": "ember", "tier": 1})], target=target_min2)
+    denied_rec = compose_definitions(_request((alpha_v2_rec,), target=target_min1))
+    # _request default runtime version is 2 (>= 2 passes); force runtime version 1 to verify rejection.
+    denied_rec_v1 = compose_definitions(replace(
+        _request((alpha_v2_rec,), target=target_min1),
+        runtime=RuntimeTargetMetadata("test:runtime", 1, RUNTIME_META.capabilities),
+    ))
+    assert denied_rec.ok
+    assert not denied_rec_v1.ok and denied_rec_v1.blockers[0].startswith("definition_runtime_unavailable")
+
+
+def test_optional_cross_package_patch_exempts_requires_plugins() -> None:
+    spec = _tier_spec()
+    alpha = _package("pack-alpha", [("ember", {"relic_id": "ember", "tier": 1})], spec=spec)
+    opt_patch = _patch(
+        "opt_tune", "ember", [{"op": "set", "field": "tier", "value": 7}],
+        package_id="pack-beta", target_package="pack-alpha", optional=True,
+    )
+    beta_opt = replace(_package("pack-beta", [], patches=(opt_patch,)), sources=())
+
+    alone = compose_definitions(_request((beta_opt,)))
+    assert alone.ok, alone.blockers
+    assert len(alone.excluded_optional_patches) == 1
+    assert alone.excluded_optional_patches[0]["patch_ref"] == opt_patch.patch_ref
+    assert alone.excluded_optional_patches[0]["code"] == "definition_patch_target_missing"
+
+    together = compose_definitions(_request((alpha, beta_opt)))
+    assert together.ok, together.blockers
+    assert _record_of(together, "module:pack-alpha", "relic_seed", "ember")["tier"] == 7
+    assert not together.excluded_optional_patches
+
+    # Disabled target package without requires.plugins also skips cleanly as optional.
+    disabled_target = compose_definitions(_request((replace(alpha, enabled=False), beta_opt)))
+    assert disabled_target.ok, disabled_target.blockers
+    assert len(disabled_target.excluded_optional_patches) == 1
+    assert disabled_target.excluded_optional_patches[0]["code"] in {
+        "definition_patch_target_missing", "definition_target_package_disabled",
+    }
+
+
+def test_non_optional_cross_package_patch_still_requires_plugins() -> None:
+    alpha = _package("pack-alpha", [("ember", {"relic_id": "ember", "tier": 1})])
+    hard_patch = _patch(
+        "hard_tune", "ember", [{"op": "set", "field": "tier", "value": 7}],
+        package_id="pack-beta", target_package="pack-alpha", optional=False,
+    )
+    beta_hard = replace(_package("pack-beta", [], patches=(hard_patch,)), sources=())
+
+    together = compose_definitions(_request((alpha, beta_hard)))
+    assert not together.ok
+    assert together.blockers[0].startswith("definition_source_not_declared")
+
+    alone = compose_definitions(_request((beta_hard,)))
+    assert not alone.ok

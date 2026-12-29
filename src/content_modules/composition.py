@@ -332,12 +332,18 @@ def _apply_patches(
             target_package = packages.get(target_source.package_id) or next(
                 (p for p in all_packages if p.package_id == target_source.package_id), None,
             )
-            check_package_dependency(
-                packages.get(patch.package_id), target_package,
-                source_label=target_label, package_id=patch.package_id,
+            owner_package = packages.get(patch.package_id)
+            declared_edge = target_package is not None and any(
+                str(item.get("id") or "") == target_package.package_id
+                for item in (owner_package.requires_plugins if owner_package else ())
             )
+            if not patch.optional or declared_edge:
+                check_package_dependency(
+                    owner_package, target_package,
+                    source_label=target_label, package_id=patch.package_id,
+                )
             source_target = record_target_map.get(target_key, request.target)
-            if source_target != patch.target:
+            if not targets_same_domain(source_target, patch.target):
                 raise CompositionFailure(
                     "definition_patch_target_scope_mismatch", target_ref_string(patch.target_ref),
                 )
@@ -439,19 +445,24 @@ def _compose_strict(request: CompositionRequest) -> CompositionResult:
         record_target_map: dict[tuple[str, str, str], CompositionTarget] = {}
         participating: set[str] = set()
         for source in merged_sources:
+            if source.package_id and source.package_id in packages and not packages[source.package_id].enabled:
+                continue
             for record in source.records:
                 effective_target = record.target if record.target is not None else request.target
-                if effective_target != request.target:
+                if not targets_same_domain(effective_target, request.target):
                     continue
                 if record.target is None and request.target.scope == "host" and source.package_id == "":
                     continue
+                check_target_runtime(effective_target, request)
                 kept_by_label[source.label].append(replace(record, target=effective_target))
                 record_target_map[(source.label, record.kind, record.record_id)] = effective_target
                 if source.package_id:
                     participating.add(source.package_id)
         for package in request.packages:
+            if not package.enabled:
+                continue
             for patch in package.patches:
-                if patch.target == request.target:
+                if targets_same_domain(patch.target, request.target):
                     participating.add(package.package_id)
 
         package_order, _ = topological_packages(packages, participating)
@@ -583,8 +594,10 @@ def _compose_strict(request: CompositionRequest) -> CompositionResult:
         ]
         candidate_patches = [
             patch for package_id in package_order for patch in packages[package_id].patches
-            if patch.target == request.target
+            if packages[package_id].enabled and targets_same_domain(patch.target, request.target)
         ]
+        for patch in candidate_patches:
+            check_target_runtime(patch.target, request)
         total_ops = sum(len(patch.operations) for patch in candidate_patches)
         if total_ops > MAX_OPERATIONS_PER_COMPOSITION:
             raise CompositionFailure("composition_budget_exceeded", "patch_operations_total")
