@@ -1,3 +1,10 @@
 # src/webui/routes/mcp.py 返回给请求方的提示。
 "zh-CN":
   auth_required: "MCP 需要已认证作者"
+  registry_unavailable: "当前实例未启用应用能力注册表"
+  token_store_unavailable: "外部 AI 令牌存储不可用"
+  token_management_forbidden: "作用域令牌不能管理外部 AI 令牌，请使用房主会话操作"
+  token_request_invalid: "外部 AI 令牌或调用参数无效"
+  token_not_found: "未找到指定的外部 AI 令牌或已吊销"
+  origin_forbidden: "不允许当前来源或主机头访问 MCP 接口"
+  payload_too_large: "MCP 请求体超过 1 MiB 上限"

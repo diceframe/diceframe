@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from aiohttp import web
@@ -11,6 +12,13 @@ from src.webui.routes._common import _get_api, _require_confirmed_request, conte
 from src.webui.services import creator_playtest
 
 logger = logging.getLogger("trpg")
+
+
+_STALE_REVISION_MARKER = "版本已变化"
+
+
+def _is_stale_revision_error(exc: BaseException) -> bool:
+    return _STALE_REVISION_MARKER in str(exc)
 
 
 def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
@@ -138,7 +146,7 @@ async def api_creator_project_update(request: web.Request) -> web.Response:
     except KeyError as exc:
         return _failure("project_not_found", exc, code="creator_project_not_found", status=404)
     except (TypeError, ValueError, PermissionError) as exc:
-        stale = "版本已变化" in str(exc)
+        stale = _is_stale_revision_error(exc)
         return _failure(
             "version_stale" if stale else "request_rejected", exc,
             code="creator_version_stale" if stale else "creator_request_rejected",
@@ -164,7 +172,7 @@ async def api_creator_project_undo(request: web.Request) -> web.Response:
     except KeyError as exc:
         return _failure("project_not_found", exc, code="creator_project_not_found", status=404)
     except (TypeError, ValueError, PermissionError) as exc:
-        stale = "版本已变化" in str(exc)
+        stale = _is_stale_revision_error(exc)
         return _failure(
             "version_stale" if stale else "request_rejected", exc,
             code="creator_version_stale" if stale else "creator_request_rejected",
@@ -205,6 +213,46 @@ async def api_creator_project_preview(request: web.Request) -> web.Response:
     except (KeyError, ValueError) as exc:
         return _failure("project_not_found", exc, code="creator_project_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 422)
+
+
+def _parse_optional_revision(raw: str) -> int | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    if not (text.isascii() and text.isdigit()):
+        raise ValueError("expected_revision must be a non-negative integer")
+    return int(text)
+
+
+async def api_creator_project_views(request: web.Request) -> web.Response:
+    owner_id = _owner_id(request)
+    try:
+        expected_revision = _parse_optional_revision(request.query.get("expected_revision", ""))
+        raw_role = str(request.query.get("viewer_role") or "owner").strip()
+        if raw_role not in {"owner", "gm", "player"}:
+            raise ValueError("viewer_role is invalid")
+        result = await asyncio.to_thread(
+            _get_api(request).creator_project_views,
+            owner_id,
+            request.match_info["project_id"],
+            expected_revision=expected_revision,
+            surface=request.query.get("surface", ""),
+            target_kind=request.query.get("target_kind", ""),
+            target_id=request.query.get("target_id", ""),
+            language=request.query.get("language", ""),
+            viewer_role=raw_role,
+        )
+    except KeyError as exc:
+        return _failure("project_not_found", exc, code="creator_project_not_found", status=404)
+    except (TypeError, ValueError, PermissionError) as exc:
+        stale = _is_stale_revision_error(exc)
+        return _failure(
+            "version_stale" if stale else "request_rejected",
+            exc,
+            code="creator_version_stale" if stale else "creator_request_rejected",
+            status=409 if stale else 400,
+        )
+    return web.json_response(result)
 
 
 async def api_creator_project_build(request: web.Request) -> web.StreamResponse:
@@ -321,6 +369,7 @@ def register_creator(app: web.Application) -> None:
     app.router.add_post("/api/creator/projects/{project_id}/compile", api_creator_project_compile)
     app.router.add_post("/api/creator/projects/{project_id}/validate", api_creator_project_validate)
     app.router.add_post("/api/creator/projects/{project_id}/preview", api_creator_project_preview)
+    app.router.add_get("/api/creator/projects/{project_id}/views", api_creator_project_views)
     app.router.add_post("/api/creator/projects/{project_id}/build", api_creator_project_build)
     app.router.add_post("/api/creator/projects/{project_id}/install", api_creator_project_install)
     app.router.add_post("/api/creator/projects/{project_id}/playtest", api_creator_project_playtest)

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 import ipaddress
 import math
 import os
@@ -161,6 +163,15 @@ def client_identity(remote: str | None) -> str:
 class LimitDecision:
     allowed: bool
     retry_after: int = 0
+
+
+class AiSlotBusyError(RuntimeError):
+    """Raised when all AI concurrency slots remain busy past the wait budget."""
+
+    def __init__(self, retry_after: int) -> None:
+        self.retry_after = max(1, int(retry_after))
+        self.code = "mcp_ai_concurrency_limited"
+        super().__init__(t("webui.abuse_guard.rate_limited", retry_after=self.retry_after))
 
 
 class SlidingWindowLimiter:
@@ -364,11 +375,20 @@ class AbuseGuard:
             return await handler(request)
 
         try:
-            await asyncio.wait_for(self._ai_slots.acquire(), timeout=self.ai_wait_seconds)
-        except asyncio.TimeoutError:
-            return _rate_limited_response(max(1, math.ceil(self.ai_wait_seconds)))
+            async with self.acquire_ai_slot():
+                return await handler(request)
+        except AiSlotBusyError as exc:
+            return _rate_limited_response(exc.retry_after)
+
+    @asynccontextmanager
+    async def acquire_ai_slot(self) -> AsyncIterator[None]:
+        """Acquire one shared AI concurrency slot or raise :class:`AiSlotBusyError`."""
         try:
-            return await handler(request)
+            await asyncio.wait_for(self._ai_slots.acquire(), timeout=self.ai_wait_seconds)
+        except asyncio.TimeoutError as exc:
+            raise AiSlotBusyError(max(1, math.ceil(self.ai_wait_seconds))) from exc
+        try:
+            yield
         finally:
             self._ai_slots.release()
 

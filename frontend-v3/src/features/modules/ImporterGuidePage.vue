@@ -214,6 +214,10 @@ function goModules() {
   void router.push('/modules')
 }
 
+function goExternalAiSettings() {
+  void router.push({ path: '/settings', query: { section: 'external_ai' } })
+}
+
 onBeforeUnmount(stopPolling)
 </script>
 
@@ -257,6 +261,13 @@ onBeforeUnmount(stopPolling)
           <span>{{ promptCopied ? t('importerGuideCopied') : t('importerGuideCopyPrompt') }}</span>
         </DfButton>
         <span class="text-[var(--text-muted)]">{{ t('importerGuideSkillHint') }}</span>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3.5 py-2.5 text-[var(--text-secondary)]">
+        <span>{{ t('importerGuideExternalAiHint') }}</span>
+        <DfButton size="xs" variant="ghost" @click="goExternalAiSettings">
+          <Sparkles class="h-3.5 w-3.5" />
+          <span>{{ t('importerGuideExternalAiAction') }}</span>
+        </DfButton>
       </div>
     </section>
 

@@ -1678,6 +1678,10 @@ class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             self._reg.get, self._load_runtime_for_game, self._ruleset_agent_domains, owner, context,
         )
 
+    def visible_ruleset_domains(self, owner: str, context: dict) -> frozenset[str]:
+        """Public wrapper for server-proven ruleset domain visibility (no private penetration)."""
+        return self._visible_ruleset_domains(owner, context)
+
     def _load_runtime_for_game(self, inst):
         return rule_loading.load_runtime_for_game(inst, self._load_rule_for_game, self._ruleset_registry)
 
