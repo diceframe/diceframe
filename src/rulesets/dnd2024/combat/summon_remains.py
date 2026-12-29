@@ -170,6 +170,18 @@ def _dead_token(instance: Any, combat: Mapping[str, Any], actor_id: str) -> bool
     return isinstance(conditions, Mapping) and "dead" in conditions
 
 
+def _player_still_dead(instance: Any, actor_id: str) -> bool:
+    """Whether a ``player:`` provenance source is absent or still has ``dead``."""
+
+    raw_id = str(actor_id).removeprefix("player:")
+    if raw_id not in instance.players:
+        return True
+    sheet = instance.get_character_sheet(raw_id)
+    character = sheet.get("ruleset_character") if isinstance(sheet, Mapping) else None
+    conditions = character.get("conditions") if isinstance(character, Mapping) else None
+    return isinstance(conditions, Mapping) and "dead" in conditions
+
+
 def _placement_for(
     instance: Any, combat: Mapping[str, Any], record: Mapping[str, Any],
     seen: set[Any],
@@ -242,6 +254,13 @@ def _animate_plan(
     planned: list[dict[str, Any]] = []
     for target in targets:
         object_record, remains_kind = _remains_object(combat, target)
+        source_actor_id = provenance_source(object_record)
+        if source_actor_id.startswith("player:") and not _player_still_dead(
+            instance, source_actor_id,
+        ):
+            raise CombatIntentError(
+                "that creature is no longer dead", code="remains_owner_not_dead",
+            )
         if preserve_active(object_record, int(now_minutes)):
             raise CombatIntentError("protected remains cannot become undead")
         if remains_object_distance(combat, owner_actor_id, object_record) > int(range_ft):

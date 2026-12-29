@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .catalog_errors import CombatCatalogError
-from .scene_objects import preserve_paused_minutes, provenance_source
+from .scene_objects import consumed_remains_ids, preserve_paused_minutes, provenance_source
 
 #: Refusal messages shared by combat and field revival.
 DEAD_TOO_LONG_ERROR = "the target has been dead too long to revive"
@@ -35,6 +35,18 @@ DEATH_TIME_UNKNOWN_ERROR = (
 #: Stable refusal codes for callers that map errors back to a code.
 DEAD_TOO_LONG_CODE = "dead_too_long"
 DEATH_TIME_UNKNOWN_CODE = "death_time_unknown"
+REMAINS_ANIMATED_CODE = "remains_animated"
+REMAINS_ANIMATED_ERROR = "this corpse has been animated into an undead creature"
+
+
+def revive_remains_refusal(
+    combat: Any, actor_id: str,
+) -> tuple[str, str] | None:
+    """Refuse revival while the character's corpse is animated as an undead."""
+
+    if consumed_remains_ids(combat, actor_id):
+        return REMAINS_ANIMATED_CODE, REMAINS_ANIMATED_ERROR
+    return None
 
 
 def death_condition(snapshot: Mapping[str, Any], source: str) -> dict[str, Any]:
@@ -156,7 +168,10 @@ __all__ = [
     "DEAD_TOO_LONG_ERROR",
     "DEATH_TIME_UNKNOWN_CODE",
     "DEATH_TIME_UNKNOWN_ERROR",
+    "REMAINS_ANIMATED_CODE",
+    "REMAINS_ANIMATED_ERROR",
     "death_condition",
+    "revive_remains_refusal",
     "died_at_minute",
     "effective_dead_minutes",
     "paused_minutes_for",
