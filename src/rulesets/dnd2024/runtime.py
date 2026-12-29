@@ -336,61 +336,33 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         )
 
     def adventure_reward_intents(
-        self,
-        instance: Any,
-        outcome: Mapping[str, Any],
-        *,
-        recipient_uid: str = "",
-        locale: str = "",
+        self, instance: Any, outcome: Mapping[str, Any], *, recipient_uid: str = "", locale: str = "",
     ) -> list[dict[str, Any]]:
-        """FIX-03 §5.5：adventure outcome 的 item_reward → 权威奖励 intent.
-
-        只做"引用 → 结构化 intent"；是否发放、怎么发放仍由既有 proposal /
-        settlement 权威决定（本方法不写 inventory）。
-        """
-
+        """FIX-03 §5.5：adventure outcome 的 item_reward → 权威奖励 intent（只投影不写 inventory）。"""
         return reward_intents_from_outcome(
-            self.content_catalog(instance),
-            dict(outcome or {}),
-            default_source=self.adventure_content_source(instance),
-            recipient_uid=str(recipient_uid or ""),
+            self.content_catalog(instance), dict(outcome or {}),
+            default_source=self.adventure_content_source(instance), recipient_uid=str(recipient_uid or ""),
         )
 
     def adventure_content_source(self, instance: Any) -> str:
         """Default source for v1 bare refs: the owning module, else the adventure."""
-
         owning = self.owning_module_id(instance)
         if owning:
             return f"module:{owning}"
         locale = str(getattr(instance, "language", "") or "")
         adventure = self._bound_adventure_or_none(instance, locale)
-        if adventure is not None:
-            return f"adventure:{adventure.manifest.adventure_id}"
-        return ""
+        return f"adventure:{adventure.manifest.adventure_id}" if adventure is not None else ""
 
     def _core_content_sources(self) -> list[Any]:
-        """Core D&D content contributed by the ruleset bundle itself.
-
-        把 bundle 自带的 180 条 SRD 怪物按 ``id → profile_id`` 映射成
-        ``monster`` 记录，来源标签固定 ``core:srd``；只读内存构造，不改写
-        ``srd_monsters.json``。链路位置在 owning module / 其它模组之后。
-        返回已校验的 CatalogSource，避免每次运行时目录构造重复校验 180 条记录。
-        """
-
+        """Core D&D content contributed by the ruleset bundle itself (``core:srd``)."""
         from src.rulesets.dnd2024.content.catalog import core_catalog_sources
-
         return list(core_catalog_sources())
 
     def core_content_sources(self) -> list[Any]:
-        """Public wrapper exposing built-in core content sources for composition validation."""
-
         return self._core_content_sources()
 
     def composed_catalog_validator(self) -> Any:
-        """Public post-composition validator hook for composed D&D catalog records."""
-
         from src.rulesets.dnd2024.content.catalog import validate_composed_catalog_records
-
         return validate_composed_catalog_records
 
     def adventure_rules_evaluator(self, instance: Any) -> Any:
