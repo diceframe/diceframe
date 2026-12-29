@@ -24,7 +24,7 @@ from src.rulesets.builtin import (
     default_module_runtime_requirement,
 )
 from src.rulesets.registry import RulesetRuntimeRegistry
-from src.webui import rule_loading
+from src.webui import content_sources, rule_loading
 from src.webui.services import (
     adventure_rewards,
     adventure_runtime,
@@ -176,6 +176,23 @@ def _module_composition_provider(plugin_host: Any, ruleset_registry: Any) -> Cal
     return provider
 
 
+def _composed_core_sources_provider(plugin_host: Any, ruleset_registry: Any) -> Callable[[Any], list[Any]]:
+    from src.rulesets.dnd2024.content.catalog import core_catalog_sources
+
+    def provider(_instance: Any) -> list[Any]:
+        runtimes = tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else ()
+        core = content_sources.composed_catalog_sources(runtimes, ruleset_registry=ruleset_registry)[1]
+        return list(core) if core is not None else list(core_catalog_sources())
+    return provider
+
+
+def _attach_composed_core_sources(registry: Any, provider: Any) -> None:
+    for rt_id in registry.runtime_ids():
+        setter = getattr(registry.get(rt_id), "set_composed_core_sources", None)
+        if callable(setter):
+            setter(provider)
+
+
 def assemble_content_creator_domain(
     deps: ContentCreatorDomainDependencies,
 ) -> ContentCreatorDomainBundle:
@@ -229,10 +246,13 @@ def assemble_content_creator_domain(
     if deps.module_content_sources is not None:
         ruleset_registry.set_module_content_sources(deps.module_content_sources)
     handler_registry = getattr(deps.handler, "ruleset_registry", None)
+    core_sources_provider = _composed_core_sources_provider(deps.plugin_host, ruleset_registry)
+    _attach_composed_core_sources(ruleset_registry, core_sources_provider)
     if handler_registry is not None and handler_registry is not ruleset_registry:
         handler_registry.set_adventure_resolver(adventure_resolver)
         if deps.module_content_sources is not None:
             handler_registry.set_module_content_sources(deps.module_content_sources)
+        _attach_composed_core_sources(handler_registry, core_sources_provider)
 
     lorebook_deps = lorebooks.LorebookDependencies(
         lorebook=deps.lorebook,

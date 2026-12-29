@@ -119,9 +119,11 @@ class DndContentCatalogProvider:
         self,
         module_sources: ModuleContentSources | None = None,
         core_sources: ModuleContentSources | None = None,
+        composed_core_sources: ModuleContentSources | None = None,
     ) -> None:
         self._module_sources = module_sources
         self._core_sources = core_sources
+        self._composed_core_sources = composed_core_sources
 
     def catalog_for(
         self,
@@ -142,7 +144,8 @@ class DndContentCatalogProvider:
         if adventure_label and adventure_records:
             chain.append((str(adventure_label), adventure_records))
         chain.extend(self._collect(self._module_sources, instance))
-        chain.extend(self._collect(self._core_sources, instance))
+        composed_core = self._collect(self._composed_core_sources, instance) if self._composed_core_sources else []
+        chain.extend(composed_core or self._collect(self._core_sources, instance))
         ordered = ordered_sources(chain, owning_module_id=owning_module_id)
         if not ordered:
             return DndContentCatalog([])
