@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "id": "mechanics-demo",
+  "name": "Mechanics Demo",
+  "version": "1.0.0",
+  "description": "Synthetic example of a sandboxed mechanics contribution for the DiceFrame host ABI v1: derive, available_actions, resolve and on_event.",
+  "plugin_type": "content-pack",
+  "config_schema": "config.schema.json",
+  "permissions": [
+    "mechanics.execute"
+  ],
+  "declared_contributions": [
+    {
+      "kind": "mechanics",
+      "contribution_id": "demo-mechanics",
+      "entry": "mechanics/demo.wasm",
+      "sha256": "sha256:a7fbf4122cf32989e61f5cb15938e75377b486bcd78ea74d2653201aa536e2f6",
+      "api_version": 1,
+      "hooks": [
+        "derive",
+        "available_actions",
+        "resolve",
+        "on_event"
+      ],
+      "capabilities": [
+        "rng",
+        "state"
+      ],
+      "state_schema_version": 1,
+      "limits": {
+        "fuel_per_call": 1000000,
+        "timeout_ms": 250
+      }
+    }
+  ],
+  "docs": "README_CN.md"
+}

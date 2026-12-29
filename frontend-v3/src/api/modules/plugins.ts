@@ -9,7 +9,7 @@ export const pluginsApi = {
     return api<{ docs?: string; markdown?: string; content?: string; name?: string }>(`/plugins/${encodeURIComponent(id)}/docs${q}`)
   },
   updateConfig: (id: string, config: Record<string, unknown>) =>
-    api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(id)}/config`, { method: 'PUT', body: JSON.stringify(config) }),
+    api<{ ok?: boolean; error?: string; error_code?: string }>(`/plugins/${encodeURIComponent(id)}/config`, { method: 'PUT', body: JSON.stringify(config) }),
   updatePlugin: (id: string) => api<{ ok?: boolean; up_to_date?: boolean }>(`/plugins/${encodeURIComponent(id)}/update`, { method: 'POST', body: '{}' }),
   tools: () => api<{ tools?: Array<Record<string, unknown>> }>('/plugins/tools'),
   uiExtensions: () => api<{ extensions?: Array<Record<string, unknown>>; views?: Array<Record<string, unknown>>; diagnostics?: Array<Record<string, unknown>> }>('/plugins/ui'),

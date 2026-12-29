@@ -193,6 +193,38 @@ class GameDomainBundle:
     plan_camp_rests: Callable[..., dict[str, Any]]
 
 
+def _build_mechanics_hook_service(get_plugin_host: Callable[[], Any]):
+    """Lazy sandbox mechanics hook service for gameplay (None when host disabled)."""
+
+    host = get_plugin_host()
+    if host is None:
+        return None
+    from src.plugin_host.mechanics import MechanicsCatalog, MechanicsHookService
+
+    cache: dict[str, Any] = {"revision": None, "catalog": None}
+
+    def catalog() -> Any:
+        # Rebuild only when discovery/config changed; guest bytes and their
+        # digests are otherwise hashed on every single hook call.
+        revision = getattr(host, "mechanics_revision", None)
+        if revision is None or cache["catalog"] is None or cache["revision"] != revision:
+            cache["catalog"] = MechanicsCatalog.from_host(host)
+            cache["revision"] = revision
+        return cache["catalog"]
+
+    return MechanicsHookService(catalog)
+
+
+def _mechanics_runtime_binding(runtime_id: str):
+    """Resolve the ruleset-owned mechanics binding lazily (only core:dnd2024 today)."""
+
+    if runtime_id != "core:dnd2024":
+        return None
+    from src.rulesets.dnd2024.mechanics_binding import Dnd2024MechanicsBinding
+
+    return Dnd2024MechanicsBinding()
+
+
 def wilderness_geometry_for(
     instance: Any, terrain: str, occurrence_id: str, locale: str,
     *, get_runtime: Callable[[Any], Any],
@@ -765,6 +797,8 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         seat_runtime=ai_seat_runtime if deps.has_config_state else None,
         resolve_broadcast=deps.resolve_broadcast or (lambda: None),
         advance_adventure_world=_advance_adventure_world,
+        mechanics=_build_mechanics_hook_service(get_plugin_host),
+        mechanics_binding=_mechanics_runtime_binding,
     )
 
     hosted_combat_scheduler: HostedCombatScheduler | None = None
