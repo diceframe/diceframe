@@ -162,6 +162,20 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
     expect((await client.tryApi('/games/g1/investigation')).handled).toBe(true)
     expect((await client.tryApi('/games/g1/coc7/carryover/u1')).handled).toBe(true)
     expect(calls.some(c => c.path.startsWith('/games/g1/coc7/carryover/u1?user=u1&share=1&delegate=1'))).toBe(true)
+    const coc7Enc = await client.tryApi('/games/g1/coc7/encounter', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'combat_pass', payload: {}, forged_extra: true }),
+    })
+    expect(coc7Enc.handled).toBe(true)
+    const encCall = calls.find(c => c.path.startsWith('/games/g1/coc7/encounter?user=u1&share=1&delegate=1'))
+    expect(encCall?.method).toBe('POST')
+    expect(JSON.parse(encCall!.body!)).toEqual({ action: 'combat_pass', payload: {} })
+    await expect(
+      client.tryApi('/games/g1/coc7/encounter', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'combat_start', payload: { participants: [] } }),
+      }),
+    ).rejects.toThrow('coc7_encounter_action_forbidden')
     expect((await client.tryApi('/games/g1/party-splits')).handled).toBe(true)
     expect((await client.tryApi('/games/g1/epilogue')).handled).toBe(true)
     expect((await client.tryApi('/games/g1/puzzles')).handled).toBe(true)

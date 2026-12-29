@@ -9,6 +9,17 @@ import { BATTLEMAP_BACKDROPS } from '@/features/tactical-scene/battlemapBackdrop
  * play pages look entries up by server-declared ruleset identifiers (rule id
  * and/or `ruleset_runtime.id`) instead of importing ruleset modules directly.
  */
+export interface RulesetPlayToolAction {
+  /** Command id dispatched to the mounted playEncounterDock (e.g. 'open_combat', 'open_chase'). */
+  id: string
+  /** i18n key for the menu item label. */
+  labelKey: string
+  /** Optional icon component rendered inside PlayComposerToolsMenu. */
+  icon?: Component
+  /** Restrict item to GM in a writable, non-locked session. */
+  gmOnly?: boolean
+}
+
 export interface RulesetUiRegistration {
   /** Rule ids and runtime ids owned by this registration. */
   ids: readonly string[]
@@ -22,6 +33,10 @@ export interface RulesetUiRegistration {
   authoritativeBuilder?: Component
   /** Optional play sidebar status panel (e.g. sanity/madness/carryover). */
   sidebarStatusPanel?: Component
+  /** Optional play-stage live encounter dock (rendered above PlayComposer). */
+  playEncounterDock?: Component
+  /** Optional ruleset-specific quick actions surfaced in PlayComposerToolsMenu. */
+  playToolsActions?: readonly RulesetPlayToolAction[]
   /** Optional default battlemap resolver for a rule id. */
   defaultBattlemap?: (ruleId?: string) => string
 }
