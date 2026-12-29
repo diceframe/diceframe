@@ -1,0 +1,81 @@
+name: 问题反馈（中文）
+description: 反馈 DiceFrame 中可复现的故障或异常行为
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！提交前请先搜索已有 Issue，避免重复提交。
+        如果是 Android 客户端问题，请提交到 [diceframe-mobile](https://github.com/diceframe/diceframe-mobile/issues)。
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 请简洁清晰地描述遇到了什么异常，以及你原本预期的正常行为。
+      placeholder: 预期行为与实际表现...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      description: 请按顺序列出触发该问题的具体操作步骤。
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 出现 ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: DiceFrame 版本或提交号
+      description: 请填写版本号（如 v1.2.3）或 Git 提交哈希。
+      placeholder: 例如：v1.2.3 或 main@abc1234
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: 部署方式
+      options:
+        - Windows 安装包 / 便携版
+        - Docker
+        - 源码运行
+        - 独立部署 WebUI
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 操作系统、浏览器及版本；如与模型调用相关，可补充所用模型服务商类型。
+      placeholder: 例如：Windows 11，Chrome 135，OpenAI 兼容服务商
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 请粘贴相关服务端日志、浏览器控制台报错或上传截图。注意隐藏 API 密钥和个人凭据。
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索过现有 Issue，确认未重复提交。
+          required: true
+        - label: 我已移除日志或截图中的 API 密钥、令牌等敏感信息。
+          required: true

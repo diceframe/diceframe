@@ -1,0 +1,43 @@
+name: Feature Request (English)
+description: Suggest a new feature or improvement for DiceFrame
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing your idea! Please check existing issues first to see if a similar proposal is already under discussion.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What workflow, limitation, or use case does this proposal address?
+      placeholder: Describe the scenario where you need this...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you would like this feature or improvement to work.
+      placeholder: Expected user experience, behavior, or configuration...
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Have you tried any workarounds or considered other approaches?
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Add mockups, references, or related links if helpful.
+    validations:
+      required: false
