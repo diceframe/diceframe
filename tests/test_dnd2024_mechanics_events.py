@@ -193,3 +193,32 @@ def test_batch_tracks_turn_context_for_later_events() -> None:
     condition = next(item for item in mapped if item.event_type == "condition_applied")
     assert (damage.round_index, damage.turn_index) == (2, 0)
     assert (condition.round_index, condition.turn_index) == (2, 1)
+
+
+def test_skips_mechanics_sourced_events_and_mechanics_damage_batches() -> None:
+    mapped = map_dnd2024_batch(_batch(
+        {
+            "type": "resource.changed", "resource": "hp", "target_id": "enemy:goblin",
+            "delta": -5, "source": "mechanics",
+        },
+        {
+            "type": "condition.applied", "target_id": "enemy:goblin",
+            "condition": "prone", "source": "mechanics",
+        },
+        {
+            "type": "resource.changed", "resource": "hp", "target_id": "enemy:goblin",
+            "delta": -2, "source_actor_id": "player:hero-1",
+        },
+    ))
+    assert len(mapped) == 1
+    assert mapped[0].event_type == "damage_applied"
+    assert mapped[0].payload["amount"] == 2
+
+    damage_batch = {
+        **_batch({
+            "type": "resource.changed", "resource": "hp", "target_id": "enemy:goblin",
+            "delta": -5,
+        }),
+        "intent_type": "mechanics.damage",
+    }
+    assert map_dnd2024_batch(damage_batch) == ()

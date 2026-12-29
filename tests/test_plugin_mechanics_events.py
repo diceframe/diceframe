@@ -112,3 +112,12 @@ def test_validate_mechanics_event_rejects_invalid_turn_context(overrides) -> Non
     with pytest.raises(MechanicsRuntimeError) as excinfo:
         validate_mechanics_event(_event(**overrides))
     assert excinfo.value.code == "mechanics_payload_invalid"
+
+
+def test_map_committed_events_preserves_round_and_turn_indices() -> None:
+    events = map_committed_events(
+        lambda _batch: [_event(event_id="evt-ctx", round_index=3, turn_index=2)],
+        [{"batch_id": "batch_ctx"}],
+    )
+    assert len(events) == 1
+    assert (events[0].round_index, events[0].turn_index) == (3, 2)
