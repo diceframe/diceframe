@@ -15,7 +15,7 @@ DiceFrame 不分发受版权保护的商业规则正文，但需要让社区作�
 截至 2026-12-29（`main` 基线）的仓库事实：
 
 1. **统一贡献起点（L1/L2）**：`src/plugin_host/contributions.py` 已实现 `declared_contributions` 归一化与信任档推导；`src/content_modules/custom_kinds.py` 与 `kind_contracts.py` 已实现自定义 kind 契约与 `VariantSchema`（V1 单继承 `base`/`overrides`），但尚未支持跨包定义组合与显式 Patch。
-2. **沙箱与视图（L3 已合入、L4 在审）**：基于 [ADR-0019](0019-content-mechanics-sandbox.md) 的 WASM 四 hook 沙箱已合入 `main`；声明式视图（L4，#1503）仍在审阅中，尚未合入 `main`。
+2. **沙箱与视图（L3、L4 已合入）**：基于 [ADR-0019](0019-content-mechanics-sandbox.md) 的 WASM 四 hook 沙箱已合入 `main`；声明式视图（L4，[#1503](https://github.com/diceframe/diceframe/pull/1503)）也已合入 `main`。
 3. **规则与宿主接缝**：`src/rulesets/` 已有内置 runtime 注册表与远程探针基础，但内部 Protocol 仍传递活对象（如 `instance`、`rule`、`rng`），不能直接作为跨进程 ABI；`src/engine/staged_transaction.py` 已提供单聚合隔离与版本栅栏。
 4. **既有边界 ADR**：[ADR-0005](0005-composable-game-platform.md)（组合平台）、[ADR-0007](0007-runtime-state-ownership.md)（运行时状态归属）、[ADR-0011](0011-application-actions-and-agent-delegation.md)（应用动作与 Agent 委托）、[ADR-0013](0013-gameplay-packages.md)（玩法包独立轴）均保持有效。
 
