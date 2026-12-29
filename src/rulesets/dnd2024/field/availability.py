@@ -323,7 +323,8 @@ def _field_wish_replicate_options(
             mode = str(effect.get("mode") or "")
             if mode not in FIELD_SPELL_MODES or shape_of(effect).window is not Window.CAST:
                 continue
-            if mode == "revive" and not is_fully_implemented(revive_definition(spell_ref) or {}):
+            revive_semantics = revive_definition(spell_ref)
+            if revive_semantics is not None and not is_fully_implemented(revive_semantics):
                 continue
             target_scope = effect.get("target_scope")
             row: dict[str, Any] = {

@@ -87,7 +87,7 @@ def item_spell_replicable(automation: Any) -> bool:
     if (
         shape.construct_target or shape.summon_target or shape.form_target
         or shape.preserve_target or automation.get("summon_kind")
-        or str(automation.get("mode") or "") == "teleport"
+        or shape.cell_target
     ):
         return False
     return True
