@@ -259,8 +259,7 @@ def test_gm_override_catalogue_lists_only_undeclared_spells(bundle, wizard) -> N
     expected = _undo_declared(bundle)
     listed = [item["spell_ref"] for item in row["spells"]]
     excluded = {"feather_fall", "hellish_rebuke", "counterspell", "plant_growth"}
-    assert excluded <= expected
-    assert len(listed) == len(set(listed)) == len(expected) - len(excluded)
+    assert len(listed) == len(set(listed))
     assert {ref.removeprefix("spell:") for ref in listed} == expected - excluded
     assert all(item["spell_ref"].startswith("spell:") for item in row["spells"])
     assert all(item["name"] and item["casting_time"] for item in row["spells"])

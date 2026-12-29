@@ -48,6 +48,9 @@ E1_NOT_COMBAT_REFS = (
     "spell:creation", "spell:fabricate", "spell:mirage_arcane",
     "spell:hallucinatory_terrain",
 )
+SPECIES_NARRATIVE_NOT_COMBAT_REFS = (
+    "spell:dancing_lights", "spell:druidcraft", "spell:thaumaturgy",
+)
 
 
 @pytest.fixture(scope="module")
@@ -67,6 +70,7 @@ def _sheet(runtime: Dnd2024Runtime) -> dict[str, Any]:
     for ref in (
         ADJUDICATION_REFS + S2_COMBAT_REFS + S2_NOT_COMBAT_REFS
         + E1_COMBAT_REFS + E1_NOT_COMBAT_REFS
+        + SPECIES_NARRATIVE_NOT_COMBAT_REFS
     ):
         if ref not in refs:
             refs.append(ref)
@@ -259,6 +263,18 @@ def test_combat_rejects_unavailable_target_kind_casting_time_and_modifiers(runti
     assert alarm["ok"] is False
     assert alarm["code"] == "adjudication_target_kind_not_supported_in_combat"
 
+    for spell_ref, kind in (
+        ("spell:dancing_lights", "place"),
+        ("spell:druidcraft", "other"),
+        ("spell:thaumaturgy", "other"),
+    ):
+        refused = _cast(
+            engine, instance, spell_ref, slot_level=0,
+            declarations=[{"kind": kind, "label": "the scene"}],
+        )
+        assert refused["ok"] is False
+        assert refused["code"] == "adjudication_target_kind_not_supported_in_combat"
+
     augury = _cast(engine, instance, "spell:augury", slot_level=2)
     assert augury["ok"] is False
     assert augury["code"] == "adjudication_casting_time_not_available_in_combat"
@@ -328,6 +344,7 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
     assert "spell:identify" not in adjudications
     assert "spell:alarm" not in adjudications
     assert all(ref not in adjudications for ref in S2_NOT_COMBAT_REFS)
+    assert all(ref not in adjudications for ref in SPECIES_NARRATIVE_NOT_COMBAT_REFS)
     assert adjudications["spell:disguise_self"]["target_kind"] == "self"
     assert adjudications["spell:arcane_lock"]["target_kind"] == "object"
     assert adjudications["spell:arcane_lock"]["required_targets"] is True
