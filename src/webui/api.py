@@ -3545,12 +3545,34 @@ class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             language,
         )
 
+    def rule_capabilities(self) -> dict[str, Any]:
+        from src.rules.capabilities import rule_capabilities_payload
+        return rule_capabilities_payload()
+
     async def generate_rule(self, prompt: str, source_rule_id: str = "", language: str = "") -> dict[str, Any]:
         return await generation.generate_rule(
             self._generation_dependencies,
             prompt,
             source_rule_id,
             language,
+        )
+
+    async def ai_draft_rule(
+        self,
+        prompt: str,
+        *,
+        source_rule_id: str = "",
+        current_draft: dict[str, Any] | None = None,
+        history: list[dict[str, Any]] | None = None,
+        language: str = "",
+    ) -> dict[str, Any]:
+        return await generation.ai_draft_rule(
+            self._generation_dependencies,
+            prompt,
+            source_rule_id=source_rule_id,
+            current_draft=current_draft,
+            history=history,
+            language=language,
         )
 
     async def generate_character(self, prompt: str, game_key: str = "", rule_id: str = "", language: str = "") -> dict[str, Any]:

@@ -7,7 +7,7 @@ import json
 from aiohttp import web
 
 from src.webui.routes._common import _get_api, _require_confirmed_request
-from src.webui.request_language import VARY_ACCEPT_LANGUAGE, request_language
+from src.webui.request_language import VARY_ACCEPT_LANGUAGE, generation_language, request_language
 from src.webui.ruleset_draft_validation import MAX_BUILDER_DRAFT_BYTES
 from src.localization.messages import t
 from src.webui.errors import declared_error_code
@@ -334,8 +334,38 @@ async def api_rule_delete(request: web.Request) -> web.Response:
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
+async def api_rule_capabilities(request: web.Request) -> web.Response:
+    return web.json_response(_get_api(request).rule_capabilities())
+
+
+async def api_rule_ai_draft(request: web.Request) -> web.Response:
+    denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    body = await _builder_body(request)
+    if isinstance(body, web.Response):
+        return body
+    current_draft = body.get("current_draft")
+    if current_draft is not None and not isinstance(current_draft, dict):
+        return web.json_response(
+            {"ok": False, "code": "INVALID_DRAFT", "error_code": "INVALID_DRAFT", "error": t("webui.routes.rules.draft_not_object")},
+            status=400,
+        )
+    history = body.get("history")
+    result = await _get_api(request).ai_draft_rule(
+        prompt=str(body.get("prompt") or ""),
+        source_rule_id=str(body.get("source_rule_id") or ""),
+        current_draft=current_draft,
+        history=history if isinstance(history, list) else None,
+        language=generation_language(request, body.get("language")),
+    )
+    return web.json_response(result, status=200 if result.get("ok") else 422)
+
+
 def register_rules(app: web.Application) -> None:
     app.router.add_get("/api/rules", api_rules)
+    app.router.add_get("/api/rules/capabilities", api_rule_capabilities)
+    app.router.add_post("/api/rules/ai-draft", api_rule_ai_draft)
     app.router.add_get("/api/gameplays", api_gameplays)
     app.router.add_post("/api/rules", api_rule_create)
     app.router.add_get("/api/rules/{rule_id}/character-schema", api_rule_character_schema)
