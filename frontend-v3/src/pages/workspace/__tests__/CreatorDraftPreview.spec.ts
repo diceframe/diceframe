@@ -349,4 +349,88 @@ describe('CreatorDraftPreviewPanel (W04-W05)', () => {
     expect(creatorDraftViews.mock.lastCall?.[1]).toMatchObject({ targetKind: 'pack:views-demo:relic', targetId: 'sun_relic' })
     expect(wrapper.get('[data-testid="creator-draft-preview-surfaces"]').text()).toContain('2 / 3')
   })
+
+  it('does not re-fetch on activeFilePath match when preview response fails', async () => {
+    creatorDraftViews.mockResolvedValue({
+      ok: false,
+      project_id: 'proj-1',
+      revision: 1,
+      has_views: true,
+      records: [
+        { target_kind: 'pack:views-demo:relic', kind: 'relic', record_id: 'sun_relic', title: 'Sun Relic', source_path: 'content/relics/sun_relic.json' },
+      ],
+      surfaces: [],
+      diagnostics: [{ code: 'view_template_invalid', detail: 'bad template' }],
+      errors: ['bad template'],
+      package_check_status: 'unchecked',
+    })
+
+    const wrapper = mount(CreatorDraftPreviewPanel, {
+      props: {
+        projectId: 'proj-1',
+        savedRevision: 1,
+        isDirty: false,
+        open: true,
+        activeFilePath: 'content/relics/sun_relic.json',
+      },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+
+    expect(creatorDraftViews).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="creator-draft-preview-error"]').text()).toContain('view_template_invalid')
+  })
+
+  it('does not re-fetch or render record selector when has_views is false even with custom records', async () => {
+    creatorDraftViews.mockResolvedValue({
+      ok: true,
+      project_id: 'proj-1',
+      revision: 1,
+      has_views: false,
+      records: [
+        { target_kind: 'pack:views-demo:relic', kind: 'relic', record_id: 'sun_relic', title: 'Sun Relic', source_path: 'content/relics/sun_relic.json' },
+      ],
+      surfaces: [],
+      diagnostics: [],
+      errors: [],
+      package_check_status: 'passed',
+      preview: { id: 'custom-no-views', name: 'Custom Pack', description: 'Records only', resource_counts: { content: 1 } },
+    })
+
+    const wrapper = mount(CreatorDraftPreviewPanel, {
+      props: {
+        projectId: 'proj-1',
+        savedRevision: 1,
+        isDirty: false,
+        open: true,
+        activeFilePath: 'content/relics/sun_relic.json',
+      },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+
+    expect(creatorDraftViews).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="creator-draft-preview-record-select"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="creator-draft-preview-summary"]').text()).toContain('Custom Pack')
+  })
+
+  it('aborts in-flight preview request on unmount', async () => {
+    let capturedSignal: AbortSignal | undefined
+    creatorDraftViews.mockImplementation((_projectId, _params, opts?: { signal?: AbortSignal }) => {
+      capturedSignal = opts?.signal
+      return new Promise<CreatorDraftViewsResponse>(() => {})
+    })
+
+    const wrapper = mount(CreatorDraftPreviewPanel, {
+      props: { projectId: 'proj-1', savedRevision: 1, isDirty: false, open: true },
+      global: { plugins: [i18n] },
+    })
+    await nextTick()
+
+    expect(capturedSignal).toBeDefined()
+    expect(capturedSignal?.aborted).toBe(false)
+
+    wrapper.unmount()
+    expect(capturedSignal?.aborted).toBe(true)
+  })
 })

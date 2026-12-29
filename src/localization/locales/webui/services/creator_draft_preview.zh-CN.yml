@@ -1,2 +1,3 @@
 zh-CN:
   path_conflict: "路径 %{path} 同时被用作文件和目录。请重命名或移除其中一个冲突路径。"
+  case_conflict: "路径 %{other_path} 与 %{path} 仅大小写不同。请重命名或移除其中一个冲突路径。"

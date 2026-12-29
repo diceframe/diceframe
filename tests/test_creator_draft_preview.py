@@ -259,10 +259,21 @@ async def test_draft_preview_route_rejects_unauthorized_stale_and_invalid_target
             assert forbidden_body["ok"] is False
             assert "sun_relic" not in json.dumps(forbidden_body)
 
-            # Invalid expected_revision -> 400
+            # Invalid expected_revision (non-digits and non-ASCII digits) -> 400
             user_box[0] = "alice"
             bad_rev = await client.get(f"/api/creator/projects/{project_id}/views?expected_revision=abc")
             assert bad_rev.status == 400
+            unicode_rev = await client.get(f"/api/creator/projects/{project_id}/views", params={"expected_revision": "²"})
+            assert unicode_rev.status == 400
+
+            # Invalid viewer_role -> 400
+            bad_role_resp = await client.get(
+                f"/api/creator/projects/{project_id}/views",
+                params={"expected_revision": rev0, "viewer_role": "superadmin"},
+            )
+            assert bad_role_resp.status == 400
+            bad_role_body = await bad_role_resp.json()
+            assert bad_role_body["error_code"] == "creator_request_rejected"
 
             # Stale expected_revision -> 409
             stale_rev = await client.get(f"/api/creator/projects/{project_id}/views?expected_revision={rev0 + 5}")
@@ -572,7 +583,213 @@ def test_draft_preview_adversarial_target_id_without_kind_role_fail_closed_and_b
     assert bad_role["viewer_role"] == "player"
     assert _find_nodes(bad_role["surfaces"][0]["root"], "button") == []
 
-    # 3. Malicious relative paths are rejected before disk materialization.
-    for bad in ("../escape.json", "/abs/path.json", "a\x00b.json", "content/relics/sun.json.", "C:/win.json", "a//b.json"):
+    # 3. Malicious, Windows-invalid, and reserved device relative paths are rejected before disk materialization.
+    for bad in (
+        "../escape.json",
+        "/abs/path.json",
+        "a\x00b.json",
+        "a\x01b.json",
+        "a\nb.json",
+        "content/relics/sun.json.",
+        "C:/win.json",
+        "a//b.json",
+        "content/<bad>.json",
+        'content/"quote".json',
+        "content/pipe|name.json",
+        "content/ask?.json",
+        "content/star*.json",
+        "CON",
+        "prn.txt",
+        "content/AUX.json",
+        "nul/sub.json",
+        "content/COM1.json",
+        "content/lpt9.tar.gz",
+    ):
         with pytest.raises(ValueError, match="draft_path_invalid"):
             _safe_relative_path(bad)
+
+
+def test_draft_preview_rejects_windows_reserved_case_collisions_and_oserror(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P1-1: reserved names, case-colliding files, and OSError return structured ok=False without leaking temp paths."""
+
+    from src.webui.services.creator_draft_preview import preview_creator_draft_views
+
+    store = CreatorProjectStore(tmp_path / "p1_paths.json", package_checker=None)
+    base_files = _load_views_demo_files(charges=2)
+
+    # 1. Windows reserved device name fails with structured draft_path_invalid, not OSError/500.
+    reserved_proj = _create_project_with_files(
+        store, "alice", "Reserved Name", {**base_files, "content/CON.json": "{}"},
+    )
+    reserved_res = preview_creator_draft_views(
+        store, "alice", reserved_proj["id"], project_views=project_module_views,
+    )
+    assert reserved_res["ok"] is False
+    assert reserved_res["surfaces"] == []
+    assert any(d.get("code") == "draft_path_invalid" for d in reserved_res["diagnostics"])
+    assert "df_creator_draft_preview_" not in json.dumps(reserved_res)
+
+    # 2. Case-colliding file paths fail with draft_path_conflict instead of silently overwriting.
+    collision_proj = _create_project_with_files(
+        store,
+        "alice",
+        "Case Collision",
+        {**base_files, "notes/Readme.md": "upper", "notes/readme.md": "lower"},
+    )
+    collision_res = preview_creator_draft_views(
+        store, "alice", collision_proj["id"], project_views=project_module_views, language="en",
+    )
+    assert collision_res["ok"] is False
+    assert collision_res["surfaces"] == []
+    diag = next(item for item in collision_res["diagnostics"] if item["code"] == "draft_path_conflict")
+    assert diag["path"].lower() == "notes/readme.md"
+    assert "case" in diag["detail"].lower()
+    assert "df_creator_draft_preview_" not in json.dumps(collision_res)
+
+    # 3. Unexpected OSError during materialization returns structured draft_io_error with sanitized temp path.
+    clean_proj = _create_project_with_files(store, "alice", "IO Failure", base_files)
+
+    def _boom(self: Path, data: bytes) -> int:
+        raise OSError(22, "Invalid argument", str(self))
+
+    monkeypatch.setattr(Path, "write_bytes", _boom)
+    io_res = preview_creator_draft_views(
+        store, "alice", clean_proj["id"], project_views=project_module_views,
+    )
+    assert io_res["ok"] is False
+    assert io_res["surfaces"] == []
+    assert any(d.get("code") == "draft_io_error" for d in io_res["diagnostics"])
+    dumped = json.dumps(io_res)
+    assert "df_creator_draft_preview_" not in dumped
+    assert str(tmp_path) not in dumped
+
+
+def test_draft_preview_enforces_package_limits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resource limit branches return structured diagnostics instead of unhandled errors."""
+
+    import src.webui.services.creator_draft_preview as mod
+
+    store = CreatorProjectStore(tmp_path / "limits.json", package_checker=None)
+    files = _load_views_demo_files(charges=2)
+    proj = _create_project_with_files(store, "alice", "Limits", files)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(mod, "MAX_PLUGIN_ARCHIVE_FILES", 1)
+        res = mod.preview_creator_draft_views(store, "alice", proj["id"], project_views=project_module_views)
+        assert res["ok"] is False
+        assert any(d.get("code") == "draft_file_count_exceeded" for d in res["diagnostics"])
+
+    with monkeypatch.context() as mp:
+        mp.setattr(mod, "MAX_PLUGIN_FILE_BYTES", 8)
+        res = mod.preview_creator_draft_views(store, "alice", proj["id"], project_views=project_module_views)
+        assert res["ok"] is False
+        assert any(d.get("code") == "draft_file_too_large" for d in res["diagnostics"])
+
+    with monkeypatch.context() as mp:
+        mp.setattr(mod, "MAX_PLUGIN_UNPACKED_BYTES", 64)
+        res = mod.preview_creator_draft_views(store, "alice", proj["id"], project_views=project_module_views)
+        assert res["ok"] is False
+        assert any(d.get("code") == "draft_total_bytes_exceeded" for d in res["diagnostics"])
+
+
+def test_draft_preview_mixed_custom_content_and_builtin_target_kind_view(tmp_path: Path) -> None:
+    """P1-2: custom records + builtin target_kind view does not fall back to mismatched custom record."""
+
+    from src.webui.services.creator_draft_preview import _DraftModuleResources, preview_creator_draft_views
+
+    files = _load_views_demo_files(charges=2)
+    manifest = json.loads(files["plugin.json"])
+    manifest["contributes"] = {"lorebooks": ["lorebooks/*.json"]}
+    manifest["declared_contributions"][1]["templates"]["lore_entry"] = {
+        "component": "card",
+        "title": {"$ref": "record.name"},
+        "children": [
+            {"component": "text", "text": {"$ref": "record.description"}},
+        ],
+    }
+    manifest["declared_contributions"][1]["views"] = [
+        {
+            "view_id": "demo.lore_entry",
+            "surface": "compendium_entry",
+            "target": {"kind": "lorebook"},
+            "template": "lore_entry",
+        },
+    ]
+    files["plugin.json"] = json.dumps(manifest, ensure_ascii=False, indent=2)
+    files["lorebooks/codex.json"] = json.dumps(
+        {
+            "id": "ancient_codex",
+            "name": "Ancient Codex",
+            "description": "Builtin lorebook record",
+            "entries": [],
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+
+    store = CreatorProjectStore(tmp_path / "mixed.json", package_checker=None)
+    proj = _create_project_with_files(store, "alice", "Mixed Builtin View", files)
+
+    res = preview_creator_draft_views(
+        store,
+        "alice",
+        proj["id"],
+        project_views=project_module_views,
+        expected_revision=proj["revision"],
+        language="en",
+    )
+    assert res["ok"] is True
+    assert res["has_views"] is True
+    assert res["selected_target"] is None
+    assert any(r["record_id"] == "sun_relic" for r in res["records"])
+    assert len(res["surfaces"]) == 1
+    assert res["surfaces"][0]["target"]["kind"] == "lorebook"
+    assert res["surfaces"][0]["root"]["title"] == "Ancient Codex"
+    texts = _find_nodes(res["surfaces"][0]["root"], "text")
+    assert any(node.get("text") == "Builtin lorebook record" for node in texts)
+
+    # Verify _DraftModuleResources caches its catalog instance.
+    from src.content_modules.custom_kinds import parse_content_contributions
+
+    res_dir = tmp_path / "cached_catalog"
+    res_dir.mkdir()
+    (res_dir / "lorebooks").mkdir()
+    (res_dir / "lorebooks" / "codex.json").write_text(files["lorebooks/codex.json"], encoding="utf-8")
+    custom = parse_content_contributions(manifest, directory=res_dir)
+    adapter = _DraftModuleResources(manifest["id"], manifest, res_dir, custom)
+    assert adapter.catalog(manifest["id"]) is adapter.catalog(manifest["id"])
+
+
+def test_draft_preview_without_views_still_returns_custom_records(tmp_path: Path) -> None:
+    """Draft with custom content_kind records but no views returns has_views=False and keeps records."""
+
+    from src.webui.services.creator_draft_preview import preview_creator_draft_views
+
+    files = _load_views_demo_files(charges=2)
+    manifest = json.loads(files["plugin.json"])
+    manifest["declared_contributions"] = [
+        entry for entry in manifest["declared_contributions"] if entry.get("kind") != "views"
+    ]
+    files["plugin.json"] = json.dumps(manifest, ensure_ascii=False, indent=2)
+
+    store = CreatorProjectStore(tmp_path / "no_views_custom.json", package_checker=None)
+    proj = _create_project_with_files(store, "alice", "Custom No Views", files)
+    res = preview_creator_draft_views(
+        store,
+        "alice",
+        proj["id"],
+        project_views=project_module_views,
+        expected_revision=proj["revision"],
+    )
+    assert res["ok"] is True
+    assert res["has_views"] is False
+    assert res["surfaces"] == []
+    assert len(res["records"]) == 1
+    assert res["records"][0]["record_id"] == "sun_relic"
+    assert isinstance(res["preview"], dict)

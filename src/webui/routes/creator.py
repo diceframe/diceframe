@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from aiohttp import web
@@ -218,7 +219,7 @@ def _parse_optional_revision(raw: str) -> int | None:
     text = str(raw or "").strip()
     if not text:
         return None
-    if not text.isdigit():
+    if not (text.isascii() and text.isdigit()):
         raise ValueError("expected_revision must be a non-negative integer")
     return int(text)
 
@@ -230,7 +231,8 @@ async def api_creator_project_views(request: web.Request) -> web.Response:
         raw_role = str(request.query.get("viewer_role") or "owner").strip()
         if raw_role not in {"owner", "gm", "player"}:
             raise ValueError("viewer_role is invalid")
-        result = _get_api(request).creator_project_views(
+        result = await asyncio.to_thread(
+            _get_api(request).creator_project_views,
             owner_id,
             request.match_info["project_id"],
             expected_revision=expected_revision,

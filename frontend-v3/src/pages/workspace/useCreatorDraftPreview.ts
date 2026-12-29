@@ -103,7 +103,7 @@ export function useCreatorDraftPreview(opts: UseCreatorDraftPreviewOptions) {
         surfaces.value = Array.isArray(res.surfaces) ? res.surfaces : []
       }
 
-      if (!selectedKey.value) {
+      if (res.ok !== false && res.has_views && !selectedKey.value) {
         const activeFilePath = opts.activeFilePath?.value
         const matchingRecords = activeFilePath ? nextRecords.filter(r => r.source_path === activeFilePath) : []
         if (matchingRecords.length > 1) {

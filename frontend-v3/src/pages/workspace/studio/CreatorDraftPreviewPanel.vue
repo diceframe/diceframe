@@ -40,7 +40,7 @@ const selectedKeyModel = computed({
   set: (value: string | number) => preview.selectRecord(String(value || '')),
 })
 
-const needsRecordSelection = computed(() => preview.records.value.length > 0 && !preview.selectedKey.value)
+const needsRecordSelection = computed(() => preview.hasViews.value && preview.records.value.length > 0 && !preview.selectedKey.value)
 
 const recordOptions = computed<DfSelectOption[]>(() => {
   const opts = preview.records.value.map(item => ({
@@ -136,7 +136,7 @@ function onDiagnostic(code: string) {
       </div>
 
       <DfSelect
-        v-if="recordOptions.length"
+        v-if="preview.hasViews.value && recordOptions.length"
         v-model="selectedKeyModel"
         size="xs"
         class="w-full"

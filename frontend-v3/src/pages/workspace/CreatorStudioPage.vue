@@ -328,7 +328,7 @@ usePageRefresh(() => load(true, true))
       @back="router.push('/creator')"
       @action="runAction($event)"
       @open-ai="aiOpen = true; mobileTab = 'ai'"
-      @toggle-draft-preview="draftPreviewOpen = !draftPreviewOpen"
+      @toggle-draft-preview="draftPreviewOpen = !draftPreviewOpen; if (draftPreviewOpen) mobileTab = 'editor'"
     />
 
     <div v-if="showMobileNotice" class="lg:hidden">

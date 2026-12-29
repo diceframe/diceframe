@@ -32,12 +32,20 @@ from src.plugin_host.views import VIEW_VISIBILITIES, parse_views_contributions, 
 logger = logging.getLogger("trpg")
 
 _TEMP_PREFIX = "df_creator_draft_preview_"
+_WINDOWS_INVALID_CHARS = frozenset('<>:"|?*')
+_WINDOWS_RESERVED_NAMES = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+})
 
 
 class _DraftPathConflict(ValueError):
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, message_key: str = "path_conflict", other_path: str = "") -> None:
         super().__init__("draft_path_conflict")
         self.path = path
+        self.message_key = message_key
+        self.other_path = other_path
 
 
 def _safe_relative_path(raw_path: str) -> PurePosixPath:
@@ -51,7 +59,10 @@ def _safe_relative_path(raw_path: str) -> PurePosixPath:
         raise ValueError("draft_path_invalid")
     rel = PurePosixPath(cleaned)
     if rel.is_absolute() or any(
-        part in ("", ".", "..") or part.endswith((" ", ".")) or ":" in part
+        part in ("", ".", "..")
+        or part.endswith((" ", "."))
+        or any(ch in _WINDOWS_INVALID_CHARS for ch in part)
+        or part.split(".", 1)[0].rstrip(" ").upper() in _WINDOWS_RESERVED_NAMES
         for part in rel.parts
     ):
         raise ValueError("draft_path_invalid")
@@ -63,7 +74,14 @@ def _materialize_snapshot_files(root: Path, files: Mapping[str, str]) -> None:
         raise ValueError("draft_file_count_exceeded")
     safe_files = [(_safe_relative_path(raw_path), content) for raw_path, content in sorted(files.items())]
     # Package paths can land on a case-insensitive filesystem.
-    file_paths = {path.as_posix().casefold(): path.as_posix() for path, _ in safe_files}
+    file_paths: dict[str, str] = {}
+    for path, _ in safe_files:
+        posix = path.as_posix()
+        folded = posix.casefold()
+        existing = file_paths.get(folded)
+        if existing is not None:
+            raise _DraftPathConflict(posix, message_key="case_conflict", other_path=existing)
+        file_paths[folded] = posix
     for path, _ in safe_files:
         for parent in path.parents:
             conflicting_file = file_paths.get(parent.as_posix().casefold())
@@ -88,14 +106,25 @@ def _materialize_snapshot_files(root: Path, files: Mapping[str, str]) -> None:
 
 def _sanitize_text(text: str, temp_root: Path) -> str:
     value = str(text or "")
-    for needle in (
+    raw_needles = (
         str(temp_root),
         str(temp_root.resolve()),
         temp_root.as_posix(),
         temp_root.resolve().as_posix(),
         temp_root.name,
-    ):
-        if needle and needle in value:
+    )
+    needles = sorted(
+        {
+            variant
+            for item in raw_needles
+            if item
+            for variant in (item, item.replace("\\", "\\\\"))
+        },
+        key=len,
+        reverse=True,
+    )
+    for needle in needles:
+        if needle in value:
             value = value.replace(needle, "<draft>")
     return value
 
@@ -127,6 +156,7 @@ class _DraftModuleResources:
         self._plugin_id = plugin_id
         self._runtime = SimpleNamespace(manifest=dict(manifest), directory=directory)
         self._custom = custom_validation
+        self._catalog: PluginContentCatalog | None = None
 
     def runtime(self, module_id: str) -> SimpleNamespace:
         if str(module_id) != self._plugin_id:
@@ -141,9 +171,11 @@ class _DraftModuleResources:
     def catalog(self, module_id: str) -> PluginContentCatalog:
         if str(module_id) != self._plugin_id:
             raise ValueError("draft module id mismatch")
-        registry = ContributionRegistry()
-        registry.register_static_plugin(self._runtime.manifest, self._runtime.directory)
-        return PluginContentCatalog(registry, logger)
+        if self._catalog is None:
+            registry = ContributionRegistry()
+            registry.register_static_plugin(self._runtime.manifest, self._runtime.directory)
+            self._catalog = PluginContentCatalog(registry, logger)
+        return self._catalog
 
 
 def _record_title(record: Mapping[str, Any], record_id: str) -> str:
@@ -171,7 +203,7 @@ def _collect_preview_records(
                 "record_id": record_id,
                 "title": _record_title(record, record_id) if isinstance(record, Mapping) else record_id,
                 "contribution_id": declaration.contribution_id,
-                "source_path": kind_sources[record_id],
+                "source_path": kind_sources.get(record_id, ""),
             })
     return rows
 
@@ -199,9 +231,11 @@ def _select_default_target(
     if requested_kind or requested_id:
         return requested_kind, requested_id
     preferred_kinds = set(declared_target_kinds)
-    for row in records:
-        if row["target_kind"] in preferred_kinds:
-            return str(row["target_kind"]), str(row["record_id"])
+    if preferred_kinds:
+        for row in records:
+            if row["target_kind"] in preferred_kinds:
+                return str(row["target_kind"]), str(row["record_id"])
+        return "", ""
     if records:
         return str(records[0]["target_kind"]), str(records[0]["record_id"])
     return "", ""
@@ -265,15 +299,9 @@ def preview_creator_draft_views(
 
     with tempfile.TemporaryDirectory(prefix=_TEMP_PREFIX) as tmp_dir:
         temp_root = Path(tmp_dir)
-        try:
-            _materialize_snapshot_files(temp_root, compiled_files)
-        except ValueError as exc:
-            code = str(exc)
-            diagnostic = {"code": code, "severity": "error"}
-            detail = code
-            if isinstance(exc, _DraftPathConflict):
-                detail = messages.t("webui.services.creator_draft_preview.path_conflict", language, path=exc.path)
-                diagnostic.update(path=exc.path, detail=detail)
+
+        def _draft_failure(diagnostic: dict[str, Any], detail: str) -> dict[str, Any]:
+            clean_detail = _sanitize_text(detail, temp_root)
             return {
                 "ok": False,
                 "project_id": checked["project_id"],
@@ -286,126 +314,147 @@ def preview_creator_draft_views(
                 "selected_target": None,
                 "records": [],
                 "surfaces": [],
-                "diagnostics": [diagnostic],
-                "errors": [detail],
+                "diagnostics": _sanitize_diagnostics([diagnostic], temp_root),
+                "errors": [clean_detail],
                 "project_check": project_check,
                 "package_check": package_check,
                 "package_check_status": pkg_status,
                 "preview": summary,
             }
 
-        custom_validation = parse_content_contributions(manifest, directory=temp_root)
-        records = _collect_preview_records(plugin_id, custom_validation)
+        try:
+            _materialize_snapshot_files(temp_root, compiled_files)
+        except ValueError as exc:
+            code = str(exc)
+            diagnostic: dict[str, Any] = {"code": code, "severity": "error"}
+            detail = code
+            if isinstance(exc, _DraftPathConflict):
+                params = {"path": exc.path}
+                if exc.other_path:
+                    params["other_path"] = exc.other_path
+                detail = messages.t(f"webui.services.creator_draft_preview.{exc.message_key}", language, **params)
+                diagnostic.update(path=exc.path, detail=detail)
+            return _draft_failure(diagnostic, detail)
+        except OSError as exc:
+            detail = _sanitize_text(str(exc) or exc.__class__.__name__, temp_root)
+            return _draft_failure({"code": "draft_io_error", "severity": "error", "detail": detail}, detail)
 
-        if not has_views:
-            base_diags = _sanitize_diagnostics(list(checked.get("diagnostics") or ()), temp_root)
-            return {
-                "ok": True,
-                "project_id": checked["project_id"],
-                "revision": revision,
-                "digest": digest,
-                "module_id": plugin_id,
-                "viewer_role": role,
-                "language": language,
-                "has_views": False,
-                "selected_target": None,
-                "records": records,
-                "surfaces": [],
-                "diagnostics": base_diags,
-                "errors": [],
-                "project_check": project_check,
-                "package_check": package_check,
-                "package_check_status": pkg_status,
-                "preview": summary,
-            }
+        try:
+            custom_validation = parse_content_contributions(manifest, directory=temp_root)
+            records = _collect_preview_records(plugin_id, custom_validation)
 
-        contrib_validation = validate_manifest_contributions(manifest, directory=temp_root)
-        views_validation = parse_views_contributions(manifest, directory=temp_root)
+            if not has_views:
+                base_diags = _sanitize_diagnostics(list(checked.get("diagnostics") or ()), temp_root)
+                return {
+                    "ok": True,
+                    "project_id": checked["project_id"],
+                    "revision": revision,
+                    "digest": digest,
+                    "module_id": plugin_id,
+                    "viewer_role": role,
+                    "language": language,
+                    "has_views": False,
+                    "selected_target": None,
+                    "records": records,
+                    "surfaces": [],
+                    "diagnostics": base_diags,
+                    "errors": [],
+                    "project_check": project_check,
+                    "package_check": package_check,
+                    "package_check_status": pkg_status,
+                    "preview": summary,
+                }
 
-        diagnostics: list[dict[str, Any]] = []
-        errors: list[str] = []
-        for blocker in views_validation.blockers:
-            clean_blocker = _sanitize_text(blocker, temp_root)
-            diagnostics.append(view_diagnostic("view_template_invalid", clean_blocker))
-            errors.append(clean_blocker)
-        for blocker in custom_validation.blockers:
-            clean_blocker = _sanitize_text(blocker, temp_root)
-            diagnostics.append({"code": "content_kind_invalid", "detail": clean_blocker, "severity": "error"})
-            errors.append(clean_blocker)
-        for blocker in contrib_validation.blockers:
-            clean_blocker = _sanitize_text(blocker, temp_root)
-            if clean_blocker not in errors:
-                diagnostics.append({"code": "contribution_invalid", "detail": clean_blocker, "severity": "error"})
+            contrib_validation = validate_manifest_contributions(manifest, directory=temp_root)
+            views_validation = parse_views_contributions(manifest, directory=temp_root)
+
+            diagnostics: list[dict[str, Any]] = []
+            errors: list[str] = []
+            for blocker in views_validation.blockers:
+                clean_blocker = _sanitize_text(blocker, temp_root)
+                diagnostics.append(view_diagnostic("view_template_invalid", clean_blocker))
                 errors.append(clean_blocker)
+            for blocker in custom_validation.blockers:
+                clean_blocker = _sanitize_text(blocker, temp_root)
+                diagnostics.append({"code": "content_kind_invalid", "detail": clean_blocker, "severity": "error"})
+                errors.append(clean_blocker)
+            for blocker in contrib_validation.blockers:
+                clean_blocker = _sanitize_text(blocker, temp_root)
+                if clean_blocker not in errors:
+                    diagnostics.append({"code": "contribution_invalid", "detail": clean_blocker, "severity": "error"})
+                    errors.append(clean_blocker)
 
-        if errors:
-            return {
-                "ok": False,
-                "project_id": checked["project_id"],
-                "revision": revision,
-                "digest": digest,
-                "module_id": plugin_id,
-                "viewer_role": role,
-                "language": language,
-                "has_views": True,
-                "selected_target": None,
-                "records": records,
-                "surfaces": [],
-                "diagnostics": _sanitize_diagnostics(diagnostics, temp_root),
-                "errors": errors,
-                "project_check": project_check,
-                "package_check": package_check,
-                "package_check_status": pkg_status,
-                "preview": summary,
-            }
+            if errors:
+                return {
+                    "ok": False,
+                    "project_id": checked["project_id"],
+                    "revision": revision,
+                    "digest": digest,
+                    "module_id": plugin_id,
+                    "viewer_role": role,
+                    "language": language,
+                    "has_views": True,
+                    "selected_target": None,
+                    "records": records,
+                    "surfaces": [],
+                    "diagnostics": _sanitize_diagnostics(diagnostics, temp_root),
+                    "errors": errors,
+                    "project_check": project_check,
+                    "package_check": package_check,
+                    "package_check_status": pkg_status,
+                    "preview": summary,
+                }
 
-        requested_kind = str(target_kind or "").strip()
-        requested_id = str(target_id or "").strip()
-        if requested_id and not requested_kind:
-            missing_diag = view_diagnostic("view_target_missing", requested_id)
-            return {
-                "ok": False,
-                "project_id": checked["project_id"],
-                "revision": revision,
-                "digest": digest,
-                "module_id": plugin_id,
-                "viewer_role": role,
-                "language": str(language or "").strip(),
-                "has_views": True,
-                "selected_target": {"target_kind": "", "target_id": requested_id},
-                "records": records,
-                "surfaces": [],
-                "diagnostics": [missing_diag],
-                "errors": [requested_id],
-                "project_check": project_check,
-                "package_check": package_check,
-                "package_check_status": pkg_status,
-                "preview": summary,
-            }
+            requested_kind = str(target_kind or "").strip()
+            requested_id = str(target_id or "").strip()
+            if requested_id and not requested_kind:
+                missing_diag = view_diagnostic("view_target_missing", requested_id)
+                return {
+                    "ok": False,
+                    "project_id": checked["project_id"],
+                    "revision": revision,
+                    "digest": digest,
+                    "module_id": plugin_id,
+                    "viewer_role": role,
+                    "language": str(language or "").strip(),
+                    "has_views": True,
+                    "selected_target": {"target_kind": "", "target_id": requested_id},
+                    "records": records,
+                    "surfaces": [],
+                    "diagnostics": [missing_diag],
+                    "errors": [requested_id],
+                    "project_check": project_check,
+                    "package_check": package_check,
+                    "package_check_status": pkg_status,
+                    "preview": summary,
+                }
 
-        declared_target_kinds = tuple(
-            binding.target_kind
-            for contribution in views_validation.contributions
-            for binding in contribution.bindings
-            if binding.target_kind
-        )
-        effective_kind, effective_id = _select_default_target(
-            records,
-            requested_kind=requested_kind,
-            requested_id=requested_id,
-            declared_target_kinds=declared_target_kinds,
-        )
+            declared_target_kinds = tuple(
+                binding.target_kind
+                for contribution in views_validation.contributions
+                for binding in contribution.bindings
+                if binding.target_kind
+            )
+            effective_kind, effective_id = _select_default_target(
+                records,
+                requested_kind=requested_kind,
+                requested_id=requested_id,
+                declared_target_kinds=declared_target_kinds,
+            )
 
-        draft_resources = _DraftModuleResources(plugin_id, manifest, temp_root, custom_validation)
-        projected = project_views(
-            draft_resources,
-            plugin_id,
-            surface=str(surface or "").strip(),
-            target_kind=effective_kind,
-            target_id=effective_id,
-            language=str(language or "").strip(),
-            viewer_role=role,
-        )
+            draft_resources = _DraftModuleResources(plugin_id, manifest, temp_root, custom_validation)
+            projected = project_views(
+                draft_resources,
+                plugin_id,
+                surface=str(surface or "").strip(),
+                target_kind=effective_kind,
+                target_id=effective_id,
+                language=str(language or "").strip(),
+                viewer_role=role,
+            )
+        except OSError as exc:
+            detail = _sanitize_text(str(exc) or exc.__class__.__name__, temp_root)
+            return _draft_failure({"code": "draft_io_error", "severity": "error", "detail": detail}, detail)
 
         proj_diags = _sanitize_diagnostics(list(projected.get("diagnostics") or ()), temp_root)
         proj_surfaces = list(projected.get("surfaces") or ())
