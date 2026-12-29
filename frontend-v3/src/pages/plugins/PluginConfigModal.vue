@@ -460,7 +460,7 @@ async function restartNow() {
 
       <!-- TAB 2: Built-in Plugin Guide / README -->
       <template v-else>
-        <div class="max-h-[58vh] overflow-y-auto pr-1">
+        <div class="md:max-h-[58vh] md:overflow-y-auto pr-1">
           <p v-if="docsLoading" class="py-10 text-center text-[var(--text-muted)]">{{ t('pluginLoading') }}</p>
           <div v-else-if="docsMarkdown" class="df-prose text-sm" v-html="renderMarkdown(docsMarkdown)" />
           <p v-else class="py-10 text-center text-[var(--text-muted)]">{{ t('pluginNoDocs') }}</p>

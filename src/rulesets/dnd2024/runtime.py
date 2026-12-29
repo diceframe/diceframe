@@ -34,10 +34,11 @@ from src.rulesets.dnd2024.adventure_migrations import (
 from src.rulesets.bundle import LoadedRulesetBundle, RulesetBundleLoader
 from src.rulesets.contracts import RulesetCapabilities
 import src.rulesets.dnd2024.advancement_access as advancement_access
+import src.rulesets.dnd2024.projections as projections
 from src.rulesets.dnd2024.binding import rule_binding
 from src.rulesets.dnd2024.character.attunement import attunement_state_for_projection
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
-from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterWorkbenchRuntimeMixin
+from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterRuntimeMixin
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.character.species_rules import species_rest_duration_minutes
@@ -170,7 +171,7 @@ class _Dnd2024Capabilities(RulesetCapabilities):
     combat_spatial_modes: tuple[str, ...] = ("theater", "zone", "grid")
 
 
-class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
+class Dnd2024Runtime(CharacterRuntimeMixin):
     def scene_objective_context(self, instance: Any, *, viewer_is_gm: bool) -> dict[str, Any]:
         from src.engine.staged_transaction import fork_domain_state
         snapshot = fork_domain_state(instance)
@@ -1267,19 +1268,17 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     def resolve_ability_check(
         self, instance: Any, uid: str, check: dict[str, Any], rng: Any = None,
     ) -> dict[str, Any]:
-        """Settle one ability or skill check the table asked for (G4).
-
-        The settlement itself lives in ``dnd2024.checks``: derived modifier,
-        Advantage/Disadvantage from the GM's source labels (cancelled before
-        any die is rolled), and the passive value.
-        """
+        """Settle one ability or skill check (G4), including conditions and penalty."""
 
         sheet = instance.get_character_sheet(uid)
         canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
         if not isinstance(canonical, dict):
             raise ValueError("character is missing ruleset_character")
+        bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
+        effects = projections.combat_catalog(bundle, validated=True).conditions
         return settle_ability_check(
             canonical, check, rng if rng is not None else server_rng(),
+            condition_effects=effects,
         )
 
     def ability_check_options(self, instance: Any, uid: str) -> dict[str, list[str]]:
@@ -1327,7 +1326,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         prepared = deepcopy(intent)
         intent_type = str(prepared.get("type") or "")
         if intent_type in {
-            "encounter.ready", "encounter.unready", "encounter.dismiss",
+            "encounter.ready", "encounter.unready", "encounter.dismiss", "character.death_time.set",
             "combat.start", "combat.end", "combat.message", "decision.resolve",
         }:
             prepared.pop("actor_id", None)
@@ -1569,7 +1568,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         state = ruleset_runtime.read_state(instance)
         request = state.get("encounter_request")
         view["scene"] = scene_card(state, instance=instance, bundle=bundle, is_gm=viewer_is_gm)
-        attach_gameplay_views(view, state, bundle, combat_engine.spells, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm)
+        attach_gameplay_views(view, state, bundle, combat_engine.spells, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm, instance=instance)
         if isinstance(request, dict):
             projected_request = deepcopy(request)
             required_ids = required_encounter_player_ids(instance)

@@ -142,6 +142,8 @@ watch(() => activePlayer.value?.user_id, () => {
       @expand="emit('open-dossier', $event)"
     />
 
+    <slot v-if="activePlayer.user_id === activeUserId" name="status" />
+
     <button
       type="button"
       data-testid="open-payment-history"

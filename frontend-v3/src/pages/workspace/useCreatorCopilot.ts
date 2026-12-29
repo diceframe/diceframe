@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue'
 import {
   authorizeAssistantAgent,
   cancelAssistantAgent,
+  isRecoverableAgentSessionError,
   steerAssistantAgent,
   streamAssistantAgent,
   streamAssistantAgentConfirm,
@@ -75,6 +76,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
   let streamAbort: AbortController | null = null
   let actionAbort: AbortController | null = null
   let switchEpoch = 0
+  let sessionHasAttachment = false
   const seqTracker = createEventSeqTracker()
   const recovery = useAgentSessionRecovery()
 
@@ -89,6 +91,15 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
 
   function persist() {
     writeStoredState(projectId.value, messages.value, sessionId.value)
+  }
+
+  function resetSessionRefs() {
+    seqTracker.reset()
+    sessionHasAttachment = false
+    sessionId.value = ''
+    pendingApproval.value = null
+    authorization.value = null
+    taskState.value = null
   }
 
   function abortInFlight() {
@@ -152,12 +163,8 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
       persist()
       return true
     }, () => {
-      seqTracker.reset()
-      sessionId.value = ''
+      resetSessionRefs()
       sending.value = false
-      pendingApproval.value = null
-      authorization.value = null
-      taskState.value = null
       persist()
     })
   }
@@ -166,18 +173,13 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     projectId,
     (nextId) => {
       const epoch = ++switchEpoch
-      seqTracker.reset()
       abortInFlight()
+      resetSessionRefs()
       statusText.value = ''
       actionError.value = ''
-      pendingApproval.value = null
-      authorization.value = null
-      taskState.value = null
       messages.value = readStoredMessages(nextId)
       sessionId.value = readStoredSession(nextId)
-      if (nextId && sessionId.value) {
-        void restoreSession(nextId, epoch)
-      }
+      if (nextId && sessionId.value) void restoreSession(nextId, epoch)
     },
     { immediate: true },
   )
@@ -282,15 +284,35 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
     const expectedProject = projectId.value
     const isCurrent = () => epoch === switchEpoch && projectId.value === expectedProject && !signal.aborted
 
-    const handlers = buildStreamHandlers(assistantMsg, isCurrent)
-    try {
-      await streamAssistantAgent(history.slice(-20), locale.value, handlers, {
+    let handlers = buildStreamHandlers(assistantMsg, isCurrent)
+    const runStream = (sid: string | undefined, activeHandlers: ReturnType<typeof buildStreamHandlers>) =>
+      streamAssistantAgent(history.slice(-20), locale.value, activeHandlers, {
         signal,
-        sessionId: sessionId.value || undefined,
+        sessionId: sid,
         context: continuing ? { ...agentContext.value, task_action: 'continue' } : {
           ...agentContext.value, ...(operation ? { creator_task: operation } : {}),
         },
       })
+    try {
+      try {
+        await runStream(sessionId.value || undefined, handlers)
+      } catch (firstErr) {
+        const hasElevatedAuth = Boolean(authorization.value?.mode && authorization.value.mode !== 'suggest')
+        if (
+          !isCurrent() || !sessionId.value || continuing
+          || sessionHasAttachment || hasElevatedAuth || !isRecoverableAgentSessionError(firstErr)
+        ) throw firstErr
+        resetSessionRefs()
+        statusText.value = ''
+        actionError.value = ''
+        assistantMsg.content = ''
+        assistantMsg.tools = []
+        assistantMsg.sources = []
+        assistantMsg.navigateTo = undefined
+        persist()
+        handlers = buildStreamHandlers(assistantMsg, isCurrent)
+        await runStream(undefined, handlers)
+      }
     } catch (err) {
       if (!isCurrent()) return
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -410,6 +432,7 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
       if (epoch !== switchEpoch) return null
       if (typeof res.session_id === 'string' && res.session_id) {
         sessionId.value = res.session_id
+        sessionHasAttachment = true
         persist()
       }
       const chars = typeof res.chars === 'number' ? res.chars : undefined
@@ -453,45 +476,21 @@ export function useCreatorCopilot(options: UseCreatorCopilotOptions) {
 
   function clearConversation() {
     ++switchEpoch
-    seqTracker.reset()
-    authorization.value = null
     const sid = sessionId.value
     abortInFlight()
+    resetSessionRefs()
     if (sid) void cancelAssistantAgent(sid).catch(() => {})
     messages.value = []
-    sessionId.value = ''
-    pendingApproval.value = null
-    taskState.value = null
     actionError.value = ''
     statusText.value = ''
     persist()
   }
 
-  onBeforeUnmount(() => {
-    ++switchEpoch
-    abortInFlight()
-  })
+  onBeforeUnmount(() => { ++switchEpoch; abortInFlight() })
 
   return {
-    messages,
-    sessionId,
-    sending,
-    statusText,
-    authorization,
-    taskState,
-    pendingApproval,
-    approvalInvalid,
-    authBusy,
-    actionBusy,
-    actionError,
-    agentContext,
-    send,
-    steer,
-    stop,
-    retryLast,
-    handleApproval,
-    grantAuthorization,
-    uploadAttachment,
-    clearConversation,
+    messages, sessionId, sending, statusText, authorization, taskState,
+    pendingApproval, approvalInvalid, authBusy, actionBusy, actionError, agentContext,
+    send, steer, stop, retryLast, handleApproval, grantAuthorization, uploadAttachment, clearConversation,
   }
 }

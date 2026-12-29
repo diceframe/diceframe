@@ -13,12 +13,14 @@ from typing import Any
 from src.engine.modules import ruleset_runtime
 from src.rulesets.events import EventBatchError
 
+from ..combat.light import LIGHT_TIERS
 from ..combat.primitives import CombatIntentError
 from .facts_schema import (
     DEFAULT_SCENE_ID,
     DICT_FACT_KINDS,
     SCENE_INTENT_TYPES,
     SceneFactError,
+    active_scene_id,
     normalize_scene_action,
 )
 from .facts_read import check_suggestions, merged_light_sources
@@ -30,7 +32,7 @@ def validate_scene_intent(
 
     if not isinstance(intent, Mapping):
         raise CombatIntentError("intent must be an object")
-    if str(submitted_by or "") != str(gm_uid or ""):
+    if not str(gm_uid or "") or str(submitted_by or "") != str(gm_uid or ""):
         raise CombatIntentError("only the GM can write scene facts")
     state = ruleset_runtime.read_state(instance)
     combat = state.get("combat") if isinstance(state, dict) else None
@@ -50,7 +52,9 @@ def validate_scene_intent(
         raise CombatIntentError(
             f"state version conflict: expected {expected}, current {current}"
         )
-    return normalize_scene_action(instance, intent)
+    return normalize_scene_action(
+        instance, intent, default_scene_id=active_scene_id(state),
+    )
 
 
 def scene_intent_events(
@@ -59,7 +63,10 @@ def scene_intent_events(
     """The single fact event for a validated scene intent."""
 
     del clock_minutes
-    action = normalize_scene_action(instance, intent)
+    state = ruleset_runtime.read_state(instance)
+    action = normalize_scene_action(
+        instance, intent, default_scene_id=active_scene_id(state),
+    )
     if action["type"] == "scene.fact.clear":
         return [{
             "type": "dnd2024.scene.fact_cleared",
@@ -145,10 +152,76 @@ def reduce_scene_event(snapshot: dict[str, Any], event: Mapping[str, Any]) -> bo
     return False
 
 
+def _active_scene_id(scenes: Mapping[str, Any]) -> str:
+    for scene_id, scene in scenes.items():
+        if isinstance(scene, Mapping) and scene.get("active") is True:
+            return str(scene_id)
+    if DEFAULT_SCENE_ID in scenes:
+        return DEFAULT_SCENE_ID
+    for scene_id in scenes:
+        return str(scene_id)
+    return ""
+
+
+def scene_light_projection(state: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The active scene's light facts as a combat-owned light projection.
+
+    Combat light readers (``lit_cells`` / ``combat_ambient``) only receive the
+    ``combat`` dict, while scene facts live beside it in
+    ``ruleset_state["scenes"]``.  The combat reducer freezes this projection
+    into ``combat["scene_light"]`` at ``combat.start`` and re-syncs it whenever
+    a scene event reduces, so every pure light query keeps its signature.
+
+    Only light facts are mirrored: ``ambient_light`` becomes ``ambient`` (a
+    tier or ``None``) and every ``light_sources`` row is copied under its id.
+    Rows without a usable position stay in the projection; the light reader
+    decides whether an anchor resolves to a seat.
+    """
+
+    scenes = state.get("scenes") if isinstance(state, Mapping) else None
+    if not isinstance(scenes, Mapping) or not scenes:
+        return {"ambient": None, "sources": {}}
+    scene = scenes.get(_active_scene_id(scenes))
+    facts = scene.get("facts") if isinstance(scene, Mapping) else None
+    if not isinstance(facts, Mapping):
+        return {"ambient": None, "sources": {}}
+    ambient = None
+    ambient_row = facts.get("ambient_light")
+    if isinstance(ambient_row, Mapping) and ambient_row.get("level") in LIGHT_TIERS:
+        ambient = str(ambient_row["level"])
+    sources: dict[str, Any] = {}
+    lights = facts.get("light_sources")
+    if isinstance(lights, Mapping):
+        for key, light in lights.items():
+            if isinstance(light, Mapping):
+                sources[str(key)] = deepcopy(dict(light))
+    return {
+        "ambient": ambient, "sources": sources,
+        **({"ambient_visibility": "gm"} if ambient and ambient_row.get("visibility") == "gm" else {}),
+    }
+
+
+def sync_scene_light(state: dict[str, Any]) -> None:
+    """Re-project scene light facts into an active combat, or drop the key.
+
+    An empty projection removes ``combat["scene_light"]`` so a fight without
+    any scene light facts keeps exactly the state shape it always had.
+    """
+
+    combat = state.get("combat") if isinstance(state, dict) else None
+    if not isinstance(combat, dict) or str(combat.get("status") or "") != "active":
+        return
+    projection = scene_light_projection(state)
+    if projection["ambient"] is None and not projection["sources"]:
+        combat.pop("scene_light", None)
+        return
+    combat["scene_light"] = projection
+
+
 def scene_fact_expiry_events(
     state: Mapping[str, Any], now_minutes: int,
 ) -> list[dict[str, Any]]:
-    """Cleared events for timed light sources whose deadline has passed."""
+    """Cleared events for timed stored facts whose deadline has passed."""
 
     scenes = state.get("scenes") if isinstance(state, Mapping) else None
     if not isinstance(scenes, Mapping):
@@ -158,25 +231,28 @@ def scene_fact_expiry_events(
         if not isinstance(scene, Mapping):
             continue
         facts = scene.get("facts")
-        lights = facts.get("light_sources") if isinstance(facts, Mapping) else None
-        if not isinstance(lights, Mapping):
+        if not isinstance(facts, Mapping):
             continue
-        for light_id, light in lights.items():
-            if not isinstance(light, Mapping):
+        for fact_kind in DICT_FACT_KINDS:
+            bucket = facts.get(fact_kind)
+            if not isinstance(bucket, Mapping):
                 continue
-            expires = light.get("expires_at_minute")
-            if (
-                isinstance(expires, int)
-                and not isinstance(expires, bool)
-                and now_minutes >= expires
-            ):
-                events.append({
-                    "type": "dnd2024.scene.fact_cleared",
-                    "scene_id": str(scene_id),
-                    "fact_kind": "light_sources",
-                    "fact_id": str(light_id),
-                    "reason": "expired",
-                })
+            for fact_id, row in bucket.items():
+                if not isinstance(row, Mapping):
+                    continue
+                expires = row.get("expires_at_minute")
+                if (
+                    isinstance(expires, int)
+                    and not isinstance(expires, bool)
+                    and now_minutes >= expires
+                ):
+                    events.append({
+                        "type": "dnd2024.scene.fact_cleared",
+                        "scene_id": str(scene_id),
+                        "fact_kind": fact_kind,
+                        "fact_id": str(fact_id),
+                        "reason": "expired",
+                    })
     return events
 
 
@@ -188,15 +264,7 @@ def scene_facts_view(
     scenes = state.get("scenes") if isinstance(state, Mapping) else None
     if not isinstance(scenes, Mapping) or not scenes:
         return {"scene_id": DEFAULT_SCENE_ID, "label": "", "facts": {}}
-    scene_id = next(
-        (
-            str(key) for key, value in scenes.items()
-            if isinstance(value, Mapping) and value.get("active") is True
-        ),
-        "",
-    )
-    if not scene_id:
-        scene_id = DEFAULT_SCENE_ID if DEFAULT_SCENE_ID in scenes else str(next(iter(scenes)))
+    scene_id = active_scene_id(state)
     scene = scenes.get(scene_id) if isinstance(scenes.get(scene_id), Mapping) else {}
     facts = deepcopy(dict(scene.get("facts") or {}))
     if not viewer_is_gm:
@@ -226,16 +294,60 @@ def scene_facts_view(
     }
 
 
+def end_adjudication_scene_facts(
+    snapshot: Mapping[str, Any], adjudication_id: str,
+) -> None:
+    """Drop the scene facts one concentration adjudication cast left behind.
+
+    The rows carry the ``adjudication_id`` of the cast, so an early end of
+    concentration removes them during the same reduction step, mirroring
+    ``_end_adjudication_long_effects``.  No ``scene.fact_cleared`` event is
+    appended: the stream already carries ``concentration.ended`` and replaying
+    it must land on the same state.
+    """
+
+    target_id = str(adjudication_id or "")
+    if not target_id:
+        return
+    state = snapshot.get("ruleset_state")
+    if not isinstance(state, dict):
+        return
+    scenes = state.get("scenes")
+    if not isinstance(scenes, dict):
+        return
+    for scene in scenes.values():
+        if not isinstance(scene, dict):
+            continue
+        facts = scene.get("facts")
+        if not isinstance(facts, dict):
+            continue
+        for kind in ("object_effects", "area_effects"):
+            bucket = facts.get(kind)
+            if not isinstance(bucket, dict):
+                continue
+            for fact_id, row in list(bucket.items()):
+                if (
+                    isinstance(row, dict)
+                    and str(row.get("adjudication_id") or "") == target_id
+                ):
+                    bucket.pop(fact_id, None)
+            if not bucket:
+                facts.pop(kind, None)
+
+
 __all__ = [
     "DEFAULT_SCENE_ID",
     "DICT_FACT_KINDS",
     "SCENE_INTENT_TYPES",
     "SceneFactError",
     "check_suggestions",
+    "end_adjudication_scene_facts",
     "merged_light_sources",
     "reduce_scene_event",
     "scene_fact_expiry_events",
     "scene_facts_view",
     "scene_intent_events",
+    "scene_light_projection",
+    "sync_scene_light",
     "validate_scene_intent",
 ]

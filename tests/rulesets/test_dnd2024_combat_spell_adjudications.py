@@ -41,6 +41,16 @@ S2_NOT_COMBAT_REFS = (
     "spell:locate_animals_or_plants", "spell:find_the_path", "spell:dream",
     "spell:minor_illusion", "spell:arcanist_s_magic_aura", "spell:tiny_hut",
 )
+E1_COMBAT_REFS = ("spell:mislead", "spell:project_image")
+E1_NOT_COMBAT_REFS = (
+    "spell:silent_image", "spell:major_image", "spell:programmed_illusion",
+    "spell:seeming", "spell:magic_mouth", "spell:illusory_script",
+    "spell:creation", "spell:fabricate", "spell:mirage_arcane",
+    "spell:hallucinatory_terrain",
+)
+SPECIES_NARRATIVE_NOT_COMBAT_REFS = (
+    "spell:dancing_lights", "spell:druidcraft", "spell:thaumaturgy",
+)
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +67,11 @@ def _sheet(runtime: Dnd2024Runtime) -> dict[str, Any]:
     row = deepcopy(spellbook._wizard_sheet(runtime, level=13, prepared=True))
     block = row["ruleset_character"]["spellcasting"]["class"]
     refs = block.setdefault("prepared_spell_refs", [])
-    for ref in ADJUDICATION_REFS + S2_COMBAT_REFS + S2_NOT_COMBAT_REFS:
+    for ref in (
+        ADJUDICATION_REFS + S2_COMBAT_REFS + S2_NOT_COMBAT_REFS
+        + E1_COMBAT_REFS + E1_NOT_COMBAT_REFS
+        + SPECIES_NARRATIVE_NOT_COMBAT_REFS
+    ):
         if ref not in refs:
             refs.append(ref)
     return row
@@ -249,6 +263,18 @@ def test_combat_rejects_unavailable_target_kind_casting_time_and_modifiers(runti
     assert alarm["ok"] is False
     assert alarm["code"] == "adjudication_target_kind_not_supported_in_combat"
 
+    for spell_ref, kind in (
+        ("spell:dancing_lights", "place"),
+        ("spell:druidcraft", "other"),
+        ("spell:thaumaturgy", "other"),
+    ):
+        refused = _cast(
+            engine, instance, spell_ref, slot_level=0,
+            declarations=[{"kind": kind, "label": "the scene"}],
+        )
+        assert refused["ok"] is False
+        assert refused["code"] == "adjudication_target_kind_not_supported_in_combat"
+
     augury = _cast(engine, instance, "spell:augury", slot_level=2)
     assert augury["ok"] is False
     assert augury["code"] == "adjudication_casting_time_not_available_in_combat"
@@ -288,12 +314,16 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
         "spell:detect_magic", "spell:divination", "spell:speak_with_dead",
         "spell:speak_with_animals", "spell:speak_with_plants",
         "spell:find_traps", "spell:disguise_self", "spell:arcane_lock",
-        "spell:locate_object",
+        "spell:locate_object", "spell:mislead", "spell:project_image",
     }
-    for ref in S2_COMBAT_REFS:
+    for ref in S2_COMBAT_REFS + E1_COMBAT_REFS:
         assert ref in adjudications
-    for ref in S2_NOT_COMBAT_REFS:
+    for ref in S2_NOT_COMBAT_REFS + E1_NOT_COMBAT_REFS:
         assert ref not in adjudications
+    for ref in E1_COMBAT_REFS:
+        assert adjudications[ref]["target_kind"] == "self"
+        assert adjudications[ref]["required_targets"] is False
+        assert adjudications[ref]["concentration"] is True
     light = adjudications["spell:light"]
     assert light["mode"] == "adjudication"
     assert light["target_kind"] == "object"
@@ -314,6 +344,7 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
     assert "spell:identify" not in adjudications
     assert "spell:alarm" not in adjudications
     assert all(ref not in adjudications for ref in S2_NOT_COMBAT_REFS)
+    assert all(ref not in adjudications for ref in SPECIES_NARRATIVE_NOT_COMBAT_REFS)
     assert adjudications["spell:disguise_self"]["target_kind"] == "self"
     assert adjudications["spell:arcane_lock"]["target_kind"] == "object"
     assert adjudications["spell:arcane_lock"]["required_targets"] is True

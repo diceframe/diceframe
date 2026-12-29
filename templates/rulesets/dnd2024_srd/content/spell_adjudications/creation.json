@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "creation",
+  "source_ref": "srd-5.2.1:p121:creation",
+  "automation_level": "guided",
+  "spell": "creation",
+  "hint": "The cast is paid; the object is recorded as a scene object fact with no automatic deadline. It is nonmagical, no larger than a 5-foot Cube, of a form and material the caster has seen. Duration by material: vegetable 24h, stone or crystal 12h, precious metal 1h, gems 10m, adamantine or mithral 1m (shortest if mixed). Clear the fact when it ends. Upcast: +5-foot Cube per slot above 5.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "auto_fact",
+      "slot": "scene.object_effects",
+      "target": "declared",
+      "id": "creation",
+      "value": {
+        "effect": "creation",
+        "detail": {
+          "cube_ft": 5
+        }
+      }
+    },
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

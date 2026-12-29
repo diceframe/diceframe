@@ -133,8 +133,8 @@ def test_a_bonus_action_of_an_unmapped_shape_is_a_gap_with_a_reason() -> None:
     assert IMP.unmapped(record) == ["Shadow Stealth (Bonus Action: conversion)"]
 
 
-def test_a_recharge_attack_keeps_its_damage_but_loses_its_limit() -> None:
-    """攻击型 Recharge 不被 `map_attacks` 读，限次会没了——这也是一条缺口。"""
+def test_a_recharge_attack_keeps_its_limit_on_the_attack_profile() -> None:
+    """GAP-104：攻击检定动作的 Recharge 不再丢——限次落到攻击档案上。"""
 
     record = _record(actions=[{
         "name": "Rock", "action_type": "ACTION",
@@ -142,8 +142,9 @@ def test_a_recharge_attack_keeps_its_damage_but_loses_its_limit() -> None:
         "usage_limits": {"type": "RECHARGE_ON_ROLL", "param": 6},
     }])
 
-    gaps = IMP.unmapped(record)
-    assert "Rock (Recharge)" in gaps
+    assert IMP.unmapped(record) == []
+    attack = IMP.map_attacks(record["actions"])[0]
+    assert attack["usage_limits"] == {"recharge": {"from": 6, "to": 6}}
 
 
 def test_a_plain_attack_is_not_a_gap() -> None:
@@ -212,9 +213,8 @@ def test_s0mm7_keeps_a_cr5_caster_out_of_the_catalog() -> None:
 def test_a_disease_paragraph_does_not_pass_for_the_riders_duration() -> None:
     """Otyugh 的 Bite：`Poisoned` 后面没有期限，紧跟着的是一次长休豁免。
 
-    旧正则的 `until` 是可选的，`So` 吃掉 `...Poisoned condition. Whenever the
-    Poisoned target...` 里的 `s` 就当"没有期限"收下，rider 记为读成功；那条
-    疾病（每次长休 DC 15、HP 上限 −5）则无声消失。
+    GAP-105：没有期限词的条件现在明确成 ``until_removed``；长休疾病段仍然
+    不是期限，也不能被这条 rider 吞掉（它另记一条 disease effect 缺口）。
     """
 
     desc = (
@@ -226,7 +226,9 @@ def test_a_disease_paragraph_does_not_pass_for_the_riders_duration() -> None:
 
     riders = IMP.parse_riders(desc)
 
-    assert riders == [{"kind": "condition", "condition": "poisoned"}]
+    assert riders == [
+        {"kind": "condition", "condition": "poisoned", "duration": "until_removed"},
+    ]
 
 
 def test_a_knockdown_with_no_deadline_ends_by_standing_up() -> None:
@@ -249,8 +251,8 @@ def test_a_knockdown_with_no_deadline_ends_by_standing_up() -> None:
     ]
 
 
-def test_a_non_prone_condition_with_no_stated_duration_is_still_a_gap() -> None:
-    """``prone`` 有 ``stand_up`` 兜底，``poisoned`` 没有：这才是真缺口。"""
+def test_a_non_prone_condition_with_no_stated_duration_is_until_removed() -> None:
+    """GAP-105：没有期限词的非倒地条件不是缺口，而是"直到被移除"。"""
 
     record = _record(actions=[
         {"name": "Tentacle Slam", "action_type": "ACTION",
@@ -258,7 +260,137 @@ def test_a_non_prone_condition_with_no_stated_duration_is_still_a_gap() -> None:
                  "damage, and the target has the Stunned condition."},
     ])
 
-    assert IMP.unmapped(record) == ["Tentacle Slam (condition without a stated duration)"]
+    assert IMP.unmapped(record) == []
+    action = IMP.map_actions(record["actions"], [])[0]
+    assert action["on_fail"][1] == {
+        "condition": "stunned", "duration": "until_removed",
+    }
+
+
+def test_a_pronoun_subject_gated_prone_is_mapped() -> None:
+    """GAP-105：``..., the target has the Prone condition.`` 与 ``it has`` 同义。"""
+
+    record = _record(actions=[
+        {"name": "Gore", "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +8, reach 5 ft. 15 (2d8 + 6) Piercing damage. "
+                 "If the target is a Huge or smaller creature and the elephant moved "
+                 "20+ feet straight toward it immediately before the hit, the target "
+                 "has the Prone condition."},
+    ])
+
+    assert IMP.unmapped(record) == []
+    attack = IMP.map_attacks(record["actions"])[0]
+    assert attack["riders"] == [
+        {"kind": "prone", "max_target_size": "huge", "duration": "until_stand"},
+    ]
+
+
+def test_an_untimed_plain_condition_becomes_until_removed() -> None:
+    record = _record(actions=[
+        {"name": "Bite", "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +5, reach 5 ft. 4 (1d4 + 2) Piercing damage, "
+                 "and the target has the Poisoned condition."},
+    ])
+
+    assert IMP.unmapped(record) == []
+    attack = IMP.map_attacks(record["actions"])[0]
+    assert attack["riders"] == [
+        {"kind": "condition", "condition": "poisoned", "duration": "until_removed"},
+    ]
+
+
+def test_a_while_grappled_clause_becomes_a_linked_restrained_rider() -> None:
+    """Crocodile: Grappled 的 rider 还要带出直到擒抱结束的 Restrained。"""
+
+    action = {
+        "name": "Bite", "action_type": "ACTION", "attacks": [],
+        "desc": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage. "
+                "If the target is a Medium or smaller creature, it has the Grappled "
+                "condition (escape DC 12). While Grappled, the target has the "
+                "Restrained condition.",
+    }
+
+    profile = IMP.parse_prose_attack(action, 0)
+
+    assert profile is not None
+    assert profile["riders"] == [
+        {"kind": "grapple", "escape_dc": 12, "max_target_size": "medium"},
+        {
+            "kind": "condition", "condition": "restrained",
+            "duration": "until_grapple_ends", "max_target_size": "medium",
+        },
+    ]
+
+
+def test_a_save_action_can_carry_damage_and_two_linked_conditions() -> None:
+    """Couatl 的 Constrict：伤害 + Grappled + Restrained 三行结果。"""
+
+    action = {
+        "name": "Constrict", "action_type": "ACTION",
+        "desc": "Strength Saving Throw: DC 15, one Medium or smaller creature the "
+                "couatl can see within 5 feet. Failure: 8 (1d6 + 5) Bludgeoning "
+                "damage. The target has the Grappled condition (escape DC 13), and "
+                "it has the Restrained condition until the grapple ends.",
+    }
+
+    parsed = IMP.parse_save_action(action)
+
+    assert parsed is not None
+    assert parsed["on_fail"] == [
+        {"damage": [{"dice": "1d6+5", "type": "bludgeoning"}]},
+        {"condition": "grappled", "escape_dc": 13},
+        {"condition": "restrained", "duration": "until_grapple_ends"},
+    ]
+    assert IMP.unmapped(_record(actions=[action])) == []
+
+
+def test_an_unmodelled_tail_after_the_grapple_keeps_its_gap() -> None:
+    """做成一半比不做更糟：Restrained 后面还有 "can't be targeted by Tail"
+    或 "can't teleport" 时，整条依附从句不落地，账本照样记缺口。"""
+
+    giant_crocodile = (
+        "Melee Attack Roll: +8, reach 5 ft. 21 (3d10 + 5) Piercing damage. "
+        "If the target is a Large or smaller creature, it has the Grappled "
+        "condition (escape DC 15). While Grappled, the target has the Restrained "
+        "condition and can't be targeted by the crocodile's Tail."
+    )
+    tarrasque = (
+        "Melee Attack Roll: +19, reach 15 ft. 36 (4d12 + 10) Piercing damage, "
+        "and the target has the Grappled condition (escape DC 20). Until the "
+        "grapple ends, the target has the Restrained condition and can't teleport."
+    )
+
+    for desc in (giant_crocodile, tarrasque):
+        assert IMP.parse_riders(desc) == [
+            {"kind": "grapple", "escape_dc": 15 if "Tail" in desc else 20,
+             **({"max_target_size": "large"} if "Tail" in desc else {})},
+        ]
+        action = {
+            "name": "Bite", "action_type": "ACTION", "attacks": [],
+            "desc": desc,
+        }
+        assert IMP.unmapped(_record(actions=[action])) == ["Bite (rider)"]
+
+
+def test_a_while_poisoned_modifier_is_not_counted_as_mapped() -> None:
+    """Bone Devil 的 "While Poisoned, the target can't regain Hit Points." 还
+    没有消费者：Poisoned 本身已落地，也不能因此把整条 rider 算成已兑现。"""
+
+    action = {
+        "name": "Infernal Sting", "action_type": "ACTION", "attacks": [],
+        "desc": "Melee Attack Roll: +8, reach 10 ft. 15 (2d10 + 4) Piercing damage "
+                "plus 18 (4d8) Poison damage, and the target has the Poisoned "
+                "condition until the start of the devil's next turn. While Poisoned, "
+                "the target can't regain Hit Points.",
+    }
+
+    assert IMP.parse_riders(action["desc"]) == [
+        {
+            "kind": "condition", "condition": "poisoned",
+            "duration": "attacker_next_turn_start",
+        },
+    ]
+    assert IMP.unmapped(_record(actions=[action])) == ["Infernal Sting (rider)"]
 
 
 def test_a_stated_duration_still_counts_as_mapped() -> None:
@@ -307,7 +439,7 @@ def test_a_conditional_disease_clause_is_not_the_saves_rider() -> None:
     }
 
     assert IMP.unmapped(_record(actions=[action])) == [
-        "Bite (condition without a stated duration)",
+        "Bite (disease effect)",
     ]
 
 
@@ -1594,6 +1726,44 @@ def test_an_attach_effect_is_left_alone() -> None:
     ) == []
 
 
+def test_a_save_action_with_a_grappled_precondition_is_left_alone() -> None:
+    """Behir 的 Swallow：目标必须已被擒抱，不能当成无条件豁免（此前被误读）。"""
+
+    action = {
+        "name": "Swallow", "action_type": "BONUS_ACTION",
+        "desc": (
+            "Dexterity Saving Throw: DC 18, one Large or smaller creature Grappled "
+            "by the behir (the behir can have only one creature swallowed at a "
+            "time). Failure: The behir swallows the target, which is no longer "
+            "Grappled. While swallowed, a creature has the Blinded and Restrained "
+            "conditions, and takes 21 (6d6) Acid damage at the start of each of the "
+            "behir's turns."
+        ),
+    }
+
+    assert IMP.parse_save_action(action) is None
+    assert IMP.unmapped(_record(actions=[action])) == [
+        "Swallow (Bonus Action: save)",
+    ]
+
+
+def test_a_bonus_action_save_still_reports_its_unmodelled_rider_gap() -> None:
+    """附赠动作解析成 save action 后也要走 `_claimed_rider_gap`，不能混成零缺口。"""
+
+    action = {
+        "name": "Crush", "action_type": "BONUS_ACTION",
+        "desc": (
+            "Strength Saving Throw: DC 13, one Medium or smaller creature. "
+            "Failure: 7 (2d6) Bludgeoning damage, and the target has the "
+            "Grappled condition (escape DC 12). While Grappled, the target "
+            "can't regain Hit Points."
+        ),
+    }
+
+    assert IMP.parse_save_action(action) is not None
+    assert IMP.unmapped(_record(actions=[action])) == ["Crush (rider)"]
+
+
 def test_a_grappled_rider_with_escape_is_a_grapple_not_a_plain_condition() -> None:
     """带挣脱难度的 grappled 必须写成 kind:"grapple"，否则 rider 契约会整批拒绝。"""
 
@@ -2354,10 +2524,46 @@ def test_repulsion_breath_parses_push_and_prone() -> None:
     ]
 
 
-def test_weakening_breath_stays_a_gap_until_its_damage_penalty_has_a_consumer() -> None:
+def test_weakening_breath_parses_condition_and_target_exclusion() -> None:
     action = _breath_action("Weakening Breath", _WEAKENING_BREATH_DESC)
-    assert IMP.parse_save_action(action) is None
-    assert IMP.unmapped(_record(actions=[action])) == ["Weakening Breath"]
+    assert IMP.unmapped(_record(actions=[action])) == []
+    parsed = IMP.parse_save_action(action)
+    assert parsed is not None
+    assert parsed["ability"] == "str" and parsed["dc"] == 17
+    assert parsed["area"] == {"shape": "cone", "size_ft": 30}
+    assert parsed["exclude_conditions"] == [
+        "weakening_breath_d4", "weakening_breath_d6", "weakening_breath_d10",
+    ]
+    assert parsed["on_fail"] == [{
+        "condition": {"code": "weakening_breath_d6"},
+        "lifetime": {"duration": "1_minute"},
+        "upkeep": {"repeat_save": "str"},
+    }]
+
+
+@pytest.mark.parametrize(("sides", "flat", "code"), [
+    (4, 2, "weakening_breath_d4"),
+    (6, 3, "weakening_breath_d6"),
+    (10, 5, "weakening_breath_d10"),
+])
+def test_weakening_breath_maps_age_dice_to_its_condition(
+    sides: int, flat: int, code: str,
+) -> None:
+    text = _WEAKENING_BREATH_DESC.replace("3 (1d6)", f"{flat} (1d{sides})")
+    parsed = IMP.parse_save_action(_breath_action("Weakening Breath", text))
+    assert parsed is not None
+    assert parsed["on_fail"][0]["condition"]["code"] == code
+
+
+def test_weakening_breath_rejects_averages_other_dice_and_truncated_text() -> None:
+    wrong_average = _WEAKENING_BREATH_DESC.replace("3 (1d6)", "4 (1d6)")
+    assert IMP.parse_save_action(_breath_action("Weakening Breath", wrong_average)) is None
+    wrong_die = _WEAKENING_BREATH_DESC.replace("3 (1d6)", "4 (1d8)")
+    assert IMP.parse_save_action(_breath_action("Weakening Breath", wrong_die)) is None
+    truncated = _WEAKENING_BREATH_DESC.replace(
+        " After 1 minute, it succeeds automatically.", "",
+    )
+    assert IMP.parse_save_action(_breath_action("Weakening Breath", truncated)) is None
 
 
 def test_a_partially_readable_breath_is_left_as_a_gap_not_half_imported() -> None:

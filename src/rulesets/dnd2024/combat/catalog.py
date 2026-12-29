@@ -29,6 +29,7 @@ from .condition_rules import (
     CHECK_SURFACES,
     SAVE_ABILITIES,
     validate_condition_attack_limit,
+    validate_condition_attack_modes,
     validate_condition_auto_escape,
     validate_condition_check_modes,
     validate_condition_extra_action,
@@ -57,6 +58,10 @@ from .weapon_profiles import resolve_weapon_profiles, validate_weapon_item_damag
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
+#: 条件对伤害掷骰的减值项只能是一个**带符号的纯骰**（如 ``-1d6``），与运行时
+#: `check_modes.roll_damage_roll_penalty` 的项语法一致：不允许无符号、平加值
+#: 或多骰项——每项来自一条条件，叠加由运行时逐项汇总。
+DAMAGE_ROLL_MODIFIER_RE = re.compile(r"^[+-](?:[1-9]\d*)?d[1-9]\d*$")
 
 #: 类状态效应的到期 tick 触发点。只开"持有者自己的回合结束"：Acid Arrow 的
 #: "at the end of its next turn" 就是这个时刻。施法者回合开始（Phantasmal
@@ -1010,6 +1015,9 @@ class Dnd2024CombatCatalog:
                 # 用某个池做某个动词"，形状与怪物目录的 `convert_action` 相同，
                 # 但来源是法术而不是 stat block。
                 "hit_extra_damage", "convert_actions",
+                # R2：条件阻断施法（resurrection_tax：直到长休前不能再施法），
+                # 以及"长休结束即清除"的显式声明（瞬时法术的持续负担，不可驱散）。
+                "blocks_spellcasting", "clears_on_long_rest",
             }:
                 raise CombatCatalogError(
                     f"combat condition has unknown fields: {condition_id}"
@@ -1024,7 +1032,7 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition damage_roll_modifier must be {{dice}}: {condition_id}"
                     )
-                if not DICE_RE.fullmatch(str(modifier["dice"]).lstrip("-")):
+                if not DAMAGE_ROLL_MODIFIER_RE.fullmatch(str(modifier["dice"])):
                     raise CombatCatalogError(
                         f"combat condition damage_roll_modifier dice is invalid: {condition_id}"
                     )
@@ -1368,59 +1376,7 @@ class Dnd2024CombatCatalog:
             ):
                 result[str(condition_id)] = deepcopy(entry)
                 continue
-            if not isinstance(modes, list):
-                raise CombatCatalogError(
-                    f"combat condition attack_modes must be an array: {condition_id}"
-                )
-            for declaration in modes:
-                if not isinstance(declaration, dict):
-                    raise CombatCatalogError(
-                        f"combat condition attack mode must be an object: {condition_id}"
-                    )
-                if set(declaration) - {
-                    "side", "mode", "negated_by", "consume_on", "within_ft", "beyond_ft",
-                    # Grappled 的"对非擒抱者才有劣势"：它在读取时要看条件实例上
-                    # 的 source_actor_id，所以只能是声明字段，不能由 combat 猜。
-                    "unless_target_grappler",
-                }:
-                    raise CombatCatalogError(
-                        f"combat condition attack mode has unknown fields: {condition_id}"
-                    )
-                for bound in ("within_ft", "beyond_ft"):
-                    value = declaration.get(bound)
-                    if value is None:
-                        continue
-                    if (
-                        isinstance(value, bool) or not isinstance(value, int)
-                        or not 0 <= value <= 600
-                    ):
-                        raise CombatCatalogError(
-                            f"combat condition attack mode {bound} is invalid: {condition_id}"
-                        )
-                if "within_ft" in declaration and "beyond_ft" in declaration:
-                    raise CombatCatalogError(
-                        "combat condition attack mode cannot be both within and beyond"
-                        f": {condition_id}"
-                    )
-                if (
-                    declaration.get("side") not in {"actor", "target"}
-                    or declaration.get("mode") not in {"advantage", "disadvantage"}
-                ):
-                    raise CombatCatalogError(
-                        f"combat condition attack mode is invalid: {condition_id}"
-                    )
-                negated_by = declaration.get("negated_by")
-                if negated_by is not None and (
-                    not isinstance(negated_by, list)
-                    or any(not isinstance(code, str) or not code for code in negated_by)
-                ):
-                    raise CombatCatalogError(
-                        f"combat condition negated_by is invalid: {condition_id}"
-                    )
-                if "consume_on" in declaration and declaration["consume_on"] != "attack_resolved":
-                    raise CombatCatalogError(
-                        f"combat condition consume_on is invalid: {condition_id}"
-                    )
+            validate_condition_attack_modes(entry, str(condition_id))
             validate_condition_release(entry, str(condition_id))
             result[str(condition_id)] = deepcopy(entry)
         return result

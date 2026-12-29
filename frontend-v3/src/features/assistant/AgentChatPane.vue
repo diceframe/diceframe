@@ -99,51 +99,57 @@ defineExpose({ scrollToBottom })
         <span>{{ t('agentQueuedFollowupBadge', { count: props.queuedSteerCount }) }}</span>
       </div>
       <input ref="attachInput" type="file" accept=".txt,.md,.json,.csv,.log" class="hidden" @change="emit('attach', $event)" />
-      <div class="flex items-end gap-1.5">
-        <button
-          type="button"
-          class="h-9 w-9 shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--accent-strong)] cursor-pointer"
-          :title="t('agentAttachServerFile')"
-          @click="attachInput?.click()"
-        >
-          <FileUp class="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          class="h-9 w-9 shrink-0 rounded-xl border grid place-items-center cursor-pointer disabled:opacity-45"
-          :disabled="props.voice.engine === 'none' || props.voice.transcribing"
-          :class="props.voice.recording
-            ? 'border-[var(--danger)] bg-[var(--danger-soft)] text-[var(--danger)]'
-            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--accent-strong)]'"
-          :title="props.voice.recording ? t('voiceInputStop') : t('voiceInputStart')"
-          @click="emit('toggleVoice')"
-        >
-          <Square v-if="props.voice.recording" class="h-3.5 w-3.5" />
-          <Mic v-else class="h-4 w-4" />
-        </button>
+      <div class="flex flex-col sm:flex-row sm:items-end gap-2 sm:gap-1.5">
         <textarea
           v-model="draft"
           rows="2"
           :placeholder="props.voice.transcribing ? t('asrTranscribing') : props.voice.recording ? (props.voice.interim || t('voiceListening')) : props.sending ? t('agentSteeringPlaceholder') : t('aiAssistantPlaceholder')"
-          class="flex-1 min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)] resize-none"
+          class="order-1 sm:order-2 w-full sm:flex-1 min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-[16px] sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)] resize-none"
           @keydown.enter.exact.prevent="emit('send')"
         />
-        <DfButton
-          v-if="props.sending && draft.trim()"
-          size="icon"
-          variant="accent-soft"
-          :title="t('agentSteerSend')"
-          :aria-label="t('agentSteerSend')"
-          @click="emit('send')"
-        >
-          <Send class="h-4 w-4" />
-        </DfButton>
-        <DfButton v-if="props.sending" size="icon" variant="danger" :title="t('agentStopAction')" @click="emit('stop')">
-          <Square class="h-3.5 w-3.5" />
-        </DfButton>
-        <DfButton v-else size="icon" variant="primary" :disabled="!draft.trim()" :title="t('send')" :aria-label="t('send')" @click="emit('send')">
-          <Send class="h-4 w-4" />
-        </DfButton>
+        <div class="order-2 sm:order-1 flex items-center justify-between sm:justify-start gap-1.5 shrink-0 sm:contents">
+          <div class="flex items-center gap-1.5 sm:order-1 shrink-0">
+            <button
+              type="button"
+              class="h-9 w-9 shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--accent-strong)] cursor-pointer"
+              :title="t('agentAttachServerFile')"
+              @click="attachInput?.click()"
+            >
+              <FileUp class="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              class="h-9 w-9 shrink-0 rounded-xl border grid place-items-center cursor-pointer disabled:opacity-45"
+              :disabled="props.voice.engine === 'none' || props.voice.transcribing"
+              :class="props.voice.recording
+                ? 'border-[var(--danger)] bg-[var(--danger-soft)] text-[var(--danger)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--accent-strong)]'"
+              :title="props.voice.recording ? t('voiceInputStop') : t('voiceInputStart')"
+              @click="emit('toggleVoice')"
+            >
+              <Square v-if="props.voice.recording" class="h-3.5 w-3.5" />
+              <Mic v-else class="h-4 w-4" />
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 sm:order-3 shrink-0">
+            <DfButton
+              v-if="props.sending && draft.trim()"
+              size="icon"
+              variant="accent-soft"
+              :title="t('agentSteerSend')"
+              :aria-label="t('agentSteerSend')"
+              @click="emit('send')"
+            >
+              <Send class="h-4 w-4" />
+            </DfButton>
+            <DfButton v-if="props.sending" size="icon" variant="danger" :title="t('agentStopAction')" @click="emit('stop')">
+              <Square class="h-3.5 w-3.5" />
+            </DfButton>
+            <DfButton v-else size="icon" variant="primary" :disabled="!draft.trim()" :title="t('send')" :aria-label="t('send')" @click="emit('send')">
+              <Send class="h-4 w-4" />
+            </DfButton>
+          </div>
+        </div>
       </div>
     </footer>
   </div>

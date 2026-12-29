@@ -462,6 +462,7 @@ def _deflect_decision(
     riders: dict,
 ) -> dict:
     return {
+        "decision_id": "it20-deflect",
         "actor_id": "player:gm",
         "attacker_id": "enemy:goblin-1",
         "damage_event": {
@@ -557,3 +558,32 @@ def test_deflect_keeps_weapon_rider_saves_and_grants_no_redirect() -> None:
     ]
     assert len(saves) == 1
     assert saves[0]["ability"] == "str" and saves[0]["success"] is False
+
+
+def test_deflect_redirect_damage_applies_the_dealers_weakening_penalty() -> None:
+    from test_dnd2024_channel_control import _inject
+
+    engine, instance, _sheet = _instance(level=3, focus=3, enemy=[goblin(), _second_goblin()])
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "player:gm",
+        "condition": "weakening_breath_d6", "duration": "combat",
+        "source_actor_id": "enemy:goblin-1",
+    }])
+    _hit(engine, instance, [15, 4])
+    _resolve(engine, instance, {
+        "option": "feature", "feature_id": "deflect_attacks",
+    }, SequenceRng([10]))
+    # Save 2 fails; 2d6 martial arts dice 5+5; weakening penalty 1d6=4.
+    resolved = _resolve(engine, instance, {
+        "option": "redirect", "redirect_target_id": "enemy:goblin-2",
+    }, SequenceRng([2, 5, 5, 4]))
+
+    landed = _event(resolved, "resource.changed")
+    modifier = ability_modifier(
+        int(instance.get_character_sheet("gm")["ruleset_character"]["abilities"]["dex"])
+    )
+    assert landed["damage_roll_penalty"]["sources"] == [{
+        "condition_id": "weakening_breath_d6",
+        "dice": "-1d6", "rolls": [4], "total": -4,
+    }]
+    assert landed["amount"] == 10 + modifier - 4

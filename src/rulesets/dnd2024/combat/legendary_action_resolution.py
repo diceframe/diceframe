@@ -59,6 +59,7 @@ class CombatLegendaryActionResolutionMixin:
         _available_attacks: Any
         _effective_conditions: Any
         _legendary_move_entry_events: Any
+        _linked_grapple_removal_events: Any
         _grapple_release_events: Any
         _settle_save_action_for_target: Any
         _spell_events: Any
@@ -156,7 +157,8 @@ class CombatLegendaryActionResolutionMixin:
         return actor
 
     def _legendary_move_grapple_release_events(
-        self, combat: Mapping[str, Any], actor_id: str, plan: Mapping[str, Any],
+        self, instance: Any, combat: Mapping[str, Any], actor_id: str,
+        plan: Mapping[str, Any],
     ) -> list[dict[str, Any]]:
         """Grapples that end because a legendary move left their 5-foot reach."""
 
@@ -173,13 +175,16 @@ class CombatLegendaryActionResolutionMixin:
                 target_pos = position_of(combat, str(target_id))
                 if distance_ft(board, target_pos, landing) <= 5:
                     continue
+                target = self._actor_view(instance, combat, str(target_id))
+                anchor = (target.get("conditions") or {}).get("grappled")
                 events.append({
                     "type": "condition.removed", "target_id": str(target_id),
                     "condition": "grappled",
                 })
+                events.extend(self._linked_grapple_removal_events(target, anchor))
             return events
         return self._grapple_release_events(
-            combat, actor_id, int(plan.get("distance") or 0), "",
+            instance, combat, actor_id, int(plan.get("distance") or 0), "",
         )
 
     def _legendary_attack_allowed(
@@ -263,7 +268,7 @@ class CombatLegendaryActionResolutionMixin:
             events.append(moved)
             if str(plan.get("kind") or "") == "move":
                 events.extend(
-                    self._legendary_move_grapple_release_events(combat, actor_id, plan)
+                    self._legendary_move_grapple_release_events(instance, combat, actor_id, plan)
                 )
                 entry_events = self._legendary_move_entry_events(
                     instance, combat, moved, rng,

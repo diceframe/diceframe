@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from collections.abc import Collection, Iterable, Mapping
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from .errors import ItemActivationError
@@ -36,17 +38,21 @@ CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
 }
 #: ``activation.effect`` 的轴：``healing`` 恢复 HP，``temp_hp`` 授予临时生命值，
 #: ``resistance`` 抗一种伤害（或全部）一段时间，``condition`` 给目标施加一个
-#: 限时/摘除即止的状态，``set_ability`` 在一段时间内把一项属性变为给定值。
+#: 限时/摘除即止的状态，``set_ability`` 在一段时间内把一项属性变为给定值，
+#: ``weapon_state`` 给使用者手中的武器挂一个具名状态（IT-25：涂毒等激活式
+#: 武器状态，由 ``weapon_riders.requires_state`` 门控、命中即消耗）。
 #: **"替代角色施放法术"不在这张表里**：法术不是一种效果，是一条可以选清单，
 #: 形状也不同（``activation.spells``，每条一个充能价）。同一件物品**不许**
 #: ``effect`` 与 ``spells`` 同给——两个来源都会写一条 ``resource.changed`` 或
 #: 一条 ``spell.cast``，读的一侧只能挑一个。
 ACTIVATION_EFFECT_MODES = frozenset({
     "healing", "temp_hp", "resistance", "condition", "set_ability",
+    "weapon_state",
 })
 _EFFECT_KEYS = frozenset({
     "mode", "healing", "temp_hp", "resistance", "duration_minutes",
-    "condition", "ends_on", "while_worn", "ability", "score",
+    "condition", "ends_on", "while_worn", "ability", "score", "state",
+    "bright_light_radius", "dim_light_beyond",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
@@ -64,15 +70,27 @@ _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
 _CONDITION_EFFECT_KEYS = frozenset({
     "condition", "duration_minutes", "ends_on", "while_worn",
 })
+#: ``weapon_state`` 与 ``condition`` 同型：时长与结束方式至少给一种，键闭集
+#: 在这里，必填在分支里判。``bright_light_radius`` / ``dim_light_beyond`` 是
+#: 随状态一起消失的光照事实（与 Sacred Weapon / 法术光同键名，只报不判）。
+WEAPON_STATE_EFFECT_KEYS = frozenset({
+    "state", "duration_minutes", "ends_on",
+    "bright_light_radius", "dim_light_beyond",
+})
+#: 光照半径的声明上限（尺）：与 field light_sources 的半径上界同一档。
+WEAPON_STATE_LIGHT_MAX = 120
 #: 每个 mode 允许出现的全部键：先查"有没有写错字段"（报 unknown activation.
 #: effect field），再查"该给的给齐了没有"（报 payload 不匹配）。两步分开，才
 #: 不会把"在 healing 上写了 condition"说成载荷不匹配。
 _EFFECT_MODE_KEYS: dict[str, frozenset[str]] = {
     "condition": _CONDITION_EFFECT_KEYS,
+    "weapon_state": WEAPON_STATE_EFFECT_KEYS,
     **_EFFECT_PAYLOAD_KEYS,
 }
 #: 提前结束触发词，与法术效果的 ``ends_on`` 同一词表（见 ``combat.catalog``）。
 ACTIVATION_ENDS_ON = frozenset({"attack_roll", "damage_dealt", "spell_cast"})
+#: 武器状态激活效果的 mode 名（与 ``items.weapon_riders.WEAPON_STATE_MODE`` 同名）。
+WEAPON_STATE_MODE = "weapon_state"
 
 
 def validate_consumable_declaration(item: Mapping[str, Any]) -> bool:
@@ -90,7 +108,22 @@ def activation_requires_worn(declaration: Mapping[str, Any]) -> bool:
     """Whether this activation may only be taken while the item is worn."""
 
     effect = declaration.get("effect")
-    return isinstance(effect, Mapping) and effect.get("while_worn") is True
+    if not isinstance(effect, Mapping):
+        return False
+    if effect.get("mode") == WEAPON_STATE_MODE:
+        # 武器状态挂在“手中这件武器”上：只在背包里时，武器既非持用也非
+        # 出手的寻址来源，涂毒必须要求它仍在装备列表里。
+        return True
+    return effect.get("while_worn") is True
+
+
+def activation_requires_held(declaration: Mapping[str, Any]) -> bool:
+    effect = declaration.get("effect")
+    return (
+        isinstance(effect, Mapping)
+        and effect.get("mode") == WEAPON_STATE_MODE
+        and "stow" in (effect.get("ends_on") or ())
+    )
 
 
 def activation_deactivate_declaration(
@@ -116,6 +149,7 @@ def activation_deactivate_declaration(
 
 def activation_condition_is_active(
     conditions: Any, item_ref: Any, declaration: Mapping[str, Any] | None,
+    *, instance_id: str = "",
 ) -> str:
     """The condition code this item currently sustains on its wearer, or ``""``.
 
@@ -124,12 +158,44 @@ def activation_condition_is_active(
     Invisible (a Hide, a potion) with the ring's Bonus Action would be a free
     disengage from an unrelated effect.  Instance suffixes are dropped because
     the condition meta stores the base ref.
+
+    A ``weapon_state`` effect (IT-26) sustains one state per weapon instance,
+    stored under the addressed code ``weapon_state_<item>_<state>@<inst>``;
+    without an ``instance_id`` that state cannot be told apart from a second
+    copy of the same weapon, so the lookup fails closed.
     """
 
     if not isinstance(declaration, Mapping) or not isinstance(conditions, Mapping):
         return ""
     effect = declaration.get("effect")
-    if not isinstance(effect, Mapping) or effect.get("mode") != "condition":
+    if not isinstance(effect, Mapping):
+        return ""
+    base_ref = str(item_ref or "").split("@", 1)[0]
+    if not base_ref:
+        return ""
+    if effect.get("mode") == WEAPON_STATE_MODE:
+        state = str(effect.get("state") or "")
+        if not state or not instance_id:
+            return ""
+        from ..character.item_targets import target_for_instance
+        from .weapon_riders import weapon_state_condition_code
+
+        code = weapon_state_condition_code(base_ref, state, instance_id)
+        meta = conditions.get(code)
+        if not isinstance(meta, Mapping):
+            return ""
+        source_ref = str(meta.get("item_ref") or "").split("@", 1)[0]
+        if source_ref != base_ref:
+            return ""
+        weapon_ref = meta.get("weapon_ref")
+        if (
+            isinstance(weapon_ref, str)
+            and weapon_ref
+            and weapon_ref != target_for_instance(base_ref, instance_id)
+        ):
+            return ""
+        return code
+    if effect.get("mode") != "condition":
         return ""
     code = str(effect.get("condition") or "")
     if not code:
@@ -138,8 +204,7 @@ def activation_condition_is_active(
     if not isinstance(meta, Mapping):
         return ""
     source_ref = str(meta.get("item_ref") or "").split("@", 1)[0]
-    base_ref = str(item_ref or "").split("@", 1)[0]
-    if not source_ref or not base_ref or source_ref != base_ref:
+    if not source_ref or source_ref != base_ref:
         return ""
     return code
 
@@ -408,6 +473,38 @@ def validate_weapon_form_declaration(
             raise ItemActivationError(f"unknown weapon_form: {form!r}")
 
 
+def validate_weight_declaration(item: Mapping[str, Any]) -> None:
+    """Validate optional ``item.weight_lb``: pounds per single unit.
+
+    ``weight_lb`` is the weight of one unit of the stack (one arrow, one
+    sword, one whole pack), never the weight of the quantity an equipment
+    grant happens to hand out.  A non-negative finite number with at most six
+    decimal places is legal; ``0`` is an explicit weightless item.  Absence
+    means unknown, not zero.  Shape errors are refused for every bundle; an
+    enchantment layer may not declare its own weight because it inherits the
+    base item's weight.
+    """
+
+    value = item.get("weight_lb") if "weight_lb" in item else None
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ItemActivationError(
+            "weight_lb must be a non-negative number with at most 6 decimal places"
+        )
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ItemActivationError("weight_lb must be a finite number")
+    try:
+        amount = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ItemActivationError("weight_lb must be a decimal number") from exc
+    if amount < 0:
+        raise ItemActivationError("weight_lb must not be negative")
+    exponent = amount.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -6:
+        raise ItemActivationError("weight_lb must have at most 6 decimal places")
+
+
 def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
     """``item.ac_bonus`` 只对"本身有 AC 概念"的物品类型合法。
 
@@ -651,6 +748,7 @@ def validate_item_declarations(bundle: Any) -> None:
         validate_weapon_riders_declaration(item, condition_ids=condition_ids)
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
+        validate_weight_declaration(item)
         validate_enchantment_layer_declaration(item)
         validate_permanent_effect_declaration(item)
         validate_srd_scope_declaration(item)
@@ -844,6 +942,55 @@ def build_item_condition_event(
     return event
 
 
+def build_item_weapon_state_event(
+    *,
+    item_ref: str,
+    instance_id: str,
+    state: str,
+    minutes: int | None,
+    now_minute: int,
+    target_id: str,
+    source_actor_id: str,
+    ends_on: Iterable[str] = (),
+    bright_light_radius: int | None = None,
+    dim_light_beyond: int | None = None,
+) -> dict[str, Any]:
+    """Build the shared weapon-state activation event for combat and exploration.
+
+    与限时条件同一条条件通道：合成条件码带物品、状态与实例
+    （``weapon_state_<item>_<state>@<instance>``），meta 里写 ``weapon_state``
+    与寻址 ``weapon_ref``，让 ``weapon_riders`` 的门控与命中消耗只认这一把
+    武器实例；``duration_minutes`` / ``ends_on`` 各自可选但加载期保证至少
+    一种结束方式。``turns_remaining`` 由调用方（``_with_combat_duration``）
+    对 ≤1 分钟的效果补齐，与同族限时效果共用一条路径。
+    """
+
+    from ..character.item_targets import target_for_instance
+    from .weapon_riders import weapon_state_condition_code
+
+    event: dict[str, Any] = {
+        "type": "condition.applied",
+        "target_id": target_id,
+        "condition": weapon_state_condition_code(item_ref, state, instance_id),
+    }
+    if minutes is not None:
+        event["duration_minutes"] = minutes
+        event["expires_at_minute"] = now_minute + minutes
+    triggers = list(ends_on)
+    if triggers:
+        event["ends_on"] = triggers
+    event["weapon_state"] = state
+    event["item_ref"] = item_ref
+    event["instance_id"] = instance_id
+    event["weapon_ref"] = target_for_instance(item_ref, instance_id)
+    if bright_light_radius is not None:
+        event["bright_light_radius"] = int(bright_light_radius)
+    if dim_light_beyond is not None:
+        event["dim_light_beyond"] = int(dim_light_beyond)
+    event["source_actor_id"] = source_actor_id
+    return event
+
+
 def build_item_deactivation_events(
     *,
     actor: Mapping[str, Any],
@@ -867,6 +1014,7 @@ def build_item_deactivation_events(
         return None
     active_condition = activation_condition_is_active(
         actor.get("conditions"), item_ref, declaration,
+        instance_id=instance_id,
     )
     if not active_condition:
         return None
@@ -970,12 +1118,12 @@ def validate_activation_declaration(
     if deactivate_raw is not None and (
         spells is not None
         or not isinstance(effect, Mapping)
-        or effect.get("mode") != "condition"
+        or effect.get("mode") not in {"condition", WEAPON_STATE_MODE}
     ):
         # 只能结束同一份 effect 声明的状态；法术清单与其它 mode 没有"这个物品
-        # 维持的状态"可结束。
+        # 维持的状态"可结束。weapon_state 挂的同样是本物品发起的状态（IT-26）。
         raise ItemActivationError(
-            "activation.deactivate requires a condition effect"
+            "activation.deactivate requires a condition or weapon_state effect"
         )
     if spells is not None:
         return _normalise_spell_activation(
@@ -1013,7 +1161,8 @@ def validate_activation_declaration(
     mode = effect.get("mode")
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
-            "activation.effect.mode must be healing, temp_hp, resistance, condition or set_ability"
+            "activation.effect.mode must be healing, temp_hp, resistance, condition, "
+            "set_ability or weapon_state"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
     unknown = sorted(payload_keys - _EFFECT_MODE_KEYS[mode])
@@ -1069,6 +1218,81 @@ def validate_activation_declaration(
             normalised["ends_on"] = list(dict.fromkeys(ends_on))
         if while_worn is True:
             normalised["while_worn"] = True
+    elif mode == "weapon_state":
+        from .weapon_riders import WEAPON_STATE_ENDS_ON, WEAPON_STATE_NAME_RE
+
+        state = effect.get("state")
+        if not isinstance(state, str) or WEAPON_STATE_NAME_RE.fullmatch(state) is None:
+            raise ItemActivationError(
+                "activation.effect.state must be a weapon state id"
+            )
+        minutes = effect.get("duration_minutes")
+        if minutes is not None and (
+            isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1
+        ):
+            raise ItemActivationError(
+                "activation.effect.duration_minutes must be a positive integer"
+            )
+        ends_on = effect.get("ends_on")
+        if ends_on is not None and (
+            not isinstance(ends_on, list)
+            or not ends_on
+            or any(
+                not isinstance(trigger, str) or trigger not in WEAPON_STATE_ENDS_ON
+                for trigger in ends_on
+            )
+        ):
+            raise ItemActivationError(
+                "activation.effect.ends_on must list hit, drop or stow"
+            )
+        if minutes is None and ends_on is None:
+            raise ItemActivationError(
+                "activation.effect must declare duration_minutes or ends_on"
+            )
+        for key in ("bright_light_radius", "dim_light_beyond"):
+            radius = effect.get(key)
+            if radius is None:
+                continue
+            if isinstance(radius, bool) or not isinstance(radius, int) or radius < 1:
+                raise ItemActivationError(
+                    f"activation.effect.{key} must be a positive integer"
+                )
+            if radius > WEAPON_STATE_LIGHT_MAX:
+                raise ItemActivationError(
+                    f"activation.effect.{key} must be at most "
+                    f"{WEAPON_STATE_LIGHT_MAX}"
+                )
+        if (
+            effect.get("dim_light_beyond") is not None
+            and effect.get("bright_light_radius") is None
+        ):
+            raise ItemActivationError(
+                "activation.effect.dim_light_beyond requires bright_light_radius"
+            )
+        if target != "self":
+            raise ItemActivationError(
+                "activation.effect.weapon_state requires target self"
+            )
+        item_type = str(item.get("item_type") or "")
+        if item_type != "weapon" and not _has_weapon_form(item):
+            raise ItemActivationError(
+                "activation.effect.weapon_state is only allowed on a weapon"
+            )
+        if bool(item.get("consumable")):
+            # weapon_state 恒要求穿戴，而 consumable 只从背包消耗：组合后
+            # 加载通过却永远无法激活，与 while_worn 同口径在加载期拒绝。
+            raise ItemActivationError(
+                "activation.effect.weapon_state is not allowed on a "
+                "consumable item"
+            )
+        normalised = {"mode": "weapon_state", "state": state}
+        if minutes is not None:
+            normalised["duration_minutes"] = minutes
+        if ends_on is not None:
+            normalised["ends_on"] = list(dict.fromkeys(ends_on))
+        for key in ("bright_light_radius", "dim_light_beyond"):
+            if effect.get(key) is not None:
+                normalised[key] = int(effect[key])
     elif payload_keys != _EFFECT_PAYLOAD_KEYS[mode]:
         # 两轴同给、或 mode 与载荷对不上：两种都是"读的一方必须猜"的写法。
         raise ItemActivationError(

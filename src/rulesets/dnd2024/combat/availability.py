@@ -80,7 +80,12 @@ from .spell_healing import (
     automatic_power_word_heal_intent,
 )
 from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
-from .multiattack_parts import multiattack_part_usage_keys
+from .availability_helpers import companion_healing_options, usable_enemy_attacks
+from .multiattack_parts import (
+    multiattack_damage_type_rows, multiattack_part_usage_keys,
+    multiattack_usage_blocked, usable_pool_attack_ids,
+)
+from .spellcasting_intent import spell_choice_payload
 from .visibility import gm_pending_decisions, public_pending_decisions
 
 logger = logging.getLogger(__name__)
@@ -106,6 +111,9 @@ class CombatAvailabilityMixin:
         def _action_usage(actor: dict[str, Any], action_id: str) -> dict[str, Any]: ...
         def _activation_payload(self, instance: Any, actor: dict[str, Any]) -> Any: ...
         def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]: ...
+        def _effective_conditions(
+            self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        ) -> dict[str, Any]: ...
         def _all_targets(self, instance: Any, combat: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _automatic_check_window(
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], version: int,
@@ -125,6 +133,7 @@ class CombatAvailabilityMixin:
             version: int,
         ) -> dict[str, Any] | None: ...
         def _available_attacks(self, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
+        def hands_for(self, combat: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]: ...
         def _available_spells(
             self, instance: Any, actor: dict[str, Any], economy: dict[str, Any],
         ) -> list[dict[str, Any]]: ...
@@ -245,23 +254,6 @@ class CombatAvailabilityMixin:
                 continue
             usable.append(view)
         return tuple(usable)
-
-    @staticmethod
-    def _owns_zone_kind(
-        combat: dict[str, Any], actor_id: str, kind: str,
-    ) -> bool:
-        """Whether this actor already has a zone of ``kind`` on the field.
-
-        "Your zone", not "a zone": letting anyone's sanctuary satisfy the
-        precondition is how a feature ends up moving someone else's Cube.
-        """
-
-        return any(
-            isinstance(zone, dict)
-            and str(zone.get("kind") or "") == kind
-            and str(zone.get("owner_id") or "") == actor_id
-            for zone in (combat.get("zones") or {}).values()
-        )
 
     def _capability_payload(
         self, capability: Any, instance: Any, actor: dict[str, Any],
@@ -488,6 +480,13 @@ class CombatAvailabilityMixin:
         )
         if has_action:
             weapons = self._available_attacks(actor) if actor.get("can_attack", True) else []
+            # GAP-104：充能/每日限次的攻击耗尽后不再出现在攻击候选里，
+            # 与 save_action 用尽即隐藏同一口径。
+            weapons = [
+                weapon for weapon in weapons
+                if not weapon.get("usage_limits")
+                or self._action_usage(actor, str(weapon.get("id") or ""))["available"]
+            ]
             if weapons:
                 actions.append({
                     "type": "attack", "label": "Attack", "actor_id": current,
@@ -556,6 +555,8 @@ class CombatAvailabilityMixin:
                         continue
                 elif not has_action:
                     continue
+                if kind == "multiattack" and multiattack_usage_blocked(declaration, actor):
+                    continue
                 if kind == "convert_action":
                     # S0-MM10A：一次能力授予几个动词就列几条，type 用客户端真能发的
                     # 那个动词（不是 convert_action）。选中的永远是"哪一个动作"，
@@ -621,6 +622,27 @@ class CombatAvailabilityMixin:
                         if isinstance(active_form, dict) else ""
                     )
                     entry["targets"] = []
+                if kind == "save_action":
+                    excluded = [
+                        str(code) for code in declaration.get("exclude_conditions") or ()
+                        if str(code)
+                    ]
+                    if excluded:
+                        # 投影和校验读同一份有效条件：已被同类效果命中的目标不能
+                        # 出现在候选里，否则点下去才被校验拒一次。
+                        entry["targets"] = [
+                            candidate for candidate in entry["targets"]
+                            if not any(
+                                code in self._effective_conditions(
+                                    instance, combat,
+                                    self._actor_view(
+                                        instance, combat,
+                                        str(candidate["actor_id"]),
+                                    ),
+                                )
+                                for code in excluded
+                            )
+                        ]
                 if kind == "save_action" and declaration.get("area") is not None:
                     # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，
                     # 否则它只能照着"一次一个"去发意图。
@@ -638,7 +660,7 @@ class CombatAvailabilityMixin:
                     entry["pool"] = {
                         "attacks": [
                             {"id": attack_id, "name": names.get(attack_id, attack_id)}
-                            for attack_id in pool.get("attacks") or []
+                            for attack_id in usable_pool_attack_ids(pool, actor)
                         ],
                         "count": int(pool.get("count") or 0),
                         **({"at_least": pool["at_least"]} if pool.get("at_least") else {}),
@@ -667,6 +689,8 @@ class CombatAvailabilityMixin:
                     ]
                     if blocked:
                         entry["unavailable_choice_ids"] = blocked
+                if kind == "multiattack":
+                    entry.update(multiattack_damage_type_rows(declaration, self.catalog.spell_effects))
                 actions.append(entry)
         if actor["kind"] == "enemy":
             actions.extend(enemy_spellcasting_rows(
@@ -974,6 +998,7 @@ class CombatAvailabilityMixin:
             lambda item_ref: self._form_item_mode(
                 instance, actor["actor_id"], item_ref,
             ),
+            held_refs=self.hands_for(combat, actor).values() if combat.get("status") == "active" else None,
             spell_effects=self.catalog.spell_effects,
             spell_catalog=self.spells,
         )
@@ -1229,8 +1254,9 @@ class CombatAvailabilityMixin:
                 return area_cast
             target = targets[0]
             distance = self._distance(combat, actor_id, str(target["actor_id"]))
+            usable_attacks = usable_enemy_attacks(actor)
             attacks = [
-                attack for attack in actor.get("attacks") or []
+                attack for attack in usable_attacks
                 if distance <= int(attack.get("long_range") or attack.get("range", 5) or 5)
             ]
             attacks.sort(key=lambda attack: (
@@ -1251,7 +1277,7 @@ class CombatAvailabilityMixin:
                 if spatial.is_grid(combat):
                     target_id = str(target["actor_id"])
                     desired_range = max(
-                        (int(item.get("range", 5) or 5) for item in actor.get("attacks") or []),
+                        (int(item.get("range", 5) or 5) for item in usable_attacks),
                         default=5,
                     )
                     needed = max(
@@ -1273,7 +1299,7 @@ class CombatAvailabilityMixin:
                     actor_position = self._position(combat, actor_id)
                     target_position = self._position(combat, str(target["actor_id"]))
                     desired_range = max(
-                        (int(item.get("range", 5) or 5) for item in actor.get("attacks") or []),
+                        (int(item.get("range", 5) or 5) for item in usable_attacks),
                         default=5,
                     )
                     needed = max(0, abs(target_position - actor_position) - desired_range)
@@ -1350,7 +1376,9 @@ class CombatAvailabilityMixin:
                     str(target["actor_id"]),
                 ),
             )
-            for spell_ref, slot_level in sorted(self._companion_healing_options(actor)):
+            for spell_ref, slot_level in sorted(companion_healing_options(
+                actor, self.spells, self.catalog.spell_effects, spell_slot_for,
+            )):
                 effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
                 reach = int((effect or {}).get("range") or 0)
                 for target in candidates:
@@ -1480,6 +1508,7 @@ class CombatAvailabilityMixin:
                 "spell_ref": str(row["spell_ref"]),
                 "slot_level": slots[0],
                 "target_ids": [str(target["actor_id"]) for target in pool[:count]],
+                **spell_choice_payload(row),
             }
             try:
                 self._validate(instance, cast)
@@ -1649,21 +1678,3 @@ class CombatAvailabilityMixin:
         # （建立 / 移动），由上面的 class_capability 通用投影带出，这里的
         # 专用条目只会跟引擎里的分支各说一套。
         return actions
-
-    def _companion_healing_options(self, actor: dict[str, Any]) -> list[tuple[str, int]]:
-        """companion 当前可用的确定性治疗法术（spell_ref, slot_level）。"""
-        options: list[tuple[str, int]] = []
-        for spell_ref in actor.get("spell_refs") or []:
-            spell = self.spells.get(spell_ref)
-            effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
-            if spell is None or effect is None or str(effect.get("mode")) != "healing":
-                continue
-            level = int(spell.get("level") or 0)
-            if level == 0:
-                # 这条阶梯一直只拿法术位治疗。`spell_slot_for` 把戏法记作 0 环，
-                # 共用它之后不该顺带把治疗戏法也纳入自动施放。
-                continue
-            slot_level = spell_slot_for(actor, level)
-            if slot_level is not None:
-                options.append((str(spell_ref), slot_level))
-        return options

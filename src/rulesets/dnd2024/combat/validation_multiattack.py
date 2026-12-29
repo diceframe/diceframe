@@ -19,6 +19,7 @@ from .action_adapter import validate_damage_formula
 from .effect_items import SAVE_ACTION_ROW_FIELDS, validate_effect_item
 from .primitives import (
     SIZE_CODES,
+    UNTIL_GRAPPLE_ENDS_DURATION,
     validate_statblock_text,
     ACTION_COSTS,
     MAX_ATTACK_DAMAGE_PARTS,
@@ -222,6 +223,31 @@ def _is_v2_outcome_row(row: dict[str, Any]) -> bool:
     )
 
 
+def _validate_grapple_linked_outcome(row: dict[str, Any], label: str) -> None:
+    """``until_grapple_ends`` may only hang off a grappled target, not a
+    ``grappled`` or ``push`` row itself."""
+
+    condition = row.get("condition")
+    if isinstance(condition, dict):
+        lifetime = row.get("lifetime")
+        duration = (
+            str(lifetime.get("duration") or "")
+            if isinstance(lifetime, dict) else ""
+        )
+        code = str(condition.get("code") or "")
+        is_push = "push" in row
+    else:
+        duration = str(row.get("duration") or "")
+        code = str(condition or "")
+        is_push = "push" in row or "distance" in row
+    if duration != UNTIL_GRAPPLE_ENDS_DURATION:
+        return
+    if is_push or not code or code == "grappled":
+        raise CombatIntentError(
+            f"{label} outcome cannot tie until_grapple_ends to a grappled or push row"
+        )
+
+
 def validate_save_action(action: dict[str, Any], label: str) -> None:
     """S0-MM3c: "one save, then one of two outcomes".
 
@@ -248,6 +274,9 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
         # 同一句里印着的距离与可见性前提（"the snake can see within 5 feet"）。
         # 只有明确声明时才校验；旧数据不补字段。
         "range_ft", "requires_sight",
+        # S0-MM14 Weakening：已被同一龙息影响的目标不在本次豁免范围内
+        # （"each creature that isn't currently affected by this breath"）。
+        "exclude_conditions",
     }
     if set(action) - allowed:
         raise CombatIntentError(f"{label} save action has unknown field(s)")
@@ -281,16 +310,32 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
     requires_sight = action.get("requires_sight")
     if requires_sight is not None and not isinstance(requires_sight, bool):
         raise CombatIntentError(f"{label} save action requires_sight is invalid")
+    exclude_conditions = action.get("exclude_conditions")
+    if exclude_conditions is not None:
+        if (
+            not isinstance(exclude_conditions, list) or not exclude_conditions
+            or any(
+                not isinstance(code, str) or not code.isidentifier()
+                for code in exclude_conditions
+            )
+            or len(set(exclude_conditions)) != len(exclude_conditions)
+        ):
+            raise CombatIntentError(
+                f"{label} save action exclude_conditions is invalid"
+            )
     for key in ("on_fail", "on_success"):
         if key not in action:
             continue
         rows = action[key]
-        if not isinstance(rows, list) or not 1 <= len(rows) <= 2:
-            raise CombatIntentError(f"{label} save action {key} must list 1 to 2 outcomes")
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 3:
+            # 复合擒抱结果行占三行：伤害 + Grappled + 挂在擒抱上的
+            # Restrained；最多两行放不下第三个条件。
+            raise CombatIntentError(f"{label} save action {key} must list 1 to 3 outcomes")
         for row in rows:
             # S0-EFFECT1 P3：结果行可以是效果项（条件 / 推挤），不只是伤害。
             if not isinstance(row, dict):
                 raise CombatIntentError(f"{label} save action {key} outcome is invalid")
+            _validate_grapple_linked_outcome(row, f"{label} save action {key}")
             # S0-MM14：龙息这类结果行直接写成 v2 效果项（带 lifetime / upkeep
             # 的两阶段链）；旧行方言原样保留，两种形状不混写。
             if _is_v2_outcome_row(row):

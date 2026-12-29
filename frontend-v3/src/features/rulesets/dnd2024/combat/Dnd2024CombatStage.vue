@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Info, X } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
 import type { GameplayResponse, JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -71,6 +73,7 @@ const treasureTableRef = ref('')
 const treasureResult = ref('')
 const stageRoot = ref<HTMLElement | null>(null)
 const dockWrap = ref<HTMLElement | null>(null)
+const mobileIntelOpen = ref(false)
 // `--combat-dock-safe-bottom` is the occupied bottom strip (dock height + 12px
 // gap); the theater roster padding and fullscreen grid viewport both read it.
 useCombatDockSafeArea({ active: () => props.fullscreen, dock: dockWrap, target: stageRoot })
@@ -285,82 +288,69 @@ function rollTreasure(): void {
       />
     </div>
     <!-- Top Centered Floating Initiative Strip -->
-    <div class="pointer-events-none absolute top-3 inset-x-4 z-20 flex justify-center">
+    <div class="pointer-events-none absolute top-[calc(0.75rem+env(safe-area-inset-top))] inset-x-3 sm:inset-x-4 z-20 flex justify-center">
       <div class="pointer-events-auto w-full max-w-5xl">
         <CombatInitiativeStrip
-          :round="Number(combat?.round || 1)"
-          :actors="initiativeActors"
-          :current-actor-id="currentActorId"
-          :selected-target-id="selectedTargetId"
-          :rule-id="ruleId"
-          fullscreen
-          can-fullscreen
-          show-close
-          :can-end-combat="canEndCombat"
-          :busy="busy"
-          @select="selectedTargetId = $event"
-          @toggle-fullscreen="emit('toggle-fullscreen')"
-          @end-combat="confirmAndEndCombat"
-          @close="emit('close')"
+          :round="Number(combat?.round || 1)" :actors="initiativeActors" :current-actor-id="currentActorId"
+          :selected-target-id="selectedTargetId" :rule-id="ruleId" fullscreen can-fullscreen show-close
+          :can-end-combat="canEndCombat" :busy="busy"
+          @select="selectedTargetId = $event" @toggle-fullscreen="emit('toggle-fullscreen')"
+          @end-combat="confirmAndEndCombat" @close="emit('close')"
         />
       </div>
     </div>
     <!-- Floating Pending Decisions (only rendered when active) -->
-    <div
-      v-if="pendingDecisions.length"
-      class="pointer-events-none absolute top-[76px] inset-x-4 z-30 flex justify-center"
-    >
+    <div v-if="pendingDecisions.length" class="pointer-events-none absolute top-[calc(76px+env(safe-area-inset-top))] inset-x-3 sm:inset-x-4 z-30 flex justify-center">
       <div class="pointer-events-auto w-full max-w-2xl space-y-2">
         <CombatDecisionBanner
-          v-for="(dec, idx) in pendingDecisions"
-          :key="String(dec.decision_id || dec.id || idx)"
-          :decision="dec"
-          :actors="actors"
-          :busy="busy"
-          sticky
+          v-for="(dec, idx) in pendingDecisions" :key="String(dec.decision_id || dec.id || idx)"
+          :decision="dec" :actors="actors" :busy="busy" sticky
           @decide="(opt, extra) => emit('decide', dec, opt, extra)"
         />
       </div>
     </div>
     <!-- Legendary action window (GM only; hidden when none) -->
-    <div
-      v-if="legendaryActive"
-      class="pointer-events-none absolute top-[76px] inset-x-4 z-30 flex justify-center"
-    >
+    <div v-if="legendaryActive" class="pointer-events-none absolute top-[calc(76px+env(safe-area-inset-top))] inset-x-3 sm:inset-x-4 z-30 flex justify-center">
       <div class="pointer-events-auto w-full max-w-2xl">
         <LegendaryActionWindow
           :actions="actions" :tokens="tokens" :grid="grid" :is-gm="isGm" :busy="busy"
-          @submit="emit('submit', $event)"
-          @placeable-change="legendaryPlaceable = $event"
+          @submit="emit('submit', $event)" @placeable-change="legendaryPlaceable = $event"
         />
       </div>
     </div>
+    <!-- Mobile (<md) Toggle Pill for Left Target & Event Intel -->
+    <div class="md:hidden absolute left-3 top-[calc(82px+env(safe-area-inset-top))] z-20">
+      <DfButton
+        size="xs"
+        :variant="mobileIntelOpen ? 'primary' : 'outline'"
+        class="rounded-full shadow-lg !bg-[var(--glass-bg-strong)] backdrop-blur-md"
+        :aria-expanded="mobileIntelOpen"
+        data-testid="combat-mobile-intel-toggle"
+        @click="mobileIntelOpen = !mobileIntelOpen"
+      >
+        <X v-if="mobileIntelOpen" class="h-3.5 w-3.5" />
+        <Info v-else class="h-3.5 w-3.5" />
+        <span>{{ t('mobileCombatIntel') }}</span>
+      </DfButton>
+    </div>
     <!-- Floating Left Target Context & On-Demand GM Tools -->
-    <div class="pointer-events-none absolute left-4 top-[82px] z-20 w-[300px] max-w-[85vw] space-y-2">
+    <div
+      class="pointer-events-none absolute left-3 sm:left-4 z-20 w-[300px] max-w-[calc(100vw-1.5rem)] space-y-2"
+      :class="mobileIntelOpen ? 'block top-[calc(120px+env(safe-area-inset-top))] md:top-[calc(82px+env(safe-area-inset-top))]' : 'hidden md:block top-[calc(82px+env(safe-area-inset-top))]'"
+    >
       <div class="pointer-events-auto">
         <CombatTargetContextCard
-          v-model:treasure-ref="treasureTableRef"
-          :target="selectedTarget"
-          :distance-ft="distanceToTarget"
-          :rule-id="ruleId"
-          :is-gm="isGm"
-          :condition-catalog="conditionCatalog"
-          :adjudication-targets="adjudicationTargets"
-          :treasure-tables="treasureTables"
-          :treasure-result="treasureResult"
-          :busy="busy"
-          @adjudicate-condition="emit('submit', $event)"
-          @roll-treasure="rollTreasure"
+          v-model:treasure-ref="treasureTableRef" :target="selectedTarget" :distance-ft="distanceToTarget"
+          :rule-id="ruleId" :is-gm="isGm" :condition-catalog="conditionCatalog" :adjudication-targets="adjudicationTargets"
+          :treasure-tables="treasureTables" :treasure-result="treasureResult" :busy="busy"
+          @adjudicate-condition="emit('submit', $event)" @roll-treasure="rollTreasure"
         />
       </div>
-      <CombatAdjudicationsPanel
-        :adjudications="adjudications" :is-gm="isGm" :busy="busy"
-        @resolve="emit('submit', $event)"
-      />
+      <CombatAdjudicationsPanel :adjudications="adjudications" :is-gm="isGm" :busy="busy" @resolve="emit('submit', $event)" />
       <CombatRecentEvents :events="recentEvents" floating />
     </div>
     <!-- Bottom Centered Floating Game Action Dock -->
-    <div ref="dockWrap" class="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
+    <div ref="dockWrap" class="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 sm:inset-x-4 z-20 flex justify-center">
       <div class="pointer-events-auto w-full max-w-4xl">
         <CombatActionDock
           v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"

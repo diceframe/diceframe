@@ -13,7 +13,11 @@ from src.rulesets.dnd2024.character.heroic_inspiration import (
 from src.rulesets.events import EventBatchError
 
 from . import spatial
-from .primitives import PERSISTENT_RAGE_DURATION, TURNS_SCOPED_DURATIONS
+from .primitives import (
+    PERSISTENT_RAGE_DURATION,
+    TURNS_SCOPED_DURATIONS,
+    UNTIL_GRAPPLE_ENDS_DURATION,
+)
 from .legendary_actions import (
     LEGENDARY_ACTION_USED,
     LEGENDARY_WINDOW_CLOSED,
@@ -84,6 +88,11 @@ def _reduce_combat_player_joined(
         "total": int(event.get("total", 0) or 0),
         "kind": "player",
         "joined_late": True,
+        **{
+            key: deepcopy(event[key])
+            for key in ("revive_penalty", "advantage_sources", "rolls", "advantage_mode", "cancelled")
+            if key in event
+        },
     })
     combat.setdefault("positions", {})[actor_id] = int(event.get("position", 0) or 0)
     combat.setdefault("reactions", {})[actor_id] = 1
@@ -167,6 +176,14 @@ def _reduce_combat_started(
     for record in summons:
         if isinstance(record, dict) and record.get("command_cost"):
             record["commanded"] = False
+    # Scene light facts already standing (out-of-combat Light, GM ambient)
+    # reach the frozen board as a combat-owned projection; the pure light
+    # readers only ever receive the combat dict.
+    from ..field.facts import scene_light_projection
+
+    scene_light = scene_light_projection(state)
+    if scene_light["ambient"] is not None or scene_light["sources"]:
+        state["combat"]["scene_light"] = scene_light
 
 
 def _reduce_combat_ended(
@@ -185,6 +202,7 @@ def _reduce_combat_ended(
         "granted_attacks", "surfaces",
     ):
         combat[key] = {}
+    combat.pop("scene_light", None)
     # 英雄激励窗口的核销账本同样只属于"这一场"：窗口 id 含全局
     # state_version，跨场不会撞号；战斗结束后没有待决窗口，留着只会随
     # 场次单调增长。
@@ -215,7 +233,7 @@ def _reduce_combat_ended(
                 and (
                     value.get("duration") == PERSISTENT_RAGE_DURATION
                     or (
-                        value.get("source_rider") == "save_action"
+                        (value.get("source_rider") == "save_action" or value.get("weapon_state"))
                         and isinstance(value.get("expires_at_minute"), int)
                     )
                 )
@@ -228,7 +246,10 @@ def _reduce_combat_ended(
                         # `until_stand` 的结束条件是"站起来"，战斗结束
                         # 后没有那个动作了：姿势不能带进下一场。它与
                         # "按回合到期"不是一回事，所以不复用集合。
-                        or value.get("duration") == "until_stand"
+                        # `until_grapple_ends` 同理：战斗结束没有擒抱可挂。
+                        or value.get("duration") in {
+                            "until_stand", UNTIL_GRAPPLE_ENDS_DURATION,
+                        }
                     )
                 )
             )

@@ -30,7 +30,7 @@ from ..items.activation_spells import resolve_item_activation
 from ..items.worn import worn_advantage_sources
 from ..items.charges import (
     ChargesError,
-    charge_waiver_roll,
+    charge_spend_events,
     charges_of,
     destroy_check_events,
     validate_charges_declaration,
@@ -42,6 +42,7 @@ from .area_settlement import (
 )
 from .pending_movement import resume_movement_events
 from .legendary_actions import advance_turn_events, legendary_window_open_events
+from .turn_start import turn_start_recharge_events
 from .legendary_action_resolution import CombatLegendaryActionResolutionMixin
 from .obscurement import (
     SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members,
@@ -82,6 +83,7 @@ from .primitives import (
     stand_up_declaration,
     trait_params,
 )
+from .revive_penalty import penalized_total, revive_penalty_of
 from .check_modes import (
     HUNTERS_MARK_REF,
     check_disadvantage_sources,
@@ -147,6 +149,7 @@ class CombatResolutionMixin(
     if TYPE_CHECKING:
         def _declared_capability(self, actor: Any, capability_id: str) -> Any: ...
         def _finish_species_damage_reaction(self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], intent: dict[str, Any], rng: Any) -> list[dict[str, Any]]: ...
+        def _linked_grapple_removal_events(self, target: dict[str, Any], anchor: Any) -> list[dict[str, Any]]: ...
 
     def _activate_item_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
@@ -196,34 +199,16 @@ class CombatResolutionMixin(
         # 都读这个值，否则会出现"事件说免收、销毁检查照扣"的两套账。
         spent: int | None = None
         if maximum is not None and charge_cost is not None:
-            declared = int(charge_cost)
-            spent = declared
-            waiver = charge_waiver_roll(
-                self._feature_character(actor), self.features, rng,
+            spent, charge_events = charge_spend_events(
+                character=self._feature_character(actor),
+                features=self.features,
+                actor_id=actor_id,
+                item_ref=item_ref,
+                instance_id=instance_id,
+                declared=int(charge_cost),
+                rng=rng,
             )
-            if waiver is not None:
-                roll, threshold = waiver
-                waived = roll >= threshold
-                if waived:
-                    spent = 0
-                # 掷了就要留骰迹：1–5 与 6 的区别必须能从事件流里读出来，
-                # 否则"每次只掷一次"和"根本没掷"无法区分。
-                events.append({
-                    "type": "dnd2024.item.charge_roll",
-                    "actor_id": actor_id,
-                    "item_ref": item_ref, "instance_id": instance_id,
-                    "declared": declared,
-                    "roll": roll,
-                    "threshold": threshold,
-                    "waived": waived,
-                })
-            if spent:
-                events.append({
-                    "type": "dnd2024.item.charge_spent",
-                    "actor_id": actor_id,
-                    "item_ref": item_ref, "instance_id": instance_id,
-                    "amount": spent,
-                })
+            events.extend(charge_events)
         if bool(item.get("consumable")):
             events.append({
                 "type": "dnd2024.item.consumed",
@@ -240,7 +225,7 @@ class CombatResolutionMixin(
             events.extend(activation_effect_events(
                 declaration, item_ref=item_ref, target_id=target_id,
                 source_actor_id=actor_id, target=target, rng=rng,
-                now_minute=world_minutes(instance),
+                now_minute=world_minutes(instance), instance_id=instance_id,
             ))
         events.append({
             "type": "dnd2024.item.activated",
@@ -636,9 +621,13 @@ class CombatResolutionMixin(
                 continue
             if entry.get("initiative_advantage") is True:
                 sources.append({"code": condition_id, "mode": "advantage"})
+        for condition_id in check_disadvantage_sources(
+            self.catalog.conditions, conditions, surface="ability_check", ability="dex",
+        ):
+            sources.append({"code": condition_id, "mode": "disadvantage"})
         sources.extend(worn_advantage_sources(worn, "initiative"))
         sources.extend(dict(row) for row in (extra_sources or ()))
-        return roll_initiative(modifier, sources, rng)
+        return roll_initiative(modifier, sources, rng, revive_penalty_of(character))
 
     def _natures_ward_source(self, target: dict[str, Any], damage_type: str) -> str:
         """Nature's Ward, on the owner or shared inside their Sanctuary.
@@ -694,7 +683,7 @@ class CombatResolutionMixin(
         if grant is not None:
             # 花移动自动挣脱与起身同一条记账路径：零距离 position.changed
             # 带 movement_cost，不发动作花费、不掷检定。
-            return [
+            events = [
                 {
                     "type": "dnd2024.position.changed", "actor_id": actor_id,
                     "distance": 0, "movement_cost": grant["movement_ft"],
@@ -705,6 +694,9 @@ class CombatResolutionMixin(
                     "condition": condition_id, "reason": "auto_escape",
                 },
             ]
+            if condition_id == "grappled":
+                events.extend(self._linked_grapple_removal_events(actor, carried))
+            return events
         declared = declared_escape(
             self.catalog.conditions, condition_id, carried,
         ) or {}
@@ -748,6 +740,8 @@ class CombatResolutionMixin(
                 "type": "condition.removed", "target_id": actor_id,
                 "condition": condition_id,
             })
+            if condition_id == "grappled":
+                events.extend(self._linked_grapple_removal_events(actor, carried))
         return events
 
     def _ability_only_escape_check(
@@ -767,6 +761,7 @@ class CombatResolutionMixin(
         ]
         rolls, natural, mode = d20_check_roll(declared, rng)
         total = natural + bonus
+        total, revive_penalty = penalized_total(actor, total)
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
             "ability": ability, "skill": "", "rolls": rolls, "natural": natural,
@@ -774,6 +769,8 @@ class CombatResolutionMixin(
             "success": total >= dc,
             "roll_id": self._roll_id(events, "escape", actor_id),
         }
+        if revive_penalty:
+            check["revive_penalty"] = revive_penalty
         if mode:
             check["advantage_mode"] = mode
             check["advantage_sources"] = declared
@@ -807,7 +804,8 @@ class CombatResolutionMixin(
         ]
 
     def _grapple_release_events(
-        self, combat: dict[str, Any], actor_id: str, distance: int, drag_id: str,
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        distance: int, drag_id: str,
     ) -> list[dict[str, Any]]:
         """Grapples that end because the grappler walked out of reach."""
 
@@ -818,10 +816,13 @@ class CombatResolutionMixin(
             if self._distance_after_move(
                 combat, actor_id, str(target_id), distance,
             ) > 5:
+                target = self._actor_view(instance, combat, str(target_id))
+                anchor = (target.get("conditions") or {}).get("grappled")
                 events.append({
                     "type": "condition.removed", "target_id": str(target_id),
                     "condition": "grappled",
                 })
+                events.extend(self._linked_grapple_removal_events(target, anchor))
         return events
 
     def _movement_events(
@@ -932,7 +933,7 @@ class CombatResolutionMixin(
                 *grant_spend_events,
                 {"type": "dnd2024.decision.pending", **decision},
                 # 机会攻击的窗口不改变"走出 5 尺就松手"这条事实。
-                *self._grapple_release_events(combat, actor_id, distance, drag_id),
+                *self._grapple_release_events(instance, combat, actor_id, distance, drag_id),
             ]
         events: list[dict[str, Any]] = [*grant_spend_events]
         moved = {
@@ -962,7 +963,7 @@ class CombatResolutionMixin(
                 self, instance, combat, dragged, rng=rng, staging=staging,
             ))
         events.extend(
-            self._grapple_release_events(combat, actor_id, distance, drag_id)
+            self._grapple_release_events(instance, combat, actor_id, distance, drag_id)
         )
         return None, events
 
@@ -1689,37 +1690,9 @@ class CombatResolutionMixin(
     def _turn_start_recharge_events(
         actor: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
-        """S0-MM3c: roll each spent recharge action back at the owner's turn start.
+        """Roll spent recharge actions and attacks (see ``turn_start``)."""
 
-        The roll happens here rather than at intent time because the rule is
-        "at the start of its turn, roll a d6": doing it lazily would let a
-        creature decide after seeing whether it wants the action.  A recharge
-        action that is still available rolls nothing.
-        """
-
-        usage = actor.get("usage")
-        if not isinstance(usage, dict):
-            return []
-        events: list[dict[str, Any]] = []
-        for action in actor.get("actions") or []:
-            if not isinstance(action, dict):
-                continue
-            limits = action.get("usage_limits")
-            if not isinstance(limits, dict) or "recharge" not in limits:
-                continue
-            row = usage.get(str(action.get("id") or ""))
-            if not isinstance(row, dict) or row.get("available", True):
-                continue
-            window = limits.get("recharge") or {}
-            events.append({
-                "type": "dnd2024.action.recharge_rolled",
-                "actor_id": str(actor["actor_id"]),
-                "action_id": str(action.get("id") or ""),
-                "roll": int(rng.randint(1, 6)),
-                "from": int(window.get("from", 6)),
-                "to": int(window.get("to", 6)),
-            })
-        return events
+        return turn_start_recharge_events(actor, rng)
 
     def _turn_start_heroic_events(self, actor: dict[str, Any]) -> list[dict[str, Any]]:
         """Heroic Warrior: a self-grant at turn start, only when lacking it.

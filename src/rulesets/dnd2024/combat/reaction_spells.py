@@ -23,7 +23,10 @@ from .effect_items import (
     EffectSource,
     render_effect,
 )
-from .check_modes import condition_check_bonus_rolls, condition_flags
+from .check_modes import (
+    apply_damage_roll_penalty, condition_check_bonus_rolls, condition_flags,
+)
+from .revive_penalty import penalized_total
 from .primitives import (
     CombatIntentError,
     NDM_DICE_RE,
@@ -45,9 +48,7 @@ _DEFLECT_DICE_RE = NDM_DICE_RE
 #: 只在这一次伤害本身就是全部伤害时才成立。
 _CARRYING_TAIL_KEYS = frozenset({
     "hit_riders", "extra_damage_parts", "brutal_strike_effects",
-    # IT-20 的自然 20 附伤与其豁免：只有这些行的武器被拨挡减到 0 时，
-    # 命中仍拖着没结算的尾巴，不能开重定向窗口，也不能跳过 ``_hit_tail_events``。
-    "weapon_crit_riders", "weapon_rider_saves",
+    "weapon_crit_riders",
 })
 
 
@@ -209,6 +210,10 @@ class CombatReactionSpellsMixin:
         if not self._reaction_eligible(combat, defender):
             return []
         if "rage" in defender["conditions"]:
+            return []
+        if condition_flags(
+            self.catalog.conditions, defender.get("conditions") or {},
+        )["blocks_spellcasting"]:
             return []
         choices = []
         for ref in defender["spell_refs"]:
@@ -899,14 +904,9 @@ class CombatReactionSpellsMixin:
         events.extend(self._multiattack_mark_events(
             self._actor_view(instance, combat, attacker_id), defender,
         ))
-        redirect = choice.get("redirect") or {}
-        if final == 0 and not _CARRYING_TAIL_KEYS.intersection(damage_event):
-            window = self._redirect_window(
-                instance, combat, decision, choice, redirect, attacker_id, defender_id,
-            )
-            if window is not None:
-                events.append({"type": "dnd2024.decision.pending", **window})
-                return events
+        # 命中即消耗的武器状态（涂毒等）此刻落地：伤害被减到 0 也是命中，
+        # 不能因为跳过 ``_commit_hit_damage`` 就留着状态下次再用。
+        events.extend(self._consume_weapon_states(damage_event, attacker_id))
         damage_event["amount"] = final
         damage_event["delta"] = -final
         if final > 0:
@@ -920,6 +920,18 @@ class CombatReactionSpellsMixin:
         )
         events.extend(tail_events)
         total = final + tail_damage
+        redirect = choice.get("redirect") or {}
+        applied_weapon_condition = any(
+            event.get("type") == "condition.applied" and event.get("source_rider") == "weapon_rider"
+            for event in tail_events
+        )
+        if total == 0 and not applied_weapon_condition and not _CARRYING_TAIL_KEYS.intersection(damage_event):
+            window = self._redirect_window(
+                instance, combat, decision, choice, redirect, attacker_id, defender_id,
+            )
+            if window is not None:
+                events.append({"type": "dnd2024.decision.pending", **window})
+                return events
         events.extend(self._concentration_events(instance, combat, defender, total, rng))
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, attacker_id, defender, total,
@@ -1074,6 +1086,11 @@ class CombatReactionSpellsMixin:
             int((defender.get("abilities") or {}).get(bonus_ability, 10) or 10)
         )
         raw = max(0, sum(rolls) + bonus)
+        raw, damage_penalty = apply_damage_roll_penalty(
+            self.catalog.conditions,
+            self._effective_conditions(instance, combat, defender),
+            raw, rng,
+        )
         damage_type = str(window.get("damage_type") or "")
         amount, resistance = self._resist_damage(target, raw, damage_type)
         event: dict[str, Any] = {
@@ -1083,6 +1100,8 @@ class CombatReactionSpellsMixin:
             "feature_id": str(window.get("feature_id") or ""),
             "source_actor_id": defender_id,
         }
+        if damage_penalty:
+            event["damage_roll_penalty"] = damage_penalty
         if resistance:
             event["resisted"] = True
             event["resistance"] = resistance
@@ -1315,6 +1334,7 @@ class CombatReactionSpellsMixin:
             )
             check_bonus = sum(row["roll"] for row in check_bonus_rolls)
             total = roll + modifier + check_bonus
+            total, revive_penalty = penalized_total(caster, total)
             succeeded = total >= dc
             check_event = {
                 "type": "check.resolved", "kind": "saving_throw",
@@ -1323,6 +1343,7 @@ class CombatReactionSpellsMixin:
                 "modifier": modifier,
                 "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
                 "total": total,
+                **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                 "target": dc, "success": succeeded, "counterspell": True,
             }
         events.append(check_event)

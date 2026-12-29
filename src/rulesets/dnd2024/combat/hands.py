@@ -14,6 +14,7 @@ produces dies with the encounter.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 SIDES: tuple[str, str] = ("left", "right")
@@ -88,3 +89,55 @@ def apply_swap(
         return {}, NO_FREE_HAND
     result[side] = draw
     return result, ""
+
+
+def weapon_swap_events(
+    actor: Mapping[str, Any],
+    before_hands: Any,
+    after_hands: Any,
+) -> list[dict[str, Any]]:
+    """Events for one declared swap: the grip change, then shed weapon states.
+
+    ``dnd2024.weapon.swapped`` always lands first.  A weapon state whose
+    ``ends_on`` names ``stow`` ends the moment its exact weapon leaves the
+    hands: ``weapon_ref`` is compared with the addressed refs that disappeared
+    (stow only -- drawing the weapon later does not relight it).
+    """
+
+    actor_id = str(actor.get("actor_id") or "")
+    before = normalize(before_hands)
+    after = normalize(after_hands)
+    events: list[dict[str, Any]] = [{
+        "type": "dnd2024.weapon.swapped",
+        "actor_id": actor_id,
+        "left": after.get("left"),
+        "right": after.get("right"),
+    }]
+    still_held = {ref for ref in after.values() if ref}
+    stowed: list[str] = []
+    for side in SIDES:
+        ref = before.get(side)
+        if ref and ref not in still_held and ref not in stowed:
+            stowed.append(ref)
+    if stowed:
+        conditions = actor.get("conditions")
+        if isinstance(conditions, Mapping):
+            for code in sorted(conditions):
+                meta = conditions.get(code)
+                if not isinstance(meta, Mapping):
+                    continue
+                state = meta.get("weapon_state")
+                if not isinstance(state, str) or not state:
+                    continue
+                ends_on = meta.get("ends_on")
+                if not isinstance(ends_on, list) or "stow" not in ends_on:
+                    continue
+                if str(meta.get("weapon_ref") or "") not in stowed:
+                    continue
+                events.append({
+                    "type": "condition.removed",
+                    "target_id": actor_id,
+                    "condition": str(code),
+                    "reason": "weapon stowed",
+                })
+    return events

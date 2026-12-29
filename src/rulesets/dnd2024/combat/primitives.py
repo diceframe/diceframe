@@ -134,8 +134,13 @@ ABJURE_FOES_DURATION = "abjure_foes"
 MINUTES_PER_DAY = 1440
 
 
-def world_minutes(instance: Any) -> int:
-    """Absolute logical minute of the world clock; 0 when unset.
+def world_clock_minutes(instance: Any) -> int | None:
+    """Absolute logical minute of the world clock, or ``None`` when unset.
+
+    ``None`` means the game has no world clock at all -- distinct from a real
+    clock that reads minute 0 (day 1, 00:00).  Callers that stamp a fact with an
+    absolute moment (death clock, revive window) use this to avoid inventing a
+    `0` that would look like a tracked time.
 
     与 ``ruleset_rest._rest_tick`` 同一口径。这里**不 import** ``world_state``：
     ``src.rulesets`` 不许直接触达 World Runtime，只能读已经投影在 instance 上的
@@ -148,15 +153,22 @@ def world_minutes(instance: Any) -> int:
         payload = getattr(state, "payload", None)
         raw = payload.get("clock") if isinstance(payload, dict) else None
     if not isinstance(raw, dict):
-        return 0
+        return None
     day, minute = raw.get("day"), raw.get("minute")
     if isinstance(day, bool) or not isinstance(day, int) or day < 1:
-        return 0
+        return None
     if isinstance(minute, bool) or not isinstance(minute, int):
-        return 0
+        return None
     if not 0 <= minute < MINUTES_PER_DAY:
-        return 0
+        return None
     return (day - 1) * MINUTES_PER_DAY + minute
+
+
+def world_minutes(instance: Any) -> int:
+    """Absolute logical minute of the world clock; 0 when unset."""
+
+    value = world_clock_minutes(instance)
+    return 0 if value is None else value
 
 
 INTIMIDATING_PRESENCE_DURATION = "intimidating_presence"
@@ -241,6 +253,14 @@ def _meta_int(meta: Mapping[str, Any], key: str) -> int | None:
     return value
 
 
+def action_usage_available(actor: Mapping[str, Any], action_id: str) -> bool:
+    """Whether an action/attack usage row still allows another use (GAP-104)."""
+
+    stored = (actor.get("usage") or {}).get(action_id)
+    stored = stored if isinstance(stored, Mapping) else {}
+    return bool(stored.get("available", True))
+
+
 def condition_sustain_rank(meta: Mapping[str, Any]) -> tuple[int, int, int, int, int]:
     """How hard one condition instance is to end, as a comparable tuple.
 
@@ -250,6 +270,9 @@ def condition_sustain_rank(meta: Mapping[str, Any]) -> tuple[int, int, int, int,
 
     * ``while_worn`` (an equipped item sustains it) outranks any pure timer;
       among worn sources the one with no clock outranks one that also expires;
+    * ``until_removed`` has no automatic ending at all, so it outranks every
+      finite timer: a one-turn source of the same condition must not shorten
+      a monster-inflicted condition that only an explicit removal clears;
     * a world-clock expiry (``expires_at_minute``) outranks a combat turn
       counter or ``duration: combat``; a later absolute minute wins, and for
       the same clock fewer ``ends_on`` triggers is more durable;
@@ -269,12 +292,14 @@ def condition_sustain_rank(meta: Mapping[str, Any]) -> tuple[int, int, int, int,
     triggers = len(ends_on) if isinstance(ends_on, list) else 0
     if while_worn:
         return (
-            3,
+            4,
             0 if expires is not None else 1,
             expires if expires is not None else 0,
             turns if turns is not None else 0,
             -triggers,
         )
+    if str(meta.get("duration") or "") == UNTIL_REMOVED_DURATION:
+        return (3, 0, 0, 0, 0)
     if expires is not None:
         return (2, expires, turns if turns is not None else 0, -triggers, 0)
     duration = str(meta.get("duration") or "")
@@ -583,7 +608,16 @@ FEATURE_STATE_KEYS = {
 
 
 class CombatIntentError(ValueError):
-    """Raised when a combat intent or state is structurally invalid."""
+    """Raised when a combat intent or state is structurally invalid.
+
+    ``code`` lets a refusal keep its stable machine code (for example
+    ``death_time_unknown``) instead of collapsing to ``INVALID_INTENT`` at the
+    engine boundary.
+    """
+
+    def __init__(self, message: str, *, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def canonical(sheet: dict[str, Any]) -> dict[str, Any]:
@@ -662,10 +696,53 @@ RIDER_PUSH_MAXIMUM_FT = 60
 # 靠 ``condition.removed(reason="stand_up")``（S0-MM3e）。stat block 里成篇的
 # "the target has the Prone condition."（SRD 里 30 条）并没有漏写期限，
 # 它就是这条——被击倒后花半速起身。
+#
+# GAP-105：原文只写 "has the X condition."、没有任何期限词时，规则上条件不
+# 自动到期——只能由 ``condition.removed`` 结束。它不是 ``combat``（战斗结束
+# 不解除），也没有回合计数；``_expire_conditions`` 与战斗结束清理都不认识它，
+# 正好等于"直到被移除"。
+UNTIL_REMOVED_DURATION = "until_removed"
+# 复合状态：挂在目标身上的擒抱所附带的条件（Restrained 等）。它没有自己的
+# 时钟，也不认 "combat"——擒抱被移除（挣脱、松手、来源倒下）时由 reducer
+# 沿 ``source_actor_id`` 级联清掉。``_expire_conditions`` 不按回合动它；
+# 战斗结束清理要把它与 ``grappled`` 一起收走，否则会漏到下一场。
+UNTIL_GRAPPLE_ENDS_DURATION = "until_grapple_ends"
 RIDER_DURATIONS = frozenset({
     "combat", "target_turn_start", "target_turn_end",
     "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",
+    UNTIL_REMOVED_DURATION, UNTIL_GRAPPLE_ENDS_DURATION,
 })
+
+
+def linked_grapple_condition_codes(
+    conditions: Mapping[str, Any], anchor: Any,
+) -> list[str]:
+    """Conditions that end with the target's ``grappled`` instance.
+
+    The anchor is the ``grappled`` condition row about to be removed.  A
+    dependent row is eligible only when its duration is
+    ``until_grapple_ends`` and it was applied by the same source (when the
+    anchor still records one); a Restrained from an unrelated source is not
+    ours to remove.  Passing ``None`` means "the target has no grapple left"
+    and returns every ``until_grapple_ends`` row regardless of source, which
+    is the only safe answer once a second grappler replaced the first (the
+    single-slot ``grappled`` row no longer names the old source).  Sorted for
+    deterministic removal events/replay.
+    """
+
+    source = ""
+    if isinstance(anchor, Mapping):
+        source = str(anchor.get("source_actor_id") or "")
+    codes: list[str] = []
+    for code, meta in conditions.items():
+        if code == GRAPPLE_CONDITION or not isinstance(meta, Mapping):
+            continue
+        if str(meta.get("duration") or "") != UNTIL_GRAPPLE_ENDS_DURATION:
+            continue
+        if source and str(meta.get("source_actor_id") or "") != source:
+            continue
+        codes.append(str(code))
+    return sorted(codes)
 # 规则的 15 个标准条件码。校验用它回答"这是不是一个条件名"；某个条件是否
 # 已经有机械落点，由战斗目录的 ``conditions`` 注册表回答（两者不混用）。
 CONDITION_CODES = frozenset({

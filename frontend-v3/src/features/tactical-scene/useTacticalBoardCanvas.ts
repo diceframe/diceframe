@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { TacticalSceneProjection } from '@/api/types'
+import { usePinchPanGesture } from '@/composables/usePinchPanGesture'
 import {
   boardLightsOf,
   boardTokensOf,
@@ -96,15 +97,49 @@ export function useTacticalBoardCanvas(options: TacticalBoardCanvasOptions) {
     }
   }
 
+  const pinch = usePinchPanGesture({
+    onPinchStart: () => {
+      dragging = false
+      draggingTokenId.value = ''
+      wallDraft.value = null
+      ruler.value = null
+    },
+    onPinch: ({ scale, centerX, centerY, dx, dy }) => {
+      const nextZoom = Math.max(0.15, Math.min(4, zoom.value * scale))
+      const rect = svgEl.value?.getBoundingClientRect()
+      if (rect?.width && rect.height && nextZoom !== zoom.value) {
+        const localX = centerX - rect.left - rect.width / 2
+        const localY = centerY - rect.top - rect.height / 2
+        const wx = cx.value + localX / zoom.value
+        const wy = cy.value + localY / zoom.value
+        zoom.value = nextZoom
+        cx.value = wx - localX / nextZoom
+        cy.value = wy - localY / nextZoom
+      } else {
+        zoom.value = nextZoom
+      }
+      if (dx || dy) {
+        cx.value -= dx / zoom.value
+        cy.value -= dy / zoom.value
+      }
+    },
+  })
+
   function onTokenPointerDown(e: PointerEvent, tok: { id: string }) {
     if (options.rulerActive()) return
+    if (e.pointerType !== 'mouse' && pinch.activeCount() >= 1) return
     e.stopPropagation()
+    if (e.pointerType !== 'mouse') {
+      try { svgEl.value?.setPointerCapture(e.pointerId) } catch { /* ignore unsupported pointer capture */ }
+      if (pinch.trackDown(e)) return
+    }
     options.onSelectPlaceable('token', tok.id, false)
     if (!canMoveToken(tok.id)) return
     const pt = toWorld(e.clientX, e.clientY)
     const raw = localTokenPos.value[tok.id] || findTokenPos(tok.id)
     draggingTokenId.value = tok.id
     dragOffset.value = { x: pt.x - raw.x, y: pt.y - raw.y }
+    try { svgEl.value?.setPointerCapture(e.pointerId) } catch { /* ignore unsupported pointer capture */ }
   }
 
   function findTokenPos(tokenId: string): { x: number; y: number } {
@@ -118,6 +153,8 @@ export function useTacticalBoardCanvas(options: TacticalBoardCanvasOptions) {
   }
 
   function onPointerDown(e: PointerEvent) {
+    try { svgEl.value?.setPointerCapture(e.pointerId) } catch { /* ignore unsupported pointer capture */ }
+    if (e.pointerType !== 'mouse' && pinch.trackDown(e)) return
     const pt = toWorld(e.clientX, e.clientY)
     if (options.editMode() && options.editTool() === 'light') {
       options.onAddLight({ position: { x: Math.round(pt.x), y: Math.round(pt.y) }, radius: { dim: 30, bright: 15 }, color: '#ffd27f' })
@@ -137,6 +174,7 @@ export function useTacticalBoardCanvas(options: TacticalBoardCanvasOptions) {
   const wallDraft = ref<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
 
   function onPointerMove(e: PointerEvent) {
+    if (pinch.trackMove(e)) return
     const pt = toWorld(e.clientX, e.clientY)
     hoverCoord.value = hoverCoordOf(pt, options.scene(), cellSize.value)
 
@@ -165,7 +203,20 @@ export function useTacticalBoardCanvas(options: TacticalBoardCanvasOptions) {
     cy.value -= dy / zoom.value
   }
 
-  function onPointerUp() {
+  function onPointerUp(e?: PointerEvent) {
+    const wasPinching = pinch.isPinching()
+    const stillPinching = pinch.trackUp(e)
+    if (e) {
+      try {
+        if (svgEl.value?.hasPointerCapture?.(e.pointerId)) svgEl.value.releasePointerCapture(e.pointerId)
+      } catch { /* ignore */ }
+    }
+    if (wasPinching || stillPinching || pinch.activeCount() > 0) {
+      dragging = false
+      wallDraft.value = null
+      draggingTokenId.value = ''
+      return
+    }
     if (wallDraft.value) {
       const w = wallDraft.value
       const isDoor = options.editTool() === 'door'
@@ -237,6 +288,7 @@ export function useTacticalBoardCanvas(options: TacticalBoardCanvasOptions) {
   })
   onMounted(fitView)
   onBeforeUnmount(() => {
+    pinch.reset()
     svgEl.value?.removeEventListener('wheel', onWheel)
     for (const id of pendingTimers) window.clearTimeout(id)
     pendingTimers.clear()

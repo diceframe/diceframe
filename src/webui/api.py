@@ -36,6 +36,7 @@ from src.rulesets.builtin import (
 from src.rulesets.plugin_runtime_source import PluginRulesetRuntimeSource
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui import content_sources, rule_loading
+from src.webui.gm_review_api import GmReviewApiMixin
 from src.webui.rest_api import RestApiMixin
 from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
 from src.webui.services import lorebook_usage
@@ -102,7 +103,7 @@ def _ruleset_tool_builders() -> dict[str, Any]:
     return {"core:dnd2024": dnd2024_tools}
 
 
-class WebAPI(RestApiMixin):
+class WebAPI(RestApiMixin, GmReviewApiMixin):
     """WebUI 数据接口，供前端页面调用。
 
     方法签名保持简单，便于通过 HTTP/WebSocket 暴露。
@@ -3590,6 +3591,33 @@ class WebAPI(RestApiMixin):
 
     async def delete_memory(self, game_key: str, entry_id: int) -> dict[str, Any]:
         return await self._memory_service.delete(game_key, entry_id)
+
+    def export_game_memories(self, game_key: str) -> list[dict[str, Any]]:
+        return self._memory_service.export_entries(game_key)
+
+    async def replace_game_memories(self, game_key: str, entries: list[dict[str, Any]]) -> int:
+        return await self._memory_service.replace_entries(game_key, entries)
+
+    async def refresh_after_restore(
+        self,
+        *,
+        restore_secrets: bool = False,
+        reload_config: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
+        """Refresh in-memory SQLite connections, game registry, and config state after a full restore."""
+        from src.webui.restore_admission import refresh_runtime_after_restore
+
+        return await refresh_runtime_after_restore(
+            data_dir=self.data_dir,
+            rules_dir=self._rules_dir,
+            worlds_dir=self._worlds_dir,
+            registry=self._reg,
+            lorebook=self._lore,
+            memory=self._mem,
+            config_state=self._config_state,
+            restore_secrets=restore_secrets,
+            reload_config=reload_config,
+        )
 
     async def import_tavern_card(self, file_path: str = "", file_data: str = "",
                                  file_name: str = "card.png", game_key: str = "") -> dict[str, Any]:

@@ -43,7 +43,7 @@ from src.rulesets.dnd2024.items.activation import (
 )
 from src.rulesets.dnd2024.items.charges import (
     ChargesError,
-    charge_waiver_roll,
+    charge_spend_events,
     charges_of,
     destroy_check_events,
     validate_charges_declaration,
@@ -58,6 +58,7 @@ from .errors import ExplorationIntentError
 #: 零伤害"——比拒绝更糟。要能脱战放法术，得先有一个脱战可结算的载体。
 SUPPORTED_ACTIVATION_MODES = frozenset({
     "healing", "temp_hp", "resistance", "condition", "set_ability",
+    "weapon_state",
 })
 
 
@@ -136,6 +137,7 @@ def available_activation_items(
         active_condition = (
             activation_condition_is_active(
                 canonical.get("conditions"), item_ref, declaration,
+                instance_id=instance_id,
             )
             if deactivate else ""
         )
@@ -238,6 +240,7 @@ def validate_item_activation(
     deactivate = activation_deactivate_declaration(declaration)
     if deactivate and activation_condition_is_active(
         canonical.get("conditions"), item_ref, declaration,
+        instance_id=instance_id,
     ):
         return
     charge_cost = declaration.get("charge_cost")
@@ -260,6 +263,7 @@ def item_activation_events(
 
     actor_id = canonical_actor_id(intent["actor_id"])
     canonical = engine._canonical_of(instance, actor_id)
+    actor_canonical = canonical
     payload = instance.get_character_sheet(actor_id.removeprefix("player:"))
     try:
         base_ref, _embedded = split_target(intent.get("item_ref"))
@@ -281,6 +285,7 @@ def item_activation_events(
     active_condition = (
         activation_condition_is_active(
             canonical.get("conditions"), item_ref, declaration,
+            instance_id=instance_id,
         )
         if deactivate else ""
     )
@@ -302,27 +307,16 @@ def item_activation_events(
     # 与战斗内同一判定：免收时本次实际扣 0，事件与销毁检查都读这个值。
     spent: int | None = None
     if maximum is not None and charge_cost is not None:
-        declared = int(charge_cost)
-        spent = declared
-        waiver = charge_waiver_roll(canonical, engine.features, rng)
-        if waiver is not None:
-            roll, threshold = waiver
-            waived = roll >= threshold
-            if waived:
-                spent = 0
-            # 与战斗内同一骰迹：掷了就记，1–5 也要能看见。
-            events.append({
-                "type": "dnd2024.item.charge_roll", "actor_id": actor_id,
-                "item_ref": item_ref, "instance_id": instance_id,
-                "declared": declared, "roll": roll,
-                "threshold": threshold, "waived": waived,
-            })
-        if spent:
-            events.append({
-                "type": "dnd2024.item.charge_spent", "actor_id": actor_id,
-                "item_ref": item_ref, "instance_id": instance_id,
-                "amount": spent,
-            })
+        spent, charge_events = charge_spend_events(
+            character=actor_canonical,
+            features=engine.features,
+            actor_id=actor_id,
+            item_ref=item_ref,
+            instance_id=instance_id,
+            declared=int(charge_cost),
+            rng=rng,
+        )
+        events.extend(charge_events)
     if validate_consumable_declaration(item):
         events.append({
             "type": "dnd2024.item.consumed", "actor_id": actor_id,
@@ -337,16 +331,17 @@ def item_activation_events(
     events.extend(activation_effect_events(
         declaration, item_ref=item_ref, target_id=target_id,
         source_actor_id=actor_id, target=engine._effect_target(canonical),
-        rng=rng, now_minute=world_minutes(instance),
+        rng=rng, now_minute=world_minutes(instance), instance_id=instance_id,
     ))
     events.append({
         "type": "dnd2024.item.activated", "actor_id": actor_id,
         "item_ref": item_ref, "instance_id": instance_id,
         "target_id": target_id, "cost": declaration["cost"],
     })
-    # 与战斗内同一语义、同一事件形状：效果结算完毕后才判定销毁。
-    if spent is not None:
-        current = charges_of(canonical, instance_id)
+    # 与战斗内同一语义、同一事件形状：效果结算完毕后才判定销毁。扣费与销毁
+    # 都读使用者的 canonical（不是目标），免收（spent == 0）不掷销毁骰。
+    if spent is not None and spent > 0:
+        current = charges_of(actor_canonical, instance_id)
         if current is not None:
             remaining = current - spent
             events.extend(destroy_check_events(

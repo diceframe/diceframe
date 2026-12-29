@@ -599,12 +599,26 @@ async def recover_all(registry: GameRegistry) -> list[GameInstance]:
                     and check_decisions.pending_any(instance)
                 )
                 kept_player_roll = checks.player_roll_waiting(instance)
+                raw_gm_review = instance.modules.get("gm_review")
+                gm_review_drafts = (
+                    raw_gm_review.get("drafts")
+                    if isinstance(raw_gm_review, dict)
+                    else None
+                )
+                kept_gm_review = (
+                    instance.state == GameState.ACTIVE_JUDGMENT
+                    and isinstance(gm_review_drafts, dict)
+                    and any(
+                        isinstance(draft, dict) and draft.get("status") == "pending"
+                        for draft in gm_review_drafts.values()
+                    )
+                )
                 if kept_player_roll:
                     pending_roll = checks.player_roll(instance)
                     instance.round_unpriced_purchase_intents = list(
                         (pending_roll or {}).get("unpriced_purchase_intents") or [],
                     )
-                if not kept_luck_pending and not kept_player_roll:
+                if not kept_luck_pending and not kept_player_roll and not kept_gm_review:
                     instance.state = GameState.PAUSED
                 elif kept_luck_pending:
                     # P2-F：重启后待幸运决定的局保持可处理，标记供前端提示

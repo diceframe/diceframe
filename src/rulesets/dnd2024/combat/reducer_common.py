@@ -8,6 +8,8 @@ from typing import Any
 
 from src.rulesets.events import EventBatchError
 
+from .primitives import linked_grapple_condition_codes
+
 
 @dataclass(frozen=True, slots=True)
 class ReduceContext:
@@ -126,5 +128,10 @@ def release_grapples_of(
     for target_id, record in list(ledger.items()):
         if str((record or {}).get("by") or "") != grappler_id:
             continue
-        conditions_of(snapshot, combat, str(target_id)).pop("grappled", None)
+        conditions = conditions_of(snapshot, combat, str(target_id))
+        # 抓人者倒下后目标不再被擒抱：清掉所有 until_grapple_ends 依附条件，
+        # 不能只按当前 anchor 的 source 匹配（换源后旧来源会对不上）。
+        for code in linked_grapple_condition_codes(conditions, None):
+            conditions.pop(code, None)
+        conditions.pop("grappled", None)
         ledger.pop(target_id, None)

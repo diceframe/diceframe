@@ -16,6 +16,7 @@ import WorldLabelLayer from './components/WorldLabelLayer.vue'
 import TownViewportHost from './engine/TownViewportHost.vue'
 import { useTownStore } from './store'
 import './town-ui.css'
+import './components/townMobileHud.css'
 
 const route = useRoute()
 const router = useRouter()

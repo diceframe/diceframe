@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "thaumaturgy"
+  },
+  "fields": {
+    "hint": "Confirm one effect within 30 feet: Altered Eyes (1 minute); Booming Voice (voice up to three times as loud for 1 minute; Advantage on Charisma (Intimidation) checks); Fire Play (flames flicker, brighten, dim, or change color for 1 minute); Invisible Hand (an unlocked door or window opens or slams shut); Phantom Sound (instant sound at a point in range); or Tremors (harmless tremors for 1 minute)."
+  }
+}

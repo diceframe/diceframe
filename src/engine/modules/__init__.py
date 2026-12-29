@@ -15,6 +15,7 @@ from src.engine.modules import (  # noqa: F401
     check_presentation,
     check_policy,
     health,
+    investigation,
     lorebook_runtime,
     mechanics_state,
     media,
@@ -40,4 +41,10 @@ from src.engine.modules import (  # noqa: F401
     skill_growth,
     run_finale,
     resource_recovery,
+    perception,
+    npc_schedules,
+    party_splits,
+    gm_review,
+    campaign_eval,
+    puzzles,
 )
