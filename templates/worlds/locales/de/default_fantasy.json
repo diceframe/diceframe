@@ -1,0 +1,72 @@
+{
+  "locale_schema_version": 1,
+  "locale": "de",
+  "target": {
+    "kind": "world",
+    "id": "default_fantasy"
+  },
+  "fields": {
+    "world_name": "Klassisches Fantasy-Abenteuer",
+    "description": "Ein einsteigerfreundliches Schwert-und-Magie-Fantasysetting.",
+    "world_setting": "Das Reich Asterion erstreckt sich über alte Handelsstraßen, Grenzstädte, elfische Wälder, Zwergenfesten und Stadtstaaten, in denen praktische Magie wie ein anspruchsvolles Handwerk gelehrt wird. Abenteurergilden verbinden abgelegene Siedlungen mit Aufträgen, Gerüchten, Karten und Nothilfe. In den letzten Wochen regen sich alte Ruinen, Tiere werden unruhig, und Reisende flüstern, dass tief im Nordwald etwas erwacht sei.",
+    "starter_scene": "Ihr sitzt in der Schankstube des Gasthauses „Zum Goldenen Löwen“. Kaminfeuer flackert über dunklen Deckenbalken, während Regen gegen die Fensterläden trommelt. Der alte Tom poliert hinter der Theke einen Krug, und am Herd streiten zwei Jäger mit gedämpften Stimmen. Am Gildenbrett hängt ein frischer Aushang: Seltsame Vorkommnisse im Schwarzkiefernwald untersuchen. Belohnung: 50 Gold."
+  },
+  "starter_lorebook": {
+    "npc_innkeeper": {
+      "name": "Alter Tom",
+      "keywords": [
+        "Alter Tom",
+        "Wirt",
+        "Zum Goldenen Löwen"
+      ],
+      "content": "Der Besitzer des Gasthauses „Zum Goldenen Löwen“. In den Fünfzigern, herzlich, wachsam und vorsichtig, wen er sich ins Haus holt. Nach dreißig Jahren hinter der Theke kennt er Händler, Jäger, Wachen und Gildenagenten beim Namen. Abenteurern ist er wohlgesonnen und teilt gern lokale Gerüchte."
+    },
+    "loc_golden_lion_inn": {
+      "name": "Gasthaus Zum Goldenen Löwen",
+      "keywords": [
+        "Goldener Löwe",
+        "Gasthaus",
+        "Taverne",
+        "Gildenbrett"
+      ],
+      "content": "Das größte Gasthaus in Steinbrück, mit Schankraum im Erdgeschoss und acht bescheidenen Zimmern im Obergeschoss. Neben dem Kamin hängt das Auftragsbrett der Abenteurergilde. Berühmt für Wildschweinbraten, Zwiebeleintopf und Honigbier."
+    },
+    "loc_stonebridge": {
+      "name": "Steinbrück",
+      "keywords": [
+        "Steinbrück",
+        "Stadt",
+        "Abenteurergilde"
+      ],
+      "content": "Eine Marktstadt mit rund zweitausend Einwohnern an der Nordstraße, benannt nach einer alten Steinbrücke über den Mühlfluss. Wichtige Orte sind das Gasthaus „Zum Goldenen Löwen“, das Gildenbüro, eine Schmiede, ein Schrein und mehrere Ausrüstungsläden."
+    },
+    "loc_blackpine_forest": {
+      "name": "Schwarzkiefernwald",
+      "keywords": [
+        "Schwarzkiefernwald",
+        "Wald",
+        "Nordwald"
+      ],
+      "content": "Ein weitläufiger Nadelwald nördlich von Steinbrück. Selbst mittags ist es unter dem Kronendach dämmrig und kühl. Jäger berichten von aggressiven Tieren, seltsamen Lichtern und Pfaden, die sich nach Sonnenuntergang zu verschieben scheinen. Tiefer im Wald soll ein verlassener Turm stehen."
+    },
+    "faction_adventurer_guild": {
+      "name": "Abenteurergilde",
+      "keywords": [
+        "Abenteurergilde",
+        "Gilde",
+        "Auftragsbrett",
+        "Aufträge"
+      ],
+      "content": "Ein lockeres Netzwerk, das Aufträge aushängt, Belohnungen auszahlt, Informationen vermittelt und Gruppen registriert. Das Büro in Steinbrück wird von Hank Eisenhand geleitet, einem ehemaligen Verliesgänger, der sauberen Stiefeln und vagen Berichten misstraut."
+    },
+    "event_forest_disturbance": {
+      "name": "Unruhe im Wald",
+      "keywords": [
+        "Unruhe im Wald",
+        "vermisste Jäger",
+        "seltsame Lichter"
+      ],
+      "content": "Im vergangenen Monat sind die Tiere des Schwarzkiefernwalds ungewöhnlich angriffslustig geworden. Vor drei Wochen verschwanden zwei Jäger, und letzte Woche wurde am Waldrand ein Händlerwagen überfallen. Zeugen behaupten, tief zwischen den Bäumen ein blassblaues Leuchten gesehen zu haben."
+    }
+  }
+}

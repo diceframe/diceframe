@@ -1,0 +1,65 @@
+{
+  "locale_schema_version": 1,
+  "locale": "de",
+  "target": {
+    "kind": "world",
+    "id": "greymoor"
+  },
+  "fields": {
+    "world_name": "Das Graumoor-Grenzland",
+    "description": "Eine originäre Grenzland-Fantasywelt aus Nebel, alten Straßen und erloschenen Weglaternen.",
+    "world_setting": "Graumoor ist ein feuchtes, nebelverhangenes Grenzland am Rand des Königreichs. Abgelegene Siedlungen verlassen sich auf uralte Weglaternen, und die Weghüter pflegen Lichter, Markierungen und sichere Pfade durch das Moor. Alte Schreine, versunkene Dammwege und gelegentliche magische Risse deuten darauf hin, dass diese Straßen älter sind als das Königreich selbst.",
+    "starter_scene": "Ihr erreicht die Graumoor-Straße unter einer niedrigen Nebelbank. Die Weglaterne an der Gabelung ist erloschen, und ein Wagen hängt schief im Schlamm. Hier gibt es weder eine vorgegebene Taverne noch einen Wirt; das verknüpfte Abenteuer oder die Entscheidungen der Spieler bestimmen, was als Nächstes geschieht."
+  },
+  "starter_lorebook": {
+    "region_greymoor": {
+      "name": "Graumoor",
+      "keywords": [
+        "Graumoor",
+        "Moor",
+        "Grenzland",
+        "Nebel"
+      ],
+      "content": "Ein feuchtes Grenzland aus Schilf, schwarzem Wasser, Torfmooren und verstreuten bewaldeten Höhenzügen. Im Morgen- und Abendgrauen verschluckt der Nebel ferne Orientierungspunkte, sodass Reisende auf Weglaternen und die Routenbücher der Weghüter angewiesen sind."
+    },
+    "loc_mistbound_road": {
+      "name": "Graumoor-Straße",
+      "keywords": [
+        "Graumoor-Straße",
+        "Straße",
+        "Wagen",
+        "Spuren"
+      ],
+      "content": "Ein alter erhöhter Dammweg zwischen den Grenzsiedlungen. Zu beiden Seiten erstrecken sich Moor und Schilfgürtel; Wagen, die den schmalen festen Streifen verlassen, versinken rasch im Schlamm."
+    },
+    "faction_waykeepers": {
+      "name": "Weghüter",
+      "keywords": [
+        "Weghüter",
+        "Weglaterne",
+        "Laterne",
+        "Patrouille"
+      ],
+      "content": "Eine örtliche Gemeinschaft, die Weglaternen, Wegzeichen und sichere Pfade instand hält. Sie sind keine Soldaten, führen aber die besten Straßenaufzeichnungen und suchen in der Nebelsaison nach vermissten Reisenden."
+    },
+    "npc_mira": {
+      "name": "Mira",
+      "keywords": [
+        "Mira",
+        "junge Weghüterin",
+        "Weghüter-Lehrling"
+      ],
+      "content": "Eine junge Weghüter-Lehrling, die Straße und Patrouillenwege genau kennt. Sie ist aufrichtig und direkt. Seit dem Verschwinden ihres Mentors hält sie das Laternennetz am Laufen, hat aber wenig Erfahrung mit uralten magischen Störungen."
+    },
+    "loc_old_shrine": {
+      "name": "Alter Schrein",
+      "keywords": [
+        "Alter Schrein",
+        "Schrein",
+        "Laternengewölbe",
+        "Riss"
+      ],
+      "content": "Eine steinerne Ruine tief im Dornenwald, älter als die Weghüter. Ein verschüttetes Laternengewölbe schwingt mit den Straßenlichtern mit, doch lokale Chroniken schweigen über seinen ursprünglichen Zweck."
+    }
+  }
+}

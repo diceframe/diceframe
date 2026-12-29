@@ -224,6 +224,7 @@ export function useLorebookWorkspace() {
     currentWorldReadOnly,
     currentBook,
     saving,
+    locale,
     t,
     toast,
     loadWorldsAndBooks,

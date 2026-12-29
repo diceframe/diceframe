@@ -1,0 +1,97 @@
+{
+  "locale_schema_version": 1,
+  "locale": "de",
+  "target": {
+    "kind": "world",
+    "id": "scifi_cyberpunk"
+  },
+  "fields": {
+    "world_name": "Cyberpunk: Neon-Tokio",
+    "description": "Nahe Zukunft 2049: High Tech, Low Life — eine von Konzernen beherrschte Megastadt.",
+    "world_setting": "Das Jahr 2049. Neo-Tokio. Nach der Katastrophe der Jahrhundertmitte als Konzern-Stadtstaat wiederaufgebaut, wird die Metropole von der Mitsubishi-Kamiya-Gruppe (MKG) regiert, die Verkehr, Energie, Kommunikation und sogar die Polizei kontrolliert. Die Kluft zwischen Arm und Reich ist absolut: Die Elite lebt über dem Smog in der Wolkenzinne, einer kilometerhohen Arkologie mit gefilterter Luft und künstlichem Sonnenlicht, während die Armen unten durch Neon-Slums kämpfen. Cyberware ist allgegenwärtig, doch Spitzenimplantate bleiben Konzernbudgets vorbehalten. Netrunner gleiten durch das Darknet, gejagt von Konzern-KIs.",
+    "starter_scene": "Eine anonyme verschlüsselte Nachricht erreicht euch, gezeichnet nur mit „Ghost“. Ghost behauptet, tief in der Kerndatenbank von MKG ein versiegeltes Geheimprojekt gefunden zu haben — Codename „Eden“. Treffpunkt ist heute Nacht um 23:00 Uhr im „Red Eye“, einer alten Bar im Shibuya-Untergrundmarkt. Bezahlung: 5.000 Neue Yen pro Kopf. Ihr drängt euch gerade durch Shibuyas neonüberflutete Gassen, wo die Luft nach gegrilltem Tintenfisch und Industrieabgasen riecht."
+  },
+  "starter_lorebook": {
+    "loc_shibuya_market": {
+      "name": "Shibuya-Untergrundmarkt",
+      "keywords": [
+        "Shibuya",
+        "Untergrundmarkt",
+        "Schwarzmarkt",
+        "Shibuya-Viertel"
+      ],
+      "content": "Drei illegale Ebenen unter dem Einkaufsviertel von Shibuya. Oben glänzen die Malls, unten laufen die wahren Geschäfte: Schwarzkliniken mit gebrauchter Cyberware, Stände mit geschmuggelten Bauteilen und Makler für Informationen, die in keinem Feed erscheinen. Der Eingang liegt hinter der Küche eines Ramen-Ladens. Auf Ebene B2 befindet sich die alte Bar „Red Eye“, wo Hacker und Söldner Geschäfte aushandeln."
+    },
+    "loc_red_eye_bar": {
+      "name": "Bar „Red Eye“",
+      "keywords": [
+        "Red Eye",
+        "Bar",
+        "Treffpunkt",
+        "Kneipe"
+      ],
+      "content": "Eine Bar auf Ebene B2 des Shibuya-Untergrunds. Der Besitzer ist ein ehemaliger Söldner mit kybernetischem Auge, der keine Fragen stellt. Die Wände hängen voller ausgemusterter Waffen und Cyberware-Teile. Hausregeln: keine Schlägereien, kein Belauschen, keine Übergaben — Geschäfte werden draußen erledigt. In der Ecke steht ein münzbetriebenes verschlüsseltes Funkterminal."
+    },
+    "faction_mkg": {
+      "name": "Mitsubishi-Kamiya-Gruppe",
+      "keywords": [
+        "Mitsubishi-Kamiya",
+        "MKG",
+        "Konzern",
+        "Megakonzern",
+        "Firma"
+      ],
+      "content": "De-facto-Herrscher über Neo-Tokio. MKG kontrolliert 47 % der städtischen Infrastruktur und 34 % der Sicherheitskräfte über drei Hauptsparten: Kamiya Tech (Cyberware und Rüstung), Mitsubishi Data (Netzwerke und Daten) sowie Neo-Tokyo Security (private bewaffnete Polizei). Konzernchef Ryuichi Kamiya zeigt sich fast nie öffentlich. Das interne Schwarzprojekt „Eden“ ist streng versiegelt — nur eine Handvoll Personen weiß von seiner Existenz."
+    },
+    "npc_ghost": {
+      "name": "Ghost",
+      "keywords": [
+        "Ghost",
+        "Informant",
+        "anonym",
+        "Hacker"
+      ],
+      "content": "Ein Hacker, der niemals sein Gesicht zeigt. Im Darknet ist Ghosts Ruf makellos — noch nie wurde ein Auftraggeber verraten. Ghost behauptet, vor drei Jahren leitender Sicherheitsingenieur bei MKG gewesen zu sein, bis ein Routine-Audit das Projekt „Eden“ freilegte, worauf Kündigung und Hetzjagd folgten. Die wahre Identität ist unbekannt — radikalisierter Techniker oder Bauer in einem internen Machtkampf."
+    },
+    "event_eden_project": {
+      "name": "Projekt Eden",
+      "keywords": [
+        "Eden",
+        "Geheimprojekt",
+        "versiegelt",
+        "Datenbank"
+      ],
+      "content": "Ein Schwarzprojekt innerhalb von MKG unter dem Codenamen „Eden“, versiegelt von der obersten Konzernspitze in einer isolierten Datenbank. Ghost sah nur Fragmente — offenbar geht es um eine neue Generation von Cyberware, möglicherweise verbunden mit Bewusstseins-Upload in eine KI. Ein Leak könnte die gesamte Implantatbranche umwälzen."
+    },
+    "loc_cloud_tower": {
+      "name": "Wolkenzinne",
+      "keywords": [
+        "Wolkenzinne",
+        "Oberstadt",
+        "Reichenviertel",
+        "Konzernzentrale"
+      ],
+      "content": "Eine 1.003 Meter hohe Megastruktur im Zentrum Neo-Tokios. Die unteren 700 Stockwerke beherbergen das MKG-Hauptquartier und Konzernhandel; die oberen 300 bilden eine abgeschottete Wohnarkologie für Superreiche mit zentral gefilterter Luft fernab des Smogs. Der Himmelsgarten an der Spitze ist nur mit Platinpass zugänglich, die Sicherheit entspricht Militärstandard."
+    },
+    "npc_market_doctor": {
+      "name": "Dr. Akai",
+      "keywords": [
+        "Ripperdoc",
+        "Akai",
+        "Schwarzklinik",
+        "Arzt"
+      ],
+      "content": "Der angesehenste Ripperdoc im Shibuya-Untergrund, Betreiber einer unmarkierten Klinik. Einst Cyberware-Entwickler bei einem Großkonzern, entlassen wegen ungenehmigter Experimente. Akais Arbeit ist so sauber wie im Krankenhaus zu einem Drittel des Preises — doch die Herkunft mancher Implantate ist fragwürdig; einige stammen vermutlich von Verstorbenen."
+    },
+    "loc_mkg_datacenter": {
+      "name": "MKG-Rechenzentrum",
+      "keywords": [
+        "Rechenzentrum",
+        "Server",
+        "Kerndatenbank",
+        "Firewall"
+      ],
+      "content": "Ein gewaltiges Rechenzentrum auf den Etagen 50 bis 55 der Wolkenzinne, das sämtliche Kerndaten von MKG speichert. Bewacht wird es von der physisch vom Außennetz getrennten KI „Torwächter“. Wer Daten ziehen will, muss sich direkt an einem internen Terminal einklinken. Gerüchte sprechen von einer versiegelten „Dunkelkammer“ auf Etage 53 für strengste Geheimsachen."
+    }
+  }
+}

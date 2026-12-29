@@ -1,0 +1,56 @@
+{
+  "locale_schema_version": 1,
+  "locale": "de",
+  "target": {
+    "kind": "world",
+    "id": "horizon_strait"
+  },
+  "fields": {
+    "world_name": "Horizontsund",
+    "description": "Spätsommer in einer ruhigen Küstenstadt: ein alter Leuchtturm, eine kleine Bibliothek und ein unausgesprochenes Versprechen (Visual-Novel-Beispiel für alle Altersgruppen).",
+    "world_setting": "Horizontsund ist eine ruhige Kleinstadt an der Küste. Der alte weiße Leuchtturm am Nordrand ist längst außer Betrieb; sein Leseraum im Erdgeschoss wird von der Gemeindeverwaltung unterhalten und täglich von der Enkelin des Leuchtturmwärters gepflegt. Während das Spätsommerfest näher rückt und die Meeresbrise Zikadengesang durch die Fenster trägt, beginnt ein Sommer voller Begegnungen und Abschiede.",
+    "starter_scene": "Dein erster Tag nach dem Umzug nach Horizontsund. Das Gepäck stapelt sich noch an der Haustür, während du der gepflasterten Straße nach Norden folgst — hin zum alten weißen Leuchtturm am Ende der Mole."
+  },
+  "starter_lorebook": {
+    "region_horizon_strait": {
+      "name": "Horizontsund",
+      "keywords": [
+        "Horizontsund",
+        "Küstenstadt",
+        "Meer",
+        "Pflasterstraße"
+      ],
+      "content": "Eine ruhige Küstenstadt, die von Fischerei und Sommergästen lebt. Es gibt nur eine Hauptstraße, eine Grundschule und eine kleine Bibliothek im umgebauten alten Leuchtturm."
+    },
+    "location_lighthouse_library": {
+      "name": "Alte Leuchtturmbibliothek",
+      "keywords": [
+        "Leuchtturm",
+        "Bibliothek",
+        "Leseraum",
+        "Turm"
+      ],
+      "content": "Das Erdgeschoss des stillgelegten weißen Leuchtturms wurde zur Stadtbibliothek umgebaut. Holzregale winden sich an der Wendeltreppe empor, und am Fenster steht ein Lesetisch, auf den jeden Nachmittag die Sonne fällt."
+    },
+    "npc_lin_wanqing": {
+      "name": "Lin Wanqing",
+      "keywords": [
+        "Lin Wanqing",
+        "Wanqing",
+        "Bibliothekarin",
+        "Enkelin des Leuchtturmwärters"
+      ],
+      "content": "Enkelin des Leuchtturmwärters und angehende Verwalterin der Alten Leuchtturmbibliothek. Sie spricht leise und bedacht, hebt das Wichtigste gern für das Satzende auf und legt getrocknete Algen als Lesezeichen zwischen die Seiten. Fremden begegnet sie höflich, aber zurückhaltend; Menschen, denen sie vertraut, widmet sie sich mit großer Ernsthaftigkeit."
+    },
+    "event_summer_festival": {
+      "name": "Spätsommerfest",
+      "keywords": [
+        "Fest",
+        "Spätsommer",
+        "Feuerwerk",
+        "Hafen"
+      ],
+      "content": "Am letzten Samstag des Spätsommers gefeiert: Laternen säumen die Mole, Fischerboote ziehen in Parade durch den Hafen, und über dem Meer erstrahlt ein großes Feuerwerk. Eine örtliche Überlieferung besagt, dass der Leuchtturm jedes in der Festnacht ausgesprochene Versprechen bewahrt."
+    }
+  }
+}

@@ -11,6 +11,7 @@ from typing import Any
 from aiohttp import web
 
 from src.hub_client import HubConnectionUnavailable, HubHTTPError
+from src.webui.request_language import resolved_language
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.localization.messages import t
 
@@ -56,7 +57,7 @@ async def _await_hub_read(request: web.Request, operation: Awaitable[dict[str, A
 
 
 async def api_hub_preferences(request: web.Request) -> web.Response:
-    return web.json_response(await _get_api(request).hub_preferences(request.query.get("lang", "zh-CN")))
+    return web.json_response(await _get_api(request).hub_preferences(resolved_language(request, request.query.get("lang"))))
 
 
 async def api_hub_preferences_update(request: web.Request) -> web.Response:
@@ -66,9 +67,10 @@ async def api_hub_preferences_update(request: web.Request) -> web.Response:
     legal_acceptance = data.get("legal_acceptance")
     if legal_acceptance is not None and not isinstance(legal_acceptance, dict):
         return web.json_response({"ok": False, "error": t("webui.routes.hub.legal_acceptance_not_object"), "error_code": "route_hub_legal_acceptance_not_object"}, status=400)
-    language = data.get("lang", "zh-CN")
-    if not isinstance(language, str):
+    raw_lang = data.get("lang")
+    if raw_lang is not None and not isinstance(raw_lang, str):
         return web.json_response({"ok": False, "error": t("webui.routes.hub.lang_not_string"), "error_code": "route_hub_lang_not_string"}, status=400)
+    language = resolved_language(request, raw_lang)
     try:
         result = await _get_api(request).update_hub_preferences(
             data["telemetry_enabled"],

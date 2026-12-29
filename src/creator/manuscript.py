@@ -162,11 +162,16 @@ def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> Compi
                          warnings=warnings, directories=directories, references=references)
 
 
-_SUPPORTED_LOCALES = ('zh-CN', 'en', 'ja', 'de')
+from src.engine.language import SUPPORTED_LANGUAGES, normalize_language
+
+_SUPPORTED_LOCALES = tuple(sorted(SUPPORTED_LANGUAGES))
 
 
 def _normalize_locale(value: str) -> str:
-    return value if value in _SUPPORTED_LOCALES else 'en'
+    if not str(value or '').strip():
+        return 'en'
+    normalized = normalize_language(value)
+    return normalized if normalized in SUPPORTED_LANGUAGES else 'en'
 
 
 def _plugin_metadata(files: Mapping[str, str]) -> dict:

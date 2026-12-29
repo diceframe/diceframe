@@ -8,6 +8,7 @@ from typing import Any
 from aiohttp import WSMsgType, web
 
 from src.town.service import TOWN_SERVICE_KEY, TownService
+from src.webui.request_language import resolved_language
 from src.webui.routes._common import require_content_owner
 
 
@@ -180,7 +181,7 @@ async def api_town_dialogue(request: web.Request) -> web.Response:
     message = str(body.get("message") or "").strip()
     if not npc_id or not message:
         return web.json_response({"ok": False, "error_code": "missing_dialogue_fields"}, status=400)
-    language = str(body.get("language") or request.get("language") or "zh-CN")
+    language = resolved_language(request, body.get("language") or request.get("language"))
     try:
         result = await _get_service(request).talk_to_npc(
             town_id,
@@ -354,7 +355,7 @@ async def api_town_tick(request: web.Request) -> web.Response:
     if denied is not None:
         return denied
     body = await _read_json_dict(request) or {}
-    language = str(body.get("language") or request.get("language") or "zh-CN")
+    language = resolved_language(request, body.get("language") or request.get("language"))
     try:
         result = await _get_service(request).step_world_tick(town_id, language=language)
     except ValueError:
@@ -383,7 +384,7 @@ async def api_town_sandbox_chat(request: web.Request) -> web.Response:
         for item in sliced_history
         if isinstance(item, dict)
     ]
-    language = str(body.get("language") or request.get("language") or "zh-CN")
+    language = resolved_language(request, body.get("language") or request.get("language"))
     try:
         result = await _get_service(request).sandbox_chat(
             town_id,
@@ -566,7 +567,7 @@ async def api_town_generate_lore(request: web.Request) -> web.Response:
     res = await _get_service(request).generate_lore_entries(
         topic=str(body.get("topic") or ""),
         style_hint=str(body.get("styleHint") or ""),
-        language=str(body.get("language") or "zh-CN"),
+        language=resolved_language(request, body.get("language")),
     )
     return web.json_response(res, status=200 if res.get("ok") else 400)
 
@@ -581,7 +582,7 @@ async def api_town_generate_scenario(request: web.Request) -> web.Response:
     res = await _get_service(request).generate_custom_scenario(
         prompt=str(body.get("prompt") or ""),
         theme_id=str(body.get("themeId") or "mistbrook"),
-        language=str(body.get("language") or "zh-CN"),
+        language=resolved_language(request, body.get("language")),
     )
     return web.json_response(res, status=200 if res.get("ok") else 400)
 
@@ -770,7 +771,7 @@ async def api_town_generate_npc(request: web.Request) -> web.Response:
     res = await _get_service(request).generate_custom_npc(
         prompt=str(body.get("prompt") or ""),
         theme_id=str(body.get("themeId") or "mistbrook"),
-        language=str(body.get("language") or "zh-CN"),
+        language=resolved_language(request, body.get("language")),
     )
     return web.json_response(res)
 
@@ -784,7 +785,7 @@ async def api_town_generate_cast(request: web.Request) -> web.Response:
         seed=str(body.get("seed") or ""),
         count=int(body.get("count", 6)),
         theme_id=str(body.get("themeId") or "qingyun"),
-        language=str(body.get("language") or "zh-CN"),
+        language=resolved_language(request, body.get("language")),
     )
     return web.json_response({"ok": True, "cast": cast})
 

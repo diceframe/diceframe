@@ -145,19 +145,50 @@ def test_content_locale_candidates_never_send_chinese_through_english():
     assert "en" not in content_locale_candidates("zh")
 
 
-def test_world_template_falls_back_to_english_for_a_locale_without_content():
+def test_world_template_falls_back_to_english_for_a_locale_without_content(tmp_path: Path):
+    import json
+
     from src.content.worlds import load_world_template
 
-    worlds = ROOT / "templates" / "worlds"
-    chinese = load_world_template(worlds, "greymoor", "zh-CN") or {}
-    english = load_world_template(worlds, "greymoor", "en") or {}
-    russian = load_world_template(worlds, "greymoor", "ru") or {}
+    # A world shipping only core (zh-CN) + en overlay must fall back to English
+    # for any non-Chinese locale without its own overlay (rather than leaking Chinese).
+    tmp_worlds = tmp_path / "worlds"
+    (tmp_worlds / "locales" / "en").mkdir(parents=True)
+    (tmp_worlds / "sample.json").write_text(
+        json.dumps({
+            "world_schema_version": 2,
+            "world_id": "sample",
+            "world_name": "灰雾港",
+            "description": "中文简介",
+        }, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    (tmp_worlds / "locales" / "en" / "sample.json").write_text(
+        json.dumps({
+            "locale_schema_version": 1,
+            "locale": "en",
+            "target": {"kind": "world", "id": "sample"},
+            "fields": {"world_name": "Greymoor", "description": "English summary"},
+        }, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    chinese = load_world_template(tmp_worlds, "sample", "zh-CN") or {}
+    english = load_world_template(tmp_worlds, "sample", "en") or {}
+    russian_fallback = load_world_template(tmp_worlds, "sample", "ru") or {}
 
     assert english.get("active_locale") == "en"
-    assert russian.get("active_locale") == "en"
-    assert russian.get("world_name") == english.get("world_name")
+    assert russian_fallback.get("active_locale") == "en"
+    assert russian_fallback.get("world_name") == english.get("world_name")
     assert chinese.get("world_name") != english.get("world_name")
     assert english.get("world_name")
+
+    # Built-in worlds now ship their own ru overlay and load Russian directly.
+    builtin_worlds = ROOT / "templates" / "worlds"
+    builtin_ru = load_world_template(builtin_worlds, "greymoor", "ru") or {}
+    builtin_en = load_world_template(builtin_worlds, "greymoor", "en") or {}
+    assert builtin_ru.get("active_locale") == "ru"
+    assert builtin_ru.get("world_name") and builtin_ru.get("world_name") != builtin_en.get("world_name")
 
 
 def test_rule_locale_falls_back_to_english_but_keeps_its_own_translation():

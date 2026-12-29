@@ -2530,10 +2530,10 @@ class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         return lorebooks.commit_lorebook_plan(self._lorebook_dependencies(), body)
 
     async def generate_lorebook_entries(
-        self, world_id: str, prompt: str, language: str = "", book_id: str = "", game_key: str = "",
+        self, world_id: str, prompt: str, language: str = "", book_id: str = "", game_key: str = "", *, fallback_language: str = "",
     ) -> dict[str, Any]:
         return await worlds.generate_lorebook_entries(
-            self._world_dependencies, world_id, prompt, language, book_id, game_key,
+            self._world_dependencies, world_id, prompt, language, book_id, game_key, fallback_language=fallback_language,
         )
 
     def update_entry(self, entry_id: str, updates: dict) -> dict[str, Any]:
@@ -3413,7 +3413,7 @@ class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                            group_name: str = "Web端", rule_id: str = "",
                            solo: bool = False,
                            lorebook_world_id: str = "",
-                           difficulty: str = "标准",
+                           difficulty: str = "standard",
                            description: str = "",
                            create_lorebook: bool = False,
                            blank_lorebook: bool = False,
