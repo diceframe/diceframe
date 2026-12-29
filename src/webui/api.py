@@ -58,6 +58,7 @@ from src.webui.services import ruleset_scene, ruleset_travel
 from src.webui.services import character_card_import, content_sync
 from src.lorebook.sync import LorebookSyncExporter, LorebookSyncImporter
 from src.webui.services import module_import_adapters
+from src.webui.views_api import ViewsApiMixin
 from src.webui.services._common import _parse_game_key
 from src.webui.assembly import (
     AssistantAgentAssemblyDependencies,
@@ -102,7 +103,7 @@ def _ruleset_tool_builders() -> dict[str, Any]:
     return {"core:dnd2024": dnd2024_tools}
 
 
-class WebAPI(RestApiMixin, GmReviewApiMixin):
+class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     """WebUI 数据接口，供前端页面调用。
 
     方法签名保持简单，便于通过 HTTP/WebSocket 暴露。
@@ -2529,10 +2530,10 @@ class WebAPI(RestApiMixin, GmReviewApiMixin):
         return lorebooks.commit_lorebook_plan(self._lorebook_dependencies(), body)
 
     async def generate_lorebook_entries(
-        self, world_id: str, prompt: str, language: str = "", book_id: str = "", game_key: str = "",
+        self, world_id: str, prompt: str, language: str = "", book_id: str = "", game_key: str = "", *, fallback_language: str = "",
     ) -> dict[str, Any]:
         return await worlds.generate_lorebook_entries(
-            self._world_dependencies, world_id, prompt, language, book_id, game_key,
+            self._world_dependencies, world_id, prompt, language, book_id, game_key, fallback_language=fallback_language,
         )
 
     def update_entry(self, entry_id: str, updates: dict) -> dict[str, Any]:
@@ -3414,7 +3415,7 @@ class WebAPI(RestApiMixin, GmReviewApiMixin):
                            group_name: str = "Web端", rule_id: str = "",
                            solo: bool = False,
                            lorebook_world_id: str = "",
-                           difficulty: str = "标准",
+                           difficulty: str = "standard",
                            description: str = "",
                            create_lorebook: bool = False,
                            blank_lorebook: bool = False,

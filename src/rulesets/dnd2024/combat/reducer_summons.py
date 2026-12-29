@@ -14,7 +14,8 @@ from typing import Any
 
 from src.rulesets.events import EventBatchError
 
-from .reducer_common import EventHandler, ReduceContext
+from .attachments import release_attachments
+from .reducer_common import EventHandler, ReduceContext, conditions_for_actor, release_grapples_of
 from .spatial import fits_board, footprint_for_size
 from .summon_presence import LINKED_MODES, owner_initiative_total
 
@@ -144,12 +145,17 @@ def dismiss_summon(
     summons = party.get("summons") if isinstance(party, Mapping) else None
     if not isinstance(summons, dict):
         return
-    record = summons.pop(str(summon_id), None)
+    record = summons.get(str(summon_id))
     if not isinstance(record, Mapping):
         return
     if not isinstance(combat, dict) or str(combat.get("status") or "") != "active":
+        summons.pop(str(summon_id), None)
         return
     actor_id = str(record.get("actor_id") or "")
+    release_attachments(combat, actor_id)
+    release_grapples_of(snapshot, combat, actor_id, conditions_for_actor)
+    (combat.get("grapples") or {}).pop(actor_id, None)
+    summons.pop(str(summon_id), None)
     initiative = combat.get("initiative")
     if isinstance(initiative, list):
         combat["initiative"] = [

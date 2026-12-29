@@ -286,6 +286,40 @@ describe('CombatActionDock', () => {
     expect(wrapper.emitted('stage')).toHaveLength(2)
   })
 
+  it('stages Swallow and escape from the corpse from server action rows', async () => {
+    const wrapper = mount(CombatActionDock, {
+      props: {
+        gameKey: 'g1', stateVersion: 4,
+        actions: [
+          { type: 'swallow_escape', actor_id: 'player:u1', cost: 'movement', available: true },
+          { type: 'swallow', actor_id: 'enemy:1', action_id: 'swallow-0', cost: 'bonus_action',
+            targets: [{ actor_id: 'player:u1', name: 'Hero' }] },
+        ],
+        currentActor: { actor_id: 'player:u1', name: 'Hero', kind: 'player', side: 'party',
+          hp: 18, max_hp: 20, position: 0 },
+        economy: { action: true, bonus_action: true, movement: 30 },
+        tokens: [], grid: stubGrid(), targetId: '', distanceToTarget: 0,
+        tab: 'special', spellRef: '', castOriginId: '',
+      },
+    })
+    const select = wrapper.get('#combat-special-action-select')
+    const stage = wrapper.get('[data-testid="combat-special-stage-btn"]')
+    await stage.trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toEqual({
+      type: 'swallow_escape', actor_id: 'player:u1',
+    })
+
+    await select.setValue('swallow:swallow-0')
+    await stage.trigger('click')
+    expect(wrapper.emitted('stage')?.[1]?.[0]).toEqual({
+      type: 'swallow', actor_id: 'enemy:1', action_id: 'swallow-0', target_id: 'player:u1',
+    })
+    await wrapper.setProps({ actions: [
+      { type: 'swallow_escape', actor_id: 'player:u1', cost: 'movement', available: false },
+    ] })
+    expect(stage.attributes('disabled')).toBeDefined()
+  })
+
   it('stages escape, stabilize, land_aid, multiattack, save_action, and form.change from the special actions pane', async () => {
     const wrapper = mount(CombatActionDock, {
       props: {

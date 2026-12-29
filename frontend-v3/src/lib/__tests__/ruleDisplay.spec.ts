@@ -23,6 +23,27 @@ describe('lib/ruleDisplay', () => {
     expect(resolveRuleDescription(rule, 'en')).toBe('English summary')
   })
 
+  it('prefers rule_name_<lang> and rule_name over bare rule_id for single-language non-English rules', () => {
+    const jaRule = {
+      rule_id: 'my_ja_rule',
+      rule_name: '和風探索ルール',
+      rule_name_ja: '和風探索ルール',
+      description: '日本語の説明',
+      description_ja: '日本語の説明',
+    }
+    expect(resolveRuleTitle(jaRule, 'ja')).toBe('和風探索ルール')
+    expect(resolveRuleTitle(jaRule, 'en')).toBe('和風探索ルール')
+    expect(resolveRuleDescription(jaRule, 'ja')).toBe('日本語の説明')
+
+    // Legacy saves where rule_name_en was populated with bare rule_id must not hide rule_name.
+    const legacyRule = {
+      rule_id: 'custom_zh_rule',
+      rule_name: '自定义修仙规则',
+      rule_name_en: 'custom_zh_rule',
+    }
+    expect(resolveRuleTitle(legacyRule, 'en')).toBe('自定义修仙规则')
+  })
+
   it('resolves attribute labels per locale without leaking Chinese rule names into non-zh locales', () => {
     const zhT = (k: string) => (k === 'attrStrength' ? '力量' : k)
     const deT = (k: string) => (k === 'attrStrength' ? 'Stärke' : k)

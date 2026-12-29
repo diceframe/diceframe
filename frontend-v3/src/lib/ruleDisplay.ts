@@ -15,10 +15,24 @@ export function resolveRuleTitle(
   fallbackId = '',
 ): string {
   if (!rule) return fallbackId
-  const isEn = !locale.toLowerCase().startsWith('zh')
-  const candidates = isEn
-    ? [rule.rule_name_en, rule.display_name, rule.rule_name, rule.name, rule.rule_id]
-    : [rule.rule_name, rule.display_name, rule.name, rule.rule_name_en, rule.rule_id]
+  const normLocale = String(locale || '').trim().toLowerCase()
+  const isZh = normLocale.startsWith('zh')
+  const langPrefix = normLocale.split('-')[0] || ''
+  const ruleId = typeof rule.rule_id === 'string' ? rule.rule_id.trim() : ''
+  const rawLocalizedName = !isZh && langPrefix ? rule[`rule_name_${langPrefix}`] : undefined
+  const localizedName = typeof rawLocalizedName === 'string'
+    && rawLocalizedName.trim()
+    && rawLocalizedName.trim() !== ruleId
+    ? rawLocalizedName
+    : undefined
+  const validEnName = typeof rule.rule_name_en === 'string'
+    && rule.rule_name_en.trim()
+    && rule.rule_name_en.trim() !== ruleId
+    ? rule.rule_name_en
+    : undefined
+  const candidates = isZh
+    ? [rule.rule_name, rule.display_name, rule.name, validEnName, rule.rule_id]
+    : [localizedName, validEnName, rule.display_name, rule.rule_name, rule.name, rule.rule_id]
   for (const c of candidates) {
     if (typeof c === 'string' && c.trim()) return c.trim()
   }
@@ -30,10 +44,13 @@ export function resolveRuleDescription(
   locale: string,
 ): string {
   if (!rule) return ''
-  const isEn = !locale.toLowerCase().startsWith('zh')
-  const candidates = isEn
-    ? [rule.description_en, rule.description]
-    : [rule.description, rule.description_en]
+  const normLocale = String(locale || '').trim().toLowerCase()
+  const isZh = normLocale.startsWith('zh')
+  const langPrefix = normLocale.split('-')[0] || ''
+  const localizedDesc = !isZh && langPrefix ? rule[`description_${langPrefix}`] : undefined
+  const candidates = isZh
+    ? [rule.description, rule.description_en]
+    : [localizedDesc, rule.description_en, rule.description]
   for (const c of candidates) {
     if (typeof c === 'string' && c.trim()) return c.trim()
   }

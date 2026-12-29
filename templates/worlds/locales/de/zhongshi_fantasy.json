@@ -1,0 +1,86 @@
+{
+  "locale_schema_version": 1,
+  "locale": "de",
+  "target": {
+    "kind": "world",
+    "id": "zhongshi_fantasy"
+  },
+  "fields": {
+    "world_name": "Chinesische Fantasy: Kontinent der Großen Leere",
+    "description": "Eine alternative Wuxia- und Xianxia-Welt, in der Dynastien und Sekten nebeneinander herrschen.",
+    "world_setting": "Der Kontinent der Großen Leere erstreckt sich über die Neun Provinzen, gemeinsam regiert von Dynastien und Kultivierungssekten. Im Osten herrscht die Große Xia-Dynastie nach konfuzianischem Recht; im Westen dominiert die Kunlun-Schwertsekte durch Schwertkunst; im Süden gedeiht im Miao-Grenzland die Gu-Hexerei; im Norden durchstreifen Nomadenstämme die Schneefelder. Kultivierende schreiten durch neun Stufen voran, von der Grundlegung bis zur Prüfung der Himmelsplage. Zahllose Kampfkunstsekten prägen das Jianghu, und die Fehde zwischen rechtschaffenem und finsterem Pfad währt seit tausend Jahren.",
+    "starter_scene": "Ihr erreicht Blaustein-Markt an der Westgrenze der Großen Xia-Dynastie. An den Berghang geschmiegt, wird der Ort von einem klaren Bach geteilt. Heute ist der monatliche Markttag, und in den Gassen herrscht reges Treiben. Vor dem Anschlagbrett am Ortseingang hat sich eine erregte Menge versammelt — es heißt, am Totenholz-Kliff außerhalb der Stadt seien nachts unheimliche Lichter erschienen, und ein Kräutersammler will Spuren eines Dämons gesehen haben."
+  },
+  "starter_lorebook": {
+    "loc_qingshi": {
+      "name": "Blaustein-Markt",
+      "keywords": [
+        "Blaustein-Markt",
+        "Ort",
+        "Grenzland",
+        "Markt"
+      ],
+      "content": "Ein kleiner Ort an der Westgrenze der Großen Xia-Dynastie, benannt nach dem nahen Blaustein-Kliff. Rund 1.500 Einwohner leben von Landwirtschaft und Jagd. Es gibt ein Teehaus, eine Apotheke, eine Schmiede und das kleine Gasthaus „Klare Brise“. Alle fünf Tage zieht der Markt Bergbewohner aus der Umgebung an; da der Ort an der Hauptstraße zum Kunlun-Gebirge liegt, kommen regelmäßig Wanderer des Jianghu vorbei."
+    },
+    "npc_teahouse_owner": {
+      "name": "Teehauswirt Liu",
+      "keywords": [
+        "Wirt Liu",
+        "Teehauswirt",
+        "Teehaus Klare Brise",
+        "Wirt"
+      ],
+      "content": "Besitzer des Teehauses „Klare Brise“, in den Vierzigern, schmalgesichtig mit wachen Augen. Man munkelt, er habe sich vor Jahren aus der Hauptstadt hierher zurückgezogen, doch seine wahre Vergangenheit bleibt unbekannt. Das Teehaus ist der Nachrichtenmittelpunkt des Ortes; Wirt Liu kennt das Jianghu in- und auswendig, spricht aber nie über sich selbst."
+    },
+    "loc_kumu_cliff": {
+      "name": "Totenholz-Kliff",
+      "keywords": [
+        "Totenholz-Kliff",
+        "Kliff",
+        "Dämon",
+        "unheimliches Licht"
+      ],
+      "content": "Ein steiles Kliff drei Li westlich von Blaustein-Markt, benannt nach einer tausendjährigen verdorrten Kiefer auf seinem Gipfel. An seinem Fuß liegen natürliche Steinhöhlen, angeblich die Wohnstatt eines uralten Kultivierenden. Seit einem Monat flackert nachts unheimliches grünes Licht auf dem Kliff, und ein Kräutersammler will in den Höhlen ein Ungeheuer gesehen haben."
+    },
+    "faction_kunlun_sword_sect": {
+      "name": "Kunlun-Schwertsekte",
+      "keywords": [
+        "Kunlun-Schwertsekte",
+        "Schwertsekte",
+        "Kunlun",
+        "Schwertkunst"
+      ],
+      "content": "Die führende Schwertsekte des Westens im Kunlun-Gebirge, landesweit berühmt für die „Dreizehn Schwerter von Kunlun“. Ihr Oberhaupt Dugu Han, der „Schwertheilige“, gilt als einer der wenigen lebenden Meister der Geistspaltungs-Stufe. Die Schüler handeln rechtschaffen und sehen die Vernichtung von Dämonen als Pflicht; alle drei Jahre öffnet die Sekte ihre Tore für neue Schüler."
+    },
+    "npc_herbalist": {
+      "name": "Alter Wang der Kräutersammler",
+      "keywords": [
+        "Kräutersammler",
+        "Alter Wang",
+        "Onkel Wang",
+        "Zeuge"
+      ],
+      "content": "Ein über sechzigjähriger Kräutersammler aus Blaustein-Markt, der seit mehr als dreißig Jahren am Totenholz-Kliff sammelt. Vor drei Tagen sah er am Fuß des Kliffs eine „menschengestaltige Schattenfigur“ durch die Höhlen huschen und floh mitten in der Nacht zurück in den Ort. Alter Wang stottert leicht, ist aber ein ehrlicher Mann, der nicht lügt."
+    },
+    "loc_ancient_cave": {
+      "name": "Alte Höhlen des Totenholz-Kliffs",
+      "keywords": [
+        "Steinhöhlen",
+        "Höhlenwohnstatt",
+        "alter Kultivierender",
+        "Ruinen"
+      ],
+      "content": "Eine Gruppe natürlicher Höhlen unter dem Totenholz-Kliff, der Sage nach einst die Zuflucht eines Kultivierenden der Neugeborenen-Seele-Stufe vor tausend Jahren. Im Inneren finden sich zerbrochene Bannformationen und mit Runen gravierte Wände. Tief darin soll eine verborgene Kammer seine Relikte bergen, geschützt durch Mechanismen und Formationen."
+    },
+    "event_strange_light": {
+      "name": "Seltsames Licht am Totenholz-Kliff",
+      "keywords": [
+        "seltsames Licht",
+        "grünes Licht",
+        "Dämonensichtung",
+        "unheimliche Vorfälle"
+      ],
+      "content": "Seit einem Monat erscheint jede Nacht für die Dauer eines Räucherstäbchens ein unheimliches grünes Licht auf dem Totenholz-Kliff. Die Bewohner sind verängstigt, einige sind bereits fortgezogen. Der Bürgermeister von Blaustein-Markt hat hundert Tael Silber für die Aufklärung ausgesetzt. Ein alter Jäger meint, das Licht ähnele dem Glühen eines „Dämonenkerns“ — unter dem Kliff kultiviere ein Monster."
+    }
+  }
+}

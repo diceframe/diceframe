@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.rulesets.events import EventBatchError
 
+from .grapple_ledger import release_distant_grapples
 from .reducer_common import (
     EventHandler,
     ReduceContext,
@@ -25,6 +26,7 @@ from .reducer_common import (
     companion_character,
     release_grapples_of,
 )
+from .reducer_clockwork import CLOCKWORK_HANDLERS
 from .reducer_conditions import CONDITION_HANDLERS
 from .reducer_constructs import CONSTRUCT_HANDLERS
 from .reducer_economy import ECONOMY_HANDLERS
@@ -41,6 +43,7 @@ from .reducer_spatial import SPATIAL_HANDLERS
 from .reducer_spatial import position_delta as _position_delta
 from .reducer_summons import SUMMON_HANDLERS
 from .reducer_turn import TURN_HANDLERS
+from .swallows import reduce_swallow_ended, reduce_swallowed
 
 if TYPE_CHECKING:
     from src.rulesets.bundle import LoadedRulesetBundle
@@ -68,6 +71,9 @@ _NOOP_EVENTS = frozenset({
     "dnd2024.metamagic.rerolled",
     # 每回合一次由 once_per_turn 经 capabilities_used 落地，这里仅作账本明细。
     "dnd2024.wild_resurgence.used",
+    # Rock Gnome clockwork device activation: the reproduced Prestidigitation
+    # effect is narrative, so the event is audit-only and changes no state.
+    "dnd2024.clockwork_device.activated",
 })
 
 
@@ -124,6 +130,11 @@ EVENT_HANDLERS: dict[str, EventHandler] = _build_dispatch_table(
     SCENE_OBJECT_HANDLERS,
     SUMMON_HANDLERS,
     CONSTRUCT_HANDLERS,
+    {
+        "dnd2024.swallowed": reduce_swallowed,
+        "dnd2024.swallow.ended": reduce_swallow_ended,
+    },
+    CLOCKWORK_HANDLERS,
 )
 
 __all__ = [
@@ -178,6 +189,11 @@ class CombatReducerMixin:
 
             if reduce_adjudication_event(snapshot, event):
                 return
+        elif event_type.startswith("dnd2024.world_effect."):
+            from ..field.world_effects import reduce_world_effect_event
+
+            if reduce_world_effect_event(snapshot, event):
+                return
         elif event_type.startswith("dnd2024.comm."):
             from ..field.communications import reduce_comm_event
 
@@ -195,6 +211,24 @@ class CombatReducerMixin:
     ) -> None:
         release_grapples_of(snapshot, combat, grappler_id, self._conditions)
 
+    def finalize_batch(self, snapshot: dict[str, Any]) -> None:
+        """S0-MM18：一批事件落完后的跨实体规则——擒抱超出射程就松手。
+
+        规则只问两只生物此刻的距离，不问是谁移的（走开、被推开、传送、
+        拖拽都算）。逐事件判会在拖拽的配对移动中间误判：抓人者的位置事件
+        先落，被拖者还没动，距离会短暂超过射程。所以等整批位置事件都落完
+        再量一次；条件移除回执走 ``emitted_events`` 进入账本，重放一致。
+        """
+
+        if not snapshot.pop("_positions_moved", False):
+            return
+        combat = (snapshot.get("ruleset_state") or {}).get("combat")
+        if not isinstance(combat, dict):
+            return
+        events = release_distant_grapples(snapshot, combat, self._conditions)
+        if events:
+            snapshot.setdefault("emitted_events", []).extend(events)
+
     def _companion_character(self, snapshot: dict[str, Any], companion_id: str) -> dict[str, Any]:
         return companion_character(snapshot, companion_id)
 
@@ -205,7 +239,7 @@ class CombatReducerMixin:
         apply_temp_hp_change(snapshot, event)
 
     def _apply_hp_change(self, snapshot: dict[str, Any], event: dict[str, Any]) -> None:
-        apply_hp_change(snapshot, event, self.bundle)
+        apply_hp_change(snapshot, event, self.bundle, conditions_of=self._conditions)
 
     @staticmethod
     def _end_damage_conditions(

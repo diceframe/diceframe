@@ -28,6 +28,7 @@ from src.engine.language import (
     normalize_language,
 )
 from src.content.rule_locale import materialize_rule
+from src.localization.messages import t
 from src.rules.adventure_progression_config import AdventureProgressionConfig
 from src.rules.affection_config import AffectionConfig, parse_affection_config
 
@@ -693,14 +694,38 @@ class RuleSystem:
         return resources
 
     @property
+    def _effective_locale(self) -> str:
+        return normalize_language(
+            self.template.get("active_locale")
+            or self.template.get("default_locale")
+            or DEFAULT_LANGUAGE
+        )
+
+    @property
     def identity_schema(self) -> list[dict]:
         schema = self.template.get("identity_schema")
         if isinstance(schema, list):
             return schema
+        lang = self._effective_locale
         return [
-            {"key": "origin", "label": "种族", "type": "text", "legacy_field": "race"},
-            {"key": "archetype", "label": "职业", "type": "text", "legacy_field": "class"},
-            {"key": "background", "label": "背景", "type": "text", "legacy_field": "background"},
+            {
+                "key": "origin",
+                "label": t("rules.rule_system.identity_origin", lang),
+                "type": "text",
+                "legacy_field": "race",
+            },
+            {
+                "key": "archetype",
+                "label": t("rules.rule_system.identity_archetype", lang),
+                "type": "text",
+                "legacy_field": "class",
+            },
+            {
+                "key": "background",
+                "label": t("rules.rule_system.identity_background", lang),
+                "type": "text",
+                "legacy_field": "background",
+            },
         ]
 
     @property
@@ -715,18 +740,19 @@ class RuleSystem:
         schema = self.template.get("ui_schema")
         if isinstance(schema, dict):
             return schema
+        lang = self._effective_locale
         return {
             "primary_resources": ["hp"],
             "secondary_resources": [s.get("key") for s in self.special_stats if s.get("key")],
             "identity_labels": {
-                "origin": "种族",
-                "archetype": "职业",
-                "background": "背景",
+                "origin": t("rules.rule_system.identity_origin", lang),
+                "archetype": t("rules.rule_system.identity_archetype", lang),
+                "background": t("rules.rule_system.identity_background", lang),
             },
             "show_level": self.growth_system == "xp_level",
             "show_xp": self.growth_system == "xp_level",
             "currency_label": self.currency,
-            "equipment_label": "装备",
+            "equipment_label": t("rules.rule_system.equipment_label", lang),
         }
 
     @property
@@ -734,9 +760,25 @@ class RuleSystem:
         return self.template.get("item_categories", {})
 
     @property
+    def _raw_skill_base_values(self) -> dict[str, int]:
+        raw = self.template.get("skill_base_values", {})
+        return raw if isinstance(raw, dict) else {}
+
+    @property
     def skill_base_values(self) -> dict[str, int]:
-        """技能基础值: {"侦查": 25, "图书馆使用": 20, ...}"""
-        return self.template.get("skill_base_values", {})
+        """技能基础值（按当前语言投影显示名；支持核心模板存规范 skill id 或历史显示名）。"""
+        raw = self._raw_skill_base_values
+        if not raw:
+            return {}
+        skills = self.template.get("skills")
+        if not isinstance(skills, dict) or not skills:
+            return raw
+        projected: dict[str, int] = {}
+        for key, value in raw.items():
+            entry = skills.get(key)
+            display = str(entry.get("name") or key) if isinstance(entry, dict) else str(key)
+            projected[display] = int(value)
+        return projected
 
     @property
     def skill_pools(self) -> dict[str, list[str]]:
@@ -846,9 +888,19 @@ class RuleSystem:
         })
 
     def get_difficulty_instructions(self, difficulty: str, language: str = DEFAULT_LANGUAGE) -> str:
+        from src.engine.difficulty import difficulty_code
+
         di = localized_field(self.template, "difficulty_instructions", language)
-        if isinstance(di, dict):
-            return di.get(difficulty, "")
+        if not isinstance(di, dict):
+            return ""
+        if difficulty in di:
+            return str(di[difficulty] or "")
+        target_code = difficulty_code(difficulty)
+        if target_code in di:
+            return str(di[target_code] or "")
+        for key, text in di.items():
+            if difficulty_code(key) == target_code:
+                return str(text or "")
         return ""
 
     # ---- HP 计算 ----
@@ -922,17 +974,25 @@ class RuleSystem:
     def _skill_base_value(self, name: str) -> int:
         """技能基础值：优先 skill_base_values；否则若属于某职业技能池按 0（池内无基础值），
         自定义技能按房规兜底 5，防 above_base 模式下凭空全算超基导致超模建卡（P2-E）。"""
-        if name in self.skill_base_values:
-            return int(self.skill_base_values[name])
+        raw = self._raw_skill_base_values
+        if name in raw:
+            return int(raw[name])
+        projected = self.skill_base_values
+        if name in projected:
+            return int(projected[name])
         canonical_name = self._canonical_skill_name(name)
-        if canonical_name in self.skill_base_values:
-            return int(self.skill_base_values[canonical_name])
+        if canonical_name in raw:
+            return int(raw[canonical_name])
+        if canonical_name in projected:
+            return int(projected[canonical_name])
         in_pool = any(name in pool for pool in self.skill_pools.values())
         return 5 if not in_pool else 0
 
     def _canonical_skill_name(self, name: str) -> str:
-        """把技能 id 或当前语言的显示名映射到 skill_base_values 使用的规范名。"""
-        if name in self.skill_base_values:
+        """把技能 id、当前语言显示名或历史规范名映射到 skill_base_values / derived_skill_bases 使用的键。"""
+        raw = self._raw_skill_base_values
+        derived = self.derived_skill_bases
+        if name in raw or name in derived:
             return name
         skills = self.template.get("skills") or {}
         canonical_names = self.template.get("canonical_skill_names") or {}
@@ -940,8 +1000,11 @@ class RuleSystem:
             return name
         for identity, definition in skills.items():
             display_name = definition.get("name") if isinstance(definition, dict) else ""
-            if name in {str(identity), str(display_name)}:
-                return str(canonical_names.get(identity) or display_name or identity)
+            legacy_name = canonical_names.get(identity) or ""
+            if name in {str(identity), str(display_name), str(legacy_name)}:
+                if str(identity) in raw or str(identity) in derived:
+                    return str(identity)
+                return str(legacy_name or display_name or identity)
         return name
 
     @property

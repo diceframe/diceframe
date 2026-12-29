@@ -229,10 +229,19 @@ def test_walking_away_releases_the_grapple() -> None:
     result = _move(engine, instance, distance=-10)
 
     assert result["ok"] is True, result.get("error")
-    print("DEBUG-EVENTS", [e["type"] for e in result["event_batch"]["events"]])
-    print("DEBUG-POS", ruleset_runtime.state(instance)["combat"]["positions"])
+    applied = engine.apply_batch(instance, result["event_batch"])
+    assert applied["applied"] is True
+    if (decision := result.get("pending_decision")) and decision.get("kind") == "opportunity_attack":
+        resolution = engine.resolve_intent(instance, {
+            "intent_id": "decline-walking-away", "type": "decision.resolve",
+            "expected_version": ruleset_runtime.state(instance)["version"],
+            "submitted_by": "gm", "decision_id": decision["decision_id"], "option": "decline",
+        }, SequenceRng([]))
+        assert resolution["ok"] is True, resolution
+        applied = engine.apply_batch(instance, resolution["event_batch"])
+        assert applied["applied"] is True
     released = [
-        event for event in result["event_batch"]["events"]
+        event for event in applied["event_batch"]["events"]
         if event["type"] == "condition.removed"
     ]
     assert [(event["target_id"], event["condition"]) for event in released] == [

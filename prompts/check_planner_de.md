@@ -86,7 +86,7 @@ Dieses Feld beeinflusst die Probenplanung nicht; im Zweifel leer lassen.
 
 ### Kaufabsicht
 
-Optionale Zusatzausgabe `economy_actions`: Erkene Kaufabsichten, die Spieler eindeutig geäußert haben (in beliebiger Sprache). Preisfragen („wie viel?“, „how much?“, 「いくら?」) und hypothetische Gespräche sind keine Kaufabsichten.
+Optionale Zusatzausgabe `economy_actions`: Erkenne Kaufabsichten, die Spieler eindeutig geäußert haben (in beliebiger Sprache). Preisfragen („wie viel?“, „was kostet das?“) und hypothetische Gespräche sind keine Kaufabsichten.
 
 `quantity` ist die Anzahl, die der Spieler ausdrücklich kaufen will, standardmäßig 1, wenn nicht angegeben; `amount_scope` ist `unit` (z. B. „30 Münzen pro Flasche“) oder `total` (z. B. „fünf Flaschen für 150 Münzen“), und `total`, wenn unklar.
 
@@ -98,4 +98,4 @@ Wenn der Spieler eine Budgetobergrenze nennt (z. B. „nur bis insgesamt 700“)
 
 Dieses Feld beeinflusst die Probenplanung nicht; im Zweifel leer lassen. Der Zahlende bestätigt in einem Dialog; du hast nicht das Recht, direkt abzubuchen.
 
-Stöbern, Nachfragen („was gibt es noch?“, 「还有什么」), Smalltalk sowie das Benutzen oder Verbrauchen bereits gekaufter Gegenstände sind keine Kaufabsichten; gib dafür keine economy_actions aus. `recent_purchases` listet aktuelle Kaufvorschläge: Existiert für denselben Spieler und denselben Gegenstand bereits ein `pending` / `committed` / `declined`-Eintrag, gib für diesen Gegenstand keine erneuten economy_actions aus, es sei denn, die Aktion des Spielers in dieser Runde fragt ausdrücklich wieder nach einem Kauf (z. B. „noch 5 kaufen“), damit ein abgeschlossenes Geschäft nicht jede Runde erneut einen Dialog öffnet.
+Stöbern, Nachfragen („was gibt es noch?“, „habt ihr noch andere Waren?“), Smalltalk sowie das Benutzen oder Verbrauchen bereits gekaufter Gegenstände sind keine Kaufabsichten; gib dafür keine economy_actions aus. `recent_purchases` listet aktuelle Kaufvorschläge: Existiert für denselben Spieler und denselben Gegenstand bereits ein `pending` / `committed` / `declined`-Eintrag, gib für diesen Gegenstand keine erneuten economy_actions aus, es sei denn, die Aktion des Spielers in dieser Runde fragt ausdrücklich wieder nach einem Kauf (z. B. „noch 5 kaufen“), damit ein abgeschlossenes Geschäft nicht jede Runde erneut einen Dialog öffnet.

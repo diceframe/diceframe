@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from aiohttp import web
 
+from src.engine.language import DEFAULT_LANGUAGE, normalize_language
 from src.localization.messages import recognized_language, reset_request_language, set_request_language
 
 #: 防御性上限：超长的头直接忽略，不做解析。
@@ -69,6 +70,23 @@ def request_language(request: web.Request) -> str:
     if explicit:
         return explicit
     return preferred_language(request.headers.get("Accept-Language"))
+
+
+def resolved_language(request: web.Request, explicit: object = "") -> str:
+    """Resolve an explicit body/query language, falling back to Accept-Language then DEFAULT_LANGUAGE."""
+    selected = str(explicit or "").strip()
+    if selected:
+        return normalize_language(selected)
+    query = getattr(request, "query", None) or {}
+    for key in ("language", "lang"):
+        raw = str(query.get(key, "") or "").strip()
+        if raw:
+            return normalize_language(raw)
+    headers = getattr(request, "headers", None) or {}
+    negotiated = preferred_language(headers.get("Accept-Language"))
+    if negotiated:
+        return negotiated
+    return DEFAULT_LANGUAGE
 
 
 @web.middleware

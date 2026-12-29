@@ -17,11 +17,13 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import (
     attuned_instances,
     item_requires_attunement,
 )
+from src.rulesets.dnd2024.character.item_condition import is_instance_broken
 from src.rulesets.dnd2024.character.item_targets import (
     ItemTargetError,
     item_definition_id,
@@ -108,6 +110,8 @@ def available_activation_items(
             continue
         item_ref = str(entry["item_ref"])
         instance_id = str(entry.get("instance_id") or "")
+        if is_instance_broken(canonical, instance_id):
+            continue
         item = engine.bundle.get("item", item_definition_id(item_ref))
         if not isinstance(item, dict):
             continue
@@ -233,6 +237,8 @@ def validate_item_activation(
         and instance_id not in attuned_instances(canonical)
     ):
         raise ExplorationIntentError("item requires attunement")
+    if is_instance_broken(canonical, instance_id):
+        raise ExplorationIntentError(t("rulesets.dnd2024.character.item_condition.item_broken", instance.language))
     if activation_requires_worn(declaration) and not owned_instance_is_worn(
         payload, canonical, instance_id, item_ref,
     ):

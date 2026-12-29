@@ -125,7 +125,7 @@ def test_codec_roundtrip_preserves_all_settings():
     payload = instance.to_dict()
     assert all(key not in payload for key in VALUES)
     restored = GameInstance.from_dict(payload)
-    assert game_config.difficulty(restored) == "硬核"
+    assert game_config.difficulty(restored) == "hard"
     assert narration_preferences.narrative_perspective(restored) == "third_person"
     assert narration_preferences.gm_style_override(restored) == {"tone": "grim"}
     assert game_config.solo_mode(restored) is True
@@ -145,7 +145,7 @@ async def test_reset_keeps_preserved_settings_and_does_not_clear_the_others():
     assert narration_preferences.narrative_perspective(instance) == "third_person"
     assert narration_preferences.gm_style_override(instance) == {"tone": "grim"}
     assert game_config.seed_code(instance) == "SEED42"
-    assert game_config.difficulty(instance) == "硬核"
+    assert game_config.difficulty(instance) == "hard"
     assert game_config.entry_point(instance) == "bot"
     assert check_presentation.luck_timeout_seconds(instance) == 0
     assert economy_state.reward_policy(instance) == {"mode": "auto_small_cash", "auto_reward_cap": 5_000}

@@ -9,6 +9,7 @@ from typing import Any
 
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2, MAX_CHAPTERS, MAX_NODES
 from src.content_modules.refs import parse_content_ref
+from src.engine.language import SUPPORTED_LANGUAGES, normalize_language
 
 MAX_SCRIPT_BYTES = 512 * 1024
 _HEADING = re.compile(r'^(#{1,3})\s+(.+?)\s*$')
@@ -32,7 +33,9 @@ def parse_script(payload: bytes, filename: str, runtime: dict, language: str) ->
         raise ValueError('script is empty or contains binary data')
     digest = hashlib.sha256(payload).hexdigest()
     stem = f'text_{digest[:16]}'
-    locale = language if language in {'zh-CN', 'en', 'ja', 'de'} else 'en'
+    locale = normalize_language(language) if str(language or "").strip() else "en"
+    if locale not in SUPPORTED_LANGUAGES:
+        locale = "en"
     graph: dict[str, Any] = {
         'schema_version': 1, 'kind': 'adventure', 'id': stem,
         'source_ref': f'user:{stem}', 'automation_level': 'reference',

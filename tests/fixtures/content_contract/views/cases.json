@@ -1,0 +1,473 @@
+{
+  "cases": [
+    {
+      "name": "valid_custom_kind_views_pack",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "content",
+            "contribution_id": "relics",
+            "content_kind": "relic",
+            "record_id_field": "id",
+            "keys": ["id", "name", "rarity"],
+            "required_keys": ["id", "name"],
+            "directory": "content/relics"
+          },
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {
+              "relic_entry": {
+                "component": "card",
+                "title": {"$t": "view.relic.title"},
+                "children": [
+                  {"component": "text", "text": {"$ref": "record.name"}},
+                  {"component": "badge", "label": {"$ref": "record.rarity"}}
+                ]
+              }
+            },
+            "views": [
+              {
+                "view_id": "demo.relic_entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "pack:demo:relic"},
+                "template": "relic_entry"
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "content/relics/sun_relic.json": {"id": "sun_relic", "name": "Sun Relic", "rarity": "rare"},
+        "locales/views/en.json": {
+          "locale_schema_version": 1,
+          "locale": "en",
+          "strings": {"view.relic.title": "Relic"}
+        }
+      },
+      "expect": {"ok": true}
+    },
+    {
+      "name": "surface_unknown",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": "hello"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "banner",
+                "target": {"kind": "item"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "views_surface_unknown"}
+    },
+    {
+      "name": "target_kind_undeclared",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": "hello"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "pack:demo:ghost"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "views_target_kind_unknown"}
+    },
+    {
+      "name": "target_kind_other_pack",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": "hello"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "pack:other:relic"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "views_target_kind_unknown"}
+    },
+    {
+      "name": "template_missing",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": "hello"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "nope"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "views_template_missing"}
+    },
+    {
+      "name": "visibility_invalid",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": "hello"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry",
+                "visibility": "party"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "views_visibility_invalid"}
+    },
+    {
+      "name": "order_invalid",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": "hello"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry",
+                "order": 101
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "views_order_invalid"}
+    },
+    {
+      "name": "view_id_duplicate",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": "hello"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry"
+              },
+              {
+                "view_id": "demo.entry",
+                "surface": "item_card",
+                "target": {"kind": "item"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "views_id_duplicate"}
+    },
+    {
+      "name": "binding_unknown_field",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": "hello"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry",
+                "extra": 1
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "views_field_unknown"}
+    },
+    {
+      "name": "unknown_component",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "html", "html": "<script>alert(1)</script>"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "view_component_unknown"}
+    },
+    {
+      "name": "forbidden_node_field",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {
+              "entry": {"component": "text", "text": "hello", "class": "evil", "style": "color:red"}
+            },
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "view_field_unknown"}
+    },
+    {
+      "name": "action_other_package",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {
+              "entry": {
+                "component": "button",
+                "label": "Activate",
+                "action": {"type": "mechanics.action", "action": "module:other:ui.activate"}
+              }
+            },
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "view_action_invalid"}
+    },
+    {
+      "name": "action_undeclared_mechanics_contribution",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {
+              "entry": {
+                "component": "button",
+                "label": "Activate",
+                "action": {"type": "mechanics.action", "action": "module:demo:ui.activate"}
+              }
+            },
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"ok": false, "code": "view_action_invalid"}
+    },
+    {
+      "name": "action_declared_mechanics_contribution_valid",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "mechanics",
+            "contribution_id": "demo-mechanics",
+            "entry": "mechanics/demo.wasm",
+            "sha256": "sha256:725c546b990dd1b41f3d5791b37c3c0edcb1f08cf150bdae32a73dfd166e02d7",
+            "api_version": 1,
+            "hooks": ["available_actions", "resolve"],
+            "capabilities": ["state"],
+            "state_schema_version": 1
+          },
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {
+              "entry": {
+                "component": "button",
+                "label": "Activate",
+                "action": {
+                  "type": "mechanics.action",
+                  "action": "module:demo:demo-mechanics.activate",
+                  "params": {"amount": 1}
+                }
+              }
+            },
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "files": {"mechanics/demo.wasm": "stub"},
+      "expect": {"ok": true}
+    },
+    {
+      "name": "locale_forbidden_characters",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": {"$t": "view.entry.title"}}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "locales/views/en.json": {
+          "locale_schema_version": 1,
+          "locale": "en",
+          "strings": {"view.entry.title": "<script>alert(1)</script>"}
+        }
+      },
+      "expect": {"ok": false, "code": "views_locale_invalid"}
+    },
+    {
+      "name": "locale_unknown_field",
+      "manifest": {
+        "schema_version": 1,
+        "id": "demo",
+        "plugin_type": "content-pack",
+        "declared_contributions": [
+          {
+            "kind": "views",
+            "contribution_id": "ui",
+            "templates": {"entry": {"component": "text", "text": "hello"}},
+            "views": [
+              {
+                "view_id": "demo.entry",
+                "surface": "compendium_entry",
+                "target": {"kind": "item"},
+                "template": "entry"
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "locales/views/en.json": {
+          "locale_schema_version": 1,
+          "locale": "en",
+          "strings": {},
+          "extra": true
+        }
+      },
+      "expect": {"ok": false, "code": "views_locale_invalid"}
+    }
+  ]
+}

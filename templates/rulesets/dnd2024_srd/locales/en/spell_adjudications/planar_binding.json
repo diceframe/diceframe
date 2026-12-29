@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "planar_binding"
+  },
+  "fields": {
+    "hint": "The cast is paid and the binding is recorded with a duration by slot (5-9). GM: the target makes a Charisma save; on a failure it serves, twisting hostile commands; a summoned creature's duration extends to match. Clear the record when the binding ends."
+  }
+}

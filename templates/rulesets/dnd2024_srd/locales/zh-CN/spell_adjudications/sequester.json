@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "sequester"
+  },
+  "fields": {
+    "hint": "施法已结算：隔离作为仅主持人可见的无期限世界效果记录。主持人确认目标为物件或自愿生物：隐形、不可被预言指定或魔法侦测/远程观察；生物昏迷、不衰老、不需饮食空气。记下 1 英里内结束条件或受伤即终止条款；结束时清除记录。"
+  }
+}

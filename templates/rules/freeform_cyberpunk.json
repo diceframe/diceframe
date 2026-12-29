@@ -236,7 +236,11 @@
         "突击步枪",
         "防弹衣"
       ],
-      "id": "street_merc"
+      "id": "street_merc",
+      "starter_equipment_ids": [
+        "assault_rifle",
+        "ballistic_vest"
+      ]
     },
     {
       "name": "黑客",
@@ -245,7 +249,11 @@
         "便携终端",
         "一次性破解芯片"
       ],
-      "id": "hacker"
+      "id": "hacker",
+      "starter_equipment_ids": [
+        "portable_deck",
+        "disposable_crack_chip"
+      ]
     },
     {
       "name": "技师",
@@ -254,7 +262,11 @@
         "工具箱",
         "无人机"
       ],
-      "id": "tech"
+      "id": "tech",
+      "starter_equipment_ids": [
+        "toolkit",
+        "drone"
+      ]
     },
     {
       "name": "掮客",
@@ -263,7 +275,11 @@
         "加密通讯器",
         "线人联系方式"
       ],
-      "id": "fixer"
+      "id": "fixer",
+      "starter_equipment_ids": [
+        "encrypted_comm",
+        "informant_contacts"
+      ]
     },
     {
       "name": "公司人",
@@ -272,7 +288,11 @@
         "企业通行证",
         "加密终端"
       ],
-      "id": "corp"
+      "id": "corp",
+      "starter_equipment_ids": [
+        "corp_pass",
+        "encrypted_terminal"
+      ]
     },
     {
       "name": "游民车手",
@@ -281,7 +301,11 @@
         "改装载具钥匙",
         "维修套件"
       ],
-      "id": "nomad_driver"
+      "id": "nomad_driver",
+      "starter_equipment_ids": [
+        "modded_vehicle_key",
+        "repair_kit"
+      ]
     },
     {
       "name": "媒体记者",
@@ -290,7 +314,11 @@
         "摄录设备",
         "伪造证件"
       ],
-      "id": "media"
+      "id": "media",
+      "starter_equipment_ids": [
+        "recording_rig",
+        "forged_id"
+      ]
     },
     {
       "name": "街头医师",
@@ -299,7 +327,11 @@
         "急救包",
         "神经稳定剂"
       ],
-      "id": "street_doc"
+      "id": "street_doc",
+      "starter_equipment_ids": [
+        "medkit",
+        "neural_stabilizer"
+      ]
     }
   ],
   "skill_pools": {
@@ -370,9 +402,9 @@
   },
   "gm_prompt_appendix": "你是近未来赛博朋克世界的GM。大企业统治基础设施、媒体、医疗、安保和法律；帮派控制街区，黑市填补一切空隙；玩家在霓虹灯、酸雨、贫民窟和钢铁摩天楼之间求生。\n\n这是 d20 轻量规则，不是 Cyberpunk 2020/RED 官方规则。请把赛博朋克味道放在叙事结构与代价上：\n- 每个任务至少牵涉企业、帮派、警方、黑市、媒体或线人中的一方；不要让委托显得干净无害。\n- 信息比火力更重要。鼓励侦察、谈判、黑入、潜入、伪造身份、制造替罪羊和及时撤退。\n- 黑客不是万能钥匙。入侵要面对 ICE、防火墙、追踪、警报、蜜罐、物理隔离或反制黑客；失败会提高热度或暴露身份。\n- 义体强大但有代价。新义体可能增加义体占用、带来维护费、黑客后门、排异反应、人性损耗、企业保修锁或债务。\n- 战斗应该危险、短促、昂贵。重火力会引来安保、无人机、媒体或帮派报复；枪声之后一定有后果。\n- 热度代表被盯上的程度。公开杀戮、入侵失败、留下证据、得罪企业或背叛帮派都应提高热度；低调善后、嫁祸、清证据或交易可降低热度。\n- 人性代表角色还剩多少自我。残酷选择、背叛亲友、过度义体化、精神创伤和企业洗脑会降低人性；关系、休整、治疗和守住底线可恢复少量人性。\n\n资源变化建议：义体占用、人性、热度没有独立的通用资源协议标签；请在正文中自然描述，并在 `---` 后用 MEMORY 记录重大且需要延续的变化。不要频繁精算，但重大代价必须形成明确剧情后果。",
   "difficulty_instructions": {
-    "轻松": "安保松散，NPC容易收买，热度增长慢；适合街头小活和新手局。",
-    "标准": "企业安保严密，需要计划和取舍；黑客失败、枪战和背叛都会明显提高热度。",
-    "硬核": "企业追杀无处不在，ICE 主动反制，义体维护昂贵；每次暴力和失败都可能带来长期债务、人性损耗或通缉。"
+    "easy": "安保松散，NPC容易收买，热度增长慢；适合街头小活和新手局。",
+    "standard": "企业安保严密，需要计划和取舍；黑客失败、枪战和背叛都会明显提高热度。",
+    "hard": "企业追杀无处不在，ICE 主动反制，义体维护昂贵；每次暴力和失败都可能带来长期债务、人性损耗或通缉。"
   },
   "rule_schema_version": 2,
   "default_locale": "zh-CN",
@@ -524,5 +556,59 @@
     "tier": "classic",
     "playstyle": "combat",
     "dice_hint_key": "d20"
+  },
+  "items": {
+    "assault_rifle": {
+      "name": "突击步枪",
+      "type": "weapon",
+      "damage": 7
+    },
+    "ballistic_vest": {
+      "name": "防弹衣",
+      "type": "armor",
+      "armor": 2
+    },
+    "portable_deck": {
+      "name": "便携终端"
+    },
+    "disposable_crack_chip": {
+      "name": "一次性破解芯片"
+    },
+    "toolkit": {
+      "name": "工具箱"
+    },
+    "drone": {
+      "name": "无人机"
+    },
+    "encrypted_comm": {
+      "name": "加密通讯器"
+    },
+    "informant_contacts": {
+      "name": "线人联系方式"
+    },
+    "corp_pass": {
+      "name": "企业通行证"
+    },
+    "encrypted_terminal": {
+      "name": "加密终端"
+    },
+    "modded_vehicle_key": {
+      "name": "改装载具钥匙"
+    },
+    "repair_kit": {
+      "name": "维修套件"
+    },
+    "recording_rig": {
+      "name": "摄录设备"
+    },
+    "forged_id": {
+      "name": "伪造证件"
+    },
+    "medkit": {
+      "name": "急救包"
+    },
+    "neural_stabilizer": {
+      "name": "神经稳定剂"
+    }
   }
 }

@@ -11,6 +11,7 @@ export interface BuilderChoiceOption {
   summary?: string
   difficulty?: string
   source_ref?: string
+  available?: boolean
   facts?: Record<string, unknown>
 }
 
@@ -108,6 +109,7 @@ export interface BuilderChoicesCatalog {
   class_tool_count: number
   feat_choices: BuilderFeatChoiceEntry[]
   invocation_choices: BuilderInvocationSlot[]
+  fighting_styles: BuilderChoiceOption[]
   class_spells: BuilderClassSpells | null
   recommended_class_spells: {
     cantrip_ids?: string[]
@@ -148,6 +150,7 @@ export function emptyBuilderChoices(): BuilderChoicesCatalog {
     class_tool_count: 0,
     feat_choices: [],
     invocation_choices: [],
+    fighting_styles: [],
     class_spells: null,
     recommended_class_spells: {},
     equipment_packages: [],
@@ -205,6 +208,7 @@ export function parseBuilderChoicesResponse(raw: Record<string, unknown> | null 
     class_tool_count: num(src.class_tool_count),
     feat_choices: arr<BuilderFeatChoiceEntry>(src.feat_choices),
     invocation_choices: arr<BuilderInvocationSlot>(src.invocation_choices),
+    fighting_styles: arr<BuilderChoiceOption>(src.fighting_styles),
     class_spells: classSpells,
     recommended_class_spells: obj<BuilderChoicesCatalog['recommended_class_spells']>(src.recommended_class_spells),
     equipment_packages: arr<BuilderChoiceOption>(src.equipment_packages),
@@ -277,15 +281,29 @@ export function classSwitchPatch(refId: string): Record<string, unknown> {
     class_feature_feat_choices: undefined,
     feature_choices: undefined,
     known_form_refs: undefined,
+    feat_choice_answers: {},
+  }
+}
+
+export function speciesSwitchPatch(refId: string): Record<string, unknown> {
+  return {
+    species_ref: refId,
+    species_size: undefined,
+    species_choice_answers: {},
+    species_skill_refs: [],
+    species_feat_refs: [],
+    feat_choice_answers: {},
   }
 }
 
 export function backgroundSwitchPatch(refId: string): Record<string, unknown> {
   return {
     background_ref: refId,
+    background_ability_bonuses: {},
     class_skill_refs: [],
     class_tool_refs: [],
     species_skill_refs: [],
+    species_feat_refs: [],
     background_equipment_package_ref: '',
     background_feat_ref: undefined,
     feat_choice_answers: {},
@@ -317,9 +335,11 @@ export function presetDraftPatch(
     species_feat_refs: [],
     species_size: undefined,
     background_feat_ref: undefined,
+    background_ability_bonuses: {},
     feat_choice_answers: {},
     equipment_package_ref: '',
     background_equipment_package_ref: '',
+    language_refs: ['language:common'],
     ...preset.draft,
     locale: contentLocale,
     name: currentName || String(preset.draft.name || preset.name || ''),
@@ -359,4 +379,30 @@ export function backgroundFeatFieldPatch(
     patch.feat_choice_answers = next
   }
   return patch
+}
+
+export interface BuilderFeatChoiceRenderOption {
+  value: string
+  name: string
+  description?: string
+  available?: boolean
+  stale?: boolean
+}
+
+/**
+ * Merge server-projected feat choice options with any currently selected answer
+ * that disappeared from `spec.options` (e.g. a skill or tool later granted by a
+ * class or background), so selected stale values stay visible and clickable to
+ * deselect instead of silently locking the choice counter.
+ */
+export function mergeSelectedFeatOptions(
+  options: BuilderFeatChoiceSpec['options'],
+  selectedValues: readonly string[],
+  formatFallback: (value: string) => string,
+): BuilderFeatChoiceRenderOption[] {
+  const known = new Set(options.map(o => o.value))
+  const stale: BuilderFeatChoiceRenderOption[] = selectedValues
+    .filter(val => Boolean(val) && !known.has(val))
+    .map(val => ({ value: val, name: formatFallback(val), available: false, stale: true }))
+  return [...stale, ...options]
 }

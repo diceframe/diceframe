@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { configApi } from '@/api/endpoints'
-import { i18n } from '@/lib/i18n'
+import { getActiveLocale, i18n } from '@/lib/i18n'
 
 function voiceText(key: string): string {
   return String(i18n.global.t(key))
@@ -82,7 +82,7 @@ export function useVoiceInput(onTranscript: (text: string) => void) {
           start: () => void
           stop: () => void
         })()
-        rec.lang = document.documentElement.lang || 'zh-CN'
+        rec.lang = document.documentElement.lang || getActiveLocale()
         rec.continuous = false
         rec.interimResults = false
         rec.onresult = (e) => {
