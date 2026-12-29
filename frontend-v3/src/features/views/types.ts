@@ -16,6 +16,7 @@ export interface ViewSurfaceProjection {
   surface: string
   view_id: string
   module_id?: string
+  in_game_mounted?: boolean
   target?: { kind?: string; contribution_id?: string }
   root: ViewNode | null
   diagnostics?: ViewDiagnostic[]

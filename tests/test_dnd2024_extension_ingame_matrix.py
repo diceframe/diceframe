@@ -13,8 +13,6 @@ import zipfile
 
 import pytest
 
-pytest.importorskip("wasmtime")
-
 from src.content_modules.refs import CONTENT_KIND_REGISTRY
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024 import projections
@@ -159,14 +157,55 @@ def test_legacy_lore_entry_routing_and_list_requires_scope_unit() -> None:
         assert spec.import_target == "lorebook_entry"
         assert spec.runtime_projection == "lorebook"
 
-    # Legacy list-format requires exclusion (independent of PR #1539's dict handling).
+    # Legacy list-format requires exclusion.
     legacy_manifest = {"requires": [{"id": "core:coc7"}]}
     assert _module_applies_to_game(legacy_manifest, "mx-other", "core:dnd2024", "") is False
     assert _module_applies_to_game(legacy_manifest, "mx-other", "core:coc7", "") is True
 
+    # Modern dict-format requires.rulesets exclusion + whitespace normalization.
+    modern_manifest = {"requires": {"rulesets": [{"id": " core:coc7 ", "minimum_version": 1}]}}
+    assert _module_applies_to_game(modern_manifest, "mx-modern-coc", "core:dnd2024", "") is False
+    assert _module_applies_to_game(modern_manifest, "mx-modern-coc", " core:coc7 ", "") is True
+
+
+@pytest.mark.asyncio
+async def test_modern_dict_requires_rulesets_views_pack_does_not_leak_into_dnd_game(tmp_path: Path) -> None:
+    api, _host, store = _make_api(tmp_path / "data")
+    try:
+        coc_views_manifest = {
+            "schema_version": 1, "id": "mx-coc-only", "name": "MX CoC Only", "version": "1.0.0",
+            "plugin_type": "content-pack", "content_profile": "content-pack",
+            "content_delivery_mode": "catalog", "default_locale": "en",
+            "requires": {"rulesets": [{"id": "coc7:advanced", "minimum_version": 1}]},
+            "declared_contributions": [{
+                "kind": "views", "contribution_id": "ui",
+                "templates": {"coc_card": {"component": "card", "title": "CoC", "children": [
+                    {"component": "text", "text": "coc-only-secret"},
+                ]}},
+                "views": [{
+                    "view_id": "mx.coc_only", "surface": "character_sheet_block",
+                    "target": {"kind": "lorebook"}, "template": "coc_card", "visibility": "player",
+                }],
+            }],
+        }
+        coc_files = {
+            "plugin.json": json.dumps(coc_views_manifest).encode("utf-8"),
+            "config.schema.json": json.dumps({"type": "object", "properties": {"enabled": {"type": "boolean", "default": False}}}).encode("utf-8"),
+        }
+        await _install_files(api, coc_files, "mx-coc-only")
+        inst = _make_game(api, "mx-coc-isolation")
+        _patch_dnd_rule_loader(api)
+        res = await api.game_views("|".join(inst.game_key), "gm", True, language="en")
+        assert res.get("ok") is True, res
+        assert all(r.get("module_id") != "mx-coc-only" for r in res["surfaces"]), res["surfaces"]
+        assert all(r.get("view_id") != "mx.coc_only" for r in res["surfaces"]), res["surfaces"]
+    finally:
+        store.close()
+
 
 @pytest.mark.asyncio
 async def test_extension_in_game_matrix(tmp_path: Path) -> None:
+    pytest.importorskip("wasmtime")
     api, _host, store = _make_api(tmp_path / "data")
     try:
         # Install all golden packs side-by-side on one real WebAPI instance.
@@ -201,6 +240,28 @@ async def test_extension_in_game_matrix(tmp_path: Path) -> None:
             "config.schema.json": json.dumps({"type": "object", "properties": {"enabled": {"type": "boolean", "default": False}}}).encode("utf-8"),
         }
         await _install_files(api, other_files, "mx-dnd-only")
+        # Modern dict-format requires.rulesets for another ruleset must NOT leak into this DND game.
+        coc_views_manifest = {
+            "schema_version": 1, "id": "mx-coc-only", "name": "MX CoC Only", "version": "1.0.0",
+            "plugin_type": "content-pack", "content_profile": "content-pack",
+            "content_delivery_mode": "catalog", "default_locale": "en",
+            "requires": {"rulesets": [{"id": "coc7:advanced", "minimum_version": 1}]},
+            "declared_contributions": [{
+                "kind": "views", "contribution_id": "ui",
+                "templates": {"coc_card": {"component": "card", "title": "CoC", "children": [
+                    {"component": "text", "text": "coc-only-body"},
+                ]}},
+                "views": [{
+                    "view_id": "mx.coc_only", "surface": "character_sheet_block",
+                    "target": {"kind": "lorebook"}, "template": "coc_card", "visibility": "player",
+                }],
+            }],
+        }
+        coc_files = {
+            "plugin.json": json.dumps(coc_views_manifest).encode("utf-8"),
+            "config.schema.json": json.dumps({"type": "object", "properties": {"enabled": {"type": "boolean", "default": False}}}).encode("utf-8"),
+        }
+        await _install_files(api, coc_files, "mx-coc-only")
 
         dnd_rt = api._ruleset_registry.get(RT_ID)
         inst = _make_game(api, "mx-all")
@@ -267,6 +328,7 @@ async def test_extension_in_game_matrix(tmp_path: Path) -> None:
         assert all(r.get("in_game_mounted") is True for r in sheet_res["surfaces"] if r.get("surface") == "character_sheet_block")
         assert any(r.get("module_id") == "views-demo" and r.get("view_id") == "demo.relic_sheet" for r in sheet_res["surfaces"])
         assert any(r.get("module_id") == "mx-dnd-only" and r.get("view_id") == "mx.dnd_only" for r in sheet_res["surfaces"])
+        assert all(r.get("module_id") != "mx-coc-only" for r in sheet_res["surfaces"])
         assert all(r.get("module_id") != "views-demo" or all(n.get("component") != "button" for n in _walk_nodes(r["root"])) for r in sheet_res["surfaces"])
 
         unfiltered = await api.game_views(gk, "gm", True, language="en")

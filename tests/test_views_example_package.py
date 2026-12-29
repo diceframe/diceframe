@@ -20,8 +20,14 @@ def test_views_demo_manifest_and_package_validate() -> None:
     validation = validate_module_package(manifest, directory=PACK)
     assert validation.blockers == ()
     assert validation.views[0]["contribution_id"] == "ui"
-    assert validation.views[0]["views"][0]["surface"] == "compendium_entry"
+    declared_views = validation.views[0]["views"]
+    assert [v["surface"] for v in declared_views] == ["compendium_entry", "character_sheet_block"]
+    assert [v["view_id"] for v in declared_views] == ["demo.relic_entry", "demo.relic_sheet"]
     assert validation.views[0]["locales"] == ["en", "zh-CN"]
+    views_entry = next(e for e in manifest["declared_contributions"] if e["kind"] == "views")
+    raw_templates = json.dumps(views_entry["templates"])
+    assert '"button"' not in raw_templates
+    assert '"inspect"' not in raw_templates
 
 
 def test_views_demo_cli_report_is_ok() -> None:
