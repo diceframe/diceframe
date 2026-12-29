@@ -291,6 +291,65 @@ describe('CharacterGrants — generic grant renderer', () => {
     expect(w.text()).toContain('INSANITY +')
   })
 
+  it('renders choice-of-n options stored under params.options (blueprint canonical)', async () => {
+    const w = mountGrants({
+      originPath: {
+        birthrights: [
+          {
+            name: 'Noble',
+            grants: [
+              {
+                type: 'choice-of-n',
+                source: 'RT Core',
+                params: {
+                  options: [
+                    { type: 'talent', params: { name: 'Tactician' }, source: 'RT Core' },
+                    { type: 'talent', params: { name: 'Devious' }, source: 'RT Core' },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      origin: { birthright: 'Noble' },
+    })
+    await new Promise(r => setTimeout(r, 0))
+    expect(w.text()).toContain('Gain Talent: Tactician')
+    expect(w.text()).toContain('Gain Talent: Devious')
+  })
+
+  it('lure pick applies only the selected sub-option grants, not the entry union', async () => {
+    const w = mountGrants({
+      originPath: {
+        lure_of_the_void: [
+          {
+            name: 'Tainted',
+            grants: [
+              { type: 'characteristic-mod', params: { characteristic: 's', delta: 3 }, source: 'union copy' },
+            ],
+            options: [
+              { option: 'Mutant', grants: [{ type: 'trait', params: { name: 'Mutant trait' }, source: 'RT Core' }] },
+              {
+                option: 'Insane',
+                grants: [
+                  { type: 'characteristic-mod', params: { characteristic: 's', delta: 3 }, source: 'RT Core' },
+                  { type: 'points', params: { resource: 'insanity', amount: '2d10' }, source: 'RT Core' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      origin: { lure_of_the_void: 'Tainted: Insane' },
+    })
+    await new Promise(r => setTimeout(r, 0))
+    const draft = lastDraft(w)
+    expect(draft.attributes.s).toBe(33) // once, not 36 from the union copy
+    expect(w.findAll('button').some(b => b.text() === 'Roll')).toBe(true)
+    expect(w.text()).not.toContain('Mutant trait')
+  })
+
   it('grantResolved emit carries the grant item', async () => {
     const w = mountGrants({
       originPath: {

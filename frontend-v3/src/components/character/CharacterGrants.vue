@@ -1,42 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Dices, ChevronDown } from 'lucide-vue-next'
+import { Dices } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfInput from '@/components/ui/DfInput.vue'
-import DfSelect from '@/components/ui/DfSelect.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
 import type { CharacterFormDraft, RuleAttrSpec } from './CharacterSheetForm.vue'
-
-/** A grant record as authored in the rule template (see rt-grant-schema.md). */
-interface Grant {
-  type: string
-  params: Record<string, unknown>
-  source: string
-  label?: string
-  options?: Grant[] // choice-of-n only
-}
-
-/** A grant tied to the origin entry that issues it. */
-interface GrantItem extends Grant {
-  id: string // `${row}:${entryName}:${index}`
-  row: string // home_worlds | birthrights | lure_of_the_void | trials_and_travails | motivations
-  entry: string // the picked tile name
-}
-
-type ResolutionKind = 'choice' | 'descriptor' | 'levelup' | 'points'
-
-interface Resolution {
-  grant: GrantItem // the grant being resolved
-  kind: ResolutionKind
-  option?: Grant // chosen option (choice kind)
-  family?: string
-  governing?: string
-  training?: string
-  specialty?: string
-  delta?: number
-  skill?: string
-}
+import GrantResolutionPanel from './GrantResolutionPanel.vue'
+import { grantOptions, grantSource, grantTitle, optionLabel } from './grantModel'
+import type { Grant, GrantItem, Resolution, ResolutionKind } from './grantModel'
 
 const props = defineProps<{
   /** The origin_path chart from the rule template. */
@@ -120,8 +91,24 @@ const selectedGrants = computed<GrantItem[]>(() => {
   for (const [row, originKey] of rows) {
     const name = picked(originKey)
     if (!name) continue
-    const entry = findEntry(row, name)
-    const grants = Array.isArray(entry?.grants) ? entry.grants : []
+    let grants: Grant[]
+    if (row === 'lure_of_the_void') {
+      // Lure picks are "Entry: Option" (see CharacterOriginPath originLureOptions).
+      // The entry's top-level grants are the union of every option's grants —
+      // only the picked option's grants apply, or mods double-apply.
+      const sep = name.indexOf(': ')
+      const entryName = sep >= 0 ? name.slice(0, sep) : name
+      const optionName = sep >= 0 ? name.slice(sep + 2) : ''
+      const entry = findEntry(row, entryName)
+      const opt = (entry?.options as Array<Record<string, unknown>> | undefined)
+        ?.find(o => String(o.option ?? '') === optionName)
+      grants = Array.isArray(opt?.grants)
+        ? (opt.grants as Grant[])
+        : Array.isArray(entry?.grants) ? (entry.grants as Grant[]) : []
+    } else {
+      const entry = findEntry(row, name)
+      grants = Array.isArray(entry?.grants) ? (entry.grants as Grant[]) : []
+    }
     grants.forEach((g, i) => {
       out.push({ ...g, id: `${row}:${name}:${i}`, row, entry: name })
     })
@@ -291,36 +278,20 @@ watch(
 // ---------------------------------------------------------------------------
 // Interactive resolution
 // ---------------------------------------------------------------------------
-const optionLabel = (opt: Grant): string => {
-  const { type, params } = opt
-  switch (type) {
-    case 'skill-descriptor':
-      return `Add ${String((params as any).family ?? '')} specialty`
-    case 'skill-level-up':
-      return `Increase a ${String((params as any).family ?? '')} skill`
-    case 'talent':
-      return `Gain Talent: ${String((params as any).name ?? '')}`
-    case 'trait':
-      return `Gain Trait: ${String((params as any).name ?? '')}`
-    default:
-      return opt.label ?? `${type}`
-  }
-}
-
 /** Begin resolving a grant interactively. */
 function startResolution(g: GrantItem, kind: ResolutionKind) {
   const base: Resolution = { grant: g, kind }
   // descriptor/levelup values come from the chosen option (set in pickOption),
   // not from g.params — choice-of-n parents carry no params of their own.
   if (kind === 'descriptor') {
-    base.family = ''
-    base.governing = 'int'
-    base.training = 'trained'
+    base.family = String(g.params?.family ?? '')
+    base.governing = String(g.params?.governing ?? 'int')
+    base.training = String(g.params?.training ?? 'trained')
     base.specialty = ''
   }
   if (kind === 'levelup') {
-    base.family = ''
-    base.delta = 1
+    base.family = String(g.params?.family ?? '')
+    base.delta = Number(g.params?.delta ?? 1)
     base.skill = ''
   }
   active.value = base
@@ -407,12 +378,8 @@ function rollPoints() {
   active.value = null
 }
 
-// ---------------------------------------------------------------------------
-// Rendering helpers
-// ---------------------------------------------------------------------------
-const grantTitle = (g: GrantItem) => g.label ?? g.type
-const grantSource = (g: GrantItem) => (g.source ? `— ${g.source}` : '')
-const skillsOfFamily = (family: string) =>
+// Draft skills in a family, for the level-up picker (GrantResolutionPanel).
+const familySkills = (family: string) =>
   draft.value.skills.filter(s => String(s.name).startsWith(family))
 
 </script><template>
@@ -450,15 +417,16 @@ const skillsOfFamily = (family: string) =>
           {{ t('originChoices') }}
         </p>
         <div class="space-y-1">
-          <button
-            v-for="(opt, idx) in (g.options ?? [])"
+          <DfButton
+            v-for="(opt, idx) in grantOptions(g)"
             :key="idx"
-            type="button"
-            class="w-full text-left px-2 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-xs text-[var(--text-secondary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-strong)] transition-colors"
+            variant="outline"
+            size="xs"
+            class="w-full !justify-start text-left"
             @click="pickOption(g, opt)"
           >
             {{ optionLabel(opt) }}
-          </button>
+          </DfButton>
         </div>
       </div>
 
@@ -501,83 +469,16 @@ const skillsOfFamily = (family: string) =>
   </section>
 
   <!-- Interactive resolution overlay (a single grant being resolved). -->
-  <section v-if="active" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3.5 space-y-2.5">
-    <div class="flex items-start justify-between gap-2">
-      <strong class="font-semibold text-[var(--text-primary)] text-sm">
-        {{ grantTitle(active.grant) }}
-      </strong>
-      <button
-        type="button"
-        class="h-6 w-6 rounded-lg border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-        @click="cancelResolution"
-        :aria-label="t('close') ?? 'Close'"
-      >
-        <ChevronDown class="h-3 w-3" />
-      </button>
-    </div>
-    <span v-if="active.grant.source" class="text-[10px] text-[var(--text-muted)] italic block mb-2">
-      — {{ active.grant.source }}
-    </span>
-
-    <!-- descriptor: enter specialty. -->
-    <div v-if="active.kind === 'descriptor'">
-      <label class="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
-        {{ active.family }} — {{ t('skillName') }}
-      </label>
-      <DfInput
-        v-model="active.specialty"
-        :placeholder="t('skillName')"
-        class="flex-1"
-      />
-      <div class="flex items-center gap-2 mt-2">
-        <DfButton
-          size="xs"
-          :disabled="!active.specialty?.trim()"
-          @click="finishDescriptor"
-        >
-          {{ t('addSkill') }}
-        </DfButton>
-        <DfButton size="xs" variant="outline" @click="cancelResolution">Cancel</DfButton>
-      </div>
-    </div>
-
-    <!-- levelup: pick a skill. -->
-    <div v-if="active.kind === 'levelup'">
-      <label class="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
-        Increase which {{ active.family }} skill? (+{{ active.delta }})
-      </label>
-      <DfSelect
-        v-model="active.skill"
-        size="xs"
-      >
-        <option value="">{{ t('chooseClass') }}</option>
-        <option
-          v-for="sk in skillsOfFamily(active.family ?? '')"
-          :key="sk.name"
-          :value="sk.name"
-        >{{ sk.name }} ({{ sk.value }})</option>
-      </DfSelect>
-      <div class="flex items-center gap-2 mt-2">
-        <DfButton
-          size="xs"
-          :disabled="!active.skill"
-          @click="finishLevelUp"
-        >
-          {{ t('addSkill') }}
-        </DfButton>
-        <DfButton size="xs" variant="outline" @click="cancelResolution">Cancel</DfButton>
-      </div>
-    </div>
-
-    <!-- points: rolled. -->
-    <div v-if="active.kind === 'points'">
-      <span class="text-[10px] text-[var(--text-muted)]">
-        Rolled {{ String((active.grant.params as any).resource ?? '') }}
-        {{ String((active.grant.params as any).amount ?? '') }}
-      </span>
-      <DfButton size="xs" variant="outline" @click="cancelResolution">Done</DfButton>
-    </div>
-  </section>
+  <GrantResolutionPanel
+    v-if="active"
+    :active="active"
+    :family-skills="familySkills(active.family ?? '')"
+    @finish-descriptor="finishDescriptor"
+    @finish-level-up="finishLevelUp"
+    @cancel="cancelResolution"
+    @update-specialty="(v: string) => { if (active) active.specialty = v }"
+    @update-skill="(v: string) => { if (active) active.skill = v }"
+  />
 
   <!-- Grant award ledger (outcomes without a native draft field). -->
   <section v-if="grantAwards.length" class="mt-4">

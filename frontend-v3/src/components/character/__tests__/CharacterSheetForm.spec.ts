@@ -76,11 +76,11 @@ const CHOICE_ORIGIN: Record<string, unknown> = {
   ...ORIGIN,
   home_worlds: [
     { name: 'Death World', characteristic_modifiers: { s: 5 }, starting_skills: [], traits: ['Hardened — may start with Jaded or Resistance (Poisons)'], wounds_modifier: '1d5', fate_points: { '1-10': 2 }, pulls_toward: [] },
-    { name: 'Forge World', characteristic_modifiers: {}, starting_skills: [], traits: ['Fit For Purpose — may increase one Characteristic of choice by +3'], wounds_modifier: '1d5', fate_points: { '1-10': 2 }, pulls_toward: [] },
-    { name: 'Noble Born', characteristic_modifiers: {}, starting_skills: [], traits: ['Supremely Connected — Peer (Nobility) plus one additional Peer (Academics, Adeptus Mechanicus, Military)'], wounds_modifier: '1d5', fate_points: { '1-10': 2 }, pulls_toward: [] },
+    { name: 'Forge World', characteristic_modifiers: {}, starting_skills: [], traits: ['Fit For Purpose — may increase one Characteristic of choice by +3'], wounds_modifier: '1d5', fate_points: { '1-10': 2 }, pulls_toward: [], grants: [{ type: 'characteristic-mod', params: { choices: [{ characteristic: 't', delta: 3 }, { characteristic: 's', delta: 3 }] }, source: 'RT Core' }] },
+    { name: 'Noble Born', characteristic_modifiers: {}, starting_skills: [], traits: ['Supremely Connected — Peer (Nobility) plus one additional Peer (Academics, Adeptus Mechanicus, Military)'], wounds_modifier: '1d5', fate_points: { '1-10': 2 }, pulls_toward: [], grants: [{ type: 'choice-of-n', label: 'Supremely Connected', params: { options: ['Academics', 'Adeptus Mechanicus', 'Military'].map(subject => ({ type: 'contact', params: { kind: 'peer', subject }, source: 'RT Core' })) }, source: 'RT Core' }] },
   ],
   birthrights: [
-    { name: 'Scavenger', grants: 'Unremarkable or Resistance (Fear) (choice); +3 Willpower or +3 Agility (choice)', suffers: '' },
+    { name: 'Scavenger', suffers: '', grants: [{ type: 'choice-of-n', params: { options: [{ type: 'characteristic-mod', params: { characteristic: 'wp', delta: 3 }, source: 'RT Core' }, { type: 'characteristic-mod', params: { characteristic: 'ag', delta: 3 }, source: 'RT Core' }] }, source: 'RT Core' }] },
   ],
 }
 

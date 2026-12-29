@@ -174,3 +174,140 @@ export function heirloomRoll(
   }
   return null
 }
+
+/** Resolve the Origin Path chart: empty when no home worlds are declared
+ *  (the trace UI stays hidden for rulesets without an Origin Path). */
+export function resolveOriginChart(
+  op: Record<string, unknown> | undefined | null,
+): Record<string, unknown> {
+  const chart = (op ?? {}) as Record<string, unknown>
+  return Array.isArray(chart.home_worlds) && chart.home_worlds.length ? chart : {}
+}
+
+/** Flatten the Lure of the Void row into "Entry: Option" picks. Each pick
+ *  carries the option's own grants (the entry-level grants are the union of
+ *  every option, so only the picked option's grants apply). */
+export function buildLureOptions(
+  chart: Record<string, unknown>,
+): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = []
+  ;((chart.lure_of_the_void ?? []) as Array<Record<string, unknown>>).forEach((entry, nameIdx) => {
+    for (const opt of (entry.options ?? []) as Array<Record<string, unknown>>) {
+      out.push({
+        label: `${String(entry.name ?? '')}: ${String(opt.option ?? '')}`,
+        effect: String(opt.effect ?? ''),
+        grants: opt.grants || [],
+        nameIdx,
+      })
+    }
+  })
+  return out
+}
+
+/** Birthright select hint: template grants are arrays now; older fixtures
+ *  may still use a plain string. */
+export function birthrightHint(b: Record<string, unknown>): string {
+  if (typeof b.grants === 'string') return b.grants
+  if (Array.isArray(b.grants)) {
+    return (b.grants as Array<Record<string, unknown>>)
+      .map(g => String(g.label ?? g.type)).join(', ')
+  }
+  return ''
+}
+
+/** The home world's "pulls toward" careers as a display string. */
+export function homeWorldPulls(hw: Record<string, unknown> | undefined): string {
+  const pulls = hw?.pulls_toward
+  return Array.isArray(pulls) ? pulls.map(String).join(', ') : ''
+}
+
+/** Traits issued by the picked home world and trial. */
+export function originTraitsFor(
+  homeWorlds: Array<Record<string, unknown>>, selHome: string,
+  trials: Array<Record<string, unknown>>, selTrials: string,
+): string[] {
+  const out: string[] = []
+  const hw = homeWorlds.find(h => h.name === selHome)
+  for (const t of ((hw?.traits ?? []) as unknown[])) out.push(String(t))
+  const tr = trials.find(x => x.name === selTrials)
+  for (const t of ((tr?.traits ?? []) as unknown[])) out.push(String(t))
+  return out
+}
+
+/** Career row (chart row 6) constrained to tiles adjacent to the Motivation
+ *  pick. The book's chart is offset BY DESIGN: the GRID (every career but the
+ *  last — Rogue Trader sits in a column of its own) scales onto the motivation
+ *  row (endpoint-anchored, ±1 = the tile directly below plus same-row
+ *  neighbours), and the own-column career connects from the FINAL motivation
+ *  (Prestige) alone. GM variants lift the constraint entirely. */
+export function adjacentCareersFor(
+  order: string[], nMotiv: number, motivIdx: number | null, gmVariants: boolean,
+): string[] {
+  if (motivIdx === null || gmVariants) return []
+  const grid = order.slice(0, -1)
+  const ownColumn = order[order.length - 1]
+  const nGrid = grid.length
+  const center = nMotiv > 1 ? (motivIdx * (nGrid - 1)) / (nMotiv - 1) : motivIdx
+  const adj = grid.filter((_, i) => Math.abs(i - center) <= 1)
+  if (motivIdx === nMotiv - 1 && ownColumn) adj.push(ownColumn)
+  return adj
+}
+
+/** Generate default ship stats from the profit factor table result.
+ *
+ * The RT Core Rulebook's Profit Factor table (pp. 398-399) issues a ship
+ * classification + ship points during character creation. This builds a
+ * starter ship record so the character inherits a ship automatically instead
+ * of requiring manual entry. Fields map as follows:
+ *  - ship_points → hull integrity + space/power budget
+ *  - reading     → supplemental components / ship description
+ *  - Other stats → sensible defaults for a starting vessel
+ */
+export function generateDefaultShip(pf: {
+  profit_factor: number
+  ship_points: number | null
+  reading: string
+  delta: number
+}): Record<string, unknown> {
+  const sp = pf.ship_points ?? 50
+  const hullIntegrity = Math.max(20, Math.min(120, sp * 2))
+  const spacePower = Math.max(10, Math.min(80, sp))
+
+  // Ship class based on ship points
+  const shipClass =
+    sp <= 35 ? 'Escort'
+    : sp <= 45 ? 'Light Cruiser'
+    : sp <= 55 ? 'Cruiser'
+    : sp <= 65 ? 'Heavy Cruiser'
+    : 'Grand Cruiser'
+
+  return {
+    name: pf.reading || 'Unnamed Vessel',
+    class: shipClass,
+    turret_rating: '',
+    hull: 'Standard Hull',
+    shields: '0',
+    speed: '4',
+    armour: '6',
+    manoeuvrability: '2',
+    detection: '25',
+    hull_integrity_total: hullIntegrity,
+    hull_integrity_current: hullIntegrity,
+    crew_percent: 100,
+    morale: 50,
+    space_available: spacePower,
+    power_available: spacePower,
+    space_used: 0,
+    power_used: 0,
+    supplemental_components: pf.reading || '',
+    complications_past_history: '',
+    weapon_capacity: {
+      dorsal: { current: 0, maximum: sp <= 35 ? 1 : 2 },
+      prow: { current: 0, maximum: 2 },
+      keel: { current: 0, maximum: 0 },
+      port: { current: 0, maximum: 1 },
+      starboard: { current: 0, maximum: 1 },
+    },
+    weapons: [],
+  }
+}

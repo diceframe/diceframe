@@ -11,6 +11,10 @@ import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import CocDiceFaces from './CocDiceFaces.vue'
+import {
+  checkStatus, checkStatusLabel, displayScore as displayScoreOf, diceChips as diceChipsOf,
+  mathParts as mathPartsOf, modeBadge as modeBadgeOf, natBadge as natBadgeOf,
+} from './checkRevealDisplay'
 import DiceTray from './DiceTray.vue'
 
 interface CheckRevealInfo {
@@ -122,82 +126,14 @@ function toggleTray() {
   trayExpanded.value = open
 }
 
-const status = computed<'critical' | 'fumble' | 'success' | 'failure' | 'unknown'>(() => {
-  const code = String(props.check.verdict_code || '').toLowerCase()
-  if (props.check.is_critical || code === 'critical_success') return 'critical'
-  if (props.check.is_fumble || code === 'critical_failure' || code === 'fumble') return 'fumble'
-  if (code.includes('success')) return 'success'
-  if (code.includes('fail')) return 'failure'
-  return 'unknown'
-})
-
-const statusLabel = computed(() => {
-  if (status.value === 'unknown') return String(props.check.verdict || '')
-  return {
-    critical: t('criticalSuccess'),
-    fumble: t('criticalFailure'),
-    success: t('checkSuccess'),
-    failure: t('checkFailure'),
-    unknown: '',
-  }[status.value]
-})
-
-const displayScore = computed(() => {
-  if (typeof props.check.threshold !== 'number' && typeof props.check.total === 'number') return props.check.total
-  return props.check.roll
-})
-
-const natBadge = computed(() => {
-  if (!revealed.value || typeof props.check.threshold === 'number') return ''
-  if (!props.check.dice || !/^(?:1)?d20$/i.test(String(props.check.dice).trim())) return ''
-  if (props.check.roll === 20) return 'NAT 20'
-  if (props.check.roll === 1) return 'NAT 1'
-  return ''
-})
-
-const mathParts = computed(() => {
-  const chk = props.check
-  if (typeof chk.threshold === 'number') {
-    return {
-      roll: `${chk.dice || 'd100'}=${chk.roll ?? ''}`,
-      modifier: '',
-      total: '',
-      target: ` (≤ ${chk.threshold})`,
-      isLowWins: true,
-    }
-  }
-  const modifier = Number(chk.modifier || 0)
-  const modifierText = modifier ? ` ${modifier > 0 ? '+' : '-'} ${Math.abs(modifier)}` : ''
-  const total = typeof chk.total === 'number' ? ` = ${chk.total}` : ''
-  return {
-    roll: `${chk.dice || 'd20'}=${chk.roll ?? ''}`,
-    modifier: modifierText,
-    total,
-    target: typeof chk.dc === 'number' ? ` vs DC ${chk.dc}` : '',
-    isLowWins: false,
-  }
-})
-
+const status = computed(() => checkStatus(props.check))
+const statusLabel = computed(() => checkStatusLabel(props.check, status.value, t))
+const displayScore = computed(() => displayScoreOf(props.check))
+const natBadge = computed(() => natBadgeOf(props.check, revealed.value))
+const mathParts = computed(() => mathPartsOf(props.check))
 const mathText = computed(() => `${mathParts.value.roll}${mathParts.value.modifier}${mathParts.value.total}${mathParts.value.target}`)
-
-const diceChips = computed<Array<{ value: number; taken: boolean }>>(() => {
-  const rolls = (props.check.rolls?.length ? props.check.rolls : [props.check.roll])
-    .filter((value): value is number => typeof value === 'number')
-  if (rolls.length < 2) return []
-  const takenIndex = rolls.findIndex(value => value === props.check.roll)
-  return rolls.map((value, index) => ({ value, taken: index === takenIndex }))
-})
-
-const modeBadge = computed(() => {
-  const mode = String(props.check.advantage_mode || '')
-  if (props.check.dice_mechanic === 'coc_bonus_penalty') {
-    if (mode === 'advantage') return t('diceBonusDie')
-    if (mode === 'disadvantage') return t('dicePenaltyDie')
-  }
-  if (mode === 'advantage') return t('checkModeAdvantage')
-  if (mode === 'disadvantage') return t('checkModeDisadvantage')
-  return ''
-})
+const diceChips = computed(() => diceChipsOf(props.check))
+const modeBadge = computed(() => modeBadgeOf(props.check, t))
 
 const plannerSources = computed(() => {
   const chk = props.check
@@ -328,13 +264,14 @@ onBeforeUnmount(stopTimers)
       <div class="shrink-0 flex items-center gap-1.5">
         <DfPopover v-if="revealed" align="end" width="w-64">
           <template #trigger>
-            <button
-              type="button"
-              class="h-6 w-6 rounded-full grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            <DfButton
+              variant="ghost"
+              size="icon"
+              class="h-6 w-6 rounded-full"
               :title="t('checkExplainTitle')"
             >
               <HelpCircle class="h-3.5 w-3.5" />
-            </button>
+            </DfButton>
           </template>
           <div class="space-y-1.5 text-[11.5px] leading-relaxed">
             <strong class="block text-[var(--text-primary)]">{{ t('checkExplainTitle') }}</strong>
@@ -482,16 +419,17 @@ onBeforeUnmount(stopTimers)
         <span v-if="clickMode && reveal" class="text-[10.5px] text-[var(--text-muted)]">
           {{ t('checkRevealBy', { name: revealerName || reveal.by || '' }) }}
         </span>
-        <button
+        <DfButton
           v-if="!pendingDecision"
-          type="button"
-          class="px-2.5 py-0.5 rounded-full border border-[var(--border-subtle)] text-[10.5px] text-[var(--text-muted)] hover:border-[var(--accent-border)] hover:text-[var(--accent-strong)] cursor-pointer"
+          variant="outline"
+          size="xs"
+          class="px-2.5 py-0.5 rounded-full"
           data-testid="dice-tray-toggle"
           :aria-expanded="showTray"
           @click="toggleTray"
         >
           {{ showTray ? t('diceTrayHide') : t('diceTrayShow') }}
-        </button>
+        </DfButton>
       </div>
     </div>
   </article>

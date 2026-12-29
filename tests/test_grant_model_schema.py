@@ -32,27 +32,27 @@ def test_rogue_trader_schema_serves_dark_voyage_grants():
     assert choice["type"] == "choice-of-n"
     assert choice["label"] == "Things Man Was Not Meant to Know"
     assert "RT Core §6.7 Dark Voyage" in choice["source"]
-    assert len(choice["options"]) == 3
+    assert len(choice["params"]["options"]) == 3
 
-    opt_types = [o["type"] for o in choice["options"]]
+    opt_types = [o["type"] for o in choice["params"]["options"]]
     assert "skill-descriptor" in opt_types
     assert "skill-level-up" in opt_types
     assert "talent" in opt_types
 
     # skill-descriptor option: Forbidden Lore, free descriptor, INT, trained
-    descriptor = next(o for o in choice["options"] if o["type"] == "skill-descriptor")
+    descriptor = next(o for o in choice["params"]["options"] if o["type"] == "skill-descriptor")
     assert descriptor["params"]["family"] == "Forbidden Lore"
     assert descriptor["params"]["descriptor"] == "free"
     assert descriptor["params"]["governing"] == "int"
     assert descriptor["params"]["training"] == "trained"
 
     # skill-level-up option: +1 Forbidden Lore
-    level_up = next(o for o in choice["options"] if o["type"] == "skill-level-up")
+    level_up = next(o for o in choice["params"]["options"] if o["type"] == "skill-level-up")
     assert level_up["params"]["family"] == "Forbidden Lore"
     assert level_up["params"]["delta"] == 1
 
     # talent option: Resistance (Fear)
-    talent = next(o for o in choice["options"] if o["type"] == "talent")
+    talent = next(o for o in choice["params"]["options"] if o["type"] == "talent")
     assert talent["params"]["name"] == "Resistance (Fear)"
 
     # Grant 2: points — Marked by Darkness (1d5 Insanity)

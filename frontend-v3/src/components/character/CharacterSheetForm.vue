@@ -33,6 +33,8 @@ export interface CharacterSkillDraft {
 export interface CharacterFormDraft {
   character_name: string
   race: string
+  /** Character sheet data (ship, equipment, etc.) carried from creation into play. */
+  character_sheet?: Record<string, unknown>
   class: string
   level: number
   hp: string | number

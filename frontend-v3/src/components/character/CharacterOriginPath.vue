@@ -7,10 +7,17 @@ import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { classSkillFill, rollDiceFormula } from '@/pages/characters/characterSchemaHelper'
 import {
+  adjacentCareersFor,
+  birthrightHint,
+  buildLureOptions,
   heirloomRoll,
+  homeWorldPulls as homeWorldPullsText,
   originAdjacent,
   originSourceMatches,
+  originTraitsFor,
   profitFactorRoll,
+  generateDefaultShip,
+  resolveOriginChart,
   rollInBand,
   startingWounds,
 } from '@/pages/characters/characterOriginHelper'
@@ -44,25 +51,10 @@ const attrList = computed<RuleAttrSpec[]>(() => props.ruleAttributes ?? [])
 
 type OriginRow = Record<string, unknown>
 
-const originChart = computed<Record<string, unknown>>(() => {
-  const op = (props.originPath ?? {}) as Record<string, unknown>
-  return Array.isArray(op.home_worlds) && op.home_worlds.length ? op : {}
-})
+const originChart = computed<Record<string, unknown>>(() => resolveOriginChart(props.originPath))
 const originHomeWorlds = computed(() => (originChart.value.home_worlds ?? []) as OriginRow[])
 const originBirthrights = computed(() => (originChart.value.birthrights ?? []) as OriginRow[])
-const originLureOptions = computed(() => {
-  const out: Array<{ label: string; effect: string; nameIdx: number }> = []
-  ;((originChart.value.lure_of_the_void ?? []) as OriginRow[]).forEach((entry, nameIdx) => {
-    for (const opt of (entry.options ?? []) as OriginRow[]) {
-      out.push({
-        label: `${String(entry.name ?? '')}: ${String(opt.option ?? '')}`,
-        effect: String(opt.effect ?? ''),
-        nameIdx,
-      })
-    }
-  })
-  return out
-})
+const originLureOptions = computed(() => buildLureOptions(originChart.value))
 const originTrials = computed(() => (originChart.value.trials_and_travails ?? []) as OriginRow[])
 const originMotivations = computed(() => (originChart.value.motivations ?? []) as OriginRow[])
 const originAdjacencyHint = computed(() => String(originChart.value.adjacency_rule ?? ''))
@@ -103,24 +95,12 @@ const traceComplete = computed(() =>
 // The Career row (chart row 6) constrained to tiles adjacent to the Motivation
 // pick — published on draft.origin so the form's class picker can disable the rest.
 // GM variants lift the constraint entirely: [] publishes "any career allowed".
-const adjacentCareers = computed(() => {
-  const order = (originChart.value.career_row_order ?? []) as string[]
-  if (motivIdx.value === null || gmVariants.value) return []
-  const nMotiv = originMotivations.value.length
-  // The book's chart is offset BY DESIGN: the GRID (every career but the last —
-  // Rogue Trader sits in a column of its own) scales onto the motivation row
-  // (endpoint-anchored, ±1 = the tile directly below plus same-row neighbours),
-  // and the own-column career connects from the FINAL motivation (Prestige)
-  // alone. A flat index ±1 over all 8 careers would strand Rogue Trader;
-  // folding it into the grid would misplace it.
-  const grid = order.slice(0, -1)
-  const ownColumn = order[order.length - 1]
-  const nGrid = grid.length
-  const center = nMotiv > 1 ? (motivIdx.value * (nGrid - 1)) / (nMotiv - 1) : motivIdx.value
-  const adj = grid.filter((_, i) => Math.abs(i - center) <= 1)
-  if (motivIdx.value === nMotiv - 1 && ownColumn) adj.push(ownColumn)
-  return adj
-})
+const adjacentCareers = computed(() =>
+  adjacentCareersFor(
+    (originChart.value.career_row_order ?? []) as string[],
+    originMotivations.value.length, motivIdx.value, gmVariants.value,
+  ),
+)
 
 // Toggling GM variants changes the published career constraint — re-publish.
 watch(gmVariants, () => publishOrigin())
@@ -135,6 +115,32 @@ function onChoiceRecords(records: Record<string, ChoiceRecord>) {
   publishOrigin()
 }
 
+/** Handle a grant applied from CharacterOriginChoices (skill-descriptor, points, etc.). */
+function onGrantApplied(apply: { id: string; type: string; label: string; result: any }) {
+  const { type, result } = apply
+  if (type === 'skill-descriptor') {
+    const { name, governing, training } = result
+    const govKey = governing.toLowerCase()
+    const value = training === 'trained'
+      ? (Number(draft.value.attributes?.[govKey]) || 0)
+      : 0
+    // Avoid duplicate skills
+    const exists = draft.value.skills.some(s => String(s.name).toLowerCase() === String(name).toLowerCase())
+    if (!exists) {
+      draft.value.skills = [...draft.value.skills, { name, value }]
+    }
+    publishOrigin()
+  } else if (type === 'points') {
+    const { resource, rolled } = result
+    // Store the resource grant result on the character sheet for later application
+    const sheet = draft.value.character_sheet ?? {}
+    const grants = (sheet.grants ?? []) as Array<Record<string, unknown>>
+    grants.push({ type, resource, amount: rolled, label: apply.label })
+    draft.value.character_sheet = { ...sheet, grants }
+    publishOrigin()
+  }
+}
+
 function tileDisabled(prevIdx: number | null, optIdx: number): boolean {
   return !gmVariants.value && !originAdjacent(prevIdx, optIdx)
 }
@@ -147,26 +153,11 @@ function cascadeClear(fromRow: number) {
   if (fromRow < 4) { motivIdx.value = null; selMotiv.value = '' }
 }
 
-function birthrightHint(b: OriginRow): string {
-  const grants = String(b.grants ?? '')
-  const suffers = String(b.suffers ?? '')
-  return [grants, suffers ? `Suffers: ${suffers}` : ''].filter(Boolean).join(' · ')
-}
+const homeWorldPulls = computed(() =>
+  homeWorldPullsText(originHomeWorlds.value.find(h => h.name === selHome.value)))
 
-const homeWorldPulls = computed(() => {
-  const hw = originHomeWorlds.value.find(h => h.name === selHome.value)
-  const pulls = hw?.pulls_toward
-  return Array.isArray(pulls) ? pulls.map(String).join(', ') : ''
-})
-
-const originTraits = computed(() => {
-  const out: string[] = []
-  const hw = originHomeWorlds.value.find(h => h.name === selHome.value)
-  for (const t of ((hw?.traits ?? []) as unknown[])) out.push(String(t))
-  const tr = originTrials.value.find(x => x.name === selTrials.value)
-  for (const t of ((tr?.traits ?? []) as unknown[])) out.push(String(t))
-  return out
-})
+const originTraits = computed(() =>
+  originTraitsFor(originHomeWorlds.value, selHome.value, originTrials.value, selTrials.value))
 
 const fateBonuses = computed(() =>
   ((originChart.value.fate_point_modifiers ?? []) as OriginRow[])
@@ -239,6 +230,18 @@ function publishOrigin() {
     heirloom: heirloomItem.value || null,
     adjacent_careers: adjacentCareers.value,
     trace_complete: traceComplete.value,
+  }
+
+  // Auto-generate the inherited ship from the profit factor table result so
+  // the character starts with a ship instead of requiring manual entry.
+  if (pfResult.value) {
+    draft.value.character_sheet = {
+      ...(draft.value.character_sheet ?? {}),
+      ship: generateDefaultShip(pfResult.value),
+      // Profit Factor is the Rogue Trader's abstract wealth/influence score,
+      // carried from the origin roll into the character sheet for display.
+      profit_factor: pfResult.value.profit_factor,
+    }
   }
 }
 
@@ -313,7 +316,7 @@ function onOriginPick(which: 'birth' | 'lure' | 'trials' | 'motivation', value: 
   } else if (which === 'lure') {
     selLure.value = v
     const opt = originLureOptions.value.find(x => x.label === v)
-    lureIdx.value = opt ? opt.nameIdx : null
+    lureIdx.value = opt ? (opt.nameIdx as number) : null
     cascadeClear(2)
   } else if (which === 'trials') {
     selTrials.value = v
@@ -399,10 +402,10 @@ function rollHeirloom() {
           <option value="">—</option>
           <option
             v-for="l in originLureOptions"
-            :key="l.label"
+            :key="String(l.label as string)"
             :value="l.label"
-            :title="l.effect"
-            :disabled="tileDisabled(birthIdx, l.nameIdx)"
+            :title="String(l.effect as string)"
+            :disabled="tileDisabled(birthIdx, (l.nameIdx as number))"
           >{{ l.label }}</option>
         </DfSelect>
       </div>
@@ -453,6 +456,7 @@ function rollHeirloom() {
         :attr-list="attrList"
         v-model="choicePicks"
         @records="onChoiceRecords"
+        @grant-applied="onGrantApplied"
       />
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span class="font-semibold">{{ t('originFate') }}: {{ fateTotal }}</span>

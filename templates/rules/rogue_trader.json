@@ -4,7 +4,7 @@
   "rule_id": "rogue_trader",
   "rule_name": "Rogue Trader",
   "gm_title": "GM",
-  "description": "Warhammer 40,000 Rogue Trader — assisted d100 rules: roll-under tests with degrees of success (1 per full 10), the difficulty ladder (Routine +20 … Very Hard −30), Fate Points (+10 before the roll or +1 DoS after), nine characteristics, and the corruption/insanity dosemeters. Core-test mechanics book-verified against the RT Core Rulebook (1.4 errata). Deep mechanics (cumulative critical lookup, dosemeter chains, psychic phenomena/perils) land in the rt_core rule layer.",
+  "description": "Warhammer 40,000 Rogue Trader \u2014 assisted d100 rules: roll-under tests with degrees of success (1 per full 10), the difficulty ladder (Routine +20 \u2026 Very Hard \u221230), Fate Points (+10 before the roll or +1 DoS after), nine characteristics, and the corruption/insanity dosemeters. Core-test mechanics book-verified against the RT Core Rulebook (1.4 errata). Deep mechanics (cumulative critical lookup, dosemeter chains, psychic phenomena/perils) land in the rt_core rule layer.",
   "mechanics": "rt_core",
   "ruleset_level": "assisted",
   "default_locale": "en",
@@ -90,14 +90,14 @@
       "name": "Fate Points",
       "max": 10,
       "initial": 3,
-      "description": "Set by the Origin Path 1d10 table at creation (e.g. death world 1–5 → 2 / 6–10 → 3; void born 1–5 → 3 / 6–10 → 4); initial 3 is a default, the table decides. Spend 1 Fate for +10 before the roll, or +1 DoS after it."
+      "description": "Set by the Origin Path 1d10 table at creation (e.g. death world 1\u20135 \u2192 2 / 6\u201310 \u2192 3; void born 1\u20135 \u2192 3 / 6\u201310 \u2192 4); initial 3 is a default, the table decides. Spend 1 Fate for +10 before the roll, or +1 DoS after it."
     },
     {
       "key": "corruption",
       "name": "Corruption",
       "max": 100,
       "initial": 0,
-      "description": "Dosemeter track, starts at 0: Tainted → Soiled → Debased → Profane → Damned thresholds; malignancy tests at each threshold; reaching 100 removes the character (as if killed)."
+      "description": "Dosemeter track, starts at 0: Tainted \u2192 Soiled \u2192 Debased \u2192 Profane \u2192 Damned thresholds; malignancy tests at each threshold; reaching 100 removes the character (as if killed)."
     },
     {
       "key": "insanity",
@@ -108,7 +108,7 @@
     }
   ],
   "attribute_points": 405,
-  "attr_hint": "Two generation methods (book-verified, Stage 1): (1) ROLLING (default) — roll 2d10+25 for each Characteristic (range 27–45), then re-roll ANY ONE result of your choosing, keeping the new result even if worse. (2) ALLOCATION (alternate) — begin at 25 in each and spend 100 points, adding no more than +20 to any one. Characteristic Bonus = the tens digit of the score. Starting Wounds = 2 × Toughness Bonus + the Home World's 1d5 modifier (Death World 1d5+2; Forge World / Hive World 1d5+1; Void Born / Imperial World / Noble Born 1d5), +1 for the Endurance Motivation, +1 per level of Sound Constitution — hp_formula carries the deterministic 2×TB core; the modifier lives in origin_path.home_worlds. Starting Fate Points come from the Home World 1d10 band (origin_path.home_worlds[].fate_points) plus modifiers: Fortune +1, Fated for Greatness +1, Tainted/Insane −1, Ship-lorn −1. Movement derives from Agility Bonus; Carrying/Lifting/Pushing derive from Strength Bonus + Toughness Bonus.",
+  "attr_hint": "Two generation methods (book-verified, Stage 1): (1) ROLLING (default) \u2014 roll 2d10+25 for each Characteristic (range 27\u201345), then re-roll ANY ONE result of your choosing, keeping the new result even if worse. (2) ALLOCATION (alternate) \u2014 begin at 25 in each and spend 100 points, adding no more than +20 to any one. Characteristic Bonus = the tens digit of the score. Starting Wounds = 2 \u00d7 Toughness Bonus + the Home World's 1d5 modifier (Death World 1d5+2; Forge World / Hive World 1d5+1; Void Born / Imperial World / Noble Born 1d5), +1 for the Endurance Motivation, +1 per level of Sound Constitution \u2014 hp_formula carries the deterministic 2\u00d7TB core; the modifier lives in origin_path.home_worlds. Starting Fate Points come from the Home World 1d10 band (origin_path.home_worlds[].fate_points) plus modifiers: Fortune +1, Fated for Greatness +1, Tainted/Insane \u22121, Ship-lorn \u22121. Movement derives from Agility Bonus; Carrying/Lifting/Pushing derive from Strength Bonus + Toughness Bonus.",
   "hp_formula": "2 * (t // 10)",
   "dice_system": "d100",
   "check_mechanic": {
@@ -125,7 +125,7 @@
     },
     "opposed": "success_level"
   },
-  "check_hint": "Trained Skills test at the full governing value; untrained Basic Skills test at half the characteristic (rounded down) with modifiers applied AFTER halving; untrained Advanced Skills cannot be attempted. Difficulty ladder (data): Routine +20 / Ordinary +10 / Challenging +0 / Difficult −10 / Hard −20 / Very Hard −30 (very_hard is an unverified family inference from Dark Heresy; RT book capture pending; the Easy +30 rung is DH-only). Degrees of Success = floor(margin / 10). Tier bands: DoS ≥ 3 critical success, ≥ 2 greater success, ≥ 1 success, 0 marginal success; DoF ≥ 3 greater failure, else failure. Assistance: +10 per assistant (max 2) and +1 DoS on success. Fate: +10 before the roll (fate_bonus) and/or +1 DoS after (fate_dos) — both may apply; a miss converted by fate warns.",
+  "check_hint": "Trained Skills test at the full governing value; untrained Basic Skills test at half the characteristic (rounded down) with modifiers applied AFTER halving; untrained Advanced Skills cannot be attempted. Difficulty ladder (data): Routine +20 / Ordinary +10 / Challenging +0 / Difficult \u221210 / Hard \u221220 / Very Hard \u221230 (very_hard is an unverified family inference from Dark Heresy; RT book capture pending; the Easy +30 rung is DH-only). Degrees of Success = floor(margin / 10). Tier bands: DoS \u2265 3 critical success, \u2265 2 greater success, \u2265 1 success, 0 marginal success; DoF \u2265 3 greater failure, else failure. Assistance: +10 per assistant (max 2) and +1 DoS on success. Fate: +10 before the roll (fate_bonus) and/or +1 DoS after (fate_dos) \u2014 both may apply; a miss converted by fate warns.",
   "combat_model": "lethal_narrative",
   "currency": "Throne Gelt",
   "currency_system": {
@@ -150,16 +150,6 @@
         "Forge World",
         "Hive World",
         "Void Born"
-      ],
-      "creation_grant": "Weapon Master: choose one and only one weapon class at creation.",
-      "starting_skills_book": "Common Lore (War) (Int), Dodge (Ag), Intimidate (S), Scholastic Lore (Tactica Imperialis) (Int), Secret Tongue (Military) (Int), Speak Language (Low Gothic) (Int)",
-      "starting_traits": [],
-      "starting_talents": [
-        "Basic Weapon Training (Universal)",
-        "Pistol Weapon Training (Universal)",
-        "Melee Weapon Training (Universal)",
-        "Thrown Weapon Training (Universal)",
-        "Sound Constitution"
       ],
       "starter_equipment": [
         "Good-Craftsmanship hellgun or Good-Craftsmanship Long-Las or two bolt pistols, plus one good- Craftsmanship primitive melee weapon of choice with the mono upgrade.",
@@ -343,7 +333,107 @@
           "type": "Talent",
           "prereq": null
         }
-      ]
+      ],
+      "grants": [
+        {
+          "type": "talent",
+          "params": {
+            "name": "Weapon Master",
+            "description": "Weapon Master: choose one and only one weapon class at creation."
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Common Lore (War)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Dodge",
+            "governing": "ag",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Intimidate",
+            "governing": "s",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Scholastic Lore (Tactica Imperialis)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Secret Tongue (Military)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Speak Language (Low Gothic)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Basic Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Pistol Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Melee Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Thrown Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Sound Constitution"
+          },
+          "source": "RT Core \u00b7 Career: Arch-militant"
+        }
+      ],
+      "starting_skills_book": "Common Lore (War) (Int), Dodge (Ag), Intimidate (S), Scholastic Lore (Tactica Imperialis) (Int), Secret Tongue (Military) (Int), Speak Language (Low Gothic) (Int)"
     },
     {
       "id": "astropath_transcendent",
@@ -353,14 +443,6 @@
         "Hive World",
         "Imperial World",
         "Void Born"
-      ],
-      "creation_grant": "Begins with the Telepathic Discipline plus Astral Telepathy; may select two further techniques.",
-      "starting_skills_book": "Awareness (Per), Common Lore (Adeptus Astra Telepathica) (Int), Forbidden Lore (Psykers) (Int), Invocation (WP), Psyniscience (Per), Scholastic Lore (Cryptology) (Int), Speak Language (High Gothic, Low Gothic) (Int)",
-      "starting_traits": [],
-      "starting_talents": [
-        "Pistol Weapon Training (Universal)",
-        "Heightened Senses (Sound)",
-        "Psy Rating 2"
       ],
       "starter_equipment": [
         "Best-Craftsmanship laspistol or best-Craftsmanship stub automatic.",
@@ -545,7 +627,102 @@
           "type": "Talent",
           "prereq": "Psy Rating, Special"
         }
-      ]
+      ],
+      "grants": [
+        {
+          "type": "talent",
+          "params": {
+            "name": "Begins with the Telepathic Discipline plus Astral Telepathy; may select two further techniques.",
+            "description": "Begins with the Telepathic Discipline plus Astral Telepathy; may select two further techniques."
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Awareness",
+            "governing": "per",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Common Lore (Adeptus Astra Telepathica)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Forbidden Lore (Psykers)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Invocation",
+            "governing": "wp",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Psyniscience",
+            "governing": "per",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Scholastic Lore (Cryptology)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Speak Language (High Gothic, Low Gothic)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Pistol Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Heightened Senses (Sound)"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Psy Rating 2"
+          },
+          "source": "RT Core \u00b7 Career: Astropath Transcendent"
+        }
+      ],
+      "starting_skills_book": "Awareness (Per), Common Lore (Adeptus Astra Telepathica) (Int), Forbidden Lore (Psykers) (Int), Invocation (Wp), Psyniscience (Per), Scholastic Lore (Cryptology) (Int), Speak Language (High Gothic, Low Gothic) (Int)"
     },
     {
       "id": "explorator",
@@ -556,16 +733,6 @@
         "Hive World",
         "Imperial World",
         "Void Born"
-      ],
-      "creation_grant": "May select up to two additional common-Craftsmanship bionic implants; Craftsmanship upgrades (200 xp, up to twice) are creation-only.",
-      "starting_skills_book": "Common Lore (Machine Cult, Tech) (Int), Forbidden Lore (Archeotech, Adeptus Mechanicus) (Int), Literacy (Int), Logic (Int), Speak Language (Explorator Binary, Low Gothic, Techna-lingua) (Int), Tech-Use (Int), Trade (Technomat) (Int)",
-      "starting_traits": [
-        "Mechanicus Implants (see page 366)"
-      ],
-      "starting_talents": [
-        "Basic Weapon Training (Universal)",
-        "Melee Weapon Training (Universal)",
-        "Logis Implant"
       ],
       "starter_equipment": [
         "Boltgun or best-Craftsmanship lasgun or good-Craftsmanship hellgun, best-Craftsmanship shock staff or good- Craftsmanship power axe, Enforcer light carapace, multikey, void suit, injector, sacred unguents, micro-bead, combi-tool, dataslate.",
@@ -754,7 +921,110 @@
           "type": "Talent",
           "prereq": null
         }
-      ]
+      ],
+      "grants": [
+        {
+          "type": "talent",
+          "params": {
+            "name": "May select up to two additional common-Craftsmanship bionic implants; Craftsmanship upgrades (200 xp, up to twice) are creation-only.",
+            "description": "May select up to two additional common-Craftsmanship bionic implants; Craftsmanship upgrades (200 xp, up to twice) are creation-only."
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Common Lore (Machine Cult, Tech)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Forbidden Lore (Archeotech, Adeptus Mechanicus)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Literacy",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Logic",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Speak Language (Explorator Binary, Low Gothic, Techna-lingua)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Tech-Use",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Trade (Technomat)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "trait",
+          "params": {
+            "name": "Mechanicus Implants (see page 366)",
+            "description": "Mechanicus Implants (see page 366)"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Basic Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Melee Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Logis Implant"
+          },
+          "source": "RT Core \u00b7 Career: Explorator"
+        }
+      ],
+      "starting_skills_book": "Common Lore (Machine Cult, Tech) (Int), Forbidden Lore (Archeotech, Adeptus Mechanicus) (Int), Literacy (Int), Logic (Int), Speak Language (Explorator Binary, Low Gothic, Techna-lingua) (Int), Tech-Use (Int), Trade (Technomat) (Int)"
     },
     {
       "id": "missionary",
@@ -765,15 +1035,6 @@
         "Hive World",
         "Imperial World",
         "Noble Born"
-      ],
-      "creation_grant": "Begins with the Pure Faith Talent.",
-      "starting_skills_book": "Common Lore (Imperial Creed, Imperium) (Int), Forbidden Lore (Heresy) (Int), Medicae (Int), Scholastic Lore (Imperial Creed) (Int), Speak Language (High Gothic, Low Gothic) (Int)",
-      "starting_traits": [],
-      "starting_talents": [
-        "Basic Weapon Training (Universal)",
-        "Melee Weapon Training (Universal)",
-        "Pure Faith",
-        "Unshakeable Faith"
       ],
       "starter_equipment": [
         "Good-Craftsmanship chainsword or best-Craftsmanship staff, good-Craftsmanship flamer or best- Craftsmanship lasgun, best-Craftsmanship guard flak armour, Ecclesiarchal robes, aquila pendant, sepulchre, censer and incense, micro-bead."
@@ -961,7 +1222,91 @@
           "type": "Talent",
           "prereq": null
         }
-      ]
+      ],
+      "grants": [
+        {
+          "type": "talent",
+          "params": {
+            "name": "Begins with the Pure Faith Talent.",
+            "description": "Begins with the Pure Faith Talent."
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Common Lore (Imperial Creed, Imperium)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Forbidden Lore (Heresy)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Medicae",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Scholastic Lore (Imperial Creed)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Speak Language (High Gothic, Low Gothic)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Basic Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Melee Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Pure Faith"
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Unshakeable Faith"
+          },
+          "source": "RT Core \u00b7 Career: Missionary"
+        }
+      ],
+      "starting_skills_book": "Common Lore (Imperial Creed, Imperium) (Int), Forbidden Lore (Heresy) (Int), Medicae (Int), Scholastic Lore (Imperial Creed) (Int), Speak Language (High Gothic, Low Gothic) (Int)"
     },
     {
       "id": "navigator",
@@ -973,15 +1318,8 @@
         "Noble Born",
         "Void Born"
       ],
-      "creation_grant": "Mutations set by Lineage with no mutation test; begins with The Lidless Stare and may choose one further Navigator Power or raise one mastery stage.",
-      "starting_skills_book": "Common Lore (Navis Nobilite) (Int), Forbidden Lore (Navigators, Warp) (Int),  Literacy (Int), Navigation (Stellar, Warp) (Int), Psyniscience (Per), Scholastic Lore (Astromancy) (Int), Speak Language (High Gothic, Low Gothic) (Int)",
-      "starting_traits": [],
-      "starting_talents": [
-        "Navigator",
-        "Pistol Weapon Training (Universal)"
-      ],
       "starter_equipment": [
-        "Best-Craftsmanship hellpistol or good-Craftsmanship hand cannon, best-Craftsmanship metal staff, best-Craftsmanship xeno-mesh armour, Emperor’s tarot deck, silk headscarf, Nobilite robes, charm, micro-bead."
+        "Best-Craftsmanship hellpistol or good-Craftsmanship hand cannon, best-Craftsmanship metal staff, best-Craftsmanship xeno-mesh armour, Emperor\u2019s tarot deck, silk headscarf, Nobilite robes, charm, micro-bead."
       ],
       "characteristic_advances": {
         "Weapon Skill": [
@@ -1160,7 +1498,109 @@
           "type": "Talent",
           "prereq": null
         }
-      ]
+      ],
+      "grants": [
+        {
+          "type": "choice-of-n",
+          "params": {
+            "options": [
+              {
+                "type": "talent",
+                "params": {
+                  "name": "Mutations set by Lineage with no mutation test; begins with The Lidless Stare and may choose one further Navigator Power"
+                },
+                "source": "RT Core \u00b7 Career: Navigator"
+              },
+              {
+                "type": "talent",
+                "params": {
+                  "name": "raise one mastery stage."
+                },
+                "source": "RT Core \u00b7 Career: Navigator"
+              }
+            ]
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Common Lore (Navis Nobilite)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Forbidden Lore (Navigators, Warp)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Literacy",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Navigation (Stellar, Warp)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Psyniscience",
+            "governing": "per",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Scholastic Lore (Astromancy)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Speak Language (High Gothic, Low Gothic)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Navigator"
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Pistol Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Navigator"
+        }
+      ],
+      "starting_skills_book": "Common Lore (Navis Nobilite) (Int), Forbidden Lore (Navigators, Warp) (Int), Literacy (Int), Navigation (Stellar, Warp) (Int), Psyniscience (Per), Scholastic Lore (Astromancy) (Int), Speak Language (High Gothic, Low Gothic) (Int)"
     },
     {
       "id": "rogue_trader",
@@ -1171,14 +1611,6 @@
         "Imperial World",
         "Noble Born",
         "Void Born"
-      ],
-      "creation_grant": "Exceptional Leader: Free Action once per round; +10% to one ally's test, never himself.",
-      "starting_skills_book": "Command (Fel), Commerce (Fel), Charm (Fel), Common Lore (Imperium) (Int), Evaluate (Int), Literacy (Int), Scholastic Lore (Astromancy) (Int), Speak Language (High Gothic, Low Gothic) (Int)",
-      "starting_traits": [],
-      "starting_talents": [
-        "Air of Authority",
-        "Pistol Weapon Training (Universal)",
-        "Melee Weapon Training (Universal)"
       ],
       "starter_equipment": [
         "Best-Craftsmanship laspistol or good-Craftsmanship hand cannon or common-Craftsmanship plasma pistol.",
@@ -1356,7 +1788,111 @@
           "type": "Talent",
           "prereq": null
         }
-      ]
+      ],
+      "grants": [
+        {
+          "type": "talent",
+          "params": {
+            "name": "Exceptional Leader",
+            "description": "Exceptional Leader: Free Action once per round; +10% to one ally's test, never himself."
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Command",
+            "governing": "fel",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Commerce",
+            "governing": "fel",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Charm",
+            "governing": "fel",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Common Lore (Imperium)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Evaluate",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Literacy",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Scholastic Lore (Astromancy)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Speak Language (High Gothic, Low Gothic)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Air of Authority"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Pistol Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Melee Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Rogue Trader"
+        }
+      ],
+      "starting_skills_book": "Command (Fel), Commerce (Fel), Charm (Fel), Common Lore (Imperium) (Int), Evaluate (Int), Literacy (Int), Scholastic Lore (Astromancy) (Int), Speak Language (High Gothic, Low Gothic) (Int)"
     },
     {
       "id": "seneschal",
@@ -1367,13 +1903,6 @@
         "Imperial World",
         "Noble Born",
         "Void Born"
-      ],
-      "creation_grant": "Seeker of Lore: spend a Fate Point to auto-succeed a Ciphers, Lore, or Logic Test at minimum time; +1 DoS on Commerce, Inquiry, or Evaluate.",
-      "starting_skills_book": "Barter (Fel), Commerce (Fel), Common Lore (Underworld) (Int), Deceive (Fel), Evaluate (Int), Forbidden Lore (Archeotech) (Int), Inquiry (Fel), Literacy (Int), Speak Language (Low Gothic, Trader’s Cant) (Int)",
-      "starting_traits": [],
-      "starting_talents": [
-        "Basic Weapon Training (Universal)",
-        "Pistol Weapon Training (Universal)"
       ],
       "starter_equipment": [
         "Best-Craftsmanship hellpistol or common-Craftsmanship inferno pistol.",
@@ -1558,7 +2087,113 @@
           "type": "Talent",
           "prereq": null
         }
-      ]
+      ],
+      "grants": [
+        {
+          "type": "talent",
+          "params": {
+            "name": "Seeker of Lore",
+            "description": "Seeker of Lore: spend a Fate Point to auto-succeed a Ciphers, Lore, or Logic Test at minimum time; +1 DoS on Commerce, Inquiry, or Evaluate."
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Barter",
+            "governing": "fel",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Commerce",
+            "governing": "fel",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Common Lore (Underworld)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Deceive",
+            "governing": "fel",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Evaluate",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Forbidden Lore (Archeotech)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Inquiry",
+            "governing": "fel",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Literacy",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Speak Language (Low Gothic, Trader\u2019s Cant)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Basic Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Pistol Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Seneschal"
+        }
+      ],
+      "starting_skills_book": "Barter (Fel), Commerce (Fel), Common Lore (Underworld) (Int), Deceive (Fel), Evaluate (Int), Forbidden Lore (Archeotech) (Int), Inquiry (Fel), Literacy (Int), Speak Language (Low Gothic, Trader\u2019s Cant) (Int)"
     },
     {
       "id": "void_master",
@@ -1570,19 +2205,11 @@
         "Noble Born",
         "Void Born"
       ],
-      "creation_grant": "Choose one Mastery at creation: Space, Gunnery, Augurs, or Small Craft.",
-      "starting_skills_book": "Common Lore (Imperial Navy, War) (Int), Forbidden Lore (Xenos) (Int), Navigation (Stellar) (Int), Pilot (Space Craft, Flyers) (Ag), Scholastic Lore (Astromancy) (Int), Speak Language (Low Gothic) (Int)",
-      "starting_traits": [],
-      "starting_talents": [
-        "Pistol Weapon Training (Universal)",
-        "Melee Weapon Training (Universal)",
-        "Nerves of Steel"
-      ],
       "starter_equipment": [
         "Best-Craftsmanship mono-sword or common-Craftsmanship power sword.",
         "Best-Craftsmanship hand cannon or common-Craftsmanship bolt pistol.",
         "Guard flak armour.",
-        "Micro-bead, void suit, blessed ship token, re-breather, Imperial Navy uniform or beggar’s cloak, 2 bottles of amasec, pict-recorder, vox-caster."
+        "Micro-bead, void suit, blessed ship token, re-breather, Imperial Navy uniform or beggar\u2019s cloak, 2 bottles of amasec, pict-recorder, vox-caster."
       ],
       "characteristic_advances": {
         "Weapon Skill": [
@@ -1761,7 +2388,107 @@
           "type": "Talent",
           "prereq": null
         }
-      ]
+      ],
+      "grants": [
+        {
+          "type": "choice-of-n",
+          "params": {
+            "options": [
+              {
+                "type": "talent",
+                "params": {
+                  "name": "Choose one Mastery at creation: Space, Gunnery, Augurs,"
+                },
+                "source": "RT Core \u00b7 Career: Void-master"
+              },
+              {
+                "type": "talent",
+                "params": {
+                  "name": "Small Craft."
+                },
+                "source": "RT Core \u00b7 Career: Void-master"
+              }
+            ]
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Common Lore (Imperial Navy, War)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Forbidden Lore (Xenos)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Navigation (Stellar)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Pilot (Space Craft, Flyers)",
+            "governing": "ag",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Scholastic Lore (Astromancy)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        },
+        {
+          "type": "skill-fixed",
+          "params": {
+            "name": "Speak Language (Low Gothic)",
+            "governing": "int",
+            "training": "trained"
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Pistol Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Melee Weapon Training (Universal)"
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        },
+        {
+          "type": "talent",
+          "params": {
+            "name": "Nerves of Steel"
+          },
+          "source": "RT Core \u00b7 Career: Void-master"
+        }
+      ],
+      "starting_skills_book": "Common Lore (Imperial Navy, War) (Int), Forbidden Lore (Xenos) (Int), Navigation (Stellar) (Int), Pilot (Space Craft, Flyers) (Ag), Scholastic Lore (Astromancy) (Int), Speak Language (Low Gothic) (Int)"
     }
   ],
   "skill_pools": {
@@ -3362,7 +4089,7 @@
       "Motivation",
       "Career"
     ],
-    "adjacency_rule": "Trace one continuous line: choose any option in the starting row, then one option per subsequent row — each directly below/above the previous selection, or immediately adjacent to it in the row above/below. GM variants (hidden intersections, free-choice row, non-adjacent) may relax this.",
+    "adjacency_rule": "Trace one continuous line: choose any option in the starting row, then one option per subsequent row \u2014 each directly below/above the previous selection, or immediately adjacent to it in the row above/below. GM variants (hidden intersections, free-choice row, non-adjacent) may relax this.",
     "career_row_order": [
       "Astropath Transcendent",
       "Arch-militant",
@@ -3376,174 +4103,860 @@
     "home_worlds": [
       {
         "name": "Death World",
-        "characteristic_modifiers": {
-          "s": 5,
-          "t": 5,
-          "wp": -5,
-          "fel": -5
-        },
-        "starting_skills": [
-          "Survival"
-        ],
-        "traits": [
-          "Hardened — may start with Jaded or Resistance (Poisons)",
-          "If It Bleeds, I Can Kill It — Melee Weapon Training (Primitive)",
-          "Paranoid — −10 all Interaction Skill Tests in formal surroundings",
-          "Survivor — +10 to any test to resist Pinning and Shock"
-        ],
-        "wounds_modifier": "1d5+2",
-        "fate_points": {
-          "1-5": 2,
-          "6-10": 3
-        },
         "pulls_toward": [
           "Arch-militant",
           "Void-master"
+        ],
+        "grants": [
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "s",
+              "delta": 5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "t",
+              "delta": 5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "wp",
+              "delta": -5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "fel",
+              "delta": -5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Survival",
+              "training": "trained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Hardened",
+              "description": "Hardened \u2014 may start with Jaded or Resistance (Poisons)"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "If It Bleeds, I Can Kill It",
+              "description": "If It Bleeds, I Can Kill It \u2014 Melee Weapon Training (Primitive)"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Paranoid",
+              "description": "Paranoid \u2014 \u221210 all Interaction Skill Tests in formal surroundings"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Survivor",
+              "description": "Survivor \u2014 +10 to any test to resist Pinning and Shock"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "wounds-mod",
+            "params": {
+              "formula": "1d5+2",
+              "delta": null
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          },
+          {
+            "type": "fate-band",
+            "params": {
+              "bands": {
+                "1-5": 2,
+                "6-10": 3
+              }
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Death World"
+          }
         ]
       },
       {
         "name": "Void Born",
-        "characteristic_modifiers": {
-          "s": -5,
-          "wp": 5
-        },
-        "starting_skills": [
-          "Speak Language (Ship Dialect) — untrained Basic Skill"
-        ],
-        "traits": [
-          "Charmed — on SPENDING (not burning) a Fate Point, roll 1d10; on a natural 9 it is not lost",
-          "Ill-omened — −5 Fellowship Tests with non-void-born humans",
-          "Shipwise — Navigation (Stellar) and Pilot (Spacecraft) are untrained Basic Skills",
-          "Void Accustomed — immune to space travel sickness; zero/low gravity not Difficult Terrain"
-        ],
-        "wounds_modifier": "1d5",
-        "fate_points": {
-          "1-5": 3,
-          "6-10": 4
-        }
+        "grants": [
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "s",
+              "delta": -5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Void Born"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "wp",
+              "delta": 5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Void Born"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Speak Language (Ship Dialect)",
+              "training": "untrained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Void Born"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Charmed",
+              "description": "Charmed \u2014 on SPENDING (not burning) a Fate Point, roll 1d10; on a natural 9 it is not lost"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Void Born"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Ill-omened",
+              "description": "Ill-omened \u2014 \u22125 Fellowship Tests with non-void-born humans"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Void Born"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Shipwise",
+              "description": "Shipwise \u2014 Navigation (Stellar) and Pilot (Spacecraft) are untrained Basic Skills"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Void Born"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Void Accustomed",
+              "description": "Void Accustomed \u2014 immune to space travel sickness; zero/low gravity not Difficult Terrain"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Void Born"
+          },
+          {
+            "type": "wounds-mod",
+            "params": {
+              "formula": "1d5",
+              "delta": null
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Void Born"
+          },
+          {
+            "type": "fate-band",
+            "params": {
+              "bands": {
+                "1-5": 3,
+                "6-10": 4
+              }
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Void Born"
+          }
+        ]
       },
       {
         "name": "Forge World",
-        "characteristic_modifiers": {
-          "ws": -5,
-          "int": 5
-        },
-        "starting_skills": [
-          "Common Lore (Tech)",
-          "Common Lore (Machine Cult) — both untrained Basic Skills"
-        ],
-        "traits": [
-          "Credo Omnissiah — begins with Technical Knock",
-          "Fit For Purpose — may increase one Characteristic of choice by +3",
-          "Stranger to the Cult — −10 Tests involving knowledge of the Imperial Creed; −5 Fellowship with the Ecclesiarchy in formal settings"
-        ],
-        "wounds_modifier": "1d5+1",
-        "fate_points": {
-          "1-5": 2,
-          "6-9": 3,
-          "10": 4
-        }
+        "grants": [
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "ws",
+              "delta": -5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Forge World"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "int",
+              "delta": 5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Forge World"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Common Lore (Tech)",
+              "training": "trained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Forge World"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Common Lore (Machine Cult)",
+              "training": "untrained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Forge World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Credo Omnissiah",
+              "description": "Credo Omnissiah \u2014 begins with Technical Knock"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Forge World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Fit For Purpose",
+              "description": "Fit For Purpose \u2014 may increase one Characteristic of choice by +3"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Forge World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Stranger to the Cult",
+              "description": "Stranger to the Cult \u2014 \u221210 Tests involving knowledge of the Imperial Creed; \u22125 Fellowship with the Ecclesiarchy in formal settings"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Forge World"
+          },
+          {
+            "type": "wounds-mod",
+            "params": {
+              "formula": "1d5+1",
+              "delta": null
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Forge World"
+          },
+          {
+            "type": "fate-band",
+            "params": {
+              "bands": {
+                "1-5": 2,
+                "6-9": 3,
+                "10": 4
+              }
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Forge World"
+          }
+        ]
       },
       {
         "name": "Hive World",
-        "characteristic_modifiers": {
-          "t": -5,
-          "fel": 5
-        },
-        "starting_skills": [
-          "Speak Language (Hive Dialect) — untrained Basic Skill"
-        ],
-        "traits": [
-          "Accustomed to Crowds — crowds not Difficult Terrain; no penalty to keep-feet Agility Tests in dense crowds",
-          "Caves of Steel — Tech-Use is an untrained Basic Skill",
-          "Hivebound — −10 Survival Tests; −5 Intelligence Tests outside a proper hab",
-          "Wary — +1 bonus to Initiative rolls"
-        ],
-        "wounds_modifier": "1d5+1",
-        "fate_points": {
-          "1-5": 2,
-          "6-8": 3,
-          "9-10": 4
-        }
+        "grants": [
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "t",
+              "delta": -5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Hive World"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "fel",
+              "delta": 5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Hive World"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Speak Language (Hive Dialect)",
+              "training": "untrained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Hive World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Accustomed to Crowds",
+              "description": "Accustomed to Crowds \u2014 crowds not Difficult Terrain; no penalty to keep-feet Agility Tests in dense crowds"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Hive World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Caves of Steel",
+              "description": "Caves of Steel \u2014 Tech-Use is an untrained Basic Skill"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Hive World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Hivebound",
+              "description": "Hivebound \u2014 \u221210 Survival Tests; \u22125 Intelligence Tests outside a proper hab"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Hive World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Wary",
+              "description": "Wary \u2014 +1 bonus to Initiative rolls"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Hive World"
+          },
+          {
+            "type": "wounds-mod",
+            "params": {
+              "formula": "1d5+1",
+              "delta": null
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Hive World"
+          },
+          {
+            "type": "fate-band",
+            "params": {
+              "bands": {
+                "1-5": 2,
+                "6-8": 3,
+                "9-10": 4
+              }
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Hive World"
+          }
+        ]
       },
       {
         "name": "Imperial World",
-        "characteristic_modifiers": {
-          "wp": 3
-        },
-        "starting_skills": [
-          "Common Lore (Imperial Creed)",
-          "Common Lore (Imperium)",
-          "Common Lore (War)",
-          "Literacy",
-          "Speak Language (High Gothic) — all untrained Basic Skills"
-        ],
-        "traits": [
-          "Blessed Ignorance — −5 Forbidden Lore Tests",
-          "Hagiography — the three Common Lore skills above are untrained Basic Skills",
-          "Liturgical Familiarity — Literacy and Speak Language (High Gothic) are untrained Basic Skills"
-        ],
-        "wounds_modifier": "1d5",
-        "fate_points": {
-          "1-8": 3,
-          "9-10": 4
-        }
+        "grants": [
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "wp",
+              "delta": 3
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Common Lore (Imperial Creed)",
+              "training": "trained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Common Lore (Imperium)",
+              "training": "trained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Common Lore (War)",
+              "training": "trained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Literacy",
+              "training": "trained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Speak Language (High Gothic)",
+              "training": "untrained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Blessed Ignorance",
+              "description": "Blessed Ignorance \u2014 \u22125 Forbidden Lore Tests"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Hagiography",
+              "description": "Hagiography \u2014 the three Common Lore skills above are untrained Basic Skills"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Liturgical Familiarity",
+              "description": "Liturgical Familiarity \u2014 Literacy and Speak Language (High Gothic) are untrained Basic Skills"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "wounds-mod",
+            "params": {
+              "formula": "1d5",
+              "delta": null
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          },
+          {
+            "type": "fate-band",
+            "params": {
+              "bands": {
+                "1-8": 3,
+                "9-10": 4
+              }
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Imperial World"
+          }
+        ]
       },
       {
         "name": "Noble Born",
-        "characteristic_modifiers": {
-          "wp": -5,
-          "fel": 5
-        },
-        "starting_skills": [
-          "Literacy",
-          "Speak Language (High Gothic)",
-          "Speak Language (Low Gothic) — all untrained Basic Skills"
-        ],
-        "traits": [
-          "Etiquette — +10 Interaction Skill Tests with high authority in formal situations",
-          "Legacy of Wealth — +1 to the group's starting Profit Factor",
-          "Supremely Connected — Peer (Nobility) plus one additional Peer (Academics, Adeptus Mechanicus, Administratum, Astropaths, Ecclesiarchy, Government, Mercantile, Military, Underworld)",
-          "Vendetta — powerful enemies (rival noble house or powerful group), defined by player and GM"
-        ],
-        "wounds_modifier": "1d5",
-        "fate_points": {
-          "1-3": 2,
-          "4-9": 3,
-          "10": 4
-        }
+        "grants": [
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "wp",
+              "delta": -5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "fel",
+              "delta": 5
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Literacy",
+              "training": "trained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Speak Language (High Gothic)",
+              "training": "trained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "skill-fixed",
+            "params": {
+              "name": "Speak Language (Low Gothic)",
+              "training": "untrained"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Etiquette",
+              "description": "Etiquette \u2014 +10 Interaction Skill Tests with high authority in formal situations"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Legacy of Wealth",
+              "description": "Legacy of Wealth \u2014 +1 to the group's starting Profit Factor"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Supremely Connected",
+              "description": "Supremely Connected \u2014 Peer (Nobility) plus one additional Peer (Academics, Adeptus Mechanicus, Administratum, Astropaths, Ecclesiarchy, Government, Mercantile, Military, Underworld)"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Vendetta",
+              "description": "Vendetta \u2014 powerful enemies (rival noble house or powerful group), defined by player and GM"
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "wounds-mod",
+            "params": {
+              "formula": "1d5",
+              "delta": null
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          },
+          {
+            "type": "fate-band",
+            "params": {
+              "bands": {
+                "1-3": 2,
+                "4-9": 3,
+                "10": 4
+              }
+            },
+            "source": "RT Core Origin Path \u00b7 Home World: Noble Born"
+          }
+        ]
       }
     ],
     "birthrights": [
       {
         "name": "Scavenger",
-        "grants": "Unremarkable or Resistance (Fear) (choice); +3 Willpower or +3 Agility (choice)",
-        "suffers": "1d5 Corruption Points or 1d5 Insanity Points (player's choice)"
+        "grants": [
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "Unremarkable",
+                    "description": "Unremarkable"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Scavenger"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "Resistance (Fear)",
+                    "description": "Resistance (Fear)"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Scavenger"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Scavenger"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Willpower",
+                    "description": "+3 Willpower"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Scavenger"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Agility",
+                    "description": "+3 Agility"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Scavenger"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Scavenger"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "1d5 Corruption Points or 1d5 Insanity Points (player's choice)",
+              "description": "1d5 Corruption Points or 1d5 Insanity Points (player's choice)"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Scavenger"
+          }
+        ]
       },
       {
         "name": "Scapegrace",
-        "grants": "Sleight of Hand as a trained Basic Skill; +3 Intelligence or +3 Perception (choice)",
-        "suffers": "1d5 Corruption Points or 1d5 Insanity Points (player's choice)"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Sleight of Hand as a trained Basic Skill",
+              "description": "Sleight of Hand as a trained Basic Skill"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Scapegrace"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Intelligence",
+                    "description": "+3 Intelligence"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Scapegrace"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Perception",
+                    "description": "+3 Perception"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Scapegrace"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Scapegrace"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "1d5 Corruption Points or 1d5 Insanity Points (player's choice)",
+              "description": "1d5 Corruption Points or 1d5 Insanity Points (player's choice)"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Scapegrace"
+          }
+        ]
       },
       {
         "name": "Stubjack",
-        "grants": "Quick Draw; Intimidate as a trained Basic Skill; +5 Weapon Skill or +5 Ballistic Skill (choice)",
-        "suffers": "−5 Fellowship; 1d5 Insanity Points"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Quick Draw",
+              "description": "Quick Draw"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Stubjack"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Intimidate as a trained Basic Skill",
+              "description": "Intimidate as a trained Basic Skill"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Stubjack"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+5 Weapon Skill",
+                    "description": "+5 Weapon Skill"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Stubjack"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+5 Ballistic Skill",
+                    "description": "+5 Ballistic Skill"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Stubjack"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Stubjack"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22125 Fellowship",
+              "description": "\u22125 Fellowship"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Stubjack"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "1d5 Insanity Points",
+              "description": "1d5 Insanity Points"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Stubjack"
+          }
+        ]
       },
       {
         "name": "Child of the Creed",
-        "grants": "Unshakeable Faith; +3 Willpower or +3 Fellowship (choice)",
-        "suffers": "−3 Weapon Skill"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Unshakeable Faith",
+              "description": "Unshakeable Faith"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Child of the Creed"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Willpower",
+                    "description": "+3 Willpower"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Child of the Creed"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Fellowship",
+                    "description": "+3 Fellowship"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Child of the Creed"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Child of the Creed"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22123 Weapon Skill",
+              "description": "\u22123 Weapon Skill"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Child of the Creed"
+          }
+        ]
       },
       {
         "name": "Savant",
-        "grants": "Logic as a trained Basic Skill or Peer (Academic) (choice); +3 Intelligence or +3 Fellowship (choice)",
-        "suffers": "−3 Toughness"
+        "grants": [
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "Logic as a trained Basic Skill",
+                    "description": "Logic as a trained Basic Skill"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Savant"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "Peer (Academic)",
+                    "description": "Peer (Academic)"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Savant"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Savant"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Intelligence",
+                    "description": "+3 Intelligence"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Savant"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Fellowship",
+                    "description": "+3 Fellowship"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Savant"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Savant"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22123 Toughness",
+              "description": "\u22123 Toughness"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Savant"
+          }
+        ]
       },
       {
         "name": "Vaunted",
-        "grants": "Decadence; +3 Agility or +3 Fellowship (choice)",
-        "suffers": "−3 Perception; 1d5 Corruption Points"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Decadence",
+              "description": "Decadence"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Vaunted"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Agility",
+                    "description": "+3 Agility"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Vaunted"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Fellowship",
+                    "description": "+3 Fellowship"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Birthright: Vaunted"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Vaunted"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22123 Perception",
+              "description": "\u22123 Perception"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Vaunted"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "1d5 Corruption Points",
+              "description": "1d5 Corruption Points"
+            },
+            "source": "RT Core Origin Path \u00b7 Birthright: Vaunted"
+          }
+        ]
       }
     ],
     "lure_of_the_void": [
@@ -3552,15 +4965,196 @@
         "options": [
           {
             "option": "Mutant",
-            "effect": "Roll once on the Mutations table; may spend 200 xp to select a result instead of rolling, provided it is lower than 74–00"
+            "grants": [
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Roll once on the Mutations table",
+                  "description": "Roll once on the Mutations table"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Mutant"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "may spend 200 xp to select a result instead of rolling, provided it is lower than 74\u201300",
+                  "description": "may spend 200 xp to select a result instead of rolling, provided it is lower than 74\u201300"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Mutant"
+              }
+            ]
           },
           {
             "option": "Insane",
-            "effect": "−3 Fellowship or −1 Fate Point (choice); +3 Toughness; Peer (The Insane); 2d10 Insanity Points"
+            "grants": [
+              {
+                "type": "choice-of-n",
+                "params": {
+                  "options": [
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "\u22123 Fellowship",
+                        "description": "\u22123 Fellowship"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+                    },
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "\u22121 Fate Point",
+                        "description": "\u22121 Fate Point"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+                    }
+                  ]
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "s",
+                  "delta": 3
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "t",
+                  "delta": 3
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Peer (The Insane)",
+                  "description": "Peer (The Insane)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+              },
+              {
+                "type": "points",
+                "params": {
+                  "resource": "insanity",
+                  "amount": "2d10"
+                },
+                "source": "RT Core Origin Path · Lure of the Void: Tainted → Insane"
+              }
+            ]
           },
           {
             "option": "Deviant Philosophy",
-            "effect": "+3 Willpower; Enemy (Ecclesiarchy)"
+            "grants": [
+              {
+                "type": "trait",
+                "params": {
+                  "name": "+3 Willpower",
+                  "description": "+3 Willpower"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Deviant Philosophy"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Enemy (Ecclesiarchy)",
+                  "description": "Enemy (Ecclesiarchy)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Deviant Philosophy"
+              }
+            ]
+          }
+        ],
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Roll once on the Mutations table",
+              "description": "Roll once on the Mutations table"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Mutant"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "may spend 200 xp to select a result instead of rolling, provided it is lower than 74\u201300",
+              "description": "may spend 200 xp to select a result instead of rolling, provided it is lower than 74\u201300"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Mutant"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "\u22123 Fellowship",
+                    "description": "\u22123 Fellowship"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "\u22121 Fate Point",
+                    "description": "\u22121 Fate Point"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "s",
+              "delta": 3
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "t",
+              "delta": 3
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Peer (The Insane)",
+              "description": "Peer (The Insane)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "2d10 Insanity Points",
+              "description": "2d10 Insanity Points"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Insane"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "+3 Willpower",
+              "description": "+3 Willpower"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Deviant Philosophy"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Enemy (Ecclesiarchy)",
+              "description": "Enemy (Ecclesiarchy)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Tainted \u2192 Deviant Philosophy"
           }
         ]
       },
@@ -3569,15 +5163,132 @@
         "options": [
           {
             "option": "Wanted Fugitive",
-            "effect": "Enemy (Adeptus Arbites) and Peer (Underworld)"
+            "grants": [
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Enemy (Adeptus Arbites) and Peer (Underworld)",
+                  "description": "Enemy (Adeptus Arbites) and Peer (Underworld)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Wanted Fugitive"
+              }
+            ]
           },
           {
             "option": "Hunted by a Crime Baron",
-            "effect": "+3 Perception; Enemy (Underworld)"
+            "grants": [
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "t",
+                  "delta": 3
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Hunted by a Crime Baron"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "per",
+                  "delta": 3
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Hunted by a Crime Baron"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Enemy (Underworld)",
+                  "description": "Enemy (Underworld)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Hunted by a Crime Baron"
+              }
+            ]
           },
           {
             "option": "Judged and Found Wanting",
-            "effect": "−5 Fellowship; one poor-Craftsmanship bionic limb or implant (200 xp to common-Craftsmanship; 300 xp total to good-Craftsmanship)"
+            "grants": [
+              {
+                "type": "trait",
+                "params": {
+                  "name": "\u22125 Fellowship",
+                  "description": "\u22125 Fellowship"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Judged and Found Wanting"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "one poor-Craftsmanship bionic limb or implant (200 xp to common-Craftsmanship",
+                  "description": "one poor-Craftsmanship bionic limb or implant (200 xp to common-Craftsmanship"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Judged and Found Wanting"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "300 xp total to good-Craftsmanship)",
+                  "description": "300 xp total to good-Craftsmanship)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Judged and Found Wanting"
+              }
+            ]
+          }
+        ],
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Enemy (Adeptus Arbites) and Peer (Underworld)",
+              "description": "Enemy (Adeptus Arbites) and Peer (Underworld)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Wanted Fugitive"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "t",
+              "delta": 3
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Hunted by a Crime Baron"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "per",
+              "delta": 3
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Hunted by a Crime Baron"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Enemy (Underworld)",
+              "description": "Enemy (Underworld)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Hunted by a Crime Baron"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22125 Fellowship",
+              "description": "\u22125 Fellowship"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Judged and Found Wanting"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "one poor-Craftsmanship bionic limb or implant (200 xp to common-Craftsmanship",
+              "description": "one poor-Craftsmanship bionic limb or implant (200 xp to common-Craftsmanship"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Judged and Found Wanting"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "300 xp total to good-Craftsmanship)",
+              "description": "300 xp total to good-Craftsmanship)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Criminal \u2192 Judged and Found Wanting"
           }
         ]
       },
@@ -3586,15 +5297,212 @@
         "options": [
           {
             "option": "Recidivist",
-            "effect": "Enemy (Adeptus Arbites) and Resistance (Interrogation); Concealment as a trained Basic Skill"
+            "grants": [
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Enemy (Adeptus Arbites) and Resistance (Interrogation)",
+                  "description": "Enemy (Adeptus Arbites) and Resistance (Interrogation)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Recidivist"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Concealment as a trained Basic Skill",
+                  "description": "Concealment as a trained Basic Skill"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Recidivist"
+              }
+            ]
           },
           {
             "option": "Free-thinker",
-            "effect": "+3 Intelligence or +3 Perception (choice); −3 Willpower; Enemy (Ecclesiarchy)"
+            "grants": [
+              {
+                "type": "choice-of-n",
+                "params": {
+                  "options": [
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "+3 Intelligence",
+                        "description": "+3 Intelligence"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+                    },
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "+3 Perception",
+                        "description": "+3 Perception"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+                    }
+                  ]
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "\u22123 Willpower",
+                  "description": "\u22123 Willpower"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Enemy (Ecclesiarchy)",
+                  "description": "Enemy (Ecclesiarchy)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+              }
+            ]
           },
           {
             "option": "Dark Visionary",
-            "effect": "1d5+1 Corruption Points or 1d5+1 Insanity Points (choice); Dark Soul; one Forbidden Lore Skill of choice as a trained Basic Skill"
+            "grants": [
+              {
+                "type": "choice-of-n",
+                "params": {
+                  "options": [
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "1d5+1 Corruption Points",
+                        "description": "1d5+1 Corruption Points"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
+                    },
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "1d5+1 Insanity Points",
+                        "description": "1d5+1 Insanity Points"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
+                    }
+                  ]
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Dark Soul",
+                  "description": "Dark Soul"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "one Forbidden Lore Skill of choice as a trained Basic Skill",
+                  "description": "one Forbidden Lore Skill of choice as a trained Basic Skill"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
+              }
+            ]
+          }
+        ],
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Enemy (Adeptus Arbites) and Resistance (Interrogation)",
+              "description": "Enemy (Adeptus Arbites) and Resistance (Interrogation)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Recidivist"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Concealment as a trained Basic Skill",
+              "description": "Concealment as a trained Basic Skill"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Recidivist"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Intelligence",
+                    "description": "+3 Intelligence"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Perception",
+                    "description": "+3 Perception"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22123 Willpower",
+              "description": "\u22123 Willpower"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Enemy (Ecclesiarchy)",
+              "description": "Enemy (Ecclesiarchy)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Free-thinker"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "1d5+1 Corruption Points",
+                    "description": "1d5+1 Corruption Points"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "1d5+1 Insanity Points",
+                    "description": "1d5+1 Insanity Points"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Dark Soul",
+              "description": "Dark Soul"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "one Forbidden Lore Skill of choice as a trained Basic Skill",
+              "description": "one Forbidden Lore Skill of choice as a trained Basic Skill"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Renegade \u2192 Dark Visionary"
           }
         ]
       },
@@ -3603,15 +5511,196 @@
         "options": [
           {
             "option": "Duty to the Throne",
-            "effect": "+3 Willpower; Armour of Contempt if the WP 40 prerequisite is met; −10 Interaction Skill Tests with anything outside the Imperium"
+            "grants": [
+              {
+                "type": "trait",
+                "params": {
+                  "name": "+3 Willpower",
+                  "description": "+3 Willpower"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to the Throne"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Armour of Contempt if the WP 40 prerequisite is met",
+                  "description": "Armour of Contempt if the WP 40 prerequisite is met"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to the Throne"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "\u221210 Interaction Skill Tests with anything outside the Imperium",
+                  "description": "\u221210 Interaction Skill Tests with anything outside the Imperium"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to the Throne"
+              }
+            ]
           },
           {
             "option": "Duty to Humanity",
-            "effect": "+3 Perception or +3 Intelligence (choice); −1 to the group's beginning Profit Factor"
+            "grants": [
+              {
+                "type": "choice-of-n",
+                "params": {
+                  "options": [
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "+3 Perception",
+                        "description": "+3 Perception"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Humanity"
+                    },
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "+3 Intelligence",
+                        "description": "+3 Intelligence"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Humanity"
+                    }
+                  ]
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Humanity"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "\u22121 to the group's beginning Profit Factor",
+                  "description": "\u22121 to the group's beginning Profit Factor"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Humanity"
+              }
+            ]
           },
           {
             "option": "Duty to Your Dynasty",
-            "effect": "Rival (Rogue Trader family); −3 Toughness; +1 to the group's beginning Profit Factor"
+            "grants": [
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Rival (Rogue Trader family)",
+                  "description": "Rival (Rogue Trader family)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Your Dynasty"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "\u22123 Toughness",
+                  "description": "\u22123 Toughness"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Your Dynasty"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "s",
+                  "delta": 1
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Your Dynasty"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "t",
+                  "delta": 1
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Your Dynasty"
+              }
+            ]
+          }
+        ],
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "+3 Willpower",
+              "description": "+3 Willpower"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to the Throne"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Armour of Contempt if the WP 40 prerequisite is met",
+              "description": "Armour of Contempt if the WP 40 prerequisite is met"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to the Throne"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u221210 Interaction Skill Tests with anything outside the Imperium",
+              "description": "\u221210 Interaction Skill Tests with anything outside the Imperium"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to the Throne"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Perception",
+                    "description": "+3 Perception"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Humanity"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Intelligence",
+                    "description": "+3 Intelligence"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Humanity"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Humanity"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22121 to the group's beginning Profit Factor",
+              "description": "\u22121 to the group's beginning Profit Factor"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Humanity"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Rival (Rogue Trader family)",
+              "description": "Rival (Rogue Trader family)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Your Dynasty"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22123 Toughness",
+              "description": "\u22123 Toughness"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Your Dynasty"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "s",
+              "delta": 1
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Your Dynasty"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "t",
+              "delta": 1
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Duty Bound \u2192 Duty to Your Dynasty"
           }
         ]
       },
@@ -3620,15 +5709,244 @@
         "options": [
           {
             "option": "Blessed Scars",
-            "effect": "+10 Intimidate Tests, −10 Charm Tests; one poor-Craftsmanship bionic (200 xp to common-Craftsmanship; 300 xp total to good-Craftsmanship)"
+            "grants": [
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "s",
+                  "delta": 10
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "t",
+                  "delta": 10
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "int",
+                  "delta": 10
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "one poor-Craftsmanship bionic (200 xp to common-Craftsmanship",
+                  "description": "one poor-Craftsmanship bionic (200 xp to common-Craftsmanship"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "300 xp total to good-Craftsmanship)",
+                  "description": "300 xp total to good-Craftsmanship)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+              }
+            ]
           },
           {
             "option": "Unnerving Clarity",
-            "effect": "+5 Willpower; −5 Fellowship or 1d10 Insanity Points (choice)"
+            "grants": [
+              {
+                "type": "trait",
+                "params": {
+                  "name": "+5 Willpower",
+                  "description": "+5 Willpower"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Unnerving Clarity"
+              },
+              {
+                "type": "choice-of-n",
+                "params": {
+                  "options": [
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "\u22125 Fellowship",
+                        "description": "\u22125 Fellowship"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Unnerving Clarity"
+                    },
+                    {
+                      "type": "trait",
+                      "params": {
+                        "name": "1d10 Insanity Points",
+                        "description": "1d10 Insanity Points"
+                      },
+                      "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Unnerving Clarity"
+                    }
+                  ]
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Unnerving Clarity"
+              }
+            ]
           },
           {
             "option": "Favoured of the Faithful",
-            "effect": "+5 Fellowship; Peer (Ecclesiarchy); −5 Toughness"
+            "grants": [
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "ws",
+                  "delta": 5
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "s",
+                  "delta": 5
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "fel",
+                  "delta": 5
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Peer (Ecclesiarchy)",
+                  "description": "Peer (Ecclesiarchy)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "\u22125 Toughness",
+                  "description": "\u22125 Toughness"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
+              }
+            ]
+          }
+        ],
+        "grants": [
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "s",
+              "delta": 10
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "t",
+              "delta": 10
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "int",
+              "delta": 10
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "one poor-Craftsmanship bionic (200 xp to common-Craftsmanship",
+              "description": "one poor-Craftsmanship bionic (200 xp to common-Craftsmanship"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "300 xp total to good-Craftsmanship)",
+              "description": "300 xp total to good-Craftsmanship)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Blessed Scars"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "+5 Willpower",
+              "description": "+5 Willpower"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Unnerving Clarity"
+          },
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "\u22125 Fellowship",
+                    "description": "\u22125 Fellowship"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Unnerving Clarity"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "1d10 Insanity Points",
+                    "description": "1d10 Insanity Points"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Unnerving Clarity"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Unnerving Clarity"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "ws",
+              "delta": 5
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "s",
+              "delta": 5
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "fel",
+              "delta": 5
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Peer (Ecclesiarchy)",
+              "description": "Peer (Ecclesiarchy)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22125 Toughness",
+              "description": "\u22125 Toughness"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Zealot \u2192 Favoured of the Faithful"
           }
         ]
       },
@@ -3637,15 +5955,228 @@
         "options": [
           {
             "option": "Seeker of Truth",
-            "effect": "Foresight; Enemy (Academics or Ecclesiarchy); −3 Willpower"
+            "grants": [
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Foresight",
+                  "description": "Foresight"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Seeker of Truth"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "Enemy (Academics or Ecclesiarchy)",
+                  "description": "Enemy (Academics or Ecclesiarchy)"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Seeker of Truth"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "\u22123 Willpower",
+                  "description": "\u22123 Willpower"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Seeker of Truth"
+              }
+            ]
           },
           {
             "option": "Xenophile",
-            "effect": "+10 Fellowship Tests dealing with alien races or cultures; −5 Willpower Tests involving alien artefacts and alien psychic powers"
+            "grants": [
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "ws",
+                  "delta": 10
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "s",
+                  "delta": 10
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "t",
+                  "delta": 10
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "fel",
+                  "delta": 10
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+              },
+              {
+                "type": "trait",
+                "params": {
+                  "name": "\u22125 Willpower Tests involving alien artefacts and alien psychic powers",
+                  "description": "\u22125 Willpower Tests involving alien artefacts and alien psychic powers"
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+              }
+            ]
           },
           {
             "option": "Fated for Greatness",
-            "effect": "+1 Fate Point; 1d10+1 Insanity Points"
+            "grants": [
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "t",
+                  "delta": 1
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "int",
+                  "delta": 1
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "s",
+                  "delta": 1
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "t",
+                  "delta": 1
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
+              },
+              {
+                "type": "characteristic-mod",
+                "params": {
+                  "characteristic": "int",
+                  "delta": 1
+                },
+                "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
+              }
+            ]
+          }
+        ],
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Foresight",
+              "description": "Foresight"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Seeker of Truth"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Enemy (Academics or Ecclesiarchy)",
+              "description": "Enemy (Academics or Ecclesiarchy)"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Seeker of Truth"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22123 Willpower",
+              "description": "\u22123 Willpower"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Seeker of Truth"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "ws",
+              "delta": 10
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "s",
+              "delta": 10
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "t",
+              "delta": 10
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "fel",
+              "delta": 10
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "\u22125 Willpower Tests involving alien artefacts and alien psychic powers",
+              "description": "\u22125 Willpower Tests involving alien artefacts and alien psychic powers"
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Xenophile"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "t",
+              "delta": 1
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "int",
+              "delta": 1
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "s",
+              "delta": 1
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "t",
+              "delta": 1
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
+          },
+          {
+            "type": "characteristic-mod",
+            "params": {
+              "characteristic": "int",
+              "delta": 1
+            },
+            "source": "RT Core Origin Path \u00b7 Lure of the Void: Chosen by Destiny \u2192 Fated for Greatness"
           }
         ]
       }
@@ -3653,30 +6184,86 @@
     "trials_and_travails": [
       {
         "name": "The Hand of War",
-        "traits": [
-          "The Ashes of War — one Weapon Training Talent of choice (or Leap Up) + Hatred against a war foe (Orks, Eldar, mutants, Chaos worshippers, Imperial Guard, Imperial Navy, or void pirates)",
-          "The Face of the Enemy — never willingly deal with the sworn enemy except under the direst circumstances (−10 Fellowship in those dealings); Willpower Test to avert reacting violently"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "The Ashes of War",
+              "description": "The Ashes of War \u2014 one Weapon Training Talent of choice (or Leap Up) + Hatred against a war foe (Orks, Eldar, mutants, Chaos worshippers, Imperial Guard, Imperial Navy, or void pirates)"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: The Hand of War"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "The Face of the Enemy",
+              "description": "The Face of the Enemy \u2014 never willingly deal with the sworn enemy except under the direst circumstances (\u221210 Fellowship in those dealings); Willpower Test to avert reacting violently"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: The Hand of War"
+          }
         ]
       },
       {
         "name": "Press-ganged",
-        "traits": [
-          "Unwilling Accomplice — gain one Skill with no prerequisites; may also select one additional Common Lore Skill or improve an existing one by one level",
-          "Jealous Freedom — reacts violently at the prospect of imprisonment; Willpower Test to avert"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Unwilling Accomplice",
+              "description": "Unwilling Accomplice \u2014 gain one Skill with no prerequisites; may also select one additional Common Lore Skill or improve an existing one by one level"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: Press-ganged"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Jealous Freedom",
+              "description": "Jealous Freedom \u2014 reacts violently at the prospect of imprisonment; Willpower Test to avert"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: Press-ganged"
+          }
         ]
       },
       {
         "name": "Calamity",
-        "traits": [
-          "Inured to Adversity — Light Sleeper + Hardy or Nerves of Steel (choice)",
-          "Echo of Hard Times — −1 to the group's starting Profit Factor"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Inured to Adversity",
+              "description": "Inured to Adversity \u2014 Light Sleeper + Hardy or Nerves of Steel (choice)"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: Calamity"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Echo of Hard Times",
+              "description": "Echo of Hard Times \u2014 \u22121 to the group's starting Profit Factor"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: Calamity"
+          }
         ]
       },
       {
         "name": "Ship-lorn",
-        "traits": [
-          "Against All Odds — Survival Skill (or +1 level) or Dark Soul; when spending a Fate Point to recover Wounds, may re-roll but must accept the second result",
-          "Ill-starred — starting Fate Points permanently −1; −5 Fellowship with void born/Rogue Traders/voidfarers who know the character's reputation"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Against All Odds",
+              "description": "Against All Odds \u2014 Survival Skill (or +1 level) or Dark Soul; when spending a Fate Point to recover Wounds, may re-roll but must accept the second result"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: Ship-lorn"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Ill-starred",
+              "description": "Ill-starred \u2014 starting Fate Points permanently \u22121; \u22125 Fellowship with void born/Rogue Traders/voidfarers who know the character's reputation"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: Ship-lorn"
+          }
         ]
       },
       {
@@ -3685,70 +6272,216 @@
           {
             "type": "choice-of-n",
             "label": "Things Man Was Not Meant to Know",
-            "source": "RT Core §6.7 Dark Voyage",
-            "options": [
-              { "type": "skill-descriptor", "params": { "family": "Forbidden Lore", "descriptor": "free", "governing": "int", "training": "trained" }, "source": "…gain one Forbidden Lore Skill pertaining to the character's experiences" },
-              { "type": "skill-level-up", "params": { "family": "Forbidden Lore", "delta": 1 }, "source": "…or increase one already held by one level" },
-              { "type": "talent", "params": { "name": "Resistance (Fear)" }, "source": "…or gain the Resistance (Fear) Talent" }
-            ]
+            "source": "RT Core \u00a76.7 Dark Voyage",
+            "params": { "options": [
+              {
+                "type": "skill-descriptor",
+                "params": {
+                  "family": "Forbidden Lore",
+                  "descriptor": "free",
+                  "governing": "int",
+                  "training": "trained"
+                },
+                "source": "\u2026gain one Forbidden Lore Skill pertaining to the character's experiences"
+              },
+              {
+                "type": "skill-level-up",
+                "params": {
+                  "family": "Forbidden Lore",
+                  "delta": 1
+                },
+                "source": "\u2026or increase one already held by one level"
+              },
+              {
+                "type": "talent",
+                "params": {
+                  "name": "Resistance (Fear)"
+                },
+                "source": "\u2026or gain the Resistance (Fear) Talent"
+              }
+            ] }
           },
-          { "type": "points", "params": { "resource": "insanity", "amount": "1d5", "timing": "award-before-play" }, "source": "RT Core §6.7 Dark Voyage · Marked by Darkness" }
+          {
+            "type": "points",
+            "params": {
+              "resource": "insanity",
+              "amount": "1d5",
+              "timing": "award-before-play"
+            },
+            "source": "RT Core \u00a76.7 Dark Voyage \u00b7 Marked by Darkness"
+          }
         ]
       },
       {
         "name": "High Vendetta",
-        "traits": [
-          "Blood Will Have Blood — Die Hard or Paranoia (choice) + Inquiry Skill (or +1 level)",
-          "Brook No Insult — no serious offence to honour, person, or proteges passes unchallenged; Willpower Test to avert"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Blood Will Have Blood",
+              "description": "Blood Will Have Blood \u2014 Die Hard or Paranoia (choice) + Inquiry Skill (or +1 level)"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: High Vendetta"
+          },
+          {
+            "type": "trait",
+            "params": {
+              "name": "Brook No Insult",
+              "description": "Brook No Insult \u2014 no serious offence to honour, person, or proteges passes unchallenged; Willpower Test to avert"
+            },
+            "source": "RT Core Origin Path \u00b7 Trials and Travails: High Vendetta"
+          }
         ]
       }
     ],
     "motivations": [
       {
         "name": "Endurance",
-        "effect": "+1 Wound"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "+1 Wound",
+              "description": "+1 Wound"
+            },
+            "source": "RT Core Origin Path \u00b7 Motivation: Endurance"
+          }
+        ]
       },
       {
         "name": "Fortune",
-        "effect": "+1 Fate Point"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "+1 Fate Point",
+              "description": "+1 Fate Point"
+            },
+            "source": "RT Core Origin Path \u00b7 Motivation: Fortune"
+          }
+        ]
       },
       {
         "name": "Vengeance",
-        "effect": "Hatred (choose one)"
+        "grants": [
+          {
+            "type": "trait",
+            "params": {
+              "name": "Hatred (choose one)",
+              "description": "Hatred (choose one)"
+            },
+            "source": "RT Core Origin Path \u00b7 Motivation: Vengeance"
+          }
+        ]
       },
       {
         "name": "Renown",
-        "effect": "Air of Authority or Peer (choose one)"
+        "grants": [
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "Air of Authority",
+                    "description": "Air of Authority"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Motivation: Renown"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "Peer (choose one)",
+                    "description": "Peer (choose one)"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Motivation: Renown"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Motivation: Renown"
+          }
+        ]
       },
       {
         "name": "Pride",
-        "effect": "an Heirloom Item (Table 1–2) or +3 Toughness (choice)"
+        "grants": [
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "an Heirloom Item (Table 1\u20132)",
+                    "description": "an Heirloom Item (Table 1\u20132)"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Motivation: Pride"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "+3 Toughness (choice)",
+                    "description": "+3 Toughness (choice)"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Motivation: Pride"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Motivation: Pride"
+          }
+        ]
       },
       {
         "name": "Prestige",
-        "effect": "Talented (choose one) or Peer (choose one)"
+        "grants": [
+          {
+            "type": "choice-of-n",
+            "params": {
+              "options": [
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "Talented (choose one)",
+                    "description": "Talented (choose one)"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Motivation: Prestige"
+                },
+                {
+                  "type": "trait",
+                  "params": {
+                    "name": "Peer (choose one)",
+                    "description": "Peer (choose one)"
+                  },
+                  "source": "RT Core Origin Path \u00b7 Motivation: Prestige"
+                }
+              ]
+            },
+            "source": "RT Core Origin Path \u00b7 Motivation: Prestige"
+          }
+        ]
       }
     ],
     "heirloom_items_table_1_2": [
       {
-        "roll": "01–20",
-        "item": "Archeotech Laspistol — one best-Craftsmanship archeotech laspistol of unknown origin and great antiquity"
+        "roll": "01\u201320",
+        "item": "Archeotech Laspistol \u2014 one best-Craftsmanship archeotech laspistol of unknown origin and great antiquity"
       },
       {
-        "roll": "21–40",
-        "item": "Angevin Era Chainsword — one best-Craftsmanship chainsword bearing Crusade purity seals and kill-marks"
+        "roll": "21\u201340",
+        "item": "Angevin Era Chainsword \u2014 one best-Craftsmanship chainsword bearing Crusade purity seals and kill-marks"
       },
       {
-        "roll": "41–60",
-        "item": "Ancestral Seal — +10% Interaction Skill Tests with Imperial citizens or organisations when displayed"
+        "roll": "41\u201360",
+        "item": "Ancestral Seal \u2014 +10% Interaction Skill Tests with Imperial citizens or organisations when displayed"
       },
       {
-        "roll": "61–80",
-        "item": "Saint-blessed Carapace Armour — one best-Craftsmanship set of carapace armour"
+        "roll": "61\u201380",
+        "item": "Saint-blessed Carapace Armour \u2014 one best-Craftsmanship set of carapace armour"
       },
       {
-        "roll": "81–00",
-        "item": "Reliquary of Saint Drusus — +20% Interaction Skill Tests with the Ministorum when displayed"
+        "roll": "81\u201300",
+        "item": "Reliquary of Saint Drusus \u2014 +20% Interaction Skill Tests with the Ministorum when displayed"
       }
     ],
     "profit_factor_table_1_5": [
@@ -3759,19 +6492,19 @@
         "reading": "Weak vessel, great resources."
       },
       {
-        "roll": "2–3",
+        "roll": "2\u20133",
         "profit_factor": 50,
         "ship_points": 40,
         "reading": "Good ship, wealthy purse."
       },
       {
-        "roll": "4–7",
+        "roll": "4\u20137",
         "profit_factor": 40,
         "ship_points": 50,
         "reading": "New player on the galactic stage."
       },
       {
-        "roll": "8–9",
+        "roll": "8\u20139",
         "profit_factor": 30,
         "ship_points": 60,
         "reading": "Power on the wane, may recover."
@@ -3823,7 +6556,7 @@
         "delta": -1
       }
     ],
-    "wounds_composition": "Starting Wounds = 2 × Toughness Bonus (after all Stage 1–2 modifiers) + the Home World's 1d5 modifier; +1 Wound for the Endurance Motivation; +1 per level of Sound Constitution."
+    "wounds_composition": "Starting Wounds = 2 \u00d7 Toughness Bonus (after all Stage 1\u20132 modifiers) + the Home World's 1d5 modifier; +1 Wound for the Endurance Motivation; +1 per level of Sound Constitution."
   },
   "rank_xp": {
     "note": "Rank = total xp spent; identical xp requirements across all careers. Creation: 4,500 xp notional (pre-existing characteristics, Origin Path, starting skills) + 500 xp real spend = 5,000 total = Rank 1.",
@@ -3838,14 +6571,14 @@
       "8": 30000
     },
     "bands": {
-      "1": "5,000–6,999",
-      "2": "7,000–9,999",
-      "3": "10,000–12,999",
-      "4": "13,000–16,999",
-      "5": "17,000–20,999",
-      "6": "21,000–24,999",
-      "7": "25,000–29,999",
-      "8": "30,000–34,999"
+      "1": "5,000\u20136,999",
+      "2": "7,000\u20139,999",
+      "3": "10,000\u201312,999",
+      "4": "13,000\u201316,999",
+      "5": "17,000\u201320,999",
+      "6": "21,000\u201324,999",
+      "7": "25,000\u201329,999",
+      "8": "30,000\u201334,999"
     },
     "characteristic_advance_tiers": [
       "Simple",
@@ -3859,5 +6592,5 @@
     "playstyle": "exploration",
     "dice_hint_key": "d100"
   },
-  "rule_hint": "v0.2 — fleshed from parsed_v6 (RT Core Rulebook, 1.4 errata). Adds: 8 Career Paths as classes (Table 2–1 descriptions, suggested Home Worlds, creation grants, Rank-1 skills/talents/gear, Characteristic Advance cost tables, Rank-1 advance schemes); the full Table 3–1 skill list (49 skills with type, governing Characteristic, descriptor, and group flags; Lip Reading included as a character-sheet-only entry) with derived_skill_bases = governing Characteristic (trained = full value, untrained Basic = half, per check_hint); the complete Origin Path chart (six rows, every entry's modifiers/traits/wounds/fate bands) plus Profit Factor Table 1–5, Rank XP Table 2–2, and Fate/Wounds composition rules; the item catalogue (49 weapon profiles, 9 armour, 11 cybernetics with effects) and item_categories; Wounds verified against the book body = 2×TB + Home-World 1d5 modifier. Currency: Throne Gelt, issued locally as coins called Thrones — the book defines no formal subdivisions. Remaining: full Rank 2–8 advance schemes, full Armoury (costs/weights/Availability per entry), deep mechanics in the rt_core rule layer + a ruleset-runtime plugin, richer class descriptions."
+  "rule_hint": "v0.2 \u2014 fleshed from parsed_v6 (RT Core Rulebook, 1.4 errata). Adds: 8 Career Paths as classes (Table 2\u20131 descriptions, suggested Home Worlds, creation grants, Rank-1 skills/talents/gear, Characteristic Advance cost tables, Rank-1 advance schemes); the full Table 3\u20131 skill list (49 skills with type, governing Characteristic, descriptor, and group flags; Lip Reading included as a character-sheet-only entry) with derived_skill_bases = governing Characteristic (trained = full value, untrained Basic = half, per check_hint); the complete Origin Path chart (six rows, every entry's modifiers/traits/wounds/fate bands) plus Profit Factor Table 1\u20135, Rank XP Table 2\u20132, and Fate/Wounds composition rules; the item catalogue (49 weapon profiles, 9 armour, 11 cybernetics with effects) and item_categories; Wounds verified against the book body = 2\u00d7TB + Home-World 1d5 modifier. Currency: Throne Gelt, issued locally as coins called Thrones \u2014 the book defines no formal subdivisions. Remaining: full Rank 2\u20138 advance schemes, full Armoury (costs/weights/Availability per entry), deep mechanics in the rt_core rule layer + a ruleset-runtime plugin, richer class descriptions."
 }
