@@ -40,7 +40,7 @@ def parse_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str, An
     for entry in rulesets:
         if not isinstance(entry, dict):
             raise ValueError("requires.rulesets entry 必须是对象")
-        extra = sorted(set(entry) - {"id", "minimum_version"})
+        extra = sorted(set(entry) - {"id", "minimum_version", "maximum_version"})
         if extra:
             raise ValueError(f"requires.rulesets entry has unknown field: {extra[0]!r}")
         runtime_id = str(entry.get("id") or "").strip()
@@ -54,7 +54,62 @@ def parse_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str, An
         if runtime_id in seen:
             raise ValueError(f"requires.rulesets contains duplicate id: {runtime_id}")
         seen.add(runtime_id)
-        parsed.append({"id": runtime_id, "minimum_version": minimum})
+        normalized: dict[str, Any] = {"id": runtime_id, "minimum_version": minimum}
+        if "maximum_version" in entry:
+            maximum = entry["maximum_version"]
+            if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 1:
+                raise ValueError("requires.rulesets maximum_version must be a positive integer")
+            if maximum < minimum:
+                raise ValueError("requires.rulesets maximum_version must be >= minimum_version")
+            normalized["maximum_version"] = maximum
+        parsed.append(normalized)
+    return parsed
+
+
+def ruleset_version_satisfies(requirement: Mapping[str, Any], current_version: int) -> bool:
+    """Return True when ``current_version`` is inside the closed integer range."""
+    minimum = requirement.get("minimum_version", 1)
+    if isinstance(minimum, bool) or not isinstance(minimum, int):
+        return False
+    if current_version < minimum:
+        return False
+    if "maximum_version" in requirement:
+        maximum = requirement["maximum_version"]
+        if isinstance(maximum, bool) or not isinstance(maximum, int):
+            return False
+        return current_version <= maximum
+    return True
+
+
+def marketplace_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Tolerant bounded read of ``requires.rulesets`` from an untrusted index."""
+    if not isinstance(manifest, Mapping):
+        return []
+    requires = manifest.get("requires")
+    if not isinstance(requires, Mapping):
+        return []
+    rulesets = requires.get("rulesets")
+    if not isinstance(rulesets, list):
+        return []
+    parsed: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in rulesets[:32]:
+        if not isinstance(entry, dict):
+            continue
+        runtime_id = str(entry.get("id") or "").strip() if isinstance(entry.get("id"), str) else ""
+        if not runtime_id or len(runtime_id) > 160 or runtime_id in seen:
+            continue
+        minimum = entry.get("minimum_version", 1)
+        if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 1:
+            continue
+        item: dict[str, Any] = {"id": runtime_id, "minimum_version": minimum}
+        if "maximum_version" in entry:
+            maximum = entry["maximum_version"]
+            if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < minimum:
+                continue
+            item["maximum_version"] = maximum
+        seen.add(runtime_id)
+        parsed.append(item)
     return parsed
 
 
