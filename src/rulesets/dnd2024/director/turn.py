@@ -39,9 +39,15 @@ async def plan_director_fallback(
         selected = await plan_encounter_preset(instance, proposal, presets, llm_client)
         if selected is not None:
             return selected
+    content_loader = getattr(runtime, "_content_bundle", None)
+    bundle = (
+        content_loader(locale, instance)
+        if callable(content_loader)
+        else runtime.load_bundle(locale)
+    )
     return await plan_wilderness_turn(
         instance,
-        EncounterPricing.for_instance(instance, runtime.load_bundle(locale)),
+        EncounterPricing.for_instance(instance, bundle),
         state=state,
     )
 

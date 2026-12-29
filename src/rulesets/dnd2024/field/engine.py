@@ -883,9 +883,16 @@ class Dnd2024FieldMixin:
         intent: dict[str, Any], actor: dict[str, Any], canonical: dict[str, Any],
         decision: ScopeDecision,
     ) -> None:
+        from ..spells.sources import actor_spell_source
+
         spell_ref = str(intent.get("spell_ref") or "")
-        spell = self.spells.get(spell_ref)
+        spell_source = actor_spell_source(actor, spell_ref)
+        spell = self.spells.get(spell_ref, source=spell_source)
         if not isinstance(spell, dict):
+            if spell_source:
+                raise CombatIntentError(
+                    f"spell source is unavailable: {spell_ref} ({spell_source})"
+                )
             raise CombatIntentError("spell does not exist in the ruleset")
         if "rage" in (actor.get("conditions") or {}):
             raise CombatIntentError("you cannot cast spells while raging")
@@ -904,7 +911,7 @@ class Dnd2024FieldMixin:
         )
         if error:
             raise CombatIntentError(error)
-        effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        effect = self.catalog.spell_effect(spell_ref, source=spell_source)
         entry = (
             adjudication_entry(self.bundle, spell_ref) if effect is None else None
         )
@@ -1155,8 +1162,12 @@ class Dnd2024FieldMixin:
             ))
             time_cost_seconds = None
         elif intent_type == "cast_spell":
+            from ..spells.sources import actor_spell_source
+
             spell_ref = str(normalized.get("spell_ref") or "")
-            spell = self.spells.get(spell_ref) or {}
+            caster_view = self._actor_view(instance, combat, actor_id)
+            spell_source = actor_spell_source(caster_view, spell_ref)
+            spell = self.spells.get(spell_ref, source=spell_source) or {}
             ritual = bool(normalized.get("ritual"))
             base = casting_time_to_seconds(str(spell.get("casting_time") or ""))
             if base is None:  # pragma: no cover - validation guards this
@@ -1165,7 +1176,7 @@ class Dnd2024FieldMixin:
             # The service advances the world clock by this many minutes in the
             # same transaction; a deadline runs from when the cast *finishes*.
             clock_offset_minutes = action_clock_advance_minutes(time_cost_seconds)
-            effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+            effect = self.catalog.spell_effect(spell_ref, source=spell_source)
             slot_level = (
                 0 if ritual else int(normalized.get("slot_level", spell["level"]) or 0)
             )
@@ -1244,9 +1255,12 @@ class Dnd2024FieldMixin:
     ) -> list[dict[str, Any]]:
         """Settle a revive spell: pay the slot, cast, then revive the target."""
 
+        from ..spells.sources import actor_spell_source
+
         actor_id = str(intent["actor_id"])
         spell_ref = str(intent["spell_ref"])
-        spell = self.spells.get(spell_ref)
+        caster_view = self._actor_view(instance, combat, actor_id)
+        spell = self.spells.get(spell_ref, source=actor_spell_source(caster_view, spell_ref))
         definition = revive_definition(spell_ref)
         if not isinstance(spell, dict) or definition is None:
             raise CombatIntentError("spell does not exist in the ruleset")

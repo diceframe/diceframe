@@ -17,6 +17,7 @@ from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 
 from .feat_spells import feat_spell_grants, spend_feat_free_cast
 from .font_of_magic import font_slots
+from .sources import character_spell_sources
 from .species_spells import species_spell_grants
 
 
@@ -66,6 +67,7 @@ def spellcasting_projection(
                 ]
             )
         ),
+        "spell_sources": character_spell_sources(character),
         "spell_grants": deepcopy(grants),
         "free_cast_slots": deepcopy(slots),
         "class_resources": deepcopy(projected["class_resources"]),

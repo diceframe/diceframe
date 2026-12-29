@@ -116,8 +116,8 @@ def _load_record(
         parts = target_kind.split(":")
         if len(parts) != 3 or parts[1] != module_id:
             return None
-        if custom_kind_records_override is not None:
-            override_rows = custom_kind_records_override.get(parts[2]) or {}
+        if custom_kind_records_override is not None and parts[2] in custom_kind_records_override:
+            override_rows = custom_kind_records_override.get(parts[2])
             records = dict(override_rows) if isinstance(override_rows, Mapping) else {}
         else:
             records = _custom_kind_records(resources, module_id, parts[2])
@@ -325,6 +325,38 @@ def _installed_views_modules(
     return tuple(ids)
 
 
+def _modules_need_custom_kind_records(
+    resources: Any, module_ids: tuple[str, ...], *, surface: str = "",
+) -> bool:
+    """Return True only when at least one active view binds a ``pack:`` custom kind."""
+
+    for module_id in module_ids:
+        try:
+            runtime = resources.runtime(module_id)
+        except Exception:
+            continue
+        manifest = getattr(runtime, "manifest", None)
+        entries = manifest.get("declared_contributions") if isinstance(manifest, Mapping) else None
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, Mapping) or entry.get("kind") != "views":
+                continue
+            views = entry.get("views")
+            if not isinstance(views, list):
+                continue
+            for binding in views:
+                if not isinstance(binding, Mapping):
+                    continue
+                if surface and str(binding.get("surface") or "") != surface:
+                    continue
+                target = binding.get("target")
+                target_kind = str(target.get("kind") or "") if isinstance(target, Mapping) else ""
+                if target_kind.startswith("pack:"):
+                    return True
+    return False
+
+
 def _custom_override_for_module(
     resources: Any,
     module_id: str,
@@ -427,6 +459,23 @@ def _render_mechanics_view(
     }
 
 
+def _action_accepts_empty_params(schema: Any) -> bool:
+    """Return True only when ``{}`` is a valid params object under ``schema``."""
+    from src.plugin_host.mechanics.intent_schema import validate_intent_params
+
+    if schema is None:
+        return True
+    if not isinstance(schema, Mapping):
+        return False
+    if schema.get("type") not in (None, "object"):
+        return False
+    try:
+        validate_intent_params(schema, {})
+    except Exception:
+        return False
+    return True
+
+
 def _synthesized_mechanics_actionbar(
     offered: list[Mapping[str, Any]],
     rendered_mechanics: list[dict[str, Any]],
@@ -438,13 +487,19 @@ def _synthesized_mechanics_actionbar(
 ) -> list[dict[str, Any]]:
     """Synthetic action_bar panels for offered mechanics actions without own view.
 
-    Only actions whose intent_schema has no required params get a one-click
-    button (``params`` stays ``{}``); required-param actions are shown as plain
-    label text so params such as ``target`` are never fabricated.
+    Only actions whose intent_schema accepts an empty ``{}`` params object get a
+    one-click button (``params`` stays ``{}``); actions that require params or
+    use non-object / enum schemas are shown as plain label text so params such
+    as ``target`` are never fabricated.
     """
     if not offered:
         return []
     existing_view_ids = {str(entry.get("view_id") or "") for entry in rendered_mechanics}
+    rendered_actionbar_views = {
+        str(entry.get("view_id") or "")
+        for entry in rendered_mechanics
+        if str(entry.get("surface") or "") == "action_bar"
+    }
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for item in offered:
         action_id = str(item.get("id") or "")
@@ -454,13 +509,14 @@ def _synthesized_mechanics_actionbar(
         if isinstance(item.get("view"), Mapping):
             continue
         plugin_id, contribution_id = split
-        schema = item.get("intent_schema")
-        required = schema.get("required") if isinstance(schema, Mapping) else None
+        if f"module:{plugin_id}:{contribution_id}.available_actions" in rendered_actionbar_views:
+            continue
+        needs_params = not _action_accepts_empty_params(item.get("intent_schema"))
         short_name = action_id.rsplit(".", 1)[-1]
         grouped.setdefault((plugin_id, contribution_id), []).append({
             "short": short_name,
             "action_id": action_id,
-            "needs_params": bool(required),
+            "needs_params": needs_params,
         })
 
     synthesized: list[dict[str, Any]] = []
@@ -505,6 +561,7 @@ async def project_game_views(
     requester_is_gm: bool = False,
     surface: str = "",
     language: str = "",
+    read_only: bool = False,
     custom_kind_records_provider: Callable[[], tuple[Mapping[str, Any], bool]] | None = None,
 ) -> dict[str, Any]:
     """Project static module views plus mechanics hook views for one game viewer."""
@@ -614,49 +671,59 @@ async def project_game_views(
                 entity_resolver = None
         subject_ref = f"player:{subject_uid}" if subject_uid else ""
         admit_ok = False
+        admitted_actor_ref = ""
         try:
             admission = binding.admit_action(
                 snapshot, requester_id=effective_requester, requester_is_gm=requester_is_gm,
             )
             admit_ok = not str(getattr(admission, "error_code", "") or "")
+            if admit_ok:
+                admitted_actor_ref = str(getattr(admission, "actor_ref", "") or "")
             if not subject_ref and admit_ok:
                 # A GM without a seat proxies the current combat actor (policy
                 # shared with mechanics.action admission); outside combat there
                 # is nothing to derive for.
-                subject_ref = str(getattr(admission, "actor_ref", "") or "")
+                subject_ref = admitted_actor_ref
         except Exception:
             admit_ok = False
         result["admit_ok"] = admit_ok
-        if not subject_ref:
+        action_subject_ref = (
+            admitted_actor_ref if (admit_ok and admitted_actor_ref) else subject_ref
+        )
+        if not subject_ref and not action_subject_ref:
             return result
         round_index, turn_index = binding.combat_indices(snapshot)
-        try:
-            derived_overlay = service.derive_overlay(
-                snapshot,
-                subject_ref=subject_ref,
-                viewer_is_gm=requester_is_gm,
-                locale=locale,
-                round_index=round_index,
-                turn_index=turn_index,
-                entity_resolver=entity_resolver,
-            )
-        except Exception:
-            derived_overlay = None
-            logger.debug("mechanics derive overlay skipped for views", exc_info=True)
-        try:
-            actions_overlay = service.available_actions(
-                snapshot,
-                subject_ref=subject_ref,
-                viewer_is_gm=requester_is_gm,
-                locale=locale,
-                scope="actor",
-                round_index=round_index,
-                turn_index=turn_index,
-                entity_resolver=entity_resolver,
-            )
-        except Exception:
-            actions_overlay = None
-            logger.debug("mechanics actions overlay skipped for views", exc_info=True)
+        derived_overlay = None
+        if subject_ref:
+            try:
+                derived_overlay = service.derive_overlay(
+                    snapshot,
+                    subject_ref=subject_ref,
+                    viewer_is_gm=requester_is_gm,
+                    locale=locale,
+                    round_index=round_index,
+                    turn_index=turn_index,
+                    entity_resolver=entity_resolver,
+                )
+            except Exception:
+                derived_overlay = None
+                logger.debug("mechanics derive overlay skipped for views", exc_info=True)
+        actions_overlay = None
+        if action_subject_ref:
+            try:
+                actions_overlay = service.available_actions(
+                    snapshot,
+                    subject_ref=action_subject_ref,
+                    viewer_is_gm=requester_is_gm,
+                    locale=locale,
+                    scope="actor",
+                    round_index=round_index,
+                    turn_index=turn_index,
+                    entity_resolver=entity_resolver,
+                )
+            except Exception:
+                actions_overlay = None
+                logger.debug("mechanics actions overlay skipped for views", exc_info=True)
         if derived_overlay is not None:
             result["derived"] = dict(getattr(derived_overlay, "derived", {}) or {})
             result["derive_views"] = dict(getattr(derived_overlay, "views", {}) or {})
@@ -696,6 +763,8 @@ async def project_game_views(
             derived_local_by_pack[source] = _local_derived(derived_map, source)
 
     def authorize_action(action: Mapping[str, Any]) -> bool:
+        if read_only:
+            return False
         kind = action.get("type")
         if kind == "mechanics.action":
             raw = str(action.get("action") or "")
@@ -795,7 +864,7 @@ async def project_game_views(
         if entry is not None:
             rendered_mechanics.append(entry)
 
-    if surface in ("", "action_bar") and admit_ok:
+    if surface in ("", "action_bar") and admit_ok and not read_only:
         rendered_mechanics.extend(_synthesized_mechanics_actionbar(
             offered,
             rendered_mechanics,
@@ -815,20 +884,23 @@ async def project_game_views(
         )
         custom_sink: Mapping[str, Any] = {}
         custom_ok = False
-        if installed_ids:
+        if installed_ids and _modules_need_custom_kind_records(
+            resources, installed_ids, surface=surface,
+        ):
             provider = custom_kind_records_provider or getattr(
                 dependencies, "custom_view_records_provider", None,
             )
             if callable(provider):
                 try:
-                    custom_sink, custom_ok = provider()
+                    custom_sink, custom_ok = await asyncio.to_thread(provider)
                 except Exception as exc:
                     logger.warning("custom view records provider failed (%s); using raw module records", exc)
                     custom_sink, custom_ok = {}, False
         for module_id in installed_ids:
+            module_composed = custom_sink.get(module_id) if custom_ok and module_id in custom_sink else None
             custom_override = (
-                _custom_override_for_module(resources, module_id, custom_sink.get(module_id, {}))
-                if custom_ok else None
+                _custom_override_for_module(resources, module_id, module_composed)
+                if isinstance(module_composed, Mapping) else None
             )
             projected = project_module_views(
                 resources,

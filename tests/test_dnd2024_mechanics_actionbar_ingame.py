@@ -16,8 +16,6 @@ import zipfile
 
 import pytest
 
-wasmtime = pytest.importorskip("wasmtime")
-
 from src.engine.game_instance import GameInstance
 from src.engine.game_state import GameState
 from src.engine.modules import ruleset_runtime
@@ -41,6 +39,7 @@ def _wat_quote(text: str) -> str:
 
 
 def _guest_wasm() -> bytes:
+    wasmtime = pytest.importorskip("wasmtime")
     actions_bytes = canonical_json({
         "ok": True,
         "actions": [
@@ -310,3 +309,219 @@ def test_docs_state_dnd_only_mechanics_binding() -> None:
     for text in (cn_13, en_13):
         assert "core:dnd2024" in text
         assert "action_bar" in text
+
+
+def test_synthesized_actionbar_non_object_enum_and_top_level_actionbar_dedup() -> None:
+    from src.webui.services.view_projection import _synthesized_mechanics_actionbar
+
+    offered = [
+        {
+            "id": "module:pack-a:core.pick_dir",
+            "source": "module:pack-a:core",
+            "intent_schema": {"type": "string", "enum": ["north", "south"]},
+        },
+        {
+            "id": "module:pack-a:core.pick_enum_only",
+            "source": "module:pack-a:core",
+            "intent_schema": {"enum": ["a", "b"]},
+        },
+        {
+            "id": "module:pack-a:core.free_ping",
+            "source": "module:pack-a:core",
+            "intent_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+        },
+    ]
+    diags: list[dict[str, Any]] = []
+    panels = _synthesized_mechanics_actionbar(
+        offered,
+        [],
+        viewer_role="gm",
+        language="en",
+        authorize_action=lambda _a: True,
+        diagnostics=diags,
+    )
+    assert len(panels) == 1, diags
+    nodes = _walk_nodes(panels[0]["root"])
+    buttons = [n for n in nodes if n.get("component") == "button"]
+    texts = [str(n.get("text")) for n in nodes if n.get("component") == "text"]
+    assert [b["action"]["action"] for b in buttons] == ["module:pack-a:core.free_ping"]
+    assert "pick_dir" in texts and "pick_enum_only" in texts
+
+    # When the pack already rendered a top-level available_actions panel on action_bar,
+    # skip synthesizing a redundant offered_action_bar card.
+    existing = [{
+        "surface": "action_bar",
+        "view_id": "module:pack-a:core.available_actions",
+        "root": {"component": "card", "children": []},
+    }]
+    deduped = _synthesized_mechanics_actionbar(
+        offered,
+        existing,
+        viewer_role="gm",
+        language="en",
+        authorize_action=lambda _a: True,
+        diagnostics=[],
+    )
+    assert deduped == []
+
+
+@pytest.mark.asyncio
+async def test_readonly_preview_and_non_dnd_game_suppress_synthesized_buttons(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from src.webui.services.view_projection import project_game_views
+
+    api, _host, store = _make_api(tmp_path / "data")
+    try:
+        inst = _make_game(api, ("web", "g3-ro-non-dnd", "bot"))
+        gk = "|".join(inst.game_key)
+
+        class _SpyService:
+            def derive_overlay(self, _snap: Any, **_kw: Any) -> Any:
+                return SimpleNamespace(derived={}, views={})
+
+            def available_actions(self, _snap: Any, **_kw: Any) -> Any:
+                return SimpleNamespace(
+                    views={},
+                    actions=[{
+                        "id": PULSE_ACTION,
+                        "source": f"module:{PLUGIN_ID}:{CONTRIB_ID}",
+                        "intent_schema": {"type": "object", "properties": {}, "required": []},
+                    }],
+                )
+
+        class _OkBinding:
+            def admit_action(self, _snap: Any, *, requester_id: str, requester_is_gm: bool) -> Any:
+                return SimpleNamespace(error_code="", actor_ref="player:gm")
+
+            def combat_indices(self, _snap: Any) -> tuple[int, int]:
+                return (0, 0)
+
+        deps = dataclasses.replace(
+            api._ruleset_gameplay_dependencies,
+            mechanics=_SpyService(),
+            mechanics_binding=lambda rt_id: _OkBinding() if rt_id == RT_ID else None,
+        )
+        # Normal view shows button, read_only preview suppresses it.
+        normal = await project_game_views(
+            deps, None, gk, requester_id="gm", requester_is_gm=True, surface="action_bar", language="en",
+        )
+        assert [n for n in _walk_nodes(normal.get("surfaces") or []) if n.get("component") == "button"]
+
+        ro = await project_game_views(
+            deps, None, gk, requester_id="gm", requester_is_gm=True, surface="action_bar", language="en", read_only=True,
+        )
+        assert ro.get("ok") is True
+        assert not [n for n in _walk_nodes(ro.get("surfaces") or []) if n.get("component") == "button"]
+
+        # Non-D&D ruleset game does not bind D&D mechanics hook -> no synthesized buttons.
+        coc_inst = GameInstance(
+            game_key=("web", "g3-non-dnd-unit", "bot"), rule_id="coc7_classic", gm_uid="gm", language="en",
+        )
+        coc_inst.players["gm"] = {"character_name": "Investigator", "character_sheet": {}}
+        coc_inst.bind_ruleset_runtime({"runtime_id": "coc7:advanced", "runtime_version": 1})
+        coc_inst.state = GameState.ACTIVE_ACTION
+        api._reg.register(coc_inst)
+        coc_res = await project_game_views(
+            deps, None, "|".join(coc_inst.game_key),
+            requester_id="gm", requester_is_gm=True, surface="action_bar", language="en",
+        )
+        assert coc_res.get("ok") is True
+        assert not [n for n in _walk_nodes(coc_res.get("surfaces") or []) if n.get("component") == "button"]
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_disabled_unconfirmed_non_dnd_and_readonly_preview_skip_actionbar(tmp_path: Path) -> None:
+    api, _host, store = _make_api(tmp_path / "data")
+    try:
+        # 1) Install sandbox mechanics pack without confirming sandbox -> stays disabled, no buttons.
+        payload = _mech_pack()
+        res = await api.import_module(payload)
+        assert res.get("ok", True) is not False, res
+        denied = await api.update_plugin_config(PLUGIN_ID, {"enabled": True})
+        assert denied.get("ok") is False
+
+        inst = _make_game(api, ("web", "g3-disabled", "bot"))
+        nodes = await _actionbar_nodes(api, inst, "gm", True)
+        assert not [n for n in nodes if n.get("component") == "button"]
+
+        # Confirm & enable -> button appears for GM, suppressed in read_only preview.
+        en = await api.update_plugin_config(PLUGIN_ID, {"enabled": True, "confirm_sandbox": True})
+        assert en.get("ok") is True
+        ro_res = await api.game_views(
+            "|".join(inst.game_key), "gm", True, surface="action_bar", language="en", read_only=True,
+        )
+        assert ro_res.get("ok") is True
+        assert not [n for n in _walk_nodes(ro_res.get("surfaces") or []) if n.get("component") == "button"]
+
+        # 2) Non-D&D ruleset game does not bind D&D mechanics hook -> no synthesized buttons.
+        coc_inst = GameInstance(
+            game_key=("web", "g3-non-dnd", "bot"), rule_id="coc7_classic", gm_uid="gm", language="en",
+        )
+        coc_inst.players["gm"] = {"character_name": "Investigator", "character_sheet": {}}
+        coc_inst.bind_ruleset_runtime({"runtime_id": "coc7:advanced", "runtime_version": 1})
+        coc_inst.state = GameState.ACTIVE_ACTION
+        api._reg.register(coc_inst)
+        coc_nodes = await _actionbar_nodes(api, coc_inst, "gm", True)
+        assert not [n for n in coc_nodes if n.get("component") == "button"]
+
+        # Disable again -> buttons immediately disappear.
+        dis = await api.update_plugin_config(PLUGIN_ID, {"enabled": False})
+        assert dis.get("ok") is True
+        after_disable = await _actionbar_nodes(api, inst, "gm", True)
+        assert not [n for n in after_disable if n.get("component") == "button"]
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_seated_gm_on_enemy_turn_uses_admission_actor_ref_for_available_actions(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from src.webui.services.view_projection import project_game_views
+
+    api, _host, store = _make_api(tmp_path / "data")
+    try:
+        inst = _make_game(api, ("web", "g3-seated-gm-enemy-turn", "bot"))
+        gk = "|".join(inst.game_key)
+        seen_calls: list[tuple[str, str]] = []
+
+        class _SpyService:
+            def derive_overlay(self, _snap: Any, **kw: Any) -> Any:
+                seen_calls.append(("derive", str(kw.get("subject_ref") or "")))
+                return SimpleNamespace(derived={}, views={})
+
+            def available_actions(self, _snap: Any, **kw: Any) -> Any:
+                seen_calls.append(("actions", str(kw.get("subject_ref") or "")))
+                return SimpleNamespace(
+                    views={},
+                    actions=[{
+                        "id": PULSE_ACTION,
+                        "source": f"module:{PLUGIN_ID}:{CONTRIB_ID}",
+                        "intent_schema": {"type": "object", "properties": {}, "required": []},
+                    }],
+                )
+
+        class _EnemyTurnBinding:
+            def admit_action(self, _snap: Any, *, requester_id: str, requester_is_gm: bool) -> Any:
+                assert requester_is_gm is True
+                return SimpleNamespace(error_code="", actor_ref="enemy:goblin_1")
+
+            def combat_indices(self, _snap: Any) -> tuple[int, int]:
+                return (1, 2)
+
+        deps = dataclasses.replace(
+            api._ruleset_gameplay_dependencies,
+            mechanics=_SpyService(),
+            mechanics_binding=lambda _rt_id: _EnemyTurnBinding(),
+        )
+        res = await project_game_views(
+            deps, None, gk, requester_id="gm", requester_is_gm=True, surface="action_bar", language="en",
+        )
+        assert res.get("ok") is True
+        assert ("derive", "player:gm") in seen_calls, seen_calls
+        assert ("actions", "enemy:goblin_1") in seen_calls, seen_calls
+        buttons = [n for n in _walk_nodes(res.get("surfaces") or []) if n.get("component") == "button"]
+        assert len(buttons) == 1 and buttons[0]["action"]["action"] == PULSE_ACTION
+    finally:
+        store.close()
