@@ -291,7 +291,9 @@ def test_all_builtin_rules_in_english_have_clean_prose_and_canonical_difficulty(
             assert not CJK_RE.search(str(unit.get("name", ""))), f"{rid} en currency unit leaked CJK: {unit}"
 
 
-def test_all_builtin_worlds_have_english_overlay_and_canonical_difficulty() -> None:
+def test_all_builtin_worlds_have_five_locale_overlays_and_canonical_difficulty() -> None:
+    from src.content.worlds import load_world_template, materialize_world
+
     worlds_dir = ROOT / "templates" / "worlds"
     for core_path in sorted(worlds_dir.glob("*.json")):
         if core_path.stem.endswith("_en"):
@@ -300,9 +302,18 @@ def test_all_builtin_worlds_have_english_overlay_and_canonical_difficulty() -> N
         suggested = core.get("suggested_difficulty")
         if suggested is not None:
             assert suggested in {EASY, STANDARD, HARD}, f"{core_path.name} suggested_difficulty={suggested!r}"
-        en_overlay = worlds_dir / "locales" / "en" / core_path.name
-        assert en_overlay.is_file(), f"Missing English overlay for built-in world {core_path.name}"
-        assert not _find_cjk(json.loads(en_overlay.read_text(encoding="utf-8")))
+        for loc in ("en", "ja", "de", "ru"):
+            overlay_path = worlds_dir / "locales" / loc / core_path.name
+            assert overlay_path.is_file(), f"Missing {loc} overlay for built-in world {core_path.name}"
+            overlay = json.loads(overlay_path.read_text(encoding="utf-8"))
+            materialized = materialize_world(core, overlay)
+            assert materialized["active_locale"] == loc
+            loaded = load_world_template(worlds_dir, core_path.stem, loc)
+            assert loaded is not None and loaded["active_locale"] == loc
+            if loc in NON_CJK_LOCALES:
+                assert not _find_cjk(overlay), f"{core_path.name} ({loc}) overlay leaked CJK"
+                for field in ("world_name", "description", "world_setting", "starter_scene"):
+                    assert not CJK_RE.search(str(loaded.get(field, ""))), f"{core_path.stem}/{loc}.{field} leaked CJK"
 
 
 @pytest.mark.parametrize("lang", sorted(SUPPORTED_LANGUAGES))
