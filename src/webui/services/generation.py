@@ -11,14 +11,16 @@ from pathlib import Path
 from typing import Any, Callable
 
 from src.engine.language import DEFAULT_LANGUAGE, language_name, normalize_language
-from src.generation import creator
+from src.generation import creator, rule_drafter
 from src.llm.openai_responses import OpenAIResponsesTransport, responses_url
 from src.llm.openai_transport import OpenAIChatTransport
+from src.rules.capabilities import is_valid_rule_id
 from src.rules.rule_system import RuleSystem
 from src.webui.config_update import connection_test_timeout
 from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
+MAX_RULE_AI_PROMPT_CHARS = 32_000
 
 
 @dataclass(frozen=True)
@@ -380,6 +382,81 @@ async def generate_rule(
     except Exception as e:
         logger.exception("AI 生成规则失败")
         return {"ok": False, "error": str(e), "error_code": "generation_rule_failed"}
+
+
+async def ai_draft_rule(
+    dependencies: GenerationDependencies,
+    prompt: str,
+    *,
+    source_rule_id: str = "",
+    current_draft: dict[str, Any] | None = None,
+    history: list[dict[str, Any]] | None = None,
+    language: str = DEFAULT_LANGUAGE,
+) -> dict[str, Any]:
+    """多轮对话式 AI 规则共创（纯内存草稿，不写盘）。"""
+    if config_error := dependencies.llm_configuration_error(language):
+        return config_error
+    if dependencies.llm_client is None:
+        return {
+            "ok": False,
+            "error": t("webui.services.generation.llm_client_uninitialized"),
+            "error_code": "generation_llm_client_uninitialized",
+        }
+    prompt = (prompt or "").strip()
+    if not prompt:
+        return {
+            "ok": False,
+            "error": t("webui.services.generation.rule_theme_required"),
+            "error_code": "generation_rule_theme_required",
+        }
+    if len(prompt) > MAX_RULE_AI_PROMPT_CHARS:
+        return {
+            "ok": False,
+            "error": t("webui.routes.rules.draft_too_large"),
+            "error_code": "REQUEST_TOO_LARGE",
+        }
+    draft = current_draft or None
+    resolved_source_id = (
+        source_rule_id
+        or (str(draft.get("source_rule_id") or "") if draft else "")
+        or "freeform_fantasy"
+    ).strip()
+    if not is_valid_rule_id(resolved_source_id):
+        return {
+            "ok": False,
+            "error": t("webui.services.rules.rule_id_invalid"),
+            "error_code": "rules_rule_id_invalid",
+        }
+    source_rule: dict[str, Any] = {}
+    if draft is None:
+        loaded = dependencies.load_rule_by_id(resolved_source_id, language)
+        if loaded is not None:
+            source_rule = loaded.template
+        else:
+            source_path = RuleSystem.path_for(
+                dependencies.rules_dir, resolved_source_id, language,
+            )
+            if not source_path.exists():
+                return {
+                    "ok": False,
+                    "error": t("webui.services.generation.source_rule_missing", source_rule_id=resolved_source_id),
+                    "error_code": "generation_source_rule_missing",
+                }
+            source_rule = RuleSystem.load(source_path).template
+    try:
+        return await rule_drafter.iterate_rule_draft(
+            dependencies.llm_client,
+            prompt=prompt,
+            source_rule=source_rule,
+            source_rule_id=resolved_source_id,
+            current_draft=draft,
+            history=history,
+            max_tokens=max(dependencies.character_gen_max_tokens, 4096),
+            language=normalize_language(language),
+        )
+    except Exception as exc:
+        logger.exception("AI 多轮规则共创失败")
+        return {"ok": False, "error": str(exc), "error_code": "generation_rule_failed"}
 
 
 async def generate_character(

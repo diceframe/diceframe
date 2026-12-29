@@ -11,6 +11,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.rules.capabilities import (
+    EDITABLE_CUSTOM_RULE_FIELDS,
+    default_check_mechanic_for,
+    rule_capabilities_payload,
+    validate_rule_draft,
+)
 from src.rules.rule_system import SUPPORTED_DICE_SYSTEMS, RuleSystem
 from src.rules.loader import RuleBundleLoader
 from src.rules.definition_validation import validate_special_stats
@@ -193,6 +199,8 @@ def save_custom_rule(
 
     if not source_rule_id:
         return {"ok": False, "error": t("webui.services.rules.source_rule_required"), "error_code": "rules_source_rule_required"}
+    if not _RULE_ID_RE.fullmatch(source_rule_id):
+        return {"ok": False, "error": t("webui.services.rules.rule_id_invalid"), "error_code": "rules_rule_id_invalid"}
     if not rule_id:
         return {"ok": False, "error": t("webui.services.rules.rule_id_required"), "error_code": "rules_rule_id_required"}
     if not _RULE_ID_RE.fullmatch(rule_id):
@@ -211,6 +219,11 @@ def save_custom_rule(
         template = copy.deepcopy(RuleSystem.load(source_path).template)
     except CurrencySystemError as exc:
         return {"ok": False, "error": _currency_error_message(exc), "error_code": "rules_currency_invalid"}
+    if isinstance(template.get("system_prompt"), str) and template["system_prompt"].strip():
+        if not str(template.get("gm_prompt_appendix") or "").strip():
+            template["gm_prompt_appendix"] = template["system_prompt"].strip()
+
+    source_dice = str(template.get("dice_system") or "d20").strip().lower()
     template["rule_id"] = rule_id
     template["rule_name"] = rule_name
     for suffix in field_suffixes():
@@ -223,16 +236,37 @@ def save_custom_rule(
     template["description"] = description or template.get("description", "")
     if isinstance(data.get("gm_title"), str) and data["gm_title"].strip():
         template["gm_title"] = data["gm_title"].strip()
-    if isinstance(data.get("dice_system"), str) and data["dice_system"].strip().lower() in SUPPORTED_DICE_SYSTEMS:
-        template["dice_system"] = data["dice_system"].strip().lower()
+    if "dice_system" in data and data.get("dice_system") is not None:
+        raw_dice = str(data.get("dice_system") or "").strip().lower()
+        if raw_dice not in SUPPORTED_DICE_SYSTEMS:
+            supported = ", ".join(sorted(SUPPORTED_DICE_SYSTEMS))
+            return {"ok": False, "error": t("webui.services.rules.dice_system_unsupported", supported=supported), "error_code": "rules_dice_system_unsupported"}
+        template["dice_system"] = raw_dice
+        if raw_dice != source_dice and "check_mechanic" not in data:
+            template["check_mechanic"] = default_check_mechanic_for(raw_dice)
+        if raw_dice != "d20" and "max_check_dc" not in data:
+            template.pop("max_check_dc", None)
+        elif raw_dice == "d20" and "max_check_dc" not in data and template.get("max_check_dc") is None:
+            template["max_check_dc"] = 20
     if isinstance(data.get("currency_system"), dict):
         template["currency_system"] = data["currency_system"]
     if isinstance(data.get("attributes"), list) and data["attributes"]:
         template["attributes"] = data["attributes"]
     if isinstance(data.get("special_stats"), list):
         template["special_stats"] = data["special_stats"]
+    for field in EDITABLE_CUSTOM_RULE_FIELDS:
+        if field in {"rule_name", "description", "gm_title", "dice_system", "currency_system", "attributes", "special_stats"}:
+            continue
+        if field in data and data[field] is not None:
+            template[field] = copy.deepcopy(data[field])
+    for meta_field in ("default_locale", "mechanics", "ruleset_level"):
+        if isinstance(data.get(meta_field), str) and data[meta_field].strip():
+            template[meta_field] = data[meta_field].strip()
     if isinstance(data.get("system_prompt"), str) and data["system_prompt"].strip():
-        template["system_prompt"] = data["system_prompt"].strip()
+        sp = data["system_prompt"].strip()
+        template["system_prompt"] = sp
+        if not str(template.get("gm_prompt_appendix") or "").strip():
+            template["gm_prompt_appendix"] = sp
     template["custom"] = True
     template["source_rule_id"] = source_rule_id
     template["rule_version"] = str(data.get("rule_version") or template.get("rule_version", "1.1"))
@@ -240,6 +274,15 @@ def save_custom_rule(
     currency_error = _validate_currency_declaration(template)
     if currency_error:
         return {"ok": False, "error": currency_error, "error_code": "rules_currency_invalid"}
+
+    draft_ok, draft_errors, _ = validate_rule_draft(template)
+    if not draft_ok:
+        return {
+            "ok": False,
+            "code": "INVALID_RULE_TEMPLATE",
+            "error_code": "INVALID_RULE_TEMPLATE",
+            "error": "; ".join(draft_errors),
+        }
 
     dependencies.rules_dir.mkdir(parents=True, exist_ok=True)
     tmp_path = target_path.with_suffix(".json.tmp")
@@ -347,8 +390,11 @@ def update_custom_rule(
         return {"ok": False, "error": t("webui.services.rules.dice_system_unsupported", supported=supported), "error_code": "rules_dice_system_unsupported"}
     template["dice_system"] = dice_system
     if dice_system == "d20":
+        raw_max_dc = template.get("max_check_dc", 20)
+        if isinstance(raw_max_dc, bool):
+            return {"ok": False, "error": t("webui.services.rules.max_check_dc_range"), "error_code": "rules_max_check_dc_range"}
         try:
-            max_check_dc = int(template.get("max_check_dc", 20))
+            max_check_dc = int(raw_max_dc)
         except (TypeError, ValueError):
             return {"ok": False, "error": t("webui.services.rules.max_check_dc_range"), "error_code": "rules_max_check_dc_range"}
         if not 1 <= max_check_dc <= 40:
@@ -393,6 +439,19 @@ def update_custom_rule(
                     t("webui.services.rules.currency_base_unit_changed")
                 ), "error_code": "rules_currency_base_unit_changed",
             }
+
+    if isinstance(template.get("system_prompt"), str) and template["system_prompt"].strip():
+        if not str(template.get("gm_prompt_appendix") or "").strip():
+            template["gm_prompt_appendix"] = template["system_prompt"].strip()
+
+    draft_ok, draft_errors, _ = validate_rule_draft(template)
+    if not draft_ok:
+        return {
+            "ok": False,
+            "code": "INVALID_RULE_TEMPLATE",
+            "error_code": "INVALID_RULE_TEMPLATE",
+            "error": "; ".join(draft_errors),
+        }
 
     template["rule_id"] = rule_id
     template["custom"] = True
