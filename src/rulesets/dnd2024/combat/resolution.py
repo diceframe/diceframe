@@ -42,6 +42,7 @@ from .area_settlement import (
 )
 from .pending_movement import resume_movement_events
 from .legendary_actions import advance_turn_events, legendary_window_open_events
+from .turn_start import turn_start_recharge_events
 from .legendary_action_resolution import CombatLegendaryActionResolutionMixin
 from .obscurement import (
     SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members,
@@ -1679,37 +1680,9 @@ class CombatResolutionMixin(
     def _turn_start_recharge_events(
         actor: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
-        """S0-MM3c: roll each spent recharge action back at the owner's turn start.
+        """Roll spent recharge actions and attacks (see ``turn_start``)."""
 
-        The roll happens here rather than at intent time because the rule is
-        "at the start of its turn, roll a d6": doing it lazily would let a
-        creature decide after seeing whether it wants the action.  A recharge
-        action that is still available rolls nothing.
-        """
-
-        usage = actor.get("usage")
-        if not isinstance(usage, dict):
-            return []
-        events: list[dict[str, Any]] = []
-        for action in actor.get("actions") or []:
-            if not isinstance(action, dict):
-                continue
-            limits = action.get("usage_limits")
-            if not isinstance(limits, dict) or "recharge" not in limits:
-                continue
-            row = usage.get(str(action.get("id") or ""))
-            if not isinstance(row, dict) or row.get("available", True):
-                continue
-            window = limits.get("recharge") or {}
-            events.append({
-                "type": "dnd2024.action.recharge_rolled",
-                "actor_id": str(actor["actor_id"]),
-                "action_id": str(action.get("id") or ""),
-                "roll": int(rng.randint(1, 6)),
-                "from": int(window.get("from", 6)),
-                "to": int(window.get("to", 6)),
-            })
-        return events
+        return turn_start_recharge_events(actor, rng)
 
     def _turn_start_heroic_events(self, actor: dict[str, Any]) -> list[dict[str, Any]]:
         """Heroic Warrior: a self-grant at turn start, only when lacking it.

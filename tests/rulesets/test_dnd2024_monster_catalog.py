@@ -62,12 +62,13 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     # （S0-MM7/MM8a/MM8f/MM11A + S0-MM13 的 3 只 + 并集后转正的 unicorn
     # + 后续 Weakening 片的 Gold Dragon Wyrmling）= 196 只 CR<=5；S0-MM14 C2
     # 把 CR_MAX 提到 30 后再收 39 只 CR 6–24；Weakening 片再把 Young / Adult /
-    # Ancient Gold Dragon 3 只收进来。只收零缺口的条目。
-    assert len(entries) == 238
+    # Ancient Gold Dragon 3 只收进来；GAP-104/105 片再收 Allosaurus（爪击
+    # 带体型门击倒）与 Minotaur of Baphomet（充能 Gore）= 240。只收零缺口条目。
+    assert len(entries) == 240
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
-    assert len(high) == 103
+    assert len(high) == 105
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
         # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
@@ -210,8 +211,8 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
     """
 
-    assert len(catalog.find(cr_max="5")) == 196
-    assert len(catalog.find(cr_max="4")) == 186
+    assert len(catalog.find(cr_max="5")) == 198
+    assert len(catalog.find(cr_max="4")) == 188
     by_id = {entry["id"]: entry for entry in catalog.all()}
     for monster_id in ("giant-shark", "hill-giant", "triceratops"):
         entry = by_id[monster_id]
@@ -227,13 +228,26 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
         "id": "parry", "kind": "ac_bonus", "bonus": 3,
     }
     assert parry["name"] == "Parry" and "_Trigger:_" in parry["description"]
-    # Otyugh 不在里面：它的 Tentacle Slam 把 Stunned 丢了（S0-MM8 的判定修复
-    # 抓到的），收进来就是"招牌是空气"。它在 skipped 里，理由写着。
+    # Otyugh 不在里面：GAP-105 之后 Poisoned 已能落成无期限条件，但
+    # "Whenever ... Long Rest" 的疾病段仍未建模，所以仍记缺口、仍不入库。
     assert "otyugh" not in by_id
-    # 只剩 Bite 那条：Tentacle Slam 的 Stunned 在 S0-MM8a 之后能真正落地了。
     assert catalog.skipped()["otyugh"] == [
-        "Bite (condition without a stated duration)",
+        "Bite (disease effect)",
     ]
+    # GAP-105/104 转正的两只：Allosaurus 爪击的体型门击倒、Minotaur of
+    # Baphomet 的 Gore 都带充能限次，且都能在契约里找到落点。
+    allosaurus_claws = next(
+        attack for attack in by_id["allosaurus"]["attacks"]
+        if attack["id"] == "claws-0"
+    )
+    assert allosaurus_claws["riders"] == [
+        {"kind": "prone", "max_target_size": "large", "duration": "until_stand"},
+    ]
+    minotaur_gore = next(
+        attack for attack in by_id["minotaur-of-baphomet"]["attacks"]
+        if attack["id"] == "gore-0"
+    )
+    assert minotaur_gore["usage_limits"] == {"recharge": {"from": 5, "to": 6}}
 
     def _shape(row: dict) -> str:
         return next(key for key in ("repeat", "combo", "choice", "pool") if key in row)

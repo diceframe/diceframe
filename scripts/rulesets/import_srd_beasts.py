@@ -13,15 +13,16 @@ attack lines to the structured form the combat contract already accepts.
 
 What it maps, and what it deliberately leaves out:
 
-* attacks: one or two damage instances plus the four rider kinds (S0-MM3a);
+* attacks: one or two damage instances plus the four rider kinds (S0-MM3a), and
+  the Recharge / per-day limit carried by the attack-producing action (GAP-104);
 * actions: Multiattack (``repeat`` / ``combo`` / ``pool`` / ``choice``),
   save-based actions with their ``recharge`` / ``per_day`` limits, and the
   primary ``Spellcasting`` action (MC-S0);
 * traits: closed ids (S0-MM3d, S0-MM10C);
 * not mapped: replacement attacks, "any combination", named bonus-action
-  spellcasting, movement-precondition riders, tiered failures, attach/swallow —
-  each needs a primitive the engine does not have yet, and each is registered as
-  a gap instead of being approximated;
+  spellcasting, movement-precondition riders, tiered failures, disease
+  paragraphs, attach/swallow — each needs a primitive the engine does not have
+  yet, and each is registered as a gap instead of being approximated;
 * page numbers — the feed carries no page index, so ``source_ref`` names the
   creature key instead of a page.  Recorded as a deviation in the report.
 
@@ -146,7 +147,9 @@ _RIDER_SIZE_GATE_RE = re.compile(
     r"(?:(?:\s+and the \w+ moved \d+\+ feet straight toward it[^,]*)?,?\s*"
     r"(?:the target takes an extra [^.]*?damage and\s*)?)?"
     # 带额外伤害的那句省掉主语："...damage and has the Prone condition."
-    r"(?:it )?has the (?P<condition>" + _CONDITION_ALT + r") condition"
+    # GAP-105：另有 "...before the hit, the target has the Prone condition."
+    # 这种补回主语的写法（elephant / gorgon / mammoth / warhorse-skeleton）。
+    r"(?:it |the target )?has the (?P<condition>" + _CONDITION_ALT + r") condition"
     r"(?: \(escape DC (?P<escape>\d+)\))?",
 )
 _RIDER_ON_HIT_RE = re.compile(
@@ -178,6 +181,7 @@ _RIDER_SAVE_RE = re.compile(
 RIDER_DURATIONS = frozenset({
     "combat", "target_turn_start", "target_turn_end",
     "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",
+    "until_removed",
 })
 _ABILITIES = {
     "strength": "str", "dexterity": "dex", "constitution": "con",
@@ -278,6 +282,11 @@ def parse_riders(desc: str) -> list[dict]:
             return riders
         if duration:
             rider["duration"] = duration
+        elif kind not in {"prone", "grapple"}:
+            # GAP-105：原文只写 "has the X condition."，没有任何期限词。
+            # 规则上它不自动到期——只能被移除（disease/condition.removed）。
+            # 用 until_removed 表达；再也不会落回引擎的 "combat" 兜底。
+            rider["duration"] = "until_removed"
         _default_stand_up_duration(rider)
         riders.append(rider)
     return riders
@@ -381,7 +390,41 @@ def parse_prose_attack(action: dict, index: int) -> dict | None:
     riders = parse_riders(description)
     if riders:
         profile["riders"] = riders
+    limits = _attack_usage_limits(action)
+    if limits is not None:
+        profile["usage_limits"] = limits
     return profile
+
+
+def _attack_usage_limits(action: dict) -> dict | None:
+    """GAP-104: usage limits belong to the attack-producing action.
+
+    "Rock (Recharge 6)" / "Gore (Recharge 5-6)" are attack-roll actions; the
+    Recharge marker was previously dropped because attack profiles had no
+    usage field.  Structured ``usage_limits`` is authoritative (same source as
+    save actions); an inline "(Recharge N–M)" is the fallback.  Every attack
+    profile produced by this action carries the limit so the engine can spend
+    and roll it through the shared usage ledger.
+    """
+
+    structured = action.get("usage_limits")
+    if isinstance(structured, dict) and structured.get("type"):
+        kind = str(structured["type"]).upper()
+        param = int(structured.get("param") or 0)
+        if kind in {"RECHARGE_ON_ROLL", "RECHARGE"} and param:
+            return {"recharge": {"from": param, "to": 6}}
+        if kind == "PER_DAY" and param:
+            return {"per_day": param}
+    text = f"{action.get('name') or ''} {action.get('desc') or ''}"
+    usage = _USAGE_RE.search(text)
+    if usage is not None:
+        start = int(usage.group("from"))
+        end = int(usage.group("to") or 6)
+        return {"recharge": {"from": start, "to": max(start, end)}}
+    per_day = _USAGE_PER_DAY_RE.search(text)
+    if per_day is not None:
+        return {"per_day": int(per_day.group("count"))}
+    return None
 
 
 def map_attacks(actions: list[dict]) -> list[dict]:
@@ -444,6 +487,9 @@ def map_attacks(actions: list[dict]) -> list[dict]:
             riders = parse_riders(description)
             if riders:
                 profile["riders"] = riders
+            limits = _attack_usage_limits(action)
+            if limits is not None:
+                profile["usage_limits"] = limits
             attacks.append(profile)
             produced += 1
         if not produced:
@@ -2742,6 +2788,11 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     body = desc[exclude:]
     if not _CLAIMS_A_RIDER.search(body):
         return ""
+    # GAP-105：otyugh 这类"Whenever the Poisoned target finishes a Long Rest…"
+    # 的疾病段仍然是未建模的后续效果：无期限条件本身已能表达，但不能因此把
+    # 整段疾病当作已兑现——它照样是一条缺口，只是名义不再是"缺期限"。
+    if re.search(r"Whenever the \w+ target finishes a (?:Long|Short) Rest", body):
+        return f"{name} (disease effect)"
     if _has_engine_fallbacks(riders):
         return ""
     if _NO_STATED_DURATION.search(body):
@@ -3178,7 +3229,8 @@ def unmapped(record: dict) -> list[str]:
 
     * ``map_attacks`` / ``map_actions`` 只处理 ``ACTION``：Bonus/Reaction 动作
       会被整条跳过，所以它们一律是缺口（Parry 除外，S0-MM6）；
-    * 攻击上的 ``RECHARGE_ON_ROLL`` 不在攻击档案里，限次丢失；
+    * 攻击上的 ``RECHARGE_ON_ROLL`` / 每日限次现在落成攻击档案的
+      ``usage_limits``（GAP-104），与 save_action 共用同一本使用账；
     * 攻击与 save 动作的 outcome 行都有 hit rider 的位置：描述里声称了一个，
       而落地的 ``riders`` 里没有它（含"没有写期限"这条），就是缺口；
     * 传奇抗性的 "or 4/Day in Lair" 变体：巢穴部分没有参数，只能记缺口；
@@ -3248,9 +3300,6 @@ def unmapped(record: dict) -> list[str]:
         if parse_named_spellcasting_action(action, primary_spellcasting) is not None:
             continue
         if kind == "ACTION" and name in mapped:
-            limits = action.get("usage_limits") or {}
-            if str(limits.get("type") or "").upper() == "RECHARGE_ON_ROLL":
-                dropped.append(f"{name} (Recharge)")
             gap = _claimed_rider_gap(name, desc, list(mapped[name].get("riders") or []))
             if gap:
                 dropped.append(gap)
