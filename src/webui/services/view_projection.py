@@ -275,8 +275,13 @@ def _module_applies_to_game(
 ) -> bool:
     requires = manifest.get("requires")
     requirement_ids: set[str] = set()
+    entries: Any = None
     if isinstance(requires, list):
-        for item in requires:
+        entries = requires
+    elif isinstance(requires, Mapping) and isinstance(requires.get("rulesets"), list):
+        entries = requires.get("rulesets")
+    if isinstance(entries, list):
+        for item in entries:
             if isinstance(item, Mapping) and item.get("id"):
                 requirement_ids.add(str(item.get("id")))
             elif isinstance(item, str) and item:
