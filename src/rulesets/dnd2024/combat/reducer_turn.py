@@ -229,7 +229,7 @@ def _reduce_combat_ended(
                 and (
                     value.get("duration") == PERSISTENT_RAGE_DURATION
                     or (
-                        value.get("source_rider") == "save_action"
+                        (value.get("source_rider") == "save_action" or value.get("weapon_state"))
                         and isinstance(value.get("expires_at_minute"), int)
                     )
                 )

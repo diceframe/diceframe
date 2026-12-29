@@ -38,17 +38,20 @@ CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
 }
 #: ``activation.effect`` 的轴：``healing`` 恢复 HP，``temp_hp`` 授予临时生命值，
 #: ``resistance`` 抗一种伤害（或全部）一段时间，``condition`` 给目标施加一个
-#: 限时/摘除即止的状态，``set_ability`` 在一段时间内把一项属性变为给定值。
+#: 限时/摘除即止的状态，``set_ability`` 在一段时间内把一项属性变为给定值，
+#: ``weapon_state`` 给使用者手中的武器挂一个具名状态（IT-25：涂毒等激活式
+#: 武器状态，由 ``weapon_riders.requires_state`` 门控、命中即消耗）。
 #: **"替代角色施放法术"不在这张表里**：法术不是一种效果，是一条可以选清单，
 #: 形状也不同（``activation.spells``，每条一个充能价）。同一件物品**不许**
 #: ``effect`` 与 ``spells`` 同给——两个来源都会写一条 ``resource.changed`` 或
 #: 一条 ``spell.cast``，读的一侧只能挑一个。
 ACTIVATION_EFFECT_MODES = frozenset({
     "healing", "temp_hp", "resistance", "condition", "set_ability",
+    "weapon_state",
 })
 _EFFECT_KEYS = frozenset({
     "mode", "healing", "temp_hp", "resistance", "duration_minutes",
-    "condition", "ends_on", "while_worn", "ability", "score",
+    "condition", "ends_on", "while_worn", "ability", "score", "state",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
@@ -66,15 +69,23 @@ _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
 _CONDITION_EFFECT_KEYS = frozenset({
     "condition", "duration_minutes", "ends_on", "while_worn",
 })
+#: ``weapon_state`` 与 ``condition`` 同型：时长与“命中即止”至少给一种，键闭集
+#: 在这里，必填在分支里判。
+WEAPON_STATE_EFFECT_KEYS = frozenset({
+    "state", "duration_minutes", "ends_on",
+})
 #: 每个 mode 允许出现的全部键：先查"有没有写错字段"（报 unknown activation.
 #: effect field），再查"该给的给齐了没有"（报 payload 不匹配）。两步分开，才
 #: 不会把"在 healing 上写了 condition"说成载荷不匹配。
 _EFFECT_MODE_KEYS: dict[str, frozenset[str]] = {
     "condition": _CONDITION_EFFECT_KEYS,
+    "weapon_state": WEAPON_STATE_EFFECT_KEYS,
     **_EFFECT_PAYLOAD_KEYS,
 }
 #: 提前结束触发词，与法术效果的 ``ends_on`` 同一词表（见 ``combat.catalog``）。
 ACTIVATION_ENDS_ON = frozenset({"attack_roll", "damage_dealt", "spell_cast"})
+#: 武器状态激活效果的 mode 名（与 ``items.weapon_riders.WEAPON_STATE_MODE`` 同名）。
+WEAPON_STATE_MODE = "weapon_state"
 
 
 def validate_consumable_declaration(item: Mapping[str, Any]) -> bool:
@@ -92,7 +103,13 @@ def activation_requires_worn(declaration: Mapping[str, Any]) -> bool:
     """Whether this activation may only be taken while the item is worn."""
 
     effect = declaration.get("effect")
-    return isinstance(effect, Mapping) and effect.get("while_worn") is True
+    if not isinstance(effect, Mapping):
+        return False
+    if effect.get("mode") == WEAPON_STATE_MODE:
+        # 武器状态挂在“手中这件武器”上：只在背包里时，武器既非持用也非
+        # 出手的寻址来源，涂毒必须要求它仍在装备列表里。
+        return True
+    return effect.get("while_worn") is True
 
 
 def activation_deactivate_declaration(
@@ -879,6 +896,49 @@ def build_item_condition_event(
     return event
 
 
+def build_item_weapon_state_event(
+    *,
+    item_ref: str,
+    instance_id: str,
+    state: str,
+    minutes: int | None,
+    now_minute: int,
+    target_id: str,
+    source_actor_id: str,
+    ends_on: Iterable[str] = (),
+) -> dict[str, Any]:
+    """Build the shared weapon-state activation event for combat and exploration.
+
+    与限时条件同一条条件通道：合成条件码带物品、状态与实例
+    （``weapon_state_<item>_<state>@<instance>``），meta 里写 ``weapon_state``
+    与寻址 ``weapon_ref``，让 ``weapon_riders`` 的门控与命中消耗只认这一把
+    武器实例；``duration_minutes`` / ``ends_on`` 各自可选但加载期保证至少
+    一种结束方式。``turns_remaining`` 由调用方（``_with_combat_duration``）
+    对 ≤1 分钟的效果补齐，与同族限时效果共用一条路径。
+    """
+
+    from ..character.item_targets import target_for_instance
+    from .weapon_riders import weapon_state_condition_code
+
+    event: dict[str, Any] = {
+        "type": "condition.applied",
+        "target_id": target_id,
+        "condition": weapon_state_condition_code(item_ref, state, instance_id),
+    }
+    if minutes is not None:
+        event["duration_minutes"] = minutes
+        event["expires_at_minute"] = now_minute + minutes
+    triggers = list(ends_on)
+    if triggers:
+        event["ends_on"] = triggers
+    event["weapon_state"] = state
+    event["item_ref"] = item_ref
+    event["instance_id"] = instance_id
+    event["weapon_ref"] = target_for_instance(item_ref, instance_id)
+    event["source_actor_id"] = source_actor_id
+    return event
+
+
 def build_item_deactivation_events(
     *,
     actor: Mapping[str, Any],
@@ -1048,7 +1108,8 @@ def validate_activation_declaration(
     mode = effect.get("mode")
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
-            "activation.effect.mode must be healing, temp_hp, resistance, condition or set_ability"
+            "activation.effect.mode must be healing, temp_hp, resistance, condition, "
+            "set_ability or weapon_state"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
     unknown = sorted(payload_keys - _EFFECT_MODE_KEYS[mode])
@@ -1104,6 +1165,56 @@ def validate_activation_declaration(
             normalised["ends_on"] = list(dict.fromkeys(ends_on))
         if while_worn is True:
             normalised["while_worn"] = True
+    elif mode == "weapon_state":
+        from .weapon_riders import WEAPON_STATE_ENDS_ON, WEAPON_STATE_NAME_RE
+
+        state = effect.get("state")
+        if not isinstance(state, str) or WEAPON_STATE_NAME_RE.fullmatch(state) is None:
+            raise ItemActivationError(
+                "activation.effect.state must be a weapon state id"
+            )
+        minutes = effect.get("duration_minutes")
+        if minutes is not None and (
+            isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1
+        ):
+            raise ItemActivationError(
+                "activation.effect.duration_minutes must be a positive integer"
+            )
+        ends_on = effect.get("ends_on")
+        if ends_on is not None and (
+            not isinstance(ends_on, list)
+            or not ends_on
+            or any(
+                not isinstance(trigger, str) or trigger not in WEAPON_STATE_ENDS_ON
+                for trigger in ends_on
+            )
+        ):
+            raise ItemActivationError("activation.effect.ends_on must list hit")
+        if minutes is None and ends_on is None:
+            raise ItemActivationError(
+                "activation.effect must declare duration_minutes or ends_on"
+            )
+        if target != "self":
+            raise ItemActivationError(
+                "activation.effect.weapon_state requires target self"
+            )
+        item_type = str(item.get("item_type") or "")
+        if item_type != "weapon" and not _has_weapon_form(item):
+            raise ItemActivationError(
+                "activation.effect.weapon_state is only allowed on a weapon"
+            )
+        if bool(item.get("consumable")):
+            # weapon_state 恒要求穿戴，而 consumable 只从背包消耗：组合后
+            # 加载通过却永远无法激活，与 while_worn 同口径在加载期拒绝。
+            raise ItemActivationError(
+                "activation.effect.weapon_state is not allowed on a "
+                "consumable item"
+            )
+        normalised = {"mode": "weapon_state", "state": state}
+        if minutes is not None:
+            normalised["duration_minutes"] = minutes
+        if ends_on is not None:
+            normalised["ends_on"] = list(dict.fromkeys(ends_on))
     elif payload_keys != _EFFECT_PAYLOAD_KEYS[mode]:
         # 两轴同给、或 mode 与载荷对不上：两种都是"读的一方必须猜"的写法。
         raise ItemActivationError(

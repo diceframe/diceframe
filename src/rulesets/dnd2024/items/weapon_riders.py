@@ -16,6 +16,13 @@ IT-24 adds an optional ``charge_cost`` (``{min, max}``) to an ``on: "hit"`` row:
 the printed "you may spend charges" is a choice, so a row carrying it is never
 consumed by the passive hit path; combat offers it inside the unified
 ``hit_trigger`` window instead (Staff of Striking).
+
+IT-25 adds the activation-state axis: an ``activation.effect`` of mode
+``weapon_state`` paints a named state on the wielded weapon instance, and a
+rider row can be gated on it with ``requires_state``.  A save row may also gate
+its own damage on the save via ``save.damage_on_success`` (``"none"`` /
+``"half"``), so "save or take 2d10 and be Poisoned" can be expressed without
+always-dealing damage.
 """
 
 from __future__ import annotations
@@ -35,6 +42,7 @@ WEAPON_RIDER_TRIGGERS = frozenset({"hit", "crit"})
 WEAPON_RIDER_KEYS = frozenset({
     "on", "dice", "damage_type", "attack_kinds", "vs_creature_types",
     "except_creature_types", "save", "gain_temp_hp", "charge_cost",
+    "requires_state",
 })
 #: ``charge_cost`` is the price of a *choice*: the rider is offered in the
 #: unified hit-trigger window instead of firing on every hit.  Both bounds are
@@ -54,16 +62,32 @@ WEAPON_RIDER_ATTACK_KINDS = frozenset({
 })
 WEAPON_RIDER_SAVE_KEYS = frozenset({
     "ability", "dc", "condition", "duration", "repeat_save",
+    "damage_on_success",
 })
 #: The lifetimes a save rider may carry.  ``until_stand`` is Prone's own end
 #: condition; ``1_hour`` is the printed hour that runs on the world clock
-#: (``expires_at_minute``), not a turn counter.  Anything else defaults to the
-#: combat lifetime of the condition registry rather than guessing a duration
-#: from the condition name.
-WEAPON_RIDER_SAVE_DURATIONS = frozenset({"1_hour", "combat", "until_stand"})
+#: (``expires_at_minute``), not a turn counter; ``1_minute`` is ten holder
+#: turns (Dagger of Venom's Poisoned) plus its one-minute world-clock stamp.
+#: Anything else defaults to the combat lifetime of the condition registry
+#: rather than guessing a duration from the condition name.
+WEAPON_RIDER_SAVE_DURATIONS = frozenset({
+    "1_hour", "1_minute", "combat", "until_stand",
+})
 #: When the target repeats the same save.  Mirrors the effect vocabulary's
 #: ``save_repeat_at`` ticks: the holder is the target whose turn edge it is.
 WEAPON_RIDER_REPEAT_SAVE_AT = frozenset({"holder_turn_end", "holder_turn_start"})
+#: The activation effect mode that paints a weapon state (``items.activation``
+#: validates the same mode name).
+WEAPON_STATE_MODE = "weapon_state"
+#: A weapon state's name is a slug because it is part of the synthetic
+#: condition code ``weapon_state_<item>_<state>[@<instance>]``.
+WEAPON_STATE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+#: What ends a weapon state early.  Only ``hit`` exists in this slice; a state
+#: without ``duration_minutes`` must still name one, or it would never end.
+WEAPON_STATE_ENDS_ON = frozenset({"hit"})
+#: What a save-gated rider does to its own damage when the save succeeds:
+#: ``none`` rolls no dice at all, ``half`` rolls a fresh pool and halves it.
+WEAPON_STATE_SAVE_DAMAGE_ON_SUCCESS = frozenset({"none", "half"})
 #: Engine-read condition codes with no catalog entry that a rider may name.
 #: A subset of ``combat.spell_condition_refs.LEGACY_CODE_ONLY_CONDITIONS``:
 #: ``cannot_regain_hp`` is the literal every healing path checks.
@@ -156,6 +180,44 @@ def _validate_rider_save(
             # of its own: without an explicit duration there is no far end to
             # repeat toward, so refuse instead of guessing "combat".
             raise ItemActivationError(f"{label}.save.repeat_save requires duration")
+    gated = save.get("damage_on_success")
+    if gated is not None and (
+        not isinstance(gated, str)
+        or gated not in WEAPON_STATE_SAVE_DAMAGE_ON_SUCCESS
+    ):
+        raise ItemActivationError(f"{label}.save.damage_on_success is invalid")
+
+
+def _validate_requires_state(
+    row: Mapping[str, Any], item: Mapping[str, Any], *, label: str,
+) -> None:
+    """A gated row must name a state this very item's activation paints."""
+
+    if "requires_state" not in row:
+        return
+    if "charge_cost" in row:
+        # 带 charge_cost 的行由命中触发窗口按选择结算，那里还没有接状态
+        # 门控；两者同行会静默绕过 requires_state，加载期直接拒绝。
+        raise ItemActivationError(
+            f"{label}.requires_state is not allowed with charge_cost"
+        )
+    state = row.get("requires_state")
+    if not isinstance(state, str) or WEAPON_STATE_NAME_RE.fullmatch(state) is None:
+        raise ItemActivationError(
+            f"{label}.requires_state must be a weapon state id"
+        )
+    activation = item.get("activation")
+    effect = (
+        activation.get("effect") if isinstance(activation, Mapping) else None
+    )
+    if (
+        not isinstance(effect, Mapping)
+        or effect.get("mode") != WEAPON_STATE_MODE
+        or effect.get("state") != state
+    ):
+        raise ItemActivationError(
+            f"{label}.requires_state names a state this item does not declare"
+        )
 
 
 def _validate_charge_cost(
@@ -263,6 +325,7 @@ def validate_weapon_riders_declaration(
             )
         _validate_attack_kinds(row, label)
         _validate_creature_types(row, label)
+        _validate_requires_state(row, item, label=label)
         _validate_charge_cost(row, item, label=label, trigger=trigger, dice=dice)
         save = row.get("save")
         if save is not None:
@@ -306,6 +369,77 @@ def item_weapon_riders(
     return [
         (weapon_ref, row) for row in rows if isinstance(row, Mapping)
     ]
+
+
+def weapon_state_condition_code(
+    item_ref: str, state: str, instance_id: str = "",
+) -> str:
+    """The synthetic condition code one weapon state instance is stored under."""
+
+    item_id = str(item_ref).split("@", 1)[0].removeprefix("item:")
+    suffix = f"@{instance_id}" if instance_id else ""
+    return f"weapon_state_{item_id}_{state}{suffix}"
+
+
+def _weapon_addressed_ref(weapon: Mapping[str, Any]) -> str:
+    """The addressed ref (``item:x@instance``) the attacking weapon carries."""
+
+    weapon_ref = str(weapon.get("weapon_ref") or "")
+    raw_item_ref = str(weapon.get("item_ref") or weapon_ref)
+    item_ref = raw_item_ref.split("@", 1)[0]
+    if not item_ref:
+        return ""
+    instance_id = str(
+        weapon.get("instance_id")
+        or (weapon_ref.partition("@")[2] if "@" in weapon_ref else "")
+        or (raw_item_ref.partition("@")[2] if "@" in raw_item_ref else "")
+    )
+    return f"{item_ref}@{instance_id}" if instance_id else item_ref
+
+
+def weapon_state_active(
+    conditions: Any, weapon: Mapping[str, Any], state: str,
+) -> bool:
+    """Whether ``state`` is active on this exact weapon instance."""
+
+    if not isinstance(conditions, Mapping):
+        return False
+    addressed = _weapon_addressed_ref(weapon)
+    declared = str(state or "")
+    if not addressed or not declared:
+        return False
+    for meta in conditions.values():
+        if not isinstance(meta, Mapping):
+            continue
+        if meta.get("weapon_state") != declared:
+            continue
+        if str(meta.get("weapon_ref") or "") == addressed:
+            return True
+    return False
+
+
+def weapon_states_consumed(
+    conditions: Any, weapon: Mapping[str, Any],
+) -> list[str]:
+    """Condition codes of weapon states on this weapon that a landed hit ends."""
+
+    if not isinstance(conditions, Mapping):
+        return []
+    addressed = _weapon_addressed_ref(weapon)
+    if not addressed:
+        return []
+    codes: set[str] = set()
+    for code, meta in conditions.items():
+        if not isinstance(meta, Mapping):
+            continue
+        if not isinstance(meta.get("weapon_state"), str) or not meta["weapon_state"]:
+            continue
+        if str(meta.get("weapon_ref") or "") != addressed:
+            continue
+        ends_on = meta.get("ends_on")
+        if isinstance(ends_on, list) and "hit" in ends_on:
+            codes.add(str(code))
+    return sorted(codes)
 
 
 def rider_damage_type(row: Mapping[str, Any], weapon_damage_type: str) -> str:

@@ -157,10 +157,14 @@ def test_weapon_rider_vocabulary_extends_attack_kinds_and_save_lifetimes() -> No
     assert "attack_kinds" in WEAPON_RIDER_KEYS
     assert WEAPON_RIDER_ATTACK_KINDS == {"weapon", "melee_weapon", "ranged_weapon"}
     assert WEAPON_RIDER_ATTACK_KINDS <= ATTACK_KINDS
+    # IT-25 增了 save.damage_on_success 与 1_minute 寿命。
     assert WEAPON_RIDER_SAVE_KEYS == {
         "ability", "dc", "condition", "duration", "repeat_save",
+        "damage_on_success",
     }
-    assert WEAPON_RIDER_SAVE_DURATIONS == {"1_hour", "combat", "until_stand"}
+    assert WEAPON_RIDER_SAVE_DURATIONS == {
+        "1_hour", "1_minute", "combat", "until_stand",
+    }
     assert WEAPON_RIDER_REPEAT_SAVE_AT == {"holder_turn_end", "holder_turn_start"}
     assert RIDER_LITERAL_CONDITIONS == {"cannot_regain_hp"}
     assert RIDER_LITERAL_CONDITIONS <= LEGACY_CODE_ONLY_CONDITIONS
@@ -215,7 +219,7 @@ def test_items_and_tiers_after_it23(runtime, bundle) -> None:
     assert len(items) == 361
     assert len(magic) == 246
     assert len(scoped) == 246
-    assert tiers == {"deterministic": 154, "guided": 103, "reference": 104}
+    assert tiers == {"deterministic": 155, "guided": 102, "reference": 104}
 
 
 def test_new_items_and_narrowed_thrower_are_bilingual(runtime) -> None:

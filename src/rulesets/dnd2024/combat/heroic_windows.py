@@ -759,7 +759,7 @@ class CombatHeroicInspirationMixin:
             events.extend(activation_effect_events(
                 declaration, item_ref=item_ref, target_id=target_id,
                 source_actor_id=actor_id, target=target, rng=rng,
-                now_minute=world_minutes(instance),
+                now_minute=world_minutes(instance), instance_id=instance_id,
             ))
         events.append({
             "type": "dnd2024.item.activated",
