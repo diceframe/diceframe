@@ -541,7 +541,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         provider = getattr(self, "_spell_bundle_provider", None)
         if provider is None:
             return self.load_bundle(locale)
-        return provider(locale, instance, self.load_bundle)
+        return provider(locale, instance, self.load_bundle, self.content_catalog)
 
     def narrative_advancement_prompt(self, instance: Any, locale: str) -> str:
         """Expose D&D advancement instructions through the generic runtime boundary."""

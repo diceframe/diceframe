@@ -130,6 +130,7 @@ def make_spell_bundle_provider(
 
     def provider(
         locale: str, instance: Any, base_loader: Callable[[str], LoadedRulesetBundle],
+        _catalog_for_instance: Callable[[Any], Any] | None = None,
     ) -> LoadedRulesetBundle:
         binding = getattr(instance, "adventure_binding", None)
         owning = ""
