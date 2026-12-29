@@ -1,9 +1,9 @@
 # ADR-0019: 内容机制沙箱与作者扩展 ABI
 
-- Status: Accepted (design decision; L1 implemented, L2–L5 pending)
+- Status: Accepted (L1–L4 implemented; L5 pending)
 - Date: 2026-12-23
 
-> 本 ADR 记录设计决策。对应的执行切片为内容包契约线 v0.3 的 L0–L5：L0 已交付设计定稿与执行器可行性实证，L1 贡献模型（`declared_contributions` 的 `mechanics` 结构校验与信任档/权限推断，不执行作者代码）已随 #1383 落地；L2 自定义 kind、L3 沙箱机制、L4 呈现契约、L5 生态化尚未落地。落地前本文不是对外可用能力声明。
+> 本 ADR 记录设计决策并同步当前落实现状。对应的执行切片为内容包契约线 v0.3 的 L0–L5：L0 已交付设计定稿与执行器可行性实证；L1 贡献模型（`declared_contributions` 的 `mechanics` 结构校验与信任档/权限推断）、L2 作者自定义内容 kind（`src/content_modules/custom_kinds.py`）、L3 服务端 WASM 确定性沙箱与 Host ABI v1（`src/plugin_host/mechanics/`、`src/engine/modules/mechanics_state.py`、`src/engine/effect_vocab.py`、`src/webui/mechanics_gameplay.py`、`src/webui/mechanics_events.py`、`src/webui/services/mechanics_binding.py`，对外契约见 [MECHANICS_ABI_CN.md](../plugins/MECHANICS_ABI_CN.md) / [MECHANICS_ABI_EN.md](../plugins/MECHANICS_ABI_EN.md)）与 L4 声明式视图契约及 V3 只读投影（`src/plugin_host/views/`、`src/webui/services/view_projection.py`、`frontend-v3/src/features/views/`，对外契约见 [VIEWS_CONTRACT_CN.md](../plugins/VIEWS_CONTRACT_CN.md) / [VIEWS_CONTRACT_EN.md](../plugins/VIEWS_CONTRACT_EN.md)）均已落地；L5（生态化分发：包签名、人工审核、可撤回下架、状态 `migrate` 钩子与存档升级/缺包治理）尚未落地，相关条目仍为目标态。
 
 ## Context
 
@@ -15,12 +15,13 @@
 
 v0.3 方向矫正（2026-12-23）：**内容如何建模、机制如何实现归包作者；引擎只规定机制以什么形式呈现、如何接入框架**（状态 / 事件 / RNG / 预算 / 版本 / 信任 / 校验）。
 
-现有仓库事实（2026-12-23 核验）：
+现有仓库事实（2026-12-23 基线，随 L1–L4 落地同步更新）：
 
 - 插件框架是 mod 框架，但按宿主扩展点切成 8 类 supported `plugin_type`（`content-pack`、`theme`、`voice-pack`、`tool`、`provider`、`bot-extension`、`channel-adapter`、`ruleset-runtime`；另有 `import-export` 为 `reserved`）。`tool` / `provider` / `bot-extension` / `channel-adapter` 走插件 JSON-RPC over stdio（`PLUGIN_PROTOCOL_VERSION = 1`，单消息上限 256 KiB，默认超时 30 s）；`ruleset-runtime` 走 RuntimeProbe JSON-lines（`PROBE_PROTOCOL_VERSION = 1`，超时由 manifest `timeout_seconds` 声明、默认 5 s、上限 30 s，不是插件 JSON-RPC 协议）。两者都是受管进程，**不是 OS 沙箱**。
-- `content-pack` 在 **catalog 模式**（`content_delivery_mode: catalog` / `content_profile: adventure-module`）保持静态：无 entrypoint、无脚本；缺省 delivery 的旧内容包仍可带 entrypoint 并按进程风险处理。`src/rulesets/bundle.py` 有 `_FORBIDDEN_EXECUTION_KEYS` 与 17 个 `ALLOWED_EFFECT_OPS` 词表。
-- `src/content_modules/` 是规则中立层；`KindContractRegistry` 以 `(owner_runtime, kind)` 为键；已有导出物、诊断码与 conformance 机制（C0–C2/C1）。
-- 仓库无 WASM 运行时依赖；`requirements-embedding.txt` 是“可选能力独立依赖文件”的先例。
+- `content-pack` 在 **catalog 模式**（`content_delivery_mode: catalog` / `content_profile: adventure-module`）保持静态：无 entrypoint、无脚本；缺省 delivery 的旧内容包仍可带 entrypoint 并按进程风险处理。L3 已将中立的 17 个 effect op 词表抽至 `src/engine/effect_vocab.py::EFFECT_OPS`（按 `neutral` / `ruleset` 划分作用域），`src/rulesets/bundle.py` 保留 `_FORBIDDEN_EXECUTION_KEYS` 并以 `ALLOWED_EFFECT_OPS` 别名引用同一真值。
+- `src/content_modules/` 是规则中立层；`KindContractRegistry` 以 `(owner_runtime, kind)` 为键；已有导出物、诊断码与 conformance 机制（C0–C2/C1），并在 L2 新增 `src/content_modules/custom_kinds.py` 支持作者自定义内容 kind。
+- WASM 运行时可选依赖（L3 落实现状）：`requirements.txt` 仍不包含 `wasmtime`；当前在 `requirements-dev.txt` 锁定 `wasmtime==51.0.0` 供测试与 CI 使用（运行期仍为可选依赖；尚未拆出独立 `requirements-mechanics.txt`，沿用 `requirements-embedding.txt` 可选依赖思路作为后续打包选项）。仅 `src/plugin_host/mechanics/runtime.py` 在函数内惰性导入 `wasmtime`，未安装时离线校验与静态内容包零影响，启用/启动/重启/执行 `mechanics` 贡献以 `mechanics_host_unavailable` 显式拒绝。
+- L3（`src/plugin_host/mechanics/`、`src/engine/modules/mechanics_state.py`、`src/webui/mechanics_gameplay.py`、`src/webui/mechanics_events.py`、`src/webui/services/mechanics_binding.py` 与示例包 `plugins/examples/mechanics-demo/`）与 L4（`src/plugin_host/views/`、`src/webui/services/view_projection.py`、`frontend-v3/src/features/views/`）均已落地。
 - L0 用 `wasmtime-py 51.0.0` 在 Windows 对合成 guest 做了 8 项实测（报告由维护者留档，不随仓库分发）：单次 `df_dispatch` p95 0.17 ms、冷实例化+调用 p95 0.27 ms；平凡调用 715 fuel；10M fuel 的无限循环 7.5 ms 内 trap；epoch 中断 0.23 ms 生效；100 次进程内 + 2 个新进程重放输出与 RNG 回执逐字节一致；未定义的 WASI import 在链接期被拒；store 内存上限对 `memory.grow` 生效（16 MiB 上限返回 -1，17 MiB 上限允许 257 页）；win_amd64 轮子 8.0 MB、manylinux1_x86_64 轮子 9.5 MB。同机受管子进程 JSON-RPC 常驻往返 p50 0.03 ms，但冷启动 p50 212 ms，且没有指令预算与内存隔离。
 
 ## Decision
@@ -29,12 +30,12 @@ v0.3 方向矫正（2026-12-23）：**内容如何建模、机制如何实现归
 
 沿用 [ADR-0014](0014-ruleset-mod-layers.md) §1：一个 `.dfplugin` 交付单位、多个能力贡献，按贡献分派 owner 校验器与信任级别。`mechanics` 是其中一种贡献，与静态 `content`、声明式 `views`、`adventures`、`ruleset-runtime` 并列；旧 `plugin_type` / `contributes` / `content_profile` 保持兼容解释，**不为作者机制新增 plugin_type**。纯内容不因复合包装获得执行权限。
 
-信任三档（每档权限、审核、启用方式显式登记，不混称）。**现状与目标分开**：L1 只落地贡献声明结构、权限与信任档计算；执行、启用确认、签名、人工审核与可撤回/下架都尚未实现（L3–L5），下表右栏标注落地切片：
+信任三档（每档权限、审核、启用方式显式登记，不混称）。**现状与目标分开**：L1–L4 已落地贡献声明与自定义 kind、`mechanics` 确定性沙箱执行与启用确认、声明式 `views` 只读投影与 conformance；签名、人工审核、可撤回/下架与 `migrate` 钩子仍待 L5 落地，下表标注现状与目标切片：
 
 | 档 | 典型 | 执行 | 权限/能力 | 安装/启用 | 审核 |
 |---|---|---|---|---|---|
-| static data | content-pack、自定义 kind 数据 | 无代码（已实现） | 无 | 安装即校验（已实现） | 自动校验（已实现：C0–C2/C1） |
-| sandbox | `mechanics` 贡献（WASM） | 服务端确定性沙箱 + 预算（**目标：L3**；现状 L1 只做结构校验，不执行） | 仅 ABI 白名单（v1：`rng`、`state`）；现状只记 `mechanics.execute` 权限与 `sandbox` 信任档 | 安装可存（已实现）；**启用需显式确认（目标：L3）** | 自动校验 + conformance + 预算/超时（现状 L1 仅声明结构校验；conformance 目标 L3） |
+| static data | content-pack、自定义 kind 数据（L2）、声明式 `views`（L4） | 无代码（已实现） | 无 | 安装即校验（已实现） | 自动校验 + `views` conformance（已实现：C0–C2/C1、L2/L4） |
+| sandbox | `mechanics` 贡献（WASM） | 服务端确定性沙箱 + 单次/聚合预算（**已实现：L3**，`src/plugin_host/mechanics/`） | 仅 ABI 白名单（v1：`rng`、`state`）；需 `mechanics.execute` 权限与 `sandbox` 风险档（**已实现：L1/L3**） | 安装可存；**启用需显式确认 `confirm_sandbox: true`**，缺 `wasmtime` 以 `mechanics_host_unavailable` 拒绝（**已实现：L3**） | 自动校验 + ABI/views conformance + 预算/超时（**已实现：L1/L3/L4**）；签名/人工审核/可撤回下架（**目标：L5**） |
 | trusted process | `ruleset-runtime`、签名发行商包 | stdio 受管进程（现状已有 `ruleset-runtime`） | 显式声明 capabilities + OS 权限 | 现状只有 `ruleset-runtime` 的 `ruleset.execute` 权限；**签名（目标 L5）** | **人工审核 + 可撤回/下架（目标 L5，现状未实现）** |
 
 - **机密性假设**：沙箱约束的是**能力**（无 I/O、无时钟、有预算），不是**机密性**。canonical 快照作为只读输入传给 guest 时，L3 默认按调用主体（actor / viewer）裁剪后再传入；启用确认必须写明：**启用 sandbox 贡献即信任作者代码可见传入快照中的 canonical 状态**。输出可见性仍由服务端按 `owner|gm|player` 裁剪。
@@ -42,7 +43,7 @@ v0.3 方向矫正（2026-12-23）：**内容如何建模、机制如何实现归
 ### 2. 执行器选型：WASM（wasmtime-py）作主候选，受管进程作降级备选
 
 - 作者机制以 **WASM core module** 交付，经 `wasmtime-py` 宿主执行；无 WASI，无文件/网络/环境变量/子进程/线程/时钟 import；实例只暴露白名单宿主函数。
-- `wasmtime-py` 是**可选依赖**（独立 `requirements-mechanics.txt`，锁定版本范围与平台轮子）；未安装时含 `mechanics` 贡献的包仍可做结构校验，但**启用/执行**该贡献被显式拒绝（`mechanics_host_unavailable`），静态内容包零影响。不进入 `requirements.txt` 基础依赖，也不默认启用任何执行能力。
+- `wasmtime-py` 是**可选依赖**（设计目标为独立 `requirements-mechanics.txt` 锁定版本范围与平台轮子；当前 L3 落地将其以 `wasmtime==51.0.0` 锁在 `requirements-dev.txt` 供测试与 CI，未进入 `requirements.txt` 基础依赖）；未安装时含 `mechanics` 贡献的包仍可做结构校验，但**启用/启动/重启/执行**该贡献被显式拒绝（`mechanics_host_unavailable`），静态内容包零影响，也不默认启用任何执行能力。
 - 作者语言不设限，优先 TypeScript/AssemblyScript（→WASM），Rust 次之；引擎只规定二进制与 ABI。
 - 若后续平台/供应链评审否决该二进制依赖，则降级为受管进程执行器，并在本 ADR 修订中如实下调承诺（无指令级预算、无内存隔离、超时靠杀进程；确定性仅靠无时钟 + RNG 回执 + 禁止外部状态约束）。
 
@@ -107,17 +108,17 @@ v0.3 方向矫正（2026-12-23）：**内容如何建模、机制如何实现归
 
 ### Migration / Compatibility
 
-- 本 ADR 只记录设计，不改变运行行为、manifest、API 或存档。
-- L1 对 manifest 是 additive（旧 `plugin_type` / `contributes` / `content_profile` / `ruleset_catalogs` / `adventure_packages` 兼容解释）；L3 引入的存档字段变化按既有迁移流程单独评审；未安装可选依赖或未启用机制的部署保持现状。
+- L1–L4 已按本决策在对应切片落地；历史设计决策口径保留于上文，当前生效对外契约见 [MECHANICS_ABI_CN.md](../plugins/MECHANICS_ABI_CN.md) 与 [VIEWS_CONTRACT_CN.md](../plugins/VIEWS_CONTRACT_CN.md)。
+- L1 对 manifest 是 additive（旧 `plugin_type` / `contributes` / `content_profile` / `ruleset_catalogs` / `adventure_packages` 兼容解释）；L3 复用既有 `modules["mechanics"]` 惰性槽（旧存档缺槽即空状态，不新增顶层存档字段、不升存档主版本），并由 `src/engine/modules/mechanics_state.py` 经 `module_hooks` 保证回合提交/中止/回退/重开一致性；未安装可选依赖或未启用机制的部署保持现状。
 
 ## Validation
 
 - **L0 已完成**：合成 guest 的 8 项实测（延迟、内存、fuel、epoch 中断、确定性重放、禁用 import、超限输入输出与内存上限、宿主回调开销）全部达到任务书通过线，结论 go；受管进程往返作为对照记录。spike 代码只留在独立分支，不合并、不加仓库依赖。
-- **L1**：旧包全量回归；同包多贡献可声明、分别校验与记权限；`plugin_type` 未新增。
-- **L2**：合成包定义新 kind + 记录，安装→校验→展示闭环；未知字段/坏引用按稳定码拒绝。
-- **L3**：合成包机制在真实结算中生效；同种子重放事件逐字节一致；越权/超预算/未知 API 显式拒绝；旧战斗零回归；Linux CI 复核执行器；场景级性能基准。
-- **L4**：合成包不改前端即可呈现自定义卡/面板/选择；XSS/可见性越权用例拒绝。
-- **L5**：冒险包与规则运行时对齐；存档升级/缺包路径确定；信任档审核字段可用。
+- **L1 已完成**：旧包全量回归；同包多贡献（`declared_contributions`）可声明、分别校验与记权限；`plugin_type` 未新增。
+- **L2 已完成**：`src/content_modules/custom_kinds.py` 支持合成包定义新 kind + 记录，安装→校验→展示闭环；未知字段/坏引用按稳定码拒绝。
+- **L3 已完成**：`src/plugin_host/mechanics/`、`src/engine/modules/mechanics_state.py`、`src/engine/effect_vocab.py` 与 `src/webui/mechanics_*` 落地；合成包 `plugins/examples/mechanics-demo/` 覆盖 `derive` / `available_actions` / `resolve` / `on_event` 四个 hook 并在真实结算中生效；同种子重放与 RNG 回执逐字节一致；越权/超预算/未知 API/缺 `wasmtime` 显式拒绝；旧战斗零回归；场景级性能基准脚本 `scripts/bench_mechanics_scene.py` 已落地并回填聚合预算默认值。
+- **L4 已完成**：`src/plugin_host/views/`、`src/webui/services/view_projection.py` 与 `frontend-v3/src/features/views/` 落地 11 组件词表与 8 标准表面、`GET /api/modules/{module_id}/views` 与 `GET /api/games/{game_key}/views` 只读投影、不改前端即可呈现自定义卡/面板/选择，并通过 `scripts/content_contract.py`（`describe-views` / `views-conformance`）及 XSS/可见性/动作越权拒绝用例验证。
+- **L5 待落地**：冒险包与规则运行时生态对齐；包签名、人工审核、可撤回下架；`migrate` 钩子与存档升级/缺包路径确定。
 
 ## Supersedes / Superseded By
 
