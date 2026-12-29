@@ -133,7 +133,7 @@ class CombatSpellResolutionHelpersMixin:
         return damage, rolls, empowered, penalty
 
     def _innate_sorcery_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        self, instance: Any, actor_id: str,
         capability: Any,
     ) -> list[dict[str, Any]]:
         """Innate Sorcery: one minute of +1 DC and Advantage.
@@ -143,7 +143,6 @@ class CombatSpellResolutionHelpersMixin:
         记录**付的是哪一种**，因为 Arcane Apotheosis 与审计都要区分两条路径。
         """
 
-        actor_id = str(intent["actor_id"])
         paid = "use" if capability.id == "innate_sorcery" else "points"
         return render_effect(
             {"condition": {"code": "innate_sorcery"},
