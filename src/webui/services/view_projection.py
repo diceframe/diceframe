@@ -111,8 +111,8 @@ def _load_record(
         parts = target_kind.split(":")
         if len(parts) != 3 or parts[1] != module_id:
             return None
-        if custom_kind_records_override is not None:
-            override_rows = custom_kind_records_override.get(parts[2]) or {}
+        if custom_kind_records_override is not None and parts[2] in custom_kind_records_override:
+            override_rows = custom_kind_records_override.get(parts[2])
             records = dict(override_rows) if isinstance(override_rows, Mapping) else {}
         else:
             records = _custom_kind_records(resources, module_id, parts[2])
@@ -318,6 +318,38 @@ def _installed_views_modules(
         ):
             ids.append(str(module_id))
     return tuple(ids)
+
+
+def _modules_need_custom_kind_records(
+    resources: Any, module_ids: tuple[str, ...], *, surface: str = "",
+) -> bool:
+    """Return True only when at least one active view binds a ``pack:`` custom kind."""
+
+    for module_id in module_ids:
+        try:
+            runtime = resources.runtime(module_id)
+        except Exception:
+            continue
+        manifest = getattr(runtime, "manifest", None)
+        entries = manifest.get("declared_contributions") if isinstance(manifest, Mapping) else None
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, Mapping) or entry.get("kind") != "views":
+                continue
+            views = entry.get("views")
+            if not isinstance(views, list):
+                continue
+            for binding in views:
+                if not isinstance(binding, Mapping):
+                    continue
+                if surface and str(binding.get("surface") or "") != surface:
+                    continue
+                target = binding.get("target")
+                target_kind = str(target.get("kind") or "") if isinstance(target, Mapping) else ""
+                if target_kind.startswith("pack:"):
+                    return True
+    return False
 
 
 def _custom_override_for_module(
@@ -732,20 +764,23 @@ async def project_game_views(
         )
         custom_sink: Mapping[str, Any] = {}
         custom_ok = False
-        if installed_ids:
+        if installed_ids and _modules_need_custom_kind_records(
+            resources, installed_ids, surface=surface,
+        ):
             provider = custom_kind_records_provider or getattr(
                 dependencies, "custom_view_records_provider", None,
             )
             if callable(provider):
                 try:
-                    custom_sink, custom_ok = provider()
+                    custom_sink, custom_ok = await asyncio.to_thread(provider)
                 except Exception as exc:
                     logger.warning("custom view records provider failed (%s); using raw module records", exc)
                     custom_sink, custom_ok = {}, False
         for module_id in installed_ids:
+            module_composed = custom_sink.get(module_id) if custom_ok and module_id in custom_sink else None
             custom_override = (
-                _custom_override_for_module(resources, module_id, custom_sink.get(module_id, {}))
-                if custom_ok else None
+                _custom_override_for_module(resources, module_id, module_composed)
+                if isinstance(module_composed, Mapping) else None
             )
             projected = project_module_views(
                 resources,
