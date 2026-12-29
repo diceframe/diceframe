@@ -37,7 +37,10 @@ from src.engine.modules import checks, game_config, progression_state
 MAX_STATE_MUTATIONS = 8
 MAX_MUTATION_QTY = 20
 MAX_RESOURCE_DELTA = 200
-PLAYER_MUTATION_KINDS = ("inventory_consume", "inventory_add", "resource_delta")
+PLAYER_MUTATION_KINDS = (
+    "inventory_consume", "inventory_add", "inventory_damage",
+    "inventory_repair", "resource_delta",
+)
 WORLD_MUTATION_KINDS = ("scene_change", "quest_update", "npc_upsert", "memory_note")
 MUTATION_KINDS = (*PLAYER_MUTATION_KINDS, *WORLD_MUTATION_KINDS)
 _VALID_QUEST_STATUSES = frozenset({"active", "completed", "failed"})
@@ -427,407 +430,6 @@ def _apply_resource_delta(
     return {"status": "rejected", "code": "RESOURCE_UNKNOWN"}
 
 
-def apply_planned_state_mutations(
-    instance: Any,
-    mutations: Sequence[Mapping[str, Any]] | None,
-    *,
-    economy_offers: Sequence[Mapping[str, Any]] | None = None,
-    unpriced_intents: Sequence[Mapping[str, Any]] | None = None,
-    allowed_player_uids: AbstractSet[str] | None = None,
-    failed_check_uids: AbstractSet[str] | None = None,
-    recovery_policy_active: bool = False,
-    managed_recovery_resources: AbstractSet[str] = frozenset(),
-) -> list[dict[str, Any]]:
-    """Validate and execute planner-proposed state mutations server-side.
-
-    Returns structured receipts (both ``applied`` and ``rejected``) suitable for
-    storage in ``module_hooks.STATE_MUTATIONS`` and prompt injection before
-    narration. Never raises on malformed input.
-    """
-    if not isinstance(mutations, Sequence) or isinstance(mutations, (str, bytes)) or not mutations:
-        return []
-
-    players = getattr(instance, "players", None)
-    players_map = players if isinstance(players, Mapping) else {}
-    effective_failed_uids = (
-        failed_check_uids
-        if failed_check_uids is not None
-        else failed_check_player_uids(instance)
-    )
-
-    ambiguous_payers: set[str] = set()
-    blocked_purchases: set[tuple[str, str]] = set()
-    for group in (economy_offers or (), unpriced_intents or ()):
-        for item in group:
-            if not isinstance(item, Mapping):
-                continue
-            p_uid = str(item.get("payer_uid") or item.get("player") or "").strip()
-            target = str(item.get("target") or "").strip().casefold()
-            if p_uid and item.get("ambiguous_target") is True:
-                ambiguous_payers.add(p_uid)
-            if p_uid and target:
-                blocked_purchases.add((p_uid, target))
-
-    raw_batch = list(mutations)[:MAX_STATE_MUTATIONS]
-    # Process inventory_consume before resource_delta (while preserving original
-    # receipt order) so same-batch HP deltas can enforce rejected-consume blocks
-    # and deduplicate healing already applied by a consumed potion.
-    ordered_pairs = sorted(
-        enumerate(raw_batch),
-        key=lambda pair: (
-            0
-            if isinstance(pair[1], Mapping) and str(pair[1].get("kind") or "").strip() == "inventory_consume"
-            else 1,
-            pair[0],
-        ),
-    )
-    indexed_receipts: list[tuple[int, dict[str, Any]]] = []
-    batch_consumed_heal_hp: dict[str, int] = {}
-    batch_rejected_consume_uids: set[str] = set()
-    batch_healed_consume_uids: set[str] = set()
-
-    for orig_idx, raw in ordered_pairs:
-        if not isinstance(raw, Mapping):
-            continue
-        kind = str(raw.get("kind") or "").strip()
-        if kind not in MUTATION_KINDS:
-            continue
-        reason = str(raw.get("reason") or "").strip()[:160]
-
-        if kind in WORLD_MUTATION_KINDS:
-            if kind == "scene_change":
-                scene = str(raw.get("scene") or "").strip()[:200]
-                if not scene:
-                    continue
-                set_scene = getattr(instance, "set_scene", None)
-                if callable(set_scene):
-                    set_scene(scene)
-                indexed_receipts.append((orig_idx, {
-                    "kind": kind,
-                    "scene": scene,
-                    "status": "applied",
-                    "reason": reason,
-                }))
-            elif kind == "quest_update":
-                qname = str(raw.get("quest_name") or "").strip()[:120]
-                qstatus = str(raw.get("quest_status") or "active").strip().lower()
-                if not qname or qstatus not in _VALID_QUEST_STATUSES:
-                    continue
-                qdesc = str(raw.get("quest_description") or "").strip()[:240]
-                tracker = getattr(instance, "plot_tracker", None)
-                if tracker is None and hasattr(instance, "plot_tracker"):
-                    from src.engine.plot_tracker import PlotTracker
-
-                    tracker = PlotTracker()
-                    instance.plot_tracker = tracker
-                if tracker is not None and callable(getattr(tracker, "apply_update", None)):
-                    quest_payload: dict[str, Any] = {
-                        "id": qname,
-                        "title": qname,
-                        "status": qstatus,
-                    }
-                    if qdesc:
-                        quest_payload["description"] = qdesc
-                    tracker.apply_update(
-                        {"quests": [quest_payload]},
-                        progression_state.round_value(instance),
-                    )
-                indexed_receipts.append((orig_idx, {
-                    "kind": kind,
-                    "quest_name": qname,
-                    "quest_status": qstatus,
-                    "quest_description": qdesc,
-                    "status": "applied",
-                    "reason": reason,
-                }))
-            elif kind == "npc_upsert":
-                npc_name = str(raw.get("npc_name") or "").strip()[:80]
-                npc_rel = str(raw.get("npc_relation") or "neutral").strip().lower()
-                if not npc_name or npc_rel not in _VALID_NPC_RELATIONS:
-                    continue
-                if not module_hooks.ask(module_hooks.NPC_ADMISSION, instance, npc_name, default=True):
-                    indexed_receipts.append((orig_idx, {
-                        "kind": kind,
-                        "npc_name": npc_name,
-                        "npc_relation": npc_rel,
-                        "status": "rejected",
-                        "code": "NPC_ADMISSION_DENIED",
-                        "reason": reason,
-                    }))
-                    continue
-                npc_desc = str(raw.get("npc_description") or "").strip()[:240]
-                npcs = getattr(instance, "npcs", None)
-                if isinstance(npcs, dict):
-                    patch: dict[str, Any] = {"name": npc_name, "tier": npc_rel, "relation": npc_rel}
-                    if npc_desc:
-                        patch["description"] = npc_desc
-                    if npc_name in npcs and isinstance(npcs[npc_name], dict):
-                        npcs[npc_name].update(patch)
-                    else:
-                        diff = game_config.difficulty_code(instance)
-                        base_hp = {"friendly": 15, "neutral": 20, "hostile": 30, "boss": 60}.get(npc_rel, 20)
-                        if diff == HARD_DIFFICULTY:
-                            base_hp = int(base_hp * 1.3)
-                        elif diff == EASY_DIFFICULTY:
-                            base_hp = int(base_hp * 0.7)
-                        base_armor = {"friendly": 0, "neutral": 1, "hostile": 2, "boss": 5}.get(npc_rel, 1)
-                        npcs[npc_name] = {
-                            "name": npc_name,
-                            "character_name": npc_name,
-                            "first_seen_round": progression_state.round_value(instance),
-                            "hp": base_hp,
-                            "max_hp": base_hp,
-                            "armor": base_armor,
-                            **patch,
-                        }
-                indexed_receipts.append((orig_idx, {
-                    "kind": kind,
-                    "npc_name": npc_name,
-                    "npc_relation": npc_rel,
-                    "status": "applied",
-                    "reason": reason,
-                }))
-            elif kind == "memory_note":
-                content = str(raw.get("memory_content") or "").strip()[:240]
-                if not content:
-                    continue
-                indexed_receipts.append((orig_idx, {
-                    "kind": kind,
-                    "memory_content": content,
-                    "status": "applied",
-                    "reason": reason,
-                }))
-            continue
-
-        uid = str(raw.get("player") or "").strip()
-        if uid not in players_map:
-            continue
-        player = players_map[uid]
-        if not isinstance(player, Mapping):
-            continue
-        sheet = player.get("character_sheet")
-        if not isinstance(sheet, dict):
-            continue
-        char_name = str(player.get("character_name") or uid)
-
-        if kind == "inventory_consume":
-            item_name = str(raw.get("item") or "").strip()[:120]
-            qty = raw.get("quantity", 1)
-            if not item_name or isinstance(qty, bool) or not isinstance(qty, int) or qty < 1 or qty > MAX_MUTATION_QTY:
-                continue
-            if allowed_player_uids is not None and uid not in allowed_player_uids:
-                indexed_receipts.append((orig_idx, {
-                    "player": uid,
-                    "character_name": char_name,
-                    "kind": kind,
-                    "item": item_name,
-                    "quantity": qty,
-                    "status": "rejected",
-                    "code": "UNAUTHORIZED_PLAYER_TARGET",
-                    "reason": reason,
-                }))
-                continue
-            if sheet.get("ruleset_character"):
-                indexed_receipts.append((orig_idx, {
-                    "player": uid,
-                    "character_name": char_name,
-                    "kind": kind,
-                    "item": item_name,
-                    "quantity": qty,
-                    "status": "rejected",
-                    "code": "AUTHORITATIVE_SHEET_PROTECTED",
-                    "reason": reason,
-                }))
-                continue
-            inv = sheet.get("inventory")
-            if not isinstance(inv, list):
-                inv = []
-                sheet["inventory"] = inv
-            any_match, positive_rows = _positive_inventory_entries(inv, item_name)
-            total_available = sum(parse_item_qty(row) for _, row in positive_rows)
-            if not any_match:
-                batch_rejected_consume_uids.add(uid)
-                indexed_receipts.append((orig_idx, {
-                    "player": uid,
-                    "character_name": char_name,
-                    "kind": kind,
-                    "item": item_name,
-                    "quantity": qty,
-                    "status": "rejected",
-                    "code": "ITEM_NOT_OWNED",
-                    "available": 0,
-                    "reason": reason,
-                }))
-                continue
-            if total_available < qty:
-                batch_rejected_consume_uids.add(uid)
-                canonical_name = str(positive_rows[0][1].get("name") or item_name) if positive_rows else item_name
-                indexed_receipts.append((orig_idx, {
-                    "player": uid,
-                    "character_name": char_name,
-                    "kind": kind,
-                    "item": canonical_name,
-                    "quantity": qty,
-                    "status": "rejected",
-                    "code": "ITEM_INSUFFICIENT",
-                    "available": total_available,
-                    "reason": reason,
-                }))
-                continue
-            need = qty
-            healed_hp = 0
-            canonical_name = str(positive_rows[0][1].get("name") or item_name)
-            remove_indexes: list[int] = []
-            for idx, entry in positive_rows:
-                if need <= 0:
-                    break
-                row_qty = parse_item_qty(entry)
-                take = min(row_qty, need)
-                left = row_qty - take
-                if left <= 0:
-                    remove_indexes.append(idx)
-                else:
-                    entry["qty"] = left
-                healed_hp += _apply_consumable_hp_effect(
-                    sheet, str(entry.get("effect") or ""), take,
-                )
-                need -= take
-            for idx in reversed(remove_indexes):
-                inv.pop(idx)
-            remaining = total_available - qty
-            if healed_hp > 0:
-                batch_consumed_heal_hp[uid] = batch_consumed_heal_hp.get(uid, 0) + healed_hp
-                batch_healed_consume_uids.add(uid)
-            indexed_receipts.append((orig_idx, {
-                "player": uid,
-                "character_name": char_name,
-                "kind": kind,
-                "item": canonical_name,
-                "quantity": qty,
-                "status": "applied",
-                "remaining": remaining,
-                "healed_hp": healed_hp,
-                "reason": reason,
-            }))
-
-        elif kind == "inventory_add":
-            item_name = str(raw.get("item") or "").strip()[:120]
-            qty = raw.get("quantity", 1)
-            if not item_name or isinstance(qty, bool) or not isinstance(qty, int) or qty < 1 or qty > MAX_MUTATION_QTY:
-                continue
-            if uid in ambiguous_payers or _matches_purchase_blocker(uid, item_name, blocked_purchases):
-                indexed_receipts.append((orig_idx, {
-                    "player": uid,
-                    "character_name": char_name,
-                    "kind": kind,
-                    "item": item_name,
-                    "quantity": qty,
-                    "status": "rejected",
-                    "code": "PURCHASE_REQUIRES_CONFIRMATION",
-                    "reason": reason,
-                }))
-                continue
-            inv = sheet.get("inventory")
-            if not isinstance(inv, list):
-                inv = []
-                sheet["inventory"] = inv
-            found = _find_inventory_entry(inv, item_name)
-            if found is not None:
-                _, entry = found
-                entry["qty"] = parse_item_qty(entry) + qty
-                final_name = str(entry.get("name") or item_name)
-            else:
-                final_name = item_name
-                inv.append({"name": item_name, "qty": qty})
-            _, all_pos = _positive_inventory_entries(inv, final_name)
-            new_qty = sum(parse_item_qty(row) for _, row in all_pos)
-            indexed_receipts.append((orig_idx, {
-                "player": uid,
-                "character_name": char_name,
-                "kind": kind,
-                "item": final_name,
-                "quantity": qty,
-                "status": "applied",
-                "remaining": new_qty,
-                "reason": reason,
-            }))
-
-        elif kind == "resource_delta":
-            resource = str(raw.get("resource") or "").strip()[:64]
-            delta = raw.get("delta")
-            if (
-                not resource
-                or isinstance(delta, bool)
-                or not isinstance(delta, int)
-                or delta == 0
-                or abs(delta) > MAX_RESOURCE_DELTA
-            ):
-                continue
-            if allowed_player_uids is not None and uid not in allowed_player_uids:
-                indexed_receipts.append((orig_idx, {
-                    "player": uid,
-                    "character_name": char_name,
-                    "kind": kind,
-                    "resource": resource,
-                    "delta": delta,
-                    "status": "rejected",
-                    "code": "UNAUTHORIZED_PLAYER_TARGET",
-                    "reason": reason,
-                }))
-                continue
-            effective_delta = delta
-            if resource.strip().lower() == "hp" and delta > 0:
-                if uid in batch_rejected_consume_uids and uid not in batch_healed_consume_uids:
-                    indexed_receipts.append((orig_idx, {
-                        "player": uid,
-                        "character_name": char_name,
-                        "kind": kind,
-                        "resource": "hp",
-                        "delta": delta,
-                        "status": "rejected",
-                        "code": "HEAL_BLOCKED_BY_REJECTED_CONSUME",
-                        "reason": reason,
-                    }))
-                    continue
-                already_healed = batch_consumed_heal_hp.get(uid, 0)
-                if already_healed > 0:
-                    covered = min(already_healed, effective_delta)
-                    batch_consumed_heal_hp[uid] = already_healed - covered
-                    effective_delta -= covered
-                    if effective_delta <= 0:
-                        indexed_receipts.append((orig_idx, {
-                            "player": uid,
-                            "character_name": char_name,
-                            "kind": kind,
-                            "resource": "hp",
-                            "delta": delta,
-                            "status": "rejected",
-                            "code": "DUPLICATE_CONSUMABLE_HEAL",
-                            "reason": reason,
-                        }))
-                        continue
-            outcome = _apply_resource_delta(
-                sheet,
-                resource,
-                effective_delta,
-                uid=uid,
-                failed_check_uids=effective_failed_uids,
-                recovery_policy_active=recovery_policy_active,
-                managed_recovery_resources=managed_recovery_resources,
-            )
-            indexed_receipts.append((orig_idx, {
-                "player": uid,
-                "character_name": char_name,
-                "kind": kind,
-                "resource": resource,
-                "delta": effective_delta,
-                "reason": reason,
-                **outcome,
-            }))
-
-    return [receipt for _, receipt in sorted(indexed_receipts, key=lambda pair: pair[0])]
-
-
 def planned_item_consume_budget(instance: Any) -> dict[tuple[str, str], dict[str, Any]]:
     """Return mutable per-(uid, item) counts already consumed by the planner this round."""
     receipts = module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []
@@ -999,6 +601,31 @@ def collect_planned_memory_notes(instance: Any) -> list[str]:
     return notes
 
 
+def _handle_suffix(r: Mapping[str, Any]) -> str:
+    instance_id = str(r.get("item_instance_id") or "")
+    if not instance_id:
+        return ""
+    slot = str(r.get("slot") or "")
+    return f" [{instance_id}, {slot}]" if slot else f" [{instance_id}]"
+
+
+def _candidate_text(candidates: Any) -> str:
+    if not isinstance(candidates, list):
+        return ""
+    parts: list[str] = []
+    for entry in candidates[:10]:
+        if not isinstance(entry, Mapping):
+            continue
+        name = str(entry.get("name") or "")
+        instance_id = str(entry.get("item_instance_id") or "")
+        slot = str(entry.get("slot") or "")
+        label = f"{instance_id} {name}" if instance_id else name
+        if slot:
+            label += f"@{slot}"
+        parts.append(f"{label}({entry.get('qty', 1)})")
+    return "; candidates: " + ", ".join(parts) if parts else ""
+
+
 def format_state_mutations_block(instance: Any) -> str:
     """Format server-settled state mutation receipts for the GM narration prompt."""
     receipts = module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []
@@ -1025,11 +652,22 @@ def format_state_mutations_block(instance: Any) -> str:
                     else ""
                 )
                 lines.append(
-                    f"- APPLIED: {actor} consumed {r.get('quantity', 1)}x {r.get('item')} (remaining: {r.get('remaining', 0)}{heal_note})."
+                    f"- APPLIED: {actor} consumed {r.get('quantity', 1)}x {r.get('item')}{_handle_suffix(r)} (remaining: {r.get('remaining', 0)}{heal_note})."
                 )
             elif kind == "inventory_add":
+                broken = " [broken]" if r.get("broken") is True else ""
                 lines.append(
-                    f"- APPLIED: {actor} gained {r.get('quantity', 1)}x {r.get('item')} (now holds: {r.get('remaining', 1)})."
+                    f"- APPLIED: {actor} gained {r.get('quantity', 1)}x {r.get('item')}{_handle_suffix(r)}{broken} (now holds: {r.get('remaining', 1)})."
+                )
+            elif kind == "inventory_damage":
+                note = str(r.get("reason") or "")
+                detail = f" ({note})" if note else ""
+                lines.append(
+                    f"- APPLIED: {actor} broke {r.get('item')}{_handle_suffix(r)}{detail}; it cannot be equipped until repaired."
+                )
+            elif kind == "inventory_repair":
+                lines.append(
+                    f"- APPLIED: {actor} repaired {r.get('item')}{_handle_suffix(r)}; it can be equipped again."
                 )
             elif kind == "resource_delta":
                 lines.append(
@@ -1052,7 +690,7 @@ def format_state_mutations_block(instance: Any) -> str:
             subject = str(r.get("item") or r.get("resource") or r.get("npc_name") or "")
             extra = f" (available: {r.get('available')})" if "available" in r else ""
             lines.append(
-                f"- REJECTED [{code}]: {actor or 'world'} cannot apply {kind} on {subject}{extra}; honor this refusal faithfully in narration."
+                f"- REJECTED [{code}]: {actor or 'world'} cannot apply {kind} on {subject}{extra}{_candidate_text(r.get('candidates'))}; honor this refusal faithfully in narration."
             )
     return "\n".join(lines) if len(lines) > 3 else ""
 
@@ -1068,7 +706,6 @@ __all__ = [
     "applied_healing_consume_uids",
     "applied_item_consume_uids",
     "applied_player_mutation_uids",
-    "apply_planned_state_mutations",
     "collect_planned_memory_notes",
     "failed_check_player_uids",
     "format_state_mutations_block",

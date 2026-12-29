@@ -113,7 +113,7 @@ All of these can appear to work in the short term, but they create a second auth
 | WebUI startup / ready banner / browser launch | `web_server.py` / `src/webui/startup_presentation.py` | composition / application / bootstrap | Composition Root |
 | Frontend UI Bundle hot update | `src/webui/ui_bundles.py` | `static-v3/` / `data/ui-bundles/` | UI Bundle service |
 | Runtime config reload | `src/webui/config_controller.py` | RuntimeConfig / composition | ConfigStore |
-| Stage-1 structured state mutation legality | `src/engine/state_mutation_legality.py` | `RoundProcessor` / `NPC_ADMISSION` / `PlotTracker` | Server + WorldState |
+| Stage-1 structured state mutation legality & item-handle settlement | `src/engine/state_mutation_legality.py` (policy/receipts) + `src/commands/state_mutation_settlement.py` (settlement) | `RoundProcessor` / `NPC_ADMISSION` / `PlotTracker` | Server + WorldState |
 | D&D 2024 advantage/passive checks & surprise | `src/rulesets/dnd2024/checks.py` / `surprise.py` | `runtime.py` / `combat/` | D&D Runtime |
 | Frontend room creation (V3 default) | `frontend-v3/src/pages/create/CreatePage.vue` | API / server validation | Server |
 | Frontend main play view (V3 default) | `frontend-v3/src/pages/play/PlayPage.vue` | play / dossier / workbench / tactical-scene | Projection only |

@@ -68,6 +68,7 @@ from .adjudications import (
     adjudication_id_for,
     adjudication_resolve_events,
     validate_adjudication_cast,
+    validate_adjudication_declaration_items,
     validate_adjudication_durations,
     validate_adjudication_holders,
     validate_adjudication_resolve,
@@ -1030,6 +1031,9 @@ class Dnd2024FieldMixin:
                 validate_adjudication_durations(entry, spell)
                 validate_adjudication_holders(
                     instance, entry, actor_id=actor_id, target_ids=target_ids,
+                )
+                validate_adjudication_declaration_items(
+                    instance, entry, intent, actor_id=actor_id,
                 )
             except AdjudicationRefusal as exc:
                 raise _FieldRefusal(exc.code, exc.message) from None

@@ -114,7 +114,7 @@ service 之间互相 import 形成环
 | WebUI 启动 / 地址横幅 / 浏览器拉起 | `web_server.py` / `src/webui/startup_presentation.py` | composition / application / bootstrap | Composition Root |
 | 前端 UI Bundle 热更新 | `src/webui/ui_bundles.py` | `static-v3/` / `data/ui-bundles/` | UI Bundle service |
 | 配置热重载 | `src/webui/config_controller.py` | RuntimeConfig / composition | ConfigStore |
-| 阶段一结构化状态提案校验 | `src/engine/state_mutation_legality.py` | `RoundProcessor` / `NPC_ADMISSION` / `PlotTracker` | Server + WorldState |
+| 阶段一结构化状态提案校验与物品句柄结算 | `src/engine/state_mutation_legality.py`（策略/回执）+ `src/commands/state_mutation_settlement.py`（结算） | `RoundProcessor` / `NPC_ADMISSION` / `PlotTracker` | Server + WorldState |
 | D&D 2024 优势/被动检定与惊喜先攻 | `src/rulesets/dnd2024/checks.py` / `surprise.py` | `runtime.py` / `combat/` | D&D Runtime |
 | 前端开房（V3 默认） | `frontend-v3/src/pages/create/CreatePage.vue` | API / server validation | Server |
 | 前端游玩主页面（V3 默认） | `frontend-v3/src/pages/play/PlayPage.vue` | play / dossier / workbench / tactical-scene | Projection only |
